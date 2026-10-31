@@ -1,0 +1,620 @@
+import console from "node:console";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { builtinModules } from "node:module";
+import { relative, resolve } from "node:path";
+import process from "node:process";
+
+import ts from "typescript";
+
+import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { listSourcePaths } from "../eslint/source-organization/index.mjs";
+
+/**
+ * The dependency graph ratchet: the import cycles of production source under
+ * each workspace `src/`, recorded as an exact baseline that can shrink and
+ * never grow. Every import resolves to a source file (relative paths with the
+ * TypeScript resolver, workspace packages through their `exports`), and one
+ * that does not resolve fails the check. An edge is `static` (a value import
+ * or re-export), `lazy` (`import()`) or `type` (a type import, gone after the
+ * build). A cycle is a strongly connected component of the file graph, taken
+ * over static edges, over static and lazy edges (`withLazy`), and over all
+ * edges (`withTypes`). The baseline holds each cycle's members and the exact
+ * edges between them, by kind. New edges that close no cycle are free; package
+ * dependency rules belong to the package ownership check.
+ * @typedef {"static" | "withLazy" | "withTypes"} Level
+ * @typedef {"lazy" | "static" | "type"} Kind
+ * @typedef {Readonly<{ kind: Kind; to: string }>} FileEdge
+ * @typedef {Readonly<Record<string, ReadonlyArray<string>>>} Component A member file -> its sorted `<kind> <target>` edges inside the cycle.
+ * @typedef {Readonly<{ cycles: Readonly<Record<Level, ReadonlyArray<Component>>> }>} Graph
+ * @typedef {Readonly<{ directory: string; exports: unknown; paths?: Readonly<Record<string, Array<string>>>; pathsBase?: string }>} Workspace
+ * @typedef {Readonly<{ isExternal: (importer: string, name: string) => boolean; workspaces: ReadonlyMap<string, Workspace> }>} Environment
+ * @typedef {Readonly<{ diagnostics: ReadonlyArray<string>; graph: Graph }>} Scan
+ */
+
+export const baselinePath = "scripts/quality/dependency-graph-baseline.json";
+export const levels = /** @type {const} */ ([
+  "static",
+  "withLazy",
+  "withTypes",
+]);
+/** @type {Readonly<Record<Level, ReadonlyArray<Kind>>>} */
+const levelKinds = {
+  static: ["static"],
+  withLazy: ["static", "lazy"],
+  withTypes: ["static", "lazy", "type"],
+};
+const virtualRoot = "/repo/";
+const compilerOptions = {
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+};
+/** The source extensions TypeScript maps an emitted extension to, never across families. */
+const sourceExtensions = new Map([
+  [".cjs", [".cts"]],
+  [".d.cts", [".cts"]],
+  [".d.mts", [".mts"]],
+  [".d.ts", [".ts", ".tsx"]],
+  [".js", [".ts", ".tsx"]],
+  [".jsx", [".tsx"]],
+  [".mjs", [".mts"]],
+]);
+
+const sourcePattern =
+  /^(?:apps|packages|services)\/[^/]+\/src\/.+\.[cm]?[jt]sx?$/u;
+const excludedPattern = /\.(?:spec|test)\.|\/testing\/|\.d\.ts$/u;
+
+/** @param {string} path */
+export const isGraphSource = (path) =>
+  sourcePattern.test(path) && !excludedPattern.test(path);
+
+/**
+ * Whether every brace entry is a type, so the build drops the import.
+ * @param {ts.NamedImportBindings | ts.NamedExportBindings | undefined} bindings
+ * @param {boolean} hasDefault
+ */
+const namesOnlyTypes = (bindings, hasDefault) =>
+  !hasDefault &&
+  bindings !== undefined &&
+  (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) &&
+  bindings.elements.length > 0 &&
+  bindings.elements.every((element) => element.isTypeOnly);
+
+/** @param {ts.ImportDeclaration} node @returns {Kind} */
+const importKind = ({ importClause: clause }) =>
+  clause !== undefined &&
+  (clause.phaseModifier === ts.SyntaxKind.TypeKeyword ||
+    namesOnlyTypes(clause.namedBindings, clause.name !== undefined))
+    ? "type"
+    : "static";
+
+/** @param {ts.ExportDeclaration} node @returns {Kind} */
+const exportKind = (node) =>
+  node.isTypeOnly || namesOnlyTypes(node.exportClause, false)
+    ? "type"
+    : "static";
+
+/**
+ * The module specifier a node loads, with its kind.
+ * @param {ts.Node} node
+ * @returns {Array<Readonly<{ kind: Kind; specifier: string }>>}
+ */
+const loadOf = (node) => {
+  if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier))
+    return [{ kind: importKind(node), specifier: node.moduleSpecifier.text }];
+  if (
+    ts.isExportDeclaration(node) &&
+    node.moduleSpecifier !== undefined &&
+    ts.isStringLiteral(node.moduleSpecifier)
+  )
+    return [{ kind: exportKind(node), specifier: node.moduleSpecifier.text }];
+  const [argument] = ts.isCallExpression(node) ? node.arguments : [];
+  if (
+    ts.isCallExpression(node) &&
+    node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+    argument !== undefined &&
+    ts.isStringLiteralLike(argument)
+  )
+    return [{ kind: "lazy", specifier: argument.text }];
+  if (
+    ts.isImportTypeNode(node) &&
+    ts.isLiteralTypeNode(node.argument) &&
+    ts.isStringLiteral(node.argument.literal)
+  )
+    return [{ kind: "type", specifier: node.argument.literal.text }];
+  return [];
+};
+
+/**
+ * Every module specifier of a source file with its edge kind.
+ * @param {string} path @param {string} text
+ * @returns {Array<Readonly<{ kind: Kind; specifier: string }>>}
+ */
+export const readSpecifiers = (path, text) => {
+  /** @type {Array<Readonly<{ kind: Kind; specifier: string }>>} */
+  const found = [];
+  /** @param {ts.Node} node */
+  const walk = (node) => {
+    found.push(...loadOf(node));
+    ts.forEachChild(node, walk);
+  };
+  walk(
+    ts.createSourceFile(
+      path,
+      text,
+      ts.ScriptTarget.Latest,
+      false,
+      path.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    ),
+  );
+  return found;
+};
+
+/**
+ * Tarjan's strongly connected components with more than one file or a self
+ * edge, each sorted, in sorted order.
+ * @param {ReadonlyMap<string, ReadonlyArray<string>>} graph
+ * @returns {Array<Array<string>>}
+ */
+export const cyclicComponents = (graph) => {
+  /** @type {Map<string, number>} */
+  const order = new Map();
+  /** @type {Map<string, number>} */
+  const low = new Map();
+  /** @type {Array<string>} */
+  const stack = [];
+  /** @type {Array<Array<string>>} */
+  const found = [];
+  /** @param {string} node */
+  const lowOf = (node) => low.get(node) ?? 0;
+  /** @param {string} node */
+  const close = (node) => {
+    const members = stack.splice(stack.lastIndexOf(node)).sort(compare);
+    if (members.length > 1 || (graph.get(node) ?? []).includes(node))
+      found.push(members);
+  };
+  /** @param {string} node */
+  const visit = (node) => {
+    order.set(node, order.size);
+    low.set(node, order.size - 1);
+    stack.push(node);
+    (graph.get(node) ?? [])
+      .filter((target) => graph.has(target))
+      .forEach((target) => {
+        if (!order.has(target)) visit(target);
+        if (stack.includes(target))
+          low.set(node, Math.min(lowOf(node), lowOf(target)));
+      });
+    if (lowOf(node) === order.get(node)) close(node);
+  };
+  [...graph.keys()].sort(compare).forEach((node) => {
+    if (!order.has(node)) visit(node);
+  });
+  return found.sort((a, b) => compare(a[0] ?? "", b[0] ?? ""));
+};
+
+/** Locale-independent order. @param {string} left @param {string} right */
+function compare(left, right) {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
+/** @param {unknown} value @returns {value is Readonly<Record<string, unknown>>} */
+const isRecord = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The target a package export condition names, or "" for none. @param {unknown} value @returns {string} */
+const exportTarget = (value) => {
+  if (typeof value === "string") return value;
+  if (!isRecord(value)) return "";
+  const key = ["import", "default", "types"].find((name) => name in value);
+  return key === undefined ? "" : exportTarget(value[key]);
+};
+
+/** @param {unknown} exports @param {string} subpath @returns {string} */
+const exportEntry = (exports, subpath) => {
+  if (typeof exports === "string") return subpath === "." ? exports : "";
+  if (!isRecord(exports)) return "";
+  const keyed = Object.keys(exports).some((key) => key.startsWith("."));
+  return exportTarget(keyed ? exports[subpath] : exports);
+};
+
+/**
+ * The source file a workspace package export names: `./dist/x.js` is
+ * `<directory>/src/x.ts` or `.tsx`; "" when the export names no source file.
+ * @param {Workspace} workspace @param {string} subpath @param {ReadonlySet<string>} files
+ */
+const packageSource = ({ directory, exports }, subpath, files) => {
+  const target = exportEntry(exports, subpath);
+  const [extension, candidates] =
+    [...sourceExtensions].find(([suffix]) => target.endsWith(suffix)) ?? [];
+  if (!target.startsWith("./dist/") || extension === undefined) return "";
+  const stem = `${directory}/src/${target.slice("./dist/".length, -extension.length)}`;
+  return (
+    (candidates ?? []).map((suffix) => stem + suffix).find(files.has, files) ??
+    ""
+  );
+};
+
+/** @typedef {Readonly<{ files: ReadonlySet<string>; host: ts.ModuleResolutionHost; isExternal: Environment["isExternal"]; sources: ReadonlySet<string>; workspaces: ReadonlyMap<string, Workspace> }>} Scope */
+
+/** @param {ReadonlySet<string>} files @returns {ts.ModuleResolutionHost} */
+const makeHost = (files) => {
+  const directories = new Set(
+    [...files].flatMap((file) =>
+      file
+        .split("/")
+        .slice(0, -1)
+        .map(
+          (_, at, parts) => `${virtualRoot}${parts.slice(0, at + 1).join("/")}`,
+        ),
+    ),
+  );
+  return {
+    directoryExists: (path) =>
+      path === virtualRoot.slice(0, -1) || directories.has(path),
+    fileExists: (path) =>
+      path.startsWith(virtualRoot) && files.has(path.slice(virtualRoot.length)),
+    readFile: () => "",
+  };
+};
+
+/** @param {Scope} scope @param {string} path @param {Readonly<{ options?: ts.CompilerOptions; specifier: string }>} request */
+const resolveRelative = ({ host }, path, { options, specifier }) => {
+  const found = ts.resolveModuleName(
+    specifier,
+    `${virtualRoot}${path}`,
+    options ?? compilerOptions,
+    host,
+  ).resolvedModule?.resolvedFileName;
+  return found?.startsWith(virtualRoot) === true
+    ? found.slice(virtualRoot.length)
+    : "";
+};
+
+/** Whether a specifier names code, not an asset such as `.css` or `.json`. @param {string} specifier */
+const namesCode = (specifier) =>
+  /(?:^|\/)[^./]+$|\.(?:[cm]?[jt]sx?)$/u.test(specifier);
+
+/** @param {string} pattern @param {string} specifier */
+const matchesAlias = (pattern, specifier) => {
+  const [head = "", tail] = pattern.split("*");
+  return tail === undefined
+    ? specifier === pattern
+    : specifier.startsWith(head) &&
+        specifier.length >= head.length + tail.length &&
+        specifier.endsWith(tail);
+};
+
+/** The package a bare specifier names. @param {string} specifier */
+const packageParts = (specifier) =>
+  /^(@[^/]+\/[^/]+|[^/@.][^/]*)(\/.*)?$/u.exec(specifier);
+
+/**
+ * The source a bare specifier resolves to: through a workspace package's
+ * `exports`, or through the importer's tsconfig `paths`. "" when it names
+ * none, and undefined when an installed external or builtin module owns it.
+ * @param {Scope} scope @param {string} path @param {string} specifier
+ */
+const resolveBare = (scope, path, specifier) => {
+  const parts = packageParts(specifier);
+  const owner = [...scope.workspaces.values()].find((candidate) =>
+    path.startsWith(`${candidate.directory}/`),
+  );
+  const paths = owner?.paths ?? {};
+  if (
+    owner !== undefined &&
+    Object.keys(paths).some((pattern) => matchesAlias(pattern, specifier))
+  )
+    return resolveRelative(scope, path, {
+      options: {
+        ...compilerOptions,
+        baseUrl: `${virtualRoot}${owner.pathsBase ?? owner.directory}`,
+        paths,
+      },
+      specifier,
+    });
+  const workspace = scope.workspaces.get(parts?.[1] ?? "");
+  if (workspace !== undefined)
+    return packageSource(workspace, `.${parts?.[2] ?? ""}`, scope.files);
+  const name = parts?.[1] ?? specifier;
+  return specifier.startsWith("node:") ||
+    builtinModules.includes(name) ||
+    scope.isExternal(path, name)
+    ? undefined
+    : "";
+};
+
+/**
+ * The file edge a load adds, or a diagnostic when an internal import does not
+ * resolve. An external module or an asset adds neither.
+ * @param {Scope} scope @param {string} path
+ * @param {Readonly<{ kind: Kind; specifier: string }>} load
+ * @returns {Readonly<{ diagnostic?: string; edge?: FileEdge }>}
+ */
+const resolveLoad = (scope, path, { kind, specifier }) => {
+  const relative = specifier.startsWith(".");
+  const to = relative
+    ? resolveRelative(scope, path, { specifier })
+    : resolveBare(scope, path, specifier);
+  if (to === undefined) return {};
+  if (to === "")
+    return relative && !namesCode(specifier)
+      ? {}
+      : {
+          diagnostic: `${path}: the import "${specifier}" does not resolve to a source file, a workspace package or an installed module.`,
+        };
+  return scope.sources.has(to) ? { edge: { kind, to } } : {};
+};
+
+/** @param {ReadonlyMap<string, ReadonlyArray<FileEdge>>} edges @param {Level} level */
+const project = (edges, level) =>
+  new Map(
+    [...edges].map(([path, out]) => [
+      path,
+      out
+        .filter(({ kind }) => levelKinds[level].includes(kind))
+        .map(({ to }) => to),
+    ]),
+  );
+
+/** @param {ReadonlyMap<string, ReadonlyArray<FileEdge>>} edges @param {Level} level @param {ReadonlyArray<string>} members @returns {Component} */
+const componentOf = (edges, level, members) =>
+  Object.fromEntries(
+    members.map((member) => [
+      member,
+      [
+        ...new Set(
+          (edges.get(member) ?? [])
+            .filter(
+              ({ kind, to }) =>
+                levelKinds[level].includes(kind) && members.includes(to),
+            )
+            .map(({ kind, to }) => `${kind} ${to}`),
+        ),
+      ].sort(compare),
+    ]),
+  );
+
+/** @param {ReadonlyMap<string, ReadonlyArray<FileEdge>>} edges @returns {Graph["cycles"]} */
+const cyclesOf = (edges) => {
+  const at = (/** @type {Level} */ level) =>
+    cyclicComponents(project(edges, level)).map((members) =>
+      componentOf(edges, level, members),
+    );
+  return {
+    static: at("static"),
+    withLazy: at("withLazy"),
+    withTypes: at("withTypes"),
+  };
+};
+
+/**
+ * The cycles of a set of source files, and the imports that did not resolve.
+ * @param {ReadonlyArray<string>} paths every file under a workspace `src/`
+ * @param {(path: string) => string} read a file's text
+ * @param {Environment} environment workspaces by package name, and the installed-module check
+ * @returns {Scan}
+ */
+export const buildGraph = (paths, read, environment) => {
+  const files = new Set(paths);
+  const sources = new Set(paths.filter(isGraphSource));
+  const scope = { ...environment, files, host: makeHost(files), sources };
+  const resolved = [...sources].sort(compare).map((path) => ({
+    loads: readSpecifiers(path, read(path)).map((load) =>
+      resolveLoad(scope, path, load),
+    ),
+    path,
+  }));
+  const edges = new Map(
+    resolved.map(({ loads, path }) => [
+      path,
+      loads.flatMap(({ edge }) => (edge === undefined ? [] : [edge])),
+    ]),
+  );
+  return {
+    diagnostics: resolved.flatMap(({ loads }) =>
+      loads.flatMap(({ diagnostic }) =>
+        diagnostic === undefined ? [] : [diagnostic],
+      ),
+    ),
+    graph: { cycles: cyclesOf(edges) },
+  };
+};
+
+/** @param {Component} component @returns {Array<string>} */
+const edgeKeys = (component) =>
+  Object.entries(component).flatMap(([from, out]) =>
+    out.map((edge) => `${from} ${edge}`),
+  );
+
+/** @param {Component} wide @param {Component} narrow Whether `wide` holds every member and edge of `narrow`. */
+const covers = (wide, narrow) => {
+  const known = new Set(edgeKeys(wide));
+  return (
+    Object.keys(narrow).every((member) => member in wide) &&
+    edgeKeys(narrow).every((edge) => known.has(edge))
+  );
+};
+
+/** @param {Component} left @param {Component} right */
+const sameComponent = (left, right) =>
+  covers(left, right) && covers(right, left);
+
+const hint = `Remove the dependency that closes the cycle; after a shrink run "node scripts/quality/dependency-graph.mjs --prune" and commit ${baselinePath}.`;
+
+/**
+ * Cycles that are new or larger, or that changed or no longer exist, against the
+ * baseline.
+ * @param {Level} level @param {Graph} current @param {Graph} baseline
+ */
+const compareLevel = (level, current, baseline) => [
+  ...current.cycles[level]
+    .filter((now) => !baseline.cycles[level].some((was) => covers(was, now)))
+    .map(
+      (now) =>
+        `New ${level} import cycle, or new edges inside one, of ${String(Object.keys(now).length)} file(s) starting at ${String(Object.keys(now)[0])}. ${hint}`,
+    ),
+  ...baseline.cycles[level]
+    .filter(
+      (was) => !current.cycles[level].some((now) => sameComponent(now, was)),
+    )
+    .map(
+      (was) =>
+        `${baselinePath}: the ${level} cycle of ${String(Object.keys(was).length)} file(s) starting at ${String(Object.keys(was)[0])} changed or is gone; run --prune.`,
+    ),
+];
+
+/**
+ * Findings for the current graph against the baseline.
+ * @param {Graph} current @param {Graph} baseline @returns {Array<string>}
+ */
+export const compareGraphs = (current, baseline) =>
+  levels.flatMap((level) => compareLevel(level, current, baseline));
+
+/**
+ * The tsconfig `paths` of a workspace, with the repository-relative directory
+ * they resolve from. TypeScript follows the whole `extends` chain.
+ * @param {string} root @param {string} directory
+ * @returns {Readonly<{ paths: Readonly<Record<string, Array<string>>>; pathsBase: string }>}
+ */
+export const readPaths = (root, directory) => {
+  const file = resolve(root, directory, "tsconfig.json");
+  const raw = existsSync(file) ? ts.readConfigFile(file, ts.sys.readFile) : {};
+  const { options } = ts.parseJsonConfigFileContent(
+    { ...raw.config, files: [], include: undefined },
+    ts.sys,
+    resolve(root, directory),
+    undefined,
+    file,
+  );
+  /** @type {unknown} */
+  const baseUrl = Reflect.get(options, "baseUrl");
+  const base = typeof baseUrl === "string" ? baseUrl : options.pathsBasePath;
+  return {
+    paths: options.paths ?? {},
+    pathsBase: relative(
+      root,
+      typeof base === "string" ? base : resolve(root, directory),
+    ),
+  };
+};
+
+/** Whether an installed module of that name serves the importer's workspace. @param {string} root @returns {Environment["isExternal"]} */
+const installedIn = (root) => (importer, name) =>
+  [importer.split("/").slice(0, 2).join("/"), "."].some((directory) =>
+    existsSync(resolve(root, directory, "node_modules", name)),
+  );
+
+/** @param {string} root @returns {ReadonlyMap<string, Workspace>} */
+const readWorkspaces = (root) => {
+  const directories = [
+    ...new Set(
+      listSourcePaths(root).map((path) =>
+        path.split("/").slice(0, 2).join("/"),
+      ),
+    ),
+  ].filter((directory) => existsSync(resolve(root, directory, "package.json")));
+  return new Map(
+    directories.flatMap((directory) => {
+      /** @type {{ exports?: unknown; name?: unknown }} */
+      const manifest = JSON.parse(
+        readFileSync(resolve(root, directory, "package.json"), "utf8"),
+      );
+      return typeof manifest.name === "string"
+        ? [
+            /** @type {[string, Workspace]} */ ([
+              manifest.name,
+              {
+                directory,
+                exports: manifest.exports,
+                ...readPaths(root, directory),
+              },
+            ]),
+          ]
+        : [];
+    }),
+  );
+};
+
+/** @param {string} root @returns {Scan} */
+export const scanGraph = (root) =>
+  buildGraph(
+    listSourcePaths(root),
+    (path) => readFileSync(resolve(root, path), "utf8"),
+    { isExternal: installedIn(root), workspaces: readWorkspaces(root) },
+  );
+
+/** @param {string} root @returns {Graph} */
+export const readGraphBaseline = (root) => {
+  /** @type {Graph} */
+  const baseline = JSON.parse(
+    readFileSync(resolve(root, baselinePath), "utf8"),
+  );
+  return baseline;
+};
+
+/** @param {Graph} graph */
+const describe = (graph) =>
+  levels
+    .map(
+      (level) =>
+        `${level} ${String(graph.cycles[level].length)} cycle(s) over ${String(graph.cycles[level].reduce((total, c) => total + Object.keys(c).length, 0))} file(s)`,
+    )
+    .join(", ");
+
+/**
+ * The graph ledger, in the shape the other ledgers report.
+ * @param {Readonly<{ root: string }>} options
+ */
+export const checkDependencyGraph = ({ root }) => {
+  const baseline = readGraphBaseline(root);
+  const { diagnostics, graph } = scanGraph(root);
+  return {
+    findings: [...diagnostics, ...compareGraphs(graph, baseline)],
+    summary: [`Dependency graph baseline: ${describe(baseline)}.`],
+  };
+};
+
+/** Rewrites the baseline from the tree when nothing is new. @param {string} root */
+export const pruneDependencyGraph = (root) => {
+  const { diagnostics, graph } = scanGraph(root);
+  const added = [
+    ...diagnostics,
+    ...compareGraphs(graph, readGraphBaseline(root)).filter((finding) =>
+      finding.startsWith("New "),
+    ),
+  ];
+  if (added.length > 0)
+    throw new Error(`Refusing to prune:\n${added.join("\n")}`);
+  writeFileSync(
+    resolve(root, baselinePath),
+    `${JSON.stringify({ schemaVersion: 2, ...graph }, undefined, 2)}\n`,
+  );
+};
+
+const run = () => {
+  const [flag, ...rest] = process.argv.slice(2);
+  if (rest.length > 0 || (flag !== undefined && flag !== "--prune"))
+    throw new Error("Usage: dependency-graph.mjs [--prune]");
+  if (flag === "--prune") {
+    pruneDependencyGraph(repositoryRoot);
+    return;
+  }
+  const { findings, summary } = checkDependencyGraph({ root: repositoryRoot });
+  summary.forEach((line) => {
+    console.info(line);
+  });
+  findings.forEach((line) => {
+    console.error(line);
+  });
+  if (findings.length > 0) process.exitCode = 1;
+};
+
+if (isDirectRun(import.meta.url)) {
+  try {
+    run();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

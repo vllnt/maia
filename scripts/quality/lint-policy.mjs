@@ -25,6 +25,7 @@ import { checkTestQuality } from "../eslint/test-quality/index.mjs";
 import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
+import { checkDependencyGraph } from "./dependency-graph.mjs";
 import { inspectTestGit } from "./test-git-policy.mjs";
 
 const configPattern = /(?:^|\/)eslint\.config\.(?:[cm]?[jt]s)$/u;
@@ -1140,7 +1141,7 @@ export const readLintPolicyBaseline = (root) => {
 
 /**
  * The rule ledgers, which never grow, checked against the whole tree: source
- * organization, Effect boundaries and test quality.
+ * organization, Effect boundaries, test quality and the dependency graph.
  * @param {string} root
  */
 export const checkRuleLedgers = (root) => {
@@ -1149,6 +1150,7 @@ export const checkRuleLedgers = (root) => {
     checkSourceOrganizationBaseline({ paths, root }),
     checkEffectBoundaries({ paths, root }),
     checkTestQuality({ paths, root }),
+    checkDependencyGraph({ root }),
   ];
 };
 

@@ -1,0 +1,335 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+import { repositoryRoot } from "../dev/environment.mjs";
+
+import {
+  buildGraph,
+  checkDependencyGraph,
+  compareGraphs,
+  readPaths,
+  readSpecifiers,
+} from "./dependency-graph.mjs";
+
+/** @param {string} json @returns {unknown} */
+const exportsOf = (json) => JSON.parse(json);
+const workspaces = new Map([
+  [
+    "@fixture/a",
+    {
+      directory: "packages/a",
+      exports: exportsOf(
+        '{".":{"import":"./dist/index.js"},"./feature":{"import":"./dist/feature.js"}}',
+      ),
+    },
+  ],
+  [
+    "@fixture/b",
+    {
+      directory: "packages/b",
+      exports: exportsOf('{".":{"import":"./dist/index.js"}}'),
+    },
+  ],
+  [
+    "@fixture/m",
+    {
+      directory: "packages/m",
+      exports: exportsOf(
+        '{"./cjs":"./dist/x.cjs","./mjs":"./dist/x.mjs","./jsx":"./dist/x.jsx","./dts":"./dist/x.d.ts","./idx":"./dist/index.cjs"}',
+      ),
+    },
+  ],
+  [
+    "@fixture/node",
+    {
+      directory: "services/node",
+      exports: exportsOf("{}"),
+      paths: JSON.parse(
+        '{"@app/*":["./src/*"],"fs":["./src/alpha/b.ts"],"effect":["./src/alpha/b.ts"]}',
+      ),
+    },
+  ],
+]);
+const a = "services/node/src/alpha/a.ts";
+const b = "services/node/src/alpha/b.ts";
+const c = "services/node/src/alpha/c.ts";
+
+/** @param {ReadonlyArray<ReadonlyArray<string>>} entries */
+const scan = (entries) => {
+  const files = new Map(entries.map(([path = "", text = ""]) => [path, text]));
+  return buildGraph([...files.keys()], (path) => files.get(path) ?? "", {
+    isExternal: (_importer, name) => name === "effect",
+    workspaces,
+  });
+};
+
+/** @param {ReadonlyArray<ReadonlyArray<string>>} entries */
+const graphOf = (entries) => scan(entries).graph;
+
+const loop = (/** @type {string} */ self, /** @type {string} */ other) =>
+  `import { x } from "./${other}.js"; export const ${self} = x;`;
+const cycle = [
+  [a, loop("a", "b")],
+  [b, loop("b", "a")],
+];
+const acyclic = [
+  [a, "export const x = 1;"],
+  [b, loop("b", "a")],
+];
+const pa = "packages/a/src";
+
+void test("classifies static, type-only and lazy specifiers", () => {
+  const kinds = readSpecifiers(
+    a,
+    [
+      'import { x } from "./s";',
+      'import type { T } from "./t";',
+      'import { type U } from "./u";',
+      'import { type V, w } from "./v";',
+      'export * from "./e";',
+      'export type { T } from "./et";',
+      'const m = import("./l");',
+      'type Q = import("./q").Q;',
+    ].join("\n"),
+  ).map(({ kind, specifier }) => `${specifier}:${kind}`);
+  assert.deepEqual(kinds, [
+    "./s:static",
+    "./t:type",
+    "./u:type",
+    "./v:static",
+    "./e:static",
+    "./et:type",
+    "./l:lazy",
+    "./q:type",
+  ]);
+});
+
+void test("reports a cycle at the level of its weakest edge", () => {
+  const lazy = graphOf([
+    [a, 'export const a = () => import("./b.js");'],
+    [b, loop("b", "a")],
+  ]);
+  assert.equal(lazy.cycles.static.length, 0);
+  assert.equal(lazy.cycles.withLazy.length, 1);
+  const typed = graphOf([
+    [a, 'import type { b } from "./b.js"; export type A = typeof b;'],
+    [b, loop("b", "a")],
+  ]);
+  assert.equal(typed.cycles.withLazy.length, 0);
+  assert.equal(typed.cycles.withTypes.length, 1);
+});
+
+void test("a cycle through a self-package import is found", () => {
+  const { diagnostics, graph } = scan([
+    [`${pa}/index.ts`, 'export * from "./feature.js";'],
+    [`${pa}/feature.ts`, 'import { x } from "@fixture/a"; export const y = x;'],
+  ]);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(Object.keys(graph.cycles.static[0] ?? {}), [
+    `${pa}/feature.ts`,
+    `${pa}/index.ts`,
+  ]);
+});
+
+void test("a cycle across packages resolves through package exports", () => {
+  const { diagnostics, graph } = scan([
+    [`${pa}/index.ts`, 'export * from "./feature.js";'],
+    [`${pa}/feature.ts`, 'import { y } from "@fixture/b"; export const x = y;'],
+    [
+      "packages/b/src/index.ts",
+      'import { x } from "@fixture/a/feature"; export const y = x;',
+    ],
+  ]);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(Object.keys(graph.cycles.static[0] ?? {}).length, 2);
+});
+
+void test("a barrel chain closes a cycle", () => {
+  const { graph } = scan([
+    [`${pa}/index.ts`, 'export * from "./deep/index.js";'],
+    [`${pa}/deep/index.ts`, 'export * from "./leaf.js";'],
+    [
+      `${pa}/deep/leaf.ts`,
+      'import { z } from "../index.js"; export const w = z;',
+    ],
+  ]);
+  assert.equal(Object.keys(graph.cycles.static[0] ?? {}).length, 3);
+});
+
+void test("an internal import that does not resolve fails the check", () => {
+  const { diagnostics } = scan([
+    [
+      `${pa}/other.ts`,
+      [
+        'import "./missing.js";',
+        'import "@fixture/a/nope";',
+        'import "./styles.css";',
+        'import "effect";',
+      ].join("\n"),
+    ],
+    [`${pa}/index.ts`, "export const x = 1;"],
+  ]);
+  assert.equal(diagnostics.length, 2);
+  assert.match(diagnostics.join("\n"), /"\.\/missing\.js" does not resolve/u);
+  assert.match(diagnostics.join("\n"), /"@fixture\/a\/nope" does not resolve/u);
+});
+
+void test("a tsconfig path alias cycle is found", () => {
+  const { diagnostics, graph } = scan([
+    [a, 'import { x } from "@app/alpha/b"; export const a = x;'],
+    [b, 'import { a } from "@app/alpha/a"; export const x = a;'],
+  ]);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(graph.cycles.static.length, 1);
+});
+
+void test("an unresolved alias and an unknown package are diagnostics", () => {
+  const { diagnostics } = scan([
+    [a, 'import "@app/missing"; import "left-pad"; import "node:fs";'],
+  ]);
+  assert.equal(diagnostics.length, 2);
+  assert.match(diagnostics.join("\n"), /"@app\/missing"/u);
+  assert.match(diagnostics.join("\n"), /"left-pad"/u);
+});
+
+void test("an alias that shadows a builtin or an installed package forms a cycle", () => {
+  const files = [
+    [a, 'import { x } from "fs"; import "effect"; export const a = x;'],
+    [b, 'import { a } from "./a.js"; export const x = a;'],
+  ];
+  assert.equal(scan(files).graph.cycles.static.length, 1);
+});
+
+void test("tsconfig paths are read through extends", () => {
+  const root = mkdtempSync(join(tmpdir(), "graph-paths-"));
+  mkdirSync(join(root, "pkg"));
+  writeFileSync(
+    join(root, "base.json"),
+    '{"compilerOptions":{"paths":{"fs":["./src/b.ts"]}}}',
+  );
+  writeFileSync(
+    join(root, "pkg", "tsconfig.json"),
+    '{"extends":"../base.json"}',
+  );
+  const { paths, pathsBase } = readPaths(root, "pkg");
+  assert.deepEqual(paths, { fs: ["./src/b.ts"] });
+  assert.equal(pathsBase, "");
+});
+
+void test("an alias to an acyclic file passes", () => {
+  const { diagnostics, graph } = scan([
+    [a, 'import { x } from "@app/alpha/b"; export const a = x;'],
+    [b, "export const x = 1;"],
+  ]);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(graph.cycles.withTypes.length, 0);
+});
+
+void test("package export targets map to their own source family", () => {
+  const files = ["x.cts", "x.mts", "x.tsx"].map((name) => [
+    `packages/m/src/${name}`,
+    "export const v = 1;",
+  ]);
+  const importer = ["packages/m/src/use.ts", ""];
+  const { diagnostics } = scan([
+    ...files,
+    [
+      importer[0] ?? "",
+      [
+        'import "@fixture/m/cjs";',
+        'import "@fixture/m/mjs";',
+        'import "@fixture/m/jsx";',
+        'import "@fixture/m/dts";',
+      ].join("\n"),
+    ],
+  ]);
+  assert.deepEqual(diagnostics, []);
+});
+
+void test("a cts export never falls back to a sibling ts file", () => {
+  const { diagnostics, graph } = scan([
+    ["packages/m/src/index.ts", 'import "@fixture/m/idx";'],
+    ["packages/m/src/index.cts", 'import "./index.js";'],
+  ]);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(Object.keys(graph.cycles.static[0] ?? {}).length, 2);
+});
+
+void test("a new cycle fails and an unchanged one passes", () => {
+  const findings = compareGraphs(graphOf(cycle), graphOf(acyclic));
+  assert.match(findings.join("\n"), /New static import cycle/u);
+  assert.deepEqual(compareGraphs(graphOf(cycle), graphOf(cycle)), []);
+});
+
+void test("acyclic edges are free", () => {
+  const more = [...acyclic, [c, loop("c", "a")]];
+  assert.deepEqual(compareGraphs(graphOf(more), graphOf(acyclic)), []);
+});
+
+void test("an equal-sized swap of a cycle member fails", () => {
+  const swapped = [
+    [a, loop("a", "c")],
+    [c, loop("c", "a")],
+  ];
+  assert.match(
+    compareGraphs(graphOf(swapped), graphOf(cycle)).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("reversing every edge of a cycle fails", () => {
+  const forward = [
+    [a, loop("a", "b")],
+    [b, loop("b", "c")],
+    [c, loop("c", "a")],
+  ];
+  const reversed = [
+    [a, loop("a", "c")],
+    [b, loop("b", "a")],
+    [c, loop("c", "b")],
+  ];
+  assert.match(
+    compareGraphs(graphOf(reversed), graphOf(forward)).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a new type edge inside a recorded cycle fails", () => {
+  const typed = [
+    [a, `${loop("a", "b")}\nimport type { Y } from "./b.js";`],
+    [b, loop("b", "a")],
+  ];
+  const findings = compareGraphs(graphOf(typed), graphOf(cycle));
+  assert.match(findings.join("\n"), /New withTypes import cycle/u);
+});
+
+void test("a removed cycle edge forces the baseline to shrink", () => {
+  const findings = compareGraphs(graphOf(acyclic), graphOf(cycle));
+  assert.equal(findings.length, 3);
+  assert.ok(findings.every((finding) => finding.endsWith("run --prune.")));
+});
+
+void test("a cycle that loses a member shrinks but cannot grow", () => {
+  const three = [
+    [a, loop("a", "b")],
+    [
+      b,
+      'import { x } from "./c.js"; import { y } from "./a.js"; export const b = [x, y];',
+    ],
+    [c, loop("c", "b")],
+  ];
+  const findings = compareGraphs(graphOf(cycle), graphOf(three));
+  assert.ok(findings.length > 0);
+  assert.ok(findings.every((finding) => finding.endsWith("run --prune.")));
+  assert.match(
+    compareGraphs(graphOf(three), graphOf(cycle)).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("the current tree matches the committed baseline", () => {
+  assert.deepEqual(checkDependencyGraph({ root: repositoryRoot }).findings, []);
+});

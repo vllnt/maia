@@ -300,6 +300,34 @@ and commit the smaller file. Since SO6g the `sourceOrganization` section is
 empty: every source-organization violation fails at once. The same ledger
 engine keeps the [Effect-boundary baseline](./effect.md#baseline).
 
+### Dependency graph baseline
+
+`scripts/quality/dependency-graph.mjs` (part of `pnpm lint:policy`, so of
+`pnpm check:changed` and CI) resolves every import under each workspace `src/`
+to a source file and records, in `scripts/quality/dependency-graph-baseline.json`:
+exact edges inside recorded cycles and membership by kind; new acyclic edges
+are free; F2 owns package edges.
+
+- **Resolution.** Relative specifiers go through the TypeScript resolver;
+  workspace packages (including a package importing itself) go through their
+  `package.json` `exports`. An internal import that does not resolve is a
+  diagnostic that fails the check. Assets and external modules are ignored.
+- **Kinds.** `static` (a value import or re-export), `lazy` (`import()`) and
+  `type` (type-only, erased at build).
+- **Cycles.** Strongly connected components at three levels: `static`,
+  `withLazy` (static and lazy edges) and `withTypes` (all edges). Each
+  component lists its member files and the file edges inside it, by kind.
+
+The check fails on a cycle that no recorded one covers, on a new edge inside a
+recorded cycle, and on a recorded cycle that changed or is gone. A swap of equal
+size or a reversed edge therefore fails. There is no accept mode: a new cycle is
+removed, never recorded. After you shrink a cycle, run
+`node scripts/quality/dependency-graph.mjs --prune` and commit the smaller
+file; `--prune` refuses while anything is new or unresolved. To read an entry,
+look at its level first: a `static` cycle can fail at load time, a `withLazy`
+one when the lazy path runs, a `withTypes` one only couples types. A full scan
+takes about 2.5 s.
+
 Limits: the rules check names, paths, siblings and import specifiers. They do
 not prove that a scope is meaningful, a test covers its sibling, an
 authorization boundary is right, or a barrel adds no cycle. Those stay design

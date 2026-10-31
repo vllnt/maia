@@ -426,14 +426,14 @@ Events that match terminal output wait for TM2b.
 
 ### Foundations — F0–F10
 
-**F0 done in review; F1–F10 Planned** ([D-189](./docs/decisions.md#d-189)).
+**F0 done; F1 Source candidate; F2–F10 Planned** ([D-189](./docs/decisions.md#d-189)).
 Make the codebase easy for people and agents to extend, in small steps, with no
 big-bang rewrite: every PR keeps `main` green. The current and target
 architecture and the sequence are in
 [ARCHITECTURE.md](./ARCHITECTURE.md#foundations-sequence).
 
 - **F0:** The architecture audit, the current and target architecture, D-189
-- **F1:** Dependency graph ratchet (type, static-value and lazy edges)
+- **F1:** Dependency graph ratchet (cycle membership and edges by kind): `scripts/quality/dependency-graph.mjs`, [baseline](./docs/source-organization.md#dependency-graph-baseline)
 - **F2:** Package and adapter ownership checks
 - **F3:** SDK `node-changes` cycle
 - **F4:** Node connection/harness cycle
