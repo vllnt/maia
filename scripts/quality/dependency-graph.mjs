@@ -23,6 +23,7 @@ import { listSourcePaths } from "../eslint/source-organization/index.mjs";
  * dependency rules belong to the package ownership check.
  * @typedef {"static" | "withLazy" | "withTypes"} Level
  * @typedef {"lazy" | "static" | "type"} Kind
+ * @typedef {Readonly<{ kind: Kind; line?: number; specifier: string }>} Load A module specifier; an empty one with a line marks a dynamic import with a non-literal target.
  * @typedef {Readonly<{ kind: Kind; to: string }>} FileEdge
  * @typedef {Readonly<Record<string, ReadonlyArray<string>>>} Component A member file -> its sorted `<kind> <target>` edges inside the cycle.
  * @typedef {Readonly<{ cycles: Readonly<Record<Level, ReadonlyArray<Component>>> }>} Graph
@@ -59,6 +60,21 @@ const sourceExtensions = new Map([
   [".mjs", [".mts"]],
 ]);
 
+/** Dynamic imports with a computed target that a reviewer accepted: path, line, reason. */
+/** @type {ReadonlyArray<readonly [string, number, string]>} */
+export const computedImportAllowances = [];
+
+/** The diagnostic for a computed dynamic import, none when allowed. @param {string} path @param {number | undefined} line @returns {Array<string>} */
+export const computedImportProblems = (path, line) =>
+  computedImportAllowances.some(
+    ([allowedPath, allowedLine]) =>
+      allowedPath === path && allowedLine === line,
+  )
+    ? []
+    : [
+        `${path}:${String(line)}: a dynamic import has a computed target the graph cannot follow; import a literal or list the line in computedImportAllowances with a reason.`,
+      ];
+
 const sourcePattern =
   /^(?:apps|packages|services)\/[^/]+\/src\/.+\.[cm]?[jt]sx?$/u;
 const excludedPattern = /\.(?:spec|test)\.|\/testing\/|\.d\.ts$/u;
@@ -93,10 +109,22 @@ const exportKind = (node) =>
     ? "type"
     : "static";
 
+/** @param {ts.CallExpression} node @returns {Load} */
+const dynamicLoad = (node) => {
+  const [argument] = node.arguments;
+  if (argument !== undefined && ts.isStringLiteralLike(argument))
+    return { kind: "lazy", specifier: argument.text };
+  const { line } = ts.getLineAndCharacterOfPosition(
+    node.getSourceFile(),
+    node.getStart(),
+  );
+  return { kind: "lazy", line: line + 1, specifier: "" };
+};
+
 /**
  * The module specifier a node loads, with its kind.
  * @param {ts.Node} node
- * @returns {Array<Readonly<{ kind: Kind; specifier: string }>>}
+ * @returns {Array<Load>}
  */
 const loadOf = (node) => {
   if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier))
@@ -107,14 +135,11 @@ const loadOf = (node) => {
     ts.isStringLiteral(node.moduleSpecifier)
   )
     return [{ kind: exportKind(node), specifier: node.moduleSpecifier.text }];
-  const [argument] = ts.isCallExpression(node) ? node.arguments : [];
   if (
     ts.isCallExpression(node) &&
-    node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-    argument !== undefined &&
-    ts.isStringLiteralLike(argument)
+    node.expression.kind === ts.SyntaxKind.ImportKeyword
   )
-    return [{ kind: "lazy", specifier: argument.text }];
+    return [dynamicLoad(node)];
   if (
     ts.isImportTypeNode(node) &&
     ts.isLiteralTypeNode(node.argument) &&
@@ -127,10 +152,10 @@ const loadOf = (node) => {
 /**
  * Every module specifier of a source file with its edge kind.
  * @param {string} path @param {string} text
- * @returns {Array<Readonly<{ kind: Kind; specifier: string }>>}
+ * @returns {Array<Load>}
  */
 export const readSpecifiers = (path, text) => {
-  /** @type {Array<Readonly<{ kind: Kind; specifier: string }>>} */
+  /** @type {Array<Load>} */
   const found = [];
   /** @param {ts.Node} node */
   const walk = (node) => {
@@ -142,7 +167,7 @@ export const readSpecifiers = (path, text) => {
       path,
       text,
       ts.ScriptTarget.Latest,
-      false,
+      true,
       path.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
     ),
   );
@@ -210,12 +235,28 @@ const exportTarget = (value) => {
   return key === undefined ? "" : exportTarget(value[key]);
 };
 
-/** @param {unknown} exports @param {string} subpath @returns {string} */
-const exportEntry = (exports, subpath) => {
+/**
+ * The target a package `exports` field gives a subpath, with Node's rules:
+ * conditions alone name ".", a key that starts with "." is a subpath map, and
+ * the longest `*` pattern that matches serves a subpath with no exact key.
+ * "" when nothing serves it or the target is null.
+ * @param {unknown} exports @param {string} subpath @returns {string}
+ */
+export const exportEntry = (exports, subpath) => {
   if (typeof exports === "string") return subpath === "." ? exports : "";
   if (!isRecord(exports)) return "";
-  const keyed = Object.keys(exports).some((key) => key.startsWith("."));
-  return exportTarget(keyed ? exports[subpath] : exports);
+  const keys = Object.keys(exports);
+  if (!keys.some((key) => key.startsWith("."))) {
+    return subpath === "." ? exportTarget(exports) : "";
+  }
+  if (Object.hasOwn(exports, subpath)) return exportTarget(exports[subpath]);
+  const [pattern] = keys
+    .filter((key) => key.includes("*") && matchesAlias(key, subpath))
+    .sort((left, right) => right.indexOf("*") - left.indexOf("*"));
+  if (pattern === undefined) return "";
+  const [head = "", tail = ""] = pattern.split("*");
+  const captured = subpath.slice(head.length, subpath.length - tail.length);
+  return exportTarget(exports[pattern]).replaceAll("*", captured);
 };
 
 /**
@@ -276,7 +317,7 @@ const namesCode = (specifier) =>
   /(?:^|\/)[^./]+$|\.(?:[cm]?[jt]sx?)$/u.test(specifier);
 
 /** @param {string} pattern @param {string} specifier */
-const matchesAlias = (pattern, specifier) => {
+export const matchesAlias = (pattern, specifier) => {
   const [head = "", tail] = pattern.split("*");
   return tail === undefined
     ? specifier === pattern
@@ -286,7 +327,7 @@ const matchesAlias = (pattern, specifier) => {
 };
 
 /** The package a bare specifier names. @param {string} specifier */
-const packageParts = (specifier) =>
+export const packageParts = (specifier) =>
   /^(@[^/]+\/[^/]+|[^/@.][^/]*)(\/.*)?$/u.exec(specifier);
 
 /**
@@ -328,10 +369,14 @@ const resolveBare = (scope, path, specifier) => {
  * The file edge a load adds, or a diagnostic when an internal import does not
  * resolve. An external module or an asset adds neither.
  * @param {Scope} scope @param {string} path
- * @param {Readonly<{ kind: Kind; specifier: string }>} load
+ * @param {Load} load
  * @returns {Readonly<{ diagnostic?: string; edge?: FileEdge }>}
  */
-const resolveLoad = (scope, path, { kind, specifier }) => {
+const resolveLoad = (scope, path, { kind, line, specifier }) => {
+  if (specifier === "") {
+    const [diagnostic] = computedImportProblems(path, line);
+    return diagnostic === undefined ? {} : { diagnostic };
+  }
   const relative = specifier.startsWith(".");
   const to = relative
     ? resolveRelative(scope, path, { specifier })

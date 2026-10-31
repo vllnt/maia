@@ -26,6 +26,7 @@ import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
 import { checkDependencyGraph } from "./dependency-graph.mjs";
+import { checkPackageOwnership } from "./package-ownership.mjs";
 import { inspectTestGit } from "./test-git-policy.mjs";
 
 const configPattern = /(?:^|\/)eslint\.config\.(?:[cm]?[jt]s)$/u;
@@ -1151,6 +1152,7 @@ export const checkRuleLedgers = (root) => {
     checkEffectBoundaries({ paths, root }),
     checkTestQuality({ paths, root }),
     checkDependencyGraph({ root }),
+    checkPackageOwnership({ root }),
   ];
 };
 

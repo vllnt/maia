@@ -328,6 +328,37 @@ look at its level first: a `static` cycle can fail at load time, a `withLazy`
 one when the lazy path runs, a `withTypes` one only couples types. A full scan
 takes about 2.5 s.
 
+### Package ownership
+
+`scripts/quality/package-ownership.mjs` (also part of `pnpm lint:policy`) reads
+the same production source and checks, per workspace:
+
+- Every package an import names is in `dependencies`, `optionalDependencies` or
+  `peerDependencies`. Type-only imports count too, because published
+  declarations expose them. A `devDependency` passes only when
+  `bundledDevelopmentDependencies` lists it with a reason, such as a package an
+  executable build bundles; a listed entry that source no longer imports, or
+  that is not a `devDependency`, fails as stale.
+- A workspace import names a subpath the target package `exports`.
+- Workspaces import each other along the delivery order: packages never import
+  apps or services, `protocol` imports no workspace package, and `sdk` imports
+  only `protocol` (`layerRules`).
+
+- A relative import never leaves its workspace; cross-workspace imports use
+  the package name.
+- A tsconfig alias is a package-shaped name that `tsc` emits unchanged, so only
+  a workspace listed in `aliasWorkspaces` (its bundler resolves aliases) may
+  use one. An alias there that maps into another workspace is held to the
+  layer rules.
+- A dynamic `import()` whose target is not a string literal fails in the
+  dependency graph check, unless `computedImportAllowances` lists its file and
+  line with a reason.
+
+Workspaces come from `pnpm-workspace.yaml`, so a package without a `src/` is
+still known. Node builtins, self imports and test files are skipped. Unused
+declared dependencies are not reported, because configuration files load some
+packages.
+
 Limits: the rules check names, paths, siblings and import specifiers. They do
 not prove that a scope is meaningful, a test covers its sibling, an
 authorization boundary is right, or a barrel adds no cycle. Those stay design
