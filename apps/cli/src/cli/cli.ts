@@ -156,7 +156,6 @@ const resolveOptions = (
 ): ParsedArguments => {
   const nodeBacked = isNodeBacked(leaf);
   const remote = nodeBacked && leaf.remote !== false;
-  checkGlobalOptions(parsed, leaf, remote);
   const node =
     parsed.node ??
     (remote ? fromEnvironment("--node", environment.node) : undefined);
@@ -273,6 +272,17 @@ const reportFailures = (
 const isHelpInvocation = (parsed: ParsedArguments): boolean =>
   parsed.help || parsed.tokens[0] === undefined || parsed.tokens[0] === "help";
 
+const helpNode = (parsed: ParsedArguments): TreeNode => {
+  const strict = parsed.tokens[0] === "help";
+  const end = parsed.tokens.indexOf("--");
+  const tokens = end === -1 ? parsed.tokens : parsed.tokens.slice(0, end);
+  const path = strict ? tokens.slice(1) : tokens;
+  const { consumed, node } = findNode(path);
+  if (consumed < path.length && (strict || node.forms.length === 0))
+    throw new CliArgumentError(unknownPathMessage(path));
+  return node;
+};
+
 /**
  * Help for the root or one command: `help <path>` names the whole path;
  * `<path> --help` may keep a leaf's arguments. Help never reaches a Node.
@@ -282,13 +292,7 @@ const runHelp = (
   parsed: ParsedArguments,
 ): Effect.Effect<number, CliArgumentError> =>
   Effect.sync(() => {
-    const strict = parsed.tokens[0] === "help";
-    const end = parsed.tokens.indexOf("--");
-    const tokens = end === -1 ? parsed.tokens : parsed.tokens.slice(0, end);
-    const path = strict ? tokens.slice(1) : tokens;
-    const { consumed, node } = findNode(path);
-    if (consumed < path.length && (strict || node.forms.length === 0))
-      throw new CliArgumentError(unknownPathMessage(path));
+    const node = helpNode(parsed);
     const root = node.path.length === 0;
     writeSuccess(
       root
@@ -310,6 +314,20 @@ const findLeaf = (
   if (node.forms.length === 0)
     throw new CliArgumentError(unknownPathMessage(tokens));
   return { leaf: node, rest: tokens.slice(consumed) };
+};
+
+/**
+ * The node the parsed arguments name by the CLI's own rules, and the tokens
+ * after it: a help node, or a leaf that takes the global options given.
+ * Throws the usage error the CLI reports.
+ */
+export const resolveCommand = (
+  parsed: ParsedArguments,
+): { readonly node: TreeNode; readonly rest: readonly string[] } => {
+  if (isHelpInvocation(parsed)) return { node: helpNode(parsed), rest: [] };
+  const { leaf, rest } = findLeaf(parsed.tokens);
+  checkGlobalOptions(parsed, leaf, isNodeBacked(leaf) && leaf.remote !== false);
+  return { node: leaf, rest };
 };
 
 /** Loads the leaf's feature module and runs its runner. */
@@ -398,7 +416,7 @@ const runParsed = (
 ): Effect.Effect<number, CliArgumentError> => {
   if (isHelpInvocation(parsed)) return runHelp(input, parsed);
   return Effect.gen(function* () {
-    const { leaf, rest } = findLeaf(parsed.tokens);
+    const { node: leaf, rest } = resolveCommand(parsed);
     const resolved = resolveOptions(parsed, leaf, yield* readEnvironment(leaf));
     if (
       parsed.node === undefined &&

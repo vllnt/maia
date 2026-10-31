@@ -6,7 +6,13 @@ import { relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { commandTree } from "../command-tree/index.js";
+import { resolveCommand } from "../cli/index.js";
+import { CliArgumentError, parseArguments } from "../command-line/index.js";
+import {
+  commandTree,
+  createHelpTree,
+  findNode,
+} from "../command-tree/index.js";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const GUIDANCE_ROOT = fileURLToPath(new URL("../../guidance", import.meta.url));
@@ -26,7 +32,7 @@ const CLI_METAFILE_PATH = fileURLToPath(
 const SKILL_COPIES = [
   {
     bundle: "maia-cli",
-    digest: "2e72e2251028b7197dce55585e42e93dc0702823e8abab6e20ce25eecdc9a6db",
+    digest: "b49289f65271670b75826b196e3caf3dd3bb6e0f2e611443a67ea7600edc5813",
   },
   {
     bundle: "maia-orchestration",
@@ -123,6 +129,7 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // the named terminal keys add 1,600 packed bytes; this review approves 1,600.
 // EV0c-2: the events.watch stream id adds about 120 packed bytes; this review
 // approves 200.
+// 507,780 at d9de9f38 (#152 health literal and AI0 resolveCommand): +100.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -156,7 +163,8 @@ const APPROVED_PACKED_BYTES =
   500 +
   500 +
   1600 +
-  200;
+  200 +
+  100;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -256,8 +264,10 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // 378,348 bytes after merging main, and the ceiling rises by 1 KiB from 377,856
 // (369 KiB) to 378,880 (370 KiB). EV0c-1 (`events.read` schemas in the
 // protocol entry) measures 379,544 bytes after merging main, and the ceiling
-// rises by 1 KiB to 379,904 (371 KiB).
-const STANDALONE_CEILING_BYTES = 371 * 1024;
+// rises by 1 KiB to 379,904 (371 KiB). D-192 (AI0's shared `resolveCommand`,
+// #152's health literal): main b40ea1ec measures 379,736 and the branch
+// 379,920, and the ceiling rises by 1 KiB to 380,928 (372 KiB).
+const STANDALONE_CEILING_BYTES = 372 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -378,6 +388,194 @@ const readPackInventory = (): PackInventory => {
   assert.equal(Array.isArray(inventory.files), true);
   return inventory;
 };
+
+// Guidance drift: the CLI's own resolution (`parseArguments`,
+// `resolveCommand`) must take every `maia ...` command a Skill shows. Known
+// gap: the test compares a leaf's own options with its usage text, the declared
+// surface, and a runner's option Set could still disagree with it. The test
+// also does not repeat parseInvocation's rule that rejects a second `--json`. Skills use
+// one simple style; any other form is a finding, so nothing hides:
+// single-backtick spans or fences of three backticks or tildes, no
+// backslashes, no `--flag=value`, and quotes around whole words.
+const USAGE_FLAG = /(?<![\w-])--?[A-Za-z][\w-]*/gu;
+const INLINE_SPAN = /(?<!`)`maia\s+([^`\n]+)`(?!`)/gu;
+const FENCE = /^ {0,3}(```|~~~)(?![`~])[^\n]*\n([\s\S]*?)^ {0,3}\1/gmu;
+const LONG_FENCE = /^ {0,3}(`{4,}|~{4,})[^\n]*\n([\s\S]*?)^ {0,3}\1/gmu;
+const DOUBLE_SPAN = /``+[^`\n]*\bmaia\s/gu;
+const FENCE_OPENER = /^ {0,3}(?:```|~~~)(?![`~])/u;
+const PLACEHOLDER = /<[^<>\n]*>/gu;
+
+/** Splits a command into words, keeping plain quoted text in one word. */
+const splitWords = (line: string): string[] =>
+  [
+    ...line.matchAll(/(?<!\S)"([^"]*)"(?!\S)|(?<!\S)'([^']*)'(?!\S)|(\S+)/gu),
+  ].map((match) => match[1] ?? match[2] ?? match[3] ?? "");
+
+const globalFlags = new Set(
+  createHelpTree("guidance").globalOptions.flatMap((option) =>
+    option.match(USAGE_FLAG),
+  ),
+);
+
+/** Options before a bare `--` that the leaf's usage does not declare. */
+const unknownOptions = (rest: readonly string[], usages: readonly string[]) => {
+  const declared = new Set(
+    usages.flatMap((usage) => usage.match(USAGE_FLAG) ?? []),
+  );
+  const end = rest.indexOf("--");
+  return (end === -1 ? rest : rest.slice(0, end))
+    .filter((token) => /^-[A-Za-z-]/u.test(token))
+    .filter((name) => !declared.has(name) && !globalFlags.has(name));
+};
+
+const isFamilyMention = (tokens: readonly string[]): boolean => {
+  const { consumed, node } = findNode(tokens);
+  return (
+    consumed > 0 &&
+    consumed === tokens.length &&
+    node.forms.length === 0 &&
+    node.children.length > 0
+  );
+};
+
+/** The form this test does not support in one command, if any. */
+const unsupportedForm = (command: string, words: readonly string[]) => {
+  const end = words.indexOf("--");
+  const head = end === -1 ? words : words.slice(0, end);
+  if (command.includes("\\")) return "backslash";
+  if (words.some((word) => /["']/u.test(word))) return "stray quote";
+  return head.some((word) => /^-.*=/u.test(word)) ? "--flag=value" : undefined;
+};
+
+const inspectCommand = (command: string): string[] => {
+  const words = splitWords(command.replaceAll(PLACEHOLDER, "x"));
+  const unsupported = unsupportedForm(command, words);
+  if (unsupported !== undefined)
+    return [`maia ${command}: unsupported form (${unsupported})`];
+  try {
+    const parsed = parseArguments(words);
+    if (isFamilyMention(parsed.tokens)) return [];
+    const { node, rest } = resolveCommand(parsed);
+    const usages = node.forms.map((form) => form.usage);
+    return unknownOptions(rest, usages).map(
+      (name) => `maia ${command}: unknown option ${name}`,
+    );
+  } catch (error) {
+    if (!(error instanceof CliArgumentError)) throw error;
+    return [`maia ${command}: ${error.message}`];
+  }
+};
+
+/** Command lines in fences of three backticks or tildes. */
+const fencedCommands = (markdown: string): string[] =>
+  [...markdown.matchAll(FENCE)].flatMap((block) =>
+    (block[2] ?? "")
+      .split("\n")
+      .map((line) => /^\s*(?:\$ )?maia\s+(.+)$/u.exec(line)?.[1])
+      .filter((command): command is string => command !== undefined),
+  );
+
+/** Code that shows `maia ` in a form this test does not read. */
+const unsupportedBlocks = (rest: string): string[] => {
+  const lines = rest.split("\n");
+  return [
+    ...[...rest.matchAll(DOUBLE_SPAN)].map(() => "double-backtick span"),
+    ...[...rest.matchAll(LONG_FENCE)]
+      .filter((block) => /\bmaia\s/u.test(block[2] ?? ""))
+      .map(() => "fence of four or more"),
+    ...(lines.some((line) => FENCE_OPENER.test(line))
+      ? ["unclosed fence"]
+      : []),
+    ...(lines.some(
+      (line) =>
+        !FENCE_OPENER.test(line) && (line.match(/`/gu)?.length ?? 0) % 2 === 1,
+    )
+      ? ["code span across lines"]
+      : []),
+  ];
+};
+
+/** Every command or option a Skill shows that the CLI would refuse. */
+const findGuidanceDrift = (markdown: string): string[] => {
+  const rest = markdown.replaceAll(FENCE, "");
+  return [
+    ...unsupportedBlocks(rest).map((form) => `unsupported form (${form})`),
+    ...[
+      ...[...rest.matchAll(INLINE_SPAN)].map((match) => match[1] ?? ""),
+      ...fencedCommands(markdown),
+    ].flatMap(inspectCommand),
+  ];
+};
+
+void test("guidance names only commands and flags the command tree has", () => {
+  const bundles = readdirSync(GUIDANCE_ROOT);
+  assert.ok(bundles.length > 0);
+  const drift = bundles.flatMap((bundle) =>
+    findGuidanceDrift(
+      readFileSync(`${GUIDANCE_ROOT}/${bundle}/SKILL.md`, "utf8"),
+    ).map((finding) => `${bundle}: ${finding}`),
+  );
+  assert.deepEqual(drift, []);
+});
+
+void test("the guidance drift check accepts what the CLI accepts", () => {
+  const valid = [
+    "`maia --json session list --project <p>`",
+    "`maia --profile dev session list`",
+    "`maia --node prod session list`",
+    "`maia session --json list`",
+    "`maia help session list`",
+    "Use `maia session` and `maia --json node`.",
+    "`maia agent --print 'explain --bogus usage'`",
+    "`maia agent --print -- --bogus=text`",
+    "```sh\n$ maia session list --limit 5\n```",
+    "~~~sh\nmaia session list --limit 5\n~~~",
+    "   ```sh\nmaia session list\n   ```",
+  ];
+  valid.forEach((markdown) => {
+    assert.deepEqual(findGuidanceDrift(markdown), [], markdown);
+  });
+});
+
+void test("the guidance drift check reports what the CLI refuses", () => {
+  const invalid = [
+    "`maia frobnicate now`",
+    "`maia --json session list --bogus <x>`",
+    "`maia session frobnicate`",
+    "`maia session --bogus`",
+    "`maia --profile status frobnicate`",
+    "`maia help session frobnicate`",
+    "`maia --node prod version`",
+    "`maia session list --BOGUS`",
+    "`maia session list --bad_flag`",
+    "`maia session list -Z`",
+    "```sh\n$ maia session create --bogus\n```",
+    "~~~sh\nmaia session list --bogus\n~~~",
+    "   ```sh\nmaia session list --bogus\n   ```",
+  ];
+  invalid.forEach((markdown) => {
+    assert.equal(findGuidanceDrift(markdown).length, 1, markdown);
+  });
+});
+
+void test("the guidance drift check reports forms it does not read", () => {
+  const unsupported = [
+    "``maia session list``",
+    "````sh\nmaia session list\n````",
+    "```sh\nmaia session list \\\n  --limit 5\n```",
+    "`maia session list --limit=5`",
+    "`maia agent --print 'a\\nb'`",
+    "`maia agent --print 'unbalanced`",
+    '`maia "session"list`',
+    "`maia session list\n--limit 5`",
+    "```sh\nmaia session list\n",
+  ];
+  unsupported.forEach((markdown) => {
+    const findings = findGuidanceDrift(markdown);
+    assert.equal(findings.length, 1, markdown);
+    assert.match(findings[0] ?? "", /unsupported form/u, markdown);
+  });
+});
 
 void test("locks published SKILL.md copies to the HPS0 fixture digests", () => {
   const published = listRelativeFiles(GUIDANCE_ROOT);

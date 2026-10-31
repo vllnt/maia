@@ -10,5 +10,6 @@ export {
   type CliVersionResult,
   makeCli,
   makeCliDependencies,
+  resolveCommand,
   runCli,
 } from "./cli.js";

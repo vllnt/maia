@@ -21,7 +21,7 @@ D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatib
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161, D-175, D-177, D-183); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
-D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189); execution
+D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189, D-192); execution
 authorizations (D-060, D-129).
 
 <a id="d-001"></a>
@@ -6295,3 +6295,24 @@ PATH` until a person installed one by hand. Shipping it in the release
   formats and the folder hash against the pinned CLI) cover AI2.
 - **Links:** [D-170](#d-170), [D-040](#d-040), [Skills](./skills.md),
   [roadmap AI0–AI3](../ROADMAP.md#agent-integration--ai0ai3).
+
+<a id="d-192"></a>
+
+## D-192 The CLI standalone ceiling rises from 371 KiB to 372 KiB (2026-10-31) — status: accepted
+
+- **Decision (owner, 31 October 2026):** `STANDALONE_CEILING_BYTES` in
+  `apps/cli/src/bin/maia.test.ts` rises by 1 KiB, from 379,904 bytes (371 KiB)
+  to 380,928 bytes (372 KiB), under the per-change accounting of
+  [D-181](#d-181).
+  - Measured on CI-style builds: `main` at b40ea1ec is 379,736 bytes and the
+    AI0 change (#154) is 379,920 bytes, 184 more. The growth comes from one
+    shared `resolveCommand` that the CLI and the guidance drift test both use.
+  - The raise also covers the planned `node status` fields of EV0e.
+  - The AI2 install commands bring their own measured raise and entry.
+  - The packed growth is approved in the existing review comments: +100 bytes,
+    507,780 measured at d9de9f38.
+- **Why:** the change fits no longer under 371 KiB, and trimming source moves
+  the compressed payload by hundreds of bytes either way ([D-160](#d-160)).
+- **Rejected:** trimming the shared function to fit. It would keep two copies
+  of the command resolution rules.
+- **Links:** [D-181](#d-181), [D-160](#d-160), [D-190](#d-190).

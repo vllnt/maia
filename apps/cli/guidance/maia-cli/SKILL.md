@@ -11,7 +11,7 @@ description: >
 ## Goal
 
 Use the installed `maia` binary as the public client. Treat `maia help --json`
-and `maia help <family> --json` as the command allowlist.
+and `maia help session --json` (or any other family) as the command allowlist.
 
 ## Main rules
 
