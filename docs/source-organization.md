@@ -373,6 +373,21 @@ pnpm typecheck:tooling
 pnpm exec eslint scripts/eslint/source-organization --max-warnings 0
 ```
 
+### Reachable files
+
+`scripts/quality/reachable-files.mjs` (part of `pnpm lint:policy`) keeps files
+that no production entry imports out of the Node. A type-only import counts as
+reaching a file, so the check finds unreferenced files, not proven dead code. Every non-test source file under
+`services/node/src` must be reachable through static, lazy or type imports
+from an entry point: the package `bin`, every `dist/` file a workspace script or a
+`package.json` script loads, and the files started by path that `pathStartedEntries` lists with the
+reason each is an entry. A file that only tests or `testing/` support import is
+unreachable. Existing unreachable files sit in
+`scripts/quality/reachable-files-baseline.json`, each with a reason, and the
+file only shrinks: `node scripts/quality/reachable-files.mjs --prune` removes
+resolved entries and never adds one. To add a workspace, list its entry points
+in the script.
+
 ## Phases and acceptance
 
 SO IDs are work-plan labels, not operations or runtime resources. Each owner

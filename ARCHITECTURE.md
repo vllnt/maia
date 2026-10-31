@@ -111,9 +111,11 @@ Maia has two `.maia` scopes. Neither belongs to one component.
 | user/machine | `~/.maia/`              | machine defaults, Project inventory, reusable Agents and Routines, safe references | no        |
 | Project      | `<project-root>/.maia/` | portable versioned intent for one Project                                          | yes       |
 
-Today the Node resolves `config.jsonc` and `profiles/<name>.jsonc` from both
-scopes (`services/node/src/configuration`), and the agent reads its resources
-from `.maia/maia.json` (see [agent resources](#agent-resources)). The layout
+Today no Node code resolves `config.jsonc` or `profiles/<name>.jsonc`: the
+unwired resolver and writer were removed in F7, and S13 owns the configurator
+that replaces them. The Node keeps only the filesystem helpers in
+`services/node/src/configuration`. The agent reads its resources from
+`.maia/maia.json` (see [agent resources](#agent-resources)). The layout
 below is the target; there are no competing per-component configs such as
 `.maia/agent`, `.maia/node` or `.maia/swarm`. The `~/.maia` home itself (installs,
 profiles, runtime files) is specified in [release](./docs/release.md)
@@ -319,7 +321,9 @@ node -> protocol, agent            (sdk: a devDependency, used by the bridge)
   (for example `terminal/storage/live/controller-policy.ts:119`) in place of
   schema decodes.
 - **Unwired configuration.** `services/node/src/configuration/resolver.ts` has
-  no production importer; only the filesystem helpers are used.
+  no production importer; only the filesystem helpers are used. (Removed in
+  F7a, 31 October 2026, with its writer, parser and `jsonc-parser`; the last
+  commit that held them is named in that pull request.)
 - **Size.** 169 production TypeScript/TSX files under workspace `src/` exceed
   400 lines (116 in the Node); the largest, `node-database.ts`, has 2,273.
   Native code is outside that count: the Desktop Rust bridge is about 3.8k

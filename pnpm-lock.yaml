@@ -60,9 +60,6 @@ catalogs:
     eslint:
       specifier: 9.39.5
       version: 9.39.5
-    jsonc-parser:
-      specifier: 3.3.1
-      version: 3.3.1
     prettier:
       specifier: 3.9.6
       version: 3.9.6
@@ -509,9 +506,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.0
-      jsonc-parser:
-        specifier: 'catalog:'
-        version: 3.3.1
       xstate:
         specifier: 'catalog:'
         version: 5.32.5
@@ -5491,9 +5485,6 @@ packages:
     resolution: {integrity: sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==}
     engines: {node: '>=6'}
     hasBin: true
-
-  jsonc-parser@3.3.1:
-    resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
 
   jsx-ast-utils@3.3.5:
     resolution: {integrity: sha512-ZZow9HBI5O6EPgSJLUb8n2NKgmVWTwCvHGwFuJlMjvLFqlGG6pjirPhtdsseaLZjSibD8eegzmYpUZwoIlj2cQ==}
@@ -13478,8 +13469,6 @@ snapshots:
   json-stable-stringify-without-jsonify@1.0.1: {}
 
   json5@2.2.3: {}
-
-  jsonc-parser@3.3.1: {}
 
   jsx-ast-utils@3.3.5:
     dependencies:

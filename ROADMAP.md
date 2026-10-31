@@ -440,7 +440,7 @@ architecture and the sequence are in
 - **F4:** Node connection/harness cycle: removed from the F1 baseline
 - **F5:** One unsafe SQL boundary (decode rows): controller-policy decodes its rows; the `sql-row-assertion` rule and its [baseline](./docs/effect.md#sql-row-assertion) keep the rest from growing
 - **F6:** Immediate-transaction consolidation: `inImmediateTransaction` and the `immediate-transaction` rule ([rules](./docs/effect.md#immediate-transactions)); the helper copies moved first, the inline sites follow
-- **F7:** Unwired configuration cleanup
+- **F7:** Unwired configuration cleanup: the unwired resolver, writer and `jsonc-parser` are removed; a reachability ratchet keeps new unwired files out
 - **F8:** Storage contract ownership
 - **F9:** Client cycles; CLI lazy dependencies separately
 - **F10:** Node-local ID consolidation

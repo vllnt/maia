@@ -11,8 +11,13 @@ import { isAbsolute, relative, resolve } from "node:path";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
-import type { ConfigurationTrust } from "./model.js";
-import { configurationPolicy } from "./policy.js";
+type ConfigurationTrust = "default" | "operation" | "project" | "user";
+
+const configurationPolicy = {
+  maximumDiscoveryAliases: 4,
+  maximumFileBytes: 128 * 1024,
+  maximumPathBytes: 4096,
+} as const;
 
 const openReadFlags =
   constants.O_RDONLY |

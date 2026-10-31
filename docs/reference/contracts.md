@@ -346,8 +346,8 @@ isolation and measured multi-client fairness.
 ## Configuration contracts
 
 Today the protocol defines one `maia.config/v1alpha1` document
-(`packages/protocol/src/configuration`), read by the Node resolver from
-`config.jsonc` and `profiles/<name>.jsonc`, and the agent home reads
+(`packages/protocol/src/configuration`), named by `config.jsonc` and `profiles/<name>.jsonc` (no Node code reads them
+today; S13 owns the configurator), and the agent home reads
 `~/.maia/config.toml` (`schema_version = 1`). The V1 shapes below are the
 target. [Architecture](../../ARCHITECTURE.md#shared-maia-configuration) owns
 the `.maia` scopes, file layout and admission flow.

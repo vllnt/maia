@@ -27,6 +27,7 @@ import { runChecked } from "../lib/process.mjs";
 
 import { checkDependencyGraph } from "./dependency-graph.mjs";
 import { checkPackageOwnership } from "./package-ownership.mjs";
+import { checkReachableFiles } from "./reachable-files.mjs";
 import { inspectTestGit } from "./test-git-policy.mjs";
 
 const configPattern = /(?:^|\/)eslint\.config\.(?:[cm]?[jt]s)$/u;
@@ -1153,6 +1154,7 @@ export const checkRuleLedgers = (root) => {
     checkTestQuality({ paths, root }),
     checkDependencyGraph({ root }),
     checkPackageOwnership({ root }),
+    checkReachableFiles({ root }),
   ];
 };
 

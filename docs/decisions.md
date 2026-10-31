@@ -1192,7 +1192,9 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   built-in extensions; the release-age exclusions need a dated operator
   approval. Deferred: `jsonc-parser` and the unwired Node configuration code,
   the React Native peer-only packages (native build check), `yaml` and
-  `xstate`.
+  `xstate`. Update (31 October 2026): F7a removed the unwired Node
+  configuration resolver, writer and parser and `jsonc-parser`; S13 owns the
+  configurator.
 - **Links:** [roadmap](../ROADMAP.md#r0b--effect-everywhere-minimal-dependencies-and-robust-tests),
   [release](./release.md#cicd), [CLI rules](../apps/cli/AGENTS.md).
 

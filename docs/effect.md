@@ -52,8 +52,8 @@ Processes go through `ChildProcess` from `effect/process` with the
 `NodeFileSystem` layer, HTTP calls through `HttpClient`, and events through
 `PubSub`, `Queue` or `Stream`. XState is being replaced by Effect: model a
 machine as a service with `Ref` or `SubscriptionRef` state and `Effect.fn`
-transitions. `jsonc-parser` leaves with the unwired Node configuration code
-([D-065](./decisions.md#d-065)). Type imports load nothing and pass,
+transitions. `jsonc-parser` left with the unwired Node configuration code (F7;
+[D-065](./decisions.md#d-065)). Type imports load nothing and pass,
 including `import { type X }` (the repository does not set
 `verbatimModuleSyntax`).
 
