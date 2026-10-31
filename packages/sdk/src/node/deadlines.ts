@@ -1,0 +1,70 @@
+import type {
+  LocalNodeRequestMethod,
+  ProtocolRequestEnvelope,
+} from "@maiaos/protocol";
+
+/** What every Node API request gets unless it hashes a vendor binary. */
+const DEFAULT_DEADLINE_MS = 5000;
+
+/**
+ * Operations that hash a vendor binary or launch a vendor process before they
+ * reply. Planning snapshots and verifies the binary, applying verifies it
+ * again, and a setup confirmation does both. Detect and the setup preview
+ * hash an approved binary on a cache miss (`setup.ts` `approvalOf`). The
+ * rest open `codex app-server`, whose launch verifies the approved digest:
+ * login, usage refresh, discovery, history, adoption and the resume check
+ * of an adopted Session. One pass over the 273 MB `claude` takes about 2 s
+ * on a busy host, a plan about 5 s; 15 s is three times that. The client
+ * deadline does not cancel Node work, so a request past it fails
+ * `outcome_unknown` while the Node finishes. For the Codex launch paths the
+ * 15 s is a client cutoff, not a Node bound. Methods that sometimes skip the
+ * slow step stay in the map: the key is the method alone.
+ */
+const HASHING_DEADLINE_MS = 15_000;
+const HASHING_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
+  "connection.detect",
+  "connection.login.start",
+  "connection.system.confirm",
+  "connection.system.preview",
+  "discovery.sessions.list",
+  "integration.apply.claude-code",
+  "integration.apply.codex",
+  "integration.plan.claude-code",
+  "integration.plan.codex",
+  "session.adopt.confirm",
+  "session.adopt.preview",
+  "session.history.read",
+  "session.resume",
+] satisfies readonly LocalNodeRequestMethod[]);
+
+/**
+ * A usage refresh has its own Node probe deadline of 45 s
+ * (`services/node/src/connection/usage/service.ts`, `PROBE_DEADLINE`); the
+ * client outlasts it so the Node answers `probe_failed` first. The SDK cannot
+ * import that constant: keep this above it.
+ */
+export const USAGE_DEADLINE_MS = 50_000;
+
+/** The time one Node API request may take, by its method. */
+export const requestDeadlineMs = (
+  envelope: ProtocolRequestEnvelope<unknown>,
+): number => {
+  const { payload } = envelope;
+  const method =
+    typeof payload === "object" && payload !== null && "method" in payload
+      ? payload.method
+      : undefined;
+  if (method === ("connection.usage.show" satisfies LocalNodeRequestMethod))
+    return USAGE_DEADLINE_MS;
+  return HASHING_METHODS.has(method as LocalNodeRequestMethod)
+    ? HASHING_DEADLINE_MS
+    : DEFAULT_DEADLINE_MS;
+};
+
+/** Extra time the SSH bridge allows beyond the loopback request it forwards. */
+const BRIDGE_MARGIN_MS = 10_000;
+
+/** The bridge's deadline: always longer than the request it carries. */
+export const bridgeDeadlineMs = (
+  envelope: ProtocolRequestEnvelope<unknown>,
+): number => requestDeadlineMs(envelope) + BRIDGE_MARGIN_MS;

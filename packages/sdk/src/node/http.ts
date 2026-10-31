@@ -36,6 +36,7 @@ import {
   type TransportRequestOptions,
 } from "../request/index.js";
 
+import { requestDeadlineMs } from "./deadlines.js";
 import { platformFetch } from "./fetch.js";
 import type {
   NodeApiCredential,
@@ -43,7 +44,6 @@ import type {
 } from "./transport.js";
 
 const MAX_HTTP_IN_FLIGHT_REQUESTS = 8;
-const REQUEST_DEADLINE_MS = 5000;
 
 /** A credential the Effect transport reads per request: a token or an Effect that yields one. */
 export type NodeApiEffectCredential =
@@ -526,7 +526,7 @@ const admitHttpRequest = (
     .withPermitsIfAvailable(1)(
       executeHttpRequest(context).pipe(
         Effect.timeoutOrElse({
-          duration: REQUEST_DEADLINE_MS,
+          duration: requestDeadlineMs(context.envelope),
           orElse: () => Effect.fail(deadlineFailure(context.dispatchState)),
         }),
       ),

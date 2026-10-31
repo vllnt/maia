@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
+
+import {
+  bridgeDeadlineMs,
+  requestDeadlineMs,
+  USAGE_DEADLINE_MS,
+} from "./deadlines.js";
+
+const envelope = (method: string) => ({
+  kind: "request" as const,
+  messageId: "request_deadline",
+  payload: { method, parameters: {} },
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+});
+
+const HASHING = [
+  "connection.detect",
+  "connection.login.start",
+  "connection.system.confirm",
+  "connection.system.preview",
+  "discovery.sessions.list",
+  "integration.apply.claude-code",
+  "integration.apply.codex",
+  "integration.plan.claude-code",
+  "integration.plan.codex",
+  "session.adopt.confirm",
+  "session.adopt.preview",
+  "session.history.read",
+  "session.resume",
+];
+const OTHER = [
+  "node.status",
+  "integration.status.claude-code",
+  "integration.plan.pi-rpc",
+  "integration.apply.pi-rpc",
+  "session.list",
+  "connection.list",
+];
+
+void test("every operation that hashes a vendor binary gets 15 s", () => {
+  HASHING.forEach((method) => {
+    assert.equal(requestDeadlineMs(envelope(method)), 15_000, method);
+  });
+});
+
+void test("every other operation, and a payload without a method, gets 5 s", () => {
+  OTHER.forEach((method) => {
+    assert.equal(requestDeadlineMs(envelope(method)), 5000, method);
+  });
+  assert.equal(
+    requestDeadlineMs({ ...envelope("x"), payload: "not an object" }),
+    5000,
+  );
+});
+
+void test("the bridge always waits longer than the request it forwards", () => {
+  [...HASHING, ...OTHER].forEach((method) => {
+    assert.ok(
+      bridgeDeadlineMs(envelope(method)) > requestDeadlineMs(envelope(method)),
+      method,
+    );
+  });
+  assert.equal(bridgeDeadlineMs(envelope("node.status")), 15_000);
+});
+
+void test("a usage refresh outlasts the Node's 45 s probe, and the bridge outlasts it", () => {
+  const usage = envelope("connection.usage.show");
+  assert.ok(requestDeadlineMs(usage) > 45_000);
+  assert.equal(requestDeadlineMs(usage), USAGE_DEADLINE_MS);
+  assert.equal(bridgeDeadlineMs(usage), 60_000);
+});

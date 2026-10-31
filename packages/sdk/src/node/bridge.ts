@@ -45,11 +45,10 @@ import {
   type FrameLine,
   splitFrameLines,
 } from "./bridge-frame.js";
+import { bridgeDeadlineMs } from "./deadlines.js";
 import type { SessionAttachRequest } from "./transport.js";
 
 const DEFAULT_HELLO_DEADLINE = Duration.seconds(20);
-/** The loopback transport behind the bridge stops at 5 s; SSH adds a margin. */
-const REQUEST_DEADLINE = Duration.seconds(15);
 /** Frames one stream holds for a reader; a reader further behind loses the stream, not the bridge. */
 const MAX_STREAM_BUFFERED_FRAMES = 256;
 
@@ -426,7 +425,7 @@ const dispatch = (
       : yield* Effect.fail(notSent());
   }).pipe(
     Effect.timeoutOrElse({
-      duration: REQUEST_DEADLINE,
+      duration: bridgeDeadlineMs(envelope),
       orElse: () => Effect.fail(outcomeUnknown()),
     }),
     Effect.ensuring(

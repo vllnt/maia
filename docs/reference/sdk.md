@@ -107,7 +107,35 @@ before it returns the client.
   every client renders, with `sessionAttachCursor` for a reattach.
 - **Transport limits.** The Node.js adapter accepts only the exact `127.0.0.1`
   origin, bounds bodies to 1 MiB, admits eight concurrent requests per
-  transport and applies a five-second deadline.
+  transport and applies a five-second deadline. Three tiers, in one map in
+  `node/deadlines.ts`:
+  - 5 s for everything else.
+  - 15 s for the operations that hash a vendor binary or launch a vendor
+    process before they reply, about three times the slowest measured plan:
+    `connection.detect`, `connection.login.start`,
+    `connection.system.preview`, `connection.system.confirm`,
+    `discovery.sessions.list`, `integration.plan.*` and
+    `integration.apply.*` for Claude Code and Codex, `session.adopt.preview`,
+    `session.adopt.confirm`, `session.history.read` and `session.resume`. A
+    method is listed whether or not a given call reaches the slow step.
+  - 50 s for `connection.usage.show`, which outlasts the Node's own 45 s
+    refresh probe, so the Node answers first.
+
+  The SSH bridge waits ten seconds longer than the request it forwards, so
+  its deadline is never the shorter one.
+
+  A client deadline does not cancel Node work. Handlers keep their own limits
+  (usage refresh: 45 s) and finish after the client gives up, so a request
+  past its deadline fails `outcome_unknown`. For the Codex launch paths the
+  15 s is a client cutoff, not a Node bound. A mutation that times out there
+  (`session.adopt.confirm`, `session.resume`) is reconciled on a retry:
+  `session.adopt.confirm` replays by its preview ID (a confirmed preview
+  replays its receipt), and `session.resume` by its command ID. A retry is not free. A plan retry reuses the
+  envelope's `messageId`, but resolves the target and hashes it again before
+  it checks the stored replay. An apply replays by its command ID and plan ID.
+  A confirm replays a recorded result, but a claim still outstanding returns
+  `storage_conflict`, and a confirm that failed part way keeps its claimed
+  confirmation until that is fixed.
 
 ## Target observation client (planned)
 
