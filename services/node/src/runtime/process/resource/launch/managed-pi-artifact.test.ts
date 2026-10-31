@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { closeSync, openSync, truncateSync, writeFileSync } from "node:fs";
 import {
   chmod,
   cp,
@@ -14,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  hashDescriptor,
   inspectManagedPiWorkerArtifact,
   readEmbeddedManagedPiWorkerReleaseIdentity,
   releaseIdentityOf,
@@ -21,6 +24,22 @@ import {
 } from "./managed-pi-artifact.js";
 
 const roots = new Set<string>();
+
+const withFile = async (
+  bytes: Buffer,
+  run: (descriptor: number, path: string) => void,
+): Promise<void> => {
+  const root = await mkdtemp(join(tmpdir(), "maia-hash-"));
+  roots.add(root);
+  const path = join(root, "file");
+  await writeFile(path, bytes);
+  const descriptor = openSync(path, "r");
+  try {
+    run(descriptor, path);
+  } finally {
+    closeSync(descriptor);
+  }
+};
 
 afterEach(async () => {
   await Promise.all(
@@ -158,6 +177,48 @@ describe("managed Pi worker artifact authority", () => {
     } finally {
       process.execPath = original;
     }
+  });
+
+  describe("hashing a file through an open descriptor", () => {
+    it("matches a whole-file digest for any chunk size", async () => {
+      const bytes = Buffer.from("0123456789".repeat(1000));
+      await withFile(bytes, (descriptor) => {
+        expect(hashDescriptor(descriptor, bytes.length, 7)).toEqual({
+          byteCount: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+        });
+      });
+    });
+
+    it("hashes a file of many short reads without growing the stack", async () => {
+      const bytes = Buffer.alloc(20_000, 7);
+      await withFile(bytes, (descriptor) => {
+        expect(hashDescriptor(descriptor, bytes.length, 1)).toEqual({
+          byteCount: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+        });
+      });
+    });
+
+    it("fails when the file grew past the opened size", async () => {
+      const bytes = Buffer.alloc(100, 1);
+      await withFile(bytes, (descriptor, path) => {
+        writeFileSync(path, Buffer.alloc(150, 1));
+        expect(() => hashDescriptor(descriptor, bytes.length, 10)).toThrow(
+          expect.objectContaining({
+            message: "The packaged managed Pi worker artifact is invalid.",
+          }),
+        );
+      });
+    });
+
+    it("reports a short read when the file shrank below the opened size", async () => {
+      const bytes = Buffer.alloc(100, 1);
+      await withFile(bytes, (descriptor, path) => {
+        truncateSync(path, 40);
+        expect(hashDescriptor(descriptor, bytes.length, 10).byteCount).toBe(40);
+      });
+    });
   });
 
   it("rejects closure identity changes after authorization", async () => {

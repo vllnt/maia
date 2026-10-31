@@ -9,6 +9,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
 } from "node:fs";
 import { builtinModules } from "node:module";
@@ -283,7 +284,7 @@ const requireSafeFileIdentity = (
 
 const requireStableRead = (input: {
   readonly before: FilesystemIdentity;
-  readonly bytes: Buffer;
+  readonly byteCount: number;
   readonly descriptor: number;
   readonly opened: FilesystemIdentity;
   readonly path: string;
@@ -291,13 +292,20 @@ const requireStableRead = (input: {
   const after = identityOf(fstatSync(input.descriptor, { bigint: true }));
   if (
     !sameIdentity(input.before, input.opened) ||
-    input.bytes.byteLength !== Number(input.opened.size) ||
+    input.byteCount !== Number(input.opened.size) ||
     !sameIdentity(input.opened, after) ||
     !sameIdentity(input.opened, inspectPath(input.path))
   ) {
     failArtifact();
   }
 };
+
+const openNoFollow = (path: string): number =>
+  openSync(
+    path,
+    constants.O_RDONLY |
+      (process.platform === "win32" ? 0 : constants.O_NOFOLLOW),
+  );
 
 const readStableFile = (
   path: string,
@@ -309,16 +317,63 @@ const readStableFile = (
   readonly sha256: string;
 } => {
   const before = requireSafeFileIdentity(path, maximumBytes, kind);
-  const descriptor = openSync(
-    path,
-    constants.O_RDONLY |
-      (process.platform === "win32" ? 0 : constants.O_NOFOLLOW),
-  );
+  const descriptor = openNoFollow(path);
   try {
     const opened = identityOf(fstatSync(descriptor, { bigint: true }));
     const bytes = readFileSync(descriptor);
-    requireStableRead({ before, bytes, descriptor, opened, path });
+    const byteCount = bytes.byteLength;
+    requireStableRead({ before, byteCount, descriptor, opened, path });
     return Object.freeze({ bytes, identity: opened, sha256: sha256(bytes) });
+  } finally {
+    closeSync(descriptor);
+  }
+};
+
+const HASH_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * Hashes an open file in fixed chunks, so a large file never sits in memory
+ * whole. Each read uses a fixed position and the read count is constant, so the stack stays
+ * flat. A file that grows past `limitBytes` fails at once; the caller compares
+ * the returned byte count with the opened size, which rejects a short read.
+ */
+export const hashDescriptor = (
+  descriptor: number,
+  limitBytes: number,
+  chunkBytes = HASH_CHUNK_BYTES,
+): { readonly byteCount: number; readonly sha256: string } => {
+  const hash = createHash("sha256");
+  const chunk = Buffer.allocUnsafe(chunkBytes);
+  // One position past the opened size, so a file that grew fails there.
+  const positions = Array.from(
+    { length: Math.ceil(limitBytes / chunkBytes) + 1 },
+    (_, index) => index * chunkBytes,
+  );
+  const byteCount = positions.reduce((total, position) => {
+    const count = readSync(descriptor, chunk, 0, chunkBytes, position);
+    if (total + count > limitBytes) return failArtifact();
+    hash.update(chunk.subarray(0, count));
+    return total + count;
+  }, 0);
+  return { byteCount, sha256: hash.digest("hex") };
+};
+
+/** `readStableFile` for a file too large to hold: its identity and digest, with the same checks. */
+const hashStableFile = (
+  path: string,
+  maximumBytes: number,
+  kind: PathKind,
+): { readonly identity: FilesystemIdentity; readonly sha256: string } => {
+  const before = requireSafeFileIdentity(path, maximumBytes, kind);
+  const descriptor = openNoFollow(path);
+  try {
+    const opened = identityOf(fstatSync(descriptor, { bigint: true }));
+    const { byteCount, sha256: digest } = hashDescriptor(
+      descriptor,
+      Number(opened.size),
+    );
+    requireStableRead({ before, byteCount, descriptor, opened, path });
+    return Object.freeze({ identity: opened, sha256: digest });
   } finally {
     closeSync(descriptor);
   }
@@ -585,7 +640,7 @@ const inspectInterpreter = (selectedPath: string) => {
     kind: "runtime",
   });
   if (binding.realpath.path !== current.realpath.path) return failArtifact();
-  const file = readStableFile(
+  const file = hashStableFile(
     binding.realpath.path,
     managedPiWorkerArtifactLimits.maximumInterpreterBytes,
     "runtime",
