@@ -596,9 +596,10 @@ const persistReceiptEventCursor = (
     .run(input.terminalId, input.aggregateRevision);
   database
     .prepare(
-      `UPDATE command_receipts SET event_cursor = ? WHERE command_id = ?`,
+      `UPDATE command_receipts SET event_cursor = ?, aggregate_revision = ?
+       WHERE command_id = ?`,
     )
-    .run(input.eventCursor, input.commandId);
+    .run(input.eventCursor, input.aggregateRevision, input.commandId);
 };
 
 const insertUnknownReceipt = (

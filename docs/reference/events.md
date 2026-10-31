@@ -273,13 +273,13 @@ before pruning is enabled.
 **Prerequisite.** Pruning ships only after EV0d, because Node logic reads event
 rows as authoritative state today:
 
-| Reader                                                             | Reads                                         | EV0d moves it to                                     |
-| ------------------------------------------------------------------ | --------------------------------------------- | ---------------------------------------------------- |
-| Receipt lookup (`findReceipt`, the interrupt receipt select)       | revision at `command_receipts.event_cursor`   | a durable `aggregate_revision` column on the receipt |
-| Interrupt phase and recovery listing (`turn/storage/interrupt.ts`) | last event type, event joined to the revision | a durable phase column on the interrupt row          |
-| Team Workspace bootstrap ownership (`team-workspace/store.ts`)     | count of bootstrap events                     | the receipt count and the aggregate revision alone   |
-| Session attention (`attention-sql.ts`)                             | a `session.stopped` event after the turn      | the Session row's stop revision                      |
-| Session activity (EV1)                                             | last `session.activity.changed` event         | the Session row                                      |
+| Reader                                                             | Reads                                         | EV0d moves it to                                                                  |
+| ------------------------------------------------------------------ | --------------------------------------------- | --------------------------------------------------------------------------------- |
+| Receipt lookup (`findReceipt`, the interrupt receipt select)       | revision at `command_receipts.event_cursor`   | a durable `aggregate_revision` column on the receipt (done, EV0d-1, migration 72) |
+| Interrupt phase and recovery listing (`turn/storage/interrupt.ts`) | last event type, event joined to the revision | a durable phase column on the interrupt row                                       |
+| Team Workspace bootstrap ownership (`team-workspace/store.ts`)     | count of bootstrap events                     | the receipt count and the aggregate revision alone (done, EV0d-1)                 |
+| Session attention (`attention-sql.ts`)                             | a `session.stopped` event after the turn      | the Session row's stop revision                                                   |
+| Session activity (EV1)                                             | last `session.activity.changed` event         | the Session row                                                                   |
 
 After EV0d only the events module reads the journal, and a source-organization
 rule enforces it. A receipt's `event_cursor` may then point at a pruned row;

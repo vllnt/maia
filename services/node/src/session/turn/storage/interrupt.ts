@@ -825,9 +825,7 @@ const INTERRUPT_RECEIPT_SELECT = `SELECT receipt_id AS receiptId, method,
   actor_id AS actorId, request_digest AS requestDigest,
   result_json AS resultJson, event_cursor AS eventCursor,
   created_at AS createdAt, target_type AS targetType, target_id AS targetId,
-  (SELECT aggregate_sequence FROM domain_events
-   WHERE global_sequence = command_receipts.event_cursor)
-   AS aggregateRevision
+  aggregate_revision AS aggregateRevision
  FROM command_receipts WHERE command_id = ? AND method = ?`;
 
 const persistedFromReceiptRow = (

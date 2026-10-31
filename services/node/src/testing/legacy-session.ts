@@ -23,7 +23,10 @@ import {
   migrationSixtyTwoSql,
   runEventJournalMigration,
 } from "../storage/migrations/v060-v069/index.js";
-import { migrationSeventySql } from "../storage/migrations/v070-v079/index.js";
+import {
+  migrationSeventySql,
+  migrationSeventyTwoSql,
+} from "../storage/migrations/v070-v079/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
@@ -45,6 +48,10 @@ export const dropSessionTitleColumnSql =
 /** Removes migration 70's start directory, for fixtures that restore an older shape. */
 export const dropSessionStartDirectoryColumnSql =
   "ALTER TABLE sessions DROP COLUMN start_directory;";
+
+/** Removes migration 72's receipt revision, for fixtures that restore an older shape. */
+export const dropReceiptRevisionColumnSql =
+  "ALTER TABLE command_receipts DROP COLUMN aggregate_revision;";
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -134,7 +141,8 @@ export const prepareLegacySessionFixture = (path: string) =>
           migrationFortyEightSql +
           migrationFiftyFiveSql +
           runtimeFailureColumnsSql +
-          migrationFiftyEightSql,
+          migrationFiftyEightSql +
+          migrationSeventyTwoSql,
       ),
     ),
   );
@@ -167,6 +175,7 @@ const restoreSessionTables = (path: string) =>
     ${dropRuntimeFailureColumnsSql}
     ${dropSessionTitleColumnSql}
     ${dropSessionStartDirectoryColumnSql}
+    ${dropReceiptRevisionColumnSql}
   `,
   );
 

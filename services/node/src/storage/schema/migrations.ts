@@ -94,6 +94,7 @@ import {
 import {
   migrationSeventyOneSql,
   migrationSeventySql,
+  migrationSeventyTwoSql,
 } from "../migrations/v070-v079/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1169,6 +1170,12 @@ const migrations: readonly Migration[] = [
     name: "event-journal-node-id",
     sql: migrationSeventyOneSql,
     version: 71,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventyTwoSql),
+    name: "receipt-aggregate-revision",
+    sql: migrationSeventyTwoSql,
+    version: 72,
   },
 ];
 

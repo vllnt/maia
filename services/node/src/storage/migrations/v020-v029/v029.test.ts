@@ -214,7 +214,16 @@ describe("schema-v29 fixed Pi Session writes", () => {
     // Current readers require the current schema; v29 assertions above stay at v29.
     applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
     verifyCurrentProjections();
-    expect(rows(database, "command_receipts")).toEqual(receiptsBefore);
+    // Migration 72 adds the receipt revision; the original columns stay.
+    expect(
+      database
+        .prepare(
+          `SELECT command_id, receipt_id, method, request_digest, result_json,
+             event_cursor, created_at, actor_id, target_type, target_id
+           FROM command_receipts ORDER BY rowid`,
+        )
+        .all(),
+    ).toEqual(receiptsBefore);
     expect(journalHistory(database)).toEqual(eventsBefore);
     expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     database.close();

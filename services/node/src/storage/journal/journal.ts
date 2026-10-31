@@ -166,9 +166,7 @@ const findReceipt = (
       request_digest AS requestDigest, result_json AS resultJson,
       event_cursor AS eventCursor, created_at AS createdAt,
       target_type AS targetType, target_id AS targetId,
-      (SELECT aggregate_sequence FROM domain_events
-       WHERE global_sequence = command_receipts.event_cursor)
-       AS aggregateRevision
+      aggregate_revision AS aggregateRevision
      FROM command_receipts WHERE command_id = ?`,
   );
   const row = statement.get(commandId);
@@ -318,13 +316,17 @@ const updateRevision = (
 const updateReceiptCursor = (
   database: DatabaseSync,
   commandId: string,
-  eventCursor: bigint,
+  position: {
+    readonly aggregateRevision: bigint;
+    readonly eventCursor: bigint;
+  },
 ): void => {
   database
     .prepare(
-      "UPDATE command_receipts SET event_cursor = ? WHERE command_id = ?",
+      `UPDATE command_receipts SET event_cursor = ?, aggregate_revision = ?
+       WHERE command_id = ?`,
     )
-    .run(eventCursor, commandId);
+    .run(position.eventCursor, position.aggregateRevision, commandId);
 };
 
 const makeNewCommandResult = (input: {
@@ -358,7 +360,10 @@ const commitNewCommand = (
   insertReceipt(write, receiptId);
   const eventCursor = insertEvent(write, aggregateRevision);
   updateRevision(write.database, write.input, aggregateRevision);
-  updateReceiptCursor(write.database, write.input.commandId, eventCursor);
+  updateReceiptCursor(write.database, write.input.commandId, {
+    aggregateRevision,
+    eventCursor,
+  });
   return makeNewCommandResult({
     actorId: write.input.actorId,
     aggregateRevision,
@@ -442,7 +447,10 @@ const commitReceiptMutationBody = (
   insertReceipt(write, write.receiptId);
   const eventCursor = insertEvent(write, aggregateRevision);
   updateRevision(write.database, write.input, aggregateRevision);
-  updateReceiptCursor(write.database, write.input.commandId, eventCursor);
+  updateReceiptCursor(write.database, write.input.commandId, {
+    aggregateRevision,
+    eventCursor,
+  });
   const result = makeNewCommandResult({
     actorId: write.input.actorId,
     aggregateRevision,
@@ -545,7 +553,10 @@ const persistIdempotentReceipt = (
     { database: write.database, input: parsed, recordedAt: write.recordedAt },
     receiptId,
   );
-  updateReceiptCursor(write.database, parsed.commandId, source.eventCursor);
+  updateReceiptCursor(write.database, parsed.commandId, {
+    aggregateRevision: source.aggregateRevision,
+    eventCursor: source.eventCursor,
+  });
   return makeNewCommandResult({
     actorId: parsed.actorId,
     aggregateRevision: source.aggregateRevision,

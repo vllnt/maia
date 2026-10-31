@@ -80,15 +80,17 @@ export const readBootstrapOwnership = (database: DatabaseSync): Ownership => {
     "SELECT count(*) AS total FROM command_receipts WHERE method = ?",
     TEAM_WORKSPACE_BOOTSTRAP_APPLY_METHOD,
   );
-  const events = total(
+  // A receipt must carry revision 1, the bootstrap's one event: a bootstrap
+  // whose receipt lost it fails closed as partial.
+  const settled = total(
     database,
-    "SELECT count(*) AS total FROM domain_events WHERE aggregate_type = ?",
-    TEAM_WORKSPACE_BOOTSTRAP_TARGET_TYPE,
+    "SELECT count(*) AS total FROM command_receipts WHERE method = ? AND aggregate_revision = 1",
+    TEAM_WORKSPACE_BOOTSTRAP_APPLY_METHOD,
   );
-  const evidence = [...rows, receipts, events];
-  if (revision === "0" && evidence.every((count) => count === 0))
+  if (revision === "0" && [...rows, receipts].every((count) => count === 0))
     return "unowned";
-  return revision === "1" && evidence.every((count) => count === 1)
+  return revision === "1" &&
+    [...rows, receipts, settled].every((count) => count === 1)
     ? "owned"
     : "partial";
 };

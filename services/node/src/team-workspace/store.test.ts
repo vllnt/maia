@@ -190,6 +190,16 @@ describe("bootstrap store", () => {
     expect(writeCounts(partial).receipts).toBe(0);
   });
 
+  it("fails closed when the bootstrap receipt lost its revision", () => {
+    const database = openBootstrapDatabase();
+    commitBootstrap(database, input);
+    database.exec("UPDATE command_receipts SET aggregate_revision = 0");
+    expect(readBootstrapOwnership(database)).toBe("partial");
+    expect(codeOf(() => commitBootstrap(database, input))).toBe(
+      "bootstrap_integrity_failed",
+    );
+  });
+
   it("refuses a second bootstrap and leaves the owner untouched", () => {
     const database = openBootstrapDatabase();
     commitBootstrap(database, input);
