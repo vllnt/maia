@@ -5,6 +5,7 @@ import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Ref } from "effect";
 
 import { type CliIo, makeCli } from "../../index.js";
+import { testEnvironment } from "../../testing/cli.js";
 import {
   NO_REMOTE_NODES,
   scriptedConnection,
@@ -86,6 +87,7 @@ const methodOf = (payload: unknown): string =>
 const fixture = (
   results: Readonly<Record<string, unknown>>,
   person?: { readonly reply: string },
+  environment: readonly (readonly [string, string])[] = [],
 ) =>
   Effect.gen(function* () {
     const stdout = yield* Ref.make<readonly string[]>([]);
@@ -134,7 +136,10 @@ const fixture = (
     );
     return {
       requests,
-      run: (argv: readonly string[]) => cli(argv, "0.0.0", io),
+      run: (argv: readonly string[]) =>
+        cli(argv, "0.0.0", io).pipe(
+          Effect.provide(testEnvironment(environment)),
+        ),
       stderr,
       stdout,
     };
@@ -329,5 +334,44 @@ void test("deny sends the reason and answer sends an option's label", () =>
           requestDigest: digest,
         },
       });
+    }),
+  ));
+
+const SESSION_ENVIRONMENT = [
+  ["MAIA_SESSION_CREDENTIAL", "session-credential"],
+  ["MAIA_NODE_ORIGIN", "http://127.0.0.1:1"],
+] as const;
+
+void test("a Session credential answers without a terminal and still cannot approve or deny", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      // Past the terminal rule the call reaches the Session transport, which
+      // has no Node behind this unreachable origin; the built Node test
+      // covers the answered path.
+      const answered = yield* fixture({}, undefined, SESSION_ENVIRONMENT);
+      assert.equal(
+        yield* answered.run([
+          "session",
+          "approval",
+          "answer",
+          "approval_01",
+          "--text",
+          "SQLite",
+        ]),
+        69,
+      );
+      const refused = yield* fixture(
+        { show: shown },
+        undefined,
+        SESSION_ENVIRONMENT,
+      );
+      assert.deepEqual(
+        [
+          yield* refused.run(["session", "approval", "approve", "approval_01"]),
+          yield* refused.run(["session", "approval", "deny", "approval_01"]),
+        ],
+        [64, 64],
+      );
+      assert.deepEqual(yield* Ref.get(refused.requests), []);
     }),
   ));

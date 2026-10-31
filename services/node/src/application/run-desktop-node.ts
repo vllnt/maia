@@ -82,7 +82,10 @@ import {
   makeCodexExecutorRuntime,
   makeCodexRuntimeProbeServiceForManager,
 } from "../harness/codex/index.js";
-import type { ExecutorRuntimes } from "../harness/conversation/index.js";
+import type {
+  ExecutorRuntimes,
+  WorkerApprovals,
+} from "../harness/conversation/index.js";
 import { InstalledHarnessScanner } from "../harness/installed/index.js";
 import {
   makePiManagedRuntimeService,
@@ -250,9 +253,16 @@ export type RunDesktopNodeOptions = {
   readonly version?: string;
 };
 
+/** What a test executor may use from the Node: the approvals a worker raises and the credential a launch gets. */
+export type ExecutorTestServices = {
+  readonly approvals: WorkerApprovals;
+  readonly sessionCredential: SessionCredentials["launchEnvironment"];
+};
+
 /** Vendor executor runtimes built on the Node's own Session admission. */
 export type MakeExecutorRuntimes = (
   admission: SessionRuntimeAdmission,
+  services: ExecutorTestServices,
 ) => Effect.Effect<ExecutorRuntimes, never, Scope.Scope>;
 
 /**
@@ -803,6 +813,7 @@ const sessionListServices = (resources: NodeApiResources) => ({
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
+  approvals: resources.database.approvals,
   createChild: (child, creator) =>
     executeChildSessionCreate(controlServices(resources), child, creator).pipe(
       Effect.provideService(RepositoryInspector, resources.inspector),
@@ -1365,7 +1376,10 @@ const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
 const acquireExecutors = (input: RuntimeInput, base: LocalPrerequisites) =>
   input.options[testExecutorRuntimes] === undefined
     ? acquireVendorExecutors(input, base)
-    : input.options[testExecutorRuntimes](base.sessionAdmission);
+    : input.options[testExecutorRuntimes](base.sessionAdmission, {
+        approvals: base.storage.database.approvals,
+        sessionCredential: base.sessionCredentials.launchEnvironment,
+      });
 
 /** Account probes and sign-ins run the same approved `codex` as Codex workers. */
 const acquireConnectionUsage = Effect.fn("DesktopNode.acquireConnectionUsage")(

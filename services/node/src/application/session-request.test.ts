@@ -5,8 +5,10 @@ import {
   type SessionGuardLimits,
 } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { insertSessionLineage } from "../session-guard/index.js";
 import { grantConnectionToProject } from "../testing/connection-access.js";
 
 import {
@@ -1506,5 +1508,332 @@ describe("credential lifetime", () => {
           yield* errorOf(fixture.asSession(new Uint8Array(32).fill(7), show)),
         ).toBe("authentication_failed");
       }).pipe(Effect.scoped),
+  );
+});
+
+type Asker = {
+  readonly approvalId: string;
+  readonly asked: Fiber.Fiber<unknown, unknown>;
+  readonly requestDigest: string;
+};
+
+/** A child's worker holds a question or a command approval open for a person. */
+const holdingOpen = (
+  fixture: Fixture,
+  sessionId: string,
+  kind: "command" | "question",
+) =>
+  Effect.gen(function* () {
+    const asked = yield* Effect.forkChild(
+      fixture.database.approvals.ask({
+        executor: "codex-cli",
+        forSessionOffered: false,
+        kind,
+        reason: undefined,
+        sessionId,
+        summary: kind === "question" ? "Which database?" : "touch /tmp/x",
+        turnId: "turn_supervised",
+        workspaceId: fixture.workspaceId,
+      }),
+    );
+    const listed = yield* Effect.gen(function* () {
+      yield* Effect.yieldNow;
+      const { items } = yield* fixture.database.approvals.list({
+        limit: 10,
+        sessionId,
+      });
+      const ofKind = items.filter((item) => item.kind === kind);
+      if (ofKind.length === 0) return yield* Effect.fail("not yet");
+      return ofKind;
+    }).pipe(Effect.eventually);
+    const [first] = listed;
+    return {
+      approvalId: first?.approvalId ?? "",
+      asked,
+      requestDigest: first?.requestDigest ?? "",
+    } satisfies Asker;
+  });
+
+const respondAs = (
+  fixture: Fixture,
+  who: { readonly credential: Uint8Array },
+  open: Asker & {
+    readonly answer?: string;
+    readonly commandId?: string;
+    readonly decision?: "answer" | "approve" | "approve_for_session" | "deny";
+  },
+) =>
+  fixture.asSession(who.credential, {
+    method: "approval.respond",
+    parameters: {
+      approvalId: open.approvalId,
+      commandId: open.commandId ?? "command_supervise",
+      decision: open.decision ?? "answer",
+      requestDigest: open.requestDigest,
+      ...(open.decision === undefined || open.decision === "answer"
+        ? { answer: open.answer ?? "SQLite" }
+        : {}),
+    },
+  });
+
+/** An orchestrator, its running child and the question that child asks. */
+const supervised = (fixture: Fixture) =>
+  Effect.gen(function* () {
+    yield* setGuards(fixture, { maxDepth: 3, maxLiveChildren: 8 });
+    const connectionId = yield* fixture.connection(3);
+    const lead = yield* launched(fixture, "command_lead", "orchestrator");
+    const child = yield* driver(fixture, lead).create("command_child", {
+      connectionId,
+    });
+    return {
+      child,
+      lead,
+      question: yield* holdingOpen(fixture, child.id, "question"),
+    };
+  });
+
+describe("a supervising orchestrator Session", () => {
+  it.effect(
+    "lists, shows and answers its child's question as itself, and the child's worker resumes",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const { child, lead, question } = yield* supervised(fixture);
+        const listed = (yield* fixture.asSession(lead.credential, {
+          method: "approval.list",
+          parameters: { limit: 10, sessionId: child.id },
+        })) as { readonly result: { readonly items: readonly unknown[] } };
+        expect(listed.result.items).toHaveLength(1);
+        const shown = (yield* fixture.asSession(lead.credential, {
+          method: "approval.show",
+          parameters: { approvalId: question.approvalId },
+        })) as {
+          readonly result: { readonly approval: { readonly kind: string } };
+        };
+        expect(shown.result.approval.kind).toBe("question");
+        const answered = (yield* respondAs(fixture, lead, question)) as {
+          readonly result: {
+            readonly approval: {
+              readonly resolution: { readonly actorId: string };
+              readonly status: string;
+            };
+            readonly receipt: { readonly actorId: string };
+          };
+        };
+        const actorId = `actor_${lead.sessionId}`;
+        expect(answered.result.approval.status).toBe("answered");
+        expect(answered.result.approval.resolution.actorId).toBe(actorId);
+        expect(answered.result.receipt.actorId).toBe(actorId);
+        expect(receiptMethods(fixture, actorId)).toContain("approval.respond");
+        expect(yield* Fiber.join(question.asked)).toEqual({
+          answer: "SQLite",
+          decision: "answer",
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "never approves or denies, and never answers anything but a question",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const { child, lead, question } = yield* supervised(fixture);
+        const command = yield* holdingOpen(fixture, child.id, "command");
+        const refused = yield* Effect.forEach(
+          [
+            respondAs(fixture, lead, { ...question, decision: "approve" }),
+            respondAs(fixture, lead, {
+              ...question,
+              commandId: "command_deny",
+              decision: "deny",
+            }),
+            respondAs(fixture, lead, {
+              ...command,
+              commandId: "command_cmd_approve",
+              decision: "approve",
+            }),
+            respondAs(fixture, lead, {
+              ...command,
+              commandId: "command_cmd_session",
+              decision: "approve_for_session",
+            }),
+            respondAs(fixture, lead, {
+              ...command,
+              commandId: "command_cmd_deny",
+              decision: "deny",
+            }),
+            respondAs(fixture, lead, {
+              ...command,
+              commandId: "command_cmd_answer",
+            }),
+          ],
+          errorOf,
+        );
+        expect(refused).toEqual(Array.from({ length: 6 }).fill("role_denied"));
+        const pending = yield* fixture.database.approvals.list({ limit: 10 });
+        expect(pending.items).toHaveLength(2);
+        expect(
+          receiptMethods(fixture, `actor_${lead.sessionId}`),
+        ).not.toContain("approval.respond");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "answers every Session outside its direct children with the same role_denied",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 3, maxLiveChildren: 8 });
+        const connectionId = yield* fixture.connection(4);
+        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const other = yield* launched(fixture, "command_other", "orchestrator");
+        const middle = yield* driver(fixture, lead).create("command_middle", {
+          connectionId,
+          role: "orchestrator",
+        });
+        // The API refuses a child's own children, so the Node's rows stand in for a grandchild.
+        fixture.raw
+          .prepare(
+            "INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime, profile, state, revision, created_at, updated_at) SELECT 'session_grand', workspace_id, workspace_revision, 'pi', 'pi-rpc', 'idle', 1, created_at, updated_at FROM sessions WHERE session_id = ?",
+          )
+          .run(middle.id);
+        insertSessionLineage(fixture.raw, "session_grand", {
+          depth: 3,
+          parentSessionId: middle.id,
+          role: "worker",
+        });
+        const grandchild = { id: "session_grand" };
+        const siblingChild = yield* driver(fixture, other).create(
+          "command_sibling",
+          { connectionId },
+        );
+        const asked = yield* Effect.forEach(
+          [grandchild.id, siblingChild.id, lead.sessionId, other.sessionId],
+          (sessionId) => holdingOpen(fixture, sessionId, "question"),
+        );
+        const unknown: Asker = {
+          approvalId: "approval_unknown",
+          asked: asked[0]?.asked as Asker["asked"],
+          requestDigest: asked[0]?.requestDigest ?? "",
+        };
+        const outcomes = yield* Effect.forEach(
+          [...asked, unknown],
+          (open, index) =>
+            Effect.forEach(
+              [
+                fixture.asSession(lead.credential, {
+                  method: "approval.show",
+                  parameters: { approvalId: open.approvalId },
+                }),
+                respondAs(fixture, lead, {
+                  ...open,
+                  commandId: `command_outside_${String(index)}`,
+                }),
+              ],
+              errorOf,
+            ),
+        );
+        const listing = yield* Effect.forEach(
+          [grandchild.id, siblingChild.id, lead.sessionId, "session_unknown"],
+          (sessionId) =>
+            errorOf(
+              fixture.asSession(lead.credential, {
+                method: "approval.list",
+                parameters: { limit: 10, sessionId },
+              }),
+            ),
+        );
+        const unscoped = yield* errorOf(
+          fixture.asSession(lead.credential, {
+            method: "approval.list",
+            parameters: { limit: 10 },
+          }),
+        );
+        expect([...outcomes.flat(), ...listing, unscoped]).toEqual(
+          Array.from({ length: 15 }).fill("role_denied"),
+        );
+        expect(
+          (yield* fixture.database.approvals.list({ limit: 10 })).items,
+        ).toHaveLength(4);
+        // A foreign record stays unread: corrupt, it still answers role_denied.
+        const foreign = asked[1]?.approvalId ?? "";
+        fixture.raw
+          .prepare(
+            "UPDATE session_approvals SET record_json = '{}' WHERE approval_id = ?",
+          )
+          .run(foreign);
+        expect(
+          yield* errorOf(
+            fixture.asSession(lead.credential, {
+              method: "approval.show",
+              parameters: { approvalId: foreign },
+            }),
+          ),
+        ).toBe("role_denied");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the digest, expiry and replay checks a person meets", () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const { lead, question } = yield* supervised(fixture);
+      expect(
+        yield* errorOf(
+          respondAs(fixture, lead, {
+            ...question,
+            commandId: "command_stale",
+            requestDigest: `sha256:${"0".repeat(64)}`,
+          }),
+        ),
+      ).toBe("approval_request_changed");
+      const first = (yield* respondAs(fixture, lead, question)) as {
+        readonly result: { readonly delivery: string };
+      };
+      const replay = (yield* respondAs(fixture, lead, question)) as {
+        readonly result: { readonly delivery: string };
+      };
+      expect([first.result.delivery, replay.result.delivery]).toEqual([
+        "new",
+        "duplicate",
+      ]);
+      expect(
+        yield* errorOf(
+          respondAs(fixture, lead, {
+            ...question,
+            answer: "Postgres",
+            commandId: "command_second",
+          }),
+        ),
+      ).toBe("approval_closed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("cannot answer a question once it has expired", () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const { lead, question } = yield* supervised(fixture);
+      yield* TestClock.adjust("10 minutes");
+      yield* Fiber.join(question.asked);
+      expect(
+        yield* errorOf(
+          respondAs(fixture, lead, { ...question, commandId: "command_late" }),
+        ),
+      ).toBe("approval_closed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a plain worker away from approvals", () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const worker = yield* launched(fixture, "command_plain_worker");
+      expect(
+        yield* errorOf(
+          fixture.asSession(worker.credential, {
+            method: "approval.list",
+            parameters: { limit: 10 },
+          }),
+        ),
+      ).toBe("role_denied");
+    }).pipe(Effect.scoped),
   );
 });

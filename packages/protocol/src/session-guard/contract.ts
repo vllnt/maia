@@ -121,13 +121,18 @@ const workerOperations = [
  * Project's guards and Session list, messages in its own Workspace) and, for
  * an orchestrator, to its own child Sessions (D-151): it creates, starts,
  * steers, shows and stops those, and reads their turns, and no other
- * Session. Everything else is `role_denied`.
+ * Session. It also lists and shows its children's approvals and answers
+ * their questions, never an approval or a denial (D-186). Everything else is
+ * `role_denied`.
  */
 export const SESSION_ROLE_OPERATIONS: Readonly<
   Record<SessionRole, readonly LocalNodeRequestMethod[]>
 > = Object.freeze({
   orchestrator: Object.freeze([
     ...workerOperations,
+    "approval.list",
+    "approval.respond",
+    "approval.show",
     "project.guard.show",
     "session.create",
     "session.show",

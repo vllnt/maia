@@ -251,7 +251,7 @@ const codexOnPath =
     path: string,
     fileSystem: FileSystem.FileSystem,
   ): MakeExecutorRuntimes =>
-  (admission) =>
+  (admission, services) =>
     Effect.gen(function* () {
       const codex = yield* makeCodexExecutorRuntime(
         {
@@ -279,7 +279,7 @@ const codexOnPath =
         },
         { admission },
       );
-      const fakes = yield* makeFakeExecutorRuntimes(admission);
+      const fakes = yield* makeFakeExecutorRuntimes(admission, services);
       return (kind) => (kind === "codex-cli" ? codex : fakes(kind));
     });
 

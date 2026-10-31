@@ -177,8 +177,24 @@ const grantToProject = (root: string, projectId: string, name: string) =>
     );
   });
 
-/** What a person does once: add the repository and two accounts, and grant both to its Project. */
-export const setUpAsPerson = (root: string) =>
+const connectionCreate = (
+  name: string,
+  executor: string,
+  maxSessions?: number,
+) => [
+  "connection",
+  "create",
+  "--name",
+  name,
+  "--executor",
+  executor,
+  "--root",
+  "maia-managed",
+  ...(maxSessions === undefined ? [] : ["--max-sessions", String(maxSessions)]),
+];
+
+/** What a person does once: add the repository and two accounts, and grant both to its Project. `maxSessions` raises the accounts' live Session limit. */
+export const setUpAsPerson = (root: string, maxSessions?: number) =>
   Effect.gen(function* () {
     const repository = yield* createInteractionTestRepository(root);
     const projectId = projectIdOf(
@@ -192,16 +208,10 @@ export const setUpAsPerson = (root: string) =>
         ["claude-1", "claude-code"],
       ] as const,
       ([name, executor]) =>
-        runInteractionTestCli(root, [
-          "connection",
-          "create",
-          "--name",
-          name,
-          "--executor",
-          executor,
-          "--root",
-          "maia-managed",
-        ]).pipe(
+        runInteractionTestCli(
+          root,
+          connectionCreate(name, executor, maxSessions),
+        ).pipe(
           Effect.map(interactionCliResult),
           Effect.andThen(grantToProject(root, projectId, name)),
         ),

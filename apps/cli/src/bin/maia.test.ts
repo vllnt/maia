@@ -112,7 +112,10 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // release build to 504,534 packed bytes, 737 past the trigger with its
 // shared bounded wait and repeatable `--until`; this review approves 1,200.
 // Re-measured after merging main at eea7fdcd (F2): 504,662 packed bytes, 25
-// past the trigger; this review approves 100 more.
+// past the trigger; this review approves 100 more. Reviewed for MP4 (D-186):
+// the Session credential's answer rule and the orchestrator's
+// `approval_respond` call take the merged build to 505,015 packed bytes; this
+// review approves 500 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -142,7 +145,8 @@ const APPROVED_PACKED_BYTES =
   2000 +
   3900 +
   4250 +
-  1300;
+  1300 +
+  500;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway

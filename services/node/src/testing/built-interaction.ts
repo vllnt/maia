@@ -114,8 +114,15 @@ export const stopInteractionTestNode = (
     );
   });
 
-const cliProcess = (root: string, argv: readonly string[], input?: unknown) =>
-  ChildProcess.make(
+/** One CLI call: its arguments, piped input and extra variables such as a Session credential. */
+type CliCall = {
+  readonly argv: readonly string[];
+  readonly environment?: Readonly<Record<string, string>>;
+  readonly input?: unknown;
+};
+const cliProcess = (root: string, call: CliCall) => {
+  const { argv, environment, input } = call;
+  return ChildProcess.make(
     process.execPath,
     [
       cliBin,
@@ -129,7 +136,7 @@ const cliProcess = (root: string, argv: readonly string[], input?: unknown) =>
     ],
     {
       cwd: root,
-      env: interactionTestEnvironment(root),
+      env: { ...interactionTestEnvironment(root), ...environment },
       extendEnv: false,
       forceKillAfter: "1 second",
       stderr: "pipe",
@@ -140,6 +147,7 @@ const cliProcess = (root: string, argv: readonly string[], input?: unknown) =>
       stdout: "pipe",
     },
   );
+};
 type CliOutput = {
   readonly code: number;
   readonly stderr: string;
@@ -161,14 +169,10 @@ const measureCli = (command: string, started: number, output: CliOutput) =>
     expect(elapsedMs).toBeLessThan(8000);
     return output;
   });
-export const runInteractionTestCli = (
-  root: string,
-  argv: readonly string[],
-  input?: unknown,
-) =>
+export const runInteractionTestCliWith = (root: string, call: CliCall) =>
   Effect.gen(function* () {
     const started = yield* Clock.currentTimeMillis;
-    const handle = yield* cliProcess(root, argv, input);
+    const handle = yield* cliProcess(root, call);
     const [stdout, stderr, code] = yield* Effect.all(
       [
         captureCliOutput(handle.stdout, "interaction CLI stdout"),
@@ -177,14 +181,19 @@ export const runInteractionTestCli = (
       ],
       { concurrency: "unbounded" },
     );
-    return yield* measureCli(argv.slice(0, 2).join(" "), started, {
+    return yield* measureCli(call.argv.slice(0, 2).join(" "), started, {
       code: Number(code),
       stderr,
       stdout,
     });
   }).pipe(Effect.scoped, Effect.timeout("8 seconds"));
+export const runInteractionTestCli = (
+  root: string,
+  argv: readonly string[],
+  input?: unknown,
+) => runInteractionTestCliWith(root, { argv, input });
 export const interactionCliResult = (output: CliOutput): unknown => {
-  expect(output.code).toBe(0);
+  if (output.code !== 0) expect(output.code).toBe(0);
   expect(output.stderr).toBe("");
   return (
     JSON.parse(output.stdout) as {

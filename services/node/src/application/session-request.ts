@@ -11,6 +11,7 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
+import { type ApprovalService, isApprovalRequest } from "../approval/index.js";
 import {
   isPortLeaseRequest,
   type PortLeaseRequest,
@@ -56,6 +57,7 @@ const isChildDriveRequest = (
 
 /** What a Session principal's operations reach; each one stays within the Session's scope. */
 export type SessionPrincipalServices = {
+  readonly approvals: ApprovalService;
   readonly createChild: (
     request: ChildCreateRequest,
     creator: SessionCreator,
@@ -207,6 +209,66 @@ const showChildTurn = (
     ),
   );
 
+type ApprovalRequest = Extract<
+  SessionControlRequest,
+  { readonly method: `approval.${string}` }
+>;
+
+/**
+ * Passes for an approval of a child's Session. The owner comes first and
+ * the record second, so a foreign or unknown approval is `role_denied` alike
+ * and its record is never read.
+ */
+const requireChildApproval = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  approvalId: string,
+) =>
+  services.approvals.sessionOf(approvalId).pipe(
+    Effect.catchIf(
+      (error) => error.code === "resource_not_found",
+      () => roleDenied(principal, "reaches its own child Sessions only."),
+    ),
+    Effect.flatMap((sessionId) =>
+      requireOwnChild(services, principal, sessionId),
+    ),
+    Effect.andThen(services.approvals.show(approvalId)),
+  );
+
+/**
+ * A supervising orchestrator reads its children's approvals and answers their
+ * questions (D-186), which is all it may do with them: the digest, expiry and replay checks are
+ * the ones a person meets, and the receipt names the Session.
+ */
+const superviseChildApproval = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: ApprovalRequest,
+) => {
+  if (request.method === "approval.list") {
+    const { sessionId } = request.parameters;
+    return sessionId === undefined
+      ? roleDenied(principal, "lists approvals of one child Session at a time.")
+      : requireOwnChild(services, principal, sessionId).pipe(
+          Effect.andThen(services.approvals.list(request.parameters)),
+        );
+  }
+  if (request.method === "approval.show")
+    return requireChildApproval(
+      services,
+      principal,
+      request.parameters.approvalId,
+    );
+  const { parameters } = request;
+  return requireChildApproval(services, principal, parameters.approvalId).pipe(
+    Effect.flatMap(({ approval }) =>
+      approval.kind === "question" && parameters.decision === "answer"
+        ? services.approvals.respond(sessionActorId(principal), parameters)
+        : roleDenied(principal, "answers its child Sessions' questions only."),
+    ),
+  );
+};
+
 const listProjectSessions = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
@@ -237,6 +299,19 @@ const showOwnProjectGuard = (
   request.parameters.projectId === principal.projectId
     ? services.showProjectGuard(principal.projectId)
     : roleDenied(principal, "reads its own Project's guards only.");
+
+/** A child's turn or approval, read or answered by its orchestrator; any other operation is not the role's. */
+const readOrSuperviseChild = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionControlRequest,
+) => {
+  if (isApprovalRequest(request))
+    return superviseChildApproval(services, principal, request);
+  return request.method === "turn.show"
+    ? showChildTurn(services, principal, request.parameters.turnId)
+    : roleDenied(principal, `does not allow ${request.method}.`);
+};
 
 /**
  * Runs one operation the role gate admitted, as the Session: its own
@@ -269,7 +344,5 @@ export const executeSessionPrincipalRequest = (
     return createChild(services, principal, request);
   if (isChildDriveRequest(request))
     return driveChild(services, principal, request);
-  if (request.method === "turn.show")
-    return showChildTurn(services, principal, request.parameters.turnId);
-  return roleDenied(principal, `does not allow ${request.method}.`);
+  return readOrSuperviseChild(services, principal, request);
 };

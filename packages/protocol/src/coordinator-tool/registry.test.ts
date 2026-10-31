@@ -259,8 +259,18 @@ describe("worker MCP projection", () => {
       ]),
     );
     expect(names).not.toContain("session_archive");
-    expect(names).not.toContain("approval_respond");
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "approval_list",
+        "approval_respond",
+        "approval_show",
+      ]),
+    );
+    expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("approval.respond");
     [
+      "approval_list",
+      "approval_respond",
+      "approval_show",
       "session_show",
       "session_start",
       "session_stop",

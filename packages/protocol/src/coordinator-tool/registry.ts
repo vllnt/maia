@@ -100,6 +100,11 @@ const SESSION_MAILBOX_TOOLS = [
       "Acknowledge one handled message with its deliveryId and the mailbox revision from session_inbox_check, plus a unique commandId.",
     operation: "session.inbox.ack",
   },
+  {
+    description:
+      "Answer a question one of your child Sessions asks, with decision answer, your answer text, the requestDigest from approval_show and a unique commandId. Refused for an approval, a denial and any Session that is not your child; the receipt names you.",
+    operation: "approval.respond",
+  },
 ] as const satisfies readonly {
   readonly description: string;
   readonly operation: LocalNodeRequestMethod;
@@ -124,6 +129,9 @@ const sessionMailboxToolDefinitions = (): readonly WorkerToolDefinition[] => {
 
 /** Operations an orchestrator aims at its own child Sessions, never at others. */
 const CHILD_SCOPED_OPERATIONS: ReadonlySet<LocalNodeRequestMethod> = new Set([
+  "approval.list",
+  "approval.respond",
+  "approval.show",
   "session.create",
   "session.show",
   "session.start",
@@ -138,6 +146,12 @@ const sessionTool = (tool: WorkerToolDefinition): WorkerToolDefinition => {
     return {
       ...tool,
       description: `List Sessions in this worker's Project only. First page: omit afterCursor; next page: afterCursor set to the result nextCursor. limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}.`,
+    };
+  if (tool.operation === "approval.list")
+    return {
+      ...tool,
+      description:
+        "List what one of your child Sessions waits on: pass its sessionId (required). Answer its questions with approval_respond; approvals of commands, patches and tool calls stay with a person. Reaches your own child Sessions only.",
     };
   return CHILD_SCOPED_OPERATIONS.has(tool.operation)
     ? {

@@ -7,6 +7,7 @@ import {
   agentsListParametersSchema,
   agentsShowParametersSchema,
   approvalListParametersSchema,
+  approvalRespondParametersSchema,
   approvalShowParametersSchema,
   connectionDetectParametersSchema,
   connectionListParametersSchema,
@@ -477,6 +478,12 @@ export const WORKER_CALLS: ReadonlyMap<
       invocationContextShowParametersSchema,
       (client, parameters, options) =>
         client.showCurrentContext(parameters, options),
+    ),
+  );
+  available.set(
+    "approval.respond",
+    validated(approvalRespondParametersSchema, (client, parameters, options) =>
+      client.respondToApproval(parameters, options),
     ),
   );
   available.set(

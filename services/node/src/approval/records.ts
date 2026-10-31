@@ -88,6 +88,26 @@ export const readApproval = (
   return parseRecord(row);
 };
 
+/** The Session an approval belongs to, read without decoding the record, so a caller can check ownership first. */
+export const approvalSessionId = (
+  database: DatabaseSync,
+  approvalId: string,
+): string => {
+  const row = database
+    .prepare(
+      "SELECT session_id AS sessionId FROM session_approvals WHERE approval_id = ?",
+    )
+    .get(approvalId);
+  if (row === undefined)
+    throw makeNodeRuntimeError(
+      "resource_not_found",
+      "The approval is unavailable.",
+    );
+  return Schema.decodeUnknownSync(Schema.Struct({ sessionId: Schema.String }))(
+    row,
+  ).sessionId;
+};
+
 const LIST_ORDER = "ORDER BY created_at DESC, approval_id DESC LIMIT ?";
 
 /** Newest first; pending ones unless the caller asks for resolved ones too. */

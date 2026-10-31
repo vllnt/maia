@@ -241,7 +241,7 @@ describe("registration", () => {
     expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("project.guard.confirm");
   });
 
-  it("gives Session roles only registered operations, and only an orchestrator's turn.send is human-only", () => {
+  it("gives Session roles only registered operations, and only an orchestrator's approval.respond and turn.send are human-only", () => {
     const registered = new Set<string>(LOCAL_NODE_REQUEST_METHODS);
     Object.values(SESSION_ROLE_OPERATIONS).forEach((operations) => {
       expect(new Set(operations).size).toBe(operations.length);
@@ -254,7 +254,16 @@ describe("registration", () => {
         (operation) => LOCAL_NODE_METHOD_EXPOSURE[operation] === "human-only",
       );
     expect(humanOnly("worker")).toEqual([]);
-    expect(humanOnly("orchestrator")).toEqual(["turn.send"]);
+    expect(humanOnly("orchestrator")).toEqual([
+      "approval.respond",
+      "turn.send",
+    ]);
+    ["approval.list", "approval.respond", "approval.show"].forEach(
+      (operation) => {
+        expect(SESSION_ROLE_OPERATIONS.orchestrator).toContain(operation);
+        expect(SESSION_ROLE_OPERATIONS.worker).not.toContain(operation);
+      },
+    );
     expect(SESSION_ROLE_OPERATIONS.worker).toContain("session.list");
     expect(SESSION_ROLE_OPERATIONS.orchestrator).toContain("session.list");
     expect(SESSION_ROLE_OPERATIONS.worker).not.toContain("session.show");

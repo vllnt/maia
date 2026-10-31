@@ -19,6 +19,7 @@ import { mergeLists, type NodeAnswer } from "../../fleet/index.js";
 import {
   type CliNodeResult,
   commandIdentifier,
+  holdsSessionCredential,
 } from "../../local-node/index.js";
 
 import {
@@ -121,7 +122,8 @@ export const runApprovalShow = (
 
 /**
  * A person answers at a terminal that can prompt; a script, a pipe or an
- * agent's shell cannot.
+ * agent's shell cannot. A Session credential may answer a question without a
+ * terminal: the Node admits it for its children's questions alone (D-186).
  */
 const requirePerson = (context: CommandContext, verb: ApprovalVerb): void => {
   if (context.io.interactive !== true || context.io.prompt === undefined)
@@ -243,8 +245,18 @@ const runDecision = (
   verb: ApprovalVerb,
   tokens: readonly string[],
   context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    if (verb !== "answer" || !(yield* holdsSessionCredential))
+      requirePerson(context, verb);
+    return yield* parseDecision(verb, tokens, context);
+  });
+
+const parseDecision = (
+  verb: ApprovalVerb,
+  tokens: readonly string[],
+  context: CommandContext,
 ): CommandEffect => {
-  requirePerson(context, verb);
   const parsed = parseOptions(
     tokens,
     OPTIONS[verb],

@@ -1009,8 +1009,11 @@ What running workers wait on a person for (S1, S4b;
   with its whole input, or a question with its options.
 - `session approval approve`, `deny` and `answer` map to `approval.respond` and are
   human-only: they refuse to run without an interactive terminal (an agent's
-  shell or a pipe has none), there is no MCP tool, and the Node refuses the
-  coordinator principal and every Session credential. Each first shows the
+  shell or a pipe has none), there is no coordinator MCP tool, and the Node
+  refuses the coordinator principal and every worker Session credential. The
+  exception is an orchestrator Session: it may `answer` a question of its
+  direct child without a terminal and has `approval_list`, `approval_show` and
+  `approval_respond` tools for that ([D-186](../decisions.md#d-186)). Each first shows the
   request, then sends its `requestDigest`, so the Node applies the decision
   only to the request the person read; `approve` also asks `[y/N]`.
   `--for-session` approves the same request for the Session until its worker

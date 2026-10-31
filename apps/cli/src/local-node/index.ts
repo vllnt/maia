@@ -12,6 +12,7 @@ export {
   connectLocalNode,
   discoveryOptionsFor,
   fillCommandIdentifier,
+  holdsSessionCredential,
   invalidNodeInput,
   makeCliNodeOperations,
   newCliIdentifier,

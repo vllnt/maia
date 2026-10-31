@@ -36,6 +36,7 @@ import type { SessionItemSink } from "../session/stream/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 
 import {
+  approvalSessionId,
   closeApproval,
   listApprovals,
   openApproval,
@@ -56,6 +57,10 @@ export type ApprovalService = WorkerApprovals & {
     actorId: string,
     parameters: ApprovalRespondParameters,
   ) => Effect.Effect<ApprovalRespondResult, NodeRuntimeError>;
+  /** The Session an approval belongs to, read without decoding the record. */
+  readonly sessionOf: (
+    approvalId: string,
+  ) => Effect.Effect<string, NodeRuntimeError>;
   readonly show: (
     approvalId: string,
   ) => Effect.Effect<ApprovalShowResult, NodeRuntimeError>;
@@ -338,6 +343,8 @@ export const makeApprovalService = (
         method: "approval.list" as const,
       })),
     respond: respond(context),
+    sessionOf: (approvalId) =>
+      wrapStoreRead(() => approvalSessionId(input.database, approvalId)),
     show: (approvalId) =>
       wrapStoreRead(() => ({
         approval: readApproval(input.database, approvalId),

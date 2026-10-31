@@ -158,6 +158,12 @@ const sessionAttachmentDenied = () =>
     },
   });
 
+/** Whether this process holds a Session credential; the Node alone decides what it may do. */
+export const holdsSessionCredential: Effect.Effect<boolean> = Effect.map(
+  Config.option(Config.String(SESSION_CREDENTIAL_VARIABLE)),
+  Option.isSome,
+).pipe(Effect.orElseSucceed(() => false));
+
 /**
  * The credential and Node origin of an executor Session's launch
  * environment. With a credential, the CLI acts as that Session and no

@@ -6211,3 +6211,31 @@ PATH` until a person installed one by hand. Shipping it in the release
     control).
 - **Links:** [ARCHITECTURE.md](../ARCHITECTURE.md#target-architecture),
   [roadmap](../ROADMAP.md#foundations--f0f10), [D-188](#d-188).
+
+## D-186 An orchestrator Session answers its direct children's questions, never approvals (2026-10-31) — status: accepted
+
+- **Context:** [D-086](#d-086) lets only a person answer a worker's approval
+  or question. A Session that supervises children then stalls on every
+  question until a person returns. [D-180](#d-180) already decides who
+  confirms by role on a Node.
+- **Decision:** amends the question half of D-086.
+  - An orchestrator Session credential may run `approval.list`, `approval.show`
+    and `approval.respond` for approvals of its direct children only.
+  - Only a `question` approval takes an answer from it. It never approves,
+    denies or approves for the Session a command, file change or tool call.
+  - Any other Session (sibling, grandchild, parent, unknown, another tree)
+    gets the same `role_denied`, so a probe learns nothing.
+  - The receipt names the acting Session (`actor_<sessionId>`); it is the
+    actor record until the dedicated [D-168](#d-168) trace, still Planned,
+    lands. Digest binding, expiry and replay by command ID are
+    unchanged.
+  - `session approval answer` skips the terminal rule only under a Session
+    credential. `approve` and `deny` still require a person.
+  - The external coordinator stays person-only until ORG1.
+- **Why:** The answer is the supervisor's job and stays attributable; the
+  commands that change the machine stay with a person.
+- **Rejected:**
+  - _A new `supervisor` role type now:_ a second role system before ORG1.
+  - _Letting orchestrators approve:_ it hands them command authority.
+- **Links:** [D-086](#d-086), [D-168](#d-168), [D-180](#d-180),
+  [roadmap MP4](../ROADMAP.md).
