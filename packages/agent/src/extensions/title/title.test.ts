@@ -1,4 +1,4 @@
-// Cases from vllnt/pi-config extensions/pi-session-title/pi-session-title.test.mjs
+// Cases from an earlier private harness configuration extensions/pi-session-title/pi-session-title.test.mjs
 // at commit b90808fbd2e51301ab8351367c69c5166c44ead7 (D-069), plus the
 // heuristic fallback that Maia keeps.
 import assert from "node:assert/strict";

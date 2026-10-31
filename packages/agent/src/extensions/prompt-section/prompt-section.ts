@@ -1,4 +1,4 @@
-// Provenance: framing reviewed from vllnt/pi-config
+// Provenance: framing reviewed from an earlier private harness configuration
 // extensions/pi-tasks/task-text.ts (safeJsonLine, framePromptContribution) and
 // extensions/pi-goal/prompt-frame.ts at commit
 // b90808fbd2e51301ab8351367c69c5166c44ead7, rebuilt on Pi 1.0 system prompt

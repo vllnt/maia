@@ -46,7 +46,7 @@ const plan: RemoteNodeInstallPlan = {
 
 const input = (commandId: string, name = "vps"): InstallInput => ({
   commandId,
-  host: "vps-master",
+  host: "node-a",
   keep: 3,
   name,
   nodeRuntime: "/stage/node",
@@ -107,7 +107,7 @@ describe("remote Node registry", () => {
       const first = yield* store.confirmInstall({ actorId: ACTOR, request });
       expect(first.delivery).toBe("new");
       expect(first.node).toMatchObject({
-        host: "vps-master",
+        host: "node-a",
         name: "vps",
         revision: "1",
         root: "/home/u/.maia",

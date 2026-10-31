@@ -1,4 +1,4 @@
-// Provenance: a reviewed port of vllnt/pi-config
+// Provenance: a reviewed port of an earlier private harness configuration
 // extensions/pi-goal/prompt-frame.ts at commit
 // b90808fbd2e51301ab8351367c69c5166c44ead7, adapted to Maia's goal states and
 // Pi 1.0 system prompt sections (D-069).

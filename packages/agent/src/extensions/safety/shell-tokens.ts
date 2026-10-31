@@ -1,4 +1,4 @@
-// Provenance: a reviewed port of vllnt/pi-config
+// Provenance: a reviewed port of an earlier private harness configuration
 // extensions/pi-safety/destructive-guard.ts (tokenizer and home expansion) at
 // commit b90808fbd2e51301ab8351367c69c5166c44ead7, rewritten without loops for
 // the Maia lint rules (D-069).

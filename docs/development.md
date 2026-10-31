@@ -692,7 +692,7 @@ becomes an annotation):
 - **Evidence.** The pull request template asks for the unit ID, the
   commands run and their results, metric deltas and AI disclosure; a check
   reads the body.
-- **Merging.** The owner's own sessions commit straight to `main` behind the
+- **Merging.** The maintainers' own sessions commit straight to `main` behind the
   pre-push gate; worker units land through pull requests with one aggregate
   required check (D-125). A red main branch is reverted first, bisected, then
   re-landed with a regression test.

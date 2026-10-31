@@ -1,4 +1,4 @@
-// Provenance: a reviewed port of vllnt/pi-config extensions/pi-search/bounds.ts
+// Provenance: a reviewed port of an earlier private harness configuration extensions/pi-search/bounds.ts
 // at commit b90808fbd2e51301ab8351367c69c5166c44ead7 (D-069).
 
 /** The hit limit when a call names none. */

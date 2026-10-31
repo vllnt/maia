@@ -95,7 +95,7 @@ authorizations (D-060, D-129).
   implementation; keep authority in the Node.
 - **Rejected:** a separate Swarm harness or second model loop, a forked Pi,
   ambient `~/.pi` state, a Maia plugin or compatibility API, and public
-  Factory, Fleet, Workflow, Task-graph, Bot or Subagent runtimes or CLI roots
+  Fleet, Workflow, Task-graph, Bot or Subagent runtimes or CLI roots
   (Session-local `task` is a planning tool only).
 - **Consequences:** Pi is not a sandbox; containment comes from execution
   profiles. Extension code runs with the process's OS permissions.
@@ -1360,7 +1360,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 ## D-069 Reviewed port of the owner's Pi harness into Maia agent (2026-10-02) — status: accepted
 
 - **Decision:** owner-authorized on 2 October 2026: take inspiration from the
-  local Pi harness (`vllnt/pi-config`) and import every useful feature into
+  local Pi harness (an earlier private harness configuration) and import every useful feature into
   Maia agent, except agent-to-agent communication, which Maia Node and the
   CLI own.
   - Provenance: code comes only from files the pinned commit
@@ -1483,7 +1483,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   (the key could reach another origin); Pi and Maia agent wiring now (Pi
   Sessions bind provider pools, not Connections, and S23 is paused by the
   owner).
-- **Consequences:** a subscription proxy such as Tool7 can breach the
+- **Consequences:** a subscription-backed model proxy can breach the
   provider's terms. API-key gateways such as Vercel AI Gateway are the default
   recommendation, and the owner decides per gateway. Gateways take no part in
   `--executor`-only account selection and record no vendor usage or limit
@@ -1920,7 +1920,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   new mechanism; a raw thinking trace is not a summary a person chose to
   see; the owner's Claude usage is not spent on tests.
 - **Rejected:** recording fixtures from the real `claude` binary (spends or
-  risks the owner's account); keeping thinking text live only (one more
+  risks a person's account); keeping thinking text live only (one more
   code path for text Maia should not show); starting tool items from the
   streamed `input_json_delta` (the command or path is unknown until the
   input completes, and the complete `assistant` frame follows at once);
@@ -2028,10 +2028,10 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   permission profile, MCP servers disabled by name and approvals off, and
   for Claude no user settings, hooks, MCP servers or plugins (the SDK runs
   with `settingSources: []`). A custom endpoint means Maia's workers use
-  the owner's proxy and its account pool, so Maia's per-Connection usage and
+  a model proxy and its account pool, so Maia's per-Connection usage and
   limit tracking may not reflect the proxy's own quotas.
 - **Why:** owner request (2 Oct 2026): "claude and codex cli are setup
-  locally and on vps master for other coding apps, maia should directly detect them
+  locally and on remote servers for other coding apps, maia should directly detect them
   and be able to use them directly as they are."
 - **Rejected:** reading `auth.json`, `.credentials.json`, the Keychain or any
   other credential to judge a sign-in (Maia parses the vendor's own status
@@ -2056,8 +2056,8 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   re-detects, refuses any change to the previewed steps, and runs each CLI
   independently, approval before account, so a failure leaves no account
   that cannot run; setup then previews what remains. A first Codex turn on
-  the owner's Mac through a
-  system-default Connection ran through its `tool6` provider.
+  a developer Mac through a
+  system-default Connection ran through its model-proxy provider.
 - **Links:** [providers](./providers/architecture.md#one-sign-in),
   [vendor executors](./maia-swarm/external-executors.md#accounts-connections),
   [connection protocol](../packages/protocol/src/connection/README.md),
@@ -3223,7 +3223,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   repository that consumes only released artifacts and public SDK operations,
   while this repository keeps everything a self-hoster needs. The repository is
   decided: a private repository (owner, 22 October 2026), which also
-  holds the Maia Cloud plan and the owner's factory cutover plan. Open for the
+  holds the Maia Cloud plan and the first production migration plan. Open for the
   owner and tracked there: approval of the hosted product (AGENTS.md), regions,
   pricing and seats, and the support model.
 - **Why:** one product keeps self-hosters and cloud customers on the same
@@ -3247,7 +3247,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   sandbox providers, such as hosted sandbox services, come later as Maia
   verified extensions implementing a sandbox provider contract (S47f), so an
   Agent or Routine step can be placed on a named remote sandbox. The owner's
-  factory cutover waits for S47a and S47b rather than running on host
+  production migration waits for S47a and S47b rather than running on host
   containment. Merging pull requests is Workspace configuration: a tool a
   person grants to exact Agents for exact repositories, with the
   repository's branch protection enforcing checks and reviews; Maia has no
@@ -3256,7 +3256,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Why:** owner direction; one containment model for every executor, and
   merge policy owned with the rest of a Workspace's Skills, Agents and tool
   access.
-- **Rejected:** a factory cutover on host containment before S47b; an
+- **Rejected:** a production migration on host containment before S47b; an
   auto-merge feature or standing merge approval in Maia itself.
 - **Consequences:** S47's entry still records the superseded containment
   parts of D-015, D-018, D-019 and D-110, the pinned release, gateway and
@@ -3266,7 +3266,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   the cutover sentence: it no longer waits for S47a and S47b.
 - **Links:** [roadmap](../ROADMAP.md#s47-openshell-containment),
   [extensions](./maia-swarm/extensions.md),
-  [factory cutover](../ROADMAP.md#the-owners-factory-cutover).
+  [production migration](../ROADMAP.md#the-first-production-migration).
 
 <a id="d-117"></a>
 
@@ -3274,7 +3274,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 - **Decision (owner direction, 22 October 2026):** maximise parallel agent
   work, shipping speed and dogfooding. Maia's own development is its first
-  factory (SH0–SH3), one step ahead of the owner's factories. Work runs as
+  production deployment (SH0–SH3), one step ahead of production setups. Work runs as
   one operation per pull request in lanes ordered by the roadmap's
   dependencies, and PD0 first removes the shared files nearly every
   operation edits.
@@ -3284,11 +3284,11 @@ PATH` until a person installed one by hand. Shipping it in the release
   merge queue and a code-owners file are optional repository settings.
 - **Why:** the hand-kept operation lists, export barrels, grammar digest and
   exact CLI bundle pin make almost every pair of operations conflict, so
-  agents serialise. Running Maia's roadmap through Maia finds factory gaps on
+  agents serialise. Running Maia's roadmap through Maia finds production gaps on
   a repository the owner controls, before the companies' cutover.
-- **Rejected:** dogfooding only on the owner's factories; Maia-wide
+- **Rejected:** dogfooding only on production setups; Maia-wide
   protected paths (D-124).
-- **Consequences:** SH2 gates the owner's factory cutover; the factory's read-only shadow
+- **Consequences:** SH2 gates the first production migration; the production deployment's read-only shadow
   does not wait for it. [D-150](#d-150) lifts that gate.
   The CLI bundle gets an explicit budget for the remaining roadmap with a
   recorded reason, or is split. PD0 updates the CLI rules' hard ceiling to that budget.
@@ -3370,7 +3370,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Rejected:** owner-only files on servers indefinitely; an external vault
   or cloud key service as a requirement for self-hosters.
 - **Consequences:** E2a has no pending decision and lands before MN1 and the
-  factory's new servers. Its macOS gateway slice is a **Source candidate**
+  new production servers. Its macOS gateway slice is a **Source candidate**
   ([D-139](#d-139)); E2a and Linux MN1 stay incomplete until the Linux
   backend qualifies.
 - **Links:** [roadmap](../ROADMAP.md#phase-1--enterprise-foundation),
@@ -3594,7 +3594,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-133"></a>
 
-## D-133 A local lab drives Nodes through a gateway Connection to the owner's model proxy (2026-10-23) — status: accepted
+## D-133 A local lab drives Nodes through a gateway Connection to a local model proxy (2026-10-23) — status: accepted
 
 - **Decision:** `pnpm dev:lab` runs one to four detached Nodes from a dev
   worktree, each with its own profile, `HOME` and share of the worktree's
@@ -3603,7 +3603,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   read-only and capped at one turn per executor. Stress runs use an offline
   fake gateway on loopback instead.
 - **Why:** dogfooding Codex and Claude Code through Maia needs several real
-  Nodes beside the owner's own, without touching that Node's state, accounts or
+  Nodes beside the existing one, without touching that Node's state, accounts or
   default profile.
 - **Rejected:** `MAIA_NODE_TEST_RUNTIME_ROOT` (test mode turns vendor
   integrations off); a lab-owned proxy or key store; a hostname or key path in
@@ -4233,17 +4233,17 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-150"></a>
 
-## D-150 The first version and the owner's factory cutover run on host containment, on the owner's remote servers (2026-10-23) — status: accepted
+## D-150 The first version and the first production migration run on host containment, on remote servers (2026-10-23) — status: accepted
 
 - **Decision (owner, 23 October 2026):** amends [D-116](#d-116) and
   [D-117](#d-117), and [D-138](#d-138) for the first version.
-  - The first version and the owner's factory cutover no longer wait for S47a
+  - The first version and the first production migration no longer wait for S47a
     and S47b. Once the local lab passes, they may run on today's host
     containment, one Routine at a time, each enabled by the owner. OpenShell
     stays planned for later.
-  - They run on the owner's remote servers and workers, never the development
+  - They run on remote servers and workers, never the development
     machine. Remote workers are in the first version: one control Node runs
-    Sessions on the owner's other servers (MN1's execution-only worker and a
+    Sessions on other servers (MN1's execution-only worker and a
     minimal placement slice; the transport is pending an owner decision).
   - Harness authentication on a worker belongs to the user: the user logs
     Claude Code and Codex in on each worker through the harness's own login,
@@ -4269,19 +4269,19 @@ PATH` until a person installed one by hand. Shipping it in the release
     (`/proc/uptime`, `boot_id`, tripwires). A macOS control Node with a
     suspend-aware clock, and other operating systems, are Planned. A clock
     that stops on sleep is never allowed.
-  - Order: the lab factory scenario, then a short soak of the same Routines
+  - Order: the lab production scenario, then a short soak of the same Routines
     on Maia's own repository (real GitHub, Maia's own code),
-    then the owner's first factory, then the second. This replaces D-117's
+    then the first production setup, then the second. This replaces D-117's
     wait for SH2: the cutover no longer waits for it, and SH2 stays in the
     roadmap unchanged as a later milestone.
-  - SH0 (owner direction): it runs as soon as possible on the owner's server,
-    on a Node driven through the nightly CLI that replaces the owner's current
+  - SH0 (owner direction): it runs as soon as possible on a server,
+    on a Node driven through the nightly CLI that replaces the current
     agent platform there, and agent work on this repository moves onto it.
   - Run caps are in the first version: a minimal S65 sets caps on wall time,
     turns, tokens and cost.
   - Commit identity is a per-Workspace setting. The first version supports a
     named person's identity and signing key held by the control Node (owner:
-    "commits under my identity this is my config for my factories, in the
+    "commits under my identity this is my config, in the
     future we will let user configure as he wants"); other modes, such as the
     GitHub App's own identity, come later. Commit identity, signing
     requirement, merge method and pull request policy are Workspace and
@@ -4303,7 +4303,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   and the owner wants it easy. Linux key custody needs E2a's systemd
   credentials backend.
 - **Links:** [first version](../ROADMAP.md#first-version--fv1fv11),
-  [factory cutover](../ROADMAP.md#the-owners-factory-cutover),
+  [production migration](../ROADMAP.md#the-first-production-migration),
   [D-116](#d-116), [D-117](#d-117), [D-136](#d-136), [D-138](#d-138).
 
 <a id="d-151"></a>
@@ -5325,7 +5325,7 @@ PATH` until a person installed one by hand. Shipping it in the release
     - The client writes the clipboard (OSC 52) only on the person's action.
   - **Footprint (TM0).**
     - The target: Maia's multiplexer uses less CPU, memory and disk than
-      othertool1, and than the owner's current tool, on the same machine, base
+      othertool1, and than the current terminal workspace manager, on the same machine, base
       included.
     - What counts: everything Maia runs for it: the client, each terminal's
       helper, and the Node with its base. A breakdown shows the Node's base
@@ -5396,7 +5396,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Why:**
   - The owner prefers a terminal to Desktop. They want one tool for people
     and agents across servers.
-  - othertool1 and the owner's current tool keep their state outside Maia. They
+  - othertool1 and the current terminal workspace manager keep their state outside Maia. They
     cannot apply Maia's grants or show Workspaces and Projects.
   - Frames and an in-memory screen engine keep CPU, memory and disk low.
     However much a program prints, the client pays only for frames, and
@@ -5524,7 +5524,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   Node runs on Node.js. [D-182](#d-182) keeps the Node in TypeScript/Effect;
   reducing its base is measured work within that runtime.
 - **Rejected:** totals against othertool1, which can't be met with today's Node;
-  totals against the owner's current tool.
+  totals against the current terminal workspace manager.
 - **Consequences:** the `terminal` suite's failure rules change. Results for
   other tools stay outside the repository.
 - **Links:** [D-175](#d-175),
@@ -5829,7 +5829,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 ## D-183 Deliver a usable Linux-hosted dogfood checkpoint before full Alpha 1 qualification (2026-10-29) — status: accepted
 
 - **Decision (owner, 29 October 2026):** prioritize the first usable dogfood
-  release, then close the gaps in the owner's actual daily workflows until
+  release, then close the gaps in the maintainers' actual daily workflows until
   Maia replaces the current terminal workspace manager. Amends
   [D-175](#d-175)'s milestone order by adding an earlier checkpoint.
   - Qualify an installable Linux-hosted path on an explicit client platform:
@@ -5839,18 +5839,18 @@ PATH` until a person installed one by hand. Shipping it in the release
   - Prove a real task on Maia's repository as a person and as an agent.
     Exercise client disconnect and Node restart, report what survives and
     what needs an explicit resume, and publish exact commands and gaps.
-  - Inventory the owner's daily workflows and migrate them gradually with
-    recovery steps. Broader platforms and the complete factory feature set
+  - Inventory the maintainers' daily workflows and migrate them gradually with
+    recovery steps. Broader platforms and the complete production feature set
     follow where those workflows do not require them; each scheduled job
     has exactly one active scheduler during cutover.
-  - Full Alpha 1, all-platform qualification and the factory cutover retain
+  - Full Alpha 1, all-platform qualification and the production migration retain
     their acceptance requirements. Authentication, grants, containment,
     confirmations, receipts and credential custody remain prerequisites for
     each supported workflow. [D-182](#d-182)'s language boundary applies.
 - **Why:** the owner wants a system they can use as soon as possible, then
   a complete replacement for their current daily tool. A smaller qualified
   path provides early use and evidence without waiting for every platform
-  or factory feature.
+  or production feature.
 - **Rejected:** waiting for full all-platform Alpha 1 before any daily use;
   calling a partial workflow full replacement; lowering safety or recovery
   requirements to reach the checkpoint.

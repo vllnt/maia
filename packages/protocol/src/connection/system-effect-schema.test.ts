@@ -31,7 +31,7 @@ const claude = {
     path: "/Users/example/.local/bin/claude",
     version: "2.1.287",
   },
-  endpoint: { credential: "helper", host: "proxy.example.host26" },
+  endpoint: { credential: "helper", host: "proxy.example.test" },
   executableApproved: false,
   executor: "claude-code",
 } as const;
@@ -156,7 +156,7 @@ describe("connection.detect", () => {
 
   it("preserves a bounded optional gateway hint in detect JSON", () => {
     const hint =
-      "maia login gateway --name <name> --base-url https://proxy.example.host26 --api-key-stdin";
+      "maia login gateway --name <name> --base-url https://proxy.example.test --api-key-stdin";
     const item = { ...claude, endpoint: { ...claude.endpoint, hint } };
     const result = parseClaude(item);
     expect(detectResult.parse(JSON.parse(JSON.stringify(result)))).toEqual(

@@ -222,7 +222,7 @@ const runScenario = async ({ plan, runId, scenario, tool }) => {
 
 /**
  * A started Node holds startup garbage, more than twice its settled size,
- * until a collection about 100 s in (host1, 28 October 2026).
+ * until a collection about 100 s in (28 October 2026).
  */
 const nodeIdleSeconds = 180;
 const nodeReadySeconds = 60;

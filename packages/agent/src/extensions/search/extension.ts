@@ -1,4 +1,4 @@
-// Provenance: the bounds of vllnt/pi-config extensions/pi-search/index.ts at
+// Provenance: the bounds of an earlier private harness configuration extensions/pi-search/index.ts at
 // commit b90808fbd2e51301ab8351367c69c5166c44ead7 (D-069). The source
 // replaced Pi's `find` and `grep`; Maia keeps Pi's own tools and bounds
 // their input before they run.

@@ -1,4 +1,4 @@
-// Provenance: the `/goal` command and goal prompt frame of vllnt/pi-config
+// Provenance: the `/goal` command and goal prompt frame of an earlier private harness configuration
 // extensions/pi-goal (commands.ts, lifecycle.ts) at commit
 // b90808fbd2e51301ab8351367c69c5166c44ead7, reviewed and reduced for the
 // standalone `maia agent` (D-069). Managed Sessions leave both to the Node.

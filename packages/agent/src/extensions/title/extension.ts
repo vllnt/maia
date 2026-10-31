@@ -1,4 +1,4 @@
-// Provenance: the unnamed-session fallback of vllnt/pi-config
+// Provenance: the unnamed-session fallback of an earlier private harness configuration
 // extensions/pi-session-title/lifecycle.ts at commit
 // b90808fbd2e51301ab8351367c69c5166c44ead7 (D-069). The source asked paid
 // models for titles; Maia names a session from its first request without a

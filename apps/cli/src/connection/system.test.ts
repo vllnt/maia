@@ -12,7 +12,7 @@ import {
 } from "../testing/scripted-node.js";
 
 const gatewayHint =
-  "maia login gateway --name <name> --base-url https://proxy.example.host26 --api-key-stdin";
+  "maia login gateway --name <name> --base-url https://proxy.example.test --api-key-stdin";
 
 const nil = JSON.parse("null") as null;
 const at = "2026-10-02T10:00:00.000Z";
@@ -33,7 +33,7 @@ const detected = {
       endpoint: {
         credential: "helper",
         hint: gatewayHint,
-        host: "proxy.example.host26",
+        host: "proxy.example.test",
       },
       executableApproved: false,
       executor: "claude-code",
@@ -66,7 +66,7 @@ const previewOf = (codex: Record<string, unknown>) => ({
       endpoint: {
         credential: "helper",
         hint: gatewayHint,
-        host: "proxy.example.host26",
+        host: "proxy.example.test",
       },
       executor: "claude-code",
       reason: "settings-endpoint",
@@ -193,7 +193,7 @@ void test("connection detect prints kinds, versions and hosts, never an account"
     text.out.join(""),
     [
       "claude-code 2.1.287 /Users/example/.local/bin/claude",
-      "  custom endpoint proxy.example.host26 (credential helper); no system-default account; executable not approved",
+      "  custom endpoint proxy.example.test (credential helper); no system-default account; executable not approved",
       `  ${gatewayHint}`,
       "codex-cli 0.160.0 /Users/example/.local/bin/codex",
       "  signed in (chatgpt); no system-default account; executable not approved",

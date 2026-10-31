@@ -82,13 +82,13 @@ void test("each login shell sees one fixed command line", () => {
 
 void test("ssh arguments put the host after -- and the script behind the bootstrap", () => {
   const words = sshCommandArguments({
-    host: "ubuntu@vps-master",
+    host: "ubuntu@node-a",
     script: bridgeScript("/home/ubuntu/.maia/profiles/default/bridge"),
   });
   const separator = words.indexOf("--");
   assert.deepEqual(words.slice(separator, separator + 5), [
     "--",
-    "ubuntu@vps-master",
+    "ubuntu@node-a",
     "sh",
     "-c",
     shellQuote('eval "$(printf %s "$1" | base64 -d)"'),

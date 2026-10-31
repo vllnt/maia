@@ -1,5 +1,5 @@
 // Provenance: a reviewed port of sanitizeTitle and heuristicTitle from
-// vllnt/pi-config extensions/pi-session-title/title.ts at commit
+// an earlier private harness configuration extensions/pi-session-title/title.ts at commit
 // b90808fbd2e51301ab8351367c69c5166c44ead7, rewritten without loops for the
 // Maia lint rules (D-069). The source's model-written titles are not ported.
 

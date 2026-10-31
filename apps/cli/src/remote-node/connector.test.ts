@@ -109,14 +109,12 @@ const connect = async (input: {
 };
 
 void test("a name that no registered Node has reaches no host, not even by prefix", async () => {
-  const ssh = fakeSsh([
-    ["ubuntu@vps-master", { kind: "ready", version: VERSION }],
-  ]);
+  const ssh = fakeSsh([["ubuntu@node-a", { kind: "ready", version: VERSION }]]);
   const failures = await Promise.all(
-    ["vps", "vps-master-2", "ghost"].map(async (name) => {
+    ["node", "node-a-2", "ghost"].map(async (name) => {
       const { failure } = await connect({
         name,
-        nodes: [registeredNode("vps-master")],
+        nodes: [registeredNode("node-a")],
         ssh,
       });
       return failure;

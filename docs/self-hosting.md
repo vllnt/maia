@@ -4,10 +4,10 @@ Status: planned (SH0–SH3, owner direction 22 October 2026). The
 [roadmap](../ROADMAP.md#self-hosting--sh0sh3) owns order and entry
 conditions.
 
-Maia's own development is its first factory. Agents build the roadmap in
+Maia's own development is its first production deployment. Agents build the roadmap in
 parallel through Maia, people decide and confirm, and every friction found
-becomes a task with evidence. It runs the same path the owner's factories take
-([factory cutover](../ROADMAP.md#the-owners-factory-cutover)), one step earlier
+becomes a task with evidence. It runs the same path production setups take
+([production migration](../ROADMAP.md#the-first-production-migration)), one step earlier
 and on this repository, so their cutover meets problems already fixed.
 
 ## The ladder
@@ -39,11 +39,11 @@ and on this repository, so their cutover meets problems already fixed.
   the loop below, with the planner on a schedule and on demand (S50). Until
   S61a, pushes and pull requests still go through SH0's coordinator path,
   and reviewers read `session diff`; the coordinator stays the fallback.
-- **SH2, this repository as the first factory (after S61a, S47b, S57a and
+- **SH2, this repository as the first production deployment (after S61a, S47b, S57a and
   S74).** GitHub through S61a with this repository's App, so agents stop using a
   person's tools; S47b containment; S57a's required gateway; S74 alerts on the
   Maia Workspace. Merging follows the owner's Workspace configuration (D-116).
-  The owner's factories run their read-only shadow without waiting for SH2,
+  Production setups run their read-only shadow without waiting for SH2,
   and their cutover no longer waits for it ([D-150](./decisions.md#d-150)).
 - **SH3, continuous delivery to itself (after RL6).** The dogfood Node
   takes each nightly release that passes its gates and updates itself
@@ -78,7 +78,7 @@ From SH1, one Workspace for this repository holds the loop:
    Under that policy a `Metrics-Accepted` trailer, which waives a measured
    regression, also needs a person. A code-owners file, if the owner turns
    one on, binds from SH2, when pull requests come from this repository's
-   GitHub App rather than the owner's account.
+   GitHub App rather than a person's account.
 
 5. **Release.** Every merge reaches the next nightly once RL1 ships.
 6. **Measure and improve.** From SH2, S74 watches the Workspace. A weekly optimizer
@@ -131,7 +131,7 @@ qualification.
   combined change, so two green pull requests cannot break the main
   branch together.
 - **Capacity.** A developer machine runs eight worktrees at once
-  (qualified for the factory cutover); Execution Nodes add more (S14). The S65 governor keeps
+  (qualified for the production migration); Execution Nodes add more (S14). The S65 governor keeps
   each Connection under its quota, and the review step, not machines, sets
   the pace.
 

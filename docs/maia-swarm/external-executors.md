@@ -161,7 +161,7 @@ no subscription and records no usage or limit window.
 
 A gateway Connection (S24, [decision](../decisions.md#d-071)) points every
 executor at one AI gateway, such as Vercel AI Gateway or a self-hosted
-Tool7, that holds its own accounts and models.
+model proxy, that holds its own accounts and models.
 
 - `maia login gateway --name <name> --base-url <url> --api-key-stdin` stores
   it. The Node keeps the key in `<root>/gateway-key` (regular file, mode
@@ -190,7 +190,7 @@ Tool7, that holds its own accounts and models.
 - A subscription proxy can breach a provider's terms. API-key gateways are the
   default recommendation; the owner decides per gateway.
 
-### Register a Tool7-style proxy
+### Register an OpenAI-compatible model proxy
 
 Use a proxy reachable from the Node with Anthropic Messages support for
 Claude Code, or OpenAI Responses support for Codex, plus `/v1/models`.
@@ -644,7 +644,7 @@ both caps only from measurements.
   ([decision](../decisions.md#d-084)). Such a worker runs with the user's own
   vendor config under Maia's containment and shares its rate limits with the
   user's other Codex or Claude clients. A Codex `model_provider` from `config.toml`, such as
-  a Tool7 with an auth command, applies: a first Session ran through
+  a model proxy with an auth command, applies: a first Session ran through
   it. A Claude endpoint in `settings.json` does not, because Claude Sessions
   load no user settings, so setup skips such a CLI; neither does a Codex
   `env_key`, whose variable Sessions do not pass. Behind a proxy, usage and

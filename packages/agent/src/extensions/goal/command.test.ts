@@ -1,4 +1,4 @@
-// Grammar cases from vllnt/pi-config extensions/pi-goal (parseCommandArgs) at
+// Grammar cases from an earlier private harness configuration extensions/pi-goal (parseCommandArgs) at
 // commit b90808fbd2e51301ab8351367c69c5166c44ead7, reduced to Maia's goal
 // actions (D-069).
 import assert from "node:assert/strict";

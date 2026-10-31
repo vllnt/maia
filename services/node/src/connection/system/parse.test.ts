@@ -91,9 +91,9 @@ const provider = (lines: readonly string[]) =>
 
 describe("custom endpoints", () => {
   it("keeps a URL's host and port alone", () => {
-    expect(
-      endpointHost("https://user:pw@proxy.example.host26:8443/v1?k=s"),
-    ).toBe("proxy.example.host26:8443");
+    expect(endpointHost("https://user:pw@proxy.example.test:8443/v1?k=s")).toBe(
+      "proxy.example.test:8443",
+    );
     expect(endpointHost("http://127.0.0.1:8317")).toBe("127.0.0.1:8317");
     expect(endpointHost("file:///etc/passwd")).toBeUndefined();
     expect(endpointHost("not a url")).toBeUndefined();
@@ -104,7 +104,7 @@ describe("custom endpoints", () => {
       apiKeyHelper: "/Users/person/bin/print-key",
       env: {
         ["ANTHROPIC_AUTH_TOKEN"]: "secret-token",
-        ["ANTHROPIC_BASE_URL"]: "https://proxy.example.host26",
+        ["ANTHROPIC_BASE_URL"]: "https://proxy.example.test",
       },
       hooks: {},
     });
@@ -112,8 +112,8 @@ describe("custom endpoints", () => {
     expect(endpoint).toEqual({
       endpoint: {
         credential: "helper",
-        hint: "maia login gateway --name <name> --base-url https://proxy.example.host26 --api-key-stdin",
-        host: "proxy.example.host26",
+        hint: "maia login gateway --name <name> --base-url https://proxy.example.test --api-key-stdin",
+        host: "proxy.example.test",
       },
       kind: "endpoint",
     });
@@ -199,14 +199,14 @@ describe("custom endpoints", () => {
   it("reads the owner's Codex proxy layout with an auth command table", () => {
     const config = [
       'model = "gpt-5.5"',
-      'model_provider = "tool6"',
+      'model_provider = "proxy"',
       "",
-      "[model_providers.tool6]",
-      'name = "Tool7"',
-      'base_url = "https://proxy.example.host26/v1"',
+      "[model_providers.proxy]",
+      'name = "Model proxy"',
+      'base_url = "https://proxy.example.test/v1"',
       'wire_api = "responses"',
       "",
-      "[model_providers.tool6.auth]",
+      "[model_providers.proxy.auth]",
       'command = "/Users/person/bin/print-token"',
       "timeout_ms = 5000",
       "refresh_interval_ms = 300000",
@@ -215,7 +215,7 @@ describe("custom endpoints", () => {
       'command = "npx"',
     ].join("\n");
     expect(readCodexEndpoint(config)).toEqual({
-      endpoint: { credential: "helper", host: "proxy.example.host26" },
+      endpoint: { credential: "helper", host: "proxy.example.test" },
       kind: "endpoint",
     });
   });

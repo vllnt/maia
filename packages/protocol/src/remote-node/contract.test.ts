@@ -34,7 +34,7 @@ const at = "2026-10-02T00:00:00.000Z";
 const later = "2026-10-02T00:00:30.000Z";
 const sha = "a".repeat(64);
 const digest = `sha256:${"b".repeat(64)}`;
-const target = { host: "vps-master", profile: "default", root: "~/.maia" };
+const target = { host: "node-a", profile: "default", root: "~/.maia" };
 const install = {
   ...target,
   commandId: "command_01",
@@ -71,7 +71,7 @@ const facts = {
 const record = {
   createdAt: at,
   executors: [executor],
-  host: "vps-master",
+  host: "node-a",
   launcherPath: "/home/me/.maia/profiles/default/bridge",
   name: "vps",
   profile: "default",
@@ -140,7 +140,7 @@ describe("remote Node operations", () => {
     expect(
       [
         { ...install, host: "-oProxyCommand=sh" },
-        { ...install, host: "vps master" },
+        { ...install, host: "node a" },
         { ...install, host: "vps;id" },
         { ...install, root: "~/../etc" },
         { ...install, root: "relative/root" },
@@ -312,7 +312,7 @@ describe("remote Node operations", () => {
         ...remove,
         actorId: "actor_local_user",
         expiresAt: later,
-        host: "vps-master",
+        host: "node-a",
         inputDigest: digest,
         issuedAt: at,
         method: "node.remote.remove.preview",

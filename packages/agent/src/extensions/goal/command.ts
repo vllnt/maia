@@ -1,4 +1,4 @@
-// Provenance: a reviewed port of the `/goal` grammar in vllnt/pi-config
+// Provenance: a reviewed port of the `/goal` grammar in an earlier private harness configuration
 // extensions/pi-goal/actions.ts (parseCommandArgs, commandCompletions) at
 // commit b90808fbd2e51301ab8351367c69c5166c44ead7, reduced to Maia's goal
 // actions (D-069). A human rewrite stores the given words: Maia has no

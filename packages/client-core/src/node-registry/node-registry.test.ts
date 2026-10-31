@@ -13,7 +13,7 @@ import {
 
 const remote = remoteNodeEntry({
   host: "deploy@vps.example",
-  name: "vps-master",
+  name: "node-a",
 });
 
 void test("health is connecting, ready, stale and unreachable only from real exchanges", () =>
@@ -29,18 +29,18 @@ void test("health is connecting, ready, stale and unreachable only from real exc
         );
       assert.deepEqual(yield* health(), [
         "This computer:connecting",
-        "vps-master:connecting",
+        "node-a:connecting",
       ]);
       yield* TestClock.adjust("1 second");
       yield* registry.recordContact("local", "instance_one");
       assert.deepEqual(yield* health(), [
         "This computer:ready",
-        "vps-master:connecting",
+        "node-a:connecting",
       ]);
       yield* TestClock.adjust("31 seconds");
       assert.deepEqual(yield* health(), [
         "This computer:stale",
-        "vps-master:connecting",
+        "node-a:connecting",
       ]);
       yield* registry.recordFailure(remote.nodeId, NODE_CONNECTING);
       assert.equal((yield* registry.nodes)[1]?.health, "connecting");
@@ -58,9 +58,9 @@ void test("health is connecting, ready, stale and unreachable only from real exc
       );
       assert.deepEqual(remote, {
         address: "deploy@vps.example",
-        hostLabel: "vps-master",
+        hostLabel: "node-a",
         kind: "remote",
-        nodeId: "remote:vps-master",
+        nodeId: "remote:node-a",
       });
       yield* TestClock.adjust("1 second");
       yield* registry.recordContact("local", "instance_two");

@@ -4,9 +4,9 @@ import { parseRemoteCommandLine } from "./command-line.js";
 
 describe("remote command line", () => {
   it("defaults the root to ~/.maia and the profile to default", () => {
-    expect(parseRemoteCommandLine(["remote", "probe", "vps-master"])).toEqual({
+    expect(parseRemoteCommandLine(["remote", "probe", "node-a"])).toEqual({
       command: "probe",
-      host: "vps-master",
+      host: "node-a",
       json: false,
       profile: "default",
       root: { kind: "home", segments: [".maia"] },

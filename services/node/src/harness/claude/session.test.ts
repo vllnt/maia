@@ -1000,8 +1000,8 @@ describe("Claude Code Session conversation", () => {
   });
 
   it("keeps a coding Session's sandbox sockets within a Unix socket path, and refuses a state folder too long for them", async () => {
-    // Linux's usual state folder, ~/.local/state/maia/state/<16 hex>: 50 bytes.
-    const state = `/home/user/.local/state/maia/state/${"a".repeat(16)}`;
+    // Linux's usual state folder, ~/.local/state/maia/state/<16 hex>: 54 bytes.
+    const state = `/home/example/.local/state/maia/state/${"a".repeat(16)}`;
     const temporary = claudeSessionTemporaryDirectory({
       nodePrivateRoot: state,
       sessionId: `session_${"b".repeat(32)}`,

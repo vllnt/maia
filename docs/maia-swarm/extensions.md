@@ -211,8 +211,8 @@ third-party extension; a passing report is recorded but grants no badge.
 
 Agents get GitHub data and actions through Maia, never through a person's
 `gh` or Git credentials. S61a ships the Node part and GitHub operations
-through the CLI, SDK and `maia mcp` first, so the owner's factory
-replacement does not wait for extensions; S61b then packages the rest as the
+through the CLI, SDK and `maia mcp` first, so the production
+migration does not wait for extensions; S61b then packages the rest as the
 first Maia verified extension.
 
 - **Node part (built in).** S61 adds the GitHub App Connection kind to the Node

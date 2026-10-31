@@ -10,7 +10,7 @@ const at = "2026-10-02T00:00:00.000Z";
 const later = "2026-10-02T00:00:30.000Z";
 const digest = `sha256:${"b".repeat(64)}`;
 const proof = "p".repeat(43);
-const target = { host: "vps-master", profile: "default", root: "~/.maia" };
+const target = { host: "node-a", profile: "default", root: "~/.maia" };
 const install = {
   ...target,
   commandId: "command_01",
@@ -22,7 +22,7 @@ const install = {
 const record = {
   createdAt: at,
   executors: [],
-  host: "vps-master",
+  host: "node-a",
   launcherPath: "/home/me/.maia/profiles/default/bridge",
   name: "vps",
   profile: "default",
@@ -97,7 +97,7 @@ const removePreview = {
   ...removal,
   actorId: "actor_local_user",
   expiresAt: later,
-  host: "vps-master",
+  host: "node-a",
   inputDigest: digest,
   issuedAt: at,
   method: "node.remote.remove.preview",

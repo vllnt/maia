@@ -43,10 +43,10 @@ const record = {
       state: "unavailable",
     },
   ],
-  host: "vps-master",
+  host: "node-a",
   launcherPath: "/home/u/.maia/profiles/default/bridge",
   maiaVersion: "0.1.0",
-  name: "vps-master",
+  name: "node-a",
   profile: "default",
   releaseId: "0.1.0-abcdefabcdef",
   revision: "1",
@@ -66,7 +66,7 @@ const receipt = (method: string) => ({
   receiptId: "receipt_01",
   schemaVersion: 1,
   state: "succeeded",
-  target: { id: "vps-master", type: "remote_node" },
+  target: { id: "node-a", type: "remote_node" },
   updatedAt: at,
 });
 const ready = {
@@ -76,7 +76,7 @@ const ready = {
   inputDigest: digest,
   issuedAt: at,
   method: "node.remote.install.preview",
-  name: "vps-master",
+  name: "node-a",
   plan: {
     cli: {
       path: `${record.root}/versions/${record.releaseId}/bin/maia`,
@@ -158,7 +158,7 @@ const runCli = runCliWith({});
 const ADD = [
   "node",
   "install",
-  "vps-master",
+  "node-a",
   "--release",
   "/stage/maia-node.release.json",
   "--node-runtime",
@@ -187,7 +187,7 @@ void test("node add previews until the probe settles, confirms once and waits fo
   ]);
   const result = await runCli([...ADD, "--yes"], node);
   assert.equal(result.code, 0);
-  assert.match(result.stdout, /Plan \(install\) for vps-master/u);
+  assert.match(result.stdout, /Plan \(install\) for node-a/u);
   assert.match(
     result.stdout,
     /codex +\/home\/u\/\.nvm\/bin\/codex sha256:aaaaaaaaaaaa \(node \/home\/u\/\.nvm\/bin\/node\)/u,
@@ -199,7 +199,7 @@ void test("node add previews until the probe settles, confirms once and waits fo
   assert.match(result.stdout, /claude +unavailable: not found/u);
   assert.match(
     result.stdout,
-    /vps-master is ready: maia-node 0\.1\.0 on vps-master\./u,
+    /node-a is ready: maia-node 0\.1\.0 on node-a\./u,
   );
   const confirms = node.calls.filter(
     (call) => call.method === "node.remote.install.confirm",
@@ -208,10 +208,10 @@ void test("node add previews until the probe settles, confirms once and waits fo
   assert.deepEqual(confirms[0], confirms[1]);
   assert.deepEqual(confirms[0]?.parameters, {
     commandId: "command_01",
-    host: "vps-master",
+    host: "node-a",
     inputDigest: digest,
     keep: 3,
-    name: "vps-master",
+    name: "node-a",
     nodeRuntime: "/stage/node",
     planDigest: digest,
     profile: "default",
@@ -425,11 +425,11 @@ void test("node remove previews the exact revision and purge, then confirms it",
           commandId: "command_02",
           expectedRevision: "2",
           expiresAt: later,
-          host: "vps-master",
+          host: "node-a",
           inputDigest: digest,
           issuedAt: at,
           method: "node.remote.remove.preview",
-          name: "vps-master",
+          name: "node-a",
           profile: "default",
           proof,
           purge: true,
@@ -443,7 +443,7 @@ void test("node remove previews the exact revision and purge, then confirms it",
     [
       "node",
       "remove",
-      "vps-master",
+      "node-a",
       "--purge",
       "--yes",
       "--command-id",
@@ -459,7 +459,7 @@ void test("node remove previews the exact revision and purge, then confirms it",
     {
       commandId: "command_02",
       expectedRevision: "2",
-      name: "vps-master",
+      name: "node-a",
       purge: true,
     },
   );
@@ -497,8 +497,8 @@ void test("no remote Node takes the name 'local', which names this machine's Nod
 });
 
 void test("names come from hosts, and a remote sign-in quotes every value", () => {
-  assert.equal(nameFromHost("ubuntu@10.0.0.5"), "10-0-0-5");
-  assert.equal(nameFromHost("VPS-Master"), "vps-master");
+  assert.equal(nameFromHost("ubuntu@192.0.2.5"), "192-0-2-5");
+  assert.equal(nameFromHost("Node-A"), "node-a");
   assert.throws(() => nameFromHost("@"), /--name/u);
   const connection = {
     configRoot: {

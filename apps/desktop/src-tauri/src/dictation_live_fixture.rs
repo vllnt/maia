@@ -8,7 +8,7 @@
 //! app. Reset it afterwards with
 //! `tccutil reset SpeechRecognition dev.maia.desktop.dictation-fixture`.
 //!
-//! Baseline from the October 2026 spike on the owner's Mac: first partial
+//! Baseline from the October 2026 spike on a macOS host: first partial
 //! about 550 ms after the audio starts, final about 50-60 ms after the
 //! audio ends, English and French exact.
 use std::{

@@ -1,4 +1,4 @@
-// The cases from vllnt/pi-config extensions/pi-search/search.test.mjs at
+// The cases from an earlier private harness configuration extensions/pi-search/search.test.mjs at
 // commit b90808fbd2e51301ab8351367c69c5166c44ead7 (D-069).
 import assert from "node:assert/strict";
 import test from "node:test";

@@ -15,7 +15,7 @@ Rules:
 - At runtime Maia never reads or writes `~/.pi`. Pi Sessions use the Pi package bundled with Maia. Only the separately authorized Pi RPC runtime probe runs an installed `pi`, after matching it to a human-approved `pi-rpc` integration authorization. The [R11 inventory](./pi-harness-migration.md#source-manifest-and-privacy) is an explicitly authorized, read-only migration inspection outside runtime.
 - Maia owns its configuration and state paths, resource admission, authentication references, safety policy, receipts and lifecycle.
 - [Maia Node](../maia-node/architecture.md) owns durability, [Maia Swarm](../maia-swarm/architecture.md) owns multi-Project orchestration and [Providers](../providers/architecture.md) owns Connections and login. Launch flags, interactive commands, model tools and JSON results are specified once in the [CLI reference](../reference/cli.md#maia-agent-surface-reference).
-- There is no separate Factory, Fleet, Workflow, Task-graph or Subagent product. `task` is a Session-local work ledger, not Swarm scheduling truth. A sub-agent is a normal Agent Session linked by `parentSessionId`.
+- There is no separate Fleet, Workflow, Task-graph or Subagent product. `task` is a Session-local work ledger, not Swarm scheduling truth. A sub-agent is a normal Agent Session linked by `parentSessionId`.
 - v1 workers are vendor executors (Codex CLI, Claude Code) ([decision](../decisions.md#d-014)). Maia Agent becomes the native worker backend in later slices; its Node adapters are source candidates today.
 - The daily Pi-harness replacement is a reviewed feature port, not a profile import: see the [R11 migration procedure](./pi-harness-migration.md). The [capability disposition](../reference/cli.md#agent-codex-and-pi-config-capability-disposition) is the only feature mapping.
 
@@ -399,7 +399,7 @@ Acceptance gates:
 - Every tool and command maps to one operation owner and one JSON contract.
 - Child Agents are normal Agent Sessions and cannot widen authority.
 - The terminal UI owns no durable state, orchestration, authorization or telemetry truth.
-- No Factory, Fleet, Workflow, Task-graph or Subagent runtime is required.
+- No Fleet, Workflow, Task-graph or Subagent runtime is required.
 
 ## Terminal surfaces (S12)
 

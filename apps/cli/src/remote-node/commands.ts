@@ -84,7 +84,7 @@ const operation = <TOperation>(value: TOperation | undefined): TOperation => {
   return value;
 };
 
-/** A registered name from a host: `ubuntu@10.0.0.5` becomes `10-0-0-5`. */
+/** A registered name from a host: `ubuntu@192.0.2.5` becomes `192-0-2-5`. */
 export const nameFromHost = (host: string): string => {
   const name = (host.split("@").at(-1) ?? "")
     .toLowerCase()

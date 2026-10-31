@@ -43,7 +43,7 @@ approval (S67). Chat and voice, including the personal agent, are a thin
 human layer over the same operations. Improvement goes beyond revising
 Skills, Routines and workflows: decisions and usage become datasets that
 tune custom models for a company's agents, evaluators and routers (S68).
-Replacing the owner's daily Pi harness (R11) stays a dogfood milestone, not
+Replacing the maintainers' daily Pi harness (R11) stays a dogfood milestone, not
 the product outcome. Work follows the [delivery plan](#delivery-plan).
 
 This is the remaining-work plan, not a list of shipped features. Completed
@@ -202,7 +202,7 @@ One short serialized window fixes that:
 
 A remaining slice missing from this table is a defect the SH1 planner reports.
 "FV" is the [first version](#first-version--fv1fv11); "Cutover" is the
-[owner's factory cutover](#the-owners-factory-cutover).
+[first production migration](#the-first-production-migration).
 
 Critical path (each arrow waits for what precedes it):
 
@@ -210,7 +210,7 @@ Critical path (each arrow waits for what precedes it):
   [terminal multiplexer](#terminal-multiplexer--tm0tm11) (D-175), then with S2
   → FV1–FV11 (with MN1, its minimal placement slice, E2a's Linux
   backend, S12e and S12f's summary) → the lab → a short soak on Maia's own
-  repository → the factory cutover (D-150)
+  repository → the production migration (D-150)
 - S47a → S47b on Linux → S61a's Connection and reads (the cutover path takes
   the first version's key-custody rule instead, D-150)
 - S30 → S49 → S50 → S53 and S65 → S60a and S75; S2 and S49 → S61a's Agent
@@ -221,7 +221,7 @@ Critical path (each arrow waits for what precedes it):
 Milestones, in order: SH0 now, the
 [terminal multiplexer](#terminal-multiplexer--tm0tm11), the
 [first version](#first-version--fv1fv11),
-the factory cutover (D-150), then SH1, SH2 (the factory's read-only shadow runs
+the production migration (D-150), then SH1, SH2 (the production deployment's read-only shadow runs
 beside it) and the breadth of Phases 3–6. Neither the first version nor the
 cutover waits for SH1 or SH2.
 
@@ -230,7 +230,7 @@ installable Linux-hosted Claude Code/Codex path before full Alpha 1. Qualify
 its client, fleet routing, panes, approvals, manual/scheduled Project Routines
 and disconnect/restart recovery on Maia's own repository; publish commands
 and gaps. Then migrate daily workflows gradually, one scheduler per job.
-Full Alpha 1 and factory cutover retain their gates; each supported workflow
+Full Alpha 1 and production migration retain their gates; each supported workflow
 keeps the existing security and credential-custody requirements.
 
 ### Start now
@@ -265,9 +265,9 @@ Entry conditions hold and no owner decision is pending:
   ([DX](#dx--agent-developer-experience-and-ci-gates)).
 - **Parallel delivery and dogfood:** PD0 first, then SH0
   ([self-hosting](#self-hosting--sh0sh3)); then the terminal multiplexer, the
-  first version and the factory cutover's critical path first
+  first version and the production migration's critical path first
   ([first version](#first-version--fv1fv11),
-  [factory cutover](#the-owners-factory-cutover)).
+  [production migration](#the-first-production-migration)).
 - **Terminal multiplexer (Alpha 1):** TM0, TM1a, TM2a, TM3's Session streams,
   TM9's `routine run` and TM11
   ([terminal multiplexer](#terminal-multiplexer--tm0tm11)).
@@ -308,8 +308,8 @@ October 2026), except the worker transport and the screen engine.
 
 ### Self-hosting — SH0–SH3
 
-Maia's own development is its first factory
-([plan](./docs/self-hosting.md)), one step ahead of the owner's:
+Maia's own development is its first production deployment
+([plan](./docs/self-hosting.md)), one step ahead of production:
 
 - **SH0** now, on shipped source candidates and with no pending decision. A
   coordinator through `maia mcp` plans units as a run ledger graph; Codex and
@@ -317,14 +317,14 @@ Maia's own development is its first factory
   coordinator pushes each branch to a fork without running its code, so CI runs
   it with a read-only token and no secrets; a branch changing `.github/` waits
   for a person first; a person reviews and merges. Owner direction (23 October
-  2026, D-150): SH0 runs as soon as possible on the owner's server, on a Node
-  driven through the nightly CLI that replaces the owner's current agent
+  2026, D-150): SH0 runs as soon as possible on a server, on a Node
+  driven through the nightly CLI that replaces the current agent
   platform there, and agent work on this repository moves onto it.
 - **SH1** after S49, S50, S53, S65 and R8a: Maia's planner (on a schedule and on
   demand), builder and review Routines run the roadmap, still pushing through
   SH0's path.
 - **SH2** after S61a, S47b, S57a and S74: this repository is the first
-  factory, with GitHub through Maia and no person's credentials in a
+  production deployment, with GitHub through Maia and no person's credentials in a
   launch.
 - **SH3** after RL6: the dogfood Node takes each nightly that passes its
   gates without losing a run.
@@ -362,7 +362,7 @@ R3.
 | TM7   | Agent terminals: an agent opens, writes to, reads, waits on, closes and lists its own, as model tools and `maia terminal` commands                | TM2b, TM6, S12t                    |
 | TM8   | Copy mode: vi motions, search, mouse selection, copying on the person's action                                                                    | TM5                                |
 | TM9   | FV8's `routine run`; agents' Routine tools as configured (D-178); a Routine view per Project (D2c); `node rename`, `disable`, `enable`            | S30; views: TM6                    |
-| TM10  | Qualification: each terminal below othertool1 and the Node's base within budget (D-177) on all three platforms; the owner's daily work moves to Maia    | TM0–TM9, TM11; RL7's Windows CLI   |
+| TM10  | Qualification: each terminal below othertool1 and the Node's base within budget (D-177) on all three platforms; daily terminal work moves to Maia       | TM0–TM9, TM11; RL7's Windows CLI   |
 | TM11  | One address space: an exact Workspace, Project, Session or Routine ID selects its Node; lists merge every Node                                    | main                               |
 
 Contracts freeze before each slice starts:
@@ -404,9 +404,9 @@ leave the plan.
 **Planned**, after the [terminal multiplexer](#terminal-multiplexer--tm0tm11)
 (owner direction, 23 October 2026, D-150; order, 28 October 2026, D-175): one Node, two
 Workspaces, and Routines with Skills that run Claude Code and Codex Sessions on
-the owner's remote servers and workers. It runs on host containment and does
+remote servers and workers. It runs on host containment and does
 not wait for S47. The rollout order is in the
-[cutover](#the-owners-factory-cutover).
+[cutover](#the-first-production-migration).
 
 Acceptance examples (Todo is the GitHub Projects v2 Status field set to Todo;
 other filters, such as type and assignee, apply on top):
@@ -515,20 +515,20 @@ Each slice freezes these points in its contract before it starts:
 - **Prerequisites in flight:** S30, S2, S26 and E2a. The table's last column
   gives each slice's dependencies; FV10 comes last.
 
-### The owner's factory cutover
+### The first production migration
 
 Planned, as soon as possible (owner direction, 22 October 2026): Maia
-replaces the owner's two agent factories, CLI and SDK first, on the owner's
-remote servers and workers (D-150). Order: the
+replaces existing agent deployments, CLI and SDK first, on remote
+servers and workers (D-150). Order: the
 [first version](#first-version--fv1fv11) passes the lab (FV7); the same
 Routines soak for a short time on Maia's own repository; then the first
-factory, then the second, one Routine at a time, each enabled by the owner. Its
-plan, baseline, cutover gates and phases (FR0–FR6) live in the private cutover
-plan. It runs on today's host containment and waits only for the first
+production deployment, then the second, one Routine at a time, each enabled by the owner. Its
+plan, baseline, cutover gates and phases (FR0–FR6) live in a separate
+migration plan. It runs on today's host containment and waits only for the first
 version, the lab and the soak, not for S47a, S47b, SH1 or SH2, which stay in
 the roadmap as later milestones.
 
-**After the cutover** (factory parity; the private plan tracks it): S50, S53,
+**After the cutover** (production parity; the migration plan tracks it): S50, S53,
 S60a, S65, S55, S24, S57a, S15, S59, S56's run spans, T1 beyond Claude Code and
 Codex usage, T2–T3, R8a, S74, S63, S70, S75, S7, RL3, RL4, RL6 and S42's show
 and handoff.
@@ -564,7 +564,7 @@ and handoff.
 - **E5** configuration and policy management: its model after S49 and S54,
   then joined to S13, S47, S55 and S57 as each ships.
 - **E2a** managed secret store (D-122: macOS Keychain, systemd credentials on
-  Linux) now, before MN1 and the factory's new Control Node; the Keychain
+  Linux) now, before MN1 and the new production Control Node; the Keychain
   backend (D-139) and the Linux backend (E2b, D-155) are source candidates,
   and Linux qualification on the target host is pending. Until a profile opts
   in, S24 and S61a keep keys in owner-only files in the Node root.
@@ -1105,7 +1105,7 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   overrides on an empty per-Session `CODEX_HOME`, the key in
   `MAIA_GATEWAY_API_KEY`. Quotas stay with the gateway; the Node keeps Session
   caps, holds and receipts. API-key gateways first (Vercel AI Gateway); a
-  subscription proxy such as Tool7 may breach provider terms, so the owner
+  subscription-backed model proxy may breach provider terms, so the owner
   decides per gateway ([decision](docs/decisions.md#d-071)). Tests use a real
   loopback gateway. Follow-up: Pi and Maia agent on a gateway, after S23.
   Status: Done for Claude Code and Codex (source candidate); Pi and Maia agent
@@ -1152,7 +1152,7 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   (`connection.system.preview/confirm`, Desktop native sheet) makes each usable
   one a system-default Connection with an approved executable. Status: Source
   candidate (3 Oct 2026, [D-084](./docs/decisions.md#d-084)): a Codex turn ran
-  through the owner's `tool6` provider. Claude endpoint skips now suggest
+  through a model-proxy provider. Claude endpoint skips now suggest
   explicit gateway registration through the shared detect/setup result. Not
   built: system-default Claude Sessions with a `settings.json` endpoint (needs a
   containment decision), Codex `env_key` endpoints, approval of a CLI off the
@@ -1731,7 +1731,7 @@ with S31 and S32.
   decisions:** (1) it changes the rule that Maia never reads, stores or proxies
   a vendor credential, because pooled accounts' OAuth tokens would live in the
   Node secret store; (2) the provider-terms risk of proxying subscriptions,
-  accepted for the owner's current setup, decided again for this slice; (3) the
+  accepted for the current setup, decided again for this slice; (3) the
   exposure scope; (4) the vendor-compatible HTTP routes are a protocol
   extension. See also the same rule in [vendor
   executors](./docs/maia-swarm/external-executors.md) and
@@ -2485,7 +2485,7 @@ audit` fails on high and critical advisories without a recorded exception; the
   (rulesets, code owners).
 - **DX8 Dogfood lab (source candidate, D-133).** `pnpm dev:lab` runs one to
   four isolated Nodes with Codex and Claude Code through a gateway Connection
-  to the owner's local model proxy, with a capped, read-only live smoke and
+  to a local model proxy, with a capped, read-only live smoke and
   evidence ([details](./docs/development.md#dogfood-lab)). Codex passes the
   live smoke. The Claude Code case was blocked by the 256 MiB executable
   bound, which D-145 lifts for harness CLIs; its live smoke has not been
@@ -2831,7 +2831,7 @@ below stays out of the agent until its owning slice ships it as a registered
 operation; Maia agent then calls that operation through the SDK or CLI, never
 local files or ambient keys. Acceptance adds to the slice's own criteria.
 
-| Source (`vllnt/pi-config` `b90808fb`)                                          | Owning slice | Acceptance note                                                                                                                                                                                    |
+| Source (an earlier private harness configuration)                              | Owning slice | Acceptance note                                                                                                                                                                                    |
 | ------------------------------------------------------------------------------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pi-goal` verify-at-settle and rewrite optimizer, `pi-agent-review`, `pi-eval` | R10a, S8     | Verification and review run through the Node evaluation service with a granted Connection; a verdict never closes a Project goal (S48), and closes a Session goal only as its person-set S69 check |
 | `pi-tasks` shared boards, hub and continuation                                 | S19, R8      | Shared boards are Run-ledger tasks; continuation is a Routine wake or an S69 continuation, each with a budget and receipt, never a hidden turn                                                     |

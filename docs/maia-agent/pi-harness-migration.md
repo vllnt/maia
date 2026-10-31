@@ -13,7 +13,7 @@ A bounded read-only inventory of the selected `~/.pi/agent` profile found:
 - **33 `pi-*` extension directories**, catalogued by `extensions/README.md` and `extensions/HEADLESS.md` ([owner list](../reference/cli.md#current-profile-inventory-closure)). Presence is not proof of enabled configuration, supported versions or passing behavior. At commit `b90808fb` the source tracks 31 (`pi-context` and `pi-swarm` were removed), and the checkout also holds an untracked `pi-claims`.
 - **13 Agent definition files** and **10 prompt templates** in `agents/` and `prompts/`, and one Skill directory, `agent-surface-maintenance`. At `b90808fb`, 8 Agent definitions remain. AG0 also accounts for explicitly configured package resources and linked roots.
 - Runtime and credential-adjacent locations: settings, model and MCP configuration, trust, sessions, state and reports. Their contents were not imported, searched for secrets or used as authority.
-- A top-level `tool1-agent-state.ts` and shared helper and test files that need provenance and classification. Do not activate unexplained factories; a file outside the `pi-*` catalog is not safe by omission.
+- A top-level terminal-multiplexer state extension and shared helper and test files that need provenance and classification. Do not activate unexplained factories; a file outside the `pi-*` catalog is not safe by omission.
 
 The extension-level inventory, its A/B/C/D classes and the six reviewed ports are in the [port record](./pi-harness-port.md) ([D-069](../decisions.md#d-069)); the per-action AG0 manifest is still open.
 
@@ -28,7 +28,7 @@ Account for every observed action and workflow: tools, operator commands, flags,
 3. **Replace at the owning boundary:** keep the useful outcome while Node or Swarm owns state, leases, scheduling, grants and receipts. A local tool such as `start_agent` never becomes an uncontrolled alternate server scheduler.
 4. **Blocked or explicit deviation:** missing containment, provider permission, unsupported legacy authority or incompatible semantics stay visible. The user must accept a narrowed outcome before it leaves the replacement claim. A rejection code alone is not parity for a required daily workflow.
 
-Unsafe old authority is not a requirement: Factory and Fleet graphs, arbitrary process control, implicit credential rewriting, prompt injection and full-permission extension loading. Offer the existing Maia primitive and keep rejecting the rest until reviewed. This goal authorizes reviewed port work only, not dependencies, paid provider calls, source modification, secret transfer or scope expansion.
+Unsafe old authority is not a requirement: Fleet graphs, arbitrary process control, implicit credential rewriting, prompt injection and full-permission extension loading. Offer the existing Maia primitive and keep rejecting the rest until reviewed. This goal authorizes reviewed port work only, not dependencies, paid provider calls, source modification, secret transfer or scope expansion.
 
 ## Local and managed behavior
 

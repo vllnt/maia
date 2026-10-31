@@ -25,7 +25,7 @@ const insertNode = (
     )
     .run(
       values.name ?? "vps",
-      values.host ?? "vps-master",
+      values.host ?? "node-a",
       values.root ?? "/home/u/.maia",
       "default",
       values.state ?? "ready",

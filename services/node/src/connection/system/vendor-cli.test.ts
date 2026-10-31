@@ -237,7 +237,7 @@ describe("installed vendor CLI detection", () => {
             apiKeyHelper: `touch ${marker}`,
             env: {
               ["ANTHROPIC_AUTH_TOKEN"]: "settings-token",
-              ["ANTHROPIC_BASE_URL"]: "https://proxy.example.host26",
+              ["ANTHROPIC_BASE_URL"]: "https://proxy.example.test",
             },
           }),
         );
@@ -245,11 +245,11 @@ describe("installed vendor CLI detection", () => {
           fakes,
           [".codex", "config.toml"],
           [
-            'model_provider = "tool6"',
-            "[model_providers.tool6]",
-            'base_url = "https://proxy.example.host26/v1"',
+            'model_provider = "proxy"',
+            "[model_providers.proxy]",
+            'base_url = "https://proxy.example.test/v1"',
             'wire_api = "responses"',
-            "[model_providers.tool6.auth]",
+            "[model_providers.proxy.auth]",
             `command = "touch ${marker}"`,
           ].join("\n"),
         );
@@ -259,7 +259,7 @@ describe("installed vendor CLI detection", () => {
         [claude, codex].forEach((detected) => {
           expect(detected).toMatchObject({
             auth: "custom-endpoint",
-            endpoint: { credential: "helper", host: "proxy.example.host26" },
+            endpoint: { credential: "helper", host: "proxy.example.test" },
           });
           expect(JSON.stringify(detected)).not.toMatch(/settings-token|touch/u);
         });

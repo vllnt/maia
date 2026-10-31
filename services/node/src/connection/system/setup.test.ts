@@ -295,7 +295,7 @@ describe("maia setup", () => {
             apiKeyHelper: "/bin/false fixture-helper-secret",
             env: {
               ["ANTHROPIC_AUTH_TOKEN"]: "fixture-token-secret",
-              ["ANTHROPIC_BASE_URL"]: "https://proxy.example.host26",
+              ["ANTHROPIC_BASE_URL"]: "https://proxy.example.test",
             },
           }),
         );
@@ -308,8 +308,8 @@ describe("maia setup", () => {
             auth: "custom-endpoint",
             endpoint: {
               credential: "helper",
-              hint: "maia login gateway --name <name> --base-url https://proxy.example.host26 --api-key-stdin",
-              host: "proxy.example.host26",
+              hint: "maia login gateway --name <name> --base-url https://proxy.example.test --api-key-stdin",
+              host: "proxy.example.test",
             },
             executor: "claude-code",
             reason: "settings-endpoint",
@@ -349,7 +349,7 @@ describe("maia setup", () => {
         yield* writeHomeFile(
           fakes,
           [".codex", "config.toml"],
-          'model_provider = "proxy"\n[model_providers.proxy]\nbase_url = "https://proxy.example.host26/v1"\n[model_providers.proxy.auth]\ncommand = "/bin/false"\n',
+          'model_provider = "proxy"\n[model_providers.proxy]\nbase_url = "https://proxy.example.test/v1"\n[model_providers.proxy.auth]\ncommand = "/bin/false"\n',
         );
         yield* Effect.forEach(["codex", "codex-system"], (name, index) =>
           services.database.executeConnectionRequest(ACTOR, {

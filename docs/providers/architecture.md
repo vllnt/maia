@@ -74,7 +74,7 @@ Maia's key checks.
   models and quotas. The Node stores the key in an owner-only file in the
   Connection's root and hands it to a worker in one environment variable.
   API-key gateways such as Vercel AI Gateway are the default; a subscription
-  proxy such as Tool7 can breach provider terms, so the owner decides
+  proxy such as a subscription-backed model proxy can breach provider terms, so the owner decides
   per gateway.
 - **Model provider** (`maia login <model-provider>`). Pi's own subscription or
   API-key sign-in stores one credential per provider in `$MAIA_HOME/auth.json`

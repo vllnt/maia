@@ -206,7 +206,7 @@ The target replaces `.maia/maia.json` with the shared scopes above.
   [decision](./docs/decisions.md#d-005)).
 - Maia Swarm is not another harness. It decides Project, Routine, Session-tree,
   queue, budget, wake-up and placement policy; the Node owns and enforces the
-  durable rows, revisions, events, leases and receipts. Factory, Fleet,
+  durable rows, revisions, events, leases and receipts. Fleet,
   Workflow, Task-graph, Bot and Subagent are not public runtimes or CLI roots;
   `task` is a Session-local planning tool, and durable nested tasks (S53)
   are run ledger tasks ([D-119](./docs/decisions.md#d-119)).

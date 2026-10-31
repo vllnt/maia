@@ -47,7 +47,7 @@ const artifacts = (
   };
 };
 
-const request = { host: "vps-master", keepReleases: 2, profile: "dev-s10" };
+const request = { host: "node-a", keepReleases: 2, profile: "dev-s10" };
 const root = "/home/ubuntu/.maia-dev/s10";
 
 const ready = (facts: HostFacts, release = artifacts()): InstallPlan => {

@@ -1,5 +1,5 @@
 // Provenance: the `/tasks` board view and task prompt frame of
-// vllnt/pi-config extensions/pi-tasks (commands.ts, runtime.ts) at commit
+// an earlier private harness configuration extensions/pi-tasks (commands.ts, runtime.ts) at commit
 // b90808fbd2e51301ab8351367c69c5166c44ead7, reviewed and reduced for the
 // standalone `maia agent` (D-069). Managed Sessions leave both to the Node.
 import type {
