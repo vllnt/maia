@@ -59,6 +59,16 @@ export const updateSessionState = (
     );
 };
 
+/** Keeps the revision of a stop event on the Session row, for the attention rules. */
+export const markSessionStopped = (
+  database: DatabaseSync,
+  session: StoredSession,
+): void => {
+  database
+    .prepare("UPDATE sessions SET stop_revision = ? WHERE session_id = ?")
+    .run(BigInt(session.revision), session.id);
+};
+
 /** Runs `body` in one immediate transaction, rolled back on any failure. */
 export const inTransaction = <TValue>(
   database: DatabaseSync,

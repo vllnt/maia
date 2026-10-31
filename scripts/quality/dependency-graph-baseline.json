@@ -2026,21 +2026,16 @@
         "services/node/src/session/storage/mailbox/operations.ts": [
           "static services/node/src/session/storage/mailbox/mailbox.ts"
         ],
-        "services/node/src/session/storage/record/attention-sql.ts": [
-          "static services/node/src/session/storage/record/record.ts"
-        ],
         "services/node/src/session/storage/record/hold-admission.ts": [
           "static services/node/src/connection/index.ts",
           "static services/node/src/session/storage/record/record.ts"
         ],
         "services/node/src/session/storage/record/index.ts": [
-          "static services/node/src/session/storage/record/attention-sql.ts",
           "static services/node/src/session/storage/record/hold-admission.ts",
           "static services/node/src/session/storage/record/queries.ts",
           "static services/node/src/session/storage/record/record.ts"
         ],
         "services/node/src/session/storage/record/queries.ts": [
-          "static services/node/src/session/storage/record/attention-sql.ts",
           "static services/node/src/session/storage/record/record.ts"
         ],
         "services/node/src/session/storage/record/record.ts": [

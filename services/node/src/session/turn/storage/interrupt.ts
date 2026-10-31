@@ -74,10 +74,15 @@ const decodePersistResult = Schema.decodeUnknownSync(
   persistResultSchema,
   strictDecodeOptions,
 );
-const eventTypeRowSchema = Schema.Struct({
-  eventType: Schema.String,
-});
-const decodeEventTypeRow = Schema.decodeUnknownSync(eventTypeRowSchema);
+const phaseSchema = Schema.Literals([
+  "acknowledged",
+  "dispatching",
+  "outcome-unknown",
+  "prepared",
+  "settled",
+]);
+const phaseRowSchema = Schema.Struct({ phase: phaseSchema });
+const decodePhaseRow = Schema.decodeUnknownSync(phaseRowSchema);
 const commandIdRowSchema = Schema.Struct({
   commandId: Schema.String,
 });
@@ -178,31 +183,11 @@ const eventTypeForPhase = (phase: TurnInterruptPhase): string => {
   }
 };
 
-const phaseForEventType = (eventType: string): TurnInterruptPhase => {
-  switch (eventType) {
-    case "turn.interrupt.acknowledged":
-      return "acknowledged";
-    case "turn.interrupt.dispatching":
-      return "dispatching";
-    case "turn.interrupt.outcome-unknown":
-      return "outcome-unknown";
-    case "turn.interrupt.prepared":
-      return "prepared";
-    case "turn.interrupt.settled":
-      return "settled";
-    default:
-      throw makeNodeRuntimeError(
-        "storage_corrupt",
-        "The turn interrupt phase event is invalid.",
-      );
-  }
-};
-
-const IN_FLIGHT_EVENT_TYPES = [
-  "turn.interrupt.acknowledged",
-  "turn.interrupt.dispatching",
-  "turn.interrupt.prepared",
-] as const;
+const IN_FLIGHT_PHASES = [
+  "acknowledged",
+  "dispatching",
+  "prepared",
+] as const satisfies readonly TurnInterruptPhase[];
 
 const MAXIMUM_IN_FLIGHT_INTERRUPTS =
   sessionRuntimePolicy.maximumActiveSessions *
@@ -292,19 +277,35 @@ const readInterruptPhase = (
   database: DatabaseSync,
   commandId: string,
 ): TurnInterruptPhase => {
-  const row = statementWithBigInts(
-    database,
-    `SELECT event_type AS eventType FROM domain_events
-     WHERE aggregate_type = ? AND aggregate_id = ?
-     ORDER BY aggregate_sequence DESC LIMIT 1`,
-  ).get(TURN_INTERRUPT_AGGREGATE_TYPE, commandId);
+  const row = database
+    .prepare("SELECT phase FROM turn_interrupts WHERE command_id = ?")
+    .get(commandId);
   if (row === undefined) {
     throw makeNodeRuntimeError(
       "storage_corrupt",
       "The turn interrupt command is missing its durable phase.",
     );
   }
-  return phaseForEventType(decodeEventTypeRow(row).eventType);
+  return decodePhaseRow(row).phase;
+};
+
+/** Keeps the phase and revision of an interrupt command, written with its event. */
+const recordInterruptPhase = (
+  database: DatabaseSync,
+  input: {
+    readonly commandId: string;
+    readonly phase: TurnInterruptPhase;
+    readonly revision: bigint;
+  },
+): void => {
+  database
+    .prepare(
+      `INSERT INTO turn_interrupts(command_id, phase, revision)
+       VALUES (?, ?, ?)
+       ON CONFLICT(command_id)
+       DO UPDATE SET phase = excluded.phase, revision = excluded.revision`,
+    )
+    .run(input.commandId, input.phase, input.revision);
 };
 
 const readInterruptAggregateRevision = (
@@ -755,6 +756,26 @@ const decisionForTurn = (
   );
 };
 
+const mutatePreparedInterrupt = (context: {
+  readonly database: DatabaseSync;
+  readonly decision: PreparedDecision;
+  readonly input: PrepareTurnInterruptInput;
+}): void => {
+  const { commandId, expectedRevision, turnId } = context.input.parameters;
+  requireNoOtherInterrupt(context.database, turnId, commandId);
+  requireSessionRevision(
+    context.database,
+    readTurnRow(context.database, turnId),
+    expectedRevision,
+  );
+  context.decision.mutate();
+  recordInterruptPhase(context.database, {
+    commandId,
+    phase: context.decision.snapshot.persistPhase,
+    revision: 1n,
+  });
+};
+
 const commitPreparedInterrupt = (context: {
   readonly database: DatabaseSync;
   readonly decision: PreparedDecision;
@@ -770,17 +791,7 @@ const commitPreparedInterrupt = (context: {
       snapshot: context.decision.snapshot,
     }),
     mutate: () => {
-      requireNoOtherInterrupt(
-        context.database,
-        context.input.parameters.turnId,
-        context.input.parameters.commandId,
-      );
-      requireSessionRevision(
-        context.database,
-        readTurnRow(context.database, context.input.parameters.turnId),
-        context.input.parameters.expectedRevision,
-      );
-      context.decision.mutate();
+      mutatePreparedInterrupt(context);
     },
     recordedAt: context.recordedAt,
   });
@@ -894,10 +905,7 @@ const appendInterruptPhase = (
   database: DatabaseSync,
   input: InterruptPhaseWrite,
 ): void => {
-  const expectedRevision = readInterruptAggregateRevision(
-    database,
-    input.commandId,
-  );
+  const revision = readInterruptAggregateRevision(database, input.commandId);
   appendFollowUpEventWithMutation({
     database,
     event: {
@@ -910,9 +918,16 @@ const appendInterruptPhase = (
         turnId: input.turnId,
       }),
       eventType: eventTypeForPhase(input.nextPhase),
-      expectedRevision,
+      expectedRevision: revision,
     },
-    mutate: input.mutate,
+    mutate: () => {
+      input.mutate();
+      recordInterruptPhase(database, {
+        commandId: input.commandId,
+        phase: input.nextPhase,
+        revision: revision + 1n,
+      });
+    },
     recordedAt: input.recordedAt,
   });
 };
@@ -1189,22 +1204,12 @@ const listInFlightInterruptCommandIds = (
 ): readonly string[] => {
   const rows = database
     .prepare(
-      `SELECT de.aggregate_id AS commandId
-       FROM domain_events de
-       JOIN aggregate_revisions ar
-         ON ar.aggregate_type = de.aggregate_type
-        AND ar.aggregate_id = de.aggregate_id
-        AND ar.revision = de.aggregate_sequence
-       WHERE de.aggregate_type = ?
-         AND de.event_type IN (?, ?, ?)
-       ORDER BY de.aggregate_sequence
+      `SELECT command_id AS commandId FROM turn_interrupts
+       WHERE phase IN (?, ?, ?)
+       ORDER BY revision, command_id
        LIMIT ?`,
     )
-    .all(
-      TURN_INTERRUPT_AGGREGATE_TYPE,
-      ...IN_FLIGHT_EVENT_TYPES,
-      MAXIMUM_IN_FLIGHT_INTERRUPTS + 1,
-    )
+    .all(...IN_FLIGHT_PHASES, MAXIMUM_IN_FLIGHT_INTERRUPTS + 1)
     .map((row) => decodeCommandIdRow(row).commandId);
   if (rows.length > MAXIMUM_IN_FLIGHT_INTERRUPTS) {
     throw makeNodeRuntimeError(

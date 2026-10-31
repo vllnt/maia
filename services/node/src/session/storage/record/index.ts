@@ -33,6 +33,7 @@ export { sessionRuntimeProfile } from "./runtime-profile.js";
 export { defaultSessionTitle } from "./title.js";
 export {
   inTransaction,
+  markSessionStopped,
   nextSession,
   updateSessionState,
 } from "./transition.js";

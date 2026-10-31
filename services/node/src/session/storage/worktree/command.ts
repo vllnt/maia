@@ -27,6 +27,7 @@ import {
 } from "../projection/index.js";
 import {
   inTransaction,
+  markSessionStopped,
   nextSession,
   readSession,
   SESSION_AGGREGATE_TYPE,
@@ -177,6 +178,7 @@ const commitRetire = (
     state: "stopped",
   });
   updateSessionState(database, stopped, recordedAt);
+  markSessionStopped(database, stopped);
   return commitCommandInCurrentTransaction(
     database,
     archiveCommand({ command: input, next: stopped }),

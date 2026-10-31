@@ -36,6 +36,7 @@ import {
 import {
   HOLD_FENCED_SESSION_STATES,
   inTransaction,
+  markSessionStopped,
   nextSession,
   readSession,
   SESSION_AGGREGATE_TYPE,
@@ -183,6 +184,7 @@ const commitStop = (
     state: "stopped",
   });
   updateSessionState(database, next, recordedAt);
+  markSessionStopped(database, next);
   markActivationStopped(database, sessionId, recordedAt);
   return commitCommandInCurrentTransaction(
     database,
@@ -260,6 +262,7 @@ export const stopSessionForHold = (
     event: holdStopEvent(input, next),
     mutate: () => {
       updateSessionState(database, next, recordedAt);
+      markSessionStopped(database, next);
       markActivationStopped(database, sessionId, recordedAt);
     },
     recordedAt,

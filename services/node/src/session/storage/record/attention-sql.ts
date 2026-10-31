@@ -1,5 +1,3 @@
-import { SESSION_AGGREGATE_TYPE } from "./record.js";
-
 /**
  * The durable halves of a Session's attention value as SQL predicates over
  * one Session ID column; every `?` binds the current time.
@@ -41,13 +39,7 @@ export const lastTurnFailedSql = (sessionId: string): string => `EXISTS (
         SELECT MAX(latest.sequence) FROM session_turns latest
         WHERE latest.session_id = ${sessionId}
       )
-      AND NOT EXISTS (
-        SELECT 1 FROM domain_events stop
-        WHERE stop.aggregate_type = '${SESSION_AGGREGATE_TYPE}'
-          AND stop.aggregate_id = ${sessionId}
-          AND stop.event_type = 'session.stopped'
-          AND stop.aggregate_sequence > t.session_revision
-      )
+      AND COALESCE(running.stop_revision, 0) <= t.session_revision
   )`;
 
 /** An active Run ledger dispatch whose turn settled while no later turn is pending. */

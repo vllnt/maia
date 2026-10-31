@@ -94,6 +94,7 @@ import {
 import {
   migrationSeventyOneSql,
   migrationSeventySql,
+  migrationSeventyThreeSql,
   migrationSeventyTwoSql,
 } from "../migrations/v070-v079/index.js";
 
@@ -1176,6 +1177,12 @@ const migrations: readonly Migration[] = [
     name: "receipt-aggregate-revision",
     sql: migrationSeventyTwoSql,
     version: 72,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventyThreeSql),
+    name: "event-row-state-columns",
+    sql: migrationSeventyThreeSql,
+    version: 73,
   },
 ];
 

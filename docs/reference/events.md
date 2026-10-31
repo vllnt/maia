@@ -276,9 +276,9 @@ rows as authoritative state today:
 | Reader                                                             | Reads                                         | EV0d moves it to                                                                  |
 | ------------------------------------------------------------------ | --------------------------------------------- | --------------------------------------------------------------------------------- |
 | Receipt lookup (`findReceipt`, the interrupt receipt select)       | revision at `command_receipts.event_cursor`   | a durable `aggregate_revision` column on the receipt (done, EV0d-1, migration 72) |
-| Interrupt phase and recovery listing (`turn/storage/interrupt.ts`) | last event type, event joined to the revision | a durable phase column on the interrupt row                                       |
+| Interrupt phase and recovery listing (`turn/storage/interrupt.ts`) | last event type, event joined to the revision | a durable `turn_interrupts` row: phase and revision (done, EV0d-2, migration 73)  |
 | Team Workspace bootstrap ownership (`team-workspace/store.ts`)     | count of bootstrap events                     | the receipt count and the aggregate revision alone (done, EV0d-1)                 |
-| Session attention (`attention-sql.ts`)                             | a `session.stopped` event after the turn      | the Session row's stop revision                                                   |
+| Session attention (`attention-sql.ts`)                             | a `session.stopped` event after the turn      | the Session row's `stop_revision` (done, EV0d-2, migration 73)                    |
 | Session activity (EV1)                                             | last `session.activity.changed` event         | the Session row                                                                   |
 
 After EV0d only the events module reads the journal, and a source-organization
