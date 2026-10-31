@@ -435,29 +435,36 @@ void test("a server that cannot start exits with code 1", () =>
 type Child = {
   readonly exit: Promise<null | number>;
   readonly lines: Queue.Queue<unknown>;
+  /** Every line the process wrote to standard output, valid JSON or not. */
+  readonly output: string[];
   readonly stderr: string[];
   readonly stdin: NodeJS.WritableStream;
 };
 
 /** The exact built CLI as `maia mcp`, isolated from any real Node profile. */
-const spawnBuiltMcp = (runtimeRoot: string): Effect.Effect<Child> =>
+const spawnBuiltMcp = (
+  runtimeRoot: string,
+  options: readonly string[] = [],
+): Effect.Effect<Child> =>
   Effect.gen(function* () {
     const lines = yield* Queue.unbounded<unknown>();
     const environment = { ...process.env };
     environment.MAIA_CLI_TEST_MODE = "1";
     environment.MAIA_CLI_TEST_RUNTIME_ROOT = runtimeRoot;
-    const child = spawn(process.execPath, [CLI_BIN_PATH, "mcp"], {
+    const child = spawn(process.execPath, [CLI_BIN_PATH, ...options, "mcp"], {
       env: environment,
     });
     const stderr: string[] = [];
     child.stderr.on("data", (chunk: Buffer) => stderr.push(String(chunk)));
+    const output: string[] = [];
     createInterface({ input: child.stdout }).on("line", (line) => {
+      output.push(line);
       Queue.offerUnsafe(lines, JSON.parse(line));
     });
     const exit = new Promise<null | number>((resolve) => {
       child.on("exit", resolve);
     });
-    return { exit, lines, stderr, stdin: child.stdin };
+    return { exit, lines, output, stderr, stdin: child.stdin };
   });
 
 const send = (child: Child, message: object) =>
@@ -523,6 +530,39 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
       assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 49);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
+      assert.equal(code, 0);
+      assert.deepEqual(stderr, []);
+    })
+    .finally(() => {
+      rmSync(runtimeRoot, { force: true, recursive: true });
+    });
+});
+
+void test("the built maia mcp writes only JSON-RPC 2.0 frames to standard output, with --node and --json set", () => {
+  const runtimeRoot = mkdtempSync(join(tmpdir(), "maia-mcp-"));
+  return Effect.runPromise(
+    spawnBuiltMcp(runtimeRoot, ["--node", "probe-node", "--json"]).pipe(
+      Effect.flatMap((child) =>
+        talkToBuiltMcp(child).pipe(
+          Effect.map((result) => ({
+            ...result,
+            output: child.output,
+            stderr: child.stderr,
+          })),
+        ),
+      ),
+      Effect.timeout("20 seconds"),
+    ),
+  )
+    .then(({ code, output, stderr }) => {
+      assert.equal(output.length >= 3, true);
+      output.forEach((line) => {
+        assert.equal(
+          (JSON.parse(line) as { jsonrpc?: string }).jsonrpc,
+          "2.0",
+          line,
+        );
+      });
       assert.equal(code, 0);
       assert.deepEqual(stderr, []);
     })

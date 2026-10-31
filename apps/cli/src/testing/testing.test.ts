@@ -22,6 +22,7 @@ import { fakeSsh } from "./fake-ssh.js";
 import { registeredNode } from "./remote-node.js";
 import {
   NO_REMOTE_NODES,
+  type ScriptedAnswer,
   scriptedConnection,
   scriptedConnector,
   scriptedTransport,
@@ -116,7 +117,7 @@ const REGISTRY_LOOKUP = "node.remote.list";
  * and a fake `ssh` to the probe Node's host. The real remote connector sits
  * between them.
  */
-const transports = () => {
+const transports = (answer: (payload: unknown) => ScriptedAnswer) => {
   const local: string[] = [];
   const registry = scriptedConnector(
     scriptedConnection(
@@ -130,25 +131,38 @@ const transports = () => {
                 nodes: [registeredNode(NODE_NAME)],
               },
             }
-          : PROTOCOL_ERROR;
+          : answer(payload);
       }),
     ),
   );
   const ssh = fakeSsh([
     [
       `ubuntu@${NODE_NAME}`,
-      { answer: () => PROTOCOL_ERROR, kind: "ready", version: VERSION },
+      {
+        answer: (frame) => answer(frame.envelope.payload),
+        kind: "ready",
+        version: VERSION,
+      },
     ],
   ]);
   return { local, registry, ssh };
 };
 
-const run = (
-  leaf: TreeNode,
-  extra: readonly string[],
+const refuse = (): ScriptedAnswer => PROTOCOL_ERROR;
+/** A Node that answers every list empty and every other request with its operation alone, so a command succeeds when its result needs nothing more. */
+const accept = (payload: unknown): ScriptedAnswer => ({
+  ok: true,
+  result: methodOf(payload).endsWith(".list")
+    ? { items: [], method: methodOf(payload) }
+    : { method: methodOf(payload) },
+});
+
+const runArguments = (
+  argv: readonly string[],
+  answer: (payload: unknown) => ScriptedAnswer,
 ): Effect.Effect<Observed> =>
   Effect.gen(function* () {
-    const { local, registry, ssh } = transports();
+    const { local, registry, ssh } = transports(answer);
     const bound: (string | undefined)[] = [];
     const served: (string | undefined)[] = [];
     const resolver: CliDependencyResolver = (profile, remote) => {
@@ -164,14 +178,10 @@ const run = (
       };
     };
     const out = { stderr: "", stdout: "" };
-    const finished = yield* makeCli(resolver)(
-      [...extra, ...exampleArguments(leaf)],
-      "0.0.0",
-      {
-        stderr: (text) => void (out.stderr += text),
-        stdout: (text) => void (out.stdout += text),
-      },
-    ).pipe(Effect.timeoutOption(2000));
+    const finished = yield* makeCli(resolver)(argv, "0.0.0", {
+      stderr: (text) => void (out.stderr += text),
+      stdout: (text) => void (out.stdout += text),
+    }).pipe(Effect.timeoutOption(20_000)); // A hang reaches it; a loaded host needs more than 2 s for the first remote leaf.
     return {
       bound,
       code: finished._tag === "None" ? -1 : finished.value,
@@ -182,12 +192,24 @@ const run = (
     };
   });
 
-const observe = (extra: readonly string[]) =>
+const run = (
+  leaf: TreeNode,
+  extra: readonly string[],
+  answer: (payload: unknown) => ScriptedAnswer,
+) => runArguments([...extra, ...exampleArguments(leaf)], answer);
+
+const observe = (
+  extra: readonly string[],
+  answer: (payload: unknown) => ScriptedAnswer = refuse,
+) =>
   Effect.runPromise(
     Effect.forEach(
       REMOTE_LEAVES,
       (leaf) =>
-        Effect.map(run(leaf, extra), (observed) => ({ leaf, observed })),
+        Effect.map(run(leaf, extra, answer), (observed) => ({
+          leaf,
+          observed,
+        })),
       { concurrency: 1 },
     ),
   );
@@ -197,6 +219,8 @@ const reached = (seen: Observed) => seen.local.length + seen.remote.length > 0;
 
 const LOCAL_RUN = observe(["--json"]);
 const NAMED_RUN = observe(["--node", NODE_NAME, "--json"]);
+const ACCEPTED_RUN = observe(["--json"], accept);
+const ACCEPTED_NAMED_RUN = observe(["--node", NODE_NAME, "--json"], accept);
 
 void test("derives the leaves --node applies to from the command tree", () => {
   assert.equal(REMOTE_LEAVES.length, REMOTE_LEAF_COUNT);
@@ -398,4 +422,203 @@ void test("only command-line/output.ts and the listed writers call io.stdout", (
     writers.toSorted(),
     STDOUT_WRITERS.map(([path]) => path).toSorted(),
   );
+});
+
+/** The leaves that succeed against `accept`. Plain `login` stays out: without `--node` it lists this machine's accounts, and with it the command asks for a vendor (its own test below). */
+const SUCCEEDING_LEAVES = [
+  "status",
+  "session approval list",
+  "routine list",
+  "project list",
+  "container list",
+  "container index list",
+  "connection list",
+  "connection grant list",
+  "connection pool list",
+  "node status",
+  "hold list",
+  "receipt list",
+];
+
+/** One `ok:true` JSON line on stdout and nothing on stderr. */
+const assertOneSuccessLine = (seen: Observed, name: string) => {
+  const lines = seen.stdout.split("\n");
+  assert.equal(lines.length, 2, `${name}: ${seen.stdout}`);
+  assert.equal(lines[1], "", name);
+  assert.equal(JSON.parse(lines[0] ?? "").ok, true, name);
+  assert.equal(seen.stderr, "", name);
+};
+
+void test("under --json every leaf that succeeds prints one ok:true line on stdout and nothing else, with and without --node", async () => {
+  const runs = await Promise.all([ACCEPTED_RUN, ACCEPTED_NAMED_RUN]);
+  runs.forEach((observed) => {
+    assert.deepEqual(
+      observed
+        .filter(({ observed: seen }) => seen.code === -1)
+        .map(({ leaf }) => label(leaf)),
+      [],
+      "a leaf timed out",
+    );
+    const succeeded = observed.filter(
+      ({ leaf, observed: seen }) =>
+        seen.code === 0 &&
+        !OWN_CONTRACT.has(label(leaf)) &&
+        label(leaf) !== "login",
+    );
+    assert.deepEqual(
+      succeeded.map(({ leaf }) => label(leaf)),
+      SUCCEEDING_LEAVES,
+    );
+    succeeded.forEach(({ leaf, observed: seen }) => {
+      assertOneSuccessLine(seen, label(leaf));
+    });
+  });
+});
+
+const CODEX_ACCOUNT = {
+  configRoot: { kind: "maia-managed", path: "/private/maia/accounts/c1" },
+  connectionId: "connection_c1",
+  createdAt: "2026-10-01T10:00:00.000Z",
+  executor: "codex-cli",
+  limitedUntil: JSON.parse("null") as null,
+  maxConcurrentSessions: 2,
+  name: "codex-1",
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: "2026-10-01T10:00:00.000Z",
+};
+
+/** A Node that keeps one Codex account and starts its device-code sign-in. */
+const loginNode = (payload: unknown): ScriptedAnswer => {
+  const method = methodOf(payload);
+  if (method === "connection.list")
+    return { ok: true, result: { items: [CODEX_ACCOUNT], method } };
+  const at = CODEX_ACCOUNT.createdAt;
+  const parameters = Reflect.get(payload as object, "parameters") as {
+    readonly commandId: string;
+    readonly expectedRevision: string;
+  };
+  return method === "connection.login.start"
+    ? {
+        ok: true,
+        result: {
+          commandId: parameters.commandId,
+          connection: { ...CODEX_ACCOUNT, revision: "2" },
+          delivery: "new",
+          expectedRevision: parameters.expectedRevision,
+          login: {
+            expiresAt: at,
+            loginId: "login_1",
+            userCode: "ABCD-EFGH",
+            verificationUrl: "https://auth.openai.com/codex/device",
+          },
+          method,
+          receipt: {
+            actorId: "actor_local_user",
+            aggregateRevision: "2",
+            commandId: parameters.commandId,
+            createdAt: at,
+            eventCursor: "1",
+            method,
+            receiptId: "receipt_01",
+            schemaVersion: 1,
+            state: "succeeded",
+            target: { id: "connection_c1", type: "connection" },
+            updatedAt: at,
+          },
+        },
+      }
+    : PROTOCOL_ERROR;
+};
+
+void test("login codex --name … --json under --node signs in on the remote Node and prints one ok:true line", async () => {
+  const seen = await Effect.runPromise(
+    runArguments(
+      ["--node", NODE_NAME, "--json", "login", "codex", "--name", "codex-1"],
+      loginNode,
+    ),
+  );
+  assert.equal(seen.bound.includes(NODE_NAME), true);
+  assert.deepEqual(seen.remote, ["connection.list", "connection.login.start"]);
+  assert.deepEqual(
+    seen.local.filter((method) => method !== REGISTRY_LOOKUP),
+    [],
+  );
+  assert.equal(seen.code, 0, `${seen.stderr} ${JSON.stringify(seen.remote)}`);
+  assertOneSuccessLine(seen, "login");
+});
+
+const PREVIEW_PROOF = "p".repeat(43);
+
+/** A Node whose setup preview has nothing left to do: Codex has its account and Claude signed out. */
+const setupNode = (payload: unknown): ScriptedAnswer =>
+  methodOf(payload) === "connection.system.preview"
+    ? {
+        ok: true,
+        result: {
+          actorId: "actor_local_user",
+          commandId: "command_setup",
+          expiresAt: "2026-10-02T10:01:00.000Z",
+          inputDigest: `sha256:${"b".repeat(64)}`,
+          issuedAt: "2026-10-02T10:00:00.000Z",
+          items: [
+            {
+              auth: "vendor-login",
+              executor: "claude-code",
+              reason: "signed-out",
+            },
+            {
+              auth: "vendor-login",
+              connection: {
+                action: "existing",
+                connectionId: "connection_codex",
+                maxConcurrentSessions: 4,
+                name: "codex",
+              },
+              executable: {
+                action: "existing",
+                path: "/usr/local/bin/codex",
+              },
+              executor: "codex-cli",
+            },
+          ],
+          method: "connection.system.preview",
+          proof: PREVIEW_PROOF,
+        },
+      }
+    : PROTOCOL_ERROR;
+
+const execSetup = (argv: readonly string[]) =>
+  Effect.runPromise(runArguments(argv, setupNode));
+
+/**
+ * The JSON success writers besides `command-line/output.ts`: `setup`
+ * (connection/system.ts) and `node list` (remote-node/commands.ts, which
+ * manages this machine and so refuses --node). The other writers print no
+ * JSON success: session/attach.ts streams NDJSON frames, bootstrap/run.ts
+ * writes install failures, and `completion` prints shell text.
+ */
+void test("setup and node list print one ok:true line under --json", async () => {
+  const local = await execSetup([
+    "--json",
+    "setup",
+    "--command-id",
+    "command_setup",
+  ]);
+  const named = await execSetup([
+    "--node",
+    NODE_NAME,
+    "--json",
+    "setup",
+    "--command-id",
+    "command_setup",
+  ]);
+  const list = await execSetup(["--json", "node", "list"]);
+  assert.equal(local.code, 0, local.stderr);
+  assertOneSuccessLine(local, "setup");
+  assertOneSuccessLine(named, "setup --node");
+  assertOneSuccessLine(list, "node list");
+  assert.deepEqual(local.local, ["connection.system.preview"]);
+  assert.deepEqual(named.remote, ["connection.system.preview"]);
 });
