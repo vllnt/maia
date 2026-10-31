@@ -121,10 +121,10 @@ and starts them on macOS and on Linux, publishes those bytes through OIDC,
 installs them back from npm and tags a GitHub pre-release. Every green CI run
 of a push to `main` publishes a canary: the newest green push wins, and a
 push superseded while another publish runs is skipped (the next canary carries
-its changes). Stable, next and nightly versions
-are refused by the workflow, and nothing in it moves `latest`. The release
-scripts still contain the nightly channel and the `latest` promotion, which the
-workflow never calls; removing them is a follow-up (D-185).
+its changes). The release scripts and the workflow refuse stable, next and
+nightly versions, and nothing moves `latest`: the nightly channel and the
+`latest` promotion are removed (D-185). v0.1.0 adds stable publishing as its
+own change.
 
 Both installs are lockfile-free, so a package's loose dependency ranges float
 to whatever npm serves that day. `@maiaos/agent` therefore pins every Pi

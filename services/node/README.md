@@ -4,7 +4,7 @@ Maia Node, the local authority of Maia OS: one process per machine and profile
 that owns Sessions, turns, worker accounts, durable state, event order and
 receipts for swarms of AI coding agents.
 
-> **Pre-release.** npm carries only `nightly` and `canary` builds, which are
+> **Pre-release.** npm carries only `canary` builds (nightlies are historical; none are built since D-185), which are
 > not release-qualified. No stable release exists
 > ([D-132](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-132)).
 
@@ -24,7 +24,7 @@ receipts for swarms of AI coding agents.
 ## Install
 
 ```sh
-pnpm add -g @maiaos/node@nightly
+pnpm add -g @maiaos/node@canary
 ```
 
 Install the [`maia` CLI](https://github.com/vllnt/maia/blob/main/apps/cli/README.md)

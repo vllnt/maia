@@ -6077,8 +6077,11 @@ PATH` until a person installed one by hand. Shipping it in the release
   so a burst of pushes can skip intermediate canaries; the newest green one
   publishes. A dispatch shares the group so canary numbers never race; one
   that fails its green check can replace a pending push publish. The release
-  scripts still contain the nightly channel and the `latest` promotion, which
-  the workflow never calls; removing them is a follow-up.
+  scripts (`version`, `release-plan`, `publish-npm`) no longer know the nightly
+  channel or the `latest` promotion: they refuse a nightly version with a
+  "canary builds only" error, and `publish-npm.mjs` has no `promote` command.
+  v0.1.0 adds stable publishing as its own change. Installers still read an
+  existing nightly build.
 - **Links:** [release](./release.md#publishing-canary).
 
 <a id="d-188"></a>

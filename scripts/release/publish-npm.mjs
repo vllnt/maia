@@ -11,11 +11,7 @@ import { parseArgs } from "node:util";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runCommand } from "../lib/process.mjs";
 
-import {
-  ambientCredentials,
-  RELEASE_PACKAGES,
-  verifyNpmTarballs,
-} from "./npm-packages.mjs";
+import { ambientCredentials, verifyNpmTarballs } from "./npm-packages.mjs";
 import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
 
 /**
@@ -24,11 +20,9 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
  * dist-tag, then waits once, for all packages at the same time, until the
  * registry serves the same bytes without `latest` pointing at them: npm can
  * take up to twenty minutes to serve a version it accepted. One budget from
- * the script's start bounds every publish, registry read and wait. After the
- * release installs from npm and gets its tag, `promote` moves `latest` to a
- * nightly, as the owner chose while no stable release exists; a canary never
- * moves it. A stable or next version never gets here: `publishedChannelOf`
- * refuses it (D-132). A rerun skips a version npm already holds with the same
+ * the script's start bounds every publish, registry read and wait. Nothing
+ * here moves `latest` (D-185). A stable, next or nightly version never gets
+ * here: `publishedChannelOf` refuses it (D-132). A rerun skips a version npm already holds with the same
  * bytes once its channel tag names it or a newer release, and fails on
  * different bytes. It waits for a version npm holds but does not serve yet,
  * and checks its bytes before it publishes any later package, which may
@@ -41,7 +35,6 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
  * @typedef {Readonly<{ expected: string; publishedAt: number; servedAt?: number; status: "held" | "published" | "served"; step: PublishStep }>} Pending
  * @typedef {Pending & Readonly<{ servedAt: number }>} Served
  * @typedef {Readonly<{ clock: Clock; deadline: number; reads: Reads; version: string }>} Wait
- * @typedef {Readonly<{ clock: Clock; context: NpmContext; version: string }>} Run
  * @typedef {Readonly<{ clock: Clock; deadline: number; lookups: Lookups; publish: (step: PublishStep, timeoutMilliseconds: number) => Readonly<{ status: number; stderr: string }>; report: (line: string) => void; version: string }>} Release
  */
 
@@ -51,7 +44,6 @@ export const pollMilliseconds = 10_000;
 export const publishBudgetMilliseconds = 2_280_000;
 export const publishCommandMilliseconds = 300_000;
 export const registryReadMilliseconds = 15_000;
-const promoteWaitMilliseconds = 180_000;
 
 /**
  * The publish steps for verified packages, in their publishing order.
@@ -68,19 +60,6 @@ export const publishSteps = ({ directory, packages, version }) => {
 };
 
 /**
- * The packages whose `latest` moves to `version`, which must be a nightly.
- * @param {string} version
- */
-export const promotedPackages = (version) => {
-  if (publishedChannelOf(version) !== "nightly") {
-    throw new TypeError(
-      `${version} is not a nightly; only a nightly moves latest.`,
-    );
-  }
-  return RELEASE_PACKAGES.map(({ id }) => id);
-};
-
-/**
  * Whether `parts` reaches `floor`, compared number by number.
  * @param {ReadonlyArray<number>} parts @param {ReadonlyArray<number>} floor
  */
@@ -93,23 +72,10 @@ const isAtLeast = (parts, floor) => {
 export const movesTagsOverOidc = (version) =>
   isAtLeast(version.trim().split(".").map(Number), minimumNpm);
 
-/** @param {string} version a canary or nightly version */
+/** @param {string} version a canary version */
 const channelOrder = (version) => {
   const { major, minor, patch, prerelease } = parseVersion(version);
   return [major, minor, patch, ...prerelease.slice(1).map(Number)];
-};
-
-/**
- * Whether `latest` may move from `current` to the nightly `version`: from
- * nothing or a canary, or forward from an older nightly, so a rerun of an
- * older run never takes it back. A stable or next release keeps it.
- * @param {string} current @param {string} version
- */
-export const movesLatestForward = (current, version) => {
-  const channel = current === "" ? "canary" : channelOf(current);
-  if (channel !== "nightly") return channel === "canary";
-  publishedChannelOf(current);
-  return isAtLeast(channelOrder(version), channelOrder(current));
 };
 
 /** @param {string} tarball */
@@ -510,32 +476,6 @@ export const publishRelease = async (release, steps) => {
   );
 };
 
-/** @param {Run} run @param {string} id */
-const promoteStep = async ({ clock, context, version }, id) => {
-  const spec = `${id}@${version}`;
-  if ((await servedIntegrity(id, version)) === "") {
-    throw new Error(`npm does not serve ${spec}; publish it first.`);
-  }
-  const current = await taggedVersion(id, "latest");
-  if (!movesLatestForward(current, version)) {
-    return `${spec}: latest stays on ${current}`;
-  }
-  const moved = npm(context, ["dist-tag", "add", spec, "latest"]);
-  if (moved.status !== 0) {
-    throw new Error(
-      `${moved.stderr.trim()}\nMoving latest through OIDC needs dist-tag changes allowed on the package's npm trusted publisher.`,
-    );
-  }
-  await awaitServed({
-    accept: (tagged) => tagged === version,
-    clock,
-    deadline: clock.now() + promoteWaitMilliseconds,
-    read: () => taggedVersion(id, "latest"),
-    what: `${id} latest on ${version}`,
-  });
-  return `${spec}: now latest`;
-};
-
 /**
  * npm configured from a private directory that holds no credential, so OIDC
  * is the way in and no stray `.npmrc` around the working directory applies.
@@ -571,20 +511,6 @@ const oidcContext = () => {
   return context;
 };
 
-/** @param {string} version */
-const promoteCommand = async (version) => {
-  const ids = promotedPackages(version);
-  const context = oidcContext();
-  await withSystemClock((clock) =>
-    ids.reduce(async (previous, id) => {
-      await previous;
-      process.stdout.write(
-        `${await promoteStep({ clock, context, version }, id)}\n`,
-      );
-    }, Promise.resolve()),
-  );
-};
-
 /** @param {string} directory @param {string} version */
 const publishCommand = async (directory, version) => {
   const steps = publishSteps({
@@ -616,11 +542,8 @@ const publishCommand = async (directory, version) => {
  */
 const runCommandLine = async (command, { directory, version }) => {
   if (version === undefined) throw new Error("Expected --version.");
-  if (command === "promote") return promoteCommand(version);
   if (command !== "publish" || directory === undefined) {
-    throw new Error(
-      "Usage: publish-npm.mjs publish --directory D --version V | promote --version V",
-    );
+    throw new Error("Usage: publish-npm.mjs publish --directory D --version V");
   }
   return publishCommand(directory, version);
 };

@@ -212,9 +212,9 @@ n="$(systemctl --version | head -n 1 | cut -d' ' -f2)"
 [ "$n" -ge 254 ] 2>/dev/null || { echo "systemd 254 or later is required; this is ${n:-unknown}" >&2; exit 1; }
 # pnpm must copy files: its default can hard-link the process host, which the Node refuses at start
 if [ "$PM" = pnpm ]; then
-  pnpm add -g --config.package-import-method=clone-or-copy @maiaos/cli@nightly @maiaos/node@nightly
+  pnpm add -g --config.package-import-method=clone-or-copy @maiaos/cli@canary @maiaos/node@canary
 else
-  npm install -g @maiaos/cli@nightly @maiaos/node@nightly
+  npm install -g @maiaos/cli@canary @maiaos/node@canary
 fi
 NODE_BIN="$(node -p process.execPath)"                    # the real binary, never a version-manager shim
 [ "$("$NODE_BIN" -v)" = v24.22.1 ] || { echo "Node.js 24.22.1 is required; this is $("$NODE_BIN" -v)" >&2; exit 1; }

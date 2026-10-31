@@ -631,7 +631,7 @@ void test("binds a canary override without relabeling third-party components", a
 void test("binds an exact release version override", async () => {
   const root = makeProject("1.0.0");
   try {
-    const version = "0.1.0-nightly.20261023.1";
+    const version = "0.1.0-canary.1";
     await buildProject(root, { packageVersionOverride: version });
     const sbom =
       /** @type {{ metadata: { component: { version: string } } }} */ (
@@ -657,8 +657,8 @@ void test("rejects an unbounded package-version override", async () => {
   }
 });
 
-void test("embeds a canary or nightly release version and nothing else", () => {
-  ["0.1.0-canary.192", "0.1.0-nightly.20261023.1"].forEach((version) => {
+void test("embeds a canary release version and nothing else", () => {
+  ["0.1.0-canary.192"].forEach((version) => {
     assert.equal(
       npmPackageVersionOverrideFromEnvironment({
         ["MAIA_RELEASE_VERSION"]: version,
@@ -669,6 +669,7 @@ void test("embeds a canary or nightly release version and nothing else", () => {
   [
     "0.1.0",
     "0.1.0-rc.1",
+    "0.1.0-nightly.20261023.1",
     "0.1.0-canary.0",
     "0.1.0-canary.01",
     "0.1.0-canary.61321b2.42.1",

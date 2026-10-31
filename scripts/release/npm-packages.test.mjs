@@ -36,7 +36,6 @@ import {
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const canaryVersion = "0.1.0-canary.42";
-const nightlyVersion = "0.1.0-nightly.20261022.3";
 const sdkPackage = "@maiaos/sdk";
 const protocolPackage = "@maiaos/protocol";
 const nodePackage = "@maiaos/node";
@@ -517,8 +516,8 @@ void test("prepares the exact Maia package closure at one version", () => {
   });
 });
 
-void test("prepares canary and nightly versions", () => {
-  ["0.1.0-canary.192", nightlyVersion].forEach((version) => {
+void test("prepares a canary version", () => {
+  ["0.1.0-canary.192", canaryVersion].forEach((version) => {
     withTemporary((root) => {
       createRepositoryFixture(root);
       const prepared = prepareNpmPackages({ root, version });
@@ -540,6 +539,7 @@ void test("refuses to prepare a stable, next or malformed version", () => {
   [
     "0.1.0",
     "0.1.0-rc.1",
+    "0.1.0-nightly.20261022.3",
     "0.1.0-canary.0",
     "0.1.0-canary.0192",
     "0.1.0-canary.61321b2.manual.1",
@@ -612,17 +612,17 @@ void test("refuses to verify stable tarball versions", () => {
   );
 });
 
-void test("verifies exact nightly tarballs and inventories each archive", () => {
+void test("verifies exact canary tarballs and inventories each archive", () => {
   withTemporary((directory) => {
     RELEASE_PACKAGES.forEach(({ id }) => {
       createTarball(directory, id, {
         manifest: {
-          ...baseManifest(id, nightlyVersion),
-          version: nightlyVersion,
+          ...baseManifest(id, canaryVersion),
+          version: canaryVersion,
         },
       });
     });
-    const verified = verifyNpmTarballs({ directory, version: nightlyVersion });
+    const verified = verifyNpmTarballs({ directory, version: canaryVersion });
     assert.equal(verified.length, RELEASE_PACKAGES.length);
     verified.forEach(({ archive }) => {
       assert.ok(archive.entryCount >= 4);

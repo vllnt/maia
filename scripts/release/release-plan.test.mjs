@@ -4,19 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import {
-  isGreenCiRun,
-  latestNightlyTag,
-  nightlySkipReason,
-  planRelease,
-  reachesReleasePackage,
-} from "./release-plan.mjs";
+import { isGreenCiRun, planRelease } from "./release-plan.mjs";
 
 const sha = "61321b2d34b7eefcba4045cb4263bce01258f21f";
 const repository = "vllnt/maia";
@@ -29,14 +22,7 @@ const greenPush = {
 };
 
 const tree = "e".repeat(40);
-const nightly = {
-  artifacts: [],
-  channel: /** @type {const} */ ("nightly"),
-  repository,
-  sha,
-  tree,
-};
-const canary = { ...nightly, channel: /** @type {const} */ ("canary") };
+const canary = { artifacts: [], repository, sha, tree };
 const testedHead = { ...canary, artifacts: [`tested-tree-${tree}`] };
 const greenPullRequest = {
   ...greenPush,
@@ -44,14 +30,9 @@ const greenPullRequest = {
   ["head_branch"]: "feat/x",
 };
 
-void test("a nightly needs a green push to main; a canary a green run of its tree", () => {
-  assert.equal(isGreenCiRun(greenPush, nightly), true);
+void test("a canary needs a green push, or a green pull request run of its tree", () => {
   assert.equal(isGreenCiRun(greenPush, canary), true);
   assert.equal(isGreenCiRun(greenPullRequest, testedHead), true);
-  assert.equal(
-    isGreenCiRun(greenPullRequest, { ...testedHead, channel: "nightly" }),
-    false,
-  );
 });
 
 void test("refuses a run that did not test the commit's own tree", () => {
@@ -72,32 +53,6 @@ void test("refuses a run that did not test the commit's own tree", () => {
     }),
     false,
   );
-  assert.equal(
-    isGreenCiRun({ ...greenPush, ["head_branch"]: "feat/x" }, nightly),
-    false,
-  );
-});
-
-void test("finds the newest nightly tag by its numbers", () => {
-  assert.equal(
-    latestNightlyTag([
-      "v0.1.0-nightly.20261022.9",
-      "v0.1.0-nightly.20261022.10",
-      "v0.1.0-nightly.20261021.30",
-      "v0.1.0-canary.99",
-      "v0.1.0",
-      "",
-    ]),
-    "v0.1.0-nightly.20261022.10",
-  );
-  assert.equal(
-    latestNightlyTag([
-      "v0.1.0-nightly.20261022.2",
-      "v0.2.0-nightly.20261001.1",
-    ]),
-    "v0.2.0-nightly.20261001.1",
-  );
-  assert.equal(latestNightlyTag(["v0.1.0-canary.3"]), undefined);
 });
 
 /**
@@ -129,59 +84,14 @@ const fixtureRepository = (context) => {
   return { commit, root, tag };
 };
 
-void test("publishes the next version unless the plan says to skip", (context) => {
+void test("plans the next canary after every tagged or published one", (context) => {
   const { commit, root, tag } = fixtureRepository(context);
   commit("feat: first slice");
-  tag("v0.1.0-nightly.20261022.1");
-  const input = {
-    channel: /** @type {const} */ ("nightly"),
-    date: "20261022",
-    published: ["0.1.0-nightly.20261022.4"],
-    root,
-    skip: undefined,
-  };
-  assert.deepEqual(planRelease(input), {
-    channel: "nightly",
+  tag("v0.1.0-canary.1");
+  assert.deepEqual(planRelease({ published: ["0.1.0-canary.4"], root }), {
+    channel: "canary",
     publish: true,
-    reason: "Publishing 0.1.0-nightly.20261022.5.",
-    version: "0.1.0-nightly.20261022.5",
+    reason: "Publishing 0.1.0-canary.5.",
+    version: "0.1.0-canary.5",
   });
-  assert.equal(
-    planRelease({ ...input, channel: "canary" }).version,
-    "0.1.0-canary.1",
-  );
-  assert.deepEqual(planRelease({ ...input, skip: "Nothing new." }), {
-    publish: false,
-    reason: "Nothing new.",
-  });
-});
-
-void test("skips a nightly of a commit the last nightly already contains", (context) => {
-  const { commit, root, tag } = fixtureRepository(context);
-  const older = commit("feat: older slice");
-  const newer = commit("feat: newer slice");
-  const last = "v0.1.0-nightly.20261022.1";
-  tag(last);
-  assert.equal(nightlySkipReason(root, undefined, newer), undefined);
-  [older, newer].forEach((commitSha) => {
-    assert.equal(
-      nightlySkipReason(root, last, commitSha),
-      `${last} already contains ${commitSha}.`,
-    );
-  });
-});
-
-void test("publishes a nightly for a change that reaches a public package", () => {
-  [
-    { path: "packages/protocol/src/index.ts", reaches: true },
-    { path: "services/node/src/index.ts", reaches: true },
-    { path: "apps/cli/README.md", reaches: true },
-    { path: "pnpm-lock.yaml", reaches: true },
-    { path: "apps/site/src/index.ts", reaches: false },
-    { path: "apps/desktop/src/main.ts", reaches: false },
-    { path: "docs/release.md", reaches: false },
-  ].forEach(({ path, reaches }) => {
-    assert.equal(reachesReleasePackage(repositoryRoot, [path]), reaches, path);
-  });
-  assert.equal(reachesReleasePackage(repositoryRoot, []), false);
 });

@@ -1,30 +1,52 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { parseVersion } from "../../packages/protocol/src/release/version.ts";
+import {
+  installableChannelOf,
+  parseVersion,
+} from "../../packages/protocol/src/release/version.ts";
 import { runChecked } from "../lib/process.mjs";
 
 /**
  * One version for every public package, and the channel it ships on. The
  * repository holds the base version in `version.txt`; CI derives pre-release
- * versions from it and never commits them. Maia publishes canary and nightly
- * builds; stable and next stay blocked until the owner lifts it (D-132), so
- * nothing here produces their versions. The parsing and channel rules live in
- * `@maiaos/protocol` (`release/version.ts`), which Node loads as source here.
+ * versions from it and never commits them. Maia publishes canary builds; stable,
+ * next and nightly stay blocked until the owner lifts it (D-132,
+ * D-185), so nothing here produces or accepts their versions. The parsing and
+ * channel rules live in `@maiaos/protocol` (`release/version.ts`), which Node loads as source here.
  * See docs/release.md.
  */
 
 /** @typedef {import("../../packages/protocol/src/release/version.ts").ReleaseChannel} ReleaseChannel */
-/** @typedef {import("../../packages/protocol/src/release/version.ts").InstallableChannel} PublishedChannel */
 /** @typedef {import("../../packages/protocol/src/release/version.ts").ParsedVersion} ParsedVersion */
 /** @typedef {"major" | "minor" | "none" | "patch"} ReleaseBump */
 
-/** `publishedChannelOf` is the channel of a version Maia may publish: its npm dist-tag. */
 export {
   channelOf,
   parseVersion,
-  installableChannelOf as publishedChannelOf,
 } from "../../packages/protocol/src/release/version.ts";
+
+/**
+ * The channel of a version Maia may publish, which is its npm dist-tag: `canary`
+ * (D-185). Any other version, nightly included, throws.
+ * @param {string} version
+ * @returns {"canary"}
+ */
+export const publishedChannelOf = (version) => {
+  /** @type {string} */
+  let channel;
+  try {
+    channel = installableChannelOf(version);
+  } catch {
+    channel = "refused";
+  }
+  if (channel !== "canary") {
+    throw new TypeError(
+      `Maia publishes canary builds only, not ${version}: stable, next and nightly stay blocked (D-132, D-185).`,
+    );
+  }
+  return "canary";
+};
 
 /** @param {ParsedVersion} version */
 const formatVersion = (version) =>
@@ -100,27 +122,19 @@ export const applyBump = (base, bump) => {
 };
 
 /**
- * A pre-release of the upcoming base version, so it sorts after every
- * release before it and before the stable release it leads to.
- * @param {{ base: string; channel: PublishedChannel; date: string;
- * sequence: number }} input `date` is YYYYMMDD
+ * A canary of the upcoming base version, so it sorts after every release
+ * before it and before the stable release it leads to.
+ * @param {{ base: string; sequence: number }} input
  */
-export const prereleaseVersion = ({ base, channel, date, sequence }) => {
+export const canaryVersion = ({ base, sequence }) => {
   if (!Number.isSafeInteger(sequence) || sequence < 1) {
     throw new TypeError("The pre-release sequence must be a positive integer.");
-  }
-  if (channel === "nightly" && !/^\d{8}$/u.test(date)) {
-    throw new TypeError("The nightly date must be YYYYMMDD.");
   }
   const parsed = parseVersion(base);
   if (parsed.prerelease.length > 0) {
     throw new TypeError(`The base version ${base} must not be a pre-release.`);
   }
-  const prerelease =
-    channel === "nightly"
-      ? ["nightly", String(Number(date)), String(sequence)]
-      : ["canary", String(sequence)];
-  return formatVersion({ ...parsed, prerelease });
+  return formatVersion({ ...parsed, prerelease: ["canary", String(sequence)] });
 };
 
 /** @param {string} root */
@@ -170,9 +184,8 @@ const commitsSinceLastStable = (root) => {
 };
 
 /**
- * The next free sequence after a pre-release prefix such as
- * `0.2.0-nightly.20261001`, counting each version already tagged or
- * published.
+ * The next free sequence after a pre-release prefix such as `0.2.0-canary`,
+ * counting each version already tagged or published.
  * @param {string} prefix @param {ReadonlyArray<string>} versions
  */
 const nextSequence = (prefix, versions) =>
@@ -183,34 +196,31 @@ const nextSequence = (prefix, versions) =>
     .reduce((highest, sequence) => Math.max(highest, sequence), 0) + 1;
 
 /**
- * The version the next build of a channel publishes, after every version of
- * that prefix already tagged in Git or `published` to npm. Asking for stable
- * or next throws (D-132).
- * @param {{ channel: ReleaseChannel; date: string;
+ * The version the next canary publishes, after every canary of the upcoming
+ * version already tagged in Git or `published` to npm. Asking for any other
+ * channel throws (D-132, D-185).
+ * @param {{ channel: ReleaseChannel;
  * published?: ReadonlyArray<string>; root: string }} input
- * @returns {{ channel: PublishedChannel; version: string }}
+ * @returns {{ channel: "canary"; version: string }}
  */
-export const resolveRelease = ({ channel, date, published = [], root }) => {
-  if (channel !== "canary" && channel !== "nightly") {
+export const resolveRelease = ({ channel, published = [], root }) => {
+  if (channel !== "canary") {
     throw new TypeError(
-      `Maia publishes canary and nightly builds only, not ${channel}: stable and next stay blocked until the owner lifts it (D-132).`,
+      `Maia publishes canary builds only, not ${channel}: stable, next and nightly stay blocked until the owner lifts it (D-132, D-185).`,
     );
   }
   const upcoming = upcomingVersion(
     readBaseVersion(root),
     commitsSinceLastStable(root),
   );
-  const prefix =
-    channel === "nightly"
-      ? `${upcoming}-nightly.${String(Number(date))}`
-      : `${upcoming}-canary`;
   return {
     channel,
-    version: prereleaseVersion({
+    version: canaryVersion({
       base: upcoming,
-      channel,
-      date,
-      sequence: nextSequence(prefix, [...taggedVersions(root), ...published]),
+      sequence: nextSequence(`${upcoming}-canary`, [
+        ...taggedVersions(root),
+        ...published,
+      ]),
     }),
   };
 };

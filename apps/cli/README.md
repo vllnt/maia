@@ -4,7 +4,7 @@ The `maia` command-line tool and MCP server for Maia OS: start, drive, observe
 and stop swarms of AI coding agents (Claude Code and Codex workers) from a
 terminal, a script or another agent.
 
-> **Pre-release.** npm carries only `nightly` and `canary` builds, which are
+> **Pre-release.** npm carries only `canary` builds (nightlies are historical; none are built since D-185), which are
 > not release-qualified. No stable release exists
 > ([D-132](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-132)).
 
@@ -17,7 +17,7 @@ terminal, a script or another agent.
 ## Install
 
 ```sh
-pnpm add -g @maiaos/cli@nightly
+pnpm add -g @maiaos/cli@canary
 ```
 
 From a source checkout, `pnpm dev:cli` installs `maia` for that checkout and

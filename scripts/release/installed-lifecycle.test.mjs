@@ -109,7 +109,7 @@ const writeInstall = (root, version, reported) => {
 };
 
 void test("installs every public package at the release version", () => {
-  const version = "0.1.0-nightly.20261023.1";
+  const version = "0.1.0-canary.1";
   assert.deepEqual(
     releaseDependencies({ directory: undefined, version }),
     Object.fromEntries(RELEASE_PACKAGES.map(({ id }) => [id, version])),
@@ -520,7 +520,7 @@ void test("checks every installed package and the maia it runs", (context) => {
   context.after(() => {
     rmSync(root, { force: true, recursive: true });
   });
-  const version = "0.1.0-nightly.20261022.3";
+  const version = "0.1.0-canary.3";
   writeInstall(root, version, version);
   assertInstalledVersions(root, version);
   writeInstall(root, version, "0.1.0-canary.9");
