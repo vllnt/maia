@@ -5,7 +5,7 @@ description: >
   public CLI: create, list, show, task list and show, inbox check and ack,
   questions, and dispatch show or settle-terminal. Use when an external agent
   is the explicit Run coordinator. Do not treat these commands as
-  release-enabled, worker assignment, or Orca equivalence.
+  release-enabled or worker assignment.
 ---
 
 # Maia orchestration
@@ -51,4 +51,3 @@ caller-selected outcome. `settle-terminal` only records the Terminal's exact
 unavailable failure. Do not teach Skill install/sync or extra runtime probes.
 
 A compact CLI projection is not a protocol change. The SDK remains lossless.
-No Orca command is equivalent.

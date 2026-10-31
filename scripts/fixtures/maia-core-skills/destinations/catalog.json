@@ -63,18 +63,6 @@
       "removalPolicy": "still_matching_only"
     },
     {
-      "destinationId": "orca-host-skills",
-      "harnessFamily": "orca",
-      "scope": "node_host",
-      "enabled": false,
-      "rootKind": "allowlisted_native_skill_root",
-      "rootResolution": "adapter_owned",
-      "followSymlinks": false,
-      "writes": "none_in_hps0",
-      "conflictPolicy": "fail_on_drift",
-      "removalPolicy": "still_matching_only"
-    },
-    {
       "destinationId": "codex-device-skills",
       "harnessFamily": "codex",
       "scope": "device",

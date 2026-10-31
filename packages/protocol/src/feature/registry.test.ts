@@ -221,7 +221,7 @@ test("registers only reviewed versioned inputs and no ambient automation", () =>
       id: "voice-orchestrator-system-prompt",
       schemaVersion: "maia.voice-orchestrator-system/v1",
       sha256:
-        "sha256:babd9e79331d4d7dbb7891584d437c0815c8d3c8f2241fb0d28242e38e088190",
+        "sha256:e5030bcce3c0757689cc72399ec1713198c773b1467695a25f7937c7163f0dba",
       source: "packages/protocol/src/voice/orchestrator-system-prompt.ts",
     },
   ]);

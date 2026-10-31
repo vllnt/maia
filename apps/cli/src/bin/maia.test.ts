@@ -30,7 +30,7 @@ const SKILL_COPIES = [
   },
   {
     bundle: "maia-orchestration",
-    digest: "6200bd91cc07c7aacf501f54d27e92a4fa91d25b4db24aba851a499866d07877",
+    digest: "007373970f8dd09b0c3df427d5a3f8bc5fb954b23e43feb19c8752443b1a0f04",
   },
 ] as const;
 const MAX_SKILL_BYTES = 64 * 1024;
