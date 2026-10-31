@@ -8,10 +8,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
+import { findPackageJSON } from "node:module";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -538,6 +541,213 @@ const cleanupInstalledNode = async (running) => {
   await withinDeadline(running.exit, "maia-node cleanup");
 };
 
+const agentProbe = `import { listMaiaAgentProviders } from "@maiaos/agent";
+if ((await listMaiaAgentProviders()).length < 1) throw new Error("The installed agent lists no model providers.");`;
+
+const loaderProbe = `import "@earendil-works/pi-ai/bun-oauth";
+import "@earendil-works/pi-ai/bedrock-provider";`;
+
+const piScope = "@earendil-works/";
+
+/**
+ * Runs an ES module from `cwd`, so its imports resolve as they do for a module
+ * there. Nothing reaches the network.
+ * @param {string} cwd @param {string} source @param {string} subject
+ */
+const runProbe = (cwd, source, subject) => {
+  const result = spawnSync(
+    process.execPath,
+    ["--input-type=module", "--eval", source],
+    {
+      cwd,
+      encoding: "utf8",
+      env: process.env,
+      maxBuffer: maximumOutputBytes,
+      shell: false,
+      timeout: deadlineMilliseconds,
+    },
+  );
+  if (result.error !== undefined) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(
+      `${subject} did not run:${describeOutput({ stderr: result.stderr })}`,
+    );
+  }
+};
+
+/** @param {string} manifest */
+const readManifest = (manifest) =>
+  parseLifecycleJson(readFileSync(manifest, "utf8"), manifest);
+
+/**
+ * The manifest path of the package `name` as the package at manifest path
+ * `from` resolves it.
+ * @param {string} name @param {string} from
+ */
+const manifestOf = (name, from) => {
+  const path = findPackageJSON(name, pathToFileURL(from));
+  if (path === undefined) throw new Error(`${name} is not installed.`);
+  return realpathSync(path);
+};
+
+/** @param {Record<string, unknown>} manifest */
+const piNames = ({ dependencies }) =>
+  Object.keys(requireObject(dependencies ?? {}, "dependencies")).filter(
+    (name) => name.startsWith(piScope),
+  );
+
+/**
+ * Requires each Pi package the agent pins to match its pin, and each Pi
+ * dependency of those packages to resolve to the agent's own copy.
+ * @param {string} agent the manifest path of the installed agent
+ */
+const assertPinnedPi = (agent) => {
+  const manifest = readManifest(agent);
+  const pins = requireObject(manifest.dependencies, agent);
+  const copies = new Map(
+    piNames(manifest).map((name) => [name, manifestOf(name, agent)]),
+  );
+  const drift = [...copies].flatMap(([name, path]) => {
+    const { dependencies, version } = readManifest(path);
+    const unpinned =
+      version === pins[name] ? [] : [`${name} is ${String(version)}`];
+    const nested = piNames({ dependencies })
+      .filter((pi) => manifestOf(pi, path) !== copies.get(pi))
+      .map((pi) => `${name} resolves its own ${pi}`);
+    return [...unpinned, ...nested];
+  });
+  if (drift.length > 0) {
+    throw new Error(
+      `The installed Pi is not the agent's pins: ${drift.join("; ")}.`,
+    );
+  }
+};
+
+/**
+ * Checks the agent the CLI loads works in this install, before the release
+ * publishes. It imports and lists model providers. Every Pi package it reaches
+ * matches its pin. From pi-coding-agent, which runs the model runtime, Pi's
+ * sign-in and Bedrock entry points import with their whole import graphs.
+ * @param {string} root
+ */
+export const assertInstalledAgent = (root) => {
+  runProbe(root, agentProbe, "The installed @maiaos/agent");
+  const agent = manifestOf("@maiaos/agent", join(root, "package.json"));
+  assertPinnedPi(agent);
+  runProbe(
+    dirname(manifestOf(`${piScope}pi-coding-agent`, agent)),
+    loaderProbe,
+    "The installed Pi sign-in and Bedrock modules",
+  );
+};
+
+/**
+ * @param {import("node:child_process").ChildProcess} child
+ * @param {string} reply
+ */
+const workerReplied = (child, reply) =>
+  new Promise((resolve_, reject) => {
+    let output = "";
+    child.stdout?.on("data", (chunk) => {
+      output += Buffer.from(chunk).toString("utf8");
+      if (output.includes(reply)) resolve_(output);
+    });
+    child.once("close", () => {
+      reject(new Error(`The worker exited before replying ${reply}.`));
+    });
+  });
+
+/**
+ * The installed worker in its own directory, with the least of this process's
+ * environment. The `close` event holds its exit code once its pipes drained.
+ * @param {string} root @param {string} workspace
+ */
+const startWorker = (root, workspace) => {
+  const agent = realpathSync(join(root, "node_modules", "@maiaos", "agent"));
+  const child = spawn(
+    process.execPath,
+    [join(agent, "dist", "managed-worker", "main.js")],
+    {
+      cwd: workspace,
+      env: Object.fromEntries(
+        ["HOME", "PATH"].map((name) => [name, process.env[name]]),
+      ),
+      shell: false,
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
+  child.stdin.on("error", () => {
+    // A worker that already exited reports its own cause.
+  });
+  return Object.freeze({
+    child,
+    closed: /** @type {Promise<number | null>} */ (
+      new Promise((resolve_) => {
+        child.once("close", resolve_);
+      })
+    ),
+    stderr: captureTail(child.stderr),
+    stdout: captureTail(child.stdout),
+  });
+};
+
+/**
+ * The `initialize` command with a placeholder credential: initializing opens
+ * no connection with it.
+ * @param {string} workspace
+ */
+const initializeCommand = (workspace) => ({
+  agentDirectory: join(workspace, "agent"),
+  history: [],
+  model: "openai-codex/gpt-5.5",
+  protocolVersion: 1,
+  providerCredential: {
+    auth: {
+      access: "access",
+      accountId: "account",
+      expires: Date.now() + 3_600_000,
+      refresh: "refresh",
+      type: "oauth",
+    },
+    providerId: "openai-codex",
+  },
+  requestId: "initialize",
+  sessionId: "session",
+  type: "initialize",
+  workingDirectory: workspace,
+});
+
+/**
+ * Runs the installed managed worker through `initialize` and `shutdown`: it
+ * must reply to both and exit 0.
+ * @param {string} root
+ */
+export const assertInstalledWorker = async (root) => {
+  const workspace = mkdtempSync(join(tmpdir(), "maia-worker-"));
+  const { child, closed, stderr, stdout } = startWorker(root, workspace);
+  const send = (/** @type {Record<string, unknown>} */ command) =>
+    child.stdin.write(`${JSON.stringify(command)}\n`);
+  try {
+    const initialized = workerReplied(child, '"type":"initialized"');
+    send(initializeCommand(workspace));
+    await withinDeadline(initialized, "worker initialization");
+    send({ requestId: "shutdown", type: "shutdown" });
+    child.stdin.end();
+    const code = await withinDeadline(closed, "worker shutdown");
+    if (code !== 0 || !stdout().includes('"type":"shutdown.complete"')) {
+      throw new Error(`The worker exited ${String(code)} without completing.`);
+    }
+  } catch (error) {
+    throw new Error(
+      `The installed managed worker failed: ${error instanceof Error ? error.message : String(error)}${describeOutput({ stderr: stderr(), stdout: stdout() })}`,
+      { cause: error },
+    );
+  } finally {
+    child.kill("SIGKILL");
+    rmSync(workspace, { force: true, recursive: true });
+  }
+};
+
 /** @param {string} root */
 const verifyInstalledLifecycle = async (root) => {
   const paths = installedReleasePaths(root);
@@ -584,6 +794,8 @@ const runCliEntry = async () => {
     version: values.version,
   });
   assertInstalledVersions(root, values.version);
+  assertInstalledAgent(root);
+  await assertInstalledWorker(root);
   process.stdout.write(`Installed ${values.version} in ${root}.\n`);
   if (values.lifecycle !== true) return;
   process.stdout.write(

@@ -18,7 +18,9 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
+  assertInstalledAgent,
   assertInstalledVersions,
+  assertInstalledWorker,
   emitInstallProject,
   expectedProcessResourceMode,
   INSTALL_PROJECT,
@@ -111,6 +113,192 @@ void test("installs every public package at the release version", () => {
   assert.deepEqual(
     releaseDependencies({ directory: undefined, version }),
     Object.fromEntries(RELEASE_PACKAGES.map(({ id }) => [id, version])),
+  );
+});
+
+const agentIndex = "@maiaos/agent/dist/index.js";
+const workerMain = "@maiaos/agent/dist/managed-worker/main.js";
+const codingAgent = "@earendil-works/pi-coding-agent";
+const piAi = "@earendil-works/pi-ai";
+const piOauth = `${piAi}/bun-oauth.js`;
+const piBedrock = `${piAi}/bedrock-provider.js`;
+const piDeclarations = "@earendil-works/pi-codemode/declarations.js";
+
+/**
+ * The agent imports an export of a Pi package, as the real one does.
+ * @param {string} providers the source of the provider list
+ */
+const agentSource = (providers) =>
+  `import { MCP_TYPESCRIPT_PREAMBLE } from "@earendil-works/pi-codemode/declarations";
+export const listMaiaAgentProviders = async () => ${providers};
+`;
+
+const workingWorker = `process.stdin.setEncoding("utf8").on("data", (lines) => {
+  for (const line of lines.trim().split("\\n")) {
+    const { type } = JSON.parse(line);
+    if (type === "initialize") process.stdout.write('{"type":"initialized"}\\n');
+    if (type === "shutdown") process.stdout.write('{"type":"shutdown.complete"}\\n');
+  }
+});
+`;
+
+/** @param {Record<string, unknown>} fields */
+const packageType = (fields) => JSON.stringify({ ...fields, type: "module" });
+
+/**
+ * @param {string} name a Pi package, without its scope
+ * @param {string} version
+ * @param {Record<string, unknown>} [fields]
+ */
+const piManifest = (name, version, fields = {}) =>
+  packageType({ ...fields, name: `@earendil-works/${name}`, version });
+
+/** @param {string} version @param {...string} names Pi packages, without their scope */
+const piVersions = (version, ...names) =>
+  Object.fromEntries(names.map((name) => [`@earendil-works/${name}`, version]));
+
+/** @param {...string} names public subpaths, each served from `<name>.js` */
+const subpaths = (...names) =>
+  Object.fromEntries(names.map((name) => [`./${name}`, `./${name}.js`]));
+
+/**
+ * What an install holds, as paths under `node_modules`: the agent with its Pi
+ * pins, pi-coding-agent, and the Pi packages they resolve.
+ * @type {ReadonlyArray<readonly [string, string]>}
+ */
+const workingInstall = [
+  [
+    "@maiaos/agent/package.json",
+    packageType({
+      dependencies: piVersions(
+        "1.0.0",
+        "pi-ai",
+        "pi-codemode",
+        "pi-coding-agent",
+      ),
+      main: "dist/index.js",
+    }),
+  ],
+  [agentIndex, agentSource('[{ id: "p" }]')],
+  [workerMain, workingWorker],
+  [
+    `${codingAgent}/package.json`,
+    piManifest("pi-coding-agent", "1.0.0", {
+      dependencies: piVersions("^1.0.0", "pi-ai", "pi-codemode"),
+    }),
+  ],
+  [
+    `${piAi}/package.json`,
+    piManifest("pi-ai", "1.0.0", {
+      exports: subpaths("bun-oauth", "bedrock-provider"),
+    }),
+  ],
+  [
+    piOauth,
+    'import "./anthropic.js";\nexport const registerBunOAuthFlows = () => {};\n',
+  ],
+  [`${piAi}/anthropic.js`, "export {};\n"],
+  [piBedrock, "export const bedrockProviderModule = { stream() {} };\n"],
+  [
+    "@earendil-works/pi-codemode/package.json",
+    piManifest("pi-codemode", "1.0.0", { exports: subpaths("declarations") }),
+  ],
+  [piDeclarations, 'export const MCP_TYPESCRIPT_PREAMBLE = "";\n'],
+];
+
+/** @param {ReadonlyArray<readonly [string, string]>} replacements files that differ from `workingInstall` */
+const agentInstall = (replacements) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-agent-install-"));
+  new Map([...workingInstall, ...replacements]).forEach((content, path) => {
+    const file = join(root, "node_modules", path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  });
+  return root;
+};
+
+/**
+ * @param {(root: string) => unknown} check
+ * @param {ReadonlyArray<readonly [string, string]>} replacements files that differ from `workingInstall`
+ * @param {RegExp} [message] the failure it must report; omitted when the install works
+ */
+const checkInstall = async (check, replacements, message) => {
+  const root = agentInstall(replacements);
+  try {
+    const run = async () => {
+      await check(root);
+    };
+    await (message === undefined
+      ? assert.doesNotReject(run)
+      : assert.rejects(run, message));
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+void test("fails an install whose agent does not load or lists no provider", async () => {
+  await checkInstall(assertInstalledAgent, []);
+  await checkInstall(
+    assertInstalledAgent,
+    [[piDeclarations, 'export const MCP_PREAMBLE = "";\n']],
+    /did not run[^]*does not provide an export named 'MCP_TYPESCRIPT_PREAMBLE'/u,
+  );
+  await checkInstall(
+    assertInstalledAgent,
+    [[agentIndex, agentSource("[]")]],
+    /lists no model providers/u,
+  );
+});
+
+void test("fails an install whose Pi is not one copy at the agent's pins", async () => {
+  const nested = `${codingAgent}/node_modules/${piAi}/package.json`;
+  const ownCopy = /pi-coding-agent resolves its own @earendil-works\/pi-ai\./u;
+  await checkInstall(
+    assertInstalledAgent,
+    [[nested, piManifest("pi-ai", "1.3.0")]],
+    ownCopy,
+  );
+  await checkInstall(
+    assertInstalledAgent,
+    [[nested, piManifest("pi-ai", "1.0.0")]],
+    ownCopy,
+  );
+  await checkInstall(
+    assertInstalledAgent,
+    [[`${piAi}/package.json`, piManifest("pi-ai", "1.3.0")]],
+    /@earendil-works\/pi-ai is 1\.3\.0\./u,
+  );
+});
+
+void test("fails an install missing a Pi sign-in or Bedrock module", async () => {
+  await checkInstall(
+    assertInstalledAgent,
+    [[piOauth, 'import "./github-copilot.js";\n']],
+    /did not run[^]*github-copilot\.js/u,
+  );
+  await checkInstall(
+    assertInstalledAgent,
+    [[piBedrock, 'import "./bedrock-stream.js";\n']],
+    /did not run[^]*bedrock-stream\.js/u,
+  );
+});
+
+void test("fails an install whose worker does not initialize or shut down", async () => {
+  await checkInstall(assertInstalledWorker, []);
+  await checkInstall(
+    assertInstalledWorker,
+    [[workerMain, 'console.error("boom");\nprocess.exit(1);\n']],
+    /exited before replying[^]*boom/u,
+  );
+  await checkInstall(
+    assertInstalledWorker,
+    [
+      [
+        workerMain,
+        workingWorker.replace("shutdown.complete", "shutdown.refused"),
+      ],
+    ],
+    /without completing/u,
   );
 });
 

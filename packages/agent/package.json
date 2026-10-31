@@ -59,8 +59,14 @@
     "typecheck": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@earendil-works/chord": "catalog:",
+    "@earendil-works/pi-agent-core": "catalog:",
     "@earendil-works/pi-ai": "catalog:",
+    "@earendil-works/pi-codemode": "catalog:",
     "@earendil-works/pi-coding-agent": "catalog:",
+    "@earendil-works/pi-mcp": "catalog:",
+    "@earendil-works/pi-telemetry": "catalog:",
+    "@earendil-works/pi-tui": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

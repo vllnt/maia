@@ -62,8 +62,15 @@ catalog:
   # Approved by the owner (2 Oct 2026, D-066): coverage for the Vitest suites
   # (protocol, Node). It peers on the exact Vitest version; move them together.
   "@vitest/coverage-v8": 5.0.3
+  # Every Pi package pi-coding-agent brings, pinned exactly: a lockfile-free
+  # install of @maiaos/agent floats their ^1.0.0 ranges to untested releases.
+  "@earendil-works/chord": 1.0.0
+  "@earendil-works/pi-agent-core": 1.0.0
   "@earendil-works/pi-ai": 1.0.0
+  "@earendil-works/pi-codemode": 1.0.0
   "@earendil-works/pi-coding-agent": 1.0.0
+  "@earendil-works/pi-mcp": 1.0.0
+  "@earendil-works/pi-telemetry": 1.0.0
   # The dashboard renderer (D-161): exact, and external in the CLI standalone.
   "@earendil-works/pi-tui": 1.0.0
   # TypeScript 7 side by side with the TypeScript 6 API (D-063): `tsc` comes

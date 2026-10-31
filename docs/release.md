@@ -121,6 +121,21 @@ and starts them on macOS and on Linux, publishes those bytes through OIDC,
 installs them back from npm, tags a GitHub pre-release and, for a nightly,
 then moves `latest`. Stable and next versions are refused at every step.
 
+Both installs are lockfile-free, so a package's loose dependency ranges float
+to whatever npm serves that day. `@maiaos/agent` therefore pins every Pi
+package that `pi-coding-agent` brings to the exact version the lockfile holds
+(the workspace catalog). That freezes the Pi packages, not what their own
+dependencies ask for. So each install runs `installed-lifecycle.mjs` against
+the installed tree: the agent imports and lists the model providers; every Pi
+package it reaches is one copy at the agent's pin; Pi's sign-in and Bedrock
+entry points import, with every module their import graphs reach, as
+`pi-coding-agent` resolves them; and the installed managed worker runs through
+`initialize` and `shutdown`. The install of the built tarballs rejects a bad
+build before publishing; the install from npm only detects one after it.
+Upgrading Pi means rechecking that those entry points still import every
+sign-in flow. Replaying the Linux install from the frozen lockfile is not yet
+part of the check.
+
 ```sh
 gh variable set NIGHTLY_ENABLED --body true    # a nightly per green push to main; false pauses it
 gh workflow run publish.yml -f channel=canary --ref feat/my-change                  # a canary of a green branch, up to date with its base

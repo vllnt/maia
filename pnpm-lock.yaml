@@ -6,10 +6,25 @@ settings:
 
 catalogs:
   default:
+    '@earendil-works/chord':
+      specifier: 1.0.0
+      version: 1.0.0
+    '@earendil-works/pi-agent-core':
+      specifier: 1.0.0
+      version: 1.0.0
     '@earendil-works/pi-ai':
       specifier: 1.0.0
       version: 1.0.0
+    '@earendil-works/pi-codemode':
+      specifier: 1.0.0
+      version: 1.0.0
     '@earendil-works/pi-coding-agent':
+      specifier: 1.0.0
+      version: 1.0.0
+    '@earendil-works/pi-mcp':
+      specifier: 1.0.0
+      version: 1.0.0
+    '@earendil-works/pi-telemetry':
       specifier: 1.0.0
       version: 1.0.0
     '@earendil-works/pi-tui':
@@ -349,12 +364,30 @@ importers:
 
   packages/agent:
     dependencies:
+      '@earendil-works/chord':
+        specifier: 'catalog:'
+        version: 1.0.0
+      '@earendil-works/pi-agent-core':
+        specifier: 'catalog:'
+        version: 1.0.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.3)(supports-color@8.1.1)(undici@8.12.2)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
         version: 1.0.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.3)(supports-color@8.1.1)(undici@8.12.2)(ws@8.22.0)(zod@4.6.7)
+      '@earendil-works/pi-codemode':
+        specifier: 'catalog:'
+        version: 1.0.0
       '@earendil-works/pi-coding-agent':
         specifier: 'catalog:'
         version: 1.0.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.3)(supports-color@8.1.1)(ws@8.22.0)(zod@4.6.7)
+      '@earendil-works/pi-mcp':
+        specifier: 'catalog:'
+        version: 1.0.0
+      '@earendil-works/pi-telemetry':
+        specifier: 'catalog:'
+        version: 1.0.0
+      '@earendil-works/pi-tui':
+        specifier: 'catalog:'
+        version: 1.0.0
       effect:
         specifier: 'catalog:'
         version: 4.0.0
