@@ -3,5 +3,5 @@ export {
   type NodeChange,
   type NodeChangesSubscribe,
   reduceNodeChanges,
-  watchNodeChanges,
-} from "./node-changes.js";
+} from "./change.js";
+export { watchNodeChanges } from "./node-changes.js";

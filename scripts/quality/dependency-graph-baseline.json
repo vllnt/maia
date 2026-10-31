@@ -38,14 +38,6 @@
         ]
       },
       {
-        "packages/sdk/src/node-changes/effect.ts": [
-          "static packages/sdk/src/node-changes/node-changes.ts"
-        ],
-        "packages/sdk/src/node-changes/node-changes.ts": [
-          "static packages/sdk/src/node-changes/effect.ts"
-        ]
-      },
-      {
         "services/node/src/connection/access/grant.ts": [
           "static services/node/src/connection/index.ts"
         ],
@@ -339,14 +331,6 @@
         ],
         "apps/client/src/features/cockpit/provider/provider.tsx": [
           "static apps/client/src/features/cockpit/provider/overlay-host.tsx"
-        ]
-      },
-      {
-        "packages/sdk/src/node-changes/effect.ts": [
-          "static packages/sdk/src/node-changes/node-changes.ts"
-        ],
-        "packages/sdk/src/node-changes/node-changes.ts": [
-          "static packages/sdk/src/node-changes/effect.ts"
         ]
       },
       {
@@ -1445,14 +1429,6 @@
         ],
         "packages/sdk/src/interaction/interaction.ts": [
           "static packages/sdk/src/interaction/effect.ts"
-        ]
-      },
-      {
-        "packages/sdk/src/node-changes/effect.ts": [
-          "static packages/sdk/src/node-changes/node-changes.ts"
-        ],
-        "packages/sdk/src/node-changes/node-changes.ts": [
-          "static packages/sdk/src/node-changes/effect.ts"
         ]
       },
       {

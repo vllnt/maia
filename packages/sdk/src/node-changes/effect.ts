@@ -19,7 +19,7 @@ import {
   type NodeChange,
   type NodeChangesSubscribe,
   reduceNodeChanges,
-} from "./node-changes.js";
+} from "./change.js";
 
 const utf8 = new TextEncoder();
 const decodeJson = Schema.decodeUnknownOption(
