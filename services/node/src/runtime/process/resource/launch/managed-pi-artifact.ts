@@ -207,27 +207,40 @@ const safeIdentity = (path: string, identity: FilesystemIdentity): boolean => {
   );
 };
 
+type PathKind = "package" | "runtime";
+
+const writableMessages: Readonly<Record<PathKind, string>> = {
+  package:
+    "A path of the managed Pi worker package is writable by group or others; reinstall under umask 022 or remove group and other write access.",
+  runtime:
+    "The Node.js runtime is writable by group or others; use a Node.js installation that only you or root can write.",
+};
+
 /**
- * A path another user could rewrite is the one refusal a person can fix, and
- * a login umask of 002 causes it, so it says what to do.
+ * A path another user could rewrite is the one refusal a person can fix, so the
+ * message names the kind of path and what to do. A login umask of 002 causes
+ * the package case; a world-writable tool cache causes the runtime case.
  */
 const requireSafeIdentity = (
   path: string,
   identity: FilesystemIdentity,
+  kind: PathKind = "package",
 ): void => {
   if (safeIdentity(path, identity)) return;
   throw (identity.mode & 0o022) === 0
     ? artifactError()
-    : makeNodeRuntimeError(
-        "path_invalid",
-        "A path of the managed Pi worker artifact or its Node.js runtime is writable by group or others; reinstall under umask 022 or remove group and other write access.",
-      );
+    : makeNodeRuntimeError("path_invalid", writableMessages[kind]);
+};
+
+type BindOptions = {
+  readonly allowSelectedSymlink: boolean;
+  readonly kind?: PathKind;
 };
 
 const bindPath = (
   selected: string,
   expectedType: "directory" | "file",
-  allowSelectedSymlink: boolean,
+  { allowSelectedSymlink, kind = "package" }: BindOptions,
 ): BoundPath => {
   const selectedPath = requireAbsolutePath(selected);
   const nofollowIdentity = inspectPath(selectedPath);
@@ -240,7 +253,7 @@ const bindPath = (
   const canonicalPath = requireAbsolutePath(realpathSync.native(selectedPath));
   const canonicalIdentity = inspectPath(canonicalPath);
   if (canonicalIdentity.type !== expectedType) return failArtifact();
-  requireSafeIdentity(canonicalPath, canonicalIdentity);
+  requireSafeIdentity(canonicalPath, canonicalIdentity, kind);
   return Object.freeze({
     nofollow: Object.freeze({ identity: nofollowIdentity, path: selectedPath }),
     realpath: Object.freeze({
@@ -253,6 +266,7 @@ const bindPath = (
 const requireSafeFileIdentity = (
   path: string,
   maximumBytes: number,
+  kind: PathKind,
 ): FilesystemIdentity => {
   const identity = inspectPath(path);
   if (
@@ -263,7 +277,7 @@ const requireSafeFileIdentity = (
   ) {
     return failArtifact();
   }
-  requireSafeIdentity(path, identity);
+  requireSafeIdentity(path, identity, kind);
   return identity;
 };
 
@@ -288,12 +302,13 @@ const requireStableRead = (input: {
 const readStableFile = (
   path: string,
   maximumBytes: number,
+  kind: PathKind = "package",
 ): {
   readonly bytes: Buffer;
   readonly identity: FilesystemIdentity;
   readonly sha256: string;
 } => {
-  const before = requireSafeFileIdentity(path, maximumBytes);
+  const before = requireSafeFileIdentity(path, maximumBytes, kind);
   const descriptor = openSync(
     path,
     constants.O_RDONLY |
@@ -561,12 +576,19 @@ const inspectClosure = (
 
 const inspectInterpreter = (selectedPath: string) => {
   if (process.versions.node !== NODE_VERSION) return failArtifact();
-  const binding = bindPath(selectedPath, "file", true);
-  const current = bindPath(process.execPath, "file", true);
+  const binding = bindPath(selectedPath, "file", {
+    allowSelectedSymlink: true,
+    kind: "runtime",
+  });
+  const current = bindPath(process.execPath, "file", {
+    allowSelectedSymlink: true,
+    kind: "runtime",
+  });
   if (binding.realpath.path !== current.realpath.path) return failArtifact();
   const file = readStableFile(
     binding.realpath.path,
     managedPiWorkerArtifactLimits.maximumInterpreterBytes,
+    "runtime",
   );
   if (!sameIdentity(file.identity, binding.realpath.identity))
     return failArtifact();
@@ -598,11 +620,15 @@ type ManagedPackageInspection = {
 
 const inspectManagedPackage = (entryPath: string): ManagedPackageInspection => {
   const selectedEntryPath = requireAbsolutePath(entryPath);
-  const entry = bindPath(selectedEntryPath, "file", true);
+  const entry = bindPath(selectedEntryPath, "file", {
+    allowSelectedSymlink: true,
+  });
   const packageRootPath = requireAbsolutePath(
     realpathSync.native(findPackageRoot(entry.realpath.path)),
   );
-  const packageRoot = bindPath(packageRootPath, "directory", false);
+  const packageRoot = bindPath(packageRootPath, "directory", {
+    allowSelectedSymlink: false,
+  });
   const expectedEntryPath = join(
     packageRootPath,
     ...MANAGED_PI_WORKER_ENTRY.split("/"),

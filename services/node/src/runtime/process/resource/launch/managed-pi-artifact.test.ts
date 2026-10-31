@@ -120,9 +120,44 @@ describe("managed Pi worker artifact authority", () => {
     ).toThrow(
       expect.objectContaining({
         code: "path_invalid",
+        message: expect.stringContaining("worker package") as unknown,
+      }),
+    );
+    expect(() =>
+      inspectManagedPiWorkerArtifact({
+        entryPath: join(root, "dist/managed-worker/main.js"),
+      }),
+    ).toThrow(
+      expect.objectContaining({
         message: expect.stringContaining("umask 022"),
       }),
     );
+  });
+
+  it("names the Node.js runtime when group or others can write it", async () => {
+    const root = await copiedPackage();
+    const runtime = join(root, "node");
+    await writeFile(runtime, "", { mode: 0o775 });
+    await chmod(runtime, 0o775);
+    const original = process.execPath;
+    process.execPath = runtime;
+    try {
+      expect(() =>
+        inspectManagedPiWorkerArtifact({
+          entryPath: join(root, "dist/managed-worker/main.js"),
+          interpreterPath: runtime,
+        }),
+      ).toThrow(
+        expect.objectContaining({
+          code: "path_invalid",
+          message: expect.stringContaining(
+            "only you or root can write",
+          ) as unknown,
+        }),
+      );
+    } finally {
+      process.execPath = original;
+    }
   });
 
   it("rejects closure identity changes after authorization", async () => {

@@ -200,7 +200,9 @@ Save this as `maia-node-unit.sh` and run `sh maia-node-unit.sh`. It is a
 script, not a block to paste: a failed check stops it with a message and does
 not close your terminal. It sets `umask 022` first, because many Linux logins
 default to `002` and the Node refuses to start a worker package that group or
-others can write.
+others can write. It also refuses a Node.js binary that group or others can
+write, as the tool caches of some CI images are, so use a Node.js installation
+that only you or root can write.
 
 ```sh
 set -eu

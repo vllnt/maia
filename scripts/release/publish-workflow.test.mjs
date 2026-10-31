@@ -206,8 +206,36 @@ void test("tests the packed tarballs on Linux before anything publishes", () => 
   );
   assert.match(
     commandsOf("test-linux").join("\n"),
-    /installed-lifecycle\.mjs --version "\$VERSION" --directory "\$ARTIFACTS" --lifecycle$/u,
+    /installed-lifecycle\.mjs --version "\$VERSION" --directory "\$ARTIFACTS" --lifecycle\s*$/u,
   );
+});
+
+void test("runs the Linux lifecycle in a delegated cgroup so the Node reports hard containment", () => {
+  const run = commandsOf("test-linux").find((command) =>
+    command.includes("installed-lifecycle.mjs"),
+  );
+  assert.match(String(run), /systemd-run [^]*-p Delegate=yes/u);
+  assert.match(String(run), /--uid=\$\(id -u\)/u);
+});
+
+void test("starts the installed Node with a Node.js that only the runner can write", () => {
+  // The image's /opt/hostedtoolcache is world-writable, and the Node refuses
+  // a runtime that group or others can write. The test-linux job starts it,
+  // and a step env of RUNNER_TOOL_CACHE does not move setup-node off it.
+  const steps = stepsOf("test-linux");
+  const setup = steps.indexOf(stepUsing("test-linux", "setup-node"));
+  const copy = steps.findIndex(
+    ({ run }) => typeof run === "string" && run.includes("cp -R"),
+  );
+  const lifecycle = steps.findIndex(
+    ({ run }) =>
+      typeof run === "string" && run.includes("installed-lifecycle.mjs"),
+  );
+  assert.ok(setup >= 0 && copy > setup && lifecycle > copy);
+  const run = String(steps[copy]?.run);
+  assert.ok(run.includes("umask 022"));
+  assert.ok(run.indexOf("umask 022") < run.indexOf("cp -R"));
+  assert.match(run, /\$RUNNER_TEMP\/node\/bin" >> "\$GITHUB_PATH"/u);
 });
 
 void test("hands the compiled helper to the build under the path it was compiled at", () => {
