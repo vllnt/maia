@@ -353,7 +353,8 @@ export {
 } from "../journal/index.js";
 
 export type DatabaseHealth = {
-  readonly integrity: "ok";
+  /** `unavailable` once the connection closes, for instance when a failed rollback retired it. */
+  readonly integrity: "ok" | "unavailable";
   readonly journalMode: "wal";
   readonly schemaTag: string;
   readonly schemaVersion: number;
@@ -536,7 +537,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly getReceipt: (
       commandId: string,
     ) => Effect.Effect<ReceiptGetResult, NodeRuntimeError>;
-    readonly health: DatabaseHealth;
+    /** Reads the connection now: a closed one is not healthy. */
+    readonly health: () => DatabaseHealth;
     readonly interruptTurn: (
       turnId: string,
     ) => Effect.Effect<Turn, NodeRuntimeError>;
@@ -2021,8 +2023,11 @@ const makeOrchestrationOperations = (
   ...makeOrchestrationTaskOperations(database),
 });
 
-const databaseHealth = (schemaVersion: number): DatabaseHealth => ({
-  integrity: "ok",
+const databaseHealth = (
+  database: DatabaseSync,
+  schemaVersion: number,
+): DatabaseHealth => ({
+  integrity: database.isOpen ? "ok" : "unavailable",
   journalMode: "wal",
   schemaTag: schemaTagForVersion(schemaVersion),
   schemaVersion,
@@ -2081,7 +2086,7 @@ const resourceCore = (
   commit: makeCommit(input.database, input.semaphore),
   findCommand: makeCommandReader(input.database),
   getReceipt: makeReceiptReader(input.database),
-  health: databaseHealth(input.schemaVersion),
+  health: () => databaseHealth(input.database, input.schemaVersion),
   listEvents: makeEventReader(input.database),
   listObservationRecords: makeObservationRecordReader(input.database),
   listReceipts: makeReceiptLister(input.database),
@@ -2317,6 +2322,7 @@ export const nodeDatabaseInternals = {
         acquireAtVersion(paths, targetVersion),
       ),
     ),
+  databaseHealth,
   latestSchemaVersion: LATEST_SCHEMA_VERSION,
   schemaTagForVersion,
 } as const;

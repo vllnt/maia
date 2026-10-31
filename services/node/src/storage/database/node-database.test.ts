@@ -530,7 +530,7 @@ describe("NodeDatabase", () => {
       database.close();
     }
     const recovered = await acquire(paths);
-    expect(recovered.health.schemaVersion).toBe(
+    expect(recovered.health().schemaVersion).toBe(
       nodeDatabaseInternals.latestSchemaVersion,
     );
     await release(recovered);
@@ -621,7 +621,7 @@ describe("NodeDatabase", () => {
     interrupted.close();
 
     const recovered = await acquire(paths);
-    expect(recovered.health.schemaVersion).toBe(
+    expect(recovered.health().schemaVersion).toBe(
       nodeDatabaseInternals.latestSchemaVersion,
     );
     await release(recovered);
@@ -660,7 +660,7 @@ describe("NodeDatabase", () => {
     preserved.close();
 
     const recovered = await acquire(paths);
-    expect(recovered.health.schemaVersion).toBe(
+    expect(recovered.health().schemaVersion).toBe(
       nodeDatabaseInternals.latestSchemaVersion,
     );
     await release(recovered);
@@ -708,7 +708,7 @@ describe("NodeDatabase", () => {
     preserved.close();
 
     const recovered = await acquire(paths);
-    expect(recovered.health.schemaVersion).toBe(
+    expect(recovered.health().schemaVersion).toBe(
       nodeDatabaseInternals.latestSchemaVersion,
     );
     await release(recovered);
@@ -756,7 +756,7 @@ describe("NodeDatabase", () => {
     preserved.close();
 
     const recovered = await acquire(paths);
-    expect(recovered.health.schemaVersion).toBe(
+    expect(recovered.health().schemaVersion).toBe(
       nodeDatabaseInternals.latestSchemaVersion,
     );
     await release(recovered);
@@ -865,7 +865,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     preserved.close();
 
     const recovered = await acquire(paths);
-    expect(recovered.health.schemaVersion).toBe(
+    expect(recovered.health().schemaVersion).toBe(
       nodeDatabaseInternals.latestSchemaVersion,
     );
     expect(await Effect.runPromise(recovered.showTerminal(terminalId))).toEqual(
@@ -936,7 +936,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     seeded.close();
 
     const resource = await acquire(paths);
-    expect(resource.health.schemaVersion).toBe(
+    expect(resource.health().schemaVersion).toBe(
       nodeDatabaseInternals.latestSchemaVersion,
     );
     const page = await Effect.runPromise(
@@ -1021,7 +1021,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     preserved.close();
 
     const recovered = await acquire(paths);
-    expect(recovered.health.schemaVersion).toBe(
+    expect(recovered.health().schemaVersion).toBe(
       nodeDatabaseInternals.latestSchemaVersion,
     );
     await release(recovered);
@@ -1103,7 +1103,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     preserved.close();
 
     const recovered = await acquire(paths, 12);
-    expect(recovered.health.schemaVersion).toBe(12);
+    expect(recovered.health().schemaVersion).toBe(12);
     await release(recovered);
 
     const upgraded = new DatabaseSync(paths.databasePath, { readOnly: true });
@@ -1401,7 +1401,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
         });
       }),
     );
-    expect(resource.health).toEqual({
+    expect(resource.health()).toEqual({
       integrity: "ok",
       journalMode: "wal",
       schemaTag: nodeDatabaseInternals.schemaTagForVersion(
@@ -1410,6 +1410,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
       schemaVersion: nodeDatabaseInternals.latestSchemaVersion,
     });
     await release(resource);
+    expect(resource.health().integrity).toBe("unavailable");
     const databaseMetadata = await lstat(paths.databasePath);
     if (process.platform !== "win32") {
       expect(databaseMetadata.mode & 0o777).toBe(0o600);
@@ -1938,7 +1939,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     }
 
     const upgraded = await acquire(paths);
-    expect(upgraded.health).toMatchObject({
+    expect(upgraded.health()).toMatchObject({
       schemaTag: nodeDatabaseInternals.schemaTagForVersion(
         nodeDatabaseInternals.latestSchemaVersion,
       ),

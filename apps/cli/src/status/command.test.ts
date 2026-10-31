@@ -172,6 +172,17 @@ void test("human status shows a degraded capacity and the ownership counts when 
   assert.match(text, /next step: inspect cleanup-unknown terminals/u);
 });
 
+void test("human status reports storage a failed rollback retired as unavailable", () => {
+  const text = formatHumanStatus({
+    command: "status",
+    node: {
+      ...NODE_STATUS,
+      storage: { ...NODE_STATUS.storage, integrity: "unavailable" },
+    },
+  });
+  assert.match(text, /storage: unavailable \(wal\)\n/u);
+});
+
 void test("status names missing cgroup delegation instead of hard limits, for humans and JSON", async () => {
   const undelegated = {
     ...NODE_STATUS,

@@ -441,7 +441,7 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
   method: Schema.Literal("node.status"),
   processResources: localNodeProcessResourcesEffectSchema,
   storage: Schema.Struct({
-    integrity: Schema.Literal("ok"),
+    integrity: Schema.Literals(["ok", "unavailable"]),
     journalMode: Schema.Literal("wal"),
     schemaTag: Schema.String.check(
       Schema.isBetweenLength(20, 64),

@@ -2,6 +2,8 @@ import { constants, DatabaseSync } from "node:sqlite";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { nodeDatabaseInternals } from "../database/index.js";
+
 import { inImmediateTransaction } from "./transaction.js";
 
 const opened: DatabaseSync[] = [];
@@ -90,6 +92,21 @@ describe("inImmediateTransaction", () => {
     expect(String(failure)).toMatch(/UNIQUE/u);
     expect(database.isTransaction).toBe(false);
     expect(database.isOpen).toBe(true);
+  });
+
+  it("reports a connection retired by a failed ROLLBACK as unavailable", () => {
+    const database = open();
+    const deny = denyRollback(database);
+    const health = () =>
+      nodeDatabaseInternals.databaseHealth(database, 1).integrity;
+    expect(health()).toBe("ok");
+    deny();
+    thrownBy(() =>
+      inImmediateTransaction(database, () => {
+        throw new Error("body failed");
+      }),
+    );
+    expect(health()).toBe("unavailable");
   });
 
   it("closes the connection when ROLLBACK fails, and keeps the error", () => {

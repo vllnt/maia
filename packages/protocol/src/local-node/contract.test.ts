@@ -112,6 +112,17 @@ const status = {
 describe("local-node process-resource status", () => {
   it("accepts a bounded cooperative projection and rejects inconsistent counts", () => {
     expect(localNodeStatusResultSchema.parse(status)).toEqual(status);
+    const retired = {
+      ...status,
+      storage: { ...status.storage, integrity: "unavailable" },
+    };
+    expect(localNodeStatusResultSchema.parse(retired)).toEqual(retired);
+    expect(
+      localNodeStatusResultSchema.safeParse({
+        ...status,
+        storage: { ...status.storage, integrity: "corrupt" },
+      }).success,
+    ).toBe(false);
     expect(
       localNodeStatusResultSchema.safeParse({
         ...status,

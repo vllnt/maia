@@ -28,9 +28,11 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { unavailableProcessResourceManagerHealth } from "../runtime/process/resource/index.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/native-host/protocol/index.js";
+import type { DatabaseHealth } from "../storage/database/index.js";
 
-import { runDesktopNode } from "./run-desktop-node.js";
+import { createStatus, runDesktopNode } from "./run-desktop-node.js";
 import { waitForStartupPath } from "./testing/startup-path.js";
 
 const roots = new Set<string>();
@@ -442,3 +444,31 @@ skipWindows(
     }
   },
 );
+
+it("reads storage health on every status run", async () => {
+  let integrity: DatabaseHealth["integrity"] = "ok";
+  const status = createStatus(
+    {
+      context: {
+        actor: { getSnapshot: () => ({ value: "ready" }) },
+        instanceId: "instance_status_test",
+      },
+      paths: { profile: "default" },
+      startedAt: "2026-10-31T00:00:00.000Z",
+    },
+    () => ({
+      integrity,
+      journalMode: "wal",
+      schemaTag: "test",
+      schemaVersion: 1,
+    }),
+    { health: Effect.succeed(unavailableProcessResourceManagerHealth) },
+  );
+
+  const before = await Effect.runPromise(status());
+  integrity = "unavailable";
+  const after = await Effect.runPromise(status());
+
+  expect(before.storage.integrity).toBe("ok");
+  expect(after.storage.integrity).toBe("unavailable");
+});

@@ -31,7 +31,7 @@ import {
   Option,
   Scope,
 } from "effect";
-import { type ActorRefFrom, createActor } from "xstate";
+import { type ActorRefFrom, createActor, type StateValue } from "xstate";
 
 import {
   type AdminMonitorService,
@@ -586,10 +586,20 @@ const nodeExecutorHost: Effect.Effect<ExecutorHost | undefined> =
       )
     : Effect.undefined;
 
-const createStatus = (
-  input: RuntimeInput,
-  databaseHealth: DatabaseHealth,
-  manager: ProcessResourceManager["Service"],
+type StatusInput = {
+  readonly context: {
+    readonly actor: { getSnapshot: () => { readonly value: StateValue } };
+    readonly instanceId: string;
+  };
+  readonly paths: { readonly profile: string };
+  readonly startedAt: string;
+};
+
+/** Builds `node.status`; each run reads storage health again. */
+export const createStatus = (
+  input: StatusInput,
+  readHealth: () => DatabaseHealth,
+  manager: Pick<ProcessResourceManager["Service"], "health">,
 ) =>
   Effect.fn("DesktopNode.status")(function* () {
     const processResources = yield* manager.health;
@@ -603,7 +613,7 @@ const createStatus = (
       processResources,
       profile: input.paths.profile,
       startedAt: input.startedAt,
-      storage: databaseHealth,
+      storage: readHealth(),
     } satisfies LocalNodeStatusResult;
   });
 

@@ -184,7 +184,7 @@ describe("session NodeDatabase operations", () => {
     before.close();
 
     const upgraded = await acquire(paths);
-    expect(upgraded.health).toMatchObject({
+    expect(upgraded.health()).toMatchObject({
       schemaTag: nodeDatabaseInternals.schemaTagForVersion(
         nodeDatabaseInternals.latestSchemaVersion,
       ),

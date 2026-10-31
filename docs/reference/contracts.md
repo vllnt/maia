@@ -50,6 +50,10 @@ for persisted data; the compatibility matrix and release notes.
 - Unknown fields fail in security-, identity-, authority- and mutation-bearing
   objects. A read projection may ignore additive fields only when its schema
   marks them forward-compatible.
+- `storage.integrity` of `node.status` and `storageIntegrity` of the voice
+  status now accept `unavailable` next to `ok`. An older client cannot decode
+  `unavailable`, so client and Node upgrade together. `ok` means the storage
+  connection is open, not that an integrity check passed.
 - Source additions to `v1alpha1` that a reader built before them rejects,
   because unknown fields fail: the `session.attach` stream records
   (`maia.session-stream/v1`, `SESSION_STREAM_SCHEMA_VERSION`); the `held` error

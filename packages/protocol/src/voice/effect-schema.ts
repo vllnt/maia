@@ -279,7 +279,7 @@ export const voiceOrchestratorToolResultEffectSchema = Schema.Union([
           "warning",
         ]),
       }),
-      storageIntegrity: Schema.Literal("ok"),
+      storageIntegrity: Schema.Literals(["ok", "unavailable"]),
     }),
     error: Schema.Null,
     interaction: Schema.Null,

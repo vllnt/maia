@@ -89,7 +89,7 @@ describe("schema-v13 Pi RPC authorization migration", () => {
     preserved.close();
 
     const recovered = await acquire(paths);
-    expect(recovered.health.schemaVersion).toBe(13);
+    expect(recovered.health().schemaVersion).toBe(13);
     await release(recovered);
 
     const upgraded = new DatabaseSync(paths.databasePath);
