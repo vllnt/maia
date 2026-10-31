@@ -36,62 +36,6 @@
         "apps/client/src/features/cockpit/provider/provider.tsx": [
           "static apps/client/src/features/cockpit/provider/overlay-host.tsx"
         ]
-      },
-      {
-        "services/node/src/connection/access/grant.ts": [
-          "static services/node/src/connection/index.ts"
-        ],
-        "services/node/src/connection/access/index.ts": [
-          "static services/node/src/connection/access/store.ts"
-        ],
-        "services/node/src/connection/access/store.ts": [
-          "static services/node/src/connection/access/grant.ts"
-        ],
-        "services/node/src/connection/database-operations.ts": [
-          "static services/node/src/connection/store.ts"
-        ],
-        "services/node/src/connection/index.ts": [
-          "static services/node/src/connection/access/index.ts",
-          "static services/node/src/connection/database-operations.ts",
-          "static services/node/src/connection/usage/index.ts"
-        ],
-        "services/node/src/connection/store.ts": [
-          "static services/node/src/connection/access/index.ts"
-        ],
-        "services/node/src/connection/usage/codex-login.ts": [
-          "static services/node/src/harness/codex/index.ts"
-        ],
-        "services/node/src/connection/usage/index.ts": [
-          "static services/node/src/connection/usage/service.ts"
-        ],
-        "services/node/src/connection/usage/service.ts": [
-          "static services/node/src/connection/usage/codex-login.ts",
-          "static services/node/src/harness/codex/index.ts"
-        ],
-        "services/node/src/harness/codex/executor-runtime.ts": [
-          "static services/node/src/harness/codex/session.ts"
-        ],
-        "services/node/src/harness/codex/index.ts": [
-          "static services/node/src/harness/codex/executor-runtime.ts",
-          "static services/node/src/harness/codex/read-channel.ts",
-          "static services/node/src/harness/codex/session-launch.ts"
-        ],
-        "services/node/src/harness/codex/read-channel.ts": [
-          "static services/node/src/harness/codex/session-launch.ts"
-        ],
-        "services/node/src/harness/codex/session-launch.ts": [
-          "static services/node/src/harness/gateway/index.ts"
-        ],
-        "services/node/src/harness/codex/session.ts": [
-          "static services/node/src/harness/codex/session-launch.ts",
-          "static services/node/src/harness/gateway/index.ts"
-        ],
-        "services/node/src/harness/gateway/index.ts": [
-          "static services/node/src/harness/gateway/launch.ts"
-        ],
-        "services/node/src/harness/gateway/launch.ts": [
-          "static services/node/src/connection/index.ts"
-        ]
       }
     ],
     "withLazy": [
@@ -331,62 +275,6 @@
         ],
         "apps/client/src/features/cockpit/provider/provider.tsx": [
           "static apps/client/src/features/cockpit/provider/overlay-host.tsx"
-        ]
-      },
-      {
-        "services/node/src/connection/access/grant.ts": [
-          "static services/node/src/connection/index.ts"
-        ],
-        "services/node/src/connection/access/index.ts": [
-          "static services/node/src/connection/access/store.ts"
-        ],
-        "services/node/src/connection/access/store.ts": [
-          "static services/node/src/connection/access/grant.ts"
-        ],
-        "services/node/src/connection/database-operations.ts": [
-          "static services/node/src/connection/store.ts"
-        ],
-        "services/node/src/connection/index.ts": [
-          "static services/node/src/connection/access/index.ts",
-          "static services/node/src/connection/database-operations.ts",
-          "static services/node/src/connection/usage/index.ts"
-        ],
-        "services/node/src/connection/store.ts": [
-          "static services/node/src/connection/access/index.ts"
-        ],
-        "services/node/src/connection/usage/codex-login.ts": [
-          "static services/node/src/harness/codex/index.ts"
-        ],
-        "services/node/src/connection/usage/index.ts": [
-          "static services/node/src/connection/usage/service.ts"
-        ],
-        "services/node/src/connection/usage/service.ts": [
-          "static services/node/src/connection/usage/codex-login.ts",
-          "static services/node/src/harness/codex/index.ts"
-        ],
-        "services/node/src/harness/codex/executor-runtime.ts": [
-          "static services/node/src/harness/codex/session.ts"
-        ],
-        "services/node/src/harness/codex/index.ts": [
-          "static services/node/src/harness/codex/executor-runtime.ts",
-          "static services/node/src/harness/codex/read-channel.ts",
-          "static services/node/src/harness/codex/session-launch.ts"
-        ],
-        "services/node/src/harness/codex/read-channel.ts": [
-          "static services/node/src/harness/codex/session-launch.ts"
-        ],
-        "services/node/src/harness/codex/session-launch.ts": [
-          "static services/node/src/harness/gateway/index.ts"
-        ],
-        "services/node/src/harness/codex/session.ts": [
-          "static services/node/src/harness/codex/session-launch.ts",
-          "static services/node/src/harness/gateway/index.ts"
-        ],
-        "services/node/src/harness/gateway/index.ts": [
-          "static services/node/src/harness/gateway/launch.ts"
-        ],
-        "services/node/src/harness/gateway/launch.ts": [
-          "static services/node/src/connection/index.ts"
         ]
       }
     ],
@@ -1597,7 +1485,7 @@
           "type services/node/src/harness/conversation/index.ts"
         ],
         "services/node/src/connection/access/grant.ts": [
-          "static services/node/src/connection/index.ts"
+          "type services/node/src/connection/index.ts"
         ],
         "services/node/src/connection/access/index.ts": [
           "static services/node/src/connection/access/store.ts"
@@ -1808,7 +1696,6 @@
         ],
         "services/node/src/harness/codex/session-launch.ts": [
           "static services/node/src/harness/codex/approvals/index.ts",
-          "static services/node/src/harness/gateway/index.ts",
           "type services/node/src/harness/conversation/index.ts"
         ],
         "services/node/src/harness/codex/session.ts": [
@@ -1817,7 +1704,6 @@
           "static services/node/src/harness/codex/session-channel.ts",
           "static services/node/src/harness/codex/session-launch.ts",
           "static services/node/src/harness/conversation/index.ts",
-          "static services/node/src/harness/gateway/index.ts",
           "type services/node/src/harness/sandbox-host/index.ts"
         ],
         "services/node/src/harness/conversation/executor.ts": [
@@ -1829,12 +1715,6 @@
         ],
         "services/node/src/harness/conversation/scheduler.ts": [
           "type services/node/src/harness/pi-managed/index.ts"
-        ],
-        "services/node/src/harness/gateway/index.ts": [
-          "static services/node/src/harness/gateway/launch.ts"
-        ],
-        "services/node/src/harness/gateway/launch.ts": [
-          "static services/node/src/connection/index.ts"
         ],
         "services/node/src/harness/pi-managed/index.ts": [
           "static services/node/src/harness/pi-managed/session-launch.ts",

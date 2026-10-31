@@ -22,6 +22,7 @@ import {
   type GrantConfirmRequest,
   grantIdentity,
   previewGrant,
+  type RequireConnection,
 } from "./grant.js";
 import {
   commitPool,
@@ -198,12 +199,13 @@ const listPools = (
 export const executeAccessStoreRequest = (
   context: ConnectionStoreContext,
   request: AccessRequest,
+  requireConnection: RequireConnection,
 ): ConnectionResult => {
   switch (request.method) {
     case "connection.grant.list":
       return listGrants(context, request);
     case "connection.grant.set.preview":
-      return previewGrant(context, request);
+      return previewGrant(context, request, requireConnection);
     case "connection.grant.set.confirm":
       return confirmGrant(context, request);
     case "connection.pool.list":

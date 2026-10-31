@@ -13,6 +13,14 @@ import {
   requireStoredConnection,
 } from "./records.js";
 
+/** Fails with resource_not_found when no stored connection has this identifier. */
+export const requireConnection = (
+  database: ConnectionStoreContext["database"],
+  connectionId: string,
+): void => {
+  requireStoredConnection(database, connectionId);
+};
+
 export const showConnection = (
   context: ConnectionStoreContext,
   connectionId: string,

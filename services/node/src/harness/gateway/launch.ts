@@ -1,7 +1,7 @@
 import type { Connection } from "@maiaos/protocol";
 import { Effect, Option, Redacted } from "effect";
 
-import { readGatewayAccess } from "../../connection/index.js";
+import { readGatewayAccess } from "../../connection/gateway/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 

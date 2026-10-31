@@ -466,10 +466,14 @@ export const buildGraph = (paths, read, environment) => {
   };
 };
 
-/** @param {Component} component @returns {Array<string>} */
+/**
+ * One key per file pair: an import that becomes a type import of the same
+ * file adds no dependency, so its kind never makes an edge new.
+ * @param {Component} component @returns {Array<string>}
+ */
 const edgeKeys = (component) =>
   Object.entries(component).flatMap(([from, out]) =>
-    out.map((edge) => `${from} ${edge}`),
+    out.map((edge) => `${from} ${edge.slice(edge.indexOf(" ") + 1)}`),
   );
 
 /** @param {Component} wide @param {Component} narrow Whether `wide` holds every member and edge of `narrow`. */

@@ -15,6 +15,7 @@ import {
 import { type ConnectionLogin, mutateConnection } from "./mutations.js";
 import {
   listConnections,
+  requireConnection,
   showConnection,
   showConnectionUsage,
 } from "./reads.js";
@@ -70,7 +71,7 @@ export const executeConnectionStoreRequest = (
     if (request.method === "connection.usage.show")
       return showConnectionUsage(context, request.parameters.connectionId);
     if (isAccessRequest(request))
-      return executeAccessStoreRequest(context, request);
+      return executeAccessStoreRequest(context, request, requireConnection);
     if (readsVendor(request))
       throw makeNodeRuntimeError(
         "command_not_implemented",

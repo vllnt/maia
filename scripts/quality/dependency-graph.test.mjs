@@ -299,11 +299,21 @@ void test("reversing every edge of a cycle fails", () => {
 
 void test("a new type edge inside a recorded cycle fails", () => {
   const typed = [
-    [a, `${loop("a", "b")}\nimport type { Y } from "./b.js";`],
+    [a, `${loop("a", "b")}\nimport type { Y } from "./c.js";`],
     [b, loop("b", "a")],
+    [c, 'import type { Z } from "./a.js"; export type Y = Z;'],
   ];
   const findings = compareGraphs(graphOf(typed), graphOf(cycle));
   assert.match(findings.join("\n"), /New withTypes import cycle/u);
+});
+
+void test("an import that becomes type-only keeps its cycle recorded", () => {
+  const lighter = [
+    [a, 'import type { x } from "./b.js"; export type A = typeof x;'],
+    [b, loop("b", "a")],
+  ];
+  const findings = compareGraphs(graphOf(lighter), graphOf(cycle));
+  assert.doesNotMatch(findings.join("\n"), /^New /mu);
 });
 
 void test("a removed cycle edge forces the baseline to shrink", () => {

@@ -1,3 +1,5 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import {
   CONNECTION_SCHEMA_VERSION,
   type ConnectionGrant,
@@ -12,11 +14,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
-import {
-  type ConnectionRequest,
-  type ConnectionStoreContext,
-  requireStoredConnection,
-} from "../index.js";
+import type { ConnectionRequest, ConnectionStoreContext } from "../index.js";
 
 import {
   accessConflict,
@@ -147,14 +145,21 @@ const nextGrant = (
   });
 };
 
+/** Fails when the connection does not exist; the Connection store owns that lookup. */
+export type RequireConnection = (
+  database: DatabaseSync,
+  connectionId: string,
+) => unknown;
+
 export const previewGrant = (
   context: ConnectionStoreContext,
   request: GrantPreviewRequest,
+  requireConnection: RequireConnection,
 ): ConnectionGrantSetPreviewResult =>
   inImmediateTransaction(context.database, () => {
     const { parameters } = request;
     requireExistingScope(context.database, parameters.scope);
-    requireStoredConnection(context.database, parameters.connectionId);
+    requireConnection(context.database, parameters.connectionId);
     const current = findGrant(
       context.database,
       parameters.connectionId,
