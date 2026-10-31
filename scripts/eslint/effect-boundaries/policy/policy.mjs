@@ -194,6 +194,7 @@ export const effectBoundariesPolicy = Object.freeze({
     imports: "restricted-imports",
     moduleState: "module-state",
     promises: "promise-orchestration",
+    sqlRows: "sql-row-assertion",
   }),
   boundaryAdapters: Object.freeze(boundaryAdapters),
   document: "docs/effect.md",
@@ -201,7 +202,7 @@ export const effectBoundariesPolicy = Object.freeze({
 
 /**
  * @typedef {"adapters" | "ambientReads" | "baseline" | "console" | "errors"
- *   | "globals" | "imports" | "moduleState" | "promises"} EffectAnchor
+ *   | "globals" | "imports" | "moduleState" | "promises" | "sqlRows"} EffectAnchor
  */
 
 /** @param {EffectAnchor} anchor */

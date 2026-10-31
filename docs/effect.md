@@ -24,6 +24,7 @@ orchestrate processes, by review). [Tests](./testing.md) have their own rules.
 | `module-state`          | top-level `let` and `var`                                                                               | a `Ref` owned by the service's `Layer`                                                                                    |
 | `error-classes`         | `class … extends Error` (and the other built-in errors)                                                 | `Data.TaggedError`, `Schema.TaggedError`                                                                                  |
 | `console-output`        | `console.*`, `node:console`                                                                             | `Effect.log*` with a `Logger` layer; the `Console` or output service                                                      |
+| `sql-row-assertion`     | `as T` on `.prepare(…).get/all/iterate(…)`                                                              | `Schema.decodeUnknownSync` at the row reader; a malformed row is `storage_corrupt`                                        |
 
 Floating promises are already an error in every package through the shared
 profile's `@typescript-eslint/no-floating-promises` (`strictTypeChecked`); no
@@ -87,6 +88,26 @@ through the Effect error channel, so callers match it by `_tag`.
 Log with `Effect.log`, `Effect.logWarning` and `Effect.logError` under a
 `Logger` layer. Write command output through the `Console` service or the
 command's output service.
+
+## SQL row assertion
+
+A SQLite row is untyped data. Decode it where it is read, with an Effect
+`Schema`, and take the row type from `typeof schema.Type`. In a synchronous
+store, decode with `Schema.decodeUnknownOption` and raise the typed
+`storage_corrupt` runtime error from the failure branch, so a malformed row
+fails closed instead of reaching a caller as a value of the wrong shape. Read
+integers that may leave the safe range as TEXT (`CAST(column AS TEXT)`) and
+decode them with `Schema.NumberFromString`, because the driver throws on an
+integer it cannot hold. Reuse the protocol's schema for any bound or pairing
+it already owns.
+
+The rule reads syntax. It reports an assertion (`as`, `as unknown as`,
+`<T>`, a non-null assertion) on `.prepare(…).get/all/iterate(…)` and on the
+same call through a `const` bound once to a prepared statement, resolved
+through its own scope. It misses a cast of a variable that already holds the
+row, a statement passed in as a parameter or held in a property, computed
+member access, and rows read through a helper; reviewers check those. Existing assertions sit in the
+[baseline](#baseline) and only shrink.
 
 ## Boundary adapters
 

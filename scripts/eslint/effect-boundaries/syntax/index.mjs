@@ -1,5 +1,6 @@
 export {
   bindingScopes,
+  declarations,
   functionName,
   importBindings,
   isApplicationSource,

@@ -216,7 +216,7 @@ const variableScope = (node) =>
  * @param {ts.Node} node
  * @returns {ReadonlyArray<readonly [string, ts.Node | undefined]>}
  */
-const declarations = (node) => {
+export const declarations = (node) => {
   if (ts.isVariableDeclaration(node))
     return boundNames(node.name).map((name) => [name, variableScope(node)]);
   if (ts.isParameter(node))

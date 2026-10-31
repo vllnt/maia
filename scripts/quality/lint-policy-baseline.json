@@ -274,6 +274,33 @@
       "services/node/src/storage/database/files.ts": 4,
       "services/node/src/telemetry/rotating-file-writer.ts": 2,
       "services/node/src/terminal/storage/live/lifecycle.ts": 1
+    },
+    "maia-effect/sql-row-assertion": {
+      "services/node/src/execution/storage/placement-storage.ts": 2,
+      "services/node/src/harness/pi-rpc/authorization/database.ts": 7,
+      "services/node/src/harness/pi-rpc/authorization/permit-compaction-store.ts": 2,
+      "services/node/src/harness/pi-rpc/authorization/permit-store.ts": 1,
+      "services/node/src/harness/pi-rpc/authorization/plan-store.ts": 2,
+      "services/node/src/harness/pi-rpc/authorization/replay-store.ts": 1,
+      "services/node/src/provider/lease-authority.ts": 5,
+      "services/node/src/runtime/process/resource/integration-authorization/database.ts": 7,
+      "services/node/src/runtime/process/resource/integration-authorization/permit-compaction-store.ts": 2,
+      "services/node/src/runtime/process/resource/integration-authorization/permit-store.ts": 2,
+      "services/node/src/runtime/process/resource/integration-authorization/replay-store.ts": 1,
+      "services/node/src/runtime/process/resource/integration-authorization/update-policy.ts": 1,
+      "services/node/src/session/storage/mailbox/mailbox.ts": 1,
+      "services/node/src/terminal/storage/commands/create.ts": 2,
+      "services/node/src/terminal/storage/commands/native.ts": 3,
+      "services/node/src/terminal/storage/live/controller-lease.ts": 2,
+      "services/node/src/terminal/storage/live/controller-request.ts": 1,
+      "services/node/src/terminal/storage/live/launch-context.ts": 1,
+      "services/node/src/terminal/storage/live/mutations.ts": 1,
+      "services/node/src/terminal/storage/live/process-settlement.ts": 1,
+      "services/node/src/terminal/storage/live/recovery.ts": 2,
+      "services/node/src/terminal/storage/live/retention.ts": 4,
+      "services/node/src/terminal/storage/record/events.ts": 1,
+      "services/node/src/terminal/storage/record/record.ts": 1,
+      "services/node/src/voice/storage.ts": 3
     }
   },
   "testQuality": {

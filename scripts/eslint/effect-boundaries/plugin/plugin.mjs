@@ -13,6 +13,7 @@ import { effectLink } from "../policy/index.mjs";
 import { promiseOrchestration } from "../promise-orchestration/index.mjs";
 import { rawGlobals } from "../raw-globals/index.mjs";
 import { restrictedImports } from "../restricted-imports/index.mjs";
+import { sqlRowAssertion } from "../sql-row-assertion/index.mjs";
 
 /**
  * @typedef {import("../../source-organization/plugin/plugin.mjs").Ruleset} Ruleset
@@ -30,6 +31,7 @@ export const effectRules = Object.freeze([
   moduleState,
   errorClasses,
   consoleOutput,
+  sqlRowAssertion,
 ]);
 
 /** @type {Ruleset} */
