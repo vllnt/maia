@@ -53,7 +53,7 @@ const stepIndex = (job, pattern) => {
   return index;
 };
 
-void test("offers canary and nightly only, never a stable or next release", () => {
+void test("publishes canary only, never a nightly, stable, next or latest release", () => {
   const triggers = requireRecord(workflow.on);
   assert.deepEqual(Object.keys(triggers), [
     "workflow_run",
@@ -67,24 +67,20 @@ void test("offers canary and nightly only, never a stable or next release", () =
   const inputs = requireRecord(
     requireRecord(triggers.workflow_dispatch).inputs,
   );
-  assert.deepEqual(requireRecord(inputs.channel).options, [
-    "canary",
-    "nightly",
-  ]);
+  assert.deepEqual(Object.keys(inputs), ["dry-run"]);
+  assert.equal(requireRecord(workflow.env).RELEASE_CHANNEL, "canary");
+  assert.doesNotMatch(
+    source.replaceAll(/^\s*#.*$/gmu, ""),
+    /nightly|NIGHTLY|promote/iu,
+  );
   assert.doesNotMatch(source, /--tag[\s=]+latest|dist-tag add[^\n]*latest/u);
 });
 
-void test("runs a nightly only behind its switch, after a green push to main", () => {
-  const condition = String(workflowJob("plan").if);
-  [
-    /inputs\.channel == 'canary' \|\| vars\.NIGHTLY_ENABLED == 'true'/u,
-    /workflow_run' &&\s+vars\.NIGHTLY_ENABLED == 'true'/u,
-    /workflow_run\.conclusion == 'success'/u,
-    /workflow_run\.event == 'push'/u,
-    /head_repository\.full_name == github\.repository/u,
-  ].forEach((pattern) => {
-    assert.match(condition, pattern);
-  });
+void test("plans a canary only for a dispatch or a green push to main of this repository", () => {
+  assert.equal(
+    workflowJob("plan").if,
+    "github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)",
+  );
   assert.match(
     commandsOf("plan").join("\n"),
     /release-plan\.mjs --channel "\$RELEASE_CHANNEL" --sha "\$RELEASE_SHA"/u,
@@ -94,9 +90,9 @@ void test("runs a nightly only behind its switch, after a green push to main", (
 void test("never lets a run that publishes nothing replace a queued one", () => {
   const concurrency = requireRecord(workflow.concurrency);
   assert.equal(concurrency["cancel-in-progress"], false);
-  assert.match(
-    String(concurrency.group),
-    /\(inputs\.dry-run \|\| \(github\.event_name == 'workflow_run' && \(github\.event\.workflow_run\.conclusion != 'success' \|\| github\.event\.workflow_run\.event != 'push'\)\)\) && github\.run_id \|\| inputs\.channel \|\| 'nightly'/u,
+  assert.equal(
+    concurrency.group,
+    "publish-${{ (inputs.dry-run || (github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push'))) && github.run_id || 'canary' }}",
   );
 });
 
@@ -128,7 +124,6 @@ void test("builds once, tests the tarballs, then publishes those bytes", () => {
     "publish",
     "verify",
     "release",
-    "promote",
   ]);
   assert.ok(
     stepIndex("build", /pnpm --filter @maiaos\/node\.\.\./u) <
@@ -307,11 +302,10 @@ void test("bounds every publish step so its setup and the script's budget fit th
   assert.ok(script * 60_000 >= publishBudgetMilliseconds + 60_000);
 });
 
-void test("installs the published release before tagging it, and tags it before promoting it", () => {
+void test("installs the published release before tagging it, and tags it", () => {
   [
     ["verify", ["plan", "publish"]],
     ["release", ["plan", "verify"]],
-    ["promote", ["plan", "release"]],
   ].forEach(([name, needs]) => {
     assert.deepEqual(workflowJob(String(name)).needs, needs);
   });
@@ -321,18 +315,9 @@ void test("installs the published release before tagging it, and tags it before 
   );
 });
 
-void test("moves latest only for a nightly that installed and got its tag", () => {
-  const promote = workflowJob("promote");
-  assert.equal(promote.if, "needs.plan.outputs.channel == 'nightly'");
-  assert.match(commandsOf("promote").join("\n"), /publish-npm\.mjs promote/u);
-  ["publish", "verify", "release"].forEach((name) => {
-    assert.doesNotMatch(commandsOf(name).join("\n"), /promote/u);
-  });
-});
-
-void test("tags canary and nightly versions only", () => {
+void test("tags canary versions only", () => {
   const command = commandsOf("release").join("\n");
-  assert.match(command, /\*-canary\.\* \| \*-nightly\.\*\) ;;/u);
+  assert.match(command, /\*-canary\.\*\) ;;/u);
   assert.ok(command.indexOf("exit 1") < command.indexOf("gh release create"));
   assert.match(command, /--prerelease/u);
 });
@@ -342,13 +327,11 @@ void test("publishes through OIDC with no stored credential", () => {
     source,
     /secrets\.|NPM_TOKEN|NODE_AUTH_TOKEN|registry-url|--provenance(?!=false)/u,
   );
-  ["publish", "promote"].forEach((name) => {
-    const job = workflowJob(name);
-    assert.equal(job["runs-on"], "ubuntu-latest");
-    assert.deepEqual(job.permissions, {
-      contents: "read",
-      ["id-token"]: "write",
-    });
+  const publish = workflowJob("publish");
+  assert.equal(publish["runs-on"], "ubuntu-latest");
+  assert.deepEqual(publish.permissions, {
+    contents: "read",
+    ["id-token"]: "write",
   });
   ["plan", "linux-host", "build", "test-linux", "verify", "release"].forEach(
     (name) => {
@@ -362,10 +345,10 @@ void test("publishes through OIDC with no stored credential", () => {
   assert.deepEqual(workflow.permissions, { contents: "read" });
 });
 
-void test("uses pnpm everywhere but the two OIDC registry writes", () => {
+void test("uses pnpm everywhere but the OIDC registry write", () => {
   const npmCommand = /(?<![\w-])np[mx](?![\w-])/u;
   Object.keys(requireRecord(workflow.jobs)).forEach((name) => {
-    const writes = name === "publish" || name === "promote";
+    const writes = name === "publish";
     const commands = commandsOf(name);
     assert.equal(commands.join("\n").includes("publish-npm.mjs"), writes, name);
     assert.deepEqual(
@@ -391,19 +374,13 @@ void test("uses pnpm everywhere but the two OIDC registry writes", () => {
 });
 
 void test("checks out the planned commit in every job that runs code", () => {
-  [
-    "plan",
-    "linux-host",
-    "build",
-    "test-linux",
-    "publish",
-    "verify",
-    "promote",
-  ].forEach((name) => {
-    const checkout = requireRecord(stepsOf(name)[0]?.with);
-    assert.equal(checkout.ref, "${{ env.RELEASE_SHA }}");
-    assert.equal(checkout["persist-credentials"], false);
-  });
+  ["plan", "linux-host", "build", "test-linux", "publish", "verify"].forEach(
+    (name) => {
+      const checkout = requireRecord(stepsOf(name)[0]?.with);
+      assert.equal(checkout.ref, "${{ env.RELEASE_SHA }}");
+      assert.equal(checkout["persist-credentials"], false);
+    },
+  );
 });
 
 void test("splits local check into a quality graph and package tests", () => {
@@ -449,7 +426,7 @@ esac
 exit 0
 `;
 
-const RELEASE_VERSION = "0.1.0-nightly.20261023.9";
+const RELEASE_VERSION = "0.1.0-canary.9";
 const LOCAL_ASSETS = {
   [`maiaos-cli-${RELEASE_VERSION}.tgz`]: "cli",
   [`maiaos-node-${RELEASE_VERSION}.tgz`]: "node",

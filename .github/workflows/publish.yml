@@ -1,32 +1,31 @@
 # This filename is the npm trusted-publisher identity of every @maiaos
-# package. It publishes canary and nightly builds only: stable and next stay
-# blocked until the owner lifts D-132, and every script it runs refuses them.
+# package. It publishes canary builds only (D-185): stable, next and latest
+# stay blocked until the owner lifts D-132, and it never calls the release
+# scripts' nightly or latest paths.
 name: Publish
 
 on:
-  # A nightly follows every green CI run of a push to main.
+  # A canary follows every green CI run of a push to main.
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
-      channel:
-        description: Channel to publish
-        type: choice
-        options: [canary, nightly]
-        default: canary
       dry-run:
         description: Build and test the tarballs without publishing
         type: boolean
         default: false
 
-# One publish per channel at a time. A run that publishes nothing (a dry
-# run, or a CI run that is not a green push) gets a group of its own, so it
-# never replaces a queued run that publishes.
+# One publish at a time, so canary numbers never race. GitHub keeps one
+# running and one pending run per group: a burst of green pushes publishes the
+# newest, and the next canary carries the skipped changes. A run that
+# publishes nothing (a dry run, or a CI run that is not a green push) gets a
+# group of its own. A dispatch shares the group, so one that fails its green
+# check can replace a pending publish; the next green push covers it.
 concurrency:
   cancel-in-progress: false
-  group: publish-${{ (inputs.dry-run || (github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push'))) && github.run_id || inputs.channel || 'nightly' }}
+  group: publish-${{ (inputs.dry-run || (github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push'))) && github.run_id || 'canary' }}
 
 permissions:
   contents: read
@@ -34,7 +33,7 @@ permissions:
 env:
   CI: true
   DO_NOT_TRACK: "1"
-  RELEASE_CHANNEL: ${{ inputs.channel || 'nightly' }}
+  RELEASE_CHANNEL: canary
   RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
   TURBO_TELEMETRY_DISABLED: "1"
 
@@ -42,10 +41,8 @@ jobs:
   plan:
     name: Plan the release
     if: >-
-      (github.event_name == 'workflow_dispatch' &&
-      (inputs.channel == 'canary' || vars.NIGHTLY_ENABLED == 'true')) ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' &&
-      vars.NIGHTLY_ENABLED == 'true' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
@@ -251,7 +248,7 @@ jobs:
           uname -r
           sudo systemd-run --quiet --wait --collect --pipe \
             "--uid=$(id -u)" "--gid=$(id -g)" \
-            -p Delegate=yes -p DelegateSubgroup=node \
+            -p Delegate=yes -p DelegateSubgroup=node -p RuntimeMaxSec=600 \
             "--working-directory=$PWD" \
             "--setenv=PATH=$PATH" "--setenv=HOME=$HOME" --setenv=CI=true \
             "--setenv=VERSION=$VERSION" "--setenv=ARTIFACTS=$ARTIFACTS" \
@@ -351,7 +348,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           case "$VERSION" in
-            *-canary.* | *-nightly.*) ;;
+            *-canary.*) ;;
             *) echo "Refusing to tag $VERSION: stable and next stay blocked (D-132)." >&2; exit 1 ;;
           esac
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
@@ -373,32 +370,3 @@ jobs:
               --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
               --prerelease --generate-notes --title "v$VERSION"
           fi
-
-  promote:
-    name: Move latest to the nightly
-    needs: [plan, release]
-    # latest only ever names a nightly that installed from npm and has its tag.
-    if: needs.plan.outputs.channel == 'nightly'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      VERSION: ${{ needs.plan.outputs.version }}
-    steps:
-      - name: Check out the release scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ env.RELEASE_SHA }}
-          set-safe-directory: false
-      - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - name: Install npm with OIDC dist-tag support
-        run: npm install --global npm@11.21.0
-      - name: Move latest
-        run: node scripts/release/publish-npm.mjs promote --version "$VERSION"

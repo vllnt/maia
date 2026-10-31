@@ -157,8 +157,8 @@ worktree and pull request, under the
 [self-hosting rules](./docs/self-hosting.md#working-in-parallel). The phase
 lines below own each slice's dependencies, and a slice starts the moment they
 hold; the SH1 planner derives readiness from them. Lanes say which slices
-share code and run side by side. Canary-only publishing (D-185) is decided; the workflow switch lands in #128
-(Planned) and the dogfood Node then runs each canary (RL1). These lanes and the phase lines are the one
+share code and run side by side. Canary-only publishing (D-185) is a source candidate and the dogfood Node then
+runs each canary (RL1). These lanes and the phase lines are the one
 delivery order: "Start now", the first-version table, the
 [ready-to-develop sequence](#ready-to-develop-sequence) and R11's admissions
 are views over them and add no other order. A source candidate needs
@@ -227,7 +227,7 @@ beside it) and the breadth of Phases 3–6. Neither the first version nor the
 cutover waits for SH1 or SH2.
 
 The milestones end at v0.1.0, the public launch together with Maia Cloud,
-around early 2027. Until then, canary only (D-185, decided; the workflow switch lands in #128, Planned): no
+around early 2027. Until then, canary only (D-185, source candidate): no
 stable or `latest` tag.
 
 **Early dogfood checkpoint** ([D-183](./docs/decisions.md#d-183)): ship an
@@ -2962,15 +2962,15 @@ messages, each Node stamping and receipting its side, never shared authority
 
 ## Distribution: channels, CI/CD, updates and compatibility
 
-Design: [Release, update and compatibility](./docs/release.md). Canary only: CI will publish a canary for every green push to `main`
-(D-185, decided; the workflow switch lands in #128, Planned). There are no stable or `latest` tags before
+Design: [Release, update and compatibility](./docs/release.md). Canary only: CI publishes a canary for the newest green push to `main`
+(D-185, source candidate). There are no stable or `latest` tags before
 v0.1.0, the public launch together with Maia Cloud; stable and next stay blocked
 ([D-132](./docs/decisions.md#d-132)). Each stage ships on its own.
 
 | Stage | Deliverable                                                                                                                                                                                                                                                                                                                                                                | Status                                                                                                                                                             |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | RL0   | Publish pipeline: build once, test the tarballs, publish the same bytes through OIDC, install them back from npm (D-132); one Node tarball with the `darwin-arm64` and `linux-x64` process hosts, installed and started on both (D-134); upgrade-from-published smoke tests on macOS and Linux                                                                             | Source candidate; Linux until a canary installs on it; upgrade tests next                                                                                          |
-| RL1   | `version.txt` lockstep version; canary only (D-185, decided; the workflow switch lands in #128, Planned); no stable or `latest` tag before v0.1.0 (D-132); tagged GitHub pre-releases; changelog from Conventional Commits; fast CI (cached pnpm store and Turborepo cache, affected-only pull requests, sharded tests, macOS and Linux native-host jobs)                  | Source candidate (D-132); changelog and sharded tests next                                                                                                         |
+| RL1   | `version.txt` lockstep version; canary only (D-185, source candidate); no stable or `latest` tag before v0.1.0 (D-132); tagged GitHub pre-releases; changelog from Conventional Commits; fast CI (cached pnpm store and Turborepo cache, affected-only pull requests, sharded tests, macOS and Linux native-host jobs)                                                     | Source candidate (D-132); changelog and sharded tests next                                                                                                         |
 | RL2   | `node.hello` handshake in protocol, SDK, Node, CLI and desktop; Node reports version, channel and commit; tolerant response readers; operation-registry diff check in CI; skew policy and `protocol_incompatible` errors naming the side that is behind; a missing capability disables only the action that needs it; version skew alone never restarts a worker           | Planned                                                                                                                                                            |
 | RL3   | One home `~/.maia` with versions inside (`versions/<v>`, `current`, profiles, `run/`) and an automatic, backed-up migration from the split state, observability and runtime directories; one installer for macOS and Linux (private pinned runtime, LaunchAgent or systemd user unit pinned to an exact version, cgroup delegation); `maia remote install <host>` over SSH | Planned; side-by-side install and switch of an exact canary on darwin-arm64 is a source candidate (D-137); the Linux process host needed exists (source candidate) |
 | RL4   | Update checks in the Node, notices in the CLI; `maia update` (side-by-side install, preflight, drain, backup, switch, restart, verify, rollback, receipt); `auto`/`notify`/`off` policies; `maia node update --host` for remote Nodes                                                                                                                                      | Dependent on RL0–RL3; the offline `release update` (install and select on a stopped profile) is a source candidate (D-140)                                         |

@@ -4,8 +4,8 @@ Status: design for the distribution stages RL0–RL5 in the
 [roadmap](../ROADMAP.md#distribution-channels-cicd-updates-and-compatibility)
 ([D-043](./decisions.md#d-043), amended by [D-132](./decisions.md#d-132)).
 Implemented: `version.txt` (`0.0.0`) and the pull request and `main` pipeline
-under [CI/CD](#cicd). Source candidate until its first nightly publishes:
-[publishing canary and nightly](#publishing-canary-and-nightly) from
+under [CI/CD](#cicd). Source candidate until its first canary publishes:
+[publishing canary](#publishing-canary) from
 `.github/workflows/publish.yml`, and
 [installing and switching builds on one machine](#install-and-switch-builds-on-one-machine)
 and [updating it](#update-one-machine-to-a-channel-or-a-version).
@@ -60,16 +60,16 @@ All public packages (`@maiaos/protocol`, `sdk`, `agent`, `node`, `client-core`,
   not in the version.
 - The channel is always derived from the version suffix:
 
-| Channel | Version                    | npm dist-tag | Built from                                               | Who uses it                 |
-| ------- | -------------------------- | ------------ | -------------------------------------------------------- | --------------------------- |
-| stable  | `0.1.0`                    | `latest`     | promotion of a `next` build after its soak               | everyone by default         |
-| next    | `0.1.0-rc.N`               | `next`       | promotion of a nightly build                             | early adopters              |
-| nightly | `0.1.0-nightly.YYYYMMDD.N` | `nightly`    | every green push to `main` that changed a public package | the team and opted-in users |
-| canary  | `0.1.0-canary.N`           | `canary`     | any green commit of this repository, on demand           | development only            |
+| Channel | Version                    | npm dist-tag | Built from                                                 | Who uses it                 |
+| ------- | -------------------------- | ------------ | ---------------------------------------------------------- | --------------------------- |
+| stable  | `0.1.0`                    | `latest`     | promotion of a `next` build after its soak                 | everyone by default         |
+| next    | `0.1.0-rc.N`               | `next`       | promotion of a nightly build                               | early adopters              |
+| nightly | `0.1.0-nightly.YYYYMMDD.N` | `nightly`    | stopped ([D-185](./decisions.md#d-185))                    | none                        |
+| canary  | `0.1.0-canary.N`           | `canary`     | every green push to `main`, and any green branch on demand | the team and opted-in users |
 
-- While no stable release exists, `latest` follows nightly (D-132), so the
-  default install gets the newest nightly; when stable ships, `latest` moves
-  to it.
+- Until the v0.1.0 public launch, no stable, next or nightly build exists and
+  nothing moves `latest` ([D-185](./decisions.md#d-185)); every build is a
+  canary. When stable ships, `latest` moves to it.
 - Soak before promotion: nightly to next after 24 hours without a regression
   report; next to stable after 7 days. Stable releases at most once a week.
 - A bad release is never unpublished: deprecate it, move the dist-tag back to
@@ -88,9 +88,9 @@ SHAs; new dependency versions wait 7 days (`minimumReleaseAge`), except the
 packages excluded in `pnpm-workspace.yaml`, and pnpm re-checks every lockfile
 entry on install.
 
-**Release pipeline** (RL0–RL1; one workflow for every channel; canary and
-nightly are a source candidate, see
-[publishing canary and nightly](#publishing-canary-and-nightly); the rest is
+**Release pipeline** (RL0–RL1; one workflow; canary is a source candidate,
+see
+[publishing canary](#publishing-canary); the rest is
 planned):
 
 1. Resolve the exact commit and require a green `main` CI run on it.
@@ -112,14 +112,19 @@ time, so `@maiaos/node` is one tarball that carries the `darwin-arm64` and
 for its platform; a platform with none fails closed
 ([D-134](./decisions.md#d-134)).
 
-## Publishing canary and nightly
+## Publishing canary
 
-Source candidate ([D-132](./decisions.md#d-132)).
+Source candidate ([D-132](./decisions.md#d-132), [D-185](./decisions.md#d-185)).
 `.github/workflows/publish.yml` plans the version on a green commit, compiles
 the Linux process host on Ubuntu, builds the tarballs once on macOS, installs
 and starts them on macOS and on Linux, publishes those bytes through OIDC,
-installs them back from npm, tags a GitHub pre-release and, for a nightly,
-then moves `latest`. Stable and next versions are refused at every step.
+installs them back from npm and tags a GitHub pre-release. Every green CI run
+of a push to `main` publishes a canary: the newest green push wins, and a
+push superseded while another publish runs is skipped (the next canary carries
+its changes). Stable, next and nightly versions
+are refused by the workflow, and nothing in it moves `latest`. The release
+scripts still contain the nightly channel and the `latest` promotion, which the
+workflow never calls; removing them is a follow-up (D-185).
 
 Both installs are lockfile-free, so a package's loose dependency ranges float
 to whatever npm serves that day. `@maiaos/agent` therefore pins every Pi
@@ -137,17 +142,20 @@ sign-in flow. Replaying the Linux install from the frozen lockfile is not yet
 part of the check.
 
 ```sh
-gh variable set NIGHTLY_ENABLED --body true    # a nightly per green push to main; false pauses it
-gh workflow run publish.yml -f channel=canary --ref feat/my-change                  # a canary of a green branch, up to date with its base
-gh workflow run publish.yml -f channel=canary -f dry-run=true --ref feat/my-change  # build and test only
+gh workflow run publish.yml --ref feat/my-change                  # a canary of a green branch, up to date with its base
+gh workflow run publish.yml -f dry-run=true --ref feat/my-change  # build and test only
 
-pnpm add -g @maiaos/cli@nightly @maiaos/node@nightly   # or @canary, or an exact version
+pnpm add -g @maiaos/cli@canary @maiaos/node@canary   # or an exact version
 ```
 
-- **A bad release** is never unpublished: move `latest` back with
-  `pnpm dist-tag add @maiaos/<package>@<good version> latest` for each
-  package, deprecate the bad version, and ship the fix as the next nightly.
-- **A failed run:** use **Re-run failed jobs** to keep its version; it skips
+- **A bad release** is never unpublished: deprecate the bad version and ship
+  the fix as the next canary.
+- **A dispatch** joins the same queue as the pushes, so a dispatch that fails
+  its green check (a tree CI has not passed) can replace a pending push
+  publish; the next green push publishes its changes.
+- **A failed run:** use **Re-run failed jobs** to keep its version, unless
+  another run published a canary meanwhile; then re-run the whole workflow, so
+  the plan counts the new version and picks the next number; it skips
   bytes npm already holds and fails on different ones. A GitHub release that
   already exists keeps its files the same way: the job compares the sha256 of
   each asset with the build, fails on a difference before it uploads anything,
@@ -163,9 +171,9 @@ commands of the Node executable, next to `state check`. They need no running
 Node and use the Maia home (`MAIA_HOME`, else `~/.maia`).
 
 ```sh
-maia-node release install nightly              # or canary, or an exact 0.1.0-nightly.* / 0.1.0-canary.* version
-maia-node release use nightly --profile default          # preview: names the plan and a digest
-maia-node release use nightly --profile default --yes    # apply, or --confirm <digest> of the preview
+maia-node release install canary              # or an exact 0.1.0-canary.* version
+maia-node release use canary --profile default          # preview: names the plan and a digest
+maia-node release use canary --profile default --yes    # apply, or --confirm <digest> of the preview
 maia-node release status                       # installed, selected and previous versions
 ```
 
@@ -275,12 +283,12 @@ linux-x64 machine with Node.js 24.22.1.
 
 ```sh
 # pnpm (copy, never hard-link: a hard-linked process host is refused at start)
-pnpm add -g --config.package-import-method=clone-or-copy @maiaos/cli@nightly @maiaos/node@nightly
+pnpm add -g --config.package-import-method=clone-or-copy @maiaos/cli@canary @maiaos/node@canary
 maia node install <ssh-host> \
   --release "$(pnpm root -g)/@maiaos/node/dist/bin/maia-node.release.json"
 
 # npm
-npm install -g @maiaos/cli@nightly @maiaos/node@nightly
+npm install -g @maiaos/cli@canary @maiaos/node@canary
 maia node install <ssh-host> \
   --release "$(npm root -g)/@maiaos/node/dist/bin/maia-node.release.json"
 ```
@@ -308,9 +316,9 @@ version and selects it for the stopped profile. It adds no Node, service or
 restart; the running Node picks the new version up at its next start.
 
 ```sh
-maia-node release update nightly --profile default                    # preview: installs, selects nothing, prints <id>:<digest>
-maia-node release update nightly --profile default --yes              # install if needed, then select
-maia-node release update nightly --profile default --confirm <id>:<digest>
+maia-node release update canary --profile default                    # preview: installs, selects nothing, prints <id>:<digest>
+maia-node release update canary --profile default --yes              # install if needed, then select
+maia-node release update canary --profile default --confirm <id>:<digest>
 ```
 
 - **Two steps.** The preview resolves a channel to one exact version (the only

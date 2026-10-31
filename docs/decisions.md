@@ -3590,7 +3590,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Consequences:** a repository writer can still publish a canary from a
   modified branch; a protected environment on the trusted publishers would
   close that (planned).
-- **Links:** [release](./release.md#publishing-canary-and-nightly).
+- **Links:** [release](./release.md#publishing-canary).
 
 <a id="d-133"></a>
 
@@ -3683,7 +3683,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   hard link. The Linux host is still unsigned and not release-qualified. Linux
   stays a source candidate until a nightly with it installs on Linux. Amends
   [D-132](#d-132) with two jobs and no looser rule.
-- **Links:** [release](./release.md#publishing-canary-and-nightly),
+- **Links:** [release](./release.md#publishing-canary),
   [Linux host](#d-019), [operations](./operations.md#remote-node-install).
 
 <a id="d-135"></a>
@@ -5978,6 +5978,35 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [Linux process host](./maia-swarm/external-executors.md#linux-process-host),
   [worker credential](./maia-swarm/external-executors.md#session-bound-worker-credential),
   [D-019](#d-019), [D-110](#d-110).
+
+<a id="d-185"></a>
+
+## D-185 Every green push to main publishes a canary; nightlies stop and `latest` stays frozen until v0.1.0 (2026-10-31) — status: accepted
+
+- **Decision (owner):** amends [D-132](#d-132).
+  - **Canary per push.** `.github/workflows/publish.yml` publishes one
+    `0.1.0-canary.N` for the newest green CI run of a push to `main` (a
+    push superseded while another publish runs is skipped; the next canary
+    carries its changes). A canary
+    can still be published on demand from a green branch, and a dry run
+    builds and tests without publishing.
+  - **No nightlies.** The nightly channel, its `NIGHTLY_ENABLED` switch and
+    the job that moved `latest` are removed from the workflow.
+  - **`latest` is frozen** until the v0.1.0 public launch. Stable, next and
+    nightly versions stay refused by the workflow.
+- **Why:** a nightly was a canary with a date and a skip rule; dogfooding
+  needs each merged change installable, and no stable release exists yet.
+  One channel is less to run and to explain.
+- **Rejected:** keeping nightly behind a switch (an unused path to keep
+  tested); pointing `latest` at the newest canary (every default install
+  would follow unreleased builds).
+- **Consequences:** GitHub keeps one running and one pending run per group,
+  so a burst of pushes can skip intermediate canaries; the newest green one
+  publishes. A dispatch shares the group so canary numbers never race; one
+  that fails its green check can replace a pending push publish. The release
+  scripts still contain the nightly channel and the `latest` promotion, which
+  the workflow never calls; removing them is a follow-up.
+- **Links:** [release](./release.md#publishing-canary).
 
 <a id="d-188"></a>
 
