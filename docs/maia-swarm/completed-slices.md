@@ -135,6 +135,56 @@ leases per Session each trip with a typed error naming the limit; defaults
 configurable per Project; a fan-out test of 100 attempted children stops at
 the limit with no partial Sessions.
 
+### S24 gateway Connections
+
+**S24.** Gateway Connections: Connection kind `gateway` with a validated base
+URL and an API key in an owner-only file in its Node root (never in `.maia`,
+the database, receipts, logs or argv); `maia login gateway --api-key-stdin`,
+`maia connection models` (MCP `connection_models_list`),
+`session create --connection <gateway> --executor <kind> [--model <id>]`.
+Claude Code gets `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and
+`ANTHROPIC_MODEL`; Codex a `maia-gateway` `model_provider` through `-c`
+overrides on an empty per-Session `CODEX_HOME`, the key in
+`MAIA_GATEWAY_API_KEY`. Quotas stay with the gateway; the Node keeps Session
+caps, holds and receipts. API-key gateways first (Vercel AI Gateway); a
+subscription-backed model proxy may breach provider terms, so the owner
+decides per gateway ([decision](../decisions.md#d-071)). Tests use a real
+loopback gateway. Follow-up: Pi and Maia agent on a gateway, after S23.
+Status: Done for Claude Code and Codex (source candidate); Pi and Maia agent
+follow-up.
+
+### S25 Pi Durable evaluation
+
+**S25.** Pi Durable evaluation, done 2 October 2026: wait.
+`@earendil-works/pi-durable` is a separate agent kernel (its own extensions,
+task scheduler and store, re-sending model requests after a crash, retries and
+background compaction by default), not a durability layer for
+`pi-coding-agent`; `pi-server`/`pi-protocol`/`pi-client` are source-only and
+unauthenticated; the SQLite session backends were deleted upstream;
+`@ai-sdk/harness-pi` runs an older Pi in process. Instead, AG3a rebuilds the
+managed worker's Pi context from its own Pi session, read through Pi's
+reader and checked against the S12t trace (D-168): at least 20 fixture Sessions rebuilt to the last completed turn, 50
+forced kills per generation phase with every turn settled once and no
+duplicate events or replayed tool effects, D-067 lists unchanged, no secrets
+or hidden reasoning in rebuilt history, p95 ≤ 50 ms for 200 items. Revisit
+when `pi-coding-agent` ships on `pi-durable` through npm, leaves Experimental
+and keeps its schema for 2+ releases. Status: Evaluated: wait; AG3a after
+S12b.
+
+**S26 queue.** Acceptance: with one turn running, 7 queued turns (today's cap
+of 8 pending counts the running turn) dispatch in send order, each exactly
+once, across a Node restart mid-queue; recovery and all seven handoffs
+complete within a 100 ms test-clock budget; a send past the cap fails with a typed
+`turn_queue_full` error instead of today's generic retryable conflict;
+cancelling a turn that already started dispatching fails with a typed error.
+
+**S30 scheduled Sessions.** Acceptance, under a test clock: a 15-minute
+schedule fires exactly 4 Sessions in an hour; an overlapping fire is skipped
+with a recorded event; 3 fires missed during a Node outage give at most one
+catch-up; a held Project or a disabled Connection fails the fire with a typed
+reason; creation without confirmation fails; an expression under the minimum
+interval is refused; disabling stops future fires within one tick.
+
 ## Done v1 rows
 
 Rows moved verbatim from the roadmap's v1 table once done, apart from

@@ -56,7 +56,7 @@ optional VPS-local workers (the first version runs none on the Control Node's
 host, [D-150](./decisions.md#d-150)), the full Desktop client, an enrolled
 execution supervisor on the user's computer and further Execution servers. It
 is one control domain, not federation
-([roadmap](../ROADMAP.md#master-vps-and-full-desktop-delivery),
+([roadmap](../ROADMAP.md#control-node-host-and-full-desktop-delivery),
 [DF-21](./clients/portfolio-dogfood.md#df-21--full-desktop-with-master-vps-and-laptop-execution)).
 Before launch, qualify the VPS distribution and architecture, managed secret
 store, service ownership, containment, private transport, backup, update and

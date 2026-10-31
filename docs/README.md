@@ -27,6 +27,8 @@ Current source status lives in the [repository README](../README.md), the
 - [External brain and vendor executors (v1)](./maia-swarm/external-executors.md)
 - [Codex and Claude Code usability audit](./maia-swarm/usability-audit.md)
 - [Maia Swarm architecture](./maia-swarm/architecture.md)
+- [S47 OpenShell containment](./maia-swarm/openshell-containment.md): the planned containment design.
+- [Multi-server execution](./maia-swarm/multi-server-execution.md): placement, enrollment and the full Desktop.
 - [Completed swarm slices](./maia-swarm/completed-slices.md): completion
   notes moved out of the roadmap
 - [Maia extensions](./maia-swarm/extensions.md): third-party and Maia
@@ -53,7 +55,8 @@ Current source status lives in the [repository README](../README.md), the
 - [Providers and login](./providers/architecture.md)
 - [Desktop and mobile clients](./clients/architecture.md), the
   [UI specification](./clients/ui.md), the
-  [presentation runtime](./clients/presentation-runtime.md) and the
+  [presentation runtime](./clients/presentation-runtime.md), the
+  [portfolio voice contract](./clients/portfolio-voice-contract.md) and the
   [mobile connection proposal](./clients/mobile-connection-proposal.md)
 - Portfolio and Workspace acceptance:
   [portfolio user stories](./clients/portfolio-user-stories.md),

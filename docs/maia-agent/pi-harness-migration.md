@@ -72,6 +72,35 @@ Existing safeguards win throughout: human-only confirmations, exact bounded targ
 5. Rollback restores the chosen launcher or client, never a stale Node database over newer work. Reconcile active Maia assignments and effects before stopping or moving them. Never run duplicate schedulers or import new Node state back into Pi.
 6. Publish artifact-scoped parity, known limits, executable DF commands, evidence and user sign-off. Only then call Maia Agent the user's full replacement.
 
+## R11 port map
+
+The reviewed port ([D-069](../decisions.md#d-069)) moved six class A
+behaviors into Maia agent: the safety guard and the search bounds on every
+path, the rest in the standalone `maia agent` only
+([port record](./pi-harness-port.md)). Each class B source
+below stays out of the agent until its owning slice ships it as a registered
+operation; Maia agent then calls that operation through the SDK or CLI, never
+local files or ambient keys. Acceptance adds to the slice's own criteria.
+
+| Source (an earlier private harness configuration)                                           | Owning slice | Acceptance note                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Goal verification at settle, goal-rewrite optimizer, agent review and evaluation extensions | R10a, S8     | Verification and review run through the Node evaluation service with a granted Connection; a verdict never closes a Project goal (S48), and closes a Session goal only as its person-set S69 check |
+| Shared task boards, hub and continuation extension                                          | S19, R8      | Shared boards are Run-ledger tasks; continuation is a Routine wake or an S69 continuation, each with a budget and receipt, never a hidden turn                                                     |
+| Goal and task context in managed Sessions                                                   | R1           | The Node compiles goal and task projections into the context manifest with digests and byte counts                                                                                                 |
+| Prompt-conformance observer                                                                 | R1           | `context inspect` and `context lint` report per-source bytes, digests and tool-metadata budget findings                                                                                            |
+| Working-directory change and project-switch extensions                                      | R1           | Path scope comes from an exact Project and activation; no command rewrites the process environment                                                                                                 |
+| Per-session scratch directory                                                               | R2           | The execution profile grants one Session-owned writable scratch root; Node removes it with a cleanup proof                                                                                         |
+| Daemon shell command and durable daemons                                                    | R2, S21      | Bounded argv `run_command` under an execution profile; durable services are Node operator operations with receipts                                                                                 |
+| Memory extension                                                                            | R4, R11 AG3  | Scoped read-only `memory.*` with bounded results; no ambient history injection                                                                                                                     |
+| Cron and routine extensions                                                                 | S30, S50     | Cron and manual Routines start or wake an exact Session with tick uniqueness, budgets and receipts                                                                                                 |
+| Custom compactor and web-search extensions                                                  | R11 AG3      | A compaction record and a web adapter under an `ExternalAdapterGrant`; secrets stay in the Node secret store                                                                                       |
+| Codex account pool and gateway-policy extensions                                            | S2, S24      | Account rotation through a recorded `connectionPool` or a gateway Connection; no `auth.json` rewrite                                                                                               |
+| Worktree extension                                                                          | S5           | Worktree create, list and archive per Session; a dirty or in-use worktree is never removed                                                                                                         |
+| Event stream and telemetry extensions                                                       | S12, T0–T7   | Ordered Node events and local telemetry replace the session-local stream and worker                                                                                                                |
+| Configuration-editing extension                                                             | S13          | Configuration edits go through `config.plan` and `config.apply`; `~/.pi` is never read                                                                                                             |
+| Search extension: enabling Pi's `find` and `grep`                                           | R11 AG1      | `fd` and `rg` resolve from a Maia-owned directory or `PATH`, never `~/.pi/agent/bin`; a hostile-profile test runs both tools                                                                       |
+| Agent definition files, prompt templates and the surface-maintenance Skill                  | R3, R11 AG1  | The definition schema gains tool grants, model profile and limits before activation; templates and Skills are digest-pinned resources                                                              |
+
 ## References
 
 - Local sources: `~/.pi/agent/extensions/README.md`, `extensions/HEADLESS.md` and directory and resource names. Exact action bodies, activation and test outcomes still need AG0 verification.

@@ -152,7 +152,7 @@ PF-06/DF-06.
             macOS first                    Expo build
 ```
 
-In the planned [master VPS deployment](../../ROADMAP.md#master-vps-and-full-desktop-delivery)
+In the planned [master VPS deployment](../../ROADMAP.md#control-node-host-and-full-desktop-delivery)
 ([PF-21](./portfolio-user-stories.md#pf-21--fully-manage-laptop-and-vps-workers-from-desktop))
 the Control Node runs on the user's VPS. Desktop pairs to it as a user/device
 client; a separately enrolled execution-only process on the Desktop computer
