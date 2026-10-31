@@ -299,6 +299,26 @@ export {
   protocolVersionSchema,
 } from "./envelope/index.js";
 export {
+  EVENT_CURSOR_PREFIX,
+  EVENT_KIND_PATTERN,
+  EVENT_KIND_REGISTRY,
+  EVENT_SCHEMA_VERSION,
+  EVENT_SOURCES,
+  type EventCursorClaims,
+  eventCursorClaimsSchema,
+  eventCursorSchema,
+  type EventEnvelope,
+  eventEnvelopeSchema,
+  type EventExposure,
+  eventIdSchema,
+  type EventKindRegistration,
+  eventKindSchema,
+  FEDERATED_EVENT_CURSOR_PREFIX,
+  federatedEventCursorSchema,
+  findEventKind,
+  MAX_EVENT_PAYLOAD_BYTES,
+} from "./event/index.js";
+export {
   EXECUTION_SCHEMA_VERSION,
   type ExecutionCatalogGetParameters,
   executionCatalogGetParametersSchema,

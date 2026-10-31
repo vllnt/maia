@@ -1,0 +1,258 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  EVENT_CURSOR_PREFIX,
+  EVENT_KIND_PATTERN,
+  EVENT_KIND_REGISTRY,
+  EVENT_SOURCES,
+  eventCursorClaimsSchema,
+  eventCursorSchema,
+  eventEnvelopeSchema,
+  federatedEventCursorSchema,
+  findEventKind,
+  MAX_EVENT_PAYLOAD_BYTES,
+} from "./index.js";
+
+const envelope = {
+  id: "event_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+  kind: "session.stopped",
+  node: "node_01",
+  payload: { reason: "requested" },
+  schemaVersion: "maia.event.v2",
+  seq: "42",
+  source: "session",
+  subject: { id: "session_01", seq: "3", type: "session" },
+  ts: "2026-10-31T12:00:00.000Z",
+  v: 1,
+} as const;
+const claims = {
+  epoch: "epoch_01",
+  expiresAt: "2026-10-31T13:00:00.000Z",
+  filterDigest: "a".repeat(64),
+  node: "node_01",
+  seq: "0",
+} as const;
+
+class Custom {
+  readonly value = 1;
+}
+const deep = Array.from({ length: 40 }).reduce<unknown>(
+  (inner) => ({ inner }),
+  {},
+) as Record<string, unknown>;
+const cyclic: { self?: unknown } = {};
+cyclic.self = cyclic;
+
+const throwingGetter = {
+  get boom(): number {
+    throw new Error("boom");
+  },
+};
+const revoked = Proxy.revocable({}, {});
+revoked.revoke();
+const symbolKeyed = { [Symbol("hidden")]: 1 };
+
+class Subclassed extends Array<unknown> {}
+const iterated: unknown[] = [1n];
+Object.defineProperty(iterated, Symbol.iterator, {
+  value: function* iterator() {
+    yield 7;
+  },
+});
+const sparse: unknown[] = [];
+sparse[2] = 1;
+const named: unknown[] & { extra?: number } = [1];
+named.extra = 1;
+
+const accepts = (value: unknown): boolean =>
+  eventEnvelopeSchema.safeParse(value).success;
+
+describe("event envelope", () => {
+  it("accepts a nested JSON payload", () => {
+    expect(
+      accepts({
+        ...envelope,
+        payload: JSON.parse(
+          '{"a":[1,"x",null,true,{"b":[]}],"c":{}}',
+        ) as object,
+      }),
+    ).toBe(true);
+  });
+  it("returns a stable copy even when a getter changes between reads", () => {
+    let reads = 0;
+    const shifting = {
+      get n(): bigint | number {
+        reads += 1;
+        return reads === 1 ? 1 : 1n;
+      },
+    };
+    const result = eventEnvelopeSchema.safeParse({
+      ...envelope,
+      payload: shifting,
+    });
+    expect(
+      result.success &&
+        JSON.stringify(result.data.payload) === JSON.stringify({ n: 1 }),
+    ).toBe(true);
+    expect(reads).toBe(1);
+  });
+  it("accepts the envelope and an optional command", () => {
+    expect(accepts(envelope)).toBe(true);
+    expect(accepts({ ...envelope, command: "command_01" })).toBe(true);
+  });
+
+  it.each([
+    ["an unknown field", { ...envelope, extra: true }],
+    ["a numeric seq", { ...envelope, seq: 42 }],
+    ["a seq of zero", { ...envelope, seq: "0" }],
+    ["a seq past 64 bits", { ...envelope, seq: "9223372036854775808" }],
+    [
+      "a lower-case id",
+      { ...envelope, id: "event_01arz3ndektsv4rrffq69g5fav" },
+    ],
+    [
+      "an id with another prefix",
+      { ...envelope, id: "node_01ARZ3NDEKTSV4RRFFQ69G5FAV" },
+    ],
+    ["a one-segment kind", { ...envelope, kind: "session" }],
+    [
+      "a source that is not the kind's first segment",
+      { ...envelope, source: "turn" },
+    ],
+    ["version zero", { ...envelope, v: 0 }],
+    ["a payload that is not an object", { ...envelope, payload: "text" }],
+    ["a wrong discriminator", { ...envelope, schemaVersion: "maia.event.v1" }],
+    [
+      "a subject with an unknown field",
+      { ...envelope, subject: { ...envelope.subject, extra: 1 } },
+    ],
+    [
+      "a subject seq as a number",
+      { ...envelope, subject: { ...envelope.subject, seq: 3 } },
+    ],
+    ["a non-numeric seq", { ...envelope, seq: "abc" }],
+    [
+      "a fractional subject seq",
+      { ...envelope, subject: { ...envelope.subject, seq: "1.5" } },
+    ],
+    [
+      "a timestamp without a fraction",
+      { ...envelope, ts: "2026-10-31T12:00:00Z" },
+    ],
+    [
+      "a timestamp with microseconds",
+      { ...envelope, ts: "2026-10-31T12:00:00.123456Z" },
+    ],
+    ["a throwing getter", { ...envelope, payload: throwingGetter }],
+    ["a revoked Proxy payload", { ...envelope, payload: revoked.proxy }],
+    ["a symbol key in the payload", { ...envelope, payload: symbolKeyed }],
+    [
+      "an array with a custom iterator",
+      { ...envelope, payload: { a: iterated } },
+    ],
+    [
+      "an array subclass",
+      { ...envelope, payload: { a: Subclassed.from([1]) } },
+    ],
+    ["a sparse array", { ...envelope, payload: { a: sparse } }],
+    ["an array with a named property", { ...envelope, payload: { a: named } }],
+    ["a Date payload", { ...envelope, payload: new Date(0) }],
+    ["a Map payload", { ...envelope, payload: new Map([["a", 1]]) }],
+    ["a class instance payload", { ...envelope, payload: new Custom() }],
+    ["a cyclic payload", { ...envelope, payload: cyclic }],
+    ["a payload nested past the depth bound", { ...envelope, payload: deep }],
+    ["a bigint payload value", { ...envelope, payload: { n: 1n } }],
+    ["a function payload value", { ...envelope, payload: { f: () => 1 } }],
+    ["an undefined payload value", { ...envelope, payload: { u: undefined } }],
+    ["an infinite payload value", { ...envelope, payload: { n: Infinity } }],
+    ["a date payload value", { ...envelope, payload: { d: new Date(0) } }],
+    [
+      "a nested non-JSON payload value",
+      { ...envelope, payload: { a: [{ n: Number.NaN }] } },
+    ],
+  ])("rejects %s", (_name, value) => {
+    expect(accepts(value)).toBe(false);
+  });
+});
+
+describe("event kind grammar", () => {
+  it.each([
+    "session.stopped",
+    "remote_node.ready",
+    "team-workspace.bootstrapped",
+    "execution.worktree.create.prepared",
+  ])("accepts %s", (kind) => {
+    expect(EVENT_KIND_PATTERN.test(kind)).toBe(true);
+  });
+  it.each([
+    "session",
+    "Session.stopped",
+    "session..stopped",
+    "session.1x",
+    "a.b.c.d.e.f",
+    "_x.y",
+  ])("rejects %s", (kind) => {
+    expect(EVENT_KIND_PATTERN.test(kind)).toBe(false);
+  });
+});
+
+describe("event cursors", () => {
+  it("accepts claims, including the start position", () => {
+    expect(eventCursorClaimsSchema.safeParse(claims).success).toBe(true);
+  });
+  it.each([
+    ["an unknown field", { ...claims, extra: 1 }],
+    ["a numeric seq", { ...claims, seq: 0 }],
+    ["a short filter digest", { ...claims, filterDigest: "abc" }],
+    ["a missing epoch", { ...claims, epoch: undefined }],
+    ["a non-numeric seq", { ...claims, seq: "NaN" }],
+  ])("rejects claims with %s", (_name, value) => {
+    expect(eventCursorClaimsSchema.safeParse(value).success).toBe(false);
+  });
+  it("accepts only the right token prefix", () => {
+    const body = "A".repeat(32);
+    expect(
+      eventCursorSchema.safeParse(`${EVENT_CURSOR_PREFIX}${body}`).success,
+    ).toBe(true);
+    expect(eventCursorSchema.safeParse(`evf1.${body}`).success).toBe(false);
+    expect(federatedEventCursorSchema.safeParse(`evf1.${body}`).success).toBe(
+      true,
+    );
+    expect(federatedEventCursorSchema.safeParse(`ev1.${body}`).success).toBe(
+      false,
+    );
+    expect(
+      eventCursorSchema.safeParse(`${EVENT_CURSOR_PREFIX}short`).success,
+    ).toBe(false);
+  });
+});
+
+describe("event kind registry", () => {
+  it("registers each kind once, in the grammar, under its first segment", () => {
+    const kinds = EVENT_KIND_REGISTRY.map((entry) => entry.kind);
+    expect(new Set(kinds).size).toBe(kinds.length);
+    expect(kinds.every((kind) => EVENT_KIND_PATTERN.test(kind))).toBe(true);
+    expect(
+      EVENT_KIND_REGISTRY.every(
+        (entry) =>
+          entry.kind.split(".")[0] === entry.source &&
+          EVENT_SOURCES.includes(entry.source) &&
+          entry.maxPayloadBytes <= MAX_EVENT_PAYLOAD_BYTES,
+      ),
+    ).toBe(true);
+  });
+  it("registers the terminal outcome-unknown kind that SQL writes directly", () => {
+    expect(findEventKind("terminal.mutation.outcome-unknown")?.exposure).toBe(
+      "internal",
+    );
+  });
+  it("keeps every existing kind internal until a slice streams it", () => {
+    expect(
+      EVENT_KIND_REGISTRY.every((entry) => entry.exposure === "internal"),
+    ).toBe(true);
+  });
+  it("finds a registered kind and nothing else", () => {
+    expect(findEventKind("session.stopped")?.source).toBe("session");
+    expect(findEventKind("session.unknown")).toBeUndefined();
+  });
+});

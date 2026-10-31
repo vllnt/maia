@@ -1,0 +1,212 @@
+import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
+
+/** Who may read a kind through the event reads: a `public` kind streams, an `internal` one does not. */
+export type EventExposure = "internal" | "public";
+
+export type EventKindRegistration = {
+  readonly exposure: EventExposure;
+  readonly kind: string;
+  /** The largest payload, in UTF-8 bytes, an append of this kind may carry. */
+  readonly maxPayloadBytes: number;
+  /** The component that produces the kind: the first segment of `kind`. */
+  readonly source: string;
+};
+
+/**
+ * Every kind the Node writes to `domain_events` today, by source, written
+ * without the source prefix. Each is `internal` until a slice that streams it
+ * marks it `public`, and keeps the journal's payload cap until that slice
+ * registers a tighter schema. A producer registers its new kind here.
+ */
+const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
+  ["agent", ["created", "disabled", "revised"]],
+  ["approval", ["requested", "resolved"]],
+  [
+    "connection",
+    [
+      "created",
+      "state.changed",
+      "capacity.changed",
+      "limit.recorded",
+      "login.started",
+      "grant.changed",
+      "pool.changed",
+    ],
+  ],
+  ["container", ["created", "renamed"]],
+  ["delivery", ["acknowledged", "acknowledgement-receipt"]],
+  ["dispatch", ["settled"]],
+  [
+    "execution",
+    [
+      "placement.created",
+      "relocation.prepared",
+      "relocation.reconciled",
+      "worktree.checkpoint.prepared",
+      "worktree.checkpoint.running",
+      "worktree.checkpoint.succeeded",
+      "worktree.checkpoint.failed",
+      "worktree.checkpoint.outcome_unknown",
+      "command.prepared",
+      "command.running",
+      "command.succeeded",
+      "command.failed",
+      "command.outcome_unknown",
+      "file.read.prepared",
+      "file.read.running",
+      "file.read.succeeded",
+      "file.read.failed",
+      "file.read.outcome_unknown",
+      "worktree.reconciled",
+      "worktree.create.prepared",
+      "worktree.create.dispatching",
+      "worktree.create.succeeded",
+      "worktree.create.failed",
+      "worktree.create.cleanup_unknown",
+      "worktree.create.outcome_unknown",
+      "worktree.import.prepared",
+      "worktree.import.dispatching",
+      "worktree.import.succeeded",
+      "worktree.import.failed",
+      "worktree.import.cleanup_unknown",
+      "worktree.import.outcome_unknown",
+      "worktree.remove.prepared",
+      "worktree.remove.dispatching",
+      "worktree.remove.succeeded",
+      "worktree.remove.failed",
+      "worktree.remove.cleanup_unknown",
+      "worktree.remove.outcome_unknown",
+    ],
+  ],
+  ["hold", ["placed", "released"]],
+  [
+    "integration",
+    [
+      "authorization.applied",
+      "authorization.revoking",
+      "authorization.update-policy.set",
+    ],
+  ],
+  ["interaction", ["created", "answered", "cancelled"]],
+  [
+    "port",
+    [
+      "lease.acquired",
+      "lease.renewed",
+      "lease.released",
+      "lease.release.repeated",
+      "lease.expired",
+    ],
+  ],
+  [
+    "project",
+    ["created", "registered", "renamed", "guard.changed", "context.recorded"],
+  ],
+  ["question", ["opened", "answered", "cancelled"]],
+  [
+    "remote_node",
+    [
+      "registered",
+      "installing",
+      "ready",
+      "install_failed",
+      "removing",
+      "removed",
+      "remove_failed",
+    ],
+  ],
+  ["routine", ["created", "paused", "resumed", "disabled", "fire.recorded"]],
+  [
+    "run",
+    [
+      "created",
+      "ledger.created",
+      "ledger.task.dispatched",
+      "ledger.task.settled",
+    ],
+  ],
+  [
+    "session",
+    [
+      "created",
+      "spawned",
+      "renamed",
+      "stopped",
+      "archived",
+      "start.requested",
+      "resume.requested",
+      "runtime.started",
+      "runtime.resumed",
+      "runtime.failed",
+      "runtime.recovery.requested",
+      "message.sent",
+      "inbox.acknowledged",
+      "worktree.removed",
+      "agent-permission.granted",
+    ],
+  ],
+  ["team-workspace", ["bootstrapped"]],
+  [
+    "terminal",
+    [
+      "create.rejected",
+      "mutation.outcome-unknown",
+      "create.recorded",
+      "controller.request.recorded",
+      "controller.acquire.recorded",
+      "controller.release.recorded",
+      "input.write.recorded",
+      "session.resize.recorded",
+      "session.signal.recorded",
+      "session.close.recorded",
+    ],
+  ],
+  [
+    "turn",
+    [
+      "queued",
+      "dispatching",
+      "started",
+      "completed",
+      "failed",
+      "cancelled",
+      "interrupted",
+      "interrupt.prepared",
+      "interrupt.dispatching",
+      "interrupt.acknowledged",
+      "interrupt.outcome-unknown",
+      "interrupt.settled",
+    ],
+  ],
+  ["voice", ["pi.relay.acknowledged"]],
+  [
+    "workspace",
+    [
+      "selected",
+      "execution.configured",
+      "membership.attached",
+      "repository.attached",
+    ],
+  ],
+];
+
+export const EVENT_KIND_REGISTRY: readonly EventKindRegistration[] =
+  EXISTING_KINDS.flatMap(([source, names]) =>
+    names.map((name) => ({
+      exposure: "internal" as const,
+      kind: `${source}.${name}`,
+      maxPayloadBytes: MAX_EVENT_PAYLOAD_BYTES,
+      source,
+    })),
+  );
+
+export const EVENT_SOURCES: readonly string[] = EXISTING_KINDS.map(
+  ([source]) => source,
+);
+
+const byKind = new Map(EVENT_KIND_REGISTRY.map((entry) => [entry.kind, entry]));
+
+/** The registration of a kind, or undefined for an unregistered one. */
+export const findEventKind = (
+  kind: string,
+): EventKindRegistration | undefined => byKind.get(kind);

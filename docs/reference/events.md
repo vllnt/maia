@@ -73,6 +73,11 @@ Rules:
   increments the previous ID instead of drawing a new one. It reseeds from the
   journal's last ID at start, so a restart or clock regression never yields an
   ID below the previous one.
+- **Wire bounds** (the protocol schemas enforce them and reject out-of-range
+  input with a decode failure): `kind` is at most 128 characters; `v` is an
+  integer from 1 to 65,535; `ts` is UTC with exactly three fractional digits;
+  `payload` is a plain JSON object nested at most 32 levels; a cursor token is at most 2,048
+  base64url characters, and a federated token at most 16,384.
 - **Kinds are registered.** The registry names each kind's `source`, versions,
   payload schemas, subject type, exposure (`public` kinds stream to
   consumers; `internal` kinds stay readable only by Node code) and required
