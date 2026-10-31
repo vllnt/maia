@@ -89,6 +89,8 @@ const accountEnvironment = (
   ["HOME"]: account.homedir,
   ["LANG"]: "C",
   ["LOGNAME"]: account.username,
+  // Says where a program runs, so it can skip a job stop no shell could continue. Never identity or authority.
+  ["MAIA_TERMINAL_PANE"]: "1",
   ["PATH"]: TERMINAL_PATH,
   ["SHELL"]: account.shell,
   ["TERM"]: "xterm-256color",

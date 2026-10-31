@@ -26,7 +26,18 @@ void test("builds a surface on the installed pi-tui without touching the termina
   assert.equal(surface.matches("x", "q"), false);
   assert.equal(surface.matches("\u0003", "ctrl+c"), true);
   assert.equal(surface.matches("q", "ctrl+c"), false);
+  assert.equal(surface.matches("\u001A", "ctrl+z"), true);
+  assert.equal(surface.matches("\u001B[122;5u", "ctrl+z"), true);
+  assert.equal(surface.matches("z", "ctrl+z"), false);
   const { columns, rows } = surface.size();
   assert.ok(columns > 0);
   assert.ok(rows > 0);
+});
+
+void test("counts a Kitty key at its press, never at its repeat or release", async () => {
+  const surface = await Effect.runPromise(loadPiTui());
+  assert.equal(surface.matches("\u001B[122;5:1u", "ctrl+z"), true);
+  assert.equal(surface.matches("\u001B[122;5:2u", "ctrl+z"), false);
+  assert.equal(surface.matches("\u001B[122;5:3u", "ctrl+z"), false);
+  assert.equal(surface.matches("\u001B[113:3u", "q"), false);
 });

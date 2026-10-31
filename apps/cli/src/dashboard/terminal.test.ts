@@ -17,7 +17,6 @@ import {
   ENTER,
   EXIT,
   makeRig,
-  PID,
   type Rig,
   type RigOptions,
 } from "./testing/terminal-rig.js";
@@ -65,6 +64,16 @@ const occurrences = (text: string, part: string): number =>
   text.split(part).length - 1;
 
 const RESTORED = ["start", "drain", "stop", "raw false"];
+/**
+ * A suspend leaves, sends SIGTSTP to the whole process group, as the
+ * terminal's suspend key does, with no listener of its own left to catch it,
+ * then enters again once `kill` returns.
+ */
+const SUSPENDED = ["start", "stop", "raw false", "kill 0 SIGTSTP", "start"];
+const FRAME = ["frame 100x30"];
+
+const listensToStop = (rig: Rig): boolean =>
+  rig.listening().includes("SIGTSTP");
 
 void test("shows the frame, ends 0 on q and leaves nothing behind", async () => {
   const { exit, rig } = await runRig({}, (running) => {
@@ -191,33 +200,59 @@ void test("restores the modes a throwing start turned on", async () => {
   assert.deepEqual(rig.listening(), []);
 });
 
-void test("stops at SIGTSTP, then re-enters at SIGCONT", async () => {
+void test("stops the group at SIGTSTP, then enters again once kill returns", async () => {
   const { exit, rig } = await runRig({}, (running) => {
-    running.emit("SIGCONT");
-    assert.deepEqual(running.log, ["start"]);
     running.emit("SIGTSTP");
-    assert.deepEqual(running.log, [
-      "start",
-      "stop",
-      "raw false",
-      `kill ${String(PID)} SIGSTOP`,
-    ]);
-    assert.equal(running.written.join(""), `${ENTER}${EXIT}`);
-    running.emit("SIGCONT");
+    assert.deepEqual(running.log, SUSPENDED);
+    assert.equal(running.written.join(""), `${ENTER}${EXIT}${ENTER}`);
+    assert.deepEqual(running.frames, [FRAME, FRAME]);
+    assert.equal(listensToStop(running), true);
     running.type("q");
   });
   assert.equal(code(exit), 0);
-  assert.deepEqual(rig.log, [
-    "start",
-    "stop",
-    "raw false",
-    `kill ${String(PID)} SIGSTOP`,
-    "start",
-    "drain",
-    "stop",
-    "raw false",
-  ]);
+  assert.deepEqual(rig.log, [...SUSPENDED, "drain", "stop", "raw false"]);
   assert.equal(rig.written.join(""), `${ENTER}${EXIT}${ENTER}${EXIT}`);
+  assert.deepEqual(rig.listening(), []);
+});
+
+void test("suspends at each Ctrl-Z as at SIGTSTP", async () => {
+  const { exit, rig } = await runRig({}, (running) => {
+    running.type("ctrl+z");
+    assert.deepEqual(running.log, SUSPENDED);
+    running.type("ctrl+z");
+    assert.deepEqual(running.log, [...SUSPENDED, ...SUSPENDED.slice(1)]);
+    running.type("q");
+  });
+  assert.equal(code(exit), 0);
+  assert.equal(
+    rig.written.join(""),
+    `${ENTER}${EXIT}${ENTER}${EXIT}${ENTER}${EXIT}`,
+  );
+});
+
+void test("ignores Ctrl-Z on Windows, which has no job control", async () => {
+  const { exit, rig } = await runRig({ platform: "win32" }, (running) => {
+    running.type("ctrl+z");
+    assert.deepEqual(running.log, ["start"]);
+    running.type("q");
+  });
+  assert.equal(code(exit), 0);
+  assert.deepEqual(rig.log, RESTORED);
+  assert.equal(rig.written.join(""), `${ENTER}${EXIT}`);
+});
+
+void test("ignores SIGTSTP and Ctrl-Z in a Maia terminal pane, where no shell could continue the stop", async () => {
+  const { exit, rig } = await runRig(
+    { env: { ["MAIA_TERMINAL_PANE"]: "1" } },
+    (running) => {
+      running.type("ctrl+z");
+      running.emit("SIGTSTP");
+      assert.deepEqual(running.log, ["start"]);
+      running.type("q");
+    },
+  );
+  assert.equal(code(exit), 0);
+  assert.deepEqual(rig.log, RESTORED);
 });
 
 void test("restores every mode and fails with the callback reason when stop throws", async () => {
@@ -247,10 +282,9 @@ void test("restores before it fails and never stops the process when stop throws
   assert.deepEqual(rig.listening(), []);
 });
 
-void test("fails with the callback reason and restores when start throws at SIGCONT", async () => {
+void test("fails with the callback reason and restores when start throws on entering again", async () => {
   const { exit, rig } = await runRig({ startThrows: "resume" }, (running) => {
     running.emit("SIGTSTP");
-    running.emit("SIGCONT");
   });
   assert.equal(failureReason(exit), "callback");
   assert.equal(rig.written.join(""), `${ENTER}${EXIT}${ENTER}${EXIT}`);

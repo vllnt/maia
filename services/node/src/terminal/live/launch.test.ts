@@ -193,6 +193,7 @@ const environment = () =>
     ["HOME"]: "/tmp",
     ["LANG"]: "C",
     ["LOGNAME"]: "test",
+    ["MAIA_TERMINAL_PANE"]: "1",
     ["PATH"]: TERMINAL_PATH,
     ["SHELL"]: "/bin/zsh",
     ["TERM"]: "xterm-256color",

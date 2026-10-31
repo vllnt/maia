@@ -13,19 +13,21 @@ import type {
 export const ENTER =
   "\u001B[?1049h\u001B[?7l\u001B[2J\u001B[H\u001B[?25l\u001B[?2004h\u001B[>7u\u001B[?u\u001B[c";
 export const EXIT = "\u001B[<u\u001B[?2004l\u001B[?25h\u001B[?7h\u001B[?1049l";
-export const PID = 4242;
 
 export type RigOptions = {
   /** The surface rejects `drain`, as a stdin that broke would. */
   readonly drainRejects?: boolean;
+  /** The process environment the host reports. */
+  readonly env?: Readonly<NodeJS.ProcessEnv>;
   /** The error code of a raw-mode change on a terminal that has gone. */
   readonly goneCode?: string;
   /** The surface leaves every mode on when it stops, as a failed `stop` would. */
   readonly leavesModes?: boolean;
   /** The bytes the surface writes when it starts; every mode of pi-tui by default. */
   readonly modes?: string;
+  readonly platform?: NodeJS.Platform;
   readonly size?: ScreenSize;
-  /** The surface throws from `start` after it turned its modes on, on the first start or on a resume. */
+  /** The surface throws from `start` after it turned its modes on, on the first start or on entering again after a suspend. */
   readonly startThrows?: "first" | "resume";
   readonly stdinIsTTY?: boolean;
   readonly stdoutIsTTY?: boolean;
@@ -43,7 +45,10 @@ export type Rig = {
   readonly listening: () => string[];
   readonly load: LoadSurface;
   readonly loads: string[];
-  /** Every call in order: starts, stops, drains, raw-mode changes and kills. */
+  /**
+   * Every call in order: starts, stops, drains, raw-mode changes and kills. A
+   * kill that a listener would catch says so; any other takes the default action.
+   */
   readonly log: string[];
   /** Draws the screen; the surface supplies it. */
   paint: () => string[];
@@ -57,12 +62,15 @@ type Base = Omit<Rig, "host" | "load">;
 type Events = Pick<Rig, "emit" | "listening"> &
   Pick<TerminalHost, "off" | "on">;
 
-/** The listeners of a process, by event name. */
+/**
+ * The listeners of a process, by event name. An emit calls the listeners
+ * there were when it began, as Node's does, never one a listener adds.
+ */
 const makeEvents = (): Events => {
   const listeners = new Map<string, Set<() => void>>();
   return {
     emit: (event) => {
-      listeners.get(event)?.forEach((listener) => {
+      [...(listeners.get(event) ?? [])].forEach((listener) => {
         listener();
       });
     },
@@ -79,14 +87,16 @@ const makeEvents = (): Events => {
 const makeHost = (
   rig: Base,
   options: RigOptions,
-  { off, on }: Events,
+  { listening, off, on }: Events,
 ): TerminalHost => ({
+  env: options.env ?? {},
   kill: (pid, signal) => {
-    rig.log.push(`kill ${String(pid)} ${signal}`);
+    const caught = listening().includes(signal) ? " (caught)" : "";
+    rig.log.push(`kill ${String(pid)} ${signal}${caught}`);
   },
   off,
   on,
-  pid: PID,
+  platform: options.platform ?? "linux",
   stdin: {
     isTTY: options.stdinIsTTY ?? true,
     setRawMode: (mode) => {

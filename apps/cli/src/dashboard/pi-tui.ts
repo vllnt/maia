@@ -6,7 +6,11 @@ import { type LoadSurface, type Surface, TerminalFailure } from "./terminal.js";
 
 type Library = Pick<
   typeof PiTui,
-  "matchesKey" | "ProcessTerminal" | "TuiAltScreen"
+  | "isKeyRelease"
+  | "isKeyRepeat"
+  | "matchesKey"
+  | "ProcessTerminal"
+  | "TuiAltScreen"
 >;
 
 /** pi-tui writes no debug log unless a directory names one. */
@@ -20,7 +24,10 @@ const surfaceOf = (library: Library): Surface => {
   });
   return {
     drain: () => terminal.drainInput(),
-    matches: (input, key) => library.matchesKey(input, key),
+    matches: (input, key) =>
+      library.matchesKey(input, key) &&
+      !library.isKeyRelease(input) &&
+      !library.isKeyRepeat(input),
     show: (paint, onInput) => {
       tui.addChild({ invalidate: constVoid, render: paint });
       tui.addInputListener((input) => {

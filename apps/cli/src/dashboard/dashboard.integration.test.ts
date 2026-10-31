@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { constants } from "node:os";
 import process from "node:process";
 import test, { afterEach } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { startPty, stopAll } from "./testing/script-pty.js";
+import { isLinuxScript, startPty, stopAll } from "./testing/script-pty.js";
 
 /**
  * The built `maia dashboard`: on a pseudo-terminal a signal ends it with 130
  * and a throw inside a pi-tui callback with 70, and each restores the
- * terminal; without one it exits 64 and `--plain` prints once.
+ * terminal; Ctrl-Z restores it and stops the job until a shell continues it,
+ * or enters again at once where no shell has job control; without a terminal
+ * it exits 64 and `--plain` prints once.
  */
 
 // A hang guard, never the assertion: a test ends on output or exit.
@@ -22,6 +25,21 @@ const READY = "The Tree arrives in a later version.";
 const ENTERED = "\u001B[?1049h";
 const LEFT = "\u001B[?1049l";
 const OPTIONS = { timeout: HANG_GUARD_MS };
+const CTRL_Z = "\u001A";
+/** Where the shell echoes a job's status: a job SIGTSTP stopped is 128 plus the signal. */
+const STOP_MARK = "maia-stopped:";
+const STOPPED = `${STOP_MARK}${String(128 + constants.signals.SIGTSTP)}`;
+const END_MARK = "maia-ended:";
+const ENDED = `${END_MARK}0`;
+/**
+ * The CLI under a wrapper, as `pnpm` or `sh -c` would run it: the CLI is not
+ * the wrapper's last command, so the wrapper never becomes it.
+ */
+const WRAPPED = `"$0" "$1" dashboard; exit $?`;
+const LINUX_SCRIPT = {
+  ...OPTIONS,
+  skip: !isLinuxScript() && "BSD script reads /dev/null, so it cannot type",
+};
 
 afterEach(stopAll);
 
@@ -67,6 +85,82 @@ const runPiped = (arguments_: readonly string[]) => {
     },
   );
 });
+
+void test(
+  "under a job-control shell Ctrl-Z stops the job until fg enters again, and q ends 0",
+  LINUX_SCRIPT,
+  async () => {
+    const pty = startPty([
+      "sh",
+      "-m",
+      "-c",
+      `sh -c '${WRAPPED}' "$0" "$1"; echo ${STOP_MARK}$?; fg; echo ${END_MARK}$?`,
+      process.execPath,
+      MAIA,
+    ]);
+    await pty.until(READY);
+    const typed = pty.output().length;
+    pty.type(CTRL_Z);
+    await pty.until(STOPPED, typed);
+    const stopped = pty.output().indexOf(STOPPED, typed);
+    const suspended = pty.output().slice(typed, stopped);
+    assertReset(suspended);
+    assert.ok(!suspended.includes(ENTERED), "entered before the job stopped");
+    await pty.until(READY, stopped);
+    pty.type("q");
+    await pty.until(ENDED, stopped);
+    assert.equal(await pty.exited, 0);
+  },
+);
+
+void test(
+  "in a Maia terminal pane Ctrl-Z stops nothing, even under a job-control shell, and q ends 0",
+  LINUX_SCRIPT,
+  async () => {
+    const pty = startPty([
+      "sh",
+      "-m",
+      "-c",
+      `MAIA_TERMINAL_PANE=1 sh -c '${WRAPPED}' "$0" "$1"; echo ${END_MARK}$?`,
+      process.execPath,
+      MAIA,
+    ]);
+    await pty.until(READY);
+    const typed = pty.output().length;
+    pty.type(CTRL_Z);
+    pty.type("q");
+    await pty.until(ENDED, typed);
+    assert.equal(await pty.exited, 0);
+    assert.ok(
+      !pty.output().slice(typed).includes(STOP_MARK),
+      "the job stopped",
+    );
+  },
+);
+
+void test(
+  "without job control Ctrl-Z enters again at once, and q ends 0",
+  LINUX_SCRIPT,
+  async () => {
+    const pty = startPty([
+      "sh",
+      "-c",
+      `"$0" "$1" dashboard; echo ${END_MARK}$?`,
+      process.execPath,
+      MAIA,
+    ]);
+    await pty.until(READY);
+    const typed = pty.output().length;
+    pty.type(CTRL_Z);
+    await pty.until(LEFT, typed);
+    const left = pty.output().indexOf(LEFT, typed);
+    await pty.until(READY, left);
+    assertReset(pty.output().slice(typed, pty.output().indexOf(ENTERED, left)));
+    pty.type("q");
+    await pty.until(ENDED, left);
+    assert.equal(await pty.exited, 0);
+  },
+);
 
 void test(
   "ends 70 and restores the terminal when a pi-tui callback throws",

@@ -142,6 +142,7 @@ const interactiveTerminalEnvironmentKeys = new Set([
   "LC_NUMERIC",
   "LC_TIME",
   "LOGNAME",
+  "MAIA_TERMINAL_PANE",
   "PATH",
   "SHELL",
   "TERM",
@@ -215,6 +216,7 @@ const validInteractiveEnvironment = (
     environment.PATH === TERMINAL_PATH &&
     environment.TERM === "xterm-256color" &&
     environment.COLORTERM === "truecolor" &&
+    (environment.MAIA_TERMINAL_PANE ?? "1") === "1" &&
     keys
       .filter((key) => localeEnvironmentKeys.has(key))
       .every((key) => validLocaleValue(environment[key])) &&

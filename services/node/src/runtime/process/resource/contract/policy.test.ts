@@ -605,8 +605,30 @@ describe("interactive Terminal launch policy", () => {
     ).toBeUndefined();
   });
 
+  it("admits the pane flag with its one value", () => {
+    expect(
+      validateProcessLaunch(
+        terminalRequest({
+          environment: {
+            ...terminalRequest().environment,
+            ["MAIA_TERMINAL_PANE"]: "1",
+          },
+        }),
+      ),
+    ).toBeUndefined();
+  });
+
   it.each([
     ["an unlisted shell", { executable: "/bin/sh" }],
+    [
+      "a pane flag with another value",
+      {
+        environment: {
+          ...terminalRequest().environment,
+          ["MAIA_TERMINAL_PANE"]: "0",
+        },
+      },
+    ],
     [
       "SHELL naming another shell",
       {

@@ -1384,9 +1384,16 @@ the Tree it will show arrives in a later version.
 - Under `MAIA_SESSION_CREDENTIAL` it exits 77 before anything else, in every
   mode.
 - SIGINT, SIGTERM and SIGHUP end it with exit 130 after the terminal is
-  restored; SIGTSTP restores it and stops, and SIGCONT enters the screen again
-  and draws it whole. Raw mode turns the terminal's signal keys off, so Ctrl-Z
-  sends no SIGTSTP and no key suspends it yet; `kill -TSTP` does. The CLI records each terminal mode it enables (alternate
+  restored; SIGTSTP or Ctrl-Z restores it and sends SIGTSTP to its process
+  group, as the terminal's suspend key does. A shell with job control stops
+  the job, and once it continues the job the dashboard enters the screen again
+  and draws it whole. Where no shell has job control and the kernel drops the
+  stop, it enters again at once. A stop that nothing continues would strand
+  the dashboard, so in a Maia terminal pane, which sets `MAIA_TERMINAL_PANE=1`
+  (a flag only, never identity or authority), and on Windows Ctrl-Z and
+  SIGTSTP do nothing. Raw mode turns the terminal's signal keys off, so the
+  dashboard reads Ctrl-Z itself, in the legacy and Kitty keyboard encodings.
+  The CLI records each terminal mode it enables (alternate
   screen, cursor, bracketed paste, keyboard protocol) and resets exactly those
   on every exit. A failure inside the renderer exits 70 with the terminal
   restored. A missing `@earendil-works/pi-tui` exits 70 with

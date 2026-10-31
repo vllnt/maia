@@ -10,6 +10,23 @@ import { type ModeLedger, NO_MODES, observe, resetBytes } from "./modes.js";
 /** The exit code of a program that a signal ended, as a shell reports it. */
 const EXIT_SIGNALLED = 130;
 const SHUTDOWN_SIGNALS = ["SIGHUP", "SIGINT", "SIGTERM"] as const;
+/** Raw mode turns the terminal's suspend key off, so the dashboard reads it. */
+const SUSPEND_KEY: KeyId = "ctrl+z";
+/**
+ * `kill(0)` signals the whole process group, as the terminal's suspend key
+ * does: a wrapper between the shell and the CLI, such as `pnpm` or `sh -c`,
+ * stops too, or the shell, which waits on the wrapper, never sees the job stop.
+ */
+const PROCESS_GROUP = 0;
+/** Windows has no job control, and `kill(0)` throws there, so Ctrl-Z does nothing. */
+const WITHOUT_JOB_CONTROL: NodeJS.Platform = "win32";
+/**
+ * A Maia terminal pane sets this flag. Its host does not continue a stopped
+ * child, and after `exec maia dashboard` no job-control shell remains to, so a
+ * stop would strand the dashboard. The flag says where the dashboard runs,
+ * never identity or authority.
+ */
+const TERMINAL_PANE = "MAIA_TERMINAL_PANE";
 /** The error of a raw-mode change on a terminal that has gone: nothing remains to restore. */
 const TERMINAL_GONE = "EIO";
 
@@ -24,6 +41,11 @@ export type Screen = {
 /** The part of pi-tui the dashboard uses; a test stands in for it. */
 export type Surface = {
   readonly drain: () => Promise<void>;
+  /**
+   * Whether `input` presses `key`. The Kitty keyboard protocol also reports a
+   * key's repeats and its release, and neither counts: a Ctrl-Z released
+   * after SIGCONT would stop the dashboard again.
+   */
   readonly matches: (input: string, key: KeyId) => boolean;
   readonly show: (
     paint: () => string[],
@@ -38,10 +60,11 @@ type Write = (chunk: string, callback?: () => void) => unknown;
 
 /** The part of the process the adapter touches; `process` itself fits. */
 export type TerminalHost = {
-  readonly kill: (pid: number, signal: "SIGSTOP") => unknown;
+  readonly env: Readonly<NodeJS.ProcessEnv>;
+  readonly kill: (pid: number, signal: "SIGTSTP") => unknown;
   readonly off: (event: string, listener: () => void) => unknown;
   readonly on: (event: string, listener: () => void) => unknown;
-  readonly pid: number;
+  readonly platform: NodeJS.Platform;
   readonly stdin: {
     readonly isTTY?: boolean;
     readonly setRawMode?: (mode: boolean) => unknown;
@@ -79,11 +102,11 @@ type Session = {
   readonly host: TerminalHost;
   /** The modes seen on. */
   ledger: ModeLedger;
+  /** The SIGTSTP listener; a suspend takes it off while it stops the group. */
+  readonly onStop: () => void;
   readonly outcome: Deferred.Deferred<number, TerminalFailure>;
   readonly screen: Screen;
   readonly surface: Surface;
-  /** Whether job control has stopped the dashboard. */
-  suspended: boolean;
 };
 
 const ignoringGoneTerminal = (action: () => void): void => {
@@ -153,13 +176,38 @@ const attempt = <T>(session: Session, fallback: T, action: () => T): T => {
   }
 };
 
+/**
+ * SIGTSTP or Ctrl-Z leaves the terminal and takes its own SIGTSTP listener
+ * off, so the SIGTSTP it sends the process group takes its default action and
+ * stops the group as the suspend key does. It re-enters, drawing the whole
+ * screen again, once `kill` returns: the kernel acts on a signal a process
+ * sends itself before `kill` returns, so by then a shell has continued the
+ * stopped group, or the kernel dropped the stop, as it does for an orphaned
+ * group, which no shell could continue. A failure reaches the program instead
+ * of escaping the handler. Nothing suspends on Windows or in a Maia terminal
+ * pane, where no shell could continue the stop.
+ */
+const suspend = (session: Session): void => {
+  const { host, onStop, surface } = session;
+  if (host.platform === WITHOUT_JOB_CONTROL || host.env[TERMINAL_PANE] === "1")
+    return;
+  attempt(session, undefined, () => {
+    leave(session);
+    host.off("SIGTSTP", onStop);
+    host.kill(PROCESS_GROUP, "SIGTSTP");
+    host.on("SIGTSTP", onStop);
+    surface.start();
+  });
+};
+
 const present = (session: Session): void => {
   const { screen, surface } = session;
   surface.show(
     () => attempt(session, [], () => [...screen.render(surface.size())]),
     (input) => {
       attempt(session, undefined, () => {
-        if (screen.quitKeys.some((key) => surface.matches(input, key)))
+        if (surface.matches(input, SUSPEND_KEY)) suspend(session);
+        else if (screen.quitKeys.some((key) => surface.matches(input, key)))
           end(session, 0);
       });
     },
@@ -167,33 +215,12 @@ const present = (session: Session): void => {
   attempt(session, undefined, surface.start);
 };
 
-/**
- * SIGTSTP leaves the terminal and stops; SIGCONT re-enters it, which draws the
- * whole screen again. A failure of either reaches the program instead of
- * escaping the handler.
- */
-const suspend = (session: Session) => (): void => {
-  attempt(session, undefined, () => {
-    leave(session);
-    session.suspended = true;
-    session.host.kill(session.host.pid, "SIGSTOP");
-  });
-};
-
-const resume = (session: Session) => (): void => {
-  if (!session.suspended) return;
-  session.suspended = false;
-  attempt(session, undefined, () => {
-    session.surface.start();
-  });
-};
-
 const onExit = (session: Session) => (): void => {
   restore(session);
 };
 
 /**
- * Takes the terminal: the mode ledger, the shutdown and job-control signals and
+ * Takes the terminal: the mode ledger, the shutdown and suspend signals and
  * the last-resort exit hook. Returns how to give them back.
  */
 const take = (session: Session): (() => void) => {
@@ -203,8 +230,7 @@ const take = (session: Session): (() => void) => {
   };
   const handlers: (readonly [string, () => void])[] = [
     ...SHUTDOWN_SIGNALS.map((signal) => [signal, shutdown] as const),
-    ["SIGTSTP", suspend(session)],
-    ["SIGCONT", resume(session)],
+    ["SIGTSTP", session.onStop],
     ["exit", onExit(session)],
   ];
   handlers.forEach(([event, handler]) => session.host.on(event, handler));
@@ -270,10 +296,12 @@ const run = (
     const session: Session = {
       host,
       ledger: NO_MODES,
+      onStop: () => {
+        suspend(session);
+      },
       outcome: yield* Deferred.make<number, TerminalFailure>(),
       screen,
       surface: yield* load,
-      suspended: false,
     };
     const code = yield* hold(session);
     return session.failure === undefined
