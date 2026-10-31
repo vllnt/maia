@@ -292,7 +292,8 @@ const startNode = (binary, home, marker) => {
 /**
  * The built Node's PSS `nodeIdleSeconds` after its ready record, with no
  * Session or terminal, in a throwaway home: `node.idle.memory.bytes`, which
- * the terminal suite reports as its base line (D-177).
+ * the terminal suite reports as its base line (D-177). One uncounted start in
+ * the same home comes first and warms the compile cache.
  * @param {string} metric @param {Readonly<{ root: string; runId: string }>} run
  * @returns {Promise<Sample>}
  */
@@ -303,6 +304,45 @@ const idleNode = async (metric, { root, runId }) => {
   mkdirSync(stateRoot(), { mode: 0o700, recursive: true });
   const home = mkdtempSync(join(stateRoot(), `${runId}-`));
   const marker = `${runId}-${randomBytes(3).toString("hex")}`;
+  try {
+    await coldStart(binary, home, marker);
+    return await measureIdle(metric, binary, { home, marker });
+  } finally {
+    rmSync(home, { force: true, recursive: true });
+  }
+};
+
+/**
+ * The first start in a profile compiles the bundle and fills its compile
+ * cache (the launcher keeps it in the state folder), so it settles higher and
+ * starts later than every later start. The runner reports this start and
+ * never gates it; the measured start that follows runs on the warm cache.
+ * @param {string} binary @param {string} home @param {string} marker
+ */
+const coldStart = async (binary, home, marker) => {
+  const began = performance.now();
+  const { idle, node, ready } = startNode(binary, home, marker);
+  try {
+    const started = await ready;
+    const seconds = Math.round((performance.now() - began) / 100) / 10;
+    progress(
+      started
+        ? `node cold start: ready after ${String(seconds)} s (not gated)`
+        : "node cold start: not ready (not gated)",
+    );
+  } finally {
+    idle.abort();
+    node.kill("SIGTERM");
+    await reap(marker, performance.now() + 10_000);
+  }
+};
+
+/**
+ * @param {string} metric @param {string} binary
+ * @param {Readonly<{ home: string; marker: string }>} profile
+ * @returns {Promise<Sample>}
+ */
+const measureIdle = async (metric, binary, { home, marker }) => {
   const { ended, idle, node, ready } = startNode(binary, home, marker);
   try {
     if (!(await ready) && !idle.signal.aborted) {
@@ -319,7 +359,6 @@ const idleNode = async (metric, { root, runId }) => {
   } finally {
     node.kill("SIGTERM");
     await reap(marker, performance.now() + 10_000);
-    rmSync(home, { force: true, recursive: true });
   }
 };
 

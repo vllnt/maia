@@ -99,6 +99,7 @@ const startNode = async (existingRoot?: string): Promise<RunningNode> => {
     {
       env: {
         ...process.env,
+        ["MAIA_NODE_COMPILE_CACHE"]: "0",
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
         ["MAIA_NODE_TEST_MODE"]: "1",
         ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
@@ -151,6 +152,7 @@ const runCli = (node: RunningNode, arguments_: readonly string[]) => {
       ...process.env,
       ["MAIA_CLI_TEST_MODE"]: "1",
       ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
+      ["MAIA_NODE_COMPILE_CACHE"]: "0",
       ["MAIA_NODE_TEST_SECRET"]: SECRET,
     },
     maxBuffer: PROCESS_MAX_OUTPUT_BYTES,

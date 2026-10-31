@@ -708,6 +708,55 @@ void test("requires an exact manifest Node version when embedding its identity",
   }
 });
 
+/** @param {string} output */
+const assertLauncherManifest = (output) => {
+  const manifest =
+    /** @type {{ application: { path: string }, artifacts: Array<{ path: string; role: string }> }} */ (
+      JSON.parse(readFileSync(join(output, "tool-test.release.json"), "utf8"))
+    );
+  assert.equal(manifest.application.path, "dist/bin/tool-test.mjs");
+  assert.deepEqual(
+    manifest.artifacts.filter(({ role }) => role === "application-main"),
+    [
+      {
+        bytes: statSync(join(output, "tool-test-main.mjs")).size,
+        path: "dist/bin/tool-test-main.mjs",
+        role: "application-main",
+        sha256: sha256File(join(output, "tool-test-main.mjs")),
+      },
+    ],
+  );
+};
+
+void test("a launcher starts the bundle and the manifest binds both files", async () => {
+  const root = makeProject("1.0.0");
+  try {
+    mkdirSync(join(root, "scripts"), { recursive: true });
+    writeFileSync(
+      join(root, "scripts", "launcher.mjs"),
+      'await import("./tool-test-main.mjs");\n',
+    );
+    await buildProject(root, {
+      launcher: "scripts/launcher.mjs",
+      releaseManifestName: "tool-test.release.json",
+    });
+    const output = join(root, "dist", "bin");
+    const result = spawnSync(
+      process.execPath,
+      [join(output, "tool-test.mjs")],
+      {
+        cwd: tmpdir(),
+        encoding: "utf8",
+      },
+    );
+    assert.equal(result.stdout, "42");
+    assertLauncherManifest(output);
+    verifyReleaseManifest(join(output, "tool-test.release.json"), root);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 void test("binds one native helper into SBOM, notices, and the root release manifest", async () => {
   const root = makeProject("1.0.0");
   try {

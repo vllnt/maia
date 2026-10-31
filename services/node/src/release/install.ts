@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 
 import { Effect, FileSystem, Option, Schema } from "effect";
 
+import { NODE_BUNDLE_FILES } from "../bundle/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
 import {
@@ -207,6 +208,12 @@ const present = (path: string) =>
     Effect.orElseSucceed(() => false),
   );
 
+/** The files that start the Node: the launcher program and the bundle beside it. */
+const nodeFilesIn = (staging: string) => [
+  bundleIn(staging, "maia-node"),
+  join(dirname(bundleIn(staging, "maia-node")), NODE_BUNDLE_FILES.main),
+];
+
 const requireComplete = (
   staging: string,
   version: string,
@@ -217,8 +224,8 @@ const requireComplete = (
       packageAtVersion(staging, packageId, version),
     );
     const programs = yield* Effect.forEach(
-      ["maia", "maia-node"] as const,
-      (program) => present(bundleIn(staging, program)),
+      [bundleIn(staging, "maia"), ...nodeFilesIn(staging)],
+      present,
     );
     if (packages.includes(false) || programs.includes(false)) {
       return yield* Effect.fail(
@@ -257,16 +264,20 @@ const requireUnlinkedHelper = (staging: string) =>
 
 /**
  * The Node finds its home from the path of its own bundle (`guardManagedStart`),
- * so a bundle that resolves outside the tree would start with no guard.
+ * so a launcher or bundle that resolves outside the tree would start with no guard.
  */
 const requireSelfContained = (staging: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const [tree, bundle] = yield* Effect.all([
-      fileSystem.realPath(staging),
-      fileSystem.realPath(bundleIn(staging, "maia-node")),
-    ]).pipe(Effect.mapError(failedTo("resolve the installed Node")));
-    if (!bundle.startsWith(`${tree}/`)) {
+    const tree = yield* fileSystem
+      .realPath(staging)
+      .pipe(Effect.mapError(failedTo("resolve the installed Node")));
+    const files = yield* Effect.forEach(nodeFilesIn(staging), (file) =>
+      fileSystem
+        .realPath(file)
+        .pipe(Effect.mapError(failedTo("resolve the installed Node"))),
+    );
+    if (files.some((file) => !file.startsWith(`${tree}/`))) {
       return yield* Effect.fail(
         refuse(
           "The installed Node resolves outside its version directory, where its start guard cannot find the home; the install was discarded.",

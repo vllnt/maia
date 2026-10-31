@@ -39,11 +39,15 @@ const makeRelease = async (
     readonly cli?: boolean;
     readonly helper?: boolean;
     readonly helperDigest?: string;
+    readonly main?: boolean;
   } = {},
 ) => {
   const root = await mkdtemp(join(tmpdir(), "maia-release-"));
   roots.push(root);
   await writeFile(join(root, "maia-node.mjs"), "bundle");
+  if (options.main ?? true) {
+    await writeFile(join(root, "maia-node-main.mjs"), "main");
+  }
   if (options.cli ?? true) await writeFile(join(root, "maia.mjs"), "cli");
   await writeFile(join(root, "maia-process-host-linux-x64"), "helper");
   await writeFile(join(root, "node"), "runtime");
@@ -61,8 +65,14 @@ const makeRelease = async (
       sha256: sha256("bundle"),
       version: "0.1.0-canary.2",
     },
-    artifacts:
-      options.helper === false
+    artifacts: [
+      {
+        bytes: 4,
+        path: "services/node/dist/bin/maia-node-main.mjs",
+        role: "application-main",
+        sha256: sha256("main"),
+      },
+      ...(options.helper === false
         ? []
         : [
             {
@@ -71,7 +81,10 @@ const makeRelease = async (
               role: "native-helper",
               sha256: options.helperDigest ?? sha256("helper"),
             },
-          ],
+          ]),
+    ].filter(
+      ({ role }) => role !== "application-main" || options.main !== false,
+    ),
     schemaVersion: "maia.release-manifest/v1",
   };
   await writeFile(
@@ -161,6 +174,11 @@ describe("release artifacts", () => {
       path: join(root, "maia-node.mjs"),
       sha256: sha256("bundle"),
     });
+    expect(artifacts.main).toEqual({
+      bytes: 4,
+      path: join(root, "maia-node-main.mjs"),
+      sha256: sha256("main"),
+    });
     expect(artifacts.runtime.sha256).toBe(sha256("runtime"));
     expect(artifacts.cli).toEqual({
       bytes: 3,
@@ -184,6 +202,29 @@ describe("release artifacts", () => {
       message: expect.stringContaining(
         "maia-process-host-linux-x64 does not match",
       ),
+    });
+  });
+
+  it("refuses a release whose manifest lists no bundle for the launcher", async () => {
+    const root = await makeRelease({ main: false });
+    expect(await readError(root)).toMatchObject({
+      code: "artifacts_invalid",
+      message: "The release has no maia-node-main.mjs; rebuild the Node.",
+    });
+  });
+
+  it("refuses a stage that lacks the bundle file the manifest lists", async () => {
+    const root = await makeRelease();
+    await rm(join(root, "maia-node-main.mjs"));
+    expect(await readError(root)).toMatchObject({ code: "artifacts_invalid" });
+  });
+
+  it("refuses a bundle that does not match the manifest", async () => {
+    const root = await makeRelease();
+    await writeFile(join(root, "maia-node-main.mjs"), "other");
+    expect(await readError(root)).toMatchObject({
+      code: "artifacts_invalid",
+      message: expect.stringContaining("maia-node-main.mjs does not match"),
     });
   });
 

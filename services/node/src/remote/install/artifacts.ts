@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 
 import { Effect, FileSystem, Schema, Stream } from "effect";
 
+import { NODE_BUNDLE_FILES } from "../../bundle/index.js";
 import {
   type AgentPackage,
   type ArtifactFile,
@@ -16,7 +17,8 @@ import {
 
 import { RemoteInstallError } from "./error.js";
 
-const BUNDLE_BASENAME = "maia-node.mjs";
+const BUNDLE_BASENAME = NODE_BUNDLE_FILES.launcher;
+const MAIN_BASENAME = NODE_BUNDLE_FILES.main;
 const RELEASE_MANIFEST_SCHEMA = "maia.release-manifest/v1";
 const MAX_RELEASE_MANIFEST_BYTES = 1024 * 1024;
 const MAX_ARTIFACT_BYTES = 512 * 1024 * 1024;
@@ -99,7 +101,7 @@ const readManifest = (path: string) =>
     );
   });
 
-const helperDigest = (manifest: ReleaseManifest) =>
+const releaseDigests = (manifest: ReleaseManifest) =>
   Effect.gen(function* () {
     const helper = manifest.artifacts.find(
       (artifact) =>
@@ -111,11 +113,21 @@ const helperDigest = (manifest: ReleaseManifest) =>
         invalid("The release has no maia-node bundle."),
       );
     }
+    const main = manifest.artifacts.find(
+      (artifact) =>
+        artifact.role === "application-main" &&
+        basename(artifact.path) === MAIN_BASENAME,
+    );
+    if (main === undefined) {
+      return yield* Effect.fail(
+        invalid(`The release has no ${MAIN_BASENAME}; rebuild the Node.`),
+      );
+    }
     return helper === undefined
       ? yield* Effect.fail(
           invalid(`The release has no ${HELPER_FILE}; build it on linux-x64.`),
         )
-      : helper.sha256;
+      : { helper: helper.sha256, main: main.sha256 };
   });
 
 const MANAGED_WORKER_ENTRY = "dist/managed-worker/main.js";
@@ -272,8 +284,9 @@ const requireCliVersion = (cliPackage: string, releaseVersion: string) =>
   );
 
 /**
- * Reads a Linux build's `maia-node.release.json` and the bundle and native
- * helper beside it, and checks both digests against the manifest, then the
+ * Reads a Linux build's `maia-node.release.json` and the launcher, its
+ * bundle and the native helper beside it, and checks their digests against
+ * the manifest, then the
  * CLI staged beside them. The host later checks that the given Node.js
  * runtime runs the bundle and the CLI.
  */
@@ -287,18 +300,19 @@ export const readReleaseArtifacts = (input: {
 > =>
   Effect.gen(function* () {
     const manifest = yield* readManifest(input.releaseManifest);
-    const helperSha256 = yield* helperDigest(manifest);
+    const digests = yield* releaseDigests(manifest);
     const directory = dirname(input.releaseManifest);
     const bundlePath = join(directory, BUNDLE_BASENAME);
-    const [bundle, helper, runtime, agent, cli] = yield* Effect.all([
+    const [bundle, main, helper, runtime, agent, cli] = yield* Effect.all([
       hashExpected(bundlePath, manifest.application.sha256),
-      hashExpected(join(directory, HELPER_FILE), helperSha256),
+      hashExpected(join(directory, MAIN_BASENAME), digests.main),
+      hashExpected(join(directory, HELPER_FILE), digests.helper),
       hashFile(input.runtime),
       readAgentPackage(bundlePath),
       readCli(directory, manifest.application.version),
     ]);
     const maiaVersion = manifest.application.version;
-    return { agent, bundle, cli, helper, maiaVersion, runtime };
+    return { agent, bundle, cli, helper, maiaVersion, main, runtime };
   }).pipe(
     Effect.catchTag("PlatformError", (error) =>
       Effect.fail(invalid(`Could not read the release: ${error.message}`)),

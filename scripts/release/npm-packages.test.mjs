@@ -18,6 +18,7 @@ import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 
+import { nodeBundleFiles } from "../lib/node-bundle-files.mjs";
 import { NODE_PACKAGE_EXECUTABLE_FILES } from "../t0/schema.mjs";
 
 import {
@@ -245,6 +246,7 @@ const writeNodeFixtureFiles = (distributionDirectory) => {
   const nodeBinary = join(binaryDirectory, "maia-node.mjs");
   writeFileSync(nodeBinary, "#!/usr/bin/env node\n", "utf8");
   chmodSync(nodeBinary, 0o755);
+  writeFileSync(join(binaryDirectory, nodeBundleFiles.main), "export {};\n");
   processHostTargets.forEach((target) => {
     const helper = join(binaryDirectory, `maia-process-host-${target}`);
     writeFileSync(helper, "helper\n", "utf8");
@@ -808,6 +810,22 @@ processHostTargets.forEach((target) => {
         `missing required file package/dist/bin/maia-process-host-${target}`,
         "u",
       ),
+    );
+  });
+});
+
+void test("rejects a Node archive without the bundle the launcher loads", () => {
+  withTemporary((directory) => {
+    makeCanaryTarballs(directory, (id) =>
+      id === nodePackage
+        ? (packageDirectory) => {
+            rmSync(join(packageDirectory, "dist/bin", nodeBundleFiles.main));
+          }
+        : undefined,
+    );
+    assert.throws(
+      () => verifyNpmTarballs({ directory, version: canaryVersion }),
+      /missing required file package\/dist\/bin\/maia-node-main\.mjs/u,
     );
   });
 });

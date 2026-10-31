@@ -22,33 +22,42 @@ const writeAgentPackage = async (directory: string): Promise<void> => {
   await writeFile(join(agent, "dist/managed-worker/main.js"), "export {};\n");
 };
 
-/** A minimal linux-x64 stage: bundle, CLI, helper, manifest and the agent package. */
+const manifestFor = (files: { bundle: string; helper: string; main: string }) =>
+  JSON.stringify({
+    application: {
+      name: "@maiaos/node",
+      path: "maia-node.mjs",
+      sha256: sha256(files.bundle),
+      version: "0.0.0",
+    },
+    artifacts: [
+      {
+        path: "maia-node-main.mjs",
+        role: "application-main",
+        sha256: sha256(files.main),
+      },
+      {
+        path: "maia-process-host-linux-x64",
+        role: "native-helper",
+        sha256: sha256(files.helper),
+      },
+    ],
+    schemaVersion: "maia.release-manifest/v1",
+  });
+
+/** A minimal linux-x64 stage: launcher, bundle, CLI, helper, manifest and the agent package. */
 export const writeReleaseStage = async (directory: string): Promise<string> => {
   await writeAgentPackage(directory);
-  const bundle = "console.log('bundle');\n";
-  const helper = "helper\n";
-  await writeFile(join(directory, "maia-node.mjs"), bundle);
+  const files = {
+    bundle: "console.log('bundle');\n",
+    helper: "helper\n",
+    main: "console.log('main');\n",
+  };
+  await writeFile(join(directory, "maia-node.mjs"), files.bundle);
+  await writeFile(join(directory, "maia-node-main.mjs"), files.main);
   await writeFile(join(directory, "maia.mjs"), "console.log('cli');\n");
-  await writeFile(join(directory, "maia-process-host-linux-x64"), helper);
+  await writeFile(join(directory, "maia-process-host-linux-x64"), files.helper);
   const manifest = join(directory, "maia-node.release.json");
-  await writeFile(
-    manifest,
-    JSON.stringify({
-      application: {
-        name: "@maiaos/node",
-        path: "maia-node.mjs",
-        sha256: sha256(bundle),
-        version: "0.0.0",
-      },
-      artifacts: [
-        {
-          path: "maia-process-host-linux-x64",
-          role: "native-helper",
-          sha256: sha256(helper),
-        },
-      ],
-      schemaVersion: "maia.release-manifest/v1",
-    }),
-  );
+  await writeFile(manifest, manifestFor(files));
   return manifest;
 };

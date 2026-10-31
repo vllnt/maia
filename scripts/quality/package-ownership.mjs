@@ -34,7 +34,7 @@ export const bundledDevelopmentDependencies = [
   [
     "services/node",
     "@maiaos/sdk",
-    "esbuild bundles it into dist/bin/maia-node.mjs",
+    "esbuild bundles it into dist/bin/maia-node-main.mjs",
   ],
 ];
 

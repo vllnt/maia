@@ -42,6 +42,8 @@ const singletonArtifactRoles = [
   "source-map",
 ];
 const nativeArtifactRoles = ["native-build-metadata", "native-helper"];
+/** The bundle a launcher imports; a build without a launcher has none. */
+const optionalArtifactRoles = ["application-main"];
 const requiredUnmeasuredFootprint = [
   "archive-bytes",
   "helper-cold-start-latency",
@@ -357,7 +359,11 @@ const parseBoundArtifacts = (value) => {
 /** @param {ReadonlyArray<BoundArtifact>} artifacts @param {number} nativeCount */
 const verifyArtifactRoles = (artifacts, nativeCount) => {
   const counts = new Map(
-    [...singletonArtifactRoles, ...nativeArtifactRoles].map((role) => [
+    [
+      ...singletonArtifactRoles,
+      ...optionalArtifactRoles,
+      ...nativeArtifactRoles,
+    ].map((role) => [
       role,
       artifacts.filter((artifact) => artifact.role === role).length,
     ]),
@@ -366,10 +372,13 @@ const verifyArtifactRoles = (artifacts, nativeCount) => {
   const invalidSingleton = singletonArtifactRoles.some(
     (role) => counts.get(role) !== 1,
   );
+  const invalidOptional = optionalArtifactRoles.some(
+    (role) => (counts.get(role) ?? 0) > 1,
+  );
   const invalidNative = nativeArtifactRoles.some(
     (role) => counts.get(role) !== nativeCount,
   );
-  if (unexpected || invalidSingleton || invalidNative) {
+  if (unexpected || invalidSingleton || invalidOptional || invalidNative) {
     throw new Error("The release manifest artifact roles are invalid.");
   }
 };
@@ -739,7 +748,10 @@ const readSbom = (path) => {
 
 /** @param {SbomContents} sbom @param {ReadonlyArray<BoundArtifact>} artifacts */
 const verifySbomRootIdentity = (sbom, artifacts) => {
-  const application = artifacts.find(({ role }) => role === "application");
+  // The SBOM lists what the bundle holds, so it hashes the bundle.
+  const application = ["application-main", "application"]
+    .map((role) => artifacts.find((artifact) => artifact.role === role))
+    .find((artifact) => artifact !== undefined);
   if (
     application === undefined ||
     sbom.rootComponent.type !== "application" ||

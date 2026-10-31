@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib";
 
 import { parse } from "yaml";
 
+import { nodeBundleFiles } from "../../lib/node-bundle-files.mjs";
 import { runCommand } from "../../lib/process.mjs";
 import { measureProtocolDeclarationGraph } from "../../quality/verify-protocol-public-declarations.mjs";
 
@@ -27,14 +28,28 @@ const fileSize = (root, path, metric) =>
     ? measured(metric, lstatSync(join(root, path)).size)
     : unavailable(metric, `${path} is missing; ${buildHint}`);
 
+/**
+ * The Node's code is two files, the launcher and the bundle; the metric sums them.
+ * @param {string} root @returns {Measurement}
+ */
+const nodeSize = (root) => {
+  const metric = "node.standalone.bytes";
+  const paths = Object.values(nodeBundleFiles).map(
+    (name) => `services/node/dist/bin/${name}`,
+  );
+  const missing = paths.find((path) => !existsSync(join(root, path)));
+  return missing === undefined
+    ? measured(
+        metric,
+        paths.reduce((sum, path) => sum + lstatSync(join(root, path)).size, 0),
+      )
+    : unavailable(metric, `${missing} is missing; ${buildHint}`);
+};
+
 /** @param {string} root @returns {ReadonlyArray<Measurement>} */
 export const standaloneSizes = (root) => [
   fileSize(root, "apps/cli/dist/bin/maia.mjs", "cli.standalone.bytes"),
-  fileSize(
-    root,
-    "services/node/dist/bin/maia-node.mjs",
-    "node.standalone.bytes",
-  ),
+  nodeSize(root),
 ];
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */

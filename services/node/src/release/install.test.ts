@@ -542,6 +542,12 @@ layer(platformLayer)("maia-node release install", (it) => {
       "hard-linked",
     ],
     ["a Node that resolves outside its tree", "link-outside", "outside"],
+    [
+      "a Node bundle that resolves outside its tree",
+      "link-main-outside",
+      "outside",
+    ],
+    ["a Node package without its main bundle", "no-main-bundle", "missing"],
   ];
   failures.forEach(([name, behavior, message]) => {
     it.effect(`discards the staging directory after ${name}`, () =>

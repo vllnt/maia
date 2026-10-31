@@ -120,6 +120,7 @@ const artifactsWith = (helper: string, cli = CLI) =>
     bundle: hashFile(BUNDLE),
     cli: hashFile(cli),
     helper: hashFile(helper),
+    main: hashFile(join(BIN, "maia-node-main.mjs")),
     runtime: hashFile(process.execPath),
   }).pipe(Effect.map((files) => ({ ...files, maiaVersion })));
 
@@ -181,7 +182,7 @@ const readManifest = async (): Promise<unknown> =>
 
 /** A tampered upload of `plan`'s helper, under the plan's own lock. */
 const uploadTampered = (plan: InstallPlan, source: string) => {
-  const file = plan.release.files[1];
+  const file = plan.release.files[2];
   if (file === undefined) throw new TypeError("missing helper");
   return withInstallLock(lockOf(plan), (nonce) =>
     uploadFile(
@@ -275,7 +276,7 @@ describe("remote install steps on a local host", () => {
     const helper = await readFile(
       join(first.release.directory, "maia-process-host-linux-x64"),
     );
-    expect(sha256(helper)).toBe(first.release.files[1]?.sha256);
+    expect(sha256(helper)).toBe(first.release.files[2]?.sha256);
     const runtime = await lstat(join(first.runtime.directory, "bin", "node"));
     expect(runtime.mode & 0o777).toBe(0o700);
     expect(
@@ -371,7 +372,7 @@ describe("remote install steps on a local host", () => {
 
   it("never writes through a link planted where staging belongs", async () => {
     const plan = await run(planFor(helperB));
-    const file = plan.release.files[1];
+    const file = plan.release.files[2];
     if (file === undefined) throw new TypeError("missing helper");
     const staging = join(rootPath(), "versions", `.staging-${plan.release.id}`);
     const elsewhere = join(home.home, "elsewhere");

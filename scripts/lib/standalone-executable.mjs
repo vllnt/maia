@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
+  copyFileSync,
   existsSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, parse, relative, resolve, sep } from "node:path";
+import { basename, dirname, parse, relative, resolve, sep } from "node:path";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 
 import * as Predicate from "effect/Predicate";
@@ -38,6 +40,7 @@ const exactNodeVersionPattern = /^\d+\.\d+\.\d+$/u;
  *   readonly compressPayload?: boolean,
  *   readonly commonJsRequireCompatibility?: boolean,
  *   readonly entryPoint: string,
+ *   readonly launcher?: string,
  *   readonly external?: ReadonlyArray<string>,
  *   readonly generatorPath: string,
  *   readonly embeddedDefineValues?: Readonly<Record<string, string | number | undefined>>,
@@ -52,6 +55,7 @@ const exactNodeVersionPattern = /^\d+\.\d+\.\d+$/u;
  * @typedef {Readonly<{ enginesNode?: string; license?: string; name: string; version: string }>} PackageManifest
  * @typedef {Readonly<{
  *   executable: string,
+ *   launcher?: string,
  *   metafile: string,
  *   notices: string,
  *   outputDirectory: string,
@@ -149,17 +153,35 @@ const npmPackageUrl = (name, version) => {
 const workspacePath = (repositoryRoot, path) =>
   relative(repositoryRoot, path).split(sep).join("/");
 
-/** @param {StandaloneExecutableInput} input @returns {ArtifactPaths} */
+/**
+ * With a launcher, the bundle is `<name>-main.mjs` and the launcher, a plain
+ * file the build copies, takes the name `<name>.mjs`.
+ * @param {StandaloneExecutableInput} input @returns {ArtifactPaths}
+ */
 const resolveArtifactPaths = (input) => {
   const outputDirectory = resolve(input.packageDirectory, "dist/bin");
+  const bundleName =
+    input.launcher === undefined
+      ? input.artifactName
+      : `${input.artifactName}-main`;
   return {
-    executable: resolve(outputDirectory, `${input.artifactName}.mjs`),
+    executable: resolve(outputDirectory, `${bundleName}.mjs`),
+    ...(input.launcher === undefined
+      ? {}
+      : { launcher: resolve(outputDirectory, `${input.artifactName}.mjs`) }),
     metafile: resolve(outputDirectory, `${input.artifactName}.meta.json`),
     notices: resolve(outputDirectory, `${input.artifactName}.NOTICES.txt`),
     outputDirectory,
     sbom: resolve(outputDirectory, `${input.artifactName}.cdx.json`),
-    sourceMap: resolve(outputDirectory, `${input.artifactName}.mjs.map`),
+    sourceMap: resolve(outputDirectory, `${bundleName}.mjs.map`),
   };
+};
+
+/** @param {StandaloneExecutableInput} input @param {ArtifactPaths} paths */
+const placeLauncher = (input, paths) => {
+  if (input.launcher === undefined || paths.launcher === undefined) return;
+  copyFileSync(resolve(input.packageDirectory, input.launcher), paths.launcher);
+  chmodSync(paths.launcher, 0o755);
 };
 
 /** @param {StandaloneExecutableInput} input */
@@ -447,7 +469,11 @@ const makeSbomDependencies = (components, rootReference) => [
 ];
 
 /** @param {SbomWriteInput} options @param {string} digest @param {string} rootReference */
-const makeSbomMetadata = ({ input, manifest }, digest, rootReference) => ({
+const makeSbomMetadata = (
+  { input, manifest, paths },
+  digest,
+  rootReference,
+) => ({
   component: {
     [bomReferenceField]: rootReference,
     hashes: [{ alg: "SHA-256", content: digest }],
@@ -458,7 +484,7 @@ const makeSbomMetadata = ({ input, manifest }, digest, rootReference) => ({
   properties: [
     {
       name: "maia:artifact",
-      value: `dist/bin/${input.artifactName}.mjs`,
+      value: `dist/bin/${basename(paths.executable)}`,
     },
     { name: "maia:generator", value: input.generatorPath },
   ],
@@ -535,6 +561,7 @@ export const buildStandaloneExecutable = async (input) => {
     repositoryRoot: input.repositoryRoot,
   });
   const metafile = await buildBundle(input, manifest, paths);
+  placeLauncher(input, paths);
   const components = collectComponents(input, manifest, metafile);
   verifyComponentSet(input, manifest, components);
   const evidence = { components, input, manifest, nativeArtifacts, paths };

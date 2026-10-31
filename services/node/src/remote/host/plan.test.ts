@@ -43,6 +43,11 @@ const artifacts = (
       sha256: digest("b"),
     },
     maiaVersion: version,
+    main: {
+      bytes: 4_000_000,
+      path: "/build/maia-node-main.mjs",
+      sha256: digest("main"),
+    },
     runtime: { bytes: 126_000_000, path: "/build/node", sha256: digest("c") },
   };
 };
@@ -124,6 +129,7 @@ describe("install plan", () => {
     const id = releaseIdFor(artifacts());
     expect(plan.release.files.map(({ mode, name }) => [name, mode])).toEqual([
       ["maia-node.mjs", "0600"],
+      ["maia-node-main.mjs", "0600"],
       ["maia-process-host-linux-x64", "0700"],
       ["maia.mjs", "0600"],
     ]);
@@ -168,7 +174,7 @@ describe("install plan", () => {
       unit: "maia-node-dev-s10.service",
     });
     expect(plan.uploadBytes).toBe(
-      3_000_000 + 60_000 + 350_000 + 10 + 126_000_000,
+      3_000_000 + 4_000_000 + 60_000 + 350_000 + 10 + 126_000_000,
     );
   });
 

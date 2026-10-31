@@ -1030,7 +1030,7 @@ const collectMaiaIdentity = (input) => {
     "node",
     "dist",
     "bin",
-    "maia-node.mjs",
+    "maia-node-main.mjs",
   );
   const cli = observeFileIdentity(cliPath);
   const available = cli.status === "observed";

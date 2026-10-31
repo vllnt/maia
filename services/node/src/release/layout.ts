@@ -8,6 +8,7 @@ import {
 import { shellQuote } from "@maiaos/sdk/node/effect";
 import { Effect } from "effect";
 
+import { NODE_BUNDLE_FILES } from "../bundle/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -28,7 +29,7 @@ export const CHECKSUMS_ASSET = "SHA256SUMS";
 /** The programs a launcher starts, each one bundle of the installed version. */
 export const PROGRAMS = {
   maia: "node_modules/@maiaos/cli/dist/bin/maia.mjs",
-  ["maia-node"]: "node_modules/@maiaos/node/dist/bin/maia-node.mjs",
+  ["maia-node"]: `node_modules/@maiaos/node/dist/bin/${NODE_BUNDLE_FILES.launcher}`,
 } as const;
 
 export type ReleaseProgram = keyof typeof PROGRAMS;

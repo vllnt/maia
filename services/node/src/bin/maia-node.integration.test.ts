@@ -56,6 +56,14 @@ const NODE_BIN_PATH = fileURLToPath(
 const CLI_BIN_PATH = fileURLToPath(
   new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
+/**
+ * Every sample and spawn here runs with the compile cache off, so startup
+ * history stays comparable and nothing writes to the real state folder.
+ */
+const UNCACHED_ENVIRONMENT = {
+  ...process.env,
+  ["MAIA_NODE_COMPILE_CACHE"]: "0",
+};
 /** A hang guard for every wait on a child process: a boot takes 0.2 s idle, and a starved one has passed 2 s. */
 const PROCESS_DEADLINE_MS = 8000;
 const PROCESS_MAX_OUTPUT_BYTES = 64 * 1024;
@@ -148,6 +156,7 @@ const spawnNode = (
     ...process.env,
     ["MAIA_DESKTOP_PARENT_PIPE"]: options.parentPipe === true ? "1" : "0",
     ["MAIA_HOME"]: root,
+    ["MAIA_NODE_COMPILE_CACHE"]: "0",
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
     ["MAIA_NODE_TEST_MODE"]: "1",
     ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
@@ -1608,6 +1617,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
           [NODE_BIN_PATH, "--json", "--version"],
           {
             encoding: "utf8",
+            env: UNCACHED_ENVIRONMENT,
             maxBuffer: PROCESS_MAX_OUTPUT_BYTES,
             timeout: PROCESS_DEADLINE_MS,
           },
@@ -1726,7 +1736,7 @@ describe("maia-node process exit", () => {
         "--json",
         "--no-such-option",
       ],
-      { stdio: ["ignore", "pipe", "pipe"] },
+      { env: UNCACHED_ENVIRONMENT, stdio: ["ignore", "pipe", "pipe"] },
     );
     children.add(child);
     const stderr = collectStream(child, "stderr");

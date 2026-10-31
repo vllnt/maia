@@ -73,7 +73,7 @@ export const STANDALONE_ARTIFACTS = /** @type {const} */ ([
   },
   {
     id: "maia-node-standalone",
-    relativePath: "services/node/dist/bin/maia-node.mjs",
+    relativePath: "services/node/dist/bin/maia-node-main.mjs",
   },
 ]);
 

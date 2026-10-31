@@ -625,6 +625,7 @@ const unboundOnPurpose = new Set([
   "MAIA_HOME", // the gate gives each test run a throwaway one
   "MAIA_LIVE_NATIVE_TEST_BINARY", // live checks run outside the test task
   "MAIA_LIVE_VOICE",
+  "MAIA_NODE_COMPILE_CACHE", // the launcher's cache switch, no test result depends on it
   "MAIA_PORT_RANGE", // picks where tests listen, and a dev worktree overrides it
 ]);
 

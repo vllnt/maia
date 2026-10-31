@@ -52,6 +52,16 @@ void test("measures built standalone bundles, or says how to build them", (conte
   ]);
 });
 
+void test("sums the Node's launcher and bundle", (context) => {
+  const root = createRoot(context);
+  put(root, "services/node/dist/bin/maia-node.mjs", "x".repeat(10));
+  put(root, "services/node/dist/bin/maia-node-main.mjs", "y".repeat(500));
+  assert.deepEqual(standaloneSizes(root)[1], {
+    metric: "node.standalone.bytes",
+    value: 510,
+  });
+});
+
 void test("reads npm pack's size inventory", () => {
   assert.deepEqual(
     parsePackOutput(

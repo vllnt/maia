@@ -71,21 +71,21 @@ a run measures more than 10% above the accepted value of
 
 ### Suite `size`
 
-| Metric                                    | Measures                                                                  | Owner             | Unit  | Better | Noise               | Warn             | Fail            |
-| ----------------------------------------- | ------------------------------------------------------------------------- | ----------------- | ----- | ------ | ------------------- | ---------------- | --------------- |
-| `cli.standalone.bytes`                    | Standalone CLI bundle, apps/cli/dist/bin/maia.mjs                         | apps/cli          | bytes | lower  | exact               | +1 KiB and +0.5% | +16 KiB and +5% |
-| `node.standalone.bytes`                   | Standalone Node bundle, services/node/dist/bin/maia-node.mjs              | services/node     | bytes | lower  | exact               | +1 KiB and +0.5% | +16 KiB and +5% |
-| `package.pack.bytes` per package          | npm pack tarball of a public package                                      | release           | bytes | lower  | exact, per platform | +1 KiB and +0.5% | +16 KiB and +5% |
-| `package.pack.unpacked_bytes` per package | Unpacked npm pack contents of a public package                            | release           | bytes | lower  | exact, per platform | +1 KiB and +0.5% | +16 KiB and +5% |
-| `package.pack.files` per package          | Files in the npm pack of a public package                                 | release           | count | lower  | exact, per platform | +1               |                 |
-| `client.web.js.bytes`                     | Every web JavaScript bundle of the client export                          | apps/client       | bytes | lower  | exact               | +4 KiB and +1%   | +64 KiB and +5% |
-| `client.web.js.gzip_bytes`                | The same bundles after gzip level 9                                       | apps/client       | bytes | lower  | exact               | +2 KiB and +1%   | +32 KiB and +5% |
-| `client.web.entry.bytes`                  | The web entry bundle the browser loads first                              | apps/client       | bytes | lower  | exact               | +4 KiB and +1%   | +64 KiB and +5% |
-| `client.web.js.files`                     | Web JavaScript bundles (chunks) of the client export                      | apps/client       | count | lower  | exact               | +1               |                 |
-| `protocol.declarations.files` per export  | Declaration files a protocol export reaches; its build enforces a ceiling | packages/protocol | count | lower  | exact               | +1               |                 |
-| `protocol.declarations.bytes` per export  | Bytes of the declaration graph a protocol export reaches                  | packages/protocol | bytes | lower  | exact               | +1 KiB and +1%   | +16 KiB and +5% |
-| `repository.install.bytes`                | Installed package files under node_modules/.pnpm                          | repository        | bytes | lower  | exact, per platform | +1 MiB and +1%   | +32 MiB and +5% |
-| `repository.lockfile.packages`            | Package versions in pnpm-lock.yaml                                        | repository        | count | lower  | exact               | +1               | +20             |
+| Metric                                    | Measures                                                                                           | Owner             | Unit  | Better | Noise               | Warn             | Fail            |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------- | ----- | ------ | ------------------- | ---------------- | --------------- |
+| `cli.standalone.bytes`                    | Standalone CLI bundle, apps/cli/dist/bin/maia.mjs                                                  | apps/cli          | bytes | lower  | exact               | +1 KiB and +0.5% | +16 KiB and +5% |
+| `node.standalone.bytes`                   | Standalone Node, launcher plus bundle, services/node/dist/bin/maia-node.mjs and maia-node-main.mjs | services/node     | bytes | lower  | exact               | +1 KiB and +0.5% | +16 KiB and +5% |
+| `package.pack.bytes` per package          | npm pack tarball of a public package                                                               | release           | bytes | lower  | exact, per platform | +1 KiB and +0.5% | +16 KiB and +5% |
+| `package.pack.unpacked_bytes` per package | Unpacked npm pack contents of a public package                                                     | release           | bytes | lower  | exact, per platform | +1 KiB and +0.5% | +16 KiB and +5% |
+| `package.pack.files` per package          | Files in the npm pack of a public package                                                          | release           | count | lower  | exact, per platform | +1               |                 |
+| `client.web.js.bytes`                     | Every web JavaScript bundle of the client export                                                   | apps/client       | bytes | lower  | exact               | +4 KiB and +1%   | +64 KiB and +5% |
+| `client.web.js.gzip_bytes`                | The same bundles after gzip level 9                                                                | apps/client       | bytes | lower  | exact               | +2 KiB and +1%   | +32 KiB and +5% |
+| `client.web.entry.bytes`                  | The web entry bundle the browser loads first                                                       | apps/client       | bytes | lower  | exact               | +4 KiB and +1%   | +64 KiB and +5% |
+| `client.web.js.files`                     | Web JavaScript bundles (chunks) of the client export                                               | apps/client       | count | lower  | exact               | +1               |                 |
+| `protocol.declarations.files` per export  | Declaration files a protocol export reaches; its build enforces a ceiling                          | packages/protocol | count | lower  | exact               | +1               |                 |
+| `protocol.declarations.bytes` per export  | Bytes of the declaration graph a protocol export reaches                                           | packages/protocol | bytes | lower  | exact               | +1 KiB and +1%   | +16 KiB and +5% |
+| `repository.install.bytes`                | Installed package files under node_modules/.pnpm                                                   | repository        | bytes | lower  | exact, per platform | +1 MiB and +1%   | +32 MiB and +5% |
+| `repository.lockfile.packages`            | Package versions in pnpm-lock.yaml                                                                 | repository        | count | lower  | exact               | +1               | +20             |
 
 ### Suite `health`
 
@@ -153,8 +153,10 @@ this suite:
 - **Baseline and comparison:**
   - TM0 adds `node.idle.memory.bytes`. The catalog
     (`scripts/metrics/catalog/catalog.mjs`) holds its accepted value, from
-    the development host (Linux x64, 28 October 2026). Its warning needs
-    `--runs 3`: with each side spread over the whole 99–102 MiB band, a 10%
+    the development host (Linux x64, 31 October 2026: three runs of
+    76.2–76.4 MiB on a warm compile cache; 99–102 MiB on 28 October, before
+    the cache). Its warning needs `--runs 3`: with each side spread over a
+    band about 1 MiB wide, a 10%
     growth reaches p ≈ 0.04 with two samples a side and p ≈ 0.002 with
     three.
   - RN0 adds the remaining planned metrics and records the TypeScript
@@ -395,7 +397,10 @@ How it runs:
   the snapshot.
 - **Node base:** a started Node holds startup garbage, more than twice its
   settled size, until a collection about 100 s in: 245 MiB of PSS, then
-  99–102 MiB, on the development host (28 October 2026). Hence the 3 idle
+  99–102 MiB, or 76 MiB once the compile cache is warm, on the development
+  host (28 and 31 October 2026). The runner starts the Node once in the same
+  profile first, uncounted, to fill the cache, and prints that cold start
+  (time to ready) on stderr without gating it. Hence the 3 idle
   minutes, counted from the ready record the Node prints, which each
   measurement and each round of a comparison adds. The Node gets the tools'
   minimal environment. A Node that exits early, or is not ready within 60 s,

@@ -1252,7 +1252,7 @@ const identityDraft = (root, referenceClass, overrides) => ({
   maia: {
     cli: observeFileIdentity(resolve(root, "apps/cli/dist/bin/maia.mjs")),
     node: observeFileIdentity(
-      resolve(root, "services/node/dist/bin/maia-node.mjs"),
+      resolve(root, "services/node/dist/bin/maia-node-main.mjs"),
     ),
     nodeExecutableSha256: sha256File(process.execPath),
     nodeRuntime: process.version,

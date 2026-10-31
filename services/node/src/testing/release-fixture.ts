@@ -151,7 +151,9 @@ export type PnpmBehavior =
   | "fail"
   | "hard-link-helper"
   | "hard-link-linux-helper"
+  | "link-main-outside"
   | "link-outside"
+  | "no-main-bundle"
   | "ok";
 
 const fakePnpmScript = (input: {
@@ -168,7 +170,8 @@ for name in protocol sdk agent node cli; do
   mkdir -p "node_modules/@maiaos/$name/dist/bin"
   printf '{"version":"%s"}\\n' "$version" > "node_modules/@maiaos/$name/package.json"
 done
-cp '${input.bundle}' node_modules/@maiaos/node/dist/bin/maia-node.mjs
+printf 'import "./maia-node-main.mjs";\\n' > node_modules/@maiaos/node/dist/bin/maia-node.mjs
+[ '${input.behavior}' = no-main-bundle ] || cp '${input.bundle}' node_modules/@maiaos/node/dist/bin/maia-node-main.mjs
 cp '${input.bundle}' node_modules/@maiaos/cli/dist/bin/maia.mjs
 helper=node_modules/@maiaos/node/dist/bin/maia-process-host-darwin-arm64
 linux_helper=node_modules/@maiaos/node/dist/bin/maia-process-host-linux-x64
@@ -177,6 +180,7 @@ printf 'helper' > "$linux_helper"
 [ '${input.behavior}' = hard-link-helper ] && ln "$helper" "$helper.link"
 [ '${input.behavior}' = hard-link-linux-helper ] && ln "$linux_helper" "$linux_helper.link"
 outside='${dirname(input.log)}/outside'
+[ '${input.behavior}' = link-main-outside ] && mkdir -p "$outside" && mv node_modules/@maiaos/node/dist/bin/maia-node-main.mjs "$outside/main.mjs" && ln -s "$outside/main.mjs" node_modules/@maiaos/node/dist/bin/maia-node-main.mjs
 [ '${input.behavior}' = link-outside ] && mkdir -p "$outside" && mv node_modules/@maiaos/node "$outside/node" && ln -s "$outside/node" node_modules/@maiaos/node
 exit 0
 `;

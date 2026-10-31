@@ -1,0 +1,173 @@
+import { spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import { fileURLToPath, URL } from "node:url";
+
+import { afterEach, expect, test } from "vitest";
+
+const launcher = fileURLToPath(
+  new URL("maia-node-launcher.mjs", import.meta.url),
+);
+const roots = /** @type {Array<string>} */ ([]);
+const bundle =
+  'import { getCompileCacheDir } from "node:module"; console.log(getCompileCacheDir() ?? "");\n';
+
+/** The real launcher beside a bundle that prints the cache folder it got. */
+const stage = () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-launcher-"));
+  roots.push(root);
+  copyFileSync(launcher, join(root, "maia-node.mjs"));
+  writeFileSync(join(root, "maia-node-main.mjs"), bundle);
+  const state = join(root, "state");
+  mkdirSync(state, { mode: 0o700 });
+  const home = join(root, "home");
+  mkdirSync(home, { mode: 0o700 });
+  // Where the launcher puts the cache on this platform.
+  const cache =
+    process.platform === "darwin"
+      ? join(home, "Library", "Application Support", "Maia", "compile-cache")
+      : join(state, "maia", "compile-cache");
+  return { cache, root, state };
+};
+
+/** @param {{ root: string; state: string }} staged @param {Record<string, string>} [extra] */
+const start = ({ root, state }, extra = {}) => {
+  const result = spawnSync(process.execPath, [join(root, "maia-node.mjs")], {
+    encoding: "utf8",
+    env: {
+      ...extra,
+      ["HOME"]: join(root, "home"),
+      ["PATH"]: process.env.PATH ?? "",
+      ["XDG_STATE_HOME"]: state,
+    },
+  });
+  return {
+    cache: result.stdout.trim(),
+    status: result.status,
+    stderr: result.stderr,
+  };
+};
+
+/** @param {string} directory @returns {number} */
+const fileCount = (directory) =>
+  readdirSync(directory, { recursive: true, withFileTypes: true }).filter(
+    (entry) => entry.isFile(),
+  ).length;
+
+afterEach(() => {
+  roots.splice(0).forEach((root) => {
+    rmSync(root, { force: true, recursive: true });
+  });
+});
+
+test("the launcher creates a cache folder private to the user and loads the bundle with it", () => {
+  const staged = stage();
+  const run = start(staged);
+  expect(run).toMatchObject({ status: 0, stderr: "" });
+  expect(run.cache.startsWith(staged.cache)).toBe(true);
+  expect(statSync(staged.cache).mode & 0o777).toBe(0o700);
+});
+
+test("the launcher starts with a cold cache and then a warm one", () => {
+  const staged = stage();
+  expect(start(staged).cache.startsWith(staged.cache)).toBe(true);
+  const cold = fileCount(staged.cache);
+  expect(cold).toBeGreaterThan(0);
+  expect(start(staged).status).toBe(0);
+  expect(fileCount(staged.cache)).toBe(cold);
+});
+
+test("MAIA_NODE_COMPILE_CACHE=0 starts without creating a cache", () => {
+  const staged = stage();
+  const run = start(staged, { ["MAIA_NODE_COMPILE_CACHE"]: "0" });
+  expect(run).toMatchObject({ cache: "", status: 0, stderr: "" });
+  expect(() => statSync(staged.cache)).toThrow();
+});
+
+test("the launcher starts without a cache when the folder lets others in, and says so once", () => {
+  const staged = stage();
+  mkdirSync(staged.cache, { recursive: true });
+  chmodSync(staged.cache, 0o755);
+  const run = start(staged);
+  expect(run).toMatchObject({ cache: "", status: 0 });
+  expect(run.stderr.trim().split("\n")).toHaveLength(1);
+  expect(run.stderr).toContain("compile cache off");
+});
+
+test("the launcher starts without a cache when the folder is a link", () => {
+  const staged = stage();
+  const target = join(staged.root, "elsewhere");
+  mkdirSync(target, { mode: 0o700 });
+  mkdirSync(dirname(staged.cache), { mode: 0o700, recursive: true });
+  symlinkSync(target, staged.cache);
+  const run = start(staged);
+  expect(run).toMatchObject({ cache: "", status: 0 });
+  expect(run.stderr).toContain("compile cache off");
+});
+
+// Root can write to a 0500 folder, so the case has nothing to refuse.
+test.skipIf(process.getuid?.() === 0)(
+  "the launcher says why an owner-only folder it cannot write is off, and still starts",
+  () => {
+    const staged = stage();
+    mkdirSync(staged.cache, { recursive: true });
+    chmodSync(staged.cache, 0o500);
+    const run = start(staged);
+    chmodSync(staged.cache, 0o700);
+    expect(run).toMatchObject({ cache: "", status: 0 });
+    expect(run.stderr.trim().split("\n")).toHaveLength(1);
+    expect(run.stderr).toContain("compile cache off");
+  },
+);
+
+/** @param {{ root: string; state: string }} staged @returns {Promise<{ status: number | null; stdout: string }>} */
+const startWithBrokenStderr = ({ root, state }) =>
+  new Promise((resolve) => {
+    // The preload blocks on stdin, so the launcher writes after the parent
+    // has closed its end of stderr and then ended stdin.
+    const wait =
+      "data:text/javascript,import{readFileSync}from'node:fs';readFileSync(0)";
+    const child = spawn(
+      process.execPath,
+      ["--import", wait, join(root, "maia-node.mjs")],
+      {
+        env: {
+          ["HOME"]: join(root, "home"),
+          ["PATH"]: process.env.PATH ?? "",
+          ["XDG_STATE_HOME"]: state,
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    let stdout = "";
+    child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
+      stdout += chunk.toString("utf8");
+    });
+    child.stderr.once("close", () => {
+      child.stdin.end();
+    });
+    child.stderr.destroy();
+    child.once("close", (status) => {
+      resolve({ status, stdout });
+    });
+  });
+
+test("the launcher starts when its stderr pipe is broken", async () => {
+  const staged = stage();
+  mkdirSync(staged.cache, { recursive: true });
+  chmodSync(staged.cache, 0o755);
+  const run = await startWithBrokenStderr(staged);
+  expect(run).toEqual({ status: 0, stdout: "\n" });
+});

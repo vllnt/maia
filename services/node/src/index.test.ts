@@ -1,12 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { NODE_BUNDLE_FILES } from "./bundle/index.js";
 import { type NodeCliIo, runNodeCli } from "./index.js";
 
 const NODE_BIN_PATH = fileURLToPath(
@@ -39,6 +40,13 @@ const execute = (
       version: "0.0.0",
     }),
   );
+
+// The tests start the built Node with its compile cache off, so none writes to
+// the real state folder.
+const UNCACHED_ENVIRONMENT = {
+  ...process.env,
+  ["MAIA_NODE_COMPILE_CACHE"]: "0",
+};
 
 describe("maia-node CLI", () => {
   it("prints truthful help for the implemented desktop mode", () => {
@@ -108,6 +116,7 @@ describe("maia-node CLI", () => {
       [NODE_BIN_PATH, "--json", "--version"],
       {
         encoding: "utf8",
+        env: UNCACHED_ENVIRONMENT,
         maxBuffer: PROCESS_MAX_OUTPUT_BYTES,
         timeout: PROCESS_DEADLINE_MS,
       },
@@ -117,6 +126,7 @@ describe("maia-node CLI", () => {
       [NODE_BIN_PATH, "serve", "--json"],
       {
         encoding: "utf8",
+        env: UNCACHED_ENVIRONMENT,
         maxBuffer: PROCESS_MAX_OUTPUT_BYTES,
         timeout: PROCESS_DEADLINE_MS,
       },
@@ -144,12 +154,17 @@ describe("maia-node CLI", () => {
     const executable = join(stage, "maia-node.mjs");
     try {
       await copyFile(NODE_BIN_PATH, executable);
+      await copyFile(
+        join(dirname(NODE_BIN_PATH), NODE_BUNDLE_FILES.main),
+        join(stage, NODE_BUNDLE_FILES.main),
+      );
       const result = spawnSync(
         process.execPath,
         [executable, "--json", "--version"],
         {
           cwd: stage,
           encoding: "utf8",
+          env: UNCACHED_ENVIRONMENT,
           maxBuffer: PROCESS_MAX_OUTPUT_BYTES,
           timeout: PROCESS_DEADLINE_MS,
         },
@@ -181,6 +196,7 @@ describe("maia-node CLI", () => {
         {
           cwd: stage,
           encoding: "utf8",
+          env: UNCACHED_ENVIRONMENT,
           maxBuffer: PROCESS_MAX_OUTPUT_BYTES,
           timeout: PROCESS_DEADLINE_MS,
         },

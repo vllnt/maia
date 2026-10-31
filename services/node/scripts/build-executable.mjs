@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { arch, platform } from "node:os";
 import { basename, resolve } from "node:path";
 import process from "node:process";
@@ -7,6 +8,7 @@ import {
   buildStandaloneExecutable,
   npmPackageVersionOverrideFromEnvironment,
 } from "../../../scripts/lib/standalone-executable.mjs";
+import { NODE_BUNDLE_FILES } from "../dist/bundle/index.js";
 import {
   inspectManagedPiWorkerArtifact,
   releaseIdentityOf,
@@ -152,6 +154,7 @@ await buildStandaloneExecutable({
   embeddedVersionIdentifier: "MAIA_NODE_VERSION",
   entryPoint: "src/bin/maia-node.ts",
   generatorPath: "services/node/scripts/build-executable.mjs",
+  launcher: "scripts/maia-node-launcher.mjs",
   legacyArtifacts: ["maia-node.js", "maia-node.js.map"],
   missingReleaseEvidence: missingNpmReleaseEvidence,
   nativeArtifacts: nativeHosts.map(({ artifact }) => artifact),
@@ -160,3 +163,12 @@ await buildStandaloneExecutable({
   releaseManifestName: "maia-node.release.json",
   repositoryRoot,
 });
+
+const missingBundleFiles = Object.values(NODE_BUNDLE_FILES).filter(
+  (name) => !existsSync(resolve(packageDirectory, "dist/bin", name)),
+);
+if (missingBundleFiles.length > 0) {
+  throw new Error(
+    `The build did not write ${missingBundleFiles.join(" and ")}.`,
+  );
+}

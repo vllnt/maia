@@ -100,6 +100,7 @@ const startBuiltNode = async (root: string) => {
     {
       env: {
         ...process.env,
+        ["MAIA_NODE_COMPILE_CACHE"]: "0",
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
         ["MAIA_NODE_TEST_MODE"]: "1",
         ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
@@ -135,6 +136,7 @@ const runContextShow = (
         ...process.env,
         ["MAIA_CLI_TEST_MODE"]: "1",
         ["MAIA_CLI_TEST_RUNTIME_ROOT"]: root,
+        ["MAIA_NODE_COMPILE_CACHE"]: "0",
         ...extra.env,
       },
       timeout: 8000,
@@ -252,6 +254,7 @@ it.skipIf(process.platform === "win32")(
           ...process.env,
           ["MAIA_CLI_TEST_MODE"]: "1",
           ["MAIA_CLI_TEST_RUNTIME_ROOT"]: join(tmpdir(), "m-context-missing"),
+          ["MAIA_NODE_COMPILE_CACHE"]: "0",
         },
         timeout: 8000,
       },

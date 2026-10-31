@@ -93,10 +93,11 @@ const durationTiming = { absolute: 1, relative: 0.1 };
 const tenPercent = { absolute: 0, relative: 0.1 };
 /**
  * node.idle.memory.bytes as accepted on the development host (Linux x64,
- * 28 October 2026): 102 MiB. terminal.node.base.bytes fails a run more than
+ * 31 October 2026, three runs on a warm compile cache: 76.2–76.4 MiB):
+ * 76 MiB, down from 102 MiB without the cache. terminal.node.base.bytes fails a run more than
  * 10% above it (D-177).
  */
-const nodeIdleAccepted = { accepted: 106_883_072, relative: 0.1 };
+const nodeIdleAccepted = { accepted: 79_691_776, relative: 0.1 };
 
 /** @param {string} id @param {MetricFields} fields @returns {MetricDefinition} */
 const bytes = (id, fields) => ({
@@ -146,7 +147,8 @@ const sizeMetrics = [
     owner: "apps/cli",
   }),
   bytes("node.standalone.bytes", {
-    description: "Standalone Node bundle, services/node/dist/bin/maia-node.mjs",
+    description:
+      "Standalone Node, launcher plus bundle, services/node/dist/bin/maia-node.mjs and maia-node-main.mjs",
     owner: node,
   }),
   bytes("package.pack.bytes", {

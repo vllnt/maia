@@ -288,7 +288,8 @@ const createReportFixture = (context) => {
   mkdirSync(dirname(cli), { recursive: true });
   mkdirSync(dirname(node), { recursive: true });
   writeFileSync(cli, "fixture cli\n");
-  writeFileSync(node, "fixture node\n");
+  writeFileSync(node, "fixture node launcher\n");
+  writeFileSync(join(dirname(node), "maia-node-main.mjs"), "fixture node\n");
   writeFileSync(join(root, ".gitignore"), ".artifacts/\n");
   const revision = initializeRepository(root);
   createReleaseArtifactFixture(root, revision);
@@ -576,6 +577,12 @@ void test("creates a schema-valid zero-effect report using only allowlisted obse
     root: fixture.root,
   });
   assertReadOnlyReport(report, calls);
+  assert.deepEqual(report.identity.maia.node, {
+    bytes: "fixture node\n".length,
+    path: join(fixture.root, "services/node/dist/bin/maia-node-main.mjs"),
+    sha256: sha256("fixture node\n"),
+    status: "observed",
+  });
   assert.throws(() =>
     decodeOrchestrationReadinessReport({ ...report, winClaim: true }),
   );

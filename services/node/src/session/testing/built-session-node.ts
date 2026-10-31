@@ -563,6 +563,7 @@ const makeNodeEnvironment = (
   options: StartBuiltSessionNodeOptions,
 ): NodeJS.ProcessEnv => ({
   ...process.env,
+  ["MAIA_NODE_COMPILE_CACHE"]: "0",
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
   ["MAIA_NODE_TEST_MODE"]: "1",
   ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
@@ -700,6 +701,7 @@ const sessionCliEnvironment = (
   ...process.env,
   ["MAIA_CLI_TEST_MODE"]: "1",
   ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
+  ["MAIA_NODE_COMPILE_CACHE"]: "0",
 });
 
 const waitForSpawnedCli = (

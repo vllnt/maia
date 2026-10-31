@@ -174,7 +174,7 @@ run one or the other for a profile, never both. The unit mirrors the one
 two share every directive. `UnsetEnvironment=` keeps a `NODE_OPTIONS` in the
 user manager's environment from reaching the Node. A user unit gets a minimal
 `PATH`, so `ExecStart=` holds absolute paths only (the Node.js binary, then the
-`maia-node.mjs` bundle) and the unit sets `PATH` itself: the directory of the
+`maia-node.mjs` launcher) and the unit sets `PATH` itself: the directory of the
 installed `maia` CLI, which the worker MCP launches by name, the Node.js
 binary's directory, then the system directories, as the remote unit's `PATH`
 ends. The profile is set in `ExecStart`. The unit file takes values without
@@ -584,7 +584,7 @@ MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST=<dir>/maia-process-host-linux-x64 \
   pnpm --filter @maiaos/node build
 ```
 
-Stage `maia-node.mjs`, `maia-node.release.json`,
+Stage `maia-node.mjs` and `maia-node-main.mjs`, `maia-node.release.json`,
 `maia-process-host-linux-x64`, `maia.mjs` (from `apps/cli/dist/bin`, built
 from the same checkout) and `node_modules/@maiaos/agent` (its
 `package.json`, `README.md` and `dist`) in one directory, and pass a
@@ -592,6 +592,32 @@ Node.js 24.22.1 linux-x64 binary as `--node-runtime`. The `@maiaos/node`
 tarball of a nightly or canary carries this helper too
 ([D-134](./decisions.md#d-134), a source candidate); the manual step stays
 until RL3 installs from it.
+
+### Node bundle and compile cache
+
+The Node's release artifact set is two files, named in one constant
+(`NODE_BUNDLE_FILES`): `maia-node.mjs`, a launcher of about 30 lines that is
+the `bin` entry and the manifest's `application`, and `maia-node-main.mjs`,
+the bundle (manifest role `application-main`). A release ships both or
+neither: the manifest hashes both, a remote install copies and verifies both,
+and an install whose release lacks the second file fails closed.
+
+The launcher enables Node's compile cache, then imports the bundle. A warm
+cache removes the parse of the 4 MB bundle at startup (over a quarter
+of an idle Node's PSS: 102 to 76 MiB at the idle gate, accepted in
+[benchmarks](./benchmarks.md#baseline-and-comparison)). The cache lives in `compile-cache` beside the Node's other
+state (`$XDG_STATE_HOME/maia` or `~/.local/state/maia` on Linux,
+`~/Library/Application Support/Maia` on macOS), created `0700`. The launcher
+never blocks startup: a folder that is not a directory owned by the user with
+no group or other access, or that cannot be created, starts the Node without
+the cache and prints one line on stderr. `MAIA_NODE_COMPILE_CACHE=0` turns
+the cache off. Windows starts without it.
+
+Integrity tradeoff: cache files carry a checksum of the source, not a
+signature, so they guard against stale or corrupt files, not against someone
+who can already write the owner-only state folder. That person could change
+the rest of the Node's state too. The first start of a build writes the cache
+(about 200 ms slower, 3 MB); later starts reuse it.
 
 ## SQLite contract
 

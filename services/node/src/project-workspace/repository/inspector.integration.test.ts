@@ -179,6 +179,7 @@ const startNode = async (root: string, gitDriver: string) => {
     {
       env: {
         ...process.env,
+        ["MAIA_NODE_COMPILE_CACHE"]: "0",
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
         ["MAIA_NODE_TEST_GIT_DRIVER"]: gitDriver,
         ["MAIA_NODE_TEST_MODE"]: "1",

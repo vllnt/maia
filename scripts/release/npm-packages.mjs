@@ -14,6 +14,7 @@ import { isDeepStrictEqual, parseArgs, TextDecoder } from "node:util";
 import { gunzipSync } from "node:zlib";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { nodeBundleFiles } from "../lib/node-bundle-files.mjs";
 
 import { publishedChannelOf } from "./version.mjs";
 
@@ -57,6 +58,8 @@ export const NODE_PROCESS_HOST_FILES = Object.freeze([
 const nodeProcessHostTargets = NODE_PROCESS_HOST_FILES.map(
   (file) => `./${file}`,
 );
+/** The launcher is the `bin` entry; the package must carry the bundle it loads too. */
+const nodeBundleTarget = `./dist/bin/${nodeBundleFiles.main}`;
 
 const ambientCredential =
   /^(?:NPM_TOKEN|NODE_AUTH_TOKEN|npm_config_.*(?:auth|authtoken|otp|password|token))$/iu;
@@ -969,7 +972,9 @@ const requiredPackedTargets = (manifest, expectedId) => {
     ...declaredPackageTargets(manifest.exports),
     ...declaredPackageTargets(manifest.bin),
   ];
-  if (expectedId === "@maiaos/node") targets.push(...nodeProcessHostTargets);
+  if (expectedId === "@maiaos/node") {
+    targets.push(...nodeProcessHostTargets, nodeBundleTarget);
+  }
   if (expectedId === "@maiaos/cli") {
     targets.push(
       "./guidance/maia-cli/SKILL.md",

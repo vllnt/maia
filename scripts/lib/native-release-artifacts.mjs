@@ -98,6 +98,7 @@ export { verifyReleaseManifest } from "./release-manifest-verifier.mjs";
  *   packageName: string,
  *   paths: Readonly<{
  *     executable: string,
+ *     launcher?: string,
  *     metafile: string,
  *     notices: string,
  *     outputDirectory: string,
@@ -584,10 +585,23 @@ const boundArtifact = (repositoryRoot, path, role) => {
   };
 };
 
+/**
+ * The application is what starts: the launcher when the build has one, whose
+ * bundle then ships beside it as `application-main`.
+ * @param {ReleaseManifestInput} input
+ */
+const applicationArtifacts = ({ paths, repositoryRoot }) =>
+  paths.launcher === undefined
+    ? [boundArtifact(repositoryRoot, paths.executable, "application")]
+    : [
+        boundArtifact(repositoryRoot, paths.launcher, "application"),
+        boundArtifact(repositoryRoot, paths.executable, "application-main"),
+      ];
+
 /** @param {ReleaseManifestInput} input */
 const collectBoundReleaseArtifacts = (input) =>
   [
-    boundArtifact(input.repositoryRoot, input.paths.executable, "application"),
+    ...applicationArtifacts(input),
     boundArtifact(input.repositoryRoot, input.paths.sourceMap, "source-map"),
     boundArtifact(input.repositoryRoot, input.paths.metafile, "build-metafile"),
     boundArtifact(input.repositoryRoot, input.paths.notices, "notices"),

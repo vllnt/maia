@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { NODE_BUNDLE_FILES } from "../../bundle/index.js";
+
 import { assessHost, type Blocker, currentManifest } from "./assessment.js";
 import {
   pinnedDirectoriesFromPath,
@@ -26,7 +28,9 @@ export const MIN_KEEP_RELEASES = 2;
 
 const DISK_HEADROOM_BYTES = 256 * 1024 * 1024;
 
-export const BUNDLE_FILE = "maia-node.mjs";
+/** The file the unit runs; it loads `MAIN_FILE` beside it (see `NODE_BUNDLE_FILES`). */
+export const BUNDLE_FILE = NODE_BUNDLE_FILES.launcher;
+export const MAIN_FILE = NODE_BUNDLE_FILES.main;
 /** The `@maiaos/cli` bundle in the release, run by the `bin/maia` launcher. */
 export const CLI_FILE = "maia.mjs";
 /** The launcher worker MCP finds on the unit's PATH: the release's `bin/` holds it alone. */
@@ -70,6 +74,8 @@ export type ReleaseArtifacts = {
   readonly cli: ArtifactFile;
   readonly helper: ArtifactFile;
   readonly maiaVersion: string;
+  /** The bundle the launcher imports. */
+  readonly main: ArtifactFile;
   readonly runtime: ArtifactFile;
 };
 
@@ -170,6 +176,7 @@ export const releaseIdFor = (artifacts: ReleaseArtifacts): string =>
   `${artifacts.maiaVersion}-${sha256(
     [
       artifacts.bundle.sha256,
+      artifacts.main.sha256,
       artifacts.helper.sha256,
       artifacts.agent.sha256,
       artifacts.runtime.sha256,
@@ -391,6 +398,13 @@ const plannedFiles = (artifacts: ReleaseArtifacts): readonly PlannedFile[] => [
     name: BUNDLE_FILE,
     sha256: artifacts.bundle.sha256,
     source: artifacts.bundle.path,
+  },
+  {
+    bytes: artifacts.main.bytes,
+    mode: "0600",
+    name: MAIN_FILE,
+    sha256: artifacts.main.sha256,
+    source: artifacts.main.path,
   },
   {
     bytes: artifacts.helper.bytes,

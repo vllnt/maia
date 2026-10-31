@@ -11,6 +11,7 @@ const invoke = (arguments_: readonly string[]) =>
   Effect.sync(() =>
     spawnSync(process.execPath, [binary, ...arguments_], {
       encoding: "utf8",
+      env: { ...process.env, ["MAIA_NODE_COMPILE_CACHE"]: "0" },
       maxBuffer: 64 * 1024,
       timeout: 8000,
     }),

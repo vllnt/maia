@@ -13,6 +13,7 @@ import {
   nativeNoticeHeading,
   verifyReleaseManifest,
 } from "../../../scripts/lib/native-release-artifacts.mjs";
+import { NODE_BUNDLE_FILES } from "../dist/bundle/index.js";
 
 import { runBoundedProcess } from "./process-tree.mjs";
 import { requirePinnedNodeVersion } from "./runtime-version.mjs";
@@ -34,8 +35,13 @@ const cliSourceMap = resolve(cliPackageDirectory, "dist/bin/maia.mjs.map");
 const cliMetafile = resolve(cliPackageDirectory, "dist/bin/maia.meta.json");
 const cliNotices = resolve(cliPackageDirectory, "dist/bin/maia.NOTICES.txt");
 const cliSbom = resolve(cliPackageDirectory, "dist/bin/maia.cdx.json");
-const nodeBinary = resolve(packageDirectory, "dist/bin/maia-node.mjs");
-const nodeSourceMap = resolve(packageDirectory, "dist/bin/maia-node.mjs.map");
+/** The bundle holds the code, so the size budget and the source map are its. */
+const nodeBinary = resolve(
+  packageDirectory,
+  "dist/bin",
+  NODE_BUNDLE_FILES.main,
+);
+const nodeSourceMap = `${nodeBinary}.map`;
 const nodeMetafile = resolve(packageDirectory, "dist/bin/maia-node.meta.json");
 const nodeNotices = resolve(packageDirectory, "dist/bin/maia-node.NOTICES.txt");
 const nodeReleaseManifest = resolve(
