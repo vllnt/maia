@@ -199,8 +199,8 @@ append checks the envelope and the payload shape only.
 It rejects an unregistered kind or version, a `recorded_at` that is not a
 protocol timestamp, a payload that is not a plain JSON object, and a payload
 over the kind's cap; it stores the decoded copy of the payload, takes the
-time of the ID from `recorded_at`, returns the subject's new revision, and touches no row but its own, so an
-append costs one insert. A test fails when any other production source writes
+time of the ID from `recorded_at`, returns the subject's new revision, and updates the journal counters through a
+trigger, so an append costs one insert and one update of a single metadata row. A test fails when any other production source writes
 `domain_events` (migrations, which are frozen history, and the observation
 trigger excepted). A guard on the Node's connection backs the test at run
 time: it aborts any insert into `domain_events` that does not come from
@@ -226,7 +226,7 @@ first row: a separate store cannot be atomic with Session state, which is the
 producer contract. Segments stay a rejected alternative until a measured
 bottleneck (B0, below) names the journal.
 
-**Fsync policy.** `events.fsync` (Node configuration, default `always`) maps to
+**Fsync policy.** `events.fsync` (default `always`) maps to
 SQLite's `synchronous` for the journal's database, so it also covers the state
 and receipts it commits with. Guarantees, with the WAL journal mode in use:
 
@@ -238,7 +238,10 @@ and receipts it commits with. Guarantees, with the WAL journal mode in use:
 
 `interval` is bounded by `wal_autocheckpoint` (1,000 pages, as today), not by
 a timer. The setting never lets an event outlive its state change, because both
-share one transaction.
+share one transaction. Today `always` is the only setting: `synchronous=FULL`
+is fixed for every Node database. `events.fsync` becomes a per-Node setting
+with S13, the Node configurator; no loader or environment variable reads it
+before then.
 
 **Torn writes.** Every WAL frame carries a checksum and the WAL's salt values.
 On open, recovery replays frames up to the first one whose checksum or salt
@@ -259,16 +262,27 @@ later fills.
 Bounded by size and age; whichever limit is hit first prunes the oldest rows,
 and age applies to every row, the newest included. The defaults are set per
 Node in configuration (owner decision, D-188). This replaces the 90-day event
-default of [D-038](../decisions.md#d-038); receipts keep their 90 days.
+default of [D-038](../decisions.md#d-038); receipts keep their 90 days. Until
+S13 ships the Node configurator, the defaults below are constants in
+`services/node/src/events/`, not settings.
 
-| Setting                     | Default | Notes                                                                                                                                   |
-| --------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `events.retention.maxAge`   | 14 days | Rows older than this are pruned.                                                                                                        |
-| `events.retention.maxBytes` | 64 MiB  | Logical size: `payload_json` length plus `events.rowOverheadBytes` per row, kept as a counter updated in append and prune transactions. |
+| Setting                     | Default | Notes                                                                                                    |
+| --------------------------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `events.retention.maxAge`   | 14 days | Rows older than this are pruned.                                                                         |
+| `events.retention.maxBytes` | 64 MiB  | Logical size: `payload_json` bytes plus `events.rowOverheadBytes` per row, kept as counters by triggers. |
 
-`events.rowOverheadBytes` starts at 128; EV0e measures real bytes per row
-(table plus its three indexes, from `dbstat`) and sets the shipped value
-before pruning is enabled.
+`events.rowOverheadBytes` ships as the constant `rowOverheadBytes` (264) in
+`services/node/src/events/`. It is measured, not configured: after 2,000
+Session writes on a file database, the page bytes of `domain_events` and its
+three indexes (`SELECT sum(pgsize) FROM dbstat WHERE name IN (...)`), minus
+`payload_bytes`, divided by `row_count`, gave 263.9 on every run. The
+`events.row_overhead.bytes` metric re-measures it, so a schema change that moves
+it shows in `pnpm metrics`; it counts whole pages, free space inside them
+included. The counters `row_count` and `payload_bytes` live in
+`event_journal_meta` and equal a recount of the journal: two triggers (v074)
+update them on every insert and delete, in or out of a transaction. The delete
+trigger also raises `last_event_id`, so an emptied journal never reissues an
+ID.
 
 **Prerequisite.** Pruning ships only after EV0d, because Node logic reads event
 rows as authoritative state today:

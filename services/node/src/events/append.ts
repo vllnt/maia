@@ -248,8 +248,8 @@ const insertRow = (
  * version need a registration, and the time and payload must decode as the
  * protocol's event envelope (a plain JSON object); the stored payload is the
  * decoded copy. Any failure leaves the journal untouched. This is the journal's
- * sole writer. The pruner records `last_event_id` when it removes rows, so an
- * append touches no row but its own. Per-kind payload schemas are the next
+ * sole writer. Triggers keep the row and byte counters in `event_journal_meta`
+ * equal to the journal, so an append also updates that one row. Per-kind payload schemas are the next
  * step (see the spec).
  */
 export const appendEvent = (

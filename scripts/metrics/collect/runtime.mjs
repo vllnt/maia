@@ -177,6 +177,7 @@ export const eventAppendSamples = (context) => {
     ["events.append.p95.ms", "appendP95Ms"],
     ["events.append.bytes_per_event", "bytesPerEvent"],
     ["events.read.p95.ms", "readP95Ms"],
+    ["events.row_overhead.bytes", "rowOverheadBytes"],
   ];
   return measures.map(([metric, field]) => {
     const value = line?.[field];

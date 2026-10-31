@@ -373,6 +373,14 @@ const runtimeMetrics = [
     suite: "node",
     warn: { absolute: 8, relative: 0.02 },
   }),
+  bytes("events.row_overhead.bytes", {
+    description:
+      "D-188 journal page bytes per row (table plus its three indexes, from dbstat) minus payload bytes, after 2,000 Session writes",
+    fail: { absolute: 32, relative: 0.1 },
+    owner: node,
+    suite: "node",
+    warn: { absolute: 8, relative: 0.02 },
+  }),
   timing("hold.admission.p95.ms", {
     description: "S20 held admission rejection in process, p95 of 30 trials",
     owner: node,

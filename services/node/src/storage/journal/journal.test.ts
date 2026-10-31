@@ -15,6 +15,7 @@ import {
   listObservationRecords,
   readEventJournalSnapshot,
 } from "../../events/index.js";
+import { isPrivateJournalRead } from "../../testing/journal-private-reads.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -283,10 +284,8 @@ const appendAtSequence = (
 
 const denyPrivateReads = (database: DatabaseSync) =>
   Effect.sync(() => {
-    database.setAuthorizer((action, table, column) =>
-      action === constants.SQLITE_READ &&
-      table === "domain_events" &&
-      (column === "payload_json" || column === "command_id")
+    database.setAuthorizer((...arguments_) =>
+      isPrivateJournalRead(arguments_)
         ? constants.SQLITE_DENY
         : constants.SQLITE_OK,
     );

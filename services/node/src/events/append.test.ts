@@ -236,6 +236,21 @@ const timed = (run: () => void): number => {
   return performance.now() - started;
 };
 
+/** Page bytes of the journal table and its indexes, minus payload bytes, per row. */
+const measuredRowOverhead = (database: DatabaseSync): number => {
+  const row = database
+    .prepare(
+      `SELECT
+         (SELECT sum(pgsize) FROM dbstat WHERE name IN (
+            SELECT name FROM sqlite_master WHERE tbl_name = 'domain_events'))
+           AS pages,
+         row_count AS rows, payload_bytes AS payload
+       FROM event_journal_meta`,
+    )
+    .get();
+  return (Number(row?.pages) - Number(row?.payload)) / Number(row?.rows);
+};
+
 const READS = 200;
 
 /** Each 100-event page starts from a cursor the previous timed read did not issue. */
@@ -283,6 +298,7 @@ describe("event append overhead", () => {
         database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
         const bytesPerEvent =
           ((pragma("page_count") - before) * pragma("page_size")) / EVENTS;
+        const rowOverheadBytes = measuredRowOverhead(database);
         // The append alone, inside a transaction, for the breakdown.
         const appends = sequences.map((sequence) => {
           database.exec("BEGIN IMMEDIATE");
@@ -304,6 +320,7 @@ describe("event append overhead", () => {
             bytesPerEvent,
             events: EVENTS,
             readP95Ms: percentile95(reads),
+            rowOverheadBytes,
           })}\n`,
         );
         expect(percentile95(writes)).toBeLessThanOrEqual(

@@ -16,6 +16,7 @@ import {
   listObservationRecords,
   readEventJournalSnapshot,
 } from "../../events/index.js";
+import { isPrivateJournalRead } from "../../testing/journal-private-reads.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -61,10 +62,8 @@ const append = (
   );
 
 const denyPrivateReads = (database: DatabaseSync) => {
-  database.setAuthorizer((action, table, column) =>
-    action === constants.SQLITE_READ &&
-    table === "domain_events" &&
-    (column === "payload_json" || column === "command_id")
+  database.setAuthorizer((...arguments_) =>
+    isPrivateJournalRead(arguments_)
       ? constants.SQLITE_DENY
       : constants.SQLITE_OK,
   );
@@ -201,11 +200,11 @@ describe("observation journal WAL visibility", () => {
             readPage(reader, "0");
           }
           let interleaved = false;
-          reader.setAuthorizer((action, table, column) => {
+          reader.setAuthorizer((...arguments_) => {
+            const [action, table, column] = arguments_;
             if (action !== constants.SQLITE_READ || table !== "domain_events")
               return constants.SQLITE_OK;
-            if (column === "payload_json" || column === "command_id")
-              return constants.SQLITE_DENY;
+            if (isPrivateJournalRead(arguments_)) return constants.SQLITE_DENY;
             if (column === "global_sequence" && !interleaved) {
               // Prepare-time interleaving: the old implementation has already
               // read revisions before preparing its bounds query.

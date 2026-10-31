@@ -30,6 +30,7 @@ import {
   applyMigrations,
   LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
+import { isPrivateJournalRead } from "../../testing/journal-private-reads.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -161,10 +162,8 @@ const appendEvents = (
 
 const denyPrivateReads = (database: DatabaseSync) =>
   Effect.sync(() => {
-    database.setAuthorizer((action, table, column) =>
-      action === constants.SQLITE_READ &&
-      table === "domain_events" &&
-      (column === "payload_json" || column === "command_id")
+    database.setAuthorizer((...arguments_) =>
+      isPrivateJournalRead(arguments_)
         ? constants.SQLITE_DENY
         : constants.SQLITE_OK,
     );

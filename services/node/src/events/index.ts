@@ -16,3 +16,4 @@ export {
 } from "./list.js";
 export { type EventsPage, type EventsReadContext, readEvents } from "./read.js";
 export { type JournalReader, makeJournalReader } from "./reader.js";
+export { rowOverheadBytes } from "./row-overhead.js";
