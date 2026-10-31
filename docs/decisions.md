@@ -17,7 +17,7 @@ accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
 D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
 (D-035–D-038, D-069, D-128, D-168, D-169, D-188); configuration, Skills and extensions (D-039–D-041,
-D-087, D-105, D-114, D-121, D-124, D-127, D-170); home, release, compatibility and
+D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161, D-175, D-177, D-183); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
@@ -6239,3 +6239,57 @@ PATH` until a person installed one by hand. Shipping it in the release
   - _Letting orchestrators approve:_ it hands them command authority.
 - **Links:** [D-086](#d-086), [D-168](#d-168), [D-180](#d-180),
   [roadmap MP4](../ROADMAP.md).
+
+<a id="d-190"></a>
+
+## D-190 Maia ships its own agent Skills and installs them into each detected harness through the `skills` CLI (2026-10-31) — status: accepted
+
+- **Context:** An agent in any harness should be able to drive the Maia CLI
+  with no manual setup. Maia bundles two Skills today (`maia-orchestration` in
+  the `maia` plugin, and `maia-worker`, injected at launch), and `maia connection detect` reports the installed
+  Claude Code and Codex CLIs. Nothing installs Maia's Skills into the harnesses
+  a person already uses, and nothing lists every harness with its Skills
+  folders.
+- **Decision (owner, 31 October 2026):** **Planned (AI0–AI3).** Extends
+  [D-170](#d-170) with Maia's bundled Skills; D-170 and [D-040](#d-040)
+  otherwise stand.
+  - **Bundled Skills (AI0).** The Maia package carries versioned Skills for
+    its own procedures: Sessions (create, attach, wait, read, answer
+    questions) and Nodes, then events and hooks as EV2 and EV3 ship their
+    commands, each with `--node` and `--json`. A CI
+    check compares every command and flag a Skill names with the CLI's
+    command tree and fails on drift. It extends the `maia-orchestration`
+    bundle check, which checks command names today, to flags.
+  - **Detection (AI1).** `maia agents detect --json` lists the harnesses
+    installed on a machine, their versions and their Skills folders at user
+    and Project scope, locally or on the Node `--node` names. Harnesses and
+    versions come from the detection behind `maia connection detect`; Skills
+    folders come from the `skills` CLI's agent list. Maia keeps no
+    per-harness path table.
+  - **Install (AI2).** `maia skills install|update|uninstall|status` (with
+    `--harness`, `--project` or `--user`, `--dry-run` and `--json`) runs the
+    pinned `skills` CLI with copies only. Its lock, with versions and folder
+    hashes, is the manifest; Maia writes no second one. Before a write, Maia
+    compares each installed folder with the lock: a folder a person edited
+    (`modified`) is backed up and reported, never silently replaced. Install
+    is idempotent, and uninstall removes only what the lock records. Each
+    command is a Node operation in the protocol registry; install, update and
+    uninstall follow preview, confirmation and receipt, and `--dry-run` shows
+    the preview. `maia setup` and the first run offer the install, and a Maia
+    upgrade updates the bundled Skills it installed.
+  - **Proof (AI3).** Install, update and uninstall tests per harness in
+    temporary home folders, and a README section.
+- **Why:** the owner: any harness should drive Maia with no manual setup.
+  Composing the `skills` CLI keeps one pin and one per-harness path table,
+  the reasons D-170 gives.
+- **Rejected:**
+  - _A Maia manifest beside the lock, or a Maia per-harness path table:_ two
+    sources drift ([D-170](#d-170), [D-040](#d-040)).
+  - _Skills written by hand without a drift check:_ they go stale as the CLI
+    changes.
+- **Consequences:** AI2 delivers S13's Skills commands for Maia's bundled
+  Skills first; S13 keeps instructions, MCP servers, hooks, permissions and
+  Project Skills. D-040's release tests (`skills list --json`, the lock
+  formats and the folder hash against the pinned CLI) cover AI2.
+- **Links:** [D-170](#d-170), [D-040](#d-040), [Skills](./skills.md),
+  [roadmap AI0–AI3](../ROADMAP.md#agent-integration--ai0ai3).

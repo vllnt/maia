@@ -195,6 +195,7 @@ One short serialized window fixes that:
 | First version               | FV1–FV11, with MN1, its minimal placement slice, E2a's Linux backend, S12e and S12f's summary                                                                                     | Cutover              |
 | Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1, SDK1, TC1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                  | Every lane           |
 | Foundations track           | F0–F10                                                                                                                                                                            | Every lane           |
+| Agent integration           | AI0–AI3                                                                                                                                                                           | FV                   |
 | Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                                | Enterprise           |
 | Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                                 | Phase 3, 5           |
 | Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                            | Phase 5              |
@@ -448,6 +449,22 @@ The event core keeps its own order, EV0a → EV0b → {EV0c, EV0d} → EV0e.
 Lint enforces the module boundaries in CI. Agent-friendly documentation: a map
 of the repository, how to add a feature, a README per module, and files under
 about 400 lines.
+
+### Agent integration — AI0–AI3
+
+**Planned** ([D-190](./docs/decisions.md#d-190)), after MP5 and EV0c and before
+EV1. Maia ships its own agent Skills and installs them into every harness it
+detects, so an agent in any of them can drive the Maia CLI with no manual
+setup. Skills go through the pinned `skills` CLI
+([D-170](./docs/decisions.md#d-170)); the foundations rules apply (one owner
+module per primitive, files under about 400 lines).
+
+| Slice | Deliverable                                                                                                                                                                                                                 | Waits for |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| AI0   | Bundled, versioned Maia Skills (Sessions and Nodes, then events and hooks as EV2 and EV3 ship their commands; `--node` and `--json`), with a CI check that fails when a Skill names a command or flag the CLI does not have | MP5, EV0c |
+| AI1   | `maia agents detect --json`: installed harnesses, their versions and Skills folders at user and Project scope, locally or with `--node`                                                                                     | AI0       |
+| AI2   | `maia skills install`, `update`, `uninstall` and `status` through the pinned `skills` CLI: idempotent, never replacing an edited folder, offered by `maia setup` and updated on a Maia upgrade (details in D-190)           | AI1       |
+| AI3   | Install, update and uninstall tests per harness in temporary home folders; README section                                                                                                                                   | AI2       |
 
 ### First version — FV1–FV11
 
@@ -1025,6 +1042,8 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   with drift reports. E5 owns policy semantics; S13 resolves one admitted
   snapshot and emits each harness's files, and today's `config.toml`,
   `config.jsonc` and `.maia/maia.json` are transitional inputs to it.
+  AI2 delivers its Skills commands for Maia's bundled Skills first
+  ([D-190](./docs/decisions.md#d-190)).
   [Design](./docs/maia-node/harness-configuration.md). Status: Next: wave 4; the
   `skills` CLI pin (1.7.0) is recorded, and worker Skills bypass it ([worker
   Skill at

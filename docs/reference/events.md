@@ -512,7 +512,7 @@ before its views. Enterprise keeps E1–E5; these numbers are separate.
 | EV0c  | `events.read`/`events.watch`; persisted cursor key and epoch; reset                                                 | EV0b                    |
 | EV0d  | Revision and state dependencies moved off event rows (Retention table); only the events module reads the journal    | EV0b                    |
 | EV0e  | Retention, the pruner, `events.fsync`, row-overhead calibration, B0 metrics                                         | EV0c, EV0d              |
-| EV1   | Session activity as `session.activity.changed` through EV0b's append                                                | EV0b, EV0d              |
+| EV1   | Session activity as `session.activity.changed` through EV0b's append                                                | EV0b, EV0d, AI3         |
 | EV2   | `maia watch --json --since`, MCP and remote feeds; the federated read, the bridge stream, the ten-Node measurement  | EV0c; bridge: TM3       |
 | EV3   | Outbound HTTP hooks: durable cursors, retry, delivery status (D-187, planned)                                       | EV0e                    |
 | EV4   | Node resource events with hysteresis, and reachability events                                                       | EV0b; reachability: EV2 |

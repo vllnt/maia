@@ -16,7 +16,9 @@ Status:
   [D-105](./decisions.md#d-105)); the `maia-orchestration` Skill in the `maia`
   plugin, whose command claims a bundle check keeps true.
 - **Planned:** the rest of this page. Mainly S13 (install, status, check and
-  update through the `skills` CLI, [D-170](./decisions.md#d-170)), S22 (the
+  update through the `skills` CLI, [D-170](./decisions.md#d-170)), AI0–AI3
+  (Maia's own Skills, installed into each detected harness,
+  [D-190](./decisions.md#d-190)), S22 (the
   catalog), FV4 (Project Skills at launch), S49 and S50 (Agents and Routines
   name their Skills), R11 (the typed Skill loader), R4 (learned Skills) and S73
   (Skills from extensions).
