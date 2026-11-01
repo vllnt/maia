@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
 
+import { runRepositoryGit } from "../../lib/process.mjs";
+
 import { throwIfInterrupted } from "./interrupt.mjs";
 import { unavailable } from "./measurement.mjs";
 
@@ -189,6 +191,170 @@ export const eventAppendSamples = (context) => {
             ? `the benchmark printed no ${field}: ${lastLine(run.output)}`
             : `the benchmark exited ${String(run.status)}: ${lastLine(run.output)}`,
         );
+  });
+};
+
+/** The largest of the numbers a benchmark line holds at these paths. @param {Record<string, unknown>} line @param {ReadonlyArray<ReadonlyArray<string>>} paths */
+const largest = (line, paths) => {
+  /** @type {ReadonlyArray<unknown>} */
+  const values = paths.map((path) =>
+    path.reduce(
+      /** @type {(entry: unknown, key: string) => unknown} */
+      (entry, key) => (isRecord(entry) ? entry[key] : undefined),
+      /** @type {unknown} */ (line),
+    ),
+  );
+  /** @type {ReadonlyArray<number>} */
+  const numbers = values.filter((value) => typeof value === "number");
+  return numbers.length === values.length ? Math.max(...numbers) : undefined;
+};
+
+/** @type {ReadonlyArray<readonly [string, ReadonlyArray<ReadonlyArray<string>>]>} */
+const prunePaths = [
+  ["events.prune.batch.p99.ms", [["contested", "pruneAndPassive", "p99"]]],
+  [
+    "events.prune.batch.max.ms",
+    [
+      ["contested", "pruneAndPassive", "max"],
+      ["pinned", "pruneAndPassive", "max"],
+    ],
+  ],
+  [
+    "events.prune.truncate.max.ms",
+    [
+      ["contested", "truncate", "max"],
+      ["pinned", "truncateWhilePinned", "max"],
+      ["pinned", "releasedTruncate", "max"],
+    ],
+  ],
+  [
+    "events.prune.append.p99.ms",
+    [["contested", "appends", "overlappingBatches", "p99"]],
+  ],
+  [
+    "events.prune.append.max.ms",
+    [
+      ["contested", "appends", "overlappingBatches", "max"],
+      ["pinned", "appends", "overlappingBatches", "max"],
+    ],
+  ],
+  [
+    "events.prune.dispatch.lateness.max.ms",
+    [
+      ["contested", "appends", "dispatchLateness", "max"],
+      ["pinned", "appends", "dispatchLateness", "max"],
+    ],
+  ],
+  [
+    "events.prune.batch.cpu.max.ms",
+    [
+      ["contested", "batchCpuMs", "max"],
+      ["pinned", "batchCpuMs", "max"],
+    ],
+  ],
+  [
+    "events.prune.loop_delay.max.ms",
+    [
+      ["contested", "loopDelayMs", "max"],
+      ["pinned", "loopDelayMs", "max"],
+    ],
+  ],
+  [
+    "events.prune.append.failures",
+    [
+      ["contested", "appends", "failures"],
+      ["pinned", "appends", "failures"],
+    ],
+  ],
+];
+
+/** The opt-in switch, read by name so the root task needs no environment entry. */
+const pruneSwitch = "MAIA_NODE_RUN_PRUNE_METRICS";
+
+/** The failure count is the evidence of a failed run, so it stays readable when the others are not. */
+const failureMetric = "events.prune.append.failures";
+
+/** @type {(value: unknown) => Record<string, unknown>} */
+const record = (value) => (isRecord(value) ? value : {});
+
+/**
+ * Why a benchmark line proves nothing, or undefined for a good run: the
+ * appends overlapped too few batches, an append failed, the pinned reader did
+ * not hold the log, or the release never cleared within the probes.
+ * @param {Record<string, unknown> | undefined} line
+ * @returns {string | undefined}
+ */
+export const pruneRunProblem = (line) => {
+  if (line === undefined) return "the benchmark printed no line";
+  const scenario = (/** @type {string} */ name) => record(line[name]);
+  const appends = (/** @type {string} */ name) =>
+    record(scenario(name).appends);
+  if (
+    ["contested", "pinned"].some(
+      (name) => appends(name).sufficientOverlap !== true,
+    )
+  ) {
+    return "its appends overlapped too few batches";
+  }
+  if (["contested", "pinned"].some((name) => appends(name).failures !== 0)) {
+    return "an append failed";
+  }
+  if (scenario("pinned").pinProven !== true) {
+    return "the pinned reader did not hold the log";
+  }
+  return scenario("pinned").releaseCleared === true
+    ? undefined
+    : "the release never cleared within the probes";
+};
+
+/** The environment of a benchmark run: opt-in, stamped with the revision measured, marked when the tree has uncommitted changes. @param {RunContext} context */
+const pruneEnvironment = (context) => {
+  const git = (/** @type {ReadonlyArray<string>} */ arguments_) =>
+    runRepositoryGit({
+      arguments: arguments_,
+      cwd: context.root,
+    }).stdout.trim();
+  const dirty = git(["status", "--porcelain"]) === "" ? "" : "+dirty";
+  return {
+    ["MAIA_NODE_RUN_PRUNE_BENCHMARK"]: "1",
+    ["MAIA_NODE_RUN_PRUNE_BENCHMARK_REVISION"]: `${git(["rev-parse", "HEAD"])}${dirty}`,
+  };
+};
+
+/**
+ * EV0e: the retention pruner against a backlog while a separate process
+ * appends every 5 ms with the real 1,000 ms busy timeout. Opt-in because a
+ * run takes about half a minute: set `MAIA_NODE_RUN_PRUNE_METRICS=1`.
+ * @param {RunContext} context @returns {ReadonlyArray<Sample>}
+ */
+export const eventPruneSamples = (context) => {
+  if (process.env[pruneSwitch] !== "1") {
+    return prunePaths.map(([metric]) =>
+      unavailable(metric, "opt-in: set MAIA_NODE_RUN_PRUNE_METRICS=1"),
+    );
+  }
+  const run = nodeVitest(context, {
+    environment: pruneEnvironment(context),
+    name: "prunes a backlog",
+    scope: "src/events/retention",
+  });
+  const line =
+    run.status === 0
+      ? jsonLines(run.output).find((entry) => entry.prune === "events.prune")
+      : undefined;
+  const problem = pruneRunProblem(line);
+  return prunePaths.map(([metric, paths]) => {
+    const readable =
+      line !== undefined && (problem === undefined || metric === failureMetric);
+    const value = readable ? largest(line, paths) : undefined;
+    return value === undefined
+      ? unavailable(
+          metric,
+          run.status === 0
+            ? `${problem ?? `the benchmark printed no ${metric}`}: ${lastLine(run.output)}`
+            : `the benchmark exited ${String(run.status)}: ${lastLine(run.output)}`,
+        )
+      : { metric, value };
   });
 };
 

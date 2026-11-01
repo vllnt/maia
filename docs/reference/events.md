@@ -334,6 +334,27 @@ or the end-of-run checkpoint holds the write lock, an append can wait (the
 connection's busy timeout applies, and a lock failure is reported as it is
 today).
 
+**Activation evidence.** An opt-in benchmark test in the retention scope
+(`MAIA_NODE_RUN_PRUNE_BENCHMARK=1`, or `MAIA_NODE_RUN_PRUNE_METRICS=1 pnpm metrics
+--suite node` for the warn-only `events.prune.*` metrics) prunes a backlog while a
+separate process appends every 5 ms against the real 1,000 ms busy timeout. It
+prints one JSON line with, per scenario (a contested journal and a pinned
+reader): each append's latency from dispatch to commit (the base, because the
+single-threaded issuer queues behind its own blocked append, which the line
+reports as dispatch lateness), how late the issuer dispatched against its schedule, the appends that overlapped a batch (and
+`sufficientOverlap`, false below 20, which the collector reads as unavailable),
+failures, the time of each prune batch with its PASSIVE checkpoint, the final
+TRUNCATE while pinned and after the release timed separately, CPU per batch and
+per process (the pruner is the test worker while pruning after the issuer's warm-up; the issuer is its whole lifetime; user plus system),
+event-loop delay, the log backlog and release attempts, the revision and the
+environment. After the reader ends, the harness probes every 100 ms, up to 5
+attempts; the pruner's single 10 s retry is covered by the TestClock tests and
+the benchmark does not measure it, so the release timing is indicative only. The collector reports every metric but the failure count as unavailable when
+an append failed, the pinned reader did not hold the log, or the release never
+cleared. The gate stays off until the printed samples show p99 ≤ 100 ms and
+max ≤ 250 ms for every window that holds the writer; a passing exit does not
+count.
+
 **Status fields.** `node.status` reports `storage.events` (optional):
 `excessBytes` (logical bytes over `maxBytes`, 0 within the limit),
 `oldestAgeMs` (now minus the timestamp of the lowest retained event; absent for

@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 
 import {
   cliStartSamples,
+  eventPruneSamples,
   jsonLines,
   observationEvidenceSamples,
   piWorkerStartSamples,
+  pruneRunProblem,
   startupEvidenceSamples,
   typecheckSamples,
 } from "./runtime.mjs";
@@ -184,4 +187,57 @@ void test("reads typecheck seconds per package from a Turborepo run summary", ()
     [{ metric: "dx.typecheck.s", subject: "@maiaos/sdk", value: 3.5 }],
   );
   assert.deepEqual(typecheckSamples({}), []);
+});
+
+const pruneSwitch = "MAIA_NODE_RUN_PRUNE_METRICS";
+
+void test("leaves the pruner benchmark unavailable until a run opts in", (context) => {
+  const previous = process.env[pruneSwitch];
+  process.env[pruneSwitch] = "";
+  context.after(() => {
+    if (previous !== undefined) process.env[pruneSwitch] = previous;
+  });
+  const samples = eventPruneSamples({
+    home: "/fixture-home",
+    root: "/fixture",
+  });
+  assert.equal(samples.length, 9);
+  assert.ok(
+    samples.every(
+      (sample) =>
+        sample.metric.startsWith("events.prune.") &&
+        "status" in sample &&
+        sample.status === "unavailable" &&
+        JSON.stringify(sample).includes("MAIA_NODE_RUN_PRUNE_METRICS=1"),
+    ),
+  );
+});
+
+/** @param {{ failures?: number, overlap?: boolean, pin?: boolean, release?: boolean }} [change] */
+const runProblem = ({
+  failures = 0,
+  overlap = true,
+  pin = true,
+  release = true,
+} = {}) =>
+  pruneRunProblem({
+    contested: { appends: { failures, sufficientOverlap: true } },
+    pinned: {
+      appends: { failures: 0, sufficientOverlap: overlap },
+      pinProven: pin,
+      releaseCleared: release,
+    },
+  });
+
+void test("accepts a pruner benchmark line that proved overlap, the pin and the release", () => {
+  assert.equal(runProblem(), undefined);
+});
+
+void test("rejects a pruner benchmark line that cannot back the claims", () => {
+  assert.match(pruneRunProblem(void 0) ?? "", /no line/);
+  assert.match(pruneRunProblem({}) ?? "", /overlapped too few/);
+  assert.match(runProblem({ overlap: false }) ?? "", /overlapped too few/);
+  assert.match(runProblem({ failures: 1 }) ?? "", /append failed/);
+  assert.match(runProblem({ pin: false }) ?? "", /did not hold/);
+  assert.match(runProblem({ release: false }) ?? "", /never cleared/);
 });

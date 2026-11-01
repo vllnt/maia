@@ -360,6 +360,52 @@ const runtimeMetrics = [
       "D-188 one Session write (command receipt, event, revision) on a file database, p95 of 2,000",
     owner: node,
   }),
+  timing("events.prune.batch.p99.ms", {
+    description:
+      "EV0e one prune batch of 1,000 rows plus its PASSIVE checkpoint while a separate process appends every 5 ms, p99 (opt-in, warn only)",
+    owner: node,
+  }),
+  timing("events.prune.batch.max.ms", {
+    description:
+      "EV0e the longest prune batch plus PASSIVE checkpoint, contested and with a pinned reader (opt-in, warn only)",
+    owner: node,
+  }),
+  timing("events.prune.truncate.max.ms", {
+    description:
+      "EV0e the longest non-waiting TRUNCATE checkpoint, with a reader pinned and after its release (opt-in, warn only)",
+    owner: node,
+  }),
+  timing("events.prune.append.p99.ms", {
+    description:
+      "EV0e append latency seen by a separate issuer during pruning, dispatch to commit, 1,000 ms busy timeout, p99 (opt-in, warn only)",
+    owner: node,
+  }),
+  timing("events.prune.append.max.ms", {
+    description:
+      "EV0e the slowest append the issuer saw during pruning, contested and with a pinned reader (opt-in, warn only)",
+    owner: node,
+  }),
+  timing("events.prune.dispatch.lateness.max.ms", {
+    description:
+      "EV0e the longest an append left the issuer after its schedule, queued behind its own blocked append (opt-in, warn only)",
+    owner: node,
+  }),
+  timing("events.prune.batch.cpu.max.ms", {
+    description:
+      "EV0e the most CPU one prune batch used in the test worker, contested and with a pinned reader (opt-in, warn only)",
+    owner: node,
+  }),
+  timing("events.prune.loop_delay.max.ms", {
+    description:
+      "EV0e the longest event-loop delay of the test worker while pruning, 5 ms sampling (opt-in, warn only)",
+    owner: node,
+  }),
+  count("events.prune.append.failures", {
+    description:
+      "EV0e appends that failed during pruning, such as a busy timeout (opt-in, warn only)",
+    owner: node,
+    suite: "node",
+  }),
   timing("events.read.p95.ms", {
     description:
       "D-188 `events.read` of a 100-event page from a fresh cursor on a file database of 4,000 events, p95 of 200",
