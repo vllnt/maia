@@ -733,13 +733,44 @@ const detectResult = (status, user) => ({
 });
 
 void test("expects the Skills scope listed where the Node contains processes", () => {
-  verifyAgentsDetect(detectResult(0, { status: "ok" }), linuxX64);
+  verifyAgentsDetect(detectResult(0, { status: "ok" }), linuxX64, 6);
+  verifyAgentsDetect(detectResult(0, { status: "ok" }), linuxX64, 7);
   assert.throws(() => {
     verifyAgentsDetect(
       detectResult(70, { reason: "failed", status: "unavailable" }),
       linuxX64,
+      6,
     );
   }, /not ok undefined/u);
+});
+
+void test("expects the Skills scope failed on a Linux kernel below the scoped Landlock ABI", () => {
+  verifyAgentsDetect(
+    detectResult(70, { reason: "failed", status: "unavailable" }),
+    linuxX64,
+    5,
+  );
+  verifyAgentsDetect(
+    detectResult(70, { reason: "failed", status: "unavailable" }),
+    linuxX64,
+    0,
+  );
+  assert.throws(() => {
+    verifyAgentsDetect(detectResult(0, { status: "ok" }), linuxX64, 5);
+  }, /not unavailable failed/u);
+  assert.throws(() => {
+    verifyAgentsDetect(
+      detectResult(70, { reason: "unsupported", status: "unavailable" }),
+      linuxX64,
+      5,
+    );
+  }, /not unavailable failed/u);
+});
+
+void test("refuses a Linux check that has no Landlock ABI", () => {
+  assert.throws(() => {
+    verifyAgentsDetect(detectResult(0, { status: "ok" }), linuxX64);
+  }, /needs the Landlock ABI/u);
 });
 
 void test("expects the Skills scope unsupported where the Node cannot contain them", () => {

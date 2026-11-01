@@ -512,23 +512,62 @@ export const verifyReadyStatus = (result, runtime) => {
   }
 };
 
+/** The scoped Landlock ABI the Linux helper needs for hard containment. */
+export const scopedLandlockAbi = 6;
+
+const landlockAbiQuery =
+  "import ctypes; l = ctypes.CDLL(None, use_errno=True); f = l.syscall; f.restype = ctypes.c_long; f.argtypes = [ctypes.c_long, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32]; r = f(444, None, 0, 1); print(r if r >= 0 else 0)";
+
 /**
- * Checks `maia agents detect` against the installed Node: where the Node
- * contains processes the bundled Skills CLI lists the user folders, and
- * elsewhere the scope reads unsupported.
+ * The kernel's Landlock ABI, from the syscall the helper makes. The status
+ * report does not carry it. A bad answer throws, so no run passes by accident.
+ * @returns {number}
+ */
+export const readLandlockAbi = () => {
+  const result = spawnSync(
+    "python3",
+    ["-I", "-S", "-B", "-c", landlockAbiQuery],
+    { encoding: "utf8", shell: false, timeout: deadlineMilliseconds },
+  );
+  const abi = Number(result.stdout);
+  if (
+    result.error !== undefined ||
+    result.status !== 0 ||
+    !Number.isInteger(abi) ||
+    abi < 0
+  ) {
+    throw new Error("The Landlock ABI probe did not print a count.");
+  }
+  return abi;
+};
+
+/**
+ * Checks `maia agents detect` against the installed Node. Where the Node
+ * contains processes the bundled Skills CLI lists the user folders; on a
+ * Linux kernel below the scoped Landlock ABI the helper refuses every launch
+ * and the scope reads failed; elsewhere it reads unsupported.
  * @param {CommandResult} result
  * @param {Readonly<{ architecture: string; platform: string }>} runtime
+ * @param {number} [landlockAbi] The kernel's ABI; required on Linux.
  */
-export const verifyAgentsDetect = (result, runtime) => {
+export const verifyAgentsDetect = (result, runtime, landlockAbi) => {
   const envelope = parseLifecycleJson(result.stdout, "maia agents detect");
   const outer = requireObject(envelope.result, "maia agents detect result");
   const detected = requireObject(outer.result, "maia agents detect payload");
   const scopes = requireObject(detected.scopes, "maia agents detect scopes");
   const user = requireObject(scopes.user, "maia agents detect user scope");
   const contained = expectedProcessResourceMode(runtime) === "hard_containment";
-  const expected = contained
-    ? { exit: 0, reason: undefined, status: "ok" }
-    : { exit: 70, reason: "unsupported", status: "unavailable" };
+  if (runtime.platform === "linux" && !Number.isInteger(landlockAbi)) {
+    throw new TypeError("A Linux agents detect check needs the Landlock ABI.");
+  }
+  const refused = contained && (landlockAbi ?? Infinity) < scopedLandlockAbi;
+  /** @type {{ exit: number, reason: string | undefined, status: string }} */
+  let expected = { exit: 70, reason: "unsupported", status: "unavailable" };
+  if (refused) {
+    expected = { exit: 70, reason: "failed", status: "unavailable" };
+  } else if (contained) {
+    expected = { exit: 0, reason: undefined, status: "ok" };
+  }
   if (
     result.status !== expected.exit ||
     user.status !== expected.status ||
@@ -786,6 +825,7 @@ const verifyServing = (paths) => {
   verifyAgentsDetect(
     runCli(paths.cli, ["agents", "detect", "--json"], paths.root),
     runtime,
+    runtime.platform === "linux" ? readLandlockAbi() : undefined,
   );
 };
 
