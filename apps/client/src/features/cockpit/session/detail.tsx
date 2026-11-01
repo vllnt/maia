@@ -153,6 +153,13 @@ const useDetailView = (props: Props) => {
   return { ...view, actions, heading };
 };
 
+/** What the conversation shows of the view: loading, live and pruned. */
+const conversationState = (state?: SessionViewState) => ({
+  ...(state?.live === undefined ? {} : { live: state.live }),
+  loading: state === undefined,
+  pruned: state?.prunedBefore !== undefined,
+});
+
 /** The view's projections: conversation, summary and available actions. */
 const useProjections = (state?: SessionViewState) =>
   useMemo(() => {
@@ -256,8 +263,7 @@ export function SessionDetail(props: Props) {
           <Conversation
             actions={conversationActions}
             agent={summary.executor ?? "Session"}
-            {...(state?.live === undefined ? {} : { live: state.live })}
-            loading={state === undefined}
+            {...conversationState(state)}
             scroll={wide}
             turns={conversation}
           />

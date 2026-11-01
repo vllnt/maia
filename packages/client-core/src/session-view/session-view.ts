@@ -36,7 +36,7 @@ import {
   type LiveState,
   type SessionAttach,
 } from "./live.js";
-import type { TimelineSource, TimelineTurn } from "./timeline.js";
+import type { TimelineLoad, TimelineSource, TimelineTurn } from "./timeline.js";
 
 /** What the last composer action left behind, for an honest status line. */
 export type SessionViewNotice =
@@ -76,6 +76,8 @@ export type SessionViewState = {
   readonly observedAt?: number;
   /** An interrupt prepared for confirmation, bound to one turn revision. */
   readonly pendingInterrupt?: TurnInterruptParameters;
+  /** The oldest cursor the Node still holds, when it pruned earlier history. */
+  readonly prunedBefore?: string;
   readonly session?: Session;
   readonly source: TimelineSource["kind"];
   readonly turns: readonly TimelineTurn[];
@@ -198,19 +200,29 @@ const readDiff = (context: Context, session: Session) =>
         Effect.flatMap((change) => SubscriptionRef.update(context.ref, change)),
       );
 
+/** A fresh read replaces the turns and the pruned marker, and clears an error. */
+const withTimeline =
+  (session: Session, { prunedBefore, turns }: TimelineLoad) =>
+  ({
+    error: _error,
+    prunedBefore: _pruned,
+    ...state
+  }: SessionViewState): SessionViewState => ({
+    ...state,
+    ...(prunedBefore === undefined ? {} : { prunedBefore }),
+    session,
+    turns,
+  });
+
 const refresh = (context: Context) =>
   Effect.gen(function* () {
     const shown = yield* read("session.show", (options) =>
       context.client.showSession({ sessionId: context.sessionId }, options),
     );
-    const turns = yield* context.timeline.load(context.sessionId);
+    const loaded = yield* context.timeline.load(context.sessionId);
     yield* SubscriptionRef.update(
       context.ref,
-      ({ error: _error, ...state }) => ({
-        ...state,
-        session: shown.session,
-        turns,
-      }),
+      withTimeline(shown.session, loaded),
     );
     yield* observed(context);
     yield* Effect.all(

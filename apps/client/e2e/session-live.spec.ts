@@ -459,3 +459,53 @@ test("@desktop @mobile Refresh attaches an ended stream again after its cursor",
   });
   expect(errors).toEqual([]);
 });
+
+const PRUNED_NOTE = "Earlier history was pruned.";
+
+test("@desktop @mobile a pruned history shows one note above the turns", async ({
+  page,
+}) => {
+  const errors = await openCockpit(page);
+  await page.evaluate(() => {
+    Reflect.set(
+      Reflect.get(globalThis, "__COCKPIT__") as object,
+      "prunedEvents",
+      1,
+    );
+  });
+  const detail = await openSession(page, STREAMING);
+  const conversation = detail.getByRole("region", { name: "Conversation" });
+  const note = conversation.getByText(PRUNED_NOTE);
+  await expect(note).toHaveCount(1);
+  // The streaming conversation is long: on the wide layout its pane overflows
+  // and follows the newest items. The note sits outside that pane, so it stays
+  // in view without any scrolling.
+  const turns = conversation.getByLabel("Turns");
+  if (test.info().project.name.startsWith("desktop"))
+    await expect
+      .poll(() =>
+        turns.evaluate((node) => node.scrollHeight > node.clientHeight),
+      )
+      .toBe(true);
+  await expect(note).toBeInViewport();
+  await expect(
+    conversation.getByText("Fix the failing test").first(),
+  ).toBeVisible();
+  await page.screenshot({
+    path: `${SCREENSHOTS}/pruned-history-${test.info().project.name}.png`,
+  });
+  expect(errors).toEqual([]);
+});
+
+test("@desktop @mobile a whole history shows no pruned note", async ({
+  page,
+}) => {
+  const errors = await openCockpit(page);
+  const detail = await openSession(page, STREAMING);
+  const conversation = detail.getByRole("region", { name: "Conversation" });
+  await expect(
+    conversation.getByText("Fix the failing test").first(),
+  ).toBeVisible();
+  await expect(conversation.getByText(PRUNED_NOTE)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

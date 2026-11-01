@@ -42,6 +42,8 @@
     commands: new Map(),
     /** Answers the next emulated native confirmation with a decline. */
     declineNextSheet: false,
+    /** The count of oldest events the Node pruned from each Session. */
+    prunedEvents: 0,
     /** @type {Map<string, CockpitSession>} */
     sessions: new Map(),
     /** Methods that met the emulated native confirmation, in order. */
@@ -676,12 +678,15 @@
       sessionCursor: String(index + 1),
       sessionId,
     }));
-    const after = Number(field(parameters, "afterSessionCursor"));
+    const asked = Number(field(parameters, "afterSessionCursor"));
+    const pruned = Math.min(node.prunedEvents, events.length);
+    const after = Math.max(asked, pruned);
     const items = events.slice(after, after + Number(parameters.limit));
     return {
       headSessionCursor: String(events.length),
       items,
       method: "session.events.list",
+      ...(asked < pruned ? { oldestRetainedCursor: String(pruned + 1) } : {}),
       ...(after + items.length < events.length
         ? { nextSessionCursor: String(after + items.length) }
         : {}),

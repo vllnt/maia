@@ -25,6 +25,7 @@ import {
   terminalLineFeedCount,
   type TerminalOutputBatch,
   terminalOutputGapGuidance,
+  terminalPrunedHistoryGuidance,
 } from "../output/index.ts";
 
 import { projectTerminalOperatorError } from "./error-projection.ts";
@@ -345,26 +346,49 @@ const droppedOutputNotice = new TextEncoder().encode(
   "\r\n[Earlier output was dropped: the Node keeps a bounded buffer.]\r\n",
 );
 
+/**
+ * A durable event gap halts the pane. A pruned-history marker on a fresh
+ * view's first page means the Node never kept the older events; the pane
+ * shows a notice and moves past them. Later in the stream it means the pane
+ * missed events it expected.
+ */
+const haltOnEventLoss = (
+  events: PollPage["events"],
+  freshView: boolean,
+): PollPageAdmission | undefined => {
+  if (findTerminalEventGap(events.items) !== undefined)
+    return {
+      detail: terminalGapRecoveryGuidance,
+      reason: "event-resync-required",
+    };
+  return events.oldestRetainedCursor !== undefined && !freshView
+    ? {
+        detail: terminalPrunedHistoryGuidance,
+        reason: "event-resync-required",
+      }
+    : undefined;
+};
+
 const admitPollPage = (
   input: ConnectionInput,
   page: PollPage,
   cursor: PollCursor,
 ): PollPageAdmission => {
-  if (findTerminalEventGap(page.events.items) !== undefined)
-    return {
-      detail: terminalGapRecoveryGuidance,
-      reason: "event-resync-required",
-    };
   // A gap on a fresh view's first page means the Node never kept the older
   // output. A gap later in the stream means the pane lost output it expected.
   const freshView = cursor.chunk === "0";
+  const eventHalt = haltOnEventLoss(page.events, freshView);
+  if (eventHalt !== undefined) return eventHalt;
   if (hasTerminalReadGap(page.read) && !freshView)
     return {
       detail: terminalOutputGapGuidance,
       reason: "output-resync-required",
     };
   const chunks = [
-    ...(hasTerminalReadGap(page.read) ? [droppedOutputNotice] : []),
+    ...(hasTerminalReadGap(page.read) ||
+    page.events.oldestRetainedCursor !== undefined
+      ? [droppedOutputNotice]
+      : []),
     ...decodedChunks(page.read),
   ];
   const retention = inspectOutputRetention(input, chunks);

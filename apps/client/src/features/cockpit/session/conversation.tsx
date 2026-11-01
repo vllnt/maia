@@ -378,13 +378,17 @@ export function Conversation({
   agent,
   live,
   loading,
+  pruned,
   scroll,
   turns,
 }: {
   readonly actions?: ConversationActions;
   readonly agent: string;
   readonly live?: LiveState;
+  /** True while the first read loads. */
   readonly loading: boolean;
+  /** The Node pruned earlier history, so the turns start part way. */
+  readonly pruned: boolean;
   /** Scroll on its own, following new items while the reader is at the end. */
   readonly scroll: boolean;
   readonly turns: readonly ConversationTurn[];
@@ -422,6 +426,12 @@ export function Conversation({
         <View flex={1} />
         <LiveLine {...(live === undefined ? {} : { live })} />
       </View>
+      {/* Above the scroll surface, so following new turns never hides it. */}
+      {pruned ? (
+        <Text color="$mutedForeground" role="status">
+          Earlier history was pruned.
+        </Text>
+      ) : undefined}
       {scroll ? <FollowingScroll>{body}</FollowingScroll> : body}
     </View>
   );

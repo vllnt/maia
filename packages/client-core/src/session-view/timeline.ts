@@ -29,7 +29,17 @@ export type TimelineSource = {
   readonly kind: "final-text";
   readonly load: (
     sessionId: string,
-  ) => Effect.Effect<readonly TimelineTurn[], CockpitError>;
+  ) => Effect.Effect<TimelineLoad, CockpitError>;
+};
+
+/**
+ * The recent turns and, when the Node pruned older events, the oldest cursor
+ * it still holds. The detail has no older-page load, so the read from cursor 0
+ * is the one place a hole can show.
+ */
+export type TimelineLoad = {
+  readonly prunedBefore?: string;
+  readonly turns: readonly TimelineTurn[];
 };
 
 /** The most recent turns a detail shows; older ones stay on the Node. */
@@ -74,7 +84,10 @@ const eventPage = (client: CockpitClient, sessionId: string, after: string) =>
 const recentEvents = (
   client: CockpitClient,
   sessionId: string,
-): Effect.Effect<readonly SessionEvent[], CockpitError> =>
+): Effect.Effect<
+  { readonly events: readonly SessionEvent[]; readonly oldest?: string },
+  CockpitError
+> =>
   Effect.gen(function* () {
     const probe = yield* eventPage(client, sessionId, "0");
     const from = probe.head - BigInt(EVENT_WINDOW);
@@ -87,9 +100,12 @@ const recentEvents = (
           ? Effect.succeed([...seen, ...page.items])
           : collect(page.next, [...seen, ...page.items]),
       );
-    return from <= 0n
-      ? yield* collect("0", [])
-      : yield* collect(String(from), []);
+    const events =
+      from <= 0n ? yield* collect("0", []) : yield* collect(String(from), []);
+    return {
+      events,
+      ...(probe.oldest === undefined ? {} : { oldest: probe.oldest }),
+    };
   });
 
 const toTimeline = (turn: Turn): TimelineTurn => ({
@@ -107,19 +123,21 @@ export const finalTextTimeline = (client: CockpitClient): TimelineSource => ({
   kind: "final-text",
   load: (sessionId) =>
     recentEvents(client, sessionId).pipe(
-      Effect.map((events) =>
-        [...new Set(events.flatMap((event) => turnIdOf(event) ?? []))].slice(
-          -MAX_TIMELINE_TURNS,
-        ),
-      ),
-      Effect.flatMap((turnIds) =>
+      Effect.flatMap(({ events, oldest }) =>
         Effect.forEach(
-          turnIds,
+          [...new Set(events.flatMap((event) => turnIdOf(event) ?? []))].slice(
+            -MAX_TIMELINE_TURNS,
+          ),
           (turnId) =>
             read("turn.show", (options) =>
               client.showTurn({ turnId }, options),
             ).pipe(Effect.map((result) => toTimeline(result.turn))),
           { concurrency: 4 },
+        ).pipe(
+          Effect.map((turns) => ({
+            ...(oldest === undefined ? {} : { prunedBefore: oldest }),
+            turns,
+          })),
         ),
       ),
     ),

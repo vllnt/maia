@@ -13,4 +13,5 @@ export {
   hasTerminalReadGap,
   terminalGapRecoveryGuidance,
   terminalOutputGapGuidance,
+  terminalPrunedHistoryGuidance,
 } from "./projection.ts";

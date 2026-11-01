@@ -22,10 +22,20 @@ const gap = {
   recovery: "resync-required",
 };
 
-const pageOf = (withGap: boolean, exited = false): PollPage =>
-  ({
+const pageOf = (
+  withGap: boolean,
+  exited: boolean,
+  cursors: {
+    readonly nextTerminalCursor?: string;
+    readonly oldestRetainedCursor?: string;
+  },
+): PollPage => {
+  const { nextTerminalCursor, oldestRetainedCursor } = cursors;
+  return {
     events: {
       headTerminalCursor: "3",
+      ...(nextTerminalCursor === undefined ? {} : { nextTerminalCursor }),
+      ...(oldestRetainedCursor === undefined ? {} : { oldestRetainedCursor }),
       items: exited ? [{ type: "exit" }] : [],
       method: "terminal.events.list",
       terminalId: "terminal_01",
@@ -37,20 +47,30 @@ const pageOf = (withGap: boolean, exited = false): PollPage =>
       method: "terminal.read",
       terminalId: "terminal_01",
     },
-  }) as never;
+  } as never;
+};
 
 const project = (
   withGap: boolean,
   chunk: string,
   options: {
+    readonly event?: string;
     readonly exited?: boolean;
+    readonly nextTerminalCursor?: string;
+    readonly oldestRetainedCursor?: string;
     readonly resources?: ReturnType<typeof controlledResources>;
   } = {},
 ) => {
-  const { exited = false, resources = controlledResources() } = options;
+  const {
+    event = "0",
+    exited = false,
+    nextTerminalCursor,
+    oldestRetainedCursor,
+    resources = controlledResources(),
+  } = options;
   const outputs: TerminalOutputBatch[] = [];
   const recoveries: TerminalSessionRecoveryReason[] = [];
-  const cursor: PollCursor = { chunk, event: "0", exited: false };
+  const cursor: PollCursor = { chunk, event, exited: false };
   const calls: string[] = [];
   const record = (name: string) => () => {
     calls.push(name);
@@ -83,7 +103,7 @@ const project = (
         service: unavailableTerminalClient,
         signal: new AbortController().signal,
       },
-      pageOf(withGap, exited),
+      pageOf(withGap, exited, { nextTerminalCursor, oldestRetainedCursor }),
     ),
   );
   return { outputs, recoveries, resources, result };
@@ -145,4 +165,36 @@ void test("a drained exited terminal still records its cursor, so a retry does n
   assert.equal(typeof (await run.result), "symbol");
   assert.equal(text(run.outputs[0]?.bytes ?? []), "hi");
   assert.equal(resources.outputCursor?.chunk, "9");
+});
+
+void test("a pruned-history marker on a fresh view shows a notice and advances to the page's next cursor", async () => {
+  const resources = controlledResources();
+  const first = project(false, "0", {
+    nextTerminalCursor: "2",
+    oldestRetainedCursor: "2",
+    resources,
+  });
+  const advanced = (await first.result) as PollCursor;
+  assert.deepEqual(first.recoveries, []);
+  assert.match(
+    text(first.outputs[0]?.bytes ?? []),
+    /Earlier output was dropped/,
+  );
+  // The cursor moves to the page's next position, not its head (3).
+  assert.equal(advanced.event, "2");
+  // The following poll reads after that cursor and meets no marker.
+  const following = project(false, advanced.chunk, {
+    event: advanced.event,
+    resources,
+  });
+  assert.equal(typeof (await following.result), "object");
+  assert.deepEqual(following.recoveries, []);
+});
+
+void test("a pruned-history marker mid-stream stops delivery and asks for a resync", async () => {
+  const run = project(false, "5", { event: "2", oldestRetainedCursor: "6" });
+  assert.equal(typeof (await run.result), "symbol");
+  assert.deepEqual(run.outputs, []);
+  assert.deepEqual(run.recoveries, ["event-resync-required"]);
+  assert.equal(run.resources.controller, undefined);
 });

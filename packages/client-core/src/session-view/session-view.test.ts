@@ -90,13 +90,33 @@ void test("the timeline loads the retained turns across a pruned history", () =>
   node.prunedEvents.value = 2;
   return Effect.runPromise(
     finalTextTimeline(node.client).load("session_0_1"),
-  ).then((turns) => {
+  ).then((loaded) => {
     assert.deepEqual(
-      turns.map((turn) => turn.turnId),
+      loaded.turns.map((turn) => turn.turnId),
       ["turn_seed_2", "turn_seed_3", "turn_seed_4"],
     );
+    assert.equal(loaded.prunedBefore, "3");
   });
 });
+
+void test("the view carries the pruned marker and drops it once a read has no hole", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { node, view } = yield* setup();
+      Array.from({ length: 130 }, (_, index) => {
+        addTurn(node, index, true);
+      });
+      yield* view.refresh;
+      assert.equal("prunedBefore" in (yield* view.current), false);
+      // Pruned events older than the 96-event window still mark the view.
+      node.prunedEvents.value = 10;
+      yield* view.refresh;
+      assert.equal((yield* view.current).prunedBefore, "11");
+      node.prunedEvents.value = 0;
+      yield* view.refresh;
+      assert.equal("prunedBefore" in (yield* view.current), false);
+    }),
+  ));
 
 void test("send uses the exact revision, clears the draft and keeps an uncertain request", () =>
   Effect.runPromise(
