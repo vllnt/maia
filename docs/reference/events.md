@@ -29,12 +29,12 @@ consumer reads from it: no per-feature emitter, side file or private queue.
 
 ## Placement
 
-| Part                                                 | Owner                                                  |
-| ---------------------------------------------------- | ------------------------------------------------------ |
-| Envelope, kind registry, payload schemas, cursor     | `packages/protocol` (the only source of truth)         |
-| Journal, `append`, retention, `read`, federation     | one Node module, `services/node/src/events/`           |
-| `events.read` / `events.watch` SDK methods, CLI, MCP | generated from the registry                            |
-| Workers (Pi, vendor executors)                       | never own a journal; they emit through Node operations |
+| Part                                                 | Owner                                                                          |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Envelope, kind registry, payload schemas, cursor     | `packages/protocol` (the only source of truth)                                 |
+| Journal, `append`, retention, `read`, federation     | one Node module, `services/node/src/events/`; retention in `events/retention/` |
+| `events.read` / `events.watch` SDK methods, CLI, MCP | generated from the registry                                                    |
+| Workers (Pi, vendor executors)                       | never own a journal; they emit through Node operations                         |
 
 A new package waits for a second real consumer of the journal code
 (AGENTS.md). This is Maia's form of one shared event core: a generic package
@@ -304,25 +304,45 @@ baseline, and an allow-list of the events module's files and the
 observation-commit trigger, see [Effect](../effect.md#event-journal)). A receipt's `event_cursor` may then point at a pruned row;
 `receipt show` reports it as pruned, never as missing.
 
-**Pruner.** An Effect-scheduled fiber in the Node (no new process): a run
-every 60 s, or every 10 s while the journal is over a limit. A run loops:
-delete at most 1,000 oldest rows in one transaction, `wal_checkpoint(PASSIVE)`,
-yield (50 ms), and repeat until both limits hold or the 5 s loop budget is
-spent; the budget is checked between batches, so the loop lasts at most 5 s
-plus one batch. After the loop the pruner makes one non-waiting
+**Pruner.** An Effect fiber in the Node's scope (no new process). **Status:
+Source candidate, dormant.** An internal constant keeps it off: with the gate
+off, the Node starts no fiber and no timer, and runs no prune or checkpoint.
+The first run comes 60 s after start. A run loops: delete at most 1,000 oldest
+rows in one transaction and run `wal_checkpoint(PASSIVE)` while holding the
+Node's database writer, release the writer, yield 50 ms, and repeat until both
+limits hold or the 5 s loop budget is spent. The budget uses the monotonic
+clock and counts batches, checkpoints and yields; the age limit uses wall time.
+The loop lasts at most 5 s plus one batch. After a run that deleted rows, or
+while a checkpoint is blocked, the pruner makes one non-waiting
 `wal_checkpoint(TRUNCATE)` attempt (busy timeout 0 for that call), which can
-extend a run past the budget by the time it takes to truncate the log; it
-retries on the next run while a reader still holds the log. The yield does not
-bound CPU by itself: the bound is the loop budget plus the measured batch and
-checkpoint time. The pruner never deletes the row at the largest sequence
-(2^63 − 1): the counter cannot issue past it, so the journal is never empty at
-that head. The logical retention limit
-never refuses or drops an append. While a prune batch or the end-of-run
-checkpoint holds the write lock, an append can wait (the connection's busy
-timeout applies, and a lock failure is reported as it is today); the measured
-bound is recorded with the pruner's measurements. While the journal is over a
-limit `node status` reports `events.overLimit` with the
-excess. `oldest` (the lowest retained `seq`) is part of every read result.
+extend a run past the budget by the time it takes to truncate the log.
+Cadence: the next run follows after 10 s while the journal is over a limit or
+the last run failed, and after 60 s otherwise. A blocked checkpoint gets one
+10 s retry after the limits hold, then the 60 s cadence resumes. A failure is
+logged by code and retried after the same 10 s: no hot loop, no backoff. A run
+that outlasts the budget, its checkpoint included, logs a warning; it is not
+counted. A
+checkpoint failure after a committed delete is reported and does not undo the
+delete. Closing the Node's scope interrupts the fiber and waits for it before
+the database closes. A SQLite call is synchronous and cannot be interrupted, so
+shutdown waits for the batch in progress. The yield does not bound CPU by
+itself: the bound is the loop budget plus the batch and checkpoint time, which stay
+unmeasured until the activation benchmark lands. The pruner never deletes the row at the largest sequence (2^63 − 1): the
+counter cannot issue past it, so the journal is never empty at that head. The
+logical retention limit never refuses or drops an append. While a prune batch
+or the end-of-run checkpoint holds the write lock, an append can wait (the
+connection's busy timeout applies, and a lock failure is reported as it is
+today).
+
+**Status fields.** `node.status` reports `storage.events` (optional):
+`excessBytes` (logical bytes over `maxBytes`, 0 within the limit),
+`oldestAgeMs` (now minus the timestamp of the lowest retained event; absent for
+an empty journal, 0 when the clock is behind the row), and `checkpointBlocked`
+(`true` when the last attempt found a reader holding the log, `false` after one
+that completed; absent until an attempt ran, so absent while the gate is off).
+After the storage connection closes, or on a schema without the counters, the
+block is absent and `storage.integrity` is `unavailable`; a status never
+reports invented zeros.
 
 **Empty journal.** `seq` stays unique after a full prune because
 `sqlite_sequence` keeps the last value. One rule covers every empty journal:
@@ -344,8 +364,8 @@ the old values.
 **Read transactions.** A page read holds its snapshot only for that page
 (under 100 ms by construction: at most 100 rows). A watch stream holds no
 transaction between pages. A reader that does hold one blocks the TRUNCATE
-checkpoint: the pruner then retries on its next run and `node status` reports
-`events.checkpointBlocked`.
+checkpoint: the pruner then retries once after 10 s and `node status` reports
+`storage.events.checkpointBlocked`.
 
 **Disk.** `maxBytes` is a pruning target on logical size, not a bound on the
 file. `auto_vacuum` is `NONE`, so deleted pages are reused by later events and

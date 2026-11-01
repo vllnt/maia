@@ -19,16 +19,16 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
   sqlitePolicy,
-} from "../storage/schema/index.js";
+} from "../../storage/schema/index.js";
+import { appendEvent } from "../index.js";
+import { listObservationRecords, readEventJournalSnapshot } from "../index.js";
+import { readEvents } from "../index.js";
 
-import { appendEvent } from "./append.js";
 import {
   checkpointPassive,
   checkpointTruncateWithoutWaiting,
 } from "./checkpoint.js";
-import { listObservationRecords, readEventJournalSnapshot } from "./list.js";
 import { type PruneInput, pruneOldest } from "./prune.js";
-import { readEvents } from "./read.js";
 import { rowOverheadBytes } from "./row-overhead.js";
 
 const start = Date.parse("2026-10-31T10:00:00.000Z");

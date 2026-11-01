@@ -435,12 +435,25 @@ const localNodeExecutorHostEffectSchema = Schema.Struct({
   userNamespaces: Schema.Literals(["allowed", "no_nesting", "restricted"]),
 });
 
+/** Event journal retention: absent when the storage is unavailable, so it never reports invented zeros. */
+const localNodeEventRetentionEffectSchema = Schema.Struct({
+  /** Present once an end-of-run checkpoint ran: true when a reader still held the log. */
+  checkpointBlocked: Schema.optional(Schema.Boolean),
+  /** Logical bytes above the size limit; zero when within it. */
+  excessBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Milliseconds since the lowest retained row's time; absent for an empty journal. */
+  oldestAgeMs: Schema.optional(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  ),
+});
+
 export const localNodeStatusResultEffectSchema = Schema.Struct({
   ...localNodeInstanceEffectSchema.fields,
   executorHost: Schema.optional(localNodeExecutorHostEffectSchema),
   method: Schema.Literal("node.status"),
   processResources: localNodeProcessResourcesEffectSchema,
   storage: Schema.Struct({
+    events: Schema.optional(localNodeEventRetentionEffectSchema),
     integrity: Schema.Literals(["ok", "unavailable"]),
     journalMode: Schema.Literal("wal"),
     schemaTag: Schema.String.check(

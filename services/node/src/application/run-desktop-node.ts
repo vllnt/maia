@@ -63,6 +63,7 @@ import {
   makeCodexThreadStore,
   sdkClaudeSessionStore,
 } from "../discovery/index.js";
+import { startEventPruner } from "../events/index.js";
 import {
   ExecutionCommandRunner,
   ExecutionFileReader,
@@ -599,7 +600,7 @@ type StatusInput = {
 /** Builds `node.status`; each run reads storage health again. */
 export const createStatus = (
   input: StatusInput,
-  readHealth: () => DatabaseHealth,
+  readHealth: (nowMs: number) => DatabaseHealth,
   manager: Pick<ProcessResourceManager["Service"], "health">,
 ) =>
   Effect.fn("DesktopNode.status")(function* () {
@@ -614,7 +615,7 @@ export const createStatus = (
       processResources,
       profile: input.paths.profile,
       startedAt: input.startedAt,
-      storage: readHealth(),
+      storage: readHealth(yield* Clock.currentTimeMillis),
     } satisfies LocalNodeStatusResult;
   });
 
@@ -1687,6 +1688,7 @@ const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
   yield* waitAtTestStartupBarrier(input.paths);
   if (yield* Deferred.isDone(input.context.stopped)) return;
   yield* startScheduledSessions(input, resources);
+  yield* startEventPruner(resources.database);
   yield* publishReadiness(nodeApiInput);
   yield* Deferred.await(input.context.stopped).pipe(
     Effect.raceFirst(resources.terminal.failure),

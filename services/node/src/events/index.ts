@@ -4,10 +4,6 @@ export {
   type AppendEventInput,
   guardJournal,
 } from "./append.js";
-export {
-  checkpointPassive,
-  checkpointTruncateWithoutWaiting,
-} from "./checkpoint.js";
 export { loadCursorKey, makeCursorKeyLoader } from "./cursor-key.js";
 export {
   decodeAggregateIdentity,
@@ -18,7 +14,20 @@ export {
   type PersistedEvent,
   readEventJournalSnapshot,
 } from "./list.js";
-export { type PruneInput, pruneOldest, type PruneResult } from "./prune.js";
 export { type EventsPage, type EventsReadContext, readEvents } from "./read.js";
 export { type JournalReader, makeJournalReader } from "./reader.js";
-export { rowOverheadBytes } from "./row-overhead.js";
+export {
+  checkpointPassive,
+  checkpointTruncateWithoutWaiting,
+  type EventPrunerStore,
+  type EventRetention,
+  type PruneBatch,
+  type PruneInput,
+  pruneOldest,
+  type PruneResult,
+  readEventRetention,
+  retentionMaxBytes,
+  rowOverheadBytes,
+  runEventPruner,
+  startEventPruner,
+} from "./retention/index.js";

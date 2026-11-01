@@ -69,7 +69,7 @@ import type {
   TurnShowResult,
   TurnTokenUsage,
 } from "@maiaos/protocol";
-import { Context, DateTime, Effect, Layer, Semaphore } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Semaphore } from "effect";
 
 import {
   type AgentPermissionDatabaseOperations,
@@ -98,6 +98,7 @@ import {
 } from "../../discovery/index.js";
 import {
   type EventJournalSnapshot,
+  type EventPrunerStore,
   guardJournal,
   type JournalReader,
   listObservationRecords,
@@ -323,6 +324,12 @@ import {
 } from "../schema/index.js";
 
 import {
+  type EventJournalHealth,
+  type EventJournalStatus,
+  makeEventJournalDatabaseOperations,
+  makeEventJournalStatus,
+} from "./event-journal-operations.js";
+import {
   createMigrationBackup,
   ensureOwnedRegularFile,
   prepareDatabaseFile,
@@ -350,6 +357,8 @@ export {
 } from "../journal/index.js";
 
 export type DatabaseHealth = {
+  /** Retention state; absent when the connection has closed, the schema has no counters or the caller gave no time. */
+  readonly events?: EventJournalHealth;
   /** `unavailable` once the connection closes, for instance when a failed rollback retired it. */
   readonly integrity: "ok" | "unavailable";
   readonly journalMode: "wal";
@@ -370,6 +379,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
   ProjectGuardDatabaseOperations &
   RoutineDatabaseOperations &
+  EventPrunerStore &
   SessionCredentialDatabaseOperations &
   AgentPermissionDatabaseOperations &
   SessionMailboxDatabaseOperations &
@@ -535,7 +545,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       commandId: string,
     ) => Effect.Effect<ReceiptGetResult, NodeRuntimeError>;
     /** Reads the connection now: a closed one is not healthy. */
-    readonly health: () => DatabaseHealth;
+    readonly health: (nowMs?: number) => DatabaseHealth;
     readonly interruptTurn: (
       turnId: string,
     ) => Effect.Effect<Turn, NodeRuntimeError>;
@@ -2005,8 +2015,14 @@ const makeOrchestrationOperations = (
 const databaseHealth = (
   database: DatabaseSync,
   schemaVersion: number,
+  /** Given when the caller asked for retention: none then means the journal is unreadable. */
+  events?: Option.Option<EventJournalHealth>,
 ): DatabaseHealth => ({
-  integrity: database.isOpen ? "ok" : "unavailable",
+  ...(events && Option.isSome(events) ? { events: events.value } : {}),
+  integrity:
+    database.isOpen && (events === undefined || Option.isSome(events))
+      ? "ok"
+      : "unavailable",
   journalMode: "wal",
   schemaTag: schemaTagForVersion(schemaVersion),
   schemaVersion,
@@ -2014,6 +2030,7 @@ const databaseHealth = (
 
 type ResourceCoreInput = {
   readonly database: DatabaseSync;
+  readonly eventStatus: EventJournalStatus;
   readonly paths: ResolvedProfilePaths;
   readonly schemaVersion: number;
   readonly semaphore: Semaphore.Semaphore;
@@ -2065,7 +2082,12 @@ const resourceCore = (
   commit: makeCommit(input.database, input.semaphore),
   findCommand: makeCommandReader(input.database),
   getReceipt: makeReceiptReader(input.database),
-  health: () => databaseHealth(input.database, input.schemaVersion),
+  health: (nowMs?: number) =>
+    databaseHealth(
+      input.database,
+      input.schemaVersion,
+      nowMs === undefined ? undefined : input.eventStatus.health(nowMs),
+    ),
   listObservationRecords: makeObservationRecordReader(input.database),
   listReceipts: makeReceiptLister(input.database),
   observationCommits: observation.signal,
@@ -2171,9 +2193,14 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     join(paths.stateDirectory, "event-cursor.key"),
   ).pipe(Effect.map(Effect.provide(NodeFileSystem.layer)));
   const observation = yield* acquireObservationCommits(database);
+  const eventStatus = makeEventJournalStatus(database);
   return {
-    ...resourceCore({ database, paths, schemaVersion, semaphore }, observation),
+    ...resourceCore(
+      { database, eventStatus, paths, schemaVersion, semaphore },
+      observation,
+    ),
     journalReader: makeJournalReader({ database, key: cursorKey }),
+    ...makeEventJournalDatabaseOperations(database, semaphore, eventStatus),
     ...makeContextOperations(database, semaphore, paths),
   } satisfies NodeDatabaseResource;
 });

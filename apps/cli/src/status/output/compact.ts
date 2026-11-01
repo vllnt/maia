@@ -49,6 +49,7 @@ export type CliCompactStatusResult = {
   };
   readonly profile: LocalNodeStatusResult["profile"];
   readonly storage: {
+    readonly events?: LocalNodeStatusResult["storage"]["events"];
     readonly integrity: LocalNodeStatusResult["storage"]["integrity"];
     readonly journalMode: LocalNodeStatusResult["storage"]["journalMode"];
     readonly schemaVersion: LocalNodeStatusResult["storage"]["schemaVersion"];
@@ -92,6 +93,9 @@ export const projectStatusResult = (
   },
   profile: node.profile,
   storage: {
+    ...(node.storage.events === undefined
+      ? {}
+      : { events: node.storage.events }),
     integrity: node.storage.integrity,
     journalMode: node.storage.journalMode,
     schemaVersion: node.storage.schemaVersion,

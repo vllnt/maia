@@ -505,7 +505,7 @@ describe("observation commit writers", () => {
         ).toEqual([
           // The journal's writers: appends, and the pruner's deletes.
           "events/append.ts",
-          "events/prune.ts",
+          "events/retention/prune.ts",
         ]);
         const authorizationSources = sources.filter(({ path }) =>
           path.startsWith("runtime/process/resource/integration-authorization"),

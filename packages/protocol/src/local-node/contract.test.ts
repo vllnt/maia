@@ -1,3 +1,4 @@
+import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -108,6 +109,52 @@ const status = {
     schemaVersion: 9,
   },
 } as const;
+
+const retentionAccepted = (value: Record<string, unknown>) =>
+  localNodeStatusResultSchema.safeParse({
+    ...status,
+    storage: { ...status.storage, events: value },
+  }).success;
+
+describe("local-node event retention status", () => {
+  const events = { checkpointBlocked: true, excessBytes: 12, oldestAgeMs: 3 };
+  const withEvents = { ...status, storage: { ...status.storage, events } };
+
+  it("accepts a status with and without retention, so a newer client reads an older Node", () => {
+    expect(localNodeStatusResultSchema.parse(withEvents)).toEqual(withEvents);
+    expect(localNodeStatusResultSchema.parse(status)).toEqual(status);
+    expect(
+      localNodeStatusResultSchema.parse({
+        ...status,
+        storage: { ...status.storage, events: { excessBytes: 0 } },
+      }).storage.events,
+    ).toEqual({ excessBytes: 0 });
+  });
+
+  it("rejects retention values that are negative, fractional or unknown", () => {
+    expect(retentionAccepted({ excessBytes: -1 })).toBe(false);
+    expect(retentionAccepted({ excessBytes: 1.5 })).toBe(false);
+    expect(retentionAccepted({ excessBytes: 0, oldestAgeMs: -1 })).toBe(false);
+    expect(retentionAccepted({ excessBytes: 0, extra: true })).toBe(false);
+    expect(retentionAccepted({})).toBe(false);
+  });
+
+  it("is rejected by a strict reader written without the field, so clients and Node upgrade together", () => {
+    const previous = localNodeStatusResultSchema.safeParse(status).success;
+    expect(previous).toBe(true);
+    const strictStorage = Schema.Struct({
+      integrity: Schema.String,
+      journalMode: Schema.String,
+      schemaTag: Schema.String,
+      schemaVersion: Schema.Number,
+    });
+    const strict = Schema.decodeUnknownResult(strictStorage, {
+      onExcessProperty: "error",
+    });
+    expect(Result.isSuccess(strict(status.storage))).toBe(true);
+    expect(Result.isFailure(strict(withEvents.storage))).toBe(true);
+  });
+});
 
 describe("local-node process-resource status", () => {
   it("accepts a bounded cooperative projection and rejects inconsistent counts", () => {

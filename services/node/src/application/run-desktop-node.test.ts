@@ -472,3 +472,37 @@ it("reads storage health on every status run", async () => {
   expect(before.storage.integrity).toBe("ok");
   expect(after.storage.integrity).toBe("unavailable");
 });
+
+it("reports the event retention block only when the database gives one", async () => {
+  const events = { checkpointBlocked: true, excessBytes: 9, oldestAgeMs: 5 };
+  const seen: number[] = [];
+  const build = (given?: DatabaseHealth["events"]) =>
+    createStatus(
+      {
+        context: {
+          actor: { getSnapshot: () => ({ value: "ready" }) },
+          instanceId: "instance_status_test",
+        },
+        paths: { profile: "default" },
+        startedAt: "2026-10-31T00:00:00.000Z",
+      },
+      (nowMs) => {
+        seen.push(nowMs);
+        return {
+          ...(given === undefined ? {} : { events: given }),
+          integrity: "ok",
+          journalMode: "wal",
+          schemaTag: "test",
+          schemaVersion: 1,
+        };
+      },
+      { health: Effect.succeed(unavailableProcessResourceManagerHealth) },
+    );
+
+  const present = await Effect.runPromise(build(events)());
+  const absent = await Effect.runPromise(build()());
+
+  expect(present.storage.events).toEqual(events);
+  expect("events" in absent.storage).toBe(false);
+  expect(seen).toHaveLength(2);
+});

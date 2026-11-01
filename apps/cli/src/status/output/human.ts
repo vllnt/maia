@@ -106,6 +106,17 @@ const executorHostLines = (
   ];
 };
 
+const eventLines = (events: CliStatusResult["node"]["storage"]["events"]) =>
+  events === undefined
+    ? []
+    : [
+        `events: ${String(events.excessBytes)} bytes over limit` +
+          (events.oldestAgeMs === undefined
+            ? ""
+            : `, oldest ${String(Math.floor(events.oldestAgeMs / 3_600_000))} h`) +
+          (events.checkpointBlocked === true ? ", checkpoint blocked" : ""),
+      ];
+
 /** A person reads the Node's state. */
 export const formatHumanStatus = ({ node }: CliStatusResult): string => {
   const lines = [
@@ -113,6 +124,7 @@ export const formatHumanStatus = ({ node }: CliStatusResult): string => {
     `pid: ${String(node.pid)}`,
     `instance: ${node.instanceId}`,
     `storage: ${node.storage.integrity} (${node.storage.journalMode})`,
+    ...eventLines(node.storage.events),
     ...processResourceLines(node.processResources),
     ...executorHostLines(node.executorHost),
   ];

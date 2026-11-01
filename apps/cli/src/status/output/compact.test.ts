@@ -3,11 +3,13 @@ import test from "node:test";
 
 import {
   measured,
+  NODE_STATUS,
   twoTreeStatus,
   unmeasured,
 } from "../../testing/node-status.js";
 
 import { projectStatusResult, sumObservationWarningTrees } from "./compact.js";
+import { formatHumanStatus } from "./human.js";
 
 void test("aggregates observation warningTrees without inventing samples", () => {
   const node = twoTreeStatus(
@@ -25,4 +27,38 @@ void test("aggregates observation warningTrees without inventing samples", () =>
   };
   assert.equal(sumObservationWarningTrees(unsampled), 3);
   assert.equal(projectStatusResult(node).processResources.warningTrees, 3);
+});
+
+void test("compact status carries retention only when the Node reports it", () => {
+  const events = { checkpointBlocked: true, excessBytes: 5, oldestAgeMs: 9 };
+  const without = projectStatusResult(NODE_STATUS);
+  assert.equal("events" in without.storage, false);
+  const withEvents = projectStatusResult({
+    ...NODE_STATUS,
+    storage: { ...NODE_STATUS.storage, events },
+  });
+  assert.deepEqual(withEvents.storage.events, events);
+});
+
+void test("human status shows retention only when the Node reports it", () => {
+  const plain = formatHumanStatus({ command: "status", node: NODE_STATUS });
+  assert.equal(plain.includes("events:"), false);
+  const text = formatHumanStatus({
+    command: "status",
+    node: {
+      ...NODE_STATUS,
+      storage: {
+        ...NODE_STATUS.storage,
+        events: {
+          checkpointBlocked: true,
+          excessBytes: 5,
+          oldestAgeMs: 15 * 86_400_000,
+        },
+      },
+    },
+  });
+  assert.match(
+    text,
+    /events: 5 bytes over limit, oldest 360 h, checkpoint blocked/u,
+  );
 });

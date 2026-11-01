@@ -464,6 +464,9 @@ Plus `help`, `version`, `completion`, `doctor` and the
 
 - `node status` reports Node readiness with storage and process health;
   `--json` returns a compact projection. `maia status` is a shortcut for it.
+  When the Node reports journal retention, the human output adds an `events:`
+  line (bytes over the limit, and `checkpoint blocked` when a reader holds the
+  log) and the compact projection carries `storage.events`.
   On Linux, a Node outside a delegated cgroup reports process resources as
   `cgroup_delegation_unavailable` with next step
   `run_node_in_delegated_cgroup`, because every launch would fail closed.

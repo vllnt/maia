@@ -1,10 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { Schema } from "effect";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
-
+import { logicalBytes } from "./limits.js";
 import { rowOverheadBytes } from "./row-overhead.js";
 
 /** What one prune batch removes. */
@@ -33,34 +32,6 @@ type Candidate = {
 const MAX_SEQUENCE = 9_223_372_036_854_775_807n;
 
 const sizeOf = (bytes: number): number => bytes + rowOverheadBytes;
-
-const countersSchema = Schema.Struct({
-  payloadBytes: Schema.Number,
-  rowCount: Schema.Number,
-});
-const decodeCounters = Schema.decodeUnknownSync(countersSchema);
-
-/**
- * The journal's logical size from its counters: payload bytes plus per-row
- * overhead. A missing or unreadable meta row fails before the batch removes a row.
- */
-const logicalBytes = (database: DatabaseSync): number => {
-  try {
-    const row = decodeCounters(
-      database
-        .prepare(
-          "SELECT row_count AS rowCount, payload_bytes AS payloadBytes FROM event_journal_meta",
-        )
-        .get(),
-    );
-    return row.payloadBytes + row.rowCount * rowOverheadBytes;
-  } catch {
-    throw makeNodeRuntimeError(
-      "storage_corrupt",
-      "The event journal counters are missing or unreadable.",
-    );
-  }
-};
 
 /**
  * The oldest rows, one past the limit so the batch can say whether more remain.

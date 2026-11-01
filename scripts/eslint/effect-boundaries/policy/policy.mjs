@@ -34,7 +34,8 @@ const boundaryAdapters = [
     files: [
       "services/node/src/events/append.ts",
       "services/node/src/events/list.ts",
-      "services/node/src/events/prune.ts",
+      "services/node/src/events/retention/limits.ts",
+      "services/node/src/events/retention/prune.ts",
       "services/node/src/events/read.ts",
       "services/node/src/storage/journal/observation-commits.ts",
     ],

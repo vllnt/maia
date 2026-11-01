@@ -53,7 +53,13 @@ for persisted data; the compatibility matrix and release notes.
 - `storage.integrity` of `node.status` and `storageIntegrity` of the voice
   status now accept `unavailable` next to `ok`. An older client cannot decode
   `unavailable`, so client and Node upgrade together. `ok` means the storage
-  connection is open, not that an integrity check passed.
+  connection is open and, when the Node reports retention, its journal counters
+  read; it does not mean an integrity check passed.
+- `storage.events` of `node.status` is optional (`excessBytes`, `oldestAgeMs`,
+  `checkpointBlocked`; see [events](./events.md#retention)). A client built
+  with it accepts an older Node. A client built before it rejects a newer
+  Node's response, because unknown fields fail: during alpha, client and Node
+  upgrade together.
 - Source additions to `v1alpha1` that a reader built before them rejects,
   because unknown fields fail: the `session.attach` stream records
   (`maia.session-stream/v1`, `SESSION_STREAM_SCHEMA_VERSION`); the `held` error

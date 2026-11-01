@@ -365,6 +365,37 @@ describe("NodeDatabase", () => {
     });
   });
 
+  it("reports event retention only while the connection is open and the caller gives a time", async () => {
+    const paths = await makePaths();
+    const resource = await acquire(paths);
+    expect(resource.health().events).toBeUndefined();
+    expect(resource.health(Date.now()).events).toEqual({ excessBytes: 0 });
+    await Effect.runPromise(resource.recordEventCheckpoint(true));
+    expect(resource.health(Date.now()).events).toMatchObject({
+      checkpointBlocked: true,
+    });
+    await release(resource);
+    const closed = resource.health(Date.now());
+    expect(closed.integrity).toBe("unavailable");
+    expect(closed.events).toBeUndefined();
+  });
+
+  it("reports storage as unavailable when the journal counters are missing", async () => {
+    const paths = await makePaths();
+    const resource = await acquire(paths);
+    try {
+      const other = new DatabaseSync(paths.databasePath);
+      other.exec("DELETE FROM event_journal_meta");
+      other.close();
+      const health = resource.health(Date.now());
+      expect(health.integrity).toBe("unavailable");
+      expect(health.events).toBeUndefined();
+      expect(resource.health().integrity).toBe("ok");
+    } finally {
+      await release(resource);
+    }
+  });
+
   it("signs event cursors with a key that survives a restart", async () => {
     const paths = await makePaths();
     const first = await acquire(paths);

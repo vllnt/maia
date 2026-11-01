@@ -349,6 +349,35 @@ void test("keeps answering requests while streams are open", async () => {
   assert.ok(Exit.isSuccess(status), "the request settles beside four streams");
 });
 
+void test("returns the retention block of storage when the Node reports one", async () => {
+  const events = { checkpointBlocked: false, excessBytes: 3, oldestAgeMs: 42 };
+  const withEvents = {
+    ...NODE_STATUS,
+    storage: { ...NODE_STATUS.storage, events },
+  };
+  const status = await run((fake, bridge) =>
+    Effect.gen(function* () {
+      const request = yield* Effect.forkChild(
+        bridge.client.status({ messageId: "request_events" }),
+      );
+      yield* settle;
+      yield* fake.emit({
+        envelope: {
+          correlationId: "request_events",
+          kind: "response",
+          messageId: "response_events",
+          payload: { ok: true, result: withEvents },
+          protocolVersion: MAIA_PROTOCOL_VERSION,
+        },
+        type: "response",
+      });
+      return yield* Fiber.join(request);
+    }),
+  );
+  assert.deepEqual(status.storage.events, events);
+  assert.equal("events" in NODE_STATUS.storage, false);
+});
+
 void test("fails a stream the bridge never answered with command_not_implemented when the bridge exits 65, as one built before streams does", async () => {
   const outcome = await run(
     (fake, bridge) =>
