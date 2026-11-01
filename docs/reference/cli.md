@@ -462,6 +462,13 @@ stands for `maia [--json] [--profile <name>]`.
 Plus `help`, `version`, `completion`, `doctor` and the
 [Agent launch grammar](#agent-launch-flags).
 
+- `session events list` and `terminal events list` (for an unavailable
+  terminal; a live terminal reports an evicted range as a `gap` event) add
+  `oldestRetainedCursor` to their JSON when a prune removed events after
+  `--after`
+  ([D-191](../decisions.md#d-191)) and lead the text with
+  `earlier history pruned; oldest retained cursor N`. `receipt show` adds
+  `eventsPruned` and, in text, an `events-pruned` column.
 - `node status` reports Node readiness with storage and process health;
   `--json` returns a compact projection. `maia status` is a shortcut for it.
   When the Node reports journal retention, the human output adds an `events:`

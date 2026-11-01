@@ -51,6 +51,7 @@ export {
   formatRows,
   tab,
   withNextPage,
+  withPrunedHistory,
 } from "./rows.js";
 export {
   askToConfirm,

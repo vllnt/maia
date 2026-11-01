@@ -10,6 +10,7 @@ import {
   sessionDeliverySchema,
   sessionEventSchema,
   sessionEventsListParametersSchema,
+  sessionEventsListResultSchema,
   sessionInboxCheckResultSchema,
   sessionListParametersSchema,
   sessionListResultSchema,
@@ -885,5 +886,30 @@ describe("session.wait contract", () => {
         session,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("session events list pruned-history marker", () => {
+  const page = {
+    headSessionCursor: "5",
+    items: [],
+    method: "session.events.list",
+    sessionId: "session_01",
+  };
+
+  it("keeps a page without the marker valid and adds it only as a cursor", () => {
+    expect(sessionEventsListResultSchema.safeParse(page).success).toBe(true);
+    expect(
+      sessionEventsListResultSchema.parse({
+        ...page,
+        oldestRetainedCursor: "3",
+      }),
+    ).toMatchObject({ oldestRetainedCursor: "3" });
+    expect(
+      sessionEventsListResultSchema.safeParse({
+        ...page,
+        oldestRetainedCursor: "-1",
+      }).success,
+    ).toBe(false);
   });
 });

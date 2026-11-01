@@ -57,11 +57,20 @@ const projectPersistedCommandResult = (
     : decoded;
 };
 
+/**
+ * `oldestEventCursor` is the journal's oldest retained global sequence. A
+ * receipt cursor of 0 means no event (live-terminal receipts), never pruned.
+ */
 export const receiptResultFromCommand = (
   commandId: string,
   result: PersistedCommandResult,
+  oldestEventCursor: string,
 ): ReceiptGetResult =>
   receiptGetResultSchema.parse({
+    ...(BigInt(result.eventCursor) > 0n &&
+    BigInt(result.eventCursor) < BigInt(oldestEventCursor)
+      ? { eventsPruned: true }
+      : {}),
     method: "receipt.get",
     receipt: commandReceiptFromPersisted(commandId, result),
     result: projectPersistedCommandResult(result),

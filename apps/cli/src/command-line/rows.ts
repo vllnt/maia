@@ -93,6 +93,12 @@ export const formatRows = <TValue>(
     : `${lines.join("\n")}\n`;
 };
 
+/** A prune removed events after the caller's cursor: say where history now starts. */
+export const withPrunedHistory = (text: string, oldest?: string): string =>
+  oldest === undefined
+    ? text
+    : `earlier history pruned; oldest retained cursor ${oldest}\n${text}`;
+
 /** A page, then where the next one starts when there is one. */
 export const withNextPage = (text: string, nextCursor?: string): string =>
   nextCursor === undefined ? text : `${text}next: --after ${nextCursor}\n`;

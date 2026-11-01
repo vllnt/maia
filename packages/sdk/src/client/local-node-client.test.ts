@@ -966,3 +966,72 @@ void test("session.wait sends its bounded parameters and decodes whether the sta
   );
   assert.equal(payloads.length, 1);
 });
+
+void test("passes the pruned-history markers through the client", async () => {
+  const receipt = {
+    actorId: "actor_local_user",
+    aggregateRevision: "1",
+    commandId: "command_01",
+    createdAt: "2026-08-15T12:00:00.000Z",
+    eventCursor: "1",
+    method: "run.inbox.ack",
+    receiptId: "receipt_01",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "mailbox_01", type: "orchestration-mailbox" },
+    updatedAt: "2026-08-15T12:00:00.000Z",
+  };
+  const results = new Map<string, unknown>([
+    [
+      "receipt.get",
+      { eventsPruned: true, method: "receipt.get", receipt, result: {} },
+    ],
+    [
+      "session.events.list",
+      {
+        headSessionCursor: "5",
+        items: [],
+        method: "session.events.list",
+        oldestRetainedCursor: "3",
+        sessionId: "session_01",
+      },
+    ],
+    [
+      "terminal.events.list",
+      {
+        headTerminalCursor: "5",
+        items: [],
+        method: "terminal.events.list",
+        oldestRetainedCursor: "3",
+        terminalId: "terminal_01",
+      },
+    ],
+  ]);
+  const client = createLocalNodeClient({
+    request(envelope) {
+      const payload = envelope.payload as { readonly method: string };
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_pruned_markers",
+        payload: { ok: true, result: results.get(payload.method) },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+  const session = await client.listSessionEvents(
+    { afterSessionCursor: "0", limit: 1, sessionId: "session_01" },
+    { messageId: "request_pruned_session" },
+  );
+  const terminal = await client.listTerminalEvents(
+    { afterTerminalCursor: "0", limit: 1, terminalId: "terminal_01" },
+    { messageId: "request_pruned_terminal" },
+  );
+  const shown = await client.getReceipt(
+    { commandId: "command_01" },
+    { messageId: "request_pruned_receipt" },
+  );
+  assert.equal(session.oldestRetainedCursor, "3");
+  assert.equal(terminal.oldestRetainedCursor, "3");
+  assert.equal(shown.eventsPruned, true);
+});

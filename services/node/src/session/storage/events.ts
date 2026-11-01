@@ -12,7 +12,7 @@ import {
 } from "@maiaos/protocol";
 
 import {
-  listAggregateEvents,
+  listAggregateEventsPage,
   type PersistedEvent,
 } from "../../events/index.js";
 import {
@@ -176,6 +176,7 @@ const requireSessionHead = (
 const makeEventPage = (input: {
   readonly headSessionCursor: string;
   readonly limit: number;
+  readonly oldestRetainedCursor?: string;
   readonly rows: readonly PersistedEvent[];
   readonly session: StoredSession;
   readonly sessionId: string;
@@ -191,6 +192,9 @@ const makeEventPage = (input: {
     ...(input.rows.length > input.limit && last !== undefined
       ? { nextSessionCursor: last.aggregateSequence }
       : {}),
+    ...(input.oldestRetainedCursor === undefined
+      ? {}
+      : { oldestRetainedCursor: input.oldestRetainedCursor }),
     sessionId: input.sessionId,
   });
 };
@@ -219,15 +223,17 @@ export const listSessionEvents = (
       "The session event cursor is ahead of the durable session head.",
     );
   }
+  const { oldest, rows } = listAggregateEventsPage(database, {
+    afterAggregateSequence: parameters.afterSessionCursor,
+    aggregateId: parameters.sessionId,
+    aggregateType: SESSION_AGGREGATE_TYPE,
+    limit: parameters.limit + 1,
+  });
   const result = makeEventPage({
     headSessionCursor,
     limit: parameters.limit,
-    rows: listAggregateEvents(database, {
-      afterAggregateSequence: parameters.afterSessionCursor,
-      aggregateId: parameters.sessionId,
-      aggregateType: SESSION_AGGREGATE_TYPE,
-      limit: parameters.limit + 1,
-    }),
+    oldestRetainedCursor: oldest,
+    rows,
     session,
     sessionId: parameters.sessionId,
   });

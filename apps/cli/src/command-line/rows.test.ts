@@ -11,6 +11,7 @@ import {
   formatRows,
   isTerminalControl,
   withNextPage,
+  withPrunedHistory,
 } from "./rows.js";
 
 void test("a table aligns tab-separated cells under a header with two spaces and no borders", () => {
@@ -58,5 +59,13 @@ void test("a cell replaces tabs and line breaks, and a block keeps them", () => 
   assert.equal(
     block(`a\tb\nc\r${INVISIBLE}`),
     "a\tb\nc\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD",
+  );
+});
+
+void test("leads with where pruned history now starts, only when it was pruned", () => {
+  assert.equal(withPrunedHistory("a\n"), "a\n");
+  assert.equal(
+    withPrunedHistory("a\n", "7"),
+    "earlier history pruned; oldest retained cursor 7\na\n",
   );
 });

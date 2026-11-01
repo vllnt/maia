@@ -302,7 +302,18 @@ After EV0d only the events module reads the journal, and the
 `maia-effect/event-journal-reads` rule enforces it (done, EV0d-3; empty
 baseline, and an allow-list of the events module's files and the
 observation-commit trigger, see [Effect](../effect.md#event-journal)). A receipt's `event_cursor` may then point at a pruned row;
-`receipt show` reports it as pruned, never as missing.
+`receipt show` reports it as pruned, never as missing: `eventsPruned: true`
+when `0 < event_cursor <` the journal's oldest retained sequence (a
+live-terminal receipt stores `0`, no event, and is never marked).
+
+**Pruned-history marker ([D-191](../decisions.md#d-191)).**
+`session events list` and `terminal events list` add `oldestRetainedCursor`
+only when `after + 1 < oldest`: the aggregate's lowest retained sequence, or its
+revision plus one when all of it is pruned. A page without a hole has no
+marker, so the result is unchanged while the pruner is off. The page and the
+marker are read on the one synchronous connection. The terminal marker is on
+the unavailable-terminal path only: a live terminal has its own 50,000-event
+retention and reports an evicted range as an in-band `gap` event.
 
 **Pruner.** An Effect fiber in the Node's scope (no new process). **Status:
 Source candidate, dormant.** An internal constant keeps it off: with the gate

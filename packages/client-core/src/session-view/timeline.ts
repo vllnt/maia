@@ -47,6 +47,8 @@ type EventPage = {
   readonly head: bigint;
   readonly items: readonly SessionEvent[];
   readonly next?: string;
+  /** Set when a prune removed events after the cursor: the oldest retained cursor. */
+  readonly oldest?: string;
 };
 
 const eventPage = (client: CockpitClient, sessionId: string, after: string) =>
@@ -62,6 +64,9 @@ const eventPage = (client: CockpitClient, sessionId: string, after: string) =>
       ...(result.nextSessionCursor === undefined
         ? {}
         : { next: result.nextSessionCursor }),
+      ...(result.oldestRetainedCursor === undefined
+        ? {}
+        : { oldest: result.oldestRetainedCursor }),
     })),
   );
 

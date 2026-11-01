@@ -159,7 +159,7 @@ describe("schema-v29 fixed Pi Session writes", () => {
           persisted,
         ).session;
         expect(projected).toEqual(shown);
-        const receipt = receiptResultFromCommand(commandId, persisted);
+        const receipt = receiptResultFromCommand(commandId, persisted, "1");
         expect(receipt.result).toEqual(shown);
         expect(receipt.result).not.toHaveProperty("profile");
         expect(receipt.result).not.toHaveProperty("runtime");

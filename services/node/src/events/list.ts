@@ -231,6 +231,66 @@ export const listAggregateEvents = (
     .map((row) => toPersistedEvent(decodeEventRow(row)));
 };
 
+const aggregateOldestSchema = Schema.Struct({
+  oldest: Schema.NullOr(Schema.BigInt),
+  revision: Schema.NullOr(Schema.BigInt),
+});
+const decodeAggregateOldest = Schema.decodeUnknownSync(aggregateOldestSchema);
+
+const aggregateOldestStatement = (database: DatabaseSync): StatementSync =>
+  statementWithBigInts(
+    database,
+    `SELECT
+       (SELECT MIN(aggregate_sequence) FROM domain_events
+         WHERE aggregate_type = ?1 AND aggregate_id = ?2) AS oldest,
+       (SELECT revision FROM aggregate_revisions
+         WHERE aggregate_type = ?1 AND aggregate_id = ?2) AS revision`,
+  );
+
+/**
+ * The oldest retained sequence of an identity when a prune left a hole after
+ * the caller's cursor, else undefined. A fully pruned identity's oldest is its
+ * durable revision plus one (rule I5, worked out here because SQLite turns a
+ * sum past 2^63 - 1 into a REAL).
+ */
+const findAggregateHole = (
+  database: DatabaseSync,
+  input: Omit<AggregateEventPageInput, "limit">,
+): string | undefined => {
+  const identity = decodeAggregateIdentity({
+    aggregateId: input.aggregateId,
+    aggregateType: input.aggregateType,
+  });
+  const row = decodeAggregateOldest(
+    aggregateOldestStatement(database).get(
+      identity.aggregateType,
+      identity.aggregateId,
+    ),
+  );
+  const oldest = row.oldest ?? (row.revision ?? 0n) + 1n;
+  return BigInt(input.afterAggregateSequence) + 1n < oldest
+    ? oldest.toString()
+    : undefined;
+};
+
+/**
+ * A page of an identity's events with the hole marker, read back to back on
+ * the one synchronous connection, so both see the same journal. The marker is
+ * read after the rows, and that order is load-bearing: a prune between the two
+ * reads moves the marker forward at most. If the pruner ever moves to another
+ * connection, both reads need one read transaction. A caller reads the head
+ * first and the head never shrinks, so an append never leaves the cursor ahead
+ * of it.
+ */
+export const listAggregateEventsPage = (
+  database: DatabaseSync,
+  input: AggregateEventPageInput,
+): { readonly oldest?: string; readonly rows: readonly PersistedEvent[] } => {
+  const rows = listAggregateEvents(database, input);
+  const oldest = findAggregateHole(database, input);
+  return oldest === undefined ? { rows } : { oldest, rows };
+};
+
 // Revisions and bounds must share one SQLite view, including across external
 // writer commits. The anchor retains bounds for an empty identity list without
 // opening or closing a caller-owned transaction.

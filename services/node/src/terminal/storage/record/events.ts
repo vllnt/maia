@@ -13,7 +13,7 @@ import {
 } from "@maiaos/protocol";
 
 import {
-  listAggregateEvents,
+  listAggregateEventsPage,
   type PersistedEvent,
 } from "../../../events/index.js";
 import {
@@ -215,7 +215,7 @@ const listUnavailableTerminalEvents = (
 ): TerminalEventsListResult => {
   const headTerminalCursor = readTerminalEventHead(database, terminal.id);
   requireValidCursor(parameters.afterTerminalCursor, headTerminalCursor);
-  const rows = listAggregateEvents(database, {
+  const { oldest, rows } = listAggregateEventsPage(database, {
     afterAggregateSequence: parameters.afterTerminalCursor,
     aggregateId: terminal.id,
     aggregateType: TERMINAL_AGGREGATE_TYPE,
@@ -230,6 +230,7 @@ const listUnavailableTerminalEvents = (
     ...(rows.length > parameters.limit && last !== undefined
       ? { nextTerminalCursor: last.aggregateSequence }
       : {}),
+    ...(oldest === undefined ? {} : { oldestRetainedCursor: oldest }),
     terminalId: terminal.id,
   });
   enforceEventPageBytes(result);

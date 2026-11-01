@@ -20,6 +20,7 @@ import {
   fields,
   formatRows,
   tab,
+  withPrunedHistory,
   writeNodeResult,
 } from "../../command-line/index.js";
 import type { CliNodeResult } from "../../local-node/index.js";
@@ -271,6 +272,12 @@ const formatMessageSend = ({
 }: SessionResultOf<"session.message.send">): string =>
   `${tab([deliveryId, delivery, sequence])}\n`;
 
+const formatEventsPage = ({
+  items,
+  oldestRetainedCursor,
+}: SessionResultOf<"session.events.list">): string =>
+  withPrunedHistory(formatSessionEvents(items), oldestRetainedCursor);
+
 /** Each Session result as a person reads it, with the next command where one follows. */
 export const formatSessionResult = (result: CliSessionResult): string => {
   switch (result.command) {
@@ -283,7 +290,7 @@ export const formatSessionResult = (result: CliSessionResult): string => {
     case "session.diff":
       return formatCodingSession(result);
     case "session.events.list":
-      return formatSessionEvents(result.result.items);
+      return formatEventsPage(result.result);
     case "session.inbox.ack":
       return formatInboxAck(result.result);
     case "session.inbox.check":

@@ -868,3 +868,43 @@ void test("is a CLI-only projector and leaves protocol schemas lossless", () => 
   });
   assert.equal("method" in projectTerminalShowResult(show), false);
 });
+
+void test("projects the pruned-history marker only when the page carries it", () => {
+  const base = {
+    headTerminalCursor: "4",
+    items: [],
+    method: "terminal.events.list",
+    terminalId: liveTerminal.id,
+  } as const;
+  assert.equal(
+    "oldestRetainedCursor" in projectTerminalEventsResult(base),
+    false,
+  );
+  assert.equal(
+    projectTerminalEventsResult({ ...base, oldestRetainedCursor: "3" })
+      .oldestRetainedCursor,
+    "3",
+  );
+});
+
+void test("leads the human terminal events with where pruned history now starts", () => {
+  const page = {
+    headTerminalCursor: "5",
+    items: [],
+    method: "terminal.events.list",
+    terminalId: liveTerminal.id,
+  } as const;
+  assert.equal(
+    formatTerminalEvents(
+      projectTerminalEventsResult(
+        { ...page, oldestRetainedCursor: "3" },
+        "human",
+      ),
+    ),
+    "earlier history pruned; oldest retained cursor 3\n",
+  );
+  assert.equal(
+    formatTerminalEvents(projectTerminalEventsResult(page, "human")),
+    "",
+  );
+});

@@ -211,6 +211,8 @@ export const terminalEventsListResultEffectSchema = Schema.Struct({
   ),
   method: Schema.Literal("terminal.events.list"),
   nextTerminalCursor: Schema.optional(aggregateRevisionEffectSchema),
+  /** Set when a prune removed events after the caller's cursor: the oldest retained cursor. */
+  oldestRetainedCursor: Schema.optional(aggregateRevisionEffectSchema),
   terminalId: protocolIdentifierEffectSchema,
 }).check(
   Schema.makeFilter(

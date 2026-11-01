@@ -21,7 +21,7 @@ D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatib
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161, D-175, D-177, D-183); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
-D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189, D-192); execution
+D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189, D-191, D-192); execution
 authorizations (D-060, D-129).
 
 <a id="d-001"></a>
@@ -6309,6 +6309,31 @@ PATH` until a person installed one by hand. Shipping it in the release
   formats and the folder hash against the pinned CLI) cover AI2.
 - **Links:** [D-170](#d-170), [D-040](#d-040), [Skills](./skills.md),
   [roadmap AI0–AI3](../ROADMAP.md#agent-integration--ai0ai3).
+
+<a id="d-191"></a>
+
+## D-191 A pruned history returns an oldest-retained marker, never a silent hole (2026-11-01) — status: accepted
+
+- **Decision (supervisor, 31 October 2026):** a list of one aggregate's events
+  (`session events list`, and `terminal events list` for an unavailable
+  terminal) adds an optional `oldestRetainedCursor` to its result when a prune
+  removed events after the caller's cursor, so `after + 1 < oldest`. The value
+  is the aggregate's lowest retained sequence, or its durable revision plus
+  one when every event is pruned (rule I5 applied per aggregate). A page
+  without a hole is byte-identical to today's. `receipt show` adds
+  `eventsPruned: true` when `0 < eventCursor <` the journal's oldest retained
+  sequence; a live-terminal receipt stores `0` and is never marked. A live
+  terminal keeps its own retention and reports an evicted range as an in-band
+  `gap` event.
+- **Compatibility:** wire decoding rejects unknown fields, so a client built
+  before the markers fails on a page that has a hole. This is an alpha
+  paired-upgrade break, first reachable when the pruner is enabled.
+- **Why:** the journal pruner (EV0e) removes the oldest rows. A caller that
+  resumes from an old cursor would otherwise see a gap as if nothing happened.
+- **Rejected:** an error for a pruned cursor (it breaks a reader that only
+  wants what is left), and a marker on every page (it changes every result
+  while the pruner is off).
+- **Links:** [events reference](./reference/events.md), [D-188](#d-188).
 
 <a id="d-192"></a>
 

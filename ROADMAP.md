@@ -385,6 +385,9 @@ Contracts freeze before each slice starts:
 - **TM7:** ownership, the cap, containment, takeover, deadlines, the trace.
 - **TM11:** the refusal when two Nodes hold one ID.
 - **EV0a:** the event envelope and kind registry ([spec](./docs/reference/events.md#delivery-slices)).
+- **EV0e:** journal retention. The pruner is a dormant source candidate;
+  pruned-history markers ([D-191](./docs/decisions.md#d-191)) land first, then
+  the client rendering, then the pruner is enabled.
 
 ### Rust terminal and process host — RN0–RN1
 

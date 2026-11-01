@@ -586,6 +586,16 @@ methods. Returning or reconciling
 another operation's receipt (system setup, voice managed confirmation) does
 not make a method filterable. The generic contract below is the target.
 
+The pruned-history markers are optional and absent unless a prune left a hole
+([D-191](../decisions.md#d-191)): `oldestRetainedCursor` on the session event
+list result and on the terminal event list result of an unavailable terminal,
+and `eventsPruned: true` on `receipt.get`. A live terminal keeps its own
+50,000-event history and reports an evicted range in the list itself as a
+`gap` event naming the oldest cursor still held. Wire decoding rejects unknown
+fields, so a client built before these fields fails on a page that has a hole.
+That is an alpha paired-upgrade break, first reachable when the pruner is
+enabled.
+
 `operation.preview` takes an exact operation ID and canonical candidate input,
 authorizes the actor, resolves targets, validates revisions and returns:
 

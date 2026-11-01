@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { pruneOldest } from "../events/retention/index.js";
 import { executeProjectWorkspaceRequest } from "../project-workspace/application/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import type { ResolvedProfilePaths } from "../runtime/index.js";
@@ -91,6 +93,9 @@ afterEach(async () => {
   );
 });
 
+/** A cutoff after every event the test records. */
+const everythingExpiredMs = Date.parse("2100-01-01T00:00:00.000Z");
+
 describe("receipt.list application routing", () => {
   it("lists identities on the ordinary project-workspace path and keeps receipt.get unchanged", async () => {
     const paths = await makePaths();
@@ -143,6 +148,39 @@ describe("receipt.list application routing", () => {
         parameters: { afterCursor: "cursor_missing", limit: 8 },
       }),
     ).rejects.toMatchObject({ code: "resource_not_found" });
+    await release(database);
+  });
+});
+
+describe("receipt.get after the journal is pruned", () => {
+  it("marks the receipt only once its event is gone", async () => {
+    const paths = await makePaths();
+    const database = await acquire(paths);
+    await Effect.runPromise(
+      database.commit(makeCommand({ commandId: "command_pruned" })),
+    );
+    const show = () =>
+      runRequest(database, {
+        method: "receipt.get",
+        parameters: { commandId: "command_pruned" },
+      });
+    expect(await show()).not.toHaveProperty("eventsPruned");
+
+    const writer = new DatabaseSync(paths.databasePath);
+    try {
+      pruneOldest(writer, {
+        cutoffMs: everythingExpiredMs,
+        limit: 1000,
+        maxBytes: Number.MAX_SAFE_INTEGER,
+      });
+    } finally {
+      writer.close();
+    }
+
+    expect(await show()).toMatchObject({
+      eventsPruned: true,
+      receipt: { commandId: "command_pruned" },
+    });
     await release(database);
   });
 });

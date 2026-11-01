@@ -33,6 +33,8 @@ export const receiptGetParametersEffectSchema = Schema.Struct({
 });
 
 export const receiptGetResultEffectSchema = Schema.Struct({
+  /** True when a prune removed the event the receipt points at. */
+  eventsPruned: Schema.optional(Schema.Literal(true)),
   method: Schema.Literal("receipt.get"),
   receipt: commandReceiptEffectSchema,
   result: Schema.Unknown,

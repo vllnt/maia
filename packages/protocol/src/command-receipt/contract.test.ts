@@ -58,6 +58,17 @@ describe("command receipt get", () => {
     ).toMatchObject({ method: "receipt.get", receipt });
   });
 
+  it("accepts the pruned-event marker and rejects any other value", () => {
+    const base = { method: "receipt.get", receipt, result: {} };
+    expect(
+      receiptGetResultSchema.parse({ ...base, eventsPruned: true }),
+    ).toMatchObject({ eventsPruned: true });
+    expect(
+      receiptGetResultSchema.safeParse({ ...base, eventsPruned: false })
+        .success,
+    ).toBe(false);
+  });
+
   it("rejects excess get parameters", () => {
     expect(
       receiptGetParametersSchema.safeParse({

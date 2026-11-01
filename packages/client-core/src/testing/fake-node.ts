@@ -25,6 +25,8 @@ export type FakeNode = {
   /** Commits the next request for `method`, then loses its answer. */
   readonly loseNext: (method: string) => void;
   readonly observe: Map<string, FakeRuntime>;
+  /** Events a prune removed from every Session's history, oldest first. */
+  readonly prunedEvents: { value: number };
   /** `session.show` reads a starting Session needs before it runs. */
   readonly readyAfterShows: { value: number };
   readonly sessions: Map<string, Session>;
@@ -372,7 +374,9 @@ const turnEvent = (turn: Turn, index: number) => ({
 const listEvents = (state: State, parameters: Parameters) => {
   const sessionId = text(parameters, "sessionId");
   const events = turnsOf(state, sessionId).map(turnEvent);
-  const after = Number(text(parameters, "afterSessionCursor"));
+  const asked = Number(text(parameters, "afterSessionCursor"));
+  const pruned = Math.min(state.prunedEvents.value, events.length);
+  const after = Math.max(asked, pruned);
   const items = events.slice(after, after + Number(parameters.limit));
   const last = after + items.length;
   return {
@@ -380,6 +384,7 @@ const listEvents = (state: State, parameters: Parameters) => {
     items,
     method: "session.events.list",
     ...(last < events.length ? { nextSessionCursor: String(last) } : {}),
+    ...(asked < pruned ? { oldestRetainedCursor: String(pruned + 1) } : {}),
     sessionId,
   };
 };
@@ -763,6 +768,7 @@ export const makeFakeNode = (fixture: FakeFixture): FakeNode => {
     commands: new Map(),
     fixture,
     observe: new Map(),
+    prunedEvents: { value: 0 },
     readyAfterShows: { value: 1 },
     sessions: new Map(
       seedSessions(fixture).map((session) => [session.id, session]),

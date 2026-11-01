@@ -78,6 +78,26 @@ void test("the timeline shows the most recent turns with their final text", () =
     }),
   ));
 
+void test("the timeline loads the retained turns across a pruned history", () => {
+  const node = makeFakeNode({
+    projectsPerWorkspace: 1,
+    sessionsPerProject: 2,
+    workspaces: 1,
+  });
+  Array.from({ length: 5 }, (_, index) => {
+    addTurn(node, index, true);
+  });
+  node.prunedEvents.value = 2;
+  return Effect.runPromise(
+    finalTextTimeline(node.client).load("session_0_1"),
+  ).then((turns) => {
+    assert.deepEqual(
+      turns.map((turn) => turn.turnId),
+      ["turn_seed_2", "turn_seed_3", "turn_seed_4"],
+    );
+  });
+});
+
 void test("send uses the exact revision, clears the draft and keeps an uncertain request", () =>
   Effect.runPromise(
     Effect.gen(function* () {

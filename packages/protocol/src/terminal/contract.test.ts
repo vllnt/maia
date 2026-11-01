@@ -129,6 +129,30 @@ describe("terminal contract", () => {
     });
   });
 
+  test("accepts the optional pruned-history marker as a bounded cursor", () => {
+    const page = {
+      headTerminalCursor: "5",
+      items: [],
+      method: "terminal.events.list",
+      terminalId: "terminal_01",
+    };
+    assert.equal(terminalEventsListResultSchema.safeParse(page).success, true);
+    assert.equal(
+      terminalEventsListResultSchema.parse({
+        ...page,
+        oldestRetainedCursor: "3",
+      }).oldestRetainedCursor,
+      "3",
+    );
+    assert.equal(
+      terminalEventsListResultSchema.safeParse({
+        ...page,
+        oldestRetainedCursor: "-1",
+      }).success,
+      false,
+    );
+  });
+
   test("keeps event and chunk cursors separate and bounded", () => {
     assert.equal(
       terminalEventsListResultSchema.parse({

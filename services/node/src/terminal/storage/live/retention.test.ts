@@ -166,6 +166,7 @@ describe("live Terminal event retention", () => {
     const replayed = listTerminalEvents(database, parameters);
     const [item] = first.items;
     assert.deepEqual(first, replayed);
+    assert.equal("oldestRetainedCursor" in first, false);
     assert.deepEqual(
       {
         head: first.headTerminalCursor,

@@ -15,6 +15,7 @@ import {
   type CliIo,
   formatRows,
   jsonLine,
+  withPrunedHistory,
   writeNodeResult,
 } from "../../command-line/index.js";
 import type { CliNodeResult } from "../../local-node/index.js";
@@ -124,7 +125,11 @@ const formatTerminalEvent = (
 
 export const formatTerminalEvents = (
   result: CliTerminalEventsResult<CliOutputAudience>,
-): string => formatRows(result.items, formatTerminalEvent);
+): string =>
+  withPrunedHistory(
+    formatRows(result.items, formatTerminalEvent),
+    result.oldestRetainedCursor,
+  );
 
 /** A lost cursor leads with a gap row naming the oldest output still held. */
 export const formatTerminalRead = (result: CliTerminalReadResult): string =>

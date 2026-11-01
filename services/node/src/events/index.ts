@@ -10,6 +10,7 @@ export {
   type EventJournalSnapshot,
   identifierSchema,
   listAggregateEvents,
+  listAggregateEventsPage,
   listObservationRecords,
   type PersistedEvent,
   readEventJournalSnapshot,

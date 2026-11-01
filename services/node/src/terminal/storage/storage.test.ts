@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { afterEach, beforeEach, describe, test } from "vitest";
 
+import { pruneOldest } from "../../events/retention/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeSessionTestDatabase } from "../../testing/database.js";
 
@@ -20,6 +21,9 @@ const parameters = {
   expectedRevision: "0",
   workspaceId: "workspace_01",
 } as const;
+
+/** A cutoff after every event the test records. */
+const everythingExpiredMs = Date.parse("2100-01-01T00:00:00.000Z");
 
 describe("durable terminal contract", () => {
   let database = makeSessionTestDatabase();
@@ -77,6 +81,32 @@ describe("durable terminal contract", () => {
     assert.equal(events.headTerminalCursor, "1");
     assert.equal(firstEvent.eventType, "terminal.create.rejected");
     assert.equal(firstEvent.payload.code, "terminal_containment_unsupported");
+  });
+
+  test("marks a pruned terminal history only when the cursor sits before the hole", () => {
+    const requestDigest = terminalCreateRequestDigest(parameters);
+    const { terminal } = createTerminal(
+      database,
+      { actorId, parameters, platform: "darwin", requestDigest },
+      recordedAt,
+    );
+    const list = (afterTerminalCursor: string) =>
+      listTerminalEvents(database, {
+        afterTerminalCursor,
+        limit: 1,
+        terminalId: terminal.id,
+      });
+    assert.equal("oldestRetainedCursor" in list("0"), false);
+
+    pruneOldest(database, {
+      cutoffMs: everythingExpiredMs,
+      limit: 1000,
+      maxBytes: Number.MAX_SAFE_INTEGER,
+    });
+
+    assert.deepEqual(list("0").items, []);
+    assert.equal(list("0").oldestRetainedCursor, "2");
+    assert.equal("oldestRetainedCursor" in list("1"), false);
   });
 
   test("replays duplicates and distinguishes unsupported Windows", () => {

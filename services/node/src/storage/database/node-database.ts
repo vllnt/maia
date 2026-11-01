@@ -1022,6 +1022,18 @@ const makeReceiptLister = (database: DatabaseSync) =>
     }),
   );
 
+const readOldestEventCursor = (database: DatabaseSync) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The Maia event journal bounds could not be read.",
+      ),
+    try: () =>
+      readEventJournalSnapshot(database, []).oldestAvailableEventCursor,
+  });
+
 const makeReceiptReader = (database: DatabaseSync) =>
   Effect.fn("NodeDatabase.getReceipt")(function* (commandId: string) {
     const result = yield* Effect.try({
@@ -1041,13 +1053,14 @@ const makeReceiptReader = (database: DatabaseSync) =>
         ),
       );
     }
+    const oldestEventCursor = yield* readOldestEventCursor(database);
     return yield* Effect.try({
       catch: () =>
         makeNodeRuntimeError(
           "storage_corrupt",
           "The persisted command receipt result is invalid.",
         ),
-      try: () => receiptResultFromCommand(commandId, result),
+      try: () => receiptResultFromCommand(commandId, result, oldestEventCursor),
     });
   });
 

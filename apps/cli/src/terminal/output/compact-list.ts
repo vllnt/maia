@@ -171,6 +171,7 @@ export type CliTerminalEventsResult<
   readonly headCursor: TerminalEventsListResult["headTerminalCursor"];
   readonly items: readonly CliTerminalEvent<TAudience>[];
   readonly nextCursor?: TerminalEventsListResult["nextTerminalCursor"];
+  readonly oldestRetainedCursor?: TerminalEventsListResult["oldestRetainedCursor"];
   readonly terminalId: TerminalEventsListResult["terminalId"];
 };
 
@@ -423,6 +424,9 @@ export const projectTerminalEventsResult = <
   ...(value.nextTerminalCursor === undefined
     ? {}
     : { nextCursor: value.nextTerminalCursor }),
+  ...(value.oldestRetainedCursor === undefined
+    ? {}
+    : { oldestRetainedCursor: value.oldestRetainedCursor }),
   terminalId: value.terminalId,
 });
 

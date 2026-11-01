@@ -92,7 +92,7 @@ export const runReceiptShow = (
         command: "receipt.show" as const,
         result: value,
       }),
-      toText: ({ result: { receipt } }) =>
-        `${receipt.receiptId}\t${receipt.state}\t${receipt.target.type}:${receipt.target.id}\n`,
+      toText: ({ result: { eventsPruned, receipt } }) =>
+        `${receipt.receiptId}\t${receipt.state}\t${receipt.target.type}:${receipt.target.id}${eventsPruned === true ? "\tevents-pruned" : ""}\n`,
     });
   });

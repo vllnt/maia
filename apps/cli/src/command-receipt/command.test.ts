@@ -294,3 +294,43 @@ void test("prints compact human TSV without result, digest, or paths", async () 
     /\{|result|requestDigest|rootPath|createdAt/u,
   );
 });
+
+void test("renders a pruned receipt event as a text suffix", async () => {
+  const capture = createIo();
+  const dependencies = makeDependencies({
+    getReceipt: (commandId) =>
+      Effect.succeed({
+        ok: true,
+        value: {
+          eventsPruned: true,
+          method: "receipt.get",
+          receipt: {
+            actorId: "actor_local_user",
+            aggregateRevision: "1",
+            commandId,
+            createdAt: "2026-08-09T20:00:00.000Z",
+            eventCursor: "1",
+            method: "project.register",
+            receiptId: "receipt_01",
+            schemaVersion: 1,
+            state: "succeeded",
+            target: { id: "project_01", type: "project" },
+            updatedAt: "2026-08-09T20:00:00.000Z",
+          },
+          result: {},
+        },
+      }),
+  });
+  await runWithCliServices(
+    runReceiptShow(["command_01"], {
+      dependencies,
+      io: capture.io,
+      json: false,
+      version: "0.0.0",
+    }),
+  );
+  assert.equal(
+    capture.stdout.join(""),
+    "receipt_01\tsucceeded\tproject:project_01\tevents-pruned\n",
+  );
+});

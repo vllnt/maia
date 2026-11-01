@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { pruneOldest } from "../../events/retention/index.js";
 import { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   makeSessionTestDatabase,
@@ -13,6 +14,9 @@ import { listSessionEvents } from "./events.js";
 import { sessionCreateRequestDigest } from "./record/index.js";
 
 const actorId = "actor_local_user";
+
+/** A cutoff after every event the test records. */
+const everythingExpiredMs = Date.parse("2100-01-01T00:00:00.000Z");
 
 describe("session event pagination", () => {
   let database: DatabaseSync;
@@ -159,5 +163,38 @@ describe("session event pagination", () => {
     } catch (error) {
       expect(error).toMatchObject({ code: "storage_corrupt" });
     }
+  });
+
+  it("marks a pruned history only when the cursor sits before the hole", () => {
+    const parameters = {
+      commandId: "command_session_pruned",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const { session } = createSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionCreateRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    const list = (afterSessionCursor: string) =>
+      listSessionEvents(database, {
+        afterSessionCursor,
+        limit: 32,
+        sessionId: session.id,
+      });
+    expect(list("0")).not.toHaveProperty("oldestRetainedCursor");
+
+    pruneOldest(database, {
+      cutoffMs: everythingExpiredMs,
+      limit: 1000,
+      maxBytes: Number.MAX_SAFE_INTEGER,
+    });
+
+    expect(list("0")).toMatchObject({ items: [], oldestRetainedCursor: "2" });
+    expect(list("1")).not.toHaveProperty("oldestRetainedCursor");
   });
 });
