@@ -6281,6 +6281,20 @@ PATH` until a person installed one by hand. Shipping it in the release
     upgrade updates the bundled Skills it installed.
   - **Proof (AI3).** Install, update and uninstall tests per harness in
     temporary home folders, and a README section.
+- **Clarification (AI1).** AI1 ships in parts. AI1a reports harnesses and
+  their versions through the version-only mode of the detection behind
+  `maia connection detect`. AI1b adds user-scope Skills folders: the pinned
+  `skills` CLI (1.7.0) has no command that lists agents or their folders, but
+  `skills list --json` lists installed Skills with their absolute folder and
+  the agents it attributes them to, so a folder appears once it holds an
+  installed Skill (`folders: []` means none reported, not unsupported) and
+  Maia keeps no path table. AI1b runs the CLI bundled in the Node as an
+  exact-pinned dependency, never through `npx` (plain `npx` from a Project
+  runs a planted `skills` binary and obeys the Project's `.npmrc`), and
+  registers the run as a `skills-listing` process owner kind with the
+  resource manager. AI1c adds Project scope: the pinned CLI follows symlinks
+  and reads `SKILL.md` inside a Project before Maia can filter, so it needs
+  its own containment design. AI2 creates a missing folder through the CLI.
 - **Why:** the owner: any harness should drive Maia with no manual setup.
   Composing the `skills` CLI keeps one pin and one per-harness path table,
   the reasons D-170 gives.

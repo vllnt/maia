@@ -2,6 +2,7 @@ import type {
   AgentRecord,
   AgentsChangeConfirmResult,
   AgentsChangePreviewResult,
+  AgentsDetectResult,
   AgentsListResult,
   AgentSpec,
   AgentsShowResult,
@@ -17,6 +18,7 @@ import {
 export type AgentsResult =
   | AgentsChangeConfirmResult
   | AgentsChangePreviewResult
+  | AgentsDetectResult
   | AgentsListResult
   | AgentsShowResult;
 
@@ -74,6 +76,16 @@ const previewLines = (result: AgentsChangePreviewResult): string =>
     result.current === undefined ? "" : `current\t${headline(result.current)}\n`
   }`;
 
+const detectLines = ({ harnesses }: AgentsDetectResult): string =>
+  `${harnesses
+    .map((harness) =>
+      tab([
+        harness.id,
+        harness.found ? (harness.version ?? "version unknown") : "not found",
+      ]),
+    )
+    .join("\n")}\n`;
+
 /** Human text never carries the preview proof; `--json` does, for confirmation. */
 export const formatAgentsResult = ({ result }: CliAgentsResult): string => {
   switch (result.method) {
@@ -85,6 +97,8 @@ export const formatAgentsResult = ({ result }: CliAgentsResult): string => {
         }),
         result.nextCursor,
       );
+    case "agents.detect":
+      return detectLines(result);
     case "agents.show":
       return showLines(result.agent);
     case "agents.change.preview":

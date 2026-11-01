@@ -8,8 +8,8 @@ import {
 
 import { commitChange, confirmIdentity } from "./confirm.js";
 import {
-  type AgentsRequest,
-  type AgentsResult,
+  type AgentsStoreRequest as AgentsRequest,
+  type AgentsStoreResult as AgentsResult,
   parseAgentsRequest,
   parseAgentsResult,
 } from "./contract.js";

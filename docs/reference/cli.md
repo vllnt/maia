@@ -1267,6 +1267,7 @@ Versioned Agent definitions of a Project (S49, D-120).
 ```text
 … agents list --project <project-id> [--state <active|disabled>] [--limit <1..100>] [--after <agent-id>]
 … agents show <agent-id> [--revision <revision>]
+… agents detect
 … agents create (--project <project-id> --name <text> --harness <claude-code|codex-cli|maia-agent|pi> --accountable <actor-id> --instruction <text> [--connection <connection-id>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--manager <agent-id>] [--home-session <session-id>] [--command-id <id>] [--dry-run] | --confirm-stdin)
 … agents revise (<agent-id> --expected-revision <revision> <the create options but --project> [--dry-run] | --confirm-stdin)
 … agents disable (<agent-id> --expected-revision <revision> [--command-id <id>] [--dry-run] | --confirm-stdin)
@@ -1282,6 +1283,13 @@ Versioned Agent definitions of a Project (S49, D-120).
   64 KiB) to the leaf that made it, for example
   `maia --json agents disable <agent-id> --expected-revision 1 --dry-run | maia agents disable --confirm-stdin`;
   a preview of another change exits 64 before any request.
+- `agents detect` (`agents.detect`, **Source candidate**, AI1a, D-190) reads the
+  machine, not a Project's definitions: which of Claude Code and Codex the Node
+  finds, and their versions. It works on the Node `--node` names, one at a
+  time, and is not an MCP tool. The Node reads each version with `--version`
+  only: no auth, config or login probe runs. Output carries no binary path or
+  account. A Session credential gets `authentication_failed`. User-scope
+  Skills folders (AI1b) and Project scope (AI1c) are planned.
 - A change is bound to its exact input, actor and `--command-id` (fresh by
   default), and expires 30 seconds after the preview. `revise` and `disable`
   name the revision they expect; a revision that moved since the preview, or an

@@ -24,6 +24,7 @@ import type { CliNodeResult } from "../local-node/index.js";
 
 import {
   AGENT_OPTIONS,
+  readAgentsDetect,
   readAgentsList,
   readAgentsShow,
   readCreateChange,
@@ -50,6 +51,18 @@ export const runAgentsList = (
     if (list === undefined)
       return yield* Effect.die(new Error("Missing Agents client."));
     return write(context)(yield* list(readAgentsList(tokens)));
+  });
+
+/** `maia agents detect`: installed harnesses and their versions. */
+export const runAgentsDetect = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const detect = context.dependencies.detectAgents;
+    if (detect === undefined)
+      return yield* Effect.die(new Error("Missing Agents client."));
+    return write(context)(yield* detect(readAgentsDetect(tokens)));
   });
 
 /** `maia agents show <agent-id>`: the current revision, or `--revision`. */

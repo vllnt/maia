@@ -43,6 +43,7 @@ import {
   AgentDefinitionResolver,
   SHIPPED_AGENT_DEFINITIONS,
 } from "../agent/index.js";
+import {} from "../agents/index.js";
 import {
   connectionAccountsDirectory,
   type ConnectionUsageService,

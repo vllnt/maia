@@ -7,6 +7,29 @@ import {
 /** Versioned Agent definitions of a Project; a person changes them in two phases. */
 export const AGENTS_FEATURE_OPERATIONS = [
   {
+    method: "agents.detect",
+    nodeHandler: "agents",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "detectAgents" },
+  },
+  {
     method: "agents.list",
     nodeHandler: "agents",
     policy: {

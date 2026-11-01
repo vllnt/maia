@@ -116,6 +116,37 @@ describe("installed vendor CLI detection", () => {
   );
 
   it.effect(
+    "reads only the version in version-only mode: no auth, config or login probe",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        const claudePath = yield* writeFake(fakes, "claude", {
+          state: "signed-in",
+        });
+        yield* writeFake(fakes, "codex", { state: "signed-in" });
+        const cli = yield* detector(fakes);
+        const claude = yield* cli.detect("claude-code", { versionOnly: true });
+        const codex = yield* cli.detect("codex-cli", { versionOnly: true });
+        expect(claude).toEqual({
+          auth: "unknown",
+          binary: {
+            found: true,
+            onNodePath: true,
+            path: claudePath,
+            version: "2.1.287",
+          },
+        });
+        expect(codex.binary).toMatchObject({ found: true, version: "0.160.0" });
+        expect(
+          (yield* recorded(fakes, "claude.arguments")).trim().split("\n"),
+        ).toEqual(["--version"]);
+        expect(
+          (yield* recorded(fakes, "codex.arguments")).trim().split("\n"),
+        ).toEqual(["--version"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "runs each CLI with a Session's variables and no vendor root or key",
     () =>
       Effect.gen(function* () {

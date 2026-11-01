@@ -873,17 +873,23 @@ names which granted Connections a scope's Sessions rotate over.
 
 ### Agent definition operations
 
-**Source candidate.** Four release-disabled operations
+**Source candidate.** Five release-disabled operations
 (`releaseQualified: false`) in the `agents` feature
 (`packages/protocol/src/agents`), specified by S49 and D-120:
 
 | Operation               | Risk          | Confirmation              | Receipt  | Exposure         | SDK method           |
 | ----------------------- | ------------- | ------------------------- | -------- | ---------------- | -------------------- |
+| `agents.detect`         | read          | none                      | none     | CLI              | `detectAgents`       |
 | `agents.list`           | read          | none                      | none     | CLI, coordinator | `listAgents`         |
 | `agents.show`           | read          | none                      | none     | CLI, coordinator | `showAgent`          |
 | `agents.change.preview` | reversible    | none                      | none     | CLI              | `previewAgentChange` |
 | `agents.change.confirm` | consequential | `trusted-client-required` | required | CLI              | `confirmAgentChange` |
 
+- `agents.detect` takes no parameters and returns `harnesses`
+  (`claude-code` and `codex-cli`: `found`, `version`). It is operator-only
+  like `connection.detect`: an attached Session credential is refused before
+  any process runs. The result holds no binary path, account or raw error
+  text. Skills folders are deferred to AI1b and Project scope to AI1c.
 - The `change` is a union on `kind`: `create { projectId, spec }`,
   `revise { agentId, expectedRevision, spec }` and
   `disable { agentId, expectedRevision }`. The spec schema (`agentSpecSchema`)

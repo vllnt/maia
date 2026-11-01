@@ -10,6 +10,8 @@ import {
   agentsChangeConfirmResultEffectSchema,
   agentsChangePreviewParametersEffectSchema,
   agentsChangePreviewResultEffectSchema,
+  agentsDetectParametersEffectSchema,
+  agentsDetectResultEffectSchema,
   agentsListParametersEffectSchema,
   agentsListResultEffectSchema,
   agentSpecEffectSchema,
@@ -29,6 +31,18 @@ export const agentChangeSchema = makeEffectRuntimeSchema(
 );
 export type AgentChange = InferRuntimeSchema<typeof agentChangeSchema>;
 
+export const agentsDetectParametersSchema = makeEffectRuntimeSchema(
+  agentsDetectParametersEffectSchema,
+);
+export type AgentsDetectParameters = InferRuntimeSchema<
+  typeof agentsDetectParametersSchema
+>;
+export const agentsDetectResultSchema = makeEffectRuntimeSchema(
+  agentsDetectResultEffectSchema,
+);
+export type AgentsDetectResult = InferRuntimeSchema<
+  typeof agentsDetectResultSchema
+>;
 export const agentsListParametersSchema = makeEffectRuntimeSchema(
   agentsListParametersEffectSchema,
 );

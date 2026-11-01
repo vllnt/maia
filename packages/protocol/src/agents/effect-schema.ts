@@ -134,6 +134,25 @@ export const agentsShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("agents.show"),
 });
 
+/** Detection takes no parameter; any key, such as a Project, fails the schema. */
+export const agentsDetectParametersEffectSchema = Schema.Record(
+  Schema.String,
+  Schema.Never,
+);
+/** Installed Claude Code and Codex with their versions; never a binary path, account or Skill name. */
+export const agentsDetectResultEffectSchema = Schema.Struct({
+  harnesses: Schema.Array(
+    Schema.Struct({
+      found: Schema.Boolean,
+      id: Schema.Literals(["claude-code", "codex-cli"]),
+      version: Schema.optional(
+        Schema.String.check(Schema.isBetweenLength(1, 64)),
+      ),
+    }),
+  ).check(Schema.isMaxLength(2)),
+  method: Schema.Literal("agents.detect"),
+});
+
 const targeted = { agentId, expectedRevision: revision };
 /** A change names one exact Agent at its revision; creation names a Project. */
 export const agentChangeEffectSchema = Schema.Union([
@@ -215,6 +234,10 @@ export const agentsChangeConfirmResultEffectSchema = Schema.Struct({
 
 export const agentsRequestEffectSchema = Schema.Union([
   Schema.Struct({
+    method: Schema.Literal("agents.detect"),
+    parameters: agentsDetectParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("agents.list"),
     parameters: agentsListParametersEffectSchema,
   }),
@@ -232,6 +255,7 @@ export const agentsRequestEffectSchema = Schema.Union([
   }),
 ]);
 export const agentsResultEffectSchema = Schema.Union([
+  agentsDetectResultEffectSchema,
   agentsListResultEffectSchema,
   agentsShowResultEffectSchema,
   agentsChangePreviewResultEffectSchema,

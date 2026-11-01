@@ -7,6 +7,8 @@ import {
   type AgentsChangePreviewParameters,
   type AgentsChangePreviewResult,
   agentsChangePreviewResultSchema,
+  type AgentsDetectResult,
+  agentsDetectResultSchema,
   type AgentsListParameters,
   type AgentsListResult,
   agentsListResultSchema,
@@ -142,6 +144,15 @@ export const makeAgentsOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<AgentsClient, MaiaClientError | TError> => ({
   ...makeAgentChangeOperations(request),
+  detectAgents: (parameters, options) =>
+    request(
+      { method: "agents.detect", parameters },
+      {
+        parse: (value): AgentsDetectResult =>
+          agentsDetectResultSchema.parse(value),
+      },
+      options,
+    ),
   listAgents: (parameters, options) =>
     request(
       { method: "agents.list", parameters },

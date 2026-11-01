@@ -143,6 +143,7 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // AI0: maia-sessions and maia-node bundled Skills (+996 measured), then
 // review wording fixes: 508,909 packed bytes measured, +100.
 // Session retry codes and list --json stdout rule: 508,992 measured, +100.
+// AI1a agents detect: 509,504 packed bytes measured, +500.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -180,7 +181,8 @@ const APPROVED_PACKED_BYTES =
   100 +
   1000 +
   100 +
-  100;
+  100 +
+  500;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway

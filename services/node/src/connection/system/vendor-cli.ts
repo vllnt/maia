@@ -40,6 +40,8 @@ export type VendorCliProbe = Pick<
 >;
 
 export type DetectOptions = {
+  /** Find the binary and read `--version` alone: no sign-in status, no config file, no prompt render. */
+  readonly versionOnly?: boolean;
   /** Render Codex's worker prompt (default true); setup never reads the result, so it passes false. */
   readonly workerPrompt?: boolean;
 };
@@ -348,11 +350,23 @@ type ProbeTarget = {
   readonly options: DetectOptions;
 };
 
+const versionOnly = Effect.fn("VendorCli.versionOnly")(function* (
+  context: Context,
+  found: ProbeTarget["found"],
+) {
+  const version = yield* run(context, found.path, ["--version"]);
+  return {
+    auth: "unknown",
+    binary: { found: true, ...found, ...versionOf(version) },
+  } satisfies VendorCliProbe;
+});
+
 const probeBinary = Effect.fn("VendorCli.probeBinary")(function* (
   context: Context,
   vendor: Vendor,
   { found, options }: ProbeTarget,
 ) {
+  if (options.versionOnly === true) return yield* versionOnly(context, found);
   const [version, status, endpoint, workerPrompt] = yield* Effect.all(
     [
       run(context, found.path, ["--version"]),

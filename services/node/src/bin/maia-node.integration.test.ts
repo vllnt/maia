@@ -49,6 +49,7 @@ import {
   summarizeSamples,
   writeStartupBenchmarkEvidence,
 } from "./testing/benchmark-evidence.js";
+import { installDetectFakes } from "./testing/detect-fakes.js";
 
 const NODE_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),
@@ -90,6 +91,7 @@ type ProcessOutput = {
 
 type SpawnNodeOptions = {
   readonly databaseAcquisitionBarrier?: boolean;
+  readonly environment?: Readonly<Record<string, string>>;
   readonly parentPipe?: boolean;
   readonly preparedClaimBarrier?: boolean;
   readonly reconcileFailure?: boolean;
@@ -154,6 +156,7 @@ const spawnNode = (
 ): ChildProcess => {
   const environment = {
     ...process.env,
+    ...options.environment,
     ["MAIA_DESKTOP_PARENT_PIPE"]: options.parentPipe === true ? "1" : "0",
     ["MAIA_HOME"]: root,
     ["MAIA_NODE_COMPILE_CACHE"]: "0",
@@ -734,6 +737,41 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     ]);
     expect(missing.code).toBe(66);
     expect(missing.stderr).toContain("resource_not_found");
+    await callShutdownThroughSdk(node);
+    expect(await waitForExit(node.child)).toBe(0);
+  });
+
+  it("detects harnesses and versions through the built CLI on the exact built node", async () => {
+    const fakes = await mkdtemp(join(tmpdir(), "m-detect-"));
+    runtimeRoots.add(fakes);
+    const { bin, home } = await installDetectFakes(fakes);
+    const node = await startNode(undefined, {
+      environment: { ["HOME"]: home, ["PATH"]: `${bin}:/usr/bin:/bin` },
+    });
+    const detected = runBuiltCli(node, ["agents", "detect", "--json"]);
+    expect(detected.code, detected.stderr).toBe(0);
+    expect(parseLastJsonLine(detected.stdout)).toEqual({
+      ok: true,
+      result: {
+        command: "agents.detect",
+        result: {
+          harnesses: [
+            { found: true, id: "claude-code", version: "2.1.0" },
+            { found: true, id: "codex-cli", version: "2.1.0" },
+          ],
+          method: "agents.detect",
+        },
+      },
+    });
+    expect(detected.stdout).not.toContain(fakes);
+    const project = runBuiltCli(node, [
+      "agents",
+      "detect",
+      "--project",
+      "project_01",
+      "--json",
+    ]);
+    expect(project.code).toBe(64);
     await callShutdownThroughSdk(node);
     expect(await waitForExit(node.child)).toBe(0);
   });

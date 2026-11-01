@@ -3,6 +3,8 @@ import type {
   AgentsChangeConfirmResult,
   AgentsChangePreviewParameters,
   AgentsChangePreviewResult,
+  AgentsDetectParameters,
+  AgentsDetectResult,
   AgentsListParameters,
   AgentsListResult,
   AgentsShowParameters,
@@ -22,6 +24,10 @@ export type AgentsClient = {
     parameters: AgentsChangeConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<AgentsChangeConfirmResult>;
+  readonly detectAgents: (
+    parameters: AgentsDetectParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<AgentsDetectResult>;
   readonly listAgents: (
     parameters: AgentsListParameters,
     options: LocalNodeRequestOptions,
@@ -52,6 +58,9 @@ export {
   type AgentsChangePreviewParameters,
   agentsChangePreviewParametersSchema,
   type AgentsChangePreviewResult,
+  type AgentsDetectParameters,
+  agentsDetectParametersSchema,
+  type AgentsDetectResult,
   type AgentsListParameters,
   agentsListParametersSchema,
   type AgentsListResult,

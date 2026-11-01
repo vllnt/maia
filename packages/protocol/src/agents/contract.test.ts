@@ -16,6 +16,8 @@ import {
   agentsChangeConfirmResultSchema,
   agentsChangePreviewParametersSchema,
   agentsChangePreviewResultSchema,
+  agentsDetectParametersSchema,
+  agentsDetectResultSchema,
   agentsListParametersSchema,
   agentsListResultSchema,
   agentSpecSchema,
@@ -164,6 +166,40 @@ describe("Agent definition contract", () => {
         receiptListParametersSchema.safeParse({ limit: 1, method }).success,
       ).toBe(method === "agents.change.confirm");
     });
+  });
+
+  it("registers detection as a CLI-only read with no binary paths or accounts", () => {
+    const parameters = {};
+    const result = {
+      harnesses: [
+        { found: true, id: "claude-code", version: "2.1.0" },
+        { found: false, id: "codex-cli" },
+      ],
+      method: "agents.detect",
+    } as const;
+    expect(agentsDetectParametersSchema.parse(parameters)).toEqual(parameters);
+    expect(agentsDetectResultSchema.parse(result)).toEqual(result);
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "agents.detect",
+        parameters,
+      }),
+    ).toEqual({ method: "agents.detect", parameters });
+    expect(localNodeSuccessResultSchema.parse(result)).toEqual(result);
+    expect(
+      agentsDetectParametersSchema.safeParse({ projectId: "project_01" })
+        .success,
+    ).toBe(false);
+    expect(
+      agentsDetectResultSchema.safeParse({
+        ...result,
+        harnesses: [{ ...result.harnesses[0], binaryPath: "/usr/bin/claude" }],
+      }).success,
+    ).toBe(false);
+    expect(LOCAL_NODE_METHOD_EXPOSURE["agents.detect"]).toBe("unsupported");
+    expect(COORDINATOR_TOOL_OPERATIONS.includes("agents.detect" as never)).toBe(
+      false,
+    );
   });
 
   it("denies a Session credential every Agent operation", () => {

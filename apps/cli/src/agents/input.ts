@@ -1,5 +1,6 @@
 import {
   type AgentsChangePreviewParameters,
+  type AgentsDetectParameters,
   type AgentsListParameters,
   type AgentSpec,
   agentSpecSchema,
@@ -33,6 +34,7 @@ const SPEC_OPTIONS = [
 /** The options each action takes; a revision replaces the whole spec, as a creation sets it. */
 export const AGENT_OPTIONS = {
   create: new Set(["--command-id", "--project", ...SPEC_OPTIONS]),
+  detect: new Set<string>(),
   disable: new Set(["--command-id", "--expected-revision"]),
   list: new Set(["--after", "--limit", "--project", "--state"]),
   revise: new Set(["--command-id", "--expected-revision", ...SPEC_OPTIONS]),
@@ -87,6 +89,14 @@ export const readAgentsList = (
     projectId: required(options, "--project"),
     ...(state === undefined ? {} : { state }),
   };
+};
+
+export const readAgentsDetect = (
+  tokens: readonly string[],
+): AgentsDetectParameters => {
+  const { positionals } = parseOptions(tokens, AGENT_OPTIONS.detect);
+  requirePositionals(positionals, 0);
+  return {};
 };
 
 export const readAgentsShow = (

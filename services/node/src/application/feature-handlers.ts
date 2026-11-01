@@ -333,7 +333,8 @@ const executeNodeStatusControlRequest = () =>
  * needs is not composed.
  */
 export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
-  agents: (services, request) => executeAgentsRequest(services, request),
+  agents: (services, request, context) =>
+    executeAgentsRequest(services, request, context.invocationCredential),
   approval: (services, request, context) =>
     executeApprovalRequest(services, request, context.invocationCredential),
   connection: executeConnectionControlRequest,

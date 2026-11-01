@@ -77,6 +77,7 @@ const inventoryRows = [
   [1, "hold.place.confirm", "confirmHoldPlace"],
   [1, "hold.release.preview", "previewHoldRelease"],
   [1, "hold.release.confirm", "confirmHoldRelease"],
+  [1, "agents.detect", "detectAgents"],
   [1, "agents.list", "listAgents"],
   [1, "agents.show", "showAgent"],
   [1, "agents.change.preview", "previewAgentChange"],

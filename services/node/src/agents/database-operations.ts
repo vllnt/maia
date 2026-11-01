@@ -6,14 +6,14 @@ import { Effect, type Semaphore } from "effect";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreWriteAtLock } from "../storage/journal/index.js";
 
-import type { AgentsRequest, AgentsResult } from "./contract.js";
+import type { AgentsStoreRequest, AgentsStoreResult } from "./contract.js";
 import { executeAgentsStoreRequest } from "./store.js";
 
 export type AgentsDatabaseOperations = {
   readonly executeAgentsRequest: (
     actorId: string,
-    request: AgentsRequest,
-  ) => Effect.Effect<AgentsResult, NodeRuntimeError>;
+    request: AgentsStoreRequest,
+  ) => Effect.Effect<AgentsStoreResult, NodeRuntimeError>;
 };
 
 /** Agent requests share the Node's single writer, so a read sees each committed change. */

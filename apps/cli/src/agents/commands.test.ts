@@ -178,6 +178,42 @@ void test("agents list reads one Project's Agents and prints one line each", asy
   });
 });
 
+void test("agents detect prints one line per harness, in text and JSON", async () => {
+  const detected = {
+    harnesses: [
+      { found: true, id: "claude-code", version: "2.1.0" },
+      { found: false, id: "codex-cli" },
+    ],
+    method: "agents.detect",
+  } as const;
+  const user = answering(detected);
+  assert.equal(await user.run(["agents", "detect"]), 0);
+  assert.deepEqual(user.requests, [
+    { method: "agents.detect", parameters: {} },
+  ]);
+  assert.equal(
+    user.stdout.join(""),
+    "claude-code\t2.1.0\ncodex-cli\tnot found\n",
+  );
+  const json = answering(detected);
+  assert.equal(await json.run(["--json", "agents", "detect"]), 0);
+  assert.deepEqual(JSON.parse(json.stdout.join("")), {
+    ok: true,
+    result: { command: "agents.detect", result: detected },
+  });
+});
+
+void test("agents detect refuses a positional and an unknown option", async () => {
+  const output = answering({});
+  assert.notEqual(await output.run(["agents", "detect", "extra"]), 0);
+  assert.notEqual(await output.run(["agents", "detect", "--bogus", "x"]), 0);
+  assert.notEqual(
+    await output.run(["agents", "detect", "--project", "project_01"]),
+    0,
+  );
+  assert.deepEqual(output.requests, []);
+});
+
 void test("agents show reads the current or a named revision", async () => {
   const shown = { agent: record, method: "agents.show" } as const;
   const output = answering(shown);

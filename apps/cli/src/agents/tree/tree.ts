@@ -7,7 +7,12 @@ const SPEC =
 
 /** Versioned Agent definitions of a Project; `maia agent` still runs Maia's coding agent. */
 export const AGENTS_TREE: TreeFragment = {
-  groups: [["agents", "Versioned Agent definitions of a Project."]],
+  groups: [
+    [
+      "agents",
+      "Agent definitions of a Project, and the harnesses a machine has.",
+    ],
+  ],
   leaves: [
     [
       "agents list --project <project-id> [--state <active|disabled>] [--limit <1..100>] [--after <agent-id>]",
@@ -15,6 +20,13 @@ export const AGENTS_TREE: TreeFragment = {
       "agents.list",
       "List a Project's Agent definitions.",
       { run: [agents, "runAgentsList"] },
+    ],
+    [
+      "agents detect",
+      1,
+      "agents.detect",
+      "Detect installed Claude Code and Codex with their versions.",
+      { run: [agents, "runAgentsDetect"] },
     ],
     [
       "agents show <agent-id> [--revision <revision>]",

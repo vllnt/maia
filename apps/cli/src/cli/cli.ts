@@ -857,6 +857,7 @@ const makeDefaultCliDependencies = (
       ...binding,
       names: [
         "confirmAgentChange",
+        "detectAgents",
         "listAgents",
         "previewAgentChange",
         "showAgent",

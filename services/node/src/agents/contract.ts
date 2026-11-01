@@ -14,18 +14,28 @@ export type AgentsResult = Extract<
   { method: `agents.${string}` }
 >;
 
+/** What the Agent store runs: detection reads the machine, not the database. */
+export type AgentsStoreRequest = Exclude<
+  AgentsRequest,
+  { method: "agents.detect" }
+>;
+export type AgentsStoreResult = Exclude<
+  AgentsResult,
+  { method: "agents.detect" }
+>;
+
 export const isAgentsRequest = (
   request: LocalNodeRequestPayload,
 ): request is AgentsRequest => request.method.startsWith("agents.");
 
-export const parseAgentsRequest = (raw: unknown): AgentsRequest => {
+export const parseAgentsRequest = (raw: unknown): AgentsStoreRequest => {
   const value = localNodeRequestPayloadSchema.parse(raw);
-  if (!isAgentsRequest(value))
+  if (!isAgentsRequest(value) || value.method === "agents.detect")
     throw new TypeError("Expected an Agents request.");
   return value;
 };
 
-export const parseAgentsResult = (raw: unknown): AgentsResult => {
+export const parseAgentsResult = (raw: unknown): AgentsStoreResult => {
   const value = localNodeSuccessResultSchema.parse(raw);
   if (
     value.method === "agents.list" ||

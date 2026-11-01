@@ -28,7 +28,7 @@ import {
   seedSessionTestWorkspace,
 } from "../testing/database.js";
 
-import type { AgentsRequest } from "./contract.js";
+import type { AgentsStoreRequest as AgentsRequest } from "./contract.js";
 import { executeAgentsStoreRequest } from "./store.js";
 
 const actorId = "actor_local_user";

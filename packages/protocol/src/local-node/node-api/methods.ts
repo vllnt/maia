@@ -7,6 +7,7 @@ import {
 export const LOCAL_NODE_REQUEST_METHODS = [
   "agents.change.confirm",
   "agents.change.preview",
+  "agents.detect",
   "agents.list",
   "agents.show",
   "approval.list",
@@ -223,6 +224,7 @@ export type LocalNodeRequestMethod =
 export const LOCAL_NODE_METHOD_EXPOSURE = /* @__PURE__ */ Object.freeze({
   "agents.change.confirm": "human-only",
   "agents.change.preview": "human-only",
+  "agents.detect": "unsupported",
   "agents.list": "unsupported",
   "agents.show": "unsupported",
   "approval.list": "unsupported",

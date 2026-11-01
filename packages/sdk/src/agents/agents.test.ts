@@ -115,6 +115,30 @@ void test("Agents SDK maps list, show, preview and confirm losslessly", async ()
   ]);
 });
 
+void test("Agents SDK maps detection and refuses an unknown shape", async () => {
+  const detected = {
+    harnesses: [
+      { found: false, id: "claude-code" },
+      { found: true, id: "codex-cli", version: "0.9.0" },
+    ],
+    method: "agents.detect",
+  } as const;
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(detected, seen).detectAgents({}, options),
+    detected,
+  );
+  assert.deepEqual(seen, [{ method: "agents.detect", parameters: {} }]);
+  await assert.rejects(
+    clientFor({ ...detected, harnesses: [{ found: true }] }).detectAgents(
+      {},
+      options,
+    ),
+    (error) =>
+      error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+});
+
 void test("an Agent of another Project or id is an invalid response", async () => {
   await assert.rejects(
     clientFor(listResult).listAgents(

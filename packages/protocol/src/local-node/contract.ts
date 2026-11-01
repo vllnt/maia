@@ -3,6 +3,8 @@ import type {
   AgentsChangeConfirmResult,
   AgentsChangePreviewParameters,
   AgentsChangePreviewResult,
+  AgentsDetectParameters,
+  AgentsDetectResult,
   AgentsListParameters,
   AgentsListResult,
   AgentsShowParameters,
@@ -431,6 +433,7 @@ type LocalNodeRequest<TMethod extends string, TParameters> = {
 export type LocalNodeRequestPayload =
   | LocalNodeRequest<"agents.change.confirm", AgentsChangeConfirmParameters>
   | LocalNodeRequest<"agents.change.preview", AgentsChangePreviewParameters>
+  | LocalNodeRequest<"agents.detect", AgentsDetectParameters>
   | LocalNodeRequest<"agents.list", AgentsListParameters>
   | LocalNodeRequest<"agents.show", AgentsShowParameters>
   | LocalNodeRequest<"approval.list", ApprovalListParameters>
@@ -941,6 +944,7 @@ export type LocalNodeSuccessResult =
   | AgentPermissionPreviewResult
   | AgentsChangeConfirmResult
   | AgentsChangePreviewResult
+  | AgentsDetectResult
   | AgentsListResult
   | AgentsShowResult
   | ApprovalListResult
