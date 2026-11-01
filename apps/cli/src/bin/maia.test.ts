@@ -187,7 +187,11 @@ const APPROVED_PACKED_BYTES =
   100 +
   500 +
   500 +
-  400;
+  400 +
+  300;
+// D-194: #170 (the saturated cause in SDK discovery) adds about 300 packed
+// bytes. The package packs to 510,627 bytes (517 entries) merged with main at
+// 7a525427, which put it 110 bytes over the review trigger before this term.
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -291,8 +295,11 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // protocol entry) measures 379,544 bytes after merging main, and the ceiling
 // rises by 1 KiB to 379,904 (371 KiB). D-192 (AI0's shared `resolveCommand`,
 // #152's health literal): main b40ea1ec measures 379,736 and the branch
-// 379,920, and the ceiling rises by 1 KiB to 380,928 (372 KiB).
-const STANDALONE_CEILING_BYTES = 372 * 1024;
+// 379,920, and the ceiling rises by 1 KiB to 380,928 (372 KiB). D-194: #170
+// (the saturated cause in SDK discovery) measures 381,108 bytes, 476 over main's
+// 380,632 at 7a525427, and one ceiling raise of 2 KiB to 382,976 (374 KiB) also
+// covers the honest-status change.
+const STANDALONE_CEILING_BYTES = 374 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

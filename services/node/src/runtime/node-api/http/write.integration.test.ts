@@ -13,10 +13,20 @@ import {
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
-import { Deferred, Effect, Fiber, FileSystem, Layer, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Schedule,
+  Stream,
+} from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { expect, vi } from "vitest";
+
+import { NODE_API_MAX_CONNECTIONS } from "../index.js";
 
 const BUILT_NODE = fileURLToPath(
   new URL("../../../../dist/bin/maia-node.mjs", import.meta.url),
@@ -275,6 +285,88 @@ const sdkCall = <TValue>(
     try: run,
   }).pipe(Effect.timeout("6 seconds"));
 
+const discover = (node: RunningNode) =>
+  sdkCall("Node API discovery", (signal) =>
+    connectNodeApi({
+      profile: PROFILE,
+      runtimeRootOverride: node.root,
+      signal,
+    }),
+  );
+
+const isSaturated = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error.cause as undefined | { readonly code?: string })?.code === "saturated";
+
+/** The Node refuses a request past its connection limit until the barrage lets go; retry that refusal for up to 5 s. */
+const discoverPastSaturation = (node: RunningNode) =>
+  discover(node).pipe(
+    Effect.retry({
+      schedule: Schedule.spaced("25 millis"),
+      while: isSaturated,
+    }),
+    Effect.timeout("5 seconds"),
+  );
+
+type HeldSocket = ReturnType<typeof createConnection>;
+
+/** Sends half a request and waits, interruptibly, until the Node admits it with 100 Continue. */
+const awaitAdmission = (node: RunningNode, socket: HeldSocket) =>
+  Effect.callback<HeldSocket, Error>((resume) => {
+    const failWith = (message: string) => () => {
+      resume(Effect.fail(new Error(message)));
+    };
+    const onClose = failWith("The held connection closed before admission.");
+    const onError = (error: Error) => {
+      resume(Effect.fail(error));
+    };
+    const onData = (data: Buffer) => {
+      resume(
+        String(data).startsWith("HTTP/1.1 100 Continue")
+          ? Effect.succeed(socket)
+          : Effect.fail(new Error("The Node did not admit the held request.")),
+      );
+    };
+    const origin = new URL(node.ready.endpoint.origin);
+    const send = () => {
+      socket.write(
+        `POST ${node.ready.endpoint.operationPath} HTTP/1.1\r\nHost: ${origin.host}\r\nAuthorization: Bearer ${node.credential}\r\nContent-Type: application/json\r\nContent-Length: 100\r\nExpect: 100-continue\r\n\r\n`,
+      );
+    };
+    socket.once("close", onClose);
+    socket.once("error", onError);
+    socket.once("data", onData);
+    if (socket.connecting) socket.once("connect", send);
+    else send();
+    return Effect.sync(() => {
+      socket.off("close", onClose);
+      socket.off("error", onError);
+      socket.off("data", onData);
+      socket.off("connect", send);
+    });
+  }).pipe(Effect.timeout("5 seconds"));
+
+/** Opens connections that keep their permit until released. The socket joins the scope before any wait, so an interrupt or a close cannot leak it. */
+const holdConnectionPermits = (node: RunningNode, count: number) =>
+  Effect.forEach(
+    Array.from({ length: count }),
+    () =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const origin = new URL(node.ready.endpoint.origin);
+          return createConnection({
+            host: origin.hostname,
+            port: Number(origin.port),
+          });
+        }),
+        (socket) =>
+          Effect.sync(() => {
+            socket.destroy();
+          }),
+      ).pipe(Effect.tap((socket) => awaitAdmission(node, socket))),
+    { concurrency: "unbounded" },
+  );
+
 const expectBoundedCleanOutput = (node: RunningNode): void => {
   const stdout = node.stdoutCapture();
   const stderr = node.stderrCapture();
@@ -306,17 +398,11 @@ effectIt.live(
         });
 
         yield* disconnectResponsePeers(node);
-        yield* Effect.sleep("25 millis");
         expect(node.exit.pollUnsafe()).toBeUndefined();
         expectBoundedCleanOutput(node);
 
-        const connection = yield* sdkCall("Node API discovery", (signal) =>
-          connectNodeApi({
-            profile: PROFILE,
-            runtimeRootOverride: node.root,
-            signal,
-          }),
-        );
+        // The barrage may still hold the connection permits, which the Node refuses as saturated.
+        const connection = yield* discoverPastSaturation(node);
         expect(connection.status).toMatchObject({
           instanceId: node.ready.instanceId,
           lifecycle: "ready",
@@ -348,6 +434,51 @@ effectIt.live(
         yield* Fiber.join(node.stdout);
         yield* Fiber.join(node.stderr);
         expectBoundedCleanOutput(node);
+      }),
+    ).pipe(Effect.timeout("12 seconds"), Effect.provide(platformLayer)),
+);
+
+effectIt.live(
+  "discovers a built Node that refuses at its connection limit once the held connections release",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const filesystem = yield* FileSystem.FileSystem;
+        const root = yield* filesystem.makeTempDirectoryScoped({
+          directory: process.platform === "darwin" ? "/tmp" : undefined,
+          prefix: "m-ns-",
+        });
+        const node = yield* startNode(root);
+        const held = yield* holdConnectionPermits(
+          node,
+          NODE_API_MAX_CONNECTIONS,
+        );
+        // At the limit the Node refuses with 429 before it runs anything: a retryable saturation.
+        const refused = yield* Effect.flip(discover(node));
+        expect(isSaturated(refused)).toBe(true);
+        yield* Effect.forkChild(
+          Effect.sleep("100 millis").pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                held.forEach((socket) => socket.destroy());
+              }),
+            ),
+          ),
+        );
+        const connection = yield* discoverPastSaturation(node);
+        expect(connection.status).toMatchObject({
+          instanceId: node.ready.instanceId,
+          lifecycle: "ready",
+        });
+        expect(node.exit.pollUnsafe()).toBeUndefined();
+        expectBoundedCleanOutput(node);
+        yield* sdkCall("Node API shutdown", (signal) =>
+          connection.client.shutdown({
+            messageId: "saturation_shutdown",
+            signal,
+          }),
+        );
+        expect(Number(yield* Fiber.join(node.exit))).toBe(0);
       }),
     ).pipe(Effect.timeout("12 seconds"), Effect.provide(platformLayer)),
 );

@@ -75,6 +75,27 @@ void test("fails typed with an unknown outcome after the status request is dispa
   }
 });
 
+void test("reports a connection-limit refusal as saturated, with the cause", async () => {
+  const fixture = await createDiscoveryFixture("saturated");
+  try {
+    const error = await Effect.runPromise(
+      provideCrypto(
+        Effect.flip(
+          connectNodeApiEffect({ runtimeRootOverride: fixture.root }),
+        ),
+      ),
+    );
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(error.code, "saturated");
+    // The wrapper's own cause is the client error that carried the refusal.
+    const inner = (error.cause as { cause?: unknown }).cause;
+    assert.ok(inner instanceof MaiaClientError);
+    assert.equal(inner.remoteError?.code, "saturated");
+  } finally {
+    await cleanup(fixture);
+  }
+});
+
 void test("interrupting discovery aborts and closes its HTTP request", async () => {
   const fixture = await createDiscoveryFixture("hold");
   const fiber = Effect.runFork(

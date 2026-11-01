@@ -21,7 +21,7 @@ D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatib
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161, D-175, D-177, D-183); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
-D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189, D-191, D-192); execution
+D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189, D-191, D-192, D-194); execution
 authorizations (D-060, D-129).
 
 <a id="d-001"></a>
@@ -6352,7 +6352,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   the compressed payload by hundreds of bytes either way ([D-160](#d-160)).
 - **Rejected:** trimming the shared function to fit. It would keep two copies
   of the command resolution rules.
-- **Links:** [D-181](#d-181), [D-160](#d-160), [D-190](#d-190).
+- **Links:** [D-181](#d-181), [D-160](#d-160), [D-190](#d-190). Raised again by [D-194](#d-194).
 
 <a id="d-193"></a>
 
@@ -6451,3 +6451,22 @@ PATH` until a person installed one by hand. Shipping it in the release
   - _A runtime install:_ it downloads at run time, so detection could change
     the machine and depends on the network.
 - **Links:** [D-170](#d-170), [D-190](#d-190), [Skills](./skills.md).
+
+<a id="d-194"></a>
+
+## D-194 The CLI standalone ceiling rises from 372 KiB to 374 KiB (2026-11-01) — status: accepted
+
+- **Decision (supervisor, 1 November 2026):** `STANDALONE_CEILING_BYTES` in
+  `apps/cli/src/bin/maia.test.ts` rises by 2 KiB, from 380,928 bytes (372 KiB)
+  to 382,976 bytes (374 KiB), under the per-change accounting of
+  [D-181](#d-181). One raise covers two known growths:
+  - #170 (the saturated cause kept in SDK discovery) measures 381,108 bytes,
+    476 over main's 380,632 at 7a525427.
+  - The honest-status change (`landlock_scoped_unavailable` and
+    `upgrade_kernel` in the status protocol and CLI text) lands under the same
+    ceiling and records its own measured delta in its pack approval comment.
+- **Why:** only about 300 bytes were free after AI1b ([D-193](#d-193)), and
+  trimming source moves the compressed payload by hundreds of bytes either way
+  ([D-160](#d-160)).
+- **Rejected:** a raise per change. Two known, small growths fit one decision.
+- **Links:** [D-181](#d-181), [D-192](#d-192), [D-160](#d-160).

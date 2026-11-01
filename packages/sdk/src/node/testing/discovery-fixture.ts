@@ -25,7 +25,8 @@ export const INSTANCE_ID = "fixture_node_api_instance";
 export const STARTED_AT = "2026-08-09T00:00:00.000Z";
 export const SOCKET_CLOSE_PROOF_MS = 2000;
 
-export type Behavior = "drop" | "hold" | "malformed" | "oversized" | "respond";
+export type Behavior =
+  "drop" | "hold" | "malformed" | "oversized" | "respond" | "saturated";
 
 export type CapturedRequest = {
   readonly authorization?: string;
@@ -149,15 +150,36 @@ export const statusResponse = (correlationId: string) => ({
   protocolVersion: MAIA_PROTOCOL_VERSION,
 });
 
+/** The Node's uncorrelated HTTP refusal at its connection limit. */
+const saturatedRefusal = JSON.stringify({
+  kind: "response",
+  messageId: "fixture_node_api_refusal",
+  payload: {
+    error: {
+      code: "saturated",
+      message: "The Node API connection limit was reached.",
+      retryable: true,
+      saturation: "admission",
+    },
+    ok: false,
+  },
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+});
+
 export const responseForBody = (body: string): string => {
   const request = JSON.parse(body) as ProtocolRequestEnvelope<unknown>;
   return JSON.stringify(statusResponse(request.messageId));
 };
 
+const bodyFor = (behavior: Behavior, requestBody: string): string => {
+  if (behavior === "saturated") return saturatedRefusal;
+  return behavior === "malformed" ? "{" : responseForBody(requestBody);
+};
+
 export const respondToRequest = (
   request: IncomingMessage,
   response: ServerResponse,
-  behavior: "malformed" | "oversized" | "respond" = "respond",
+  behavior: Exclude<Behavior, "drop" | "hold"> = "respond",
 ): void => {
   let body = "";
   request.setEncoding("utf8");
@@ -165,8 +187,9 @@ export const respondToRequest = (
     body += chunk;
   });
   request.once("end", () => {
-    const encoded = behavior === "malformed" ? "{" : responseForBody(body);
-    response.writeHead(200, [
+    const refused = behavior === "saturated";
+    const encoded = bodyFor(behavior, body);
+    response.writeHead(refused ? 429 : 200, [
       ["cache-control", "no-store"],
       [
         "content-length",

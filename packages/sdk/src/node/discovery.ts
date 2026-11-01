@@ -63,6 +63,7 @@ type LocalNodeTransportErrorReason =
 class LocalNodeTransportError extends Data.TaggedError(
   "LocalNodeTransportError",
 )<{
+  readonly cause?: unknown;
   readonly message: string;
   readonly reason: LocalNodeTransportErrorReason;
 }> {}
@@ -70,7 +71,13 @@ class LocalNodeTransportError extends Data.TaggedError(
 const makeTransportError = (
   reason: LocalNodeTransportErrorReason,
   message: string,
-): LocalNodeTransportError => new LocalNodeTransportError({ message, reason });
+  cause?: unknown,
+): LocalNodeTransportError =>
+  new LocalNodeTransportError({
+    ...(cause === undefined ? {} : { cause }),
+    message,
+    reason,
+  });
 
 const failTransport = (
   reason: LocalNodeTransportErrorReason,
@@ -614,14 +621,21 @@ const resolveDiscoveryLocation = Effect.fn(
   });
 });
 
+/** A refusal at the connection limit, correlated or not: the Node never ran the request. */
+const isAdmissionSaturation = (error: MaiaClientError): boolean =>
+  error.code === "saturated" ||
+  (error.code === "remote_error" &&
+    error.remoteError?.code === "saturated" &&
+    error.remoteError.saturation === "admission");
+
 const transportErrorFromStatusFailure = (
   error: unknown,
 ): LocalNodeTransportError => {
+  if (error instanceof MaiaClientError && isAdmissionSaturation(error))
+    return makeTransportError("saturated", error.message, error);
   if (
     error instanceof MaiaClientError &&
-    (error.code === "deadline_exceeded" ||
-      error.code === "outcome_unknown" ||
-      error.code === "saturated")
+    (error.code === "deadline_exceeded" || error.code === "outcome_unknown")
   ) {
     return makeTransportError(error.code, error.message);
   }
