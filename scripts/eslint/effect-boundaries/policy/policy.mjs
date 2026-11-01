@@ -155,6 +155,7 @@ const boundaryAdapters = [
       "services/node/src/runtime/process/resource/launch/authority.ts",
       "services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts",
       "services/node/src/runtime/process/resource/launch/managed-pi-artifact.ts",
+      "services/node/src/runtime/process/resource/launch/skills-package.ts",
       "services/node/src/runtime/process/resource/native-host/artifact/artifact.ts",
       "services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts",
       "services/node/src/runtime/profile-paths.ts",

@@ -4,6 +4,7 @@ import type { NodeRuntimeError } from "../../../errors/index.js";
 import type {
   InvocationAttachmentLaunchAuthorization,
   ResolvedManagedPiWorkerArtifact,
+  ResolvedSkillsPackage,
 } from "../launch/index.js";
 
 export type ProcessOwnerKind =
@@ -16,7 +17,8 @@ export type ProcessOwnerKind =
   | "pi-managed-session"
   | "pi-rpc-probe"
   | "pi-rpc-session"
-  | "secret-store";
+  | "secret-store"
+  | "skills-listing";
 
 export type ProcessResourceOwner = {
   readonly commandId?: string;
@@ -431,12 +433,23 @@ export type ManagedPiLaunchAuthorization = {
   };
 };
 
+/** The one listing of the bundled Skills CLI, bound to the package it may run. */
+export type SkillsLaunchAuthorization = {
+  readonly artifact: ResolvedSkillsPackage;
+  readonly launchRequest: ProcessResourceLaunchRequest & {
+    readonly owner: ProcessResourceOwner & {
+      readonly commandId: string;
+      readonly kind: "skills-listing";
+    };
+  };
+};
 export type ProcessLaunchAuthorization = {
   readonly claudeCode?: VendorLaunchAuthorization;
   readonly codex?: CodexLaunchAuthorization;
   readonly invocationAttachment?: InvocationAttachmentLaunchAuthorization;
   readonly managedPi?: ManagedPiLaunchAuthorization;
   readonly piRpc?: PiRpcLaunchAuthorization;
+  readonly skills?: SkillsLaunchAuthorization;
 };
 
 export type ProcessTerminationReason =

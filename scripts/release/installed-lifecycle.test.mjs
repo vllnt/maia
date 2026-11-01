@@ -31,6 +31,7 @@ import {
   stageTarballs,
   startInstalledNode,
   tarballSpec,
+  verifyAgentsDetect,
   verifyReadyStatus,
   writeInstallProject,
 } from "./installed-lifecycle.mjs";
@@ -719,4 +720,34 @@ void test("rejects a status that is not a ready, authenticated node", () => {
   const failed = { ...readyStatus("hard_containment"), status: 1 };
   assertRejected(notReady, linuxX64, /did not authenticate to the ready node/u);
   assertRejected(failed, linuxX64, /did not authenticate to the ready node/u);
+});
+
+/** @param {number} status @param {object} user */
+const detectResult = (status, user) => ({
+  status,
+  stderr: "",
+  stdout: JSON.stringify({
+    ok: status === 0,
+    result: { command: "agents.detect", result: { scopes: { user } } },
+  }),
+});
+
+void test("expects the Skills scope listed where the Node contains processes", () => {
+  verifyAgentsDetect(detectResult(0, { status: "ok" }), linuxX64);
+  assert.throws(() => {
+    verifyAgentsDetect(
+      detectResult(70, { reason: "failed", status: "unavailable" }),
+      linuxX64,
+    );
+  }, /not ok undefined/u);
+});
+
+void test("expects the Skills scope unsupported where the Node cannot contain them", () => {
+  verifyAgentsDetect(
+    detectResult(70, { reason: "unsupported", status: "unavailable" }),
+    darwinArm64,
+  );
+  assert.throws(() => {
+    verifyAgentsDetect(detectResult(0, { status: "ok" }), darwinArm64);
+  }, /not unavailable unsupported/u);
 });

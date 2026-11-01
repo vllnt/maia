@@ -178,13 +178,19 @@ void test("agents list reads one Project's Agents and prints one line each", asy
   });
 });
 
-void test("agents detect prints one line per harness, in text and JSON", async () => {
+void test("agents detect prints one line per harness and the user scope, in text and JSON", async () => {
   const detected = {
     harnesses: [
-      { found: true, id: "claude-code", version: "2.1.0" },
-      { found: false, id: "codex-cli" },
+      {
+        folders: [{ path: "~/.claude/skills", scope: "user" }],
+        found: true,
+        id: "claude-code",
+        version: "2.1.0",
+      },
+      { folders: [], found: false, id: "codex-cli" },
     ],
     method: "agents.detect",
+    scopes: { user: { status: "ok" } },
   } as const;
   const user = answering(detected);
   assert.equal(await user.run(["agents", "detect"]), 0);
@@ -193,12 +199,42 @@ void test("agents detect prints one line per harness, in text and JSON", async (
   ]);
   assert.equal(
     user.stdout.join(""),
-    "claude-code\t2.1.0\ncodex-cli\tnot found\n",
+    "claude-code\t2.1.0\tuser:~/.claude/skills\ncodex-cli\tnot found\nuser\tok\n",
   );
   const json = answering(detected);
   assert.equal(await json.run(["--json", "agents", "detect"]), 0);
   assert.deepEqual(JSON.parse(json.stdout.join("")), {
     ok: true,
+    result: { command: "agents.detect", result: detected },
+  });
+});
+
+void test("agents detect keeps the result and exits 70 with ok false when the user scope is unavailable", async () => {
+  const detected = {
+    harnesses: [
+      { folders: [], found: true, id: "claude-code", version: "2.1.0" },
+      { folders: [], found: false, id: "codex-cli" },
+    ],
+    method: "agents.detect",
+    scopes: {
+      user: { reason: "failed", status: "unavailable" },
+    },
+  } as const;
+  const text = answering(detected);
+  assert.equal(await text.run(["agents", "detect"]), 70);
+  assert.equal(
+    text.stdout.join(""),
+    "claude-code\t2.1.0\ncodex-cli\tnot found\nuser\tunavailable\tfailed\n",
+  );
+  const json = answering(detected);
+  assert.equal(await json.run(["--json", "agents", "detect"]), 70);
+  assert.deepEqual(JSON.parse(json.stdout.join("")), {
+    error: {
+      code: "failed",
+      message: "The user Skills folders are unavailable: failed.",
+      retryable: false,
+    },
+    ok: false,
     result: { command: "agents.detect", result: detected },
   });
 });

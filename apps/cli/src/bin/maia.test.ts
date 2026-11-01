@@ -145,6 +145,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Session retry codes and list --json stdout rule: 508,992 measured, +100.
 // AI1a agents detect: 509,504 packed bytes measured, +500.
 // EV0e slice 4: storage.events in status output, 509,965 packed bytes measured, +500.
+// AI1b Skills listing: 510,422 packed bytes measured on main at e2eeeda4
+// (510,018 without it), a delta of 404, +400.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -184,7 +186,8 @@ const APPROVED_PACKED_BYTES =
   100 +
   100 +
   500 +
-  500;
+  500 +
+  400;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway

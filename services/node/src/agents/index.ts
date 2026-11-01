@@ -8,3 +8,7 @@ export {
   makeAgentsDatabaseOperations,
 } from "./database-operations.js";
 export { readAgent, readAgentRevision } from "./record.js";
+export {
+  makeSkillsListService,
+  type SkillsListService,
+} from "./skills-list.js";

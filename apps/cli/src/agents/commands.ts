@@ -3,6 +3,7 @@ import {
   agentsChangeConfirmParametersSchema,
   type AgentsChangePreviewParameters,
   type AgentsChangePreviewResult,
+  type AgentsDetectResult,
 } from "@maiaos/sdk";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -19,6 +20,7 @@ import {
   runTwoPhase,
   TWO_PHASE_FLAGS,
   writeNodeResult,
+  writeSuccess,
 } from "../command-line/index.js";
 import type { CliNodeResult } from "../local-node/index.js";
 
@@ -53,7 +55,33 @@ export const runAgentsList = (
     return write(context)(yield* list(readAgentsList(tokens)));
   });
 
-/** `maia agents detect`: installed harnesses and their versions. */
+/** The exit category of a read that ran but could not read one scope. */
+const EXIT_PARTIAL = 70;
+
+/** A scope the Node could not read keeps the result and ends `ok: false` with the bounded reason as the code. */
+const writeDetect =
+  (context: CommandContext) =>
+  (result: CliNodeResult<AgentsDetectResult>): number => {
+    const scope = result.ok ? result.value.scopes.user : undefined;
+    if (!result.ok || scope?.status !== "unavailable")
+      return write(context)(result);
+    writeSuccess(
+      { command: result.value.method, result: result.value },
+      {
+        ...context,
+        error: {
+          code: scope.reason,
+          message: `The user Skills folders are unavailable: ${scope.reason}.`,
+          retryable: scope.reason === "timeout",
+        },
+        ok: false,
+      },
+      formatAgentsResult,
+    );
+    return EXIT_PARTIAL;
+  };
+
+/** `maia agents detect`: installed harnesses and their user Skills folders. */
 export const runAgentsDetect = (
   tokens: readonly string[],
   context: CommandContext,
@@ -62,7 +90,7 @@ export const runAgentsDetect = (
     const detect = context.dependencies.detectAgents;
     if (detect === undefined)
       return yield* Effect.die(new Error("Missing Agents client."));
-    return write(context)(yield* detect(readAgentsDetect(tokens)));
+    return writeDetect(context)(yield* detect(readAgentsDetect(tokens)));
   });
 
 /** `maia agents show <agent-id>`: the current revision, or `--revision`. */

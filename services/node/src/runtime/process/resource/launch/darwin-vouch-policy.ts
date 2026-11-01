@@ -34,6 +34,7 @@ export type DarwinVouchedAdapter =
   | "git"
   | "pi-rpc"
   | "security"
+  | "skills"
   | "systemd-creds"
   | "terminal";
 
@@ -60,6 +61,8 @@ const authorizationOwnerKinds = (
       return ["codex-probe", "codex-session"];
     case "pi-rpc":
       return ["pi-rpc-probe", "pi-rpc-session"];
+    case "skills":
+      return ["skills-listing"];
     case "git":
     case "security":
     case "systemd-creds":
@@ -107,6 +110,23 @@ type TargetIdentity = {
   readonly modifiedAtNanoseconds: bigint;
   readonly size: bigint;
 };
+
+const SKILLS_POLICY_REVISION = "skills-listing-1";
+
+/** The vouch target of the one interpreter a Skills listing runs. */
+export const skillsVouchTarget = (artifact: {
+  readonly interpreterPath: string;
+  readonly interpreterSha256: string;
+  readonly version: string;
+}): DarwinVouchedTargetExpectation => ({
+  adapter: "skills",
+  adapterVersion: artifact.version,
+  executablePath: artifact.interpreterPath,
+  ownerKinds: ["skills-listing"],
+  sandboxPolicyRevision: SKILLS_POLICY_REVISION,
+  sha256: artifact.interpreterSha256,
+  vouchPolicyRevision: SKILLS_POLICY_REVISION,
+});
 
 const vouchError = (): NodeRuntimeError =>
   makeNodeRuntimeError(
@@ -225,6 +245,7 @@ const ownerMatchesExpectation = (
     case "claude-code":
     case "codex":
     case "pi-rpc":
+    case "skills":
       return authorizationOwnerKinds(expectation.adapter).includes(ownerKind);
   }
 };
@@ -241,6 +262,7 @@ const tierMatchesExpectation = (
       );
     case "security":
       return request.selectedTier === "vouched_runtime";
+    case "skills":
     case "systemd-creds":
       return request.selectedTier === "hard_containment";
     case "terminal":

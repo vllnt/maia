@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
   Clock,
   Effect,
@@ -35,6 +36,7 @@ import {
   processResourcePolicy,
   type ProcessTerminationReason,
   type RegisteredProcessResourceLaunchRequest,
+  type SkillsLaunchAuthorization,
   type VendorLaunchAuthorization,
 } from "./contract/index.js";
 import {
@@ -54,6 +56,7 @@ import {
   vendorLaunchAuthorization,
   verifyProcessLaunchAuthority,
   verifyResolvedManagedPiWorkerArtifact,
+  verifySkillsPackage,
 } from "./launch/index.js";
 import {
   hardContainmentTarget,
@@ -76,6 +79,7 @@ import {
   type ProcessHostTargetTriple,
   validProcessHostCapabilityForTier,
 } from "./native-host/protocol/index.js";
+import { skillsAuthorizationForRequest } from "./skills-authority.js";
 import { recordActiveTrees, recordProcessOutcome } from "./tree/index.js";
 
 type PermitDisposition = "fenced" | "held" | "released";
@@ -226,6 +230,7 @@ const cooperativeTierFor = (
     case "execution-command":
     case "git-inspection":
     case "secret-store":
+    case "skills-listing":
       return "vouched_runtime";
     case "interactive-terminal":
       return "local_user_interactive_terminal";
@@ -308,7 +313,12 @@ const invalidLaunch = (error: NodeRuntimeError): SelectedLaunch => ({
 
 type SelectedAuthorizationInput = Pick<
   ProcessLaunchAuthorization,
-  "claudeCode" | "codex" | "invocationAttachment" | "managedPi" | "piRpc"
+  | "claudeCode"
+  | "codex"
+  | "invocationAttachment"
+  | "managedPi"
+  | "piRpc"
+  | "skills"
 >;
 
 const selectedAuthorization = ({
@@ -317,9 +327,10 @@ const selectedAuthorization = ({
   invocationAttachment,
   managedPi,
   piRpc,
+  skills,
 }: SelectedAuthorizationInput): ProcessLaunchAuthorization | undefined => {
   if (
-    [claudeCode, codex, managedPi, piRpc, invocationAttachment].every(
+    [claudeCode, codex, managedPi, piRpc, skills, invocationAttachment].every(
       (value) => value === undefined,
     )
   ) {
@@ -331,6 +342,7 @@ const selectedAuthorization = ({
     ...(invocationAttachment === undefined ? {} : { invocationAttachment }),
     ...(managedPi === undefined ? {} : { managedPi }),
     ...(piRpc === undefined ? {} : { piRpc }),
+    ...(skills === undefined ? {} : { skills }),
   });
 };
 
@@ -378,6 +390,7 @@ type LifecycleAuthorizationSelection = {
   readonly managedPi: ReturnType<typeof managedPiAuthorizationForRequest>;
   readonly piRpc: ReturnType<typeof piRpcAuthorizationForRequest>;
   readonly request: ProcessResourceLaunchRequest;
+  readonly skills: ReturnType<typeof skillsAuthorizationForRequest>;
 };
 
 const rejectedSupplied = (supplied: unknown, selected: unknown): boolean =>
@@ -390,6 +403,7 @@ const requiredAuthorizationMissing = (
   const kind = input.request.owner.kind;
   if (kind === "claude-code-session") return input.claudeCode === undefined;
   if (kind === "pi-managed-session") return input.managedPi === undefined;
+  if (kind === "skills-listing") return input.skills === undefined;
   if (kind === "pi-rpc-probe" || kind === "pi-rpc-session") {
     return input.piRpc === undefined;
   }
@@ -405,6 +419,7 @@ const invalidLifecycleAuthorization = (
     launch?.codex,
     launch?.managedPi,
     launch?.piRpc,
+    launch?.skills,
   ].filter((value) => value !== undefined).length;
   return (
     supplied > 1 ||
@@ -412,6 +427,7 @@ const invalidLifecycleAuthorization = (
     rejectedSupplied(launch?.codex, input.codex) ||
     rejectedSupplied(launch?.managedPi, input.managedPi) ||
     rejectedSupplied(launch?.piRpc, input.piRpc) ||
+    rejectedSupplied(launch?.skills, input.skills) ||
     requiredAuthorizationMissing(input)
   );
 };
@@ -430,6 +446,7 @@ const lifecycleSelection = (
   managedPi: managedPiAuthorizationForRequest(request, launchAuthorization),
   piRpc: piRpcAuthorizationForRequest(request, launchAuthorization),
   request,
+  skills: skillsAuthorizationForRequest(request, launchAuthorization),
 });
 
 const selectAuthorization = (
@@ -451,6 +468,7 @@ const selectAuthorization = (
     invocationAttachment: attachment.authorization?.invocationAttachment,
     managedPi: lifecycle.managedPi,
     piRpc: lifecycle.piRpc,
+    skills: lifecycle.skills,
   });
   return {
     ...(authorization === undefined ? {} : { authorization }),
@@ -497,6 +515,14 @@ const selectRegisteredLaunch = (
   if (!isQualifiedRuntime(input.targetTriple, input.runtimeIdentity)) {
     return invalidLaunch(
       managerError("A qualified Maia native process host is unavailable."),
+    );
+  }
+  if (
+    input.request.owner.kind === "skills-listing" &&
+    !isLinuxProcessHostTarget(input.targetTriple)
+  ) {
+    return invalidLaunch(
+      managerError("The Skills listing runs on a Linux host."),
     );
   }
   return selectNormalizedLaunch(
@@ -1161,6 +1187,14 @@ type NativeLaunchInput = {
   readonly state: NativeManagerState;
 };
 
+const verifySkillsBeforeStart = (skills: SkillsLaunchAuthorization) =>
+  verifySkillsPackage(skills.artifact).pipe(
+    Effect.provide(NodeFileSystem.layer),
+    Effect.mapError(() =>
+      managerError("The bundled Skills CLI changed before process start."),
+    ),
+  );
+
 const authorizePreparedEntry = Effect.fnUntraced(function* (
   entry: NativeManagerEntry,
   prepared: NativeProcessHostPrepared,
@@ -1176,6 +1210,8 @@ const authorizePreparedEntry = Effect.fnUntraced(function* (
     });
     return;
   }
+  const skills = entry.authorization?.skills;
+  if (skills !== undefined) return yield* verifySkillsBeforeStart(skills);
   const authorization = lifecycleAuthorization(entry.authorization);
   if (authorization === undefined) return;
   const started = yield* Effect.result(

@@ -139,10 +139,33 @@ export const agentsDetectParametersEffectSchema = Schema.Record(
   Schema.String,
   Schema.Never,
 );
-/** Installed Claude Code and Codex with their versions; never a binary path, account or Skill name. */
+const detectReason = Schema.Literals([
+  "failed",
+  "invalid_output",
+  "output_too_large",
+  "timeout",
+  "unsupported",
+]);
+/** The user-scope Skills read: `ok`, or unreadable for one bounded reason. */
+const detectScope = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("ok") }),
+  Schema.Struct({
+    reason: detectReason,
+    status: Schema.Literal("unavailable"),
+  }),
+]);
+const detectFolder = Schema.Struct({
+  path: Schema.String.check(Schema.isBetweenLength(1, 512)),
+  scope: Schema.Literal("user"),
+});
+const MAX_DETECT_FOLDERS = 8;
+/** Installed Claude Code and Codex with the user Skills folders that hold an installed Skill; never a Skill name or a binary path. */
 export const agentsDetectResultEffectSchema = Schema.Struct({
   harnesses: Schema.Array(
     Schema.Struct({
+      folders: Schema.Array(detectFolder).check(
+        Schema.isMaxLength(MAX_DETECT_FOLDERS),
+      ),
       found: Schema.Boolean,
       id: Schema.Literals(["claude-code", "codex-cli"]),
       version: Schema.optional(
@@ -151,6 +174,7 @@ export const agentsDetectResultEffectSchema = Schema.Struct({
     }),
   ).check(Schema.isMaxLength(2)),
   method: Schema.Literal("agents.detect"),
+  scopes: Schema.Struct({ user: detectScope }),
 });
 
 const targeted = { agentId, expectedRevision: revision };

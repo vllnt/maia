@@ -76,15 +76,20 @@ const previewLines = (result: AgentsChangePreviewResult): string =>
     result.current === undefined ? "" : `current\t${headline(result.current)}\n`
   }`;
 
-const detectLines = ({ harnesses }: AgentsDetectResult): string =>
+const detectLines = ({ harnesses, scopes }: AgentsDetectResult): string =>
   `${harnesses
     .map((harness) =>
       tab([
         harness.id,
         harness.found ? (harness.version ?? "version unknown") : "not found",
+        ...harness.folders.map((folder) => `${folder.scope}:${folder.path}`),
       ]),
     )
-    .join("\n")}\n`;
+    .join("\n")}\n${
+    scopes.user.status === "unavailable"
+      ? tab(["user", "unavailable", scopes.user.reason])
+      : tab(["user", "ok"])
+  }\n`;
 
 /** Human text never carries the preview proof; `--json` does, for confirmation. */
 export const formatAgentsResult = ({ result }: CliAgentsResult): string => {

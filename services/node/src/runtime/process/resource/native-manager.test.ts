@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { localNodeStatusResultSchema } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber, Ref, type Scope, Stream } from "effect";
 import { describe, expect, it } from "vitest";
@@ -25,6 +26,7 @@ import {
   type ProcessResourceManagerService,
   type ProcessResourceManagerWithIntegrationRevocation,
   processResourcePolicy,
+  type SkillsLaunchAuthorization,
 } from "./contract/index.js";
 import {
   inspectManagedPiWorkerArtifact,
@@ -45,6 +47,10 @@ import {
   makeNativeProcessResourceManager,
   type NativeManagerRuntimeIdentity,
 } from "./native-manager.js";
+import {
+  inspectSkillsPackage,
+  SKILLS_LISTING_ARGUMENTS,
+} from "./skills-authority.js";
 
 type FakeBehavior =
   | "block_after_registration"
@@ -520,6 +526,38 @@ const fixedCgroupDelegation = (state: CgroupDelegationState) =>
     CgroupDelegation.of({ state: Effect.succeed(state) }),
   );
 
+const skillsArtifact = () =>
+  Effect.runPromise(
+    inspectSkillsPackage({ fromUrl: import.meta.url }).pipe(
+      Effect.provide(NodeFileSystem.layer),
+    ),
+  );
+
+const skillsRequest = (
+  artifact: Awaited<ReturnType<typeof skillsArtifact>>,
+  change: Partial<Omit<ProcessResourceLaunchRequest, "owner">> = {},
+): SkillsLaunchAuthorization["launchRequest"] => ({
+  ...request(),
+  arguments_: [artifact.entryPath, ...SKILLS_LISTING_ARGUMENTS],
+  environment: {
+    ["DISABLE_TELEMETRY"]: "1",
+    ["DO_NOT_TRACK"]: "1",
+    ["NODE_DISABLE_COMPILE_CACHE"]: "1",
+  },
+  executable: artifact.interpreterPath,
+  owner: {
+    commandId: "command_native_skills",
+    kind: "skills-listing" as const,
+  },
+  standardInput: "ignore" as const,
+  ...change,
+});
+
+const linuxTarget: ManagerTestOptions = {
+  runtimeIdentity: { architecture: "x64", platform: "linux" },
+  targetTriple: "linux-x64",
+};
+
 const withManager = <TValue, TError>(
   harness: FakeHarness,
   use: (
@@ -534,6 +572,38 @@ const withManager = <TValue, TError>(
       options.runtimeIdentity ?? darwinRuntime,
     ).pipe(Effect.flatMap(use)),
   ).pipe(fixedCgroupDelegation(options.cgroupDelegation ?? "delegated"));
+
+const launchSkills = (
+  launchRequest: ReturnType<typeof skillsRequest>,
+  authorization: ProcessLaunchAuthorization | undefined,
+  options: ManagerTestOptions = linuxTarget,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const harness = yield* makeFakeHarness();
+      harness.hardLimits.enabled = true;
+      const outcome = yield* withManager(
+        harness,
+        (manager) => {
+          const authorized = manager as ProcessResourceManagerService & {
+            readonly [processResourceManagerAuthorizedSpawn]: ProcessResourceManagerAuthorizedSpawn;
+          };
+          return Effect.result(
+            authorized[processResourceManagerAuthorizedSpawn](
+              launchRequest,
+              authorization,
+            ),
+          );
+        },
+        options,
+      );
+      return {
+        calls: yield* Ref.get(harness.calls),
+        outcome,
+        tiers: harness.selectedTiers,
+      };
+    }),
+  );
 
 const waitForActiveCount = Effect.fn("NativeManagerTest.waitForActive")(
   function* (
@@ -892,6 +962,81 @@ describe("native ProcessResourceManager integration", () => {
     expect(result.calls).toBe(1);
     expect(result.outcome._tag).toBe("Failure");
     expect(result.selectedTiers).toEqual(["hard_containment"]);
+  });
+
+  describe("the bundled Skills listing", () => {
+    it("admits the exact request under hard containment on Linux", async () => {
+      const artifact = await skillsArtifact();
+      const launchRequest = skillsRequest(artifact);
+      const result = await launchSkills(launchRequest, {
+        skills: { artifact, launchRequest },
+      });
+      expect(result.tiers).toEqual(["hard_containment"]);
+      expect(result.outcome._tag).toBe("Success");
+      expect(artifact.interpreterSha256).toMatch(/^[0-9a-f]{64}$/u);
+    });
+
+    it("never starts on macOS, which cannot contain it", async () => {
+      const artifact = await skillsArtifact();
+      const launchRequest = skillsRequest(artifact);
+      const result = await launchSkills(
+        launchRequest,
+        { skills: { artifact, launchRequest } },
+        {},
+      );
+      expect(result.outcome._tag).toBe("Failure");
+      expect(result.calls).toBe(0);
+    });
+
+    it("never starts on Windows, which the manager contains but this listing does not target", async () => {
+      const artifact = await skillsArtifact();
+      const launchRequest = skillsRequest(artifact);
+      const result = await launchSkills(
+        launchRequest,
+        { skills: { artifact, launchRequest } },
+        {
+          runtimeIdentity: { architecture: "x64", platform: "win32" },
+          targetTriple: "win32-x64",
+        },
+      );
+      expect(result.outcome._tag).toBe("Failure");
+      expect(result.calls).toBe(0);
+    });
+
+    it("refuses a launch without its authorization", async () => {
+      const artifact = await skillsArtifact();
+      const result = await launchSkills(skillsRequest(artifact), {});
+      expect(result.outcome._tag).toBe("Failure");
+      expect(result.tiers).toEqual([]);
+    });
+
+    it("refuses a launch that differs from its authorization", async () => {
+      const artifact = await skillsArtifact();
+      const result = await launchSkills(
+        skillsRequest(artifact, {
+          arguments_: [artifact.entryPath, "add", "x"],
+        }),
+        { skills: { artifact, launchRequest: skillsRequest(artifact) } },
+      );
+      expect(result.outcome._tag).toBe("Failure");
+      expect(result.tiers).toEqual([]);
+    });
+
+    it("refuses a launch after a package file changed", async () => {
+      const artifact = await skillsArtifact();
+      const launchRequest = skillsRequest(artifact);
+      const changed = {
+        ...artifact,
+        closureSha256: "0".repeat(64),
+      };
+      const result = await launchSkills(launchRequest, {
+        skills: { artifact: changed, launchRequest },
+      });
+      expect(result.outcome._tag).toBe("Failure");
+      expect(
+        result.outcome._tag === "Failure" ? result.outcome.failure.message : "",
+      ).toMatch(/changed before process start/u);
+    });
   });
 
   it("keeps public Codex spawn working for static target composition", async () => {

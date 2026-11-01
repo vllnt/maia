@@ -126,6 +126,7 @@ const validOwner = (owner: ProcessResourceOwner): boolean => {
     case "pi-rpc-session":
       return validPiOwner(owner, true);
     case "secret-store":
+    case "skills-listing":
       return validSecretStoreOwner(owner);
   }
 };
@@ -627,7 +628,8 @@ const isProcessOwnerKind = (
   value === "pi-managed-session" ||
   value === "pi-rpc-probe" ||
   value === "pi-rpc-session" ||
-  value === "secret-store";
+  value === "secret-store" ||
+  value === "skills-listing";
 
 const freezeSnapshotOwner = (
   kind: ProcessResourceOwner["kind"],
@@ -734,13 +736,14 @@ const snapshotReadDenials = (value: unknown): readonly string[] | undefined => {
 };
 
 /**
- * A reading Claude Code Session's tree alone gets Landlock read denials. A
+ * A reading Claude Code Session's tree and the Skills listing's get Landlock read denials. A
  * Codex tree and a coding Claude Code tree run their vendor's own filesystem
  * sandbox, which Landlock filesystem rules would break, so the Node writes
  * the same denials into the vendor's settings instead.
  */
 const READ_DENIAL_OWNERS: ReadonlySet<string> = new Set([
   "claude-code-session",
+  "skills-listing",
 ]);
 
 const validateReadDenials = (

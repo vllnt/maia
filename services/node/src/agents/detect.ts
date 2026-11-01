@@ -7,10 +7,16 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
+import type {
+  SkillsHarness,
+  SkillsListService,
+  SkillsReading,
+} from "./skills-list.js";
+
 /** The part of the vendor CLI service that detection uses: a harness binary and its version. */
 export type VersionReader = {
   readonly detect: (
-    executor: Harness,
+    executor: SkillsHarness,
     options: { readonly versionOnly: true },
   ) => Effect.Effect<{
     readonly binary: { readonly found: boolean; readonly version?: string };
@@ -19,16 +25,17 @@ export type VersionReader = {
 
 export type AgentsDetectServices = {
   readonly profile: string;
+  readonly skillsList?: SkillsListService;
   readonly vendorCli?: VersionReader;
 };
 
-type Harness = AgentsDetectResult["harnesses"][number]["id"];
+type Scope = AgentsDetectResult["scopes"]["user"];
 
 /** Each harness's id is also the executor the vendor CLI service detects. */
 const HARNESSES = [
   "claude-code",
   "codex-cli",
-] as const satisfies readonly Harness[];
+] as const satisfies readonly SkillsHarness[];
 
 const denied = () =>
   makeNodeRuntimeError(
@@ -49,35 +56,58 @@ const requireOperator = (
       return yield* Effect.fail(denied());
   });
 
-const versionOf = (services: AgentsDetectServices, id: Harness) =>
+const NO_LISTING: SkillsReading = { reason: "failed", status: "unavailable" };
+
+const scopeOf = (reading: SkillsReading): Scope =>
+  reading.status === "ok"
+    ? { status: "ok" }
+    : { reason: reading.reason, status: "unavailable" };
+
+const versionOf = (services: AgentsDetectServices, id: SkillsHarness) =>
   services.vendorCli === undefined
     ? Effect.succeed({ found: false } as const)
     : services.vendorCli
         .detect(id, { versionOnly: true })
         .pipe(Effect.map((probe) => probe.binary));
 
-/** `agents.detect`: installed harnesses and their versions. */
+const harnessOf = (
+  id: SkillsHarness,
+  binary: { readonly found: boolean; readonly version?: string },
+  reading: SkillsReading,
+) => ({
+  folders:
+    reading.status === "ok"
+      ? reading.folders
+          .filter((folder) => folder.harness === id)
+          .map((folder) => ({ path: folder.path, scope: "user" as const }))
+      : [],
+  found: binary.found,
+  id,
+  ...(binary.found && binary.version !== undefined
+    ? { version: binary.version }
+    : {}),
+});
+
+/** `agents.detect`: installed harnesses and the user folders that hold their installed Skills. */
 export const executeAgentsDetect = Effect.fn("Agents.detect")(function* (
   services: AgentsDetectServices,
   invocationCredential?: Uint8Array,
 ): Effect.fn.Return<AgentsDetectResult, NodeRuntimeError> {
   yield* requireOperator(services.profile, invocationCredential);
-  const binaries = yield* Effect.forEach(
-    HARNESSES,
-    (id) => versionOf(services, id),
+  const [reading, binaries] = yield* Effect.all(
+    [
+      services.skillsList === undefined
+        ? Effect.succeed(NO_LISTING)
+        : services.skillsList.list(),
+      Effect.forEach(HARNESSES, (id) => versionOf(services, id)),
+    ],
     { concurrency: "unbounded" },
   );
   return {
-    harnesses: HARNESSES.map((id, index) => {
-      const binary = binaries[index] ?? { found: false };
-      return {
-        found: binary.found,
-        id,
-        ...(binary.found && binary.version !== undefined
-          ? { version: binary.version }
-          : {}),
-      };
-    }),
+    harnesses: HARNESSES.map((id, index) =>
+      harnessOf(id, binaries[index] ?? { found: false }, reading),
+    ),
     method: "agents.detect",
+    scopes: { user: scopeOf(reading) },
   };
 });

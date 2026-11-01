@@ -902,10 +902,12 @@ names which granted Connections a scope's Sessions rotate over.
 | `agents.change.confirm` | consequential | `trusted-client-required` | required | CLI              | `confirmAgentChange` |
 
 - `agents.detect` takes no parameters and returns `harnesses`
-  (`claude-code` and `codex-cli`: `found`, `version`). It is operator-only
-  like `connection.detect`: an attached Session credential is refused before
-  any process runs. The result holds no binary path, account or raw error
-  text. Skills folders are deferred to AI1b and Project scope to AI1c.
+  (`claude-code` and `codex-cli`: `found`, `version`, `folders` of `{ scope,
+path }`) and `scopes.user` (`ok`, or `unavailable` with a bounded `reason`,
+  `failed`, `timeout`, `output_too_large`, `invalid_output` or `unsupported`). It is operator-only like
+  `connection.detect`: an attached Session credential is refused before any
+  process runs. The result holds no Skill name, binary path, account or raw
+  error text. Project scope is deferred to AI1c.
 - The `change` is a union on `kind`: `create { projectId, spec }`,
   `revise { agentId, expectedRevision, spec }` and
   `disable { agentId, expectedRevision }`. The spec schema (`agentSpecSchema`)

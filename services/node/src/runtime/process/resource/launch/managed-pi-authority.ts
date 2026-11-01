@@ -42,7 +42,7 @@ const sameOwner = (
   left.terminalId === right.terminalId &&
   left.workspaceId === right.workspaceId;
 
-const sameRequest = (
+export const sameRequest = (
   left: ProcessResourceLaunchRequest,
   right: ProcessResourceLaunchRequest,
 ): boolean =>

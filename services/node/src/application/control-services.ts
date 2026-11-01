@@ -6,6 +6,7 @@ import type { Effect } from "effect";
 
 import type { AdminMonitorService } from "../admin-monitor/index.js";
 import type { AgentDefinitionResolver } from "../agent/index.js";
+import type { SkillsListService } from "../agents/index.js";
 import type { ApprovalService } from "../approval/index.js";
 import type {
   ConnectionUsageService,
@@ -88,6 +89,8 @@ export type ControlServices = {
   /** Gateway key custody; absent in Nodes built without a secret store. */
   readonly secrets?: SecretStoreService;
   readonly sessionWorktrees?: SessionWorktreeService;
+  /** The pinned `skills` CLI listing; absent in Nodes built without vendors. */
+  readonly skillsList?: SkillsListService;
   readonly stateDirectory?: string;
   readonly status?: Effect.Effect<LocalNodeStatusResult, NodeRuntimeError>;
   /** First-owner bootstrap; absent where the Node composes no bootstrap authority. */

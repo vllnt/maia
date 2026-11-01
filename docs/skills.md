@@ -127,12 +127,14 @@ Limits apply at four layers, each on its own:
 
 Maia has no Skill installer, lock or update checker of its own
 ([D-040](./decisions.md#d-040), [D-170](./decisions.md#d-170)). It runs the
-`skills` CLI (`vercel-labs/skills`) through `npx` at an exact pinned version,
-with telemetry off and copies only:
+`skills` CLI (`vercel-labs/skills`) at an exact pinned version, with
+telemetry off and copies only. The Node carries that version as an exact-pinned
+runtime dependency and runs it with its own runtime
+([D-193](./decisions.md#d-193)); the commands below show the arguments:
 
 ```text
 DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 \
-  npx --yes skills@<pinned> add <source> --skill <name> -a <agent>... --copy -y
+  skills add <source> --skill <name> -a <agent>... --copy -y
 ```
 
 - **One pin.** The CLI writes `skills-lock.json` at the Project root: each
@@ -149,6 +151,15 @@ DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 \
   files, and recomputes folder hashes with the CLI's algorithm. It never parses
   the CLI's text output. A test pins the lock formats and the hash against the
   pinned CLI version.
+- **Detection reads the same list.** `maia agents detect` reports Skills
+  folders from `skills list --json` and nothing else, so a folder with no
+  installed Skill is absent ([D-190](./decisions.md#d-190)). Detection does not
+  use `npx`: a Project could plant the binary it runs. The Node resolves the
+  package from its own install, checks the exact version and that the entry
+  file sits inside the package, and runs it with its own runtime under the
+  resource manager (Linux hard containment; macOS and Windows report the scope
+  `unsupported`). The manager rechecks the package files before every start.
+  Nothing is downloaded at run time.
 - **The pin moves by review.** The CLI version moves only through a reviewed
   change to a release that meets the minimum dependency age
   ([release](./release.md)). The recorded pin is 1.7.0.

@@ -81,7 +81,7 @@ jobs:
           node scripts/quality/change-scope.mjs --github-output packages plan
           node scripts/quality/change-scope.mjs --include @maiaos/node --github-output node plan
           node scripts/quality/change-scope.mjs --include @maiaos/client --github-output client plan
-          node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path .github/workflows/ci.yml --github-output native plan
+          node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path .github/workflows/ci.yml --github-output native plan
 
   quality:
     name: Format, lint, typecheck, build
@@ -341,11 +341,12 @@ jobs:
 
   native-host-linux:
     name: Linux process host (hardened, sanitizers, lifecycle)
-    # Its only inputs are the native sources, their test scripts and this file.
+    # Its inputs are the native sources, their test scripts, the Skills listing
+    # that runs on the helper, and this file.
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.native != 'false') }}
     runs-on: linux-4vcpu
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Require the scope job
         env:
@@ -362,6 +363,40 @@ jobs:
           set-safe-directory: false
       - name: Build, analyze, fuzz and run every lifecycle scenario
         run: bash services/node/native/process-host/testing/run-linux-host-checks.sh "$RUNNER_TEMP/maia-process-host"
+      - name: Install pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          run_install: false
+          version: 11.20.0
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter "@maiaos/node..."
+      # The tests run from the checkout and need the built Node and its bundled Skills CLI.
+      - name: Build the Node
+        run: pnpm exec turbo run build --filter=@maiaos/node...
+      # The listing runs the bundled Skills CLI through the real helper in a
+      # delegated cgroup, as the lifecycle scenarios do.
+      # On a kernel below Linux 6.12 the test checks the helper's refusal instead.
+      - name: List Skills through the real process host
+        run: |
+          umask 022
+          # The same delegated cgroup the lifecycle scenarios use: a user unit
+          # where a user manager runs, otherwise a system unit owned by this user.
+          if systemctl --user show-environment > /dev/null 2>&1; then
+            delegate=(systemd-run --user --quiet --wait --collect --pipe)
+          else
+            delegate=(sudo systemd-run --quiet --wait --collect --pipe "--uid=$(id -u)" "--gid=$(id -g)")
+          fi
+          # The binary runs directly: pnpm's dependency check aborts without CI=true.
+          "${delegate[@]}" -p Delegate=yes -p DelegateSubgroup=driver \
+            "--working-directory=$PWD/services/node" "--setenv=PATH=$PATH" \
+            "--setenv=HOME=$HOME" --setenv=MAIA_NODE_RUN_LINUX_HOST=1 \
+            -- "$PWD/services/node/node_modules/.bin/vitest" run src/agents/skills-list.integration.test.ts
 
   native-host-macos:
     name: macOS process host

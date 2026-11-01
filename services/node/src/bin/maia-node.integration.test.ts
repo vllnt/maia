@@ -741,7 +741,9 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     expect(await waitForExit(node.child)).toBe(0);
   });
 
-  it("detects harnesses and versions through the built CLI on the exact built node", async () => {
+  it("detects harnesses and reports the Skills scope unavailable when this test Node cannot contain the CLI, through the built CLI", async () => {
+    // Off Linux the scope reads unsupported; on Linux this Node has no process host, so the read fails closed.
+    const reason = process.platform === "linux" ? "failed" : "unsupported";
     const fakes = await mkdtemp(join(tmpdir(), "m-detect-"));
     runtimeRoots.add(fakes);
     const { bin, home } = await installDetectFakes(fakes);
@@ -749,17 +751,23 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
       environment: { ["HOME"]: home, ["PATH"]: `${bin}:/usr/bin:/bin` },
     });
     const detected = runBuiltCli(node, ["agents", "detect", "--json"]);
-    expect(detected.code, detected.stderr).toBe(0);
+    expect(detected.code, detected.stderr).toBe(70);
     expect(parseLastJsonLine(detected.stdout)).toEqual({
-      ok: true,
+      error: {
+        code: "failed",
+        message: `The user Skills folders are unavailable: ${reason}.`,
+        retryable: false,
+      },
+      ok: false,
       result: {
         command: "agents.detect",
         result: {
           harnesses: [
-            { found: true, id: "claude-code", version: "2.1.0" },
-            { found: true, id: "codex-cli", version: "2.1.0" },
+            { folders: [], found: true, id: "claude-code", version: "2.1.0" },
+            { folders: [], found: true, id: "codex-cli", version: "2.1.0" },
           ],
           method: "agents.detect",
+          scopes: { user: { reason, status: "unavailable" } },
         },
       },
     });

@@ -6,6 +6,7 @@ export {
   inspectDarwinVouchedTarget,
   openDarwinVouchedTarget,
   retainDarwinVouchedAuthorizationTarget,
+  skillsVouchTarget,
   verifyRetainedDarwinVouchedTargetPath,
 } from "./darwin-vouch-policy.js";
 export { type GatedProcess } from "./gate.js";
@@ -27,12 +28,23 @@ export {
   type ResolvedManagedPiWorkerArtifact,
   verifyResolvedManagedPiWorkerArtifact,
 } from "./managed-pi-artifact.js";
-export { managedPiAuthorizationForRequest } from "./managed-pi-authority.js";
+export {
+  managedPiAuthorizationForRequest,
+  sameRequest,
+} from "./managed-pi-authority.js";
 export { piRpcAuthorizationForRequest } from "./pi-rpc-authority.js";
 export {
   PRIVATE_GROUP_SHELL_FUNCTION,
   USER_WRITES_ONLY_SHELL_FUNCTION,
 } from "./private-group.js";
+export {
+  insideDirectory,
+  inspectSkillsFiles,
+  type ResolvedSkillsPackage,
+  SKILLS_PACKAGE_VERSION,
+  type SkillsPackageFiles,
+  verifySkillsPackage,
+} from "./skills-package.js";
 export {
   suppliedVendorLaunchAuthorizations,
   vendorIntegrationForOwner,

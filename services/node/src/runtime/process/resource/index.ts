@@ -38,6 +38,7 @@ export {
   type DarwinVouchedTargetExpectation,
   type DarwinVouchedTargetLease,
   embeddedManagedPiWorkerDefines,
+  insideDirectory,
   inspectDarwinVouchedTarget,
   inspectManagedPiWorkerArtifact,
   invocationAttachmentProcessOwnerId,
@@ -48,6 +49,7 @@ export {
   readEmbeddedManagedPiWorkerReleaseIdentity,
   releaseIdentityOf,
   type ResolvedManagedPiWorkerArtifact,
+  type ResolvedSkillsPackage,
   retainDarwinVouchedAuthorizationTarget,
   USER_WRITES_ONLY_SHELL_FUNCTION,
   verifyRetainedDarwinVouchedTargetPath,
@@ -76,6 +78,13 @@ export {
 export { makeNativeProcessResourceManager } from "./native-manager.js";
 export { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 export { ProcessResourceManager } from "./service.js";
+export {
+  inspectSkillsPackage,
+  SKILLS_LISTING_ARGUMENTS,
+  SKILLS_LISTING_FIXED_ENVIRONMENT,
+  SKILLS_LISTING_INHERITED_KEYS,
+  skillsAuthorizationForRequest,
+} from "./skills-authority.js";
 export { makeTestRuntimeProcessResourceLayer } from "./test-runtime-layer.js";
 export { makeTestProcessResourceManager } from "./testing.js";
 export { makeWindowsSourceCandidateLayer } from "./windows-source-candidate-layer.js";

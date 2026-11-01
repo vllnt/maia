@@ -230,6 +230,32 @@ describe("process resource launch policy", () => {
     });
   });
 
+  describe("a skills-listing launch", () => {
+    const owner = { commandId: "skills_one", kind: "skills-listing" } as const;
+    const listing = (
+      override: Partial<ProcessResourceLaunchRequest> = {},
+    ): ProcessResourceLaunchRequest => ({
+      ...request(),
+      arguments_: ["/install/skills/bin/cli.mjs", "list", "-g", "--json"],
+      owner,
+      standardInput: "ignore",
+      ...override,
+    });
+
+    it("admits an owner that names its command alone", () => {
+      expect(validateProcessLaunch(listing())).toBeUndefined();
+    });
+
+    it.each([
+      ["no command", { owner: { kind: "skills-listing" as const } }],
+      ["a workspace", { owner: { ...owner, workspaceId: "workspace_x" } }],
+      ["a Session", { owner: { ...owner, sessionId: "session_x" } }],
+      ["a Terminal", { owner: { ...owner, terminalId: "terminal_x" } }],
+    ])("refuses an owner with %s", (_name, override) => {
+      expectInvalidRequest(listing(override));
+    });
+  });
+
   describe("a systemd-creds secret-store launch", () => {
     const owner = {
       commandId: "secret_store_0f8b2c64-5d1e-4a37-9c02-6b7e8d9a1c35",

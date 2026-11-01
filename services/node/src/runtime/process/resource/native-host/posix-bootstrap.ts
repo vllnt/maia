@@ -22,6 +22,7 @@ import {
   type DarwinVouchedTargetExpectation,
   type InvocationAttachmentNativeLease,
   openDarwinVouchedTarget,
+  skillsVouchTarget,
   vendorLaunchAuthorization,
   vendorLaunchIntegrations,
 } from "../launch/index.js";
@@ -436,12 +437,21 @@ const piRpcLaunchTarget = (
   };
 };
 
+const skillsLaunchTarget = (
+  authorization?: ProcessLaunchAuthorization,
+): DarwinVouchedTargetExpectation | undefined =>
+  authorization?.skills === undefined
+    ? undefined
+    : skillsVouchTarget(authorization.skills.artifact);
+
 const resolvedTargets = (
   authorization: ProcessLaunchAuthorization | undefined,
   options: PosixNativeProcessHostOptions,
 ): readonly DarwinVouchedTargetExpectation[] => {
   const target =
-    vendorLaunchTarget(authorization) ?? piRpcLaunchTarget(authorization);
+    vendorLaunchTarget(authorization) ??
+    piRpcLaunchTarget(authorization) ??
+    skillsLaunchTarget(authorization);
   return target === undefined ? options.targets : Object.freeze([target]);
 };
 

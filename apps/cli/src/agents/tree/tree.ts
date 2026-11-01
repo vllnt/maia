@@ -25,7 +25,7 @@ export const AGENTS_TREE: TreeFragment = {
       "agents detect",
       1,
       "agents.detect",
-      "Detect installed Claude Code and Codex with their versions.",
+      "Detect installed Claude Code and Codex with their user Skills folders.",
       { run: [agents, "runAgentsDetect"] },
     ],
     [

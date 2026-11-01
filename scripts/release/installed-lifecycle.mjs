@@ -512,6 +512,34 @@ export const verifyReadyStatus = (result, runtime) => {
   }
 };
 
+/**
+ * Checks `maia agents detect` against the installed Node: where the Node
+ * contains processes the bundled Skills CLI lists the user folders, and
+ * elsewhere the scope reads unsupported.
+ * @param {CommandResult} result
+ * @param {Readonly<{ architecture: string; platform: string }>} runtime
+ */
+export const verifyAgentsDetect = (result, runtime) => {
+  const envelope = parseLifecycleJson(result.stdout, "maia agents detect");
+  const outer = requireObject(envelope.result, "maia agents detect result");
+  const detected = requireObject(outer.result, "maia agents detect payload");
+  const scopes = requireObject(detected.scopes, "maia agents detect scopes");
+  const user = requireObject(scopes.user, "maia agents detect user scope");
+  const contained = expectedProcessResourceMode(runtime) === "hard_containment";
+  const expected = contained
+    ? { exit: 0, reason: undefined, status: "ok" }
+    : { exit: 70, reason: "unsupported", status: "unavailable" };
+  if (
+    result.status !== expected.exit ||
+    user.status !== expected.status ||
+    user.reason !== expected.reason
+  ) {
+    throw new Error(
+      `Installed CLI agents detect reported the user scope ${String(user.status)} ${String(user.reason)} with exit ${String(result.status)}, not ${expected.status} ${String(expected.reason)} with exit ${String(expected.exit)}.`,
+    );
+  }
+};
+
 /** @param {CommandResult} result */
 const verifyUnavailableStatus = (result) => {
   const envelope = parseLifecycleJson(result.stderr, "post-shutdown status");
@@ -748,6 +776,19 @@ export const assertInstalledWorker = async (root) => {
   }
 };
 
+/** @param {{ cli: string, root: string }} paths */
+const verifyServing = (paths) => {
+  const runtime = { architecture: process.arch, platform: process.platform };
+  verifyReadyStatus(
+    runCli(paths.cli, ["status", "--json"], paths.root),
+    runtime,
+  );
+  verifyAgentsDetect(
+    runCli(paths.cli, ["agents", "detect", "--json"], paths.root),
+    runtime,
+  );
+};
+
 /** @param {string} root */
 const verifyInstalledLifecycle = async (root) => {
   const paths = installedReleasePaths(root);
@@ -755,10 +796,7 @@ const verifyInstalledLifecycle = async (root) => {
   const running = startInstalledNode(paths);
   try {
     await withinDeadline(running.ready, "maia-node readiness");
-    verifyReadyStatus(runCli(paths.cli, ["status", "--json"], paths.root), {
-      architecture: process.arch,
-      platform: process.platform,
-    });
+    verifyServing(paths);
     await shutdownInstalledNode(await connectInstalledSdk(paths.sdk));
     const exit = /** @type {ProcessExit} */ (
       await withinDeadline(running.exit, "maia-node shutdown")
@@ -770,6 +808,7 @@ const verifyInstalledLifecycle = async (root) => {
       runCli(paths.cli, ["status", "--json"], paths.root),
     );
     return Object.freeze({
+      agentsDetect: "passed",
       authenticatedStatus: "passed",
       postShutdown: "node_unavailable",
       shutdown: "accepted",

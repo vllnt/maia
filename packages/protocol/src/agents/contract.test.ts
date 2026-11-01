@@ -168,14 +168,22 @@ describe("Agent definition contract", () => {
     });
   });
 
-  it("registers detection as a CLI-only read with no binary paths or accounts", () => {
+  it("registers detection as a CLI-only read with no Skill names, binary paths or accounts", () => {
     const parameters = {};
     const result = {
       harnesses: [
-        { found: true, id: "claude-code", version: "2.1.0" },
-        { found: false, id: "codex-cli" },
+        {
+          folders: [{ path: "~/.claude/skills", scope: "user" }],
+          found: true,
+          id: "claude-code",
+          version: "2.1.0",
+        },
+        { folders: [], found: false, id: "codex-cli" },
       ],
       method: "agents.detect",
+      scopes: {
+        user: { reason: "failed", status: "unavailable" },
+      },
     } as const;
     expect(agentsDetectParametersSchema.parse(parameters)).toEqual(parameters);
     expect(agentsDetectResultSchema.parse(result)).toEqual(result);
@@ -194,6 +202,15 @@ describe("Agent definition contract", () => {
       agentsDetectResultSchema.safeParse({
         ...result,
         harnesses: [{ ...result.harnesses[0], binaryPath: "/usr/bin/claude" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      agentsDetectResultSchema.safeParse({
+        ...result,
+        scopes: {
+          ...result.scopes,
+          user: { reason: "stderr text", status: "unavailable" },
+        },
       }).success,
     ).toBe(false);
     expect(LOCAL_NODE_METHOD_EXPOSURE["agents.detect"]).toBe("unsupported");

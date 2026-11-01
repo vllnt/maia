@@ -118,10 +118,16 @@ void test("Agents SDK maps list, show, preview and confirm losslessly", async ()
 void test("Agents SDK maps detection and refuses an unknown shape", async () => {
   const detected = {
     harnesses: [
-      { found: false, id: "claude-code" },
-      { found: true, id: "codex-cli", version: "0.9.0" },
+      { folders: [], found: false, id: "claude-code" },
+      {
+        folders: [{ path: "~/.agents/skills", scope: "user" }],
+        found: true,
+        id: "codex-cli",
+        version: "0.9.0",
+      },
     ],
     method: "agents.detect",
+    scopes: { user: { status: "ok" } },
   } as const;
   const seen: unknown[] = [];
   assert.deepEqual(

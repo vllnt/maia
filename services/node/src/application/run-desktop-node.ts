@@ -43,7 +43,10 @@ import {
   AgentDefinitionResolver,
   SHIPPED_AGENT_DEFINITIONS,
 } from "../agent/index.js";
-import {} from "../agents/index.js";
+import {
+  makeSkillsListService,
+  type SkillsListService,
+} from "../agents/index.js";
 import {
   connectionAccountsDirectory,
   type ConnectionUsageService,
@@ -329,6 +332,7 @@ type LocalRuntimeResources = {
   readonly sessionCredentials: SessionCredentials;
   readonly sessionStreams: SessionStreamHub;
   readonly sessionWorktrees: SessionWorktreeService;
+  readonly skillsList: SkillsListService;
   readonly teamWorkspace: TeamWorkspaceBootstrapService;
   readonly terminal: LiveTerminalRuntimeService;
   readonly vendorCli: VendorCliService;
@@ -749,6 +753,7 @@ type NodeApiResources = {
   readonly secrets: SecretStoreService;
   readonly sessionCredentials: SessionCredentials;
   readonly sessionWorktrees: SessionWorktreeService;
+  readonly skillsList: SkillsListService;
   readonly teamWorkspace: TeamWorkspaceBootstrapService;
   readonly terminal: LiveTerminalRuntimeService;
   readonly vendorCli: VendorCliService;
@@ -759,6 +764,7 @@ const optionalControlServices = (resources: NodeApiResources) => ({
   approvals: resources.database.approvals,
   availability: resources.availability,
   secrets: resources.secrets,
+  skillsList: resources.skillsList,
   teamWorkspace: resources.teamWorkspace,
   vendorCli: resources.vendorCli,
   ...(resources.discovery === undefined
@@ -1501,6 +1507,20 @@ const acquireVendorCli = (input: RuntimeInput, base: LocalPrerequisites) =>
     environment: executorBase(input, base).environment,
   }).pipe(Effect.provide(remotePlatformLayer));
 
+/** The bundled `skills` CLI's listing for `agents.detect`: a registered `skills-listing` launch from the real home, under the worker read denials. */
+const acquireSkillsList = (input: RuntimeInput, base: LocalPrerequisites) =>
+  Effect.gen(function* () {
+    const environment = executorBase(input, base).environment;
+    return yield* makeSkillsListService({
+      environment,
+      manager: yield* ProcessResourceManager,
+      readDenials: workerReadDenials(input, environment),
+    });
+  }).pipe(
+    Effect.provide(remotePlatformLayer),
+    Effect.provide(NodeCrypto.layer),
+  );
+
 const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
   Effect.all({
     availability: makeUpdateAvailability().pipe(
@@ -1513,6 +1533,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
       Effect.provide(gatewayHttpClientLayer),
     ),
     remoteNodes: acquireRemoteNodes(base),
+    skillsList: acquireSkillsList(input, base),
     vendorCli: acquireVendorCli(input, base),
   });
 

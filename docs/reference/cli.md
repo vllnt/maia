@@ -1293,13 +1293,31 @@ Versioned Agent definitions of a Project (S49, D-120).
   64 KiB) to the leaf that made it, for example
   `maia --json agents disable <agent-id> --expected-revision 1 --dry-run | maia agents disable --confirm-stdin`;
   a preview of another change exits 64 before any request.
-- `agents detect` (`agents.detect`, **Source candidate**, AI1a, D-190) reads the
+- `agents detect` (`agents.detect`, **Source candidate**, AI1, D-190) reads the
   machine, not a Project's definitions: which of Claude Code and Codex the Node
-  finds, and their versions. It works on the Node `--node` names, one at a
-  time, and is not an MCP tool. The Node reads each version with `--version`
-  only: no auth, config or login probe runs. Output carries no binary path or
-  account. A Session credential gets `authentication_failed`. User-scope
-  Skills folders (AI1b) and Project scope (AI1c) are planned.
+  finds, with their versions, and the folders at user scope that hold
+  installed Skills. Project scope is not part of this slice (AI1c). It works
+  on the Node `--node` names, one at a time, and is not an MCP tool. The Node
+  reads each version with `--version` and lists user Skills through the pinned
+  `skills` CLI (`skills list -g --json`), the exact 1.7.0 release the Node
+  bundles as a dependency ([D-193](./decisions.md#d-193)), run by the Node's
+  own runtime from the real home, with the worker read denials, a small
+  environment, a 4 s deadline over the whole read (the SDK gives up at 5 s)
+  and a 256 KiB stream bound. The pinned CLI cuts a pipe at 64 KiB, so about
+  320 Skills or more read as `invalid_output`, and a heavily loaded host can
+  reach the 4 s deadline (`timeout`) on the first read; more than 8 distinct
+  folders for one harness read as `output_too_large`, and a folder whose
+  shown path passes 512 characters is dropped. Detection never downloads or
+  installs anything, and a `skills` binary in a Project never runs. Maia keeps no table
+  of harness folders: a folder appears only once the pinned CLI lists an
+  installed Skill in it, so `"folders": []` means none reported, not
+  unsupported. Output carries no Skill name, binary path or account; home
+  shows as `~`, relative to the real home. The user scope is `ok` or
+  `unavailable` with a reason (`failed`, `timeout`, `output_too_large`,
+  `invalid_output`, `unsupported` off Linux; `failed` also on Linux below 6.12,
+  where hard containment is unavailable, see [operations](../operations.md)). An unavailable scope keeps
+  the result, prints `ok: false` with the reason as `error.code` under
+  `--json`, and exits 70. A Session credential gets `authentication_failed`.
 - A change is bound to its exact input, actor and `--command-id` (fresh by
   default), and expires 30 seconds after the preview. `revise` and `disable`
   name the revision they expect; a revision that moved since the preview, or an

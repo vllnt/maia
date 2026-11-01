@@ -5016,7 +5016,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-170"></a>
 
-## D-170 Maia manages Skills with the `skills` CLI on every harness and reports whether each is up to date (2026-10-27) — status: accepted
+## D-170 Maia manages Skills with the `skills` CLI on every harness and reports whether each is up to date (2026-10-27) — status: accepted, amended by [D-193](#d-193)
 
 - **Decision (owner, 27 October 2026):** **Planned (S13).** Amends
   [D-040](#d-040), and [D-039](#d-039) for Skills: they are no longer
@@ -6263,8 +6263,8 @@ PATH` until a person installed one by hand. Shipping it in the release
     command tree and fails on drift. It extends the `maia-orchestration`
     bundle check, which checks command names today, to flags.
   - **Detection (AI1).** `maia agents detect --json` lists the harnesses
-    installed on a machine, their versions and their Skills folders at user
-    and Project scope, locally or on the Node `--node` names. Harnesses and
+    installed on a machine, their versions and their user-scope Skills folders
+    (Project scope follows in AI1c), locally or on the Node `--node` names. Harnesses and
     versions come from the detection behind `maia connection detect`; Skills
     folders come from the `skills` CLI's agent list. Maia keeps no
     per-harness path table.
@@ -6281,20 +6281,18 @@ PATH` until a person installed one by hand. Shipping it in the release
     upgrade updates the bundled Skills it installed.
   - **Proof (AI3).** Install, update and uninstall tests per harness in
     temporary home folders, and a README section.
-- **Clarification (AI1).** AI1 ships in parts. AI1a reports harnesses and
-  their versions through the version-only mode of the detection behind
-  `maia connection detect`. AI1b adds user-scope Skills folders: the pinned
-  `skills` CLI (1.7.0) has no command that lists agents or their folders, but
-  `skills list --json` lists installed Skills with their absolute folder and
-  the agents it attributes them to, so a folder appears once it holds an
-  installed Skill (`folders: []` means none reported, not unsupported) and
-  Maia keeps no path table. AI1b runs the CLI bundled in the Node as an
-  exact-pinned dependency, never through `npx` (plain `npx` from a Project
-  runs a planted `skills` binary and obeys the Project's `.npmrc`), and
-  registers the run as a `skills-listing` process owner kind with the
-  resource manager. AI1c adds Project scope: the pinned CLI follows symlinks
-  and reads `SKILL.md` inside a Project before Maia can filter, so it needs
-  its own containment design. AI2 creates a missing folder through the CLI.
+- **Clarification (AI1).** The pinned `skills` CLI (1.7.0) has no command that
+  lists agents or their folders; `skills list --json` lists installed Skills
+  with their absolute folder and the agents it attributes them to. Detection
+  therefore reports a Skills folder only once it holds an installed Skill
+  (`folders: []` means none reported, not unsupported), attributes it by the
+  CLI's agent display names, and keeps no path table. AI2 creates a missing
+  folder through the CLI. Detection does not run the pin through `npx`: plain
+  `npx` from a Project runs a `skills` binary and obeys a `.npmrc` that the
+  Project carries (an offline regression test proves it). It runs the CLI the
+  Node bundles ([D-193](#d-193)) and installs nothing. AI1 ships user scope only; the
+  pinned CLI follows symlinks and reads `SKILL.md` inside a Project before
+  Maia can filter, so Project scope (AI1c) needs its own containment design.
 - **Why:** the owner: any harness should drive Maia with no manual setup.
   Composing the `skills` CLI keeps one pin and one per-harness path table,
   the reasons D-170 gives.
@@ -6355,3 +6353,101 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Rejected:** trimming the shared function to fit. It would keep two copies
   of the command resolution rules.
 - **Links:** [D-181](#d-181), [D-160](#d-160), [D-190](#d-190).
+
+<a id="d-193"></a>
+
+## D-193 The Node runs a bundled, exact-pinned skills CLI (2026-11-01) — status: accepted
+
+- **Context:** the Node runs the `skills` CLI for `agents.detect` (AI1) and
+  for installs (AI2). Plain `npx` or `npm exec` from a Project runs a `skills`
+  binary the Project plants, and a runtime `npm install` trusts the host's npm,
+  its configuration and its registry.
+- **Decision (owner, 1 November 2026):** `skills` is an exact-pinned runtime
+  dependency of the Node package (`1.7.0`, no range). The Node resolves
+  `skills/package.json` from its own module, reads `bin.skills`, checks that
+  the entry file stays inside the package folder and that the version is the
+  pin, then runs it with its own runtime (`process.execPath`) and fixed
+  arguments. Nothing is downloaded at run time. This amends
+  [D-170](#d-170)'s "through `npx`" for Node-run reads and installs.
+  - The pin moves by a reviewed change to a release at least 7 days old, with
+    every package it brings into the lockfile ([release](./release.md)).
+  - The dependencies are `tar` 7.5.22 and `yaml` 2.9.0 (both new to
+    the lockfile) and four small packages `tar` needs.
+  - The Node runs the CLI as a `skills-listing` process owner under the
+    resource manager, on Linux hard containment (tree control; it does not
+    isolate the filesystem). macOS and Windows report the scope as
+    `unavailable` with reason `unsupported`.
+    The vouch policy admits one `skills` target (the Node's own interpreter,
+    by digest) for that owner kind at the hard-containment tier only.
+    The pinned 1.7.0 CLI writes at most 64 KiB to a pipe (measured: 400
+    Skills make an 82 KB listing and the pipe carries 65,536 bytes), so a
+    listing of about 320 Skills or more arrives cut off, reads as
+    `invalid_output` and leaves the scope `unavailable`, never `ok`. A longer
+    home path lowers that figure, and a pin bump re-measures it. The Node's
+    own 256 KiB stream bound is a ceiling for a different CLI, not a limit a
+    pinned run reaches; a paced flood past it reads as `output_too_large`, and a burst the host cannot pass on fails closed as `failed`. More than
+    9 or more distinct folders for one harness (the protocol caps 8) also
+    read as `output_too_large`, never as a shortened list; a folder whose shown
+    path passes the protocol's 512 characters is dropped.
+  - A burst that outruns the Node's reader (more than 256 KiB or 256 chunks
+    pending) makes that launch's host fail its protocol. The manager then
+    keeps the tree fenced as `cleanup_unknown` and holds one admission slot
+    until the Node restarts. The helper runs per launch, so no other tree is
+    affected. The pinned CLI's stdout stops at 64 KiB and cannot make a
+    burst; the stderr path is capped in the listing's reader at 16 KiB but
+    can still reach the host queue first, so the latch covers it. After the
+    first fenced tree the listing starts the CLI no more for the Node run
+    (`unavailable`, `failed`), which bounds the cost at one slot. Releasing a
+    fenced slot once the OS tree is verified gone is a manager-wide
+    follow-up, not part of this slice.
+  - One deadline of 4 s covers the whole read (package check, launch recheck,
+    CLI and folder pass), under the SDK's 5 s. Measured on a loaded
+    Linux build host at load 8 to 14: the first read takes 2.3 to 3.6 s for 1,
+    25, 100, 175 and 250 Skills alike, so the package check (1.7 to 1.9 s, of
+    which about 0.6 s hashes the interpreter) dominates and the Skills count
+    does not. The real-host tests run on the shipped 4 s deadline; at load
+    above about 15 (a separate run at load 15 to 17 timed out a one-Skill
+    first read at 4,524 ms and a 400-Skill one at 4,840 ms) a first read can
+    reach it and read `timeout`. Pinning the interpreter digest at Node start is the lever if
+    that matters. The listing stays far below the roughly 320-Skill cut. The package check runs on the
+    first Linux read and a finished answer stays; a check the deadline cuts
+    short stores nothing, so the next read tries again. A read that waits
+    behind another counts that wait toward its deadline.
+  - The CLI starts in the real home, not the Node state folder, under the same
+    Landlock read denials the vendor executors get (the profile runtime folder
+    and the Maia auth file). The real-host tests prove a denied file is
+    unreadable to the tree.
+  - The listing asks for 3 s of CPU, 256 MiB of memory and 8 processes. The
+    manager's own hard-containment suites prove those limits; the Skills
+    tests prove the deadline, the flood bound and the cleanup report, and do
+    not read the limits back.
+  - The packed install is verified at publish, not in PR CI: the publish
+    workflow's installed lifecycle starts the packed Node and calls
+    `agents detect` against it. A PR run lists Skills with the bundled CLI through the
+    real process host.
+  - Before every start the manager rechecks the execution identity: the
+    interpreter, the manifest, the entry, every code file of the package and
+    its dependency closure (owned by this user or root, not group or world
+    writable, resolved inside the Node's own install). Changed files, a link
+    inside the package or a substitute outside the install refuse the start.
+    Installs made under a group-writable umask are refused, so install under
+    `umask 022`; the scope is then `unavailable`, never a startup failure.
+  - The environment carries a fixed key list plus `HOME`; the credential keys,
+    `NODE_OPTIONS` and `NODE_PATH` never pass. The canonical home contains the
+    response (a folder outside it is dropped); the read denials, not the home,
+    limit what the CLI's tree reads.
+    Output is capped, a flood reads as `output_too_large` or fails closed, and
+    a process that does not end cleanly is `failed`.
+  - The listing starts under hard containment like every worker. On Linux below
+    6.12 (Landlock ABI below 6) the helper refuses every such launch with
+    `landlock_unavailable`, so the scope reads `unavailable` with `failed`; no
+    probe runs ahead and nothing starts uncontained. The supported kernel is in
+    [release](./release.md) and [operations](./operations.md).
+    It reads `failed`, not `unsupported`: the platform is supported, and the
+    kernel contract makes an old kernel a host failure the person fixes.
+- **Rejected:**
+  - _`npx`:_ it runs a Project's planted binary and obeys its `.npmrc`.
+  - _`npm exec --prefix`:_ it still trusts the host's npm and registry.
+  - _A runtime install:_ it downloads at run time, so detection could change
+    the machine and depends on the network.
+- **Links:** [D-170](#d-170), [D-190](#d-190), [Skills](./skills.md).

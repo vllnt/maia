@@ -6,7 +6,7 @@ import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChild
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Layer, Option, Schedule } from "effect";
+import { Duration, Effect, FileSystem, Layer, Option, Schedule } from "effect";
 import { describe, expect } from "vitest";
 
 import { CODEX_WORKER_PROMPT_ARGUMENTS } from "../../harness/codex/index.js";
@@ -124,7 +124,32 @@ describe("installed vendor CLI detection", () => {
           state: "signed-in",
         });
         yield* writeFake(fakes, "codex", { state: "signed-in" });
-        const cli = yield* detector(fakes);
+        const reads: string[] = [];
+        const spy = Layer.effect(
+          FileSystem.FileSystem,
+          FileSystem.FileSystem.use((real) =>
+            Effect.succeed({
+              ...real,
+              exists: (path: string) => {
+                reads.push(path);
+                return real.exists(path);
+              },
+              readFileString: (path: string) => {
+                reads.push(path);
+                return real.readFileString(path);
+              },
+              stat: (path: string) => {
+                reads.push(path);
+                return real.stat(path);
+              },
+            }),
+          ),
+        ).pipe(Layer.provide(platform));
+        const cli = yield* makeVendorCliService({
+          codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
+          environment: nodeEnvironment(fakes),
+          systemDirectories: [fakes.system],
+        }).pipe(Effect.provide(Layer.mergeAll(platform, spy)));
         const claude = yield* cli.detect("claude-code", { versionOnly: true });
         const codex = yield* cli.detect("codex-cli", { versionOnly: true });
         expect(claude).toEqual({
@@ -143,6 +168,9 @@ describe("installed vendor CLI detection", () => {
         expect(
           (yield* recorded(fakes, "codex.arguments")).trim().split("\n"),
         ).toEqual(["--version"]);
+        expect(reads.filter((path) => path.startsWith(fakes.home))).toEqual([]);
+        yield* cli.detect("claude-code");
+        expect(reads.some((path) => path.endsWith("settings.json"))).toBe(true);
       }).pipe(Effect.scoped),
   );
 

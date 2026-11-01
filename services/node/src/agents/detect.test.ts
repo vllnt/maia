@@ -2,63 +2,115 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { executeAgentsDetect, type VersionReader } from "./detect.js";
+import type { SkillsListService, SkillsReading } from "./skills-list.js";
 
-const services = (versions: Record<string, string | undefined> = {}) => {
-  const detected: string[] = [];
+type Spy = {
+  readonly detected: string[];
+  listed: number;
+};
+
+const services = (
+  options: {
+    readonly skills?: SkillsReading;
+    readonly versions?: Record<string, string | undefined>;
+  } = {},
+) => {
+  const spy: Spy = { detected: [], listed: 0 };
   const vendorCli: VersionReader = {
-    detect: (executor, options) => {
-      detected.push(`${executor}:${String(options.versionOnly)}`);
-      const version = versions[executor];
+    detect: (executor, detectOptions) => {
+      spy.detected.push(`${executor}:${String(detectOptions.versionOnly)}`);
+      const version = options.versions?.[executor];
       return Effect.succeed({
         binary:
           version === undefined ? { found: false } : { found: true, version },
       });
     },
   };
-  return { detected, value: { profile: "fixture", vendorCli } };
+  const skillsList: SkillsListService = {
+    list: () => {
+      spy.listed += 1;
+      return Effect.succeed(options.skills ?? { folders: [], status: "ok" });
+    },
+  };
+  return { spy, value: { profile: "fixture", skillsList, vendorCli } };
 };
 
 const run = (fixture: ReturnType<typeof services>, credential?: Uint8Array) =>
   Effect.runPromise(executeAgentsDetect(fixture.value, credential));
 
 describe("agents.detect", () => {
-  it("reports the version of each found harness through the version-only probe", async () => {
-    const fixture = services({ ["claude-code"]: "2.1.0" });
+  it("reports versions and user folders per harness", async () => {
+    const fixture = services({
+      skills: {
+        folders: [
+          { harness: "claude-code", path: "~/.claude/skills" },
+          { harness: "codex-cli", path: "~/.codex/skills" },
+        ],
+        status: "ok",
+      },
+      versions: { ["claude-code"]: "2.1.0" },
+    });
     expect(await run(fixture)).toEqual({
       harnesses: [
-        { found: true, id: "claude-code", version: "2.1.0" },
-        { found: false, id: "codex-cli" },
+        {
+          folders: [{ path: "~/.claude/skills", scope: "user" }],
+          found: true,
+          id: "claude-code",
+          version: "2.1.0",
+        },
+        {
+          folders: [{ path: "~/.codex/skills", scope: "user" }],
+          found: false,
+          id: "codex-cli",
+        },
       ],
       method: "agents.detect",
+      scopes: { user: { status: "ok" } },
     });
-    expect(fixture.detected.sort()).toEqual([
+    expect(fixture.spy.detected.sort()).toEqual([
       "claude-code:true",
       "codex-cli:true",
     ]);
+    expect(fixture.spy.listed).toBe(1);
   });
 
-  it("reports every harness as not found on a Node without the vendor CLI service", async () => {
+  it("keeps harnesses when the Skills listing is unavailable", async () => {
+    const fixture = services({
+      skills: { reason: "failed", status: "unavailable" },
+      versions: { ["claude-code"]: "2.1.0" },
+    });
+    const result = await run(fixture);
+    expect(result.scopes.user).toEqual({
+      reason: "failed",
+      status: "unavailable",
+    });
+    expect(result.harnesses[0]).toMatchObject({ folders: [], found: true });
+  });
+
+  it("reads a Node without the listing service as failed", async () => {
+    const { vendorCli } = services().value;
     const result = await Effect.runPromise(
-      executeAgentsDetect({ profile: "fixture" }),
+      executeAgentsDetect({ profile: "fixture", vendorCli }),
     );
-    expect(result.harnesses).toEqual([
-      { found: false, id: "claude-code" },
-      { found: false, id: "codex-cli" },
-    ]);
+    expect(result.scopes.user).toEqual({
+      reason: "failed",
+      status: "unavailable",
+    });
   });
 
-  it("never carries a binary path or an account field", async () => {
-    const fixture = services({ ["claude-code"]: "2.1.0" });
+  it("never carries a binary path, a Skill name or an account field", async () => {
+    const fixture = services({ versions: { ["claude-code"]: "2.1.0" } });
     const text = JSON.stringify(await run(fixture));
     expect(text).not.toContain("/private");
-    expect(text).not.toMatch(/auth|account|endpoint|path/u);
+    expect(text).not.toMatch(/auth|account|endpoint|path":"\//u);
   });
 
-  it("refuses an attached Session before any child process runs", async () => {
+  it("refuses an attached Session before any child process or read runs", async () => {
     const fixture = services();
     await expect(run(fixture, new Uint8Array([1]))).rejects.toMatchObject({
       code: "authentication_failed",
     });
-    expect(fixture.detected).toEqual([]);
+    expect(fixture.spy.detected).toEqual([]);
+    expect(fixture.spy.listed).toBe(0);
   });
 });

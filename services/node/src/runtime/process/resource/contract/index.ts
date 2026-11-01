@@ -31,6 +31,7 @@ export {
   type RegisteredProcessResourceLaunchRequest,
   type ResourceUnavailableReason,
   type ResourceValue,
+  type SkillsLaunchAuthorization,
   type VendorLaunchAuthorization,
 } from "./contract.js";
 export { describeProcessExit } from "./exit.js";

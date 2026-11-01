@@ -463,14 +463,14 @@ setup. Skills go through the pinned `skills` CLI
 ([D-170](./docs/decisions.md#d-170)); the foundations rules apply (one owner
 module per primitive, files under about 400 lines).
 
-| Slice | Deliverable                                                                                                                                                                                                                 | Waits for |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| AI0   | Bundled, versioned Maia Skills (Sessions and Nodes, then events and hooks as EV2 and EV3 ship their commands; `--node` and `--json`), with a CI check that fails when a Skill names a command or flag the CLI does not have | MP5, EV0c |
-| AI1a  | `maia agents detect --json`: installed harnesses and their versions, locally or with `--node` (**Source candidate**)                                                                                                        | AI0       |
-| AI1b  | User-scope Skills folders in `agents detect`: the bundled `skills@1.7.0` run by a `skills-listing` process owner kind registered with the resource manager                                                                  | AI1a      |
-| AI1c  | Project-scope Skills folders in `agents detect`, with a containment design for the pinned CLI's symlink and `SKILL.md` reads                                                                                                | AI1b      |
-| AI2   | `maia skills install`, `update`, `uninstall` and `status` through the pinned `skills` CLI: idempotent, never replacing an edited folder, offered by `maia setup` and updated on a Maia upgrade (details in D-190)           | AI1b      |
-| AI3   | Install, update and uninstall tests per harness in temporary home folders; README section                                                                                                                                   | AI2       |
+| Slice | Deliverable                                                                                                                                                                                                                    | Waits for |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
+| AI0   | Bundled, versioned Maia Skills (Sessions and Nodes, then events and hooks as EV2 and EV3 ship their commands; `--node` and `--json`), with a CI check that fails when a Skill names a command or flag the CLI does not have    | MP5, EV0c |
+| AI1a  | `maia agents detect --json`: installed harnesses and their versions, locally or with `--node` (**Source candidate**, #163)                                                                                                     | AI0       |
+| AI1b  | User-scope Skills folders in `agents detect`, from the bundled exact-pinned `skills` CLI run as a registered `skills-listing` process on Linux hard containment (**Source candidate**; macOS and Windows report `unsupported`) | AI1a      |
+| AI1c  | Project-scope Skills folders in `agents detect`, with its own containment design (**Planned**)                                                                                                                                 | AI1b      |
+| AI2   | `maia skills install`, `update`, `uninstall` and `status` through the pinned `skills` CLI: idempotent, never replacing an edited folder, offered by `maia setup` and updated on a Maia upgrade (details in D-190)              | AI1       |
+| AI3   | Install, update and uninstall tests per harness in temporary home folders; README section                                                                                                                                      | AI2       |
 
 ### Routines and triggers — RT0–RT3
 

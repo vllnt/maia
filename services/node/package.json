@@ -80,6 +80,7 @@
     "@maiaos/agent": "workspace:*",
     "@maiaos/protocol": "workspace:*",
     "effect": "catalog:",
+    "skills": "1.7.0",
     "xstate": "catalog:"
   }
 }
