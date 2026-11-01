@@ -688,7 +688,8 @@ const validateGapFrame = (frame: GapFrame) =>
       nodeApiObservationFrameSchema.parse(frame);
       const head = BigInt(frame.data.headEventCursor);
       const oldest = BigInt(frame.data.oldestAvailableEventCursor);
-      if (oldest > head || (oldest === 0n) !== (head === 0n)) {
+      // An empty journal is (head, head + 1); a retained one starts at 1 or later.
+      if (oldest < 1n || oldest > head + 1n) {
         throw new Error("Invalid retained journal bounds.");
       }
       return frame;

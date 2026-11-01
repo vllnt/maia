@@ -340,7 +340,7 @@ describe("observation journal bounds", () => {
               { ...project, revision: "2" },
             ],
             eventCursor: "0",
-            oldestAvailableEventCursor: "0",
+            oldestAvailableEventCursor: "1",
           });
           expect(database.isTransaction).toBe(false);
         });
@@ -355,7 +355,7 @@ describe("observation journal bounds", () => {
           expect(readEventJournalSnapshot(database, [])).toEqual({
             aggregates: [],
             eventCursor: "0",
-            oldestAvailableEventCursor: "0",
+            oldestAvailableEventCursor: "1",
           });
         });
         yield* seedEvents(database, 5);
@@ -411,13 +411,13 @@ describe("observation journal metadata pages", () => {
           database
             .prepare("DELETE FROM domain_events WHERE global_sequence > ?")
             .run(0n);
-          expect(() =>
-            listObservationRecords(database, { afterCursor: "5", limit: 2 }),
-          ).toThrow(/no longer covers/u);
-          // Without a durable floor, a fully pruned journal still looks like an empty origin.
+          // A fully pruned journal keeps its head: oldest = head + 1.
           expect(
-            listObservationRecords(database, { afterCursor: "0", limit: 2 }),
+            listObservationRecords(database, { afterCursor: "5", limit: 2 }),
           ).toEqual([]);
+          expect(() =>
+            listObservationRecords(database, { afterCursor: "0", limit: 2 }),
+          ).toThrow(/no longer covers/u);
         });
       }).pipe(Effect.scoped),
     ));

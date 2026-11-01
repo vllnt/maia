@@ -59,10 +59,25 @@ const statementWithBigInts = (
 };
 
 const eventHeadRowSchema = Schema.Struct({
-  eventCursor: Schema.NullOr(Schema.BigInt),
+  eventCursor: Schema.BigInt,
   oldestAvailableEventCursor: Schema.NullOr(Schema.BigInt),
 });
 const decodeEventHeadRow = Schema.decodeUnknownSync(eventHeadRowSchema);
+
+/**
+ * The bounds of a row. An empty journal's oldest is the head plus one, worked
+ * out here because SQLite turns an integer sum past 2^63 - 1 into a REAL.
+ */
+const boundsOf = (row: Record<string, unknown> | undefined) => {
+  const bounds = decodeEventHeadRow({
+    eventCursor: row?.headEventCursor ?? row?.eventCursor,
+    oldestAvailableEventCursor: row?.oldestAvailableEventCursor,
+  });
+  return {
+    head: bounds.eventCursor,
+    oldest: bounds.oldestAvailableEventCursor ?? bounds.eventCursor + 1n,
+  };
+};
 const eventRowSchema = Schema.Struct({
   aggregateId: Schema.String,
   aggregateSequence: Schema.BigInt,
@@ -110,12 +125,21 @@ const toPersistedEvent = (row: typeof eventRowSchema.Type): PersistedEvent => ({
   recordedAt: row.recordedAt,
 });
 
+/**
+ * The journal's bounds. The head is the newest sequence ever issued, so a
+ * prune leaves it alone. The oldest is the first retained sequence, or the
+ * head plus one when no row remains (see `boundsOf`): a journal that never
+ * held an event is (0, 1) and a fully pruned one is (N, N + 1).
+ */
+const headSql = `COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'domain_events'), 0)`;
+const oldestSql = `(SELECT MIN(global_sequence) FROM domain_events)`;
+
 const observationPageStatement = (database: DatabaseSync): StatementSync =>
   statementWithBigInts(
     database,
     `SELECT page.*,
-       (SELECT MAX(global_sequence) FROM domain_events) AS headEventCursor,
-       (SELECT MIN(global_sequence) FROM domain_events) AS oldestAvailableEventCursor
+       ${headSql} AS headEventCursor,
+       ${oldestSql} AS oldestAvailableEventCursor
      FROM (SELECT 1) AS anchor LEFT JOIN (
        SELECT CAST(global_sequence AS TEXT) AS eventCursor,
          aggregate_type AS aggregateType, aggregate_id AS aggregateId,
@@ -132,15 +156,9 @@ const validateObservationPageBounds = (
   afterCursor: string,
   row: Record<string, unknown> | undefined,
 ): void => {
-  const bounds = decodeEventHeadRow({
-    eventCursor: row?.headEventCursor,
-    oldestAvailableEventCursor: row?.oldestAvailableEventCursor,
-  });
+  const bounds = boundsOf(row);
   const cursor = BigInt(afterCursor);
-  if (
-    cursor > (bounds.eventCursor ?? 0n) ||
-    cursor + 1n < (bounds.oldestAvailableEventCursor ?? 0n)
-  ) {
+  if (cursor > bounds.head || cursor + 1n < bounds.oldest) {
     throw makeNodeRuntimeError(
       "storage_failed",
       "The retained observation journal no longer covers the cursor; resubscribe without a cursor.",
@@ -226,8 +244,8 @@ const eventJournalSnapshotStatement = (database: DatabaseSync): StatementSync =>
      )
      SELECT requested.aggregateType, requested.aggregateId,
        COALESCE(revisions.revision, 0) AS revision,
-       (SELECT MAX(global_sequence) FROM domain_events) AS eventCursor,
-       (SELECT MIN(global_sequence) FROM domain_events) AS oldestAvailableEventCursor
+       ${headSql} AS eventCursor,
+       ${oldestSql} AS oldestAvailableEventCursor
      FROM (SELECT 1) AS anchor LEFT JOIN requested ON 1
      LEFT JOIN aggregate_revisions AS revisions
        ON revisions.aggregate_type = requested.aggregateType
@@ -245,7 +263,7 @@ export const readEventJournalSnapshot = (
   const rows = eventJournalSnapshotStatement(database).all(
     JSON.stringify(requested),
   );
-  const row = decodeEventHeadRow(rows[0]);
+  const bounds = boundsOf(rows[0]);
   return {
     aggregates: rows.flatMap((aggregate) =>
       aggregate.aggregateId === null
@@ -257,9 +275,7 @@ export const readEventJournalSnapshot = (
             },
           ],
     ),
-    eventCursor: (row.eventCursor ?? 0n).toString(),
-    oldestAvailableEventCursor: (
-      row.oldestAvailableEventCursor ?? 0n
-    ).toString(),
+    eventCursor: bounds.head.toString(),
+    oldestAvailableEventCursor: bounds.oldest.toString(),
   };
 };

@@ -524,10 +524,13 @@ describe("observation journal WAL visibility", () => {
               expect(() => readPage(reopened, "4")).toThrow(
                 /no longer covers/u,
               );
-              expect(readPage(reopened, "0")).toEqual([]);
+              expect(() => readPage(reopened, "0")).toThrow(
+                /no longer covers/u,
+              );
+              expect(readPage(reopened, "9")).toEqual([]);
               expect(readEventJournalSnapshot(reopened, [])).toMatchObject({
-                eventCursor: "0",
-                oldestAvailableEventCursor: "0",
+                eventCursor: "9",
+                oldestAvailableEventCursor: "10",
               });
             });
           }),

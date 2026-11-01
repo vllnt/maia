@@ -100,7 +100,7 @@ const makeJournal = (signals: Signals) => ({
     Effect.succeed({
       aggregates: [],
       eventCursor: "0",
-      oldestAvailableEventCursor: "0",
+      oldestAvailableEventCursor: "1",
     }),
 });
 

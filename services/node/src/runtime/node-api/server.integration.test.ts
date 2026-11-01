@@ -91,7 +91,7 @@ const makeJournal = Effect.gen(function* () {
         Effect.map((cursor) => ({
           aggregates: [],
           eventCursor: String(cursor),
-          oldestAvailableEventCursor: cursor === 0n ? "0" : "1",
+          oldestAvailableEventCursor: "1",
         })),
       ),
   };

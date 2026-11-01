@@ -39,7 +39,7 @@ const input = (): NodeApiServerInput => ({
           revision: "0",
         })),
         eventCursor: "0",
-        oldestAvailableEventCursor: "0",
+        oldestAvailableEventCursor: "1",
       }),
   },
   executeRequest: () =>

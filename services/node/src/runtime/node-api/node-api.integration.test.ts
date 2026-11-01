@@ -810,7 +810,7 @@ describe("Node API retained-extrema limitations through the SDK", () => {
       ),
     ));
 
-  it("distinguishes nonzero reset from origin-zero admission after complete fixture pruning", () =>
+  it("expires an old cursor and keeps the head cursor valid after complete fixture pruning", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
         const origin = requireSnapshot(
@@ -824,29 +824,29 @@ describe("Node API retained-extrema limitations through the SDK", () => {
         yield* prunePrefix(fixture.database, 3n);
         yield* denyPrivateReads(fixture.database);
         yield* Ref.set(fixture.reads, []);
-        const reset = yield* readFrames(fixture.origin, {
-          afterCursor: prior.checkpoint.cursor,
+        const expired = yield* readFrames(fixture.origin, {
+          afterCursor: origin.checkpoint.cursor,
           count: 2,
         });
-        expect(reset).toHaveLength(1);
-        expect(reset[0]).toMatchObject({
+        expect(expired).toHaveLength(1);
+        expect(expired[0]).toMatchObject({
           correlationId: "observation_sqlite_replay",
           data: {
-            current: { instanceId },
-            reason: "cursor_invalid",
-            recovery: "reauthenticate-and-resnapshot",
+            headEventCursor: "3",
+            oldestAvailableEventCursor: "4",
+            reason: "cursor_expired",
+            recovery: "resubscribe-without-cursor",
           },
-          kind: "reset",
+          kind: "gap",
           sequence: "0",
           terminal: true,
         });
-        expect(reset[0]).not.toHaveProperty("checkpoint");
         expect(yield* Ref.get(fixture.reads)).toEqual([]);
         const current = requireSnapshot(
           yield* readFrames(fixture.origin, { count: 1 }),
         );
-        // Pruning leaves the revision ledger intact while the retained head returns to zero.
-        expect(current.checkpoint).toEqual(origin.checkpoint);
+        // Pruning leaves the revision ledger and the head intact.
+        expect(current.checkpoint).toEqual(prior.checkpoint);
         expect(current.data).toEqual(prior.data);
         expect(current.data.aggregates).toMatchObject([
           { aggregateId: "session_one", revision: "3" },
@@ -860,7 +860,7 @@ describe("Node API retained-extrema limitations through the SDK", () => {
           [],
         );
         const reading = yield* readFrames(fixture.origin, {
-          afterCursor: origin.checkpoint.cursor,
+          afterCursor: prior.checkpoint.cursor,
           count: 1,
           onFrame: (frame) =>
             Ref.update(received, (frames) => [...frames, frame]),
@@ -873,7 +873,7 @@ describe("Node API retained-extrema limitations through the SDK", () => {
         expectIdentity(frames);
         expect(frames).toHaveLength(1);
         expect(frames[0]).toMatchObject({
-          checkpoint: origin.checkpoint,
+          checkpoint: prior.checkpoint,
           data: {},
           kind: "heartbeat",
           sequence: "1",
@@ -883,9 +883,9 @@ describe("Node API retained-extrema limitations through the SDK", () => {
         expect(pages.length).toBeGreaterThan(0);
         // The next empty poll can precede client-close cleanup; it adds no progress.
         pages.forEach((page) => {
-          expect(page).toEqual({ afterCursor: "0", cursors: [], limit: 4 });
+          expect(page).toEqual({ afterCursor: "3", cursors: [], limit: 4 });
         });
-        expect(JSON.stringify([...reset, ...frames])).not.toContain(
+        expect(JSON.stringify([...expired, ...frames])).not.toContain(
           "private_replay_content",
         );
       }).pipe(
@@ -929,7 +929,7 @@ describe("Node API real-SQLite replay through the SDK", () => {
     {
       after: "4",
       filtered: false,
-      head: "0",
+      head: "9",
       kinds: ["event", "error"],
       label: "when all retained rows disappear",
       prune: 9n,

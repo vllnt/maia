@@ -51,7 +51,7 @@ const emptyJournal = (): NodeApiServerInput["database"] => ({
         revision: "0",
       })),
       eventCursor: "0",
-      oldestAvailableEventCursor: "0",
+      oldestAvailableEventCursor: "1",
     }),
 });
 

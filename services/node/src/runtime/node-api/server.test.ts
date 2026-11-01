@@ -3887,7 +3887,7 @@ const makeRecoveryInput = (
                 ? Effect.succeed({
                     aggregates: [],
                     eventCursor: "0",
-                    oldestAvailableEventCursor: "0",
+                    oldestAvailableEventCursor: "1",
                   })
                 : recovery,
             ),
@@ -4108,7 +4108,7 @@ describe("Node API terminal recovery", () => {
   );
 
   it.each([
-    { head: "3", oldest: "4" },
+    { head: "3", oldest: "5" },
     { head: "9", oldest: "0" },
     { head: "0", oldest: "4" },
     { head: "09", oldest: "4" },
@@ -4195,7 +4195,8 @@ describe("Node API terminal recovery", () => {
 
   it.each([
     { head: "9", oldest: "4", recovery: "available" },
-    { head: "0", oldest: "0", recovery: "available" },
+    { head: "0", oldest: "1", recovery: "available" },
+    { head: "3", oldest: "4", recovery: "available" },
     { head: "9", oldest: "8", recovery: "available" },
     { head: "9", oldest: "9", recovery: "available" },
     {
@@ -4203,7 +4204,7 @@ describe("Node API terminal recovery", () => {
       oldest: "9223372036854775806",
       recovery: "available",
     },
-    { head: "0", oldest: "0", recovery: "failed" },
+    { head: "0", oldest: "1", recovery: "failed" },
   ] as const)(
     "uses $recovery journal-bound evidence $oldest through $head without inventing a gap",
     ({ head, oldest, recovery }) =>
@@ -4331,8 +4332,8 @@ describe("Node API retained-history resume", () => {
     { after: "4", head: "9", kind: "error", oldest: "4" },
     { after: "9", head: "9", kind: "error", oldest: "4" },
     { after: "10", head: "9", kind: "reset", oldest: "4" },
-    { after: "0", head: "0", kind: "error", oldest: "0" },
-    { after: "7", head: "0", kind: "reset", oldest: "0" },
+    { after: "0", head: "0", kind: "error", oldest: "1" },
+    { after: "7", head: "0", kind: "reset", oldest: "1" },
     {
       after: "9223372036854775805",
       head: "9223372036854775807",
@@ -4526,7 +4527,7 @@ describe("Node API retained-history resume", () => {
 
 describe("Node API resume evidence failure", () => {
   it.each([
-    { head: "3", oldest: "4" },
+    { head: "3", oldest: "5" },
     { head: "9", oldest: "0" },
     { head: "0", oldest: "4" },
     { head: "09", oldest: "4" },
@@ -4956,7 +4957,7 @@ const isolationJournal = Effect.gen(function* () {
             revision: "0",
           })),
           eventCursor: "0",
-          oldestAvailableEventCursor: "0",
+          oldestAvailableEventCursor: "1",
         };
       }),
   };

@@ -129,7 +129,7 @@ const acquireFixture = (count: number) =>
           Effect.succeed({
             aggregates: [],
             eventCursor: "0",
-            oldestAvailableEventCursor: "0",
+            oldestAvailableEventCursor: "1",
           }),
       },
       executeRequest: makeLocalNodeRequestExecutor({

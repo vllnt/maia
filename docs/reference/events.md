@@ -260,7 +260,10 @@ later fills.
 ### Retention
 
 Bounded by size and age; whichever limit is hit first prunes the oldest rows,
-and age applies to every row, the newest included. The defaults are set per
+and age applies to every row, the newest included. A prune takes the oldest
+rows while they are expired (or the size limit demands it) and stops at the
+first row that is neither, so after a backward clock step an expired row
+behind a fresher row stays until that row expires. The defaults are set per
 Node in configuration (owner decision, D-188). This replaces the 90-day event
 default of [D-038](../decisions.md#d-038); receipts keep their 90 days. Until
 S13 ships the Node configurator, the defaults below are constants in
@@ -303,20 +306,40 @@ observation-commit trigger, see [Effect](../effect.md#event-journal)). A receipt
 
 **Pruner.** An Effect-scheduled fiber in the Node (no new process): a run
 every 60 s, or every 10 s while the journal is over a limit. A run loops:
-delete at most 1,000 oldest rows in one transaction, `wal_checkpoint(TRUNCATE)`,
-yield (50 ms), and repeat until both limits hold or 5 s have passed. So
-pruning uses at most half of one core's time in the worst case, one core-second
-in 60 at rest. Appends are never refused or delayed for retention; while the
-journal is over a limit `node status` reports `events.overLimit` with the
+delete at most 1,000 oldest rows in one transaction, `wal_checkpoint(PASSIVE)`,
+yield (50 ms), and repeat until both limits hold or the 5 s loop budget is
+spent; the budget is checked between batches, so the loop lasts at most 5 s
+plus one batch. After the loop the pruner makes one non-waiting
+`wal_checkpoint(TRUNCATE)` attempt (busy timeout 0 for that call), which can
+extend a run past the budget by the time it takes to truncate the log; it
+retries on the next run while a reader still holds the log. The yield does not
+bound CPU by itself: the bound is the loop budget plus the measured batch and
+checkpoint time. The pruner never deletes the row at the largest sequence
+(2^63 − 1): the counter cannot issue past it, so the journal is never empty at
+that head. The logical retention limit
+never refuses or drops an append. While a prune batch or the end-of-run
+checkpoint holds the write lock, an append can wait (the connection's busy
+timeout applies, and a lock failure is reported as it is today); the measured
+bound is recorded with the pruner's measurements. While the journal is over a
+limit `node status` reports `events.overLimit` with the
 excess. `oldest` (the lowest retained `seq`) is part of every read result.
 
 **Empty journal.** `seq` stays unique after a full prune because
-`sqlite_sequence` keeps the last value. A journal that never held an event
-reports `head = 0`, `oldest = 0` (today's empty bounds). A fully pruned
-journal reports `head = N` (the last `seq` issued) and `oldest = N + 1`; a
-reset cursor is then positioned at `N`, and the next event is `N + 1`. The
-existing `(0, 0)`-only empty-bounds validation is relaxed to `oldest ≤ head + 1`
-in EV0c.
+`sqlite_sequence` keeps the last value. One rule covers every empty journal:
+`oldest = head + 1`. A journal that never held an event reports `head = 0`,
+`oldest = 1`; a fully pruned journal reports `head = N` (the last `seq`
+issued) and `oldest = N + 1`. A reset cursor is then positioned at `N`, and
+the next event is `N + 1`. `events.read`, the observation page and snapshot
+bounds, and the observation validator all follow it; the validator accepts
+`1 ≤ oldest ≤ head + 1`.
+
+**Compatibility note (alpha).** The observation bounds change for two cases:
+a journal that never held an event reports `(head, oldest) = (0, 1)` instead of
+`(0, 0)`, and a fully pruned journal keeps its head (`(N, N + 1)`) instead of
+reporting `(0, 0)`. A client that resumed with a cursor from before a full
+prune now sees the cursor as expired (`gap`) when it is below the head, and as
+valid when it equals the head. Nothing in the first-party clients depends on
+the old values.
 
 **Read transactions.** A page read holds its snapshot only for that page
 (under 100 ms by construction: at most 100 rows). A watch stream holds no
@@ -545,14 +568,14 @@ journal.
 
 No new process, thread or port: the core runs in the Node.
 
-| Resource     | Bound                                                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Memory       | ID generator state, 256-event/1 MiB merge window per remote Node, one page (≤ 100 events, ≤ 192 KiB) per reader. Nothing else is buffered. |
-| Disk         | Pruning target `maxBytes` (logical); ceilings: the 512 MiB database cap and the WAL (see Retention).                                       |
-| CPU          | One indexed insert per event; a pruning run of at most 5 s, every 60 s (10 s while over a limit), in 1,000-row batches.                    |
-| Debounce     | ≤ 1,024 keys and 256 KiB per hook, so 8 MiB for 32 hooks.                                                                                  |
-| Per consumer | One cursor row; no buffer beyond the page.                                                                                                 |
-| Admission    | 8 `events.watch` streams per principal, 64 per Node; 32 hooks; 32 remote Nodes. Beyond a limit: typed refusal `saturated`.                 |
+| Resource     | Bound                                                                                                                                                     |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Memory       | ID generator state, 256-event/1 MiB merge window per remote Node, one page (≤ 100 events, ≤ 192 KiB) per reader. Nothing else is buffered.                |
+| Disk         | Pruning target `maxBytes` (logical); ceilings: the 512 MiB database cap and the WAL (see Retention).                                                      |
+| CPU          | One indexed insert per event; a pruning run with a 5 s loop budget plus the final checkpoint, every 60 s (10 s while over a limit), in 1,000-row batches. |
+| Debounce     | ≤ 1,024 keys and 256 KiB per hook, so 8 MiB for 32 hooks.                                                                                                 |
+| Per consumer | One cursor row; no buffer beyond the page.                                                                                                                |
+| Admission    | 8 `events.watch` streams per principal, 64 per Node; 32 hooks; 32 remote Nodes. Beyond a limit: typed refusal `saturated`.                                |
 
 `pnpm metrics` ([benchmarks](../benchmarks.md)) adds, with EV0: `events.append`
 latency and bytes per event in a Session-write transaction (both collected
