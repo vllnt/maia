@@ -1,5 +1,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { type BigIntStats, constants, fstatSync, lstatSync } from "node:fs";
+import {
+  type BigIntStats,
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  statfsSync,
+} from "node:fs";
 import { type FileHandle, lstat, open } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 
@@ -334,29 +342,176 @@ const validateTargetIdentity = (
   return identity;
 };
 
-const readTargetIdentity = async (input: {
+/**
+ * The identity at which each Skills interpreter last matched its digest, keyed
+ * by path and digest. A launch whose open file still has that identity, ctime
+ * included, skips the re-read: a content change moves ctime, which an
+ * unprivileged process cannot set.
+ */
+const hashedSkillsTargets = new Map<string, string>();
+
+/**
+ * Linux refuses writes to a running executable (ETXTBSY), so the running Node
+ * binary cannot change content under a mapping without moving ctime. That
+ * binary skips the re-read on Linux when it sits on a local file system from
+ * the list below, whose ctime a remote or user-space file system cannot
+ * forge. Any other interpreter, file system or read error gets a full read.
+ * The identity and file system type come from `/proc/self/exe` on first use.
+ */
+const LOCAL_FILESYSTEM_TYPES: ReadonlySet<bigint> = new Set([
+  16_914_836n, // tmpfs
+  1_481_003_842n, // xfs
+  2_435_016_766n, // btrfs
+  61_267n, // ext2, ext3 and ext4
+]);
+
+type RunningNode = {
+  readonly filesystemType: bigint;
+  readonly identity: BigIntStats;
+};
+
+const runningNodeCache = new Map<"exe", RunningNode>();
+
+const readRunningNodeIdentity = (): readonly BigIntStats[] => {
+  try {
+    const descriptor = openSync("/proc/self/exe", constants.O_RDONLY);
+    try {
+      return [fstatSync(descriptor, { bigint: true })];
+    } finally {
+      closeSync(descriptor);
+    }
+  } catch {
+    return [];
+  }
+};
+
+const readRunningNode = (): readonly RunningNode[] => {
+  if (process.platform !== "linux") return [];
+  const [identity] = readRunningNodeIdentity();
+  if (identity === undefined) return [];
+  try {
+    const { type } = statfsSync("/proc/self/exe", { bigint: true });
+    return [{ filesystemType: type, identity }];
+  } catch {
+    return [];
+  }
+};
+
+const runningNode = (): readonly RunningNode[] => {
+  const known = runningNodeCache.get("exe");
+  if (known !== undefined) return [known];
+  const read = readRunningNode();
+  const [found] = read;
+  if (found !== undefined) runningNodeCache.set("exe", found);
+  return read;
+};
+
+export const identityKey = (metadata: BigIntStats): string =>
+  [
+    metadata.dev,
+    metadata.ino,
+    metadata.size,
+    metadata.mode,
+    metadata.uid,
+    metadata.ctimeNs,
+    metadata.mtimeNs,
+  ].join(":");
+
+/** Whether an interpreter of this identity may be the running Node binary. */
+export const isRunningNodeCandidate = (input: {
+  readonly adapter: DarwinVouchedAdapter;
+  readonly metadata: BigIntStats;
+  readonly platform: NodeJS.Platform;
+  readonly running: readonly RunningNode[];
+}): boolean =>
+  input.platform === "linux" &&
+  input.adapter === "skills" &&
+  input.running.some(
+    ({ filesystemType, identity }) =>
+      LOCAL_FILESYSTEM_TYPES.has(filesystemType) &&
+      input.metadata.dev === identity.dev &&
+      input.metadata.ino === identity.ino,
+  );
+
+/** The skip decision: a candidate whose identity is the one last hashed. */
+export const canSkipReread = (input: {
+  readonly adapter: DarwinVouchedAdapter;
+  readonly metadata: BigIntStats;
+  readonly platform: NodeJS.Platform;
+  readonly remembered: null | string;
+  readonly running: readonly RunningNode[];
+}): boolean =>
+  isRunningNodeCandidate(input) &&
+  input.remembered === identityKey(input.metadata);
+
+const skipsReread = (
+  adapter: DarwinVouchedAdapter,
+  metadata: BigIntStats,
+  running: readonly RunningNode[],
+): boolean =>
+  isRunningNodeCandidate({
+    adapter,
+    metadata,
+    platform: process.platform,
+    running,
+  });
+
+type TargetReading = {
   readonly expectation: DarwinVouchedTargetExpectation;
   readonly handle: FileHandle;
   readonly pathMetadata: BigIntStats;
   readonly signal: AbortSignal;
   readonly user: PosixUser;
-}): Promise<TargetIdentity> =>
-  validateTargetIdentity({
-    adapter: input.expectation.adapter,
-    currentMetadata: await lstat(input.expectation.executablePath, {
+};
+
+const memoKeyOf = ({
+  executablePath,
+  sha256,
+}: DarwinVouchedTargetExpectation) => `${executablePath}\0${sha256}`;
+
+/** The path's own identity stands in for a re-read: the open file must still match it, which the caller checks. */
+const targetDigest = (
+  input: TargetReading,
+  running: readonly RunningNode[],
+): Promise<Buffer> => {
+  const { expectation, handle, pathMetadata, signal } = input;
+  return canSkipReread({
+    adapter: expectation.adapter,
+    metadata: pathMetadata,
+    platform: process.platform,
+    remembered: hashedSkillsTargets.get(memoKeyOf(expectation)) ?? "",
+    running,
+  })
+    ? Promise.resolve(Buffer.from(expectation.sha256, "hex"))
+    : readTargetDigest(handle, pathMetadata.size, signal);
+};
+
+const readTargetIdentity = async (
+  input: TargetReading,
+): Promise<TargetIdentity> => {
+  const { expectation, handle, pathMetadata, user } = input;
+  const digest = await targetDigest(input, runningNode());
+  const openedMetadata = await handle.stat({ bigint: true });
+  const identity = validateTargetIdentity({
+    adapter: expectation.adapter,
+    currentMetadata: await lstat(expectation.executablePath, {
       bigint: true,
     }),
-    digest: await readTargetDigest(
-      input.handle,
-      input.pathMetadata.size,
-      input.signal,
-    ),
-    expectedDigest: input.expectation.sha256,
-    openedMetadata: await input.handle.stat({ bigint: true }),
-    path: input.expectation.executablePath,
-    pathMetadata: input.pathMetadata,
-    user: input.user,
+    digest,
+    expectedDigest: expectation.sha256,
+    openedMetadata,
+    path: expectation.executablePath,
+    pathMetadata,
+    user,
   });
+  if (expectation.adapter === "skills") {
+    hashedSkillsTargets.set(
+      memoKeyOf(expectation),
+      identityKey(openedMetadata),
+    );
+  }
+  return identity;
+};
 
 const readTargetDigest = async (
   handle: FileHandle,
@@ -430,6 +585,12 @@ const inspectOpenedTargetCandidate = async (input: {
     input.signal,
   );
   await requireUnchangedOpenedTarget(input, identity);
+  if (skipsReread(input.adapter, openedMetadata, runningNode())) {
+    hashedSkillsTargets.set(
+      `${input.path}\0${digest.toString("hex")}`,
+      identityKey(openedMetadata),
+    );
+  }
   return inspectedTargetIdentity(input.path, identity, digest);
 };
 

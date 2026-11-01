@@ -6405,14 +6405,31 @@ PATH` until a person installed one by hand. Shipping it in the release
     Linux build host at load 8 to 14: the first read takes 2.3 to 3.6 s for 1,
     25, 100, 175 and 250 Skills alike, so the package check (1.7 to 1.9 s, of
     which about 0.6 s hashes the interpreter) dominates and the Skills count
-    does not. The real-host tests run on the shipped 4 s deadline; at load
-    above about 15 (a separate run at load 15 to 17 timed out a one-Skill
-    first read at 4,524 ms and a 400-Skill one at 4,840 ms) a first read can
-    reach it and read `timeout`. Pinning the interpreter digest at Node start is the lever if
-    that matters. The listing stays far below the roughly 320-Skill cut. The package check runs on the
-    first Linux read and a finished answer stays; a check the deadline cuts
-    short stores nothing, so the next read tries again. A read that waits
-    behind another counts that wait toward its deadline.
+    does not. The real-host tests run on the shipped 4 s deadline. A first
+    read at load about 10 to 11 took 2.9 to 4.2 s and missed the deadline in
+    two of four runs, and every later read still took 1.4 to 2.0 s, because
+    each launch re-checked the closure and re-hashed the interpreter. The Node
+    therefore starts the package check in a scoped background fiber when it
+    builds the service (it is built with the Node's other services, and
+    readiness never waits for it; shutdown interrupts it). The hashing of
+    the code files costs about 33 ms; the 127 MiB interpreter costs about
+    0.55 s. A launch still re-walks and re-hashes every code file. It skips
+    only the interpreter re-read, and only for the running Node binary on Linux: Linux
+    refuses writes to a running executable, so its identity (device,
+    inode, size, mode, owner, ctime and mtime in nanoseconds, with the open
+    file checked against the path's) cannot hold while the content changes.
+    Every other interpreter path is read in full each time. The 0.55 s hash was the largest part of each later read's 1.4 to 2.0 s, so a later read now costs the rest (not re-measured in isolation after the change; the metrics compare shows no idle-memory change). A launch can
+    still lose to a change that lands after its check and before the spawn,
+    as before. The interpreter skip trusts ctime only on a local file system, so it applies when the running Node binary sits on ext2/3/4, xfs, btrfs or tmpfs (checked with statfs at first use); any other type, or an error reading it, such as FUSE or NFS, reads in full. A real-host test asserts the kernel refuses a write open, a held writer and a held writable mapping of a running executable. Skipping the file re-hash too was rejected: a same-user
+    writer can change a mapped file without moving ctime or mtime.
+    The listing stays far below the roughly 320-Skill cut. The warm-up and
+    reads share one permit, so one check runs at a time. A read the warm-up
+    already holds the permit for leaves the check running when its deadline
+    cuts the read short; the warm-up gives up after 30 s and leaves the memo cold, so a hung file-system call cannot hold the permit for good, and the next read checks again; a read that holds the permit runs the check itself
+    and is interrupted with it. Only a passing answer is kept, so fixing the
+    files needs no restart. The closure digest is taken at the first passing
+    check. A read that waits behind another counts that wait toward its
+    deadline.
   - The CLI starts in the real home, not the Node state folder, under the same
     Landlock read denials the vendor executors get (the profile runtime folder
     and the Maia auth file). The real-host tests prove a denied file is

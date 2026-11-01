@@ -50,6 +50,7 @@ const secureFileSystemPrimitives = new Set([
   "read",
   "readSync",
   "statfs",
+  "statfsSync",
 ]);
 
 /** @param {string} specifier @returns {string | undefined} */

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { type BigIntStats, createReadStream } from "node:fs";
 import {
   chmod,
   mkdtemp,
@@ -7,6 +7,7 @@ import {
   rename,
   rm,
   stat,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,7 +20,10 @@ import { failureDetailOf } from "../../../errors/index.js";
 import type { RegisteredProcessResourceLaunchRequest } from "../contract/index.js";
 
 import {
+  canSkipReread,
+  type DarwinVouchedAdapter,
   type DarwinVouchedTargetExpectation,
+  identityKey,
   inspectDarwinVouchedTarget,
   openDarwinVouchedTarget,
   retainDarwinVouchedAuthorizationTarget,
@@ -461,6 +465,120 @@ const withMode = async (
   await chmod(path, mode);
   return path;
 };
+
+const skillsExpectation = (
+  executablePath: string,
+  sha256: string,
+): DarwinVouchedTargetExpectation => ({
+  adapter: "skills",
+  adapterVersion: "1.7.0",
+  executablePath,
+  ownerKinds: ["skills-listing"],
+  sandboxPolicyRevision: "skills-listing-1",
+  sha256,
+  vouchPolicyRevision: "skills-listing-1",
+});
+
+const retainSkills = (path: string, sha256: string) =>
+  Effect.runPromise(
+    Effect.result(
+      Effect.scoped(
+        retainDarwinVouchedAuthorizationTarget(skillsExpectation(path, sha256)),
+      ),
+    ),
+  );
+
+describe("the interpreter of a Skills listing", () => {
+  it("is vouched again for the running Node binary, and the same file twice", async () => {
+    const { sha256 } = await Effect.runPromise(
+      inspectDarwinVouchedTarget(process.execPath, "skills"),
+    );
+    const first = await retainSkills(process.execPath, sha256);
+    const second = await retainSkills(process.execPath, sha256);
+    expect([first._tag, second._tag]).toEqual(["Success", "Success"]);
+  }, 30_000);
+
+  it("reads any other interpreter in full, so a swap with the old size and modification time is refused", async () => {
+    const path = await sparseExecutable("node-skills", 4096);
+    const inspectedTarget = await Effect.runPromise(
+      inspectDarwinVouchedTarget(path, "skills"),
+    );
+    const { sha256 } = inspectedTarget;
+    const first = await retainSkills(path, sha256);
+    expect(first._tag).toBe("Success");
+    const before = await stat(path);
+    await writeFile(path, Buffer.alloc(4096, 1));
+    await chmod(path, 0o700);
+    await utimes(path, before.atime, before.mtime);
+    const after = await stat(path);
+    expect(after.size).toBe(before.size);
+    const second = await retainSkills(path, sha256);
+    expect(second._tag).toBe("Failure");
+  });
+});
+
+describe("the skip decision for a Skills interpreter", () => {
+  const running = {
+    ctimeNs: 5n,
+    dev: 1n,
+    ino: 2n,
+    mode: 0o10_0755n,
+    mtimeNs: 4n,
+    size: 100n,
+    uid: 1000n,
+  } as BigIntStats;
+  const decide = (
+    changes: Partial<BigIntStats> = {},
+    options: {
+      readonly adapter?: DarwinVouchedAdapter;
+      readonly filesystemType?: bigint;
+      readonly platform?: NodeJS.Platform;
+    } = {},
+  ) => {
+    const metadata = { ...running, ...changes };
+    const filesystemType = options.filesystemType ?? 61_267n;
+    return canSkipReread({
+      adapter: options.adapter ?? "skills",
+      metadata,
+      platform: options.platform ?? "linux",
+      remembered: identityKey(running),
+      running: [{ filesystemType, identity: running }],
+    });
+  };
+
+  it("skips an unchanged running Node binary", () => {
+    expect(decide()).toBe(true);
+  });
+
+  it.each([
+    ["dev", { dev: 9n }],
+    ["ino", { ino: 9n }],
+    ["size", { size: 101n }],
+    ["mode", { mode: 0o10_0775n }],
+    ["owner", { uid: 0n }],
+    ["ctime", { ctimeNs: 6n }],
+    ["mtime", { mtimeNs: 5n }],
+  ])("reads in full when the %s differs", (_name, changes) => {
+    expect(decide(changes)).toBe(false);
+  });
+
+  it.each([
+    ["ext4", 61_267n, true],
+    ["xfs", 1_481_003_842n, true],
+    ["btrfs", 2_435_016_766n, true],
+    ["tmpfs", 16_914_836n, true],
+    ["FUSE", 1_702_057_286n, false],
+    ["NFS", 26_985n, false],
+    ["unknown", 0n, false],
+  ])("on %s skips only a local file system", (_name, filesystemType, skips) => {
+    expect(decide({}, { filesystemType })).toBe(skips);
+  });
+
+  it("never skips off Linux or for another adapter", () => {
+    expect(decide({}, { platform: "darwin" })).toBe(false);
+    expect(decide({}, { adapter: "git" })).toBe(false);
+  });
+});
 
 describe("vouched target ownership", () => {
   it("admits a file only its owner can write", async () => {

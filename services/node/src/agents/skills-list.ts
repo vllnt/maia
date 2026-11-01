@@ -1,5 +1,6 @@
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
+import type { Scope } from "effect";
 import {
   Crypto,
   Duration,
@@ -55,6 +56,8 @@ export type SkillsListInput = {
   readonly readDenials?: readonly string[];
   /** The SDK's transport gives up after 5 s; the run is local, so 4 s leaves room for the rest of the answer. */
   readonly timeout?: Duration.Input;
+  /** Tests shorten it; the background package check gives up after 30 s and leaves the memo cold. */
+  readonly warmUpTimeout?: Duration.Input;
 };
 
 /**
@@ -64,6 +67,8 @@ export type SkillsListInput = {
  * takes 1.7 to 1.9 s, about 0.6 s of it hashing the interpreter.
  */
 const DEFAULT_TIMEOUT = Duration.seconds(4);
+/** A hung file-system call must not hold the one read permit for good. */
+const DEFAULT_WARM_UP_TIMEOUT = Duration.seconds(30);
 /**
  * The stream bound the manager requires. The pinned CLI stops at 64 KiB through
  * a pipe, so this ceiling guards against a different CLI, never a normal run.
@@ -353,9 +358,10 @@ const childEnvironment = (
 });
 
 /**
- * The package check runs on the first Linux read and its finished answer
- * stays. A check the deadline cuts short stores nothing, so the next read
- * tries again; reads run one at a time, so the memo needs no lock.
+ * The package check starts in the background with the service and a passing
+ * answer stays. A refusal or a check the deadline cuts short stores nothing, so
+ * the next read tries again. Reads and the warm-up share one permit, so one
+ * check runs at a time and the memo needs no lock.
  */
 const inspectOnce = (
   fromUrl: string | undefined,
@@ -374,22 +380,38 @@ const inspectOnce = (
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.option,
       );
-      yield* Ref.set(memo, Option.some(found));
+      // Keep no refusal: an operator who fixes the files gets a fresh check.
+      if (Option.isSome(found)) yield* Ref.set(memo, Option.some(found));
       return found;
     });
   });
+
+const warmUp = (
+  reads: Semaphore.Semaphore,
+  artifact: Effect.Effect<unknown>,
+  timeout: Duration.Input = DEFAULT_WARM_UP_TIMEOUT,
+) =>
+  Effect.forkScoped(
+    reads.withPermits(1)(artifact.pipe(Effect.timeout(timeout), Effect.ignore)),
+  );
 
 export const makeSkillsListService = (
   input: SkillsListInput,
 ): Effect.Effect<
   SkillsListService,
   never,
-  Crypto.Crypto | FileSystem.FileSystem
+  Crypto.Crypto | FileSystem.FileSystem | Scope.Scope
 > =>
   Effect.gen(function* () {
     // A package that is missing or refused turns the scope off, never the Node.
     const fileSystem = yield* FileSystem.FileSystem;
     const artifact = yield* inspectOnce(input.fromUrl, fileSystem);
+    const platform = input.platform ?? process.platform;
+    const reads = yield* Semaphore.make(1);
+    // Warm the package check in the background, so the first read finds it done; a failure or a deadline leaves the memo cold.
+    if (platform === "linux") {
+      yield* warmUp(reads, artifact, input.warmUpTimeout);
+    }
     const read = readWith({
       artifact,
       crypto: yield* Crypto.Crypto,
@@ -397,9 +419,9 @@ export const makeSkillsListService = (
       fenced: yield* Ref.make(false),
       fileSystem,
       manager: input.manager,
-      platform: input.platform ?? process.platform,
+      platform,
       readDenials: input.readDenials ?? [],
-      reads: yield* Semaphore.make(1),
+      reads,
       timeout: input.timeout ?? DEFAULT_TIMEOUT,
     });
     return { list: () => read() };

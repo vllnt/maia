@@ -11,7 +11,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -170,6 +170,7 @@ const reader = (
     readonly manager?: ProcessResourceManagerService;
     readonly platform?: NodeJS.Platform;
     readonly timeout?: Duration.Input;
+    readonly warmUpTimeout?: Duration.Input;
   } = {},
 ) =>
   makeSkillsListService({
@@ -178,6 +179,9 @@ const reader = (
     manager: options.manager ?? makeSkillsTestManager(),
     platform: options.platform ?? "linux",
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    ...(options.warmUpTimeout === undefined
+      ? {}
+      : { warmUpTimeout: options.warmUpTimeout }),
   }).pipe(Effect.provide(options.layer ?? platform));
 
 const record = (fakes: Fixture, name: string) =>
@@ -233,6 +237,35 @@ const managerReport = (manager: ProcessResourceManagerService) =>
       until: (report) => report.active === 0 && report.trackedTrees === 0,
     }),
   );
+
+/** A package check that hangs on its first file-system call, and what interrupted it. */
+const hungFirstCheck = (fakes: Fixture) => {
+  const seen = { calls: 0, checks: 0, interrupted: false };
+  const entry = fileURLToPath(fakes.fromUrl);
+  const layer = Layer.effect(
+    FileSystem.FileSystem,
+    FileSystem.FileSystem.use((real) =>
+      Effect.succeed({
+        ...real,
+        realPath: (path: string) => {
+          seen.calls += 1;
+          if (path === entry) seen.checks += 1;
+          return seen.calls === 1
+            ? Effect.sleep("1 hour").pipe(
+                Effect.onInterrupt(() =>
+                  Effect.sync(() => {
+                    seen.interrupted = true;
+                  }),
+                ),
+                Effect.andThen(real.realPath(path)),
+              )
+            : real.realPath(path);
+        },
+      }),
+    ),
+  ).pipe(Layer.provide(platform));
+  return { layer: Layer.mergeAll(platform, layer), seen };
+};
 
 describe("pinned skills CLI listing", () => {
   it.effect(
@@ -431,14 +464,15 @@ describe("pinned skills CLI listing", () => {
   );
 
   it.live(
-    "retries the package check after a deadline cut the first one short",
+    "keeps one package check running past a deadline that cut a read short, and starts no second",
     () =>
       Effect.gen(function* () {
         const fakes = yield* Effect.promise(() => fixture({}));
         yield* withListing(fakes, [".claude/skills/a"]);
-        // The first file system call, in the package check, stalls once; the
-        // second read needs the full package check again, which takes up to 2 s on a loaded host.
-        const calls = { count: 0 };
+        // The service's own package check stalls once in its first call; reads
+        // after the deadline wait for that same check, never a parallel one.
+        const calls = { checks: 0, count: 0 };
+        const entry = fileURLToPath(fakes.fromUrl);
         const stalls = Layer.effect(
           FileSystem.FileSystem,
           FileSystem.FileSystem.use((real) =>
@@ -446,8 +480,9 @@ describe("pinned skills CLI listing", () => {
               ...real,
               realPath: (path: string) => {
                 calls.count += 1;
+                if (path === entry) calls.checks += 1;
                 return calls.count === 1
-                  ? Effect.sleep("5 seconds").pipe(
+                  ? Effect.sleep("4 seconds").pipe(
                       Effect.andThen(real.realPath(path)),
                     )
                   : real.realPath(path);
@@ -459,10 +494,66 @@ describe("pinned skills CLI listing", () => {
           layer: Layer.mergeAll(platform, stalls),
           timeout: Duration.millis(3500),
         });
+        // Let the background warm-up take its place before the first read.
+        yield* Effect.sleep("200 millis");
         expect(yield* service.list()).toEqual(unavailable("timeout"));
         expect((yield* service.list()).status).toBe("ok");
+        expect((yield* service.list()).status).toBe("ok");
+        expect(calls.checks).toBe(1);
       }),
-    15_000,
+    20_000,
+  );
+
+  it.live(
+    "gives up a hung warm-up at its deadline, and the next read checks again and lists",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* Effect.promise(() => fixture({}));
+        yield* withListing(fakes, [".claude/skills/a"]);
+        const { layer, seen } = hungFirstCheck(fakes);
+        const service = yield* reader(fakes, {
+          layer,
+          warmUpTimeout: Duration.millis(300),
+        });
+        yield* Effect.sleep("800 millis");
+        expect(seen.interrupted).toBe(true);
+        expect((yield* service.list()).status).toBe("ok");
+        expect(seen.checks).toBe(2);
+      }),
+    20_000,
+  );
+
+  it.live("closing the scope interrupts a pending warm-up", () =>
+    Effect.gen(function* () {
+      const fakes = yield* Effect.promise(() => fixture({}));
+      const { layer, seen } = hungFirstCheck(fakes);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* reader(fakes, { layer });
+          yield* Effect.sleep("200 millis");
+          expect(seen.interrupted).toBe(false);
+        }),
+      );
+      yield* Effect.sleep("200 millis");
+      expect(seen.interrupted).toBe(true);
+    }),
+  );
+
+  it.effect(
+    "never keeps a refusal: the next read after the files are fixed lists them",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* Effect.promise(() => fixture({}));
+        yield* withListing(fakes, [".claude/skills/a"]);
+        const entry = join(fakes.cli, "bin/cli.js");
+        yield* Effect.promise(() => chmod(entry, 0o666));
+        // The warm-up refuses the install, and the first read does too.
+        const service = yield* reader(fakes);
+        expect(yield* service.list()).toEqual(unavailable("failed"));
+        expect(yield* service.list()).toEqual(unavailable("failed"));
+        yield* Effect.promise(() => chmod(entry, 0o644));
+        expect((yield* service.list()).status).toBe("ok");
+      }),
   );
 
   it.effect("drops entries that escape the home by name or by symlink", () =>
@@ -664,17 +755,22 @@ describe("planted repository files", () => {
         "../skills/bin/cli.js",
         join(project, "node_modules/.bin/skills"),
       );
-      const service = await Effect.runPromise(
-        makeSkillsListService({
-          environment: {
-            ...environmentOf(fakes),
-            ["PATH"]: `${join(project, "node_modules/.bin")}:/usr/bin:/bin`,
-          },
-          manager: makeSkillsTestManager(),
-          platform: "linux",
-        }).pipe(Effect.provide(platform)),
+      const listed = await Effect.runPromise(
+        Effect.scoped(
+          makeSkillsListService({
+            environment: {
+              ...environmentOf(fakes),
+              ["PATH"]: `${join(project, "node_modules/.bin")}:/usr/bin:/bin`,
+            },
+            manager: makeSkillsTestManager(),
+            platform: "linux",
+          }).pipe(
+            Effect.provide(platform),
+            Effect.flatMap((service) => service.list()),
+          ),
+        ),
       );
-      expect(await Effect.runPromise(service.list())).toEqual({
+      expect(listed).toEqual({
         folders: [],
         status: "ok",
       });

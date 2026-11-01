@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -5,7 +6,9 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -136,6 +139,57 @@ describe("bundled Skills package identity", () => {
     const artifact = await inspect({ fromUrl });
     put(join(modules, "skills/node_modules/tar/package.json"), manifest("tar"));
     put(join(modules, "skills/node_modules/tar/index.js"), "// planted\n");
+    expect(await verifyRefusal(artifact)).toMatch(/Skills/u);
+  });
+
+  it("refuses a swapped file whose size and modification time were restored exactly", async () => {
+    const { fromUrl, modules } = install();
+    const chunk = join(modules, "skills/dist/chunk.mjs");
+    // Whole seconds survive the round trip through a JavaScript number, so the restored time equals the old one to the nanosecond.
+    utimesSync(chunk, 1_700_000_000, 1_700_000_000);
+    const artifact = await inspect({ fromUrl });
+    const before = statSync(chunk, { bigint: true });
+    writeFileSync(chunk, "export const a = 2;\n");
+    utimesSync(chunk, 1_700_000_000, 1_700_000_000);
+    const after = statSync(chunk, { bigint: true });
+    expect(after.size).toBe(before.size);
+    expect(after.mtimeNs).toBe(before.mtimeNs);
+    expect(after.ctimeNs).not.toBe(before.ctimeNs);
+    expect(await verifyRefusal(artifact)).toMatch(/Skills/u);
+  });
+
+  it("refuses a file changed through a shared writable mapping, which moves no timestamp", async () => {
+    const { fromUrl, modules } = install();
+    const artifact = await inspect({ fromUrl });
+    const chunk = join(modules, "skills/dist/chunk.mjs");
+    // The first write through a mapping may move the times; the check hashes every code file in full, so it must refuse either way.
+    execFileSync(
+      "python3",
+      [
+        "-I",
+        "-S",
+        "-B",
+        "-c",
+        "import mmap, os, sys\nfd = os.open(sys.argv[1], os.O_RDWR)\nm = mmap.mmap(fd, 0, flags=mmap.MAP_SHARED, prot=mmap.PROT_READ | mmap.PROT_WRITE)\nm[0] = m[0] ^ 1",
+        chunk,
+      ],
+      { timeout: 30_000 },
+    );
+    expect(await verifyRefusal(artifact)).toMatch(/Skills/u);
+  });
+
+  it("refuses an added file, a removed file and an unsafe mode after the check", async () => {
+    const { fromUrl, modules } = install();
+    const artifact = await inspect({ fromUrl });
+    const chunk = join(modules, "skills/dist/chunk.mjs");
+    chmodSync(chunk, 0o666);
+    expect(await verifyRefusal(artifact)).toMatch(/Skills/u);
+    chmodSync(chunk, 0o644);
+    expect(await verifyRefusal(artifact)).toBe("");
+    put(join(modules, "skills/dist/extra.mjs"), "// added\n");
+    expect(await verifyRefusal(artifact)).toMatch(/Skills/u);
+    rmSync(join(modules, "skills/dist/extra.mjs"));
+    rmSync(chunk);
     expect(await verifyRefusal(artifact)).toMatch(/Skills/u);
   });
 
