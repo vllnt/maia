@@ -10,10 +10,11 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { findPackageJSON } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
@@ -21,6 +22,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { isDirectRun } from "../dev/environment.mjs";
+import { findSecrets } from "../hooks/staged-guard.mjs";
 
 import {
   ambientCredentials,
@@ -34,6 +36,8 @@ const installRetries = 16;
 const installRetryMilliseconds = 20_000;
 const maximumOutputBytes = 64 * 1024;
 const failureTailCharacters = 4 * 1024;
+/** A failed detect prints whole Node spans, which can run past 4 KiB each. */
+const detectFailureCharacters = 32 * 1024;
 const pipeDrainMilliseconds = 1500;
 const unavailableExitCode = 69;
 
@@ -153,14 +157,88 @@ export const assertInstalledVersions = (root, version) => {
   });
 };
 
+/** Directories this run created outside the repository, removed when it ends. */
+const createdDirectories = /** @type {string[]} */ ([]);
+
+const stickyBit = 0o1000;
+
+/**
+ * Whether `directory` or any directory above it has the sticky bit.
+ * @param {string} directory
+ * @returns {boolean}
+ */
+const hasStickyAncestor = (directory) => {
+  const parent = dirname(directory);
+  return (
+    (statSync(directory).mode & stickyBit) !== 0 ||
+    (parent !== directory && hasStickyAncestor(parent))
+  );
+};
+
+/**
+ * Whether `directory` is an absolute directory that can hold the runtime
+ * folder: the process host refuses a read denial under a sticky ancestor, so
+ * no directory from it up may be sticky.
+ * @param {string | undefined} directory
+ * @returns {directory is string}
+ */
+const isUnshared = (directory) => {
+  try {
+    return (
+      directory !== undefined &&
+      isAbsolute(directory) &&
+      statSync(directory).isDirectory() &&
+      !hasStickyAncestor(realpathSync(directory))
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The private runtime directory for an isolated home. The Node's control
+ * socket lives under it and a Unix socket path holds about 100 bytes, so on
+ * Linux a short folder under the inherited XDG_RUNTIME_DIR (a login session's
+ * own, private and not sticky) beats a deep one under a long home. Without a
+ * usable inherited one, such as a system unit's none or a sticky /tmp, it sits
+ * in the home.
+ * @param {string} home
+ * @returns {string}
+ */
+export const runtimeDirectoryFor = (home) => {
+  const inherited = process.env.XDG_RUNTIME_DIR;
+  if (process.platform === "linux" && isUnshared(inherited)) {
+    try {
+      const runtime = mkdtempSync(join(inherited, "mi-"));
+      createdDirectories.push(runtime);
+      return runtime;
+    } catch {
+      // A directory this run cannot write to leaves the home's own folder.
+    }
+  }
+  const runtime = join(home, "runtime");
+  mkdirSync(runtime, { mode: 0o700 });
+  return runtime;
+};
+
+/** Removes the directories this run created; a failure to remove never masks the run's own result. */
+const removeCreatedDirectories = () => {
+  createdDirectories.splice(0).forEach((directory) => {
+    try {
+      rmSync(directory, { force: true, recursive: true });
+    } catch {
+      // The run's own result matters more than the cleanup.
+    }
+  });
+};
+
 /**
  * A home with its own registry configuration and no credential, so the
  * install reads nothing from the machine it runs on.
  * @param {string} home
  */
 const isolateHome = (home) => {
-  const runtime = join(home, "runtime");
-  mkdirSync(runtime, { mode: 0o700 });
+  const runtime = runtimeDirectoryFor(home);
   const npmrc = join(home, ".npmrc");
   writeFileSync(
     npmrc,
@@ -180,6 +258,7 @@ const isolateHome = (home) => {
     ["XDG_CONFIG_HOME"]: join(home, ".config"),
     ["XDG_DATA_HOME"]: join(home, ".local", "share"),
     ["XDG_RUNTIME_DIR"]: runtime,
+    ["XDG_STATE_HOME"]: join(home, ".local", "state"),
   });
 };
 
@@ -306,13 +385,24 @@ export const pnpmInstall = async (root, retries) => {
 };
 
 /**
+ * Where the isolated home goes. The Node's process host refuses a launch
+ * whose read-denied path has a sticky ancestor such as /tmp, because Landlock
+ * rules attach to inodes that exist now and a later file in a shared folder
+ * would be unreadable to the worker. So the home sits under the real home,
+ * never under /tmp.
+ * @returns {string}
+ */
+const privateTemporaryRoot = () => homedir();
+
+/**
  * Installs the release with pnpm into a new project, from the packed
  * tarballs in `directory` or else from npm, and returns the project root.
  * An install from tarballs also leaves its lockfile in `directory`.
  * @param {Readonly<{ directory: string | undefined; version: string }>} input
  */
 const installRelease = async (input) => {
-  const home = mkdtempSync(join(tmpdir(), "maia-install-"));
+  const home = mkdtempSync(join(privateTemporaryRoot(), "maia-install-"));
+  createdDirectories.push(home);
   isolateHome(home);
   const root = join(home, "project");
   writeInstallProject(root, releaseDependencies(input));
@@ -358,18 +448,44 @@ const parseReadyOutput = (output) => {
   return record;
 };
 
+const WITHHELD_LINE = "[line withheld: it looks like a secret]";
+
+/**
+ * Replaces every whole line the commit guard reads as a secret. It runs
+ * before any cut, so a token is never shown in part.
+ * @param {string} text
+ * @returns {string[]}
+ */
+const safeLines = (text) =>
+  text
+    .split("\n")
+    .map((line) =>
+      findSecrets([{ line: 1, path: "", text: line }]).length === 0
+        ? line
+        : WITHHELD_LINE,
+    );
+
 /**
  * The end of what a Node that failed wrote, one block per stream: it prints
- * its cause last, and the CI log holds nothing else of it.
+ * its cause last, and the CI log holds nothing else of it. Secrets go first;
+ * then whole lines from the end fill the bound, so every line stays whole.
  * @param {Readonly<Record<string, string>>} streams
+ * @param {number} [limit]
  */
-const describeOutput = (streams) =>
+const describeOutput = (streams, limit = failureTailCharacters) =>
   Object.entries(streams)
     .filter(([, text]) => text.trim() !== "")
-    .map(
-      ([name, text]) =>
-        `\n${name}:\n${text.trim().slice(-failureTailCharacters)}`,
-    )
+    .map(([name, text]) => {
+      const kept = safeLines(text.trim()).reduceRight(
+        (lines, line) =>
+          lines.join("\n").length + line.length + 1 <= limit ||
+          lines.length === 0
+            ? [line, ...lines]
+            : lines,
+        /** @type {string[]} */ ([]),
+      );
+      return `\n${name}:\n${kept.join("\n")}`;
+    })
     .join("");
 
 /**
@@ -815,6 +931,74 @@ export const assertInstalledWorker = async (root) => {
   }
 };
 
+/**
+ * The observability folder the Node writes under the isolated home, by
+ * platform, as `profile-paths.ts` resolves it: an absolute XDG_STATE_HOME
+ * counts, anything else falls back to the home.
+ * @returns {string}
+ */
+const observabilityRoot = () => {
+  const state = process.env.XDG_STATE_HOME;
+  return process.platform === "darwin"
+    ? join(homedir(), "Library", "Application Support", "Maia", "observability")
+    : join(
+        state !== undefined && isAbsolute(state)
+          ? state
+          : join(homedir(), ".local", "state"),
+        "maia",
+        "observability",
+      );
+};
+
+/**
+ * Where the Node's event journals are and the failed spans in them: they
+ * record why a launch fails. The folder is always named, with or without events.
+ * @returns {Readonly<{ folder: string; spans: string }>}
+ */
+const readNodeEvents = () => {
+  const root = observabilityRoot();
+  try {
+    const failed = readdirSync(root)
+      .flatMap((name) =>
+        readFileSync(join(root, name, "events.ndjson"), "utf8").split("\n"),
+      )
+      .filter((line) => line.includes('"outcome":"failure"'));
+    return {
+      folder: root,
+      spans: failed.length === 0 ? "no failed span" : failed.join("\n"),
+    };
+  } catch {
+    return { folder: root, spans: "events: not found" };
+  }
+};
+
+/**
+ * A failed agents detect check with what the CLI printed and the Node
+ * recorded, so a CI log names the cause. The events folder is a header outside
+ * the output bound, so a long run of failed spans never cuts it. The error
+ * carries no `cause`: Node would print that original chain unredacted.
+ * @param {unknown} error @param {Partial<CommandResult>} result
+ * @param {Readonly<{ folder: string; spans: string }>} events
+ */
+export const explainDetectFailure = (error, result, events) =>
+  new Error(
+    `${safeLines(error instanceof Error ? error.message : String(error)).join("\n")}\nevents folder: ${safeLines(events.folder).join("\n")}${describeOutput(
+      {
+        ["CLI stderr"]: result.stderr ?? "",
+        ["CLI stdout"]: result.stdout ?? "",
+        ["Node events"]: events.spans,
+      },
+      detectFailureCharacters,
+    )}`,
+  );
+
+/**
+ * A Node that did not stop cleanly, with the end of its stderr, redacted.
+ * @param {string} stderr
+ */
+export const explainShutdownFailure = (stderr) =>
+  new Error(`maia-node shutdown failed:${describeOutput({ stderr })}`);
+
 /** @param {{ cli: string, root: string }} paths */
 const verifyServing = (paths) => {
   const runtime = { architecture: process.arch, platform: process.platform };
@@ -822,11 +1006,18 @@ const verifyServing = (paths) => {
     runCli(paths.cli, ["status", "--json"], paths.root),
     runtime,
   );
-  verifyAgentsDetect(
-    runCli(paths.cli, ["agents", "detect", "--json"], paths.root),
-    runtime,
-    runtime.platform === "linux" ? readLandlockAbi() : undefined,
-  );
+  /** @type {Partial<CommandResult>} */
+  let detect = {};
+  try {
+    detect = runCli(paths.cli, ["agents", "detect", "--json"], paths.root);
+    verifyAgentsDetect(
+      /** @type {CommandResult} */ (detect),
+      runtime,
+      runtime.platform === "linux" ? readLandlockAbi() : undefined,
+    );
+  } catch (error) {
+    throw explainDetectFailure(error, detect, readNodeEvents());
+  }
 };
 
 /** @param {string} root */
@@ -842,7 +1033,7 @@ const verifyInstalledLifecycle = async (root) => {
       await withinDeadline(running.exit, "maia-node shutdown")
     );
     if (exit.code !== 0 || exit.signal !== null) {
-      throw new Error(`maia-node shutdown failed: ${running.stderr()}`);
+      throw explainShutdownFailure(running.stderr());
     }
     verifyUnavailableStatus(
       runCli(paths.cli, ["status", "--json"], paths.root),
@@ -868,18 +1059,22 @@ const runCliEntry = async () => {
     },
   });
   if (values.version === undefined) throw new Error("Expected --version.");
-  const root = await installRelease({
-    directory: values.directory,
-    version: values.version,
-  });
-  assertInstalledVersions(root, values.version);
-  assertInstalledAgent(root);
-  await assertInstalledWorker(root);
-  process.stdout.write(`Installed ${values.version} in ${root}.\n`);
-  if (values.lifecycle !== true) return;
-  process.stdout.write(
-    `${JSON.stringify(await verifyInstalledLifecycle(root))}\n`,
-  );
+  try {
+    const root = await installRelease({
+      directory: values.directory,
+      version: values.version,
+    });
+    assertInstalledVersions(root, values.version);
+    assertInstalledAgent(root);
+    await assertInstalledWorker(root);
+    process.stdout.write(`Installed ${values.version} in ${root}.\n`);
+    if (values.lifecycle !== true) return;
+    process.stdout.write(
+      `${JSON.stringify(await verifyInstalledLifecycle(root))}\n`,
+    );
+  } finally {
+    removeCreatedDirectories();
+  }
 };
 
 if (isDirectRun(import.meta.url)) await runCliEntry();

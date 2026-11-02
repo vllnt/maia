@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
@@ -23,11 +26,14 @@ import {
   assertInstalledWorker,
   emitInstallProject,
   expectedProcessResourceMode,
+  explainDetectFailure,
+  explainShutdownFailure,
   INSTALL_PROJECT,
   installedReleasePaths,
   parseLifecycleJson,
   pnpmInstall,
   releaseDependencies,
+  runtimeDirectoryFor,
   stageTarballs,
   startInstalledNode,
   tarballSpec,
@@ -781,4 +787,229 @@ void test("expects the Skills scope unsupported where the Node cannot contain th
   assert.throws(() => {
     verifyAgentsDetect(detectResult(0, { status: "ok" }), darwinArm64);
   }, /not unavailable unsupported/u);
+});
+
+/** @param {string} spans @param {string} [folder] */
+const nodeEvents = (spans, folder = "/x/observability") => ({ folder, spans });
+
+/** A synthetic token body of distinct characters, so any leaked piece shows. */
+const tokenBody = "Zq3Kx9Lm2Pv7Rt5Wy8Bn4Hc6Jd1Fg0SaEu27";
+
+/** @param {string} output @param {string} body */
+const assertNoPieceOf = (output, body) => {
+  Array.from({ length: body.length - 5 }, (_, start) =>
+    body.slice(start, start + 6),
+  ).forEach((piece) => {
+    assert.ok(!output.includes(piece), `${piece} reached the output`);
+  });
+};
+
+void test("names the CLI output and the Node events in a failed agents detect", () => {
+  const error = explainDetectFailure(
+    new Error("mismatch"),
+    { status: 70, stderr: "cli-stderr-text", stdout: "cli-stdout-text" },
+    nodeEvents("node-event-text"),
+  );
+  assert.match(
+    error.message,
+    /mismatch[\s\S]*cli-stderr-text[\s\S]*cli-stdout-text[\s\S]*node-event-text/u,
+  );
+});
+
+void test("withholds a secret line before the output bound can cut its token in half", () => {
+  const limit = 32 * 1024;
+  const kept = 20;
+  const token = ["ghp", tokenBody].join("_");
+  const after = `${"y".repeat(limit - 1 - kept - 10)}\nlast line`;
+  const stdout = `TOKEN=${token}\n${after}`;
+  // A plain cut of the raw text keeps the last `limit` characters: the end of
+  // the token, with no `ghp_` for a scan to recognize.
+  const plain = stdout.slice(-limit);
+  assert.ok(plain.startsWith(tokenBody.slice(-kept)));
+  assert.doesNotMatch(plain, /ghp_/u);
+  const error = explainDetectFailure(
+    new Error("mismatch"),
+    { stdout },
+    nodeEvents("no failed span"),
+  );
+  assertNoPieceOf(error.message, tokenBody);
+  assert.doesNotMatch(error.message, /ghp_/u);
+  assert.match(error.message, /last line/u);
+});
+
+void test("keeps a long safe span whole rather than cutting it", () => {
+  const span = `{"name":"spawn","outcome":"failure","note":"${"s".repeat(5000)}"}`;
+  const error = explainDetectFailure(
+    new Error("mismatch"),
+    {},
+    nodeEvents(span),
+  );
+  assert.ok(error.message.includes(span));
+});
+
+void test("carries no raw cause that Node would print unredacted", () => {
+  const token = ["ghp", "c".repeat(36)].join("_");
+  const error = explainDetectFailure(
+    new Error(`bad ${token}`),
+    {},
+    nodeEvents("events"),
+  );
+  assert.equal(error.cause, undefined);
+  assert.doesNotMatch(error.message, /ghp_/u);
+  assert.doesNotMatch(String(error.stack), /ghp_/u);
+});
+
+void test("names the events folder when the Node wrote none", () => {
+  const error = explainDetectFailure(
+    new Error("spawn failed"),
+    {},
+    nodeEvents("events: not found", "/x"),
+  );
+  assert.match(error.message, /spawn failed[\s\S]*events folder: \/x/u);
+});
+
+void test("names the events folder even when the failed spans overrun the output bound", () => {
+  const spans = Array.from(
+    { length: 40 },
+    (_, index) =>
+      `{"outcome":"failure","span":${String(index)},"note":"${"s".repeat(2000)}"}`,
+  );
+  const error = explainDetectFailure(
+    new Error("spawn failed"),
+    {},
+    nodeEvents(spans.join("\n"), "/x/observability"),
+  );
+  assert.ok(error.message.length > 16 * 1024, "spans fill the bound");
+  assert.ok(!error.message.includes(spans[0] ?? ""), "the oldest span is cut");
+  assert.ok(error.message.includes(spans.at(-1) ?? ""), "the last span stays");
+  assert.match(
+    error.message,
+    /^spawn failed\nevents folder: \/x\/observability\n/u,
+  );
+});
+
+void test("redacts a secret in the Node's stderr when its shutdown fails", () => {
+  const token = ["ghp", tokenBody].join("_");
+  const error = explainShutdownFailure(
+    `${"noise\n".repeat(2000)}TOKEN=${token}\nfinal cause`,
+  );
+  assert.match(error.message, /^maia-node shutdown failed:/u);
+  assert.match(error.message, /final cause/u);
+  assert.match(error.message, /withheld/u);
+  assert.doesNotMatch(error.message, /ghp_/u);
+  assertNoPieceOf(error.message, tokenBody);
+  assert.ok(error.message.length < 8 * 1024, "the stderr stays bounded");
+});
+
+/**
+ * Runs `run` with XDG_RUNTIME_DIR set to `value`, or unset, then restores it.
+ * @template T
+ * @param {string | undefined} value @param {() => T} run
+ * @returns {T}
+ */
+const withInheritedRuntime = (value, run) => {
+  const before = process.env.XDG_RUNTIME_DIR;
+  if (value === undefined) delete process.env.XDG_RUNTIME_DIR;
+  else process.env.XDG_RUNTIME_DIR = value;
+  try {
+    return run();
+  } finally {
+    if (before === undefined) delete process.env.XDG_RUNTIME_DIR;
+    else process.env.XDG_RUNTIME_DIR = before;
+  }
+};
+
+/**
+ * A folder under the real home, where no ancestor is sticky as /tmp is.
+ * @param {import("node:test").TestContext} context
+ */
+const folderUnderHome = (context) => {
+  const folder = mkdtempSync(join(homedir(), "maia-xdg-"));
+  context.after(() => {
+    rmSync(folder, { force: true, recursive: true });
+  });
+  return folder;
+};
+
+void test("keeps the runtime directory short and private under the inherited one on Linux", (context) => {
+  if (process.platform !== "linux") {
+    context.skip("Linux only");
+    return;
+  }
+  const inherited = folderUnderHome(context);
+  const longHome = join(inherited, "h".repeat(60));
+  mkdirSync(longHome);
+  const runtime = withInheritedRuntime(inherited, () =>
+    runtimeDirectoryFor(longHome),
+  );
+  assert.equal(dirname(runtime), realpathSync(inherited));
+  assert.ok(runtime.length <= inherited.length + 12);
+  assert.equal(statSync(runtime).mode & 0o777, 0o700);
+  assert.equal(
+    withInheritedRuntime(undefined, () => runtimeDirectoryFor(longHome)),
+    join(longHome, "runtime"),
+  );
+});
+
+/**
+ * Inherited runtime directories that cannot serve, each with its reason.
+ * @param {string} root a folder under the real home
+ * @returns {Array<[string, string]>}
+ */
+const unusableRuntimeDirectories = (root) => {
+  const sticky = join(root, "sticky");
+  mkdirSync(join(sticky, "inner"), { recursive: true });
+  chmodSync(sticky, 0o1777);
+  const file = join(root, "file");
+  writeFileSync(file, "");
+  const readOnly = join(root, "read-only");
+  mkdirSync(readOnly, { mode: 0o500 });
+  return [
+    ["a file", file],
+    ["a relative path", "run/user"],
+    ["a sticky directory", sticky],
+    ["a directory under a sticky one", join(sticky, "inner")],
+    ["an absent directory", join(root, "absent")],
+    // Root can write to any directory, so this case needs another user.
+    ...(process.getuid?.() === 0
+      ? []
+      : /** @type {Array<[string, string]>} */ ([
+          ["a read-only directory", readOnly],
+        ])),
+  ];
+};
+
+void test("falls back to the home's runtime folder when the inherited directory cannot serve", (context) => {
+  if (process.platform !== "linux") {
+    context.skip("Linux only");
+    return;
+  }
+  const root = folderUnderHome(context);
+  unusableRuntimeDirectories(root).forEach(([reason, inherited], index) => {
+    const home = join(root, `home-${String(index)}`);
+    mkdirSync(home);
+    assert.equal(
+      withInheritedRuntime(inherited, () => runtimeDirectoryFor(home)),
+      join(home, "runtime"),
+      reason,
+    );
+  });
+  assert.deepEqual(readdirSync(join(root, "sticky")), ["inner"]);
+  assert.deepEqual(readdirSync(join(root, "sticky", "inner")), []);
+});
+
+void test("keeps the control socket path short under a system unit's home with no inherited runtime directory", (context) => {
+  if (process.platform !== "linux") {
+    context.skip("Linux only");
+    return;
+  }
+  const home = join(folderUnderHome(context), "home");
+  mkdirSync(home);
+  const runtime = withInheritedRuntime(undefined, () =>
+    runtimeDirectoryFor(home),
+  );
+  const socket = join(runtime, "maia", "0123456789abcdef", "control.sock");
+  const length =
+    "/home/runner/maia-install-abc123".length + socket.length - home.length;
+  assert.ok(length < 90, `${String(length)} bytes`);
 });
