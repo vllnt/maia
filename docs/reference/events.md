@@ -143,11 +143,13 @@ the core.
 
 | Producer (slice)           | Kinds                                                                                                                                                                      |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Session state (EV1)        | `session.activity.changed` (from, to, approval ID)                                                                                                                         |
+| Session state (EV1)        | `session.activity.changed` (from, to, approval ID), registered in EV1a and still internal                                                                                  |
 | Questions (EV5)            | the existing `question.opened`, `question.answered`, `question.cancelled` (IDs and state only); no parallel kinds                                                          |
 | Output match (needs TM2b)  | `terminal.output.matched` (terminal ID, rule ID, position; never the text)                                                                                                 |
 | Node resources (EV4)       | `node.cpu.high/recovered`, `node.memory.low/recovered`, `node.disk.low/recovered`, `node.inode.low/recovered`, `node.unreachable`, `node.reachable`, `session.memory.high` |
 | Hook delivery status (EV3) | `hook.delivery.failed`, `hook.delivery.recovered`                                                                                                                          |
+
+`session.activity.changed` is the one kind whose subject is not the entity it describes: its subject type is `session-activity` and its ID is the Session ID, so the Session's own history, revisions and `session.events.list` never see it. The subject's `seq` counts activity events only; never compare it with `Session.revision`. A consumer treats the event as an invalidation and re-reads the Session, including after a `reset`.
 
 `hook.*` events are never delivered to hooks, so a failing hook cannot feed
 itself. `node.unreachable` / `node.reachable` are written by the control Node
@@ -644,18 +646,18 @@ regression and byte metrics fail it, as the
 EV0a–EV6 sit in the [terminal multiplexer track](../../ROADMAP.md#terminal-multiplexer--tm0tm11),
 before its views. Enterprise keeps E1–E5; these numbers are separate.
 
-| Slice | Deliverable                                                                                                           | Waits for               |
-| ----- | --------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| EV0a  | Registry, envelope and cursor schemas in `packages/protocol`; every existing kind registered; the kind-parity test    | main                    |
-| EV0b  | Journal migration and `event_journal_meta`; `events.append`; existing producers write through it (source candidate)   | EV0a                    |
-| EV0c  | EV0c-1: cursor, key, epoch, reset, `events.read` (source candidate). EV0c-2: `events.watch` frames (source candidate) | EV0b                    |
-| EV0d  | Revision and state dependencies moved off event rows (Retention table); only the events module reads the journal      | EV0b                    |
-| EV0e  | Retention, the pruner, `events.fsync`, row-overhead calibration, B0 metrics                                           | EV0c, EV0d              |
-| EV1   | Session activity as `session.activity.changed` through EV0b's append                                                  | EV0b, EV0d, AI3         |
-| EV2   | `maia watch --json --since`, MCP and remote feeds; the federated read, the bridge stream, the ten-Node measurement    | EV0c; bridge: TM3       |
-| EV3   | Outbound HTTP hooks: durable cursors, retry, delivery status (D-187, planned)                                         | EV0e                    |
-| EV4   | Node resource events with hysteresis, and reachability events                                                         | EV0b; reachability: EV2 |
-| EV5   | Question events for the supervisor role (D-186, planned)                                                              | EV0c                    |
-| EV6   | Terminal lifecycle and gap rows move from `terminal_live_events` into the core                                        | EV0b; with TM2a         |
+| Slice | Deliverable                                                                                                                  | Waits for               |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| EV0a  | Registry, envelope and cursor schemas in `packages/protocol`; every existing kind registered; the kind-parity test           | main                    |
+| EV0b  | Journal migration and `event_journal_meta`; `events.append`; existing producers write through it (source candidate)          | EV0a                    |
+| EV0c  | EV0c-1: cursor, key, epoch, reset, `events.read` (source candidate). EV0c-2: `events.watch` frames (source candidate)        | EV0b                    |
+| EV0d  | Revision and state dependencies moved off event rows (Retention table); only the events module reads the journal             | EV0b                    |
+| EV0e  | Retention, the pruner, `events.fsync`, row-overhead calibration, B0 metrics                                                  | EV0c, EV0d              |
+| EV1   | Session activity as `session.activity.changed` through EV0b's append (EV1a contract; EV1b derivation and hooks; EV1c public) | EV0b, EV0d              |
+| EV2   | `maia watch --json --since`, MCP and remote feeds; the federated read, the bridge stream, the ten-Node measurement           | EV0c; bridge: TM3       |
+| EV3   | Outbound HTTP hooks: durable cursors, retry, delivery status (D-187, planned)                                                | EV0e                    |
+| EV4   | Node resource events with hysteresis, and reachability events                                                                | EV0b; reachability: EV2 |
+| EV5   | Question events for the supervisor role (D-186, planned)                                                                     | EV0c                    |
+| EV6   | Terminal lifecycle and gap rows move from `terminal_live_events` into the core                                               | EV0b; with TM2a         |
 
 Output-match events (`terminal.output.matched`) join when TM2b lands.

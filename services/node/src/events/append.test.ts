@@ -36,10 +36,76 @@ const base = {
   version: 1,
 } as const;
 
+const ACTIVITY_KIND = "session.activity.changed";
+
+/** A payload every registered kind accepts. */
+const payloadOf = (kind: string): string =>
+  kind === ACTIVITY_KIND ? '{"from":null,"to":"idle"}' : "{}";
+
+const append = (payloadJson: string): void => {
+  appendEvent(openJournal(), {
+    ...base,
+    aggregateSequence: 1n,
+    aggregateType: "session-activity",
+    kind: ACTIVITY_KIND,
+    payloadJson,
+  });
+};
+
 const count = (database: DatabaseSync): number =>
   Number(database.prepare("SELECT count(*) AS n FROM domain_events").get()?.n);
 
 describe("appendEvent", () => {
+  describe("session.activity.changed", () => {
+    it.each([
+      '{"from":null,"to":"stopped"}',
+      '{"from":"working","to":"idle"}',
+      '{"from":"idle","to":"waiting_approval","approvalId":"approval_1"}',
+      '{"from":"waiting_approval","to":"waiting_approval","approvalId":"approval_2"}',
+    ])("accepts %s", (payloadJson) => {
+      expect(() => {
+        append(payloadJson);
+      }).not.toThrow();
+    });
+
+    it.each([
+      ["a value that is not an activity", '{"from":null,"to":"running"}'],
+      ["a missing to", '{"from":null}'],
+      ["a missing from", '{"to":"idle"}'],
+      [
+        "an approval ID without waiting_approval",
+        '{"from":null,"to":"idle","approvalId":"approval_1"}',
+      ],
+      [
+        "waiting_approval without an approval ID",
+        '{"from":"idle","to":"waiting_approval"}',
+      ],
+      ["an unchanged activity", '{"from":"idle","to":"idle"}'],
+      ["an extra field", '{"from":null,"to":"idle","extra":1}'],
+      [
+        "an oversized approval ID",
+        `{"from":null,"to":"waiting_approval","approvalId":"${"a".repeat(129)}"}`,
+      ],
+    ])("rejects %s", (_name, payloadJson) => {
+      expect(() => {
+        append(payloadJson);
+      }).toThrow(/does not match its schema|not a valid event|size cap/u);
+    });
+  });
+
+  it("registers a 256-byte cap that no valid activity payload can reach", () => {
+    const registration = EVENT_KIND_REGISTRY.find(
+      (entry) => entry.kind === ACTIVITY_KIND,
+    );
+    expect(registration?.maxPayloadBytes).toBe(256);
+    const largest = JSON.stringify({
+      approvalId: "a".repeat(128),
+      from: "waiting_approval",
+      to: "waiting_approval",
+    });
+    expect(Buffer.byteLength(largest)).toBeLessThan(256);
+  });
+
   it("appends every registered kind with its source and the time of recorded_at", () => {
     const database = openJournal();
     EVENT_KIND_REGISTRY.forEach((entry, index) => {
@@ -48,6 +114,7 @@ describe("appendEvent", () => {
         aggregateId: `a${String(index)}`,
         aggregateSequence: 1n,
         kind: entry.kind,
+        payloadJson: payloadOf(entry.kind),
       });
       expect(appended.sequence).toBe(BigInt(index + 1));
     });

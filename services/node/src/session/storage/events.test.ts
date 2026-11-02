@@ -1,7 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { SESSION_ACTIVITY_SUBJECT_TYPE } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { appendEvent } from "../../events/index.js";
 import { pruneOldest } from "../../events/retention/index.js";
 import { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
@@ -83,6 +85,39 @@ describe("session event pagination", () => {
     ).toThrow(
       expect.objectContaining({ code: "storage_conflict", retryable: false }),
     );
+  });
+
+  it("never lists a session activity event, which sits on its own subject", () => {
+    const parameters = {
+      commandId: "command_session_activity",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const { session } = createSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionCreateRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    appendEvent(database, {
+      aggregateId: session.id,
+      aggregateSequence: 1n,
+      aggregateType: SESSION_ACTIVITY_SUBJECT_TYPE,
+      kind: "session.activity.changed",
+      payloadJson: '{"from":null,"to":"idle"}',
+      recordedAt: sessionTestRecordedAt,
+      version: 1,
+    });
+    const page = listSessionEvents(database, {
+      afterSessionCursor: "0",
+      limit: 32,
+      sessionId: session.id,
+    });
+    expect(page.items).toHaveLength(1);
+    expect(page.headSessionCursor).toBe("1");
   });
 
   it.each([

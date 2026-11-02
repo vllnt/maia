@@ -1,4 +1,7 @@
+import type { RuntimeSchema } from "../runtime-schema/index.js";
+
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
+import { sessionActivityChangedSchema } from "./session-activity.js";
 
 /** Who may read a kind through the event reads: a `public` kind streams, an `internal` one does not. */
 export type EventExposure = "internal" | "public";
@@ -8,6 +11,8 @@ export type EventKindRegistration = {
   readonly kind: string;
   /** The largest payload, in UTF-8 bytes, an append of this kind may carry. */
   readonly maxPayloadBytes: number;
+  /** The schema an append of this kind has to match; absent means any JSON object. */
+  readonly payloadSchema?: RuntimeSchema<unknown>;
   /** The component that produces the kind: the first segment of `kind`. */
   readonly source: string;
   /** The payload version an append of this kind must carry (`v` on the envelope). */
@@ -145,6 +150,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "inbox.acknowledged",
       "worktree.removed",
       "agent-permission.granted",
+      "activity.changed",
     ],
   ],
   ["team-workspace", ["bootstrapped"]],
@@ -192,15 +198,35 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   ],
 ];
 
+const ACTIVITY_PAYLOAD_BYTES = 256;
+
+/** A kind's registration: the journal's defaults, tightened for a kind with its own schema. */
+const registrationOf = (
+  source: string,
+  name: string,
+): EventKindRegistration => {
+  const kind = `${source}.${name}`;
+  return kind === "session.activity.changed"
+    ? {
+        exposure: "internal",
+        kind,
+        maxPayloadBytes: ACTIVITY_PAYLOAD_BYTES,
+        payloadSchema: sessionActivityChangedSchema,
+        source,
+        version: 1,
+      }
+    : {
+        exposure: "internal",
+        kind,
+        maxPayloadBytes: MAX_EVENT_PAYLOAD_BYTES,
+        source,
+        version: 1,
+      };
+};
+
 export const EVENT_KIND_REGISTRY: readonly EventKindRegistration[] =
   EXISTING_KINDS.flatMap(([source, names]) =>
-    names.map((name) => ({
-      exposure: "internal" as const,
-      kind: `${source}.${name}`,
-      maxPayloadBytes: MAX_EVENT_PAYLOAD_BYTES,
-      source,
-      version: 1,
-    })),
+    names.map((name) => registrationOf(source, name)),
   );
 
 export const EVENT_SOURCES: readonly string[] = EXISTING_KINDS.map(

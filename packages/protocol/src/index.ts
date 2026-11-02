@@ -328,6 +328,8 @@ export {
   MAX_EVENTS_READ_KINDS,
   MAX_EVENTS_READ_LIMIT,
   MAX_EVENTS_READ_PAGE_BYTES,
+  SESSION_ACTIVITY_SUBJECT_TYPE,
+  type SessionActivity,
 } from "./event/index.js";
 export {
   type EventsWatchFrame,

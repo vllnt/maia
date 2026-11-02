@@ -463,6 +463,10 @@ setup. Skills go through the pinned `skills` CLI
 ([D-170](./docs/decisions.md#d-170)); the foundations rules apply (one owner
 module per primitive, files under about 400 lines).
 
+EV1a and EV1b (Session activity: contract, then migration and hooks) no longer wait
+for AI2 and AI3; the owner's 11-01 direction is to carry on with EV1. EV1c
+(the public kind, `session.show` and `session.list`) still waits for AI3.
+
 | Slice | Deliverable                                                                                                                                                                                                                    | Waits for |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
 | AI0   | Bundled, versioned Maia Skills (Sessions and Nodes, then events and hooks as EV2 and EV3 ship their commands; `--node` and `--json`), with a CI check that fails when a Skill names a command or flag the CLI does not have    | MP5, EV0c |

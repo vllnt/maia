@@ -30,3 +30,7 @@ export {
   type EventKindRegistration,
   findEventKind,
 } from "./registry.js";
+export {
+  SESSION_ACTIVITY_SUBJECT_TYPE,
+  type SessionActivity,
+} from "./session-activity.js";

@@ -204,6 +204,11 @@ const validated = (input: AppendEventInput, id: string) => {
   if (!parsed.success) {
     return reject(`The ${input.kind} event is not a valid event.`);
   }
+  if (
+    registration.payloadSchema?.safeParse(parsed.data.payload).success === false
+  ) {
+    return reject(`The ${input.kind} event payload does not match its schema.`);
+  }
   const payloadJson = JSON.stringify(parsed.data.payload);
   if (Buffer.byteLength(payloadJson) > registration.maxPayloadBytes) {
     return reject(`The ${input.kind} event payload is over its size cap.`);
@@ -249,8 +254,7 @@ const insertRow = (
  * protocol's event envelope (a plain JSON object); the stored payload is the
  * decoded copy. Any failure leaves the journal untouched. This is the journal's
  * sole writer. Triggers keep the row and byte counters in `event_journal_meta`
- * equal to the journal, so an append also updates that one row. Per-kind payload schemas are the next
- * step (see the spec).
+ * equal to the journal, so an append also updates that one row. A kind with a payload schema in its registration must also match it.
  */
 export const appendEvent = (
   database: DatabaseSync,
