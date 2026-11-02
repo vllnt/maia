@@ -721,6 +721,54 @@ classification and redaction. Runtime evidence never lives beside
 `.maia/agents` or `.maia/routines`. An explicit export may write under the
 ignored `.maia/state/exports/`, which Node never reads as authority.
 
+## Move a running lane to Maia (adopt)
+
+Source candidate ([S11](./decisions.md#d-078)). Use it to continue a Claude
+Code or Codex session in Maia with its context intact. Proven on an isolated
+Node: Codex end to end (adopt, resume, recall of a nonce set before the move,
+history read). Claude adopts and resumes only with a subscription login; see
+the limit below.
+
+1. **Stop the lane yourself.** Maia never stops a native session. Close it
+   in its own terminal; a Claude Code session is live while its
+   `sessions/<pid>.json` record exists.
+2. **Wait 2 minutes.** `adopt` refuses a session active in the last 2 minutes.
+3. **Prepare the Node once per vendor.**
+   - A system-default Connection:
+     `maia connection create --name <claude|codex> --executor <claude-code|codex-cli> --root system-default`.
+   - Grant it to the Project. The preview-then-confirm pair is
+     `maia --json connection grant set <connection> --project <project-id> --dry-run > grant.json`,
+     then `maia connection grant set --confirm-stdin < grant.json`.
+   - Approve the vendor executable:
+     `maia integration plan <vendor>`, then `maia integration apply <vendor> --plan <plan-id>`.
+   - A Workspace of the same repository as the session. For Claude, the
+     session's original directory must be the Workspace's primary checkout;
+     Codex may be relocated.
+4. **Preview and confirm.**
+   `maia --json session adopt <claude|codex>:<native-id> --workspace <workspace-id> --dry-run > preview.json`
+   (add `--attest-ended` for Codex, which keeps no liveness record), check the
+   directory and Connection in the preview, then
+   `maia --json session adopt --confirm-stdin < preview.json` within 15 minutes.
+   The Session starts `stopped`.
+5. **Resume and check.** `maia session resume <session-id> --expected-revision <n>`,
+   then send a turn asking for a fact only the old conversation holds, and
+   compare `maia session history read <session-id>` with the old transcript.
+   The history shows the pre-adoption messages.
+
+Limits:
+
+- `import scan` does not list `codex exec` threads.
+- A system-default Claude Connection runs a turn only when the host's own
+  Claude config is signed in to a subscription (`claude auth login` on the
+  Node host, as the same user and config root). A lane that runs through a
+  gateway or settings endpoint fails the resumed Session with
+  `authentication_failed`. Planned: resume such a lane with the user's own
+  vendor config.
+- `import scan --source claude --root <path>` can report zero items for a
+  session that `adopt` finds by ID. Adopt by ID.
+- A native session is adopted at most once. The adopted Session is `failed`
+  if the resume cannot start; fix the cause and resume again.
+
 ## Backup, restore, and disaster recovery
 
 Planned. Today only the verified pre-migration copy exists. Target commands:
