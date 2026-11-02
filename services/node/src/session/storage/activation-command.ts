@@ -42,6 +42,7 @@ import { requireActiveWorktreeIfAny } from "./worktree/index.js";
 
 type StartSessionInput = {
   readonly actorId: string;
+  readonly maximumActiveSessions?: number;
   readonly parameters: SessionStartParameters;
   readonly provider?: SessionPiProviderSelection;
   readonly requestDigest: string;
@@ -121,7 +122,10 @@ const makeStartCommand = (input: {
   targetType: SESSION_AGGREGATE_TYPE,
 });
 
-const requireActivationCapacity = (database: DatabaseSync): void => {
+const requireActivationCapacity = (
+  database: DatabaseSync,
+  maximumActiveSessions: number,
+): void => {
   const row = database
     .prepare(
       `SELECT count(*) AS value FROM session_runtime_activations
@@ -131,7 +135,7 @@ const requireActivationCapacity = (database: DatabaseSync): void => {
   const value = Schema.decodeUnknownSync(
     Schema.Struct({ value: Schema.Number }),
   )(row).value;
-  if (value >= sessionRuntimePolicy.maximumActiveSessions) {
+  if (value >= maximumActiveSessions) {
     throw makeNodeRuntimeError(
       "saturated",
       "The active session capacity is exhausted.",
@@ -280,10 +284,16 @@ type CommitSessionStartInput = {
 export const requireStartCapacity = (
   database: DatabaseSync,
   session: StoredSession,
-  recordedAt: string,
+  {
+    maximumActiveSessions = sessionRuntimePolicy.maximumActiveSessions,
+    recordedAt,
+  }: {
+    readonly maximumActiveSessions?: number;
+    readonly recordedAt: string;
+  },
 ): void => {
   requireSessionAdmission(database, session);
-  requireActivationCapacity(database);
+  requireActivationCapacity(database, maximumActiveSessions);
   if (session.executor !== undefined)
     requireExecutorCapacity(database, session.executor, recordedAt);
 };
@@ -293,13 +303,14 @@ const commitSessionStart = (
 ): SessionStartResult => {
   const { command, current, database, parameters, recordedAt } = input;
   const workingDirectory = readPrimaryWorkingDirectory(database, current);
-  requireStartCapacity(database, current, recordedAt);
+  const capacity = { ...command, recordedAt };
+  requireStartCapacity(database, current, capacity);
   const session = startingSession(current, recordedAt);
   const result = commitCommandWithMutation({
     database,
     input: makeStartCommand({ command, session }),
     mutate: () => {
-      requireStartCapacity(database, current, recordedAt);
+      requireStartCapacity(database, current, capacity);
       insertActivation({
         commandId: parameters.commandId,
         database,

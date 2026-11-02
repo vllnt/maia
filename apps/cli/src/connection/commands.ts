@@ -231,7 +231,7 @@ export const runConnectionUsageShow = leaf(usage);
 /** `maia connection login start <connection>`: the Node starts the vendor sign-in. */
 export const runConnectionLoginStart = leaf(signInThroughNode);
 
-/** `maia connection capacity set <connection> --max-sessions <1..16>`. */
+/** `maia connection capacity set <connection> --max-sessions <1..64>`. */
 export const runConnectionCapacitySet = leaf((tokens, context) =>
   invoke(
     {

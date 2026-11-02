@@ -14,30 +14,39 @@ import type { ConnectionRequest } from "./contract.js";
 import { makeConnectionDatabaseOperations } from "./database-operations.js";
 
 const accountsDirectory = "/private/maia/state/accounts";
-const connectionFixture = Effect.gen(function* () {
-  const database = yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      const value = new DatabaseSync(":memory:");
-      configureDatabase(value);
-      applyMigrations(value, LATEST_SCHEMA_VERSION, "1970-01-01T00:00:00.000Z");
-      return value;
-    }),
-    (value) =>
+const connectionFixtureWith = (defaultAccountSessions?: number) =>
+  Effect.gen(function* () {
+    const database = yield* Effect.acquireRelease(
       Effect.sync(() => {
-        value.close();
+        const value = new DatabaseSync(":memory:");
+        configureDatabase(value);
+        applyMigrations(
+          value,
+          LATEST_SCHEMA_VERSION,
+          "1970-01-01T00:00:00.000Z",
+        );
+        return value;
       }),
-  );
-  let id = 0;
-  const operations = makeConnectionDatabaseOperations({
-    accountsDirectory,
-    database,
-    makeId: () => `connection_${String(++id)}`,
-    semaphore: yield* Semaphore.make(1),
+      (value) =>
+        Effect.sync(() => {
+          value.close();
+        }),
+    );
+    let id = 0;
+    const operations = makeConnectionDatabaseOperations({
+      accountsDirectory,
+      ...(defaultAccountSessions === undefined
+        ? {}
+        : { defaultAccountSessions }),
+      database,
+      makeId: () => `connection_${String(++id)}`,
+      semaphore: yield* Semaphore.make(1),
+    });
+    const run = (request: ConnectionRequest) =>
+      operations.executeConnectionRequest("actor_local_user", request);
+    return { database, operations, run };
   });
-  const run = (request: ConnectionRequest) =>
-    operations.executeConnectionRequest("actor_local_user", request);
-  return { database, operations, run };
-});
+const connectionFixture = connectionFixtureWith();
 const create = (
   commandId: string,
   overrides: Partial<
@@ -410,5 +419,24 @@ it.effect(
       expect(() => {
         fixture.database.exec("DELETE FROM connection_gateways");
       }).toThrow();
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "uses the configured account default and preserves an explicit cap",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* connectionFixtureWith(64);
+      expect(yield* fixture.run(create("command_configured"))).toMatchObject({
+        connection: { maxConcurrentSessions: 64 },
+      });
+      expect(
+        yield* fixture.run(
+          create("command_override", {
+            maxConcurrentSessions: 3,
+            name: "explicit",
+          }),
+        ),
+      ).toMatchObject({ connection: { maxConcurrentSessions: 3 } });
     }).pipe(Effect.scoped),
 );

@@ -470,7 +470,28 @@ Plus `help`, `version`, `completion`, `doctor` and the
   `earlier history pruned; oldest retained cursor N`. `receipt show` adds
   `eventsPruned` and, in text, an `events-pruned` column.
 - `node status` reports Node readiness with storage and process health;
-  `--json` returns a compact projection. `maia status` is a shortcut for it.
+  `--json` returns a compact projection, including `admissionCaps` with
+  `maximumActiveSessions` and `defaultAccountSessions`. Set
+  `MAIA_NODE_MAX_ACTIVE_SESSIONS` (default 8) and
+  `MAIA_NODE_DEFAULT_ACCOUNT_SESSIONS` (default 2) in the Node environment
+  before startup; each must be an integer in `1..64`, otherwise startup
+  fails with `configuration_invalid`. The account default applies to new
+  Connections only; explicit account limits and existing records keep their values.
+  Restarting with a lower Node cap stops no Session and admits no new one
+  until the count falls below it. `maia status` is a shortcut for it.
+  Session create, start and resume also use a startup-configured host headroom
+  gate (**Source candidate**), shared by scheduled starts. It defaults to
+  `MAIA_NODE_HEADROOM_ENABLED=true`, `MAIA_NODE_MAX_LOAD_PER_CPU=1.0`,
+  `MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT=10` and
+  `MAIA_NODE_MIN_DISK_FREE_PERCENT=10`. Equality passes; load is the one-minute
+  host load divided by logical CPU count, memory is Linux `MemAvailable`
+  (macOS: memory available to the Node process), and disk is available blocks
+  on the Node's state volume. Thresholds must be finite and nonnegative;
+  percentages cannot exceed 100. Invalid values fail config load. Set the
+  enable switch to `false` before startup to disable this gate. A refusal is
+  retryable `saturated` with `cpu|memory|disk` and measured/required values;
+  unavailable measurements fail closed. Receipt replay preserves its result.
+  See [Node admission settings](../maia-node/architecture.md#admission-settings).
   When the Node reports journal retention, the human output adds an `events:`
   line (bytes over the limit, and `checkpoint blocked` when a reader holds the
   log) and the compact projection carries `storage.events`.
@@ -689,10 +710,10 @@ catalog itself is planned with R10
 
 ```text
 … login
-… login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..16>]
+… login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..64>]
 … login <model-provider> [--api-key-stdin]
-… login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>] [--command-id <id>]
-… connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]
+… login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..64>] [--command-id <id>]
+… connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..64>] [--command-id <id>]
 … connection list [--limit <1..100>] [--after <cursor>]
 … connection show <connection>
 … connection detect [--refresh]
@@ -700,14 +721,14 @@ catalog itself is planned with R10
 … connection login start <connection> [--device-code] [--command-id <id>]
 … connection usage show <connection> [--refresh]
 … connection models list --connection <connection>
-… connection capacity set <connection> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]
+… connection capacity set <connection> --max-sessions <1..64> --expected-revision <revision> [--command-id <id>]
 … connection enable <connection> --expected-revision <revision> [--command-id <id>]
 … connection disable <connection> --expected-revision <revision> [--command-id <id>]
 … connection grant list [--connection <connection>] [--project <project-id> | --container <container-id>] [--state <active|revoked>] [--limit <1..100>] [--after <cursor>]
 … connection grant set <connection> (--project <project-id> | --container <container-id> | --confirm-stdin) [--revoke] [--command-id <id>] [--dry-run]
 … connection pool list [--project <project-id> | --container <container-id>] [--limit <1..100>] [--after <cursor>]
 … connection pool set (--project <project-id> | --container <container-id> | --confirm-stdin) --mode <off|rotate|single> [<connection>...] [--command-id <id>] [--dry-run]
-… setup [--max-sessions <1..16>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+… setup [--max-sessions <1..64>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 … integration plan <codex|claude-code>
 … integration status <codex|claude-code>
 … integration apply <codex|claude-code> --plan <plan-id> [--command-id <id>]

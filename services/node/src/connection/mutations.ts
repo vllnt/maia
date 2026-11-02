@@ -18,6 +18,7 @@ import {
 } from "@maiaos/protocol";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
+import { defaultAdmissionCaps } from "../configuration/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   commitCommandWithMutation,
@@ -36,7 +37,8 @@ import { connectionCommandIdentity } from "./identity.js";
 import { requireStoredConnection } from "./records.js";
 
 /** A small default keeps subscription accounts within ordinary usage. */
-export const DEFAULT_CONNECTION_SESSIONS = 2;
+export const DEFAULT_CONNECTION_SESSIONS =
+  defaultAdmissionCaps.defaultAccountSessions;
 
 export type ConnectionLogin = ConnectionLoginStartResult["login"];
 
@@ -86,7 +88,9 @@ const creationRecord = (
     executor: input.executor,
     limitedUntil: nullValue,
     maxConcurrentSessions:
-      input.maxConcurrentSessions ?? DEFAULT_CONNECTION_SESSIONS,
+      input.maxConcurrentSessions ??
+      context.defaultAccountSessions ??
+      DEFAULT_CONNECTION_SESSIONS,
     name: input.name,
     revision: "1",
     schemaVersion: CONNECTION_SCHEMA_VERSION,
@@ -169,7 +173,9 @@ const gatewayRecord = (
     gateway: { baseUrl: input.baseUrl },
     limitedUntil: nullValue,
     maxConcurrentSessions:
-      input.maxConcurrentSessions ?? DEFAULT_CONNECTION_SESSIONS,
+      input.maxConcurrentSessions ??
+      context.defaultAccountSessions ??
+      DEFAULT_CONNECTION_SESSIONS,
     name: input.name,
     revision: "1",
     schemaVersion: CONNECTION_SCHEMA_VERSION,

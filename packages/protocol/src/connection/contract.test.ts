@@ -84,7 +84,7 @@ describe("connection records", () => {
       { ...managed, name: "-codex" },
       { ...managed, executor: "cursor" },
       { ...managed, maxConcurrentSessions: 0 },
-      { ...managed, maxConcurrentSessions: 17 },
+      { ...managed, maxConcurrentSessions: 65 },
       { ...managed, revision: "0" },
       { ...managed, token: "secret" },
       { ...managed, updatedAt: "2026-09-28T20:00:00.000Z" },
@@ -184,7 +184,7 @@ describe("connection requests", () => {
       commandId: "command_03",
       connectionId: "connection_01",
       expectedRevision: "2",
-      maxConcurrentSessions: 16,
+      maxConcurrentSessions: 64,
     } as const;
     expect(capacitySet.parse(capacity)).toEqual(capacity);
     expect(usageShow.parse({ connectionId: "connection_01" })).toEqual({
@@ -226,7 +226,7 @@ describe("connection requests", () => {
     } as const;
     [
       { ...capacity, maxConcurrentSessions: 0 },
-      { ...capacity, maxConcurrentSessions: 17 },
+      { ...capacity, maxConcurrentSessions: 65 },
       { ...capacity, maxConcurrentSessions: 2.5 },
       { ...capacity, expectedRevision: "0" },
       { ...capacity, state: "enabled" },
@@ -340,7 +340,7 @@ describe("connection results", () => {
     const widened = {
       ...disabled,
       commandId: "command_03",
-      connection: { ...managed, maxConcurrentSessions: 16, revision: "2" },
+      connection: { ...managed, maxConcurrentSessions: 64, revision: "2" },
       method: "connection.capacity.set",
       receipt: {
         ...receipt,

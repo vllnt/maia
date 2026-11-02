@@ -251,7 +251,7 @@ describe("connection.system preview and confirm", () => {
     expect(() =>
       previewParameters.parse({
         commandId: "command_setup",
-        maxConcurrentSessions: 17,
+        maxConcurrentSessions: 65,
       }),
     ).toThrow();
     expect(previewResult.parse(preview)).toEqual(preview);
@@ -301,7 +301,7 @@ describe("connection.system preview and confirm", () => {
       }),
     ).toBeDefined();
     expect(() =>
-      previewResult.parse({ ...value, maxConcurrentSessions: 17 }),
+      previewResult.parse({ ...value, maxConcurrentSessions: 65 }),
     ).toThrow();
     const { maxConcurrentSessions: _cap, ...uncapped } = existing.connection;
     expect(() =>

@@ -11,6 +11,7 @@ import {
   asNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import { sessionRuntimePolicy } from "../runtime/index.js";
 
 import {
   resumeSession,
@@ -50,6 +51,7 @@ const withWrite = <TValue>(
 export const makeSessionLifecycleDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
+  maximumActiveSessions: number = sessionRuntimePolicy.maximumActiveSessions,
 ): SessionLifecycleDatabaseOperations => ({
   renameSession: (input) =>
     withWrite(
@@ -61,7 +63,7 @@ export const makeSessionLifecycleDatabaseOperations = (
     withWrite(
       semaphore,
       "The Maia session resume could not be persisted.",
-      (at) => resumeSession(database, input, at),
+      (at) => resumeSession(database, { ...input, maximumActiveSessions }, at),
     ),
   stopSession: (input) =>
     withWrite(

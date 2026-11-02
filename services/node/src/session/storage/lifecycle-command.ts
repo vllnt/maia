@@ -49,6 +49,7 @@ type LifecycleMethod = "session.resume" | "session.stop";
 
 export type SessionLifecycleInput = {
   readonly actorId: string;
+  readonly maximumActiveSessions?: number;
   readonly parameters: SessionStopParameters;
   readonly requestDigest: string;
 };
@@ -302,11 +303,11 @@ const reopenActivation = (input: {
     .run(input.recordedAt, input.activation.sessionId);
 };
 
-const commitResume = (
+const prepareResume = (
   database: DatabaseSync,
   input: SessionLifecycleInput,
   recordedAt: string,
-): PersistedCommandResult => {
+) => {
   const current = requireLifecycleSession(
     database,
     input.parameters,
@@ -314,7 +315,21 @@ const commitResume = (
   );
   requireActiveWorktreeIfAny(database, current.id);
   const activation = requireResumableActivation(database, current);
-  requireStartCapacity(database, current, recordedAt);
+  requireStartCapacity(database, current, {
+    recordedAt,
+    ...(input.maximumActiveSessions === undefined
+      ? {}
+      : { maximumActiveSessions: input.maximumActiveSessions }),
+  });
+  return { activation, current };
+};
+
+const commitResume = (
+  database: DatabaseSync,
+  input: SessionLifecycleInput,
+  recordedAt: string,
+): PersistedCommandResult => {
+  const { activation, current } = prepareResume(database, input, recordedAt);
   const next = nextSession(current, {
     recordedAt,
     state: activation.runtimeThreadId === undefined ? "starting" : "recovering",

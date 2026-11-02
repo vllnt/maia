@@ -13,7 +13,7 @@ import {
 
 export const CONNECTION_SCHEMA_VERSION = "maia.connection/v1";
 export const MAX_CONNECTION_PAGE_SIZE = 100;
-export const MAX_CONNECTION_SESSIONS = 16;
+export const MAX_CONNECTION_SESSIONS = 64;
 export const MAX_CONNECTION_USAGE_WINDOWS = 8;
 
 export const connectionExecutorEffectSchema = Schema.Literals([

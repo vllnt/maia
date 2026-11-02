@@ -53,13 +53,14 @@ import { sendTurn } from "./send.js";
 
 const actorId = "actor_local_user";
 
-const makeReadySession = (database: DatabaseSync): string => {
-  seedSessionTestPrimaryCheckout(database, {
-    path: "/workspace/project",
-    workspaceId: "workspace_01",
-  });
+const makeReadySession = (database: DatabaseSync, suffix = ""): string => {
+  if (suffix === "")
+    seedSessionTestPrimaryCheckout(database, {
+      path: "/workspace/project",
+      workspaceId: "workspace_01",
+    });
   const createParameters = {
-    commandId: "command_session_create_for_turn",
+    commandId: `command_session_create_for_turn${suffix}`,
     expectedRevision: "0",
     workspaceId: "workspace_01",
   } as const;
@@ -73,7 +74,7 @@ const makeReadySession = (database: DatabaseSync): string => {
     sessionTestRecordedAt,
   ).session.id;
   const startParameters = {
-    commandId: "command_session_start_for_turn",
+    commandId: `command_session_start_for_turn${suffix}`,
     expectedRevision: "1",
     sessionId,
   } as const;
@@ -81,6 +82,7 @@ const makeReadySession = (database: DatabaseSync): string => {
     database,
     {
       actorId,
+      maximumActiveSessions: 64,
       parameters: startParameters,
       provider: {
         model: "openai-codex/gpt-5.5",
@@ -96,8 +98,8 @@ const makeReadySession = (database: DatabaseSync): string => {
     database,
     {
       executableVersion: "0.147.0",
-      runtimeSessionId: "runtime_session_turn",
-      runtimeThreadId: "runtime_thread_turn",
+      runtimeSessionId: `runtime_session_turn${suffix}`,
+      runtimeThreadId: `runtime_thread_turn${suffix}`,
       sessionId,
     },
     "2026-08-10T08:00:03.000Z",
@@ -823,6 +825,44 @@ describe("durable session turns", () => {
       expect(read).not.toHaveProperty("failure");
     });
     expect(unreadable).toEqual([{ id: turn.id, kind: "turn" }]);
+  });
+
+  it("reconciles failed queued work for more than eight accepted Sessions", () => {
+    const ids = [
+      sessionId,
+      ...Array.from({ length: 11 }, (_, n) =>
+        makeReadySession(database, `_${String(n)}`),
+      ),
+    ];
+    const turns = ids.map(
+      (id, n) =>
+        send(database, {
+          commandId: `command_failed_queue_${String(n)}`,
+          expectedRevision: "3",
+          sessionId: id,
+        }).turn,
+    );
+    ids.forEach((id) => {
+      database
+        .prepare(
+          "UPDATE sessions SET state = 'failed', revision = revision + 1 WHERE session_id = ?",
+        )
+        .run(id);
+      database
+        .prepare(
+          "UPDATE aggregate_revisions SET revision = revision + 1 WHERE aggregate_type = 'session' AND aggregate_id = ?",
+        )
+        .run(id);
+    });
+    expect(reconcileInFlightTurns(database, "2026-08-10T08:00:07.000Z")).toBe(
+      12,
+    );
+    expect(turns.map((turn) => showTurn(database, turn.id).turn.state)).toEqual(
+      Array.from({ length: 12 }, () => "failed"),
+    );
+    expect(reconcileInFlightTurns(database, "2026-08-10T08:00:08.000Z")).toBe(
+      0,
+    );
   });
 
   it("fails in-flight work to an explicit unknown outcome during restart reconciliation", () => {

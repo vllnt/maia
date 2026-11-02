@@ -113,6 +113,7 @@ export const sessionRequestServices = (
   services: ControlServices,
   inspector: RepositoryInspector["Service"],
 ): SessionRequestServices => ({
+  ...(services.headroom === undefined ? {} : { headroom: services.headroom }),
   database: services.database,
   inspector,
   runtime: sessionRuntime(services),

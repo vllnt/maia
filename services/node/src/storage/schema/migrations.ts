@@ -92,6 +92,7 @@ import {
   runEventJournalMigration,
 } from "../migrations/v060-v069/index.js";
 import {
+  migrationSeventyFiveSql,
   migrationSeventyFourSql,
   migrationSeventyOneSql,
   migrationSeventySql,
@@ -1190,6 +1191,12 @@ const migrations: readonly Migration[] = [
     name: "event-journal-counters",
     sql: migrationSeventyFourSql,
     version: 74,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventyFiveSql),
+    name: "connection-session-capacity",
+    sql: migrationSeventyFiveSql,
+    version: 75,
   },
 ];
 

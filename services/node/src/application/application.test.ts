@@ -1,0 +1,281 @@
+import { it } from "@effect/vitest";
+import { ConfigProvider, Effect, Layer, Ref } from "effect";
+import { describe, expect } from "vitest";
+
+import { defaultHeadroomConfig } from "../configuration/index.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import {
+  HostCapacity,
+  type HostCapacityFacts,
+  requireHostHeadroom,
+} from "../session/admission/index.js";
+import {
+  reconcileSessionActivations,
+  sessionStartRequestDigest,
+} from "../session/index.js";
+
+import {
+  sessionPrincipalFixture,
+  sessionPrincipalFixtureWithHeadroom,
+} from "./testing/session-principal.js";
+
+it.effect(
+  "reconciles every uncertain launch above the old cap, even after lowering admission",
+  () =>
+    Effect.gen(function* () {
+      const node = yield* sessionPrincipalFixture;
+      const connectionId = yield* node.connection(64);
+      const ids = yield* Effect.forEach(
+        Array.from({ length: 12 }, (_, n) => n),
+        (n) =>
+          Effect.gen(function* () {
+            const created = yield* node.operator({
+              method: "session.create",
+              parameters: {
+                commandId: `recovery_create_${String(n)}`,
+                connectionId,
+                expectedRevision: "0",
+                workspaceId: node.workspaceId,
+              },
+            });
+            if (created.method !== "session.create")
+              return yield* Effect.die("Expected creation.");
+            const parameters = {
+              commandId: `recovery_start_${String(n)}`,
+              expectedRevision: created.session.revision,
+              sessionId: created.session.id,
+            };
+            yield* node.database.startSession({
+              actorId: "actor_local_user",
+              parameters,
+              requestDigest: sessionStartRequestDigest(parameters),
+            });
+            yield* node.database.claimQueuedSessionActivation(
+              created.session.id,
+            );
+            return created.session.id;
+          }),
+      );
+      yield* reconcileSessionActivations({
+        database: {
+          ...node.database,
+          admissionCaps: {
+            defaultAccountSessions: 2,
+            maximumActiveSessions: 1,
+          },
+        },
+        inspector: RepositoryInspector.of({
+          inspect: () => Effect.die("Unexpected inspection."),
+          revalidate: () =>
+            Effect.die("Uncertain launches must never restart."),
+        }),
+        runtime: { maiaVersion: "0.0.0-test", runtimeDirectory: "/runtime" },
+      });
+      const sessions = yield* Effect.forEach(ids, node.database.showSession);
+      expect(sessions.map(({ session }) => session.state)).toEqual(
+        Array.from({ length: 12 }, () => "failed"),
+      );
+      expect(
+        yield* node.database.listSessionActivations("launching", 64),
+      ).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            ["MAIA_NODE_MAX_ACTIVE_SESSIONS"]: "12",
+          }),
+        ),
+      ),
+      Effect.scoped,
+    ),
+);
+
+const healthy: HostCapacityFacts = {
+  diskFreePercent: 10,
+  loadPerCpu: 1,
+  memoryAvailablePercent: 10,
+};
+const routineId = `routine_${"r".repeat(32)}`;
+
+const fixture = Effect.gen(function* () {
+  const facts = yield* Ref.make(healthy);
+  const headroom = requireHostHeadroom(defaultHeadroomConfig).pipe(
+    Effect.provide(Layer.succeed(HostCapacity, { read: Ref.get(facts) })),
+  );
+  const node = yield* sessionPrincipalFixtureWithHeadroom(headroom);
+  const connectionId = yield* node.connection(2);
+  return {
+    ...node,
+    connectionId,
+    facts,
+    snapshot: () => ({
+      events: node.raw
+        .prepare("SELECT * FROM domain_events ORDER BY event_id")
+        .all(),
+      launches: node.executors.launched.length,
+      receipts: node.raw
+        .prepare("SELECT * FROM command_receipts ORDER BY receipt_id")
+        .all(),
+      sessions: node.raw
+        .prepare("SELECT * FROM sessions ORDER BY session_id")
+        .all(),
+      stops: node.executors.stopped.length,
+      worktrees: node.worktrees.created.length,
+    }),
+  };
+});
+
+describe("Session headroom at the control boundary", () => {
+  (
+    [
+      ["cpu", { ...healthy, loadPerCpu: 2 }],
+      ["memory", { ...healthy, memoryAvailablePercent: 9 }],
+      ["disk", { ...healthy, diskFreePercent: 9 }],
+    ] as const
+  ).forEach(([resource, low]) => {
+    it.effect(
+      `refuses ${resource} on create, start and resume before side effects, preserving receipt replay`,
+      () =>
+        Effect.gen(function* () {
+          const node = yield* fixture;
+          const create = {
+            method: "session.create",
+            parameters: {
+              commandId: "headroom_create",
+              connectionId: node.connectionId,
+              expectedRevision: "0",
+              workspaceId: node.workspaceId,
+            },
+          } as const;
+          yield* Ref.set(node.facts, low);
+          const beforeCreate = node.snapshot();
+          const refusal = yield* Effect.result(node.operator(create));
+          expect(refusal).toMatchObject({
+            _tag: "Failure",
+            failure: {
+              code: "saturated",
+              message: expect.stringContaining(resource),
+            },
+          });
+          expect(node.snapshot()).toEqual(beforeCreate);
+          const worktreeDenied = {
+            ...create,
+            parameters: {
+              ...create.parameters,
+              commandId: "headroom_worktree",
+              worktree: { baseRef: "main" },
+            },
+          } as const;
+          expect(
+            yield* Effect.flip(node.operator(worktreeDenied)),
+          ).toMatchObject({ code: "saturated" });
+          expect(node.snapshot()).toEqual(beforeCreate);
+          yield* Ref.set(node.facts, healthy);
+          const created = yield* node.operator(create);
+          if (created.method !== "session.create")
+            return yield* Effect.die("Expected creation.");
+          yield* Ref.set(node.facts, low);
+          expect(yield* node.operator(create)).toMatchObject({
+            delivery: "duplicate",
+            session: { id: created.session.id },
+          });
+          const start = {
+            method: "session.start",
+            parameters: {
+              commandId: "headroom_start",
+              expectedRevision: created.session.revision,
+              sessionId: created.session.id,
+            },
+          } as const;
+          const beforeStart = node.snapshot();
+          expect(yield* Effect.flip(node.operator(start))).toMatchObject({
+            code: "saturated",
+          });
+          expect(node.snapshot()).toEqual(beforeStart);
+          yield* Ref.set(node.facts, healthy);
+          yield* node.operator(start);
+          const running = yield* node.database.showSession(created.session.id);
+          yield* node.operator({
+            method: "session.stop",
+            parameters: {
+              commandId: "headroom_stop",
+              expectedRevision: running.session.revision,
+              sessionId: created.session.id,
+            },
+          });
+          const stopped = yield* node.database.showSession(created.session.id);
+          const resume = {
+            method: "session.resume",
+            parameters: {
+              commandId: "headroom_resume",
+              expectedRevision: stopped.session.revision,
+              sessionId: created.session.id,
+            },
+          } as const;
+          yield* Ref.set(node.facts, low);
+          const beforeResume = node.snapshot();
+          expect(yield* Effect.flip(node.operator(resume))).toMatchObject({
+            code: "saturated",
+          });
+          expect(node.snapshot()).toEqual(beforeResume);
+          yield* Ref.set(node.facts, healthy);
+          yield* node.operator(resume);
+          yield* Ref.set(node.facts, low);
+          expect(yield* node.operator(resume)).toMatchObject({
+            delivery: "duplicate",
+          });
+          expect(yield* node.operator(start)).toMatchObject({
+            delivery: "duplicate",
+          });
+        }).pipe(Effect.scoped),
+    );
+  });
+  it.effect("scheduled creation and start use the same gate", () =>
+    Effect.gen(function* () {
+      const node = yield* fixture;
+      const scope = { projectId: node.projectId, routineId };
+      const create = {
+        method: "session.create",
+        parameters: {
+          commandId: "scheduled_create",
+          connectionId: node.connectionId,
+          expectedRevision: "0",
+          workspaceId: node.workspaceId,
+        },
+      } as const;
+      yield* Ref.set(node.facts, { ...healthy, diskFreePercent: 9 });
+      const before = node.snapshot();
+      expect(yield* Effect.flip(node.asRoutine(scope, create))).toMatchObject({
+        code: "saturated",
+      });
+      expect(node.snapshot()).toEqual(before);
+      yield* Ref.set(node.facts, healthy);
+      const created = yield* node.asRoutine(scope, create);
+      if (created.method !== "session.create")
+        return yield* Effect.die("Expected scheduled creation.");
+      const start = {
+        method: "session.start",
+        parameters: {
+          commandId: "scheduled_start",
+          expectedRevision: created.session.revision,
+          sessionId: created.session.id,
+        },
+      } as const;
+      yield* Ref.set(node.facts, { ...healthy, memoryAvailablePercent: 9 });
+      const beforeStart = node.snapshot();
+      expect(
+        yield* Effect.flip(
+          node.asRoutine({ ...scope, sessionId: created.session.id }, start),
+        ),
+      ).toMatchObject({ code: "saturated" });
+      expect(node.snapshot()).toEqual(beforeStart);
+      yield* Ref.set(node.facts, healthy);
+      expect(
+        yield* node.asRoutine(
+          { ...scope, sessionId: created.session.id },
+          start,
+        ),
+      ).toMatchObject({ delivery: "new", method: "session.start" });
+    }).pipe(Effect.scoped),
+  );
+});

@@ -161,6 +161,7 @@ const boundaryAdapters = [
       "services/node/src/runtime/profile-paths.ts",
       "services/node/src/secret-store/credential-files.ts",
       "services/node/src/secret-store/marker.ts",
+      "services/node/src/session/admission/host.ts",
       "services/node/src/session/worktree/files.ts",
       "services/node/src/storage/database/files.ts",
       "services/node/src/team-workspace/authority.ts",

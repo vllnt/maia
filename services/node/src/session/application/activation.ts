@@ -487,7 +487,7 @@ export const scheduleResumedSession = Effect.fn("Session.scheduleResumed")(
   function* (services: SessionActivationServices, sessionId: string) {
     const recovering = yield* services.database.listSessionActivations(
       "recovering",
-      sessionRuntimePolicy.maximumActiveSessions,
+      sessionRuntimePolicy.maximumSupportedActiveSessions,
     );
     const activation = recovering.find(
       (candidate) => candidate.sessionId === sessionId,
@@ -512,7 +512,7 @@ const failUncertainLaunches = Effect.fn("Session.failUncertainLaunches")(
   function* (database: NodeDatabaseResource) {
     const launching = yield* database.listSessionActivations(
       "launching",
-      sessionRuntimePolicy.maximumActiveSessions,
+      sessionRuntimePolicy.maximumSupportedActiveSessions,
     );
     yield* Effect.forEach(
       launching,
@@ -566,11 +566,11 @@ const scheduleRecoverableActivations = Effect.fn(
 )(function* (services: SessionActivationServices) {
   const alreadyRecovering = yield* services.database.listSessionActivations(
     "recovering",
-    sessionRuntimePolicy.maximumActiveSessions,
+    sessionRuntimePolicy.maximumSupportedActiveSessions,
   );
   const ready = yield* services.database.listSessionActivations(
     "ready",
-    sessionRuntimePolicy.maximumActiveSessions,
+    sessionRuntimePolicy.maximumSupportedActiveSessions,
   );
   const claimed = yield* claimReadyPiRecoveries(services, ready);
   yield* Effect.forEach(
@@ -591,7 +591,7 @@ const scheduleQueuedActivations = Effect.fn(
 )(function* (services: SessionActivationServices) {
   const queued = yield* services.database.listSessionActivations(
     "queued",
-    sessionRuntimePolicy.maximumActiveSessions,
+    sessionRuntimePolicy.maximumSupportedActiveSessions,
   );
   yield* Effect.forEach(
     queued,

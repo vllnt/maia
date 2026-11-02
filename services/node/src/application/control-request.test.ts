@@ -964,6 +964,7 @@ const lifecycleServices = (
     Object.create(makeInaccessibleServices(), {
       database: {
         value: {
+          findCommand: noPersistedCommand,
           resumeSession: () =>
             Effect.sync(() => calls.push("database.resume")).pipe(
               Effect.andThen(

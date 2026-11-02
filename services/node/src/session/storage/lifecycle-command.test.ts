@@ -450,3 +450,83 @@ describe("Session stop and resume storage", () => {
     }).toThrow(/CHECK constraint/u);
   });
 });
+
+it("applies the configured cap on resume and replays its receipt even at a lower cap", () => {
+  const database = makeSessionTestDatabase();
+  try {
+    const sessionId = makeReadySession(database);
+    const stopped = stop(database, {
+      commandId: "command_cap_stop",
+      expectedRevision: "3",
+      sessionId,
+    });
+    const createParameters = {
+      commandId: "command_cap_other_create",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const other = createSession(
+      database,
+      {
+        actorId,
+        parameters: createParameters,
+        requestDigest: sessionCreateRequestDigest(createParameters),
+      },
+      sessionTestRecordedAt,
+    );
+    const startParameters = {
+      commandId: "command_cap_other_start",
+      expectedRevision: "1",
+      sessionId: other.session.id,
+    };
+    startSession(
+      database,
+      {
+        actorId,
+        parameters: startParameters,
+        provider: { model: "model", poolId: "pool", providerId: "provider" },
+        requestDigest: sessionStartRequestDigest(startParameters),
+      },
+      "2026-08-10T08:00:11.000Z",
+    );
+    const input = lifecycleInput("session.resume", {
+      commandId: "command_cap_resume",
+      expectedRevision: stopped.session.revision,
+      sessionId,
+    });
+    const before = listSessionEvents(database, {
+      afterSessionCursor: "0",
+      limit: 32,
+      sessionId,
+    });
+    expect(() =>
+      resumeSession(
+        database,
+        { ...input, maximumActiveSessions: 1 },
+        "2026-08-10T08:00:20.000Z",
+      ),
+    ).toThrow(expect.objectContaining({ code: "saturated" }));
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "0",
+        limit: 32,
+        sessionId,
+      }),
+    ).toEqual(before);
+    const resumed = resumeSession(
+      database,
+      { ...input, maximumActiveSessions: 2 },
+      "2026-08-10T08:00:20.000Z",
+    );
+    expect(resumed.delivery).toBe("new");
+    expect(
+      resumeSession(
+        database,
+        { ...input, maximumActiveSessions: 1 },
+        "2026-08-10T08:00:21.000Z",
+      ).delivery,
+    ).toBe("duplicate");
+  } finally {
+    database.close();
+  }
+});

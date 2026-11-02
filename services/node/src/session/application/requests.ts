@@ -67,6 +67,7 @@ export type SessionRequestServices = {
   readonly database: NodeDatabaseResource;
   readonly definitions?: AgentDefinitionResolver["Service"];
   readonly executors?: ExecutorRuntimes;
+  readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
@@ -352,6 +353,7 @@ const persistSessionCreation = Effect.fn("Session.persistCreation")(function* (
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
   command: CreationCommand,
 ) {
+  yield* services.headroom ?? Effect.void;
   const { parameters } = request;
   const agent = yield* namedAgent(services, parameters.agentId);
   yield* requireUsableExecutor(services, { agent, parameters });
@@ -491,10 +493,14 @@ const requireStartableRuntime = Effect.fn("Session.requireStartableRuntime")(
 );
 
 const commitSessionStart = Effect.fn("Session.commitStart")(function* (
-  services: Pick<SessionRequestServices, "database" | "providerPools">,
+  services: Pick<
+    SessionRequestServices,
+    "database" | "headroom" | "providerPools"
+  >,
   request: Extract<SessionRequest, { readonly method: "session.start" }>,
   command: { readonly actorId: string; readonly requestDigest: string },
 ) {
+  yield* services.headroom ?? Effect.void;
   const executor = yield* requireStartableRuntime(
     services.database,
     request.parameters.sessionId,
@@ -512,7 +518,10 @@ const commitSessionStart = Effect.fn("Session.commitStart")(function* (
 
 const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
   function* (
-    services: Pick<SessionRequestServices, "database" | "providerPools">,
+    services: Pick<
+      SessionRequestServices,
+      "database" | "headroom" | "providerPools"
+    >,
     request: Extract<SessionRequest, { readonly method: "session.start" }>,
     actorId: string,
   ) {
@@ -648,14 +657,22 @@ const resumeSessionRequest = Effect.fn("Session.resume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
 ) {
+  const requestDigest = sessionLifecycleRequestDigest(
+    "session.resume",
+    request.parameters,
+  );
+  const existing = yield* services.database.findCommand({
+    actorId: LOCAL_USER_ACTOR_ID,
+    commandId: request.parameters.commandId,
+    method: request.method,
+    requestDigest,
+  });
+  if (existing === undefined) yield* services.headroom ?? Effect.void;
   yield* drainStaleRuntime(services, request.parameters.sessionId);
   const result = yield* services.database.resumeSession({
     actorId: LOCAL_USER_ACTOR_ID,
     parameters: request.parameters,
-    requestDigest: sessionLifecycleRequestDigest(
-      "session.resume",
-      request.parameters,
-    ),
+    requestDigest,
   });
   if (result.delivery === "new")
     yield* scheduleResumedSession(

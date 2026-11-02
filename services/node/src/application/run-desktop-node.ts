@@ -48,6 +48,10 @@ import {
   type SkillsListService,
 } from "../agents/index.js";
 import {
+  type AdmissionCaps,
+  defaultAdmissionCaps,
+} from "../configuration/index.js";
+import {
   connectionAccountsDirectory,
   type ConnectionUsageService,
   gatewayHttpClientLayer,
@@ -182,6 +186,7 @@ import {
   type SecretStoreService,
   systemdCredsStoreFor,
 } from "../secret-store/index.js";
+import { makeSessionHeadroom } from "../session/admission/index.js";
 import {
   reconcileSessionActivations,
   type SessionActivationServices,
@@ -193,6 +198,7 @@ import {
 } from "../session/index.js";
 import {
   makeSessionRuntimeAdmission,
+  readPreviouslyAdmittedSessions,
   type SessionRuntimeAdmission,
 } from "../session/runtime/index.js";
 import {
@@ -318,6 +324,7 @@ type LocalRuntimeResources = {
   readonly database: NodeDatabaseResource;
   readonly execution: ExecutionSelection["Service"];
   readonly executors: ExecutorRuntimes;
+  readonly headroom: Effect.Effect<void, NodeRuntimeError>;
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
   readonly manager: ProcessResourceManager["Service"];
@@ -593,6 +600,7 @@ const nodeExecutorHost: Effect.Effect<ExecutorHost | undefined> =
     : Effect.undefined;
 
 type StatusInput = {
+  readonly admissionCaps?: AdmissionCaps;
   readonly context: {
     readonly actor: { getSnapshot: () => { readonly value: StateValue } };
     readonly instanceId: string;
@@ -611,6 +619,7 @@ export const createStatus = (
     const processResources = yield* manager.health;
     const host = yield* nodeExecutorHost;
     return {
+      admissionCaps: input.admissionCaps ?? defaultAdmissionCaps,
       ...(host === undefined ? {} : { executorHost: host }),
       instanceId: input.context.instanceId,
       lifecycle: describeNodeLifecycle(input.context.actor.getSnapshot().value),
@@ -622,6 +631,17 @@ export const createStatus = (
       storage: readHealth(yield* Clock.currentTimeMillis),
     } satisfies LocalNodeStatusResult;
   });
+
+const configuredStatus = (
+  input: StatusInput,
+  database: Pick<NodeDatabaseResource, "admissionCaps" | "health">,
+  manager: Pick<ProcessResourceManager["Service"], "health">,
+) =>
+  createStatus(
+    { ...input, admissionCaps: database.admissionCaps ?? defaultAdmissionCaps },
+    database.health,
+    manager,
+  );
 
 const nodeApiEndpoint = (origin: string) => ({
   observationPath: NODE_API_OBSERVATION_PATH,
@@ -740,6 +760,7 @@ type NodeApiResources = {
   readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
   readonly executors: ExecutorRuntimes;
   readonly gatewayModels?: GatewayModelsService;
+  readonly headroom: Effect.Effect<void, NodeRuntimeError>;
   readonly input: RuntimeInput;
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
@@ -763,6 +784,7 @@ type NodeApiResources = {
 const optionalControlServices = (resources: NodeApiResources) => ({
   approvals: resources.database.approvals,
   availability: resources.availability,
+  headroom: resources.headroom,
   secrets: resources.secrets,
   skillsList: resources.skillsList,
   teamWorkspace: resources.teamWorkspace,
@@ -802,9 +824,9 @@ const controlServices = (resources: NodeApiResources) =>
     runtimeDirectory: resources.input.paths.runtimeDirectory,
     sessionWorktrees: resources.sessionWorktrees,
     stateDirectory: resources.input.paths.stateDirectory,
-    status: createStatus(
+    status: configuredStatus(
       resources.input,
-      resources.database.health,
+      resources.database,
       resources.manager,
     )(),
     terminal: resources.terminal,
@@ -861,9 +883,9 @@ const makeSessionRequestExecutor = (resources: NodeApiResources) =>
         request,
       ),
     resolve: resources.sessionCredentials.resolve,
-    status: createStatus(
+    status: configuredStatus(
       resources.input,
-      resources.database.health,
+      resources.database,
       resources.manager,
     ),
   });
@@ -877,9 +899,9 @@ const makeNodeRequestExecutorInput = (
       ...(invocationCredential === undefined ? {} : { invocationCredential }),
     }),
   localCredential: resources.secret.token,
-  status: createStatus(
+  status: configuredStatus(
     resources.input,
-    resources.database.health,
+    resources.database,
     resources.manager,
   ),
 });
@@ -1018,7 +1040,7 @@ const makeMonitorReads = (
       maiaVersion: input.options.version ?? "0.0.0",
       runtimeDirectory: input.paths.runtimeDirectory,
     },
-    status: createStatus(input, resources.database.health, resources.manager)(),
+    status: configuredStatus(input, resources.database, resources.manager)(),
   });
 
 const acquireMonitor = Effect.fn("DesktopNode.acquireMonitor")(
@@ -1054,9 +1076,19 @@ const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
  */
 const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
   function* (input: RuntimeInput, database: NodeDatabaseResource) {
+    // The fake-executor test Node starts no real process, so host load must not refuse it.
+    const headroom = yield* makeSessionHeadroom(
+      input.paths.stateDirectory,
+      input.options[testExecutorRuntimes] === undefined ? "live" : "idle",
+    );
     const portLeases = yield* acquirePortLeases(input, database);
+    const previouslyAdmittedSessions =
+      yield* readPreviouslyAdmittedSessions(database);
     const sessionAdmission = yield* makeSessionRuntimeAdmission({
       afterRelease: portLeases.releaseEndedSession,
+      maximumActiveSessions: (database.admissionCaps ?? defaultAdmissionCaps)
+        .maximumActiveSessions,
+      previouslyAdmittedSessions,
     });
     // A launch scope revokes its own credential before admission frees its slot.
     const sessionCredentials = yield* makeSessionCredentials(database, {
@@ -1065,7 +1097,7 @@ const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
     yield* Effect.forkScoped(
       portLeases.runReconciliation(sessionAdmission.activeSessions),
     );
-    return { portLeases, sessionAdmission, sessionCredentials };
+    return { headroom, portLeases, sessionAdmission, sessionCredentials };
   },
 );
 
@@ -1121,7 +1153,7 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
       runtime.inspector,
     );
     const sessionStreams = yield* acquireSessionStreams(input, storage);
-    const { portLeases, sessionAdmission, sessionCredentials } =
+    const { headroom, portLeases, sessionAdmission, sessionCredentials } =
       yield* acquireSessionEndings(input, storage.database);
     const processResources = yield* acquireAuthorizedProcessResources(
       input,
@@ -1130,6 +1162,7 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
     const secrets = yield* selectSecrets(input, processResources.manager);
     return {
       execution,
+      headroom,
       portLeases,
       processResources,
       runtime,
@@ -1428,9 +1461,9 @@ const acquireVoiceOrchestrator = (
   makeVoiceOrchestratorService({
     database: base.storage.database,
     pi,
-    status: createStatus(
+    status: configuredStatus(
       input,
-      base.storage.database.health,
+      base.storage.database,
       base.processResources.manager,
     )(),
   });
@@ -1580,6 +1613,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       ...base.storage,
       ...extensions,
       execution: base.execution,
+      headroom: base.headroom,
       portLeases: base.portLeases,
       secrets: base.secrets,
       sessionCredentials: base.sessionCredentials,

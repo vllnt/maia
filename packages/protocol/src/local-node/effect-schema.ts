@@ -454,6 +454,16 @@ const localNodeEventRetentionEffectSchema = Schema.Struct({
 
 export const localNodeStatusResultEffectSchema = Schema.Struct({
   ...localNodeInstanceEffectSchema.fields,
+  admissionCaps: Schema.optional(
+    Schema.Struct({
+      defaultAccountSessions: Schema.Int.check(
+        Schema.isBetween({ maximum: 64, minimum: 1 }),
+      ),
+      maximumActiveSessions: Schema.Int.check(
+        Schema.isBetween({ maximum: 64, minimum: 1 }),
+      ),
+    }),
+  ),
   executorHost: Schema.optional(localNodeExecutorHostEffectSchema),
   method: Schema.Literal("node.status"),
   processResources: localNodeProcessResourcesEffectSchema,

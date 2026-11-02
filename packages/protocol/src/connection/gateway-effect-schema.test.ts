@@ -154,7 +154,7 @@ describe("gateway requests", () => {
       { ...creation, apiKey: "x".repeat(4097) },
       { ...creation, configRoot: { kind: "maia-managed", path: "/tmp/x" } },
       { ...creation, executor: "claude-code" },
-      { ...creation, maxConcurrentSessions: 17 },
+      { ...creation, maxConcurrentSessions: 65 },
       { ...creation, name: "Vercel" },
     ].forEach((value) => {
       expect(gatewayCreate.safeParse(value).success).toBe(false);

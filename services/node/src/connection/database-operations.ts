@@ -11,6 +11,7 @@ import type {
 } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
+import { defaultAdmissionCaps } from "../configuration/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type { UpdatePolicyState } from "../runtime/process/resource/integration-authorization/index.js";
 import {
@@ -46,6 +47,7 @@ type LoginStartRequest = Extract<
 >;
 
 export type ConnectionDatabaseOperations = {
+  readonly defaultAccountSessions?: number;
   readonly executeConnectionRequest: (
     actorId: string,
     request: ConnectionRequest,
@@ -114,6 +116,7 @@ export type ConnectionDatabaseInput = {
   /** Node-private parent of every Maia-managed account config root. */
   readonly accountsDirectory: string;
   readonly database: DatabaseSync;
+  readonly defaultAccountSessions?: number;
   readonly makeId?: () => string;
   readonly semaphore: Semaphore.Semaphore;
 };
@@ -130,6 +133,7 @@ const storeContext = (input: StoreInput, actorId: string, now: string) => ({
   accountsDirectory: input.accountsDirectory,
   actorId,
   database: input.database,
+  defaultAccountSessions: input.defaultAccountSessions,
   newConnectionId: input.makeId,
   now,
 });
@@ -217,11 +221,13 @@ const upkeepOperations = (input: StoreInput): UpkeepOperations => ({
 });
 
 export const makeConnectionDatabaseOperations = ({
+  defaultAccountSessions = defaultAdmissionCaps.defaultAccountSessions,
   makeId = newConnectionId,
   ...rest
 }: ConnectionDatabaseInput): ConnectionDatabaseOperations => {
-  const input: StoreInput = { ...rest, makeId };
+  const input: StoreInput = { ...rest, defaultAccountSessions, makeId };
   return {
+    defaultAccountSessions,
     ...requestOperations(input),
     ...observationOperations(input),
     systemSetup: systemSetupOperations(input),

@@ -23,6 +23,7 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Option, Schema } from "effect";
 
+import { defaultAdmissionCaps } from "../../configuration/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -66,8 +67,6 @@ type Detected = {
   readonly item: DetectedExecutor;
   readonly state: SystemSetupState;
 };
-
-const DEFAULT_SESSIONS = 2;
 
 const sha256 = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
@@ -354,7 +353,10 @@ const planSetup = (
   Effect.map(
     detectBoth(services, { workerPrompt: false }),
     ([claude, codex]) => {
-      const sessions = parameters.maxConcurrentSessions ?? DEFAULT_SESSIONS;
+      const sessions =
+        parameters.maxConcurrentSessions ??
+        services.database.defaultAccountSessions ??
+        defaultAdmissionCaps.defaultAccountSessions;
       const items = [
         planItem(claude, sessions),
         planItem(codex, sessions),

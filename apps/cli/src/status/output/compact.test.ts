@@ -62,3 +62,15 @@ void test("human status shows retention only when the Node reports it", () => {
     /events: 5 bytes over limit, oldest 360 h, checkpoint blocked/u,
   );
 });
+
+void test("compact status preserves effective admission caps without inventing older Node values", () => {
+  const admissionCaps = {
+    defaultAccountSessions: 12,
+    maximumActiveSessions: 32,
+  };
+  assert.deepEqual(
+    projectStatusResult({ ...NODE_STATUS, admissionCaps }).admissionCaps,
+    admissionCaps,
+  );
+  assert.equal("admissionCaps" in projectStatusResult(NODE_STATUS), false);
+});

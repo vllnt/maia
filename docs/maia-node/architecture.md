@@ -1330,6 +1330,51 @@ error: no reading, no grant, no extension.
 - Any other platform than Linux fails Layer construction with
   `MonotonicClockUnsupported`.
 
+## Admission settings
+
+**Source candidate.** The Node reads its admission settings through Effect
+Config at startup. `MAIA_NODE_MAX_ACTIVE_SESSIONS` defaults to 8 and controls
+both durable queued/launching/recovering/ready activations and live runtime
+slots. `MAIA_NODE_DEFAULT_ACCOUNT_SESSIONS` defaults to 2 and supplies new
+Connections, sign-ins and setup previews when no explicit limit is given.
+Both accept integers in `1..64`; invalid values fail config load with
+`configuration_invalid`. Existing account records keep their limits;
+`connection capacity set` changes an account explicitly, up to 64.
+`node status --json` reports the effective `admissionCaps`.
+These settings require a Node restart. A lower cap never stops existing work;
+it blocks new admission until usage drops below it. Live preview/confirmation
+of the Node cap remains planned in FV6.
+
+The host headroom gate is also **Source candidate**. Before a new Session
+create, start or resume (including child creates and Routine scheduled starts),
+the Node samples the host through the `HostCapacity` Effect service:
+
+| Node environment setting                 | Default | Admission condition                                                                    |
+| ---------------------------------------- | ------- | -------------------------------------------------------------------------------------- |
+| `MAIA_NODE_HEADROOM_ENABLED`             | `true`  | Set `false` to disable host sampling and this gate.                                    |
+| `MAIA_NODE_MAX_LOAD_PER_CPU`             | `1.0`   | One-minute load divided by logical CPU count is at or below this value.                |
+| `MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT` | `10`    | Available memory is at or above this percentage of physical memory.                    |
+| `MAIA_NODE_MIN_DISK_FREE_PERCENT`        | `10`    | Blocks available to the Node user on its state volume are at or above this percentage. |
+
+Thresholds must be finite and nonnegative; percentages cannot exceed 100.
+Invalid settings refuse startup with `configuration_invalid`, including when
+the gate is disabled. Restart the Node to change them. Linux memory uses
+`/proc/meminfo`'s `MemAvailable`, including reclaimable memory. On macOS it uses
+Node's `process.availableMemory()` (memory available to the process) divided by
+physical memory; this does not promise Linux's reclaimable-memory semantics.
+Other platforms or unavailable, invalid measurements fail closed. The disk
+probe uses the state directory, never the current repository's volume.
+
+Equality passes. A refusal is retryable `saturated` and names `cpu`, `memory`
+or `disk`, its measured value and the required threshold. An unavailable
+reading says `measured unavailable` and names the requirement. The Node logs
+`maia.node.session_admission_refused` with those fields. Like existing capacity
+refusals it writes no command receipt or domain event and leaves the command
+available for retry. Successful receipt replay bypasses fresh admission checks.
+Routine launches retain their existing saturation wait and settlement behavior.
+The check samples current headroom; it does not reserve host resources or
+preempt running work. Native macOS qualification remains pending.
+
 ## Acceptance gates
 
 Each capability ships unit, contract, migration, crash/fault, security,

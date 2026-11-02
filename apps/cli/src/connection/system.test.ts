@@ -566,7 +566,7 @@ void test("setup reports a stale confirmation and bad input", async () => {
   );
   assert.match(stale.errors.join(""), /Stale\./u);
   const bad = fixture({});
-  assert.equal(await bad.run(["setup", "--max-sessions", "17"]), 64);
+  assert.equal(await bad.run(["setup", "--max-sessions", "65"]), 64);
   assert.equal(bad.requests.length, 0);
 });
 

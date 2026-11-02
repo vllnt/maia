@@ -29,6 +29,7 @@ export type ConnectionStoreContext = {
   readonly accountsDirectory: string;
   readonly actorId: string;
   readonly database: DatabaseSync;
+  readonly defaultAccountSessions?: number;
   readonly newConnectionId: () => string;
   readonly now: string;
 };

@@ -88,6 +88,10 @@ import {
   receiptResultFromCommand,
 } from "../../command-receipt/storage/index.js";
 import {
+  type AdmissionCaps,
+  readAdmissionCaps,
+} from "../../configuration/index.js";
+import {
   connectionAccountsDirectory,
   type ConnectionDatabaseOperations,
   makeConnectionDatabaseOperations,
@@ -407,6 +411,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly parameters: LiveTerminalControllerAcquireParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<LiveTerminalControllerAcquireResult, NodeRuntimeError>;
+    readonly admissionCaps?: AdmissionCaps;
     readonly applyCodexIntegrationAuthorization: (input: {
       readonly commandId: string;
       readonly planId: string;
@@ -1481,10 +1486,29 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => showTurn(database, turnId)),
 });
 
+const makeSessionStartOperation =
+  (
+    database: DatabaseSync,
+    semaphore: Semaphore.Semaphore,
+    caps: AdmissionCaps,
+  ): SessionLedgerOperations["startSession"] =>
+  (input) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia session start could not be persisted.",
+      (recordedAt) =>
+        startSession(
+          database,
+          { ...input, maximumActiveSessions: caps.maximumActiveSessions },
+          recordedAt,
+        ),
+    );
+
 const makeSessionLedgerOperations: (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-) => SessionLedgerOperations = (database, semaphore) => ({
+  caps: AdmissionCaps,
+) => SessionLedgerOperations = (database, semaphore, caps) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
   createSession: (input) =>
@@ -1505,12 +1529,7 @@ const makeSessionLedgerOperations: (
       "The Maia session spawn could not be persisted.",
       (recordedAt) => spawnSession(database, input, recordedAt),
     ),
-  startSession: (input) =>
-    withSessionWrite(
-      semaphore,
-      "The Maia session start could not be persisted.",
-      (recordedAt) => startSession(database, input, recordedAt),
-    ),
+  startSession: makeSessionStartOperation(database, semaphore, caps),
 });
 
 type TurnQueueOperations = Pick<
@@ -1540,9 +1559,10 @@ type SessionOperations = SessionActivationOperations &
 const makeSessionOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
+  caps: AdmissionCaps,
 ): SessionOperations => ({
   ...makeSessionActivationOperations(database, semaphore),
-  ...makeSessionLedgerOperations(database, semaphore),
+  ...makeSessionLedgerOperations(database, semaphore, caps),
   ...makeSessionTurnLifecycleOperations(database, semaphore),
   ...makeTurnQueueOperations(database, semaphore),
 });
@@ -2124,9 +2144,14 @@ const makeEmergencyHoldOperations = (
 const makeSessionStorageOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
+  caps: AdmissionCaps,
 ) => ({
-  ...makeSessionOperations(database, semaphore),
-  ...makeSessionLifecycleDatabaseOperations(database, semaphore),
+  ...makeSessionOperations(database, semaphore, caps),
+  ...makeSessionLifecycleDatabaseOperations(
+    database,
+    semaphore,
+    caps.maximumActiveSessions,
+  ),
   ...makeSessionStreamDatabaseOperations(database, semaphore),
 });
 
@@ -2141,11 +2166,16 @@ const makeProjectPolicyOperations = (
   ...makeAgentsDatabaseOperations(database, semaphore),
 });
 
+type ContextConfiguration = {
+  readonly caps: AdmissionCaps;
+  readonly paths: ResolvedProfilePaths;
+};
+
 /** Each bounded context's storage operations over the one Node connection. */
 const makeContextOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-  paths: ResolvedProfilePaths,
+  { caps, paths }: ContextConfiguration,
 ) => ({
   ...makeIntegrationAuthorizationOperations(database, semaphore),
   ...makePiRpcAuthorizationDatabaseOperations(database, semaphore),
@@ -2159,10 +2189,11 @@ const makeContextOperations = (
   ...makeConnectionDatabaseOperations({
     accountsDirectory: connectionAccountsDirectory(paths.stateDirectory),
     database,
+    defaultAccountSessions: caps.defaultAccountSessions,
     semaphore,
   }),
   ...makeOrchestrationOperations(database, semaphore),
-  ...makeSessionStorageOperations(database, semaphore),
+  ...makeSessionStorageOperations(database, semaphore, caps),
   sessionWorktrees: makeSessionWorktreeStore(database, semaphore),
   ...makeAgentPermissionDatabaseOperations(database, semaphore),
   ...makeTeamWorkspaceDatabaseOperations(database, semaphore),
@@ -2197,6 +2228,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   paths: ResolvedProfilePaths,
   schemaVersion: number,
 ) {
+  const caps = yield* readAdmissionCaps;
   const semaphore = yield* Semaphore.make(1);
   yield* registerUnreadableFailureReporter(database);
   yield* recoverNodeRuntimeStorage(database, schemaVersion);
@@ -2212,9 +2244,10 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
       { database, eventStatus, paths, schemaVersion, semaphore },
       observation,
     ),
+    admissionCaps: caps,
     journalReader: makeJournalReader({ database, key: cursorKey }),
     ...makeEventJournalDatabaseOperations(database, semaphore, eventStatus),
-    ...makeContextOperations(database, semaphore, paths),
+    ...makeContextOperations(database, semaphore, { caps, paths }),
   } satisfies NodeDatabaseResource;
 });
 

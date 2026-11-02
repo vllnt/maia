@@ -33,7 +33,7 @@ operator without an Invocation attachment may call these operations.
   vendor login is reused.
 - Custody stays with the vendor CLI. The record never carries a token, and Node
   never reads the vendor credential file or Keychain entry.
-- `maxConcurrentSessions` is `1..16` (Node defaults to 2). `connection.capacity.set`
+- `maxConcurrentSessions` is `1..64` (Node defaults to 2). `connection.capacity.set`
   changes it at an exact revision; a lower cap does not stop running Sessions,
   it only refuses new admissions until enough of them end.
 - `limitedUntil` is a vendor-reported availability window, separate from login

@@ -625,9 +625,10 @@ retryably, with a reason that names the cause.
 
 A Connection is a named vendor account: `executor` (`codex-cli` or
 `claude-code`), `configRoot` (`maia-managed` or `system-default`), `state`, a
-slot cap `maxConcurrentSessions` (default 2, at most 16), `limitedUntil` and a
-usage snapshot. The Node admits at most 8 active Sessions in total; S7 raises
-both caps only from measurements.
+slot cap `maxConcurrentSessions` (default 2, at most 64), `limitedUntil` and a
+usage snapshot. The Node admits at most 8 active Sessions in total by default.
+Both defaults are configurable from 1 to 64 and existing account limits are
+kept ([admission settings](../maia-node/architecture.md#admission-settings)).
 
 - **Maia-managed root:** `<profile state directory>/accounts/<connection-id>`.
   `maia login <claude|codex> [--name <name>]` creates the account and signs it

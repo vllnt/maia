@@ -31,9 +31,9 @@ type GatewayLoginInput = {
 
 const readSessionLimit = (value: string | undefined) => {
   if (value === undefined) return {};
-  if (!/^(?:[1-9]|1[0-6])$/u.test(value))
+  if (!/^(?:[1-9]|[1-5][0-9]|6[0-4])$/u.test(value))
     throw new CliArgumentError(
-      "Option '--max-sessions' must be an integer from 1 to 16.",
+      "Option '--max-sessions' must be an integer from 1 to 64.",
     );
   return { maxConcurrentSessions: Number(value) };
 };

@@ -205,7 +205,7 @@ const controlServices = (
   root: string,
   provided: Pick<
     ControlServices,
-    "executors" | "portLeases" | "sessionWorktrees"
+    "executors" | "headroom" | "portLeases" | "sessionWorktrees"
   >,
 ): ControlServices => ({
   ...provided,
@@ -233,6 +233,7 @@ const controlServices = (
 /** The control services over the fake vendor runtime and worktrees, with what each recorded. */
 const makeFakeServices = (input: {
   readonly database: NodeDatabaseResource;
+  readonly headroom: Effect.Effect<void, NodeRuntimeError>;
   readonly portLeases: NonNullable<ControlServices["portLeases"]>;
   readonly root: string;
   readonly workspaceId: string;
@@ -241,6 +242,7 @@ const makeFakeServices = (input: {
   const worktrees = makeFakeWorktrees(input.workspaceId);
   const services = controlServices(input.database, input.root, {
     executors,
+    headroom: input.headroom,
     portLeases: input.portLeases,
     sessionWorktrees: worktrees.service,
   });
@@ -462,6 +464,22 @@ const operatorHelpers = (
     ),
 });
 
+const acquirePrincipalContext = Effect.gen(function* () {
+  const root = yield* acquireRoot;
+  const database = yield* acquireDatabase(root);
+  const raw = yield* acquireRaw(root);
+  const registered = yield* registerProject(database);
+  const portLeases = yield* makeTestLeases(database);
+  return {
+    database,
+    portLeases,
+    projectId: registered.project.id,
+    raw,
+    root,
+    workspaceId: registered.workspace.id,
+  };
+});
+
 /**
  * A real Node database, credentials and lease service, with the operator's
  * control dispatch and the Session executor the Node API uses. `run` moves
@@ -469,33 +487,33 @@ const operatorHelpers = (
  * `executors` records the Sessions the fake vendor runtime launched (with
  * their role and injected Skills), stopped and woke.
  */
-export const sessionPrincipalFixture = Effect.gen(function* () {
-  const root = yield* acquireRoot;
-  const database = yield* acquireDatabase(root);
-  const raw = yield* acquireRaw(root);
-  const registered = yield* registerProject(database);
-  const portLeases = yield* makeTestLeases(database);
-  const workspaceId = registered.workspace.id;
-  const fakes = makeFakeServices({ database, portLeases, root, workspaceId });
-  const { executors, services, worktrees } = fakes;
-  const { active, credentials } = yield* makeTestCredentials(database);
-  yield* credentials.publishOrigin("http://127.0.0.1:41999");
-  const execute = sessionExecutor({
-    credentials,
-    database,
-    portLeases,
-    services,
-  });
-  return {
-    ...sessionHelpers({ active, credentials, execute, raw }),
-    ...operatorHelpers(database, services, registered.project.id),
-    credentials,
-    database,
-    executors,
-    projectId: registered.project.id,
-    raw,
-    sessionExecutor: execute,
-    workspaceId,
-    worktrees,
-  };
-}).pipe(Effect.provide(NodeDatabase.layer));
+export const sessionPrincipalFixtureWithHeadroom = (
+  headroom: Effect.Effect<void, NodeRuntimeError>,
+) =>
+  Effect.gen(function* () {
+    const context = yield* acquirePrincipalContext;
+    const { database, projectId, raw, workspaceId } = context;
+    const { executors, services, worktrees } = makeFakeServices({
+      ...context,
+      headroom,
+    });
+    const { active, credentials } = yield* makeTestCredentials(database);
+    yield* credentials.publishOrigin("http://127.0.0.1:41999");
+    const execute = sessionExecutor({ ...context, credentials, services });
+    return {
+      ...sessionHelpers({ active, credentials, execute, raw }),
+      ...operatorHelpers(database, services, projectId),
+      credentials,
+      database,
+      executors,
+      projectId,
+      raw,
+      sessionExecutor: execute,
+      workspaceId,
+      worktrees,
+    };
+  }).pipe(Effect.provide(NodeDatabase.layer));
+
+export const sessionPrincipalFixture = sessionPrincipalFixtureWithHeadroom(
+  Effect.void,
+);

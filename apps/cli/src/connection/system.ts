@@ -280,8 +280,11 @@ const confirmedText = (result: ConnectionSystemConfirmResult): string =>
 const readSetup = (parsed: ParsedOptions) => {
   requirePositionals(parsed.positionals, 0);
   const sessions = parsed.options.get("--max-sessions");
-  if (sessions !== undefined && !/^(?:[1-9]|1[0-6])$/u.test(sessions))
-    throw new CliArgumentError("--max-sessions must be 1 to 16.");
+  if (
+    sessions !== undefined &&
+    !/^(?:[1-9]|[1-5][0-9]|6[0-4])$/u.test(sessions)
+  )
+    throw new CliArgumentError("--max-sessions must be 1 to 64.");
   return {
     commandId: parsed.options.get("--command-id"),
     ...(sessions === undefined

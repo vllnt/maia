@@ -27,6 +27,7 @@ export const sumObservationWarningTrees = (
   }, 0);
 
 export type CliCompactStatusResult = {
+  readonly admissionCaps?: LocalNodeStatusResult["admissionCaps"];
   readonly command: "status";
   readonly executorHost?: LocalNodeStatusResult["executorHost"];
   readonly instanceId: LocalNodeStatusResult["instanceId"];
@@ -72,25 +73,30 @@ const projectStatusCapability = (
   releaseQualified: capability.releaseQualified,
 });
 
+const projectProcessResources = (
+  node: LocalNodeStatusResult,
+): CliCompactStatusResult["processResources"] => ({
+  admission: projectStatusAdmission(node.processResources.admission),
+  capability: projectStatusCapability(node.processResources.capability),
+  nextStep: node.processResources.nextStep,
+  pressure: node.processResources.pressure,
+  warningTrees: sumObservationWarningTrees(node.processResources.observations),
+});
+
 export const projectStatusResult = (
   node: LocalNodeStatusResult,
 ): CliCompactStatusResult => ({
   command: "status",
+  ...(node.admissionCaps === undefined
+    ? {}
+    : { admissionCaps: node.admissionCaps }),
   ...(node.executorHost === undefined
     ? {}
     : { executorHost: node.executorHost }),
   instanceId: node.instanceId,
   lifecycle: node.lifecycle,
   pid: node.pid,
-  processResources: {
-    admission: projectStatusAdmission(node.processResources.admission),
-    capability: projectStatusCapability(node.processResources.capability),
-    nextStep: node.processResources.nextStep,
-    pressure: node.processResources.pressure,
-    warningTrees: sumObservationWarningTrees(
-      node.processResources.observations,
-    ),
-  },
+  processResources: projectProcessResources(node),
   profile: node.profile,
   storage: {
     ...(node.storage.events === undefined

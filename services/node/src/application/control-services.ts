@@ -73,6 +73,7 @@ export type ControlServices = {
   readonly executionWorktree?: ExecutionWorktreeGitAdapter["Service"];
   readonly executors?: ExecutorRuntimes;
   readonly gatewayModels?: GatewayModelsService;
+  readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
   readonly installedHarnesses: InstalledHarnessScannerService;
   readonly invocationAttachment?: InvocationAttachmentResolver;
   readonly invocationAttachmentContext?: InvocationAttachmentContextResolver;

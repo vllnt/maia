@@ -572,7 +572,7 @@ const requireBoundedInFlightTurns = (
   database: DatabaseSync,
 ): readonly TurnRow[] => {
   const maximum =
-    sessionRuntimePolicy.maximumActiveSessions *
+    sessionRuntimePolicy.maximumSupportedActiveSessions *
     sessionRuntimePolicy.maximumPendingTurnsPerSession;
   const rows = listInFlightTurns(database, maximum + 1);
   if (rows.length <= maximum) return rows;
@@ -592,14 +592,14 @@ const listFailedSessionRows = (database: DatabaseSync): readonly unknown[] =>
          AND session_turns.state = 'queued'
        ) ORDER BY sequence LIMIT ?`,
     )
-    .all(sessionRuntimePolicy.maximumActiveSessions + 1);
+    .all(sessionRuntimePolicy.maximumSupportedActiveSessions + 1);
 
 const reconcileFailedSessionTurns = (
   database: DatabaseSync,
   recordedAt: string,
 ): number => {
   const rows = listFailedSessionRows(database);
-  if (rows.length > sessionRuntimePolicy.maximumActiveSessions) {
+  if (rows.length > sessionRuntimePolicy.maximumSupportedActiveSessions) {
     throw makeNodeRuntimeError(
       "storage_corrupt",
       "The failed-session reconciliation bound is invalid.",

@@ -37,6 +37,29 @@ const confirmationOf = (preview: {
 });
 
 describe("maia setup", () => {
+  it.effect(
+    "uses the Node account default in setup planning and confirmation",
+    () =>
+      Effect.gen(function* () {
+        const base = yield* openSetup(yield* signedIn("signed-out"));
+        const services = {
+          ...base,
+          database: { ...base.database, defaultAccountSessions: 64 },
+        };
+        const preview = yield* previewSystemConnections(services, ACTOR, {
+          commandId: "command_default_cap",
+        });
+        expect(preview.items[1].connection).toMatchObject({
+          maxConcurrentSessions: 64,
+        });
+        const confirmed = yield* confirmSystemConnections(
+          services,
+          ACTOR,
+          confirmationOf(preview),
+        );
+        expect(confirmed.items[0]?.connection.maxConcurrentSessions).toBe(64);
+      }).pipe(Effect.scoped),
+  );
   it.effect("previews, confirms and replays the use of an installed CLI", () =>
     Effect.gen(function* () {
       const services = yield* openSetup(yield* signedIn("signed-out"));

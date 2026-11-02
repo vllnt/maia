@@ -190,7 +190,7 @@ const IN_FLIGHT_PHASES = [
 ] as const satisfies readonly TurnInterruptPhase[];
 
 const MAXIMUM_IN_FLIGHT_INTERRUPTS =
-  sessionRuntimePolicy.maximumActiveSessions *
+  sessionRuntimePolicy.maximumSupportedActiveSessions *
   sessionRuntimePolicy.maximumPendingTurnsPerSession;
 
 const asStorageError = (error: unknown, message: string): NodeRuntimeError => {

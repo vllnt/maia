@@ -22,14 +22,26 @@ export type SessionRuntimeAdmissionOptions = {
    * including process-tree termination, has closed. It must not fail.
    */
   readonly afterRelease?: (sessionId: string) => Effect.Effect<void>;
+  readonly maximumActiveSessions?: number;
+  /** Exact persisted activations accepted before this startup, restored once. */
+  readonly previouslyAdmittedSessions?: ReadonlySet<string>;
+};
+
+type AdmissionState = {
+  readonly active: Set<string>;
+  readonly maximumActiveSessions: number;
+  readonly previouslyAdmitted: Set<string>;
 };
 
 const admitInto = (
-  active: Set<string>,
+  { active, maximumActiveSessions, previouslyAdmitted }: AdmissionState,
   sessionId: string,
 ): Effect.Effect<boolean, NodeRuntimeError> => {
   if (active.has(sessionId)) return Effect.succeed(false);
-  if (active.size >= sessionRuntimePolicy.maximumActiveSessions)
+  if (
+    active.size >= sessionRuntimePolicy.maximumSupportedActiveSessions ||
+    (active.size >= maximumActiveSessions && !previouslyAdmitted.has(sessionId))
+  )
     return Effect.fail(
       makeNodeRuntimeError(
         "saturated",
@@ -37,6 +49,7 @@ const admitInto = (
         true,
       ),
     );
+  previouslyAdmitted.delete(sessionId);
   active.add(sessionId);
   return Effect.succeed(true);
 };
@@ -47,19 +60,64 @@ export const makeSessionRuntimeAdmission = Effect.fn(
   options: SessionRuntimeAdmissionOptions = {},
 ): Effect.fn.Return<SessionRuntimeAdmission> {
   const mutex = yield* Semaphore.make(1);
-  const active = new Set<string>();
+  const state: AdmissionState = {
+    active: new Set(),
+    maximumActiveSessions:
+      options.maximumActiveSessions ??
+      sessionRuntimePolicy.maximumActiveSessions,
+    previouslyAdmitted: new Set(options.previouslyAdmittedSessions),
+  };
   const afterRelease = options.afterRelease ?? (() => Effect.void);
   return {
-    activeSessions: mutex.withPermit(Effect.sync(() => new Set(active))),
+    activeSessions: mutex.withPermit(Effect.sync(() => new Set(state.active))),
     admit: (sessionId) =>
-      mutex.withPermit(Effect.suspend(() => admitInto(active, sessionId))),
+      mutex.withPermit(Effect.suspend(() => admitInto(state, sessionId))),
     release: (sessionId) =>
       mutex
         .withPermit(
           Effect.sync(() => {
-            active.delete(sessionId);
+            state.previouslyAdmitted.delete(sessionId);
+            state.active.delete(sessionId);
           }),
         )
         .pipe(Effect.andThen(afterRelease(sessionId))),
   };
+});
+
+type PersistedActivations = {
+  readonly listSessionActivations: (
+    status: "queued" | "ready" | "recovering",
+    limit: number,
+  ) => Effect.Effect<
+    readonly { readonly sessionId: string }[],
+    NodeRuntimeError
+  >;
+};
+
+/** Sessions persisted as admitted, so a lowered cap never blocks their recovery. */
+export const readPreviouslyAdmittedSessions = Effect.fn(
+  "SessionRuntime.previouslyAdmittedSessions",
+)(function* (database: PersistedActivations) {
+  const persisted = yield* Effect.forEach(
+    ["queued", "ready", "recovering"] as const,
+    (status) =>
+      database.listSessionActivations(
+        status,
+        sessionRuntimePolicy.maximumSupportedActiveSessions + 1,
+      ),
+  );
+  const previouslyAdmittedSessions = new Set(
+    persisted.flatMap((rows) => rows.map(({ sessionId }) => sessionId)),
+  );
+  if (
+    previouslyAdmittedSessions.size >
+    sessionRuntimePolicy.maximumSupportedActiveSessions
+  )
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "storage_corrupt",
+        "The persisted Session capacity exceeds 64.",
+      ),
+    );
+  return previouslyAdmittedSessions;
 });

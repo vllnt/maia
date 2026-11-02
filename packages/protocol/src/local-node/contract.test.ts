@@ -982,3 +982,45 @@ describe("local-node operation error codes", () => {
     ).toBe(false);
   });
 });
+
+describe("admission caps status", () => {
+  it("accepts bounded effective caps and older Nodes without caps", () => {
+    const admissionCaps = {
+      defaultAccountSessions: 2,
+      maximumActiveSessions: 64,
+    };
+    expect(
+      localNodeStatusResultSchema.parse({ ...status, admissionCaps })
+        .admissionCaps,
+    ).toEqual(admissionCaps);
+    expect(
+      localNodeStatusResultSchema.parse(status).admissionCaps,
+    ).toBeUndefined();
+  });
+  it.each([0, 65, 1.5])("rejects invalid status cap %s", (value) => {
+    const defaults = { defaultAccountSessions: 2, maximumActiveSessions: 8 };
+    ["maximumActiveSessions", "defaultAccountSessions"].forEach((field) => {
+      expect(
+        localNodeStatusResultSchema.safeParse({
+          ...status,
+          admissionCaps: {
+            ...defaults,
+            [field]: value,
+          },
+        }).success,
+      ).toBe(false);
+    });
+  });
+  it("rejects excess fields", () => {
+    expect(
+      localNodeStatusResultSchema.safeParse({
+        ...status,
+        admissionCaps: {
+          defaultAccountSessions: 2,
+          extra: true,
+          maximumActiveSessions: 8,
+        },
+      }).success,
+    ).toBe(false);
+  });
+});

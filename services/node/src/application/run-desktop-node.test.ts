@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { it as effectIt } from "@effect/vitest";
 import {
   nodeApiConnectionDescriptorSchema,
   nodeApiReadyRecordSchema,
@@ -469,6 +470,10 @@ it("reads storage health on every status run", async () => {
   integrity = "unavailable";
   const after = await Effect.runPromise(status());
 
+  expect(before.admissionCaps).toEqual({
+    defaultAccountSessions: 2,
+    maximumActiveSessions: 8,
+  });
   expect(before.storage.integrity).toBe("ok");
   expect(after.storage.integrity).toBe("unavailable");
 });
@@ -506,3 +511,31 @@ it("reports the event retention block only when the database gives one", async (
   expect("events" in absent.storage).toBe(false);
   expect(seen).toHaveLength(2);
 });
+
+effectIt.effect("reports the configured admission caps", () =>
+  Effect.gen(function* () {
+    const admissionCaps = {
+      defaultAccountSessions: 12,
+      maximumActiveSessions: 32,
+    };
+    const status = createStatus(
+      {
+        admissionCaps,
+        context: {
+          actor: { getSnapshot: () => ({ value: "ready" }) },
+          instanceId: "instance_caps",
+        },
+        paths: { profile: "default" },
+        startedAt: "2026-11-02T00:00:00.000Z",
+      },
+      () => ({
+        integrity: "ok",
+        journalMode: "wal",
+        schemaTag: "test",
+        schemaVersion: 1,
+      }),
+      { health: Effect.succeed(unavailableProcessResourceManagerHealth) },
+    );
+    expect((yield* status()).admissionCaps).toEqual(admissionCaps);
+  }),
+);

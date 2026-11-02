@@ -28,7 +28,7 @@ export const CONNECTION_TREE: TreeFragment = {
   ],
   leaves: [
     [
-      "setup [--max-sessions <1..16>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      "setup [--max-sessions <1..64>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["connection.system.preview", "connection.system.confirm"],
       "Use installed vendor CLIs as system-default accounts.",
@@ -46,7 +46,7 @@ export const CONNECTION_TREE: TreeFragment = {
       { kind: "composite", run: loginRunner },
     ],
     [
-      "login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..16>]",
+      "login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..64>]",
       1,
       "",
       "Add or re-sign a Claude Code or Codex account.",
@@ -64,14 +64,14 @@ export const CONNECTION_TREE: TreeFragment = {
       { kind: "composite", run: loginRunner },
     ],
     [
-      "login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>] [--command-id <id>]",
+      "login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..64>] [--command-id <id>]",
       1,
       "connection.gateway.create",
       "Add a gateway Connection with its API key.",
       { run: [login, "runLoginGateway"] },
     ],
     [
-      "connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]",
+      "connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..64>] [--command-id <id>]",
       1,
       "connection.create",
       "Create a worker account Connection.",
@@ -138,7 +138,7 @@ export const CONNECTION_TREE: TreeFragment = {
       { run: [connection, "runConnectionModelsList"] },
     ],
     [
-      "connection capacity set <connection> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]",
+      "connection capacity set <connection> --max-sessions <1..64> --expected-revision <revision> [--command-id <id>]",
       1,
       "connection.capacity.set",
       "Set a Connection's Session limit.",

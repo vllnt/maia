@@ -1,3 +1,4 @@
+import { it as effectIt } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -15,6 +16,88 @@ const mixedSessionIds = [
 ] as const;
 
 describe("mixed runtime session admission", () => {
+  effectIt.effect(
+    "applies a configured cap to concurrent admissions and releases",
+    () =>
+      Effect.gen(function* () {
+        const admission = yield* makeSessionRuntimeAdmission({
+          maximumActiveSessions: 12,
+        });
+        const results = yield* Effect.all(
+          Array.from({ length: 13 }, (_, index) =>
+            Effect.result(admission.admit(`session_${String(index)}`)),
+          ),
+          { concurrency: "unbounded" },
+        );
+        expect(results.filter((r) => r._tag === "Success")).toHaveLength(12);
+        expect(results.filter((r) => r._tag === "Failure")).toMatchObject([
+          { failure: { code: "saturated" } },
+        ]);
+        expect((yield* admission.activeSessions).size).toBe(12);
+        expect(yield* admission.admit("session_0")).toBe(false);
+        yield* admission.release("session_0");
+        expect(yield* admission.admit("session_next")).toBe(true);
+      }),
+  );
+  effectIt.effect(
+    "restores exact persisted Sessions above a lowered cap and blocks new work",
+    () =>
+      Effect.gen(function* () {
+        const accepted = Array.from(
+          { length: 12 },
+          (_, index) => `restored_${String(index)}`,
+        );
+        const admission = yield* makeSessionRuntimeAdmission({
+          maximumActiveSessions: 8,
+          previouslyAdmittedSessions: new Set(accepted),
+        });
+        yield* Effect.forEach(accepted, admission.admit);
+        expect((yield* admission.activeSessions).size).toBe(12);
+        expect(
+          yield* Effect.flip(admission.admit("new_session")),
+        ).toMatchObject({ code: "saturated" });
+        yield* Effect.forEach(accepted.slice(0, 4), admission.release);
+        expect(
+          yield* Effect.flip(admission.admit("new_session")),
+        ).toMatchObject({ code: "saturated" });
+        // Releasing a recovered Session consumes its exemption.
+        expect(
+          yield* Effect.flip(admission.admit(accepted[0] ?? "")),
+        ).toMatchObject({ code: "saturated" });
+        yield* admission.release(accepted[4] ?? "");
+        expect(yield* admission.admit("new_session")).toBe(true);
+      }),
+  );
+  effectIt.effect("removes an unused recovery exemption when released", () =>
+    Effect.gen(function* () {
+      const admission = yield* makeSessionRuntimeAdmission({
+        maximumActiveSessions: 1,
+        previouslyAdmittedSessions: new Set(["persisted"]),
+      });
+      yield* admission.release("persisted");
+      yield* admission.admit("current");
+      expect(yield* Effect.flip(admission.admit("persisted"))).toMatchObject({
+        code: "saturated",
+      });
+    }),
+  );
+  effectIt.effect("never restores beyond the hard supported bound", () =>
+    Effect.gen(function* () {
+      const accepted = Array.from(
+        { length: 65 },
+        (_, index) => `restored_${String(index)}`,
+      );
+      const admission = yield* makeSessionRuntimeAdmission({
+        maximumActiveSessions: 64,
+        previouslyAdmittedSessions: new Set(accepted),
+      });
+      yield* Effect.forEach(accepted.slice(0, 64), admission.admit);
+      expect(
+        yield* Effect.flip(admission.admit(accepted[64] ?? "")),
+      ).toMatchObject({ code: "saturated" });
+      expect((yield* admission.activeSessions).size).toBe(64);
+    }),
+  );
   it("keeps one global capacity before and after restart", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
