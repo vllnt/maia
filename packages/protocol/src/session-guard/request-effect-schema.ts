@@ -35,6 +35,28 @@ export const DEFAULT_SESSION_GUARD_LIMITS = {
   maxMessagesPerMinute: 60,
 } as const;
 
+/**
+ * What a non-person principal may do with a Project's pending approvals
+ * (D-199): `none` nothing, `answer` answer questions, `decide` also approve
+ * and deny. The coordinator defaults to `none`. An orchestrator has no grant:
+ * it stays at D-186 (its children's questions). A person sets it with the
+ * Project's guard.
+ */
+export const COORDINATOR_APPROVAL_GRANTS = [
+  "none",
+  "answer",
+  "decide",
+] as const;
+export const DEFAULT_APPROVAL_GRANTS = { coordinator: "none" } as const;
+
+export const approvalGrantsEffectSchema = Schema.Struct({
+  coordinator: Schema.Literals(COORDINATOR_APPROVAL_GRANTS),
+});
+/** A change names the grants it moves; the others stay as they are. */
+export const approvalGrantsChangeEffectSchema = Schema.Struct({
+  coordinator: Schema.optional(approvalGrantsEffectSchema.fields.coordinator),
+});
+
 const bounded = (bounds: {
   readonly maximum: number;
   readonly minimum: number;
@@ -49,6 +71,7 @@ export const sessionGuardLimitsEffectSchema = Schema.Struct({
 
 /** Revision `0` is the defaults of a Project that never set its guards. */
 export const projectGuardEffectSchema = Schema.Struct({
+  approvalGrants: approvalGrantsEffectSchema,
   limits: sessionGuardLimitsEffectSchema,
   projectId: id,
   revision: aggregateRevisionEffectSchema,
@@ -73,6 +96,7 @@ export const projectGuardShowParametersEffectSchema = Schema.Struct({
 });
 
 const change = {
+  approvalGrants: Schema.optional(approvalGrantsChangeEffectSchema),
   commandId: id,
   expectedRevision: aggregateRevisionEffectSchema,
   limits: sessionGuardLimitsEffectSchema,

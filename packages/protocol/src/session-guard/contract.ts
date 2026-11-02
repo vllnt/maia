@@ -3,6 +3,9 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  approvalGrantsEffectSchema,
+  COORDINATOR_APPROVAL_GRANTS as coordinatorGrants,
+  DEFAULT_APPROVAL_GRANTS as defaultApprovalGrants,
   DEFAULT_SESSION_GUARD_LIMITS as defaultLimits,
   projectGuardConfirmParametersEffectSchema,
   projectGuardEffectSchema,
@@ -25,6 +28,10 @@ export const sessionRoleSchema = makeEffectRuntimeSchema(
   sessionRoleEffectSchema,
 );
 export type SessionRole = InferRuntimeSchema<typeof sessionRoleSchema>;
+export const approvalGrantsSchema = makeEffectRuntimeSchema(
+  approvalGrantsEffectSchema,
+);
+export type ApprovalGrants = InferRuntimeSchema<typeof approvalGrantsSchema>;
 export const sessionGuardLimitsSchema = makeEffectRuntimeSchema(
   sessionGuardLimitsEffectSchema,
 );
@@ -77,6 +84,9 @@ export const SESSION_GUARD_SCHEMA_VERSION: "maia.session-guard/v1" =
   schemaVersion;
 export const PROJECT_GUARD_AGGREGATE_TYPE: "project_guard" = aggregateType;
 export const SESSION_ROLES: readonly SessionRole[] = roles;
+export const COORDINATOR_APPROVAL_GRANTS: readonly ApprovalGrants["coordinator"][] =
+  coordinatorGrants;
+export const DEFAULT_APPROVAL_GRANTS: ApprovalGrants = defaultApprovalGrants;
 export const DEFAULT_SESSION_GUARD_LIMITS: SessionGuardLimits = defaultLimits;
 export const SESSION_GUARD_BOUNDS: Readonly<
   Record<

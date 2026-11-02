@@ -15,4 +15,8 @@ export {
   makeProjectGuardDatabaseOperations,
   type ProjectGuardDatabaseOperations,
 } from "./database-operations.js";
-export { readProjectGuard, readSessionProjectId } from "./limits.js";
+export {
+  readProjectGuard,
+  readSessionProjectId,
+  sessionApprovalGrants,
+} from "./limits.js";

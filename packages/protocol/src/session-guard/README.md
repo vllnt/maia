@@ -31,6 +31,23 @@ person changes guards: neither operation has an MCP tool or a Session role.
 A Session an operator creates has depth 1; a child has its parent's depth
 plus one. With the default `maxDepth` of 1 no Session creates children.
 
+## Approval grants
+
+The guard also records what a coordinator may do with the pending approvals of
+the Project's Sessions (D-199). A person sets it with the limits, in the same
+preview and confirm; a change that names no grant leaves it as it is. The
+preview shows the grant the confirmation would leave, and the `inputDigest`
+binds it. A guard receipt written before the grant existed replays as `none`.
+
+| Grant         | Values                     | Default |
+| ------------- | -------------------------- | ------- |
+| `coordinator` | `none`, `answer`, `decide` | `none`  |
+
+`answer` allows answering questions; `decide` also approves and denies. The
+default is the behaviour before the grant existed. An orchestrator has no
+grant: it stays at D-186. This scope only
+declares and stores the grant; no operation reads it yet.
+
 ## Session credentials and roles
 
 An executor Session gets its own 32-byte credential at launch, in

@@ -95,6 +95,7 @@ import {
   migrationSeventyFiveSql,
   migrationSeventyFourSql,
   migrationSeventyOneSql,
+  migrationSeventySixSql,
   migrationSeventySql,
   migrationSeventyThreeSql,
   migrationSeventyTwoSql,
@@ -1197,6 +1198,12 @@ const migrations: readonly Migration[] = [
     name: "connection-session-capacity",
     sql: migrationSeventyFiveSql,
     version: 75,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventySixSql),
+    name: "approval-grants",
+    sql: migrationSeventySixSql,
+    version: 76,
   },
 ];
 

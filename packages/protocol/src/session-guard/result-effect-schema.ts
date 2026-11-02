@@ -8,6 +8,7 @@ import {
 } from "../envelope/effect-schema.js";
 
 import {
+  approvalGrantsEffectSchema,
   projectGuardConfirmationEffectFields,
   projectGuardEffectSchema,
   sessionGuardLimitsEffectSchema,
@@ -24,6 +25,8 @@ export const projectGuardShowResultEffectSchema = Schema.Struct({
 export const projectGuardPreviewResultEffectSchema = Schema.Struct({
   ...projectGuardConfirmationEffectFields,
   actorId: id,
+  /** The grants the confirmed change would leave: the named ones moved, the rest as now. */
+  approvalGrants: approvalGrantsEffectSchema,
   commandId: id,
   current: projectGuardEffectSchema,
   expectedRevision: aggregateRevisionEffectSchema,

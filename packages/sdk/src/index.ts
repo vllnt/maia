@@ -347,6 +347,9 @@ export {
   presentationSpecSchema,
 } from "./presentation/index.js";
 export {
+  type ApprovalGrants,
+  COORDINATOR_APPROVAL_GRANTS,
+  DEFAULT_APPROVAL_GRANTS,
   DEFAULT_SESSION_GUARD_LIMITS,
   makeProjectGuardClient,
   type ProjectGuard,

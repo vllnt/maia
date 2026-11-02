@@ -14,7 +14,7 @@ decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
-D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
+D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184, D-199); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
 (D-035–D-038, D-069, D-128, D-168, D-169, D-188); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatibility and
@@ -6545,3 +6545,93 @@ PATH` until a person installed one by hand. Shipping it in the release
   - Dates are best cases until the ZU0 spikes land.
 - **Links:** [D-090](#d-090), [D-098](#d-098), [D-183](#d-183), [D-185](#d-185),
   [D-188](#d-188), [release](./release.md), [operations](./operations.md).
+
+<a id="d-199"></a>
+
+## D-199 A Project's guard can grant a coordinator the answer to its pending approvals (2026-11-02) — status: proposed (pending owner)
+
+- **Context:** [D-086](#d-086) keeps every worker approval and question with
+  a person at a terminal. [D-186](#d-186) lets an orchestrator Session answer
+  its children's questions. A bot that supervises Sessions without being their
+  parent (the coordinator, over the CLI or `maia mcp`) cannot answer anything
+  and clears a lane's prompt by sending keys. [D-180](#d-180) says roles will
+  decide who confirms, but the Node has no account or role records yet (ORG1,
+  Planned).
+- **Decision:** amends [D-086](#d-086).
+  - The Project guard ([S18b](../ROADMAP.md)) gains one **approval grant**
+    for the coordinator, set by a person with the existing
+    `project.guard.preview` and `project.guard.confirm` (digest-bound proof,
+    compare-and-set revision, receipt). No new authority path. Its levels are
+    `none` (default, today's behaviour), `answer` (answer `question`
+    approvals) and `decide` (also approve, approve for the Session and deny).
+  - **Orchestrators stay as [D-186](#d-186) left them:** they answer their
+    direct children's questions and never approve or deny. An approval can
+    reach outside the Project (a file tool outside the worktree, another
+    profile's credentials), which is why D-186 rejected it, and a Project
+    grant cannot bound that. There is no orchestrator grant.
+  - A grant covers the pending approvals of Sessions of that Project,
+    including requests already pending when it is enabled. Revoking it blocks
+    future answers only; an answer already committed stands.
+  - `approval.list` and `approval.show` are unchanged: a coordinator already
+    reads them. Only `approval.respond` is gated. The coordinator sends the
+    coordinator mark (`maia session approval approve|deny|answer
+--as-coordinator`, or the `approval_respond` MCP tool); a person at a
+    terminal is unchanged and the terminal requirement stays for everyone
+    without the grant. A Session credential takes precedence over the mark.
+  - Everything D-086 binds still applies: the request digest the actor read,
+    the 10-minute expiry, replay by command ID, `approval_closed`,
+    `approval_expired` and `approval_request_changed`.
+  - **Atomic check:** the Node checks the current grant, that the approval
+    belongs to a Session of the granting Project, that the grant permits the
+    decision, and the kill switch inside the approval writer's critical
+    section, in the same transaction that records the answer. A revocation
+    committed before the answer therefore refuses it. The guard revision that
+    authorized the answer is recorded on the resolution, which the receipt
+    keeps. The request digest is unchanged.
+  - **Refusal:** every other case returns `role_denied`: no grant, a grant
+    too low for the decision, a Session of another Project, an unknown
+    approval, or the kill switch. One code, so a probe learns nothing.
+  - **Receipt and event:** the receipt and the resolved approval name the
+    acting principal, `actor_coordinator` (the bearer is shared, so there is
+    no finer identity; see the caveat), never the person. The
+    `approval.resolved` event is committed with that receipt and carries its
+    command ID.
+  - **Kill switch:** starting a Node with `MAIA_NODE_HEADLESS_APPROVALS=off`
+    (any value but `on`, or an unreadable setting, counts as off) refuses
+    every grant-based answer for that run; it is read at start, so changing
+    it needs a restart. `node.status` reports `headlessApprovals: on|off`.
+    Grants stay stored and work again when the switch is removed.
+  - Guard receipts written before this decision have no grant and replay as
+    `none`.
+  - A coordinator or Session never sets or widens a grant: `project.guard.*`
+    confirmation stays person-only ([D-180](#d-180)).
+- **Caveat (self-asserted coordinator):** the coordinator mark is a header on
+  the operator's bearer. Whoever holds the bearer can send it, and could
+  already call `approval.respond` through the SDK as the operator. The grant
+  and the kill switch therefore constrain only correctly identified requests;
+  a hostile bearer holder bypasses them (an existing [D-180](#d-180) limit),
+  and they do not establish that a bot, not a person, is acting. The grant
+  adds policy, scope per Project and an attributable record. Accounts and
+  roles (ORG1, ORG4) replace the mark with an identity the Node can verify;
+  the grant then moves to those roles.
+- **Why:** the supervisor bots need an API, not keystrokes. The Project
+  guard is the one record a person already sets, with confirmation and a
+  receipt, per Project; it avoids a second role system before ORG1.
+- **Rejected:**
+  - _A new `supervisor` role type or account table now:_ ORG1's job.
+  - _A global switch instead of per-Project grants:_ a Project of private
+    work may keep approvals with a person while another does not.
+  - _Treating the missing terminal as the grant:_ it is the very check this
+    amends, and a pseudo-terminal passes it.
+  - _An orchestrator `decide` grant:_ see above; D-186 stands.
+  - _Letting a Session or coordinator widen its own grant:_
+    [D-180](#d-180) forbids widening one's own access.
+- **Consequences:** migration 76 adds one column to `project_session_guards`
+  (renumbered at landing). The default reproduces the behaviour before this
+  decision. Worker approvals stay with a person unless a person grants
+  otherwise. Build order: the grant is stored and shown first; the gate,
+  kill switch and headless CLI follow in a second change, and until then
+  nothing reads the grant.
+- **Links:** [D-086](#d-086), [D-168](#d-168), [D-180](#d-180),
+  [D-186](#d-186), [vendor executors](./maia-swarm/external-executors.md#approvals-and-worker-questions),
+  [CLI reference](./reference/cli.md).

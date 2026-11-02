@@ -13,6 +13,8 @@ import {
 import { sessionCreateParametersSchema } from "../session/index.js";
 
 import {
+  approvalGrantsSchema,
+  DEFAULT_APPROVAL_GRANTS,
   DEFAULT_SESSION_GUARD_LIMITS,
   projectGuardConfirmParametersSchema,
   projectGuardConfirmResultSchema,
@@ -34,6 +36,7 @@ const limits = {
   maxMessagesPerMinute: 30,
 } as const;
 const setGuard = {
+  approvalGrants: { coordinator: "answer" },
   limits,
   projectId: "project_01",
   revision: "1",
@@ -104,9 +107,54 @@ describe("session guard limits", () => {
   });
 });
 
+describe("approval grants", () => {
+  it("default to the behaviour before they existed and take only their own levels", () => {
+    expect(DEFAULT_APPROVAL_GRANTS).toEqual({ coordinator: "none" });
+    expect(approvalGrantsSchema.parse(DEFAULT_APPROVAL_GRANTS)).toEqual(
+      DEFAULT_APPROVAL_GRANTS,
+    );
+    [
+      { coordinator: "all" },
+      { coordinator: "none", orchestrator: "answer" },
+      {},
+      { coordinator: "none", extra: "decide" },
+    ].forEach((value) => {
+      expect(approvalGrantsSchema.safeParse(value).success).toBe(false);
+    });
+  });
+
+  it("lets a change name one grant or none, never an unknown level", () => {
+    const parameters = {
+      commandId: "command_01",
+      expectedRevision: "0",
+      limits,
+      projectId: "project_01",
+    } as const;
+    [undefined, {}, { coordinator: "decide" }].forEach((approvalGrants) => {
+      expect(
+        projectGuardPreviewParametersSchema.safeParse({
+          ...parameters,
+          ...(approvalGrants === undefined ? {} : { approvalGrants }),
+        }).success,
+      ).toBe(true);
+    });
+    [{ coordinator: "orchestrate" }, { orchestrator: "decide" }].forEach(
+      (approvalGrants) => {
+        expect(
+          projectGuardPreviewParametersSchema.safeParse({
+            ...parameters,
+            approvalGrants,
+          }).success,
+        ).toBe(false);
+      },
+    );
+  });
+});
+
 describe("Project guard records", () => {
   it("separates defaults at revision 0 from guards a person set", () => {
     const defaults = {
+      approvalGrants: DEFAULT_APPROVAL_GRANTS,
       limits: DEFAULT_SESSION_GUARD_LIMITS,
       projectId: "project_01",
       revision: "0",
@@ -192,7 +240,9 @@ describe("Project guard records", () => {
       ...parameters,
       ...confirmation,
       actorId: "actor_local_user",
+      approvalGrants: DEFAULT_APPROVAL_GRANTS,
       current: {
+        approvalGrants: DEFAULT_APPROVAL_GRANTS,
         limits: DEFAULT_SESSION_GUARD_LIMITS,
         projectId: "project_01",
         revision: "0",

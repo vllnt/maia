@@ -1164,8 +1164,10 @@ void test("project list merges every Node and labels each row, in JSON and text"
 /** A guard preview piped back to `--confirm-stdin`, as `--json --dry-run` printed it. */
 const guardPreview = {
   actorId: "actor_local_user",
+  approvalGrants: { coordinator: "none" },
   commandId: "command_01",
   current: {
+    approvalGrants: { coordinator: "none" },
     limits: {
       maxDepth: 1,
       maxLeasesPerSession: 8,

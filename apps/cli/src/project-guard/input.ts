@@ -1,4 +1,9 @@
-import { SESSION_GUARD_BOUNDS, type SessionGuardLimits } from "@maiaos/sdk";
+import {
+  type ApprovalGrants,
+  COORDINATOR_APPROVAL_GRANTS,
+  SESSION_GUARD_BOUNDS,
+  type SessionGuardLimits,
+} from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -43,6 +48,23 @@ const readLimits = (
   maxMessagesPerMinute: readLimit(options, "maxMessagesPerMinute"),
 });
 
+const GRANT_OPTIONS = { coordinator: "--approval-coordinator" } as const;
+
+/** The coordinator grant a person names, checked against its levels; the SDK schema checks it again. */
+const readGrants = (
+  options: ReadonlyMap<string, string>,
+): Partial<ApprovalGrants> | undefined => {
+  const option = GRANT_OPTIONS.coordinator;
+  const value = options.get(option);
+  if (value === undefined) return undefined;
+  const levels: readonly string[] = COORDINATOR_APPROVAL_GRANTS;
+  if (!levels.includes(value))
+    throw new CliArgumentError(
+      `Option '${option}' must be ${levels.join(", ")}.`,
+    );
+  return { coordinator: value as ApprovalGrants["coordinator"] };
+};
+
 export const readGuardShow = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set());
   requirePositionals(parsed.positionals, 1);
@@ -54,6 +76,7 @@ export const GUARD_OPTIONS: ReadonlySet<string> = new Set([
   "--command-id",
   "--expected-revision",
   ...Object.values(LIMIT_OPTIONS),
+  ...Object.values(GRANT_OPTIONS),
 ]);
 
 /** The command ID is the caller's or a fresh one; the confirmation repeats it. */
@@ -63,9 +86,11 @@ export const readGuardPreview = (parsed: ParsedOptions) => {
     parsed.options.get("--expected-revision"),
   );
   const limits = readLimits(parsed.options);
+  const approvalGrants = readGrants(parsed.options);
   return Effect.map(
     commandIdentifier(parsed.options.get("--command-id")),
     (commandId) => ({
+      ...(approvalGrants === undefined ? {} : { approvalGrants }),
       commandId,
       expectedRevision,
       limits,

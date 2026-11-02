@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import {
+  type ApprovalGrants,
+  DEFAULT_APPROVAL_GRANTS,
   DEFAULT_SESSION_GUARD_LIMITS,
   type SessionGuardLimits,
 } from "@maiaos/protocol";
@@ -26,7 +28,7 @@ import {
 } from "../testing/database.js";
 
 import { readSessionLineage } from "./admission.js";
-import { readProjectGuard } from "./limits.js";
+import { readProjectGuard, sessionApprovalGrants } from "./limits.js";
 import { previewProjectGuard } from "./preview.js";
 import { confirmProjectGuard } from "./project-guard.js";
 
@@ -42,9 +44,16 @@ const limits = (change: Partial<SessionGuardLimits>): SessionGuardLimits => ({
 const setGuard = (
   database: DatabaseSync,
   change: Partial<SessionGuardLimits>,
-  expectedRevision = "0",
+  {
+    approvalGrants,
+    expectedRevision = "0",
+  }: {
+    readonly approvalGrants?: Partial<ApprovalGrants>;
+    readonly expectedRevision?: string;
+  } = {},
 ) => {
   const parameters = {
+    ...(approvalGrants === undefined ? {} : { approvalGrants }),
     commandId: `command_guard_${expectedRevision}`,
     expectedRevision,
     limits: limits(change),
@@ -119,6 +128,7 @@ describe("Project guards", () => {
 
   it("reads the defaults at revision 0 until a person sets the guards", () => {
     expect(readProjectGuard(database, "project_01")).toEqual({
+      approvalGrants: DEFAULT_APPROVAL_GRANTS,
       limits: DEFAULT_SESSION_GUARD_LIMITS,
       projectId: "project_01",
       revision: "0",
@@ -162,11 +172,137 @@ describe("Project guards", () => {
         at,
       ),
     ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
-    expect(setGuard(database, { maxDepth: 4 }, "1").guard).toMatchObject({
+    expect(
+      setGuard(database, { maxDepth: 4 }, { expectedRevision: "1" }).guard,
+    ).toMatchObject({
       limits: limits({ maxDepth: 4 }),
       revision: "2",
     });
     expect(readProjectGuard(database, "project_01").revision).toBe("2");
+  });
+
+  it("moves the coordinator's approval grant and keeps it across a limits-only change", () => {
+    const first = setGuard(
+      database,
+      {},
+      { approvalGrants: { coordinator: "answer" } },
+    );
+    expect(first.guard.approvalGrants).toEqual({ coordinator: "answer" });
+    expect(first.receipt.actorId).toBe(operator);
+    const second = setGuard(
+      database,
+      { maxDepth: 2 },
+      { approvalGrants: { coordinator: "decide" }, expectedRevision: "1" },
+    );
+    expect(second.guard.approvalGrants).toEqual({ coordinator: "decide" });
+    expect(
+      setGuard(database, { maxDepth: 3 }, { expectedRevision: "2" }).guard
+        .approvalGrants,
+    ).toEqual({ coordinator: "decide" });
+    expect(readProjectGuard(database, "project_01").approvalGrants).toEqual({
+      coordinator: "decide",
+    });
+  });
+
+  it("replays a receipt written before the grants existed, as the grant none", () => {
+    const confirmation = (inputs: {
+      readonly inputDigest: string;
+      readonly proof: string;
+    }) => ({
+      actorId: operator,
+      parameters: {
+        commandId: "command_guard_old",
+        expectedRevision: "0",
+        limits: limits({ maxDepth: 2 }),
+        projectId: "project_01",
+        ...inputs,
+      },
+    });
+    const preview = previewProjectGuard(
+      database,
+      {
+        actorId: operator,
+        parameters: {
+          commandId: "command_guard_old",
+          expectedRevision: "0",
+          limits: limits({ maxDepth: 2 }),
+          projectId: "project_01",
+        },
+      },
+      at,
+    );
+    const input = confirmation({
+      inputDigest: preview.inputDigest,
+      proof: preview.proof,
+    });
+    confirmProjectGuard(database, input, at);
+    database
+      .prepare(
+        "UPDATE command_receipts SET result_json = json_remove(result_json, '$.guard.approvalGrants') WHERE command_id = 'command_guard_old'",
+      )
+      .run();
+    const replay = confirmProjectGuard(database, input, at);
+    expect(replay).toMatchObject({
+      delivery: "duplicate",
+      guard: { approvalGrants: DEFAULT_APPROVAL_GRANTS, revision: "1" },
+    });
+  });
+
+  it("previews the grants a confirmation would leave and binds the confirmation to them", () => {
+    const parameters = {
+      approvalGrants: { coordinator: "decide" },
+      commandId: "command_guard_grant",
+      expectedRevision: "0",
+      limits: limits({}),
+      projectId: "project_01",
+    } as const;
+    const preview = previewProjectGuard(
+      database,
+      { actorId: operator, parameters },
+      at,
+    );
+    expect(preview.approvalGrants).toEqual({ coordinator: "decide" });
+    expect(() =>
+      confirmProjectGuard(
+        database,
+        {
+          actorId: operator,
+          parameters: {
+            ...parameters,
+            approvalGrants: { coordinator: "answer" },
+            inputDigest: preview.inputDigest,
+            proof: preview.proof,
+          },
+        },
+        at,
+      ),
+    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    // The preview's full result is a valid confirmation of itself.
+    const confirmed = confirmProjectGuard(
+      database,
+      {
+        actorId: operator,
+        parameters: {
+          ...parameters,
+          approvalGrants: preview.approvalGrants,
+          inputDigest: preview.inputDigest,
+          proof: preview.proof,
+        },
+      },
+      at,
+    );
+    expect(confirmed.guard.approvalGrants).toEqual(preview.approvalGrants);
+  });
+
+  it("reads the grants of a Session's Project, the defaults when none were set", () => {
+    const session = create(database, "command_grants");
+    expect(sessionApprovalGrants(database, session.session.id)).toEqual(
+      DEFAULT_APPROVAL_GRANTS,
+    );
+    setGuard(database, {}, { approvalGrants: { coordinator: "decide" } });
+    expect(sessionApprovalGrants(database, session.session.id)).toEqual({
+      coordinator: "decide",
+    });
   });
 
   it("confirms nothing without the exact, unused, unexpired preview of the same actor", () => {

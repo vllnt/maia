@@ -1,4 +1,5 @@
 import type {
+  ApprovalGrants,
   ProjectGuard,
   ProjectGuardConfirmResult,
   ProjectGuardPreviewResult,
@@ -29,12 +30,17 @@ const limitCells = (limits: SessionGuardLimits): readonly string[] => [
   `maxLeasesPerSession=${String(limits.maxLeasesPerSession)}`,
 ];
 
+const grantCells = (grants: ApprovalGrants): readonly string[] => [
+  `approvalCoordinator=${grants.coordinator}`,
+];
+
 const guardLine = (guard: ProjectGuard): string =>
   [
     guard.projectId,
     `source=${guard.source}`,
     `revision=${guard.revision}`,
     ...limitCells(guard.limits),
+    ...grantCells(guard.approvalGrants),
   ].join("\t");
 
 /**
@@ -48,6 +54,7 @@ const previewLines = (result: ProjectGuardPreviewResult): string =>
       result.projectId,
       "proposed",
       ...limitCells(result.limits),
+      ...grantCells(result.approvalGrants),
       `command=${result.commandId}`,
       `expires=${result.expiresAt}`,
     ].join("\t"),

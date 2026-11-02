@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  DEFAULT_APPROVAL_GRANTS,
   PROJECT_GUARD_AGGREGATE_TYPE,
   type ProjectGuard,
   type ProjectGuardConfirmParameters,
@@ -22,8 +23,11 @@ import {
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
 
-import { readProjectGuard } from "./limits.js";
-import { consumeProjectGuardPreview } from "./preview.js";
+import { movedApprovalGrants, readProjectGuard } from "./limits.js";
+import {
+  approvalGrantsDigestPart,
+  consumeProjectGuardPreview,
+} from "./preview.js";
 
 const CONFIRM_METHOD = "project.guard.confirm";
 
@@ -46,12 +50,13 @@ export const projectGuardRequestDigest = (
         parameters.limits.maxLiveChildren,
         parameters.limits.maxMessagesPerMinute,
         parameters.limits.maxLeasesPerSession,
+        ...approvalGrantsDigestPart(parameters.approvalGrants),
       ]),
     )
     .digest("hex");
 
 const storedResultSchema = Schema.fromJsonString(
-  Schema.Struct({ guard: Schema.Unknown }),
+  Schema.Struct({ guard: Schema.Record(Schema.String, Schema.Unknown) }),
 );
 const decodeStoredResult = Schema.decodeUnknownSync(storedResultSchema);
 
@@ -68,14 +73,28 @@ const confirmResult = (
     commandId: parameters.commandId,
     delivery: persisted.duplicate ? "duplicate" : "new",
     expectedRevision: parameters.expectedRevision,
-    guard: projectGuardSchema.parse(
-      decodeStoredResult(persisted.resultJson).guard,
-    ),
+    // A receipt written before the grants existed has none: it replays as none.
+    guard: projectGuardSchema.parse({
+      approvalGrants: DEFAULT_APPROVAL_GRANTS,
+      ...decodeStoredResult(persisted.resultJson).guard,
+    }),
     inputDigest: parameters.inputDigest,
     method: CONFIRM_METHOD,
     receipt: commandReceiptFromPersisted(parameters.commandId, persisted),
   });
 };
+
+const UPSERT_GUARD_SQL = `INSERT INTO project_session_guards(
+  project_id, max_depth, max_live_children, max_messages_per_minute,
+  max_leases_per_session, approval_coordinator, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(project_id) DO UPDATE SET
+  max_depth = excluded.max_depth,
+  max_live_children = excluded.max_live_children,
+  max_messages_per_minute = excluded.max_messages_per_minute,
+  max_leases_per_session = excluded.max_leases_per_session,
+  approval_coordinator = excluded.approval_coordinator,
+  updated_at = excluded.updated_at`;
 
 const writeLimits = (
   database: DatabaseSync,
@@ -83,24 +102,14 @@ const writeLimits = (
   recordedAt: string,
 ): void => {
   database
-    .prepare(
-      `INSERT INTO project_session_guards(
-         project_id, max_depth, max_live_children, max_messages_per_minute,
-         max_leases_per_session, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(project_id) DO UPDATE SET
-         max_depth = excluded.max_depth,
-         max_live_children = excluded.max_live_children,
-         max_messages_per_minute = excluded.max_messages_per_minute,
-         max_leases_per_session = excluded.max_leases_per_session,
-         updated_at = excluded.updated_at`,
-    )
+    .prepare(UPSERT_GUARD_SQL)
     .run(
       guard.projectId,
       guard.limits.maxDepth,
       guard.limits.maxLiveChildren,
       guard.limits.maxMessagesPerMinute,
       guard.limits.maxLeasesPerSession,
+      guard.approvalGrants.coordinator,
       recordedAt,
     );
 };
@@ -111,10 +120,15 @@ type SetInput = {
 };
 
 const nextGuard = (
+  current: ProjectGuard,
   parameters: ProjectGuardConfirmParameters,
   recordedAt: string,
 ): ProjectGuard =>
   projectGuardSchema.parse({
+    approvalGrants: movedApprovalGrants(
+      current.approvalGrants,
+      parameters.approvalGrants,
+    ),
     limits: parameters.limits,
     projectId: parameters.projectId,
     revision: (BigInt(parameters.expectedRevision) + 1n).toString(),
@@ -139,6 +153,7 @@ const journalInput = ({
   aggregateType: PROJECT_GUARD_AGGREGATE_TYPE,
   commandId: parameters.commandId,
   eventPayloadJson: JSON.stringify({
+    approvalGrants: guard.approvalGrants,
     limits: guard.limits,
     projectId: guard.projectId,
   }),
@@ -167,7 +182,7 @@ const commitGuard = (
   });
 
 /**
- * Replaces a Project's four limits at its exact revision. The journal's
+ * Replaces a Project's four limits, and moves the approval grants it names, at its exact revision. The journal's
  * compare-and-set on the revision rejects a concurrent change.
  */
 export const confirmProjectGuard = (
@@ -186,8 +201,8 @@ export const confirmProjectGuard = (
     requestDigest,
   });
   if (existing !== undefined) return confirmResult(parameters, existing);
-  readProjectGuard(database, parameters.projectId);
-  const guard = nextGuard(parameters, recordedAt);
+  const current = readProjectGuard(database, parameters.projectId);
+  const guard = nextGuard(current, parameters, recordedAt);
   const persisted = commitGuard(
     database,
     { actorId: input.actorId, guard, parameters, requestDigest },

@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  type ApprovalGrants,
+  DEFAULT_APPROVAL_GRANTS,
   DEFAULT_SESSION_GUARD_LIMITS,
   PROJECT_GUARD_AGGREGATE_TYPE,
   type ProjectGuard,
@@ -13,6 +15,7 @@ import { Schema } from "effect";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 const guardRowSchema = Schema.Struct({
+  approvalCoordinator: Schema.String,
   maxDepth: Schema.Number,
   maxLeasesPerSession: Schema.Number,
   maxLiveChildren: Schema.Number,
@@ -43,7 +46,8 @@ const requireProject = (database: DatabaseSync, projectId: string): void => {
 const readGuardRow = (database: DatabaseSync, projectId: string) =>
   database
     .prepare(
-      `SELECT guards.max_depth AS maxDepth,
+      `SELECT guards.approval_coordinator AS approvalCoordinator,
+         guards.max_depth AS maxDepth,
          guards.max_leases_per_session AS maxLeasesPerSession,
          guards.max_live_children AS maxLiveChildren,
          guards.max_messages_per_minute AS maxMessagesPerMinute,
@@ -64,6 +68,7 @@ export const readProjectGuard = (
   const row = readGuardRow(database, projectId);
   if (row === undefined)
     return projectGuardSchema.parse({
+      approvalGrants: DEFAULT_APPROVAL_GRANTS,
       limits: DEFAULT_SESSION_GUARD_LIMITS,
       projectId,
       revision: "0",
@@ -84,6 +89,7 @@ const projectedGuard = (
       "The Project guards have no revision.",
     );
   return projectGuardSchema.parse({
+    approvalGrants: { coordinator: value.approvalCoordinator },
     limits: {
       maxDepth: value.maxDepth,
       maxLeasesPerSession: value.maxLeasesPerSession,
@@ -126,3 +132,19 @@ export const sessionGuardLimits = (
   sessionId: string,
 ): SessionGuardLimits =>
   readProjectGuard(database, readSessionProjectId(database, sessionId)).limits;
+
+/** The grants a change leaves: those it names, and the current ones for the rest. */
+export const movedApprovalGrants = (
+  current: ApprovalGrants,
+  change: Partial<ApprovalGrants> | undefined,
+): ApprovalGrants => ({
+  coordinator: change?.coordinator ?? current.coordinator,
+});
+
+/** The approval grants of a Session's Project: what a coordinator may do with its approvals (D-199). */
+export const sessionApprovalGrants = (
+  database: DatabaseSync,
+  sessionId: string,
+): ApprovalGrants =>
+  readProjectGuard(database, readSessionProjectId(database, sessionId))
+    .approvalGrants;

@@ -188,7 +188,12 @@ const APPROVED_PACKED_BYTES =
   500 +
   500 +
   400 +
+  300 +
   300;
+// D-199 slice (a): `project guard set --approval-coordinator`, its input
+// reader and the `approvalGrants=` cell of `project guard show` add 404 packed
+// bytes (511,114 against main's 510,710 at 02cfb343), which put the package
+// 282 bytes past the review trigger; this review approves 300.
 // D-194: #170 (the saturated cause in SDK discovery) adds about 300 packed
 // bytes. The package packs to 510,627 bytes (517 entries) merged with main at
 // 7a525427, which put it 110 bytes over the review trigger before this term.

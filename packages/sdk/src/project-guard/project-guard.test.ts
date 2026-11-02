@@ -14,6 +14,7 @@ const limits = {
   maxMessagesPerMinute: 30,
 } as const;
 const guard = {
+  approvalGrants: { coordinator: "none" },
   limits,
   projectId: "project_01",
   revision: "1",
@@ -35,7 +36,9 @@ const previewResult = {
   ...previewInput,
   ...confirmation,
   actorId: "actor_local_user",
+  approvalGrants: { coordinator: "none" },
   current: {
+    approvalGrants: { coordinator: "none" },
     limits: { ...limits, maxDepth: 1 },
     projectId: "project_01",
     revision: "0",

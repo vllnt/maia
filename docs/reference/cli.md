@@ -1121,11 +1121,15 @@ Session-bound worker credentials and fan-out guards (S18).
 
 ```text
 … project guard show <project-id>
-… project guard set (<project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>] [--dry-run] | --confirm-stdin)
+… project guard set (<project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--approval-coordinator <none|answer|decide>] [--command-id <id>] [--dry-run] | --confirm-stdin)
 ```
 
 - `project guard show` is `project.guard.show` (also the MCP tool
-  `project_guard_show`). `project guard set` is two-phase over
+  `project_guard_show`). `project guard set` also takes
+  `--approval-coordinator <none|answer|decide>`: the grant that will let a
+  coordinator answer a Project's pending approvals without a terminal
+  ([D-199](../decisions.md#d-199), proposed). It is stored and shown now and
+  no operation reads it yet; omitted, it keeps its level. It is two-phase over
   `project.guard.preview` and `project.guard.confirm`, both human-only: no MCP
   tool, no automatic confirmation. With the limits it previews and, at a
   terminal, asks y/N; `--dry-run` only previews; `--confirm-stdin` confirms a

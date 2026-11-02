@@ -22,6 +22,7 @@ const limits = {
   maxMessagesPerMinute: 120,
 } as const;
 const current = {
+  approvalGrants: { coordinator: "none" },
   limits: {
     maxDepth: 1,
     maxLeasesPerSession: 8,
@@ -46,6 +47,7 @@ const confirmation = { ...change, inputDigest, proof } as const;
 const previewed = {
   ...confirmation,
   actorId: "actor_local_user",
+  approvalGrants: { coordinator: "none" },
   current,
   expiresAt: "2026-10-02T12:00:30.000Z",
   issuedAt: at,
@@ -56,6 +58,7 @@ const confirmed = {
   delivery: "new",
   expectedRevision: "0",
   guard: {
+    approvalGrants: { coordinator: "none" },
     limits,
     projectId: "project_01",
     revision: "1",
@@ -161,7 +164,7 @@ void test("project guard show text names the source, revision and four limits", 
   assert.equal(await output.run(["project", "guard", "show", "project_01"]), 0);
   assert.equal(
     output.stdout.join(""),
-    "project_01\tsource=default\trevision=0\tmaxDepth=1\tmaxLiveChildren=8\tmaxMessagesPerMinute=60\tmaxLeasesPerSession=8\n",
+    "project_01\tsource=default\trevision=0\tmaxDepth=1\tmaxLiveChildren=8\tmaxMessagesPerMinute=60\tmaxLeasesPerSession=8\tapprovalCoordinator=none\n",
   );
 });
 
@@ -187,6 +190,53 @@ void test("project guard preview sends all four limits at the expected revision;
   });
 });
 
+void test("project guard preview names only the approval grants the person gave", async () => {
+  const output = answering({
+    ok: true,
+    result: {
+      ...previewed,
+      approvalGrants: { coordinator: "decide" },
+    },
+  });
+  assert.equal(
+    await output.run([
+      "--json",
+      "project",
+      "guard",
+      ...previewArguments,
+      "--command-id",
+      "command_guard",
+      "--approval-coordinator",
+      "decide",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "project.guard.preview",
+      parameters: { ...change, approvalGrants: { coordinator: "decide" } },
+    },
+  ]);
+  const refused = answering({ ok: true, result: previewed });
+  const codes = await Promise.all(
+    [
+      ["--approval-coordinator", "all"],
+      ["--approval-orchestrator", "none"],
+      ["--approval-orchestrator"],
+    ].map((extra) =>
+      refused.run([
+        "--json",
+        "project",
+        "guard",
+        ...previewArguments,
+        ...extra,
+      ]),
+    ),
+  );
+  assert.deepEqual(codes, [64, 64, 64]);
+  assert.deepEqual(refused.requests, []);
+});
+
 void test("project guard preview text shows current and proposed limits without the proof", async () => {
   const output = fixture((requests) =>
     scriptedTransport((payload) => {
@@ -207,8 +257,8 @@ void test("project guard preview text shows current and proposed limits without 
   const text = output.stdout.join("");
   assert.equal(
     text,
-    "project_01\tsource=default\trevision=0\tmaxDepth=1\tmaxLiveChildren=8\tmaxMessagesPerMinute=60\tmaxLeasesPerSession=8\tcurrent\n" +
-      `project_01\tproposed\tmaxDepth=2\tmaxLiveChildren=4\tmaxMessagesPerMinute=120\tmaxLeasesPerSession=8\tcommand=${request.parameters.commandId}\texpires=2026-10-02T12:00:30.000Z\n`,
+    "project_01\tsource=default\trevision=0\tmaxDepth=1\tmaxLiveChildren=8\tmaxMessagesPerMinute=60\tmaxLeasesPerSession=8\tapprovalCoordinator=none\tcurrent\n" +
+      `project_01\tproposed\tmaxDepth=2\tmaxLiveChildren=4\tmaxMessagesPerMinute=120\tmaxLeasesPerSession=8\tapprovalCoordinator=none\tcommand=${request.parameters.commandId}\texpires=2026-10-02T12:00:30.000Z\n`,
   );
   assert.equal(text.includes(proof), false);
 });
@@ -233,7 +283,7 @@ void test("project guard confirm sends the exact stdin confirmation and prints t
   );
   assert.equal(
     text.stdout.join(""),
-    "project_01\tsource=project\trevision=1\tmaxDepth=2\tmaxLiveChildren=4\tmaxMessagesPerMinute=120\tmaxLeasesPerSession=8\treceipt_01\tnew\n",
+    "project_01\tsource=project\trevision=1\tmaxDepth=2\tmaxLiveChildren=4\tmaxMessagesPerMinute=120\tmaxLeasesPerSession=8\tapprovalCoordinator=none\treceipt_01\tnew\n",
   );
 });
 

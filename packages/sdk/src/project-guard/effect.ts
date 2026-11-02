@@ -1,4 +1,5 @@
 import {
+  type ApprovalGrants,
   type ProjectGuardConfirmParameters,
   projectGuardConfirmResultSchema,
   type ProjectGuardPreviewParameters,
@@ -34,6 +35,12 @@ const sameLimits = (
   left.maxLiveChildren === right.maxLiveChildren &&
   left.maxMessagesPerMinute === right.maxMessagesPerMinute;
 
+/** Every grant the request names is the one the Node reports. */
+const namedGrantsHold = (
+  named: Partial<ApprovalGrants> | undefined,
+  actual: ApprovalGrants,
+): boolean => (named?.coordinator ?? actual.coordinator) === actual.coordinator;
+
 const parseShow = (value: unknown, input: ProjectGuardShowParameters) => {
   const result = projectGuardShowResultSchema.parse(value);
   requireMatch(result.guard.projectId === input.projectId);
@@ -45,7 +52,8 @@ const parsePreview = (value: unknown, input: ProjectGuardPreviewParameters) => {
     result.commandId === input.commandId &&
       result.expectedRevision === input.expectedRevision &&
       result.projectId === input.projectId &&
-      sameLimits(result.limits, input.limits),
+      sameLimits(result.limits, input.limits) &&
+      namedGrantsHold(input.approvalGrants, result.approvalGrants),
   );
   return result;
 };
@@ -56,7 +64,8 @@ const parseConfirm = (value: unknown, input: ProjectGuardConfirmParameters) => {
       result.expectedRevision === input.expectedRevision &&
       result.inputDigest === input.inputDigest &&
       result.guard.projectId === input.projectId &&
-      sameLimits(result.guard.limits, input.limits),
+      sameLimits(result.guard.limits, input.limits) &&
+      namedGrantsHold(input.approvalGrants, result.guard.approvalGrants),
   );
   return result;
 };

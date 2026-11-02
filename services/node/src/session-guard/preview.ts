@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  type ApprovalGrants,
+  type ProjectGuard,
   type ProjectGuardConfirmParameters,
   type ProjectGuardPreviewParameters,
   projectGuardPreviewParametersSchema,
@@ -12,7 +14,7 @@ import { DateTime, Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
-import { readProjectGuard } from "./limits.js";
+import { movedApprovalGrants, readProjectGuard } from "./limits.js";
 
 /** A proof confirms its exact change within 30 seconds, once. */
 const PREVIEW_TTL_SECONDS = 30;
@@ -21,10 +23,17 @@ const MAXIMUM_PREVIEWS = 256;
 const sha256 = (value: string): string =>
   `sha256:${createHash("sha256").update(value).digest("hex")}`;
 
+/** The grants a digest binds; a change that names none digests as before grants existed. */
+export const approvalGrantsDigestPart = (
+  grants: Partial<ApprovalGrants> | undefined,
+): readonly (string | undefined)[] =>
+  grants === undefined ? [] : [grants.coordinator];
+
 /** The exact change a preview shows and its confirmation must repeat. */
 export const projectGuardInputDigest = (
   actorId: string,
   parameters: ProjectGuardPreviewParameters,
+  current: ApprovalGrants,
 ): string =>
   sha256(
     JSON.stringify([
@@ -37,6 +46,9 @@ export const projectGuardInputDigest = (
       parameters.limits.maxLiveChildren,
       parameters.limits.maxMessagesPerMinute,
       parameters.limits.maxLeasesPerSession,
+      ...approvalGrantsDigestPart(
+        movedApprovalGrants(current, parameters.approvalGrants),
+      ),
     ]),
   );
 
@@ -109,6 +121,29 @@ const requireCurrent = (
  * Shows the Project's current guard beside the proposed limits and issues a
  * one-time proof bound to that exact change, its actor and its command.
  */
+const issuedProof = ({
+  actorId,
+  current,
+  parameters,
+  recordedAt,
+}: {
+  readonly actorId: string;
+  readonly current: ProjectGuard;
+  readonly parameters: ProjectGuardPreviewParameters;
+  readonly recordedAt: string;
+}) => ({
+  actorId,
+  commandId: parameters.commandId,
+  expiresAt: expiryOf(recordedAt),
+  inputDigest: projectGuardInputDigest(
+    actorId,
+    parameters,
+    current.approvalGrants,
+  ),
+  projectId: parameters.projectId,
+  proof: randomBytes(32).toString("base64url"),
+});
+
 type PreviewInput = {
   readonly actorId: string;
   readonly parameters: ProjectGuardPreviewParameters;
@@ -125,18 +160,15 @@ export const previewProjectGuard = (
   );
   const current = requireCurrent(database, parameters);
   previewRoom(database, recordedAt);
-  const issued = {
-    actorId,
-    commandId: parameters.commandId,
-    expiresAt: expiryOf(recordedAt),
-    inputDigest: projectGuardInputDigest(actorId, parameters),
-    projectId: parameters.projectId,
-    proof: randomBytes(32).toString("base64url"),
-  };
+  const issued = issuedProof({ actorId, current, parameters, recordedAt });
   storePreview(database, issued);
   return projectGuardPreviewResultSchema.parse({
     ...parameters,
     ...issued,
+    approvalGrants: movedApprovalGrants(
+      current.approvalGrants,
+      parameters.approvalGrants,
+    ),
     current,
     issuedAt: recordedAt,
     method: "project.guard.preview",
@@ -185,7 +217,11 @@ export const consumeProjectGuardPreview = (
   const { actorId, parameters } = input;
   const proofDigest = sha256(parameters.proof);
   const preview = readPreview(database, proofDigest);
-  const expected = projectGuardInputDigest(actorId, parameters);
+  const expected = projectGuardInputDigest(
+    actorId,
+    parameters,
+    readProjectGuard(database, parameters.projectId).approvalGrants,
+  );
   if (
     preview.expiresAt <= recordedAt ||
     preview.actorId !== actorId ||

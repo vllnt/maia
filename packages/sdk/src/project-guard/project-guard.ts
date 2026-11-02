@@ -38,6 +38,9 @@ export const makeProjectGuardClient = (
   );
 
 export {
+  type ApprovalGrants,
+  COORDINATOR_APPROVAL_GRANTS,
+  DEFAULT_APPROVAL_GRANTS,
   DEFAULT_SESSION_GUARD_LIMITS,
   type ProjectGuard,
   type ProjectGuardConfirmParameters,
