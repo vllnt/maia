@@ -19,6 +19,8 @@ const processResourceNextStep = (
       return "none";
     case "run_node_in_delegated_cgroup":
       return "restart the Node in a cgroup delegated to its user: a systemd user unit with Delegate=yes and DelegateSubgroup=node, or systemd-run --user -p Delegate=yes -p DelegateSubgroup=node";
+    case "upgrade_kernel":
+      return "upgrade the Linux kernel to 6.12 or newer";
     case "verify_native_host":
       return "verify the native process host";
   }

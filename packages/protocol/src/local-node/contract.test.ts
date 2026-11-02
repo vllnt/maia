@@ -355,6 +355,46 @@ describe("local-node process-resource status", () => {
     ).toBe(false);
   });
 
+  it("reports a kernel below the Landlock scopes only without containment or admission", () => {
+    const oldKernel = {
+      ...status,
+      processResources: {
+        ...processResources,
+        admission: { ...processResources.admission, state: "unavailable" },
+        capability: {
+          hardLimitEnforcement: "unavailable",
+          metricSampling: "unavailable",
+          mode: "unavailable",
+          observedPressureTermination: "disabled",
+          releaseQualified: false,
+          sourceCandidate: false,
+        },
+        nextStep: "upgrade_kernel",
+        pressure: "landlock_scoped_unavailable",
+      },
+    } as const;
+    const accepts = (processResourcesOverride: object) =>
+      localNodeStatusResultSchema.safeParse({
+        ...oldKernel,
+        processResources: {
+          ...oldKernel.processResources,
+          ...processResourcesOverride,
+        },
+      }).success;
+
+    expect(localNodeStatusResultSchema.parse(oldKernel)).toEqual(oldKernel);
+    expect(accepts({ capability: processResources.capability })).toBe(false);
+    expect(accepts({ admission: processResources.admission })).toBe(false);
+    expect(accepts({ nextStep: "verify_native_host" })).toBe(false);
+    expect(accepts({ pressure: "cgroup_delegation_unavailable" })).toBe(false);
+    expect(
+      localNodeStatusResultSchema.safeParse({
+        ...status,
+        processResources: { ...processResources, nextStep: "upgrade_kernel" },
+      }).success,
+    ).toBe(false);
+  });
+
   it("carries what a Linux host gives the vendor sandboxes, and only known states", () => {
     const executorHost = {
       bubblewrap: "found",

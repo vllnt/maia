@@ -339,6 +339,7 @@ const localNodeProcessResourcesStructEffectSchema = Schema.Struct({
     "inspect_observed_pressure",
     "none",
     "run_node_in_delegated_cgroup",
+    "upgrade_kernel",
     "verify_native_host",
   ]),
   observations: processResourceObservationsEffectSchema,
@@ -347,6 +348,7 @@ const localNodeProcessResourcesStructEffectSchema = Schema.Struct({
     "cgroup_delegation_unavailable",
     "cleanup_unknown",
     "healthy",
+    "landlock_scoped_unavailable",
     "observed_pressure",
     "warning",
   ]),
@@ -376,15 +378,18 @@ const processResourceMetricIsConsistent = (
 };
 
 /**
- * Without a delegated cgroup the Linux helper refuses every launch, so the
- * projection claims no containment and admits nothing.
+ * Without a delegated cgroup or the Landlock scopes the Linux helper refuses
+ * every launch, so the projection claims no containment and admits nothing.
  */
-const cgroupDelegationIsConsistent = (
+const launchBlockerIsConsistent = (
   value: typeof localNodeProcessResourcesStructEffectSchema.Type,
 ): boolean =>
   (value.pressure === "cgroup_delegation_unavailable") ===
     (value.nextStep === "run_node_in_delegated_cgroup") &&
-  (value.pressure !== "cgroup_delegation_unavailable" ||
+  (value.pressure === "landlock_scoped_unavailable") ===
+    (value.nextStep === "upgrade_kernel") &&
+  ((value.pressure !== "cgroup_delegation_unavailable" &&
+    value.pressure !== "landlock_scoped_unavailable") ||
     (value.capability.mode === "unavailable" &&
       value.admission.state === "unavailable"));
 
@@ -409,7 +414,7 @@ const processResourceProjectionIsConsistent = (
     value.fencedTrees <= value.cleanupUnknownTrees &&
     value.supervision.watcherFibers <= value.supervision.trackedTrees &&
     value.observations.treeCount === value.supervision.trackedTrees &&
-    cgroupDelegationIsConsistent(value) &&
+    launchBlockerIsConsistent(value) &&
     observedMetrics.every((metric) =>
       processResourceMetricIsConsistent(metric, value.observations.treeCount),
     )

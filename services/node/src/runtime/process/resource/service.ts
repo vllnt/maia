@@ -14,6 +14,7 @@ import {
 import { unavailableProcessResourceManagerHealth } from "./health.js";
 import {
   cgroupDelegationLayer,
+  landlockAbiLayer,
   NativeProcessHostAdapter,
   nativeProcessHostAdapterLayer,
   type NativeProcessHostAdapterOptions,
@@ -79,12 +80,13 @@ export class ProcessResourceManager extends Context.Service<
   ) =>
     ProcessResourceManager.nativeLayer(options.artifact.targetTriple).pipe(
       Layer.provide(
-        Layer.merge(
+        Layer.mergeAll(
           nativeProcessHostAdapterLayer({
             ...options,
             admissionAuthority: "process_resource_manager",
           }),
           cgroupDelegationLayer,
+          landlockAbiLayer(options.artifact),
         ),
       ),
     );

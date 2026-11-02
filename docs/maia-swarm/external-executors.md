@@ -838,6 +838,12 @@ exception, [below](#a-persons-terminal-on-linux).
   `maia status` reports that reason instead of hard containment. The
   supported setup is a systemd user unit with `Delegate=yes` and
   `DelegateSubgroup=node`.
+- Hard containment also needs Landlock ABI 6 (Linux 6.12). The Node asks the
+  helper with `--landlock-abi` (which prints the ABI before any setup);
+  below 6 the helper refuses every hard-contained launch, and `maia status` reports
+  `landlock_scoped_unavailable` with next step `upgrade_kernel`. A probe that
+  fails or times out reports the same, and is tried again after 30 seconds.
+  An ABI of 6 or more does not guarantee a launch.
 
 The cgroup files belong to the user that runs the worker, so the helper
 confines each target before it runs:
@@ -860,7 +866,7 @@ confines each target before it runs:
   changed between prepare and start is refused, and a failed exec is reported
   as `target_exec_failed`, not as an exit.
 - Landlock signal scoping needs Linux 6.12 or later; on an older kernel the
-  helper refuses every launch with `landlock_unavailable`.
+  helper refuses every hard-contained launch with `landlock_unavailable`.
 - A Codex Session tree runs in the `vendor-sandbox` filesystem mode
   ([decision](../decisions.md#d-110)): Codex confines each command it runs
   with bubblewrap, which must change the mount topology, and Landlock

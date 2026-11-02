@@ -553,12 +553,20 @@ const statusOutput = (result) => ({
   stdout: JSON.stringify({ ok: true, result }),
 });
 
-/** @param {string} [mode] */
-const readyStatus = (mode) =>
+/**
+ * @param {string} [mode]
+ * @param {Record<string, string>} [reason] The pressure and next step.
+ */
+const readyStatus = (mode, reason = {}) =>
   statusOutput({
     lifecycle: "ready",
-    processResources: { capability: { mode } },
+    processResources: { capability: { mode }, ...reason },
   });
+
+const oldKernelReason = {
+  nextStep: "upgrade_kernel",
+  pressure: "landlock_scoped_unavailable",
+};
 
 /**
  * @param {{ status: number; stderr: string; stdout: string }} result
@@ -567,7 +575,7 @@ const readyStatus = (mode) =>
  */
 const assertRejected = (result, runtime, pattern) => {
   assert.throws(() => {
-    verifyReadyStatus(result, runtime);
+    verifyReadyStatus(result, runtime, 8);
   }, pattern);
 };
 
@@ -599,7 +607,7 @@ void test("refuses a platform with no process host", () => {
 
 void test("accepts a ready status whose mode is the platform's", () => {
   verifyReadyStatus(readyStatus("macos_cooperative"), darwinArm64);
-  verifyReadyStatus(readyStatus("hard_containment"), linuxX64);
+  verifyReadyStatus(readyStatus("hard_containment"), linuxX64, 8);
 });
 
 void test("rejects a ready status with another platform's mode", () => {
@@ -787,6 +795,34 @@ void test("expects the Skills scope unsupported where the Node cannot contain th
   assert.throws(() => {
     verifyAgentsDetect(detectResult(0, { status: "ok" }), darwinArm64);
   }, /not unavailable unsupported/u);
+});
+
+void test("expects an unavailable mode on a Linux kernel below the scoped Landlock ABI", () => {
+  verifyReadyStatus(readyStatus("unavailable", oldKernelReason), linuxX64, 5);
+  verifyReadyStatus(readyStatus("hard_containment"), linuxX64, 6);
+  assert.throws(() => {
+    verifyReadyStatus(readyStatus("unavailable"), linuxX64, 5);
+  }, /not landlock_scoped_unavailable with upgrade_kernel/u);
+  assert.throws(() => {
+    verifyReadyStatus(
+      readyStatus("unavailable", {
+        nextStep: "run_node_in_delegated_cgroup",
+        pressure: "cgroup_delegation_unavailable",
+      }),
+      linuxX64,
+      5,
+    );
+  }, /cgroup_delegation_unavailable with next step run_node_in_delegated_cgroup/u);
+  assert.throws(() => {
+    verifyReadyStatus(readyStatus("hard_containment"), linuxX64, 5);
+  }, /mode hard_containment, not unavailable/u);
+  assert.throws(() => {
+    verifyReadyStatus(readyStatus("unavailable"), linuxX64, 6);
+  }, /mode unavailable, not hard_containment/u);
+  assert.throws(() => {
+    verifyReadyStatus(readyStatus("hard_containment"), linuxX64);
+  }, /needs the Landlock ABI/u);
+  verifyReadyStatus(readyStatus("macos_cooperative"), darwinArm64);
 });
 
 /** @param {string} spans @param {string} [folder] */

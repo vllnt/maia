@@ -70,6 +70,7 @@ export {
   nativeHostCapability,
   type NativeProcessHostAdapterService,
   type NativeProcessHostProcess,
+  SCOPED_LANDLOCK_ABI,
 } from "./native-host/index.js";
 export {
   PROCESS_HOST_PROTOCOL_VERSION,

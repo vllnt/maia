@@ -1510,6 +1510,13 @@ static int maia_filesystem_mode(void) {
   return strcmp(value, MAIA_FILESYSTEM_VENDOR_SANDBOX) == 0 ? 1 : -1;
 }
 
+/* The kernel's Landlock ABI, or 0 when Landlock is unavailable. */
+static long maia_landlock_abi(void) {
+  const long abi = syscall(SYS_landlock_create_ruleset, NULL, 0U,
+                           LANDLOCK_CREATE_RULESET_VERSION);
+  return abi < 0L ? 0L : abi;
+}
+
 /*
  * The Landlock domain every target enters: writes everywhere except under
  * /sys, no signal to a process outside the domain, and, when the Node names
@@ -1518,8 +1525,7 @@ static int maia_filesystem_mode(void) {
  * containment, so the launch fails closed.
  */
 static int maia_build_landlock_ruleset(maia_host *host) {
-  const long abi = syscall(SYS_landlock_create_ruleset, NULL, 0U,
-                           LANDLOCK_CREATE_RULESET_VERSION);
+  const long abi = maia_landlock_abi();
   if (abi < MAIA_LANDLOCK_SCOPED_ABI) {
     host->prepare_diagnostic = "landlock_unavailable";
     return -1;
@@ -3346,10 +3352,21 @@ static int maia_prepare_helper(maia_host *host) {
   return 0;
 }
 
-int main(void) {
+/* `--landlock-abi` prints the kernel ABI and exits before any host setup, so
+ * the Node can report scoped containment without a launch. */
+static int maia_print_landlock_abi(void) {
+  return printf("%ld\n", maia_landlock_abi()) > 0 && fflush(stdout) == 0 ? 0 : 70;
+}
+
+int main(int argc, char **argv) {
 #if !defined(__linux__) || !defined(MAIA_LINUX_TARGET)
+  (void)argc;
+  (void)argv;
   return 78;
 #else
+  if (argc == 2 && strcmp(argv[1], "--landlock-abi") == 0) {
+    return maia_print_landlock_abi();
+  }
   maia_host *host = calloc(1U, sizeof(*host));
   if (host == NULL) {
     return 70;

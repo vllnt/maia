@@ -1,4 +1,4 @@
-import { type ChildProcessByStdio, spawn } from "node:child_process";
+import { type ChildProcessByStdio, execFile, spawn } from "node:child_process";
 import { lstat } from "node:fs/promises";
 import type { Readable, Writable } from "node:stream";
 
@@ -535,3 +535,63 @@ export const makePosixNativeProcessHostBootstrap = (
   open: (artifact, request, authorization) =>
     openHelper({ artifact, authorization, options, request }),
 });
+
+/** Kernel ABI numbers are short; a longer answer is not the helper's. */
+const LANDLOCK_PROBE_MAXIMUM_BYTES = 16;
+/** A one-syscall helper needs far less; this stays well inside the SDK's 5 s request deadline. */
+const LANDLOCK_PROBE_TIMEOUT_MILLISECONDS = 2000;
+
+/** Names why an `execFile` probe failed: a timeout, an overflow or an exit. */
+const probeFailure = (error: Error & { code?: unknown; killed?: boolean }) => {
+  if (error.killed === true) return "it timed out";
+  if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+    return "its output was too long";
+  }
+  return `it ended with ${String(error.code ?? error.message)}`;
+};
+
+const runLandlockProbe =
+  (path: string, timeoutMilliseconds: number) =>
+  (resume: (effect: Effect.Effect<string, NodeRuntimeError>) => void) => {
+    const child = execFile(
+      path,
+      ["--landlock-abi"],
+      {
+        encoding: "utf8",
+        env: {},
+        killSignal: "SIGKILL",
+        maxBuffer: LANDLOCK_PROBE_MAXIMUM_BYTES,
+        shell: false,
+        timeout: timeoutMilliseconds,
+      },
+      (error, stdout) => {
+        resume(
+          error === null
+            ? Effect.succeed(stdout)
+            : Effect.fail(
+                bootstrapError(
+                  `The Landlock ABI probe failed: ${probeFailure(error)}.`,
+                ),
+              ),
+        );
+      },
+    );
+    return Effect.sync(() => child.kill("SIGKILL"));
+  };
+
+/**
+ * What the verified Linux helper prints for `--landlock-abi`: the kernel's
+ * Landlock ABI. The helper answers before any host setup, so nothing launches.
+ */
+export const probeHelperLandlockAbi = (
+  artifact: NativeProcessHostArtifactLease,
+  timeoutMilliseconds = LANDLOCK_PROBE_TIMEOUT_MILLISECONDS,
+): Effect.Effect<string, NodeRuntimeError> =>
+  verifyArtifactBinding(artifact).pipe(
+    Effect.andThen(
+      Effect.callback<string, NodeRuntimeError>(
+        runLandlockProbe(artifact.path, timeoutMilliseconds),
+      ),
+    ),
+    Effect.tap(() => verifyArtifactBinding(artifact)),
+  );

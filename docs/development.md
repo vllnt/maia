@@ -415,7 +415,9 @@ remove` and `dev:clean` find a Node's files through that record, so they
   directory, once no lab command runs).
 - **Linux units:** the Maia process host creates each worker's cgroup beside
   the Node's own and fails closed with `cgroup_delegation_unavailable` when
-  that parent is not delegated to you, as under a login session's scope
+  that parent is not delegated to you, as under a login session's scope, and with
+  `landlock_scoped_unavailable` on a kernel below Landlock ABI 6 (the helper's own
+  diagnostic is `landlock_unavailable`)
   ([external executors](./maia-swarm/external-executors.md)). So on Linux
   `up` runs each Node as a transient systemd user service,
   `maia-<profile>.service`, with `Delegate=yes` and `DelegateSubgroup=node`

@@ -260,6 +260,7 @@ export type ProcessResourceManagerHealth = {
     | "inspect_observed_pressure"
     | "none"
     | "run_node_in_delegated_cgroup"
+    | "upgrade_kernel"
     | "verify_native_host";
   readonly observations: ProcessResourceObservations;
   readonly pressure:
@@ -267,6 +268,7 @@ export type ProcessResourceManagerHealth = {
     | "cgroup_delegation_unavailable"
     | "cleanup_unknown"
     | "healthy"
+    | "landlock_scoped_unavailable"
     | "observed_pressure"
     | "warning";
   readonly supervision: {

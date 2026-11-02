@@ -459,3 +459,36 @@ void test("returns a stable unavailable result", async () => {
     ok: false,
   });
 });
+
+void test("status names a kernel below Landlock ABI 6 and the upgrade, for humans", () => {
+  const oldKernel = {
+    ...NODE_STATUS,
+    processResources: {
+      ...NODE_STATUS.processResources,
+      admission: {
+        ...NODE_STATUS.processResources.admission,
+        state: "unavailable",
+      },
+      capability: {
+        hardLimitEnforcement: "unavailable",
+        metricSampling: "unavailable",
+        mode: "unavailable",
+        observedPressureTermination: "disabled",
+        releaseQualified: false,
+        sourceCandidate: false,
+      },
+      nextStep: "upgrade_kernel",
+      pressure: "landlock_scoped_unavailable",
+    },
+  } as const;
+  const text = formatHumanStatus({ command: "status", node: oldKernel });
+  assert.match(
+    text,
+    /process resources: landlock_scoped_unavailable \(unavailable; hard limits unavailable\)\n/u,
+  );
+  assert.match(
+    text,
+    /next step: upgrade the Linux kernel to 6\.12 or newer\n/u,
+  );
+  assert.doesNotMatch(text, /healthy|enforced/u);
+});

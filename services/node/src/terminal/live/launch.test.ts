@@ -41,6 +41,7 @@ import {
 } from "../../runtime/process/resource/index.js";
 import {
   CgroupDelegation,
+  LandlockAbi,
   nativeHostCapability,
   type NativeProcessHostAdapterService,
   type NativeProcessHostProcess,
@@ -458,6 +459,10 @@ const makeNativeManagerHarness = Effect.fn(
     Effect.provideService(
       CgroupDelegation,
       CgroupDelegation.of({ state: Effect.succeed("delegated") }),
+    ),
+    Effect.provideService(
+      LandlockAbi,
+      LandlockAbi.of({ state: Effect.succeed("scoped") }),
     ),
   );
   return {

@@ -17,10 +17,12 @@ export type ProcessResourceManagerHealthInput = {
   readonly cleanupUnknownTrees: number;
   readonly fencedTrees: number;
   /**
-   * Set when the Linux helper would refuse every launch because the Node's
-   * cgroup has no parent delegated to its user. It overrides the capability.
+   * Set when the Linux helper would refuse every launch: the Node's
+   * cgroup has no parent delegated to its user, or the kernel lacks the
+   * Landlock scopes. It overrides the capability.
    */
-  readonly launchBlocker?: "cgroup_delegation_unavailable";
+  readonly launchBlocker?:
+    "cgroup_delegation_unavailable" | "landlock_scoped_unavailable";
   readonly observations: ProcessResourceObservations;
   readonly trackedTrees: number;
   readonly watcherFibers: number;
@@ -66,15 +68,22 @@ type Escalation = Pick<
   readonly admissionState: ProcessResourceManagerHealth["admission"]["state"];
 };
 
+const launchBlockerNextStep = (
+  blocker: NonNullable<ProcessResourceManagerHealthInput["launchBlocker"]>,
+) =>
+  blocker === "cgroup_delegation_unavailable"
+    ? "run_node_in_delegated_cgroup"
+    : "upgrade_kernel";
+
 const escalationFor = (
   input: ProcessResourceManagerHealthInput,
   availableTrees: number,
 ): Escalation => {
-  if (input.launchBlocker === "cgroup_delegation_unavailable") {
+  if (input.launchBlocker !== undefined) {
     return {
       admissionState: "unavailable",
-      nextStep: "run_node_in_delegated_cgroup",
-      pressure: "cgroup_delegation_unavailable",
+      nextStep: launchBlockerNextStep(input.launchBlocker),
+      pressure: input.launchBlocker,
     };
   }
   if (input.capability.mode === "unavailable") {

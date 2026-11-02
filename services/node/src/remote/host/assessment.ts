@@ -1,3 +1,5 @@
+import { SCOPED_LANDLOCK_ABI } from "../../runtime/process/resource/index.js";
+
 import type { HostFacts } from "./facts.js";
 import { type InstallManifest, readInstallManifest } from "./manifest.js";
 import { isPlainAbsolutePath, unitNameFor } from "./quote.js";
@@ -6,7 +8,6 @@ import { isPlainAbsolutePath, unitNameFor } from "./quote.js";
 const MAX_SOCKET_PATH_BYTES = 100;
 const MINIMUM_KERNEL_MAJOR = 6;
 const MINIMUM_KERNEL_MINOR = 12;
-const MINIMUM_LANDLOCK_ABI = 6;
 const MINIMUM_SYSTEMD = 254;
 const CGROUP2_MAGIC = "63677270";
 const REQUIRED_CONTROLLERS = ["cpu", "memory", "pids"] as const;
@@ -91,7 +92,7 @@ const platformBlockers = (facts: HostFacts): readonly Blocker[] =>
 const landlockMissing = (facts: HostFacts): boolean =>
   facts.landlockAbi === undefined
     ? facts.landlockLsm !== "yes"
-    : facts.landlockAbi < MINIMUM_LANDLOCK_ABI;
+    : facts.landlockAbi < SCOPED_LANDLOCK_ABI;
 
 const describeLandlock = (facts: HostFacts): string =>
   facts.landlockAbi === undefined
@@ -104,7 +105,7 @@ const landlockBlockers = (facts: HostFacts): readonly Blocker[] =>
         landlockMissing(facts),
         blocker(
           "landlock_unavailable",
-          `Hard containment needs Landlock ABI ${String(MINIMUM_LANDLOCK_ABI)} or later; this host reports ${describeLandlock(facts)}.`,
+          `Hard containment needs Landlock ABI ${String(SCOPED_LANDLOCK_ABI)} or later; this host reports ${describeLandlock(facts)}.`,
           "Enable the Landlock LSM (lsm=...,landlock on the kernel command line).",
         ),
       )

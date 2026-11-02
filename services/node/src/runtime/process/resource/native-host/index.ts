@@ -16,6 +16,12 @@ export {
   type NativeProcessHostPrepared,
   type NativeProcessHostProcess,
 } from "./contract.js";
+export {
+  LandlockAbi,
+  landlockAbiLayer,
+  type LandlockScopedState,
+  SCOPED_LANDLOCK_ABI,
+} from "./landlock-abi.js";
 export { makePosixNativeProcessHostBootstrap } from "./posix-bootstrap.js";
 export {
   type NativeManagedLifecycle,

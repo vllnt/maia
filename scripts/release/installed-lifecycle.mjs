@@ -595,12 +595,49 @@ export const expectedProcessResourceMode = ({ architecture, platform }) => {
 };
 
 /**
+ * The mode a ready Node reports: its platform's, or unavailable on a Linux
+ * kernel below the scoped Landlock ABI.
+ * @param {Readonly<{ architecture: string; platform: string }>} runtime
+ * @param {number | undefined} landlockAbi
+ */
+const expectedStatusMode = (runtime, landlockAbi) => {
+  const mode = expectedProcessResourceMode(runtime);
+  if (runtime.platform !== "linux") return mode;
+  if (landlockAbi === undefined || !Number.isInteger(landlockAbi)) {
+    throw new TypeError("A Linux status check needs the Landlock ABI.");
+  }
+  return landlockAbi < scopedLandlockAbi ? "unavailable" : mode;
+};
+
+/**
+ * Below the scoped Landlock ABI the status must say why and what to do.
+ * @param {Record<string, unknown>} resources
+ * @param {Readonly<{ platform: string }>} runtime
+ * @param {number} [landlockAbi]
+ */
+const verifyOldKernelReason = (resources, runtime, landlockAbi) => {
+  if (
+    runtime.platform === "linux" &&
+    (landlockAbi ?? Infinity) < scopedLandlockAbi &&
+    (resources.pressure !== "landlock_scoped_unavailable" ||
+      resources.nextStep !== "upgrade_kernel")
+  ) {
+    throw new Error(
+      `Installed CLI status on Landlock ABI ${String(landlockAbi)} reported ${String(resources.pressure)} with next step ${String(resources.nextStep)}, not landlock_scoped_unavailable with upgrade_kernel.`,
+    );
+  }
+};
+
+/**
  * Checks that the installed CLI reached a ready Node and that the Node's
- * process resources run in the mode its platform's host provides.
+ * process resources run in the mode its platform's host provides. On a Linux
+ * kernel below the scoped Landlock ABI the helper refuses every launch, so the
+ * Node reports the mode unavailable.
  * @param {CommandResult} result
  * @param {Readonly<{ architecture: string; platform: string }>} runtime
+ * @param {number} [landlockAbi] The kernel's ABI; required on Linux.
  */
-export const verifyReadyStatus = (result, runtime) => {
+export const verifyReadyStatus = (result, runtime, landlockAbi) => {
   const envelope = parseLifecycleJson(result.stdout, "maia status");
   const status = requireObject(envelope.result, "maia status result");
   if (
@@ -612,7 +649,7 @@ export const verifyReadyStatus = (result, runtime) => {
       "Installed CLI status did not authenticate to the ready node.",
     );
   }
-  const expected = expectedProcessResourceMode(runtime);
+  const expected = expectedStatusMode(runtime, landlockAbi);
   const resources = requireObject(
     status.processResources,
     "maia status process resources",
@@ -626,6 +663,7 @@ export const verifyReadyStatus = (result, runtime) => {
       `Installed CLI status reported process-resource mode ${String(capability.mode)}, not ${expected}.`,
     );
   }
+  verifyOldKernelReason(resources, runtime, landlockAbi);
 };
 
 /** The scoped Landlock ABI the Linux helper needs for hard containment. */
@@ -1002,9 +1040,12 @@ export const explainShutdownFailure = (stderr) =>
 /** @param {{ cli: string, root: string }} paths */
 const verifyServing = (paths) => {
   const runtime = { architecture: process.arch, platform: process.platform };
+  const landlockAbi =
+    runtime.platform === "linux" ? readLandlockAbi() : undefined;
   verifyReadyStatus(
     runCli(paths.cli, ["status", "--json"], paths.root),
     runtime,
+    landlockAbi,
   );
   /** @type {Partial<CommandResult>} */
   let detect = {};
@@ -1013,7 +1054,7 @@ const verifyServing = (paths) => {
     verifyAgentsDetect(
       /** @type {CommandResult} */ (detect),
       runtime,
-      runtime.platform === "linux" ? readLandlockAbi() : undefined,
+      landlockAbi,
     );
   } catch (error) {
     throw explainDetectFailure(error, detect, readNodeEvents());

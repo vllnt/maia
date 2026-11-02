@@ -477,6 +477,9 @@ Plus `help`, `version`, `completion`, `doctor` and the
   On Linux, a Node outside a delegated cgroup reports process resources as
   `cgroup_delegation_unavailable` with next step
   `run_node_in_delegated_cgroup`, because every launch would fail closed.
+  A Linux Node on a kernel below Landlock ABI 6 (Linux 6.12) reports
+  `landlock_scoped_unavailable` with next step `upgrade_kernel` for the same
+  reason. A failed probe reports it too.
   A Linux Node also lists what the vendors' own sandboxes need from its
   host, one line each with the owner's fix when it is missing: `bubblewrap`
   and `socat` (`found` or `missing` on the Node's `PATH`) and `user

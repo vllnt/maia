@@ -209,6 +209,57 @@ describe("ProcessResourceManager health projection", () => {
     ).toBe(true);
   });
 
+  it("reports a kernel below the Landlock scopes as unavailable and upgradeable", () => {
+    const health = projectProcessResourceManagerHealth({
+      ...healthyInput,
+      capability: hardContainmentProcessResourceCapability,
+      launchBlocker: "landlock_scoped_unavailable",
+    });
+    expect(health).toMatchObject({
+      admission: { state: "unavailable" },
+      capability: unavailableProcessResourceCapability,
+      nextStep: "upgrade_kernel",
+      pressure: "landlock_scoped_unavailable",
+    });
+    expect(
+      localNodeStatusResultSchema.safeParse({
+        instanceId: "instance_health_old_kernel",
+        lifecycle: "ready",
+        method: "node.status",
+        pid: 42,
+        processResources: health,
+        profile: "default",
+        startedAt: "2026-11-01T00:00:00.000Z",
+        storage: {
+          integrity: "ok",
+          journalMode: "wal",
+          schemaTag: "maia.node-storage/v14",
+          schemaVersion: 14,
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      localNodeStatusResultSchema.safeParse({
+        instanceId: "instance_health_old_kernel",
+        lifecycle: "ready",
+        method: "node.status",
+        pid: 42,
+        processResources: {
+          ...health,
+          capability: hardContainmentProcessResourceCapability,
+        },
+        profile: "default",
+        startedAt: "2026-11-01T00:00:00.000Z",
+        storage: {
+          integrity: "ok",
+          journalMode: "wal",
+          schemaTag: "maia.node-storage/v14",
+          schemaVersion: 14,
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it("projects latest target availability and escalates declared-budget warnings without termination authority", () => {
     const observations = projectProcessResourceObservations([
       {

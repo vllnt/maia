@@ -2,7 +2,15 @@ import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { localNodeStatusResultSchema } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, Ref, type Scope, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Ref,
+  type Scope,
+  Stream,
+} from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -35,6 +43,8 @@ import {
 import {
   CgroupDelegation,
   type CgroupDelegationState,
+  LandlockAbi,
+  type LandlockScopedState,
   type NativeProcessHostAdapterService,
   type NativeProcessHostObservedSnapshot,
   type NativeProcessHostProcess,
@@ -515,15 +525,26 @@ const makeFakeHarness = Effect.fn("NativeManagerTest.makeHarness")(function* (
 
 type ManagerTestOptions = {
   readonly cgroupDelegation?: CgroupDelegationState;
+  readonly landlockScoped?: LandlockScopedState;
   readonly runtimeIdentity?: NativeManagerRuntimeIdentity;
   readonly targetTriple?:
     "darwin-arm64" | "linux-arm64" | "linux-x64" | "win32-x64";
 };
 
-const fixedCgroupDelegation = (state: CgroupDelegationState) =>
-  Effect.provideService(
-    CgroupDelegation,
-    CgroupDelegation.of({ state: Effect.succeed(state) }),
+const hostFacts = (options: ManagerTestOptions = {}) =>
+  Layer.mergeAll(
+    Layer.succeed(
+      CgroupDelegation,
+      CgroupDelegation.of({
+        state: Effect.succeed(options.cgroupDelegation ?? "delegated"),
+      }),
+    ),
+    Layer.succeed(
+      LandlockAbi,
+      LandlockAbi.of({
+        state: Effect.succeed(options.landlockScoped ?? "scoped"),
+      }),
+    ),
   );
 
 const skillsArtifact = () =>
@@ -571,7 +592,7 @@ const withManager = <TValue, TError>(
       options.targetTriple ?? "darwin-arm64",
       options.runtimeIdentity ?? darwinRuntime,
     ).pipe(Effect.flatMap(use)),
-  ).pipe(fixedCgroupDelegation(options.cgroupDelegation ?? "delegated"));
+  ).pipe(Effect.provide(hostFacts(options)));
 
 const launchSkills = (
   launchRequest: ReturnType<typeof skillsRequest>,
@@ -1387,15 +1408,17 @@ describe("native ProcessResourceManager integration", () => {
     });
   });
 
-  it("reports missing cgroup delegation on Linux and ignores it elsewhere", async () => {
+  it("reports missing cgroup delegation or Landlock scopes on Linux only", async () => {
     const healthFor = (
       targetTriple: NonNullable<ManagerTestOptions["targetTriple"]>,
       cgroupDelegation: CgroupDelegationState,
+      landlockScoped: LandlockScopedState = "scoped",
     ) =>
       Effect.gen(function* () {
         const harness = yield* makeFakeHarness();
         return yield* withManager(harness, (manager) => manager.health, {
           cgroupDelegation,
+          landlockScoped,
           targetTriple,
         });
       });
@@ -1407,6 +1430,11 @@ describe("native ProcessResourceManager integration", () => {
           "cgroup_delegation_unavailable",
         ),
         linuxDelegated: healthFor("linux-x64", "delegated"),
+        linuxOldKernel: healthFor(
+          "linux-x64",
+          "delegated",
+          "landlock_scoped_unavailable",
+        ),
         linuxUndelegated: healthFor(
           "linux-x64",
           "cgroup_delegation_unavailable",
@@ -1423,6 +1451,11 @@ describe("native ProcessResourceManager integration", () => {
       },
       nextStep: "none",
       pressure: "healthy",
+    });
+    expect(result.linuxOldKernel).toMatchObject({
+      admission: { state: "unavailable" },
+      nextStep: "upgrade_kernel",
+      pressure: "landlock_scoped_unavailable",
     });
     [result.linuxUndelegated, result.linuxArmUndelegated].forEach(
       (undelegated) => {
@@ -1810,7 +1843,7 @@ describe("native ProcessResourceManager integration", () => {
               "darwin-arm64",
               darwinRuntime,
             ),
-          ).pipe(fixedCgroupDelegation("delegated")),
+          ).pipe(Effect.provide(hostFacts())),
         );
       }),
     );

@@ -76,8 +76,10 @@ for persisted data; the compatibility matrix and release notes.
   enrollment: an older reader refuses a machine projection, which no deployed
   Node sends). The `node.status` process-resource values
   `cgroup_delegation_unavailable` (`pressure`) and
-  `run_node_in_delegated_cgroup` (`nextStep`) are such additions: a Linux Node
-  outside a delegated cgroup sends them, and an older reader refuses that
+  `run_node_in_delegated_cgroup` (`nextStep`), and `landlock_scoped_unavailable`
+  (`pressure`) with `upgrade_kernel` (`nextStep`), are such additions: a Linux
+  Node outside a delegated cgroup, or on a kernel below Landlock ABI 6 (or
+  whose probe failed), sends them, and an older reader refuses that
   status instead of showing hard containment that every launch would refuse.
   The `executorHost` field of a Linux Node's `node.status` and the
   `session.create` error codes in `EXECUTOR_HOST_ERROR_CODES`

@@ -65,6 +65,8 @@ import {
 import {
   CgroupDelegation,
   type CgroupDelegationState,
+  LandlockAbi,
+  type LandlockScopedState,
   nativeHostCapability,
   nativeHostTargetSource,
   type NativeManagedLifecycle,
@@ -108,6 +110,8 @@ type NativeManagerState = {
   readonly cgroupDelegation: Effect.Effect<CgroupDelegationState>;
   readonly entries: Map<string, NativeManagerEntry>;
   readonly fibers: FiberSet.FiberSet;
+  /** The Linux launch prerequisite on the kernel; other targets never read it. */
+  readonly landlockScoped: Effect.Effect<LandlockScopedState>;
   readonly targetTriple: ProcessHostTargetTriple;
 };
 
@@ -1426,15 +1430,18 @@ const observeEntry = (state: NativeManagerState, entry: NativeManagerEntry) =>
         })),
       );
 
-const launchBlocker = (state: NativeManagerState) =>
-  nativeHostTargetSource(state.targetTriple, "hard_containment") ===
-  "linux_cgroup"
-    ? state.cgroupDelegation.pipe(
-        Effect.map((delegation) =>
-          delegation === "delegated" ? {} : { launchBlocker: delegation },
-        ),
-      )
-    : Effect.succeed({});
+const launchBlocker = Effect.fnUntraced(function* (state: NativeManagerState) {
+  if (
+    nativeHostTargetSource(state.targetTriple, "hard_containment") !==
+    "linux_cgroup"
+  ) {
+    return {};
+  }
+  const delegation = yield* state.cgroupDelegation;
+  if (delegation !== "delegated") return { launchBlocker: delegation };
+  const scoped = yield* state.landlockScoped;
+  return scoped === "scoped" ? {} : { launchBlocker: scoped };
+});
 
 const managerHealth = Effect.fn("ProcessResourceManager.nativeHealth")(
   function* (state: NativeManagerState) {
@@ -1491,7 +1498,11 @@ const validateManagerAdapter = (
 const makeNativeManagerState = Effect.fnUntraced(function* (
   adapter: NativeProcessHostAdapterService,
   targetTriple: ProcessHostTargetTriple,
-): Effect.fn.Return<NativeManagerState, never, CgroupDelegation | Scope.Scope> {
+): Effect.fn.Return<
+  NativeManagerState,
+  never,
+  CgroupDelegation | LandlockAbi | Scope.Scope
+> {
   return {
     accounting: yield* Ref.make<NativeManagerAccounting>({
       activeTrees: 0,
@@ -1506,6 +1517,7 @@ const makeNativeManagerState = Effect.fnUntraced(function* (
     cgroupDelegation: (yield* CgroupDelegation).state,
     entries: new Map(),
     fibers: yield* FiberSet.make(),
+    landlockScoped: (yield* LandlockAbi).state,
     targetTriple,
   };
 });
@@ -1594,7 +1606,7 @@ export const makeNativeProcessResourceManager = Effect.fn(
 ): Effect.fn.Return<
   ProcessResourceManagerService,
   NodeRuntimeError,
-  CgroupDelegation | Scope.Scope
+  CgroupDelegation | LandlockAbi | Scope.Scope
 > {
   yield* validateManagerAdapter(adapter);
   const state = yield* makeNativeManagerState(adapter, targetTriple);

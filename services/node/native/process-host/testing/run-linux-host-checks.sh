@@ -60,6 +60,21 @@ fi
 # Hard containment needs Landlock signal scoping (ABI 6, Linux 6.12). On an
 # older kernel the helper must refuse every launch, and that is what runs.
 abi="$("$build/driver" landlock-abi)"
+# The helper's probe mode must agree with the driver, and only the exact
+# argument takes it: a plain launch or an extra argument never prints an ABI.
+for helper in maia-process-host-linux-x64 maia-process-host-sanitized; do
+  if [[ "$("$build/$helper" --landlock-abi)" != "$abi" ]]; then
+    echo "FAILED landlock-abi: $helper disagrees with the driver"
+    exit 1
+  fi
+  for arguments in "" "--landlock-abi extra" "extra --landlock-abi" "--landlock-abi="; do
+    # shellcheck disable=SC2086
+    if "$build/$helper" $arguments < /dev/null 2> /dev/null | grep -Eq "^[0-9]+$"; then
+      echo "FAILED landlock-abi: $helper took the probe path for [$arguments]"
+      exit 1
+    fi
+  done
+done
 if ((abi >= 6)); then
   scenarios=(exit burst burst-small-chunks descriptors terminate control-eof
     memory cpu wall processes malformed helper-death replaced exec-failed

@@ -363,6 +363,17 @@ test("tool results are bounded, proof-free, and cannot claim an execution receip
       },
     },
   } as const;
+  const oldKernelStatusResult = {
+    ...undelegatedStatusResult,
+    data: {
+      ...undelegatedStatusResult.data,
+      processResources: {
+        ...undelegatedStatusResult.data.processResources,
+        nextStep: "upgrade_kernel",
+        pressure: "landlock_scoped_unavailable",
+      },
+    },
+  } as const;
   [confirmationRequired, statusResult].forEach((value) => {
     const parsed = voiceOrchestratorToolResultSchema.parse(value);
     const encoded = JSON.stringify(parsed);
@@ -375,6 +386,10 @@ test("tool results are bounded, proof-free, and cannot claim an execution receip
   assert.deepEqual(
     voiceOrchestratorToolResultSchema.parse(undelegatedStatusResult),
     undelegatedStatusResult,
+  );
+  assert.deepEqual(
+    voiceOrchestratorToolResultSchema.parse(oldKernelStatusResult),
+    oldKernelStatusResult,
   );
   assert.equal(
     voiceOrchestratorToolResultSchema.safeParse({
