@@ -18,7 +18,7 @@ D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184); orchestration and CLI (
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
 (D-035–D-038, D-069, D-128, D-168, D-169, D-188); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatibility and
-hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176);
+hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176, D-196);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161, D-175, D-177, D-183); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
 D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189, D-191, D-192, D-194); execution
@@ -2167,7 +2167,7 @@ coordinator`, and the Node admits the coordinator tool operations and
 
 <a id="d-090"></a>
 
-## D-090 A slow launch never locks out a vendor executor, a crash fences it only where Maia cannot prove the tree ended, and a failure says why (2026-10-03) — status: accepted
+## D-090 A slow launch never locks out a vendor executor, a crash fences it only where Maia cannot prove the tree ended, and a failure says why (2026-10-03) — status: accepted, amended by [D-196](#d-196)
 
 - **Decision:** a launch permit that never reached START settles `failed` or
   `expired`, never `cleanup_unknown`, because its suspended process never
@@ -2300,7 +2300,7 @@ coordinator`, and the Node admits the coordinator tool operations and
 
 <a id="d-098"></a>
 
-## D-098 A crash frees a vendor only when the recorded tree is observed gone (2026-10-03) — status: accepted
+## D-098 A crash frees a vendor only when the recorded tree is observed gone (2026-10-03) — status: accepted, amended by [D-196](#d-196)
 
 - **Decision:** amends D-090's crash recovery. A started launch permit
   records, with `started` and before START, where its process host keeps the
@@ -6487,3 +6487,61 @@ PATH` until a person installed one by hand. Shipping it in the release
   ([D-160](#d-160)).
 - **Rejected:** a raise per change. Two known, small growths fit one decision.
 - **Links:** [D-181](#d-181), [D-192](#d-192), [D-160](#d-160).
+
+<a id="d-196"></a>
+
+## D-196 Updates never stop a running Session: helpers outlive the Node and one updater rolls back on its own (2026-11-02) — status: accepted
+
+- **Decision (owner requirement, 1 November 2026; design by the lead):**
+  updating, restarting or rolling back a Node never stops a running Session,
+  terminal or harness. The [ZU track](../ROADMAP.md#zero-impact-updates--zu0zu3)
+  implements it, and ZU0–ZU2 gate RT3.
+  - Linux first, as for the dogfood checkpoint ([D-183](#d-183)); macOS follows in ZU3.
+  - Process-host helpers outlive the Node and talk to it over a private local
+    socket. The new Node re-adopts them from the journal and Session state.
+    Terminals and Codex Sessions are adopted live.
+  - Claude Code SDK Sessions drain, then resume. An update waits until each is
+    between turns, recycles the idle process and resumes it by session ID, and
+    never cuts a turn; after 30 minutes by default the machine is skipped and
+    retried later. Live adoption of SDK Sessions waits for ZU3, and only if
+    needed.
+  - One updater: canaries arrive through the remote install and rollback path
+    (a source candidate), pulled by each Node and including the bridge launcher. It checks npm registry signatures and provenance, stages the
+    new version side by side and runs preflight migrations on a copy of the
+    state. Then it swaps, health-checks and rolls back on its own, and keeps
+    three versions plus any version a live Session still uses.
+  - Releases N and N-1 work together, with skew counted in release IDs. Migrations are expand/contract with a
+    minimum-reader schema version, and the helper protocol is versioned on its
+    own.
+  - Rollout runs in rings by exact Node ID, one canary machine first, with a
+    soak gate, a pause and kill switch, and no update on a machine short on
+    headroom.
+  - `update.started`, `update.done` and `update.rolled_back` go through the
+    event core.
+  - An upgrade/downgrade CI suite with live dummy Sessions fails if any process
+    dies, any output byte is lost or any approval is orphaned.
+- **Why:** canaries land on every green push ([D-185](#d-185)). Work running on
+  many machines must not depend on when an update happens.
+- **Amends:** [D-090](#d-090) and [D-098](#d-098). A process the new Node
+  adopts is proven alive, so it is neither fenced nor freed as crashed. The
+  ZU0 contract lists which start-up recovery rules an adopted process keeps or
+  re-earns: credentials, abandoned approvals, and no retry while an adopted
+  owner lives.
+- **Rejected:**
+  - A second, timer-driven updater with a `current` link. Linux units pin exact
+    release paths, and the remote install path (a source candidate) already stages,
+    swaps and rolls back with receipts.
+  - Pausing Sessions during an update. That stops work, which this decision
+    exists to prevent.
+  - Live adoption of Claude SDK Sessions in the first version. The tool-use
+    guard runs inside the Node, so draining between turns is simpler and cuts
+    no turn.
+  - An own signing key for canaries. Key custody stays an open decision for
+    RL5 and RL8.
+- **Consequences:**
+  - The first ZU release cannot keep or roll back Sessions started before it.
+  - ZU2a replaces RL4's automatic update and RL6's pause-based update; there is
+    no second update path.
+  - Dates are best cases until the ZU0 spikes land.
+- **Links:** [D-090](#d-090), [D-098](#d-098), [D-183](#d-183), [D-185](#d-185),
+  [D-188](#d-188), [release](./release.md), [operations](./operations.md).

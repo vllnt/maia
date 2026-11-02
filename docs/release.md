@@ -455,6 +455,12 @@ SSH.
 
 ## Updates
 
+[D-196](./decisions.md#d-196) changes this plan: Sessions keep running through
+an update instead of draining, the switch rewrites the unit to the exact
+release path instead of moving `current`, and `auto` is ZU2a's updater
+([ZU0–ZU3](../ROADMAP.md#zero-impact-updates--zu0zu3)). The steps below are
+RL4's original design and are revised when ZU2a lands.
+
 Planned for RL4. The offline [`release update`](#update-one-machine-to-a-channel-or-a-version)
 covers install and select on a stopped profile; the rest below is not built.
 
@@ -506,6 +512,11 @@ switch that refuses data it cannot read, is
   exact canary, nightly again and a rollback, checking version and data.
 
 ## Seamless updates (planned)
+
+Superseded in part by [D-196](./decisions.md#d-196): Sessions keep running
+through an update instead of pausing, and ZU2a's updater is the one automatic
+path ([ZU0–ZU3](../ROADMAP.md#zero-impact-updates--zu0zu3)). The pause-based
+design below stays as the record of RL6's original scope.
 
 RL6 removes RL4's need for an idle Node: an update pauses work, switches
 versions and resumes it, so nothing acknowledged is lost. The single-Node
