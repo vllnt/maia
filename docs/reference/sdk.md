@@ -68,8 +68,10 @@ before it returns the client.
   have changed Node state. Its `kind` is `cancelled`, `conflict`, `declined`
   (a person declined the native confirmation; nothing was sent), `denied`,
   `invalid`, `not_found`, `offline`, `outcome_unknown` (a mutation's answer
-  never arrived), `refused` or `unavailable`, plus the Node's `code` and
-  `retryable`. The CLI and clients act on `kind`, never on a code string.
+  never arrived), `refused` or `unavailable`, plus the Node's `code`,
+  `retryable` and, for a `saturated` answer of the Node only, its `message`
+  (why it is full); no other code and no local failure carries one.
+  The CLI and clients act on `kind`, never on a code string.
 - **Session tasks.** `planSessionCreation` splits text into tasks (one per
   line, or the whole text; at most 32 of at most 16 KiB each), picks the
   Workspace (a Project's ready Workspaces, its main checkout first, through

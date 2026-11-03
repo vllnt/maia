@@ -176,18 +176,19 @@ const exitCode = (items: readonly CliSessionTaskItem[]): number => {
 
 /**
  * The first failed item as the batch's error: why its Session failed when
- * the Node said, else the code of the step that stopped it.
+ * the Node said, else why the Node refused the step, else its code.
  */
 const batchError = (
   items: readonly CliSessionTaskItem[],
 ): ProtocolError | undefined => {
   const failed = items.find((item) => item.error !== undefined);
   if (failed?.error === undefined) return undefined;
-  const { code, failure, kind, operationId, retryable } = failed.error;
+  const { code, failure, kind, message, operationId, retryable } = failed.error;
   return {
     code: failure?.code ?? code ?? kind,
     message:
       failure?.message ??
+      message ??
       `Line ${String(failed.line)} stopped at ${operationId}: ${code ?? kind}.`,
     retryable,
   };

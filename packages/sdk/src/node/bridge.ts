@@ -199,6 +199,7 @@ const streamsUnsupported = (): MaiaClientError =>
           "Attaching to a Session on this Node is not implemented: its SSH bridge predates streams. Update the Node, or follow the Session with 'maia session turn wait' and 'maia session turn show --include-content'.",
         retryable: false,
       },
+      synthetic: true,
     },
   );
 
@@ -217,6 +218,7 @@ const refusedStream = (code: string): MaiaClientError => {
     message,
     {
       remoteError: { code, message, retryable: false },
+      synthetic: true,
     },
   );
 };

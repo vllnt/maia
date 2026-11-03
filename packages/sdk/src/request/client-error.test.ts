@@ -64,3 +64,18 @@ void test("a subclass keeps its own instanceof", () => {
     false,
   );
 });
+
+void test("shows no reason from an error of an older SDK copy that lacks the synthetic mark", () => {
+  const error = new secondCopy.MaiaClientError("saturated", "Full.", {
+    remoteError: {
+      code: "saturated",
+      message: "Built by an old bridge.",
+      retryable: false,
+    },
+  });
+  Object.defineProperty(error, "synthetic", { value: undefined });
+  assert.equal(
+    classifyClientError(error, { mutation: true }).message,
+    undefined,
+  );
+});

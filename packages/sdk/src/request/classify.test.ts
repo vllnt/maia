@@ -15,6 +15,32 @@ const remote = (code: string, retryable = false) =>
 const native = (reason: string) =>
   new MaiaClientError("cancelled", "Declined.", { cause: { reason } });
 
+void test("shows the reason of a saturated refusal, and of no other code", () => {
+  const reason =
+    "Host cpu headroom refused: measured 0.85 load/CPU; required <= 0.01 load/CPU.";
+  const answered = (code: string, synthetic?: true) =>
+    classifyClientError(
+      new MaiaClientError("remote_error", "The Node refused.", {
+        remoteError: { code, message: reason, retryable: true },
+        ...(synthetic === undefined ? {} : { synthetic }),
+      }),
+      { mutation: true },
+    );
+  assert.equal(answered("saturated").message, reason);
+  assert.equal(answered("storage_conflict").message, undefined);
+  assert.equal(answered("worktree_failed").message, undefined);
+  // A refusal the SDK or its bridge built is not the Node's answer.
+  assert.equal(answered("saturated", true).message, undefined);
+  assert.deepEqual(
+    [
+      new MaiaClientError("transport_failure", "/home/user/socket refused"),
+      new MaiaClientError("saturated", "Full."),
+      new MaiaClientError("cancelled", "Declined."),
+    ].map((local) => classifyClientError(local, { mutation: true }).message),
+    [undefined, undefined, undefined],
+  );
+});
+
 void test("names a Node refusal by its code and keeps its retry advice", () => {
   assert.deepEqual(
     classifyClientError(remote("saturated", true), { mutation: true }),
@@ -22,6 +48,7 @@ void test("names a Node refusal by its code and keeps its retry advice", () => {
       _tag: "MaiaError",
       code: "saturated",
       kind: "refused",
+      message: "Refused.",
       retryable: true,
     },
   );

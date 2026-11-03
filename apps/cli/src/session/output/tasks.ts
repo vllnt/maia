@@ -31,10 +31,19 @@ export type CliSessionTasksResult = {
   readonly workspaceId: string;
 };
 
-const failure = ({ error }: CliSessionTaskItem): string | undefined =>
-  error === undefined
-    ? undefined
-    : `${error.operationId}:${error.code ?? error.kind}${error.failure === undefined ? "" : ` (${formatFailureCell(error.failure)})`}`;
+const failureDetail = ({
+  failure,
+  message,
+}: NonNullable<CliSessionTaskItem["error"]>): string | undefined => {
+  if (failure !== undefined) return formatFailureCell(failure);
+  return message === undefined ? undefined : cell(message);
+};
+
+const failure = ({ error }: CliSessionTaskItem): string | undefined => {
+  if (error === undefined) return undefined;
+  const detail = failureDetail(error);
+  return `${error.operationId}:${error.code ?? error.kind}${detail === undefined ? "" : ` (${detail})`}`;
+};
 
 /**
  * One task prints labeled lines; a batch prints a table with a row per task.

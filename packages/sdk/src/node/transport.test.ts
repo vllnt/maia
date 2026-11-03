@@ -171,6 +171,7 @@ void test("reports an uncorrelated HTTP admission refusal as a definite remote e
         _tag: "MaiaError",
         code: "saturated",
         kind: "refused",
+        message: saturated.message,
         retryable: true,
       });
     }).pipe(Effect.scoped),

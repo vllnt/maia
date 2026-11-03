@@ -18,16 +18,22 @@ const brand = Symbol.for("@maiaos/sdk/MaiaClientError");
 export class MaiaClientError extends Error {
   public readonly code: MaiaClientErrorCode;
   public readonly remoteError?: ProtocolError;
+  /** True when the SDK or its bridge built `remoteError`: the Node did not say it. */
+  public readonly synthetic: boolean;
 
   public constructor(
     code: MaiaClientErrorCode,
     message: string,
-    options?: ErrorOptions & { readonly remoteError?: ProtocolError },
+    options?: ErrorOptions & {
+      readonly remoteError?: ProtocolError;
+      readonly synthetic?: true;
+    },
   ) {
     super(message, options);
     this.name = "MaiaClientError";
     this.code = code;
     this.remoteError = options?.remoteError;
+    this.synthetic = options?.synthetic === true;
     Object.defineProperty(this, brand, { value: true });
   }
 

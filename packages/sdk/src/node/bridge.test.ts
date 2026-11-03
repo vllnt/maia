@@ -18,7 +18,7 @@ import type { Scope } from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
-import { MaiaClientError } from "../request/index.js";
+import { classifyClientError, MaiaClientError } from "../request/index.js";
 
 import {
   attachSessionOver,
@@ -429,7 +429,7 @@ const failureOf = (outcome: Exit.Exit<unknown, unknown>): MaiaClientError => {
 void test("keeps the code of a stream the bridge ended in failure, so the caller can tell a final refusal from a loss", async () => {
   const errors = await run((fake, bridge) =>
     Effect.gen(function* () {
-      const ids = ["attach_a", "attach_b"];
+      const ids = ["attach_a", "attach_b", "attach_c"];
       const open = yield* Effect.forEach(ids, (id) =>
         Effect.forkChild(Effect.exit(Stream.runCollect(attach(bridge, id)))),
       );
@@ -446,6 +446,12 @@ void test("keeps the code of a stream the bridge ended in failure, so the caller
         reason: "failure",
         type: "end",
       });
+      yield* fake.emit({
+        code: "saturated",
+        messageId: "attach_c",
+        reason: "failure",
+        type: "end",
+      });
       return (yield* Effect.forEach(open, Fiber.join)).map(failureOf);
     }),
   );
@@ -454,7 +460,15 @@ void test("keeps the code of a stream the bridge ended in failure, so the caller
     [
       ["remote_error", "session_gone"],
       ["transport_failure", "command_not_implemented"],
+      ["saturated", "saturated"],
     ],
+  );
+  // The bridge wrote the saturated message; the Node did not, so none appears.
+  assert.deepEqual(
+    errors.map(
+      (error) => classifyClientError(error, { mutation: false }).message,
+    ),
+    [undefined, undefined, undefined],
   );
 });
 

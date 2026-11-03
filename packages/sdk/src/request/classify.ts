@@ -37,6 +37,11 @@ export type MaiaError = {
   /** The Node's protocol code, or the SDK's own code, when one applies. */
   readonly code?: string;
   readonly kind: MaiaErrorKind;
+  /**
+   * Why the Node refused, in its words. A `saturated` answer carries it (its
+   * text names a resource and numbers, never a path); no other answer does.
+   */
+  readonly message?: string;
   /** The operation that failed, when the caller named it. */
   readonly operationId?: string;
   /** Whether sending it again can succeed: a mutation with its same command ID. */
@@ -105,7 +110,7 @@ const fromPlatform = (reason: unknown): Classified | undefined => {
 export const platformStoppedBeforeDispatch = (error: MaiaClientError) =>
   fromPlatform(platformReason(error)) !== undefined;
 
-const fromRemote = (
+const remoteKind = (
   remote: NonNullable<MaiaClientError["remoteError"]>,
 ): Classified => {
   if (remote.code === "outcome_unknown")
@@ -120,6 +125,19 @@ const fromRemote = (
     return classified("unavailable", false, remote.code);
   return classified("refused", remote.retryable, remote.code);
 };
+
+/** Node codes whose audited message is safe to show: no paths or host details. */
+const SHOWN_MESSAGE_CODES = new Set(["saturated"]);
+
+const fromRemote = (
+  remote: NonNullable<MaiaClientError["remoteError"]>,
+  synthetic: boolean | undefined,
+): Classified => ({
+  ...remoteKind(remote),
+  ...(synthetic === false && SHOWN_MESSAGE_CODES.has(remote.code)
+    ? { message: remote.message }
+    : {}),
+});
 
 /** What a failure the Node never answered means: a sent mutation may have committed. */
 const unanswered = (code: string, mutation: boolean): Classified =>
@@ -156,7 +174,7 @@ const classify = (error: unknown, mutation: boolean): Classified => {
   if (platform !== undefined) return platform;
   return error.remoteError === undefined
     ? fromClient(error, mutation)
-    : fromRemote(error.remoteError);
+    : fromRemote(error.remoteError, error.synthetic);
 };
 
 /**

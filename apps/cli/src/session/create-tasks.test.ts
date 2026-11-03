@@ -473,6 +473,84 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
   );
 });
 
+void test("a refusal prints the reason the Node gave, and --json carries it", async () => {
+  const reason =
+    "Host cpu headroom refused: measured 0.85 load/CPU; required <= 0.01 load/CPU.";
+  const run = {
+    outcomes: (): SessionCreationOutcome[] => [
+      {
+        error: {
+          _tag: "MaiaError",
+          code: "saturated",
+          kind: "refused",
+          message: reason,
+          operationId: "session.create",
+          retryable: true,
+        },
+        index: 0,
+        receipts: {},
+        sent: {},
+        stage: "refused",
+      },
+    ],
+  };
+  const argv = [
+    "session",
+    "create",
+    "--workspace",
+    "workspace_01",
+    "--message",
+    "go",
+  ];
+  const plain = await runTasks(argv, run);
+  assert.equal(plain.code, 70);
+  assert.equal(
+    plain.out,
+    `stage: refused\nerror: session.create:saturated (${reason})\n`,
+  );
+  const raw = await runTasks(["--json", ...argv], run);
+  const json = JSON.parse(raw.out) as { error: unknown };
+  assert.deepEqual(json.error, {
+    code: "saturated",
+    message: reason,
+    retryable: true,
+  });
+});
+
+const refusedWithControls = (index: number): SessionCreationOutcome => ({
+  error: {
+    _tag: "MaiaError",
+    code: "saturated",
+    kind: "refused",
+    message: "busy\u001B[31m\nSESSION forged",
+    operationId: "session.create",
+    retryable: true,
+  },
+  index,
+  receipts: {},
+  sent: {},
+  stage: "refused",
+});
+
+void test("a batch prints a refusal's reason on one line, whatever control characters it holds", async () => {
+  const lines = await runTasks(
+    [
+      "session",
+      "create",
+      "--workspace",
+      "workspace_01",
+      "--message",
+      "one\ntwo",
+    ],
+    { outcomes: () => [refusedWithControls(0), sent(1)] },
+  );
+  assert.ok(
+    lines.out.includes("session.create:saturated (busy�[31m�SESSION forged)"),
+  );
+  assert.equal(lines.out.includes("\u001B"), false);
+  assert.equal(lines.out.split("\n").length, 4);
+});
+
 void test("a Session that failed to start reports why, and the batch is not ok", async () => {
   const doomed: SessionCreationOutcome = {
     error: {
