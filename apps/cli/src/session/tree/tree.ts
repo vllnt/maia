@@ -172,7 +172,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>] [--dry-run] | --confirm-stdin)",
+      "session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run] | --confirm-stdin)",
       1,
       ["session.adopt.preview", "session.adopt.confirm"],
       "Adopt a Claude Code or Codex session after a preview.",

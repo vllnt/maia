@@ -5,7 +5,11 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
-import { sessionEffectSchema } from "../session/effect-schema.js";
+import {
+  sessionEffectSchema,
+  sessionPermissionEffectSchema,
+  supportsPermission,
+} from "../session/effect-schema.js";
 
 /** Stores Maia reads to find existing sessions. */
 export const DISCOVERY_SOURCES = ["claude", "codex"] as const;
@@ -234,6 +238,26 @@ const forward = (value: {
   readonly issuedAt: string;
 }) => Date.parse(value.issuedAt) < Date.parse(value.expiresAt);
 
+/**
+ * Host authority for an adopted Session (D-198): its harness resumes the
+ * native session as the Node's user with no Maia sandbox, using the user's own
+ * vendor configuration. Bound into the preview digest, like the permission mode.
+ */
+const hostAdoption = {
+  hostAuthority: Schema.optional(Schema.Literal(true)),
+  permission: Schema.optional(sessionPermissionEffectSchema),
+};
+
+/** A permission mode needs host authority and a value the executor kind defines. */
+const adoptionPermissionAllowed = (value: {
+  readonly executor: "claude-code" | "codex-cli";
+  readonly hostAuthority?: true;
+  readonly permission?: string;
+}): boolean =>
+  value.permission === undefined ||
+  (value.hostAuthority === true &&
+    supportsPermission(value.executor, value.permission));
+
 export const sessionAdoptPreviewParametersEffectSchema = Schema.Struct({
   /**
    * Codex keeps no liveness evidence Maia can read; a person may attest that
@@ -242,13 +266,19 @@ export const sessionAdoptPreviewParametersEffectSchema = Schema.Struct({
   attestEnded: Schema.optional(Schema.Literal(true)),
   commandId: id,
   executor: nativeExecutorEffectSchema,
+  ...hostAdoption,
   nativeId: nativeSessionIdEffectSchema,
   /**
    * The Session runs in this Workspace's primary checkout, which must share
    * the native session's Git common directory.
    */
   workspaceId: id,
-});
+}).check(
+  Schema.makeFilter(adoptionPermissionAllowed, {
+    expected:
+      "a permission mode only with host authority, at a value its executor kind supports",
+  }),
+);
 
 const adoption = {
   connectionId: id,
@@ -262,6 +292,7 @@ export const sessionAdoptPreviewResultEffectSchema = Schema.Struct({
   ...issued,
   ...adoption,
   attestEnded: Schema.Boolean,
+  ...hostAdoption,
   lastActivityAt: recordedAtEffectSchema,
   liveness: nativeLivenessEffectSchema,
   livenessEvidence: nativeLivenessEvidenceEffectSchema,

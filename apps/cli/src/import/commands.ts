@@ -111,8 +111,8 @@ const previewIdOf = (preview: object): string => {
 const readAdoptMode = (tokens: readonly string[], context: CommandContext) => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--command-id", "--workspace"]),
-    new Set(["--attest-ended", ...TWO_PHASE_FLAGS]),
+    new Set(["--command-id", "--permission", "--workspace"]),
+    new Set(["--attest-ended", "--host-authority", ...TWO_PHASE_FLAGS]),
   );
   const mode = readTwoPhaseMode(parsed.flags, context);
   if (mode === "confirm-stdin") requirePositionals(parsed.positionals, 0);

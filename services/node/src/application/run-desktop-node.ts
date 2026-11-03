@@ -61,6 +61,7 @@ import {
   type VendorCliService,
 } from "../connection/index.js";
 import {
+  adoptionGuardOf,
   claudeConfigRoot,
   type DiscoveryServices,
   makeCodexThreadStore,
@@ -323,6 +324,7 @@ type LocalRuntimeResources = {
   readonly availability: UpdateAvailability;
   readonly codex: CodexRuntimeProbeService;
   readonly database: NodeDatabaseResource;
+  readonly discovery?: Omit<DiscoveryServices, "database">;
   readonly execution: ExecutionSelection["Service"];
   readonly executors: ExecutorRuntimes;
   readonly headroom: Effect.Effect<void, NodeRuntimeError>;
@@ -1463,11 +1465,15 @@ const acquireDiscovery = Effect.fn("DesktopNode.acquireDiscovery")(function* (
     Effect.provide(NodeFileSystem.layer),
   );
   const claudeRoot = claudeConfigRoot(environment);
+  const hostRoot = claudeConfigRoot(
+    Object.fromEntries([["HOME", environment.HOME]]),
+  );
   return {
     claude: sdkClaudeSessionStore,
     ...(claudeRoot === undefined ? {} : { claudeConfigRoot: claudeRoot }),
     codex: discoveryCodex(input, base, fileSystem),
     fileSystem,
+    ...(hostRoot === undefined ? {} : { hostClaudeConfigRoot: hostRoot }),
   } satisfies Omit<DiscoveryServices, "database">;
 });
 /** Remote installs run over the user's ssh; a job a restart cut short ends failed. */
@@ -1618,9 +1624,15 @@ const sessionActivationServices = (
   input: RuntimeInput,
   resources: Pick<
     LocalRuntimeResources,
-    "database" | "executors" | "inspector" | "pi" | "sessionWorktrees"
+    | "database"
+    | "discovery"
+    | "executors"
+    | "inspector"
+    | "pi"
+    | "sessionWorktrees"
   >,
 ): SessionActivationServices => ({
+  ...adoptionGuardOf(resources.discovery, resources.database),
   database: resources.database,
   executors: resources.executors,
   hostAuthority: input.options.hostAuthority,
@@ -1640,6 +1652,7 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
     resources: Pick<
       LocalRuntimeResources,
       | "database"
+      | "discovery"
       | "executors"
       | "inspector"
       | "pi"

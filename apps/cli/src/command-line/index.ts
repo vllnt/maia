@@ -45,6 +45,7 @@ export {
   readExpectedRevision,
   readGlobalValue,
   readPageSize,
+  readPermission,
   readRevisionOption,
   readWaitTimeoutSeconds,
   recoverStdin,

@@ -757,6 +757,12 @@ above applies to every other Session unchanged.
   Session credential or coordinator that asks (`role_denied`).
 - The Session reports `containment: none`; creation writes the usual receipt
   and a `session.created` event that names the `cwd` and permission mode.
+- `session adopt <claude:id> --host-authority [--permission <mode>]` binds an
+  adopted Session to host authority by the same rules: the kill switch is
+  checked at preview and again at confirmation, the mode is part of the
+  preview digest, and `session resume` continues the native session with the
+  user's own Claude configuration, so no subscription login or transcript copy
+  is needed. Claude Code only; the Codex launch follows.
 - The child's environment is an allow-list; no `MAIA_*` variable, Maia bearer
   or Session credential reaches it. It starts inside the Node's delegated
   cgroup, but that accounting is cooperative: an unrestricted child can move

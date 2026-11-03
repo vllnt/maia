@@ -14,7 +14,7 @@ describe("hostAuthorityEnvironment", () => {
       ["LC_ALL", "C.UTF-8"],
       ["PATH", "/usr/bin"],
       ["SSH_AUTH_SOCK", "/run/agent"],
-      ["USER", "ops"],
+      ["USER", "user"],
     ] as const;
     expect(hostAuthorityEnvironment(variables(entries))).toEqual(
       variables(entries),

@@ -1,4 +1,7 @@
-export { requireAdoptedSessionResumable } from "./adoption/index.js";
+export {
+  adoptionGuardOf,
+  requireAdoptedSessionResumable,
+} from "./adoption/index.js";
 export { executeDiscoveryRequest } from "./application.js";
 export {
   type DiscoveryRequest,

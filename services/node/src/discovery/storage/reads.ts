@@ -170,18 +170,28 @@ export const readNativeIdentity = (
 
 const adoptionSchema = Schema.Struct({
   executor: executorSchema,
+  hostAuthority: Schema.Number,
   nativeId: Schema.String,
+});
+
+const adoptionOf = (row: typeof adoptionSchema.Type) => ({
+  executor: row.executor,
+  hostAuthority: row.hostAuthority === 1,
+  nativeId: row.nativeId,
 });
 
 /** The native session an adopted Session resumes; undefined for any other. */
 export const readAdoption = (database: DatabaseSync, sessionId: string) => {
   const row = database
     .prepare(
-      `SELECT executor, native_id AS nativeId FROM session_adoptions
-       WHERE session_id = ?`,
+      `SELECT adoption.executor AS executor, adoption.native_id AS nativeId,
+              COALESCE(created.host_authority, 0) AS hostAuthority
+       FROM session_adoptions AS adoption
+       LEFT JOIN sessions AS created ON created.session_id = adoption.session_id
+       WHERE adoption.session_id = ?`,
     )
     .get(sessionId);
   return row === undefined
     ? undefined
-    : Schema.decodeUnknownSync(adoptionSchema)(row);
+    : adoptionOf(Schema.decodeUnknownSync(adoptionSchema)(row));
 };

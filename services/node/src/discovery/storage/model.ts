@@ -87,6 +87,7 @@ export type DiscoveryDatabaseOperations = {
     | undefined
     | {
         readonly executor: "claude-code" | "codex-cli";
+        readonly hostAuthority: boolean;
         readonly nativeId: string;
       },
     NodeRuntimeError

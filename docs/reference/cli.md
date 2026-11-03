@@ -1455,7 +1455,7 @@ messages and adopt an ended one as a Maia Session (S11,
 
 ```text
 … import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--after <cursor>]
-… session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>] [--dry-run] | --confirm-stdin)
+… session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run] | --confirm-stdin)
 … session history read <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]
 ```
 
@@ -1486,7 +1486,14 @@ system-default`) and a Workspace of the same repository. The Session runs
   `--attest-ended` after closing it elsewhere. The confirmation checks liveness
   and the claim again and creates a stopped Session bound to the native ID;
   `maia session resume` continues the native session. A native session is
-  adopted at most once.
+  adopted at most once. `--host-authority` (optionally `--permission <mode>`,
+  as for `session create`) binds the adopted Session to host authority
+  ([D-198](../decisions.md#d-198)): `maia session resume` then continues the
+  native session as the Node's user with no Maia sandbox, using the user's own
+  vendor configuration. Claude Code only; it needs an operator, the
+  `MAIA_HOST_AUTHORITY=enabled` switch at Node start, and shows
+  `containment: none` like a created host Session. The mode is part of the
+  preview digest and cannot change after adoption.
 - Planned (S11b, [D-171](../decisions.md#d-171)): scans run on their own,
   every origin but Maia's own is onboarded for its owner, an ended session is
   claimed without `adopt`, and a running one is observed through a managed

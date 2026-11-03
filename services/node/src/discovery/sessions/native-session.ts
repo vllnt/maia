@@ -8,6 +8,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import type { HostAuthoritySetting } from "../../session/host-authority/index.js";
 import {
   type ClaudeSessionStore,
   type CodexThreadStore,
@@ -25,6 +26,10 @@ export type DiscoveryServices = {
   readonly codex: CodexThreadStore;
   readonly database: DiscoveryDatabaseOperations;
   readonly fileSystem: FileSystem.FileSystem;
+  /** The Node's host-authority switch, read at start; absent reads as disabled. */
+  readonly hostAuthority?: HostAuthoritySetting;
+  /** The config folder a host-authority Claude launches with: the user's own, never the Node's override. */
+  readonly hostClaudeConfigRoot?: string;
 };
 
 export type NativeExecutor = DiscoveredSession["executor"];

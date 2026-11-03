@@ -45,6 +45,7 @@ import type { SessionWorktreeService } from "../worktree/index.js";
 import {
   scheduleNewSessionActivation,
   scheduleResumedSession,
+  type SessionActivationServices,
 } from "./activation.js";
 import { archiveSession, codingSessionsUnavailable } from "./archive.js";
 import { listSessionsWithAttention, observeSessions } from "./observe.js";
@@ -73,6 +74,8 @@ type SessionRequest = Extract<
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
 export type SessionRequestServices = {
+  /** The host-Session adoption check every activation runs; absent refuses host Sessions. */
+  readonly adoptionGuard?: SessionActivationServices["adoptionGuard"];
   readonly database: NodeDatabaseResource;
   readonly definitions?: AgentDefinitionResolver["Service"];
   readonly executors?: ExecutorRuntimes;
@@ -591,6 +594,9 @@ const requireHostAuthorityAllowed = Effect.fn("Session.requireHostAuthority")(
 );
 
 const activationServices = (services: SessionRequestServices) => ({
+  ...(services.adoptionGuard === undefined
+    ? {}
+    : { adoptionGuard: services.adoptionGuard }),
   database: services.database,
   ...(services.executors === undefined
     ? {}

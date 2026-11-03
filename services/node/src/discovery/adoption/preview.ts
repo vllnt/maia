@@ -21,6 +21,11 @@ import { locateSession } from "../sources/index.js";
 import { nativeKey } from "../storage/index.js";
 
 import {
+  admitHostAdoption,
+  type HostAdoption,
+  hostAdoptionOf,
+} from "./host.js";
+import {
   inputDigest,
   iso,
   issuePreview,
@@ -29,19 +34,20 @@ import {
 } from "./stored-preview.js";
 
 /** What a confirmation commits, independent of the liveness it observed. */
-type Binding = Pick<
-  SessionAdoptPreviewResult,
-  | "actorId"
-  | "attestEnded"
-  | "commandId"
-  | "connectionId"
-  | "executor"
-  | "nativeId"
-  | "projectId"
-  | "workingDirectory"
-  | "workingDirectoryOrigin"
-  | "workspaceId"
->;
+type Binding = HostAdoption &
+  Pick<
+    SessionAdoptPreviewResult,
+    | "actorId"
+    | "attestEnded"
+    | "commandId"
+    | "connectionId"
+    | "executor"
+    | "nativeId"
+    | "projectId"
+    | "workingDirectory"
+    | "workingDirectoryOrigin"
+    | "workspaceId"
+  >;
 
 const connectionName = (executor: NativeExecutor) =>
   executor === "claude-code" ? "claude" : "codex";
@@ -159,6 +165,7 @@ const bindingOf = Effect.fn("Discovery.adoptionBinding")(function* (
     commandId: parameters.commandId,
     connectionId,
     executor: parameters.executor,
+    ...hostAdoptionOf(parameters),
     nativeId: parameters.nativeId,
     projectId: target.projectId,
     workingDirectory: target.checkoutPath,
@@ -173,6 +180,8 @@ const sameRequest =
   (stored: SessionAdoptPreviewResult): boolean =>
     stored.attestEnded === (parameters.attestEnded === true) &&
     stored.executor === parameters.executor &&
+    stored.hostAuthority === parameters.hostAuthority &&
+    stored.permission === parameters.permission &&
     stored.nativeId === parameters.nativeId &&
     stored.workspaceId === parameters.workspaceId;
 
@@ -220,7 +229,8 @@ const freshPreview = Effect.fn("Discovery.freshAdoptionPreview")(function* (
  * Checks everything adoption needs and stores the exact adoption a person
  * confirms: an ended native session, a system-default account, no earlier
  * claim, and a Workspace of the same repository. A retried command ID
- * replays its stored preview; confirmation rechecks it all.
+ * replays its stored preview once the host mode passes admission again;
+ * confirmation rechecks it all.
  */
 export const previewAdoption = Effect.fn("Discovery.previewAdoption")(
   function* (
@@ -228,6 +238,7 @@ export const previewAdoption = Effect.fn("Discovery.previewAdoption")(
     actorId: string,
     parameters: SessionAdoptPreviewParameters,
   ): Effect.fn.Return<SessionAdoptPreviewResult, NodeRuntimeError> {
+    yield* admitHostAdoption(services, parameters);
     const request = {
       actorId,
       issued: yield* issuePreview("adopt"),

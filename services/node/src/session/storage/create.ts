@@ -146,18 +146,35 @@ const createdWorktreePayload = (session: StoredSession) =>
         },
       };
 
-/** What `session.created` records for a host-authority Session: who authorized it, the mode, where it starts and its permission mode. */
-const createdHostPayload = (
+/** The directory a host-authority Session launches in: the requested one, else the Workspace's primary checkout. */
+const hostLaunchDirectory = (
+  database: DatabaseSync,
   session: StoredSession,
   parameters: SessionCreateParameters,
-  actorId: string,
+): string | undefined => {
+  if (session.containment === undefined) return undefined;
+  if (parameters.cwd !== undefined) return parameters.cwd;
+  const row = database
+    .prepare(
+      `SELECT path FROM workspace_checkouts
+       WHERE workspace_id = ? AND role = 'primary' AND state = 'ready'`,
+    )
+    .get(session.workspaceId);
+  return typeof row?.path === "string" ? row.path : undefined;
+};
+
+/** What `session.created` records for a host-authority Session: who authorized it, the mode, where it launches and its permission mode. */
+const createdHostPayload = (
+  session: StoredSession,
+  parameters: Pick<SessionCreateParameters, "permission">,
+  host: { readonly actorId: string; readonly cwd?: string },
 ) =>
   session.containment === undefined
     ? {}
     : {
-        authorizedBy: actorId,
+        authorizedBy: host.actorId,
         containment: session.containment,
-        ...(parameters.cwd === undefined ? {} : { cwd: parameters.cwd }),
+        ...(host.cwd === undefined ? {} : { cwd: host.cwd }),
         ...(parameters.permission === undefined
           ? {}
           : { permission: parameters.permission }),
@@ -221,12 +238,20 @@ export const makeSession = ({
     : { profile: "codex", runtime: "codex" }),
 });
 
+type CreatedSession = {
+  readonly agent?: AgentRecord;
+  readonly command: CreateSessionInput;
+  readonly cwd?: string;
+  readonly session: StoredSession;
+};
+
 /** What `session.created` records, including the Agent revision a Session started from. */
-const createdEventPayload = (
-  session: StoredSession,
-  agent: AgentRecord | undefined,
-  command: CreateSessionInput,
-) => ({
+const createdEventPayload = ({
+  agent,
+  command,
+  cwd,
+  session,
+}: CreatedSession) => ({
   ...(agent === undefined
     ? {}
     : { agentId: agent.id, agentRevision: agent.revision }),
@@ -234,7 +259,10 @@ const createdEventPayload = (
     ? {}
     : { agentDefinitionRef: session.agentDefinitionRef }),
   ...(session.executor === undefined ? {} : { executor: session.executor }),
-  ...createdHostPayload(session, command.parameters, command.actorId),
+  ...createdHostPayload(session, command.parameters, {
+    actorId: command.actorId,
+    ...(cwd === undefined ? {} : { cwd }),
+  }),
   projectId: session.projectId,
   ...sessionRuntimeProfile(session),
   workspaceId: session.workspaceId,
@@ -242,18 +270,12 @@ const createdEventPayload = (
   ...createdWorktreePayload(session),
 });
 
-const makeSessionCreateCommand = (input: {
-  readonly agent?: AgentRecord;
-  readonly command: CreateSessionInput;
-  readonly session: StoredSession;
-}): PersistedCommand => ({
+const makeSessionCreateCommand = (input: CreatedSession): PersistedCommand => ({
   actorId: input.command.actorId,
   aggregateId: input.session.id,
   aggregateType: SESSION_AGGREGATE_TYPE,
   commandId: input.command.parameters.commandId,
-  eventPayloadJson: JSON.stringify(
-    createdEventPayload(input.session, input.agent, input.command),
-  ),
+  eventPayloadJson: JSON.stringify(createdEventPayload(input)),
   eventType: "session.created",
   expectedRevision: 0n,
   method: "session.create",
@@ -628,11 +650,13 @@ const commitSessionCreation = (
   // A tripped guard names its limit before account selection can fail first.
   admitLineage(database, creating);
   const { agent, session } = prepareSession(database, creating);
+  const cwd = hostLaunchDirectory(database, session, parameters);
   return commitCommandWithMutation({
     database,
     input: makeSessionCreateCommand({
       ...(agent === undefined ? {} : { agent }),
       command: input,
+      ...(cwd === undefined ? {} : { cwd }),
       session,
     }),
     mutate: () => {

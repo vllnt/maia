@@ -203,6 +203,12 @@ const saturatedError = (
   );
 };
 
+/** The step that adds an account: a host-authority Session needs a system-default one, which 'maia login' does not create. */
+const signInStep = (kind: SessionExecutor["kind"], systemDefault: boolean) =>
+  systemDefault
+    ? `run 'maia setup' or 'maia connection create --name <name> --executor ${kind} --root system-default' if none exists`
+    : `sign one in with 'maia login ${vendorCommand(kind)} --name <name>' if none exists`;
+
 /** No account reaches the Project: name the grant that adds one. */
 const missingGrant = (
   kind: SessionExecutor["kind"],
@@ -211,7 +217,7 @@ const missingGrant = (
 ) =>
   makeNodeRuntimeError(
     "resource_not_found",
-    `No ${systemDefault ? "system-default " : ""}${kind} account is granted to Project ${projectId}, its Workspace or its pool: sign one in with 'maia login ${vendorCommand(kind)} --name <name>' if none exists, then run 'maia connection grant set <name> --project ${projectId}'.`,
+    `No ${systemDefault ? "system-default " : ""}${kind} account is granted to Project ${projectId}, its Workspace or its pool: ${signInStep(kind, systemDefault)}, then run 'maia connection grant set <name> --project ${projectId}'.`,
   );
 
 const noCandidate = (

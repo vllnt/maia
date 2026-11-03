@@ -19,6 +19,7 @@ import {
   requireEnded,
 } from "../sessions/index.js";
 
+import { admitHostAdoption, hostAdoptionOf } from "./host.js";
 import { requireUnclaimed } from "./preview.js";
 import {
   confirmationOf,
@@ -62,6 +63,7 @@ const recheck = Effect.fn("Discovery.recheckAdoption")(function* (
   preview: SessionAdoptPreviewResult,
 ) {
   const now = yield* requireUnexpired(preview.expiresAt);
+  yield* admitHostAdoption(services, preview);
   yield* requireSameBinding(services, preview);
   yield* requireUnclaimed(services, preview);
   const native = yield* readNativeSession(services, { ...preview, now });
@@ -97,6 +99,7 @@ const commit = (
       claim: { executor: preview.executor, nativeId: preview.nativeId },
       commandId: preview.commandId,
       connectionId: preview.connectionId,
+      ...hostAdoptionOf(preview),
       previewId: preview.previewId,
       requestDigest: preview.inputDigest.slice("sha256:".length),
       result: (session) => resultOf(preview, session),

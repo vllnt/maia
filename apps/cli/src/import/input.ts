@@ -1,6 +1,8 @@
-import type {
-  DiscoverySessionsListParameters,
-  SessionHistoryReadParameters,
+import {
+  type DiscoverySessionsListParameters,
+  type SessionCreateParameters,
+  sessionCreateParametersSchema,
+  type SessionHistoryReadParameters,
 } from "@maiaos/sdk";
 
 import {
@@ -8,8 +10,27 @@ import {
   type ParsedOptions,
   parseOptions,
   readPageSize,
+  readPermission,
   requirePositionals,
 } from "../command-line/index.js";
+
+/** The permission the schema accepts for the executor, or undefined when no vendor defines it; `session create` checks its own the same way. */
+export const validPermission = (
+  permission: string,
+  executor: SessionCreateParameters["executor"],
+): SessionCreateParameters["permission"] => {
+  const valid = sessionCreateParametersSchema.safeParse({
+    commandId: "command_validate",
+    ...(executor === undefined
+      ? { connectionId: "connection_validate" }
+      : { executor }),
+    expectedRevision: "0",
+    hostAuthority: true,
+    permission,
+    workspaceId: "workspace_validate",
+  });
+  return valid.success ? valid.data.permission : undefined;
+};
 
 type Source = DiscoverySessionsListParameters["sources"][number];
 const SOURCES: readonly Source[] = ["claude", "codex"];
@@ -124,12 +145,23 @@ export const readAdopt = (parsed: ParsedOptions) => {
   if (workspaceId === undefined)
     throw new CliArgumentError("Option '--workspace' is required.");
   const commandId = parsed.options.get("--command-id");
+  const permission = parsed.options.get("--permission");
+  const hostAuthority = parsed.flags.has("--host-authority");
+  if (permission !== undefined && !hostAuthority)
+    throw new CliArgumentError(
+      "Option '--permission' needs '--host-authority'.",
+    );
+  const target = readNativeTarget(parsed.positionals[0] ?? "");
   return {
     ...(parsed.flags.has("--attest-ended")
       ? { attestEnded: true as const }
       : {}),
     ...(commandId === undefined ? {} : { commandId }),
-    ...readNativeTarget(parsed.positionals[0] ?? ""),
+    ...(hostAuthority ? { hostAuthority: true as const } : {}),
+    ...readPermission(permission, (value) =>
+      validPermission(value, target.executor),
+    ),
+    ...target,
     workspaceId,
   };
 };

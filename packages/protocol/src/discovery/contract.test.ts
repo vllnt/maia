@@ -170,6 +170,38 @@ describe("discovery contracts", () => {
     ).toThrow();
   });
 
+  it("takes host authority and a permission mode for an adoption only together and per executor", () => {
+    const base = {
+      commandId: "command_01",
+      executor: "claude-code",
+      nativeId,
+      workspaceId: "workspace_01",
+    };
+    expect(
+      sessionAdoptPreviewParametersSchema.parse({
+        ...base,
+        hostAuthority: true,
+        permission: "acceptEdits",
+      }).permission,
+    ).toBe("acceptEdits");
+    [
+      { ...base, permission: "acceptEdits" },
+      { ...base, hostAuthority: true, permission: "on-request" },
+      { ...base, hostAuthority: false },
+    ].forEach((invalid) => {
+      expect(() =>
+        sessionAdoptPreviewParametersSchema.parse(invalid),
+      ).toThrow();
+    });
+    expect(
+      sessionAdoptPreviewResultSchema.parse({
+        ...adoptPreview,
+        hostAuthority: true,
+        permission: "plan",
+      }).hostAuthority,
+    ).toBe(true);
+  });
+
   it("binds an adoption to one preview and a stopped executor Session", () => {
     expect(
       sessionAdoptPreviewParametersSchema.parse({

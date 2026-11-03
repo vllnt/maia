@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { Session } from "@maiaos/protocol";
+import type { Session, SessionCreateParameters } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
@@ -38,6 +38,9 @@ export type AdoptSessionInput = {
   readonly connectionId: string;
   /** Runs inside the adoption's transaction, such as using up its preview. */
   readonly consume: () => void;
+  /** Host authority and its permission mode, fixed for the Session's life (D-198). */
+  readonly hostAuthority?: true;
+  readonly permission?: NonNullable<SessionCreateParameters["permission"]>;
   readonly requestDigest: string;
   /** The rest of the confirmation result, kept with the receipt for replay. */
   readonly result: (session: Session) => Record<string, unknown>;
@@ -64,6 +67,17 @@ export const findSessionAdoption = (
     : Schema.decodeUnknownSync(claimRowSchema)(row).sessionId;
 };
 
+/** The creation fields a host-authority adoption carries; none for a sandboxed one. */
+const hostParameters = (input: AdoptSessionInput) =>
+  input.hostAuthority === true
+    ? {
+        hostAuthority: true as const,
+        ...(input.permission === undefined
+          ? {}
+          : { permission: input.permission }),
+      }
+    : {};
+
 const adoptedSession = (
   database: DatabaseSync,
   input: AdoptSessionInput,
@@ -74,6 +88,7 @@ const adoptedSession = (
     parameters: {
       commandId: input.commandId,
       expectedRevision: "0",
+      ...hostParameters(input),
       workspaceId: input.workspaceId,
     },
     recordedAt,
@@ -148,7 +163,40 @@ const insertClaim = ({
     );
 };
 
+/** What `session.created` adds for a host-authority adoption: who authorized it, the mode, where it launches and its permission mode. */
+const adoptedHostPayload = (
+  input: AdoptSessionInput,
+  containment: ReturnType<typeof projectStoredSession>["containment"],
+) =>
+  input.hostAuthority === true
+    ? {
+        authorizedBy: input.actorId,
+        containment,
+        cwd: input.workingDirectory,
+        ...(input.permission === undefined
+          ? {}
+          : { permission: input.permission }),
+      }
+    : {};
+
 /** `session.created` names the native session the Session resumes. */
+const adoptedEventPayload = (
+  input: AdoptSessionInput,
+  session: StoredSession,
+  projected: ReturnType<typeof projectStoredSession>,
+) => ({
+  adoptedFrom: {
+    nativeId: input.claim.nativeId,
+    workingDirectory: input.workingDirectoryOrigin,
+  },
+  ...adoptedHostPayload(input, projected.containment),
+  executor: projected.executor,
+  projectId: session.projectId,
+  ...sessionRuntimeProfile(session),
+  workspaceId: session.workspaceId,
+  workspaceRevision: session.workspaceRevision,
+});
+
 const adoptionCommand = (
   input: AdoptSessionInput,
   session: StoredSession,
@@ -159,17 +207,9 @@ const adoptionCommand = (
     aggregateId: session.id,
     aggregateType: SESSION_AGGREGATE_TYPE,
     commandId: input.commandId,
-    eventPayloadJson: JSON.stringify({
-      adoptedFrom: {
-        nativeId: input.claim.nativeId,
-        workingDirectory: input.workingDirectoryOrigin,
-      },
-      executor: projected.executor,
-      projectId: session.projectId,
-      ...sessionRuntimeProfile(session),
-      workspaceId: session.workspaceId,
-      workspaceRevision: session.workspaceRevision,
-    }),
+    eventPayloadJson: JSON.stringify(
+      adoptedEventPayload(input, session, projected),
+    ),
     eventType: "session.created",
     expectedRevision: 0n,
     method: "session.adopt.confirm",
@@ -200,6 +240,7 @@ export const adoptSession = (
         parameters: {
           commandId: input.commandId,
           expectedRevision: "0",
+          ...hostParameters(input),
           workspaceId: input.workspaceId,
         },
         recordedAt,

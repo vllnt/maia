@@ -23,7 +23,7 @@ const key =
   "AAAAC3NzaC1lZDI1NTE5AAAAIF0dW9vb2Rvb2Rvb2Rvb2Rvb2Rvb2Rvb2Rvb2Rvb2Q";
 
 void test("sshd listens on loopback with the lab's keys alone and no password, PAM or terminal", () => {
-  const lines = renderSshdConfig({ paths, port: 25_304, user: "ops" }).split(
+  const lines = renderSshdConfig({ paths, port: 25_304, user: "user" }).split(
     "\n",
   );
   [
@@ -31,7 +31,7 @@ void test("sshd listens on loopback with the lab's keys alone and no password, P
     `HostKey ${paths.hostKey}`,
     `AuthorizedKeysFile ${paths.authorizedKeys}`,
     `PidFile ${paths.pid}`,
-    "AllowUsers ops",
+    "AllowUsers user",
     "StrictModes yes",
     "UsePAM no",
     "PasswordAuthentication no",
@@ -48,7 +48,7 @@ void test("sshd listens on loopback with the lab's keys alone and no password, P
 });
 
 void test("the client trusts the lab's known_hosts alone, strictly, with the lab's key alone", () => {
-  const text = renderClientConfig({ paths, port: 25_304, user: "ops" });
+  const text = renderClientConfig({ paths, port: 25_304, user: "user" });
   [
     "Host lab-*",
     "  HostName 127.0.0.1",
@@ -67,11 +67,11 @@ void test("the client trusts the lab's known_hosts alone, strictly, with the lab
 
 void test("known_hosts and authorized_keys carry the ed25519 key without its comment", () => {
   assert.equal(
-    renderKnownHosts(25_304, `ssh-ed25519 ${key} ops@host\n`),
+    renderKnownHosts(25_304, `ssh-ed25519 ${key} user@host\n`),
     `[127.0.0.1]:25304 ssh-ed25519 ${key}\n`,
   );
   assert.equal(
-    renderAuthorizedKeys(`ssh-ed25519 ${key} ops@host`),
+    renderAuthorizedKeys(`ssh-ed25519 ${key} user@host`),
     `restrict,from="127.0.0.1" ssh-ed25519 ${key} maia-lab\n`,
   );
 });

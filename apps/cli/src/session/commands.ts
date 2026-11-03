@@ -32,6 +32,7 @@ import {
   readDuration,
   readExpectedRevision,
   readPageSize,
+  readPermission,
   readWaitTimeoutSeconds,
   requirePositionals,
   writeNodeResult,
@@ -302,12 +303,11 @@ const readSessionSelection = (
   return { ...selection, ...(baseRef === undefined ? {} : { baseRef }) };
 };
 
-/** Checks `--permission` against the schema, so a value no vendor defines never reaches the Node. */
-const readPermission = (
-  permission: string | undefined,
+/** The permission the schema accepts for the executor, or undefined when no vendor defines it. */
+const validPermission = (
+  permission: string,
   executor: CreateSessionInput["executor"],
-): Pick<CreateSessionInput, "permission"> => {
-  if (permission === undefined) return {};
+): CreateSessionInput["permission"] => {
   const valid = sessionCreateParametersSchema.safeParse({
     commandId: "command_validate",
     ...(executor === undefined
@@ -318,11 +318,7 @@ const readPermission = (
     permission,
     workspaceId: "workspace_validate",
   });
-  if (!valid.success || valid.data.permission === undefined)
-    throw new CliArgumentError(
-      "Option '--permission' must be a permission mode Claude Code or Codex defines.",
-    );
-  return { permission: valid.data.permission };
+  return valid.success ? valid.data.permission : undefined;
 };
 
 /**
@@ -356,7 +352,9 @@ const readHostAuthority = ({
     );
   return {
     hostAuthority: true,
-    ...readPermission(permission, readExecutorKind(options.get("--executor"))),
+    ...readPermission(permission, (value) =>
+      validPermission(value, readExecutorKind(options.get("--executor"))),
+    ),
   };
 };
 

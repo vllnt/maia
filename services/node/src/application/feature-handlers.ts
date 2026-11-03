@@ -17,6 +17,7 @@ import {
   executeConnectionRequest,
 } from "../connection/index.js";
 import {
+  adoptionGuardOf,
   executeDiscoveryRequest,
   requireAdoptedSessionResumable,
 } from "../discovery/index.js";
@@ -113,6 +114,7 @@ export const sessionRequestServices = (
   services: ControlServices,
   inspector: RepositoryInspector["Service"],
 ): SessionRequestServices => ({
+  ...adoptionGuardOf(services.discovery, services.database),
   ...(services.headroom === undefined ? {} : { headroom: services.headroom }),
   database: services.database,
   inspector,
@@ -231,6 +233,9 @@ const executeDiscoveryControlRequest = (
         {
           ...services.discovery,
           database: services.database,
+          ...(services.hostAuthority === undefined
+            ? {}
+            : { hostAuthority: services.hostAuthority }),
           profile: services.profile,
         },
         request,

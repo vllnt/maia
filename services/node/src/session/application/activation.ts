@@ -49,6 +49,13 @@ export type SessionWorktreePreparation = {
 };
 
 export type SessionActivationServices = {
+  /**
+   * Re-proves an adopted host Session's launch root and idle native session
+   * before it launches again. Discovery owns the check; the Node wires it in.
+   */
+  readonly adoptionGuard?: (
+    sessionId: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly database: NodeDatabaseResource;
   readonly executors?: ExecutorRuntimes;
   /** The Node's kill switch for host-authority Sessions; absent means disabled. */
@@ -467,6 +474,39 @@ const failRefusedHostAuthority = Effect.fn("Session.failRefusedHostAuthority")(
   },
 );
 
+const guardUnavailable = () =>
+  makeNodeRuntimeError(
+    "configuration_invalid",
+    "This Node cannot check a host-authority Session's native session, so it does not launch one.",
+  );
+
+/**
+ * Every activation of a host Session passes the adoption check: a start, an
+ * explicit resume after its headroom wait, and startup recovery, which no
+ * person asks for. An adopted Session re-proves its launch root and idle native
+ * session; any other host Session passes. A refusal, or a Node with no check
+ * wired, fails that one Session, recoverable by a later resume, and launches
+ * nothing.
+ */
+const failRefusedAdoption = Effect.fn("Session.failRefusedAdoption")(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) {
+  if (activation.hostAuthority === undefined) return false;
+  const guard =
+    services.adoptionGuard ?? (() => Effect.fail(guardUnavailable()));
+  return yield* guard(activation.sessionId).pipe(
+    Effect.matchEffect({
+      onFailure: (error) =>
+        failRuntimeRecovery(services, activation, {
+          failure: failureDetailOf(error),
+          reason: "activation_failed",
+        }).pipe(Effect.as(true)),
+      onSuccess: () => Effect.succeed(false),
+    }),
+  );
+});
+
 const heldFailure: FailureDetail = {
   code: HOLD_ADMISSION_ERROR_CODE,
   message:
@@ -487,6 +527,7 @@ const failBlockedActivation = Effect.fn("Session.failBlockedActivation")(
     const { database } = services;
     const { sessionId } = activation;
     if (yield* failRefusedHostAuthority(services, activation)) return true;
+    if (yield* failRefusedAdoption(services, activation)) return true;
     if ((yield* database.findSessionHold(sessionId)) !== undefined) {
       yield* failRuntimeRecovery(services, activation, {
         failure: heldFailure,

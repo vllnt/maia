@@ -320,6 +320,24 @@ export const readRevisionOption = (
   );
 };
 
+/**
+ * Checks `--permission` with the caller's validator, which wraps the SDK schema
+ * that `session create` and `import adopt` load. A value no vendor defines never
+ * reaches the Node, and help and startup never load the SDK.
+ */
+export const readPermission = <TPermission extends string>(
+  permission: string | undefined,
+  validate: (permission: string) => TPermission | undefined,
+): { readonly permission?: TPermission } => {
+  if (permission === undefined) return {};
+  const valid = validate(permission);
+  if (valid === undefined)
+    throw new CliArgumentError(
+      "Option '--permission' must be a permission mode Claude Code or Codex defines.",
+    );
+  return { permission: valid };
+};
+
 export const readExpectedRevision = (value: string | undefined): string =>
   readRevisionOption(value, "--expected-revision");
 

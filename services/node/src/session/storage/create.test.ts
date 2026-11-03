@@ -366,6 +366,7 @@ describe("session creation", () => {
     const parameters = {
       commandId: "command_host",
       connectionId,
+      cwd: "/srv/checkout",
       expectedRevision: "0",
       hostAuthority: true,
       permission: "never",
@@ -398,6 +399,7 @@ describe("session creation", () => {
     expect(JSON.stringify(events)).toContain('"containment":"none"');
     expect(JSON.stringify(events)).toContain(`"authorizedBy":"${actorId}"`);
     expect(JSON.stringify(events)).toContain('"permission":"never"');
+    expect(JSON.stringify(events)).toContain('"cwd":"/srv/checkout"');
     const receipts = database
       .prepare("SELECT result_json AS resultJson FROM command_receipts")
       .all()
@@ -459,6 +461,7 @@ describe("session creation", () => {
         sessionTestRecordedAt,
       );
     expect(attempt(picked)).toThrow(/No system-default codex-cli account/);
+    expect(attempt(picked)).toThrow(/maia setup.*--root system-default/);
     expect(attempt(named)).toThrow(/bind a system-default account/);
   });
 

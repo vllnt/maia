@@ -25,9 +25,13 @@ import {
 } from "./session.js";
 
 const DRIVER_SOURCE = `
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 const [log] = process.argv.slice(2);
-writeFileSync(log, JSON.stringify({ argv: process.argv.slice(3), cwd: process.cwd(), env: process.env }));
+const folder = process.env.CLAUDE_CONFIG_DIR ?? join(process.env.HOME ?? "", ".claude");
+let userSettings;
+try { userSettings = JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")); } catch {}
+writeFileSync(log, JSON.stringify({ argv: process.argv.slice(3), cwd: process.cwd(), env: process.env, userSettings }));
 process.stdin.resume();
 `;
 
@@ -155,14 +159,16 @@ const nodeEnvironment = Object.fromEntries([
   ["OPENAI_API_KEY", "openai-key"],
   ["PATH", "/usr/bin:/bin"],
   ["SSH_AUTH_SOCK", "/run/user/1000/agent"],
-  ["TMPDIR", "/tmp/ops"],
-  ["USER", "ops"],
+  ["TMPDIR", "/tmp/user"],
+  ["USER", "user"],
 ]);
 
 type LaunchLog = {
   readonly argv: readonly string[];
   readonly cwd: string;
   readonly env: Record<string, string>;
+  /** What the child found in the user's own Claude folder, as Claude resolves it. */
+  readonly userSettings?: { readonly env?: Record<string, string> };
 };
 
 type HostRun = {
@@ -253,12 +259,45 @@ describe("Claude Code host-authority Session", () => {
       Object.fromEntries([
         ["GH_TOKEN", "gh-token"],
         ["HOME", "/home/user"],
-        ["TMPDIR", "/tmp/ops"],
+        ["TMPDIR", "/tmp/user"],
       ]),
     );
     expect(JSON.stringify(launch)).not.toContain("c".repeat(43));
     expect(JSON.stringify(launch)).not.toContain("operator-bearer");
     expect(credentialCalls).toEqual([]);
+  });
+
+  it("runs on the user's own Claude config, settings endpoint included, with no key copied into Maia", async () => {
+    const home = await mkdtemp(join(directory, "home-"));
+    await mkdir(join(home, ".claude"), { recursive: true });
+    const endpoint = "http://proxy.example:8317";
+    const key = "sk-user-endpoint-key-0123456789";
+    await writeFile(
+      join(home, ".claude", "settings.json"),
+      JSON.stringify({
+        env: Object.fromEntries([
+          ["ANTHROPIC_AUTH_TOKEN", key],
+          ["ANTHROPIC_BASE_URL", endpoint],
+        ]),
+      }),
+    );
+    const launch = await launchHost({
+      dependencies: {
+        environment: Object.fromEntries([
+          ...Object.entries(nodeEnvironment),
+          ["HOME", home],
+        ]),
+      },
+    });
+    expect(launch.userSettings?.env?.ANTHROPIC_BASE_URL).toBe(endpoint);
+    expect(launch.env.HOME).toBe(home);
+    expect(
+      Object.keys(launch.env).filter((name) =>
+        /^(ANTHROPIC|CLAUDE)/u.test(name),
+      ),
+    ).toEqual([]);
+    expect(launch.argv).toContain("--setting-sources=user,project,local");
+    expect(JSON.stringify([launch.argv, launch.env])).not.toContain(key);
   });
 
   it("authenticates as the user configured it: no subscription metadata is not a refusal", async () => {

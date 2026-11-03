@@ -152,6 +152,11 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // at eded07ca: 512,451 packed bytes against the approved 486,807, 25,644 over
 // and 1,304 past the 24,340 trigger (standalone 381,828 bytes, under the
 // ceiling, which stays); this review approves 1,400.
+// D-198 adopt (#203): `--permission` and the adoption flags of `import adopt`
+// and the permission check of `session create`. Measured after merging main
+// at 46074482: 520,329 packed bytes (527 entries, no new file) against the
+// approved 494,807, 25,522 over and 782 past the 24,740 trigger (standalone
+// 386,504 bytes, under the ceiling); this review approves 800.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -200,7 +205,8 @@ const APPROVED_PACKED_BYTES =
   1500 +
   1200 +
   2700 +
-  600;
+  600 +
+  800;
 // D-198 host-authority Sessions: `--host-authority` and `--permission` on
 // `session create`, `containment` in the Session output and `hostAuthority` in
 // the status output add 1,438 packed bytes (512,552 against main's 511,114 at

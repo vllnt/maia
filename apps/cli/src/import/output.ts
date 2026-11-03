@@ -74,6 +74,9 @@ export const formatAdoptPreview = (preview: SessionAdoptPreviewResult) =>
       `${preview.workingDirectory} (${preview.workingDirectoryOrigin})`,
       `account ${preview.connectionId}`,
       `${preview.liveness}/${preview.livenessEvidence}`,
+      ...(preview.hostAuthority === true
+        ? ["containment none (host authority)"]
+        : []),
     ),
     line(
       "confirm",

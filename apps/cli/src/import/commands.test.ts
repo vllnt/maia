@@ -227,6 +227,29 @@ void test("session adopt --confirm-stdin confirms a piped preview and names the 
   );
 });
 
+void test("session adopt --host-authority previews a host-authority adoption", async () => {
+  const adopt = await run([
+    "session",
+    "adopt",
+    `claude:${nativeId}`,
+    "--workspace",
+    "workspace_01",
+    "--host-authority",
+    "--permission",
+    "acceptEdits",
+    "--dry-run",
+  ]);
+  assert.deepEqual(adopt.calls.previewSessionAdopt, [
+    {
+      executor: "claude-code",
+      hostAuthority: true,
+      nativeId,
+      permission: "acceptEdits",
+      workspaceId: "workspace_01",
+    },
+  ]);
+});
+
 void test("session adopt previews and session history reads a native target", async () => {
   const adopt = await run([
     "session",
@@ -271,6 +294,25 @@ void test("session adopt previews and session history reads a native target", as
   ["session", "adopt-confirm", "hold_x"],
   ["session", "adopt", nativeId, "--workspace", "w"],
   ["session", "adopt", `codex:${nativeId}`],
+  [
+    "session",
+    "adopt",
+    `claude:${nativeId}`,
+    "--workspace",
+    "w",
+    "--permission",
+    "acceptEdits",
+  ],
+  [
+    "session",
+    "adopt",
+    `claude:${nativeId}`,
+    "--workspace",
+    "w",
+    "--host-authority",
+    "--permission",
+    "on-failure",
+  ],
   ["session", "history", "read", "claude:x", "--limit", "51"],
 ].forEach((arguments_) => {
   void test(`rejects '${arguments_.join(" ")}' before transport`, async () => {

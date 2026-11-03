@@ -8,6 +8,8 @@ import {
 } from "../sessions/index.js";
 import { readLiveClaudeSessions } from "../sources/index.js";
 
+import { requireResumeLaunchRoot } from "./host.js";
+
 /** Every pid record read, so the absence of one is evidence. */
 const claudeRecordsReadable = (services: DiscoveryServices) =>
   services.claudeConfigRoot === undefined
@@ -19,6 +21,20 @@ const claudeRecordsReadable = (services: DiscoveryServices) =>
 
 const next =
   "Close it there, then run `maia session resume` again; Maia resumes a native session that nothing else runs.";
+
+const requireClaudeRecords = Effect.fn("Discovery.requireClaudeRecords")(
+  function* (
+    services: DiscoveryServices,
+    executor: "claude-code" | "codex-cli",
+  ): Effect.fn.Return<void, NodeRuntimeError> {
+    if (executor === "claude-code" && !(yield* claudeRecordsReadable(services)))
+      return yield* Effect.fail(
+        refused(
+          `Maia cannot read Claude Code's session records, so it cannot rule out another client. ${next}`,
+        ),
+      );
+  },
+);
 
 /**
  * Two clients resuming one native session corrupt it, so every resume of an
@@ -35,6 +51,7 @@ export const requireAdoptedSessionResumable = Effect.fn(
 ): Effect.fn.Return<void, NodeRuntimeError> {
   const adoption = yield* services.database.readSessionAdoption(sessionId);
   if (adoption === undefined) return;
+  yield* requireResumeLaunchRoot(services, adoption);
   const native = yield* readNativeSession(services, {
     ...adoption,
     now: yield* Clock.currentTimeMillis,
@@ -49,13 +66,20 @@ export const requireAdoptedSessionResumable = Effect.fn(
         `Another client runs the adopted native session (${native.livenessEvidence}). ${next}`,
       ),
     );
-  if (
-    adoption.executor === "claude-code" &&
-    !(yield* claudeRecordsReadable(services))
-  )
-    return yield* Effect.fail(
-      refused(
-        `Maia cannot read Claude Code's session records, so it cannot rule out another client. ${next}`,
-      ),
-    );
+  yield* requireClaudeRecords(services, adoption.executor);
 });
+
+/**
+ * The guard the Session activation boundary runs for a host Session, bound to
+ * the Node's discovery services; none without discovery, which fails closed.
+ */
+export const adoptionGuardOf = (
+  discovery: Omit<DiscoveryServices, "database"> | undefined,
+  database: DiscoveryServices["database"],
+) =>
+  discovery === undefined
+    ? {}
+    : {
+        adoptionGuard: (sessionId: string) =>
+          requireAdoptedSessionResumable({ ...discovery, database }, sessionId),
+      };

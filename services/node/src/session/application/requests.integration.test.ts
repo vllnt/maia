@@ -144,6 +144,7 @@ const services = (
   database: NodeDatabaseResource,
   hostAuthority?: "disabled" | "enabled",
 ) => ({
+  adoptionGuard: () => Effect.void,
   database,
   ...(hostAuthority === undefined ? {} : { hostAuthority }),
   inspector,
