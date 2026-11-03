@@ -296,8 +296,10 @@ class NotReadyYet extends Data.TaggedError("NotReadyYet")<{
 
 export type ServiceState = {
   readonly activeState: string;
+  readonly linger: string;
   readonly mainPid: number;
   readonly restarts: number;
+  readonly unitFileState: string;
 };
 
 export const readServiceState = (unitName: string) =>
@@ -306,8 +308,10 @@ export const readServiceState = (unitName: string) =>
       const values = keyValues(result.stdout);
       return {
         activeState: values.get("ActiveState") ?? "unknown",
+        linger: values.get("linger") ?? "unknown",
         mainPid: Number(values.get("MainPID") ?? "0") || 0,
         restarts: Number(values.get("NRestarts") ?? "0") || 0,
+        unitFileState: values.get("UnitFileState") ?? "unknown",
       };
     }),
   );
@@ -417,6 +421,44 @@ const requireHardContainment = (report: ReadyReport) => {
 };
 
 /**
+ * A Node that runs but would not start again after a reboot: the unit is not
+ * enabled, or the user's services stop at logout (no linger). The host keeps
+ * the new release, so this is not a reason to roll back.
+ */
+export const rebootProblem = (
+  service: ServiceState,
+  unitName: string,
+): undefined | { readonly message: string; readonly remedy: string } => {
+  if (service.unitFileState !== "enabled") {
+    return {
+      message: `The unit file state is ${service.unitFileState}, not enabled, so the Node does not start at boot.`,
+      remedy: `Enable the unit persistently on the host with \`systemctl --user enable ${unitName}\`, then run the install again.`,
+    };
+  }
+  return service.linger === "yes"
+    ? undefined
+    : {
+        message:
+          "Linger is off for this user, so its services stop at logout and do not start at boot.",
+        remedy:
+          'Enable linger once as an administrator with `sudo loginctl enable-linger "$USER"`, then run the install again.',
+      };
+};
+
+const requireRebootSurvival = (unitName: string) => (report: ReadyReport) => {
+  const problem = rebootProblem(report.service, unitName);
+  return problem === undefined
+    ? Effect.succeed(report)
+    : Effect.fail(
+        new RemoteInstallError({
+          code: "reboot_unsafe",
+          message: `The Node runs but would not survive a reboot. ${problem.message}`,
+          remedy: problem.remedy,
+        }),
+      );
+};
+
+/**
  * Waits until systemd reports the unit active and the Node that answers
  * node.status through the SSH bridge is that unit's main process, ready and
  * under hard containment, with a bridge of the expected maia-node version.
@@ -444,6 +486,7 @@ export const awaitNodeReady = (
         ),
     }),
     Effect.flatMap(requireHardContainment),
+    Effect.flatMap(requireRebootSurvival(service.unitName)),
   );
 
 const SESSION_PAGE = 100;

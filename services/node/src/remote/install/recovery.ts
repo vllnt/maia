@@ -56,6 +56,14 @@ export const checkSessionsBack = (
 export const describeLost = (problems: readonly string[]): string =>
   `After the restart these Sessions did not come back: ${problems.slice(0, 5).join("; ")}${problems.length > 5 ? `; and ${String(problems.length - 5)} more` : ""}.`;
 
+/**
+ * Whether a failure after the swap calls for a rollback. A host setting that
+ * would not survive a reboot (`reboot_unsafe`) is the same for the previous
+ * release, so rolling back would fail the same check again.
+ */
+export const rollsBack = (error: RemoteInstallError): boolean =>
+  error.code !== "reboot_unsafe";
+
 /** A failure after the swap leaves the new release active and not healthy. */
 export const asNotReady = (error: RemoteInstallError) =>
   new RemoteInstallError({

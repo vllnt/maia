@@ -673,11 +673,16 @@ export const renderActivateScript = (
   ].join("\n");
 };
 
-/** The unit's state as systemd reports it, one `key=value` per line. */
+/**
+ * The unit's state as systemd reports it and the user's linger, one `key=value`
+ * per line. The script stops when `systemctl show` errors, so the linger line never
+ * hides that error.
+ */
 export const renderServiceStateScript = (unitName: string): string =>
   [
-    "set -u",
-    `systemctl --user show -p ActiveState -p MainPID -p NRestarts ${shellQuote(unitName)}`,
+    "set -eu",
+    `systemctl --user show -p ActiveState -p MainPID -p NRestarts -p UnitFileState ${shellQuote(unitName)}`,
+    'printf \'linger=%s\\n\' "$(loginctl show-user "$(id -u)" -p Linger --value 2>/dev/null | head -n 1)"',
   ].join("\n");
 
 /** Runs the bridge launcher; its standard streams carry the bridge. */

@@ -391,6 +391,18 @@ upload, the verify and the activate step; rollback and uninstall stay
 available. `remote resume` removes the file. A flag the machine cannot read
 also pauses.
 
+A ready Node must also survive a reboot: the readiness check reads the unit's
+`UnitFileState` (it must be `enabled`) and the user's `Linger` (it must be
+`yes`). A Node that runs but fails either check fails the install with
+`reboot_unsafe` (exit 69) and names the cause and its fix: enable the unit
+persistently (`systemctl --user enable <unit>`) or enable linger as an
+administrator (`sudo loginctl enable-linger "$USER"`), then run the install
+again. The host keeps the new release without a rollback, because the
+previous one has the same host settings. Maia checks the Sessions first: a
+Session that did not come back rolls the update back even when the host also
+fails the reboot check. A `systemctl show` that fails, or a unit state that
+systemd does not report, fails the step; it is never read as a stopped unit.
+
 Several servers share one CLI until MN1 enrolls remote Nodes
 ([D-141](./decisions.md#d-141)): each runs its own loopback-only Node,
 `maia node list` reads all of them at once (a failing host never hides the

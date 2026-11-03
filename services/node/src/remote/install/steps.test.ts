@@ -38,6 +38,7 @@ import {
   listedValues,
   lockNonce,
   readSessionStates,
+  rebootProblem,
   runStep,
   unitIsActive,
 } from "./steps.js";
@@ -394,6 +395,7 @@ describe("readiness over the bridge", () => {
         yield* Effect.promise(async () => {
           await mkdir(state, { recursive: true });
           await writeFile(join(state, `${service.unitName}.active`), "");
+          await writeFile(join(state, `${service.unitName}.enabled`), "");
           await writeFile(
             join(state, `${service.unitName}.mainpid`),
             String(hello.status.pid),
@@ -433,6 +435,38 @@ describe("readiness over the bridge", () => {
       }),
     60_000,
   );
+
+  it("names why a running Node would not survive a reboot and how to fix it", () => {
+    const survives = {
+      activeState: "active",
+      linger: "yes",
+      mainPid: 1,
+      restarts: 0,
+      unitFileState: "enabled",
+    };
+    const unit = "maia-node-x.service";
+    expect(rebootProblem(survives, unit)).toBeUndefined();
+    const disabled = rebootProblem(
+      { ...survives, unitFileState: "disabled" },
+      unit,
+    );
+    expect(disabled?.message).toContain("not enabled");
+    expect(disabled?.remedy).toContain(`systemctl --user enable ${unit}`);
+    const runtime = rebootProblem(
+      { ...survives, unitFileState: "enabled-runtime" },
+      unit,
+    );
+    expect(runtime?.message).toContain("enabled-runtime");
+    const noLinger = rebootProblem({ ...survives, linger: "no" }, unit);
+    expect(noLinger?.message).toContain("Linger");
+    expect(noLinger?.remedy).toContain("enable-linger");
+    expect(
+      rebootProblem({ ...survives, linger: "unknown" }, unit)?.message,
+    ).toContain("Linger");
+    [disabled, runtime, noLinger].forEach((problem) => {
+      expect(problem?.remedy).not.toMatch(/rollback/iu);
+    });
+  });
 
   it.live(
     "reports a failed unit without the Node's log and names the command that shows it",
@@ -498,6 +532,29 @@ describe("readiness over the bridge", () => {
         expect(yield* check("inactive")).toBe(false);
         const error = yield* Effect.flip(check("unknown"));
         expect(error.message).toContain("did not report whether");
+      }),
+    30_000,
+  );
+
+  it.live(
+    "fails the service-state step when systemctl show fails",
+    () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(
+          unitIsActive("maia-node-dev-test.service").pipe(
+            Effect.provide(
+              localHostLayer({
+                ...home,
+                environment: {
+                  ...home.environment,
+                  ["MAIA_FAKE_FAIL"]: "show",
+                },
+              }),
+            ),
+          ),
+        );
+        expect(error.code).toBe("step_failed");
+        expect(error.message).not.toContain("did not report whether");
       }),
     30_000,
   );

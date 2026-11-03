@@ -7,6 +7,7 @@ import {
   describeLost,
   liveSessions,
   recoverByRollback,
+  rollsBack,
 } from "./recovery.js";
 
 const RELEASES = { from: "0.2.0-new", to: "0.1.0-old" } as const;
@@ -150,5 +151,16 @@ describe("rolling back a release that is not healthy", () => {
     );
     expect(error).toBe(failure);
     expect(rollbacks).toBe(0);
+  });
+});
+
+describe("which failures call for a rollback", () => {
+  it("rolls back a failed start but not a host setting the old release shares", () => {
+    expect(rollsBack(notReady)).toBe(true);
+    expect(
+      rollsBack(
+        new RemoteInstallError({ code: "reboot_unsafe", message: "no linger" }),
+      ),
+    ).toBe(false);
   });
 });

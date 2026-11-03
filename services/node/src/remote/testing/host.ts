@@ -32,7 +32,7 @@ case "$command" in
     if [ -n "\${MAIA_FAKE_ACTIVE_STATE:-}" ]; then active="$MAIA_FAKE_ACTIVE_STATE"; elif [ -e "$state/$unit.active" ]; then active=active; else active=inactive; fi
     case " $* " in
       *" --value "*) [ "$2" = ActiveState ] && echo "$active" || echo not-found ;;
-      *) printf 'ActiveState=%s\\nSubState=running\\nMainPID=%s\\nNRestarts=0\\n' "$active" "$(cat "$state/$unit.mainpid" 2>/dev/null || echo 0)" ;;
+      *) printf 'ActiveState=%s\\nSubState=running\\nMainPID=%s\\nNRestarts=0\\nUnitFileState=%s\\n' "$active" "$(cat "$state/$unit.mainpid" 2>/dev/null || echo 0)" "$([ -e "$state/$unit.enabled" ] && echo enabled || echo disabled)" ;;
     esac ;;
   daemon-reload) echo "$(readlink "$HOME/.maia/current" 2>/dev/null || echo absent)" >> "$HOME/reload-link.log" ;;
   enable) touch "$state/$1.enabled" ;;
@@ -43,6 +43,11 @@ case "$command" in
   stop) rm -f "$state/$1.active" ;;
   *) : ;;
 esac
+`;
+
+/** A stand-in for \`loginctl\`: the user lingers unless \`MAIA_FAKE_LINGER\` says otherwise. */
+const FAKE_LOGINCTL = `#!/bin/sh
+echo "\${MAIA_FAKE_LINGER:-yes}"
 `;
 
 /**
@@ -66,6 +71,8 @@ export const makeTestHome = async (
   if (options.fakeSystemctl ?? true) {
     await writeFile(join(bin, "systemctl"), FAKE_SYSTEMCTL);
     await chmod(join(bin, "systemctl"), 0o755);
+    await writeFile(join(bin, "loginctl"), FAKE_LOGINCTL);
+    await chmod(join(bin, "loginctl"), 0o755);
   }
   return {
     environment: {

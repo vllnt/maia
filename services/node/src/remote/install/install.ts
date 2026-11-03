@@ -21,7 +21,12 @@ import { NodeDrain } from "./drain.js";
 import { RemoteInstallError } from "./error.js";
 import { rollbackHeld } from "./lifecycle.js";
 import { assertNotPaused, defaultPauseFile } from "./pause.js";
-import { asNotReady, liveSessions, recoverByRollback } from "./recovery.js";
+import {
+  asNotReady,
+  liveSessions,
+  recoverByRollback,
+  rollsBack,
+} from "./recovery.js";
 import {
   keyValues,
   listedValues,
@@ -213,14 +218,15 @@ const awaitActivated = (plan: InstallPlan) =>
     Effect.flatMap((health) =>
       health.awaitReady(plan.service, plan.release.maiaVersion),
     ),
-    Effect.mapError(
-      (error) =>
-        new RemoteInstallError({
-          code: error.code,
-          ...(error.detail === undefined ? {} : { detail: error.detail }),
-          message: error.message,
-          remedy: recoveryFor(plan),
-        }),
+    Effect.mapError((error) =>
+      error.code === "reboot_unsafe"
+        ? error
+        : new RemoteInstallError({
+            code: error.code,
+            ...(error.detail === undefined ? {} : { detail: error.detail }),
+            message: error.message,
+            remedy: recoveryFor(plan),
+          }),
     ),
   );
 
@@ -267,7 +273,11 @@ const activateOrNotReady = (plan: InstallPlan, nonce: string) =>
     ),
   );
 
-/** The part of an update that follows the swap, with the timings it adds. */
+/**
+ * The part of an update that follows the swap, with the timings it adds. A
+ * Node that is ready but would not survive a reboot still answers for its
+ * Sessions first: a lost Session rolls back whatever the reboot check says.
+ */
 const swapAndSettle = (
   plan: InstallPlan,
   nonce: string,
@@ -277,9 +287,16 @@ const swapAndSettle = (
     const [activation, activateMs] = yield* timed(
       activateOrNotReady(plan, nonce),
     );
-    const [ready, readyMs] = yield* timed(awaitActivated(plan));
     const health = yield* Effect.service(NodeHealth);
-    yield* health.awaitSessions(plan.service.launcherPath, alive);
+    const sessionsBack = health.awaitSessions(plan.service.launcherPath, alive);
+    const [ready, readyMs] = yield* timed(
+      awaitActivated(plan).pipe(
+        Effect.tapError((error) =>
+          error.code === "reboot_unsafe" ? sessionsBack : Effect.void,
+        ),
+      ),
+    );
+    yield* sessionsBack;
     return { activateMs, activation, ready, readyMs };
   });
 
@@ -295,7 +312,7 @@ const failAfterSwap = (
 ) => {
   const { plan, root } = target;
   const previous = plan.activeManifest.previous;
-  if (plan.mode !== "upgrade" || previous === undefined) {
+  if (plan.mode !== "upgrade" || previous === undefined || !rollsBack(error)) {
     return Effect.fail(error);
   }
   return recoverByRollback(

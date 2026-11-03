@@ -300,7 +300,11 @@ export const writeReply = (
 };
 
 const exitCodeFor = (error: RemoteInstallError): number => {
-  if (error.code === "blocked" || error.code === "not_installed") {
+  if (
+    error.code === "blocked" ||
+    error.code === "not_installed" ||
+    error.code === "reboot_unsafe"
+  ) {
     return EXIT_UNAVAILABLE;
   }
   return error.code === "artifacts_invalid" ? EXIT_USAGE : EXIT_TEMPORARY;

@@ -11,6 +11,7 @@ export type RemoteInstallErrorCode =
   | "paused"
   | "plan_changed"
   | "probe_failed"
+  | "reboot_unsafe"
   | "rolled_back"
   | "step_failed";
 
