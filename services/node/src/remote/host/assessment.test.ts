@@ -75,6 +75,27 @@ describe("host assessment", () => {
     expect(codes(supportedFacts(overrides))).toEqual([code]);
   });
 
+  it.each([
+    [
+      "/home/ubuntu/.maia",
+      "The default root ~/.maia also holds Maia's own account data. Pass another --root, for example ~/.maia-node.",
+    ],
+    [
+      "/home/ubuntu/.maia-node",
+      "Choose another --root, or move the existing directory aside yourself.",
+    ],
+  ])("explains how to recover a foreign root at %s", (root, remedy) => {
+    expect(
+      assessHost(supportedFacts({ root, rootState: "foreign" }), "dev-s10"),
+    ).toEqual([
+      {
+        code: "root_foreign",
+        message: `${root} exists and holds no Maia install.`,
+        remedy,
+      },
+    ]);
+  });
+
   it("names a recovery for a manifest Maia will not read", () => {
     const blockers = assessHost(
       supportedFacts({ manifest: "{", rootState: "maia" }),

@@ -210,7 +210,9 @@ export const assessRoot = (facts: HostFacts): readonly Blocker[] =>
         blocker(
           "root_foreign",
           `${facts.root} exists and holds no Maia install.`,
-          "Choose another --root, or move the existing directory aside yourself.",
+          facts.root === `${facts.home}/.maia`
+            ? "The default root ~/.maia also holds Maia's own account data. Pass another --root, for example ~/.maia-node."
+            : "Choose another --root, or move the existing directory aside yourself.",
         ),
       )
     : [
