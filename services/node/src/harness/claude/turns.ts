@@ -1,4 +1,9 @@
-import type { HookCallback, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  CanUseTool,
+  HookCallback,
+  PermissionResult,
+  SDKMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import { Deferred, Effect, Predicate, Schema } from "effect";
 
 import {
@@ -198,6 +203,18 @@ const checkCall = (
       ),
   );
 
+const NO_ONE_TO_ASK =
+  "Maia has no person to ask for this call right now, so it is refused.";
+
+const permission = (
+  updatedInput: Record<string, unknown>,
+): PermissionResult => ({ behavior: "allow", updatedInput });
+
+const refusal = (message: string): PermissionResult => ({
+  behavior: "deny",
+  message,
+});
+
 const QUESTION_REFUSED =
   "Ask one question with choices, or report back instead.";
 
@@ -231,6 +248,22 @@ const turnFailure = (reason: "error" | "interrupted" | "limited") => {
       ? "The Claude turn was interrupted."
       : "The Claude turn ended with an error.",
   );
+};
+
+/** What Claude's permission callback returns for a person's outcome on a host Session. */
+const hostDecision = (
+  outcome: WorkerApprovalOutcome,
+  toolInput: Record<string, unknown>,
+  question?: string,
+): PermissionResult => {
+  const answered =
+    question === undefined
+      ? undefined
+      : answeredQuestionInput(toolInput, question, outcome);
+  if (answered !== undefined) return permission(answered);
+  return question === undefined && outcome.decision === "approve"
+    ? permission(toolInput)
+    : refusal(denial(outcome));
 };
 
 /**
@@ -288,8 +321,45 @@ export class ClaudeTurns {
     };
   }
 
+  /**
+   * The SDK's permission callback for a host-authority Session. Claude has no
+   * Maia guard there, so what it would ask its user goes to a person through
+   * the same Maia approval path as a coding worker's. With no person to ask,
+   * or on any failure, it denies: no prompt waits for nobody.
+   */
+  permissionPrompt(approvals?: ClaudeApprovals): CanUseTool {
+    return (tool, toolInput, { blockedPath, decisionReason, signal }) => {
+      const person = this.personFor({
+        access: "write",
+        ...(approvals === undefined ? {} : { approvals }),
+      });
+      if (person === undefined) return Promise.resolve(refusal(NO_ONE_TO_ASK));
+      const asked =
+        tool === ASK_USER_QUESTION_TOOL
+          ? claudeQuestionAsk(toolInput, person.base)
+          : undefined;
+      if (tool === ASK_USER_QUESTION_TOOL && asked === undefined)
+        return Promise.resolve(refusal(QUESTION_REFUSED));
+      const ask =
+        asked?.ask ??
+        claudeToolAsk(
+          {
+            reason: decisionReason ?? "Claude Code asked for permission.",
+            target: blockedPath ?? tool,
+            tool,
+            toolInput,
+          },
+          person.base,
+        );
+      return person.approvals.ask(ask, signal).then(
+        (outcome) => hostDecision(outcome, toolInput, asked?.text),
+        () => refusal(GUARD_FAILED),
+      );
+    };
+  }
+
   /** The Session's running Maia turn and how to reach a person, if both exist. */
-  private personFor(input: ClaudeGuardInput) {
+  private personFor(input: Pick<ClaudeGuardInput, "access" | "approvals">) {
     const turnId = this.#active?.turnId;
     const approvals = input.access === "write" ? input.approvals : undefined;
     return approvals === undefined || turnId === undefined

@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import {
   type ConnectionChoice,
   listStoredExecutorConnections,
+  readStoredConnection,
   resolveConnectionChoice,
 } from "../../../connection/index.js";
 import { findActiveHold, heldError } from "../../../hold/index.js";
@@ -203,10 +204,14 @@ const saturatedError = (
 };
 
 /** No account reaches the Project: name the grant that adds one. */
-const missingGrant = (kind: SessionExecutor["kind"], projectId: string) =>
+const missingGrant = (
+  kind: SessionExecutor["kind"],
+  projectId: string,
+  systemDefault: boolean,
+) =>
   makeNodeRuntimeError(
     "resource_not_found",
-    `No ${kind} account is granted to Project ${projectId}, its Workspace or its pool: sign one in with 'maia login ${vendorCommand(kind)} --name <name>' if none exists, then run 'maia connection grant set <name> --project ${projectId}'.`,
+    `No ${systemDefault ? "system-default " : ""}${kind} account is granted to Project ${projectId}, its Workspace or its pool: sign one in with 'maia login ${vendorCommand(kind)} --name <name>' if none exists, then run 'maia connection grant set <name> --project ${projectId}'.`,
   );
 
 const noCandidate = (
@@ -231,11 +236,19 @@ const noCandidate = (
 /** A hold on an account keeps new Sessions off it; when every account has one, the error names it. */
 const unheldConnections = (
   database: DatabaseSync,
-  kind: SessionExecutor["kind"],
+  input: {
+    readonly kind: SessionExecutor["kind"];
+    readonly systemDefault: boolean;
+  },
   choice: ConnectionChoice,
 ): readonly Connection[] => {
-  const connections = listStoredExecutorConnections(database, kind).filter(
-    (connection) => choice.connectionIds.has(connection.connectionId),
+  const connections = listStoredExecutorConnections(
+    database,
+    input.kind,
+  ).filter(
+    (connection) =>
+      choice.connectionIds.has(connection.connectionId) &&
+      (!input.systemDefault || connection.configRoot.kind === "system-default"),
   );
   const holds = connections.map((connection) =>
     findActiveHold(database, { connectionId: connection.connectionId }),
@@ -258,19 +271,43 @@ export const selectExecutorConnection = (
     readonly kind: SessionExecutor["kind"];
     readonly projectId: string;
     readonly recordedAt: string;
+    /** A host-authority Session runs on the user's own configuration: system-default accounts qualify, and Maia-managed ones do not. */
+    readonly systemDefault?: boolean;
   },
 ): SessionExecutor => {
   const { kind, projectId, recordedAt } = input;
+  const systemDefault = input.systemDefault === true;
   const choice = resolveConnectionChoice(database, projectId);
-  const candidates = unheldConnections(database, kind, choice).map(
-    (connection) => ({
-      connection,
-      live: liveExecutorSessions(database, connection.connectionId),
-      pending: pendingSessions(database, connection.connectionId, recordedAt),
-    }),
-  );
-  if (candidates.length === 0) throw missingGrant(kind, projectId);
+  const candidates = unheldConnections(
+    database,
+    { kind, systemDefault },
+    choice,
+  ).map((connection) => ({
+    connection,
+    live: liveExecutorSessions(database, connection.connectionId),
+    pending: pendingSessions(database, connection.connectionId, recordedAt),
+  }));
+  if (candidates.length === 0)
+    throw missingGrant(kind, projectId, systemDefault);
   const chosen = pickExecutorCandidate(candidates, recordedAt);
   if (chosen === undefined) throw noCandidate(kind, candidates, recordedAt);
   return { connectionId: chosen.connection.connectionId, kind };
+};
+
+/**
+ * Requires a host-authority Session to bind a system-default account, by any
+ * route that names one: it runs on the user's own configuration, which a
+ * Maia-managed account or a gateway does not carry.
+ */
+export const requireHostAccount = (
+  database: DatabaseSync,
+  executor: SessionExecutor | undefined,
+): void => {
+  if (executor === undefined) return;
+  const bound = readStoredConnection(database, executor.connectionId);
+  if (bound.configRoot.kind !== "system-default")
+    throw makeNodeRuntimeError(
+      "configuration_invalid",
+      `A host-authority Session runs on the user's own ${executor.kind} configuration: bind a system-default account, not '${bound.name}'.`,
+    );
 };

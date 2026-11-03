@@ -49,12 +49,17 @@ export type ExecutorSessionActivationInput = ConversationActivation & {
 
 /**
  * Maia's worker MCP server and Skill go to a coding Session and to an
- * orchestrator, whatever its access; the sandbox still follows `access`.
+ * orchestrator, whatever its access; the sandbox still follows `access`. A
+ * host-authority Session gets none: it holds no Session credential for them.
  */
 export const injectsWorkerTools = (
-  activation: Pick<ExecutorSessionActivationInput, "access" | "role">,
+  activation: Pick<
+    ExecutorSessionActivationInput,
+    "access" | "hostAuthority" | "role"
+  >,
 ): boolean =>
-  activation.access === "write" || activation.role === "orchestrator";
+  activation.hostAuthority === undefined &&
+  (activation.access === "write" || activation.role === "orchestrator");
 
 export type ExecutorRuntimeService =
   ConversationRuntimeService<ExecutorSessionActivationInput>;

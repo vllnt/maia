@@ -130,7 +130,9 @@ export const denyHostTurn = (
  * resume refuse the others rather than run them inside the Maia sandbox
  * while the Session reports `containment: none`.
  */
-const HOST_AUTHORITY_EXECUTORS: ReadonlySet<ExecutorKind> = new Set([]);
+const HOST_AUTHORITY_EXECUTORS: ReadonlySet<ExecutorKind> = new Set([
+  "claude-code",
+]);
 
 export const requireHostAuthorityExecutor = (
   kind: ExecutorKind,

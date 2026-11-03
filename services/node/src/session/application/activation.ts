@@ -513,7 +513,9 @@ const scheduleRecoverableActivation = Effect.fn(
 ) {
   if (yield* failBlockedActivation(services, activation)) return;
   const activate = isActivatable(activation)
-    ? activateValidatedSession(services, activation)
+    ? revalidateActivationRepository(services, activation).pipe(
+        Effect.flatMap(() => activateValidatedSession(services, activation)),
+      )
     : failRuntimeRecovery(services, activation, {
         failure: notActivatable,
         reason: "activation_failed",

@@ -634,8 +634,13 @@ namespaces` (`allowed`, `no_nesting` or `restricted`); `--json` carries
   `node status` shows `host authority: disabled`. A Session credential or an
   external coordinator cannot request it (`role_denied`). `session show`,
   `session list` (a `CONTAINMENT` column) and `--json` report `containment:
-none` for it and `-` for a sandboxed Session. Until its launch slices land,
-  creating one fails with `command_not_implemented`.
+none` for it and `-` for a sandboxed Session; `session show` and `--json`
+  also report the stored `permission` mode (such as `bypassPermissions`). It
+  runs on the user's own vendor configuration, so it binds a system-default
+  account: the Node picks one granted to the Project, and a named Maia-managed
+  account (or a gateway) is refused at create. Claude Code host-authority is a
+  source candidate; Codex host-authority is unsupported, and creating one fails
+  with `command_not_implemented`.
 - `session create --role` sets what the Session's own credential reaches:
   `worker` (the default) or `orchestrator`
   ([Session roles and Project guards](#session-roles-and-project-guards)).

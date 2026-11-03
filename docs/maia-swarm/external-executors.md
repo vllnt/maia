@@ -763,10 +763,23 @@ above applies to every other Session unchanged.
   descendants out of it, so the limits bind only the processes that stay
   (a limit accepted in D-198).
 - Source candidate status per executor: the protocol, storage, kill switch,
-  receipt, event and status field land first. Claude Code and Codex launches
-  follow, and until each does the Node refuses to create one with
-  `command_not_implemented` rather than run it sandboxed under a
-  `containment: none` label.
+  receipt, event and status field, and the Claude Code launch, are in the
+  source. The Codex launch follows, and until it does the Node refuses to
+  create one with `command_not_implemented` rather than run it sandboxed under
+  a `containment: none` label.
+- A host Claude Code launch loads the user's `user`, `project` and `local`
+  settings sources, so the user's own settings endpoint, hooks and MCP servers
+  apply. It sets no `CLAUDE_CONFIG_DIR` and no SDK marker, so Claude reads the
+  user's own folder, and a Maia-managed Connection is refused (use a
+  system-default one). It adds no Maia
+  `--settings`, tool list, MCP config or plugin, runs through the same
+  `vendor-sandbox` process-host mode without read denials, and passes the
+  caller's `--permission` mode (the SDK's `default` when none). A gateway
+  Connection is refused. The permission mode and the user's own rules decide
+  what Claude asks about; a call it would ask its user about goes through the
+  SDK's permission callback to Maia's approval path, so `approval list` and
+  `approval respond` answer it as they do for a coding worker. With no
+  person to ask, the call is denied at once.
 
 Codex also inherits the account's `config.toml`, and `-c mcp_servers={}`
 merges into the user's MCP table instead of replacing it

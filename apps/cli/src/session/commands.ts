@@ -80,6 +80,9 @@ const summarizeSessionCreation = (result: SessionCreateResult) => ({
   ...(result.session.containment === undefined
     ? {}
     : { containment: result.session.containment }),
+  ...(result.session.permission === undefined
+    ? {}
+    : { permission: result.session.permission }),
   ...(result.session.agentDefinitionRef === undefined
     ? {}
     : { agentDefinitionRef: result.session.agentDefinitionRef }),

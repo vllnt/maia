@@ -289,6 +289,13 @@ const scriptedQuery =
           ? []
           : ["--settings", JSON.stringify({ sandbox: options.sandbox })]),
         `--setting-sources=${(options.settingSources ?? []).join(",")}`,
+        ...(options.permissionMode === undefined
+          ? []
+          : ["--permission-mode", options.permissionMode]),
+        ...(options.resume === undefined ? [] : [`--resume=${options.resume}`]),
+        ...(options.sessionId === undefined
+          ? []
+          : [`--session-id=${options.sessionId}`]),
         ...(options.disallowedTools === undefined
           ? []
           : ["--disallowedTools", options.disallowedTools.join(",")]),
@@ -1489,6 +1496,15 @@ describe("Claude coding worker guard on disk", () => {
   });
 });
 
+const SESSION_UUID = "6f1c8f0e-52e1-4b1f-9a8c-0d0f5f3f7a11";
+
+/** The permission mode and Session id the Agent SDK writes for a new worker. */
+const identity = [
+  "--permission-mode",
+  "dontAsk",
+  `--session-id=${SESSION_UUID}`,
+];
+
 describe("Claude worker MCP boundary", () => {
   it("admits only the exact generated config and refuses changes, duplication and non-strict launches", () => {
     const workerMcp = {
@@ -1502,6 +1518,7 @@ describe("Claude worker MCP boundary", () => {
       access: "read" as const,
       executable: "/opt/claude",
       readDenials: [],
+      session: { id: SESSION_UUID, resumed: false },
       workerMcp,
       workingDirectory: "/worktree",
     };
@@ -1511,6 +1528,7 @@ describe("Claude worker MCP boundary", () => {
         "--mcp-config",
         config,
         "--setting-sources=",
+        ...identity,
       ],
       command: expected.executable,
       cwd: expected.workingDirectory,
@@ -1522,20 +1540,68 @@ describe("Claude worker MCP boundary", () => {
       request.env.MAIA_SESSION_CREDENTIAL,
     );
     [
-      ["--mcp-config", config, "--setting-sources="],
+      ["--mcp-config", config, "--setting-sources=", ...identity],
       [...request.args, "--mcp-config", config],
       [
         "--strict-mcp-config",
         "--mcp-config",
         config.replace("--worker", "--other"),
         "--setting-sources=",
+        ...identity,
       ],
-      ["--strict-mcp-config", "--setting-sources="],
+      ["--strict-mcp-config", "--setting-sources=", ...identity],
     ].forEach((arguments_) => {
       expect(
         requireExpectedClaudeSpawn({ ...request, args: arguments_ }, expected),
       ).toMatchObject({ code: "configuration_invalid" });
     });
+  });
+
+  it("refuses any flag the Agent SDK writes twice, whatever its name", () => {
+    const workerMcp = {
+      args: ["mcp", "--worker"],
+      command: "/opt/maia/bin/maia",
+    };
+    const expected = {
+      access: "read" as const,
+      executable: "/opt/claude",
+      readDenials: [],
+      session: { id: SESSION_UUID, resumed: false },
+      workerMcp,
+      workingDirectory: "/worktree",
+    };
+    const base = [
+      "--strict-mcp-config",
+      "--mcp-config",
+      JSON.stringify({ mcpServers: { [WORKER_MCP_SERVER]: workerMcp } }),
+      "--setting-sources=",
+      ...identity,
+    ];
+    const decide = (extra: readonly string[]) =>
+      requireExpectedClaudeSpawn(
+        {
+          args: [...base, ...extra],
+          command: expected.executable,
+          cwd: expected.workingDirectory,
+          env: {},
+          signal: new AbortController().signal,
+        },
+        expected,
+      );
+    const flags = [
+      ["--allowedTools", "Read"],
+      ["--effort", "high"],
+      ["--input-format", "stream-json"],
+      ["--output-format", "stream-json"],
+      ["--tools", "Read"],
+      ["--verbose"],
+    ];
+    expect(flags.map((flag) => "code" in decide(flag))).toEqual(
+      flags.map(() => false),
+    );
+    expect(flags.map((flag) => "code" in decide([...flag, ...flag]))).toEqual(
+      flags.map(() => true),
+    );
   });
 });
 
@@ -1558,6 +1624,7 @@ describe("Claude coding worker sandbox boundary", () => {
     executable: "/opt/claude",
     readDenials,
     sandbox,
+    session: { id: SESSION_UUID, resumed: false },
     workingDirectory: "/worktree",
   };
   const rules = [
@@ -1567,7 +1634,12 @@ describe("Claude coding worker sandbox boundary", () => {
       "Edit(//sys/**)",
     ].join(","),
   ];
-  const admitted = [...settings({ sandbox }), "--setting-sources=", ...rules];
+  const admitted = [
+    ...settings({ sandbox }),
+    "--setting-sources=",
+    ...rules,
+    ...identity,
+  ];
   const request = (arguments_: readonly string[]) => ({
     args: [...arguments_],
     command: expected.executable,
@@ -1582,11 +1654,56 @@ describe("Claude coding worker sandbox boundary", () => {
     expect(decided(admitted)).toMatchObject({ args: admitted });
     // A reading worker's tree keeps Landlock; it carries no settings or rules.
     expect(
-      requireExpectedClaudeSpawn(request(["--setting-sources="]), {
+      requireExpectedClaudeSpawn(request(["--setting-sources=", ...identity]), {
         ...expected,
         access: "read",
       }),
-    ).toMatchObject({ args: ["--setting-sources="] });
+    ).toMatchObject({ args: ["--setting-sources=", ...identity] });
+  });
+
+  it("refuses a repeated or swapped permission mode and Session identity, new or resumed", () => {
+    const other = "11111111-2222-4333-8444-555555555555";
+    const resumed = {
+      ...expected,
+      session: { id: SESSION_UUID, resumed: true },
+    };
+    const refusals = [
+      decided([...admitted, "--permission-mode", "bypassPermissions"]),
+      decided([...admitted, "--permission-mode", "dontAsk"]),
+      decided([...admitted, `--resume=${other}`]),
+      decided([...admitted, `--session-id=${other}`]),
+      decided(
+        admitted.filter((argument) => !argument.startsWith("--session-id")),
+      ),
+      decided(
+        admitted.map((argument) =>
+          argument === "dontAsk" ? "default" : argument,
+        ),
+      ),
+      requireExpectedClaudeSpawn(request(admitted), resumed),
+      requireExpectedClaudeSpawn(
+        request([
+          ...admitted.filter(
+            (argument) => !argument.startsWith("--session-id"),
+          ),
+          `--resume=${SESSION_UUID}`,
+          `--session-id=${other}`,
+        ]),
+        resumed,
+      ),
+    ].map((decision) => ("code" in decision ? decision.code : "admitted"));
+    expect(refusals).toEqual(refusals.map(() => "configuration_invalid"));
+    expect(
+      requireExpectedClaudeSpawn(
+        request([
+          ...admitted.filter(
+            (argument) => !argument.startsWith("--session-id"),
+          ),
+          `--resume=${SESSION_UUID}`,
+        ]),
+        resumed,
+      ),
+    ).toMatchObject({ command: "/opt/claude" });
   });
 
   it("refuses a missing, weakened, file-based, duplicate or conflicting setting", () => {

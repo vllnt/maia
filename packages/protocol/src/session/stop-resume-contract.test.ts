@@ -7,6 +7,7 @@ import {
 
 import { sessionEventSchema } from "./contract.js";
 import {
+  sessionResumeParametersSchema,
   sessionResumeResultSchema,
   sessionStopParametersSchema,
   sessionStopResultSchema,
@@ -95,12 +96,21 @@ describe("Session stop and resume protocol", () => {
         force: true,
         sessionId: "session_01",
       },
+      {
+        commandId: "command_1",
+        expectedRevision: "1",
+        permission: "bypassPermissions",
+        sessionId: "session_01",
+      },
     ];
     expect(
       invalid.map(
         (value) => sessionStopParametersSchema.safeParse(value).success,
       ),
-    ).toEqual([false, false]);
+    ).toEqual([false, false, false]);
+    expect(sessionResumeParametersSchema.safeParse(invalid[2]).success).toBe(
+      false,
+    );
     expect(
       sessionEventSchema.safeParse({
         ...event("session.stopped"),

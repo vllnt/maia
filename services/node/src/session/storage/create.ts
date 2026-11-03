@@ -39,6 +39,7 @@ import {
   insertSessionAgent,
   insertSessionExecutorBinding,
   requireBindableConnection,
+  requireHostAccount,
   requireSessionAgent,
   selectExecutorConnection,
   type SessionExecutor,
@@ -168,7 +169,12 @@ const sessionSelection = (
   executor: SessionExecutor | undefined,
 ): Pick<
   StoredSession,
-  "agentDefinitionRef" | "containment" | "executor" | "labels" | "title"
+  | "agentDefinitionRef"
+  | "containment"
+  | "executor"
+  | "labels"
+  | "permission"
+  | "title"
 > => ({
   ...(parameters.definitionRef === undefined
     ? {}
@@ -178,6 +184,9 @@ const sessionSelection = (
   ...(parameters.labels === undefined ? {} : { labels: parameters.labels }),
   ...(parameters.hostAuthority === true
     ? { containment: "none" as const }
+    : {}),
+  ...(parameters.hostAuthority === true && parameters.permission !== undefined
+    ? { permission: parameters.permission }
     : {}),
 });
 
@@ -445,24 +454,34 @@ export const persistSessionDefinition = (
     .run(sessionId, JSON.stringify(snapshot));
 };
 
+/** The named account, bound with the executor, model and effort the request gives. */
+const namedExecutor = (
+  database: DatabaseSync,
+  parameters: SessionCreateParameters,
+  connectionId: string,
+): SessionExecutor =>
+  requireBindableConnection(database, {
+    connectionId,
+    ...(parameters.effort === undefined ? {} : { effort: parameters.effort }),
+    ...(parameters.executor === undefined
+      ? {}
+      : { executor: parameters.executor }),
+    ...(parameters.model === undefined ? {} : { model: parameters.model }),
+  });
+
 /** A named account (a gateway with its executor and model), or the account the Node picks for an executor kind. */
 const executorFor = (
   database: DatabaseSync,
   parameters: SessionCreateParameters,
-  selection: { readonly projectId: string; readonly recordedAt: string },
+  selection: {
+    readonly projectId: string;
+    readonly recordedAt: string;
+    readonly systemDefault?: boolean;
+  },
 ): { readonly executor?: SessionExecutor } => {
   if (parameters.connectionId !== undefined)
     return {
-      executor: requireBindableConnection(database, {
-        connectionId: parameters.connectionId,
-        ...(parameters.effort === undefined
-          ? {}
-          : { effort: parameters.effort }),
-        ...(parameters.executor === undefined
-          ? {}
-          : { executor: parameters.executor }),
-        ...(parameters.model === undefined ? {} : { model: parameters.model }),
-      }),
+      executor: namedExecutor(database, parameters, parameters.connectionId),
     };
   return parameters.executor === undefined
     ? {}
@@ -540,6 +559,30 @@ const workspaceFor = (
   );
 };
 
+/** The executor a new Session binds to; a host-authority one needs a system-default account. */
+const chosenExecutor = (
+  database: DatabaseSync,
+  input: {
+    readonly agent?: AgentRecord;
+    readonly parameters: SessionCreateParameters;
+    readonly projectId: string;
+    readonly recordedAt: string;
+  },
+): { readonly executor?: SessionExecutor } => {
+  const { agent, parameters, projectId, recordedAt } = input;
+  const chosen =
+    agent === undefined
+      ? executorFor(database, parameters, {
+          projectId,
+          recordedAt,
+          ...(parameters.hostAuthority === true ? { systemDefault: true } : {}),
+        })
+      : { executor: agentExecutor(database, agent, recordedAt) };
+  if (parameters.hostAuthority === true)
+    requireHostAccount(database, chosen.executor);
+  return chosen;
+};
+
 const prepareSession = (
   database: DatabaseSync,
   input: {
@@ -553,12 +596,16 @@ const prepareSession = (
   const workspace = workspaceFor(database, input);
   const { projectId } = workspace;
   const { agent } = agentFor(database, { ...input, projectId });
+  const chosen = chosenExecutor(database, {
+    ...(agent === undefined ? {} : { agent }),
+    parameters,
+    projectId,
+    recordedAt,
+  });
   return {
     ...(agent === undefined ? {} : { agent }),
     session: makeSession({
-      ...(agent === undefined
-        ? executorFor(database, parameters, { projectId, recordedAt })
-        : { executor: agentExecutor(database, agent, recordedAt) }),
+      ...chosen,
       parameters,
       recordedAt,
       workspace,

@@ -71,6 +71,7 @@ export type CliSessionResult =
         readonly containment?: SessionCreateResult["session"]["containment"];
         readonly delivery: SessionCreateResult["delivery"];
         readonly executor?: SessionCreateResult["session"]["executor"];
+        readonly permission?: SessionCreateResult["session"]["permission"];
         readonly receipt: SessionCreateResult["receipt"];
         readonly revision: string;
         readonly sessionId: string;
@@ -170,6 +171,7 @@ const formatSessionCreation = (
     ["session", result.sessionId],
     ["account", result.executor?.connectionId],
     ["containment", result.containment],
+    ["permission", result.permission],
     [
       "workspace",
       result.worktree === undefined ? undefined : result.workspaceId,
@@ -237,6 +239,7 @@ export const formatSessionShow = ({
     ["revision", session.revision],
     ["workspace", session.workspaceId],
     ["containment", session.containment],
+    ["permission", session.permission],
     [
       "labels",
       session.labels === undefined ? undefined : labelCells(session.labels),

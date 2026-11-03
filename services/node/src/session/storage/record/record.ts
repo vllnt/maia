@@ -1,6 +1,9 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
-import { protocolErrorCodeSchema } from "@maiaos/protocol";
+import {
+  protocolErrorCodeSchema,
+  SESSION_PERMISSION_MODES,
+} from "@maiaos/protocol";
 import {
   agentDefinitionReferenceSchema,
   agentDefinitionSnapshotSchema,
@@ -103,6 +106,7 @@ const sessionRowSchema = Schema.Struct({
   id: Schema.String,
   labelsJson: Schema.NullOr(Schema.String),
   latestTurnId: Schema.NullOr(Schema.String),
+  permission: Schema.NullOr(Schema.String),
   profile: Schema.String,
   projectId: Schema.String,
   revision: Schema.BigInt,
@@ -135,6 +139,7 @@ export const sessionSelect = `SELECT sessions.sequence,
   sessions.profile,
   CASE sessions.host_authority WHEN 1 THEN 'none' WHEN 0 THEN NULL
     ELSE 'malformed' END AS containment,
+  sessions.permission_mode AS permission,
   (SELECT json_extract(snapshot_json, '$.reference') FROM session_agent_definitions
     WHERE session_id = sessions.session_id) AS definitionRefJson,
   ${sessionExecutorJsonColumn},
@@ -157,6 +162,28 @@ export const sessionSelect = `SELECT sessions.sequence,
 export const decodeSessionRow = (row: unknown): SessionRow =>
   decodeSessionRowValue(row);
 
+/** The stored permission mode, or a corrupt-storage failure for a value no vendor defines. */
+const storedPermission = (value: string) => {
+  const mode = [
+    ...SESSION_PERMISSION_MODES["claude-code"],
+    ...SESSION_PERMISSION_MODES["codex-cli"],
+  ].find((candidate) => candidate === value);
+  if (mode === undefined)
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted session permission mode is invalid.",
+    );
+  return mode;
+};
+
+/** A host-authority Session's containment and its fixed permission mode. */
+const hostProjection = (row: SessionRow) => ({
+  ...(row.containment === null ? {} : { containment: row.containment }),
+  ...(row.permission === null
+    ? {}
+    : { permission: storedPermission(row.permission) }),
+});
+
 export const sessionFromRow = (
   row: SessionRow,
   onUnreadable?: UnreadableFailureSink,
@@ -176,7 +203,7 @@ export const sessionFromRow = (
       workspaceRevision: row.workspaceRevision.toString(),
     }),
     ...identity,
-    ...(row.containment === null ? {} : { containment: row.containment }),
+    ...hostProjection(row),
     ...definitionProjection(row.definitionRefJson),
     ...executorProjection(row.executorJson),
     ...failureProjection(row, onUnreadable),

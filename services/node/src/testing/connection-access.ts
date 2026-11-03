@@ -91,15 +91,27 @@ export const setProjectPool = (
   });
 
 /** Inserts an enabled account with a Maia-managed root and returns its ID. */
+/** The config root kind and path a seeded account stores; a system-default root has no path. */
+const accountRoot = (
+  name: string,
+  systemDefault: boolean,
+): readonly [string, string] =>
+  systemDefault
+    ? ["system-default", ""]
+    : ["maia-managed", `/private/accounts/${name}`];
+
 export const seedTestConnection = (
   database: DatabaseSync,
   name: string,
   {
     createdAt = FIXTURE_TIME,
     maxConcurrentSessions = 2,
+    systemDefault = false,
   }: {
     readonly createdAt?: string;
     readonly maxConcurrentSessions?: number;
+    /** The account runs on the user's own vendor configuration. */
+    readonly systemDefault?: boolean;
   } = {},
 ): string => {
   const connectionId = `connection_${name.replaceAll("-", "_")}`;
@@ -107,12 +119,12 @@ export const seedTestConnection = (
     .prepare(
       `INSERT INTO connections(connection_id, name, executor, config_root_kind,
          config_root_path, state, max_concurrent_sessions, revision, created_at, updated_at)
-       VALUES (?, ?, 'codex-cli', 'maia-managed', ?, 'enabled', ?, 1, ?, ?)`,
+       VALUES (?, ?, 'codex-cli', ?, NULLIF(?, ''), 'enabled', ?, 1, ?, ?)`,
     )
     .run(
       connectionId,
       name,
-      `/private/accounts/${name}`,
+      ...accountRoot(name, systemDefault),
       maxConcurrentSessions,
       createdAt,
       createdAt,

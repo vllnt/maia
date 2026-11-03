@@ -214,6 +214,43 @@ describe("a coordinator answering an approval (D-199)", () => {
       }),
   );
 
+  it.effect(
+    "never answers a host-authority Session's request, though a person can",
+    () =>
+      Effect.gen(function* () {
+        const { approvals, database } = yield* setup;
+        database
+          .prepare(
+            "INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime, profile, state, revision, created_at, updated_at, host_authority) VALUES ('session_host', 'workspace_ports', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?, 1)",
+          )
+          .run(recordedAt, recordedAt);
+        grant(database, "decide", "0");
+        yield* Effect.forkChild(
+          approvals.ask({ ...command, sessionId: "session_host" }),
+        );
+        const pending = yield* pendingOf(approvals);
+        const approve = {
+          ...answerOf(pending, "command_coordinator"),
+          decision: "approve",
+        } as const;
+        expect(
+          yield* failureCode(respondAsCoordinator(approvals, approve)),
+        ).toBe("role_denied");
+        expect(
+          (yield* approvals.show(pending.approvalId)).approval.status,
+        ).toBe("pending");
+        expect(receiptActor(database, pending.approvalId)).toEqual([]);
+        const person = yield* approvals.respond(operator.actorId, {
+          ...approve,
+          commandId: "command_person",
+        });
+        expect(person.approval.status).not.toBe("pending");
+        expect(receiptActor(database, pending.approvalId)).toEqual([
+          { actorId: operator.actorId },
+        ]);
+      }),
+  );
+
   it.effect("needs decide to approve or deny, and replays by command id", () =>
     Effect.gen(function* () {
       const { approvals, database } = yield* setup;

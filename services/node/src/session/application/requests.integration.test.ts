@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ExecutorRuntimes } from "../../harness/conversation/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import {
   nodeDatabaseInternals,
@@ -131,6 +132,9 @@ const createConnection = async (
   return result.connection;
 };
 
+/** A host-authority Session runs on the user's own configuration: a system-default account. */
+const systemDefaultRoot = { configRootKind: "system-default" } as const;
+
 const inspector = RepositoryInspector.of({
   inspect: () => Effect.die("unexpected inspection"),
   revalidate: () => Effect.die("unexpected revalidation"),
@@ -163,23 +167,26 @@ const withDatabase = async (
   }
 };
 
-const hostCreate = (workspaceId: string, connectionId: string) => ({
+const hostCreate = (
+  workspaceId: string,
+  connectionId: string,
+  permission?: "bypassPermissions",
+) => ({
   method: "session.create" as const,
   parameters: {
     commandId: "command_host",
     connectionId,
     expectedRevision: "0" as const,
     hostAuthority: true as const,
+    ...(permission === undefined ? {} : { permission }),
     workspaceId,
   },
 });
 
-const storeHostSession = async (
+const storeCreate = async (
   database: NodeDatabaseResource,
-  workspaceId: string,
-  connectionId: string,
+  { parameters }: ReturnType<typeof hostCreate>,
 ) => {
-  const { parameters } = hostCreate(workspaceId, connectionId);
   const stored = await run(
     database.createSession({
       actorId,
@@ -190,6 +197,12 @@ const storeHostSession = async (
   return stored.session.id;
 };
 
+const storeHostSession = (
+  database: NodeDatabaseResource,
+  workspaceId: string,
+  connectionId: string,
+) => storeCreate(database, hostCreate(workspaceId, connectionId));
+
 const sessionCount = (database: NodeDatabaseResource) =>
   run(database.listSessions({})).then((listed) => listed.items.length);
 
@@ -199,7 +212,7 @@ describe("host-authority admission", () => {
     async (setting) => {
       await withDatabase(async (database) => {
         const workspaceId = await registerWorkspace(database);
-        const connection = await createConnection(database);
+        const connection = await createConnection(database, systemDefaultRoot);
         const error = await run(
           executeSessionRequest(
             services(database, setting),
@@ -215,7 +228,7 @@ describe("host-authority admission", () => {
   it("refuses an executor whose launch does not honor host authority yet instead of running it sandboxed", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);
-      const connection = await createConnection(database);
+      const connection = await createConnection(database, systemDefaultRoot);
       const error = await run(
         executeSessionRequest(
           services(database, "enabled"),
@@ -230,7 +243,7 @@ describe("host-authority admission", () => {
   it("denies a Session or a non-operator actor, enabled or not", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);
-      const connection = await createConnection(database);
+      const connection = await createConnection(database, systemDefaultRoot);
       const request = hostCreate(workspaceId, connection.connectionId);
       const denied = await Promise.all(
         [
@@ -254,48 +267,97 @@ describe("host-authority admission", () => {
     });
   });
 
-  it("refuses start and resume of a stored host-authority Session while the mode is off", async () => {
+  it("denies a bypassPermissions create from a Session or a non-operator actor", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);
-      const connection = await createConnection(database);
-      const sessionId = await storeHostSession(
-        database,
+      const connection = await createConnection(database, systemDefaultRoot);
+      const request = hostCreate(
         workspaceId,
         connection.connectionId,
+        "bypassPermissions",
       );
-      const requests = [
-        {
-          method: "session.start" as const,
-          parameters: {
-            commandId: "command_start",
-            expectedRevision: "1",
-            sessionId,
-          },
-        },
-        {
-          method: "session.resume" as const,
-          parameters: {
-            commandId: "command_resume",
-            expectedRevision: "1",
-            sessionId,
-          },
-        },
-      ];
-      const codes = await Promise.all(
-        requests.map((request) =>
+      const denied = await Promise.all(
+        [
+          { actorId: "actor_session", parentSessionId: "session_parent" },
+          { actorId: "actor_other" },
+        ].map((creator) =>
           run(
-            executeSessionRequest(services(database), request).pipe(
-              Effect.flip,
-            ),
-          ).then((error) => error.code),
+            createSessionRequest(
+              services(database, "enabled"),
+              request,
+              creator,
+            ).pipe(Effect.flip),
+          ),
         ),
       );
-      expect(codes).toEqual([
-        "host_authority_disabled",
-        "host_authority_disabled",
+      expect(denied.map((error) => error.code)).toEqual([
+        "role_denied",
+        "role_denied",
       ]);
+      expect(await sessionCount(database)).toBe(0);
     });
   });
+
+  it("stores the permission mode with the Session and shows it, and leaves the vendor default unnamed", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const connection = await createConnection(database, systemDefaultRoot);
+      const bypass = await storeCreate(
+        database,
+        hostCreate(workspaceId, connection.connectionId, "bypassPermissions"),
+      );
+      const shown = await run(database.showSession(bypass));
+      expect(shown.session).toMatchObject({
+        containment: "none",
+        permission: "bypassPermissions",
+      });
+    });
+  });
+
+  it.each([undefined, "bypassPermissions" as const])(
+    "refuses start and resume of a stored host-authority Session (permission %s) while the mode is off",
+    async (permission) => {
+      await withDatabase(async (database) => {
+        const workspaceId = await registerWorkspace(database);
+        const connection = await createConnection(database, systemDefaultRoot);
+        const sessionId = await storeCreate(
+          database,
+          hostCreate(workspaceId, connection.connectionId, permission),
+        );
+        const requests = [
+          {
+            method: "session.start" as const,
+            parameters: {
+              commandId: "command_start",
+              expectedRevision: "1",
+              sessionId,
+            },
+          },
+          {
+            method: "session.resume" as const,
+            parameters: {
+              commandId: "command_resume",
+              expectedRevision: "1",
+              sessionId,
+            },
+          },
+        ];
+        const codes = await Promise.all(
+          requests.map((request) =>
+            run(
+              executeSessionRequest(services(database), request).pipe(
+                Effect.flip,
+              ),
+            ).then((error) => error.code),
+          ),
+        );
+        expect(codes).toEqual([
+          "host_authority_disabled",
+          "host_authority_disabled",
+        ]);
+      });
+    },
+  );
 });
 
 const startStored = (
@@ -317,7 +379,7 @@ describe("driving a host-authority Session", () => {
   it("lets only the operator start or prompt it, and keeps Run dispatch and other actors out", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);
-      const connection = await createConnection(database);
+      const connection = await createConnection(database, systemDefaultRoot);
       const sessionId = await storeHostSession(
         database,
         workspaceId,
@@ -371,7 +433,11 @@ describe("driving a host-authority Session", () => {
   });
 });
 
-const queueTurn = async (database: NodeDatabaseResource, sessionId: string) => {
+/** Starts a stored Session and binds it to a runtime thread, so the Session is ready. */
+const activateStored = async (
+  database: NodeDatabaseResource,
+  sessionId: string,
+) => {
   await startStored(database, sessionId, `command_start_${sessionId}`);
   await run(database.claimQueuedSessionActivation(sessionId));
   await run(
@@ -382,6 +448,10 @@ const queueTurn = async (database: NodeDatabaseResource, sessionId: string) => {
       sessionId,
     }),
   );
+};
+
+const queueTurn = async (database: NodeDatabaseResource, sessionId: string) => {
+  await activateStored(database, sessionId);
   const { session } = await run(database.showSession(sessionId));
   const parameters = {
     commandId: `command_turn_${sessionId}`,
@@ -399,11 +469,58 @@ const queueTurn = async (database: NodeDatabaseResource, sessionId: string) => {
   return sent.turn.id;
 };
 
+const quietRuntime = {
+  activateSession: () => Effect.void,
+  interruptRunningTurn: () => Effect.die("unexpected interrupt"),
+  observeSessions: Effect.succeed([]),
+  stopSession: () => Effect.succeed(true),
+  wakeSession: () => Effect.void,
+};
+
+describe("the operator driving a host-authority Session", () => {
+  it("prompts a ready host Session and queues the turn", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const connection = await createConnection(database, systemDefaultRoot);
+      const sessionId = await storeHostSession(
+        database,
+        workspaceId,
+        connection.connectionId,
+      );
+      await activateStored(database, sessionId);
+      const { session } = await run(database.showSession(sessionId));
+      const sent = await run(
+        sendTurnRequest(
+          {
+            database,
+            executors: (kind) =>
+              kind === "codex-cli" ? quietRuntime : undefined,
+          },
+          {
+            method: "turn.send" as const,
+            parameters: {
+              commandId: "command_prompt_operator",
+              expectedRevision: session.revision,
+              input: { text: "Go.", type: "text" as const },
+              sessionId,
+            },
+          },
+          actorId,
+        ),
+      );
+      expect(sent.turn.sessionId).toBe(sessionId);
+    });
+  });
+});
+
 describe("coordinator access to a turn", () => {
   it("resolves a turn to its Session: refused for a host-authority one, allowed for a sandboxed one", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);
-      const hostAccount = await createConnection(database, { name: "host" });
+      const hostAccount = await createConnection(database, {
+        ...systemDefaultRoot,
+        name: "host",
+      });
       const boxAccount = await createConnection(database, { name: "box" });
       const hostTurn = await queueTurn(
         database,
@@ -436,7 +553,10 @@ describe("startup recovery of host-authority Sessions", () => {
   it("refuses a host-authority Session with the mode off and still recovers the sandboxed ones", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);
-      const hostAccount = await createConnection(database, { name: "host" });
+      const hostAccount = await createConnection(database, {
+        ...systemDefaultRoot,
+        name: "host",
+      });
       const boxAccount = await createConnection(database, { name: "box" });
       const hostId = await storeHostSession(
         database,
@@ -485,6 +605,169 @@ describe("startup recovery of host-authority Sessions", () => {
       const { session: refused } = await run(database.showSession(hostId));
       expect(refused.state).toBe("failed");
       expect(refused.failure?.code).toBe("host_authority_disabled");
+    });
+  });
+});
+
+type RecoveredLaunch = {
+  readonly hostAuthority?: { readonly permission?: string };
+  readonly sessionId: string;
+};
+
+/** Recovers every ready Session on a fake executor of `kind`, recording what each relaunch asked for. */
+const recoverReady = async (
+  database: NodeDatabaseResource,
+  kind: "claude-code" | "codex-cli",
+  hostAuthority: "disabled" | "enabled",
+) => {
+  const launched: RecoveredLaunch[] = [];
+  const runtime = {
+    activateSession: (input: RecoveredLaunch) =>
+      Effect.sync(() => {
+        launched.push(input);
+      }),
+    interruptRunningTurn: () => Effect.die("unexpected interrupt"),
+    observeSessions: Effect.succeed([]),
+    stopSession: () => Effect.succeed(true),
+    wakeSession: () => Effect.void,
+  };
+  const executors: ExecutorRuntimes = (requested) =>
+    requested === kind ? runtime : undefined;
+  await run(
+    reconcileSessionActivations({
+      ...services(database, hostAuthority),
+      executors,
+      inspector: RepositoryInspector.of({
+        ...inspector,
+        revalidate: () => Effect.void,
+      }),
+    }),
+  );
+  return launched;
+};
+
+describe("recovery of ready host-authority Sessions", () => {
+  it("refuses a ready host Session with the mode off and still recovers the sandboxed one", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const hostAccount = await createConnection(database, {
+        ...systemDefaultRoot,
+        name: "host",
+      });
+      const boxAccount = await createConnection(database, { name: "box" });
+      const hostId = await storeHostSession(
+        database,
+        workspaceId,
+        hostAccount.connectionId,
+      );
+      const boxParameters = {
+        commandId: "command_box_ready",
+        connectionId: boxAccount.connectionId,
+        expectedRevision: "0" as const,
+        workspaceId,
+      };
+      const box = await run(
+        database.createSession({
+          actorId,
+          parameters: boxParameters,
+          requestDigest: sessionCreateRequestDigest(boxParameters),
+        }),
+      );
+      await activateStored(database, hostId);
+      await activateStored(database, box.session.id);
+      const launched = await recoverReady(database, "codex-cli", "disabled");
+      expect(launched.map((launch) => launch.sessionId)).toEqual([
+        box.session.id,
+      ]);
+      const { session } = await run(database.showSession(hostId));
+      expect(session.state).toBe("failed");
+      expect(session.failure?.code).toBe("host_authority_disabled");
+    });
+  });
+
+  it("relaunches a ready host Session with the permission it stored, never one it was not given", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const connection = await createConnection(database, {
+        ...systemDefaultRoot,
+        executor: "claude-code",
+        name: "claude-host",
+      });
+      const bypassId = await storeCreate(
+        database,
+        hostCreate(workspaceId, connection.connectionId, "bypassPermissions"),
+      );
+      await activateStored(database, bypassId);
+      const launched = await recoverReady(database, "claude-code", "enabled");
+      expect(launched).toMatchObject([
+        { hostAuthority: { permission: "bypassPermissions" } },
+      ]);
+    });
+  });
+});
+
+const saturated = Effect.fail(
+  makeNodeRuntimeError("saturated", "The host has no headroom."),
+);
+
+describe("host-authority Sessions and the shared headroom gate", () => {
+  it("makes create and start wait for headroom like any other Session, and recovery skip it", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const connection = await createConnection(database, {
+        ...systemDefaultRoot,
+        executor: "claude-code",
+        name: "claude-host",
+      });
+      const full = { ...services(database, "enabled"), headroom: saturated };
+      const create = hostCreate(workspaceId, connection.connectionId);
+      const refused = await run(
+        executeSessionRequest(full, create).pipe(Effect.flip),
+      );
+      expect(refused.code).toBe("saturated");
+      expect(await sessionCount(database)).toBe(0);
+
+      const created = await run(
+        executeSessionRequest(services(database, "enabled"), create),
+      );
+      if (!("session" in created)) throw new Error("Session missing.");
+      const sessionId = created.session.id;
+      const start = {
+        method: "session.start" as const,
+        parameters: {
+          commandId: "command_start_host",
+          expectedRevision: "1",
+          sessionId,
+        },
+      };
+      const startRefused = await run(
+        executeSessionRequest(full, start).pipe(Effect.flip),
+      );
+      expect(startRefused.code).toBe("saturated");
+
+      await startStored(database, sessionId, "command_start_stored");
+      const activated: string[] = [];
+      const runtime = {
+        activateSession: (input: { readonly sessionId: string }) =>
+          Effect.sync(() => {
+            activated.push(input.sessionId);
+          }),
+        interruptRunningTurn: () => Effect.die("unexpected interrupt"),
+        observeSessions: Effect.succeed([]),
+        stopSession: () => Effect.succeed(true),
+        wakeSession: () => Effect.void,
+      };
+      await run(
+        reconcileSessionActivations({
+          ...full,
+          executors: (kind) => (kind === "claude-code" ? runtime : undefined),
+          inspector: RepositoryInspector.of({
+            ...inspector,
+            revalidate: () => Effect.void,
+          }),
+        }),
+      );
+      expect(activated).toEqual([sessionId]);
     });
   });
 });

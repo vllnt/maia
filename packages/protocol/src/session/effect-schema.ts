@@ -211,6 +211,8 @@ export const sessionEffectSchema = Schema.Struct({
   labels: Schema.optional(sessionLabelsEffectSchema),
   /** The Session's newest turn that ran (running or settled); a turn that never ran (queued, withdrawn or rejected) never counts; absent until one runs. */
   latestTurnId: Schema.optional(protocolIdentifierEffectSchema),
+  /** The permission mode a host-authority Session passes to its vendor CLI, fixed at creation; none is the vendor default. */
+  permission: Schema.optional(sessionPermissionEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
   /** Set at creation or by a rename; otherwise the first line of the first turn. */
   title: Schema.optional(sessionTitleEffectSchema),

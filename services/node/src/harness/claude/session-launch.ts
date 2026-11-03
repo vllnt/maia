@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import type {
+  CanUseTool,
   HookCallback,
   Options,
   SpawnOptions,
@@ -11,6 +12,7 @@ import {
   APPROVAL_TTL_MILLISECONDS,
   type Connection,
   SESSION_EFFORT_LEVELS,
+  SESSION_PERMISSION_MODES,
 } from "@maiaos/protocol";
 import { Effect, type FileSystem, Option, Schema } from "effect";
 
@@ -48,7 +50,7 @@ import { ASK_USER_QUESTION_TOOL } from "./turns.js";
 const inheritedKeys = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
 
 /** Variables the SDK itself adds to identify an SDK-driven Claude process. */
-const sdkKeys = new Set([
+export const sdkKeys: ReadonlySet<string> = new Set([
   "CLAUDE_AGENT_SDK_CLIENT_APP",
   "CLAUDE_AGENT_SDK_VERSION",
   "CLAUDE_CODE_ENTRYPOINT",
@@ -309,7 +311,7 @@ export const claudeEffort = (effort: ExecutorEffort | undefined) =>
  * The Session's effort, and an Agent's instruction as its system prompt; a
  * Session without an instruction keeps the SDK default.
  */
-const executorOptions = (
+export const executorOptions = (
   executor: ExecutorSessionActivationInput["executor"],
 ): Pick<Options, "effort" | "systemPrompt"> => {
   const level = claudeEffort(executor.effort);
@@ -375,14 +377,16 @@ export const claudeSessionOptions = (
     : { sessionId: input.sessionUuid }),
 });
 
-const refused = (message: string): NodeRuntimeError =>
+export const refused = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("configuration_invalid", message);
 
 /**
  * Every flag the Agent SDK writes for a Maia worker, and how it takes its
  * value: none, the next argument, or after `=` in the same argument.
  */
-const SDK_FLAGS = new Map<string, "inline" | "next" | "none">([
+type FlagGrammar = ReadonlyMap<string, "inline" | "next" | "none">;
+
+const SDK_FLAGS: FlagGrammar = new Map([
   ["--allowedTools", "next"],
   ["--disallowedTools", "next"],
   ["--effort", "next"],
@@ -401,33 +405,41 @@ const SDK_FLAGS = new Map<string, "inline" | "next" | "none">([
   ["--verbose", "none"],
 ]);
 
-type SdkFlag = { readonly name: string; readonly value?: string };
+export type SdkFlag = { readonly name: string; readonly value?: string };
 
 /**
  * The flags of a command line read as Claude reads them, by the SDK's
  * grammar; none when an argument falls outside it: an unknown flag, `--`,
  * a positional argument or a flag without its value.
  */
-const sdkFlags = (
+export const sdkFlags = (
   arguments_: readonly string[],
+  grammar: FlagGrammar = SDK_FLAGS,
   read: readonly SdkFlag[] = [],
 ): readonly SdkFlag[] | undefined => {
   const [argument, ...rest] = arguments_;
   if (argument === undefined) return read;
   const at = argument.indexOf("=");
   const name = at < 0 ? argument : argument.slice(0, at);
-  const form = SDK_FLAGS.get(name);
+  const form = grammar.get(name);
   if (form === "inline")
     return at < 0
       ? undefined
-      : sdkFlags(rest, [...read, { name, value: argument.slice(at + 1) }]);
+      : sdkFlags(rest, grammar, [
+          ...read,
+          { name, value: argument.slice(at + 1) },
+        ]);
   if (form === undefined || at >= 0) return undefined;
-  if (form === "none") return sdkFlags(rest, [...read, { name }]);
+  if (form === "none") return sdkFlags(rest, grammar, [...read, { name }]);
   const [value, ...after] = rest;
   return value === undefined
     ? undefined
-    : sdkFlags(after, [...read, { name, value }]);
+    : sdkFlags(after, grammar, [...read, { name, value }]);
 };
+
+/** Whether any flag name appears twice: the SDK writes each at most once. */
+const hasRepeatedFlag = (flags: readonly SdkFlag[]): boolean =>
+  new Set(flags.map((flag) => flag.name)).size !== flags.length;
 
 const valuesOf = (flags: readonly SdkFlag[], name: string) =>
   flags.flatMap((flag) => (flag.name === name ? [flag.value] : []));
@@ -480,6 +492,8 @@ type ExpectedClaudeSpawn = {
   readonly readDenials: readonly string[];
   /** The sandbox Maia planned for a coding worker. */
   readonly sandbox?: Options["sandbox"];
+  /** The runtime identity Claude opens: a resumed thread or a new Session id. */
+  readonly session: { readonly id: string; readonly resumed: boolean };
   readonly workerMcp?: WorkerMcpLaunch;
   readonly workingDirectory: string;
 };
@@ -511,6 +525,31 @@ const settingsRefusal = (
       );
 };
 
+/** The permission mode and the runtime identity, each once and as planned; a repeat or a swap would reopen another thread or loosen the mode. */
+const identityRefusal = (
+  flags: readonly SdkFlag[],
+  expected: ExpectedClaudeSpawn,
+): NodeRuntimeError | undefined => {
+  const modes = valuesOf(flags, "--permission-mode");
+  const opened = valuesOf(
+    flags,
+    expected.session.resumed ? "--resume" : "--session-id",
+  );
+  const other = valuesOf(
+    flags,
+    expected.session.resumed ? "--session-id" : "--resume",
+  );
+  return modes.length === 1 &&
+    modes[0] === "dontAsk" &&
+    opened.length === 1 &&
+    opened[0] === expected.session.id &&
+    other.length === 0
+    ? undefined
+    : refused(
+        "The Agent SDK changed the permission mode or the Session identity of a Claude Code worker.",
+      );
+};
+
 /**
  * Checks what the SDK asked to launch before the manager starts anything:
  * the approved executable in the worktree, and a command line in the SDK's
@@ -529,6 +568,7 @@ export const requireExpectedClaudeSpawn = (
   const flags = sdkFlags(request.args);
   if (
     flags === undefined ||
+    hasRepeatedFlag(flags) ||
     valuesOf(flags, "--plugin-dir-no-mcp").some(
       (directory) => directory !== expected.pluginDirectory,
     )
@@ -539,6 +579,7 @@ export const requireExpectedClaudeSpawn = (
   return (
     workerMcpRefusal(flags, expected.workerMcp) ??
     settingsRefusal(flags, expected) ??
+    identityRefusal(flags, expected) ??
     request
   );
 };
@@ -585,7 +626,10 @@ export type ClaudeSessionOwner = ProcessResourceOwner & {
  * A reading Session's tree carries the read denials to the Linux helper. A
  * coding Session's asks for its `vendor-sandbox` filesystem mode instead:
  * Claude's own sandbox and rules hold the denials, and
- * `requireExpectedClaudeSpawn` has refused a command line without them.
+ * `requireExpectedClaudeSpawn` has refused a command line without them. A
+ * host-authority Session asks for the same mode and carries no denials, so
+ * the helper applies no Landlock filesystem rule and keeps the cgroup,
+ * limits, seccomp and scoping.
  */
 const treeFilesystem = (
   access: ExecutorSessionActivationInput["access"],
@@ -614,7 +658,9 @@ export const claudeSessionLaunchRequest = (input: {
     sessionId: input.activation.sessionId,
     workspaceId: input.activation.workspaceId,
   },
-  ...treeFilesystem(input.activation.access, input.readDenials),
+  ...(input.activation.hostAuthority === undefined
+    ? treeFilesystem(input.activation.access, input.readDenials)
+    : { filesystem: "vendor-sandbox" as const }),
   standardInput: "pipe",
   streamLimits: claudeStreamLimits,
   workingDirectory: launchDirectory(input.activation),
@@ -710,4 +756,137 @@ export const claudeWorkerPlugin = (
       ),
     ),
   );
+};
+
+/**
+ * A host-authority Claude Session runs as the user: the user's own Claude
+ * settings sources and config folder, no Maia sandbox, hook guard, tool
+ * allow-list, MCP server or plugin, and no Session credential. The caller's
+ * permission mode is the sole policy Maia passes.
+ */
+export const claudeHostPermission = (
+  permission: string | undefined,
+): (typeof SESSION_PERMISSION_MODES)["claude-code"][number] | undefined =>
+  SESSION_PERMISSION_MODES["claude-code"].find((mode) => mode === permission);
+
+/** Whether the persisted permission is one Claude Code defines, or none. */
+export const hostPermissionValid = (
+  activation: ExecutorSessionActivationInput,
+): boolean => {
+  const permission = activation.hostAuthority?.permission;
+  return (
+    permission === undefined || claudeHostPermission(permission) !== undefined
+  );
+};
+
+const HOST_SETTING_SOURCES = ["user", "project", "local"] as const;
+
+export const claudeHostOptions = (input: {
+  readonly activation: ExecutorSessionActivationInput;
+  readonly canUseTool: CanUseTool;
+  readonly environment: Record<string, string>;
+  readonly executable: string;
+  readonly sessionUuid: string;
+  readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
+}): Options => {
+  const permission = claudeHostPermission(
+    input.activation.hostAuthority?.permission,
+  );
+  return {
+    canUseTool: input.canUseTool,
+    cwd: launchDirectory(input.activation),
+    ...executorOptions(input.activation.executor),
+    env: input.environment,
+    includePartialMessages: true,
+    pathToClaudeCodeExecutable: input.executable,
+    ...(permission === undefined ? {} : { permissionMode: permission }),
+    ...(permission === "bypassPermissions"
+      ? { allowDangerouslySkipPermissions: true }
+      : {}),
+    settingSources: [...HOST_SETTING_SOURCES],
+    spawnClaudeCodeProcess: input.spawn,
+    ...(input.activation.request.kind === "resume"
+      ? { resume: input.sessionUuid }
+      : { sessionId: input.sessionUuid }),
+  };
+};
+
+const HOST_FLAGS = new Map<string, "inline" | "next" | "none">([
+  ["--allow-dangerously-skip-permissions", "none"],
+  ["--effort", "next"],
+  ["--include-partial-messages", "none"],
+  ["--input-format", "next"],
+  ["--output-format", "next"],
+  ["--permission-mode", "next"],
+  ["--permission-prompt-tool", "next"],
+  ["--resume", "inline"],
+  ["--session-id", "inline"],
+  ["--setting-sources", "inline"],
+  ["--verbose", "none"],
+]);
+
+/**
+ * Every flag the SDK writes for the host options, as `name` or `name value`.
+ * Without a permission mode the SDK passes `default` explicitly, as the
+ * installed SDK does. The permission callback adds `--permission-prompt-tool
+ * stdio`, which answers through Maia's approval path.
+ */
+const plannedHostFlags = (input: {
+  readonly activation: ExecutorSessionActivationInput;
+  readonly sessionUuid: string;
+}): readonly string[] => {
+  const permission = claudeHostPermission(
+    input.activation.hostAuthority?.permission,
+  );
+  const effort = claudeEffort(input.activation.executor.effort);
+  return [
+    "--output-format stream-json",
+    "--verbose",
+    "--input-format stream-json",
+    "--include-partial-messages",
+    `--setting-sources user,project,local`,
+    input.activation.request.kind === "resume"
+      ? `--resume ${input.sessionUuid}`
+      : `--session-id ${input.sessionUuid}`,
+    ...(effort === undefined ? [] : [`--effort ${effort}`]),
+    `--permission-mode ${permission ?? "default"}`,
+    "--permission-prompt-tool stdio",
+    ...(permission === "bypassPermissions"
+      ? ["--allow-dangerously-skip-permissions"]
+      : []),
+  ];
+};
+
+/**
+ * What the host launch expects: the approved executable in the Session's
+ * start directory, and a command line of the planned flags,
+ * each once. A flag the host profile does not name, such as a settings
+ * override, MCP config, tool list or plugin, fails the launch.
+ */
+export type ExpectedClaudeHostSpawn = {
+  readonly activation: ExecutorSessionActivationInput;
+  readonly executable: string;
+  readonly sessionUuid: string;
+};
+
+export const requireExpectedClaudeHostSpawn = (
+  request: SpawnOptions | undefined,
+  expected: ExpectedClaudeHostSpawn,
+): NodeRuntimeError | SpawnOptions => {
+  if (request === undefined)
+    return refused("The Agent SDK did not request a Claude process.");
+  if (request.command !== expected.executable)
+    return refused("The Agent SDK asked for a different Claude executable.");
+  if (request.cwd !== launchDirectory(expected.activation))
+    return refused("The Agent SDK asked for a different working directory.");
+  const flags = sdkFlags(request.args, HOST_FLAGS);
+  const given = (flags ?? []).map((flag) =>
+    flag.value === undefined ? flag.name : `${flag.name} ${flag.value}`,
+  );
+  return flags !== undefined &&
+    isDeepStrictEqual(given.toSorted(), plannedHostFlags(expected).toSorted())
+    ? request
+    : refused(
+        "The Agent SDK asked for a flag outside the host-authority profile.",
+      );
 };

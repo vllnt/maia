@@ -76,14 +76,24 @@ export const projectPersistedSession = (value: unknown): Session => {
   }
 };
 
+/** The containment and permission mode a host-authority Session carries. */
+const hostFields = (
+  session: StoredSession,
+): Pick<StoredSession, "containment" | "permission"> => ({
+  ...(session.containment === undefined
+    ? {}
+    : { containment: session.containment }),
+  ...(session.permission === undefined
+    ? {}
+    : { permission: session.permission }),
+});
+
 export const projectStoredSession = (session: StoredSession): Session =>
   sessionSchema.parse({
     ...(session.agentDefinitionRef === undefined
       ? {}
       : { agentDefinitionRef: session.agentDefinitionRef }),
-    ...(session.containment === undefined
-      ? {}
-      : { containment: session.containment }),
+    ...hostFields(session),
     createdAt: session.createdAt,
     ...(session.executor === undefined ? {} : { executor: session.executor }),
     ...(session.failure === undefined || session.state !== "failed"

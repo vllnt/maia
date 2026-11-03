@@ -86,7 +86,7 @@ const setup = (access: "read" | "write" = "write") => {
         Effect.retry({ schedule: Schedule.spaced("5 millis"), times: 400 }),
       ),
     );
-  return { approvals, call, pending };
+  return { approvals, call, pending, person, turns };
 };
 
 const outsideWrite = Object.fromEntries([
@@ -328,5 +328,84 @@ describe("Claude approval requests", () => {
       answers: Object.fromEntries([["Which one?", "SQLite"]]),
       questions: [],
     });
+  });
+});
+
+const prompt = (
+  turns: ClaudeTurns,
+  person: ClaudeApprovals | undefined,
+  call: { readonly input: Record<string, unknown>; readonly tool: string },
+) =>
+  turns.permissionPrompt(person)(call.tool, call.input, {
+    requestId: "request_1",
+    signal: new AbortController().signal,
+    toolUseID: "t",
+  });
+
+describe("Claude host-authority permission prompts", () => {
+  it("puts what Claude would ask its user on Maia's approval path, and runs it once approved", async () => {
+    const { approvals, pending, person, turns } = setup();
+    const decided = prompt(turns, person, {
+      input: { command: "ls" },
+      tool: "Bash",
+    });
+    const approval = await pending();
+    expect(approval).toMatchObject({
+      executor: "claude-code",
+      kind: "tool",
+      sessionId: "session_claude",
+      turnId: "turn_1",
+    });
+    await Effect.runPromise(
+      approvals.respond("actor_local_user", {
+        approvalId: approval.approvalId,
+        commandId: "command_approve",
+        decision: "approve",
+        requestDigest: approval.requestDigest,
+      }),
+    );
+    expect(await decided).toEqual({
+      behavior: "allow",
+      updatedInput: { command: "ls" },
+    });
+  });
+
+  it("denies when the person denies", async () => {
+    const { approvals, pending, person, turns } = setup();
+    const decided = prompt(turns, person, {
+      input: { command: "rm -rf x" },
+      tool: "Bash",
+    });
+    const approval = await pending();
+    await Effect.runPromise(
+      approvals.respond("actor_local_user", {
+        approvalId: approval.approvalId,
+        commandId: "command_deny",
+        decision: "deny",
+        requestDigest: approval.requestDigest,
+      }),
+    );
+    expect(await decided).toMatchObject({ behavior: "deny" });
+  });
+
+  it("denies at once when no one can be asked, so no prompt waits for nobody", async () => {
+    const { turns } = setup();
+    expect(
+      await prompt(turns, undefined, {
+        input: { command: "ls" },
+        tool: "Bash",
+      }),
+    ).toEqual({
+      behavior: "deny",
+      message:
+        "Maia has no person to ask for this call right now, so it is refused.",
+    });
+    const idle = new ClaudeTurns();
+    expect(
+      await prompt(idle, setup().person, {
+        input: { command: "ls" },
+        tool: "Bash",
+      }),
+    ).toMatchObject({ behavior: "deny" });
   });
 });

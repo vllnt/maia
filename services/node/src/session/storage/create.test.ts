@@ -31,8 +31,12 @@ import {
 
 const actorId = "actor_local_user";
 
-const grantedConnection = (database: DatabaseSync): string => {
-  const connectionId = seedTestConnection(database, "codex-work");
+const grantedConnection = (
+  database: DatabaseSync,
+  name = "codex-work",
+  options: Parameters<typeof seedTestConnection>[2] = {},
+): string => {
+  const connectionId = seedTestConnection(database, name, options);
   grantTestConnection(database, connectionId, {
     id: "project_01",
     kind: "project",
@@ -356,7 +360,9 @@ describe("session creation", () => {
   });
 
   it("records the opt-in and permission, and reports containment none everywhere", () => {
-    const connectionId = grantedConnection(database);
+    const connectionId = grantedConnection(database, "codex-host", {
+      systemDefault: true,
+    });
     const parameters = {
       commandId: "command_host",
       connectionId,
@@ -392,10 +398,74 @@ describe("session creation", () => {
     expect(JSON.stringify(events)).toContain('"containment":"none"');
     expect(JSON.stringify(events)).toContain(`"authorizedBy":"${actorId}"`);
     expect(JSON.stringify(events)).toContain('"permission":"never"');
+    const receipts = database
+      .prepare("SELECT result_json AS resultJson FROM command_receipts")
+      .all()
+      .map((row) => String(row.resultJson));
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toContain('"containment":"none"');
+    expect(receipts[0]).toContain('"permission":"never"');
+  });
+
+  it("binds a host-authority Session to a system-default account, never a Maia-managed one", () => {
+    grantedConnection(database, "a-managed");
+    const systemDefault = grantedConnection(database, "z-system", {
+      systemDefault: true,
+    });
+    const parameters = {
+      commandId: "command_host_auto",
+      executor: "codex-cli",
+      expectedRevision: "0",
+      hostAuthority: true,
+      workspaceId: "workspace_01",
+    } as const;
+    expect(
+      createSession(
+        database,
+        {
+          actorId,
+          parameters,
+          requestDigest: sessionCreateRequestDigest(parameters),
+        },
+        sessionTestRecordedAt,
+      ).session.executor?.connectionId,
+    ).toBe(systemDefault);
+  });
+
+  it("refuses a host-authority create with no system-default account, named or picked", () => {
+    const managed = grantedConnection(database, "only-managed");
+    const picked = {
+      commandId: "command_host_none",
+      executor: "codex-cli",
+      expectedRevision: "0",
+      hostAuthority: true,
+      workspaceId: "workspace_01",
+    } as const;
+    const named = {
+      commandId: "command_host_named",
+      connectionId: managed,
+      expectedRevision: "0",
+      hostAuthority: true,
+      workspaceId: "workspace_01",
+    } as const;
+    const attempt = (parameters: typeof named | typeof picked) => () =>
+      createSession(
+        database,
+        {
+          actorId,
+          parameters,
+          requestDigest: sessionCreateRequestDigest(parameters),
+        },
+        sessionTestRecordedAt,
+      );
+    expect(attempt(picked)).toThrow(/No system-default codex-cli account/);
+    expect(attempt(named)).toThrow(/bind a system-default account/);
   });
 
   it("does not replay a sandboxed create as a host-authority one", () => {
-    const connectionId = grantedConnection(database);
+    const connectionId = grantedConnection(database, "codex-host", {
+      systemDefault: true,
+    });
     const sandboxed = {
       commandId: "command_reused",
       connectionId,

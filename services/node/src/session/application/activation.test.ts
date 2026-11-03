@@ -814,6 +814,49 @@ describe("session activation application recovery", () => {
     });
   });
 
+  it("refuses to launch a recovered Session whose checkout was replaced", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const workspaceId = await registerWorkspace(database);
+    const replaced = await createReadySession(database, workspaceId, "swap");
+    const queuedTurnId = await queueTurn(database, replaced.sessionId);
+    const scheduled: string[] = [];
+    const pi: PiManagedRuntimeService = {
+      activateSession: (input) => {
+        scheduled.push(input.sessionId);
+        return Effect.void;
+      },
+      interruptRunningTurn: () => Effect.die("No turn is live."),
+      wakeSession: () => Effect.void,
+    };
+    const inspector = RepositoryInspector.of({
+      inspect: healthyInspector.inspect,
+      revalidate: () =>
+        Effect.fail(
+          makeNodeRuntimeError(
+            "repository_invalid",
+            "The checkout was replaced.",
+          ),
+        ),
+    });
+
+    await Effect.runPromise(
+      reconcileSessionActivations({
+        database,
+        inspector,
+        pi,
+        runtime: runtime(paths),
+      }),
+    );
+
+    const failedSession = await Effect.runPromise(
+      database.showSession(replaced.sessionId),
+    );
+    const failedTurn = await Effect.runPromise(database.showTurn(queuedTurnId));
+    expect(scheduled).toEqual([]);
+    expect(failedSession.session.state).toBe("failed");
+    expect(failedTurn.turn.state).toBe("failed");
+  });
+
   it("fails through the typed channel without scheduling a malformed persisted resume", async () => {
     if (database === undefined || paths === undefined) throw new Error("setup");
     const activeDatabase = database;

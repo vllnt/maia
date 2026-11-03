@@ -127,16 +127,25 @@ const createSession = (
     readonly connectionId?: string;
     readonly effort?: SessionCreateParameters["effort"];
     readonly executor?: "claude-code" | "codex-cli";
+    readonly hostAuthority?: true;
     readonly model?: string;
     readonly workspaceId: string;
   },
 ) => {
-  const { commandId, connectionId, effort, executor, model, workspaceId } =
-    input;
+  const {
+    commandId,
+    connectionId,
+    effort,
+    executor,
+    hostAuthority,
+    model,
+    workspaceId,
+  } = input;
   const parameters = {
     commandId,
     expectedRevision: "0" as const,
     workspaceId,
+    ...(hostAuthority === true ? { hostAuthority } : {}),
     ...(connectionId === undefined ? {} : { connectionId }),
     ...(effort === undefined ? {} : { effort }),
     ...(executor === undefined ? {} : { executor }),
@@ -601,6 +610,26 @@ const createGateway = async (database: NodeDatabaseResource) => {
 };
 
 describe("gateway Connection Session bindings", () => {
+  it("refuses a host-authority Session on a named gateway at create", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const gateway = await createGateway(database);
+      await expect(
+        createSession(database, {
+          commandId: "command_gw_host",
+          connectionId: gateway.connectionId,
+          executor: "claude-code",
+          hostAuthority: true,
+          model: "anthropic/claude-sonnet-4.5",
+          workspaceId,
+        }),
+      ).rejects.toMatchObject({
+        code: "configuration_invalid",
+        message: expect.stringContaining("system-default account"),
+      });
+    });
+  });
+
   it("binds the named executor and model, never auto-selects a gateway, and keeps the cap", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);

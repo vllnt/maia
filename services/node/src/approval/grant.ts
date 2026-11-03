@@ -1,3 +1,5 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import type { ApprovalRespondParameters } from "@maiaos/protocol";
 import { SESSION_ROLE_DENIED_ERROR_CODE } from "@maiaos/protocol";
 import { Config, ConfigProvider, Effect } from "effect";
@@ -61,9 +63,24 @@ const grantAdmits = (
   level === "decide" ||
   (level === "answer" && approvalKind === "question" && decision === "answer");
 
+/** A host-authority Session's requests are a person's to answer; an unreadable Session counts as one (D-198). */
+const isHostSession = (database: DatabaseSync, sessionId: string): boolean => {
+  try {
+    const row = database
+      .prepare(
+        "SELECT host_authority AS host FROM sessions WHERE session_id = ?",
+      )
+      .get(sessionId);
+    return row?.host !== 0;
+  } catch {
+    return true;
+  }
+};
+
 /**
  * Admits a coordinator's answer when the kill switch is on and the guard of
- * the Project of the approval's Session grants the decision. It reads the
+ * the Project of the approval's Session grants the decision. It never admits
+ * a host-authority Session's approval, which a person answers (D-198). It reads the
  * current guard, so a revocation committed before the answer refuses it, and
  * returns the revision it relied on for the receipt. An unknown approval or
  * Session refuses like a missing grant.
@@ -75,6 +92,7 @@ export const coordinatorAuthorization =
   ): ApprovalAuthorization =>
   (database, approval) => {
     if (mode === "off" || approval === undefined) throw notGranted();
+    if (isHostSession(database, approval.sessionId)) throw notGranted();
     const guard = (() => {
       try {
         return sessionProjectGuard(database, approval.sessionId);
