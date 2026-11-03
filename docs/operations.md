@@ -991,15 +991,13 @@ the limit below.
 
 Limits:
 
-- `import scan` does not list `codex exec` threads.
+- `import scan` lists `codex exec` threads. A Codex thread shows `observed: running` when a Codex process holds its rollout file open or was started with `resume <thread-id>` or `exec resume <thread-id>`; any other thread is `unknown`, so an empty `--running` result does not prove that no Codex process is running.
 - A system-default Claude Connection runs a turn only when the host's own
   Claude config is signed in to a subscription (`claude auth login` on the
   Node host, as the same user and config root). A lane that runs through a
   gateway or settings endpoint fails the resumed Session with
   `authentication_failed`. Planned: resume such a lane with the user's own
   vendor config.
-- `import scan --source claude --root <path>` can report zero items for a
-  session that `adopt` finds by ID. Adopt by ID.
 - A native session is adopted at most once. The adopted Session is `failed`
   if the resume cannot start; fix the cause and resume again.
 

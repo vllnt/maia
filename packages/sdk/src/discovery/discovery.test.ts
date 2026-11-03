@@ -25,6 +25,11 @@ const receipt = (method: string, type: string, id: string) => ({
   updatedAt: at,
 });
 const listParameters = { limit: 10, sources: ["codex"] } as const;
+const filteredParameters = {
+  ...listParameters,
+  adopted: "none",
+  observed: "running",
+} as const;
 const listResult = {
   groups: [],
   groupsTruncated: false,
@@ -162,6 +167,22 @@ void test("discovery SDK maps all four methods losslessly", () =>
         },
         {
           invoke: (client: Client) =>
+            client.listDiscoveredSessions(filteredParameters, options),
+          method: "discovery.sessions.list",
+          parameters: filteredParameters,
+          result: {
+            ...listResult,
+            items: listResult.items.map((item) => ({
+              ...item,
+              liveness: "live",
+              livenessEvidence: "vendor-active",
+              observed: "running",
+            })),
+            truncatedSources: ["codex"],
+          },
+        },
+        {
+          invoke: (client: Client) =>
             client.readSessionHistory(historyParameters, options),
           method: "session.history.read",
           parameters: historyParameters,
@@ -233,6 +254,38 @@ void test("discovery SDK rejects answers that widen the request", () =>
             ...listResult,
             includesContentFields: true,
           }).listDiscoveredSessions(listParameters, options),
+        "invalid_response",
+      );
+      yield* rejected(
+        () =>
+          clientFor({
+            ...listResult,
+            truncatedSources: ["claude", "claude"],
+          }).listDiscoveredSessions(listParameters, options),
+        "invalid_response",
+      );
+      yield* rejected(
+        () =>
+          clientFor({
+            ...listResult,
+            truncatedSources: ["claude"],
+          }).listDiscoveredSessions(listParameters, options),
+        "invalid_response",
+      );
+      yield* rejected(
+        () =>
+          clientFor(listResult).listDiscoveredSessions(
+            { ...listParameters, observed: "running" },
+            options,
+          ),
+        "invalid_response",
+      );
+      yield* rejected(
+        () =>
+          clientFor(listResult).listDiscoveredSessions(
+            { ...listParameters, adopted: "only" },
+            options,
+          ),
         "invalid_response",
       );
       yield* rejected(

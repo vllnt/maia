@@ -128,6 +128,57 @@ describe("discovery contracts", () => {
     );
   });
 
+  it("filters by adoption and by running, with fixed words", () => {
+    const base = { limit: 10, sources: ["claude"] };
+    [
+      { adopted: "only", observed: "running" },
+      { adopted: "none" },
+      { observed: "running" },
+      {},
+    ].forEach((filters) => {
+      expect(
+        discoverySessionsListParametersSchema.parse({ ...base, ...filters }),
+      ).toEqual({ ...base, ...filters });
+    });
+    [
+      { adopted: "all" },
+      { adopted: true },
+      { liveness: "live" },
+      { observed: "live" },
+      { observed: "unknown" },
+      { observed: ["running"] },
+    ].forEach((invalid) => {
+      expect(() =>
+        discoverySessionsListParametersSchema.parse({ ...base, ...invalid }),
+      ).toThrow();
+    });
+  });
+
+  it("names the stores a listing stopped short of, each at most once", () => {
+    ["claude", "codex"].forEach((source) => {
+      expect(
+        discoverySessionsListResultSchema.parse({
+          ...listResult,
+          truncatedSources: [source],
+        }).truncatedSources,
+      ).toEqual([source]);
+    });
+    expect(
+      discoverySessionsListResultSchema.parse({
+        ...listResult,
+        truncatedSources: [],
+      }).truncatedSources,
+    ).toEqual([]);
+    [["other"], ["claude", "claude"], "claude"].forEach((invalid) => {
+      expect(() =>
+        discoverySessionsListResultSchema.parse({
+          ...listResult,
+          truncatedSources: invalid,
+        }),
+      ).toThrow();
+    });
+  });
+
   it("rejects content fields the caller did not ask for", () => {
     expect(() =>
       discoverySessionsListResultSchema.parse({

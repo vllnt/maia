@@ -1,5 +1,35 @@
-import { mkdir, utimes, writeFile } from "node:fs/promises";
+import { mkdir, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+
+/**
+ * A process the fixture host runs: `<root>/<pid>/cmdline` holds its
+ * NUL-separated arguments.
+ */
+export const writeProcess = async (
+  processRoot: string,
+  pid: number,
+  argv: readonly string[],
+): Promise<void> => {
+  await mkdir(join(processRoot, String(pid), "fd"), { recursive: true });
+  await writeFile(
+    join(processRoot, String(pid), "cmdline"),
+    `${argv.join("\0")}\0`,
+  );
+};
+
+/** A file a fixture process holds open: `<root>/<pid>/fd/<name>` links to `target`. */
+export const writeOpenFile = async (
+  processRoot: string,
+  pid: number,
+  target: string,
+): Promise<void> => {
+  const directory = join(processRoot, String(pid), "fd");
+  await mkdir(directory, { recursive: true });
+  await symlink(
+    target,
+    join(directory, Buffer.from(target).toString("hex").slice(-40)),
+  );
+};
 
 /**
  * Native session stores built in temporary directories: Claude Code
@@ -108,9 +138,11 @@ process.stdin.on("data", (chunk) => {
     if (message.method === "initialize") {
       send({ id: message.id, result: { userAgent: "maia_node/0.160.0 (test)" } });
     } else if (message.method === "thread/list") {
+      const kinds = message.params.sourceKinds;
+      const listed = kinds === undefined ? threads : threads.filter((value) => typeof value.source !== "string" || kinds.includes(value.source));
       const offset = Number(message.params.cursor ?? "0");
-      const page = threads.slice(offset, offset + message.params.limit);
-      const next = offset + page.length < threads.length ? String(offset + page.length) : null;
+      const page = listed.slice(offset, offset + message.params.limit);
+      const next = offset + page.length < listed.length ? String(offset + page.length) : null;
       send({ id: message.id, result: { data: page, nextCursor: next } });
     } else if (message.method === "thread/turns/list") {
       const all = items[message.params.threadId] ?? [];
@@ -151,6 +183,7 @@ export const codexThread = (input: {
   readonly id: string;
   readonly originator?: string;
   readonly parentThreadId?: string;
+  readonly source?: string;
   readonly status?: string;
   readonly threadSource?: string;
   readonly updatedAt: number;
@@ -167,6 +200,7 @@ export const codexThread = (input: {
     ? {}
     : { parentThreadId: input.parentThreadId }),
   sessionId: input.id,
+  ...(input.source === undefined ? {} : { source: input.source }),
   status: { type: input.status ?? "notLoaded" },
   ...(input.threadSource === undefined
     ? {}

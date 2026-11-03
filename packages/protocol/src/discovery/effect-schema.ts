@@ -73,6 +73,8 @@ export const nativeLivenessEvidenceEffectSchema = Schema.Literals([
 ]);
 
 export const discoverySessionsListParametersEffectSchema = Schema.Struct({
+  /** Filters by adoption: the adopted sessions or the ones left alone. */
+  adopted: Schema.optional(Schema.Literals(["only", "none"])),
   /** Opaque; the previous page's `nextCursor`. */
   cursor: Schema.optional(
     Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,1024}$/u)),
@@ -82,6 +84,8 @@ export const discoverySessionsListParametersEffectSchema = Schema.Struct({
   limit: Schema.Int.check(
     Schema.isBetween({ maximum: MAX_DISCOVERY_PAGE_SIZE, minimum: 1 }),
   ),
+  /** `running` keeps the sessions a live process shows running (`observed`). */
+  observed: Schema.optional(Schema.Literal("running")),
   /** Keeps sessions whose working directory is one of these or below it. */
   roots: Schema.optional(
     Schema.Array(absolutePath).check(
@@ -120,6 +124,16 @@ export const discoveredSessionEffectSchema = Schema.Struct({
   livenessEvidence: nativeLivenessEvidenceEffectSchema,
   model: Schema.optional(Schema.String.check(Schema.isBetweenLength(1, 256))),
   nativeId: nativeSessionIdEffectSchema,
+  /**
+   * What a live process shows, apart from `liveness` (adoption's conservative
+   * check): Claude `running` when its pid record names a live Claude Code
+   * process, `not-running` for a stale or absent record; Codex `running` when
+   * a Codex process carries the thread ID, else `unknown`. `unknown` also
+   * covers a host without a readable process table.
+   */
+  observed: Schema.optional(
+    Schema.Literals(["not-running", "running", "unknown"]),
+  ),
   /** The working directory no longer exists. */
   orphaned: Schema.Boolean,
   repository: Schema.optional(repository),
@@ -170,6 +184,17 @@ export const discoverySessionsListResultEffectSchema = Schema.Struct({
     orphaned: count,
     total: count,
   }),
+  /**
+   * Stores that held more sessions than one listing reads, oldest left out.
+   * A store named here may hold a session the filters match but the listing
+   * omits; an empty or missing list means the listing is complete.
+   */
+  truncatedSources: Schema.optional(
+    Schema.Array(discoverySourceEffectSchema).check(
+      Schema.isMaxLength(DISCOVERY_SOURCES.length),
+      Schema.makeFilter(unique, { expected: "unique sources" }),
+    ),
+  ),
 }).check(
   Schema.makeFilter(
     (value) =>

@@ -1470,7 +1470,7 @@ messages and adopt an ended one as a Maia Session (S11,
 [decision](../decisions.md#d-078)).
 
 ```text
-… import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--after <cursor>]
+… import scan [--source claude,codex] [--since <days>d] [--root <path>] [--running] [--adopted | --not-adopted] [--include-content] [--limit <1..100>] [--after <cursor>]
 … session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run] | --confirm-stdin)
 … session history read <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]
 ```
@@ -1488,10 +1488,42 @@ messages and adopt an ended one as a Maia Session (S11,
   directory, so a linked worktree joins its repository; a directory that no
   longer exists is reported as orphaned. Titles, first prompts and previews
   come from message content and appear only with `--include-content`. The
-  window defaults to 30 days; pages default to 50 sessions. Maia's own
-  Sessions and Codex worker threads are counted, not listed. A store Maia
-  cannot read (an unapproved `codex`, for example) reports a source error and
-  the other still answers.
+  window defaults to 30 days; pages default to 50 sessions. The list holds
+  every session in the stores, interactive or started by a program (Claude
+  Code headless and SDK runs, Codex `exec` runs), running or ended. Each item
+  carries two facts. `liveness` is adoption's conservative check (D-078): a
+  Claude Code session whose `sessions/<pid>.json` record exists is `live`,
+  even when a crash left the record behind, so `adopt` refuses rather than
+  risk a second resume. `observed` is what a live process shows: `running`
+  when that record names a process that is Claude Code (read from `/proc`),
+  `not-running` for a stale or absent record. For Codex it is `running` when
+  a Codex process holds the thread's rollout file open (the kernel reports
+  the open files, so arguments cannot fake it; a process of another user
+  shows none) or was started with `resume <thread-id>` or `exec resume
+<thread-id>`; an ID elsewhere in the arguments selects nothing. A process
+  counts as Claude Code or Codex when it is that command, or the script a
+  `node` or `bun` runs; `vim claude` is neither. Any other Codex thread is
+  `unknown`. A host without a readable process table, or a table Maia read
+  only in part (a process it could not read, more than 8,192 processes), also
+  reports `unknown`, never `not-running`.
+  `--running` keeps the `running` sessions and leaves out `unknown` ones, so
+  an empty `--running` result does not prove that no Codex process is
+  running. `--adopted` and `--not-adopted` keep the sessions Maia adopted or
+  did not, so a hygiene check can ask for "running and not adopted". Filters
+  apply before paging. Each store reads at most 3,000 sessions of the window
+  per call, newest first, counting the ones Maia leaves out (its own Sessions,
+  workers, sessions without a directory). Sessions share one order: newest
+  first and, at one time, by native ID. When a store holds more, the call
+  keeps the first 3,000, names the store in `truncatedSources` (the text
+  output prints a `truncated` line) and ends its page with a `nextCursor`
+  after the last session read, even when the page holds nothing; the next
+  call continues there, so following the cursor reaches every session, even
+  when thousands share one millisecond. A call also reads at most 10,000 rows
+  per store, counting the earlier ones a cursor skips; a cursor deeper than
+  that ends the call truncated with no `nextCursor`. Maia's own Sessions and
+  Codex worker threads are counted, not listed. A store Maia cannot read (an
+  unapproved `codex`, for example) reports a source error and the other still
+  answers.
 - `adopt` needs an ended session, a system-default Connection for the vendor
   (`maia connection create --name claude --executor claude-code --root
 system-default`) and a Workspace of the same repository. The Session runs

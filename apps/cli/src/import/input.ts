@@ -59,24 +59,36 @@ const readDays = (value: string | undefined): number | undefined => {
 const readScanLimit = (value: string | undefined): number =>
   value === undefined ? 50 : readPageSize(value);
 
+const readAdoptedFilter = (flags: ReadonlySet<string>) => {
+  if (flags.has("--adopted") && flags.has("--not-adopted"))
+    throw new CliArgumentError(
+      "Options '--adopted' and '--not-adopted' cannot be used together.",
+    );
+  if (flags.has("--adopted")) return "only" as const;
+  return flags.has("--not-adopted") ? ("none" as const) : undefined;
+};
+
 export const readScan = (
   tokens: readonly string[],
 ): DiscoverySessionsListParameters => {
   const parsed = parseOptions(
     tokens,
     new Set(["--after", "--limit", "--root", "--since", "--source"]),
-    new Set(["--include-content"]),
+    new Set(["--adopted", "--include-content", "--not-adopted", "--running"]),
   );
   requirePositionals(parsed.positionals, 0);
+  const adopted = readAdoptedFilter(parsed.flags);
   const cursor = parsed.options.get("--after");
   const root = parsed.options.get("--root");
   const sinceDays = readDays(parsed.options.get("--since"));
   return {
+    ...(adopted === undefined ? {} : { adopted }),
     ...(cursor === undefined ? {} : { cursor }),
     ...(parsed.flags.has("--include-content")
       ? { includeContentFields: true }
       : {}),
     limit: readScanLimit(parsed.options.get("--limit")),
+    ...(parsed.flags.has("--running") ? { observed: "running" as const } : {}),
     ...(root === undefined ? {} : { roots: [root] }),
     ...(sinceDays === undefined ? {} : { sinceDays }),
     sources: readSources(parsed.options.get("--source")),

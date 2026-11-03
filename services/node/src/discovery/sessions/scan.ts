@@ -8,7 +8,12 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Option, Schema } from "effect";
 
-import type { SessionLocation } from "../sources/index.js";
+import {
+  comparePositions,
+  follows,
+  type Position,
+  type SessionLocation,
+} from "../sources/index.js";
 import { type MaiaKnowledge, nativeKey } from "../storage/index.js";
 
 import {
@@ -23,6 +28,11 @@ type SourceError = DiscoverySessionsListResult["sourceErrors"][number];
 export type ScanInputs = MergeInputs & {
   readonly errors: readonly SourceError[];
   readonly since: number;
+  /** Stores whose window held more sessions than one listing keeps, with where each resumes. */
+  readonly truncated: readonly {
+    readonly resumeAfter: Position;
+    readonly source: DiscoverySessionsListResult["sources"][number];
+  }[];
 };
 
 type Located = Candidate & { readonly location: SessionLocation };
@@ -33,39 +43,53 @@ const iso = (milliseconds: number): string =>
 const keyOf = (candidate: Candidate) =>
   nativeKey(candidate.executor, candidate.nativeId);
 
+/** Names a native ID in the order a cursor and the vendor listings share. */
+export const listingKey =
+  (executor: Candidate["executor"]) =>
+  (nativeId: string): string =>
+    nativeKey(executor, nativeId);
+
+const positionOf = (candidate: Candidate): Position => ({
+  key: keyOf(candidate),
+  time: candidate.lastActivity,
+});
+
 /** Newest first; equal times by identity, so pages never overlap. */
-const order = (left: Candidate, right: Candidate): number => {
-  if (left.lastActivity !== right.lastActivity)
-    return right.lastActivity - left.lastActivity;
-  const leftKey = keyOf(left);
-  const rightKey = keyOf(right);
-  if (leftKey === rightKey) return 0;
-  return leftKey < rightKey ? -1 : 1;
-};
+const order = (left: Candidate, right: Candidate): number =>
+  comparePositions(positionOf(left), positionOf(right));
 
 const cursorSchema = Schema.fromJsonString(
   Schema.Tuple([Schema.Number, Schema.String]),
 );
 
-const encodeCursor = (candidate: Candidate): string =>
-  Buffer.from(
-    JSON.stringify([candidate.lastActivity, keyOf(candidate)]),
-  ).toString("base64url");
+const encodeCursor = ({ key, time }: Position): string =>
+  Buffer.from(JSON.stringify([time, key])).toString("base64url");
+
+const decodeCursor = (cursor: string) =>
+  Schema.decodeUnknownOption(cursorSchema)(
+    Buffer.from(cursor, "base64url").toString("utf8"),
+  );
+
+/** The position a cursor continues after; vendor listings skip everything up to it. */
+export const cursorPosition = (
+  cursor: string | undefined,
+): Position | undefined => {
+  if (cursor === undefined) return undefined;
+  const decoded = decodeCursor(cursor);
+  return Option.isSome(decoded)
+    ? { key: decoded.value[1], time: decoded.value[0] }
+    : undefined;
+};
 
 const afterCursor = <TCandidate extends Candidate>(
   sorted: readonly TCandidate[],
   cursor: string | undefined,
 ): readonly TCandidate[] => {
   if (cursor === undefined) return sorted;
-  const decoded = Schema.decodeUnknownOption(cursorSchema)(
-    Buffer.from(cursor, "base64url").toString("utf8"),
-  );
-  if (Option.isNone(decoded)) return [];
-  const [lastActivity, key] = decoded.value;
-  return sorted.filter(
-    (candidate) =>
-      candidate.lastActivity < lastActivity ||
-      (candidate.lastActivity === lastActivity && keyOf(candidate) > key),
+  const position = cursorPosition(cursor);
+  if (position === undefined) return [];
+  return sorted.filter((candidate) =>
+    follows(position, candidate.lastActivity, keyOf(candidate)),
   );
 };
 
@@ -88,6 +112,7 @@ const projectItem = (
     livenessEvidence: candidate.livenessEvidence,
     ...(candidate.model === undefined ? {} : { model: candidate.model }),
     nativeId: candidate.nativeId,
+    observed: candidate.observed,
     orphaned,
     ...(repository === undefined ? {} : { repository }),
     sources: candidate.sources,
@@ -170,17 +195,72 @@ const summaryOf = (
   };
 };
 
-const pageOf = (located: readonly Located[], inputs: ScanInputs) => {
+/**
+ * Every session up to this position came complete from each store: the
+ * earliest place a truncated store resumes after. Later sessions wait for the
+ * next page.
+ */
+const horizonOf = (truncated: ScanInputs["truncated"]): Position | undefined =>
+  truncated
+    .map(({ resumeAfter }) => resumeAfter)
+    .toSorted(comparePositions)
+    .at(0);
+
+/**
+ * A horizon the walk can continue from: it lies past the request's own
+ * position and is a real place in the order. The end marker of a listing that
+ * ran out of reads before it reached the window (time 0) and a horizon at or
+ * before the request's cursor end the walk, so a cursor never points at itself.
+ */
+const resumable = (
+  horizon: Position | undefined,
+  after: Position | undefined,
+): horizon is Position =>
+  horizon !== undefined &&
+  horizon.time > 0 &&
+  follows(after, horizon.time, horizon.key);
+
+/** The page's last session while more follow; else the horizon, where a truncated listing resumes. */
+const nextCursorOf = (
+  last: Located | undefined,
+  horizon: Position | undefined,
+  after: Position | undefined,
+): string | undefined => {
+  if (last !== undefined) return encodeCursor(positionOf(last));
+  return resumable(horizon, after) ? encodeCursor(horizon) : undefined;
+};
+
+const pageOf = (
+  located: readonly Located[],
+  inputs: ScanInputs,
+  horizon: Position | undefined,
+) => {
   const after = afterCursor(located, inputs.parameters.cursor);
   const items = after.slice(0, inputs.parameters.limit);
   const last = items.at(-1);
+  const nextCursor = nextCursorOf(
+    last !== undefined && after.length > items.length ? last : undefined,
+    horizon,
+    cursorPosition(inputs.parameters.cursor),
+  );
   return {
     items: items.map((item) => projectItem(item, inputs.knowledge)),
-    ...(after.length > items.length && last !== undefined
-      ? { nextCursor: encodeCursor(last) }
-      : {}),
+    ...(nextCursor === undefined ? {} : { nextCursor }),
   };
 };
+
+const locateAll = (
+  candidates: readonly Candidate[],
+  locate: (cwd: string) => Effect.Effect<SessionLocation>,
+) =>
+  Effect.forEach(
+    candidates.toSorted(order),
+    (candidate) =>
+      locate(candidate.cwd).pipe(
+        Effect.map((location): Located => ({ ...candidate, location })),
+      ),
+    { concurrency: 8 },
+  );
 
 /** Merges, dedupes on (executor, native ID), groups, and cuts one page. */
 export const assembleScan = (
@@ -189,23 +269,23 @@ export const assembleScan = (
   locate: (cwd: string) => Effect.Effect<SessionLocation>,
 ): Effect.Effect<DiscoverySessionsListResult> => {
   const merged = mergeCandidates(vendor, inputs);
-  return Effect.forEach(
-    merged.candidates.toSorted(order),
+  const horizon = horizonOf(inputs.truncated);
+  const complete = merged.candidates.filter(
     (candidate) =>
-      locate(candidate.cwd).pipe(
-        Effect.map((location): Located => ({ ...candidate, location })),
-      ),
-    { concurrency: 8 },
-  ).pipe(
+      horizon === undefined ||
+      !follows(horizon, candidate.lastActivity, keyOf(candidate)),
+  );
+  return locateAll(complete, locate).pipe(
     Effect.map((located) => ({
       ...groupsOf(located, inputs.knowledge),
       includesContentFields: inputs.parameters.includeContentFields === true,
       method: "discovery.sessions.list" as const,
-      ...pageOf(located, inputs),
+      ...pageOf(located, inputs, horizon),
       since: iso(inputs.since),
       sourceErrors: inputs.errors,
       sources: inputs.parameters.sources,
       summary: summaryOf(located, merged.excluded),
+      truncatedSources: inputs.truncated.map(({ source }) => source),
     })),
   );
 };

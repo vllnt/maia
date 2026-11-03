@@ -30,6 +30,8 @@ export type DiscoveryServices = {
   readonly hostAuthority?: HostAuthoritySetting;
   /** The config folder a host-authority Claude launches with: the user's own, never the Node's override. */
   readonly hostClaudeConfigRoot?: string;
+  /** The process table root; unset reads `/proc`. Tests point it at a fixture. */
+  readonly processRoot?: string;
 };
 
 export type NativeExecutor = DiscoveredSession["executor"];

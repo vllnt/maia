@@ -28,7 +28,7 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "List Claude Code and Codex sessions on this machine that Maia did not start: metadata only (ids, directory, repository, last activity, live or ended), grouped by Git repository. Content fields need includeContentFields. Next page: cursor set to the result nextCursor.",
+          "List Claude Code and Codex sessions on this machine that Maia did not start: metadata only (ids, directory, repository, last activity, liveness, observed running status), grouped by Git repository. Content fields need includeContentFields. Filters: observed running keeps the sessions a live process shows running; adopted only or none keeps the sessions Maia adopted or did not. Next page: cursor set to the result nextCursor.",
         destructive: false,
         readOnly: true,
       },

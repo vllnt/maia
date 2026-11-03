@@ -33,7 +33,18 @@ const requireMatch = (matches: boolean): void => {
     );
 };
 
-/** The page holds at most `limit` sessions, each from a requested source. */
+const matchesFilters = (
+  item: DiscoverySessionsListResult["items"][number],
+  { adopted, observed }: DiscoverySessionsListParameters,
+): boolean =>
+  (adopted === undefined ||
+    (item.adoptedSessionId !== undefined) === (adopted === "only")) &&
+  (observed === undefined || item.observed === observed);
+
+/**
+ * The page holds at most `limit` sessions, each from a requested source and
+ * each matching the filters; a truncated store was one of the requested.
+ */
 const parseList = (
   value: unknown,
   parameters: DiscoverySessionsListParameters,
@@ -43,8 +54,13 @@ const parseList = (
     result.items.length <= parameters.limit &&
       result.includesContentFields ===
         (parameters.includeContentFields === true) &&
-      result.items.every((item) =>
-        item.sources.every((source) => parameters.sources.includes(source)),
+      result.items.every(
+        (item) =>
+          item.sources.every((source) => parameters.sources.includes(source)) &&
+          matchesFilters(item, parameters),
+      ) &&
+      (result.truncatedSources ?? []).every((source) =>
+        parameters.sources.includes(source),
       ),
   );
   return result;

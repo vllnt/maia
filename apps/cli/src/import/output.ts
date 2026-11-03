@@ -32,6 +32,7 @@ const sessionLine = (session: DiscoveredSession) =>
   line(
     nativeName(session),
     `${session.liveness}/${session.livenessEvidence}`,
+    session.observed ?? "",
     session.lastActivityAt,
     session.cwd,
     session.sources.join(","),
@@ -39,6 +40,15 @@ const sessionLine = (session: DiscoveredSession) =>
       ? ""
       : `adopted:${session.adoptedSessionId}`,
     session.content?.title ?? session.content?.firstPrompt ?? "",
+  );
+
+const truncatedLines = (result: DiscoverySessionsListResult) =>
+  (result.truncatedSources ?? []).map((source) =>
+    line(
+      "truncated",
+      source,
+      "this page ends where the listing stopped; the next page continues from the cursor",
+    ),
   );
 
 export const formatScan = (result: DiscoverySessionsListResult): string => {
@@ -58,6 +68,7 @@ export const formatScan = (result: DiscoverySessionsListResult): string => {
     ...result.sourceErrors.map((error) =>
       line("source-error", error.source, error.code, error.message),
     ),
+    ...truncatedLines(result),
     ...result.groups.map(groupLine),
     ...result.items.map(sessionLine),
     result.nextCursor === undefined

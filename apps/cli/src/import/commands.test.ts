@@ -5,6 +5,8 @@ import { Effect } from "effect";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 
+import { formatScan } from "./output.js";
+
 const at = "2026-10-02T00:00:00.000Z";
 const later = "2026-10-02T00:15:00.000Z";
 const digest = `sha256:${"a".repeat(64)}`;
@@ -45,6 +47,7 @@ const listResult = {
       liveness: "ended",
       livenessEvidence: "no-pid-record",
       nativeId,
+      observed: "not-running",
       orphaned: false,
       sources: ["claude"],
     },
@@ -197,6 +200,33 @@ void test("import scan lists metadata and creates no preview", async () => {
   });
 });
 
+void test("import scan passes the running and adoption filters", async () => {
+  const running = await run(["import", "scan", "--running", "--not-adopted"]);
+  assert.deepEqual(running.calls.listDiscoveredSessions, [
+    {
+      adopted: "none",
+      limit: 50,
+      observed: "running",
+      sources: ["claude", "codex"],
+    },
+  ]);
+  const adopted = await run(["import", "scan", "--adopted"]);
+  assert.deepEqual(adopted.calls.listDiscoveredSessions, [
+    { adopted: "only", limit: 50, sources: ["claude", "codex"] },
+  ]);
+});
+
+void test("import scan names a store whose listing stopped at its bound", () => {
+  assert.match(
+    formatScan({ ...listResult, truncatedSources: ["codex"] } as never),
+    /^truncated\tcodex\tthis page ends where the listing stopped/mu,
+  );
+  assert.doesNotMatch(
+    formatScan({ ...listResult, truncatedSources: [] } as never),
+    /^truncated/mu,
+  );
+});
+
 void test("import scan prints one compact line per session", async () => {
   const { calls, output } = await run(["import", "scan", "--include-content"]);
   assert.deepEqual(calls.listDiscoveredSessions, [
@@ -208,7 +238,7 @@ void test("import scan prints one compact line per session", async () => {
   ]);
   assert.match(
     output.stdout.join(""),
-    new RegExp(`claude:${nativeId}\tended/no-pid-record`, "u"),
+    new RegExp(`claude:${nativeId}\tended/no-pid-record\tnot-running`, "u"),
   );
 });
 
@@ -290,6 +320,7 @@ void test("session adopt previews and session history reads a native target", as
   ["import"],
   ["import", "scan", "--source", "cursor"],
   ["import", "scan", "--since", "0d"],
+  ["import", "scan", "--adopted", "--not-adopted"],
   ["import", "apply", adoptPreviewId],
   ["session", "adopt-confirm", "hold_x"],
   ["session", "adopt", nativeId, "--workspace", "w"],

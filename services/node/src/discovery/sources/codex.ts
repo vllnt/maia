@@ -11,6 +11,14 @@ import {
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 
+import {
+  cutWindow,
+  filled,
+  follows,
+  type ListingWindow,
+  type Position,
+} from "./window.js";
+
 /** One Codex thread as discovery keeps it; `preview` and `name` are content. */
 export type CodexThread = {
   readonly active: boolean;
@@ -26,6 +34,8 @@ export type CodexThread = {
 
 export type CodexThreadListing = {
   readonly maiaOwned: number;
+  /** Set when the window held more threads than one listing keeps; see `Cut`. */
+  readonly resumeAfter?: Position;
   readonly subagent: number;
   readonly threads: readonly CodexThread[];
 };
@@ -35,9 +45,12 @@ export type CodexThreadStore = {
   readonly items: (
     threadId: string,
   ) => Effect.Effect<readonly unknown[], NodeRuntimeError>;
-  /** User threads updated at or after `since` (epoch milliseconds). */
+  /**
+   * User threads updated at or after `since` and, when resuming a page, at or
+   * before `before` (epoch milliseconds); the listing drops newer threads.
+   */
   readonly list: (
-    since: number,
+    window: ListingWindow,
   ) => Effect.Effect<CodexThreadListing, NodeRuntimeError>;
   readonly show: (
     threadId: string,
@@ -61,7 +74,10 @@ export type CodexDiscoveryDependencies = {
 };
 
 const PAGE_SIZE = 50;
-const MAXIMUM_PAGES = 60;
+/** Threads one listing keeps. */
+const MAXIMUM_KEPT = 3000;
+/** Pages one listing reads, kept or skipped: a resume deeper than this ends truncated. */
+const MAXIMUM_PAGES = 200;
 const HISTORY_BUDGET: CodexRouteBudget = {
   maximumBytes: 16 * 1024 * 1024,
   maximumChunks: 65_536,
@@ -70,6 +86,7 @@ const HISTORY_BUDGET: CodexRouteBudget = {
 const LISTED_SOURCE_KINDS = [
   "appServer",
   "cli",
+  "exec",
   "subAgent",
   "subAgentCompact",
   "subAgentOther",
@@ -220,8 +237,8 @@ const schemaFailure = (
   error instanceof NodeRuntimeError ? error : invalidAnswer();
 
 /**
- * Every source kind but `exec` (scripted one-shot runs), so worker threads
- * arrive and discovery counts them; an empty `modelProviders` lists every
+ * Every source kind, scripted `exec` runs included, so worker threads arrive
+ * and discovery counts them; an empty `modelProviders` lists every
  * provider's threads, where omitting it lists the configured provider's
  * alone. `useStateDbOnly` keeps Codex from repairing its state database
  * during a read.
@@ -243,8 +260,10 @@ const listPage = (channel: CodexSessionChannel, cursor: string | undefined) =>
     .pipe(Effect.flatMap(decodeList), Effect.mapError(schemaFailure));
 
 type Accumulated = {
-  readonly maiaOwned: number;
+  /** More threads in the window follow the pages read. */
+  readonly more: boolean;
   readonly page: number;
+  /** Every thread read, Maia's own and workers included. */
   readonly raw: readonly RawThread[];
 };
 
@@ -252,34 +271,35 @@ const accumulate = (
   accumulated: Accumulated,
   recent: readonly RawThread[],
 ): Accumulated => ({
-  maiaOwned:
-    accumulated.maiaOwned +
-    recent.filter((thread) => thread.originator === MAIA_ORIGINATOR).length,
+  more: accumulated.more,
   page: accumulated.page + 1,
-  raw: [
-    ...accumulated.raw,
-    ...recent.filter((thread) => thread.originator !== MAIA_ORIGINATOR),
-  ],
+  raw: [...accumulated.raw, ...recent],
 });
 
 /** Newest first, until a thread falls outside the window or pages run out. */
 const listPages = (
   channel: CodexSessionChannel,
-  since: number,
+  window: ListingWindow,
   state: Accumulated & { readonly cursor?: string },
 ): Effect.Effect<Accumulated, NodeRuntimeError> =>
   listPage(channel, state.cursor).pipe(
     Effect.flatMap((answer) => {
       const recent = answer.data.filter(
-        (thread) => thread.updatedAt * 1000 >= since,
+        (thread) => thread.updatedAt * 1000 >= window.since,
       );
-      const next = accumulate(state, recent);
+      const wanted = recent.filter((thread) =>
+        follows(window.after, thread.updatedAt * 1000, window.keyOf(thread.id)),
+      );
+      const next = accumulate(state, wanted);
       const cursor = answer.nextCursor ?? undefined;
-      return cursor === undefined ||
-        recent.length < answer.data.length ||
-        next.page >= MAXIMUM_PAGES
-        ? Effect.succeed(next)
-        : listPages(channel, since, { ...next, cursor });
+      const inWindow =
+        cursor !== undefined && recent.length === answer.data.length;
+      if (!inWindow) return Effect.succeed(next);
+      const tailTime = (answer.data.at(-1)?.updatedAt ?? 0) * 1000;
+      const times = next.raw.map((thread) => thread.updatedAt * 1000);
+      return next.page >= MAXIMUM_PAGES || filled(times, MAXIMUM_KEPT, tailTime)
+        ? Effect.succeed({ ...next, more: true })
+        : listPages(channel, window, { ...next, cursor });
     }),
   );
 
@@ -294,13 +314,31 @@ const readThread = (
     params: { includeTurns, threadId },
   });
 
-const listingOf = (accumulated: Accumulated): CodexThreadListing => ({
-  maiaOwned: accumulated.maiaOwned,
-  subagent: accumulated.raw.filter(isSubagent).length,
-  threads: accumulated.raw
-    .filter((thread) => !isSubagent(thread))
-    .map(toThread),
-});
+const listingOf = (
+  window: ListingWindow,
+  accumulated: Accumulated,
+): CodexThreadListing => {
+  const cut = cutWindow(accumulated.raw, {
+    limit: MAXIMUM_KEPT,
+    more: accumulated.more,
+    positionOf: (thread) => ({
+      key: window.keyOf(thread.id),
+      time: thread.updatedAt * 1000,
+    }),
+  });
+  const owned = cut.kept.filter(
+    (thread) => thread.originator === MAIA_ORIGINATOR,
+  );
+  const users = cut.kept.filter(
+    (thread) => thread.originator !== MAIA_ORIGINATOR,
+  );
+  return {
+    maiaOwned: owned.length,
+    ...(cut.resumeAfter === undefined ? {} : { resumeAfter: cut.resumeAfter }),
+    subagent: users.filter(isSubagent).length,
+    threads: users.filter((thread) => !isSubagent(thread)).map(toThread),
+  };
+};
 
 const userThread = (thread: RawThread): CodexThread | undefined =>
   isSubagent(thread) || thread.originator === MAIA_ORIGINATOR
@@ -394,10 +432,10 @@ export const makeCodexThreadStore = (
 ): CodexThreadStore => ({
   items: (threadId) =>
     withChannel(dependencies, (channel) => threadItems(channel, threadId)),
-  list: (since) =>
+  list: (window) =>
     withChannel(dependencies, (channel) =>
-      listPages(channel, since, { maiaOwned: 0, page: 0, raw: [] }),
-    ).pipe(Effect.map(listingOf)),
+      listPages(channel, window, { more: false, page: 0, raw: [] }),
+    ).pipe(Effect.map((accumulated) => listingOf(window, accumulated))),
   show: (threadId) =>
     withChannel(dependencies, (channel) => showThread(channel, threadId)),
 });

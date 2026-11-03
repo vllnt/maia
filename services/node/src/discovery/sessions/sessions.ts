@@ -9,7 +9,10 @@ import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   type ClaudeLiveSessions,
   type CodexThreadListing,
+  type ListingWindow,
   makeSessionLocator,
+  type Position,
+  readAgentProcesses,
   readLiveClaudeSessions,
 } from "../sources/index.js";
 
@@ -20,14 +23,33 @@ import {
   codexCandidate,
 } from "./candidates.js";
 import type { DiscoveryServices } from "./native-session.js";
-import { assembleScan } from "./scan.js";
+import type { Observation } from "./observed.js";
+import {
+  assembleScan,
+  cursorPosition,
+  listingKey,
+  type ScanInputs,
+} from "./scan.js";
 
 type SourceError = DiscoverySessionsListResult["sourceErrors"][number];
 type Source = DiscoverySessionsListParameters["sources"][number];
 
 const DAY_MILLISECONDS = 24 * 60 * 60 * 1000;
 
-type Scope = CandidateScope & { readonly since: number };
+type Scope = CandidateScope & {
+  readonly after?: Position;
+  readonly claudeLive?: ClaudeLiveSessions;
+  readonly since: number;
+};
+
+const windowOf = (
+  { after, since }: Scope,
+  executor: Candidate["executor"],
+): ListingWindow => ({
+  ...(after === undefined ? {} : { after }),
+  keyOf: listingKey(executor),
+  since,
+});
 
 const sourceError = (source: Source, error: NodeRuntimeError): SourceError => ({
   code:
@@ -42,28 +64,34 @@ const liveClaudeSessions = (
   services: DiscoveryServices,
 ): Effect.Effect<ClaudeLiveSessions> =>
   services.claudeConfigRoot === undefined
-    ? Effect.succeed({ complete: false, live: new Set<string>() })
+    ? Effect.succeed({
+        complete: false,
+        live: new Set<string>(),
+        processIds: new Map<string, readonly number[]>(),
+      })
     : readLiveClaudeSessions(services.fileSystem, services.claudeConfigRoot);
 
-/** Interactive Claude sessions in the window. */
+/** Claude sessions in the window, and whether the window held more than one listing keeps. */
 const readClaude = Effect.fn("Discovery.readClaude")(function* (
   services: DiscoveryServices,
   scope: Scope,
 ) {
-  const listed = yield* services.claude.list;
-  const sessions = listed.filter(
-    (session) => session.lastModified >= scope.since,
-  );
-  const liveness = yield* liveClaudeSessions(services);
-  const claudeScope = {
-    ...scope,
-    liveness,
-    sources: ["claude"] as const,
+  const listed = yield* services.claude.list(windowOf(scope, "claude-code"));
+  const claudeScope = { ...scope, sources: ["claude"] as const };
+  return {
+    candidates: listed.sessions.flatMap((session) => {
+      const candidate = claudeCandidate(session, {
+        ...claudeScope,
+        ...(scope.claudeLive === undefined
+          ? {}
+          : { liveness: scope.claudeLive }),
+      });
+      return candidate === undefined ? [] : [candidate];
+    }),
+    ...(listed.resumeAfter === undefined
+      ? {}
+      : { resumeAfter: listed.resumeAfter }),
   };
-  return sessions.flatMap((session) => {
-    const candidate = claudeCandidate(session, claudeScope);
-    return candidate === undefined ? [] : [candidate];
-  });
 });
 
 const codexCandidates = (
@@ -78,6 +106,7 @@ type Collected = {
   readonly candidates: readonly Candidate[];
   readonly codex?: CodexThreadListing;
   readonly errors: readonly SourceError[];
+  readonly truncated: ScanInputs["truncated"];
 };
 
 type Outcome<TValue> =
@@ -87,6 +116,9 @@ type Outcome<TValue> =
 
 const successOf = <TValue>(outcome: Outcome<TValue>): TValue | undefined =>
   outcome?._tag === "Success" ? outcome.success : undefined;
+
+const resumeOf = (source: Source, resumeAfter: Position | undefined) =>
+  resumeAfter === undefined ? [] : [{ resumeAfter, source }];
 
 const errorOf = (
   source: Source,
@@ -105,30 +137,50 @@ const collectVendors = Effect.fn("Discovery.collectVendors")(function* (
         ? Effect.result(readClaude(services, scope))
         : Effect.undefined,
       scope.sources.includes("codex")
-        ? Effect.result(services.codex.list(scope.since))
+        ? Effect.result(services.codex.list(windowOf(scope, "codex-cli")))
         : Effect.undefined,
     ],
     { concurrency: 2 },
   );
   const listing = successOf(codex);
+  const claudeRead = successOf(claude);
   return {
     candidates: [
-      ...(successOf(claude) ?? []),
+      ...(claudeRead?.candidates ?? []),
       ...(listing === undefined ? [] : codexCandidates(listing, scope)),
     ],
     ...(listing === undefined ? {} : { codex: listing }),
     errors: [...errorOf("claude", claude), ...errorOf("codex", codex)],
+    truncated: [
+      ...resumeOf("claude", claudeRead?.resumeAfter),
+      ...resumeOf("codex", listing?.resumeAfter),
+    ],
   };
 });
 
 const scopeOf = Effect.fn("Discovery.scopeOf")(function* (
+  services: DiscoveryServices,
   parameters: DiscoverySessionsListParameters,
 ) {
   const now = yield* Clock.currentTimeMillis;
   const days = parameters.sinceDays ?? DEFAULT_DISCOVERY_WINDOW_DAYS;
+  const after = cursorPosition(parameters.cursor);
+  const claudeLive = parameters.sources.includes("claude")
+    ? yield* liveClaudeSessions(services)
+    : undefined;
+  const processes = yield* readAgentProcesses(
+    services.fileSystem,
+    services.processRoot ?? "/proc",
+  );
   return {
+    ...(after === undefined ? {} : { after }),
+    ...(claudeLive === undefined ? {} : { claudeLive }),
     includeContent: parameters.includeContentFields === true,
     now,
+    observation: {
+      ...(claudeLive === undefined ? {} : { claude: claudeLive }),
+      ...(processes === undefined ? {} : { processes }),
+    } satisfies Observation,
     since: now - days * DAY_MILLISECONDS,
     sources: parameters.sources,
   } satisfies Scope;
@@ -144,7 +196,7 @@ export const listDiscoveredSessions = Effect.fn("Discovery.listSessions")(
     services: DiscoveryServices,
     parameters: DiscoverySessionsListParameters,
   ): Effect.fn.Return<DiscoverySessionsListResult, NodeRuntimeError> {
-    const scope = yield* scopeOf(parameters);
+    const scope = yield* scopeOf(services, parameters);
     const vendors = yield* collectVendors(services, scope);
     return yield* assembleScan(
       vendors.candidates,
@@ -154,6 +206,7 @@ export const listDiscoveredSessions = Effect.fn("Discovery.listSessions")(
         knowledge: yield* services.database.readDiscoveryKnowledge,
         parameters,
         since: scope.since,
+        truncated: vendors.truncated,
       },
       makeSessionLocator(services.fileSystem),
     );

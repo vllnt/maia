@@ -12,6 +12,13 @@ import type {
 } from "../sources/index.js";
 import { type MaiaKnowledge, nativeKey } from "../storage/index.js";
 
+import {
+  type Observation,
+  type Observed,
+  observedClaude,
+  observedCodex,
+} from "./observed.js";
+
 type Source = DiscoverySessionsListParameters["sources"][number];
 type Liveness = Pick<DiscoveredSession, "liveness" | "livenessEvidence">;
 
@@ -24,6 +31,8 @@ export type Candidate = Liveness & {
   readonly lastActivity: number;
   readonly model?: string;
   readonly nativeId: string;
+  /** What a live process shows, apart from `liveness`. */
+  readonly observed: Observed;
   readonly sources: readonly Source[];
 };
 
@@ -31,6 +40,7 @@ export type Candidate = Liveness & {
 export type CandidateScope = {
   readonly includeContent: boolean;
   readonly now: number;
+  readonly observation?: Observation;
   readonly sources: readonly Source[];
 };
 
@@ -111,11 +121,12 @@ export const claudeCandidate = (
     lastActivity: session.lastModified,
     ...claudeLiveness(session, scope),
     nativeId: session.sessionId,
+    observed: observedClaude(session.sessionId, scope.observation),
     sources: scope.sources,
   };
 };
 
-/** Codex records no running process Maia can read: activity hints alone. */
+/** Codex records no process Maia can read: activity hints alone. */
 export const codexCandidate = (
   thread: CodexThread,
   scope: CandidateScope,
@@ -140,6 +151,7 @@ export const codexCandidate = (
       })),
   ...(thread.model === undefined ? {} : { model: thread.model }),
   nativeId: thread.id,
+  observed: observedCodex(thread.id, scope.observation),
   sources: scope.sources,
 });
 
@@ -164,7 +176,19 @@ export type MergeInputs = {
 const isMaiaOwned = (knowledge: MaiaKnowledge, key: string) =>
   knowledge.maiaNativeKeys.has(key) && !knowledge.adoptions.has(key);
 
-/** Drops sessions Maia owns and those outside the requested roots. */
+/** Keeps what the adoption and liveness filters ask for. */
+const matchesFilters = (candidate: Candidate, inputs: MergeInputs): boolean => {
+  const { adopted, observed } = inputs.parameters;
+  const isAdopted = inputs.knowledge.adoptions.has(
+    nativeKey(candidate.executor, candidate.nativeId),
+  );
+  return (
+    (adopted === undefined || isAdopted === (adopted === "only")) &&
+    (observed === undefined || candidate.observed === observed)
+  );
+};
+
+/** Drops sessions Maia owns, those outside the requested roots and those the filters leave out. */
 export const mergeCandidates = (
   vendor: readonly Candidate[],
   inputs: MergeInputs,
@@ -181,7 +205,7 @@ export const mergeCandidates = (
     .map(([, candidate]) => candidate)
     .filter((candidate) => underRoots(candidate.cwd, inputs.parameters.roots));
   return {
-    candidates: inside,
+    candidates: inside.filter((candidate) => matchesFilters(candidate, inputs)),
     excluded: {
       maiaOwned: all.length - kept.length + (inputs.codex?.maiaOwned ?? 0),
       outsideRoots: kept.length - inside.length,

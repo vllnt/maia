@@ -370,7 +370,7 @@ export const SESSION_TREE: TreeFragment = {
       { run: [interaction, "runInteractionCancel"] },
     ],
     [
-      "import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--after <cursor>]",
+      "import scan [--source claude,codex] [--since <days>d] [--root <path>] [--running] [--adopted | --not-adopted] [--include-content] [--limit <1..100>] [--after <cursor>]",
       1,
       "discovery.sessions.list",
       "Find Claude Code and Codex sessions to adopt.",

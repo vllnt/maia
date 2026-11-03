@@ -118,6 +118,7 @@ const servicesFor = async (
     codex: await codexStore(root, fileSystem),
     database,
     fileSystem,
+    processRoot: join(root, "proc"),
     profile: "test",
   };
 };
@@ -126,6 +127,7 @@ export const makeDiscoveryHarness = async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "maia-discovery-")));
   const { repository, worktree } = await makeRepository(root);
   await mkdir(join(root, "claude"));
+  await mkdir(join(root, "proc"));
   await mkdir(join(root, "node"), { mode: 0o700 });
   const database = await acquireDatabase(root);
   const writeCodex = (threads: readonly unknown[], items: unknown = {}) =>
@@ -134,6 +136,8 @@ export const makeDiscoveryHarness = async () => {
   return {
     claudeRoot: join(root, "claude"),
     database,
+    /** The fixture host's process table; `writeProcess` adds processes to it. */
+    processRoot: join(root, "proc"),
     /** Registers a Project the way `project.register` does. */
     register: registerWith(database),
     release: async () => {
