@@ -1,8 +1,14 @@
-import { Duration, Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { it } from "@effect/vitest";
+import { Duration, Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { describe, expect } from "vitest";
+
+import { RemoteCommand } from "../command/index.js";
 
 import {
+  DEFAULT_DRAIN,
   type DrainClient,
+  drainNode,
   drainToIdle,
   type OpenClient,
   reconnecting,
@@ -176,17 +182,27 @@ const fakeNode = (
 };
 
 describe("draining a Node before an update", () => {
-  it("holds every Project, waits until nothing is busy, then releases", async () => {
-    const node = fakeNode(3, [2, 1, 0]);
-    await Effect.runPromise(drainToIdle(node.client, "ab-12", FAST));
-    expect(node.calls).toEqual([
-      "place:3",
-      "busy:2",
-      "busy:1",
-      "busy:0",
-      "release:hold_1",
-    ]);
-  });
+  it.effect(
+    "holds every Project, waits until nothing is busy, then releases",
+    () =>
+      Effect.gen(function* () {
+        const node = fakeNode(3, [0, 2, 1, 0]);
+        const drain = yield* Effect.forkChild(
+          drainToIdle(node.client, "ab-12", DEFAULT_DRAIN),
+        );
+        yield* TestClock.adjust(DEFAULT_DRAIN.poll);
+        yield* TestClock.adjust(DEFAULT_DRAIN.poll);
+        yield* Fiber.join(drain);
+        expect(node.calls).toEqual([
+          "busy:0",
+          "place:3",
+          "busy:2",
+          "busy:1",
+          "busy:0",
+          "release:hold_1",
+        ]);
+      }),
+  );
 
   it("splits more Projects than one hold takes and releases each hold", async () => {
     const node = fakeNode(130, [0]);
@@ -201,14 +217,32 @@ describe("draining a Node before an update", () => {
     ).toEqual(["release:hold_1", "release:hold_2", "release:hold_3"]);
   });
 
-  it("gives up as busy when Sessions never settle, and still releases", async () => {
-    const node = fakeNode(1, [1]);
+  it("defers with no hold while a Session is active", async () => {
+    const node = fakeNode(3, [2]);
     const error = await Effect.runPromise(
       Effect.flip(drainToIdle(node.client, "n", FAST)),
     );
     expect(error.code).toBe("busy");
-    expect(node.calls.at(-1)).toBe("release:hold_1");
+    expect(error.message).toContain("2 Sessions are active");
+    expect(node.calls).toEqual(["busy:2"]);
+    expect(node.held()).toEqual([]);
   });
+
+  it.effect(
+    "gives up as busy when a Session starts after the check, and still releases",
+    () =>
+      Effect.gen(function* () {
+        const node = fakeNode(1, [0, 1]);
+        const drain = yield* Effect.forkChild(
+          Effect.flip(drainToIdle(node.client, "n", DEFAULT_DRAIN)),
+        );
+        yield* TestClock.adjust(DEFAULT_DRAIN.wait);
+        const error = yield* Fiber.join(drain);
+        expect(error.code).toBe("busy");
+        expect(node.calls.at(-1)).toBe("release:hold_1");
+        expect(node.held()).toEqual([]);
+      }),
+  );
 
   it("releases a hold the Node committed when the drain is interrupted before the answer", async () => {
     const node = fakeNode(1, [0], { hangPlace: true });
@@ -260,20 +294,58 @@ describe("draining a Node before an update", () => {
   it("drains at once when a started Session sits between turns", async () => {
     const node = fakeNode(1, [0], { running: [{ active: false, queued: 0 }] });
     await Effect.runPromise(drainToIdle(node.client, "n", FAST));
-    expect(node.calls).toEqual(["place:1", "busy:0", "release:hold_1"]);
+    expect(node.calls).toEqual([
+      "busy:0",
+      "place:1",
+      "busy:0",
+      "release:hold_1",
+    ]);
   });
 
-  it.each([
-    ["an active turn", { active: true, queued: 0 }],
-    ["a queued turn", { active: false, queued: 1 }],
-  ])("waits for a running Session with %s", async (_label, turns) => {
-    const node = fakeNode(1, [0], { running: [turns] });
-    const error = await Effect.runPromise(
-      Effect.flip(drainToIdle(node.client, "n", FAST)),
-    );
-    expect(error.code).toBe("busy");
-    expect(node.calls.at(-1)).toBe("release:hold_1");
-  });
+  it.effect.each([
+    { label: "an active turn", turns: { active: true, queued: 0 } },
+    { label: "a queued turn", turns: { active: false, queued: 1 } },
+  ])("defers with no hold for a running Session with $label", ({ turns }) =>
+    Effect.gen(function* () {
+      const node = fakeNode(1, [0], { running: [turns] });
+      const error = yield* Effect.flip(
+        drainToIdle(node.client, "n", DEFAULT_DRAIN),
+      );
+      expect(error.code).toBe("busy");
+      expect(node.calls).toEqual(["busy:0"]);
+      expect(node.held()).toEqual([]);
+    }),
+  );
+
+  it.effect("defers a stopped Node on a host short of memory", () =>
+    Effect.gen(function* () {
+      const scripts: string[] = [];
+      const command = Layer.succeed(RemoteCommand, {
+        run: (script) =>
+          Effect.sync(() => {
+            scripts.push(script);
+            return {
+              exitCode: 0,
+              stderr: "",
+              stdout: script.includes("MemAvailable")
+                ? "mem_available_kib=0\nmem_total_kib=1000\ncpus=2\nload_1m=0.1"
+                : "ActiveState=inactive",
+            };
+          }),
+        spawn: () => Effect.die("no process in this test"),
+        target: "test-host",
+      });
+      const error = yield* Effect.flip(
+        drainNode(
+          { unitName: "maia-node.service" } as Parameters<typeof drainNode>[0],
+          "n",
+        ).pipe(Effect.provide(command)),
+      );
+      expect(error.code).toBe("busy");
+      expect(error.message).toContain("0% of the memory");
+      expect(scripts).toHaveLength(1);
+    }),
+  );
 
   it("finds a hold whose confirmation response was lost and releases it", async () => {
     const node = fakeNode(1, [0], {
@@ -282,6 +354,7 @@ describe("draining a Node before an update", () => {
     });
     await Effect.runPromise(drainToIdle(node.client, "n", FAST));
     expect(node.calls).toEqual([
+      "busy:0",
       "place:1",
       "place:1",
       "busy:0",

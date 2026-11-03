@@ -273,13 +273,28 @@ const updateLines = (report: UpdateReport): string => {
 };
 
 /**
- * `remote update`: one tick of the updater. It exits non-zero when a Node failed;
- * waiting, busy, paused and already-current Nodes exit 0 so the timer tries
- * again on its next tick.
+ * The exit code of one updater tick: 70 when a Node failed, 75 when a Node was
+ * busy and nothing failed, else 0. The packaged unit treats 75 as success, so
+ * the timer tries again on its next tick.
  */
-export const updateReply = (command: {
-  readonly config: string;
-}): Effect.Effect<
+export const updateExitCode = (report: UpdateReport): number => {
+  if (report.nodes.some(({ outcome }) => outcome === "failed")) {
+    return EXIT_FAILED;
+  }
+  return report.nodes.some(({ outcome }) => outcome === "busy")
+    ? EXIT_TEMPORARY
+    : EXIT_OK;
+};
+
+/**
+ * `remote update`: one tick of the updater. It exits 70 when a Node failed and
+ * 75 when a Node was busy; waiting, paused and already-current Nodes exit 0.
+ * The timer tries again on its next tick.
+ */
+export const updateReply = (
+  command: { readonly config: string },
+  operationsFor: typeof liveOperations = liveOperations,
+): Effect.Effect<
   Reply,
   RemoteInstallError,
   FileSystem.FileSystem | LivePlatform
@@ -287,14 +302,13 @@ export const updateReply = (command: {
   Effect.gen(function* () {
     const config = yield* readUpdaterConfig(command.config);
     const stateFile = yield* defaultStateFile;
-    const operations = yield* liveOperations(config);
+    const operations = yield* operationsFor(config);
     const report = yield* withUpdateLock(
       lockPathOf(stateFile),
       runUpdate({ config, operations, stateFile }),
     );
-    const failed = report.nodes.some(({ outcome }) => outcome === "failed");
     return {
-      code: failed ? EXIT_FAILED : EXIT_OK,
+      code: updateExitCode(report),
       human: updateLines(report),
       result: { command: "remote.update", ...report },
     };

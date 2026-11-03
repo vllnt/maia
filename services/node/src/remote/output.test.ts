@@ -11,6 +11,7 @@ import { RemoteInstallError } from "./install/index.js";
 import {
   probeReply,
   supportedLine,
+  updateExitCode,
   updateReply,
   writeFailure,
 } from "./output.js";
@@ -25,6 +26,7 @@ import { writeReleaseStage } from "./testing/release.js";
 import {
   defaultStateFile,
   lockPathOf,
+  type UpdateOperations,
   withUpdateLock,
 } from "./update/index.js";
 
@@ -221,6 +223,26 @@ describe("remote probe", () => {
   });
 });
 
+const reportOf = (
+  ...outcomes: ("busy" | "current" | "failed" | "updated")[]
+) => ({
+  nodes: outcomes.map((outcome, index) => ({
+    name: `node-${String(index)}`,
+    outcome,
+  })),
+  paused: false,
+});
+
+describe("remote update exit code", () => {
+  it("exits 75 when a Node was busy and 70 when one failed", () => {
+    expect(updateExitCode(reportOf("busy"))).toBe(75);
+    expect(updateExitCode(reportOf("updated", "busy"))).toBe(75);
+    expect(updateExitCode(reportOf("busy", "failed"))).toBe(70);
+    expect(updateExitCode(reportOf("current", "updated"))).toBe(0);
+    expect(updateExitCode(reportOf())).toBe(0);
+  });
+});
+
 describe("remote update at the command boundary", () => {
   it("refuses while another run holds the lock, before any registry request", async () => {
     const state = await mkdtemp(join(tmpdir(), "maia-update-command-"));
@@ -259,5 +281,47 @@ describe("remote update at the command boundary", () => {
     await rm(state, { force: true, recursive: true });
     expect(refused).toMatchObject({ code: "busy" });
     expect(requests).toEqual([]);
+  });
+
+  it("exits 75 and names the Node when an install defers because a Session is active", async () => {
+    const state = await mkdtemp(join(tmpdir(), "maia-update-command-"));
+    const config = join(state, "updater.json");
+    await writeFile(
+      config,
+      JSON.stringify({ nodes: [{ local: true, name: "a" }] }),
+    );
+    const busy = new RemoteInstallError({
+      code: "busy",
+      message: "A Session is active.",
+    });
+    const operations: UpdateOperations = {
+      assertNotPaused: Effect.void,
+      install: () => Effect.fail(busy),
+      installedVersion: () => Effect.succeed("1.0.0-canary.8"),
+      ready: () => Effect.succeed({ instanceId: "instance-1" }),
+      resolve: () => Effect.succeed("1.0.0-canary.9"),
+      stage: () => Effect.succeed("/staged/maia-node.release.json"),
+    };
+    const environment = ConfigProvider.layer(
+      ConfigProvider.fromEnv({
+        env: {
+          ["HOME"]: state,
+          ["PATH"]: "/usr/bin",
+          ["XDG_STATE_HOME"]: state,
+        },
+      }),
+    );
+    const reply = await Effect.runPromise(
+      updateReply({ config }, () => Effect.succeed(operations)).pipe(
+        Effect.provide(environment),
+        Effect.provide(platformLayer),
+      ),
+    );
+    await rm(state, { force: true, recursive: true });
+    expect(reply.code).toBe(75);
+    expect(reply.human).toContain("a: busy");
+    expect(reply.result).toMatchObject({
+      nodes: [{ name: "a", outcome: "busy" }],
+    });
   });
 });

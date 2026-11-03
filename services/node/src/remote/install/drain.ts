@@ -12,6 +12,7 @@ import { RemoteCommand } from "../command/index.js";
 import { renderBridgeScript, type ServiceDefinition } from "../host/index.js";
 
 import { RemoteInstallError } from "./error.js";
+import { assertResources } from "./resources.js";
 import { unitIsActive } from "./steps.js";
 
 /**
@@ -81,10 +82,14 @@ export type DrainOptions = {
   readonly wait: Duration.Duration;
 };
 
-/** Waits at most 30 minutes, checking every 5 seconds. */
+/**
+ * Waits at most 30 seconds, checking every 5 seconds. A Node that was idle at
+ * the first check waits for a Session that was starting or
+ * stopping to settle; work that runs longer defers the update.
+ */
 export const DEFAULT_DRAIN: DrainOptions = {
   poll: Duration.seconds(5),
-  wait: Duration.minutes(30),
+  wait: Duration.seconds(30),
 };
 
 const drainFailure = (message: string, detail?: string) =>
@@ -380,6 +385,24 @@ const busyCount = (client: DrainClient) =>
     ),
   );
 
+/**
+ * Defers the update while any Session is active, before a hold exists: new
+ * work is never blocked for an update that cannot start yet.
+ */
+const deferWhileBusy = (client: DrainClient) =>
+  busyCount(client).pipe(
+    Effect.catchTag("StillBusy", (busy) =>
+      Effect.fail(
+        new RemoteInstallError({
+          code: "busy",
+          message: `${String(busy.count)} Sessions are active, so the update waits.`,
+          remedy:
+            "No hold was placed and no Session was touched; the updater tries again on its next run.",
+        }),
+      ),
+    ),
+  );
+
 const waitUntilIdle = (client: DrainClient, options: DrainOptions) =>
   busyCount(client).pipe(
     Effect.retry({
@@ -406,7 +429,8 @@ const waitUntilIdle = (client: DrainClient, options: DrainOptions) =>
   );
 
 /**
- * Holds every Project so no new work starts, waits until no Session is
+ * Defers while a Session is active, with no hold. Otherwise holds every
+ * Project so no new work starts, waits until no Session is
  * starting, stopping, recovering or waiting for approval and no running
  * Session has an active or queued turn, then releases the holds (a restart under a hold would leave idle Sessions unresumed). A wait
  * that runs out fails `busy` and still releases; a hold that cannot be
@@ -418,6 +442,7 @@ export const drainToIdle = (
   options: DrainOptions = DEFAULT_DRAIN,
 ): Effect.Effect<void, RemoteInstallError> =>
   Effect.gen(function* () {
+    yield* deferWhileBusy(client);
     const ids = yield* projectIds(client);
     const base = `update-${nonce.replaceAll(/[^A-Za-z0-9]/gu, "")}`;
     const stuck = yield* Ref.make<readonly Held[]>([]);
@@ -485,8 +510,10 @@ const openBridge =
     );
 
 /**
- * Drains the Node behind `service` over its SSH bridge. A stopped unit has no
- * work to protect, so the drain does nothing; a running Node that cannot be
+ * Drains the Node behind `service` over its SSH bridge. A host short of
+ * resources defers the update, even for a unit that stays down, because the
+ * update starts it. A unit that is down has no work to protect, so the drain
+ * then does nothing; a running Node that cannot be
  * reached fails the drain, so the update never restarts a Node it could not
  * check. Each call opens its own bridge, so a dropped connection cannot
  * strand a hold the drain placed.
@@ -496,6 +523,7 @@ export const drainNode = (
   nonce: string,
 ): Effect.Effect<void, RemoteInstallError, RemoteCommand> =>
   Effect.gen(function* () {
+    yield* assertResources;
     if (!(yield* unitIsActive(service.unitName))) return;
     const open = openBridge(yield* RemoteCommand, service);
     yield* open(() => Effect.void).pipe(Effect.mapError(bridgeFailure));
