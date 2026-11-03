@@ -21,6 +21,7 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { coordinatorResponder } from "../approval/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 import { digestSessionCredential } from "../session-credential/index.js";
@@ -518,6 +519,105 @@ it.effect(
         ),
       ).toEqual(runRoutine.map(() => ({ code: "role_denied", status: 403 })));
       expect(reached).toEqual(["connection.show"]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "refuses a host-authority session.create from a coordinator before the Node sees it, and admits the sandboxed one",
+  () =>
+    Effect.gen(function* () {
+      const { origin, reached } = yield* serveCounting;
+      const create = {
+        commandId: "command_host_coordinator",
+        executor: "claude-code",
+        expectedRevision: "0",
+        workspaceId: "workspace_01",
+      };
+      expect(
+        yield* postFor(origin, [bearer, coordinator], {
+          method: "session.create",
+          parameters: { ...create, hostAuthority: true },
+        }),
+      ).toEqual({ code: "role_denied", status: 403 });
+      expect(reached).toEqual([]);
+      yield* postFor(origin, [bearer, coordinator], {
+        method: "session.create",
+        parameters: create,
+      });
+      expect(reached).toEqual(["session.create"]);
+    }).pipe(Effect.scoped),
+);
+
+const serveGuarded = Effect.gen(function* () {
+  const fixture = yield* sessionPrincipalFixture;
+  const reached: string[] = [];
+  const server = yield* NodeApiServer;
+  const resource = yield* server.acquire({
+    cursorSigningKey: randomBytes(32),
+    database: fixture.database,
+    executeRequest: makeLocalNodeRequestExecutor({
+      executeControlRequest: (request) => {
+        reached.push(request.method);
+        return fixture.operator(request);
+      },
+      localCredential: operatorToken,
+      status: () => Effect.die("The status path is not under test."),
+    }),
+    executeSessionRequest: fixture.sessionExecutor,
+    guardCoordinatedSession: (target) =>
+      ("sessionId" in target ? target.sessionId : target.turnId).includes(
+        "host",
+      )
+        ? Effect.fail(
+            makeNodeRuntimeError(
+              "role_denied",
+              "A host Session is a person's.",
+            ),
+          )
+        : Effect.void,
+    instanceId: "instance_host_guard",
+    localCredential: operatorToken,
+    requestForce: Effect.void,
+    requestStop: Effect.void,
+  });
+  return { origin: resource.origin, reached };
+}).pipe(Effect.provide(NodeApiServer.layer));
+
+it.effect(
+  "keeps a coordinator from stopping, archiving, renaming, interrupting or cancelling a host-authority Session or its turns, and leaves the operator and sandboxed Sessions alone",
+  () =>
+    Effect.gen(function* () {
+      const { origin, reached } = yield* serveGuarded;
+      const commandId = "command_guarded";
+      const revision = { commandId, expectedRevision: "1" };
+      const requests = (id: string) => [
+        { method: "session.stop", parameters: { ...revision, sessionId: id } },
+        {
+          method: "session.archive",
+          parameters: { ...revision, sessionId: id },
+        },
+        {
+          method: "session.rename",
+          parameters: { ...revision, sessionId: id, title: "t" },
+        },
+        { method: "turn.interrupt", parameters: { ...revision, turnId: id } },
+        { method: "turn.cancel", parameters: { ...revision, turnId: id } },
+      ];
+      const asCoordinator = (id: string) =>
+        Effect.forEach(requests(id), (request) =>
+          postFor(origin, [bearer, coordinator], request),
+        );
+      expect(yield* asCoordinator("host_one")).toEqual(
+        requests("host_one").map(() => ({ code: "role_denied", status: 403 })),
+      );
+      expect(reached).toEqual([]);
+      yield* asCoordinator("box_one");
+      expect(reached).toHaveLength(requests("box_one").length);
+      reached.length = 0;
+      yield* Effect.forEach(requests("host_one"), (request) =>
+        postFor(origin, [bearer], request),
+      );
+      expect(reached).toHaveLength(requests("host_one").length);
     }).pipe(Effect.scoped),
 );
 

@@ -981,6 +981,8 @@ describe("turn interrupt application", () => {
             Effect.fail(makeNodeRuntimeError("internal_error", "send")),
           settleTurnInterrupt: () =>
             Effect.fail(makeNodeRuntimeError("internal_error", "settle")),
+          showSession: () =>
+            Effect.fail(makeNodeRuntimeError("internal_error", "session")),
           showTurn: () =>
             Effect.succeed({ method: "turn.show" as const, turn }),
         },

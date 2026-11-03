@@ -19,6 +19,9 @@ export type SessionPiProviderSelection = {
   readonly providerId: string;
 };
 
+/** What a host-authority Session fixed at creation: the vendor permission mode, when the caller passed one. */
+export type SessionHostAuthority = { readonly permission?: string };
+
 export type SessionRuntimeActivation = {
   /** `write` for a coding Session whose own worktree is still active. */
   readonly access: "read" | "write";
@@ -37,6 +40,8 @@ export type SessionRuntimeActivation = {
     readonly model?: string;
   };
   readonly failureReason?: SessionActivationFailureReason;
+  /** Present for a host-authority Session (D-198): no Maia sandbox. */
+  readonly hostAuthority?: SessionHostAuthority;
   readonly profile: "codex" | "pi-rpc";
   readonly provider?: SessionPiProviderSelection;
   readonly repositoryIdentity: {
@@ -79,7 +84,9 @@ const activationRowSchema = Schema.Struct({
   gitCommonDevice: Schema.BigIntFromString,
   gitCommonDirectory: Schema.String,
   gitCommonInode: Schema.BigIntFromString,
+  hostAuthority: Schema.Literals([0, 1]),
   model: Schema.NullOr(Schema.String),
+  permission: Schema.NullOr(Schema.String),
   profile: Schema.Literals(["codex", "pi-rpc"]),
   providerId: Schema.NullOr(Schema.String),
   providerPoolId: Schema.NullOr(Schema.String),
@@ -205,6 +212,17 @@ const runtimeIdsFromRow = (value: {
     : { runtimeThreadId: value.runtimeThreadId }),
 });
 
+const hostAuthorityFromRow = (value: {
+  readonly hostAuthority: number;
+  readonly permission: null | string;
+}): Pick<SessionRuntimeActivation, "hostAuthority"> =>
+  value.hostAuthority === 1
+    ? {
+        hostAuthority:
+          value.permission === null ? {} : { permission: value.permission },
+      }
+    : {};
+
 const activationFromRow = (row: unknown): SessionRuntimeActivation => {
   const value = decodePersistedActivation(row);
   return {
@@ -218,6 +236,7 @@ const activationFromRow = (row: unknown): SessionRuntimeActivation => {
     ...(value.failureReason === null
       ? {}
       : { failureReason: value.failureReason }),
+    ...hostAuthorityFromRow(value),
     profile: value.profile,
     ...providerFromRow(value),
     runtime: value.runtime,
@@ -240,6 +259,8 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   activation.command_id AS commandId, activation.runtime, activation.profile,
   sessions.workspace_id AS workspaceId,
   sessions.start_directory AS startDirectory,
+  sessions.host_authority AS hostAuthority,
+  sessions.permission_mode AS permission,
   activation.status, activation.working_directory AS workingDirectory,
   activation.provider_pool_id AS providerPoolId,
   activation.provider_id AS providerId, activation.model,

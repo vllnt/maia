@@ -92,6 +92,7 @@ import {
   runEventJournalMigration,
 } from "../migrations/v060-v069/index.js";
 import {
+  migrationSeventyEightSql,
   migrationSeventyFiveSql,
   migrationSeventyFourSql,
   migrationSeventyOneSql,
@@ -1217,6 +1218,12 @@ const migrations: readonly Migration[] = [
     run: runSessionActivityMigration,
     sql: migrationSeventySevenSql,
     version: 77,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventyEightSql),
+    name: "host-authority-sessions",
+    sql: migrationSeventyEightSql,
+    version: 78,
   },
 ];
 

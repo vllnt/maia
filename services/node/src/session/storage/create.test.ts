@@ -4,12 +4,17 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
+  grantTestConnection,
+  seedTestConnection,
+} from "../../testing/connection-access.js";
+import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../../testing/database.js";
 
 import { createSession } from "./create.js";
+import { listSessionEvents } from "./events.js";
 import {
   listSessions,
   sessionCreateRequestDigest,
@@ -17,6 +22,15 @@ import {
 } from "./record/index.js";
 
 const actorId = "actor_local_user";
+
+const grantedConnection = (database: DatabaseSync): string => {
+  const connectionId = seedTestConnection(database, "codex-work");
+  grantTestConnection(database, connectionId, {
+    id: "project_01",
+    kind: "project",
+  });
+  return connectionId;
+};
 
 describe("session creation", () => {
   let database: DatabaseSync;
@@ -208,5 +222,127 @@ describe("session creation", () => {
     expect(createSession(database, input, sessionTestRecordedAt)).toMatchObject(
       { delivery: "new", session: { state: "idle" } },
     );
+  });
+
+  it("leaves a Session sandboxed unless the caller opts in", () => {
+    const connectionId = grantedConnection(database);
+    const parameters = {
+      commandId: "command_sandboxed",
+      connectionId,
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const created = createSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionCreateRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+
+    expect(created.session).not.toHaveProperty("containment");
+    expect(
+      listSessions(database, { afterCursor: "0", limit: 10 }).items.map(
+        (session) => session.containment,
+      ),
+    ).toEqual([undefined]);
+  });
+
+  it("records the opt-in and permission, and reports containment none everywhere", () => {
+    const connectionId = grantedConnection(database);
+    const parameters = {
+      commandId: "command_host",
+      connectionId,
+      expectedRevision: "0",
+      hostAuthority: true,
+      permission: "never",
+      workspaceId: "workspace_01",
+    } as const;
+    const input = {
+      actorId,
+      parameters,
+      requestDigest: sessionCreateRequestDigest(parameters),
+    };
+    const created = createSession(database, input, sessionTestRecordedAt);
+    const replay = createSession(database, input, sessionTestRecordedAt);
+    const events = listSessionEvents(database, {
+      afterSessionCursor: "0",
+      limit: 32,
+      sessionId: created.session.id,
+    }).items;
+
+    expect(created.session.containment).toBe("none");
+    expect(showSession(database, created.session.id).session.containment).toBe(
+      "none",
+    );
+    expect(
+      listSessions(database, { afterCursor: "0", limit: 10 }).items.map(
+        (session) => session.containment,
+      ),
+    ).toEqual(["none"]);
+    expect(replay).toEqual({ ...created, delivery: "duplicate" });
+    expect(events.map((event) => event.eventType)).toContain("session.created");
+    expect(JSON.stringify(events)).toContain('"containment":"none"');
+    expect(JSON.stringify(events)).toContain(`"authorizedBy":"${actorId}"`);
+    expect(JSON.stringify(events)).toContain('"permission":"never"');
+  });
+
+  it("does not replay a sandboxed create as a host-authority one", () => {
+    const connectionId = grantedConnection(database);
+    const sandboxed = {
+      commandId: "command_reused",
+      connectionId,
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const host = { ...sandboxed, hostAuthority: true } as const;
+    createSession(
+      database,
+      {
+        actorId,
+        parameters: sandboxed,
+        requestDigest: sessionCreateRequestDigest(sandboxed),
+      },
+      sessionTestRecordedAt,
+    );
+
+    expect(() =>
+      createSession(
+        database,
+        {
+          actorId,
+          parameters: host,
+          requestDigest: sessionCreateRequestDigest(host),
+        },
+        sessionTestRecordedAt,
+      ),
+    ).toThrow(NodeRuntimeError);
+  });
+
+  it("fails closed on a stored mode that is neither 0 nor 1", () => {
+    const parameters = {
+      commandId: "command_malformed",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const created = createSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionCreateRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    database.exec("DROP TRIGGER sessions_host_authority_immutable");
+    database.exec("PRAGMA ignore_check_constraints = ON");
+    database.exec("UPDATE sessions SET host_authority = 2");
+
+    expect(() => showSession(database, created.session.id)).toThrow();
+    expect(() =>
+      listSessions(database, { afterCursor: "0", limit: 10 }),
+    ).toThrow();
   });
 });

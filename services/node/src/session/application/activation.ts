@@ -24,6 +24,11 @@ import {
 import { resolveStartDirectory } from "../../runtime/start-directory/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
+import {
+  type HostAuthoritySetting,
+  requireHostAuthorityEnabled,
+  requireHostAuthorityExecutor,
+} from "../host-authority/index.js";
 import { sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionRuntimeActivation } from "../storage/index.js";
 
@@ -46,6 +51,8 @@ export type SessionWorktreePreparation = {
 export type SessionActivationServices = {
   readonly database: NodeDatabaseResource;
   readonly executors?: ExecutorRuntimes;
+  /** The Node's kill switch for host-authority Sessions; absent means disabled. */
+  readonly hostAuthority?: HostAuthoritySetting;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly runtime: SessionActivationRuntime;
@@ -284,6 +291,11 @@ const launchStartDirectory = Effect.fn("Session.launchStartDirectory")(
   },
 );
 
+const hostAuthorityField = (activation: SessionRuntimeActivation) =>
+  activation.hostAuthority === undefined
+    ? {}
+    : { hostAuthority: activation.hostAuthority };
+
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
     services: SessionActivationServices,
@@ -301,6 +313,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       activationAttemptId: `${activation.status}:${activation.updatedAt}`,
       commandId: activation.commandId,
       executor,
+      ...hostAuthorityField(activation),
       nodePrivateRoot:
         services.runtime.stateDirectory ?? services.runtime.runtimeDirectory,
       onFailed: makeActivationFailureCallback(services, activation),
@@ -422,6 +435,37 @@ const recoverExpectedActivationFailure = (
   return Effect.fail(error);
 };
 
+/**
+ * The kill switch and the executor gate for a host-authority Session, checked
+ * before any launch preparation (credentials, tools, gateway) on every path
+ * that activates a Session: a start, a resume and startup recovery. A refusal
+ * fails that one Session and returns, so it never aborts the others.
+ */
+const failRefusedHostAuthority = Effect.fn("Session.failRefusedHostAuthority")(
+  function* (
+    services: SessionActivationServices,
+    activation: SessionRuntimeActivation,
+  ) {
+    if (activation.hostAuthority === undefined) return false;
+    const kind = activation.executor?.kind;
+    return yield* requireHostAuthorityEnabled(services.hostAuthority).pipe(
+      Effect.andThen(
+        kind === undefined
+          ? Effect.fail(executorUnavailable())
+          : requireHostAuthorityExecutor(kind),
+      ),
+      Effect.matchEffect({
+        onFailure: (error) =>
+          failRuntimeRecovery(services, activation, {
+            failure: failureDetailOf(error),
+            reason: "activation_failed",
+          }).pipe(Effect.as(true)),
+        onSuccess: () => Effect.succeed(false),
+      }),
+    );
+  },
+);
+
 const heldFailure: FailureDetail = {
   code: HOLD_ADMISSION_ERROR_CODE,
   message:
@@ -441,6 +485,7 @@ const failBlockedActivation = Effect.fn("Session.failBlockedActivation")(
   ) {
     const { database } = services;
     const { sessionId } = activation;
+    if (yield* failRefusedHostAuthority(services, activation)) return true;
     if ((yield* database.findSessionHold(sessionId)) !== undefined) {
       yield* failRuntimeRecovery(services, activation, {
         failure: heldFailure,

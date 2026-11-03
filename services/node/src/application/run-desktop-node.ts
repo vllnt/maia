@@ -6,7 +6,6 @@ import { query as claudeQuery } from "@anthropic-ai/claude-agent-sdk";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
-  type LocalNodeStatusResult,
   MAIA_PROTOCOL_VERSION,
   MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES,
   NODE_API_CONNECTION_DESCRIPTOR_VERSION,
@@ -20,7 +19,6 @@ import {
 } from "@maiaos/protocol";
 import {
   Clock,
-  Config,
   DateTime,
   Deferred,
   Duration,
@@ -31,7 +29,7 @@ import {
   Option,
   Scope,
 } from "effect";
-import { type ActorRefFrom, createActor, type StateValue } from "xstate";
+import { type ActorRefFrom, createActor } from "xstate";
 
 import {
   type AdminMonitorService,
@@ -48,10 +46,7 @@ import {
   type SkillsListService,
 } from "../agents/index.js";
 import { coordinatorAnswers } from "../approval/index.js";
-import {
-  type AdmissionCaps,
-  defaultAdmissionCaps,
-} from "../configuration/index.js";
+import { defaultAdmissionCaps } from "../configuration/index.js";
 import {
   connectionAccountsDirectory,
   type ConnectionUsageService,
@@ -107,10 +102,6 @@ import {
   makeAuthorizedPiRpcSessionOpener,
   makePiRpcRuntimeService,
 } from "../harness/pi-rpc/index.js";
-import {
-  type ExecutorHost,
-  readExecutorHost,
-} from "../harness/sandbox-host/index.js";
 import {
   describeNodeLifecycle,
   type NodeLifecycleEvent,
@@ -193,6 +184,11 @@ import {
   type SessionActivationServices,
 } from "../session/application/index.js";
 import {
+  guardCoordinatedTarget,
+  hostAuthorityFromEnvironment,
+  type HostAuthoritySetting,
+} from "../session/host-authority/index.js";
+import {
   makeSessionWorktreeService,
   makeSessionWorktreeSetupRunner,
   type SessionWorktreeService,
@@ -211,7 +207,6 @@ import {
   type SessionCredentials,
 } from "../session-credential/index.js";
 import {
-  type DatabaseHealth,
   NodeDatabase,
   type NodeDatabaseResource,
 } from "../storage/database/index.js";
@@ -231,6 +226,7 @@ import {
   executeLocalControlRequest,
   type LocalControlCommandContext,
 } from "./control-request.js";
+import { configuredStatus, nodeExecutorHost } from "./node-status.js";
 import { executeRoutinePrincipalRequest } from "./routine-request.js";
 import {
   executeSessionPrincipalRequest,
@@ -257,6 +253,8 @@ export type RunDesktopNodeOptions = {
   readonly definitions?: AgentDefinitionResolver["Service"];
   /** `off` ends approval grants for this run. */
   readonly headlessApprovals?: "off" | "on";
+  /** Overrides the `MAIA_HOST_AUTHORITY` the Node reads at start; `enabled` allows host-authority Sessions. */
+  readonly hostAuthority?: HostAuthoritySetting;
   readonly io: DesktopNodeIo;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
   readonly nodeExecutablePath?: string;
@@ -588,66 +586,6 @@ const acquireRuntimeContext = Effect.acquireRelease(
     }),
 );
 
-/**
- * What this Linux host gives the vendor executors' own sandboxes, read on
- * each use from the Node's PATH and the kernel; nothing on other platforms.
- */
-const nodeExecutorHost: Effect.Effect<ExecutorHost | undefined> =
-  process.platform === "linux"
-    ? Config.String("PATH").pipe(
-        Config.withDefault(""),
-        Effect.orElseSucceed(() => ""),
-        Effect.flatMap((path) => readExecutorHost({ path })),
-        Effect.provide(NodeFileSystem.layer),
-      )
-    : Effect.undefined;
-
-type StatusInput = {
-  readonly admissionCaps?: AdmissionCaps;
-  readonly context: {
-    readonly actor: { getSnapshot: () => { readonly value: StateValue } };
-    readonly instanceId: string;
-  };
-  readonly options?: { readonly headlessApprovals?: "off" | "on" };
-  readonly paths: { readonly profile: string };
-  readonly startedAt: string;
-};
-
-/** Builds `node.status`; each run reads storage health again. */
-export const createStatus = (
-  input: StatusInput,
-  readHealth: (nowMs: number) => DatabaseHealth,
-  manager: Pick<ProcessResourceManager["Service"], "health">,
-) =>
-  Effect.fn("DesktopNode.status")(function* () {
-    const processResources = yield* manager.health;
-    const host = yield* nodeExecutorHost;
-    return {
-      admissionCaps: input.admissionCaps ?? defaultAdmissionCaps,
-      ...(host === undefined ? {} : { executorHost: host }),
-      headlessApprovals: input.options?.headlessApprovals ?? "on",
-      instanceId: input.context.instanceId,
-      lifecycle: describeNodeLifecycle(input.context.actor.getSnapshot().value),
-      method: "node.status",
-      pid: process.pid,
-      processResources,
-      profile: input.paths.profile,
-      startedAt: input.startedAt,
-      storage: readHealth(yield* Clock.currentTimeMillis),
-    } satisfies LocalNodeStatusResult;
-  });
-
-const configuredStatus = (
-  input: StatusInput,
-  database: Pick<NodeDatabaseResource, "admissionCaps" | "health">,
-  manager: Pick<ProcessResourceManager["Service"], "health">,
-) =>
-  createStatus(
-    { ...input, admissionCaps: database.admissionCaps ?? defaultAdmissionCaps },
-    database.health,
-    manager,
-  );
-
 const nodeApiEndpoint = (origin: string) => ({
   observationPath: NODE_API_OBSERVATION_PATH,
   operationPath: NODE_API_OPERATION_PATH,
@@ -790,6 +728,7 @@ const optionalControlServices = (resources: NodeApiResources) => ({
   approvals: resources.database.approvals,
   availability: resources.availability,
   headroom: resources.headroom,
+  hostAuthority: resources.input.options.hostAuthority,
   secrets: resources.secrets,
   skillsList: resources.skillsList,
   teamWorkspace: resources.teamWorkspace,
@@ -926,6 +865,16 @@ const acquireRuntimeServices = Effect.fn("DesktopNode.acquireRuntimeServices")(
   },
 );
 
+/** What a coordinator's requests reach: the host-authority guard for a driven Session and, under a Project's grant, its approval answers. */
+const coordinatorServices = (
+  database: Parameters<typeof coordinatorAnswers>[0] &
+    Parameters<typeof guardCoordinatedTarget>[0],
+  options: Parameters<typeof coordinatorAnswers>[1],
+) => ({
+  guardCoordinatedSession: guardCoordinatedTarget(database),
+  ...coordinatorAnswers(database, options),
+});
+
 const listenNodeApi = Effect.fn("DesktopNode.listenNodeApi")(function* (
   input: RuntimeInput,
   resources: LocalRuntimePrerequisites,
@@ -949,7 +898,7 @@ const listenNodeApi = Effect.fn("DesktopNode.listenNodeApi")(function* (
     localCredential: resources.secret.token,
     requestForce: input.context.requestForce,
     requestStop: input.context.requestStop,
-    ...coordinatorAnswers(resources.database, input.options),
+    ...coordinatorServices(resources.database, input.options),
   });
   // Launches wait for the origin, so no worker starts before the API listens.
   yield* resources.sessionCredentials.publishOrigin(nodeApi.origin);
@@ -1673,6 +1622,7 @@ const sessionActivationServices = (
 ): SessionActivationServices => ({
   database: resources.database,
   executors: resources.executors,
+  hostAuthority: input.options.hostAuthority,
   inspector: resources.inspector,
   pi: resources.pi,
   runtime: {
@@ -1928,12 +1878,14 @@ const runDesktopNodeInternal = Effect.fn("DesktopNode.run")(function* (
   options: InternalRunDesktopNodeOptions,
 ): Effect.fn.Return<void, NodeRuntimeError> {
   const resources = yield* processResourceLayer(options);
+  const hostAuthority =
+    options.hostAuthority ?? (yield* hostAuthorityFromEnvironment);
   const definitions =
     options.definitions ??
     (yield* AgentDefinitionResolver.pipe(
       Effect.provide(AgentDefinitionResolver.layer(SHIPPED_AGENT_DEFINITIONS)),
     ));
-  yield* desktopProgram({ ...options, definitions }).pipe(
+  yield* desktopProgram({ ...options, definitions, hostAuthority }).pipe(
     Effect.scoped,
     Effect.provide(runtimeLayer(resources, options.installedHarnessStartup)),
   );

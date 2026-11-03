@@ -12,6 +12,7 @@ import {
   type ApprovalRespondParameters,
   type ApprovalRespondResult,
   COORDINATOR_TOOL_OPERATIONS,
+  HOST_AUTHORITY_DISABLED_ERROR_CODE,
   localNodeRequestChannel,
   MAX_NODE_API_BODY_BYTES,
   MAX_NODE_API_HEADER_BYTES,
@@ -98,6 +99,14 @@ export type NodeApiServerInput = {
   readonly executeRequest: LocalNodeRequestExecutor;
   /** Requests a Session authenticates with its own credential; absent, they fail. */
   readonly executeSessionRequest?: SessionCredentialRequestExecutor;
+  /**
+   * Refuses a Session or turn the coordinator must not drive: one of a
+   * host-authority Session. Absent, the coordinator may not change any Session
+   * or turn.
+   */
+  readonly guardCoordinatedSession?: (
+    target: CoordinatedTarget,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly instanceId: string;
   readonly localCredential: string;
   readonly requestForce: Effect.Effect<void>;
@@ -107,6 +116,10 @@ export type NodeApiServerInput = {
     parameters: ApprovalRespondParameters,
   ) => Effect.Effect<ApprovalRespondResult, NodeRuntimeError>;
 };
+
+/** What a coordinator request changes: a Session, or a turn that resolves to its owning Session. */
+export type CoordinatedTarget =
+  { readonly sessionId: string } | { readonly turnId: string };
 
 export type NodeApiServerResource = {
   readonly origin: string;
@@ -323,6 +336,7 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["storage_conflict", 409],
   ["turn_not_queued", 409],
   ["turn_queue_full", 429],
+  [HOST_AUTHORITY_DISABLED_ERROR_CODE, 403],
   [SESSION_GUARD_ERROR_CODES.maxDepth, 429],
   [SESSION_GUARD_ERROR_CODES.maxLeasesPerSession, 429],
   [SESSION_GUARD_ERROR_CODES.maxLiveChildren, 429],
@@ -536,6 +550,28 @@ const coordinatorDenied = (method: string) =>
     `A coordinator cannot call ${method}; only a person can, from the CLI at a terminal or from Desktop.`,
   );
 
+/**
+ * The Session or turn a coordinator would change: start, resume, stop, archive,
+ * rename, prompt, interrupt or cancel. The Node checks the owning Session's
+ * persisted mode before it runs the request.
+ */
+const coordinatorDrivenTarget = (
+  payload: Effect.Success<ReturnType<typeof parseRequest>>["payload"],
+): CoordinatedTarget | undefined => {
+  if (
+    payload.method === "session.archive" ||
+    payload.method === "session.rename" ||
+    payload.method === "session.resume" ||
+    payload.method === "session.start" ||
+    payload.method === "session.stop" ||
+    payload.method === "turn.send"
+  )
+    return { sessionId: payload.parameters.sessionId };
+  return payload.method === "turn.cancel" || payload.method === "turn.interrupt"
+    ? { turnId: payload.parameters.turnId }
+    : undefined;
+};
+
 const sessionAuthenticationFailed = () =>
   makeNodeRuntimeError(
     "authentication_failed",
@@ -608,22 +644,47 @@ const authenticateRequest = Effect.fn("NodeApiServer.authenticate")(function* (
   } satisfies RequestAuthentication;
 });
 
+type ParsedRequest = Effect.Success<ReturnType<typeof parseRequest>>;
+
+/** A coordinator reaches its tool operations alone; a driven Session passes the host-authority guard before any Node call. */
+const executeCoordinatorTool = (
+  context: RequestContext,
+  token: string,
+  request: ParsedRequest,
+) => {
+  const { payload } = request;
+  if (
+    payload.method === "session.create" &&
+    payload.parameters.hostAuthority === true
+  )
+    return Effect.fail(coordinatorDenied("a host-authority session.create"));
+  if (
+    !(COORDINATOR_TOOL_OPERATIONS as readonly string[]).includes(payload.method)
+  )
+    return Effect.fail(coordinatorDenied(payload.method));
+  const driven = coordinatorDrivenTarget(payload);
+  if (driven === undefined) return context.input.executeRequest(request, token);
+  const { guardCoordinatedSession } = context.input;
+  return (
+    guardCoordinatedSession === undefined
+      ? Effect.fail(coordinatorDenied(payload.method))
+      : guardCoordinatedSession(driven)
+  ).pipe(Effect.flatMap(() => context.input.executeRequest(request, token)));
+};
+
 /** A coordinator's answer to an approval runs under its Project's grant, never as a person's. */
 const executeCoordinator = (
   context: RequestContext,
   token: string,
-  request: Effect.Success<ReturnType<typeof parseRequest>>,
+  request: ParsedRequest,
 ) => {
   const { method } = request.payload;
-  if (method === "approval.respond") {
-    const respond = context.input.respondAsCoordinator;
-    return respond === undefined
-      ? Effect.fail(coordinatorDenied(method))
-      : makeCoordinatorApprovalRequestExecutor(respond)(request);
-  }
-  return (COORDINATOR_TOOL_OPERATIONS as readonly string[]).includes(method)
-    ? context.input.executeRequest(request, token)
-    : Effect.fail(coordinatorDenied(method));
+  if (method !== "approval.respond")
+    return executeCoordinatorTool(context, token, request);
+  const respond = context.input.respondAsCoordinator;
+  return respond === undefined
+    ? Effect.fail(coordinatorDenied(method))
+    : makeCoordinatorApprovalRequestExecutor(respond)(request);
 };
 
 const executeAuthenticated = (

@@ -23,9 +23,11 @@ import {
   sessionWaitResultSchema,
 } from "./contract.js";
 import {
+  HOST_AUTHORITY_DISABLED_ERROR_CODE,
   MAX_SESSION_TITLE_LENGTH,
   MAX_SESSION_WAIT_MILLISECONDS,
   SESSION_EFFORT_LEVELS,
+  SESSION_PERMISSION_MODES,
 } from "./policy.js";
 
 const session = {
@@ -923,5 +925,74 @@ describe("session events list pruned-history marker", () => {
         oldestRetainedCursor: "-1",
       }).success,
     ).toBe(false);
+  });
+});
+
+const accepts = (value: Record<string, unknown>): boolean =>
+  sessionCreateParametersSchema.safeParse(value).success;
+
+describe("host-authority Session creation", () => {
+  const parameters = {
+    commandId: "command_host",
+    connectionId: "connection_01",
+    expectedRevision: "0",
+    hostAuthority: true,
+    workspaceId: "workspace_01",
+  } as const;
+
+  it("opts in with the literal true and carries a vendor permission mode", () => {
+    expect(sessionCreateParametersSchema.parse(parameters)).toEqual(parameters);
+    expect(
+      [
+        { ...parameters, cwd: "/work/repo", executor: "claude-code" },
+        { ...parameters, executor: "claude-code", permission: "acceptEdits" },
+        { ...parameters, executor: "codex-cli", permission: "on-request" },
+        { ...parameters, permission: "never" },
+      ].map(accepts),
+    ).toEqual([true, true, true, true]);
+    expect(
+      [
+        { ...parameters, hostAuthority: false },
+        { ...parameters, hostAuthority: "true" },
+        { ...parameters, executor: "claude-code", permission: "on-request" },
+        { ...parameters, executor: "codex-cli", permission: "plan" },
+        { ...parameters, permission: "" },
+      ].map(accepts),
+    ).toEqual([false, false, false, false, false]);
+    expect(SESSION_PERMISSION_MODES["claude-code"]).toContain(
+      "bypassPermissions",
+    );
+  });
+
+  it("refuses a permission mode without the opt-in and refuses the sandbox-only options with it", () => {
+    const { hostAuthority: _hostAuthority, ...sandboxed } = parameters;
+    expect(accepts(sandboxed)).toBe(true);
+    expect(accepts({ ...sandboxed, permission: "never" })).toBe(false);
+    expect(
+      [
+        { worktree: { baseRef: "main" } },
+        { agentId: `agent_${"a".repeat(32)}` },
+        { role: "reviewer" },
+        { definitionRef: { key: "reader", version: "1" } },
+      ].map((extra) => accepts({ ...parameters, ...extra })),
+    ).toEqual([false, false, false, false]);
+  });
+
+  it("requires an executor or an account so a Session never guesses its launcher", () => {
+    const { connectionId: _connectionId, ...bare } = parameters;
+    expect(accepts(bare)).toBe(false);
+    expect(accepts({ ...bare, executor: "claude-code" })).toBe(true);
+  });
+
+  it("projects containment none on a Session and names the refusal code", () => {
+    expect(sessionSchema.parse({ ...session, containment: "none" })).toEqual({
+      ...session,
+      containment: "none",
+    });
+    expect(sessionSchema.safeParse(session).success).toBe(true);
+    expect(
+      sessionSchema.safeParse({ ...session, containment: "sandbox" }).success,
+    ).toBe(false);
+    expect(HOST_AUTHORITY_DISABLED_ERROR_CODE).toBe("host_authority_disabled");
   });
 });

@@ -20,7 +20,7 @@ import {
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
-import { Deferred, Effect, Fiber } from "effect";
+import { ConfigProvider, Deferred, Effect, Fiber } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -31,9 +31,14 @@ import {
 } from "../runtime/errors/index.js";
 import { unavailableProcessResourceManagerHealth } from "../runtime/process/resource/index.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/native-host/protocol/index.js";
+import {
+  hostAuthorityFromEnvironment,
+  type HostAuthoritySetting,
+} from "../session/host-authority/index.js";
 import type { DatabaseHealth } from "../storage/database/index.js";
 
-import { createStatus, runDesktopNode } from "./run-desktop-node.js";
+import { createStatus } from "./node-status.js";
+import { runDesktopNode } from "./run-desktop-node.js";
 import { waitForStartupPath } from "./testing/startup-path.js";
 
 const roots = new Set<string>();
@@ -539,3 +544,50 @@ effectIt.effect("reports the configured admission caps", () =>
     expect((yield* status()).admissionCaps).toEqual(admissionCaps);
   }),
 );
+
+it("reports the host-authority switch, off when none is given", async () => {
+  const build = (hostAuthority?: HostAuthoritySetting) =>
+    createStatus(
+      {
+        context: {
+          actor: { getSnapshot: () => ({ value: "ready" }) },
+          instanceId: "instance_status_test",
+        },
+        ...(hostAuthority === undefined ? {} : { options: { hostAuthority } }),
+        paths: { profile: "default" },
+        startedAt: "2026-10-31T00:00:00.000Z",
+      },
+      () => ({
+        integrity: "ok",
+        journalMode: "wal",
+        schemaTag: "test",
+        schemaVersion: 1,
+      }),
+      { health: Effect.succeed(unavailableProcessResourceManagerHealth) },
+    );
+
+  const reported = await Promise.all(
+    (["disabled", "enabled", undefined] as const).map((value) =>
+      Effect.runPromise(build(value)()).then((status) => status.hostAuthority),
+    ),
+  );
+
+  expect(reported).toEqual(["disabled", "enabled", "disabled"]);
+});
+
+const readHostAuthority = (entries: readonly (readonly [string, string])[]) =>
+  Effect.runPromise(
+    hostAuthorityFromEnvironment.pipe(
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromEnv({ env: Object.fromEntries(entries) }),
+      ),
+    ),
+  );
+
+it("reads the host-authority switch from MAIA_HOST_AUTHORITY, disabled when unset", async () => {
+  expect([
+    await readHostAuthority([["MAIA_HOST_AUTHORITY", "enabled"]]),
+    await readHostAuthority([]),
+  ]).toEqual(["enabled", "disabled"]);
+});

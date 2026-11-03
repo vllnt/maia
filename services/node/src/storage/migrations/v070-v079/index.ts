@@ -9,3 +9,4 @@ export {
   migrationSeventySevenSql,
   runSessionActivityMigration,
 } from "./v077.js";
+export { migrationSeventyEightSql } from "./v078.js";

@@ -67,6 +67,7 @@ export type CliSessionResult =
   | {
       readonly command: "session.create";
       readonly result: {
+        readonly containment?: SessionCreateResult["session"]["containment"];
         readonly delivery: SessionCreateResult["delivery"];
         readonly executor?: SessionCreateResult["session"]["executor"];
         readonly receipt: SessionCreateResult["receipt"];
@@ -167,6 +168,7 @@ const formatSessionCreation = (
   `${fields([
     ["session", result.sessionId],
     ["account", result.executor?.connectionId],
+    ["containment", result.containment],
     [
       "workspace",
       result.worktree === undefined ? undefined : result.workspaceId,
@@ -233,6 +235,7 @@ export const formatSessionShow = ({
     ["state", session.state],
     ["revision", session.revision],
     ["workspace", session.workspaceId],
+    ["containment", session.containment],
   ])}${formatFailure(session.failure)}`;
 
 /** A started, stopped or resumed Session; one still starting names how to wait for it. */

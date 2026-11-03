@@ -1657,7 +1657,7 @@ void test("session list --all filters the whole Node by state and attention and 
   ]);
   assert.equal(
     all.output,
-    "SESSION     STATE   WORKSPACE     ATTENTION  TITLE\nsession_01  failed  workspace_01  failed     -\nsession_02  idle    workspace_01  -          -\n",
+    "SESSION     STATE   WORKSPACE     ATTENTION  CONTAINMENT  TITLE\nsession_01  failed  workspace_01  failed     -            -\nsession_02  idle    workspace_01  -          -            -\n",
   );
   const project = await runList(["session", "list", "--project", "project_01"]);
   assert.deepEqual(project.calls, [

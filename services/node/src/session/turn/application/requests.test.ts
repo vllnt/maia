@@ -52,6 +52,21 @@ const readPiSessionIdentity = () =>
 
 type TurnDatabase = Parameters<typeof executeTurnRequest>[0]["database"];
 
+const sandboxedSession = {
+  method: "session.show",
+  session: {
+    createdAt,
+    id: "session_wakeup",
+    projectId: "project_01",
+    revision: "1",
+    schemaVersion: 4,
+    state: "idle",
+    updatedAt: createdAt,
+    workspaceId: "workspace_01",
+    workspaceRevision: "1",
+  },
+} as const;
+
 const noPersistedCommand: TurnDatabase["findCommand"] = () =>
   Effect.succeed(Option.getOrUndefined(Option.none()));
 
@@ -67,6 +82,7 @@ const makeDatabase = (overrides: Partial<TurnDatabase> = {}): TurnDatabase => ({
   readTurnQueue: unexpectedInterrupt,
   sendTurn: unexpectedInterrupt,
   settleTurnInterrupt: unexpectedInterrupt,
+  showSession: () => Effect.succeed(sandboxedSession),
   showTurn: unexpectedInterrupt,
   ...overrides,
 });

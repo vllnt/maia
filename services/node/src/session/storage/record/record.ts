@@ -88,6 +88,7 @@ const failureProjection = (
 };
 
 const sessionRowSchema = Schema.Struct({
+  containment: Schema.NullOr(Schema.Literal("none")),
   createdAt: Schema.String,
   definitionRefJson: Schema.NullOr(Schema.String),
   executorJson: Schema.NullOr(Schema.String),
@@ -124,6 +125,8 @@ export const sessionSelect = `SELECT sessions.sequence,
   sessions.session_id AS id, sessions.workspace_id AS workspaceId,
   sessions.workspace_revision AS workspaceRevision, sessions.runtime,
   sessions.profile,
+  CASE sessions.host_authority WHEN 1 THEN 'none' WHEN 0 THEN NULL
+    ELSE 'malformed' END AS containment,
   (SELECT json_extract(snapshot_json, '$.reference') FROM session_agent_definitions
     WHERE session_id = sessions.session_id) AS definitionRefJson,
   ${sessionExecutorJsonColumn},
@@ -164,6 +167,7 @@ export const sessionFromRow = (
       workspaceRevision: row.workspaceRevision.toString(),
     }),
     ...identity,
+    ...(row.containment === null ? {} : { containment: row.containment }),
     ...definitionProjection(row.definitionRefJson),
     ...executorProjection(row.executorJson),
     ...failureProjection(row, onUnreadable),

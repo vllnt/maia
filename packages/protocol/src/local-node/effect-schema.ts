@@ -467,6 +467,8 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
   executorHost: Schema.optional(localNodeExecutorHostEffectSchema),
   /** Whether approval grants take effect: `off` is the Node's kill switch (D-199). */
   headlessApprovals: Schema.optional(Schema.Literals(["off", "on"])),
+  /** Whether the Node's owner allows host-authority Sessions (D-198); a Node without the mode sends none. */
+  hostAuthority: Schema.optional(Schema.Literals(["disabled", "enabled"])),
   method: Schema.Literal("node.status"),
   processResources: localNodeProcessResourcesEffectSchema,
   storage: Schema.Struct({

@@ -188,6 +188,44 @@ void test("--message sends the Agent definition and the effort to session.create
   );
 });
 
+void test("--message, --from-file and --prompt-stdin keep --host-authority, --permission and --cwd", async () => {
+  const flags = [
+    "--workspace",
+    "workspace_01",
+    "--executor",
+    "claude-code",
+    "--host-authority",
+    "--permission",
+    "plan",
+    "--cwd",
+    "/work/checkout",
+  ];
+  const sources = [
+    await runTasks(["--json", "session", "create", ...flags, "--message", "x"]),
+    await runTasks(
+      ["--json", "session", "create", ...flags, "--prompt-stdin"],
+      { stdin: "x" },
+    ),
+  ];
+  assert.deepEqual(
+    sources.flatMap(({ planned }) => planned.map(({ session }) => session)),
+    [
+      {
+        cwd: "/work/checkout",
+        executor: "claude-code",
+        hostAuthority: true,
+        permission: "plan",
+      },
+      {
+        cwd: "/work/checkout",
+        executor: "claude-code",
+        hostAuthority: true,
+        permission: "plan",
+      },
+    ],
+  );
+});
+
 void test("--command-id with --message names the one Session's create, start and send", async () => {
   const argv = [
     "session",

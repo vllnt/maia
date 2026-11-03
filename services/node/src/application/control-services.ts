@@ -35,7 +35,10 @@ import type { RemoteNodeJobs } from "../remote/registry/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
-import type { SessionWorktreeService } from "../session/index.js";
+import type {
+  HostAuthoritySetting,
+  SessionWorktreeService,
+} from "../session/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 import type { TeamWorkspaceBootstrapService } from "../team-workspace/index.js";
 import type { LiveTerminalRuntimeService } from "../terminal/live/index.js";
@@ -74,6 +77,8 @@ export type ControlServices = {
   readonly executors?: ExecutorRuntimes;
   readonly gatewayModels?: GatewayModelsService;
   readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
+  /** The Node's kill switch for host-authority Sessions; absent means disabled. */
+  readonly hostAuthority?: HostAuthoritySetting;
   readonly installedHarnesses: InstalledHarnessScannerService;
   readonly invocationAttachment?: InvocationAttachmentResolver;
   readonly invocationAttachmentContext?: InvocationAttachmentContextResolver;

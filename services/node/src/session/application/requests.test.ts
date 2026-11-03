@@ -712,9 +712,11 @@ it.effect(
         activateSession: () => Effect.die("must not activate"),
         interruptRunningTurn: () => Effect.die("must not interrupt"),
         observeSessions: Effect.succeed([]),
-        requireUsable: (access: "read" | "write") => {
+        requireUsable: (access: "host" | "read" | "write") => {
           asked.push(access);
-          return requireExecutorHost(host, "claude-code", access);
+          return access === "host"
+            ? Effect.void
+            : requireExecutorHost(host, "claude-code", access);
         },
         stopSession: () => Effect.succeed(true),
         wakeSession: () => Effect.void,

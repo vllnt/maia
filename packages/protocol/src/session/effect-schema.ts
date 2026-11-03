@@ -26,6 +26,7 @@ import {
   MAX_SESSION_WAIT_STATES,
   SESSION_ATTENTION_VALUES,
   SESSION_EFFORT_LEVELS,
+  SESSION_PERMISSION_MODES,
 } from "./policy.js";
 import { sessionTurnEventEffectSchema } from "./turn-event-effect-schema.js";
 import {
@@ -132,6 +133,17 @@ export const supportsEffort = (
 ): boolean =>
   (SESSION_EFFORT_LEVELS[kind] as readonly string[]).includes(effort);
 
+/** A permission mode either vendor CLI documents; the Node checks it against the Session's executor kind. */
+export const sessionPermissionEffectSchema = Schema.Literals([
+  ...SESSION_PERMISSION_MODES["claude-code"],
+  ...SESSION_PERMISSION_MODES["codex-cli"],
+]);
+export const supportsPermission = (
+  kind: keyof typeof SESSION_PERMISSION_MODES,
+  permission: string,
+): boolean =>
+  (SESSION_PERMISSION_MODES[kind] as readonly string[]).includes(permission);
+
 /**
  * Creation binds a vendor executor Session to one named account, once. A
  * Session on a gateway Connection may also fix the model the gateway serves,
@@ -153,6 +165,12 @@ const sessionExecutorEffectSchema = Schema.Struct({
 export const sessionEffectSchema = Schema.Struct({
   ...sessionBaseFields,
   agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
+  /**
+   * `none` for a host-authority Session: the vendor harness runs as the
+   * Node's user with no Maia sandbox ([D-198](../../../../docs/decisions.md#d-198)).
+   * A sandboxed Session carries none.
+   */
+  containment: Schema.optional(Schema.Literal("none")),
   executor: Schema.optional(sessionExecutorEffectSchema),
   /** Why the runtime of a failed Session failed, when Maia knows. */
   failure: Schema.optional(failureDetailEffectSchema),
@@ -188,8 +206,16 @@ const createdPayloadEffectSchema = Schema.Struct({
     }),
   ),
   agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
+  /** The actor that opted a host-authority Session out of the sandbox. */
+  authorizedBy: Schema.optional(protocolIdentifierEffectSchema),
+  /** `none` when the Session runs with host authority. */
+  containment: Schema.optional(Schema.Literal("none")),
+  /** Where a host-authority Session starts, as the caller asked. */
+  cwd: Schema.optional(sessionStartDirectoryEffectSchema),
   /** The account the Session binds to, named or picked by the Node. */
   executor: Schema.optional(sessionExecutorEffectSchema),
+  /** The permission mode a host-authority Session passes to its vendor CLI. */
+  permission: Schema.optional(sessionPermissionEffectSchema),
   projectId: protocolIdentifierEffectSchema,
   workspaceId: protocolIdentifierEffectSchema,
   workspaceRevision: revisionEffectSchema,
@@ -317,6 +343,34 @@ const sessionCreateBaseFields = {
   workspaceId: protocolIdentifierEffectSchema,
 } as const;
 
+type HostAuthorityFields = {
+  readonly agentId?: string;
+  readonly connectionId?: string;
+  readonly definitionRef?: unknown;
+  readonly executor?: keyof typeof SESSION_PERMISSION_MODES;
+  readonly hostAuthority?: true;
+  readonly permission?: string;
+  readonly role?: string;
+  readonly worktree?: unknown;
+};
+
+/**
+ * A permission mode needs host authority. Host authority needs an executor or
+ * an account, and takes no Agent, definition, role or worktree: those are the
+ * sandboxed worker's options. A mode must be one the executor kind defines.
+ */
+const hostAuthorityAllowed = (value: HostAuthorityFields): boolean =>
+  value.hostAuthority === undefined
+    ? value.permission === undefined
+    : (value.connectionId !== undefined || value.executor !== undefined) &&
+      value.agentId === undefined &&
+      value.definitionRef === undefined &&
+      value.role === undefined &&
+      value.worktree === undefined &&
+      (value.permission === undefined ||
+        value.executor === undefined ||
+        supportsPermission(value.executor, value.permission));
+
 /**
  * A Session runs on a named account (`connectionId`), on the account the Node
  * picks for an executor kind (`executor`), or as a Maia agent, optionally from
@@ -324,9 +378,13 @@ const sessionCreateBaseFields = {
  * both `connectionId` and `executor`, and optionally the `model`. An Agent
  * (`agentId`) supplies the harness, Connection, model and effort itself, so it
  * excludes every one of them. `role` (default `worker`) bounds what the
- * Session's own credential reaches. A vendor executor Session with `worktree`
- * is a coding Session: it gets its own worktree from the base ref of the
- * Workspace's repository and may write inside it.
+ * Session's own credential reaches. `hostAuthority` opts one executor Session
+ * out of the Maia sandbox ([D-198](../../../../docs/decisions.md#d-198)): it
+ * runs in an existing `cwd` as the Node's user, takes no worktree, Agent or
+ * role, and passes `permission` to its vendor CLI unchanged. A vendor
+ * executor Session with `worktree` is a coding Session: it gets its own
+ * worktree from the base ref of the Workspace's repository and may write
+ * inside it.
  */
 export const sessionCreateParametersEffectSchema = Schema.Struct({
   ...sessionCreateBaseFields,
@@ -337,7 +395,9 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   effort: Schema.optional(sessionEffortEffectSchema),
   executor: Schema.optional(sessionExecutorKindEffectSchema),
+  hostAuthority: Schema.optional(Schema.Literal(true)),
   model: Schema.optional(connectionModelIdEffectSchema),
+  permission: Schema.optional(sessionPermissionEffectSchema),
   role: Schema.optional(sessionRoleEffectSchema),
   title: Schema.optional(sessionTitleEffectSchema),
   worktree: Schema.optional(sessionWorktreeRequestEffectSchema),
@@ -363,10 +423,11 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
         value.executor !== undefined) &&
       (value.cwd === undefined ||
         ((value.connectionId !== undefined || value.executor !== undefined) &&
-          (value.worktree === undefined || !value.cwd.startsWith("/")))),
+          (value.worktree === undefined || !value.cwd.startsWith("/")))) &&
+      hostAuthorityAllowed(value),
     {
       expected:
-        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent; a start directory only for an executor Session, relative to the worktree when there is one",
+        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent; a start directory only for an executor Session, relative to the worktree when there is one; host authority only for an executor Session without a worktree, Agent or role, and a permission mode only with it, at a value its kind supports",
     },
   ),
 );

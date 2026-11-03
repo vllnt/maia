@@ -492,3 +492,18 @@ void test("status names a kernel below Landlock ABI 6 and the upgrade, for human
   );
   assert.doesNotMatch(text, /healthy|enforced/u);
 });
+
+void test("status shows whether the Node's owner enabled host-authority Sessions", () => {
+  assert.doesNotMatch(
+    formatHumanStatus({ command: "status", node: NODE_STATUS }),
+    /host authority/u,
+  );
+  (["disabled", "enabled"] as const).map((hostAuthority) => {
+    const node = { ...NODE_STATUS, hostAuthority };
+    assert.match(
+      formatHumanStatus({ command: "status", node }),
+      new RegExp(`\\n  host authority: ${hostAuthority}\\n`, "u"),
+    );
+    assert.equal(projectStatusResult(node).hostAuthority, hostAuthority);
+  });
+});

@@ -6,6 +6,13 @@ export {
   type SessionRequestServices,
 } from "./application/index.js";
 export {
+  denyHostSession,
+  denyHostTurn,
+  HOST_AUTHORITY_ENVIRONMENT_VARIABLE,
+  type HostAuthoritySetting,
+  hostAuthoritySetting,
+} from "./host-authority/index.js";
+export {
   makeSessionRuntimeAdmission,
   type SessionRuntimeAdmission,
 } from "./runtime/index.js";

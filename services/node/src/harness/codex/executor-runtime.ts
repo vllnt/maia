@@ -58,15 +58,24 @@ export const authorizedCodexExecutable = (
     };
   });
 
-/** The approved binary first, then what the host's sandbox needs at that access. */
+/**
+ * The approved binary first, then what the host's sandbox needs at that
+ * access; a host-authority Session runs no sandbox and needs none.
+ */
 const usableAt =
   (dependencies: CodexExecutorDependencies) =>
-  (access: "read" | "write"): Effect.Effect<void, NodeRuntimeError> =>
+  (access: "host" | "read" | "write"): Effect.Effect<void, NodeRuntimeError> =>
     dependencies
       .resolveExecutable()
       .pipe(
         Effect.andThen(
-          requireExecutorHost(dependencies.executorHost, "codex-cli", access),
+          access === "host"
+            ? Effect.void
+            : requireExecutorHost(
+                dependencies.executorHost,
+                "codex-cli",
+                access,
+              ),
         ),
       );
 

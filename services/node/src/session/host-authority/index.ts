@@ -1,0 +1,15 @@
+export {
+  denyHostSession,
+  denyHostTurn,
+  guardCoordinatedTarget,
+  HOST_AUTHORITY_ENVIRONMENT_VARIABLE,
+  hostAuthorityDeniedToSessions,
+  hostAuthorityFromEnvironment,
+  type HostAuthoritySetting,
+  hostAuthoritySetting,
+  isHostAuthoritySession,
+  requireHostAuthorityEnabled,
+  requireHostAuthorityExecutor,
+  requireOperatorForHostSession,
+  requirePermissionForExecutor,
+} from "./host-authority.js";

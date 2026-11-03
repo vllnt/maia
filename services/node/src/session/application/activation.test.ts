@@ -45,6 +45,7 @@ import {
   runEventJournalMigration,
 } from "../../storage/migrations/v060-v069/index.js";
 import {
+  migrationSeventyEightSql,
   migrationSeventySql,
   migrationSeventyThreeSql,
   migrationSeventyTwoSql,
@@ -54,6 +55,7 @@ import {
   addSessionActivityColumnsSql,
   downgradeLegacyJournal,
   dropEventRowStateSql,
+  dropHostAuthoritySql,
   dropRuntimeFailureColumnsSql,
   dropSessionStartDirectoryColumnSql,
   dropSessionTitleColumnSql,
@@ -495,7 +497,8 @@ describe("session activation application recovery", () => {
               migrationSeventyTwoSql +
               migrationSeventyThreeSql +
               migrationFiftyFourSql +
-              addSessionActivityColumnsSql,
+              addSessionActivityColumnsSql +
+              migrationSeventyEightSql,
           );
         } finally {
           fixtureSchema.close();
@@ -545,6 +548,7 @@ describe("session activation application recovery", () => {
       ${dropSessionTitleColumnSql}
       ${dropSessionStartDirectoryColumnSql}
       ${dropEventRowStateSql}
+      ${dropHostAuthoritySql}
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'
       WHERE session_id = '${created.session.id}';

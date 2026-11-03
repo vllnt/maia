@@ -30,6 +30,7 @@ export type CliCompactStatusResult = {
   readonly admissionCaps?: LocalNodeStatusResult["admissionCaps"];
   readonly command: "status";
   readonly executorHost?: LocalNodeStatusResult["executorHost"];
+  readonly hostAuthority?: LocalNodeStatusResult["hostAuthority"];
   readonly instanceId: LocalNodeStatusResult["instanceId"];
   readonly lifecycle: LocalNodeStatusResult["lifecycle"];
   readonly pid: LocalNodeStatusResult["pid"];
@@ -93,6 +94,9 @@ export const projectStatusResult = (
   ...(node.executorHost === undefined
     ? {}
     : { executorHost: node.executorHost }),
+  ...(node.hostAuthority === undefined
+    ? {}
+    : { hostAuthority: node.hostAuthority }),
   instanceId: node.instanceId,
   lifecycle: node.lifecycle,
   pid: node.pid,

@@ -14,7 +14,7 @@ decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
-D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184, D-199); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
+D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184, D-198, D-199); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
 (D-035–D-038, D-069, D-128, D-168, D-169, D-188, D-195); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatibility and
@@ -286,7 +286,7 @@ authorizations (D-060, D-129).
 
 <a id="d-015"></a>
 
-## D-015 Containment is the vendor sandbox Maia configures; read-only first (2026-09-29) — status: accepted
+## D-015 Containment is the vendor sandbox Maia configures; read-only first (2026-09-29) — status: accepted, amended by [D-198](#d-198)
 
 - **Decision:** Codex runs a Maia permission profile (`maia-read`: root deny,
   minimal read, worktree read, network off) passed only as `-c` overrides.
@@ -6587,6 +6587,97 @@ PATH` until a person installed one by hand. Shipping it in the release
   - Dates are best cases until the ZU0 spikes land.
 - **Links:** [D-090](#d-090), [D-098](#d-098), [D-183](#d-183), [D-185](#d-185),
   [D-188](#d-188), [release](./release.md), [operations](./operations.md).
+
+<a id="d-198"></a>
+
+## D-198 An opt-in host-authority Session runs the vendor harness as the Node's user, without the Maia sandbox (2026-11-02) — status: pending owner (Proposed)
+
+- **Decision:** a person may create one executor Session with host authority.
+  Claude Code or Codex then runs in an existing directory (typically a git
+  checkout) as the Node's own user: with that user's network, `git push`,
+  `gh`, installs and credentials, and with the user's own vendor
+  configuration, settings endpoint, hooks and MCP servers. Sandboxed stays
+  the default and the only mode of every other path.
+  - **Opt-in:** `--host-authority` on `session create`, protocol field
+    `hostAuthority: true`, with the vendor's own `--permission` mode
+    (`permission`) passed through unchanged. The default is the harness's own.
+    It takes no worktree, Agent or role.
+  - **Operator only, to create and to drive:** only the operator principal
+    creates a host-authority Session or prompts, starts, resumes or answers
+    it. A Session credential (so an orchestrator), the coordinator
+    (`maia mcp`), a Routine and Run dispatch are refused with `role_denied`,
+    on the persisted mode, never on the caller's claim. A child never inherits
+    the mode, and a parent's mode is never consent.
+  - **Persisted, immutable mode:** the mode and permission are stored with the
+    Session at creation and a trigger refuses any later change. Anything
+    malformed fails closed. A resume reuses the stored mode and never upgrades
+    a sandboxed Session; adoption of a native session carries the flag by the
+    same rules. The mode and permission are part of the create request digest.
+  - **Kill switch:** the Node starts with `MAIA_HOST_AUTHORITY=enabled` or the
+    mode is off. It is checked at the shared activation admission, before any
+    launch preparation, so create, start, resume, adoption, retries and
+    startup recovery (queued and ready) all refuse with
+    `host_authority_disabled`. A refusal fails that one Session; the others
+    still recover. `node status` reports `hostAuthority: enabled|disabled`.
+  - **Visibility:** the Session reports `containment: none` in `show`, `list`
+    (text and JSON) and `session.created`, from the same persisted field. The
+    command receipt names the actor, command and Session. The event names the
+    Project, Workspace, executor, `cwd`, permission mode, `authorizedBy` (the
+    actor who opted in) and `containment: none`. Neither carries a credential value, an environment
+    dump or raw vendor configuration.
+  - **Environment:** an allow-list, built before the Session credential, the
+    worker MCP server and any gateway credential, which a host Session never
+    gets, and enforced at the final spawn after the SDK's own additions
+    (`HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TZ`, `TERM`, `PATH`,
+    `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`,
+    `SSH_AUTH_SOCK`, `GH_TOKEN`, `GITHUB_TOKEN`, when present). No `MAIA_*`
+    variable, Maia bearer or Session credential is passed.
+  - **What stays on Linux:** the Node's delegated cgroup with its limits,
+    `cgroup.kill`, the seccomp filter, `no_new_privs`, and Landlock's signal
+    and abstract-socket scoping. **What is dropped:** Landlock filesystem
+    rules and read denials (the helper's existing `vendor-sandbox` mode), and
+    with them Maia's vendor-sandbox profile, guard and MCP/feature overrides.
+    `sudo` and setuid programs do not work inside the tree.
+- **Accepted limits (owner-accepted bar: the same risk as running the vendor
+  CLI by hand today, and no more):**
+  - A host-authority Session holds the Node account's authority, including
+    read access to Maia's own credentials and state (the 0600 bearer). The
+    environment allow-list stops injection, not access. The owner accepts this
+    by enabling the switch.
+  - Its cgroup accounting is cooperative: an unrestricted child can move
+    descendants out of the cgroup, so limits bind only the processes that stay
+    in it. Supervisor protections are kept where compatible.
+  - The `cwd` check limits the launch location only. A swap of the directory
+    between the check and the launch is not defended against; a later slice
+    may close it.
+- **Why:** fleet lanes need Claude Code and Codex to work in an existing
+  checkout with network, `git push` and `gh`, as the session runner being
+  replaced does. The sandbox ([D-015](#d-015), [D-184](#d-184)) rightly forbids
+  that for workers.
+- **Amends:** [D-015](#d-015) and the
+  [containment policy](./maia-swarm/external-executors.md#containment-policy):
+  containment is the vendor sandbox Maia configures, except for a Session its
+  creator explicitly opted out of it.
+- **Rejected:**
+  - A default-on or per-role host mode. A worker must stay sandboxed unless a
+    person decides otherwise for one Session.
+  - Passing the Node's whole environment. It carries Maia's own credentials.
+  - A config file or runtime toggle for the switch. The Node has no config
+    store, and a restart to flip it is cheap because updates drain
+    ([D-196](#d-196)).
+  - Letting the coordinator, an orchestrator or a Session request or drive the
+    mode. That lets a sandboxed agent widen its own authority.
+- **Consequences:**
+  - The Session's actions are the user's actions. Review comes from the
+    transcript-free trace Maia already keeps, not from a sandbox.
+  - Only the owner accepts this entry. Until then it is a proposal and the
+    code ships behind the kill switch, off by default.
+  - Until each executor's launch lands, the Node refuses to create a
+    host-authority Session for it (`command_not_implemented`) rather than run
+    it sandboxed under a `containment: none` label.
+- **Links:** [D-015](#d-015), [D-184](#d-184), [D-196](#d-196),
+  [containment policy](./maia-swarm/external-executors.md#containment-policy),
+  [CLI reference](./reference/cli.md).
 
 <a id="d-199"></a>
 

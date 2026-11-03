@@ -48,6 +48,30 @@ export const EXECUTOR_HOST_ERROR_CODES = {
 } as const;
 
 /**
+ * A Node refuses to create, start or resume a host-authority Session
+ * ([D-198](../../../../docs/decisions.md#d-198)) while its owner has not
+ * enabled the mode; the Node's own setting, never the caller's, decides.
+ */
+export const HOST_AUTHORITY_DISABLED_ERROR_CODE =
+  "host_authority_disabled" as const;
+
+/**
+ * The permission modes a host-authority Session passes through to its vendor
+ * CLI unchanged: Claude Code's `--permission-mode` and Codex's approval
+ * policy. Maia never maps one kind's value to another's.
+ */
+export const SESSION_PERMISSION_MODES = {
+  ["claude-code"]: [
+    "default",
+    "acceptEdits",
+    "plan",
+    "dontAsk",
+    "bypassPermissions",
+  ],
+  ["codex-cli"]: ["untrusted", "on-failure", "on-request", "never"],
+} as const;
+
+/**
  * The effort levels each vendor CLI documents for an executor Session: Claude
  * Code 2.1.309 (`--effort`) and the Codex 0.163.0 model catalog (the union of
  * its models' `reasoning` levels; a model may support fewer). Maia passes a

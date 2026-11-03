@@ -73,7 +73,14 @@ export const formatSessionTasks = ({ items }: CliSessionTasksResult): string =>
 
 type ListedSession = SessionListResult["items"][number];
 
-const SESSION_HEADERS = ["SESSION", "STATE", "WORKSPACE", "ATTENTION", "TITLE"];
+const SESSION_HEADERS = [
+  "SESSION",
+  "STATE",
+  "WORKSPACE",
+  "ATTENTION",
+  "CONTAINMENT",
+  "TITLE",
+];
 
 const sessionCells = (
   session: ListedSession,
@@ -83,10 +90,11 @@ const sessionCells = (
   session.state,
   session.workspaceId,
   attention ?? "-",
+  session.containment ?? "-",
   cell(session.title ?? "-"),
 ];
 
-/** A table of Sessions: ID, state, Workspace, why one needs a person and title. */
+/** A table of Sessions: ID, state, Workspace, why one needs a person, `none` for a host-authority Session, and title. */
 export const formatSessionList = (result: SessionListResult): string => {
   const attention = new Map(
     (result.attention ?? []).map((item) => [item.sessionId, item.attention]),

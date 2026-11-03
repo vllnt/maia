@@ -67,6 +67,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--executor",
   "--model",
   "--name",
+  "--permission",
   "--agent-definition",
   "--agent-definition-version",
   "--agent-definition-digest",
@@ -75,6 +76,9 @@ const SESSION_CREATE_OPTIONS = new Set([
 ]);
 
 const summarizeSessionCreation = (result: SessionCreateResult) => ({
+  ...(result.session.containment === undefined
+    ? {}
+    : { containment: result.session.containment }),
   ...(result.session.agentDefinitionRef === undefined
     ? {}
     : { agentDefinitionRef: result.session.agentDefinitionRef }),
@@ -127,7 +131,7 @@ const readSessionCreateOptions = (
         ? "Option '--project' needs '--message', '--prompt-stdin' or '--from-file'; name a Workspace with '--workspace' otherwise."
         : "Option '--workspace' is required.",
     );
-  const input = readSessionSelection(parsed.options, workspaceId);
+  const input = readSessionSelection(parsed, workspaceId);
   const definition = readDefinitionSelection(parsed.options, input);
   requireOneSelection({ ...input, ...definition });
   return { ...input, ...definition };
@@ -226,7 +230,7 @@ const readSessionTitle = (
 
 /** The command, account or executor kind, model, role and base ref a create names. */
 const readSessionSelection = (
-  options: ReadonlyMap<string, string>,
+  { flags, options }: ParsedOptions,
   workspaceId: string,
 ): CreateSessionInput => {
   const agent = readAgentId(options);
@@ -247,10 +251,69 @@ const readSessionSelection = (
     ...(model === undefined ? {} : { model }),
     ...readSessionRole(options.get("--role")),
     ...(title === undefined ? {} : { title }),
+    ...readHostAuthority({ flags, options }),
     workspaceId,
   };
   const baseRef = readBaseRef(options.get("--base"), selection);
   return { ...selection, ...(baseRef === undefined ? {} : { baseRef }) };
+};
+
+/** Checks `--permission` against the schema, so a value no vendor defines never reaches the Node. */
+const readPermission = (
+  permission: string | undefined,
+  executor: CreateSessionInput["executor"],
+): Pick<CreateSessionInput, "permission"> => {
+  if (permission === undefined) return {};
+  const valid = sessionCreateParametersSchema.safeParse({
+    commandId: "command_validate",
+    ...(executor === undefined
+      ? { connectionId: "connection_validate" }
+      : { executor }),
+    expectedRevision: "0",
+    hostAuthority: true,
+    permission,
+    workspaceId: "workspace_validate",
+  });
+  if (!valid.success || valid.data.permission === undefined)
+    throw new CliArgumentError(
+      "Option '--permission' must be a permission mode Claude Code or Codex defines.",
+    );
+  return { permission: valid.data.permission };
+};
+
+/**
+ * `--host-authority` opts one executor Session out of the Maia sandbox
+ * (D-198); `--permission` passes the vendor's permission mode or approval
+ * policy and means nothing without it. The Node refuses the mode unless its
+ * owner enabled it.
+ */
+const readHostAuthority = ({
+  flags,
+  options,
+}: Pick<ParsedOptions, "flags" | "options">): Pick<
+  CreateSessionInput,
+  "hostAuthority" | "permission"
+> => {
+  const permission = options.get("--permission");
+  if (!flags.has("--host-authority")) {
+    if (permission !== undefined)
+      throw new CliArgumentError(
+        "Option '--permission' needs '--host-authority'.",
+      );
+    return {};
+  }
+  if (options.has("--base"))
+    throw new CliArgumentError(
+      "Option '--host-authority' runs in an existing '--cwd', not a Maia worktree; drop '--base'.",
+    );
+  if (!options.has("--connection") && !options.has("--executor"))
+    throw new CliArgumentError(
+      "Option '--host-authority' needs '--connection' or '--executor'.",
+    );
+  return {
+    hostAuthority: true,
+    ...readPermission(permission, readExecutorKind(options.get("--executor"))),
+  };
 };
 
 /**
@@ -384,7 +447,7 @@ const readSessionTasks = (
   const projectId = parsed.options.get("--project");
   const commandId = parsed.options.get("--command-id");
   const { workspaceId: _placeholder, ...selection } = readSessionSelection(
-    parsed.options,
+    parsed,
     workspaceId ?? "workspace_default",
   );
   requireOneSelection({ ...selection, workspaceId: _placeholder });
@@ -405,7 +468,7 @@ export const runSessionCreate = (
   const parsed = parseOptions(
     tokens,
     TASK_OPTIONS,
-    new Set(["--prompt-stdin"]),
+    new Set(["--host-authority", "--prompt-stdin"]),
   );
   const source = taskSource(parsed);
   if (source !== undefined)

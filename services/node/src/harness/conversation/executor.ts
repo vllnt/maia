@@ -32,6 +32,12 @@ export type ExecutorSelection = {
 export type ExecutorSessionActivationInput = ConversationActivation & {
   readonly access: "read" | "write";
   readonly executor: ExecutorSelection;
+  /**
+   * Present for a host-authority Session (D-198): the harness runs as the
+   * Node's user in `workingDirectory` with no Maia sandbox, and `permission`
+   * is the vendor permission mode or approval policy the caller passed.
+   */
+  readonly hostAuthority?: { readonly permission?: string };
   /** An absent role is a worker. */
   readonly role?: SessionRole;
   /**

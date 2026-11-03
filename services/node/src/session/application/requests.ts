@@ -20,6 +20,15 @@ import {
 } from "../../runtime/errors/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
+  hostAuthorityDeniedToSessions,
+  type HostAuthoritySetting,
+  isHostAuthoritySession,
+  requireHostAuthorityEnabled,
+  requireHostAuthorityExecutor,
+  requireOperatorForHostSession,
+  requirePermissionForExecutor,
+} from "../host-authority/index.js";
+import {
   sessionCreateResultFromCommand,
   sessionSpawnResultFromCommand,
   sessionStartResultFromCommand,
@@ -68,6 +77,8 @@ export type SessionRequestServices = {
   readonly definitions?: AgentDefinitionResolver["Service"];
   readonly executors?: ExecutorRuntimes;
   readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
+  /** The Node's kill switch for host-authority Sessions; absent means disabled. */
+  readonly hostAuthority?: HostAuthoritySetting;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
@@ -255,6 +266,11 @@ const requestedExecutorKind = (
   );
 };
 
+const requiredAccess = (parameters: CreateParameters) => {
+  if (parameters.hostAuthority === true) return "host";
+  return parameters.worktree === undefined ? "read" : "write";
+};
+
 /**
  * Creation refuses an executor this Node cannot launch, with the step that
  * fixes it, instead of a Session that fails at start.
@@ -268,9 +284,15 @@ const requireUsableExecutor = Effect.fn("Session.requireUsableExecutor")(
     },
   ) {
     const { executors } = services;
-    if (executors === undefined) return;
     const kind = yield* requestedExecutorKind(services, input);
     if (Option.isNone(kind)) return;
+    if (input.parameters.hostAuthority === true)
+      yield* requireHostAuthorityExecutor(kind.value);
+    yield* requirePermissionForExecutor(
+      kind.value,
+      input.parameters.permission,
+    );
+    if (executors === undefined) return;
     const runtime = executors(kind.value);
     if (runtime === undefined)
       return yield* Effect.fail(
@@ -279,9 +301,8 @@ const requireUsableExecutor = Effect.fn("Session.requireUsableExecutor")(
           `${kind.value === "codex-cli" ? "Codex" : "Claude Code"} Sessions are not enabled on this node.`,
         ),
       );
-    yield* runtime.requireUsable?.(
-      input.parameters.worktree === undefined ? "read" : "write",
-    ) ?? Effect.void;
+    yield* runtime.requireUsable?.(requiredAccess(input.parameters)) ??
+      Effect.void;
   },
 );
 
@@ -384,6 +405,14 @@ export const createSessionRequest = Effect.fn("Session.create")(function* (
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
   creator: SessionCreator = OPERATOR_CREATOR,
 ) {
+  if (request.parameters.hostAuthority === true) {
+    if (
+      creator.actorId !== LOCAL_USER_ACTOR_ID ||
+      creator.parentSessionId !== undefined
+    )
+      return yield* Effect.fail(hostAuthorityDeniedToSessions());
+    yield* requireHostAuthorityEnabled(services.hostAuthority);
+  }
   const requestDigest = sessionCreateRequestDigest(
     request.parameters,
     creator.parentSessionId,
@@ -545,11 +574,30 @@ const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
   },
 );
 
+/**
+ * Start and resume of a host-authority Session answer to the operator alone and
+ * refuse while the Node's owner has the mode off; the persisted mode decides.
+ */
+const requireHostAuthorityAllowed = Effect.fn("Session.requireHostAuthority")(
+  function* (
+    services: SessionRequestServices,
+    sessionId: string,
+    actorId: string,
+  ) {
+    yield* requireOperatorForHostSession(services.database, sessionId, actorId);
+    if (yield* isHostAuthoritySession(services.database, sessionId))
+      yield* requireHostAuthorityEnabled(services.hostAuthority);
+  },
+);
+
 const activationServices = (services: SessionRequestServices) => ({
   database: services.database,
   ...(services.executors === undefined
     ? {}
     : { executors: services.executors }),
+  ...(services.hostAuthority === undefined
+    ? {}
+    : { hostAuthority: services.hostAuthority }),
   inspector: services.inspector,
   ...(services.pi === undefined ? {} : { pi: services.pi }),
   runtime: services.runtime,
@@ -653,14 +701,12 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
     );
 });
 
-const resumeSessionRequest = Effect.fn("Session.resume")(function* (
+/** A resume that no receipt answers yet waits for the host's headroom. */
+const admitFreshResume = Effect.fn("Session.admitResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
+  requestDigest: string,
 ) {
-  const requestDigest = sessionLifecycleRequestDigest(
-    "session.resume",
-    request.parameters,
-  );
   const existing = yield* services.database.findCommand({
     actorId: LOCAL_USER_ACTOR_ID,
     commandId: request.parameters.commandId,
@@ -668,6 +714,22 @@ const resumeSessionRequest = Effect.fn("Session.resume")(function* (
     requestDigest,
   });
   if (existing === undefined) yield* services.headroom ?? Effect.void;
+});
+
+const resumeSessionRequest = Effect.fn("Session.resume")(function* (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.resume" }>,
+) {
+  yield* requireHostAuthorityAllowed(
+    services,
+    request.parameters.sessionId,
+    LOCAL_USER_ACTOR_ID,
+  );
+  const requestDigest = sessionLifecycleRequestDigest(
+    "session.resume",
+    request.parameters,
+  );
+  yield* admitFreshResume(services, request, requestDigest);
   yield* drainStaleRuntime(services, request.parameters.sessionId);
   const result = yield* services.database.resumeSession({
     actorId: LOCAL_USER_ACTOR_ID,
@@ -687,6 +749,11 @@ export const startSessionRequest = Effect.fn("Session.start")(function* (
   request: Extract<SessionRequest, { readonly method: "session.start" }>,
   actorId: string = LOCAL_USER_ACTOR_ID,
 ) {
+  yield* requireHostAuthorityAllowed(
+    services,
+    request.parameters.sessionId,
+    actorId,
+  );
   const result = yield* persistOrReplaySessionStart(services, request, actorId);
   return yield* scheduleNewSessionActivation(
     activationServices(services),

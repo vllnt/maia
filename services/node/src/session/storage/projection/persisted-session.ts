@@ -81,6 +81,9 @@ export const projectStoredSession = (session: StoredSession): Session =>
     ...(session.agentDefinitionRef === undefined
       ? {}
       : { agentDefinitionRef: session.agentDefinitionRef }),
+    ...(session.containment === undefined
+      ? {}
+      : { containment: session.containment }),
     createdAt: session.createdAt,
     ...(session.executor === undefined ? {} : { executor: session.executor }),
     ...(session.failure === undefined || session.state !== "failed"

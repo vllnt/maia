@@ -117,10 +117,11 @@ export type ConversationRuntimeApplication<
   /**
    * Fails with the fix-it step when this Node cannot launch the runtime now
    * at that access, such as a vendor binary nobody approved or a host
-   * without the vendor's sandbox; Session creation checks it.
+   * without the vendor's sandbox; Session creation checks it. `host` is a
+   * host-authority Session, which needs the approved binary and no sandbox.
    */
   readonly requireUsable?: (
-    access: "read" | "write",
+    access: "host" | "read" | "write",
   ) => Effect.Effect<void, NodeRuntimeError>;
   /** Stable name for supervision logs. */
   readonly runtimeName: string;

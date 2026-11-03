@@ -196,7 +196,13 @@ const APPROVED_PACKED_BYTES =
   300 +
   300 +
   600 +
-  1400;
+  1400 +
+  1500;
+// D-198 host-authority Sessions: `--host-authority` and `--permission` on
+// `session create`, `containment` in the Session output and `hostAuthority` in
+// the status output add 1,438 packed bytes (512,552 against main's 511,114 at
+// eded07ca), which put the package 1,405 bytes past the review trigger; this
+// review approves 1,500.
 // D-199 slice (b): `--as-coordinator` on the three approval verbs, the
 // `asCoordinator` flag on the approval client's two methods add 503 packed bytes
 // (511,617 against main's 511,114 at 91160e48), which put the package 470

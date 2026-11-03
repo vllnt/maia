@@ -450,7 +450,7 @@ stands for `maia [--json] [--profile <name>]`.
 … workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … workspace show <workspace-id>
 … workspace repository attach <path> --workspace <workspace-id> --expected-revision <revision> [--name <name>] [--command-id <id>]
-… session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit>] [--cwd <path>] [--title <text> | --name <text>] [--message <text> | --prompt-stdin | --from-file <path>]
+… session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--message <text> | --prompt-stdin | --from-file <path>]
 … session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
 … session events list --session <session-id> [--limit <1..32>] [--after <session-cursor>]
@@ -604,6 +604,22 @@ namespaces` (`allowed`, `no_nesting` or `restricted`); `--json` carries
   that names the package or the sysctl and profile the owner changes. Codex
   needs them at any access; Claude Code only with `--base`
   ([prerequisites](../maia-swarm/external-executors.md#vendor-sandbox-prerequisites-on-linux)).
+- `session create --host-authority` ([D-198](../decisions.md#d-198), pending
+  owner) opts one Codex or Claude Code Session out of the Maia sandbox. The
+  harness runs in the Workspace's checkout (or `--cwd`) as the Node's user,
+  with that user's network, `git push`, `gh`, installs and vendor
+  configuration. `--permission <mode>` passes the vendor's own permission
+  mode or approval policy unchanged (the values are
+  `SESSION_PERMISSION_MODES` in the protocol); without it the harness's
+  default applies, and `--permission` without `--host-authority` is refused. The flag needs `--connection` or
+  `--executor` and refuses `--base`, `--agent` and `--role`. The Node's owner
+  must start it with `MAIA_HOST_AUTHORITY=enabled`: otherwise create, start and
+  resume of such a Session fail with `host_authority_disabled`, and
+  `node status` shows `host authority: disabled`. A Session credential or an
+  external coordinator cannot request it (`role_denied`). `session show`,
+  `session list` (a `CONTAINMENT` column) and `--json` report `containment:
+none` for it and `-` for a sandboxed Session. Until its launch slices land,
+  creating one fails with `command_not_implemented`.
 - `session create --role` sets what the Session's own credential reaches:
   `worker` (the default) or `orchestrator`
   ([Session roles and Project guards](#session-roles-and-project-guards)).

@@ -145,16 +145,39 @@ const createdWorktreePayload = (session: StoredSession) =>
         },
       };
 
+/** What `session.created` records for a host-authority Session: who authorized it, the mode, where it starts and its permission mode. */
+const createdHostPayload = (
+  session: StoredSession,
+  parameters: SessionCreateParameters,
+  actorId: string,
+) =>
+  session.containment === undefined
+    ? {}
+    : {
+        authorizedBy: actorId,
+        containment: session.containment,
+        ...(parameters.cwd === undefined ? {} : { cwd: parameters.cwd }),
+        ...(parameters.permission === undefined
+          ? {}
+          : { permission: parameters.permission }),
+      };
+
 /** The account or Agent definition a new Session binds to, and its title. */
 const sessionSelection = (
   parameters: SessionCreateParameters,
   executor: SessionExecutor | undefined,
-): Pick<StoredSession, "agentDefinitionRef" | "executor" | "title"> => ({
+): Pick<
+  StoredSession,
+  "agentDefinitionRef" | "containment" | "executor" | "title"
+> => ({
   ...(parameters.definitionRef === undefined
     ? {}
     : { agentDefinitionRef: parameters.definitionRef }),
   ...(executor === undefined ? {} : { executor }),
   ...(parameters.title === undefined ? {} : { title: parameters.title }),
+  ...(parameters.hostAuthority === true
+    ? { containment: "none" as const }
+    : {}),
 });
 
 export const makeSession = ({
@@ -192,6 +215,7 @@ export const makeSession = ({
 const createdEventPayload = (
   session: StoredSession,
   agent: AgentRecord | undefined,
+  command: CreateSessionInput,
 ) => ({
   ...(agent === undefined
     ? {}
@@ -200,6 +224,7 @@ const createdEventPayload = (
     ? {}
     : { agentDefinitionRef: session.agentDefinitionRef }),
   ...(session.executor === undefined ? {} : { executor: session.executor }),
+  ...createdHostPayload(session, command.parameters, command.actorId),
   projectId: session.projectId,
   ...sessionRuntimeProfile(session),
   workspaceId: session.workspaceId,
@@ -217,7 +242,7 @@ const makeSessionCreateCommand = (input: {
   aggregateType: SESSION_AGGREGATE_TYPE,
   commandId: input.command.parameters.commandId,
   eventPayloadJson: JSON.stringify(
-    createdEventPayload(input.session, input.agent),
+    createdEventPayload(input.session, input.agent, input.command),
   ),
   eventType: "session.created",
   expectedRevision: 0n,
@@ -248,14 +273,15 @@ const requireUnchangedWorkspace = (
 const insertSession = (
   database: DatabaseSync,
   session: StoredSession,
-  startDirectory: string | undefined,
+  host: Pick<SessionCreateParameters, "cwd" | "hostAuthority" | "permission">,
 ): void => {
   database
     .prepare(
       `INSERT INTO sessions(
         session_id, workspace_id, workspace_revision, runtime, profile, state,
-        revision, title, created_at, updated_at, start_directory
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''))`,
+        revision, title, created_at, updated_at, start_directory,
+        host_authority, permission_mode
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''))`,
     )
     .run(
       session.id,
@@ -268,7 +294,9 @@ const insertSession = (
       session.title ?? "",
       session.createdAt,
       session.updatedAt,
-      startDirectory ?? "",
+      host.cwd ?? "",
+      host.hostAuthority === true ? 1 : 0,
+      host.permission ?? "",
     );
   markSessionActivity(database, session.id, session.createdAt);
 };
@@ -352,7 +380,7 @@ export const persistSessionAndMailbox = (
   requireSessionAdmission(database, session);
   const lineage = admitLineage(database, input);
   insertExecutorBindingIfAny(database, session, recordedAt);
-  insertSession(database, session, parameters.cwd);
+  insertSession(database, session, parameters);
   insertSessionLineage(database, session.id, lineage);
   if (worktree !== undefined)
     insertSessionWorktree(database, {

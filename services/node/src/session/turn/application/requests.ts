@@ -14,6 +14,10 @@ import {
 } from "../../../runtime/errors/index.js";
 import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import {
+  denyHostSession,
+  requireOperatorForHostSession,
+} from "../../host-authority/index.js";
+import {
   type TurnInterruptClaim,
   turnInterruptRequestDigest,
   turnSendRequestDigest,
@@ -50,9 +54,10 @@ type TurnRequestDatabase = Pick<
   | "readTurnInterrupt"
   | "sendTurn"
   | "settleTurnInterrupt"
+  | "showSession"
   | "showTurn"
 > &
-  Partial<Pick<NodeDatabaseResource, "readSessionIdentity" | "showSession">> &
+  Partial<Pick<NodeDatabaseResource, "readSessionIdentity">> &
   TurnQueueDatabase;
 
 type TurnInterruptRuntime = {
@@ -90,11 +95,8 @@ const selectExecutorRuntime = Effect.fn("Turn.selectExecutorRuntime")(
     services: TurnRequestServices,
     sessionId: string,
   ): Effect.fn.Return<SelectedTurnRuntime, NodeRuntimeError> {
-    const showSession = services.database.showSession;
-    const executor =
-      showSession === undefined
-        ? undefined
-        : (yield* showSession(sessionId)).session.executor;
+    const { executor } = (yield* services.database.showSession(sessionId))
+      .session;
     const runtime =
       executor === undefined ? undefined : services.executors?.(executor.kind);
     if (runtime !== undefined) return runtime;
@@ -200,7 +202,12 @@ export const wakeQueuedTurn = Effect.fn("Turn.wakeQueued")(
  * a Run ledger dispatch. Call it before queueing, as turn.send does, so a
  * Node without that runtime refuses the work instead of leaving it queued.
  */
-export const selectSessionTurnRuntime = selectTurnRuntime;
+export const selectSessionTurnRuntime = Effect.fn("Turn.selectDispatchRuntime")(
+  function* (services: TurnRequestServices, sessionId: string) {
+    yield* denyHostSession(services.database, sessionId);
+    return yield* selectTurnRuntime(services, sessionId);
+  },
+);
 
 /** Sends a turn as `actorId`: the operator, or a parent Session steering its child (D-151). */
 export const sendTurnRequest = Effect.fn("Turn.send")(function* (
@@ -208,6 +215,11 @@ export const sendTurnRequest = Effect.fn("Turn.send")(function* (
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,
   actorId: string = LOCAL_USER_ACTOR_ID,
 ) {
+  yield* requireOperatorForHostSession(
+    services.database,
+    request.parameters.sessionId,
+    actorId,
+  );
   const replayed = yield* findPersistedTurnSend(
     services.database,
     request,

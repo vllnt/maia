@@ -123,6 +123,9 @@ export const sessionRequestServices = (
   ...(services.executors === undefined
     ? {}
     : { executors: services.executors }),
+  ...(services.hostAuthority === undefined
+    ? {}
+    : { hostAuthority: services.hostAuthority }),
   ...(services.pi === undefined ? {} : { pi: services.pi }),
   ...(services.providerPools === undefined
     ? {}

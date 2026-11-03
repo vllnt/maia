@@ -734,6 +734,30 @@ Containment is the vendor sandbox that Maia configures, read-only first
 `/tmp` stays reachable under the Codex profile, so each Session gets its own
 temporary directory.
 
+### Host authority (pending owner)
+
+One Session may opt out of this policy: `session create --host-authority`
+([D-198](../decisions.md#d-198)). Its harness runs in an existing directory as
+the Node's user, with no Maia sandbox profile, guard, MCP or feature
+overrides, and the user's own vendor configuration and hooks. Everything
+above applies to every other Session unchanged.
+
+- The Node refuses it unless its owner started it with
+  `MAIA_HOST_AUTHORITY=enabled` (`host_authority_disabled`), and refuses a
+  Session credential or coordinator that asks (`role_denied`).
+- The Session reports `containment: none`; creation writes the usual receipt
+  and a `session.created` event that names the `cwd` and permission mode.
+- The child's environment is an allow-list; no `MAIA_*` variable, Maia bearer
+  or Session credential reaches it. It starts inside the Node's delegated
+  cgroup, but that accounting is cooperative: an unrestricted child can move
+  descendants out of it, so the limits bind only the processes that stay
+  (a limit accepted in D-198).
+- Source candidate status per executor: the protocol, storage, kill switch,
+  receipt, event and status field land first. Claude Code and Codex launches
+  follow, and until each does the Node refuses to create one with
+  `command_not_implemented` rather than run it sandboxed under a
+  `containment: none` label.
+
 Codex also inherits the account's `config.toml`, and `-c mcp_servers={}`
 merges into the user's MCP table instead of replacing it
 ([decision](../decisions.md#d-017)). Maia therefore:

@@ -25,6 +25,7 @@ import {
   runEventJournalMigration,
 } from "../storage/migrations/v060-v069/index.js";
 import {
+  migrationSeventyEightSql,
   migrationSeventySql,
   migrationSeventyThreeSql,
   migrationSeventyTwoSql,
@@ -65,6 +66,11 @@ export const dropEventRowStateSql = `DROP TABLE turn_interrupts;
 ALTER TABLE sessions DROP COLUMN stop_revision;
 ALTER TABLE command_receipts DROP COLUMN aggregate_revision;
 ${dropSessionActivitySql}`;
+
+/** Removes migration 78's host-authority trigger and columns, for fixtures that restore an older shape. */
+export const dropHostAuthoritySql = `DROP TRIGGER sessions_host_authority_immutable;
+ALTER TABLE sessions DROP COLUMN permission_mode;
+ALTER TABLE sessions DROP COLUMN host_authority;`;
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -138,29 +144,28 @@ export const downgradeLegacyJournal = (path: string) => {
 };
 
 // Current writers need these relations while seeding a disposable v28 fixture.
+const writerRelationsSql =
+  migrationThirtyOneSql +
+  migrationThirtyFiveSql +
+  sessionExecutorBindingsTableSql +
+  sessionExecutorBindingModelSql +
+  migrationSixtyTwoSql +
+  migrationSeventySql +
+  migrationFortyFourSql +
+  migrationFortySevenSql +
+  migrationFortyEightSql +
+  migrationFiftyFiveSql +
+  runtimeFailureColumnsSql +
+  migrationFiftyEightSql +
+  migrationSeventyTwoSql +
+  migrationSeventyThreeSql +
+  migrationFiftyFourSql +
+  addSessionActivityColumnsSql +
+  migrationSeventyEightSql;
+
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
-    Effect.andThen(
-      executeFixtureSql(
-        path,
-        migrationThirtyOneSql +
-          migrationThirtyFiveSql +
-          sessionExecutorBindingsTableSql +
-          sessionExecutorBindingModelSql +
-          migrationSixtyTwoSql +
-          migrationSeventySql +
-          migrationFortyFourSql +
-          migrationFortySevenSql +
-          migrationFortyEightSql +
-          migrationFiftyFiveSql +
-          runtimeFailureColumnsSql +
-          migrationFiftyEightSql +
-          migrationSeventyTwoSql +
-          migrationSeventyThreeSql +
-          migrationFiftyFourSql +
-          addSessionActivityColumnsSql,
-      ),
-    ),
+    Effect.andThen(executeFixtureSql(path, writerRelationsSql)),
   );
 
 // Restore the historical shape so the real startup migrations remain under test.
@@ -191,7 +196,7 @@ const restoreSessionTables = (path: string) =>
     ${dropRuntimeFailureColumnsSql}
     ${dropSessionTitleColumnSql}
     ${dropSessionStartDirectoryColumnSql}
-    ${dropEventRowStateSql}
+    ${dropEventRowStateSql} ${dropHostAuthoritySql}
   `,
   );
 

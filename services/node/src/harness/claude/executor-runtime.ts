@@ -55,15 +55,24 @@ export const authorizedClaudeExecutable = (
     return { executable: shown.authorization.executablePath };
   });
 
-/** The approved binary first, then what the host's sandbox needs at that access. */
+/**
+ * The approved binary first, then what the host's sandbox needs at that
+ * access; a host-authority Session runs no sandbox and needs none.
+ */
 const usableAt =
   (dependencies: ClaudeExecutorDependencies) =>
-  (access: "read" | "write"): Effect.Effect<void, NodeRuntimeError> =>
+  (access: "host" | "read" | "write"): Effect.Effect<void, NodeRuntimeError> =>
     dependencies
       .resolveExecutable()
       .pipe(
         Effect.andThen(
-          requireExecutorHost(dependencies.executorHost, "claude-code", access),
+          access === "host"
+            ? Effect.void
+            : requireExecutorHost(
+                dependencies.executorHost,
+                "claude-code",
+                access,
+              ),
         ),
       );
 

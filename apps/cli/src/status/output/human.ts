@@ -126,6 +126,9 @@ export const formatHumanStatus = ({ node }: CliStatusResult): string => {
     `pid: ${String(node.pid)}`,
     `instance: ${node.instanceId}`,
     `storage: ${node.storage.integrity} (${node.storage.journalMode})`,
+    ...(node.hostAuthority === undefined
+      ? []
+      : [`host authority: ${node.hostAuthority}`]),
     ...eventLines(node.storage.events),
     ...processResourceLines(node.processResources),
     ...executorHostLines(node.executorHost),
