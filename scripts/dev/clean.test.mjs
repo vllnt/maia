@@ -260,6 +260,53 @@ void test("removes only clean, stopped dev worktrees whose work landed", (contex
   assert.equal(existsSync(String(paths.merged)), true, "planning removes none");
 });
 
+void test("keeps a fresh worktree that was only fast-forwarded to the base", (context) => {
+  const { create, root, sandbox } = createSandbox();
+  context.after(() => {
+    rmSync(sandbox, { force: true, recursive: true });
+  });
+  const path = create("fresh");
+  commitFile(root, "later.txt");
+  git(root, ["update-ref", "refs/remotes/origin/main", "main"]);
+  git(path, ["merge", "--ff-only", "main"]);
+  const plan = planWorktrees({
+    base: "origin/main",
+    cwd: root,
+    locate: () => root,
+    pullRequests: merged({}),
+    root,
+  });
+  assert.deepEqual(plan.remove, []);
+  assert.deepEqual(reasonsByName(plan.keep), { fresh: "no commits yet" });
+});
+
+void test("keeps a fresh worktree whose base expression names a merge", (context) => {
+  const { root, sandbox } = createSandbox();
+  context.after(() => {
+    rmSync(sandbox, { force: true, recursive: true });
+  });
+  const { path } = createWorktree({
+    base: "main^{/Merge made by|.}",
+    environment: { ["MAIA_DEV_TURBO_CACHE"]: join(sandbox, "shared") },
+    install: () => {
+      /* No dependencies in the fixture. */
+    },
+    name: "fresh",
+    root,
+  });
+  assert.equal(existsSync(path), true);
+  git(root, ["update-ref", "refs/remotes/origin/main", "main"]);
+  const plan = planWorktrees({
+    base: "origin/main",
+    cwd: root,
+    locate: () => root,
+    pullRequests: merged({}),
+    root,
+  });
+  assert.deepEqual(plan.remove, []);
+  assert.deepEqual(reasonsByName(plan.keep), { fresh: "no commits yet" });
+});
+
 void test("keeps the worktree you are in, even when its work landed", (context) => {
   const { create, root, sandbox } = createSandbox();
   context.after(() => {

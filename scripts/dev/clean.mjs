@@ -230,15 +230,23 @@ export const mergedPullRequests = ({ base, branch, environment, root }) => {
 };
 
 /**
- * Whether anyone committed on the branch. A branch that Git created and
- * nobody committed to has one reflog entry; a fresh worktree is not finished
- * work.
+ * The reflog actions Git writes for work on a branch: a commit, or a merge
+ * that made a merge commit. Matched from the start of the subject, so a base
+ * expression in "branch: Created from <base>" can never look like work.
+ */
+const WORK_REFLOG_ACTION =
+  /^(?:commit(?: \((?:initial|amend|merge)\))?:|merge [^:]*: Merge made by)/u;
+
+/**
+ * Whether anyone committed on the branch. Git records creating the branch and
+ * fast-forwarding it to a newer base as reflog entries, but neither is work: a
+ * fresh worktree that caught up with its base holds no finished work.
  * @param {string} root @param {string} branch
  */
 const hasCommits = (root, branch) =>
-  git(root, ["reflog", "show", "--format=%H", `refs/heads/${branch}`])
+  git(root, ["reflog", "show", "--format=%gs", `refs/heads/${branch}`])
     .stdout.split("\n")
-    .filter(Boolean).length > 1;
+    .some((subject) => WORK_REFLOG_ACTION.test(subject));
 
 /** @typedef {Readonly<{ changed: number; ignored: ReadonlyArray<string> }>} CheckoutStatus */
 
