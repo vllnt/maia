@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { relative } from "node:path";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -252,6 +262,9 @@ const SLICE_ENTRY_DELTA = 172;
 // S18 project-guard scope and its output entry add four.
 const SCOPE_ENTRY_DELTA = 64;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
+// D-206: the build prunes every declaration and module the library entry
+// cannot reach (scripts/prune-library.mjs): 143 packed entries, about 25 KB packed.
+const PRUNED_LIBRARY_ENTRY_COUNT = 143;
 // S12b: `maia session attach`, its renderer and attach client.
 const S12B_ENTRY_DELTA = 6;
 // S4b: the approval scope (client, commands, index, output format and index),
@@ -322,8 +335,13 @@ const SKILLS_ENTRY_DELTA = 2;
 // to 511,114, 17,618 above it.
 // Re-measured at main 3daa1dee: main packs to 515,600 bytes, 22,104 above
 // 493,496 and 2,570 below the review limit, so the packed reference moves there.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 515_600;
-const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_613_941;
+// Re-measured after the build pruned the modules and declarations the library
+// entry cannot reach (scripts/prune-library.mjs), at main 46074482: the package
+// packs to 494,167 bytes (384 entries) and unpacks to 1,509,272, down from
+// 519,226 and 1,635,166 (527 entries). Both references move down with it; the
+// approved total and the standalone ceiling stay.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 494_167;
+const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_509_272;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Hard ceiling on the standalone executable. A change to it names its decision
@@ -754,6 +772,195 @@ void test("npm pack inventory publishes only the digest-locked guidance copies",
   );
 });
 
+// D-206: the build packs what the documented library entry reaches.
+void test("packs no module or declaration the library entry cannot reach, and none it needs is missing", () => {
+  const check = spawnSync(
+    process.execPath,
+    [join(PACKAGE_ROOT, "scripts", "prune-library.mjs"), "--check"],
+    { encoding: "utf8", timeout: PROCESS_TIMEOUT_MS },
+  );
+  assert.equal(check.error, undefined);
+  assert.equal(check.status, 0, check.stderr);
+});
+
+type LibraryFile = readonly [name: string, text: string];
+
+const pruneCheck = (files: readonly LibraryFile[]) => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-cli-closure-"));
+  try {
+    files.forEach(([name, text]) => {
+      writeFileSync(join(directory, name), text);
+    });
+    const check = spawnSync(
+      process.execPath,
+      [
+        join(PACKAGE_ROOT, "scripts", "prune-library.mjs"),
+        "--check",
+        directory,
+      ],
+      { encoding: "utf8", timeout: PROCESS_TIMEOUT_MS },
+    );
+    assert.equal(check.error, undefined);
+    return { status: check.status, stderr: check.stderr };
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+const CLOSED_LIBRARY: readonly LibraryFile[] = [
+  ["index.d.ts", 'export type { Leaf } from "./leaf.js";\n'],
+  ["index.js", 'export { leaf } from "./leaf.js";\n'],
+  [
+    "leaf.d.ts",
+    "export type Leaf = number;\nexport declare const leaf: Leaf;\n",
+  ],
+  ["leaf.js", "export const leaf = 1;\n"],
+];
+
+const without = (name: string) =>
+  CLOSED_LIBRARY.filter(([file]) => file !== name);
+
+const replacing = (name: string, text: string) =>
+  CLOSED_LIBRARY.map(([file, old]): LibraryFile => [
+    file,
+    file === name ? text : old,
+  ]);
+
+void test("the prune guard accepts a closed library and rejects a surplus, a missing leaf and a missing declaration", () => {
+  assert.equal(pruneCheck(CLOSED_LIBRARY).status, 0);
+  assert.match(
+    pruneCheck([...CLOSED_LIBRARY, ["extra.js", "export {};\n"]]).stderr,
+    /Unreachable library files[^]*extra\.js/u,
+  );
+  const noLeaf = pruneCheck(without("leaf.js"));
+  assert.equal(noLeaf.status, 1);
+  assert.match(noLeaf.stderr, /missing:\n[^]*leaf\.js/u);
+  const noDeclaration = pruneCheck(without("leaf.d.ts"));
+  assert.equal(noDeclaration.status, 1);
+  assert.match(noDeclaration.stderr, /missing:\n[^]*leaf\.d\.ts/u);
+});
+
+void test("the prune guard follows a template-literal dynamic import and fails on one it cannot resolve", () => {
+  assert.equal(
+    pruneCheck(
+      replacing("index.js", "export const load = () => import(`./leaf.js`);\n"),
+    ).status,
+    0,
+  );
+  [
+    "export const load = (name) => import(`./${name}.js`);\n",
+    'export const load = (name) => import("./" + name);\n',
+  ].forEach((source) => {
+    const dynamic = pruneCheck(replacing("index.js", source));
+    assert.equal(dynamic.status, 1);
+    assert.match(
+      dynamic.stderr,
+      /Dynamic import of no fixed module[^]*index\.js/u,
+    );
+  });
+});
+
+// Packs the package under umask 022 and unpacks the tarball into a temporary
+// node_modules, where the workspace dependencies link to their built copies
+// (the install step needs no network).
+const installPackedPackage = (consumer: string) => {
+  const packed = spawnSync(
+    "sh",
+    [
+      "-c",
+      'umask 022 && npm pack --json --ignore-scripts --pack-destination "$1"',
+      "sh",
+      consumer,
+    ],
+    {
+      cwd: PACKAGE_ROOT,
+      encoding: "utf8",
+      maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+      timeout: PROCESS_TIMEOUT_MS,
+    },
+  );
+  assert.equal(packed.status, 0, packed.stderr);
+  const [{ filename }] = JSON.parse(packed.stdout) as [{ filename: string }];
+  const installed = join(consumer, "node_modules", "@maiaos", "cli");
+  mkdirSync(installed, { recursive: true });
+  const unpacked = spawnSync(
+    "tar",
+    ["-xzf", join(consumer, filename), "--strip-components=1", "-C", installed],
+    { encoding: "utf8", timeout: PROCESS_TIMEOUT_MS },
+  );
+  assert.equal(unpacked.status, 0, unpacked.stderr);
+  const manifest = JSON.parse(
+    readFileSync(join(installed, "package.json"), "utf8"),
+  ) as { dependencies: Record<string, string> };
+  Object.keys(manifest.dependencies).forEach((name) => {
+    const link = join(consumer, "node_modules", name);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(realpathSync(join(PACKAGE_ROOT, "node_modules", name)), link);
+  });
+};
+
+void test("a consumer imports and type-checks the packed library entry", () => {
+  const consumer = mkdtempSync(join(tmpdir(), "maia-cli-consumer-"));
+  try {
+    installPackedPackage(consumer);
+    const imported = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        'const library = await import("@maiaos/cli"); console.log(typeof library.makeCli, typeof library.runCli);',
+      ],
+      { cwd: consumer, encoding: "utf8", timeout: PROCESS_TIMEOUT_MS },
+    );
+    assert.equal(imported.status, 0, imported.stderr);
+    assert.equal(imported.stdout.trim(), "function function");
+    writeFileSync(
+      join(consumer, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          module: "nodenext",
+          moduleResolution: "nodenext",
+          noEmit: true,
+          skipLibCheck: false,
+          strict: true,
+          target: "es2023",
+          types: [],
+        },
+        files: ["consumer.ts"],
+      }),
+    );
+    writeFileSync(
+      join(consumer, "consumer.ts"),
+      'import { type CliDependencies, type CliIo, makeCli, runCli } from "@maiaos/cli";\nexport type Surface = [typeof makeCli, typeof runCli, CliDependencies, CliIo];\n',
+    );
+    const compiled = spawnSync(
+      join(PACKAGE_ROOT, "node_modules", ".bin", "tsc"),
+      ["--project", consumer, "--pretty", "false"],
+      {
+        cwd: consumer,
+        encoding: "utf8",
+        maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+        timeout: PROCESS_TIMEOUT_MS,
+      },
+    );
+    assert.equal(compiled.error, undefined);
+    // Declarations of other packages may fail under this strict setup; an error
+    // in the consumer or inside this package counts.
+    assert.deepEqual(
+      compiled.stdout
+        .split("\n")
+        .filter(
+          (line) =>
+            line.includes("consumer.ts") ||
+            line.includes("node_modules/@maiaos/cli/"),
+        ),
+      [],
+    );
+  } finally {
+    rmSync(consumer, { force: true, recursive: true });
+  }
+});
+
 void test("keeps current product pack growth under the review trigger", () => {
   const inventory = readPackInventory();
   const packedGrowth = inventory.size - APPROVED_PACKED_BYTES;
@@ -801,7 +1008,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       WAIT_ENTRY_DELTA +
       TERMINAL_KEYS_ENTRY_DELTA +
       SKILLS_ENTRY_DELTA -
-      OMITTED_BUILD_ENTRY_COUNT,
+      OMITTED_BUILD_ENTRY_COUNT -
+      PRUNED_LIBRARY_ENTRY_COUNT,
   );
 });
 
