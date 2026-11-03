@@ -18,7 +18,7 @@ import {
 
 import { formatSessionList } from "./output/index.js";
 import { observed } from "./testing/observation.js";
-import { reached, waiting } from "./testing/wait.js";
+import { finishedTurn, reached, waiting } from "./testing/wait.js";
 
 const makeDependencies = (
   overrides: Partial<CliDependencies> = {},
@@ -1723,7 +1723,7 @@ void test("session list --all filters the whole Node by state and attention and 
   ]);
   assert.equal(
     all.output,
-    "SESSION     STATE   WORKSPACE     ATTENTION  CONTAINMENT  TITLE  LABELS  LAST ACTIVE\nsession_01  failed  workspace_01  failed     -            -      -       2026-08-10T08:00:00.000Z\nsession_02  idle    workspace_01  -          -            -      -       2026-08-10T08:00:00.000Z\n",
+    "SESSION     STATE   ACTIVITY  WORKSPACE     ATTENTION  CONTAINMENT  TITLE  LABELS  LAST ACTIVE\nsession_01  failed  -         workspace_01  failed     -            -      -       2026-08-10T08:00:00.000Z\nsession_02  idle    -         workspace_01  -          -            -      -       2026-08-10T08:00:00.000Z\n",
   );
   const project = await runList(["session", "list", "--project", "project_01"]);
   assert.deepEqual(project.calls, [
@@ -1895,4 +1895,29 @@ void test("session wait rejects a missing state and a bad timeout before any req
   assert.equal(noState.code, 64);
   assert.equal(badTimeout.code, 64);
   assert.deepEqual([...noState.calls, ...badTimeout.calls], []);
+});
+
+void test("session wait --activity sends the activities, and a finished turn prints as done", async () => {
+  const waited = await runWaitCli(
+    ["session", "wait", "session_a", "--activity", "idle,waiting_approval"],
+    finishedTurn,
+  );
+  assert.equal(waited.code, 0);
+  assert.deepEqual(waited.calls, [
+    {
+      activities: ["idle", "waiting_approval"],
+      sessionId: "session_a",
+      timeoutMilliseconds: 600_000,
+    },
+  ]);
+  assert.match(waited.output, /activity:\s+done/u);
+  assert.match(waited.output, /latest-turn:\s+completed/u);
+  const json = await runWaitCli(
+    ["--json", "session", "wait", "session_a", "--activity", "idle"],
+    finishedTurn,
+  );
+  assert.deepEqual(JSON.parse(json.output), {
+    ok: true,
+    result: { command: "session.wait", result: finishedTurn },
+  });
 });

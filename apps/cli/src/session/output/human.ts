@@ -29,6 +29,7 @@ import { formatSessionDiff } from "./diff.js";
 import { formatFailure, formatSessionEvents } from "./failure.js";
 import { formatSessionObservation } from "./observe.js";
 import {
+  activityLabel,
   type CliSessionTasksResult,
   formatSessionList,
   formatSessionTasks,
@@ -236,6 +237,12 @@ export const formatSessionShow = ({
   `${fields([
     ["session", session.id],
     ["state", session.state],
+    ...(session.activity === undefined
+      ? []
+      : [["activity", activityLabel(session)] as [string, string]]),
+    ...(session.latestTurnState === undefined
+      ? []
+      : [["latest-turn", session.latestTurnState] as [string, string]]),
     ["revision", session.revision],
     ["workspace", session.workspaceId],
     ["containment", session.containment],

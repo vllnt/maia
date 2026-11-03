@@ -8,8 +8,12 @@ import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import { waitSession } from "./wait.js";
 
-const sessionIn = (state: Session["state"]): Session =>
+const sessionIn = (
+  state: Session["state"],
+  activity?: Session["activity"],
+): Session =>
   sessionSchema.parse({
+    ...(activity === undefined ? {} : { activity }),
     createdAt: "2026-10-31T08:00:00.000Z",
     id: "session_wait",
     projectId: "project_wait",
@@ -133,6 +137,34 @@ describe("session.wait", () => {
       const seen = reads;
       yield* TestClock.adjust("2 seconds");
       expect(reads).toBe(seen);
+    }),
+  );
+
+  it.effect("returns when the Session is in one of the named activities", () =>
+    Effect.gen(function* () {
+      const database = {
+        showSession: () =>
+          Effect.succeed({
+            method: "session.show" as const,
+            session: sessionIn("running", "idle"),
+          }),
+      };
+      const hit = yield* waitSession(database, {
+        activities: ["idle", "stopped"],
+        sessionId: "session_wait",
+        waitMilliseconds: 4000,
+      });
+      expect(hit.satisfied).toBe(true);
+      const miss = yield* Effect.forkChild(
+        waitSession(database, {
+          activities: ["working"],
+          sessionId: "session_wait",
+          waitMilliseconds: 1000,
+        }),
+      );
+      yield* TestClock.adjust("1 second");
+      const result = yield* Fiber.join(miss);
+      expect(result.satisfied).toBe(false);
     }),
   );
 });

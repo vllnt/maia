@@ -56,13 +56,13 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session wait <session-id> --until <state>[,<state>...] [--timeout <duration>]",
+      "session wait <session-id> [--until <state>[,<state>...]] [--activity <activity>[,<activity>...]] [--timeout <duration>]",
       1,
       "session.wait",
-      "Wait until a Session reaches one of the states; exits 74 on timeout.",
+      "Wait until a Session reaches a state or activity; exits 74 on timeout.",
       {
         example:
-          "maia --json session wait session_1 --until idle --until failed --timeout 10m",
+          "maia --json session wait session_1 --activity idle,waiting_approval,stopped --timeout 10m",
         route: "<session-id>",
         run: [session, "runSessionWait"],
       },

@@ -116,6 +116,42 @@ it.live.skipIf(
         },
       });
 
+      // A new Session is idle: an activity wait returns at once with it; one it never has times out.
+      const idle = yield* wait(root, [
+        session.sessionId,
+        "--activity",
+        "idle",
+        "--timeout",
+        "5s",
+      ]);
+      expect(interactionCliResult(idle)).toMatchObject({
+        satisfied: true,
+        session: { activity: "idle", id: session.sessionId },
+      });
+      const working = yield* wait(root, [
+        session.sessionId,
+        "--activity",
+        "working,waiting_approval",
+        "--timeout",
+        "1s",
+      ]);
+      expect(working.code).toBe(74);
+      expect(
+        (JSON.parse(working.stdout) as { readonly result: Waited }).result,
+      ).toMatchObject({
+        command: "session.wait",
+        result: {
+          satisfied: false,
+          session: { activity: "idle", id: session.sessionId },
+        },
+      });
+      const shown = yield* cli(root, ["session", "show", session.sessionId]);
+      expect(interactionCliResult(shown)).toMatchObject({
+        session: { activity: "idle", id: session.sessionId },
+      });
+      const neither = yield* wait(root, [session.sessionId]);
+      expect(neither.code).toBe(64);
+
       // An unknown state is a usage error before any wait; an unknown Session is not found.
       const unknownState = yield* wait(root, [
         session.sessionId,

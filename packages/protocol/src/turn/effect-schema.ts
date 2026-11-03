@@ -176,6 +176,17 @@ export const turnWaitParametersEffectSchema = Schema.Struct({
 });
 
 /** A turn's settlement without its text; `turn show` returns the content. */
+/** Where a turn is: waiting, in flight, or how it ended. */
+export const turnStateEffectSchema = Schema.Literals([
+  "queued",
+  "dispatching",
+  "running",
+  "completed",
+  "failed",
+  "outcome-unknown",
+  "interrupted",
+]);
+
 const turnWaitItemEffectSchema = Schema.Struct({
   failure: Schema.optional(failureDetailEffectSchema),
   failureReason: Schema.optional(
@@ -193,15 +204,7 @@ const turnWaitItemEffectSchema = Schema.Struct({
   id: protocolIdentifierEffectSchema,
   revision: aggregateRevisionEffectSchema,
   sessionId: protocolIdentifierEffectSchema,
-  state: Schema.Literals([
-    "queued",
-    "dispatching",
-    "running",
-    "completed",
-    "failed",
-    "outcome-unknown",
-    "interrupted",
-  ]),
+  state: turnStateEffectSchema,
   updatedAt: recordedAtEffectSchema,
 });
 

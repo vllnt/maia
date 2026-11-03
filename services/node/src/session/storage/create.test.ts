@@ -203,8 +203,8 @@ describe("session creation", () => {
         limit: 10,
         projectId: "project_01",
       }).items,
-    ).toEqual([created.session]);
-    expect(showSession(database, created.session.id).session).toEqual(
+    ).toMatchObject([created.session]);
+    expect(showSession(database, created.session.id).session).toMatchObject(
       created.session,
     );
     expect(
@@ -244,7 +244,7 @@ describe("session creation", () => {
         .prepare("SELECT runtime, profile FROM sessions WHERE session_id = ?")
         .get(created.session.id),
     ).toEqual({ profile: "pi-rpc", runtime: "pi" });
-    expect(showSession(database, created.session.id).session).toEqual(
+    expect(showSession(database, created.session.id).session).toMatchObject(
       created.session,
     );
   });

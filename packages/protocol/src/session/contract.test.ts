@@ -892,6 +892,53 @@ describe("session.wait contract", () => {
     ).toEqual([true, true]);
   });
 
+  it("waits on activities, states or both, and refuses neither", () => {
+    const base = { sessionId: "session_01", waitMilliseconds: 1000 } as const;
+    expect(
+      [
+        { ...base, activities: ["idle", "waiting_approval"] },
+        { ...base, activities: ["stopped"], states: ["failed"] },
+      ].map((value) => sessionWaitParametersSchema.safeParse(value).success),
+    ).toEqual([true, true]);
+    expect(
+      [
+        base,
+        { ...base, activities: [] },
+        { ...base, activities: ["sleeping"] },
+        { ...base, activities: ["idle", "idle", "idle", "idle", "idle"] },
+      ].map((value) => sessionWaitParametersSchema.safeParse(value).success),
+    ).toEqual([false, false, false, false]);
+  });
+
+  it("carries the activity and the latest turn state on a Session", () => {
+    expect(
+      sessionWaitResultSchema.safeParse({
+        method: "session.wait",
+        satisfied: true,
+        session: {
+          ...session,
+          activity: "idle",
+          latestTurnId: "turn_01",
+          latestTurnState: "completed",
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      sessionWaitResultSchema.safeParse({
+        method: "session.wait",
+        satisfied: true,
+        session: { ...session, activity: "dozing" },
+      }).success,
+    ).toBe(false);
+    expect(
+      sessionWaitResultSchema.safeParse({
+        method: "session.wait",
+        satisfied: true,
+        session: { ...session, latestTurnState: "lost" },
+      }).success,
+    ).toBe(false);
+  });
+
   it.each([
     ["unknown state", { ...waitParameters, states: ["idle", "sleeping"] }],
     ["no state", { ...waitParameters, states: [] }],

@@ -128,7 +128,7 @@ it.effect(
             sequence: 1,
           },
         ]);
-        expect(showSession(database, child.session.id).session).toEqual(
+        expect(showSession(database, child.session.id).session).toMatchObject(
           child.session,
         );
         expect(
@@ -137,7 +137,7 @@ it.effect(
             limit: 10,
             projectId: "project_01",
           }).items,
-        ).toContainEqual(child.session);
+        ).toContainEqual({ ...child.session, activity: "idle" });
         expect(readDefinitionSnapshot(database, child.session.id)).toEqual(
           snapshot,
         );
@@ -260,7 +260,7 @@ it.effect(
           sessionTestRecordedAt,
         );
         expect(unbound.session.agentDefinitionRef).toBeUndefined();
-        expect(showSession(database, unbound.session.id).session).toEqual(
+        expect(showSession(database, unbound.session.id).session).toMatchObject(
           unbound.session,
         );
       });
@@ -309,9 +309,9 @@ it.effect(
               expect(created.session.agentDefinitionRef).toEqual(
                 entry.reference,
               );
-              expect(showSession(database, created.session.id).session).toEqual(
-                created.session,
-              );
+              expect(
+                showSession(database, created.session.id).session,
+              ).toMatchObject(created.session);
               expect(
                 readDefinitionSnapshot(database, created.session.id),
               ).toEqual(snapshot);

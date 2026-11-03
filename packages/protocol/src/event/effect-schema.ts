@@ -9,3 +9,4 @@ export {
   eventsReadResultEffectSchema,
   eventsRequestEffectSchema,
 } from "./read-effect-schema.js";
+export { sessionActivityEffectSchema } from "./session-activity-effect-schema.js";

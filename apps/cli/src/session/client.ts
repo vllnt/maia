@@ -53,8 +53,9 @@ import { makeAttachClient } from "./attach-client.js";
 import { makeCodingSessionClient } from "./coding-client.js";
 
 export type WaitSessionInput = {
+  readonly activities?: readonly string[];
   readonly sessionId: string;
-  readonly states: readonly string[];
+  readonly states?: readonly string[];
   readonly timeoutMilliseconds: number;
 };
 
@@ -165,7 +166,10 @@ export const makeSessionClient = (node: CliNodeOperations) => {
   };
 
   const waitSessionOnce = (
-    parameters: Pick<WaitSessionInput, "sessionId" | "states"> & {
+    parameters: Pick<
+      WaitSessionInput,
+      "activities" | "sessionId" | "states"
+    > & {
       readonly waitMilliseconds: number;
     },
   ): CliNodeEffect<SessionWaitResult> =>
@@ -175,7 +179,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
       (client, validated, options) => client.waitSession(validated, options),
     );
 
-  /** Repeats bounded Node waits until the Session is in one of the states or the budget ends. */
+  /** Repeats bounded Node waits until the Session is in one of the states or activities or the budget ends. */
   const waitSession = (
     input: WaitSessionInput,
   ): CliNodeEffect<SessionWaitResult> =>
@@ -183,8 +187,11 @@ export const makeSessionClient = (node: CliNodeOperations) => {
       maxRequestMilliseconds: MAX_SESSION_WAIT_MILLISECONDS,
       once: (waitMilliseconds) =>
         waitSessionOnce({
+          ...(input.activities === undefined
+            ? {}
+            : { activities: input.activities }),
           sessionId: input.sessionId,
-          states: input.states,
+          ...(input.states === undefined ? {} : { states: input.states }),
           waitMilliseconds,
         }),
       satisfied: (value) => value.satisfied,

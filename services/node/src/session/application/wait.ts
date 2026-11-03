@@ -23,7 +23,10 @@ const poll = (
 ): Effect.Effect<SessionWaitResult, NodeRuntimeError> =>
   Effect.gen(function* () {
     const { session } = yield* database.showSession(parameters.sessionId);
-    const satisfied = parameters.states.includes(session.state);
+    const satisfied =
+      parameters.states?.includes(session.state) === true ||
+      (session.activity !== undefined &&
+        parameters.activities?.includes(session.activity) === true);
     const remaining = deadline - (yield* Clock.currentTimeMillis);
     if (satisfied || remaining <= 0)
       return { method: "session.wait" as const, satisfied, session };
@@ -34,7 +37,7 @@ const poll = (
   });
 
 /**
- * Holds one request until the Session is in one of the asked states or the bounded
+ * Holds one request until the Session is in one of the asked states or activities or the bounded
  * wait ends; the caller repeats it to wait longer. A missing Session fails
  * like `session.show`.
  */

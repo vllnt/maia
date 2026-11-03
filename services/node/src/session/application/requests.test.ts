@@ -236,14 +236,14 @@ it.effect(
           expect(child.session.agentDefinitionRef).toEqual(reference);
           expect(
             (yield* database.showSession(child.session.id)).session,
-          ).toEqual(child.session);
+          ).toMatchObject(child.session);
           expect(
             (yield* database.listSessions({
               afterCursor: "0",
               limit: 10,
               projectId: "project_01",
             })).items,
-          ).toContainEqual(child.session);
+          ).toContainEqual({ ...child.session, activity: "idle" });
           const childDenied = yield* executeSessionRequest(services, {
             method: "session.start",
             parameters: {
@@ -286,7 +286,7 @@ it.effect(
           ).toEqual({ ...child, delivery: "duplicate" });
           expect(
             (yield* database.showSession(child.session.id)).session,
-          ).toEqual(child.session);
+          ).toMatchObject(child.session);
           const spawnConflict = yield* executeSessionRequest(services, {
             method: "session.spawn",
             parameters: {

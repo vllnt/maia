@@ -136,7 +136,7 @@ describe("session NodeDatabase operations", () => {
     const restarted = await acquire(paths);
     await expect(
       Effect.runPromise(restarted.showSession(session.id)),
-    ).resolves.toEqual({ method: "session.show", session });
+    ).resolves.toMatchObject({ method: "session.show", session });
     await expect(
       Effect.runPromise(
         restarted.listSessions({

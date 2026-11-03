@@ -158,9 +158,17 @@ describe("schema-v29 fixed Pi Session writes", () => {
           commandId,
           persisted,
         ).session;
-        expect(projected).toEqual(shown);
+        // Receipts are snapshots at mutation time; the observed fields are live.
+        const {
+          activity: _activity,
+          latestTurnState: _turn,
+          ...snapshot
+        } = shown;
+        expect(projected).toEqual(snapshot);
         const receipt = receiptResultFromCommand(commandId, persisted, "1");
-        expect(receipt.result).toEqual(shown);
+        expect(receipt.result).toEqual(snapshot);
+        expect(receipt.result).not.toHaveProperty("activity");
+        expect(receipt.result).not.toHaveProperty("latestTurnState");
         expect(receipt.result).not.toHaveProperty("profile");
         expect(receipt.result).not.toHaveProperty("runtime");
       });

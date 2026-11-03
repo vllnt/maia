@@ -914,7 +914,7 @@ live item stream (S12b).
 … session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait [--timeout <duration>]]
 … session stop <session-id> --expected-revision <revision> [--command-id <id>]
 … session resume <session-id> --expected-revision <revision> [--command-id <id>]
-… session wait <session-id> --until <state>[,<state>...] [--timeout <duration>]
+… session wait <session-id> [--until <state>[,<state>...]] [--activity <activity>[,<activity>...]] [--timeout <duration>]
 … session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--wait] [--command-id <id>]
 … session turn show (<turn-id> | --session <session-id> --latest) [--include-content]
 … session turn wait <turn-id>... [--any] [--timeout <duration>]
@@ -978,6 +978,14 @@ interrupt` included (as `--expected-session-revision`): `session show`
   the turns settled, 70 when a waited turn failed, 74 when the turns have not
   settled and 76 when a turn's outcome is unknown, and never returns turn text
   (`session turn show --include-content` does).
+  `session list` and `session show` (also with `--json`) report each Session's
+  `activity` (`stopped`, `waiting_approval`, `working` or `idle`) and its newest
+  turn that ran as `latestTurnState` (beside `latestTurnId`; absent until a
+  turn runs). A Session is **done** when its activity is `idle` and
+  `latestTurnState` is `completed`; the text output prints `done` for it. `session wait <id>
+--activity idle,waiting_approval,stopped` returns when the Session is no
+  longer working, and the reached `latestTurnState` tells how the newest turn that ran
+  ended.
   `session wait` blocks until the Session is in the `--until` state. Name
   several states with a comma list or by repeating `--until`, and it returns
   when the Session is in any of them, so an agent writes `session wait

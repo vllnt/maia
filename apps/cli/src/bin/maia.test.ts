@@ -199,7 +199,8 @@ const APPROVED_PACKED_BYTES =
   1400 +
   1500 +
   1200 +
-  2700;
+  2700 +
+  600;
 // D-198 host-authority Sessions: `--host-authority` and `--permission` on
 // `session create`, `containment` in the Session output and `hostAuthority` in
 // the status output add 1,438 packed bytes (512,552 against main's 511,114 at
@@ -210,6 +211,10 @@ const APPROVED_PACKED_BYTES =
 // `updated` lines of `session show` add about 1,100 packed bytes (515,399
 // merged with main at 0a19f554, 24,575 is the review trigger and 1,200 covers
 // the growth; standalone 383,548 bytes, see D-200); this review approves 1,200.
+// E5: `activity` and `latestTurnState` on `session list` and `session show`,
+// the `--activity` wait option and its usage line: the package packs to
+// 519,358 bytes (527 entries, no new file) merged with main at 71ec7879;
+// standalone 386,128 bytes; this review approves 600.
 // D-199 slice (b): `--as-coordinator` on the three approval verbs, the
 // `asCoordinator` flag on the approval client's two methods add 503 packed bytes
 // (511,617 against main's 511,114 at 91160e48), which put the package 470

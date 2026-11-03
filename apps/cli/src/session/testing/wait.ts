@@ -24,3 +24,15 @@ export const reached: SessionWaitResult = {
   satisfied: true,
   session: sessionIn("idle"),
 };
+
+/** A `session.wait` answer for a Session that is idle after a completed turn. */
+export const finishedTurn: SessionWaitResult = {
+  method: "session.wait",
+  satisfied: true,
+  session: {
+    ...sessionIn("running"),
+    activity: "idle",
+    latestTurnId: "turn_a",
+    latestTurnState: "completed",
+  },
+};

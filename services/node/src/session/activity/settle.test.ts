@@ -33,6 +33,7 @@ import {
   createSession,
   failSessionActivation,
   failSessionActivationRejectingTurns,
+  listSessions,
   resumeSession,
   showSession,
   startSession,
@@ -279,6 +280,43 @@ describe("session activity settling", () => {
       "working>idle",
     ]);
     expectSettled();
+  });
+
+  it("reads the activity and the newest turn on show and list", () => {
+    const observed = () => {
+      const { session } = showSession(database, sessionId);
+      const listed = listSessions(database, {}).items.find(
+        (item) => item.id === sessionId,
+      );
+      expect(listed).toEqual(session);
+      return [session.activity, session.latestTurnState];
+    };
+    expect(observed()).toEqual(["idle", undefined]);
+    activate();
+    const turnId = send("command_send", "3");
+    expect(observed()).toEqual(["working", undefined]);
+    claimNextQueuedTurn(database, sessionId, at(5));
+    markTurnRunning(database, { runtimeTurnId: "runtime_1", turnId }, at(6));
+    expect(observed()).toEqual(["working", "running"]);
+    completeTurn(database, { responseText: "done", turnId }, at(7));
+    expect(observed()).toEqual(["idle", "completed"]);
+    expect(showSession(database, sessionId).session.latestTurnId).toBe(turnId);
+    const withdrawn = send("command_send_withdrawn", "7");
+    const parameters = {
+      commandId: "command_cancel_withdrawn",
+      expectedRevision: "1",
+      turnId: withdrawn,
+    } as const;
+    cancelQueuedTurn(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: turnCancelRequestDigest(parameters),
+      },
+      at(9),
+    );
+    expect(observed()).toEqual(["idle", "completed"]);
   });
 
   it("ignores a question approval and fails a turn back to idle", () => {

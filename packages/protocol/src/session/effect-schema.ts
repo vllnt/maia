@@ -10,8 +10,10 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 import { hasControlCharacter } from "../envelope/index.js";
+import { sessionActivityEffectSchema } from "../event/effect-schema.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
+import { turnStateEffectSchema } from "../turn/effect-schema.js";
 
 import {
   sessionObserveParametersEffectSchema,
@@ -197,6 +199,8 @@ const sessionExecutorEffectSchema = Schema.Struct({
 
 export const sessionEffectSchema = Schema.Struct({
   ...sessionBaseFields,
+  /** What the Session is doing; present on `session.list` and `session.show`. */
+  activity: Schema.optional(sessionActivityEffectSchema),
   agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   /**
    * `none` for a host-authority Session: the vendor harness runs as the
@@ -211,6 +215,8 @@ export const sessionEffectSchema = Schema.Struct({
   labels: Schema.optional(sessionLabelsEffectSchema),
   /** The Session's newest turn that ran (running or settled); a turn that never ran (queued, withdrawn or rejected) never counts; absent until one runs. */
   latestTurnId: Schema.optional(protocolIdentifierEffectSchema),
+  /** How `latestTurnId` ended or is going; present on `session.list` and `session.show`. */
+  latestTurnState: Schema.optional(turnStateEffectSchema),
   /** The permission mode a host-authority Session passes to its vendor CLI, fixed at creation; none is the vendor default. */
   permission: Schema.optional(sessionPermissionEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
@@ -504,17 +510,31 @@ export const sessionShowParametersEffectSchema = Schema.Struct({
 });
 
 export const sessionWaitParametersEffectSchema = Schema.Struct({
+  /** The wait ends when the Session is in any of these activities. */
+  activities: Schema.optional(
+    Schema.Array(sessionActivityEffectSchema).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(4),
+    ),
+  ),
   sessionId: protocolIdentifierEffectSchema,
   /** The wait ends when the Session is in any of these states. */
-  states: Schema.Array(sessionStateEffectSchema).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(MAX_SESSION_WAIT_STATES),
+  states: Schema.optional(
+    Schema.Array(sessionStateEffectSchema).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MAX_SESSION_WAIT_STATES),
+    ),
   ),
   waitMilliseconds: Schema.Int.check(
     Schema.isGreaterThanOrEqualTo(0),
     Schema.isLessThanOrEqualTo(MAX_SESSION_WAIT_MILLISECONDS),
   ),
-});
+}).check(
+  Schema.makeFilter(
+    (value) => value.states !== undefined || value.activities !== undefined,
+    { expected: "states, activities or both to wait for" },
+  ),
+);
 
 export const sessionEventsListParametersEffectSchema = Schema.Struct({
   afterSessionCursor: revisionEffectSchema,

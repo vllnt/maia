@@ -694,13 +694,28 @@ feature (`packages/protocol/src/team-workspace`), specified in
 ### Session wait operation
 
 **Source candidate.** `session.wait` is a read with no receipt. It takes
-`sessionId`, `states` (one to nine Session states; any other value fails
-validation) and `waitMilliseconds` (0 to 4000). Node rereads the Session every
-200 ms and answers once the Session is in any of `states` or the wait ends:
+`sessionId`, `states` (one to nine Session states), `activities` (one to four
+of `stopped`, `waiting_approval`, `working`, `idle`; at least one of the two is
+required, any other value fails validation) and `waitMilliseconds` (0 to
+4000). Node rereads the Session every 200 ms and answers once the Session is in
+any of `states` or `activities` or the wait ends:
 `{ method, satisfied, session }`, where `satisfied: false` carries the current
 Session. A missing Session fails `resource_not_found`. One call stays inside the
 5-second request deadline; the caller repeats it to wait longer, as for
 `turn.wait`. Interrupting the call stops the rereads.
+
+`session.list`, `session.show` and `session.wait` (which returns the same
+Session object as `session.show`) add two optional fields to each Session:
+`activity` (the Session's last announced activity, the value
+`session.activity.changed` carries) and `latestTurnState` (the state of the
+turn `latestTurnId` names, absent until a turn runs). No other operation
+returns them.
+
+Compatibility: the exported contract changes (`session.wait` also takes
+`activities`, and `states` becomes optional when `activities` is given), with
+no SDK source edit. A newer reader accepts an older Node's responses, because
+both fields are optional. An older strict SDK rejects a response once the Node
+populates the new fields, and an older Node rejects `activities`.
 
 ### Turn queue operations
 

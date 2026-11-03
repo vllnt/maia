@@ -85,6 +85,7 @@ type ListedSession = SessionListResult["items"][number];
 const SESSION_HEADERS = [
   "SESSION",
   "STATE",
+  "ACTIVITY",
   "WORKSPACE",
   "ATTENTION",
   "CONTAINMENT",
@@ -92,6 +93,14 @@ const SESSION_HEADERS = [
   "LABELS",
   "LAST ACTIVE",
 ];
+
+/** The activity, with `done` for an idle Session whose newest turn that ran completed. */
+export const activityLabel = (
+  session: Pick<ListedSession, "activity" | "latestTurnState">,
+): string =>
+  session.activity === "idle" && session.latestTurnState === "completed"
+    ? "done"
+    : (session.activity ?? "-");
 
 /** `key=value,...`, or `-` for a Session with no labels. */
 export const labelCells = (
@@ -109,6 +118,7 @@ const sessionCells = (
 ): readonly string[] => [
   session.id,
   session.state,
+  activityLabel(session),
   session.workspaceId,
   attention ?? "-",
   session.containment ?? "-",

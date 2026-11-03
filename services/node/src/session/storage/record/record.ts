@@ -98,6 +98,7 @@ const failureProjection = (
 };
 
 const sessionRowSchema = Schema.Struct({
+  activity: Schema.NullOr(Schema.String),
   containment: Schema.NullOr(Schema.Literal("none")),
   createdAt: Schema.String,
   definitionRefJson: Schema.NullOr(Schema.String),
@@ -106,6 +107,7 @@ const sessionRowSchema = Schema.Struct({
   id: Schema.String,
   labelsJson: Schema.NullOr(Schema.String),
   latestTurnId: Schema.NullOr(Schema.String),
+  latestTurnState: Schema.NullOr(Schema.String),
   permission: Schema.NullOr(Schema.String),
   profile: Schema.String,
   projectId: Schema.String,
@@ -148,10 +150,15 @@ export const sessionSelect = `SELECT sessions.sequence,
     FROM session_runtime_activations
     WHERE session_id = sessions.session_id AND sessions.state = 'failed'
       AND failure_code IS NOT NULL) AS failureJson,
+  sessions.activity,
   (SELECT turn_id FROM session_turns WHERE session_id = sessions.session_id
     AND state NOT IN ('queued', 'dispatching')
     AND NOT (state = 'failed' AND runtime_turn_id IS NULL)
     ORDER BY sequence DESC LIMIT 1) AS latestTurnId,
+  (SELECT state FROM session_turns WHERE session_id = sessions.session_id
+    AND state NOT IN ('queued', 'dispatching')
+    AND NOT (state = 'failed' AND runtime_turn_id IS NULL)
+    ORDER BY sequence DESC LIMIT 1) AS latestTurnState,
   sessions.state, sessions.revision, sessions.title,
   sessions.labels_json AS labelsJson,
   sessions.created_at AS createdAt,
@@ -161,6 +168,19 @@ export const sessionSelect = `SELECT sessions.sequence,
 
 export const decodeSessionRow = (row: unknown): SessionRow =>
   decodeSessionRowValue(row);
+
+/**
+ * What a Session is doing and how its newest turn ended: read by
+ * `session.list` and `session.show`, which add them to the Session.
+ */
+export const observedFields = (
+  row: SessionRow,
+): { activity?: string; latestTurnState?: string } => ({
+  ...(row.activity === null ? {} : { activity: row.activity }),
+  ...(row.latestTurnState === null
+    ? {}
+    : { latestTurnState: row.latestTurnState }),
+});
 
 /** The stored permission mode, or a corrupt-storage failure for a value no vendor defines. */
 const storedPermission = (value: string) => {
@@ -240,10 +260,10 @@ export const readDefinitionSnapshot = (
   }
 };
 
-export const readSession = (
+export const readSessionRow = (
   database: DatabaseSync,
   sessionId: string,
-): StoredSession => {
+): SessionRow => {
   const row = statementWithBigInts(
     database,
     `${sessionSelect} WHERE sessions.session_id = ?`,
@@ -254,5 +274,14 @@ export const readSession = (
       "The session was not found.",
     );
   }
-  return sessionFromRow(decodeSessionRow(row), noteSessionFailures(database));
+  return decodeSessionRow(row);
 };
+
+export const readSession = (
+  database: DatabaseSync,
+  sessionId: string,
+): StoredSession =>
+  sessionFromRow(
+    readSessionRow(database, sessionId),
+    noteSessionFailures(database),
+  );

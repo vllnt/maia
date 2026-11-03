@@ -630,28 +630,33 @@ export const runSessionShow = (
 
 const readWaitInput = (tokens: readonly string[]) => {
   const parsed = parseOptionsWith(tokens, {
-    allowed: new Set(["--timeout", "--until"]),
+    allowed: new Set(["--activity", "--timeout", "--until"]),
     allowedFlags: new Set(),
-    repeatable: new Set(["--until"]),
+    repeatable: new Set(["--activity", "--until"]),
   });
   requirePositionals(parsed.positionals, 1);
   const [sessionId] = parsed.positionals;
   const states = parsed.options.get("--until")?.split(",");
-  if (sessionId === undefined || states === undefined)
+  const activities = parsed.options.get("--activity")?.split(",");
+  if (
+    sessionId === undefined ||
+    (states === undefined && activities === undefined)
+  )
     throw new CliArgumentError(
-      "Name the Session and the state or states to wait for with '--until'.",
+      "Name the Session and the states ('--until') or activities ('--activity') to wait for.",
     );
   return {
+    ...(activities === undefined ? {} : { activities }),
     sessionId,
-    states,
+    ...(states === undefined ? {} : { states }),
     timeoutMilliseconds:
       readWaitTimeoutSeconds(parsed.options.get("--timeout")) * 1000,
   };
 };
 
 /**
- * `maia session wait <session-id> --until <state>[,<state>...] [--timeout <duration>]`:
- * blocks until the Session is in any named state (`--until` may repeat); exits
+ * `maia session wait <session-id> [--until <state>[,<state>...]] [--activity <activity>[,<activity>...]] [--timeout <duration>]`:
+ * blocks until the Session is in any named state or activity (both may repeat); exits
  * 74 when the timeout ends first.
  */
 export const runSessionWait = (

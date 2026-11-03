@@ -22,7 +22,8 @@ import {
 import {
   decodeSessionRow,
   noteSessionFailures,
-  readSession,
+  observedFields,
+  readSessionRow,
   sessionFromRow,
   sessionSelect,
   statementWithBigInts,
@@ -108,9 +109,10 @@ export const listSessions = (
   const noteFailures = noteSessionFailures(database);
   const last = visible.at(-1);
   return sessionListResultSchema.parse({
-    items: visible.map((row) =>
-      projectStoredSession(sessionFromRow(row, noteFailures)),
-    ),
+    items: visible.map((row) => ({
+      ...projectStoredSession(sessionFromRow(row, noteFailures)),
+      ...observedFields(row),
+    })),
     method: "session.list",
     ...(rows.length > limit && last !== undefined
       ? { nextCursor: last.sequence.toString() }
@@ -121,8 +123,15 @@ export const listSessions = (
 export const showSession = (
   database: DatabaseSync,
   sessionId: string,
-): SessionShowResult =>
-  sessionShowResultSchema.parse({
+): SessionShowResult => {
+  const row = readSessionRow(database, sessionId);
+  return sessionShowResultSchema.parse({
     method: "session.show",
-    session: projectStoredSession(readSession(database, sessionId)),
+    session: {
+      ...projectStoredSession(
+        sessionFromRow(row, noteSessionFailures(database)),
+      ),
+      ...observedFields(row),
+    },
   });
+};
