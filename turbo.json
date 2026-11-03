@@ -2,7 +2,7 @@
   "$schema": "https://turborepo.com/schema.json",
   "cacheDir": ".cache/turbo",
   "cacheMaxAge": "7d",
-  "cacheMaxSize": "2GB",
+  "cacheMaxSize": "500MB",
   "concurrency": "2",
   "globalEnv": ["NODE_OPTIONS"],
   "globalPassThroughEnv": [

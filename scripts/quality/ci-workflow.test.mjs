@@ -21,9 +21,10 @@ const workflow = /** @type {Record<string, unknown>} */ (
 const rootManifest = /** @type {{ scripts: Record<string, string> }} */ (
   JSON.parse(readFileSync(`${repositoryRoot}/package.json`, "utf8"))
 );
-const cacheAction = "actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809";
 const restoreCacheAction =
   "actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809";
+const saveCacheAction =
+  "actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809";
 const exactCacheKey =
   "turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}";
 const scopeScript = "node scripts/quality/change-scope.mjs";
@@ -82,12 +83,20 @@ const workflowStep = (job, name) => {
   return step;
 };
 
-/** @param {Record<string, unknown>} job @param {string} action */
-const cacheConfiguration = (job, action) => {
-  const step = workflowStep(job, "Restore Turborepo cache");
+/** @param {Record<string, unknown>} job @param {string} name @param {string} action */
+const cacheConfiguration = (job, name, action) => {
+  const step = workflowStep(job, name);
   assert.equal(step.uses, action);
   return requireRecord(step.with);
 };
+
+/** Every step that uses the Actions cache, with its job's name. */
+const cacheSteps = () =>
+  workflowJobs.flatMap((name) =>
+    workflowSteps(workflowJob(name))
+      .filter(({ uses }) => String(uses).startsWith("actions/cache"))
+      .map((step) => ({ name, step })),
+  );
 
 /** @param {string} name @returns {ReadonlyArray<Record<string, unknown>>} */
 const matrixEntries = (name) => {
@@ -306,13 +315,18 @@ void test("no job or step may fail without failing its check", () => {
   });
 });
 
-void test("the quality job records and uploads the tested tree last", () => {
+void test("the quality job records and uploads the tested tree before it saves the cache", () => {
   const steps = workflowSteps(workflowJob("quality"));
   assert.deepEqual(
-    steps.slice(-3).map(({ name }) => name),
-    ["Run quality check", "Record the tested tree", "Upload the tested tree"],
+    steps.slice(-4).map(({ name }) => name),
+    [
+      "Run quality check",
+      "Record the tested tree",
+      "Upload the tested tree",
+      "Save Turborepo cache",
+    ],
   );
-  const [record, upload] = steps.slice(-2);
+  const [record, upload] = steps.slice(-3, -1);
   assert.equal(record?.id, "tree");
   assert.equal(
     requireRecord(upload?.with).name,
@@ -342,12 +356,12 @@ void test("the recorded tree is the tested commit's own, written where the uploa
   );
 });
 
-void test("only the quality job saves the Turbo cache; the others restore the newest", () => {
-  const quality = workflowJob("quality");
-  ["quality", "test", "test-node", "client-e2e", "metrics"].forEach((name) => {
+void test("the quality and metrics jobs restore the newest Turbo cache; the test jobs restore none", () => {
+  ["quality", "metrics"].forEach((name) => {
     const cache = cacheConfiguration(
       workflowJob(name),
-      name === "quality" ? cacheAction : restoreCacheAction,
+      "Restore Turborepo cache",
+      restoreCacheAction,
     );
     assert.equal(cache.key, exactCacheKey);
     assert.equal(cache.path, ".cache/turbo");
@@ -357,9 +371,14 @@ void test("only the quality job saves the Turbo cache; the others restore the ne
         "turbo-${{ runner.os }}-\n",
     );
   });
+  // A cold build of the test jobs' packages is shorter than the restore.
+  assert.deepEqual(
+    cacheSteps().map(({ name }) => name),
+    ["quality", "quality", "metrics"],
+  );
 
   assert.equal(
-    workflowStep(quality, "Run quality check").run,
+    workflowStep(workflowJob("quality"), "Run quality check").run,
     "pnpm check:quality",
   );
   ["test", "test-node"].forEach((name) => {
@@ -367,6 +386,26 @@ void test("only the quality job saves the Turbo cache; the others restore the ne
       workflowStep(workflowJob(name), "Run package tests").run,
       "${{ matrix.command }}",
     );
+  });
+});
+
+void test("only a push to main saves the Turbo cache, last, from the quality job", () => {
+  const saves = cacheSteps().filter(
+    ({ step }) => !String(step.uses).startsWith("actions/cache/restore@"),
+  );
+  assert.deepEqual(
+    saves.map(({ name }) => name),
+    ["quality"],
+  );
+  const steps = workflowSteps(workflowJob("quality"));
+  const save = steps.at(-1);
+  assert.equal(save?.name, "Save Turborepo cache");
+  assert.equal(save?.uses, saveCacheAction);
+  assert.equal(save?.if, "${{ github.event_name == 'push' }}");
+  assert.equal(save?.["continue-on-error"], undefined);
+  assert.deepEqual(save?.with, {
+    key: exactCacheKey,
+    path: ".cache/turbo",
   });
 });
 
