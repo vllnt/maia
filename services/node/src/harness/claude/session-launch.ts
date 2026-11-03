@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -25,6 +24,12 @@ import type {
   ProcessResourceLaunchRequest,
   ProcessResourceOwner,
 } from "../../runtime/process/resource/contract/index.js";
+import {
+  sandboxSocketBytes,
+  sessionTemporaryDirectory,
+  sessionTemporaryRoot,
+  UNIX_SOCKET_PATH_BYTES,
+} from "../../runtime/session-temporary/index.js";
 import {
   MAIA_WORKER_SKILL,
   workerSkillInjected,
@@ -57,30 +62,13 @@ export const sdkKeys: ReadonlySet<string> = new Set([
   "CLAUDE_CODE_SDK_READS_SESSION_STATE",
 ]);
 
-/**
- * The Session's own temporary folder, kept short because a coding Session's
- * Bash sandbox binds Unix sockets in it. A digest of the Session ID names it,
- * so a resume finds the same folder.
- */
+/** The Session's own temporary folder, beside the profile's runtime directory. */
 export const claudeSessionTemporaryDirectory = (
   activation: Pick<
     ExecutorSessionActivationInput,
-    "nodePrivateRoot" | "sessionId"
+    "runtimeDirectory" | "sessionId"
   >,
-): string =>
-  join(
-    activation.nodePrivateRoot,
-    "ct",
-    createHash("sha256")
-      .update(activation.sessionId)
-      .digest("hex")
-      .slice(0, 12),
-  );
-
-/** The longest socket Claude Code binds in its temporary folder: its Linux network bridge. */
-const LONGEST_SANDBOX_SOCKET = `claude-socks-${"0".repeat(16)}.sock`;
-/** A Unix socket path holds at most 107 bytes before its closing NUL. */
-const UNIX_SOCKET_PATH_BYTES = 107;
+): string => sessionTemporaryDirectory(activation);
 
 /**
  * Refuses a coding Session on Linux whose sandbox sockets would not fit a
@@ -89,20 +77,18 @@ const UNIX_SOCKET_PATH_BYTES = 107;
 export const requireSandboxSocketRoom = (
   activation: Pick<
     ExecutorSessionActivationInput,
-    "access" | "nodePrivateRoot" | "sessionId"
+    "access" | "runtimeDirectory" | "sessionId"
   >,
   platform: NodeJS.Platform,
 ): Effect.Effect<void, NodeRuntimeError> => {
   if (activation.access !== "write" || platform !== "linux") return Effect.void;
-  const bytes = Buffer.byteLength(
-    join(claudeSessionTemporaryDirectory(activation), LONGEST_SANDBOX_SOCKET),
-  );
+  const bytes = sandboxSocketBytes(activation);
   return bytes <= UNIX_SOCKET_PATH_BYTES
     ? Effect.void
     : Effect.fail(
         makeNodeRuntimeError(
           "configuration_invalid",
-          `A coding Claude Code Session's sandbox sockets would need a ${String(bytes)}-byte path, over the 107-byte Unix limit. Give the Node a shorter state folder, for example with a shorter XDG_STATE_HOME.`,
+          `A coding Claude Code Session's sandbox sockets would need a ${String(bytes)}-byte path, over the ${String(UNIX_SOCKET_PATH_BYTES)}-byte Unix limit. Give the Node a shorter runtime folder, for example a shorter XDG_RUNTIME_DIR.`,
         ),
       );
 };
@@ -173,9 +159,31 @@ export const claudeSessionEnvironment = (input: {
 const USER_ROOTS = ["/Users", "/home", "/root", "/Volumes", "/mnt", "/media"];
 
 /**
+ * What a coding worker's Bash never reads: the user's roots, the Node's state,
+ * every Session's temporary folder (its own is re-allowed), the Node's read
+ * denials and the folders around its worktree.
+ */
+const sandboxReadDenials = (input: {
+  readonly activation: ExecutorSessionActivationInput;
+  readonly home?: string;
+  readonly readDenials?: readonly string[];
+}): string[] => [
+  ...new Set([
+    ...(input.home === undefined ? [] : [input.home]),
+    ...USER_ROOTS,
+    input.activation.nodePrivateRoot,
+    sessionTemporaryRoot(input.activation.runtimeDirectory),
+    ...(input.readDenials ?? []),
+    dirname(input.activation.workingDirectory),
+    dirname(dirname(input.activation.workingDirectory)),
+  ]),
+];
+
+/**
  * The Bash sandbox of a coding worker: commands write to the worktree and the
  * Session's private temp and nowhere else, cannot read the user's home, the
- * Node's state (other accounts' roots) or sibling worktrees, never see a
+ * Node's state (other accounts' roots), sibling Sessions' temporary folders
+ * or sibling worktrees, never see a
  * gateway's bearer token (`ANTHROPIC_AUTH_TOKEN`), reach no network, and can
  * never run outside the sandbox. Claude's own tools stay under the
  * PreToolUse guard instead.
@@ -196,16 +204,7 @@ export const claudeWorkerSandbox = (input: {
     filesystem: {
       allowRead: [worktree, temporary],
       allowWrite: [worktree, temporary],
-      denyRead: [
-        ...new Set([
-          ...(input.home === undefined ? [] : [input.home]),
-          ...USER_ROOTS,
-          input.activation.nodePrivateRoot,
-          ...(input.readDenials ?? []),
-          dirname(worktree),
-          dirname(dirname(worktree)),
-        ]),
-      ],
+      denyRead: sandboxReadDenials(input),
     },
     network: { allowedDomains: [] },
   };

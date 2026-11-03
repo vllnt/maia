@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
 
 import type {
   Options,
@@ -208,6 +209,44 @@ const privateDirectory = (path: string) =>
     try: () => mkdir(path, { mode: 0o700, recursive: true }),
   });
 
+/**
+ * Readies one folder the way the runtime directory gets it: a real directory
+ * of this user, never a link, mode 0700.
+ */
+const privateFolder = (files: FileSystem.FileSystem, folder: string) =>
+  Effect.gen(function* () {
+    yield* files.makeDirectory(folder, { mode: 0o700, recursive: true });
+    const linked = yield* files.readLink(folder).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    const info = yield* files.stat(folder);
+    const owner = Option.getOrUndefined(info.uid);
+    if (
+      linked ||
+      info.type !== "Directory" ||
+      (owner !== undefined && owner !== process.getuid?.())
+    )
+      return yield* Effect.fail(new TypeError("Not a private directory."));
+    yield* files.chmod(folder, 0o700);
+  });
+
+/** The Session's temporary folder and the `ct` folders above it. */
+const sessionTemporaryFolder = (path: string) =>
+  fileSystem.pipe(
+    Effect.flatMap((files) =>
+      Effect.forEach([dirname(dirname(path)), dirname(path), path], (folder) =>
+        privateFolder(files, folder),
+      ),
+    ),
+    Effect.mapError(() =>
+      makeNodeRuntimeError(
+        "storage_failed",
+        "The Claude Session's temporary folder could not be prepared.",
+      ),
+    ),
+  );
+
 /** A level Claude Code does not define fails the launch and never maps to another. */
 const requireClaudeEffort = (effort: ExecutorEffort | undefined) =>
   effort === undefined || claudeEffort(effort) !== undefined
@@ -257,6 +296,37 @@ const hostConnection = Effect.fn("ClaudeSession.hostConnection")(function* (
   return { connection, gateway: undefined };
 });
 
+/** The config folder Maia owns for the Session, if any. */
+const configFolder = (
+  input: OpenInput,
+  connection: Connection,
+  gateway: GatewayLaunch | undefined,
+): string | undefined => {
+  if (gateway !== undefined)
+    return claudeSessionConfigDirectory(input.activation);
+  return connection.configRoot.kind === "maia-managed"
+    ? connection.configRoot.path
+    : undefined;
+};
+
+/** The Session's temporary folder, and its config folder where Maia owns one. */
+const prepareSessionFolders = (
+  input: OpenInput,
+  connection: Connection,
+  gateway: GatewayLaunch | undefined,
+) => {
+  const config = configFolder(input, connection, gateway);
+  return sessionTemporaryFolder(
+    claudeSessionTemporaryDirectory(input.activation),
+  ).pipe(
+    Effect.andThen(
+      config === undefined
+        ? Effect.void
+        : Effect.asVoid(privateDirectory(config)),
+    ),
+  );
+};
+
 /**
  * The Session's Claude Code account, or its gateway with the key read for
  * this launch. A disabled Connection, of either kind, fails closed.
@@ -285,11 +355,7 @@ const requireClaudeConnection = Effect.fn("ClaudeSession.requireConnection")(
       connection,
       input.activation.executor.model,
     );
-    yield* privateDirectory(claudeSessionTemporaryDirectory(input.activation));
-    if (gateway !== undefined)
-      yield* privateDirectory(claudeSessionConfigDirectory(input.activation));
-    else if (connection.configRoot.kind === "maia-managed")
-      yield* privateDirectory(connection.configRoot.path);
+    yield* prepareSessionFolders(input, connection, gateway);
     return { connection, gateway };
   },
 );

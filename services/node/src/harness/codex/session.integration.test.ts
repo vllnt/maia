@@ -56,6 +56,7 @@ const open = async (
         onFailed: () => Effect.void,
         onStarted: () => Effect.void,
         request,
+        runtimeDirectory: join(root, "run", "maia", "0".repeat(16)),
         sessionId: "session_codex",
         startDirectory,
         turns: {

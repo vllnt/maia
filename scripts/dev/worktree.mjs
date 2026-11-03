@@ -24,6 +24,7 @@ import {
   isOwnedProfileDirectory,
   nodeState,
   profileDirectories,
+  profileTemporaryDirectory,
   readIsolation,
   writeIsolation,
 } from "./isolation.mjs";
@@ -266,18 +267,30 @@ export const createWorktree = (options) => {
 
 /**
  * Deletes a dev profile's Node state, observability and runtime directories
- * (a lab Node's runtime directory too), which live outside the worktree until
+ * and Session temporary folders (a lab Node's runtime directory too), which live outside the worktree until
  * the single-home layout moves them into MAIA_HOME.
  * @param {ReadonlyArray<ProfileDirectories>} directories
  */
 const removeProfileState = (directories) =>
   directories
-    .flatMap((entry) =>
-      [entry.state, entry.observability, entry.runtime].filter((path) =>
-        isOwnedProfileDirectory(path, entry.hash),
-      ),
+    .flatMap((entry) => [
+      { anchor: entry.anchors.state, hash: entry.hash, path: entry.state },
+      {
+        anchor: entry.anchors.state,
+        hash: entry.hash,
+        path: entry.observability,
+      },
+      { anchor: entry.anchors.runtime, hash: entry.hash, path: entry.runtime },
+      {
+        anchor: entry.anchors.runtime,
+        hash: entry.hash,
+        path: profileTemporaryDirectory(entry),
+      },
+    ])
+    .filter(({ anchor, hash, path }) =>
+      isOwnedProfileDirectory(anchor, path, hash),
     )
-    .map((path) => {
+    .map(({ path }) => {
       rmSync(path, { force: true, recursive: true });
       return path;
     });

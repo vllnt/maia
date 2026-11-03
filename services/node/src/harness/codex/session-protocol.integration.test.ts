@@ -43,6 +43,7 @@ const open = (
             onFailed: () => Effect.void,
             onStarted: () => Effect.void,
             request,
+            runtimeDirectory: join(root, "run"),
             sessionId: "session_codex",
             turns: {
               beforeDispatch: () => Effect.void,

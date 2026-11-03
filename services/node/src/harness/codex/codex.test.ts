@@ -126,6 +126,7 @@ const open = (
           onFailed: () => Effect.void,
           onStarted: () => Effect.void,
           request: { kind: "start" },
+          runtimeDirectory: join(directory, name, "run"),
           ...(role === undefined ? {} : { role }),
           sessionId: "session_codex",
           turns: {
@@ -278,6 +279,7 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
             onFailed: () => Effect.void,
             onStarted: () => Effect.void,
             request: { kind: "start" },
+            runtimeDirectory: join(root, "run"),
             sessionId: "session_codex_host",
             turns: {
               beforeDispatch: () => Effect.void,

@@ -133,6 +133,7 @@ const activation = (
   onFailed: () => Effect.void,
   onStarted: () => Effect.void,
   request: { kind: "start" },
+  runtimeDirectory: join(root, "0".repeat(16)),
   sessionId: "session_claude",
   turns: {
     beforeDispatch: () => Effect.void,

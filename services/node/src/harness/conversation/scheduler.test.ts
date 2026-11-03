@@ -66,6 +66,7 @@ const activation = (
     onStarted: (binding) =>
       record(`activation.started:${binding.runtimeThreadId}`),
     request: { kind: "start" },
+    runtimeDirectory: "/private/run/maia/0000000000000000",
     sessionId: "session_executor",
     turns: {
       beforeDispatch: () => Effect.void,

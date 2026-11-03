@@ -229,6 +229,7 @@ const activation = (
   onFailed: () => Effect.void,
   onStarted: () => Effect.void,
   request: resume ?? { kind: "start" },
+  runtimeDirectory: join(root, "run", "maia", "0".repeat(16)),
   sessionId: "session_codex",
   turns: {
     beforeDispatch: () => Effect.void,

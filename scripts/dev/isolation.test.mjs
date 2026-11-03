@@ -4,8 +4,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +27,7 @@ import {
   isolatedEnvironment,
   isolatedMaiaHome,
   isolationPath,
+  isOwnedProfileDirectory,
   nodeState,
   profileDirectories,
   readIsolation,
@@ -257,5 +260,64 @@ void test("reads whether the profile's Node runs from its runtime directory", ()
     assert.deepEqual(nodeState(runtime), { state: "unknown" });
   } finally {
     rmSync(runtime, { force: true, recursive: true });
+  }
+});
+
+const OWNED_HASH = "0123456789abcdef";
+const LEVELS = ["maia", "state", OWNED_HASH];
+
+void test("takes a profile folder below its anchor, behind a linked anchor too, and no other", () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "maia-owned-")));
+  try {
+    const anchor = join(base, "anchor");
+    const leaf = join(anchor, ...LEVELS);
+    mkdirSync(leaf, { recursive: true });
+    assert.equal(isOwnedProfileDirectory(anchor, leaf, OWNED_HASH), true);
+    assert.equal(isOwnedProfileDirectory(anchor, leaf, "other"), false);
+    assert.equal(isOwnedProfileDirectory(anchor, anchor, "anchor"), false);
+    assert.equal(
+      isOwnedProfileDirectory(anchor, join(base, OWNED_HASH), OWNED_HASH),
+      false,
+    );
+    const linked = join(base, "linked-anchor");
+    symlinkSync(anchor, linked);
+    assert.equal(
+      isOwnedProfileDirectory(linked, join(linked, ...LEVELS), OWNED_HASH),
+      true,
+    );
+  } finally {
+    rmSync(base, { force: true, recursive: true });
+  }
+});
+
+void test("refuses a profile folder when any level below its anchor, the leaf included, is a link", () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "maia-owned-")));
+  try {
+    LEVELS.forEach((name, index) => {
+      const outside = join(base, `outside-${name}`);
+      mkdirSync(join(outside, ...LEVELS.slice(index + 1)), { recursive: true });
+      const holder = join(base, `holder-${name}`);
+      mkdirSync(join(holder, ...LEVELS.slice(0, index)), { recursive: true });
+      symlinkSync(outside, join(holder, ...LEVELS.slice(0, index + 1)));
+      assert.equal(
+        isOwnedProfileDirectory(holder, join(holder, ...LEVELS), OWNED_HASH),
+        false,
+        name,
+      );
+    });
+  } finally {
+    rmSync(base, { force: true, recursive: true });
+  }
+});
+
+void test("cleans a profile folder in the /tmp fallback though /tmp is not the user's", () => {
+  const hash = "fedcba9876543210";
+  const root = mkdtempSync(join(tmpdir(), "maia-fallback-"));
+  try {
+    const path = join(root, hash);
+    mkdirSync(path);
+    assert.equal(isOwnedProfileDirectory(tmpdir(), path, hash), true);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
   }
 });

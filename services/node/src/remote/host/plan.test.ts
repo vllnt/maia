@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { supportedFacts } from "../testing/facts.js";
 
-import { currentManifest } from "./assessment.js";
+import {
+  assessHost,
+  assessSessionSocketRoom,
+  currentManifest,
+} from "./assessment.js";
 import type { HostFacts } from "./facts.js";
 import { type InstallManifest, writeInstallManifest } from "./manifest.js";
 import {
@@ -315,6 +319,50 @@ describe("install plan", () => {
       _tag: "Blocked",
       blockers: [{ code: "disk_space_low" }],
     });
+  });
+
+  it("refuses a new install whose root would push a Claude Session's sandbox sockets over the Unix limit", () => {
+    const fits = `/home/ubuntu/${"r".repeat(17)}`;
+    const over = `/home/ubuntu/${"r".repeat(18)}`;
+    expect(
+      planInstall({
+        artifacts: artifacts(),
+        facts: supportedFacts({ root: fits }),
+        request,
+      })._tag,
+    ).toBe("Ready");
+    const outcome = planInstall({
+      artifacts: artifacts(),
+      facts: supportedFacts({ root: over }),
+      request,
+    });
+    expect(outcome).toMatchObject({
+      _tag: "Blocked",
+      blockers: [
+        {
+          code: "root_too_long",
+          message: expect.stringContaining("108 bytes"),
+          remedy: expect.stringContaining("shorter --root"),
+        },
+      ],
+    });
+  });
+
+  it("keeps managing a root that already runs, however long it is", () => {
+    const longRoot = `/home/ubuntu/${"r".repeat(27)}`;
+    const first = ready(supportedFacts({ root }));
+    const facts = { ...installed(first.manifest), root: longRoot };
+    expect(assessSessionSocketRoom(facts)).toHaveLength(1);
+    expect(
+      planInstall({
+        artifacts: artifacts("0.0.0", "e"),
+        facts,
+        request,
+      }),
+    ).toMatchObject({ _tag: "Ready", plan: { mode: "upgrade" } });
+    expect(
+      assessHost(facts, request.profile).map(({ code }) => code),
+    ).not.toContain("root_too_long");
   });
 
   it("refuses an invalid keep count", () => {

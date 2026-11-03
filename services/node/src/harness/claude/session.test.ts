@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import {
+  chmod,
   link,
   mkdir,
   mkdtemp,
@@ -57,51 +58,16 @@ import {
 } from "./session.js";
 import {
   claudeSessionLaunchRequest,
-  claudeSessionTemporaryDirectory,
   requireExpectedClaudeSpawn,
 } from "./session-launch.js";
 import { loadClaudeRecording } from "./testing/agent-sdk.js";
+import {
+  DRIVER_SOURCE,
+  GATEWAY_DRIVER_SOURCE,
+  SANDBOX_DRIVER_SOURCE,
+  UNRECOGNISED_DRIVER_SOURCE,
+} from "./testing/driver-sources.js";
 import { ClaudeTurns } from "./turns.js";
-
-// A stand-in for the claude binary: echoes each stdin line and records its launch.
-const DRIVER_SOURCE = `
-import { writeFileSync } from "node:fs";
-import { createInterface } from "node:readline";
-const [log] = process.argv.slice(2);
-writeFileSync(log, JSON.stringify({ argv: process.argv.slice(3), cwd: process.cwd(), env: process.env }));
-createInterface({ input: process.stdin }).on("line", (line) => {
-  process.stdout.write(JSON.stringify({ echo: line }) + "\\n");
-});
-`;
-
-// A stand-in that, like Claude Code, sends each turn to ANTHROPIC_BASE_URL.
-const GATEWAY_DRIVER_SOURCE = `
-import { writeFileSync } from "node:fs";
-import { createInterface } from "node:readline";
-const [log] = process.argv.slice(2);
-const { __CF_USER_TEXT_ENCODING: _darwin, ...env } = process.env;
-writeFileSync(log, JSON.stringify({ argv: process.argv.slice(3), env: { ...env, ANTHROPIC_AUTH_TOKEN: env.ANTHROPIC_AUTH_TOKEN === undefined ? undefined : "<redacted>" } }));
-createInterface({ input: process.stdin }).on("line", async (line) => {
-  await fetch(process.env.ANTHROPIC_BASE_URL + "/v1/messages", {
-    body: JSON.stringify({ messages: [{ content: line, role: "user" }], model: process.env.ANTHROPIC_MODEL }),
-    headers: { authorization: "Bearer " + process.env.ANTHROPIC_AUTH_TOKEN, "content-type": "application/json" },
-    method: "POST",
-  });
-  process.stdout.write(JSON.stringify({ echo: line }) + "\\n");
-});
-`;
-
-// Claude Code 2.1.302's own refusal on a Linux host without its sandbox tools.
-const SANDBOX_DRIVER_SOURCE = `
-process.stderr.write("Error: sandbox required but unavailable: sandbox is enabled but dependencies are missing: bubblewrap (bwrap) not installed, socat not installed · install missing tools (e.g. apt install bubblewrap socat) or see https://code.claude.com/docs/en/sandboxing\\n  sandbox.failIfUnavailable is set — refusing to start without a working sandbox.\\n");
-process.exitCode = 1;
-`;
-
-// A start failure Maia does not recognise, whose text echoes a key.
-const UNRECOGNISED_DRIVER_SOURCE = `
-process.stderr.write("Error: invalid x-api-key sk-ant-api03-never-repeat-me\\n");
-process.exitCode = 3;
-`;
 
 let mcpBinDirectory = "";
 let directory = "";
@@ -349,6 +315,7 @@ const activation = (
   onFailed: () => Effect.void,
   onStarted: () => Effect.void,
   request: request ?? { kind: "start" },
+  runtimeDirectory: join(root, "0".repeat(16)),
   sessionId: "session_claude",
   turns: {
     beforeDispatch: () => Effect.void,
@@ -371,6 +338,35 @@ const packagesDirectory = async (
   await mkdir(path, { recursive: true });
   const info = await stat(path);
   return { dev: info.dev, ino: info.ino + skew, path: await realpath(path) };
+};
+
+/** The Session's temporary folder for the fixture's runtime directory. */
+const expectedTemporary = (root: string): string =>
+  join(root, "ct", "0".repeat(16), "a96cbb90b1c4");
+
+const settleOnce = (
+  context: Awaited<ReturnType<typeof setup>>,
+  launch: Partial<ExecutorSessionActivationInput> = {},
+) =>
+  Effect.runPromise(
+    Effect.scoped(
+      openClaudeConversation({
+        activation: {
+          ...activation(context.root),
+          access: "write",
+          ...launch,
+        },
+        dependencies: context.dependencies,
+      }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+    ),
+  );
+const launchedTemporary = async (
+  context: Awaited<ReturnType<typeof setup>>,
+): Promise<string | undefined> => {
+  const launch = JSON.parse(await readFile(context.log, "utf8")) as {
+    readonly env: Record<string, string>;
+  };
+  return launch.env.TMPDIR;
 };
 
 const setup = async (script: Script) => {
@@ -485,7 +481,7 @@ describe("Claude Code Session conversation", () => {
         ["CLAUDE_CONFIG_DIR", join(root, "account")],
         ["DISABLE_AUTOUPDATER", "1"],
         ["HOME", "/home/maia"],
-        ["TMPDIR", join(root, "state", "ct", "a96cbb90b1c4")],
+        ["TMPDIR", expectedTemporary(root)],
       ]),
     );
     expect(Object.keys(launch.env)).not.toContain("ANTHROPIC_API_KEY");
@@ -833,7 +829,7 @@ describe("Claude Code Session conversation", () => {
         command: "/bin/sh",
       },
     });
-    const temporary = join(context.root, "state", "ct", "a96cbb90b1c4");
+    const temporary = expectedTemporary(context.root);
     expect(coding?.sandbox).toEqual({
       allowUnsandboxedCommands: false,
       autoAllowBashIfSandboxed: true,
@@ -854,6 +850,7 @@ describe("Claude Code Session conversation", () => {
           "/mnt",
           "/media",
           join(context.root, "state"),
+          join(context.root, "ct"),
           dirname(directory),
           dirname(dirname(directory)),
         ],
@@ -1092,32 +1089,81 @@ describe("Claude Code Session conversation", () => {
     expect(unrecognised?.message).not.toContain("sk-ant");
   });
 
-  it("keeps a coding Session's sandbox sockets within a Unix socket path, and refuses a state folder too long for them", async () => {
-    // Linux's usual state folder, ~/.local/state/maia/state/<16 hex>: 54 bytes.
-    const state = `/home/example/.local/state/maia/state/${"a".repeat(16)}`;
-    const temporary = claudeSessionTemporaryDirectory({
-      nodePrivateRoot: state,
-      sessionId: `session_${"b".repeat(32)}`,
-    });
-    const bridge = join(temporary, `claude-socks-${"c".repeat(16)}.sock`);
-    expect(Buffer.byteLength(bridge)).toBeLessThanOrEqual(107);
+  it("keeps a coding Session's sandbox sockets within a Unix socket path, and refuses a runtime folder too long for them", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
-    await expect(
+    const open = (runtimeDirectory: string) =>
       Effect.runPromise(
         Effect.scoped(
           openClaudeConversation({
             activation: {
               ...activation(context.root),
               access: "write",
-              nodePrivateRoot: join(context.root, "s".repeat(80)),
+              runtimeDirectory,
             },
             dependencies: { ...context.dependencies, platform: "linux" },
           }),
         ),
-      ),
+      );
+    await expect(
+      open(join(context.root, "s".repeat(80), "maia", "0".repeat(16))),
     ).rejects.toMatchObject({
       code: "configuration_invalid",
       message: expect.stringContaining("107-byte"),
+    });
+  });
+
+  describe("the Session's temporary folder", () => {
+    const recorded = "5f0c7a52-6d2b-4d5e-9f0e-0c3f1d6f2a11";
+    it("is recreated private when a stopped Session is continued after it was removed", async () => {
+      const context = await setup({ subscriptionType: "Claude Max" });
+      const temporary = expectedTemporary(context.root);
+      await settleOnce(context);
+      await rm(temporary, { recursive: true });
+      await settleOnce(context, {
+        request: {
+          kind: "resume",
+          runtimeSessionId: recorded,
+          runtimeThreadId: recorded,
+        },
+      });
+      const resumed = await stat(temporary);
+      expect(resumed.mode & 0o777).toBe(0o700);
+      expect(await launchedTemporary(context)).toBe(temporary);
+    });
+
+    it("is used instead of the old folder under the state directory, which stays untouched", async () => {
+      const context = await setup({ subscriptionType: "Claude Max" });
+      const old = join(context.root, "state", "ct", "a96cbb90b1c4");
+      await mkdir(old, { recursive: true });
+      await writeFile(join(old, "left-over"), "x", "utf8");
+      await settleOnce(context);
+      expect(await launchedTemporary(context)).toBe(
+        expectedTemporary(context.root),
+      );
+      expect(await readdir(old)).toEqual(["left-over"]);
+    });
+
+    it("tightens a folder left with loose permissions", async () => {
+      const context = await setup({ subscriptionType: "Claude Max" });
+      const temporary = expectedTemporary(context.root);
+      await mkdir(temporary, { mode: 0o755, recursive: true });
+      await chmod(temporary, 0o755);
+      await settleOnce(context);
+      const tightened = await stat(temporary);
+      expect(tightened.mode & 0o777).toBe(0o700);
+    });
+
+    it("refuses a folder that is a link", async () => {
+      const context = await setup({ subscriptionType: "Claude Max" });
+      const temporary = expectedTemporary(context.root);
+      const elsewhere = join(context.root, "elsewhere");
+      await mkdir(elsewhere);
+      await mkdir(dirname(temporary), { recursive: true });
+      await symlink(elsewhere, temporary);
+      await expect(settleOnce(context)).rejects.toMatchObject({
+        code: "storage_failed",
+      });
+      expect(await readdir(elsewhere)).toEqual([]);
     });
   });
 

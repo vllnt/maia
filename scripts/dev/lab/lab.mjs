@@ -18,6 +18,7 @@ import {
   isOwnedProfileDirectory,
   nodeState,
   processIsAlive,
+  profileTemporaryDirectory,
 } from "../isolation.mjs";
 import {
   buildNode,
@@ -616,7 +617,22 @@ export const stopNode = async (target, options = {}) => {
   return "stopped";
 };
 
-/** Deletes the lab root and the Nodes' runtime directories and the state homes it found present, once every Node stopped. @param {string} root @param {Lab} lab */
+/** Deletes a Node's runtime directory and Session temporary folder, each below the recorded runtime anchor. @param {import("../isolation.mjs").ProfileDirectories} directories */
+const removeRuntimeFolders = (directories) => {
+  [directories.runtime, profileTemporaryDirectory(directories)]
+    .filter((path) =>
+      isOwnedProfileDirectory(
+        directories.anchors.runtime,
+        path,
+        directories.hash,
+      ),
+    )
+    .forEach((path) => {
+      rmSync(path, { force: true, recursive: true });
+    });
+};
+
+/** Deletes the lab root and the Nodes' runtime directories, their Session temporary folders and the state homes it found present, once every Node stopped. @param {string} root @param {Lab} lab */
 export const purgeLab = (root, lab) => {
   if (busyLabNode(root) !== undefined) {
     throw new Error("A lab Node is not stopped; nothing was purged.");
@@ -629,10 +645,7 @@ export const purgeLab = (root, lab) => {
     return home !== undefined && assertOwnStateHome(home) ? [home] : [];
   });
   lab.nodes.forEach((node) => {
-    const { hash, runtime } = labDirectories(node, lab);
-    if (isOwnedProfileDirectory(runtime, hash)) {
-      rmSync(runtime, { force: true, recursive: true });
-    }
+    removeRuntimeFolders(labDirectories(node, lab));
   });
   present.forEach((home) => {
     rmSync(home, { force: true, recursive: true });

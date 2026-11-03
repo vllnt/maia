@@ -30,7 +30,11 @@ import test, { mock } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, URL } from "node:url";
 
-import { processIsAlive, writeIsolation } from "../isolation.mjs";
+import {
+  processIsAlive,
+  profileTemporaryDirectory,
+  writeIsolation,
+} from "../isolation.mjs";
 import { portBlock } from "../ports.mjs";
 
 import { bindCli, writeLabMaia } from "./cli.mjs";
@@ -1357,22 +1361,17 @@ void test("socket paths over the OS limit are refused", () => {
 });
 
 void test(
-  "a coding Claude Code Session's sandbox sockets fit under a lab Node's state, whatever the checkout's path",
+  "a coding Claude Code Session's sandbox sockets fit beside a lab Node's runtime directory, whatever the checkout's path",
   { skip: process.platform !== "linux" },
   () => {
-    // An 8-digit uid is the longest XDG_RUNTIME_DIR that leaves room.
+    // A uid of 8 digits, far more than a host has.
     const lab = oneLab(`/${"c".repeat(60)}`, "/tmp", "/run/user/12345678");
-    const { state } = labDirectories(firstNode(lab), lab);
     const socket = join(
-      state,
-      "ct",
+      profileTemporaryDirectory(labDirectories(firstNode(lab), lab)),
       "0".repeat(12),
       `claude-socks-${"0".repeat(16)}.sock`,
     );
     assert.ok(Buffer.byteLength(socket) <= 107, socket);
-    assert.throws(() => {
-      assertSocketPaths(oneLab("/checkout", "/tmp", "/run/user/123456789"));
-    }, /107 bytes; a Linux lab keeps it in \/run\/user\/<uid>, which leaves room for a uid of up to 8 digits/u);
   },
 );
 
@@ -1476,6 +1475,65 @@ void test("the lab lock is refused when a link sits above it", (t) => {
   symlinkSync(outside, join(root, ".cache", "dev"));
   assert.throws(() => labLock(root), /symbolic link/u);
   assert.deepEqual(readdirSync(outside), []);
+});
+
+void test("a purge removes a Node's Session temporary folders and leaves neighbouring profiles' alone", (t) => {
+  const { lab, node, root } = stagedLab(t);
+  const directories = labDirectories(node, lab);
+  const mine = join(profileTemporaryDirectory(directories), "0".repeat(12));
+  const neighbour = join(
+    dirname(directories.runtime),
+    "ct",
+    "f".repeat(16),
+    "0".repeat(12),
+  );
+  mkdirSync(mine, { recursive: true });
+  mkdirSync(neighbour, { recursive: true });
+  purgeLab(root, lab);
+  assert.equal(existsSync(profileTemporaryDirectory(directories)), false);
+  assert.equal(existsSync(neighbour), true);
+});
+
+void test("a purge keeps a folder a linked Session temporary tree points to", (t) => {
+  const { lab, node, root } = stagedLab(t);
+  const directories = labDirectories(node, lab);
+  const outsideRoot = sandboxRoot(t);
+  const outside = join(outsideRoot, directories.hash);
+  mkdirSync(outside, { recursive: true });
+  symlinkSync(outsideRoot, join(dirname(directories.runtime), "ct"));
+  purgeLab(root, lab);
+  assert.equal(existsSync(outside), true);
+});
+
+void test("a purge keeps the folders a linked runtime root points to", (t) => {
+  const { lab, node, root } = stagedLab(t);
+  const directories = labDirectories(node, lab);
+  const outside = sandboxRoot(t);
+  const folders = [
+    join(outside, directories.hash),
+    join(outside, "ct", directories.hash),
+  ];
+  folders.forEach((path) => {
+    mkdirSync(path, { recursive: true });
+  });
+  const runtimeRoot = dirname(directories.runtime);
+  rmSync(runtimeRoot, { force: true, recursive: true });
+  symlinkSync(outside, runtimeRoot);
+  purgeLab(root, lab);
+  folders.forEach((path) => {
+    assert.equal(existsSync(path), true, path);
+  });
+});
+
+void test("a purge keeps the folder a linked profile folder points to", (t) => {
+  const { lab, node, root } = stagedLab(t);
+  const directories = labDirectories(node, lab);
+  const outside = join(sandboxRoot(t), directories.hash);
+  mkdirSync(outside, { recursive: true });
+  rmSync(directories.runtime, { force: true, recursive: true });
+  symlinkSync(outside, directories.runtime);
+  purgeLab(root, lab);
+  assert.equal(existsSync(outside), true);
 });
 
 void test("a purge removes the lab root and the state homes and runtime folders of stopped Nodes", (t) => {

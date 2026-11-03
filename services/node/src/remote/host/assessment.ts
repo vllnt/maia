@@ -1,4 +1,9 @@
 import { SCOPED_LANDLOCK_ABI } from "../../runtime/process/resource/index.js";
+import {
+  installedRuntimeDirectory,
+  sandboxSocketBytes,
+  UNIX_SOCKET_PATH_BYTES,
+} from "../../runtime/session-temporary/index.js";
 
 import type { HostFacts } from "./facts.js";
 import { type InstallManifest, readInstallManifest } from "./manifest.js";
@@ -27,6 +32,7 @@ export type BlockerCode =
   | "request_invalid"
   | "root_foreign"
   | "root_invalid"
+  | "root_too_long"
   | "systemd_too_old"
   | "systemd_user_unavailable"
   | "too_many_releases"
@@ -186,7 +192,7 @@ const sessionBlockers = (facts: HostFacts): readonly Blocker[] => [
 ];
 
 const socketPathBytes = (root: string): number =>
-  Buffer.byteLength(`${root}/run/maia/0123456789abcdef/control.sock`);
+  Buffer.byteLength(`${installedRuntimeDirectory(root)}/control.sock`);
 
 const rootUsable = (facts: HostFacts): boolean =>
   isPlainAbsolutePath(facts.root) &&
@@ -360,3 +366,27 @@ export const assessHost = (
   ...assessRoot(facts),
   ...manifestBlockers(facts, profile),
 ];
+
+/**
+ * A new install needs a root short enough for a coding Claude Session's
+ * sandbox sockets, or every such Session would fail at its start. A new
+ * install faces this check; a root that already runs stays manageable for
+ * readiness checks, upgrades, rollback and uninstall.
+ */
+export const assessSessionSocketRoom = (
+  facts: HostFacts,
+): readonly Blocker[] => {
+  const bytes = sandboxSocketBytes({
+    runtimeDirectory: installedRuntimeDirectory(facts.root),
+    sessionId: "session_0",
+  });
+  return bytes <= UNIX_SOCKET_PATH_BYTES
+    ? []
+    : [
+        blocker(
+          "root_too_long",
+          `The install root ${facts.root} is too long: a coding Claude Code Session's sandbox sockets would need ${String(bytes)} bytes, over the ${String(UNIX_SOCKET_PATH_BYTES)}-byte Unix limit.`,
+          "Choose a shorter --root, for example the default ~/.maia.",
+        ),
+      ];
+};

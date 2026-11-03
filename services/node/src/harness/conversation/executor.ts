@@ -40,6 +40,8 @@ export type ExecutorSessionActivationInput = ConversationActivation & {
   readonly hostAuthority?: { readonly permission?: string };
   /** An absent role is a worker. */
   readonly role?: SessionRole;
+  /** The profile's runtime directory; the Session's temporary folder sits beside it. */
+  readonly runtimeDirectory: string;
   /**
    * Where the runtime starts, already resolved inside `workingDirectory`; the
    * sandbox and the worktree stay rooted at `workingDirectory`.

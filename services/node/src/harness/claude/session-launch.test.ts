@@ -5,6 +5,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it } from "vitest";
 
+import { sessionTemporaryDirectory } from "../../runtime/session-temporary/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
@@ -12,6 +13,7 @@ import {
   claudeHostPermission,
   claudeSessionLaunchRequest,
   claudeSessionOptions,
+  claudeWorkerSandbox,
   hostPermissionValid,
   requireExpectedClaudeHostSpawn,
   requireExpectedClaudeSpawn,
@@ -296,6 +298,49 @@ describe("Claude host-authority launch", () => {
   });
 });
 
+describe("a coding worker's sandbox and its sibling Sessions' temporary folders", () => {
+  const profile = "0123456789abcdef";
+  const runtimeDirectory = `/run/user/1000/maia/${profile}`;
+  const sandbox = (sessionId: string) =>
+    claudeWorkerSandbox({
+      activation: {
+        ...sandboxedActivation,
+        access: "write",
+        nodePrivateRoot: `/home/example/.local/state/maia/state/${profile}`,
+        runtimeDirectory,
+        sessionId,
+      },
+    }).filesystem;
+  const covered = (filesystem: ReturnType<typeof sandbox>, folder: string) =>
+    (filesystem?.denyRead ?? []).some(
+      (path) => folder === path || folder.startsWith(`${path}/`),
+    );
+
+  it("denies the shared ct tree and re-allows only its own folder", () => {
+    const own = sandbox("session_a");
+    const sibling = sessionTemporaryDirectory({
+      runtimeDirectory,
+      sessionId: "session_b",
+    });
+    const otherProfile = sessionTemporaryDirectory({
+      runtimeDirectory: "/run/user/1000/maia/fedcba9876543210",
+      sessionId: "session_a",
+    });
+    const mine = sessionTemporaryDirectory({
+      runtimeDirectory,
+      sessionId: "session_a",
+    });
+    expect(own?.denyRead).toContain("/run/user/1000/maia/ct");
+    expect([sibling, otherProfile, mine].every((f) => covered(own, f))).toBe(
+      true,
+    );
+    expect(own?.allowRead).toContain(mine);
+    expect(own?.allowWrite).toContain(mine);
+    expect(own?.allowRead).not.toContain(sibling);
+    expect(own?.allowWrite).not.toContain(otherProfile);
+  });
+});
+
 const refuseEverything: NonNullable<Options["canUseTool"]> = () =>
   Promise.resolve({ behavior: "deny", message: "no one to ask" });
 
@@ -306,6 +351,7 @@ describe("Claude coding worker permission callback", () => {
         ...sandboxedActivation,
         access: "write",
         nodePrivateRoot: "/home/user/private",
+        runtimeDirectory: "/run/user/1000/maia/0123456789abcdef",
       },
       canUseTool: refuseEverything,
       environment: {},
@@ -331,6 +377,7 @@ describe("Claude coding worker permission callback", () => {
         ...sandboxedActivation,
         access: "read",
         nodePrivateRoot: "/home/user/private",
+        runtimeDirectory: "/run/user/1000/maia/0123456789abcdef",
       },
       questions: true,
     });

@@ -336,8 +336,9 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   and `~/.claude` stay untouched. On Linux that state home is `ml-<6 hex>` in
   `/run/user/<uid>`, the `XDG_RUNTIME_DIR` systemd-logind makes for you, and
   in no other folder. A coding Claude Code Session keeps its sandbox sockets
-  under the Node's state folder, and a path in the checkout is too long for
-  them; the deepest fits the 107-byte limit for a uid of up to 8 digits.
+  beside the Node's runtime directory, and a path in the checkout is too long
+  for them; the runtime directory under `/run/user/<uid>` fits the 107-byte
+  limit for any real uid.
   Before it builds, `up` checks that the recorded `XDG_RUNTIME_DIR` is exactly
   `/run/user/<uid>`, with no trailing slash; that `/run` and `/run/user` are
   root's folders, not links, that nobody else can write; and that
@@ -368,7 +369,7 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   that a Node's control socket would pass the 100-byte limit: start from a
   shorter one. On Linux, both sockets sit in `/run/user/<uid>`, so `TMPDIR`
   plays no part: the deepest Claude Code sandbox socket fits the 107-byte
-  limit for a uid of up to 8 digits, and `up` refuses a longer uid.
+  limit, and `up` refuses a path that does not fit.
 - **Private folders:** each folder under `.cache/dev/lab`, where the lab
   keeps the scripts first on its `PATH` and its keys, must be yours with no
   write access for your group or others. Each folder above it, up to the

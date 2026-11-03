@@ -676,7 +676,15 @@ MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT` (`launch` and the version check
   `MAIA_HOME=<root>`, `XDG_STATE_HOME=<root>/profiles/<profile>/state` and
   `XDG_RUNTIME_DIR=<root>/run`, which keep the Node's state, runtime files and
   any sign-in on that Node under the root; the Node still listens on
-  `127.0.0.1` alone. An install of the older layout (a unit that names the
+  `127.0.0.1` alone. A coding Claude Code Session binds its sandbox sockets in
+  a folder beside the runtime directory
+  (`<root>/run/maia/ct/<profile hash>/<12 hex>`), and a Unix socket path holds
+  at most 107 bytes, so a new install refuses a root longer than 30 bytes
+  (`root_too_long`; the default `~/.maia` is well inside). A root that already
+  runs stays manageable for readiness, upgrade, rollback and uninstall. The
+  runtime folder is not cleared on a reboot; each Session start recreates its
+  temporary folder, and the folders an older release kept under the Node's
+  state (`ct/`) are left in place and are safe to remove by hand. An install of the older layout (a unit that names the
   release) moves to this one with its first install under the new layout in
   three stages, so the unit, the bridge and `current` never name different
   releases: the running release gets its entry script and the link, then the

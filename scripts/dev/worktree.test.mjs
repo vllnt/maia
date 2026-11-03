@@ -9,10 +9,11 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
@@ -63,6 +64,7 @@ const initializeRepository = (root) => {
 
 /** @param {string} sandbox */
 const sandboxDirectories = (sandbox) => ({
+  anchors: { runtime: sandbox, state: sandbox },
   hash: profileHash,
   observability: join(sandbox, "observability", profileHash),
   runtime: join(sandbox, "runtime", profileHash),
@@ -259,6 +261,97 @@ void test("removes a clean worktree and its dev Node data but nothing shared", (
     assert.equal(existsSync(created.path), false);
     assert.equal(existsSync(shared), true);
     assert.throws(() => removeAlpha(sandbox, false), /No dev worktree/u);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("keeps a folder a linked Session temporary tree points to", () => {
+  const sandbox = createSandbox();
+  try {
+    sandbox.create("alpha");
+    const outside = join(sandbox.sandbox, "outside", profileHash);
+    mkdirSync(outside, { recursive: true });
+    mkdirSync(sandbox.directories.runtime, { recursive: true });
+    symlinkSync(
+      join(sandbox.sandbox, "outside"),
+      join(sandbox.sandbox, "runtime", "ct"),
+    );
+    const result = removeAlpha(sandbox, false);
+    assert.equal(existsSync(outside), true);
+    assert.equal(result.removed.includes(outside), false);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("keeps a state folder reached through a link at any level below its anchor", () => {
+  const sandbox = createSandbox();
+  try {
+    sandbox.create("alpha");
+    const outside = join(sandbox.sandbox, "outside");
+    const linkedLevel = join(outside, "state", profileHash);
+    const linkedLeaf = join(outside, "observability", profileHash);
+    [linkedLevel, linkedLeaf].forEach((path) => {
+      mkdirSync(path, { recursive: true });
+    });
+    symlinkSync(join(outside, "state"), join(sandbox.sandbox, "state"));
+    const { observability } = sandbox.directories;
+    mkdirSync(dirname(observability));
+    symlinkSync(linkedLeaf, observability);
+    const result = removeAlpha(sandbox, false);
+    assert.deepEqual(result.removed, []);
+    assert.equal(existsSync(linkedLevel), true);
+    assert.equal(existsSync(linkedLeaf), true);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("cleans through a linked anchor, which the user configured", () => {
+  const sandbox = createSandbox();
+  try {
+    sandbox.create("alpha");
+    const real = join(sandbox.sandbox, "real-home");
+    const linkedHome = join(sandbox.sandbox, "linked-home");
+    mkdirSync(join(real, "state", profileHash), { recursive: true });
+    symlinkSync(real, linkedHome);
+    const linked = {
+      ...sandbox.directories,
+      anchors: { runtime: sandbox.sandbox, state: linkedHome },
+      state: join(linkedHome, "state", profileHash),
+    };
+    const result = removeWorktree({
+      force: false,
+      locate: () => linked,
+      name: "alpha",
+      root: sandbox.root,
+    });
+    assert.deepEqual(result.removed, [linked.state]);
+    assert.equal(existsSync(join(real, "state", profileHash)), false);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("keeps the folders a linked runtime root points to", () => {
+  const sandbox = createSandbox();
+  try {
+    sandbox.create("alpha");
+    const outside = join(sandbox.sandbox, "outside");
+    const folders = [
+      join(outside, profileHash),
+      join(outside, "ct", profileHash),
+    ];
+    folders.forEach((path) => {
+      mkdirSync(path, { recursive: true });
+    });
+    symlinkSync(outside, join(sandbox.sandbox, "runtime"));
+    const result = removeAlpha(sandbox, false);
+    folders.forEach((path) => {
+      assert.equal(existsSync(path), true, path);
+    });
+    assert.equal(result.removed.length <= 2, true);
   } finally {
     sandbox.cleanup();
   }

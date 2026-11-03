@@ -26,6 +26,7 @@ import {
   nodeState,
   processIsAlive,
   profileDirectories,
+  profileTemporaryDirectory,
 } from "../isolation.mjs";
 import { portBlock } from "../ports.mjs";
 
@@ -443,16 +444,16 @@ export const labDirectories = (node, lab) =>
 
 /**
  * The Node's control socket and, on Linux, the longest sandbox socket of a
- * coding Claude Code Session (services/node harness/claude/session-launch.ts),
+ * coding Claude Code Session (services/node runtime/session-temporary),
  * each with its limit.
  * @param {LabNode} node @param {Lab} lab
  * @returns {ReadonlyArray<readonly [string, number]>}
  */
 const socketPaths = (node, lab) => {
-  const { runtime, state } = labDirectories(node, lab);
+  const directories = labDirectories(node, lab);
+  const { runtime } = directories;
   const sandbox = join(
-    state,
-    "ct",
+    profileTemporaryDirectory(directories),
     "0".repeat(12),
     `claude-socks-${"0".repeat(16)}.sock`,
   );
@@ -470,7 +471,7 @@ export const assertSocketPaths = (lab) => {
     socketPaths(node, lab).forEach(([path, limit]) => {
       if (Buffer.byteLength(path) > limit) {
         throw new Error(
-          `A Node socket path would pass ${String(limit)} bytes; ${process.platform === "linux" ? "a Linux lab keeps it in /run/user/<uid>, which leaves room for a uid of up to 8 digits" : "start from a shorter TMPDIR"}.`,
+          `A Node socket path would pass ${String(limit)} bytes; ${process.platform === "linux" ? "a Linux lab keeps it in /run/user/<uid>" : "start from a shorter TMPDIR"}.`,
         );
       }
     });

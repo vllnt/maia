@@ -304,6 +304,13 @@ const hostAuthorityField = (activation: SessionRuntimeActivation) =>
     ? {}
     : { hostAuthority: activation.hostAuthority };
 
+/** The Node's private state folder and the runtime directory its Sessions' temporary folders sit beside. */
+const nodeDirectories = (services: SessionActivationServices) => ({
+  nodePrivateRoot:
+    services.runtime.stateDirectory ?? services.runtime.runtimeDirectory,
+  runtimeDirectory: services.runtime.runtimeDirectory,
+});
+
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
     services: SessionActivationServices,
@@ -322,8 +329,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       commandId: activation.commandId,
       executor,
       ...hostAuthorityField(activation),
-      nodePrivateRoot:
-        services.runtime.stateDirectory ?? services.runtime.runtimeDirectory,
+      ...nodeDirectories(services),
       onFailed: makeActivationFailureCallback(services, activation),
       onStarted: makeActivationStartedCallback(services, activation),
       ...(yield* launchPreparation(services, activation)),

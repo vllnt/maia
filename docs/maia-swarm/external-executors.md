@@ -53,13 +53,18 @@ process belongs to Maia's process manager
   touches credentials. Maia never passes `sessionStore`, the one option whose
   code path copies the OAuth token.
 - Environment: `HOME`, `LANG`, `LC_ALL`, `PATH`, `USER`, a private `TMPDIR`
-  (`<node state>/ct/<12 hex of the Session ID>`),
+  (`<runtime root>/ct/<profile hash>/<12 hex of the Session ID>`, beside the
+  profile's runtime directory, which the Node denies to workers; recreated, private
+  and not a link, at every Session start, so it needs no state of its own),
   `CLAUDE_CONFIG_DIR` for a Maia-managed account, `DISABLE_AUTOUPDATER=1` and
   the SDK's own markers. The `TMPDIR` is short because a coding Session's Bash
   sandbox binds its Linux network bridge sockets there
   (`claude-socks-<16 hex>.sock`), and a Unix socket path holds at most 107
   bytes; a coding Session whose path would not fit fails at launch with
-  `configuration_invalid`, naming the shorter state folder it needs. An ambient `ANTHROPIC_API_KEY` never reaches Claude,
+  `configuration_invalid`, naming the shorter runtime folder it needs (a
+  shorter `XDG_RUNTIME_DIR`). Without `XDG_RUNTIME_DIR` the runtime root is
+  under `/tmp`, where the Node's own read-denial rules already refuse a
+  reading Session. An ambient `ANTHROPIC_API_KEY` never reaches Claude,
   so every turn uses the account's subscription; an account without one fails
   with `authentication_failed`.
 - Read-only policy: `settingSources: []` (no user or project settings or

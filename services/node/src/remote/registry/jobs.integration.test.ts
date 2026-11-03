@@ -247,7 +247,7 @@ describe("remote install jobs", () => {
           nodeRuntime: runtime,
           profile: "dev-test",
           release,
-          root: "~/.maia-paused",
+          root: "~/.mp",
           waitMs: 4000,
         };
         const preview = yield* executeRemoteNodeRequest(services, {
@@ -279,7 +279,7 @@ describe("remote install jobs", () => {
           error: { code: "paused" },
           state: "install_failed",
         });
-        expect(existsSync(join(home.home, ".maia-paused"))).toBe(false);
+        expect(existsSync(join(home.home, ".mp"))).toBe(false);
       }).pipe(Effect.scoped),
     60_000,
   );
@@ -405,7 +405,7 @@ describe("remote install jobs", () => {
                 nodeRuntime: runtime,
                 profile: "dev-test",
                 release,
-                root: `~/.maia-${String(index)}`,
+                root: `~/.m${String(index)}`,
                 waitMs: 4000,
               },
             });

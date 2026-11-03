@@ -9,7 +9,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import process from "node:process";
 
 import { hashedPortSlot, isPortSlot, portBlock } from "./ports.mjs";
@@ -24,7 +32,12 @@ import { hashedPortSlot, isPortSlot, portBlock } from "./ports.mjs";
  */
 
 /** @typedef {Readonly<{ maiaHome: string; name: string; portSlot: number; profile: string; schemaVersion: 1 }>} Isolation */
-/** @typedef {Readonly<{ hash: string; observability: string; runtime: string; state: string }>} ProfileDirectories */
+/**
+ * `anchors` are the folders the user or system configured, which hold the
+ * profile's folders below them: the state home (XDG_STATE_HOME, or HOME on
+ * macOS) and the runtime anchor (XDG_RUNTIME_DIR, or TMPDIR).
+ * @typedef {Readonly<{ anchors: Readonly<{ runtime: string; state: string }>; hash: string; observability: string; runtime: string; state: string }>} ProfileDirectories
+ */
 
 const worktreeNamePattern = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 export const developmentProfilePattern =
@@ -204,36 +217,53 @@ const effectiveUserIdentity = () =>
     : userInfo().username;
 
 /**
- * The Node's runtime root: under the TMPDIR of its environment, which the lab
- * records at startup, or else of this process.
+ * The folder that holds the Node's runtime root: XDG_RUNTIME_DIR on Linux,
+ * else the TMPDIR of its environment, which the lab records at startup, or of
+ * this process.
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  */
-const runtimeRoot = (environment) => {
+const runtimeAnchor = (environment) => {
   const runtimeDirectory = environment.XDG_RUNTIME_DIR;
   const temporary = environment.TMPDIR;
-  return process.platform === "linux" &&
+  if (
+    process.platform === "linux" &&
     runtimeDirectory !== undefined &&
     isAbsolute(runtimeDirectory)
-    ? join(runtimeDirectory, "maia")
-    : join(
-        temporary !== undefined && isAbsolute(temporary) ? temporary : tmpdir(),
-        `maia-${effectiveUserIdentity()}`,
-      );
+  ) {
+    return runtimeDirectory;
+  }
+  return temporary !== undefined && isAbsolute(temporary)
+    ? temporary
+    : tmpdir();
+};
+
+/** @param {Readonly<NodeJS.ProcessEnv>} environment */
+const runtimeRoot = (environment) => {
+  const runtimeDirectory = environment.XDG_RUNTIME_DIR;
+  return join(
+    runtimeAnchor(environment),
+    process.platform === "linux" &&
+      runtimeDirectory !== undefined &&
+      isAbsolute(runtimeDirectory)
+      ? "maia"
+      : `maia-${effectiveUserIdentity()}`,
+  );
+};
+
+/** The folder that holds the state root: the state home, or HOME on macOS. @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} home */
+const stateAnchor = (environment, home) => {
+  const stateHome = environment.XDG_STATE_HOME;
+  if (process.platform === "darwin") return home;
+  return stateHome !== undefined && isAbsolute(stateHome)
+    ? stateHome
+    : join(home, ".local", "state");
 };
 
 /** @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} home */
-const stateRoot = (environment, home) => {
-  if (process.platform === "darwin") {
-    return join(home, "Library", "Application Support", "Maia");
-  }
-  const stateHome = environment.XDG_STATE_HOME;
-  return join(
-    stateHome !== undefined && isAbsolute(stateHome)
-      ? stateHome
-      : join(home, ".local", "state"),
-    "maia",
-  );
-};
+const stateRoot = (environment, home) =>
+  process.platform === "darwin"
+    ? join(home, "Library", "Application Support", "Maia")
+    : join(stateAnchor(environment, home), "maia");
 
 /**
  * Mirrors resolveLocalNodeProfileLocation in packages/protocol and
@@ -255,6 +285,10 @@ export const profileDirectories = (profile, environment, home = homedir()) => {
     .slice(0, 16);
   const state = stateRoot(environment, home);
   return {
+    anchors: {
+      runtime: runtimeAnchor(environment),
+      state: stateAnchor(environment, home),
+    },
     hash,
     observability: join(state, "observability", hash),
     runtime: join(runtimeRoot(environment), hash),
@@ -295,6 +329,15 @@ const descriptorPid = (descriptor) => {
 };
 
 /**
+ * Where the Node keeps its coding Claude Code Sessions' temporary folders:
+ * `<runtime root>/ct/<profile hash>`, beside the profile's runtime directory
+ * (services/node runtime/session-temporary).
+ * @param {Readonly<{ hash: string; runtime: string }>} directories
+ */
+export const profileTemporaryDirectory = ({ hash, runtime }) =>
+  join(dirname(runtime), "ct", hash);
+
+/**
  * Whether the profile's Node runs: a ready Node publishes connection.json with
  * its pid and removes it when it stops. A remaining instance lock without a
  * live descriptor means the Node is starting or crashed, so the state is
@@ -317,19 +360,37 @@ export const nodeState = (runtimeDirectory) => {
     : { state: "stopped" };
 };
 
-/**
- * A removable directory must be a real directory owned by this user and named
- * after the profile hash.
- * @param {string} path @param {string} hash
- */
-export const isOwnedProfileDirectory = (path, hash) => {
-  if (!existsSync(path) || basename(path) !== hash) return false;
-  const metadata = lstatSync(path);
+/** @param {string} path */
+const isOwnRealDirectory = (path) => {
+  const metadata = lstatSync(path, { throwIfNoEntry: false });
   return (
+    metadata !== undefined &&
     metadata.isDirectory() &&
     !metadata.isSymbolicLink() &&
     (typeof process.getuid !== "function" || metadata.uid === process.getuid())
   );
+};
+
+/**
+ * Whether a recursive removal may take a profile folder. It carries the
+ * profile hash as its name and lies below its anchor, the folder the user or
+ * system configured. The anchor may be, or sit under, a link: the check
+ * ignores the anchor and everything above it. Each folder below it, the leaf
+ * included, must be a folder of this user and not a link, so the path lies
+ * where its name says and a link at any level refuses.
+ * @param {string} anchor @param {string} path @param {string} hash
+ */
+export const isOwnedProfileDirectory = (anchor, path, hash) => {
+  const below = relative(anchor, path);
+  if (basename(path) !== hash || below === "" || below.startsWith("..")) {
+    return false;
+  }
+  if (isAbsolute(below)) return false;
+  let folder = anchor;
+  return below.split(sep).every((name) => {
+    folder = join(folder, name);
+    return isOwnRealDirectory(folder);
+  });
 };
 
 /** @param {string} path @param {string} directory */
