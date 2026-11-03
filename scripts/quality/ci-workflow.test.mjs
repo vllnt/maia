@@ -232,10 +232,10 @@ void test("a pull request's newer push cancels its older run, and no push to mai
   );
 });
 
-void test("only the scope and metrics jobs may read workflow runs and artifacts", () => {
+void test("only the scope, test and metrics jobs may read workflow runs and artifacts", () => {
   workflowJobs.forEach((name) => {
     const permissions = workflowJob(name).permissions;
-    if (name === "scope" || name === "metrics") {
+    if (name === "scope" || name === "test" || name === "metrics") {
       assert.deepEqual(permissions, { actions: "read", contents: "read" });
     } else {
       assert.equal(permissions, undefined, name);
@@ -560,7 +560,12 @@ void test("every job that runs change-scope fetches history back to the base", (
       workflowStep(workflowJob(name), "Check out source").with,
     );
     assert.equal(checkout["persist-credentials"], false, name);
-    if (runsScope) assert.equal(checkout["fetch-depth"], 100, name);
+    // The test job reads the whole history, to tell a pull request's own
+    // commits from those it shares with the base. The depth is a plain
+    // number: an expression like `cond && 0 || 100` yields 100, since 0 is
+    // falsy in a workflow expression.
+    const depth = name === "test" ? 0 : 100;
+    if (runsScope) assert.equal(checkout["fetch-depth"], depth, name);
   });
   assert.match(
     rootManifest.scripts["check:quality"] ?? "",
@@ -789,9 +794,42 @@ void test("compares with the downloaded snapshot of the baseline", () => {
   const measure = String(workflowStep(metrics, "Measure and compare").run);
   assert.match(
     measure,
-    /pnpm metrics:compare --snapshot "\.artifacts\/metrics\/baseline\/\$BASELINE_SHA\.json" --suite size,health,startup/u,
+    /pnpm metrics:compare --snapshot "\.artifacts\/metrics\/baseline\/\$BASELINE_SHA\.json" --suite size,health,startup --accepted-since HEAD\^/u,
+    "a pushed commit answers for its own trailers alone",
   );
-  assert.match(measure, /pnpm metrics --suite size,health,startup/u);
+  assert.match(
+    measure,
+    /pnpm metrics:compare --base HEAD\^ --suite size,health,startup --accepted-since HEAD\^/u,
+    "without a baseline the job measures the parent commit",
+  );
+});
+
+void test("a pull request checks the CLI size against main inside the test job", () => {
+  const test = workflowJob("test");
+  const find = workflowStep(test, "Find the CLI size baseline on main");
+  assert.match(String(find.if), /github\.event_name == 'pull_request'/u);
+  const download = requireRecord(
+    workflowStep(test, "Download the CLI size baseline").with,
+  );
+  assert.equal(download.name, baselineArtifactName);
+  const check = workflowStep(test, "Check the CLI size against main");
+  const run = String(check.run);
+  assert.match(
+    run,
+    /--snapshot "\.artifacts\/metrics\/baseline\/\$BASELINE_SHA\.json"/u,
+  );
+  assert.match(
+    run,
+    /--base HEAD\^1/u,
+    "a missing baseline measures the base tip",
+  );
+  assert.equal(
+    run.match(/--accepted-since HEAD\^1/gu)?.length,
+    2,
+    "only the pull request's own trailers count",
+  );
+  assert.match(run, /CLI size baseline: artifact/u);
+  assert.match(run, /CLI size baseline: merge-base measured/u);
 });
 
 void test("keeps a passing snapshot as the next baseline and every report", () => {

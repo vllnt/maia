@@ -84,6 +84,19 @@ export const suiteDescriptions = Object.freeze({
 
 const sizeWarn = { absolute: 1024, relative: 0.005 };
 const sizeFail = { absolute: 16 * 1024, relative: 0.05 };
+/**
+ * What one pull request may add to a size metric: a larger change fails
+ * unless a Metrics-Accepted trailer accepts it. The fail amount is one past
+ * the budget, so a change of the budget itself passes. Pull request CI
+ * compares with the last green main.
+ * @param {number} limit @param {number} warning
+ */
+const budget = (limit, warning) => ({
+  fail: { absolute: limit + 1, relative: 0 },
+  warn: { absolute: warning, relative: 0 },
+});
+const bytesBudget = budget(2 * 1024, 1024);
+const filesBudget = budget(8, 1);
 const bundleWarn = { absolute: 4096, relative: 0.01 };
 const bundleFail = { absolute: 64 * 1024, relative: 0.05 };
 const anyIncrease = { absolute: 1, relative: 0 };
@@ -143,6 +156,7 @@ const tooling = "quality tooling";
 /** @type {ReadonlyArray<MetricDefinition>} */
 const sizeMetrics = [
   bytes("cli.standalone.bytes", {
+    ...bytesBudget,
     description: "Standalone CLI bundle, apps/cli/dist/bin/maia.mjs",
     owner: "apps/cli",
   }),
@@ -152,18 +166,21 @@ const sizeMetrics = [
     owner: node,
   }),
   bytes("package.pack.bytes", {
+    ...bytesBudget,
     description: "npm pack tarball of a public package",
     owner: "release",
     perPlatform: true,
     subject: "package",
   }),
   bytes("package.pack.unpacked_bytes", {
+    ...bytesBudget,
     description: "Unpacked npm pack contents of a public package",
     owner: "release",
     perPlatform: true,
     subject: "package",
   }),
   count("package.pack.files", {
+    ...filesBudget,
     description: "Files in the npm pack of a public package",
     owner: "release",
     perPlatform: true,

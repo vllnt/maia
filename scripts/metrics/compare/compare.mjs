@@ -1,6 +1,6 @@
 import console from "node:console";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
@@ -26,6 +26,7 @@ import {
   compareSnapshots,
   failingRows,
   readAcceptances,
+  readOwnAcceptances,
   renderComparisonMarkdown,
   renderComparisonTable,
   workflowAnnotations,
@@ -69,14 +70,53 @@ export const builtSuites = new Set([
   "terminal",
 ]);
 
-export const usage = `Usage: pnpm metrics:compare [--base <ref> | --snapshot <file>] [--suite <names>|all] [--runs <n>] [--build] [--keep-worktree]
+export const usage = `Usage: pnpm metrics:compare [--base <ref> | --snapshot <file>] [--suite <names>|all] [--runs <n>] [--metrics <keys>] [--accepted-since <ref>] [--build] [--keep-worktree]
 
   --base <ref>       build <ref> in a temporary worktree and measure it here (default: merge base with origin/main)
   --snapshot <file>  compare with a stored snapshot instead (CI); timing trends without a verdict
   --suite            suites to measure (default ${defaultSuites.join(",")}; with --snapshot, the snapshot's)
   --runs <n>         samples per timing metric and side (default 10 for startup, 1 otherwise)
+  --metrics <keys>   limit the report and the verdict to these metrics, comma separated: an ID, or an ID with [subject]
+  --accepted-since   count Metrics-Accepted trailers from the commits after <ref> alone (CI: the change's own commits); fails in a shallow checkout
   --build            build this checkout first (--base builds both sides)
   --keep-worktree    keep the base worktree for inspection`;
+
+const judged = new Set([
+  "accepted",
+  "better",
+  "fail",
+  "unchanged",
+  "warn",
+  "worse",
+]);
+
+/**
+ * The rows of the named metrics: a key matches one measurement, a metric ID
+ * every subject of it. Every key must select a row, and every selected row
+ * must carry a verdict (not new, removed, unavailable or not comparable), so
+ * a mistyped key or a baseline that cannot judge a metric cannot pass.
+ * @param {ReadonlyArray<ComparisonRow>} rows @param {string} selection
+ * @returns {ReadonlyArray<ComparisonRow>}
+ */
+export const selectRows = (rows, selection) => {
+  const keys = selection.split(",").map((key) => key.trim());
+  const unmatched = keys.filter(
+    (key) => !rows.some((row) => row.key === key || row.metric === key),
+  );
+  if (unmatched.length > 0) {
+    throw new Error(`--metrics matches no metric: ${unmatched.join(", ")}.`);
+  }
+  const selected = rows.filter(
+    ({ key, metric }) => keys.includes(key) || keys.includes(metric),
+  );
+  const unjudged = selected.filter(({ verdict }) => !judged.has(verdict));
+  if (unjudged.length > 0) {
+    throw new Error(
+      `--metrics needs a verdict for each metric; none for ${unjudged.map(({ key, verdict }) => `${key} (${verdict})`).join(", ")}.`,
+    );
+  }
+  return selected;
+};
 
 /** @param {Comparison} comparison @param {string} root */
 const writeComparison = ({ base, head, mode, rows }, root) => {
@@ -136,28 +176,57 @@ export const reportComparison = (comparison, { environment, root }) => {
   return 1;
 };
 
+const revisionName = /^([0-9a-f]{40})\.json$/u;
+
 /**
- * @param {Readonly<{ build: boolean; runs?: number; snapshot: string; suites?: ReadonlyArray<Suite> }>} options
+ * A stored snapshot named for a commit must hold that commit's clean
+ * measurement, so a renamed or half-built file cannot stand in for it.
+ * @param {string} path @param {Snapshot} snapshot
+ */
+export const assertSnapshotMatchesName = (path, snapshot) => {
+  const named = revisionName.exec(basename(path))?.[1];
+  if (named !== undefined && named !== snapshot.source.revision) {
+    throw new Error(
+      `${path} holds a snapshot of ${snapshot.source.revision}, not ${named}.`,
+    );
+  }
+  if (snapshot.source.dirty) {
+    throw new Error(`${path} holds a snapshot of a dirty checkout.`);
+  }
+};
+
+/**
+ * @param {Readonly<{ acceptedSince?: string; build: boolean; runs?: number; snapshot: string; suites?: ReadonlyArray<Suite> }>} options
  * @returns {Comparison}
  */
-const compareWithSnapshot = ({ build, runs, snapshot, suites }) => {
+const compareWithSnapshot = ({
+  acceptedSince,
+  build,
+  runs,
+  snapshot,
+  suites,
+}) => {
   const base = readSnapshot(snapshot);
+  assertSnapshotMatchesName(snapshot, base);
   if (build) buildCheckout(repositoryRoot);
   const head = snapshotCheckout({
     ...(runs === undefined ? {} : { runs }),
     suites: suites ?? base.suites,
   });
-  const acceptances = readAcceptances(repositoryRoot, base.source.revision);
+  const acceptances =
+    acceptedSince === undefined
+      ? readAcceptances(repositoryRoot, base.source.revision)
+      : readOwnAcceptances(repositoryRoot, acceptedSince);
   const rows = compareSnapshots({ acceptances, base, head, mode: "stored" });
   return { base, head, mode: "stored", rows };
 };
 
 /**
  * Measures the prepared base worktree and this checkout, interleaved.
- * @param {Readonly<{ baseCommit: string; runs?: number; suites: ReadonlyArray<Suite>; worktree: string }>} input
+ * @param {Readonly<{ acceptedSince?: string; baseCommit: string; runs?: number; suites: ReadonlyArray<Suite>; worktree: string }>} input
  * @returns {Comparison}
  */
-const measureBoth = ({ baseCommit, runs, suites, worktree }) => {
+const measureBoth = ({ acceptedSince, baseCommit, runs, suites, worktree }) => {
   // One home per side, so neither tree reads state the other wrote.
   const pair = withThrowawayHome((baseHome) =>
     withThrowawayHome((headHome) =>
@@ -175,17 +244,21 @@ const measureBoth = ({ baseCommit, runs, suites, worktree }) => {
   ];
   recordSnapshot(repositoryRoot, base);
   recordSnapshot(repositoryRoot, head);
-  const acceptances = readAcceptances(repositoryRoot, baseCommit);
+  const acceptances =
+    acceptedSince === undefined
+      ? readAcceptances(repositoryRoot, baseCommit)
+      : readOwnAcceptances(repositoryRoot, acceptedSince);
   const mode = "same-machine";
   const rows = compareSnapshots({ acceptances, base, head, mode });
   return { base, head, mode, rows };
 };
 
 /**
- * @param {Readonly<{ base?: string; keepWorktree: boolean; runs?: number; suites: ReadonlyArray<Suite> }>} options
+ * @param {Readonly<{ acceptedSince?: string; base?: string; keepWorktree: boolean; runs?: number; suites: ReadonlyArray<Suite> }>} options
  * @returns {Comparison}
  */
-const compareWithBase = ({ base, keepWorktree, runs, suites }) => {
+const compareWithBase = ({ base, keepWorktree, ...measurement }) => {
+  const { suites } = measurement;
   const baseCommit =
     base === undefined
       ? defaultBase(repositoryRoot)
@@ -200,12 +273,7 @@ const compareWithBase = ({ base, keepWorktree, runs, suites }) => {
         const cacheDirectory = join(repositoryRoot, ".cache/turbo");
         prepareBaseWorktree(worktree, { build, cacheDirectory });
       }
-      return measureBoth({
-        baseCommit,
-        ...(runs === undefined ? {} : { runs }),
-        suites,
-        worktree,
-      });
+      return measureBoth({ ...measurement, baseCommit, worktree });
     },
   );
 };
@@ -215,10 +283,12 @@ const parseOptions = (arguments_) =>
   parseArgs({
     args: [...arguments_],
     options: {
+      ["accepted-since"]: { type: "string" },
       base: { type: "string" },
       build: { type: "boolean" },
       help: { type: "boolean" },
       ["keep-worktree"]: { type: "boolean" },
+      metrics: { type: "string" },
       runs: { type: "string" },
       snapshot: { type: "string" },
       suite: { type: "string" },
@@ -227,7 +297,7 @@ const parseOptions = (arguments_) =>
   }).values;
 
 /**
- * @param {Readonly<{ base?: string; build?: boolean; ["keep-worktree"]?: boolean; runs?: string; snapshot?: string; suite?: string }>} values
+ * @param {Readonly<{ ["accepted-since"]?: string; base?: string; build?: boolean; ["keep-worktree"]?: boolean; metrics?: string; runs?: string; snapshot?: string; suite?: string }>} values
  * @returns {Comparison}
  */
 const compare = (values) => {
@@ -237,19 +307,27 @@ const compare = (values) => {
   const runs = parseRuns(values.runs);
   const suites =
     values.suite === undefined ? undefined : parseSuites(values.suite);
-  return values.snapshot === undefined
-    ? compareWithBase({
-        ...(values.base === undefined ? {} : { base: values.base }),
-        keepWorktree: values["keep-worktree"] === true,
-        ...runs,
-        suites: suites ?? defaultSuites,
-      })
-    : compareWithSnapshot({
-        build: values.build === true,
-        ...runs,
-        snapshot: values.snapshot,
-        ...(suites === undefined ? {} : { suites }),
-      });
+  const acceptedSince = values["accepted-since"];
+  const since = acceptedSince === undefined ? {} : { acceptedSince };
+  const comparison =
+    values.snapshot === undefined
+      ? compareWithBase({
+          ...since,
+          ...(values.base === undefined ? {} : { base: values.base }),
+          keepWorktree: values["keep-worktree"] === true,
+          ...runs,
+          suites: suites ?? defaultSuites,
+        })
+      : compareWithSnapshot({
+          ...since,
+          build: values.build === true,
+          ...runs,
+          snapshot: values.snapshot,
+          ...(suites === undefined ? {} : { suites }),
+        });
+  return values.metrics === undefined
+    ? comparison
+    : { ...comparison, rows: selectRows(comparison.rows, values.metrics) };
 };
 
 if (isDirectRun(import.meta.url)) {

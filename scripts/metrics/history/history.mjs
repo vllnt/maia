@@ -119,9 +119,12 @@ const candidate = (artifact, branch) => {
   if (!isRecord(artifact) || artifact.expired === true) return [];
   const run = isRecord(artifact.workflow_run) ? artifact.workflow_run : {};
   const sha = run.head_sha;
+  // A run of a fork reports another head repository; its artifact is no baseline.
   return typeof sha === "string" &&
     commitPattern.test(sha) &&
     run.head_branch === branch &&
+    typeof run.repository_id === "number" &&
+    run.head_repository_id === run.repository_id &&
     typeof run.id === "number" &&
     typeof artifact.created_at === "string"
     ? [{ createdAt: artifact.created_at, runId: String(run.id), sha }]
@@ -129,31 +132,103 @@ const candidate = (artifact, branch) => {
 };
 
 /**
- * The newest usable artifact in an artifacts listing.
+ * The usable artifacts in an artifacts listing, newest first.
  * @param {unknown} body
  * @param {Readonly<{ branch: string; current: string | undefined; isAncestor: (sha: string) => boolean }>} context
- * @returns {Baseline}
+ * @returns {ReadonlyArray<BaselineCandidate>}
  */
-const newestBaseline = (body, { branch, current, isAncestor }) => {
+const eligibleBaselines = (body, { branch, current, isAncestor }) => {
   const artifacts =
     isRecord(body) && Array.isArray(body.artifacts) ? body.artifacts : [];
-  const newest = artifacts
+  return artifacts
     .flatMap((artifact) => candidate(artifact, branch))
     .filter(({ sha }) => sha !== current && isAncestor(sha))
-    .toSorted((left, right) =>
-      right.createdAt.localeCompare(left.createdAt),
-    )[0];
+    .toSorted((left, right) => right.createdAt.localeCompare(left.createdAt));
+};
+
+/**
+ * Whether a baseline's run is a finished, successful push to the branch by
+ * the CI workflow of this repository: a snapshot from a run with
+ * a failed or cancelled gate is no baseline.
+ * @param {unknown} run @param {Readonly<{ branch: string; sha: string }>} expected
+ */
+const isTrustedRun = (run, { branch, sha }) =>
+  isRecord(run) &&
+  run.event === "push" &&
+  run.status === "completed" &&
+  run.conclusion === "success" &&
+  run.head_branch === branch &&
+  run.head_sha === sha &&
+  run.path === ".github/workflows/ci.yml" &&
+  isRecord(run.repository) &&
+  isRecord(run.head_repository) &&
+  run.head_repository.id === run.repository.id;
+
+/**
+ * The first candidate whose run `verify` accepts.
+ * @param {ReadonlyArray<BaselineCandidate>} candidates
+ * @param {(candidate: BaselineCandidate) => Promise<boolean>} verify
+ * @returns {Promise<BaselineCandidate | undefined>}
+ */
+const firstVerified = async (candidates, verify) => {
+  const [first, ...rest] = candidates;
+  if (first === undefined) return;
+  return (await verify(first)) ? first : firstVerified(rest, verify);
+};
+
+/**
+ * The branch whose passing pushes make the baseline: the base branch of a
+ * pull request (GitHub sets the variable empty elsewhere), else the branch
+ * itself.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment
+ */
+const comparedBranch = (environment) =>
+  [environment.GITHUB_BASE_REF, environment.GITHUB_REF_NAME].find(
+    (name) => name !== undefined && name !== "",
+  ) ?? "";
+
+/** @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson: FetchJson; runId: string; token: string }>} input */
+const fetchRun = ({ environment, fetchJson, runId, token }) =>
+  fetchJson(repositoryApiUrl(environment, `actions/runs/${runId}`), token);
+
+/**
+ * @param {Readonly<{ branch: string; environment: Readonly<NodeJS.ProcessEnv>; fetchJson: FetchJson; isAncestor: (sha: string) => boolean; token: string }>} input
+ * @returns {Promise<Baseline>}
+ */
+const verifiedBaseline = async ({
+  branch,
+  environment,
+  fetchJson,
+  isAncestor,
+  token,
+}) => {
+  const url = repositoryApiUrl(environment, "actions/artifacts");
+  url.searchParams.set("name", baselineArtifactName);
+  url.searchParams.set("per_page", "100");
+  const newest = await firstVerified(
+    eligibleBaselines(await fetchJson(url, token), {
+      branch,
+      current: environment.GITHUB_SHA,
+      isAncestor,
+    }),
+    async ({ runId, sha }) =>
+      isTrustedRun(await fetchRun({ environment, fetchJson, runId, token }), {
+        branch,
+        sha,
+      }),
+  );
   return newest === undefined
     ? {
-        reason: `no ${baselineArtifactName} artifact for an ancestor of HEAD`,
+        reason: `no trusted ${baselineArtifactName} artifact for an ancestor of HEAD`,
         status: "none",
       }
     : { runId: newest.runId, sha: newest.sha };
 };
 
 /**
- * The newest baseline artifact uploaded by a run of this branch for a commit
- * that is an ancestor of HEAD, other than HEAD itself.
+ * The newest baseline artifact uploaded by a successful CI push run of the
+ * compared branch for a commit that is an ancestor of HEAD, other than HEAD
+ * itself.
  * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson?: FetchJson; isAncestor: (sha: string) => boolean }>} input
  * @returns {Promise<Baseline>}
  */
@@ -163,21 +238,20 @@ export const findBaselineArtifact = async ({
   isAncestor,
 }) => {
   const token = environment.GITHUB_TOKEN ?? "";
-  const branch = environment.GITHUB_REF_NAME ?? "";
+  const branch = comparedBranch(environment);
   if ([branch, environment.GITHUB_REPOSITORY ?? "", token].includes("")) {
     return {
-      reason: "GITHUB_TOKEN, GITHUB_REPOSITORY or GITHUB_REF_NAME is missing",
+      reason: "GITHUB_TOKEN, GITHUB_REPOSITORY or the branch name is missing",
       status: "error",
     };
   }
-  const url = repositoryApiUrl(environment, "actions/artifacts");
-  url.searchParams.set("name", baselineArtifactName);
-  url.searchParams.set("per_page", "100");
   try {
-    return newestBaseline(await fetchJson(url, token), {
+    return await verifiedBaseline({
       branch,
-      current: environment.GITHUB_SHA,
+      environment,
+      fetchJson,
       isAncestor,
+      token,
     });
   } catch (error) {
     return {
@@ -199,13 +273,63 @@ export const ancestorOf = (root) => (sha) =>
   }).status === 0;
 
 /**
+ * What the CLI's size depends on: its package and the workspace packages,
+ * the build helpers, the size collectors, and the install and toolchain
+ * files.
+ */
+const cliInputs = [
+  ".node-version",
+  ".npmrc",
+  "apps/cli",
+  "package.json",
+  "packages",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "scripts/lib",
+  "scripts/metrics/collect",
+  "turbo.json",
+];
+
+/**
+ * Whether the base branch holds the same CLI inputs as at `sha`, so a
+ * baseline measured there still describes the base branch's tip (the first
+ * parent of the pull request's merge commit).
+ * @param {string} root @returns {(sha: string) => boolean}
+ */
+export const cliInputsUnchanged = (root) => (sha) =>
+  runRepositoryGit({
+    arguments: ["diff", "--quiet", sha, "HEAD^1", "--", ...cliInputs],
+    cwd: root,
+  }).status === 0;
+
+/**
+ * Whether `sha` is the parent of HEAD, the commit a push to the branch
+ * changed.
+ * @param {string} root @returns {(sha: string) => boolean}
+ */
+export const isParentCommit = (root) => (sha) =>
+  runRepositoryGit({
+    arguments: ["rev-parse", "HEAD^"],
+    cwd: root,
+  }).stdout.trim() === sha;
+
+/**
  * CI step: writes `run-id` and `sha` outputs, empty without a baseline.
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  */
 const runBaselineStep = async (environment) => {
+  const isAncestor = ancestorOf(repositoryRoot);
+  const describesBaseTip = cliInputsUnchanged(repositoryRoot);
+  const isParent = isParentCommit(repositoryRoot);
+  // A pull request compares with the base branch's tip, so an older baseline
+  // counts when no CLI input changed since. A push compares with its parent,
+  // and trailers count from the pushed commit alone, so a lagging baseline
+  // would charge it with the growth of the commits between.
+  const pullRequest = (environment.GITHUB_BASE_REF ?? "") !== "";
   const baseline = await findBaselineArtifact({
     environment,
-    isAncestor: ancestorOf(repositoryRoot),
+    isAncestor: (sha) =>
+      pullRequest ? isAncestor(sha) && describesBaseTip(sha) : isParent(sha),
   });
   if ("status" in baseline && baseline.status === "error") {
     console.error(

@@ -198,6 +198,10 @@ jobs:
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.packages != 'false') }}
     runs-on: linux-4vcpu
     timeout-minutes: 10
+    # actions: read lets the size check below read main's metrics baseline.
+    permissions:
+      actions: read
+      contents: read
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
     strategy:
@@ -218,7 +222,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 100
+          fetch-depth: 0
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
@@ -236,6 +240,41 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Run package tests
         run: ${{ matrix.command }}
+      # A pull request may add 2 KiB to the CLI (8 files to its pack) over the
+      # base branch's tip. A larger change needs a Metrics-Accepted trailer on
+      # one of the pull request's own commits. The baseline is main's newest
+      # passing measurement, used when no CLI input changed since; otherwise
+      # (no artifact, an expired or fork artifact, or a changed input) the step
+      # measures the base tip and says so. A metric the baseline cannot judge
+      # fails the step.
+      - name: Find the CLI size baseline on main
+        id: size-baseline
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/metrics/history/history.mjs baseline || echo "::warning::No baseline artifact; the size check measures the merge base."
+      - name: Download the CLI size baseline
+        if: ${{ !cancelled() && steps.size-baseline.outputs.run-id != '' }}
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          github-token: ${{ github.token }}
+          name: maia-metrics-baseline
+          path: .artifacts/metrics/baseline
+          run-id: ${{ steps.size-baseline.outputs.run-id }}
+      - name: Check the CLI size against main
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASELINE_SHA: ${{ steps.size-baseline.outputs.sha }}
+          SIZE_METRICS: cli.standalone.bytes,package.pack.bytes[@maiaos/cli],package.pack.unpacked_bytes[@maiaos/cli],package.pack.files[@maiaos/cli]
+        run: |
+          if [ -n "$BASELINE_SHA" ]; then
+            echo "CLI size baseline: artifact $BASELINE_SHA"
+            pnpm exec turbo run build --filter=@maiaos/cli --output-logs=errors-only
+            pnpm metrics:compare --snapshot ".artifacts/metrics/baseline/$BASELINE_SHA.json" --suite size --metrics "$SIZE_METRICS" --accepted-since HEAD^1
+          else
+            echo "CLI size baseline: merge-base measured at $(git rev-parse HEAD^1)"
+            pnpm metrics:compare --base HEAD^1 --suite size --metrics "$SIZE_METRICS" --accepted-since HEAD^1
+          fi
 
   test-node:
     name: Package tests (${{ matrix.shard }})
@@ -502,9 +541,10 @@ jobs:
           BASELINE_SHA: ${{ steps.baseline.outputs.sha }}
         run: |
           if [ -n "$BASELINE_SHA" ]; then
-            pnpm metrics:compare --snapshot ".artifacts/metrics/baseline/$BASELINE_SHA.json" --suite size,health,startup
+            pnpm metrics:compare --snapshot ".artifacts/metrics/baseline/$BASELINE_SHA.json" --suite size,health,startup --accepted-since HEAD^
           else
-            pnpm metrics --suite size,health,startup
+            echo "Metrics baseline: none; measuring the parent commit"
+            pnpm metrics:compare --base HEAD^ --suite size,health,startup --accepted-since HEAD^
           fi
       - name: Upload the metrics report
         if: always()

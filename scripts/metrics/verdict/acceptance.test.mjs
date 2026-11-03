@@ -10,7 +10,11 @@ import {
   runIsolatedGit,
 } from "../../lib/process.mjs";
 
-import { parseAcceptances, readAcceptances } from "./acceptance.mjs";
+import {
+  parseAcceptances,
+  readAcceptances,
+  readOwnAcceptances,
+} from "./acceptance.mjs";
 
 void test("parses accepted metric keys with their reasons", () => {
   const accepted = parseAcceptances(
@@ -93,5 +97,81 @@ void test("reads the trailer paragraphs a squash merge moved into the message bo
       ["cli.standalone.bytes", "The hold command (S20)"],
       ["client.web.js.bytes", "A reason that wraps onto a second line"],
     ],
+  );
+});
+
+/**
+ * main: base, then a trailer commit after the branch point; branch: its own
+ * trailer commit; HEAD is the merge of both (a pull request's merge commit).
+ * @param {string} root
+ */
+const mergeDivergentHistory = (root) => {
+  initializeFixtureRepository(root);
+  commit(root, [
+    "feat: shared history",
+    "Metrics-Accepted: lint.baseline.findings shared",
+  ]);
+  runIsolatedGit({ arguments: ["switch", "-c", "change"], cwd: root });
+  commit(root, [
+    "feat(cli): the change",
+    "Metrics-Accepted: cli.standalone.bytes The change grows the bundle",
+  ]);
+  runIsolatedGit({ arguments: ["switch", "-"], cwd: root });
+  commit(root, [
+    "feat(cli): another change landed on main",
+    "Metrics-Accepted: client.web.js.bytes Someone else's growth",
+  ]);
+  runIsolatedGit({
+    arguments: ["merge", "--no-ff", "--quiet", "-m", "merge", "change"],
+    cwd: root,
+  });
+};
+
+void test("counts the trailers of a change's own commits, not those landed on the base", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-divergent-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  mergeDivergentHistory(root);
+  assert.deepEqual(
+    [...readOwnAcceptances(root, "HEAD^1")],
+    [["cli.standalone.bytes", "The change grows the bundle"]],
+  );
+});
+
+void test("refuses to attribute trailers in a shallow checkout", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-source-"));
+  const shallow = mkdtempSync(join(tmpdir(), "maia-metrics-shallow-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+    rmSync(shallow, { force: true, recursive: true });
+  });
+  mergeDivergentHistory(root);
+  // The shallow window ends below the branch point, which hides what the
+  // base and the change share.
+  runIsolatedGit({
+    arguments: ["clone", "--quiet", "--depth", "2", `file://${root}`, shallow],
+    cwd: root,
+  });
+  assert.throws(() => readOwnAcceptances(shallow, "HEAD^1"), /shallow/u);
+});
+
+void test("a push counts the pushed commit's trailers alone", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-squash-only-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(root);
+  commit(root, [
+    "feat: an earlier squash (#1)",
+    "Metrics-Accepted: cli.standalone.bytes Landed before",
+  ]);
+  commit(root, [
+    "feat: the pushed squash (#2)",
+    "Metrics-Accepted: package.pack.bytes[@maiaos/cli] Landed now",
+  ]);
+  assert.deepEqual(
+    [...readOwnAcceptances(root, "HEAD^")],
+    [["package.pack.bytes[@maiaos/cli]", "Landed now"]],
   );
 });

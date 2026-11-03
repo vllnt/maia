@@ -8,6 +8,7 @@ import { compareMeasurement, compareSnapshots, exceeds } from "./verdict.mjs";
 
 /** @typedef {import("../snapshot/index.mjs").Measurement} Measurement */
 /** @typedef {import("../snapshot/index.mjs").Snapshot} Snapshot */
+/** @typedef {"package.pack.bytes" | "package.pack.files" | "package.pack.unpacked_bytes"} PackMetric */
 
 /**
  * @param {ReadonlyArray<Measurement>} measurements
@@ -61,16 +62,38 @@ void test("a threshold needs both its absolute and its relative change", () => {
   assert.equal(exceeds(undefined, 1e9, 1), false);
 });
 
-void test("grades an exact size change against warn and fail", () => {
-  // cli.standalone.bytes warns at 1 KiB and 0.5%, fails at 16 KiB and 5%.
+void test("grades an exact size change against the pull request budget", () => {
+  // cli.standalone.bytes warns past 1 KiB and fails past 2 KiB (one pull request).
   assert.equal(verdict(cli(259_640), cli(259_640)).verdict, "unchanged");
   assert.equal(verdict(cli(259_640), cli(259_000)).verdict, "better");
   assert.equal(verdict(cli(259_640), cli(260_000)).verdict, "worse");
-  assert.equal(verdict(cli(259_640), cli(262_000)).verdict, "warn");
-  const failed = verdict(cli(259_640), cli(290_000));
+  assert.equal(verdict(cli(259_640), cli(259_640 + 1024)).verdict, "warn");
+  assert.equal(verdict(cli(259_640), cli(259_640 + 2048)).verdict, "warn");
+  const failed = verdict(cli(259_640), cli(259_640 + 2049));
   assert.equal(failed.verdict, "fail");
-  assert.equal(failed.delta, 30_360);
-  assert.ok(Math.abs((failed.relative ?? 0) - 30_360 / 259_640) < 1e-12);
+  assert.equal(failed.delta, 2049);
+  assert.ok(Math.abs((failed.relative ?? 0) - 2049 / 259_640) < 1e-12);
+});
+
+/** @param {PackMetric} metric @param {number} value */
+const packed = (metric, value) => ({ metric, subject: "@maiaos/cli", value });
+
+/** @param {PackMetric} metric @param {number} growth */
+const packVerdict = (metric, growth) =>
+  verdict(packed(metric, 500_000), packed(metric, 500_000 + growth)).verdict;
+
+void test("budgets a pack by bytes, unpacked bytes and files", () => {
+  assert.deepEqual(
+    [
+      packVerdict("package.pack.bytes", 2048),
+      packVerdict("package.pack.bytes", 2049),
+      packVerdict("package.pack.unpacked_bytes", 2048),
+      packVerdict("package.pack.unpacked_bytes", 2049),
+      packVerdict("package.pack.files", 8),
+      packVerdict("package.pack.files", 9),
+    ],
+    ["warn", "fail", "warn", "fail", "warn", "fail"],
+  );
 });
 
 void test("a commit trailer accepts a failure or a warning, and nothing else", () => {
@@ -87,6 +110,17 @@ void test("a commit trailer accepts a failure or a warning, and nothing else", (
   );
 });
 
+void test("a trailer accepts a pack over budget by its exact key alone", () => {
+  const base = packed("package.pack.bytes", 500_000);
+  const head = packed("package.pack.bytes", 510_000);
+  const accepted = (/** @type {string} */ key) =>
+    verdict(base, head, { acceptances: new Map([[key, "the hold command"]]) })
+      .verdict;
+  assert.equal(accepted("package.pack.bytes[@maiaos/cli]"), "accepted");
+  assert.equal(accepted("package.pack.bytes"), "fail");
+  assert.equal(accepted("package.pack.bytes[@maiaos/sdk]"), "fail");
+});
+
 const production = {
   metric: "dependencies.production",
   subject: "@maiaos/cli",
@@ -100,10 +134,10 @@ const accepting = (key) =>
     { acceptances: new Map([[key, "an approved dependency"]]) },
   ).verdict;
 
-void test("a trailer with a subject accepts that subject alone", () => {
+void test("a trailer accepts the exact subject it names alone", () => {
   assert.equal(accepting("dependencies.production[@maiaos/sdk]"), "fail");
   assert.equal(accepting("dependencies.production[@maiaos/cli]"), "accepted");
-  assert.equal(accepting("dependencies.production"), "accepted");
+  assert.equal(accepting("dependencies.production"), "fail");
 });
 
 void test("a metric whose better direction is higher warns when it falls", () => {

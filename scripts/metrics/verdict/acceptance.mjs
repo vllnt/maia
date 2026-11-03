@@ -9,7 +9,8 @@ import { runRepositoryGit } from "../../lib/process.mjs";
  *     Metrics-Accepted: cli.standalone.bytes The hold command adds 2 KiB (S20)
  *     Metrics-Accepted: dependencies.production[@maiaos/cli] The owner approved it (D-064)
  *
- * A metric without `[subject]` accepts every subject of that metric.
+ * A metric with subjects (a package, an export) needs its exact
+ * `metric[subject]` key; a key without the subject accepts nothing.
  */
 
 export const acceptanceTrailer = "Metrics-Accepted";
@@ -53,4 +54,25 @@ export const readAcceptances = (root, base) => {
         trailerValues(result.stdout, acceptanceTrailer).join("\n"),
       )
     : new Map();
+};
+
+/**
+ * The acceptances in the commits after `since`, up to HEAD: the commits of
+ * one change. A shallow checkout can hide the shared ancestry of an old
+ * branch, which would pull older commits (and their trailers) into the
+ * range, so this fails instead of reading one.
+ * @param {string} root @param {string} since
+ * @returns {ReadonlyMap<string, string>}
+ */
+export const readOwnAcceptances = (root, since) => {
+  const shallow = runRepositoryGit({
+    arguments: ["rev-parse", "--is-shallow-repository"],
+    cwd: root,
+  });
+  if (shallow.status !== 0 || shallow.stdout.trim() !== "false") {
+    throw new Error(
+      `Cannot tell which commits belong to this change in a shallow checkout; fetch the full history to count trailers after ${since}.`,
+    );
+  }
+  return readAcceptances(root, since);
 };

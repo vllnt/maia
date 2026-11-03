@@ -219,7 +219,7 @@ const availableOutcome = ({
   platformsDiffer,
 }) => {
   const [baseValue, headValue] = [valueOf(base), valueOf(head)];
-  const acceptance = acceptances.get(key) ?? acceptances.get(head.metric);
+  const acceptance = acceptances.get(key);
   if (baseValue === undefined || headValue === undefined) {
     return unavailableOutcome({ acceptance, base, head });
   }
@@ -310,7 +310,7 @@ export const compareMeasurement = ({
     identity.subject === undefined ? {} : { subject: identity.subject };
   const row = { key, metric: identity.metric, ...subject };
   if (head === undefined) return { ...row, verdict: "removed" };
-  const acceptance = acceptances.get(key) ?? acceptances.get(head.metric);
+  const acceptance = acceptances.get(key);
   const ceiling = ceilingOutcome({ acceptance, base, head });
   if (ceiling !== undefined) return { ...row, ...ceiling };
   const compared = base ?? zeroBase(head, baseHasMetric);

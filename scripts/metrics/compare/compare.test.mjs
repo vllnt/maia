@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { comparisonSchemaVersion, reportComparison } from "./compare.mjs";
+import {
+  assertSnapshotMatchesName,
+  comparisonSchemaVersion,
+  reportComparison,
+  selectRows,
+} from "./compare.mjs";
 
 /** @typedef {import("./compare.mjs").Comparison} Comparison */
 
@@ -79,4 +84,65 @@ void test("stores the comparison, writes the job summary and fails on a failing 
     reportComparison(comparison("unchanged"), { environment: {}, root }),
     0,
   );
+});
+
+/** @param {string} key @param {string} metric */
+const row = (key, metric) => ({
+  base: 1,
+  delta: 0,
+  head: 1,
+  key,
+  metric,
+  verdict: /** @type {const} */ ("unchanged"),
+});
+
+void test("selects rows by key or metric and rejects a key that matches none", () => {
+  const rows = [
+    row("cli.standalone.bytes", "cli.standalone.bytes"),
+    row("package.pack.bytes[@maiaos/cli]", "package.pack.bytes"),
+    row("package.pack.bytes[@maiaos/sdk]", "package.pack.bytes"),
+  ];
+  assert.deepEqual(
+    selectRows(
+      rows,
+      "cli.standalone.bytes, package.pack.bytes[@maiaos/sdk]",
+    ).map(({ key }) => key),
+    ["cli.standalone.bytes", "package.pack.bytes[@maiaos/sdk]"],
+  );
+  assert.equal(selectRows(rows, "package.pack.bytes").length, 2);
+  assert.throws(
+    () => selectRows(rows, "cli.standalone.byte"),
+    /--metrics matches no metric: cli\.standalone\.byte\./u,
+  );
+});
+
+void test("a selected metric without a verdict fails instead of passing", () => {
+  const rows = [
+    {
+      ...row("cli.standalone.bytes", "cli.standalone.bytes"),
+      verdict: /** @type {const} */ ("new"),
+    },
+    row("package.pack.bytes[@maiaos/cli]", "package.pack.bytes"),
+  ];
+  assert.throws(
+    () => selectRows(rows, "cli.standalone.bytes"),
+    /needs a verdict[^]*cli\.standalone\.bytes \(new\)/u,
+  );
+  assert.equal(selectRows(rows, "package.pack.bytes").length, 1);
+});
+
+void test("a snapshot named for a commit holds that commit, clean", () => {
+  const named = `${"a".repeat(40)}.json`;
+  assert.doesNotThrow(() => {
+    assertSnapshotMatchesName(named, snapshot("a", []));
+  });
+  assert.throws(() => {
+    assertSnapshotMatchesName(named, snapshot("b", []));
+  }, /not a{40}/u);
+  assert.throws(() => {
+    assertSnapshotMatchesName("other.json", {
+      ...snapshot("a", []),
+      source: { dirty: true, revision: "a".repeat(40) },
+    });
+  }, /dirty/u);
 });

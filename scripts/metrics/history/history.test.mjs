@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../../lib/process.mjs";
+
+import {
+  cliInputsUnchanged,
   findBaselineArtifact,
+  isParentCommit,
   mergeSnapshot,
   readSnapshot,
   recordSnapshot,
@@ -93,12 +100,13 @@ const sha = (/** @type {string} */ digit) => digit.repeat(40);
 
 /**
  * An artifacts API entry; the run ID is ten times the artifact ID.
- * @param {Readonly<{ branch?: string; createdAt: string; expired?: boolean; headSha: string; id: number }>} input
+ * @param {Readonly<{ branch?: string; createdAt: string; expired?: boolean; headRepositoryId?: number; headSha: string; id: number }>} input
  */
 const artifact = ({
   branch = "main",
   createdAt,
   expired = false,
+  headRepositoryId = 7,
   headSha,
   id,
 }) => ({
@@ -108,8 +116,10 @@ const artifact = ({
   name: "maia-metrics-baseline",
   ["workflow_run"]: {
     ["head_branch"]: branch,
+    ["head_repository_id"]: headRepositoryId,
     ["head_sha"]: headSha,
     id: id * 10,
+    ["repository_id"]: 7,
   },
 });
 
@@ -142,21 +152,50 @@ const listing = {
   ].map((entry) => artifact(entry)),
 };
 
+/** @typedef {{ artifacts: ReadonlyArray<{ workflow_run: { head_sha: string; id: number } }> }} Listing */
+
+/**
+ * Answers the artifacts listing and, per run, a successful CI push run of the
+ * artifact's commit unless `runs` overrides it.
+ * @param {unknown} artifacts
+ * @param {Readonly<Record<string, Readonly<Record<string, unknown>>>>} [runs]
+ * @param {Array<string>} [urls]
+ */
+const github =
+  (artifacts, runs = {}, urls = []) =>
+  (/** @type {URL} */ url) => {
+    urls.push(url.toString());
+    const run = /\/actions\/runs\/(\d+)$/u.exec(url.pathname)?.[1];
+    if (run === undefined) return Promise.resolve(artifacts);
+    const listed = /** @type {Listing} */ (artifacts).artifacts.find(
+      (entry) => String(entry.workflow_run.id) === run,
+    );
+    return Promise.resolve({
+      conclusion: "success",
+      event: "push",
+      ["head_branch"]: "main",
+      ["head_repository"]: { id: 7 },
+      ["head_sha"]: listed?.workflow_run.head_sha,
+      path: ".github/workflows/ci.yml",
+      repository: { id: 7 },
+      status: "completed",
+      ...runs[run],
+    });
+  };
+
 void test("finds the newest baseline artifact of an ancestor on this branch", async () => {
   /** @type {Array<string>} */
   const urls = [];
   const baseline = await findBaselineArtifact({
     environment,
-    fetchJson: (url) => {
-      urls.push(url.toString());
-      return Promise.resolve(listing);
-    },
+    fetchJson: github(listing, {}, urls),
     // e is not an ancestor of HEAD (a force push dropped it).
     isAncestor: (candidate) => candidate !== sha("e"),
   });
   assert.deepEqual(baseline, { runId: "20", sha: sha("b") });
   assert.deepEqual(urls, [
     "https://api.github.com/repos/vllnt/maia/actions/artifacts?name=maia-metrics-baseline&per_page=100",
+    "https://api.github.com/repos/vllnt/maia/actions/runs/20",
   ]);
 });
 
@@ -167,7 +206,7 @@ void test("tells no baseline apart from a lookup that failed", async () => {
     isAncestor: () => true,
   });
   assert.deepEqual(empty, {
-    reason: "no maia-metrics-baseline artifact for an ancestor of HEAD",
+    reason: "no trusted maia-metrics-baseline artifact for an ancestor of HEAD",
     status: "none",
   });
   const failing = await findBaselineArtifact({
@@ -185,4 +224,141 @@ void test("tells no baseline apart from a lookup that failed", async () => {
     isAncestor: () => true,
   });
   assert.equal("status" in outside ? outside.status : "", "error");
+});
+
+void test("a pull request takes its baseline from the base branch", async () => {
+  const baseline = await findBaselineArtifact({
+    environment: {
+      ...environment,
+      ["GITHUB_BASE_REF"]: "main",
+      ["GITHUB_REF_NAME"]: "123/merge",
+    },
+    fetchJson: github(listing),
+    isAncestor: () => true,
+  });
+  assert.deepEqual(baseline, { runId: "50", sha: sha("e") });
+});
+
+void test("a baseline too old for the checkout counts as none", async () => {
+  // Every artifact's commit is missing from the shallow checkout.
+  const stale = await findBaselineArtifact({
+    environment,
+    fetchJson: () => Promise.resolve(listing),
+    isAncestor: () => false,
+  });
+  assert.equal("status" in stale ? stale.status : "", "none");
+});
+
+void test("ignores a baseline artifact from a run of a fork", async () => {
+  const forked = await findBaselineArtifact({
+    environment,
+    fetchJson: () =>
+      Promise.resolve({
+        artifacts: [
+          artifact({
+            createdAt: "2026-10-02T10:00:00Z",
+            headRepositoryId: 99,
+            headSha: sha("a"),
+            id: 1,
+          }),
+        ],
+      }),
+    isAncestor: () => true,
+  });
+  assert.equal("status" in forked ? forked.status : "", "none");
+});
+
+void test("skips a baseline whose run was no successful CI push to the branch", async () => {
+  // Newest to oldest: b (run 20) fails each case, a (run 10) passes.
+  const failed = { conclusion: "failure" };
+  /** @type {ReadonlyArray<Readonly<Record<string, unknown>>>} */
+  const untrusted = [
+    failed,
+    { conclusion: "cancelled" },
+    { event: "pull_request" },
+    { event: "workflow_dispatch" },
+    { ["head_branch"]: "feature" },
+    { ["head_sha"]: sha("9") },
+    { path: ".github/workflows/other.yml" },
+    { path: ".github/workflows/ci.yml-spoof.yml" },
+    { ["head_repository"]: { id: 99 } },
+    { status: "in_progress" },
+  ];
+  const results = await Promise.all(
+    untrusted.map((run) =>
+      findBaselineArtifact({
+        environment,
+        fetchJson: github(listing, { ["20"]: run }),
+        isAncestor: (candidate) => candidate !== sha("e"),
+      }),
+    ),
+  );
+  results.forEach((baseline) => {
+    assert.deepEqual(baseline, { runId: "10", sha: sha("a") });
+  });
+});
+
+void test("a run lookup that fails is a failed lookup, not a baseline", async () => {
+  const baseline = await findBaselineArtifact({
+    environment,
+    fetchJson: (url) =>
+      url.pathname.includes("/actions/runs/")
+        ? Promise.reject(new Error("HTTP 404"))
+        : Promise.resolve(listing),
+    isAncestor: () => true,
+  });
+  assert.deepEqual(baseline, {
+    reason: "the GitHub API failed: HTTP 404",
+    status: "error",
+  });
+});
+
+/** @param {string} root @param {string} path */
+const commitPath = (root, path) => {
+  mkdirSync(join(root, path, ".."), { recursive: true });
+  writeFileSync(join(root, path), path);
+  runIsolatedGit({ arguments: ["add", path], cwd: root });
+  runIsolatedGit({ arguments: ["commit", "--quiet", "-m", path], cwd: root });
+  return runIsolatedGit({ arguments: ["rev-parse", "HEAD"], cwd: root }).trim();
+};
+
+void test("a baseline describes the base tip while no CLI input changed since", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-inputs-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(root);
+  const baseline = commitPath(root, "apps/cli/a.ts");
+  commitPath(root, "docs/b.md");
+  // HEAD stands for the merge commit; its first parent is the base tip.
+  commitPath(root, "apps/client/c.ts");
+  assert.equal(cliInputsUnchanged(root)(baseline), true);
+  commitPath(root, "packages/sdk/d.ts");
+  commitPath(root, "apps/client/e.ts");
+  assert.equal(cliInputsUnchanged(root)(baseline), false);
+});
+
+void test("a collector change makes the CLI inputs differ", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-collect-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(root);
+  const baseline = commitPath(root, "apps/cli/a.ts");
+  commitPath(root, "scripts/metrics/collect/size.mjs");
+  commitPath(root, "apps/client/c.ts");
+  assert.equal(cliInputsUnchanged(root)(baseline), false);
+});
+
+void test("a push counts its parent commit as the baseline and no older one", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-parent-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(root);
+  const grandparent = commitPath(root, "a.txt");
+  const parent = commitPath(root, "b.txt");
+  commitPath(root, "c.txt");
+  assert.equal(isParentCommit(root)(parent), true);
+  assert.equal(isParentCommit(root)(grandparent), false);
 });
