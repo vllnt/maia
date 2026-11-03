@@ -6,9 +6,13 @@ on:
     branches:
       - main
 
+# A new push to a pull request cancels that pull request's older run. A push
+# to main gets a group of its own, so no later push cancels or replaces it: a
+# group holds one running and one pending run, and a newer pending run cancels
+# the older pending one even without cancel-in-progress.
 concurrency:
-  cancel-in-progress: true
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
 
 permissions:
   contents: read
@@ -242,7 +246,8 @@ jobs:
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
     strategy:
-      fail-fast: false
+      # A pull request stops the other shard at the first failure; main runs both.
+      fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
         include:
           - shard: node 1/2
@@ -519,3 +524,102 @@ jobs:
           overwrite: true
           path: .artifacts/metrics/${{ github.sha }}.json
           retention-days: 90
+
+  # A pull request run stops at its first failed gate so it frees the
+  # self-hosted pool; a push to main never does and runs every job to the end.
+  # Each gate has its own watcher: it starts as soon as that gate ends, so the
+  # gate still reports failure, and the rest of the run reports cancelled. A
+  # fork's read-only token cannot cancel, so the run then continues. The growth
+  # budget is hosted and by design never stops the tests, so it has no watcher.
+  # A watcher runs on a hosted runner: it starts at once, even when the pool
+  # is busy, and the hosted minutes of this repository carry no cost.
+
+  cancel-after-quality:
+    name: Cancel the run if Format, lint, typecheck, build fails
+    needs: quality
+    if: ${{ failure() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."
+
+  cancel-after-test:
+    name: Cancel the run if Package tests fails
+    needs: test
+    if: ${{ failure() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."
+
+  cancel-after-test-node:
+    name: Cancel the run if Node package tests fails
+    needs: test-node
+    if: ${{ failure() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."
+
+  cancel-after-client-e2e:
+    name: Cancel the run if Client renderer E2E fails
+    needs: client-e2e
+    if: ${{ failure() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."
+
+  cancel-after-native-host-linux:
+    name: Cancel the run if Linux process host fails
+    needs: native-host-linux
+    if: ${{ failure() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."
+
+  cancel-after-native-host-macos:
+    name: Cancel the run if macOS process host fails
+    needs: native-host-macos
+    if: ${{ failure() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."

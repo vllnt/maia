@@ -46,6 +46,10 @@ const workflowJobs = [
 const gateJobs = workflowJobs.filter(
   (name) => name !== "scope" && name !== "growth",
 );
+/** Gates whose failure cancels a pull request run; metrics never runs on one. */
+const watchedGates = gateJobs.filter((name) => name !== "metrics");
+/** The job that cancels the run when its gate fails, after that gate ends. */
+const watcherJobs = watchedGates.map((name) => `cancel-after-${name}`);
 /** Jobs that run change-scope and so need the history back to the base. */
 const scopedJobs = new Set(["scope", "quality", "test", "test-node"]);
 /**
@@ -66,6 +70,9 @@ const requireRecord = (value) => {
   assert.ok(value && !Array.isArray(value));
   return /** @type {Record<string, unknown>} */ (value);
 };
+
+/** Every job name, in workflow order. */
+const jobNames = Object.keys(requireRecord(workflow.jobs));
 
 /** @param {string} name */
 const workflowJob = (name) => requireRecord(requireRecord(workflow.jobs)[name]);
@@ -101,7 +108,11 @@ const cacheSteps = () =>
 /** @param {string} name @returns {ReadonlyArray<Record<string, unknown>>} */
 const matrixEntries = (name) => {
   const strategy = requireRecord(workflowJob(name).strategy);
-  assert.equal(strategy["fail-fast"], false, name);
+  assert.equal(
+    strategy["fail-fast"],
+    name === "test-node" ? "${{ github.event_name == 'pull_request' }}" : false,
+    name,
+  );
   const matrix = requireRecord(strategy.matrix);
   assert.ok(Array.isArray(matrix.include));
   return matrix.include.map(requireRecord);
@@ -187,15 +198,9 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
   assert.equal(Reflect.get(triggers, "pull_request") ?? false, false);
   assert.deepEqual(requireRecord(triggers.push), { branches: ["main"] });
 
-  const concurrency = requireRecord(workflow.concurrency);
-  assert.equal(concurrency["cancel-in-progress"], true);
-  assert.equal(
-    concurrency.group,
-    "ci-${{ github.workflow }}-${{ github.ref }}",
-  );
   assert.deepEqual(requireRecord(workflow.permissions), { contents: "read" });
 
-  assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), workflowJobs);
+  assert.deepEqual(jobNames.slice(0, 9), workflowJobs);
   assert.deepEqual(
     ["scope", "quality", "growth", "test", "test-node", "client-e2e"].map(
       (name) => {
@@ -214,6 +219,19 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
   );
 });
 
+void test("a pull request's newer push cancels its older run, and no push to main is cancelled or replaced", () => {
+  const concurrency = requireRecord(workflow.concurrency);
+  assert.equal(
+    concurrency["cancel-in-progress"],
+    "${{ github.event_name == 'pull_request' }}",
+  );
+  // Main's group is its own commit, so no run waits in a group another replaces.
+  assert.equal(
+    concurrency.group,
+    "ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}",
+  );
+});
+
 void test("only the scope and metrics jobs may read workflow runs and artifacts", () => {
   workflowJobs.forEach((name) => {
     const permissions = workflowJob(name).permissions;
@@ -223,6 +241,87 @@ void test("only the scope and metrics jobs may read workflow runs and artifacts"
       assert.equal(permissions, undefined, name);
     }
   });
+});
+
+void test("the watchers follow the other jobs, one per watched gate", () => {
+  assert.deepEqual(jobNames.slice(9), watcherJobs);
+});
+
+void test("a watcher alone may write to Actions, to cancel its run", () => {
+  assert.equal(
+    JSON.stringify(workflow.permissions).includes("write"),
+    false,
+    "no workflow-level write",
+  );
+  workflowJobs.forEach((name) => {
+    assert.doesNotMatch(
+      JSON.stringify(workflowJob(name).permissions ?? {}),
+      /write/u,
+      name,
+    );
+  });
+  watcherJobs.forEach((name) => {
+    assert.deepEqual(workflowJob(name).permissions, { actions: "write" }, name);
+  });
+});
+
+void test("a pull request run cancels at its first failed gate and a push never does", () => {
+  assert.deepEqual(watcherJobs, [
+    "cancel-after-quality",
+    "cancel-after-test",
+    "cancel-after-test-node",
+    "cancel-after-client-e2e",
+    "cancel-after-native-host-linux",
+    "cancel-after-native-host-macos",
+  ]);
+  watchedGates.forEach((gate, index) => {
+    const name = watcherJobs[index] ?? "";
+    const job = workflowJob(name);
+    // It waits for its own gate alone, so it starts when that gate ends.
+    assert.equal(job.needs, gate, name);
+    // It runs on a failed gate of a pull request and on no other event.
+    assert.equal(
+      job.if,
+      "${{ failure() && github.event_name == 'pull_request' }}",
+      name,
+    );
+    // Hosted, so it starts at once, even when the self-hosted pool is busy.
+    assert.equal(job["runs-on"], "ubuntu-latest", name);
+  });
+});
+
+void test("a watcher runs one command that a fork's read-only token cannot fail", () => {
+  watcherJobs.forEach((name) => {
+    const steps = workflowSteps(workflowJob(name));
+    assert.equal(steps.length, 1, name);
+    assert.deepEqual(steps[0]?.env, {
+      ["GH_REPO"]: "${{ github.repository }}",
+      ["GH_TOKEN"]: "${{ github.token }}",
+    });
+    // A fork's token cannot cancel; that must never fail the job.
+    assert.match(
+      String(steps[0]?.run),
+      /^gh run cancel "\$GITHUB_RUN_ID" \|\| echo "::notice::/u,
+      name,
+    );
+    assert.equal(steps[0]?.["continue-on-error"], undefined, name);
+  });
+});
+
+void test("no gate cancels the run itself", () => {
+  // The gates themselves cancel nothing and never read the token to do so.
+  gateJobs.forEach((name) => {
+    assert.doesNotMatch(jobCommands(name).join("\n"), /gh run cancel/u, name);
+  });
+});
+
+void test("a pull request stops the other shard at its first failure, main does not", () => {
+  const strategy = requireRecord(workflowJob("test-node").strategy);
+  assert.equal(
+    strategy["fail-fast"],
+    "${{ github.event_name == 'pull_request' }}",
+  );
+  assert.equal(requireRecord(workflowJob("test").strategy)["fail-fast"], false);
 });
 
 void test("no job but scope and growth waits for another, and none waits for quality", () => {
