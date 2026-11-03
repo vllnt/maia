@@ -141,10 +141,9 @@ export const movedApprovalGrants = (
   coordinator: change?.coordinator ?? current.coordinator,
 });
 
-/** The approval grants of a Session's Project: what a coordinator may do with its approvals (D-199). */
-export const sessionApprovalGrants = (
+/** The guard of the Project a Session belongs to: the grants a coordinator acts under, and the revision that set them (D-199). */
+export const sessionProjectGuard = (
   database: DatabaseSync,
   sessionId: string,
-): ApprovalGrants =>
-  readProjectGuard(database, readSessionProjectId(database, sessionId))
-    .approvalGrants;
+): ProjectGuard =>
+  readProjectGuard(database, readSessionProjectId(database, sessionId));

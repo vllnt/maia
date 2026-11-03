@@ -124,6 +124,8 @@ export const runApprovalShow = (
  * A person answers at a terminal that can prompt; a script, a pipe or an
  * agent's shell cannot. A Session credential may answer a question without a
  * terminal: the Node admits it for its children's questions alone (D-186).
+ * `--as-coordinator` answers as the coordinator principal instead, without a
+ * terminal, where the Project grants it (D-199).
  */
 const requirePerson = (context: CommandContext, verb: ApprovalVerb): void => {
   if (context.io.interactive !== true || context.io.prompt === undefined)
@@ -175,16 +177,31 @@ const OPTIONS = {
   deny: new Set(["--command-id", "--reason"]),
 } as const;
 
-/** Approving runs something a worker could not: the person confirms what they read. */
+const FLAGS = {
+  answer: new Set(["--as-coordinator"]),
+  approve: new Set(["--as-coordinator", "--for-session"]),
+  deny: new Set(["--as-coordinator"]),
+} as const;
+
+type Reading = {
+  readonly approval: Approval;
+  readonly asCoordinator: boolean;
+  readonly decision: Decision;
+};
+
+/**
+ * Approving runs something a worker could not: the person confirms what they
+ * read. The Project's grant is a coordinator's confirmation: no prompt.
+ */
 const confirmed = (
   context: CommandContext,
-  approval: Approval,
-  decision: Decision,
+  { approval, asCoordinator, decision }: Reading,
 ): Effect.Effect<boolean> => {
   context.io.stderr(`${describeApproval(approval)}\n`);
   if (
-    decision.decision !== "approve" &&
-    decision.decision !== "approve_for_session"
+    asCoordinator ||
+    (decision.decision !== "approve" &&
+      decision.decision !== "approve_for_session")
   )
     return Effect.succeed(true);
   const scope =
@@ -212,30 +229,37 @@ const notConfirmed = (context: CommandContext): number =>
 
 type DecisionInput = {
   readonly approvalId: string;
+  readonly asCoordinator: boolean;
   readonly commandId?: string;
   readonly requested: Decision;
 };
 
 /** Shows the request, confirms an approval, then answers with the digest read. */
-const decide = (context: CommandContext, input: DecisionInput) => {
+const decide = (
+  context: CommandContext,
+  { approvalId, asCoordinator, commandId, requested }: DecisionInput,
+) => {
   const { respondToApproval, showApproval } = context.dependencies;
   if (respondToApproval === undefined || showApproval === undefined)
     return missing("decision");
   return Effect.gen(function* () {
-    const shown = yield* showApproval({ approvalId: input.approvalId });
+    const shown = yield* showApproval({ approvalId }, asCoordinator);
     if (!shown.ok) return write(context)(shown);
     const { approval } = shown.value;
-    const decision = resolveAnswer(approval, input.requested);
-    if (!(yield* confirmed(context, approval, decision)))
-      return notConfirmed(context);
-    const commandId = yield* commandIdentifier(input.commandId);
+    const decision = resolveAnswer(approval, requested);
+    const reading = { approval, asCoordinator, decision };
+    if (!(yield* confirmed(context, reading))) return notConfirmed(context);
+    const id = yield* commandIdentifier(commandId);
     return write(context)(
-      yield* respondToApproval({
-        ...decision,
-        approvalId: input.approvalId,
-        commandId,
-        requestDigest: approval.requestDigest,
-      }),
+      yield* respondToApproval(
+        {
+          ...decision,
+          approvalId,
+          commandId: id,
+          requestDigest: approval.requestDigest,
+        },
+        asCoordinator,
+      ),
     );
   });
 };
@@ -247,7 +271,11 @@ const runDecision = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    if (verb !== "answer" || !(yield* holdsSessionCredential))
+    const asCoordinator = tokens.includes("--as-coordinator");
+    if (
+      !asCoordinator &&
+      (verb !== "answer" || !(yield* holdsSessionCredential))
+    )
       requirePerson(context, verb);
     return yield* parseDecision(verb, tokens, context);
   });
@@ -257,15 +285,12 @@ const parseDecision = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => {
-  const parsed = parseOptions(
-    tokens,
-    OPTIONS[verb],
-    verb === "approve" ? new Set(["--for-session"]) : new Set(),
-  );
+  const parsed = parseOptions(tokens, OPTIONS[verb], FLAGS[verb]);
   requirePositionals(parsed.positionals, 1);
   const commandId = parsed.options.get("--command-id");
   return decide(context, {
     approvalId: parsed.positionals[0] ?? "",
+    asCoordinator: parsed.flags.has("--as-coordinator"),
     ...(commandId === undefined ? {} : { commandId }),
     requested: readDecision(verb, parsed.options, parsed.flags),
   });

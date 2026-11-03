@@ -92,6 +92,7 @@ export const TOOL_ROUTES: ReadonlyMap<CoordinatorToolOperation, ToolRoute> =
     ["agents.list", LOCAL],
     ["agents.show", LOCAL],
     ["approval.list", held("session", "sessionId", true)],
+    ["approval.respond", held("approval", "approvalId")],
     ["approval.show", held("approval", "approvalId")],
     ["connection.detect", LOCAL],
     ["connection.list", LOCAL],

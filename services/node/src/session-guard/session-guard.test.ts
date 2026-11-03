@@ -28,7 +28,7 @@ import {
 } from "../testing/database.js";
 
 import { readSessionLineage } from "./admission.js";
-import { readProjectGuard, sessionApprovalGrants } from "./limits.js";
+import { readProjectGuard, sessionProjectGuard } from "./limits.js";
 import { previewProjectGuard } from "./preview.js";
 import { confirmProjectGuard } from "./project-guard.js";
 
@@ -294,14 +294,15 @@ describe("Project guards", () => {
     expect(confirmed.guard.approvalGrants).toEqual(preview.approvalGrants);
   });
 
-  it("reads the grants of a Session's Project, the defaults when none were set", () => {
+  it("reads the guard of a Session's Project, the default grants when none were set", () => {
     const session = create(database, "command_grants");
-    expect(sessionApprovalGrants(database, session.session.id)).toEqual(
-      DEFAULT_APPROVAL_GRANTS,
-    );
+    expect(
+      sessionProjectGuard(database, session.session.id).approvalGrants,
+    ).toEqual(DEFAULT_APPROVAL_GRANTS);
     setGuard(database, {}, { approvalGrants: { coordinator: "decide" } });
-    expect(sessionApprovalGrants(database, session.session.id)).toEqual({
-      coordinator: "decide",
+    expect(sessionProjectGuard(database, session.session.id)).toMatchObject({
+      approvalGrants: { coordinator: "decide" },
+      revision: "1",
     });
   });
 

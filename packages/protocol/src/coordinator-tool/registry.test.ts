@@ -35,6 +35,7 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["agents.list", true, false],
   ["agents.show", true, false],
   ["approval.list", true, false],
+  ["approval.respond", false, true],
   ["approval.show", true, false],
   ["connection.detect", true, false],
   ["connection.list", true, false],
@@ -110,9 +111,12 @@ describe("coordinator tool registry", () => {
       tools.map(({ description, operation }) => [operation, description]),
     );
     expect(COORDINATOR_TOOL_OPERATIONS).toEqual(
-      expect.arrayContaining(["approval.list", "approval.show"]),
+      expect.arrayContaining([
+        "approval.list",
+        "approval.respond",
+        "approval.show",
+      ]),
     );
-    expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("approval.respond");
   });
 
   it("reads a parameter schema for every request method", () => {
@@ -122,13 +126,13 @@ describe("coordinator tool registry", () => {
     );
   });
 
-  it("exposes the coordinator loop and only turn.send among human-only methods", () => {
+  it("exposes the coordinator loop and, among human-only methods, only turn.send and the grant-gated approval.respond", () => {
     expect(COORDINATOR_TOOL_OPERATIONS).toContain("turn.wait");
     expect(
       COORDINATOR_TOOL_OPERATIONS.filter(
         (operation) => exposure(operation) === "human-only",
       ),
-    ).toEqual(["turn.send"]);
+    ).toEqual(["turn.send", "approval.respond"]);
     expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("connection.create");
     expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("interaction.respond");
   });
@@ -266,7 +270,6 @@ describe("worker MCP projection", () => {
         "approval_show",
       ]),
     );
-    expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("approval.respond");
     [
       "approval_list",
       "approval_respond",

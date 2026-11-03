@@ -18,17 +18,24 @@ export const makeApprovalClient = (node: CliNodeOperations) => ({
       (client, parameters, options) =>
         client.listApprovals(parameters, options),
     ),
-  /** A decision carries its command id, so an unknown outcome names what to reconcile. */
-  respondToApproval: (input: ApprovalRespondParameters) =>
-    node.runValidatedNodeOperation(
+  /**
+   * A decision carries its command id, so an unknown outcome names what to
+   * reconcile. `asCoordinator` sends it as the coordinator principal, which
+   * the Project's grant admits (D-199).
+   */
+  respondToApproval: (
+    input: ApprovalRespondParameters,
+    asCoordinator = false,
+  ) =>
+    (asCoordinator ? node.asCoordinator() : node).runValidatedNodeOperation(
       input,
       approvalRespondParametersSchema,
       (client, parameters, options) =>
         client.respondToApproval(parameters, options),
       { commandId: input.commandId },
     ),
-  showApproval: (input: ApprovalShowParameters) =>
-    node.runValidatedNodeOperation(
+  showApproval: (input: ApprovalShowParameters, asCoordinator = false) =>
+    (asCoordinator ? node.asCoordinator() : node).runValidatedNodeOperation(
       input,
       approvalShowParametersSchema,
       (client, parameters, options) => client.showApproval(parameters, options),

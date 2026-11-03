@@ -6,13 +6,17 @@ import {
   approvalSchema,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../runtime/errors/index.js";
 import {
   findPersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
 
 import {
+  type ApprovalCommit,
   commitApproval,
   hashApprovalInput,
   readApproval,
@@ -71,6 +75,7 @@ const requireOpen = (
 const resolved = (
   current: Approval,
   { actorId, now, parameters }: RespondInput,
+  guardRevision: string | undefined,
 ): Approval => {
   const { answer, decision, reason } = parameters;
   return approvalSchema.parse({
@@ -79,6 +84,7 @@ const resolved = (
       actorId,
       ...(answer === undefined ? {} : { answer }),
       ...(decision === "approve_for_session" ? { forSession: true } : {}),
+      ...(guardRevision === undefined ? {} : { guardRevision }),
       ...(reason === undefined ? {} : { reason }),
       resolvedAt: now,
     },
@@ -87,10 +93,24 @@ const resolved = (
   });
 };
 
+/**
+ * Admits an answer that is not a person's, inside the writer's critical
+ * section: it returns the Project guard revision that grants it or throws.
+ * An absent approval is its to refuse, so an unknown id reads like any other
+ * refusal.
+ */
+export type ApprovalAuthorization = (
+  database: DatabaseSync,
+  approval: Approval | undefined,
+) => string;
+
 type RespondInput = {
   readonly actorId: string;
+  readonly authorize?: ApprovalAuthorization;
   readonly now: string;
   readonly parameters: ApprovalRespondParameters;
+  /** Hears of a stored record it cannot read; an authorization refuses it like an unknown approval. */
+  readonly unreadable?: (error: NodeRuntimeError) => void;
 };
 
 const respondDigest = (parameters: ApprovalRespondParameters): string =>
@@ -107,17 +127,66 @@ export type ApprovalResolution = {
   readonly persisted: PersistedCommandResult;
 };
 
+const approvalNotFound = () =>
+  makeNodeRuntimeError("resource_not_found", "The approval was not found.");
+
+const commitAnswer = (
+  database: DatabaseSync,
+  {
+    approval,
+    command,
+    now,
+  }: {
+    readonly approval: Approval;
+    readonly command: Omit<ApprovalCommit, "approval">;
+    readonly now: string;
+  },
+) =>
+  commitApproval(
+    database,
+    { ...command, approval },
+    {
+      mutate: () => {
+        writeApprovalRecord(database, approval);
+      },
+      now,
+    },
+  );
+
+/** The approval, or `undefined` for an unknown or unreadable one when an authorization is to refuse it. */
+const readForAnswer = (
+  database: DatabaseSync,
+  { authorize, parameters, unreadable }: RespondInput,
+): Approval | undefined => {
+  try {
+    return readApproval(database, parameters.approvalId);
+  } catch (error) {
+    if (authorize !== undefined && error instanceof NodeRuntimeError) {
+      if (error.code === "storage_corrupt") unreadable?.(error);
+      if (
+        error.code === "resource_not_found" ||
+        error.code === "storage_corrupt"
+      )
+        return undefined;
+    }
+    throw error;
+  }
+};
+
 /**
- * A person's decision, bound to the digest they read and to their actor. A
- * retry with the same command id replays its receipt; any other decision on
- * a resolved request is `approval_closed`.
+ * A decision bound to the digest the actor read and to the actor. A retry
+ * with the same command id replays its receipt; any other decision on a
+ * resolved request is `approval_closed`. An authorization runs first, before
+ * the replay and every other check of the request, so a refusal reveals
+ * nothing and a reused command ID cannot tell a refused caller from another.
  */
 export const respondToApproval = (
   database: DatabaseSync,
   input: RespondInput,
 ): ApprovalResolution => {
-  const { actorId, now, parameters } = input;
-  const current = readApproval(database, parameters.approvalId);
+  const { actorId, authorize, now, parameters } = input;
+  const current = readForAnswer(database, input);
+  const guardRevision = authorize?.(database, current);
   const command = {
     actorId,
     commandId: parameters.commandId,
@@ -125,16 +194,11 @@ export const respondToApproval = (
     requestDigest: respondDigest(parameters),
   };
   const replayed = findPersistedCommand(database, command);
-  if (replayed !== undefined) return { approval: current, persisted: replayed };
+  if (replayed !== undefined && current !== undefined)
+    return { approval: current, persisted: replayed };
+  if (current === undefined) throw approvalNotFound();
   requireOpen(current, parameters, now);
-  const approval = resolved(current, input);
-  const mutate = () => {
-    writeApprovalRecord(database, approval);
-  };
-  const persisted = commitApproval(
-    database,
-    { ...command, approval },
-    { mutate, now },
-  );
+  const approval = resolved(current, input, guardRevision);
+  const persisted = commitAnswer(database, { approval, command, now });
   return { approval, persisted };
 };

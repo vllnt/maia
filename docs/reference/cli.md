@@ -1002,8 +1002,8 @@ list` appends the reason and detail to `session.runtime.failed` and
   `turn.send`, and reaches the Node as the coordinator principal, with
   `--node` too (the SSH stdio bridge carries the mark): the Node
   admits the coordinator tool operations and refuses every other one with
-  `role_denied`, so a coordinator never answers an approval or confirms a
-  preview
+  `role_denied`, so a coordinator answers an approval only where its Project
+  grants it (D-199) and never confirms a preview
   ([details](../maia-swarm/external-executors.md#coordinator-plugin-and-maia-mcp)).
 - Without `--node`, plain `maia mcp` addresses every Node as the commands
   above do (D-175), with the same CLI code and one SSH stdio bridge per Node
@@ -1057,9 +1057,9 @@ What running workers wait on a person for (S1, S4b;
 ```text
 … session approval list [--session <session-id>] [--all] [--limit <1..50>]
 … session approval show <approval-id>
-… session approval approve <approval-id> [--for-session] [--command-id <id>]
-… session approval deny <approval-id> [--reason <text>] [--command-id <id>]
-… session approval answer <approval-id> (--text <answer> | --option <option-id>) [--command-id <id>]
+… session approval approve <approval-id> [--for-session] [--as-coordinator] [--command-id <id>]
+… session approval deny <approval-id> [--reason <text>] [--as-coordinator] [--command-id <id>]
+… session approval answer <approval-id> (--text <answer> | --option <option-id>) [--as-coordinator] [--command-id <id>]
 ```
 
 - `session approval list` and `show` map to `approval.list` and `approval.show`, also
@@ -1069,15 +1069,26 @@ What running workers wait on a person for (S1, S4b;
   expiry and the exact text a person decides on: the command and its folder,
   a patch's files with line counts and the digest of every diff, a tool call
   with its whole input, or a question with its options.
-- `session approval approve`, `deny` and `answer` map to `approval.respond` and are
-  human-only: they refuse to run without an interactive terminal (an agent's
-  shell or a pipe has none), there is no coordinator MCP tool, and the Node
-  refuses the coordinator principal and every worker Session credential. The
-  exception is an orchestrator Session: it may `answer` a question of its
-  direct child without a terminal and has `approval_list`, `approval_show` and
-  `approval_respond` tools for that ([D-186](../decisions.md#d-186)). Each first shows the
+- `session approval approve`, `deny` and `answer` map to `approval.respond`.
+  They are a person's: they refuse to run without an interactive terminal (an
+  agent's shell or a pipe has none), and the Node refuses every worker Session
+  credential. Two exceptions. A person sets the first on the Project guard
+  ([D-199](../decisions.md#d-199), proposed; `project guard set
+--approval-coordinator none|answer|decide`): `--as-coordinator` sends the
+  request as the coordinator principal, with no terminal and no `[y/N]`, and
+  the Node answers `role_denied` unless the Session's Project grants it
+  (`answer`: questions only; `decide`: also approve and deny); the same grant
+  opens the `approval_respond` MCP tool. The Node checks the grant when it
+  commits the answer, so a revocation refuses every later answer and leaves
+  one already committed. The receipt names `coordinator:actor_local_user` and the guard
+  revision that admitted it. `MAIA_NODE_HEADLESS_APPROVALS=off` at Node start
+  turns every grant off for that run, and `node.status` reports it. The
+  second is an orchestrator Session: it may `answer` a question of its direct
+  child without a terminal through its `approval_list`, `approval_show` and
+  `approval_respond` tools, never approve or deny
+  ([D-186](../decisions.md#d-186)). Each first shows the
   request, then sends its `requestDigest`, so the Node applies the decision
-  only to the request the person read; `approve` also asks `[y/N]`.
+  only to the request the person read; `approve` also asks a person `[y/N]`.
   `--for-session` approves the same request for the Session until its worker
   restarts, where the vendor offers it (Codex). `--option` answers with that option's label.
 - A decision is final: a retry with the same command id replays its receipt;
@@ -1126,10 +1137,9 @@ Session-bound worker credentials and fan-out guards (S18).
 
 - `project guard show` is `project.guard.show` (also the MCP tool
   `project_guard_show`). `project guard set` also takes
-  `--approval-coordinator <none|answer|decide>`: the grant that will let a
+  `--approval-coordinator <none|answer|decide>`: the grant that lets a
   coordinator answer a Project's pending approvals without a terminal
-  ([D-199](../decisions.md#d-199), proposed). It is stored and shown now and
-  no operation reads it yet; omitted, it keeps its level. It is two-phase over
+  ([D-199](../decisions.md#d-199), proposed); omitted, it keeps its level. It is two-phase over
   `project.guard.preview` and `project.guard.confirm`, both human-only: no MCP
   tool, no automatic confirmation. With the limits it previews and, at a
   terminal, asks y/N; `--dry-run` only previews; `--confirm-stdin` confirms a

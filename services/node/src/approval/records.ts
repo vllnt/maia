@@ -159,7 +159,9 @@ export type ApprovalCommit = {
 
 const eventOf = (approval: Approval) => ({
   eventPayloadJson: JSON.stringify({
+    actorId: approval.resolution?.actorId,
     approvalId: approval.approvalId,
+    guardRevision: approval.resolution?.guardRevision,
     kind: approval.kind,
     sessionId: approval.sessionId,
     status: approval.status,

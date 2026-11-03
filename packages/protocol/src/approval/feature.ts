@@ -24,7 +24,7 @@ export const APPROVAL_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "List what workers wait on a person for: command and patch approvals, tool calls outside their profile and questions, pending by default (pendingOnly false adds resolved ones), optionally for one Session. Only a person answers them, with maia session approval approve, deny or answer; tell the user what is waiting.",
+          "List what workers wait on a person for: command and patch approvals, tool calls outside their profile and questions, pending by default (pendingOnly false adds resolved ones), optionally for one Session. A person answers them, or you do through approval_respond where the Project grants it; otherwise tell the user what is waiting.",
         destructive: false,
         readOnly: true,
       },
@@ -78,7 +78,12 @@ export const APPROVAL_FEATURE_OPERATIONS = [
     primitives: ["confirmation", "receipt"],
     projections: {
       cli: true,
-      coordinator: false,
+      coordinator: {
+        description:
+          "Answer a pending approval or question with the requestDigest from approval_show and a unique commandId: decision answer for a question, approve, approve_for_session or deny where the Project's approval grant for coordinators allows it (default none, refused with role_denied; a person sets it with maia project guard set). The receipt names the coordinator.",
+        destructive: true,
+        readOnly: false,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

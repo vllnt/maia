@@ -415,6 +415,19 @@ describe("local-node process-resource status", () => {
     expect(accepts({ ...executorHost, path: "/usr/bin/bwrap" })).toBe(false);
   });
 
+  it("reports the approval kill switch as on or off, and nothing else", () => {
+    const reported = (value: unknown) =>
+      localNodeStatusResultSchema.safeParse({
+        ...status,
+        headlessApprovals: value,
+      }).success;
+
+    expect(reported("on")).toBe(true);
+    expect(reported("off")).toBe(true);
+    expect(reported("maybe")).toBe(false);
+    expect(localNodeStatusResultSchema.parse(status)).toEqual(status);
+  });
+
   it("rejects capability claims that mix unavailable and source-candidate fields", () => {
     expect(
       localNodeStatusResultSchema.safeParse({

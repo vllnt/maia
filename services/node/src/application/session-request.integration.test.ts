@@ -6,6 +6,7 @@ import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
 import {
   COORDINATOR_TOOL_OPERATIONS,
+  DEFAULT_SESSION_GUARD_LIMITS,
   localNodeResponseEnvelopeSchema,
   type SessionRole,
   workerToolDefinitions,
@@ -13,12 +14,13 @@ import {
 import { MaiaClientError } from "@maiaos/sdk";
 import { connectSessionNodeApiEffect } from "@maiaos/sdk/node/effect";
 import { FileSystem } from "effect";
-import { Crypto, Effect } from "effect";
+import { Crypto, Effect, Fiber } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import type { Scope } from "effect/Scope";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
+import { coordinatorResponder } from "../approval/index.js";
 import { NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 import { digestSessionCredential } from "../session-credential/index.js";
@@ -268,29 +270,39 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-const serveCounting = Effect.gen(function* () {
-  const fixture = yield* sessionPrincipalFixture;
-  const reached: string[] = [];
-  const server = yield* NodeApiServer;
-  const resource = yield* server.acquire({
-    cursorSigningKey: randomBytes(32),
-    database: fixture.database,
-    executeRequest: makeLocalNodeRequestExecutor({
-      executeControlRequest: (request) => {
-        reached.push(request.method);
-        return fixture.operator(request);
-      },
+const serveWith = (granting: boolean) =>
+  Effect.gen(function* () {
+    const fixture = yield* sessionPrincipalFixture;
+    const reached: string[] = [];
+    const server = yield* NodeApiServer;
+    const resource = yield* server.acquire({
+      cursorSigningKey: randomBytes(32),
+      database: fixture.database,
+      executeRequest: makeLocalNodeRequestExecutor({
+        executeControlRequest: (request) => {
+          reached.push(request.method);
+          return fixture.operator(request);
+        },
+        localCredential: operatorToken,
+        status: () => Effect.die("The status path is not under test."),
+      }),
+      ...(granting
+        ? {
+            respondAsCoordinator: coordinatorResponder(
+              fixture.database.approvals,
+            ),
+          }
+        : {}),
+      executeSessionRequest: fixture.sessionExecutor,
+      instanceId: "instance_s1_http",
       localCredential: operatorToken,
-      status: () => Effect.die("The status path is not under test."),
-    }),
-    executeSessionRequest: fixture.sessionExecutor,
-    instanceId: "instance_s1_http",
-    localCredential: operatorToken,
-    requestForce: Effect.void,
-    requestStop: Effect.void,
-  });
-  return { origin: resource.origin, reached };
-}).pipe(Effect.provide(NodeApiServer.layer));
+      requestForce: Effect.void,
+      requestStop: Effect.void,
+    });
+    return { fixture, origin: resource.origin, reached };
+  }).pipe(Effect.provide(NodeApiServer.layer));
+
+const serveCounting = serveWith(false);
 
 /** The HTTP status and error code the Node answers a raw operation request with. */
 const postFor = (
@@ -334,7 +346,7 @@ const bearer = ["authorization", `Bearer ${operatorToken}`] as const;
 const coordinator = ["x-maia-principal", "coordinator"] as const;
 
 it.effect(
-  "a coordinator drives Sessions but never answers an approval, which stays with a person",
+  "a Node with no coordinator approval executor refuses a coordinator's answer to an approval",
   () =>
     Effect.gen(function* () {
       const { origin, reached } = yield* serveCounting;
@@ -363,6 +375,100 @@ it.effect(
         "role_denied",
       );
       expect(reached).toEqual(["approval.list", "approval.respond"]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a coordinator answers an approval only under its Project's grant, with a receipt naming the coordinator",
+  () =>
+    Effect.gen(function* () {
+      const { fixture, origin, reached } = yield* serveWith(true);
+      const created = yield* fixture.operator({
+        method: "session.create",
+        parameters: {
+          commandId: "command_http_grant",
+          expectedRevision: "0",
+          workspaceId: fixture.workspaceId,
+        },
+      });
+      const sessionId =
+        "session" in created ? (created.session as { id: string }).id : "";
+      const asked = yield* Effect.forkChild(
+        fixture.database.approvals.ask({
+          executor: "codex-cli",
+          forSessionOffered: false,
+          kind: "command",
+          reason: undefined,
+          sessionId,
+          summary: "touch /tmp/x",
+          turnId: "turn_grant",
+          workspaceId: fixture.workspaceId,
+        }),
+      );
+      const open = yield* Effect.gen(function* () {
+        yield* Effect.yieldNow;
+        const { items } = yield* fixture.database.approvals.list({ limit: 10 });
+        return items[0] ?? (yield* Effect.fail("not yet"));
+      }).pipe(Effect.eventually);
+      const answer = {
+        method: "approval.respond",
+        parameters: {
+          approvalId: open.approvalId,
+          commandId: "command_http_approve",
+          decision: "approve",
+          requestDigest: open.requestDigest,
+        },
+      } as const;
+      expect(yield* postFor(origin, [bearer, coordinator], answer)).toEqual({
+        code: "role_denied",
+        status: 403,
+      });
+      const guard = {
+        approvalGrants: { coordinator: "decide" },
+        commandId: "command_http_guard",
+        expectedRevision: "0",
+        limits: DEFAULT_SESSION_GUARD_LIMITS,
+        projectId: fixture.projectId,
+      } as const;
+      const preview = yield* fixture.operator({
+        method: "project.guard.preview",
+        parameters: guard,
+      });
+      if (preview.method !== "project.guard.preview")
+        return yield* Effect.die("Expected a Project guard preview.");
+      yield* fixture.operator({
+        method: "project.guard.confirm",
+        parameters: {
+          ...guard,
+          inputDigest: preview.inputDigest,
+          proof: preview.proof,
+        },
+      });
+      expect(yield* postFor(origin, [bearer, coordinator], answer)).toEqual({
+        code: undefined,
+        status: 200,
+      });
+      expect(yield* Fiber.join(asked)).toEqual({
+        decision: "approve",
+        forSession: false,
+      });
+      expect(
+        fixture.raw
+          .prepare(
+            "SELECT actor_id AS actorId FROM command_receipts WHERE command_id = 'command_http_approve'",
+          )
+          .all(),
+      ).toEqual([{ actorId: "coordinator:actor_local_user" }]);
+      expect(
+        fixture.raw
+          .prepare(
+            "SELECT result_json AS resultJson FROM command_receipts WHERE command_id = 'command_http_approve'",
+          )
+          .get(),
+      ).toMatchObject({
+        resultJson: expect.stringContaining('"guardRevision":"1"'),
+      });
+      expect(reached).not.toContain("approval.respond");
     }).pipe(Effect.scoped),
 );
 

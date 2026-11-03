@@ -18,5 +18,7 @@ export {
 export {
   readProjectGuard,
   readSessionProjectId,
-  sessionApprovalGrants,
+  sessionProjectGuard,
 } from "./limits.js";
+export { previewProjectGuard } from "./preview.js";
+export { confirmProjectGuard } from "./project-guard.js";

@@ -62,7 +62,11 @@ any deployment beyond loopback. Do not expose a Node outside `127.0.0.1`.
   not to touch the cgroups of their own or other trees (D-110).
 - **Coordinator surface.** `maia mcp` exposes no account changes, executable
   approval, confirmations or interaction answers. Of the human-only
-  operations it exposes only `turn.send`.
+  operations it exposes only `turn.send`, and `approval_respond`, which the
+  Node refuses unless a person granted the Project's coordinators the answer
+  (D-199, default none; `MAIA_NODE_HEADLESS_APPROVALS=off` ignores every
+  grant). The coordinator mark is self-asserted, so the grant constrains only
+  correctly identified requests.
 - **Mutations.** Connection and integration changes require an authenticated
   operator without an Invocation attachment, an expected revision or command
   ID, and a receipt.

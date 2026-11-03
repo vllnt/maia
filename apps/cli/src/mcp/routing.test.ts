@@ -22,6 +22,7 @@ import {
 
 const sessionId = `session_${"b".repeat(32)}`;
 const projectId = `project_${"d".repeat(32)}`;
+const approvalId = `approval_${"a".repeat(32)}`;
 const workspaceId = `workspace_${"e".repeat(32)}`;
 const turnA = `turn_${"1".repeat(32)}`;
 const turnB = `turn_${"2".repeat(32)}`;
@@ -183,6 +184,30 @@ void test("an exact ID goes to the one Node that holds it, read or mutation, as 
     ],
   );
   assert.equal(calls.filter((line) => line.includes("session.show")).length, 7);
+});
+
+void test("an approval answer goes to the Node that holds the approval, and that Node's gate decides", async () => {
+  const answer = {
+    approvalId,
+    commandId: "answer-1",
+    decision: "deny",
+    requestDigest: `sha256:${"d".repeat(64)}`,
+  };
+  const { calls, fleet: routed } = fleet({
+    alpha: { held: [approvalId] },
+    beta: {
+      denied: ["approval.respond"],
+      held: [`approval_${"b".repeat(32)}`],
+    },
+    local: {},
+  });
+  const answered = await call(routed, "approval.respond", answer);
+  assert.deepEqual(answered, {
+    ok: true,
+    value: { method: "approval.respond", node: "alpha" },
+  });
+  assert.ok(calls.includes(`alpha approval.respond ${approvalId}`));
+  assert.ok(!calls.includes(`local approval.respond ${approvalId}`));
 });
 
 void test("no holder, two holders or a silent Node refuse before any mutation is sent", async () => {

@@ -10,7 +10,7 @@ Each is a feature descriptor whose `projections.coordinator` names the tool
 `port.lease.acquire`/`renew`/`release`/`list`,
 `run.ledger.create`/`list`/`task.list`/`task.show`/`task.dispatch`/`task.settle`,
 `connection.detect`/`models.list`, `discovery.sessions.list`,
-`session.history.read`/`archive`/`rename`/`diff`, `approval.list`/`show`,
+`session.history.read`/`archive`/`rename`/`diff`, `approval.list`/`show`/`respond`,
 `receipt.get` and `reference.resolve`. `COORDINATOR_TOOL_OPERATIONS` is the same list as method IDs and
 the coordinator principal's whole allowlist at the Node.
 
@@ -24,7 +24,9 @@ an optional field is removed, because the Node rejects `null`.
 
 The registry grants nothing. A server built from it calls the Node with the
 operator's local credential, exactly as the CLI does; the Node still validates,
-authorizes, checks revisions and writes receipts. Human-only operations
+authorizes, checks revisions and writes receipts. `approval.respond` is listed
+but refused with `role_denied` unless the Project's guard grants coordinators
+the answer (D-199, default none). Human-only operations
 (accounts, integrations, executable approval, Project and container
 confirmation, interaction answers) have no tool. `turn.send` is included even
 though agent definitions mark it human-only: the coordinator is the operator's

@@ -189,7 +189,12 @@ const APPROVED_PACKED_BYTES =
   500 +
   400 +
   300 +
-  300;
+  300 +
+  600;
+// D-199 slice (b): `--as-coordinator` on the three approval verbs, the
+// `asCoordinator` flag on the approval client's two methods add 503 packed bytes
+// (511,617 against main's 511,114 at 91160e48), which put the package 470
+// bytes past the review trigger; this review approves 600.
 // D-199 slice (a): `project guard set --approval-coordinator`, its input
 // reader and the `approvalGrants=` cell of `project guard show` add 404 packed
 // bytes (511,114 against main's 510,710 at 02cfb343), which put the package

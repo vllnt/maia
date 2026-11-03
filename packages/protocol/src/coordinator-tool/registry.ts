@@ -25,7 +25,8 @@ type CoordinatorOperationDescriptor = Extract<
  * identifies itself as that principal, and the Node refuses it every other
  * operation with `role_denied`. Each is a feature descriptor whose
  * `projections.coordinator` names the tool. It may create and drive Sessions
- * and send turns. Answering approvals and interactions, confirming previews,
+ * and send turns. It answers approvals where the Project's guard grants
+ * it (D-199). Answering interactions, confirming previews,
  * approving executables, and creating or changing accounts, integrations,
  * Projects and containers stay with a person and have no tool.
  */

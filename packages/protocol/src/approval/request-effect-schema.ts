@@ -87,6 +87,8 @@ const resolutionEffectSchema = Schema.Struct({
   actorId: id,
   answer: Schema.optional(text(MAX_APPROVAL_ANSWER_BYTES)),
   forSession: Schema.optional(Schema.Literal(true)),
+  /** The Project guard revision whose grant admitted a coordinator's answer (D-199). */
+  guardRevision: Schema.optional(aggregateRevisionEffectSchema),
   reason: Schema.optional(text(MAX_APPROVAL_REASON_BYTES)),
   resolvedAt: recordedAtEffectSchema,
 });

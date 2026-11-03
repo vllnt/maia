@@ -47,6 +47,7 @@ import {
   makeSkillsListService,
   type SkillsListService,
 } from "../agents/index.js";
+import { coordinatorAnswers } from "../approval/index.js";
 import {
   type AdmissionCaps,
   defaultAdmissionCaps,
@@ -254,6 +255,8 @@ export type RunDesktopNodeOptions = {
   /** Read the first-owner bootstrap confirmation from inherited file descriptor 3. */
   readonly bootstrapChannel?: true;
   readonly definitions?: AgentDefinitionResolver["Service"];
+  /** `off` ends approval grants for this run. */
+  readonly headlessApprovals?: "off" | "on";
   readonly io: DesktopNodeIo;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
   readonly nodeExecutablePath?: string;
@@ -605,6 +608,7 @@ type StatusInput = {
     readonly actor: { getSnapshot: () => { readonly value: StateValue } };
     readonly instanceId: string;
   };
+  readonly options?: { readonly headlessApprovals?: "off" | "on" };
   readonly paths: { readonly profile: string };
   readonly startedAt: string;
 };
@@ -621,6 +625,7 @@ export const createStatus = (
     return {
       admissionCaps: input.admissionCaps ?? defaultAdmissionCaps,
       ...(host === undefined ? {} : { executorHost: host }),
+      headlessApprovals: input.options?.headlessApprovals ?? "on",
       instanceId: input.context.instanceId,
       lifecycle: describeNodeLifecycle(input.context.actor.getSnapshot().value),
       method: "node.status",
@@ -944,6 +949,7 @@ const listenNodeApi = Effect.fn("DesktopNode.listenNodeApi")(function* (
     localCredential: resources.secret.token,
     requestForce: input.context.requestForce,
     requestStop: input.context.requestStop,
+    ...coordinatorAnswers(resources.database, input.options),
   });
   // Launches wait for the origin, so no worker starts before the API listens.
   yield* resources.sessionCredentials.publishOrigin(nodeApi.origin);

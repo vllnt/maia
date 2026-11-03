@@ -167,6 +167,12 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     ),
   ],
   [
+    "approval.respond",
+    validated(approvalRespondParametersSchema, (client, parameters, options) =>
+      client.respondToApproval(parameters, options),
+    ),
+  ],
+  [
     "approval.show",
     validated(approvalShowParametersSchema, (client, parameters, options) =>
       client.showApproval(parameters, options),

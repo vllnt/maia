@@ -526,10 +526,12 @@ A coding Session (S5) writes code in a worktree of its own
 - The server uses the operator's local credential and profile as the
   coordinator principal and exposes no human-only operation: approving
   executables, creating or changing accounts, integrations, Projects and
-  containers, answering interactions and approvals, and confirming previews
+  containers, answering interactions, and confirming previews
   stay with a person, and the Node refuses them to the coordinator with
   `role_denied`. It lists and shows pending approvals (`approval_list`,
-  `approval_show`) so the brain can tell the user what waits. Failures come back as tool errors carrying the protocol error and
+  `approval_show`) so the brain can tell the user what waits, and answers
+  them with `approval_respond` only where the Project's guard grants it
+  ([D-199](../decisions.md#d-199), default none). Failures come back as tool errors carrying the protocol error and
   any command ID to reconcile.
 - Over SSH (`ssh host maia mcp`) the same server reaches another host's Node
   without a new listener.
@@ -792,29 +794,32 @@ Status: source candidate (S1, S4b, [decision](../decisions.md#d-086)).
   `approvalId` on the Session's stream and makes `session observe` report
   `attention: approval_pending` (a question: `question`). `maia session approval
 list`, the MCP tool `approval_list` and Desktop read them.
-- **Who answers.** Only a person: `maia session approval approve`, `deny` and `answer` at an
-  interactive terminal, or Desktop through the native sheet, which shows the
-  request the Node returned for `approval.show` and refuses an answer it has
-  not shown. `maia mcp` reaches the Node as the coordinator principal
-  (`x-maia-principal: coordinator` beside the operator's bearer), which the
-  Node admits only for the coordinator tool operations; `approval.respond`,
-  interaction answers and every confirmation are `role_denied`. Session
-  credentials never reach `approval.respond` either.
-- **Decisions.** Approve once, approve for the Session until its worker
-  restarts where the vendor offers it (Codex `acceptForSession`), deny with an optional reason,
-  or answer a question. The worker resumes with the decision; anything but a
-  person's yes (a denial, a failure, an unreadable request) declines.
-- **Expiry and stops.** A request waits 10 minutes, then the Node denies it
-  (`expired`). A Session stop, a turn's end or Claude abandoning the call
-  denies it (`cancelled`), and a Node restart cancels every request it left
-  open. Each resolution, the Node's included (actor `node`), has a receipt
-  and an `approval.resolved` event; a person's command id replays its
-  receipt.
-- **Known limits.** The coordinator mark is the coordinator's own choice: a
-  brain with the operator's shell could run the CLI itself, which refuses to
-  run without a terminal but cannot tell a person from a program driving a
-  pseudo-terminal. `maia --node <name> mcp`
-  does not carry the coordinator mark over the SSH bridge.
+- **Who answers.** A person: `maia session approval approve`, `deny` and
+  `answer` at an interactive terminal, or Desktop through the native sheet,
+  which shows the request the Node returned for `approval.show` and refuses
+  an answer it has not shown. A coordinator answers only where the Project's
+  guard grants it, set by a person with `maia project guard set
+--approval-coordinator` ([D-199](../decisions.md#d-199), proposed): `none`
+  by default, `answer` takes a question's answer, `decide` also approves and
+  denies. An orchestrator Session answers its direct children's questions and
+  never approves or denies ([D-186](../decisions.md#d-186)). `maia mcp`
+  reaches the Node as the coordinator principal (`x-maia-principal:
+coordinator` beside the operator's bearer) and its `approval_respond` tool
+  is refused with `role_denied` without the grant, as is every other cause
+  (unknown approval, other Project, too low a grant, the kill switch). The CLI
+  answers as the coordinator with `--as-coordinator`, without a terminal. The
+  Node checks the grant when it commits the answer; the receipt names
+  `coordinator:actor_local_user` and the guard revision. Interaction answers and every
+  confirmation stay `role_denied`. Starting the Node with
+  `MAIA_NODE_HEADLESS_APPROVALS=off` ignores every grant for that run;
+  `node.status` reports `headlessApprovals`.
+- **Known limits.** The coordinator mark is the coordinator's own choice, so
+  a grant to coordinators is a policy for whoever holds the operator's
+  bearer, not proof of who they are: a brain with the operator's shell could
+  send the mark itself. Without a grant the CLI refuses to run without a
+  terminal but cannot tell a person from a program driving a
+  pseudo-terminal. `maia --node <name>` carries the coordinator mark over the
+  SSH bridge too.
 
 ## Linux process host
 

@@ -6623,23 +6623,30 @@ PATH` until a person installed one by hand. Shipping it in the release
   - Everything D-086 binds still applies: the request digest the actor read,
     the 10-minute expiry, replay by command ID, `approval_closed`,
     `approval_expired` and `approval_request_changed`.
-  - **Atomic check:** the Node checks the current grant, that the approval
-    belongs to a Session of the granting Project, that the grant permits the
-    decision, and the kill switch inside the approval writer's critical
-    section, in the same transaction that records the answer. A revocation
-    committed before the answer therefore refuses it. The guard revision that
+  - **Serialized check:** the Node checks the current grant, that the
+    approval belongs to a Session of the granting Project, that the grant
+    permits the decision, and the kill switch inside the approval writer's
+    critical section, just before the transaction that records the answer.
+    That section is the Node's one writer lock, shared with the Project guard
+    writes, so a revocation either commits before the check, and refuses the
+    answer, or after the answer, which stands. The check runs before the
+    replay and every other check of the request. The guard revision that
     authorized the answer is recorded on the resolution, which the receipt
     keeps. The request digest is unchanged.
   - **Refusal:** every other case returns `role_denied`: no grant, a grant
     too low for the decision, a Session of another Project, an unknown
     approval, or the kill switch. One code, so a probe learns nothing.
   - **Receipt and event:** the receipt and the resolved approval name the
-    acting principal, `actor_coordinator` (the bearer is shared, so there is
-    no finer identity; see the caveat), never the person. The
-    `approval.resolved` event is committed with that receipt and carries its
+    acting principal, `coordinator:actor_local_user`: the operator's actor marked
+    as the coordinator (the bearer is shared, so there is no finer identity;
+    see the caveat). The `approval.resolved` event is committed with that
+    receipt, carries the same `actorId` and the `guardRevision` in its payload and links to it by
     command ID.
+  - A damaged approval record refuses a grant-based answer as `role_denied`
+    and logs the cause; the operator path keeps its own error.
   - **Kill switch:** starting a Node with `MAIA_NODE_HEADLESS_APPROVALS=off`
-    (any value but `on`, or an unreadable setting, counts as off) refuses
+    (only an absent setting or `on` enables; a blank, malformed or unreadable
+    value counts as off) refuses
     every grant-based answer for that run; it is read at start, so changing
     it needs a restart. `node.status` reports `headlessApprovals: on|off`.
     Grants stay stored and work again when the switch is removed.
@@ -6668,12 +6675,10 @@ PATH` until a person installed one by hand. Shipping it in the release
   - _An orchestrator `decide` grant:_ see above; D-186 stands.
   - _Letting a Session or coordinator widen its own grant:_
     [D-180](#d-180) forbids widening one's own access.
-- **Consequences:** migration 76 adds one column to `project_session_guards`
-  (renumbered at landing). The default reproduces the behaviour before this
+- **Consequences:** migration 76 adds one column to `project_session_guards`. The default reproduces the behaviour before this
   decision. Worker approvals stay with a person unless a person grants
-  otherwise. Build order: the grant is stored and shown first; the gate,
-  kill switch and headless CLI follow in a second change, and until then
-  nothing reads the grant.
+  otherwise. The first change stored and showed the grant; the second enforces
+  it.
 - **Links:** [D-086](#d-086), [D-168](#d-168), [D-180](#d-180),
   [D-186](#d-186), [vendor executors](./maia-swarm/external-executors.md#approvals-and-worker-questions),
   [CLI reference](./reference/cli.md).

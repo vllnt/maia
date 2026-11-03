@@ -5,11 +5,11 @@ import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Ref } from "effect";
 
 import { type CliIo, makeCli } from "../../index.js";
+import type { CliNodeConnector } from "../../local-node/index.js";
 import { testEnvironment } from "../../testing/cli.js";
 import {
   NO_REMOTE_NODES,
   scriptedConnection,
-  scriptedConnector,
   scriptedDependencies,
 } from "../../testing/scripted-node.js";
 
@@ -45,7 +45,7 @@ const question = {
 const resolved = (input: {
   readonly approval: typeof pending | typeof question;
   readonly commandId: string;
-  readonly resolution: Record<string, unknown>;
+  readonly resolution: Record<string, unknown> & { readonly actorId?: string };
   readonly status: string;
 }) => ({
   approval: {
@@ -62,7 +62,7 @@ const resolved = (input: {
   delivery: "new",
   method: "approval.respond",
   receipt: {
-    actorId: "actor_local_user",
+    actorId: input.resolution.actorId ?? "actor_local_user",
     aggregateRevision: "2",
     commandId: input.commandId,
     createdAt: "2026-10-03T12:01:00.000Z",
@@ -128,13 +128,14 @@ const fixture = (
           ),
         ),
     };
-    const cli = makeCli(
-      scriptedDependencies(
-        scriptedConnector(scriptedConnection(transport)),
-        NO_REMOTE_NODES,
-      ),
-    );
+    const principals = yield* Ref.make<readonly (string | undefined)[]>([]);
+    const connector: CliNodeConnector = (options) =>
+      Ref.update(principals, (values) => [...values, options.principal]).pipe(
+        Effect.as(scriptedConnection(transport)),
+      );
+    const cli = makeCli(scriptedDependencies(connector, NO_REMOTE_NODES));
     return {
+      principals,
       requests,
       run: (argv: readonly string[]) =>
         cli(argv, "0.0.0", io).pipe(
@@ -373,5 +374,120 @@ void test("a Session credential answers without a terminal and still cannot appr
         [64, 64],
       );
       assert.deepEqual(yield* Ref.get(refused.requests), []);
+    }),
+  ));
+
+void test("--as-coordinator approves without a terminal or a prompt, as the coordinator principal", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const responded = resolved({
+        approval: pending,
+        commandId: "command_headless",
+        resolution: { actorId: "coordinator:actor_local_user" },
+        status: "approved",
+      });
+      const output = yield* fixture({ respond: responded, show: shown });
+      assert.equal(
+        yield* output.run([
+          "--json",
+          "session",
+          "approval",
+          "approve",
+          "approval_01",
+          "--as-coordinator",
+          "--command-id",
+          "command_headless",
+        ]),
+        0,
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), [
+        { method: "approval.show", parameters: { approvalId: "approval_01" } },
+        {
+          method: "approval.respond",
+          parameters: {
+            approvalId: "approval_01",
+            commandId: "command_headless",
+            decision: "approve",
+            requestDigest: digest,
+          },
+        },
+      ]);
+      assert.deepEqual(yield* Ref.get(output.principals), [
+        "coordinator",
+        "coordinator",
+      ]);
+    }),
+  ));
+
+void test("--as-coordinator deny and answer also skip the terminal, and a person's command sends no principal", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const denying = yield* fixture({
+        respond: resolved({
+          approval: pending,
+          commandId: "command_a",
+          resolution: {
+            actorId: "coordinator:actor_local_user",
+            reason: "No.",
+          },
+          status: "denied",
+        }),
+        show: shown,
+      });
+      const answering = yield* fixture({
+        respond: resolved({
+          approval: question,
+          commandId: "command_b",
+          resolution: {
+            actorId: "coordinator:actor_local_user",
+            answer: "SQLite",
+          },
+          status: "answered",
+        }),
+        show: { approval: question, method: "approval.show" },
+      });
+      assert.equal(
+        yield* denying.run([
+          "--json",
+          "session",
+          "approval",
+          "deny",
+          "approval_01",
+          "--as-coordinator",
+          "--reason",
+          "No.",
+          "--command-id",
+          "command_a",
+        ]),
+        0,
+      );
+      assert.equal(
+        yield* answering.run([
+          "--json",
+          "session",
+          "approval",
+          "answer",
+          "approval_01",
+          "--as-coordinator",
+          "--option",
+          "option_2",
+          "--command-id",
+          "command_b",
+        ]),
+        0,
+      );
+      assert.equal(
+        yield* denying.run(["session", "approval", "show", "approval_01"]),
+        0,
+      );
+      assert.deepEqual(yield* Ref.get(denying.principals), [
+        "coordinator",
+        "coordinator",
+        undefined,
+      ]);
+      assert.deepEqual(yield* Ref.get(answering.principals), [
+        "coordinator",
+        "coordinator",
+      ]);
     }),
   ));

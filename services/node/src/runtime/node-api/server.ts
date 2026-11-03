@@ -9,6 +9,8 @@ import type { Duplex } from "node:stream";
 
 import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
 import {
+  type ApprovalRespondParameters,
+  type ApprovalRespondResult,
   COORDINATOR_TOOL_OPERATIONS,
   localNodeRequestChannel,
   MAX_NODE_API_BODY_BYTES,
@@ -68,6 +70,7 @@ import {
   localNodeCredentialsMatch,
   localNodeErrorResponse,
   type LocalNodeRequestExecutor,
+  makeCoordinatorApprovalRequestExecutor,
   type SessionCredentialRequestExecutor,
 } from "./request/index.js";
 import { makeNodeApiWorkers } from "./workers.js";
@@ -99,6 +102,10 @@ export type NodeApiServerInput = {
   readonly localCredential: string;
   readonly requestForce: Effect.Effect<void>;
   readonly requestStop: Effect.Effect<void>;
+  /** A coordinator's `approval.respond`, admitted by its Project's grant; without it the Node denies the coordinator that call. */
+  readonly respondAsCoordinator?: (
+    parameters: ApprovalRespondParameters,
+  ) => Effect.Effect<ApprovalRespondResult, NodeRuntimeError>;
 };
 
 export type NodeApiServerResource = {
@@ -519,8 +526,9 @@ const coordinatorMarked = (
 
 /**
  * An external coordinator (`maia mcp`) reaches the coordinator tool
- * operations and no other: never an approval, an interaction answer or a
- * confirmation, which stay with a person.
+ * operations and no other: an approval answer where its Project grants it
+ * (D-199), never an interaction answer or a confirmation, which stay with
+ * a person.
  */
 const coordinatorDenied = (method: string) =>
   makeNodeRuntimeError(
@@ -600,6 +608,24 @@ const authenticateRequest = Effect.fn("NodeApiServer.authenticate")(function* (
   } satisfies RequestAuthentication;
 });
 
+/** A coordinator's answer to an approval runs under its Project's grant, never as a person's. */
+const executeCoordinator = (
+  context: RequestContext,
+  token: string,
+  request: Effect.Success<ReturnType<typeof parseRequest>>,
+) => {
+  const { method } = request.payload;
+  if (method === "approval.respond") {
+    const respond = context.input.respondAsCoordinator;
+    return respond === undefined
+      ? Effect.fail(coordinatorDenied(method))
+      : makeCoordinatorApprovalRequestExecutor(respond)(request);
+  }
+  return (COORDINATOR_TOOL_OPERATIONS as readonly string[]).includes(method)
+    ? context.input.executeRequest(request, token)
+    : Effect.fail(coordinatorDenied(method));
+};
+
 const executeAuthenticated = (
   context: RequestContext,
   authentication: RequestAuthentication,
@@ -612,11 +638,7 @@ const executeAuthenticated = (
       authentication.credential,
     );
   if (authentication.kind === "coordinator")
-    return (COORDINATOR_TOOL_OPERATIONS as readonly string[]).includes(
-      request.payload.method,
-    )
-      ? context.input.executeRequest(request, authentication.token)
-      : Effect.fail(coordinatorDenied(request.payload.method));
+    return executeCoordinator(context, authentication.token, request);
   const execute = context.input.executeSessionRequest;
   return execute === undefined
     ? Effect.fail(sessionAuthenticationFailed())

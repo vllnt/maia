@@ -45,8 +45,8 @@ binds it. A guard receipt written before the grant existed replays as `none`.
 
 `answer` allows answering questions; `decide` also approves and denies. The
 default is the behaviour before the grant existed. An orchestrator has no
-grant: it stays at D-186. This scope only
-declares and stores the grant; no operation reads it yet.
+grant: it stays at D-186. The grant is read in one place, the Node's
+`approval.respond` for the coordinator principal, at the commit of the answer.
 
 ## Session credentials and roles
 

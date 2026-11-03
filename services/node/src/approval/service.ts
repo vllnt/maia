@@ -43,7 +43,11 @@ import {
   pendingApprovalIds,
   readApproval,
 } from "./records.js";
-import { type ApprovalResolution, respondToApproval } from "./respond.js";
+import {
+  type ApprovalAuthorization,
+  type ApprovalResolution,
+  respondToApproval,
+} from "./respond.js";
 
 /** Worker requests a person answers, and the waits of the workers that raised them. */
 export type ApprovalService = WorkerApprovals & {
@@ -52,10 +56,15 @@ export type ApprovalService = WorkerApprovals & {
   readonly list: (
     parameters: ApprovalListParameters,
   ) => Effect.Effect<ApprovalListResult, NodeRuntimeError>;
-  /** A person's decision: committed with a receipt, then handed to the waiting worker. */
+  /**
+   * A decision: committed with a receipt, then handed to the waiting worker.
+   * A person's needs no authorization; any other actor's carries the one that
+   * admits it, run inside the same critical section as the commit.
+   */
   readonly respond: (
     actorId: string,
     parameters: ApprovalRespondParameters,
+    authorize?: ApprovalAuthorization,
   ) => Effect.Effect<ApprovalRespondResult, NodeRuntimeError>;
   /** The Session an approval belongs to, read without decoding the record. */
   readonly sessionOf: (
@@ -294,10 +303,26 @@ const respondResult = (
 
 const respond =
   (context: Context): ApprovalService["respond"] =>
-  (actorId, parameters) =>
-    write(context, (now) =>
-      respondToApproval(context.input.database, { actorId, now, parameters }),
+  (actorId, parameters, authorize) => {
+    const unreadable: string[] = [];
+    return write(context, (now) =>
+      respondToApproval(context.input.database, {
+        actorId,
+        ...(authorize === undefined ? {} : { authorize }),
+        now,
+        parameters,
+        unreadable: (error) => unreadable.push(error.message),
+      }),
     ).pipe(
+      Effect.ensuring(
+        Effect.suspend(() =>
+          Effect.forEach(unreadable, (message) =>
+            Effect.logWarning(
+              `A coordinator's answer to ${parameters.approvalId} met an unreadable record: ${message}`,
+            ),
+          ),
+        ),
+      ),
       Effect.tap(({ approval }) => {
         const waiter = context.waiters.get(approval.approvalId);
         return waiter === undefined
@@ -306,6 +331,7 @@ const respond =
       }),
       Effect.flatMap((resolution) => respondResult(parameters, resolution)),
     );
+  };
 
 const cancelAbandoned = (context: Context) =>
   write(

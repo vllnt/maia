@@ -299,7 +299,7 @@ export const SESSION_TREE: TreeFragment = {
       { route: "<approval-id>", run: [approval, "runApprovalShow"] },
     ],
     [
-      "session approval approve <approval-id> [--for-session] [--command-id <id>]",
+      "session approval approve <approval-id> [--for-session] [--as-coordinator] [--command-id <id>]",
       1,
       "approval.respond",
       "Approve a worker's request.",
@@ -312,7 +312,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session approval deny <approval-id> [--reason <text>] [--command-id <id>]",
+      "session approval deny <approval-id> [--reason <text>] [--as-coordinator] [--command-id <id>]",
       1,
       "approval.respond",
       "Deny a worker's request.",
@@ -323,7 +323,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session approval answer <approval-id> (--text <answer> | --option <option-id>) [--command-id <id>]",
+      "session approval answer <approval-id> (--text <answer> | --option <option-id>) [--as-coordinator] [--command-id <id>]",
       1,
       "approval.respond",
       "Answer a worker's question.",

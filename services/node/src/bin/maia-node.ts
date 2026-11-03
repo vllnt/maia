@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect } from "effect";
 
+import { readHeadlessApprovals } from "../approval/index.js";
 import {
   runDesktopNode,
   type RunDesktopNodeOptions,
@@ -68,7 +69,10 @@ const startDesktopWithProcessHost = (options: RunDesktopNodeOptions) =>
       ),
     try: readEmbeddedNativeProcessHostReleaseIdentity,
   }).pipe(
-    Effect.flatMap((nativeProcessHostIdentity) =>
+    Effect.bindTo("nativeProcessHostIdentity"),
+    // Read once per start: changing the setting takes a restart (D-199).
+    Effect.bind("headlessApprovals", () => readHeadlessApprovals()),
+    Effect.flatMap(({ headlessApprovals, nativeProcessHostIdentity }) =>
       runDesktopNode({
         ...options,
         afterProfileLock: (profile) =>
@@ -77,6 +81,7 @@ const startDesktopWithProcessHost = (options: RunDesktopNodeOptions) =>
             profile,
             running: runtime.version,
           }).pipe(Effect.provide(NodeFileSystem.layer)),
+        headlessApprovals,
         ...(nativeProcessHostIdentity === undefined
           ? {}
           : {

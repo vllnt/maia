@@ -173,7 +173,7 @@ describe("approval operations", () => {
     ).toBe(false);
   });
 
-  it("keeps answers human-only and lists only reads as coordinator tools", () => {
+  it("keeps answers human-only, and lists the reads and the grant-gated answer as coordinator tools", () => {
     expect(LOCAL_NODE_METHOD_EXPOSURE["approval.respond"]).toBe("human-only");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("approval.respond");
     expect(RECEIPT_LIST_NON_FILTER_METHODS).toEqual(
@@ -182,7 +182,8 @@ describe("approval operations", () => {
     expect(COORDINATOR_TOOL_OPERATIONS).toEqual(
       expect.arrayContaining(["approval.list", "approval.show"]),
     );
-    expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("approval.respond");
+    // The Node admits a coordinator's answer under a Project grant (D-199).
+    expect(COORDINATOR_TOOL_OPERATIONS).toContain("approval.respond");
     expect(
       localNodeRequestPayloadSchema.safeParse({
         method: "approval.show",

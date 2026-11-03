@@ -1,4 +1,8 @@
 export {
+  type CoordinatorApprovalRequestExecutor,
+  makeCoordinatorApprovalRequestExecutor,
+} from "./coordinator-executor.js";
+export {
   localNodeCredentialsMatch,
   localNodeErrorResponse,
   type LocalNodeRequestExecutor,
