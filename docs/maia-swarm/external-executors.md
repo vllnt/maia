@@ -762,7 +762,9 @@ above applies to every other Session unchanged.
   checked at preview and again at confirmation, the mode is part of the
   preview digest, and `session resume` continues the native session with the
   user's own Claude configuration, so no subscription login or transcript copy
-  is needed. Claude Code only; the Codex launch follows.
+  is needed. Claude Code only: adopting a Codex session with
+  `--host-authority` is refused (`adoption_refused`), while a created Codex
+  host Session starts a new thread.
 - The child's environment is an allow-list; no `MAIA_*` variable, Maia bearer
   or Session credential reaches it. It starts inside the Node's delegated
   cgroup, but that accounting is cooperative: an unrestricted child can move
