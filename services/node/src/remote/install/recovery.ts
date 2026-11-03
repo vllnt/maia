@@ -1,0 +1,124 @@
+import { Effect } from "effect";
+
+import { RemoteInstallError } from "./error.js";
+
+/** Session states a restart must not end: the Session still exists and can run. */
+export const LIVE_STATE_LIST = [
+  "idle",
+  "interrupted",
+  "recovering",
+  "running",
+  "starting",
+  "waiting-approval",
+] as const;
+const LIVE_STATES: ReadonlySet<string> = new Set(LIVE_STATE_LIST);
+
+/** Session states that settle on their own after a restart. */
+const SETTLING_STATES = new Set(["recovering", "starting"]);
+
+/** Session ID to state, as the Node listed them. */
+export type SessionStates = ReadonlyMap<string, string>;
+
+/** The Sessions an update must bring back: the ones alive before the swap. */
+export const liveSessions = (listed: SessionStates): readonly string[] =>
+  [...listed].filter(([, state]) => LIVE_STATES.has(state)).map(([id]) => id);
+
+export type SessionCheck =
+  | { readonly _tag: "Back" }
+  | { readonly _tag: "Lost"; readonly problems: readonly string[] }
+  | { readonly _tag: "Settling"; readonly pending: readonly string[] };
+
+const problemOf = (id: string, state: string | undefined): string[] => {
+  if (state === undefined) return [`${id} is no longer alive`];
+  return LIVE_STATES.has(state) ? [] : [`${id} is ${state}`];
+};
+
+/**
+ * Whether every Session that was alive before the swap is alive after it,
+ * under the same ID. A Session that is missing, failed or stopped has gone; one
+ * still starting or recovering has not gone yet.
+ */
+export const checkSessionsBack = (
+  before: readonly string[],
+  after: SessionStates,
+): SessionCheck => {
+  const problems = before.flatMap((id) => problemOf(id, after.get(id)));
+  if (problems.length > 0) return { _tag: "Lost", problems };
+  const pending = before.filter((id) =>
+    SETTLING_STATES.has(after.get(id) ?? ""),
+  );
+  return pending.length === 0
+    ? { _tag: "Back" }
+    : { _tag: "Settling", pending };
+};
+
+/** The problems as one sentence; Session IDs are Maia's own, never host text. */
+export const describeLost = (problems: readonly string[]): string =>
+  `After the restart these Sessions did not come back: ${problems.slice(0, 5).join("; ")}${problems.length > 5 ? `; and ${String(problems.length - 5)} more` : ""}.`;
+
+/** A failure after the swap leaves the new release active and not healthy. */
+export const asNotReady = (error: RemoteInstallError) =>
+  new RemoteInstallError({
+    code: "not_ready",
+    message: error.message,
+    ...(error.detail === undefined ? {} : { detail: error.detail }),
+    ...(error.remedy === undefined ? {} : { remedy: error.remedy }),
+  });
+
+/** The releases an update moves between. */
+export type Releases = { readonly from: string; readonly to: string };
+
+/**
+ * The rollback may have switched to the previous release before its own
+ * readiness check failed, so `remote rollback` could flip back to the bad
+ * release. The remedy sends the operator to check the active release first.
+ */
+const rollbackFailed = (
+  failure: RemoteInstallError,
+  rollbackFailure: RemoteInstallError,
+  releases: Releases,
+) =>
+  new RemoteInstallError({
+    code: "not_ready",
+    detail: `Automatic rollback also failed: ${rollbackFailure.message}`,
+    message: failure.message,
+    remedy: `Check which release is active. If ${releases.to} is active but unhealthy, inspect its logs or reinstall it. Run remote rollback only while ${releases.from} is still active, because it would switch back to ${releases.from} otherwise.`,
+  });
+
+const rolledBack = (failure: RemoteInstallError, to: string) =>
+  new RemoteInstallError({
+    code: "rolled_back",
+    detail: failure.message,
+    message: `The new release did not become healthy; the host is back on ${to}.`,
+  });
+
+/**
+ * Runs `attempt`, the part of an update that can leave a Node that is not
+ * healthy. When it fails the host is still on the new release, so `rollback`
+ * returns it to the previous one. The result is always a failure, because the
+ * update did not happen: `rolled_back` when the previous release is healthy
+ * again, and the original `not_ready` with the rollback's reason when this is
+ * not.
+ */
+export const recoverByRollback = <TValue, TContext, TRollback>(
+  attempt: Effect.Effect<TValue, RemoteInstallError, TContext>,
+  rollback: Effect.Effect<
+    { readonly to: string },
+    RemoteInstallError,
+    TRollback
+  >,
+  releases: Releases,
+): Effect.Effect<TValue, RemoteInstallError, TContext | TRollback> =>
+  attempt.pipe(
+    Effect.catchIf(
+      (error) => error.code === "not_ready",
+      (failure) =>
+        rollback.pipe(
+          Effect.matchEffect({
+            onFailure: (rollbackFailure) =>
+              Effect.fail(rollbackFailed(failure, rollbackFailure, releases)),
+            onSuccess: (report) => Effect.fail(rolledBack(failure, report.to)),
+          }),
+        ),
+    ),
+  );

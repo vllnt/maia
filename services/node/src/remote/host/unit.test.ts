@@ -6,6 +6,7 @@ import {
   isRenderable,
   renderCliLauncher,
   renderLauncher,
+  renderReleaseLaunch,
   renderUnit,
 } from "./unit.js";
 
@@ -18,15 +19,28 @@ const service = serviceDefinition({
 });
 
 describe("systemd user unit", () => {
-  const unit = renderUnit(service, "Maia Node dev-s10 0.0.0-0123456789ab");
+  const unit = renderUnit(service, "Maia Node dev-s10");
   const lines = unit.split("\n");
 
-  it("starts with the Maia header and pins one exact release and runtime", () => {
+  it("starts with the Maia header and runs the fixed entry point", () => {
     expect(lines[0]).toBe(MANAGED_HEADER);
     expect(lines).toContain(
-      "ExecStart=/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin/node /home/ubuntu/.maia/versions/0.0.0-0123456789ab/maia-node.mjs --desktop --profile dev-s10",
+      "ExecStart=/home/ubuntu/.maia/current/launch --desktop --profile dev-s10",
     );
-    expect(unit).not.toContain("current");
+  });
+
+  it("names no release, so a switch leaves its text as it is", () => {
+    const other = serviceDefinition({
+      home: "/home/ubuntu",
+      pathDirectories: ["/home/ubuntu/.local/bin"],
+      profile: "dev-s10",
+      releaseId: "0.0.1-fedcba987654",
+      root: "/home/ubuntu/.maia",
+      runtimeId: "node-111111111111",
+    });
+    expect(renderUnit(other, "Maia Node dev-s10")).toBe(unit);
+    expect(unit).not.toContain("versions");
+    expect(unit).not.toContain("0.0.0-0123456789ab");
   });
 
   it("delegates a cgroup subtree and keeps the hardening", () => {
@@ -46,15 +60,11 @@ describe("systemd user unit", () => {
     expect(unit).not.toContain("MemoryDenyWriteExecute");
   });
 
-  it("keeps every runtime path under the root", () => {
-    expect(lines).toEqual(
-      expect.arrayContaining([
-        "Environment=MAIA_HOME=/home/ubuntu/.maia",
-        "Environment=XDG_RUNTIME_DIR=/home/ubuntu/.maia/run",
-        "Environment=XDG_STATE_HOME=/home/ubuntu/.maia/profiles/dev-s10/state",
-        "WorkingDirectory=/home/ubuntu/.maia/profiles/dev-s10",
-      ]),
+  it("keeps the working directory under the root and leaves the environment to the entry script", () => {
+    expect(lines).toContain(
+      "WorkingDirectory=/home/ubuntu/.maia/profiles/dev-s10",
     );
+    expect(unit).not.toMatch(/^Environment=/mu);
   });
 
   it.each<[string, Partial<ServiceDefinition>]>([
@@ -71,17 +81,27 @@ describe("systemd user unit", () => {
 });
 
 describe("bridge launcher", () => {
-  it("execs the same runtime and release with the unit's environment", () => {
-    const launcher = renderLauncher(service);
-    expect(launcher.split("\n")).toEqual([
+  it("execs the fixed entry point and names no release", () => {
+    expect(renderLauncher(service).split("\n")).toEqual([
       "#!/bin/sh",
       `${MANAGED_HEADER}: the SSH stdio bridge to this Node.`,
+      "exec '/home/ubuntu/.maia/current/launch' bridge --profile 'dev-s10'",
+      "",
+    ]);
+  });
+});
+
+describe("release entry script", () => {
+  it("sets the unit's environment and runs the release's bundle on its runtime", () => {
+    expect(renderReleaseLaunch(service).split("\n")).toEqual([
+      "#!/bin/sh",
+      `${MANAGED_HEADER}: the entry point of one release.`,
       "unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT",
       "export MAIA_HOME='/home/ubuntu/.maia'",
       "export PATH='/home/ubuntu/.maia/versions/0.0.0-0123456789ab/bin:/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin:/usr/local/bin:/usr/bin:/bin'",
       "export XDG_RUNTIME_DIR='/home/ubuntu/.maia/run'",
       "export XDG_STATE_HOME='/home/ubuntu/.maia/profiles/dev-s10/state'",
-      "exec '/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin/node' '/home/ubuntu/.maia/versions/0.0.0-0123456789ab/maia-node.mjs' bridge --profile 'dev-s10'",
+      `exec '/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin/node' '/home/ubuntu/.maia/versions/0.0.0-0123456789ab/maia-node.mjs' "$@"`,
       "",
     ]);
   });

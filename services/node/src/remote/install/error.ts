@@ -9,6 +9,7 @@ export type RemoteInstallErrorCode =
   | "not_ready"
   | "plan_changed"
   | "probe_failed"
+  | "rolled_back"
   | "step_failed";
 
 /** Every remote install, rollback and uninstall failure, with its evidence. */

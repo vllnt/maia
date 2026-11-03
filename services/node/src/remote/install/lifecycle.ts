@@ -19,9 +19,9 @@ import {
 
 import { RemoteInstallError } from "./error.js";
 import {
-  awaitNodeReady,
   keyValues,
   listedValues,
+  NodeHealth,
   probeHost,
   type ReadyReport,
   runStep,
@@ -113,15 +113,20 @@ const activateTarget = (
   return runStep(
     "Activate",
     renderActivateScript({
-      description: `Maia Node ${target.manifest.profile} ${active}`,
-      manifest: target.manifest,
+      ...target,
+      description: `Maia Node ${target.manifest.profile}`,
       nonce,
       root: installed.facts.root,
-      service: target.service,
     }),
   ).pipe(
     Effect.andThen(
-      timed(awaitNodeReady(target.service, releaseVersionOf(active))),
+      timed(
+        Effect.service(NodeHealth).pipe(
+          Effect.flatMap((health) =>
+            health.awaitReady(target.service, releaseVersionOf(active)),
+          ),
+        ),
+      ),
     ),
   );
 };
@@ -134,26 +139,39 @@ const lockOf = (installed: Installed) => ({
   root: installed.facts.root,
 });
 
-/**
- * Points the service back at the previous release (its files stay installed
- * and activation re-verifies them) and waits for that Node to be ready.
- * Rolling back across a database migration needs the RL4 backup restore;
- * the older Node then refuses the newer state and readiness fails closed.
- */
-export const rollbackRemoteNode = (input: {
+const requireActive = (installed: Installed, expected: string | undefined) =>
+  expected === undefined || installed.manifest.active === expected
+    ? Effect.void
+    : Effect.fail(
+        notInstalled(
+          installed.facts,
+          `The active release is not ${expected}, so there is nothing to roll back from.`,
+        ),
+      );
+
+type RollbackInput = {
+  /** Refuses to roll back unless this release is the active one. */
+  readonly expectActive?: string;
   readonly profile: string;
   readonly root: RootSpec;
-}): Effect.Effect<RollbackReport, RemoteInstallError, RemoteCommand> =>
+};
+
+/**
+ * Points the service back at the previous release, for a caller that holds
+ * the install lock under `nonce`.
+ */
+export const rollbackHeld = (
+  input: RollbackInput,
+  nonce: string,
+): Effect.Effect<RollbackReport, RemoteInstallError, RemoteCommand> =>
   Effect.gen(function* () {
     const installed = yield* probeInstalled(input);
+    yield* requireActive(installed, input.expectActive);
     const target = planRollback(installed.facts);
     if (target._tag === "Blocked") {
       return yield* Effect.fail(notInstalled(installed.facts, target.message));
     }
-    const [ready, readyMs] = yield* withInstallLock(
-      lockOf(installed),
-      (nonce) => activateTarget(installed, target, nonce),
-    );
+    const [ready, readyMs] = yield* activateTarget(installed, target, nonce);
     return {
       from: target.manifest.previous ?? "",
       ready,
@@ -161,6 +179,21 @@ export const rollbackRemoteNode = (input: {
       to: target.manifest.active ?? "",
     };
   });
+
+/**
+ * Points the service back at the previous release (its files stay installed
+ * and activation re-verifies them) and waits for that Node to be ready.
+ * Rolling back across a database migration needs the RL4 backup restore;
+ * the older Node then refuses the newer state and readiness fails closed.
+ */
+export const rollbackRemoteNode = (
+  input: RollbackInput,
+): Effect.Effect<RollbackReport, RemoteInstallError, RemoteCommand> =>
+  probeInstalled(input).pipe(
+    Effect.flatMap((installed) =>
+      withInstallLock(lockOf(installed), (nonce) => rollbackHeld(input, nonce)),
+    ),
+  );
 
 const otherItems = (count: number): readonly string[] => {
   if (count === 0) return [];

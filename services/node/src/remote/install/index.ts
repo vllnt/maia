@@ -16,6 +16,7 @@ export {
 } from "./lifecycle.js";
 export {
   awaitNodeReady,
+  NodeHealth,
   probeHost,
   type ReadyReport,
   type ServiceState,

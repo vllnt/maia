@@ -30,11 +30,14 @@ import {
   startBridgeTestNode,
 } from "../testing/node.js";
 
+import { recoverByRollback } from "./recovery.js";
 import {
   awaitNodeReady,
+  awaitSessionsBack,
   keyValues,
   listedValues,
   lockNonce,
+  readSessionStates,
   runStep,
 } from "./steps.js";
 
@@ -469,6 +472,52 @@ describe("readiness over the bridge", () => {
         expect(JSON.stringify(error)).not.toMatch(
           /SECRET123|\/home\/maia|token=|status=70/u,
         );
+      }),
+    30_000,
+  );
+
+  it.live(
+    "lists the Node's Sessions over the bridge and fails an update that lost one",
+    () =>
+      Effect.gen(function* () {
+        const launcher = join(home.home, "sessions-launcher");
+        yield* Effect.promise(() => writeLauncher(launcher));
+        const listed = yield* readSessionStates(launcher).pipe(
+          Effect.provide(localHostLayer(home)),
+        );
+        expect(listed.size).toBe(0);
+        yield* awaitSessionsBack(launcher, []).pipe(
+          Effect.provide(localHostLayer(home)),
+        );
+        const lost = yield* awaitSessionsBack(launcher, ["ses_gone"]).pipe(
+          Effect.flip,
+          Effect.provide(localHostLayer(home)),
+        );
+        expect(lost).toMatchObject({ code: "not_ready" });
+        expect(lost.message).toContain("ses_gone is no longer alive");
+      }),
+    30_000,
+  );
+
+  it.live(
+    "rolls back to the old release when the Session check loses a Session",
+    () =>
+      Effect.gen(function* () {
+        const launcher = join(home.home, "rollback-launcher");
+        yield* Effect.promise(() => writeLauncher(launcher));
+        let rollbacks = 0;
+        const error = yield* recoverByRollback(
+          awaitSessionsBack(launcher, ["ses_gone"]),
+          Effect.sync(() => {
+            rollbacks += 1;
+            return { to: "0.1.0-old" };
+          }),
+          { from: "0.2.0-new", to: "0.1.0-old" },
+        ).pipe(Effect.flip, Effect.provide(localHostLayer(home)));
+        expect(rollbacks).toBe(1);
+        expect(error.code).toBe("rolled_back");
+        expect(error.message).toContain("0.1.0-old");
+        expect(error.detail).toContain("ses_gone is no longer alive");
       }),
     30_000,
   );

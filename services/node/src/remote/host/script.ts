@@ -16,8 +16,11 @@ import {
   checksumLines,
   CLI_FILE,
   CLI_LAUNCHER,
+  CURRENT_LINK,
   type InstallPlan,
+  LAUNCH_FILE,
   type PlannedFile,
+  type RunningRelease,
   RUNTIME_FILE,
   type ServiceDefinition,
   type ServiceLocation,
@@ -32,6 +35,7 @@ import {
 import {
   renderCliLauncher,
   renderLauncher,
+  renderReleaseLaunch,
   renderUnit,
   UNSET_NODE_ENVIRONMENT,
 } from "./unit.js";
@@ -49,6 +53,10 @@ export const REMOTE_DIAGNOSTIC_PREFIX = "maia-remote: ";
  */
 const REFUSALS = {
   cliFailed: "The release's CLI launcher cannot run its CLI.",
+  currentForeign:
+    "The current entry in the install root is not the link Maia manages.",
+  currentUnknown:
+    "The current link names a release this install does not know; Maia changed nothing.",
   lockHeld:
     "Another install holds the install lock; remove it if no install is running.",
   lockNotHeld: "This install no longer holds the install lock.",
@@ -179,6 +187,7 @@ const manifestLine = (manifest: InstallManifest): string =>
 const writeManifest = (manifest: InstallManifest): readonly string[] => [
   "holds_lock",
   ...writeFile('"$root/install.json.maia-new"', manifestLine(manifest)),
+  "sync",
   'mv -f "$root/install.json.maia-new" "$root/install.json"',
 ];
 
@@ -474,14 +483,72 @@ const verifyInstalled = (release: InstalledRelease): readonly string[] =>
       `{ [ -d ${directory} ] && [ ! -L ${directory} ] && (cd ${directory} && sha256sum -c --quiet ${CHECKSUM_FILE} >&2); } || ${refuse("releaseCorrupt")}`,
   );
 
+/**
+ * Writes the bridge launcher, which names no release, so it never changes
+ * between releases.
+ */
 const writeLauncher = (service: ServiceDefinition): readonly string[] => [
-  `no_link "$root/profiles" ${shellQuote(service.workingDirectory)} ${shellQuote(`${service.workingDirectory}/state`)} "$root/run"`,
-  `mkdir -p ${shellQuote(`${service.workingDirectory}/state`)} "$root/run"`,
-  `chmod 700 ${shellQuote(service.workingDirectory)} "$root/run"`,
   `launcher=${shellQuote(service.launcherPath)}`,
   ...writeFile('"$launcher.maia-new"', renderLauncher(service)),
   'chmod 700 "$launcher.maia-new"',
   'mv -f "$launcher.maia-new" "$launcher"',
+];
+
+const CURRENT = `"$root/${CURRENT_LINK}"`;
+
+/**
+ * Writes the target release's entry script inside its own directory, where
+ * nothing runs it until the link points there. A script that differs from the
+ * one of the release that already runs marks a restart.
+ */
+const writeReleaseLaunch = (
+  service: ServiceDefinition,
+  releaseId: string,
+): readonly string[] => [
+  `launch=${releaseDirectory("versions", releaseId)}/${LAUNCH_FILE}`,
+  'no_link "$launch" "$launch.maia-new"',
+  ...writeFile('"$launch.maia-new"', renderReleaseLaunch(service)),
+  'chmod 700 "$launch.maia-new"',
+  `if cmp -s "$launch.maia-new" "$launch"; then rm -f "$launch.maia-new"; else if [ "$(readlink ${CURRENT} 2>/dev/null)" = "versions/${releaseId}" ]; then changed=1; : > "$pending"; fi; mv -f "$launch.maia-new" "$launch"; fi`,
+];
+
+// GNU mv replaces the link itself with -T, BSD mv with -h; plain mv would move the new link into the release directory.
+const RENAME_LINK = `if mv --version >/dev/null 2>&1; then mv -fT "$root/.${CURRENT_LINK}.maia-new" ${CURRENT}; else mv -fh "$root/.${CURRENT_LINK}.maia-new" ${CURRENT}; fi`;
+
+/**
+ * Creates `current` for the release that already runs, when no link exists
+ * (the older layout, which names that release in its unit and bridge). The
+ * link changes nothing the service reads. A single line, so an interruption
+ * never cuts a block.
+ */
+const startLink = (releaseId: string): readonly string[] => [
+  `if [ -e ${CURRENT} ] || [ -L ${CURRENT} ]; then :; else changed=1; : > "$pending"; sync; rm -f "$root/.${CURRENT_LINK}.maia-new"; ln -s "versions/${releaseId}" "$root/.${CURRENT_LINK}.maia-new"; holds_lock; ${RENAME_LINK}; fi`,
+];
+
+/**
+ * The switch: one rename(2) of a fresh link over `current`. Everything the
+ * service reads stands ready before it, and the rename writes no file. A link
+ * that moves marks a restart first, so a retry after an interruption between
+ * the rename and the restart still restarts the Node.
+ */
+const switchRelease = (releaseId: string): readonly string[] => [
+  `if [ -e ${CURRENT} ] && [ ! -L ${CURRENT} ]; then ${refuse("currentForeign")}; fi`,
+  `if [ "$(readlink ${CURRENT} 2>/dev/null)" != "versions/${releaseId}" ]; then changed=1; : > "$pending"; fi`,
+  `rm -f "$root/.${CURRENT_LINK}.maia-new"`,
+  `ln -s "versions/${releaseId}" "$root/.${CURRENT_LINK}.maia-new"`,
+  "holds_lock",
+  RENAME_LINK,
+];
+
+/**
+ * An existing `current` must name the release this activation installs, the
+ * one it replaces or the one that runs under the older layout; anything else
+ * is unknown state, and the script stops before it writes.
+ */
+const guardPointer = (known: readonly string[]): readonly string[] => [
+  `if [ -L ${CURRENT} ] && ${known
+    .map((id) => `[ "$(readlink ${CURRENT})" != "versions/${id}" ]`)
+    .join(" && ")}; then ${refuse("currentUnknown")}; fi`,
 ];
 
 const unitLocation = (service: ServiceLocation): readonly string[] => [
@@ -494,55 +561,117 @@ const unitLocation = (service: ServiceLocation): readonly string[] => [
 ];
 
 /**
- * Writes the unit when it differs. A changed unit leaves `.restart-pending`
- * in the profile directory until a restart succeeds, so a retry after a
- * failure between the write and the restart still restarts the Node.
+ * `.restart-pending` in the profile directory marks a change that needs a
+ * restart. It stays until a restart succeeds, so a retry after a failure
+ * between the change and the restart still restarts the Node.
+ */
+const restartState = (service: ServiceLocation): readonly string[] => [
+  `no_link "$root/profiles" ${shellQuote(service.workingDirectory)} ${shellQuote(`${service.workingDirectory}/state`)} "$root/run"`,
+  `mkdir -p ${shellQuote(`${service.workingDirectory}/state`)} "$root/run"`,
+  `chmod 700 ${shellQuote(service.workingDirectory)} "$root/run"`,
+  `pending=${shellQuote(`${service.workingDirectory}/.restart-pending`)}`,
+  'no_link "$pending"',
+  "changed=0",
+];
+
+/**
+ * Writes the unit when it differs. It names no release, so it differs
+ * on the first install under this layout or when Maia's unit text changes.
  */
 const writeUnit = (
   service: ServiceDefinition,
   description: string,
 ): readonly string[] => [
-  ...unitLocation(service),
-  `pending=${shellQuote(`${service.workingDirectory}/.restart-pending`)}`,
-  'no_link "$pending"',
   'mkdir -p "$unit_dir"',
   ...writeFile('"$unit_dir/.$unit.maia-new"', renderUnit(service, description)),
   "holds_lock",
-  'if cmp -s "$unit_dir/.$unit.maia-new" "$unit_path"; then changed=0; rm -f "$unit_dir/.$unit.maia-new"; else changed=1; : > "$pending"; mv -f "$unit_dir/.$unit.maia-new" "$unit_path"; fi',
+  'if cmp -s "$unit_dir/.$unit.maia-new" "$unit_path"; then rm -f "$unit_dir/.$unit.maia-new"; else changed=1; : > "$pending"; mv -f "$unit_dir/.$unit.maia-new" "$unit_path"; fi',
 ];
 
 const RELOAD_UNITS = `systemctl --user daemon-reload || ${refuse("systemdReloadFailed")}`;
 
 const START_SERVICE = [
   "holds_lock",
-  `if [ "$changed" = 1 ] || [ -e "$pending" ]; then ${RELOAD_UNITS}; fi`,
   `systemctl --user is-enabled --quiet "$unit" 2>/dev/null || systemctl --user enable "$unit" 2>&1 || ${refuse("systemdEnableFailed")}`,
-  `if [ "$changed" = 1 ] || [ -e "$pending" ] || ! systemctl --user is-active --quiet "$unit"; then systemctl --user restart "$unit" || ${refuse("systemdRestartFailed")}; rm -f "$pending"; restarted=1; else restarted=0; fi`,
+  `if [ "$changed" = 1 ] || [ -e "$pending" ] || ! systemctl --user is-active --quiet "$unit"; then systemctl --user reset-failed "$unit" 2>/dev/null || true; systemctl --user restart "$unit" || ${refuse("systemdRestartFailed")}; rm -f "$pending"; restarted=1; else restarted=0; fi`,
   `printf 'changed=%s\\nrestarted=%s\\n' "$changed" "$restarted"`,
 ];
 
 /**
- * Points the service at one release: launcher, unit, manifest, then systemd.
- * It restarts the unit when the unit changed or is not running, so a second
- * run with the same release changes nothing.
+ * Moves the bridge launcher and the unit to the fixed entry point. Both
+ * resolve to the release `current` names, which is the release that runs,
+ * so they never name different releases. One `sync` makes the renames
+ * durable before systemd reloads.
+ */
+const migrateEntryPoints = (
+  service: ServiceDefinition,
+  description: string,
+): readonly string[] => [
+  ...writeLauncher(service),
+  ...writeUnit(service, description),
+  "sync",
+  "holds_lock",
+  // Unconditional: a retry after an interruption between the unit rename and the reload must reload before the switch.
+  RELOAD_UNITS,
+];
+
+/** The releases a `current` link may name when an activation starts. */
+const knownReleases = (
+  manifest: InstallManifest,
+  runningId: string,
+): readonly string[] => [
+  ...new Set([
+    activeRelease(manifest).id,
+    runningId,
+    ...(manifest.previous === undefined ? [] : [manifest.previous]),
+  ]),
+];
+
+/**
+ * Points the service at one release in three stages, so the unit, the bridge
+ * and `current` never name different releases:
+ * 1. the release that runs gets its entry script and, under the older
+ *    layout, the `current` link;
+ * 2. the bridge launcher and the unit move to the fixed entry point (they
+ *    name no release, so they change on the first install under this layout
+ *    alone);
+ * 3. the target's entry script goes into its directory, then one rename moves
+ *    `current` there. A `sync` before and after the rename makes the target
+ *    and the pointer durable in that order.
+ * The manifest and systemd follow. The unit restarts when anything it runs
+ * changed or it stays down, so a second run with the same release changes
+ * nothing.
  */
 export const renderActivateScript = (
   step: LockedStep & {
     readonly description: string;
     readonly manifest: InstallManifest;
+    readonly running?: RunningRelease;
     readonly service: ServiceDefinition;
   },
-): string =>
-  [
+): string => {
+  const release = activeRelease(step.manifest);
+  const running = step.running ?? { id: release.id, service: step.service };
+  return [
     ...lockedPrologue(step),
-    ...verifyInstalled(activeRelease(step.manifest)),
+    ...verifyInstalled(release),
+    ...guardPointer(knownReleases(step.manifest, running.id)),
     ...unitLocation(step.service),
+    ...restartState(step.service),
     "holds_lock",
-    ...writeLauncher(step.service),
-    ...writeUnit(step.service, step.description),
+    ...writeReleaseLaunch(running.service, running.id),
+    ...startLink(running.id),
+    ...migrateEntryPoints(step.service, step.description),
+    ...(running.id === release.id
+      ? []
+      : writeReleaseLaunch(step.service, release.id)),
+    "sync",
+    ...switchRelease(release.id),
+    "sync",
     ...writeManifest(step.manifest),
     ...START_SERVICE,
   ].join("\n");
+};
 
 /** The unit's state as systemd reports it, one `key=value` per line. */
 export const renderServiceStateScript = (unitName: string): string =>
@@ -626,6 +755,7 @@ const keepManifest = (manifest: InstallManifest): readonly string[] =>
 
 /** What Maia itself creates in a root; any other entry is the host's. */
 export const MAIA_ROOT_ENTRIES: readonly string[] = [
+  CURRENT_LINK,
   "install.json",
   "profiles",
   "runtime",
@@ -682,6 +812,7 @@ export const renderUninstallScript = (
     ]),
     REMOVE_STAGING,
     `rm -f ${shellQuote(step.location.launcherPath)}`,
+    `rm -f ${CURRENT}`,
     'rm -rf -- "$root/run"',
     'rmdir "$root/versions" "$root/runtime" 2>/dev/null || true',
     ...(step.purge

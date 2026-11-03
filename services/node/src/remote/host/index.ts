@@ -42,6 +42,7 @@ export {
   planRollback,
   type ReleaseArtifacts,
   releaseVersionOf,
+  type RunningRelease,
   type ServiceDefinition,
   serviceDefinition,
   type ServiceLocation,

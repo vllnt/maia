@@ -13,7 +13,8 @@ import { localRemoteCommand } from "../command/index.js";
  * in `$HOME/systemctl.log` and keeps enabled and active units as files.
  * `MAIA_FAKE_SYSTEMD_DOWN` makes it answer like an unreachable user manager,
  * and `MAIA_FAKE_FAIL=<command>` fails that one command, printing
- * `MAIA_FAKE_DETAIL` after its message.
+ * `MAIA_FAKE_DETAIL` after its message. A reload also records the release the
+ * `current` link names, in `$HOME/reload-link.log`.
  */
 const FAKE_SYSTEMCTL = `#!/bin/sh
 state="$HOME/.fake-systemd"
@@ -33,6 +34,7 @@ case "$command" in
       *" --value "*) [ "$2" = ActiveState ] && echo "$active" || echo not-found ;;
       *) printf 'ActiveState=%s\\nSubState=running\\nMainPID=%s\\nNRestarts=0\\n' "$active" "$(cat "$state/$unit.mainpid" 2>/dev/null || echo 0)" ;;
     esac ;;
+  daemon-reload) echo "$(readlink "$HOME/.maia/current" 2>/dev/null || echo absent)" >> "$HOME/reload-link.log" ;;
   enable) touch "$state/$1.enabled" ;;
   disable) rm -f "$state/$1.enabled"; [ -n "\${now:-}" ] && rm -f "$state/$1.active" ;;
   is-enabled) [ -e "$state/$1.enabled" ] ;;

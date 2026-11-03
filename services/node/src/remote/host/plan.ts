@@ -35,6 +35,10 @@ export const MAIN_FILE = NODE_BUNDLE_FILES.main;
 export const CLI_FILE = "maia.mjs";
 /** The launcher worker MCP finds on the unit's PATH: the release's `bin/` holds it alone. */
 export const CLI_LAUNCHER = "bin/maia";
+/** The link the unit and the bridge run through; one rename moves it to another release. */
+export const CURRENT_LINK = "current";
+/** The release's own entry script: its environment and runtime, then the bundle. */
+export const LAUNCH_FILE = "launch";
 export const HELPER_FILE = "maia-process-host-linux-x64";
 export const RUNTIME_FILE = "node";
 export const CHECKSUM_FILE = "SHA256SUMS";
@@ -94,6 +98,8 @@ export type PlannedFile = {
 };
 
 export type ServiceDefinition = {
+  /** The fixed entry point: the unit and the bridge run it through the `current` link. */
+  readonly entryPath: string;
   readonly environment: readonly (readonly [string, string])[];
   readonly execStart: readonly string[];
   readonly launcherPath: string;
@@ -110,6 +116,16 @@ export type ServiceDefinition = {
 export type InstallLock = {
   readonly probedManifest?: string;
   readonly seed?: InstallManifest;
+};
+
+/**
+ * The release that runs before this plan activates its own, with the service
+ * that names it. An install under the older layout needs it to reach the
+ * `current` link before the plan's release does.
+ */
+export type RunningRelease = {
+  readonly id: string;
+  readonly service: ServiceDefinition;
 };
 
 export type InstallPlan = {
@@ -139,6 +155,8 @@ export type InstallPlan = {
     readonly upload: boolean;
   };
   readonly root: string;
+  /** The release the older layout runs, when the plan replaces it and no `current` link exists yet. */
+  readonly running?: RunningRelease;
   readonly runtime: {
     readonly directory: string;
     readonly file: PlannedFile;
@@ -194,7 +212,7 @@ export const releaseVersionOf = (releaseId: string): string =>
 /** Where a profile's unit, launcher and state live, whatever release runs. */
 export type ServiceLocation = Pick<
   ServiceDefinition,
-  "launcherPath" | "unitName" | "unitPath" | "workingDirectory"
+  "entryPath" | "launcherPath" | "unitName" | "unitPath" | "workingDirectory"
 >;
 
 export const serviceLocation = (input: {
@@ -205,6 +223,7 @@ export const serviceLocation = (input: {
   const unitName = unitNameFor(input.profile);
   const profileDirectory = `${input.root}/profiles/${input.profile}`;
   return {
+    entryPath: `${input.root}/${CURRENT_LINK}/${LAUNCH_FILE}`,
     launcherPath: `${profileDirectory}/bridge`,
     unitName,
     unitPath: `${input.home}/.config/systemd/user/${unitName}`,
@@ -542,6 +561,30 @@ const serviceFor = (input: {
     runtimeId: input.identity.runtimeId,
   });
 
+/** The active release with the service that names it. */
+const runningOf = (
+  active: InstalledRelease,
+  input: {
+    readonly facts: HostFacts;
+    readonly pathDirectories: readonly string[];
+    readonly profile: string;
+  },
+): RunningRelease => ({
+  id: active.id,
+  service: serviceDefinition({
+    home: input.facts.home,
+    pathDirectories: input.pathDirectories,
+    profile: input.profile,
+    releaseId: active.id,
+    root: input.facts.root,
+    runtimeId: active.runtime,
+  }),
+});
+
+/** The release a manifest names as active, when it lists it. */
+const activeOf = (manifest: InstallManifest | undefined) =>
+  manifest?.releases.find((release) => release.id === manifest.active);
+
 const lockFor = (
   facts: HostFacts,
   current: InstallManifest | undefined,
@@ -588,16 +631,28 @@ type PlanInput = {
 };
 
 /** What the plan installs: the release, its runtime, the pinned executors and the unit. */
-const installedParts = (input: PlanInput) => {
+const installedParts = (input: PlanInput, current?: InstallManifest) => {
   const { artifacts, facts, identity, request } = input;
   const executors = planExecutors(facts.executors, {
     bin: runtimeBinFor(facts.root, identity.runtimeId),
     sha256: artifacts.runtime.sha256,
   });
+  const active = activeOf(current);
+  const running =
+    active === undefined ||
+    active.id === identity.releaseId ||
+    facts.current !== undefined
+      ? undefined
+      : runningOf(active, {
+          facts,
+          pathDirectories: executors.pathDirectories,
+          profile: request.profile,
+        });
   return {
     executors: executors.executors,
     release: releasePlan(facts, identity, artifacts),
     runtime: runtimePlan(facts, identity, artifacts.runtime),
+    ...(running === undefined ? {} : { running }),
     service: serviceFor({
       facts,
       identity,
@@ -615,7 +670,7 @@ const buildPlan = (input: PlanInput): InstallPlan => {
     ...(current === undefined ? {} : { current }),
   });
   return {
-    ...installedParts(input),
+    ...installedParts(input, current),
     activeManifest: active,
     checks: PLAN_CHECKS,
     host: request.host,
@@ -675,29 +730,42 @@ export type RollbackOutcome =
       readonly service: ServiceDefinition;
     };
 
-/** The rollback target: the previous release, with the same service shape. */
-export const planRollback = (facts: HostFacts): RollbackOutcome => {
+/** The installed manifest, its active release and the previous one, when all three remain on the host. */
+const rollbackPair = (facts: HostFacts) => {
   const current = currentManifest(facts);
+  const active = activeOf(current);
   const target = current?.releases.find(
     (release) => release.id === current.previous,
   );
-  if (
-    current?.active === undefined ||
+  return current === undefined ||
+    active === undefined ||
     target === undefined ||
     !facts.versions.includes(target.id) ||
     !facts.runtimes.includes(target.runtime)
-  ) {
-    return {
-      _tag: "Blocked",
-      message: "No installed previous release remains to roll back to.",
-    };
-  }
+    ? undefined
+    : { active, current, target };
+};
+
+const NO_ROLLBACK_TARGET: RollbackOutcome = {
+  _tag: "Blocked",
+  message: "No installed previous release remains to roll back to.",
+};
+
+/** The rollback target: the previous release, with the same service shape. */
+export const planRollback = (facts: HostFacts): RollbackOutcome => {
+  const pair = rollbackPair(facts);
+  if (pair === undefined) return NO_ROLLBACK_TARGET;
+  const { active, current, target } = pair;
+  const pathDirectories = pinnedDirectoriesFromPath(
+    facts.unit.path,
+    facts.root,
+  );
   return {
     _tag: "Ready",
-    manifest: { ...current, active: target.id, previous: current.active },
+    manifest: { ...current, active: target.id, previous: active.id },
     service: serviceDefinition({
       home: facts.home,
-      pathDirectories: pinnedDirectoriesFromPath(facts.unit.path, facts.root),
+      pathDirectories,
       profile: current.profile,
       releaseId: target.id,
       root: facts.root,

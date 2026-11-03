@@ -336,6 +336,25 @@ maia-node remote rollback <ssh-host>
 maia-node remote uninstall <ssh-host> [--purge]
 ```
 
+An upgrade rolls back by itself when the new release is not healthy after the
+swap: it is not ready, a readiness step fails, or a Session that was alive
+before the restart is missing, failed or stopped after it (the check compares
+Session IDs, so a Session must come back under its own ID). The install fails
+with `rolled_back` and names the previous release. The rollback runs while the
+install still holds the install lock, so no other install can start between
+the failure and the return. A failure before the swap, a first install and a
+reinstall do not roll back. **Known limit:** if the controller dies
+mid-update, the Node may be left on the new release unqualified or holding the
+install lock; read the active release with `remote probe … --json` and the
+health with `maia --node <name> status`, confirm no installer is running, then
+remove the lock, and run `remote rollback` or re-run the install. Maia does not
+yet recover that state by itself. If the rollback fails too,
+the install reports the original failure with the rollback's reason and
+advises checking which release is active first: the rollback may have switched
+before its own readiness check failed, so `remote rollback` could return to the
+bad release. A Session that the new release failed before the rollback stays
+failed; resume it with `session resume`.
+
 Several servers share one CLI until MN1 enrolls remote Nodes
 ([D-141](./decisions.md#d-141)): each runs its own loopback-only Node,
 `maia node list` reads all of them at once (a failing host never hides the
@@ -410,7 +429,8 @@ them.
   ([D-112](./decisions.md#d-112); the plan shows the launcher's path and the
   bundle's digest), and
   `SHA256SUMS`; the runtime is
-  `runtime/node-<sha12>/bin/node`. The unit is
+  `runtime/node-<sha12>/bin/node`; `current` is the link to the active
+  release's directory. The unit is
   `~/.config/systemd/user/maia-node-<profile>.service` (one root per profile
   name: a unit whose `WorkingDirectory=` names another root stops the plan
   and every script), the bridge launcher
@@ -437,16 +457,30 @@ them.
   place, re-checks the whole directory against the plan's `SHA256SUMS` and
   runs `node maia-node.mjs --json version` and, from `/`, `bin/maia --json
 version` (both must report the release version), recording the release in the
-  manifest before it moves anything into place. It then writes the launcher, unit and
-  manifest (which keeps listing what pruning will drop until pruning removes
-  it), reloads systemd only when the unit changed, restarts the unit
-  only when it changed or is not running (a changed unit leaves
-  `.restart-pending` in the profile directory until a restart succeeds, so a
-  retry after a failed reload still restarts the Node), and waits until systemd reports it
+  manifest before it moves anything into place. It then activates the release
+  with one switch: it writes the release's entry script `launch` inside the
+  release directory, where nothing runs it yet, then renames a fresh link over
+  `<root>/current` (rename(2), atomic). An interruption before the rename
+  leaves the old release fully active, and after it the new one, never a mix:
+  the unit and the bridge launcher run `<root>/current/launch` and name no
+  release, so the switch rewrites neither. The manifest, which keeps listing
+  what pruning will drop until pruning removes it, follows the rename; a probe
+  that finds the link ahead of `install.json` takes the link as the active
+  release. Before any activation Maia refuses a ledger that does not list the
+  active or the previous release, or a `current` link that names an unlisted
+  release, and changes nothing. Systemd reloads before every activation,
+  unconditionally and before the switch, and restarts the unit
+  only when anything it runs changed or it is not running (a switch or a
+  changed unit leaves `.restart-pending` in the profile directory until a
+  restart succeeds, so a retry after a failed reload still restarts the
+  Node), and waits until systemd reports it
   active and the Node that answers `node.status` over the bridge is the
   unit's `MainPID`, ready, with hard containment, behind a bridge of the
-  planned version. A release that runs but never becomes ready stays
-  enabled, and the error names the `rollback` (or `uninstall`) command. A
+  planned version. Pruning runs after the new release qualifies, outside the
+  rollback handler. An upgrade whose release does not become
+  ready rolls back by itself (see above); a fresh install or a reinstall that
+  never becomes ready stays enabled, and the error names the `uninstall` (or
+  `rollback`) command. A
   second run with the same artifacts uploads and restarts nothing.
 - **Executors** are pinned, not found through a login PATH. The probe
   looks for `codex` and `claude` (an override path alone when given, else
@@ -468,7 +502,10 @@ version` (both must report the release version), recording the release in the
   re-verify the digests when it launches a worker. An executor that fails a
   check, or whose name an earlier directory shadows, is unavailable with the
   reason, and the install goes on without it.
-- **Unit** pins exact runtime and release paths, never a `current` link, with
+- **Unit** runs `<root>/current/launch --desktop --profile <profile>`, so its
+  text names no release and a switch leaves it as it is. `launch` is the
+  release's entry script: it drops the variables below, sets the release's
+  environment and starts its bundle on the pinned runtime. The unit sets
   `Delegate=yes`, `DelegateSubgroup=node`, `NoNewPrivileges=yes`,
   `UMask=0077`, `LimitCORE=0`, `LockPersonality=yes`, `RestrictRealtime=yes`,
   `RestrictSUIDSGID=yes`, `SystemCallArchitectures=native`,
@@ -477,13 +514,22 @@ version` (both must report the release version), recording the release in the
   it exits or after `TimeoutStopSec`; a managed unit installed earlier picks up
   `KillMode=mixed` on its next install or update), `Restart=on-failure` and
   `UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS
-MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT` (the bridge launcher and
-  the version check drop them too). `MAIA_HOME=<root>`,
-  `XDG_STATE_HOME=<root>/profiles/<profile>/state` and
-  `XDG_RUNTIME_DIR=<root>/run` keep the Node's state, runtime files and any
-  sign-in on that Node under the root; the Node still listens on `127.0.0.1`
-  alone.
-- **Rollback** points the unit back at the previous release, re-verified,
+MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT` (`launch` and the version check drop them too). `launch` exports
+  `MAIA_HOME=<root>`, `XDG_STATE_HOME=<root>/profiles/<profile>/state` and
+  `XDG_RUNTIME_DIR=<root>/run`, which keep the Node's state, runtime files and
+  any sign-in on that Node under the root; the Node still listens on
+  `127.0.0.1` alone. An install of the older layout (a unit that names the
+  release) moves to this one with its first install under the new layout in
+  three stages, so the unit, the bridge and `current` never name different
+  releases: the running release gets its entry script and the link, then the
+  bridge and the unit move to the fixed entry point (each written to a temp
+  file and renamed, then `daemon-reload`), then the final rename switches to
+  the new release. `sync` runs after the entry-point renames and around the
+  final rename, so the pointer never outlives the files it names.
+  The `current` link decides the active release. `install.json` is a ledger
+  that can trail it by one write after an interruption; every probe reads the
+  link's release as active, and the next install writes the ledger to match.
+- **Rollback** renames `current` back to the previous release, re-verified,
   with that release's `bin/` on the PATH, and waits for readiness. Across a database migration it fails closed until
   RL4's backup restore.
 - **Uninstall** stops and disables the unit and goes on only when systemd

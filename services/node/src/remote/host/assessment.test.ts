@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { macosFacts, supportedFacts } from "../testing/facts.js";
 
-import { assessHost } from "./assessment.js";
+import { assessHost, currentManifest } from "./assessment.js";
 import type { HostFacts } from "./facts.js";
 
 const codes = (facts: HostFacts, profile = "dev-s10") =>
@@ -173,5 +173,79 @@ describe("host assessment", () => {
         supportedFacts({ kernel: "5.15.0", linger: "no", systemdVersion: 249 }),
       ),
     ).toEqual(["kernel_too_old", "systemd_too_old", "linger_disabled"]);
+  });
+});
+
+const A = "0.0.0-aaaaaaaaaaaa";
+const B = "0.0.0-bbbbbbbbbbbb";
+const recorded = (active: string, previous?: string) =>
+  JSON.stringify({
+    active,
+    createdRoot: true,
+    ...(previous === undefined ? {} : { previous }),
+    profile: "dev-s10",
+    releases: [
+      { id: A, runtime: "node-cccccccccccc" },
+      { id: B, runtime: "node-cccccccccccc" },
+    ],
+    schema: "maia.remote-install/v1",
+    unit: "maia-node-dev-s10.service",
+  });
+const read = (manifest: string, current?: string) =>
+  currentManifest(
+    supportedFacts({
+      manifest,
+      ...(current === undefined ? {} : { current }),
+    }),
+  );
+
+describe("the manifest and the current link", () => {
+  it("takes the manifest as it is without a link or when they agree", () => {
+    expect(read(recorded(A))?.active).toBe(A);
+    expect(read(recorded(B, A), B)).toMatchObject({ active: B, previous: A });
+  });
+
+  it("takes the link as the active release when an interruption left the manifest one switch behind", () => {
+    // The link moved to B, then the controller died before it wrote the manifest.
+    expect(read(recorded(A), B)).toMatchObject({ active: B, previous: A });
+  });
+
+  it("takes a link back to the previous release as a rollback with no previous release", () => {
+    const rolledBack = read(recorded(B, A), A);
+    expect(rolledBack?.active).toBe(A);
+    expect(rolledBack?.previous).toBeUndefined();
+  });
+
+  it("blocks a manifest that names an active release it does not list", () => {
+    expect(
+      codes(supportedFacts({ manifest: recorded("0.0.0-dddddddddddd") })),
+    ).toContain("manifest_inconsistent");
+    expect(codes(supportedFacts({ manifest: recorded(A) }))).not.toContain(
+      "manifest_inconsistent",
+    );
+  });
+
+  it("blocks a current link and a previous release the manifest does not list, naming what it lists", () => {
+    const ghost = assessHost(
+      supportedFacts({ current: "ghost", manifest: recorded(A) }),
+      "dev-s10",
+    );
+    expect(ghost.map((blocker) => blocker.code)).toEqual([
+      "manifest_inconsistent",
+    ]);
+    expect(ghost[0]?.message).toContain("ghost");
+    expect(ghost[0]?.message).toContain(`it lists ${A}, ${B}`);
+    const unlisted = assessHost(
+      supportedFacts({ manifest: recorded(A, "0.0.0-dddddddddddd") }),
+      "dev-s10",
+    );
+    expect(unlisted[0]?.message).toContain("previous release it does not list");
+    expect(
+      codes(supportedFacts({ current: B, manifest: recorded(A) })),
+    ).not.toContain("manifest_inconsistent");
+  });
+
+  it("ignores a link to a release the manifest does not list", () => {
+    expect(read(recorded(A), "0.0.0-dddddddddddd")?.active).toBe(A);
   });
 });

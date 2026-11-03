@@ -46,6 +46,8 @@ export type HostFacts = {
   readonly cgroupMagic: string;
   /** A cgroup2 mount outside /sys, or empty when there is none. */
   readonly cgroupOutsideSys: string;
+  /** The directory under `versions/` that the `current` link names. */
+  readonly current?: string;
   readonly delegatedControllers?: readonly string[];
   readonly delegatedOwner?: number;
   readonly diskAvailableBytes?: number;
@@ -73,7 +75,10 @@ export type HostFacts = {
   readonly uid: number;
   readonly unit: {
     readonly file: UnitFileState;
-    /** A Maia unit's PATH, which holds the executor directories it pinned. */
+    /**
+     * The PATH the Node runs with, which holds the executor directories it
+     * pinned: the active release's entry script, or an older unit's own.
+     */
     readonly path?: string;
     /** A Maia unit's `WorkingDirectory=`: the root and profile it serves. */
     readonly workingDirectory?: string;
@@ -177,6 +182,8 @@ const ROOT_LINES = [
   "else p root_state absent; fi",
   `p versions "$(ls -1 "$root/versions" 2>/dev/null | grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*$' | tr '\\n' ' ')"`,
   `p runtimes "$(ls -1 "$root/runtime" 2>/dev/null | grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*$' | tr '\\n' ' ')"`,
+  `p current "$(readlink "$root/current" 2>/dev/null | head -n 1)"`,
+  `p launch_path_env "$(sed -n 's/^export PATH=//p' "$root/current/launch" 2>/dev/null | head -n 1)"`,
   "p end 1",
 ];
 
@@ -274,12 +281,41 @@ const optionalFacts = (values: ReadonlyMap<string, string>) => {
   };
 };
 
+const unquoted = (value: string): string => value.replace(/^'(.*)'$/u, "$1");
+
+/** An older unit holds the PATH itself; a current one leaves it to the entry script. */
+const pathOf = (values: ReadonlyMap<string, string>): string | undefined => {
+  const unit = values.get("unit_path_env");
+  const launch = values.get("launch_path_env");
+  if (unit !== undefined && unit !== "") return unit;
+  return launch === undefined ? undefined : unquoted(launch);
+};
+
+const LINKED_NAME = /^versions\/([\w.-]{1,128})$/u;
+const SHOWN_LENGTH = 64;
+
+/**
+ * What the `current` link names: the release directory under `versions/`, or,
+ * for a target in any other form, its text prefixed so it cannot equal a
+ * release ID. The assessment refuses whatever the ledger does not list.
+ */
+const currentFact = (values: ReadonlyMap<string, string>) => {
+  const target = values.get("current");
+  if (target === undefined || target === "") return {};
+  const name = LINKED_NAME.exec(target)?.[1];
+  return {
+    current:
+      name ??
+      `link ${target.replaceAll(/[^\w./+-]/gu, "?").slice(0, SHOWN_LENGTH)}`,
+  };
+};
+
 const unitFacts = (
   values: ReadonlyMap<string, string>,
   file: UnitFileState,
 ): HostFacts["unit"] => {
   const workingDirectory = values.get("unit_working_directory") ?? "";
-  const path = values.get("unit_path_env");
+  const path = pathOf(values);
   return {
     file,
     ...(file === "maia" && path !== undefined && path !== "" ? { path } : {}),
@@ -344,6 +380,7 @@ const buildFacts = (values: ReadonlyMap<string, string>): ProbeParseResult => {
       ...requiredFacts(values),
       ...optionalFacts(values),
       ...manifestField(values, rootState),
+      ...currentFact(values),
       home: plainPath(home),
       root: plainPath(root),
       rootState,

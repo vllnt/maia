@@ -18,14 +18,17 @@ import {
 } from "../host/index.js";
 
 import { RemoteInstallError } from "./error.js";
+import { rollbackHeld } from "./lifecycle.js";
+import { asNotReady, liveSessions, recoverByRollback } from "./recovery.js";
 import {
-  awaitNodeReady,
   keyValues,
   listedValues,
+  NodeHealth,
   probeHost,
   type ReadyReport,
   runStep,
   timed,
+  unitIsActive,
   uploadArchive,
   uploadFile,
   withInstallLock,
@@ -163,10 +166,11 @@ export const activateRelease = (plan: InstallPlan, nonce: string) =>
   runStep(
     "Activate",
     renderActivateScript({
-      description: `Maia Node ${plan.profile} ${plan.release.id}`,
+      description: `Maia Node ${plan.profile}`,
       manifest: plan.activeManifest,
       nonce,
       root: plan.root,
+      ...(plan.running === undefined ? {} : { running: plan.running }),
       service: plan.service,
     }),
   ).pipe(
@@ -203,7 +207,10 @@ const recoveryFor = (plan: InstallPlan): string => {
 };
 
 const awaitActivated = (plan: InstallPlan) =>
-  awaitNodeReady(plan.service, plan.release.maiaVersion).pipe(
+  Effect.service(NodeHealth).pipe(
+    Effect.flatMap((health) =>
+      health.awaitReady(plan.service, plan.release.maiaVersion),
+    ),
     Effect.mapError(
       (error) =>
         new RemoteInstallError({
@@ -215,15 +222,99 @@ const awaitActivated = (plan: InstallPlan) =>
     ),
   );
 
-const applyPlan = (plan: InstallPlan) =>
+/**
+ * The Sessions alive before the swap. A Node that does not answer (down, or a
+ * first install) leaves nothing to compare.
+ */
+const sessionsBefore = (plan: InstallPlan) =>
+  plan.mode === "upgrade"
+    ? unitIsActive(plan.service.unitName).pipe(
+        Effect.flatMap((active) =>
+          active
+            ? Effect.service(NodeHealth).pipe(
+                Effect.flatMap((health) =>
+                  health.listSessions(plan.service.launcherPath),
+                ),
+                Effect.map(liveSessions),
+              )
+            : Effect.succeed<readonly string[]>([]),
+        ),
+      )
+    : Effect.succeed<readonly string[]>([]);
+
+/**
+ * A restart that fails once the launcher, unit and manifest name the new
+ * release leaves that release active but not running: a readiness failure.
+ */
+const activateOrNotReady = (plan: InstallPlan, nonce: string) =>
+  activateRelease(plan, nonce).pipe(
+    Effect.mapError((error) =>
+      error.code === "step_failed" ? asNotReady(error) : error,
+    ),
+  );
+
+/** The part of an update that follows the swap, with the timings it adds. */
+const swapAndSettle = (
+  plan: InstallPlan,
+  nonce: string,
+  alive: readonly string[],
+) =>
+  Effect.gen(function* () {
+    const [activation, activateMs] = yield* timed(
+      activateOrNotReady(plan, nonce),
+    );
+    const [ready, readyMs] = yield* timed(awaitActivated(plan));
+    const health = yield* Effect.service(NodeHealth);
+    yield* health.awaitSessions(plan.service.launcherPath, alive);
+    return { activateMs, activation, ready, readyMs };
+  });
+
+/**
+ * A failure after the swap leaves the new release active and not healthy. An
+ * upgrade goes back to the previous release while it still holds the lock, so
+ * no other install can slip in; a fresh install reports its own error.
+ */
+const failAfterSwap = (
+  target: { readonly plan: InstallPlan; readonly root: RootSpec },
+  nonce: string,
+  error: RemoteInstallError,
+) => {
+  const { plan, root } = target;
+  const previous = plan.activeManifest.previous;
+  if (plan.mode !== "upgrade" || previous === undefined) {
+    return Effect.fail(error);
+  }
+  return recoverByRollback(
+    Effect.fail(asNotReady(error)),
+    rollbackHeld(
+      {
+        expectActive: plan.release.id,
+        profile: plan.profile,
+        root,
+      },
+      nonce,
+    ),
+    { from: plan.release.id, to: previous },
+  );
+};
+
+/**
+ * Runs the update under the install lock, rollback included. Pruning runs
+ * after the new release qualifies, outside the rollback handler.
+ */
+export const applyWithRollback = (root: RootSpec, plan: InstallPlan) =>
   withInstallLock({ ...plan.lock, root: plan.root }, (nonce) =>
     Effect.gen(function* () {
       const [, uploadMs] = yield* timed(uploadRelease(plan, nonce));
       const [, verifyMs] = yield* timed(verifyRelease(plan, nonce));
-      const [activation, activateMs] = yield* timed(
-        activateRelease(plan, nonce),
+      const alive = yield* sessionsBefore(plan);
+      const { activateMs, activation, ready, readyMs } = yield* swapAndSettle(
+        plan,
+        nonce,
+        alive,
+      ).pipe(
+        Effect.catch((error) => failAfterSwap({ plan, root }, nonce, error)),
       );
-      const [ready, readyMs] = yield* timed(awaitActivated(plan));
       const pruned = yield* pruneReleases(plan, nonce);
       return {
         ...activation,
@@ -292,7 +383,7 @@ export const installRemoteNode = (
         planInstall({ ...input, facts }),
       );
       if (input.accept !== undefined) yield* input.accept(plan);
-      const applied = yield* applyPlan(plan);
+      const applied = yield* applyWithRollback(input.root, plan);
       return { ...applied, facts, plan, probeMs };
     }),
   ).pipe(

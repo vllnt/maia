@@ -53,6 +53,7 @@ const OPTION_PATTERN = /^--?[a-z]+$/u;
  */
 export const isRenderable = (service: ServiceDefinition): boolean =>
   [
+    service.entryPath,
     service.launcherPath,
     service.unitPath,
     service.workingDirectory,
@@ -73,7 +74,10 @@ const requireRenderable = (service: ServiceDefinition): void => {
   }
 };
 
-/** The systemd user unit, pinned to one exact release and runtime. */
+/**
+ * The systemd user unit. It runs the fixed entry point through the `current`
+ * link, so its text names no release: a switch rewrites nothing here.
+ */
 export const renderUnit = (
   service: ServiceDefinition,
   description: string,
@@ -88,10 +92,7 @@ export const renderUnit = (
     "",
     "[Service]",
     `WorkingDirectory=${service.workingDirectory}`,
-    ...service.environment.map(
-      ([name, value]) => `Environment=${name}=${value}`,
-    ),
-    `ExecStart=${service.execStart.join(" ")}`,
+    `ExecStart=${[service.entryPath, "--desktop", "--profile", profileOf(service)].join(" ")}`,
     ...SERVICE_DIRECTIVES,
     "",
     "[Install]",
@@ -100,25 +101,43 @@ export const renderUnit = (
   ].join("\n");
 };
 
+const profileOf = (service: ServiceDefinition): string =>
+  service.execStart.at(-1) ?? "";
+
 /**
  * `profiles/<name>/bridge`: the remote end of the SSH stdio bridge. It runs
- * the same runtime, release and environment as the unit, so it reads the
- * running Node's own descriptor and credential; neither leaves the host. It
- * drops the Node.js variables the SSH login may set.
+ * the fixed entry point, so it uses the same runtime, release and environment
+ * as the unit and reads the running Node's own descriptor and credential;
+ * neither leaves the host. Like the unit, it names no release.
  */
 export const renderLauncher = (service: ServiceDefinition): string => {
   requireRenderable(service);
-  const runtime = service.execStart.at(0) ?? "";
-  const bundle = service.execStart.at(1) ?? "";
-  const profile = service.execStart.at(-1) ?? "";
   return [
     "#!/bin/sh",
     `${MANAGED_HEADER}: the SSH stdio bridge to this Node.`,
+    `exec ${shellQuote(service.entryPath)} bridge --profile ${shellQuote(profileOf(service))}`,
+    "",
+  ].join("\n");
+};
+
+/**
+ * `versions/<id>/launch`: the entry script of one release. The `current`
+ * link makes it the unit's and the bridge's entry point. It drops the
+ * Node.js variables a login may set, sets the release's environment and runs
+ * its bundle on the pinned runtime with the arguments it receives.
+ */
+export const renderReleaseLaunch = (service: ServiceDefinition): string => {
+  requireRenderable(service);
+  const runtime = service.execStart.at(0) ?? "";
+  const bundle = service.execStart.at(1) ?? "";
+  return [
+    "#!/bin/sh",
+    `${MANAGED_HEADER}: the entry point of one release.`,
     UNSET_NODE_ENVIRONMENT,
     ...service.environment.map(
       ([name, value]) => `export ${name}=${shellQuote(value)}`,
     ),
-    `exec ${shellQuote(runtime)} ${shellQuote(bundle)} bridge --profile ${shellQuote(profile)}`,
+    `exec ${shellQuote(runtime)} ${shellQuote(bundle)} "$@"`,
     "",
   ].join("\n");
 };

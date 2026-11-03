@@ -6,6 +6,7 @@ import {
 } from "@maiaos/sdk/node/effect";
 import {
   Clock,
+  Context,
   Data,
   Duration,
   Effect,
@@ -41,6 +42,12 @@ import {
 } from "../host/index.js";
 
 import { RemoteInstallError } from "./error.js";
+import {
+  checkSessionsBack,
+  describeLost,
+  LIVE_STATE_LIST,
+  type SessionStates,
+} from "./recovery.js";
 
 const READY_DEADLINE = Duration.seconds(90);
 
@@ -293,7 +300,7 @@ export type ServiceState = {
   readonly restarts: number;
 };
 
-const readServiceState = (unitName: string) =>
+export const readServiceState = (unitName: string) =>
   runStep("Service state", renderServiceStateScript(unitName)).pipe(
     Effect.map((result): ServiceState => {
       const values = keyValues(result.stdout);
@@ -303,6 +310,14 @@ const readServiceState = (unitName: string) =>
         restarts: Number(values.get("NRestarts") ?? "0") || 0,
       };
     }),
+  );
+
+/** Whether systemd runs the unit now; a stopped unit has no Sessions to protect. */
+export const unitIsActive = (
+  unitName: string,
+): Effect.Effect<boolean, RemoteInstallError, RemoteCommand> =>
+  readServiceState(unitName).pipe(
+    Effect.map((state) => state.activeState === "active"),
   );
 
 /**
@@ -417,6 +432,143 @@ export const awaitNodeReady = (
     Effect.flatMap(requireHardContainment),
   );
 
+const SESSION_PAGE = 100;
+const MAXIMUM_SESSION_PAGES = 50;
+const SESSIONS_DEADLINE = Duration.seconds(120);
+
+const sessionFailure = (message: string) =>
+  new RemoteInstallError({ code: "not_ready", message });
+
+const tooManySessions = new RemoteInstallError({
+  code: "step_failed",
+  message: "Too many live Sessions to check.",
+});
+
+type SessionLister = (
+  parameters: {
+    readonly afterCursor?: string;
+    readonly limit: number;
+    readonly states: typeof LIVE_STATE_LIST;
+  },
+  options: { readonly messageId: string },
+) => Effect.Effect<
+  {
+    readonly items: readonly { readonly id: string; readonly state: string }[];
+    readonly nextCursor?: string;
+  },
+  unknown
+>;
+
+type PageRead = {
+  readonly cursor?: string;
+  readonly page: number;
+  readonly states: Map<string, string>;
+};
+
+/** Reads the pages one after another into `states`, up to the page bound. */
+const readPages = (
+  list: SessionLister,
+  read: PageRead,
+): Effect.Effect<SessionStates, RemoteInstallError> =>
+  read.page >= MAXIMUM_SESSION_PAGES
+    ? Effect.fail(tooManySessions)
+    : list(
+        {
+          limit: SESSION_PAGE,
+          states: LIVE_STATE_LIST,
+          ...(read.cursor === undefined ? {} : { afterCursor: read.cursor }),
+        },
+        { messageId: `update-sessions-${String(read.page)}` },
+      ).pipe(
+        Effect.mapError(() =>
+          sessionFailure("The Node did not list its Sessions."),
+        ),
+        Effect.flatMap((result) => {
+          result.items.forEach((item) => read.states.set(item.id, item.state));
+          return result.nextCursor === undefined
+            ? Effect.succeed(read.states)
+            : readPages(list, {
+                ...read,
+                cursor: result.nextCursor,
+                page: read.page + 1,
+              });
+        }),
+      );
+
+/**
+ * Every live Session the Node lists, by ID, through the bridge the update
+ * already trusts; Ended Sessions do not count, whatever their number.
+ * A Node that does not answer, or lists more than the bound, fails; the
+ * result is never a partial list.
+ */
+export const readSessionStates = (
+  launcherPath: string,
+): Effect.Effect<SessionStates, RemoteInstallError, RemoteCommand> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const command = yield* RemoteCommand;
+      const handle = yield* command.spawn(renderBridgeScript(launcherPath));
+      const bridge = yield* openNodeBridge(handle);
+      return yield* readPages(
+        (parameters, options) =>
+          bridge.client.listSessions(parameters, options),
+        { page: 0, states: new Map<string, string>() },
+      );
+    }),
+  ).pipe(
+    Effect.mapError((error: unknown) =>
+      error instanceof RemoteInstallError
+        ? error
+        : sessionFailure("The Node did not answer its Session list."),
+    ),
+  );
+
+const sessionsPending = (
+  before: readonly string[],
+  after: SessionStates,
+): Effect.Effect<void, NotReadyYet | RemoteInstallError> => {
+  const check = checkSessionsBack(before, after);
+  if (check._tag === "Lost") {
+    return Effect.fail(sessionFailure(describeLost(check.problems)));
+  }
+  return check._tag === "Back"
+    ? Effect.void
+    : Effect.fail(
+        new NotReadyYet({
+          message: `${String(check.pending.length)} Sessions are still recovering.`,
+        }),
+      );
+};
+
+/**
+ * Waits until every Session in `before` is alive again under its own ID. A
+ * Session that is missing, failed or stopped fails the update at once; one
+ * still recovering gets until the deadline.
+ */
+export const awaitSessionsBack = (
+  launcherPath: string,
+  before: readonly string[],
+): Effect.Effect<void, RemoteInstallError, RemoteCommand> =>
+  before.length === 0
+    ? Effect.void
+    : readSessionStates(launcherPath).pipe(
+        Effect.flatMap((after) => sessionsPending(before, after)),
+        Effect.retry({
+          schedule: Schedule.spaced(Duration.seconds(2)),
+          while: (error) => error._tag === "NotReadyYet",
+        }),
+        Effect.catchTag("NotReadyYet", (error) =>
+          Effect.fail(sessionFailure(error.message)),
+        ),
+        Effect.timeoutOrElse({
+          duration: SESSIONS_DEADLINE,
+          orElse: () =>
+            Effect.fail(
+              sessionFailure("Sessions did not recover within the deadline."),
+            ),
+        }),
+      );
+
 /** Milliseconds `effect` took, with its value. */
 export const timed = <TValue, TError, TContext>(
   effect: Effect.Effect<TValue, TError, TContext>,
@@ -427,3 +579,20 @@ export const timed = <TValue, TError, TContext>(
     const finished = yield* Clock.currentTimeMillis;
     return [value, finished - started] as const;
   });
+
+/**
+ * How an update judges the Node it started: ready, and its Sessions back.
+ * The defaults ask the real Node over its bridge; a test replaces them to
+ * decide, from the files the update wrote, which release is healthy.
+ */
+export class NodeHealth extends Context.Reference<{
+  readonly awaitReady: typeof awaitNodeReady;
+  readonly awaitSessions: typeof awaitSessionsBack;
+  readonly listSessions: typeof readSessionStates;
+}>("@maiaos/node/remote/NodeHealth", {
+  defaultValue: () => ({
+    awaitReady: awaitNodeReady,
+    awaitSessions: awaitSessionsBack,
+    listSessions: readSessionStates,
+  }),
+}) {}

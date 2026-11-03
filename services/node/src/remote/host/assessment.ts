@@ -21,6 +21,7 @@ export type BlockerCode =
   | "kernel_too_old"
   | "landlock_unavailable"
   | "linger_disabled"
+  | "manifest_inconsistent"
   | "manifest_invalid"
   | "profile_mismatch"
   | "request_invalid"
@@ -213,13 +214,48 @@ export const assessRoot = (facts: HostFacts): readonly Blocker[] =>
         ),
       ];
 
-/** The install manifest the probe read, when it decodes. */
+/**
+ * The `current` link names the release that runs. The manifest follows it a
+ * moment later, so an interruption between the two leaves the manifest one
+ * switch behind. When the link names another listed release, that release is
+ * the active one. The old active release becomes the previous one, unless
+ * the link went back to it (a rollback), which leaves no previous release.
+ */
+const followLink = (
+  manifest: InstallManifest,
+  linked: string | undefined,
+): InstallManifest => {
+  if (
+    linked === undefined ||
+    linked === manifest.active ||
+    !manifest.releases.some((release) => release.id === linked)
+  ) {
+    return manifest;
+  }
+  const previous = linked === manifest.previous ? undefined : manifest.active;
+  return {
+    active: linked,
+    createdRoot: manifest.createdRoot,
+    ...(previous === undefined ? {} : { previous }),
+    profile: manifest.profile,
+    releases: manifest.releases,
+    schema: manifest.schema,
+    unit: manifest.unit,
+  };
+};
+
+/** The install manifest the probe read, when it decodes, as the link says. */
 export const currentManifest = (
   facts: HostFacts,
-): InstallManifest | undefined =>
-  facts.manifest === undefined
+): InstallManifest | undefined => {
+  const manifest =
+    facts.manifest === undefined
+      ? undefined
+      : readInstallManifest(facts.manifest);
+  return manifest === undefined
     ? undefined
-    : readInstallManifest(facts.manifest);
+    : followLink(manifest, facts.current);
+};
 
 /** The unit path must be free, or hold Maia's unit for this root and profile. */
 const unitBlockers = (
@@ -244,6 +280,40 @@ const unitBlockers = (
   ),
 ];
 
+const inconsistent = (facts: HostFacts, detail: string): Blocker =>
+  blocker(
+    "manifest_inconsistent",
+    `${facts.root}/install.json ${detail}`,
+    "Restore install.json from a backup you have checked, or uninstall and install again.",
+  );
+
+/**
+ * The ledger must agree with the host before Maia writes anything: it lists
+ * the active and the previous release, and the `current` link names a listed
+ * one. Otherwise the ledger cannot say which release runs or may run.
+ */
+const ledgerBlockers = (facts: HostFacts): readonly Blocker[] => {
+  const ledger =
+    facts.manifest === undefined
+      ? undefined
+      : readInstallManifest(facts.manifest);
+  if (ledger === undefined) return [];
+  const listed = ledger.releases.map((release) => release.id);
+  const problem = (id: string | undefined, what: string) =>
+    when(
+      id !== undefined && !listed.includes(id),
+      inconsistent(facts, `${what} (it lists ${listed.join(", ")}).`),
+    );
+  return [
+    ...problem(ledger.active, "names an active release it does not list"),
+    ...problem(ledger.previous, "names a previous release it does not list"),
+    ...problem(
+      facts.current,
+      `does not list the release the current link names, ${facts.current ?? ""}`,
+    ),
+  ];
+};
+
 const manifestBlockers = (
   facts: HostFacts,
   profile: string,
@@ -262,6 +332,7 @@ const manifestBlockers = (
         `${facts.root} holds another profile; one root serves one profile.`,
       ),
     ),
+    ...ledgerBlockers(facts),
     ...unitBlockers(facts, profile),
   ];
 };
