@@ -11,6 +11,7 @@ import {
   hostAuthoritySetting,
   isHostAuthoritySession,
   requireHostAuthorityEnabled,
+  requireHostAuthorityExecutor,
   requireOperatorForHostSession,
   requirePermissionForExecutor,
 } from "./index.js";
@@ -78,12 +79,23 @@ describe("host-authority rules", () => {
     await Effect.runPromise(denyHostTurn(reader(), "t"));
   });
 
+  it("admits a host launch for the listed executors only", async () => {
+    await Effect.runPromise(requireHostAuthorityExecutor("claude-code"));
+    await Effect.runPromise(requireHostAuthorityExecutor("codex-cli"));
+    expect(
+      await code(requireHostAuthorityExecutor("future-cli" as "codex-cli")),
+    ).toBe("command_not_implemented");
+  });
+
   it("keeps a permission mode with the vendor that owns it", async () => {
     await Effect.runPromise(requirePermissionForExecutor("claude-code"));
     expect(
       await code(
         requirePermissionForExecutor("codex-cli", "bypassPermissions"),
       ),
+    ).toBeDefined();
+    expect(
+      await code(requirePermissionForExecutor("codex-cli", "on-failure")),
     ).toBeDefined();
   });
 });

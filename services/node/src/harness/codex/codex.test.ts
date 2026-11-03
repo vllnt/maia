@@ -8,20 +8,60 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection, Turn } from "@maiaos/protocol";
-import { Effect, FileSystem } from "effect";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { Deferred, Effect, FileSystem, Layer, Stream } from "effect";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
+import {
+  type CodexLaunchAuthorization,
+  type ManagedProcessExit,
+  type ProcessCleanupOutcome,
+  type ProcessResourceLaunchRequest,
+  processResourceManagerAuthorizedSpawn,
+  type ProcessResourceManagerService,
+} from "../../runtime/process/resource/contract/index.js";
+import {
+  makeNativeProcessResourceManager,
+  makeTestProcessResourceManager,
+  processHostCapabilityBit,
+  withCodexIntegrationAuthorization,
+} from "../../runtime/process/resource/index.js";
+import {
+  applyCodexIntegrationAuthorization,
+  createCodexIntegrationPlan,
+} from "../../runtime/process/resource/integration-authorization/index.js";
+import {
+  CgroupDelegation,
+  helperEnvironment,
+  LandlockAbi,
+  type NativeProcessHostAdapterService,
+  type NativeProcessHostProcess,
+  PROCESS_HOST_FILESYSTEM_VARIABLE,
+} from "../../runtime/process/resource/native-host/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../../storage/schema/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
-import { openCodexConversation } from "./session.js";
+import {
+  type CodexExecutorDependencies,
+  openCodexConversation,
+} from "./session.js";
+import { codexHostLaunch } from "./session-launch.js";
+import { acquireCodexSessionProcess } from "./transport/index.js";
 
 const fileSystem = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
@@ -161,5 +201,535 @@ it("says how the app-server ended when it exits before it answers", async () => 
   await expect(open("exit", "exit-at-start")).rejects.toMatchObject({
     code: "transport_failed",
     message: "The Codex app-server process is unavailable (exit code 3).",
+  });
+});
+
+const HOST_DRIVER_SOURCE = `
+import { appendFileSync, writeFileSync } from "node:fs";
+const [log, mode] = process.argv.slice(2);
+writeFileSync(log + ".launch", JSON.stringify({ argv: process.argv.slice(4), env: process.env }));
+const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
+const posture = (params) => mode === "ignore-posture"
+  ? { approvalPolicy: "never", sandbox: { type: "readOnly" } }
+  : { approvalPolicy: params.approvalPolicy, sandbox: { type: params.sandbox === "danger-full-access" ? "dangerFullAccess" : "readOnly" } };
+let buffer = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  const lines = buffer.split("\\n");
+  buffer = lines.pop() ?? "";
+  for (const line of lines) {
+    const message = JSON.parse(line);
+    appendFileSync(log, line + "\\n");
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "maia_node/0.163.0 (test)" } });
+    else if (message.method === "account/read") send({ id: message.id, result: { account: null, requiresOpenaiAuth: false } });
+    else if (message.method === "thread/start" || message.method === "thread/resume") {
+      send({ id: message.id, result: { thread: { id: "thread_host" }, ...posture(message.params) } });
+      if (mode === "user-mcp") send({ method: "mcpServer/startupStatus/updated", params: { name: "user-server", status: "starting" } });
+    }
+  }
+});
+`;
+
+const hostNodeEnvironment = Object.fromEntries([
+  ["CODEX_HOME", "/home/user/other-codex"],
+  ["GH_TOKEN", "gh-token"],
+  ["HOME", "/home/user"],
+  ["MAIA_NODE_TOKEN", "operator-bearer"],
+  ["MAIA_PORTS", "41003"],
+  ["OPENAI_API_KEY", "openai-key"],
+  ["PATH", "/usr/bin:/bin"],
+  ["TMPDIR", "/tmp/user"],
+  ["USER", "user"],
+]);
+
+type HostRun = {
+  readonly activation?: Partial<ExecutorSessionActivationInput>;
+  readonly configRoot?: Connection["configRoot"];
+  readonly dependencies?: Partial<CodexExecutorDependencies>;
+  readonly executor?: Connection["executor"];
+  readonly mode?: string;
+};
+
+type HostLaunch = {
+  readonly argv: string[];
+  readonly env: Record<string, string>;
+  readonly requests: { method: string; params: Record<string, unknown> }[];
+};
+
+const hostCredentialCalls: string[] = [];
+
+/** Opens a host-authority Session against a driver, then reads what it recorded. */
+const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
+  const root = await mkdtemp(join(directory, "host-"));
+  await writeFile(join(root, "driver.mjs"), HOST_DRIVER_SOURCE, "utf8");
+  const log = join(root, "driver.log");
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.flatMap(
+        openCodexConversation({
+          activation: {
+            access: "write",
+            activationAttemptId: "launching:attempt",
+            commandId: "command_codex_host",
+            executor: { connectionId: "connection_01", kind: "codex-cli" },
+            hostAuthority: { permission: "never" },
+            nodePrivateRoot: join(root, "state"),
+            onFailed: () => Effect.void,
+            onStarted: () => Effect.void,
+            request: { kind: "start" },
+            sessionId: "session_codex_host",
+            turns: {
+              beforeDispatch: () => Effect.void,
+              claimNext: () => Effect.sync(() => noQueuedTurns.shift()),
+              onCompleted: () => Effect.void,
+              onFailed: () => Effect.void,
+              onInterrupted: () => Effect.void,
+              onStarted: () => Effect.void,
+            },
+            workingDirectory: directory,
+            workspaceId: "workspace_codex",
+            ...input.activation,
+          },
+          dependencies: {
+            environment: hostNodeEnvironment,
+            fileSystem,
+            maiaVersion: "0.0.0",
+            manager: makeTestProcessResourceManager().manager,
+            readConnection: () =>
+              Effect.succeed({
+                ...connection(),
+                configRoot: input.configRoot ?? { kind: "system-default" },
+                executor: input.executor ?? "codex-cli",
+              }),
+            recordLimit: () => Effect.void,
+            resolveExecutable: () =>
+              Effect.succeed({
+                executable: process.execPath,
+                prefixArguments: [
+                  join(root, "driver.mjs"),
+                  log,
+                  input.mode ?? "echo",
+                ],
+              }),
+            sessionCredential: (sessionId) =>
+              Effect.sync(() => {
+                hostCredentialCalls.push(sessionId);
+                return { ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43) };
+              }),
+            ...input.dependencies,
+          },
+        }),
+        // A breach arrives as a notification after the thread opens; a quiet
+        // window shows the Session survives the user's own MCP servers.
+        (conversation) =>
+          Effect.raceFirst(conversation.failure, Effect.sleep("200 millis")),
+      ),
+    ),
+  );
+  const launch = JSON.parse(await readFile(`${log}.launch`, "utf8")) as Pick<
+    HostLaunch,
+    "argv" | "env"
+  >;
+  const requestLog = await readFile(log, "utf8");
+  const requests = requestLog
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as HostLaunch["requests"][number]);
+  return { ...launch, requests };
+};
+
+type OwnerKind = "codex-probe" | "codex-session";
+
+/** Approves the stand-in binary for the given owners, as `integration apply` would for Codex. */
+const seedCodexAuthorization = (
+  databasePath: string,
+  ownerKinds: readonly OwnerKind[],
+): void => {
+  const policy = {
+    adapterVersion: "codex-0.163.0",
+    sandboxPolicyRevision: "sandbox-v1",
+    vouchPolicyRevision: "vouch-v1",
+  };
+  const database = new DatabaseSync(databasePath);
+  configureDatabase(database);
+  applyMigrations(database, LATEST_SCHEMA_VERSION, "2024-08-16T10:00:00.000Z");
+  createCodexIntegrationPlan(database, {
+    commandId: "command_plan_host",
+    planId: "plan_host",
+    recordedAt: "2024-08-16T10:00:01.000Z",
+    requestDigest: "digest_plan_host",
+    target: {
+      ...policy,
+      executableIdentity: { device: "1", inode: "2", sizeBytes: "3" },
+      executablePath: process.execPath,
+      executableSha256: "0".repeat(64),
+      ownerKinds,
+    },
+  });
+  applyCodexIntegrationAuthorization(database, {
+    commandId: "command_apply_host",
+    planId: "plan_host",
+    policy,
+    recordedAt: "2024-08-16T10:00:02.000Z",
+    requestDigest: "digest_apply_host",
+  });
+  database.close();
+};
+
+const hostRefusal = (input: HostRun) =>
+  launchHost(input).then(
+    () => "launched",
+    (error: unknown) =>
+      typeof error === "object" && error !== null && "code" in error
+        ? String(error.code)
+        : "unknown",
+  );
+
+const standInStop = () =>
+  makeNodeRuntimeError("transport_failed", "Stand-in stop.");
+
+const helperExecutable = "/opt/codex/bin/codex";
+
+const hostActivation = {
+  commandId: "command_codex_host",
+  sessionId: "session_codex_host",
+  workingDirectory: "/home/user/checkout",
+  workspaceId: "workspace_codex",
+} as ExecutorSessionActivationInput;
+
+const authorization = (): CodexLaunchAuthorization => ({
+  authorizationRevision: "authorization_revision_v1",
+  fenceId: "fence_01",
+  onLaunchFailed: () => Effect.void,
+  onPreparedToStart: () => Effect.void,
+  onTreeSettled: () => Effect.void,
+  permitId: "permit_01",
+  policy: {
+    adapterVersion: "codex-0.1.0",
+    sandboxPolicyRevision: "sandbox-v1",
+    vouchPolicyRevision: "vouch-v1",
+  },
+  vouchTarget: {
+    adapter: "codex",
+    adapterVersion: "codex-0.1.0",
+    executablePath: helperExecutable,
+    ownerKinds: ["codex-probe", "codex-session"],
+    sandboxPolicyRevision: "sandbox-v1",
+    sha256: "0".repeat(64),
+    vouchPolicyRevision: "vouch-v1",
+  },
+});
+
+/** The request the planned host Session hands the manager, read at its admission step. */
+const plannedRequest = async (): Promise<ProcessResourceLaunchRequest> => {
+  const seen: ProcessResourceLaunchRequest[] = [];
+  const { manager } = makeTestProcessResourceManager({
+    admitRequest: (request) =>
+      Effect.sync(() => {
+        seen.push(request);
+      }).pipe(Effect.andThen(Effect.fail(standInStop()))),
+  });
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.result(
+        acquireCodexSessionProcess(
+          manager,
+          codexHostLaunch({
+            activation: hostActivation,
+            base: Object.fromEntries([
+              ["HOME", "/home/user"],
+              ["PATH", "/usr/bin"],
+            ]),
+            executable: helperExecutable,
+            prefixArguments: [],
+          }),
+        ),
+      ),
+    ),
+  );
+  const [request] = seen;
+  if (request === undefined) throw new Error("No launch was planned.");
+  return request;
+};
+
+/** Every capability a Linux host reports, so the stand-in passes the hard-containment tier check. */
+const everyCapability = Object.values(processHostCapabilityBit).reduce(
+  (bitmap, bit) => bitmap | bit,
+  0n,
+);
+
+const standInCleanOutcome: ProcessCleanupOutcome = {
+  proof: "cooperative_group_complete",
+  state: "clean",
+};
+
+const standInCleanExit: ManagedProcessExit = {
+  code: 0,
+  signal: JSON.parse("null") as null,
+  state: "exited",
+};
+
+/** A live stand-in tree that the adapter hands back once the manager registered it. */
+const standInProcess = (
+  treeId: string,
+  exit: Deferred.Deferred<ManagedProcessExit, NodeRuntimeError>,
+  cleanup: Deferred.Deferred<ProcessCleanupOutcome, NodeRuntimeError>,
+): NativeProcessHostProcess => ({
+  capabilityBitmap: everyCapability,
+  cleanup: Deferred.await(cleanup),
+  exit: Deferred.await(exit),
+  latestSnapshot: Effect.undefined,
+  recentSnapshots: Effect.succeed([]),
+  samplingDiagnostics: Effect.succeed({
+    observedAtMilliseconds: [],
+    retainedSampleCount: 0,
+    sampleCount: 0,
+  }),
+  standardError: Stream.empty,
+  standardOutput: Stream.empty,
+  terminate: Effect.all(
+    [
+      Deferred.succeed(cleanup, standInCleanOutcome),
+      Deferred.succeed(exit, standInCleanExit),
+    ],
+    { discard: true },
+  ).pipe(Effect.as(standInCleanOutcome)),
+  treeId,
+});
+
+/**
+ * Passes the request to the real Linux native manager, which hands the launch
+ * to a stand-in helper, and returns the launch request that helper received.
+ * It shows the request reaching the manager; no real helper runs the process.
+ */
+const launchedOnLinux = async (request: ProcessResourceLaunchRequest) => {
+  const launches: Parameters<NativeProcessHostAdapterService["launch"]>[0][] =
+    [];
+  const adapter: NativeProcessHostAdapterService = {
+    admissionAuthority: "process_resource_manager",
+    launch: (launch) =>
+      Effect.gen(function* () {
+        launches.push(launch);
+        const registration = yield* launch.registerPrepared({
+          capabilityBitmap: everyCapability,
+          selectedTier: launch.request.selectedTier,
+          targetTriple: launch.targetTriple,
+        });
+        return standInProcess(
+          registration.treeId,
+          yield* Deferred.make<ManagedProcessExit, NodeRuntimeError>(),
+          yield* Deferred.make<ProcessCleanupOutcome, NodeRuntimeError>(),
+        );
+      }),
+  };
+  const facts = Layer.mergeAll(
+    Layer.succeed(
+      CgroupDelegation,
+      CgroupDelegation.of({ state: Effect.succeed("delegated") }),
+    ),
+    Layer.succeed(
+      LandlockAbi,
+      LandlockAbi.of({ state: Effect.succeed("scoped") }),
+    ),
+  );
+  const spawned = await Effect.runPromise(
+    Effect.scoped(
+      makeNativeProcessResourceManager(adapter, "linux-x64", {
+        architecture: "x64",
+        platform: "linux",
+      }).pipe(
+        Effect.flatMap((manager) =>
+          (
+            manager as ProcessResourceManagerService & {
+              readonly [processResourceManagerAuthorizedSpawn]: (
+                request: ProcessResourceLaunchRequest,
+                authorization: { readonly codex: CodexLaunchAuthorization },
+              ) => ReturnType<ProcessResourceManagerService["spawn"]>;
+            }
+          )[processResourceManagerAuthorizedSpawn](request, {
+            codex: authorization(),
+          }),
+        ),
+        Effect.map((process) => process.treeId),
+      ),
+    ).pipe(Effect.provide(facts)),
+  );
+  return { launches, spawned };
+};
+
+describe("host-authority Codex launch", () => {
+  it("starts the plain app-server with the user's configuration, a thread at full access and no Maia overrides", async () => {
+    const { argv, requests } = await launchHost();
+    expect(argv).toEqual(["app-server", "--stdio"]);
+    expect(requests.map((request) => request.method)).not.toContain(
+      "mcpServerStatus/list",
+    );
+    const thread = requests.find(
+      (request) => request.method === "thread/start",
+    );
+    expect(thread?.params).toEqual({
+      approvalPolicy: "never",
+      cwd: directory,
+      sandbox: "danger-full-access",
+    });
+    expect(hostCredentialCalls).toEqual([]);
+  });
+
+  it("gives the child the allow-list only, never a Maia variable, credential or ambient account folder", async () => {
+    const { env } = await launchHost();
+    expect(Object.keys(env).filter((key) => key.startsWith("MAIA_"))).toEqual(
+      [],
+    );
+    expect(env).toMatchObject(
+      Object.fromEntries([
+        ["GH_TOKEN", "gh-token"],
+        ["HOME", "/home/user"],
+        ["PATH", "/usr/bin:/bin"],
+        ["TMPDIR", "/tmp/user"],
+        ["USER", "user"],
+      ]),
+    );
+    expect(env).not.toHaveProperty("OPENAI_API_KEY");
+    expect(env).not.toHaveProperty("CODEX_HOME");
+  });
+
+  it("starts and resumes with the Session's persisted approval policy, and defaults to on-request", async () => {
+    const policies = ["untrusted", "on-request", "never"];
+    const started = await Promise.all(
+      policies.map((permission) =>
+        launchHost({ activation: { hostAuthority: { permission } } }),
+      ),
+    );
+    expect(
+      started.map((launch) => launch.requests.at(-1)?.params.approvalPolicy),
+    ).toEqual(policies);
+    const unspecified = await launchHost({
+      activation: { hostAuthority: {} },
+    });
+    expect(unspecified.requests.at(-1)?.params.approvalPolicy).toBe(
+      "on-request",
+    );
+    const resumed = await launchHost({
+      activation: {
+        hostAuthority: { permission: "untrusted" },
+        request: {
+          kind: "resume",
+          runtimeSessionId: "thread_old",
+          runtimeThreadId: "thread_old",
+        },
+      },
+    });
+    expect(resumed.requests.at(-1)).toMatchObject({
+      method: "thread/resume",
+      params: {
+        approvalPolicy: "untrusted",
+        sandbox: "danger-full-access",
+        threadId: "thread_old",
+      },
+    });
+  });
+
+  it("fails the launch when Codex reports a different posture than the one asked", async () => {
+    expect(await hostRefusal({ mode: "ignore-posture" })).toBe("frame_invalid");
+    expect(
+      await hostRefusal({
+        activation: { hostAuthority: { permission: "untrusted" } },
+        mode: "ignore-posture",
+      }),
+    ).toBe("frame_invalid");
+  });
+
+  it("refuses a policy the app-server lacks (on-failure), a Claude mode, a gateway and a Maia-managed Connection, before any process starts", async () => {
+    const outcomes = await Promise.all([
+      hostRefusal({
+        activation: { hostAuthority: { permission: "on-failure" } },
+      }),
+      hostRefusal({
+        activation: { hostAuthority: { permission: "acceptEdits" } },
+      }),
+      hostRefusal({ executor: "gateway" }),
+      hostRefusal({
+        configRoot: { kind: "maia-managed", path: join(directory, "account") },
+      }),
+    ]);
+    expect(outcomes).toEqual([
+      "configuration_invalid",
+      "configuration_invalid",
+      "configuration_invalid",
+      "configuration_invalid",
+    ]);
+  });
+
+  it("keeps a host Session alive when the user's own MCP servers start", async () => {
+    expect(await hostRefusal({ mode: "user-mcp" })).toBe("launched");
+  });
+
+  it("is admitted by the Codex integration authorization like any Codex Session, and by nothing else", async () => {
+    const admitted: ProcessResourceLaunchRequest[] = [];
+    const stop = makeNodeRuntimeError("transport_failed", "Stand-in stop.");
+    const { manager: stub } = makeTestProcessResourceManager({
+      authorizeRequest: (request) =>
+        Effect.sync(() => {
+          admitted.push(request);
+        }).pipe(Effect.andThen(Effect.fail(stop))),
+    });
+    const launchThrough = async (ownerKinds: readonly OwnerKind[]) => {
+      const databasePath = join(
+        directory,
+        `authorization-${String(ownerKinds.length)}.sqlite`,
+      );
+      seedCodexAuthorization(databasePath, ownerKinds);
+      const manager = await Effect.runPromise(
+        Effect.scoped(
+          withCodexIntegrationAuthorization({
+            databasePath,
+            enabled: true,
+            manager: stub,
+          }),
+        ),
+      );
+      return hostRefusal({ dependencies: { manager } });
+    };
+    expect(await launchThrough(["codex-probe"])).toBe("transport_failed");
+    expect(admitted).toEqual([]);
+    expect(await launchThrough(["codex-probe", "codex-session"])).toBe(
+      "transport_failed",
+    );
+    expect(admitted[0]).toMatchObject({
+      arguments_: expect.arrayContaining(["app-server", "--stdio"]),
+      executable: process.execPath,
+      owner: { kind: "codex-session", sessionId: "session_codex_host" },
+    });
+  });
+
+  it("asks the Linux helper for no filesystem rules and no read denials", async () => {
+    const request = await plannedRequest();
+    expect(request).not.toHaveProperty("filesystem");
+    expect(request).not.toHaveProperty("readDenials");
+    const { launches, spawned } = await launchedOnLinux(request);
+    const [launch] = launches;
+    expect(spawned).toEqual(expect.any(String));
+    expect(launches).toHaveLength(1);
+    expect(launch?.request).not.toHaveProperty("readDenials");
+    expect(launch?.request).not.toHaveProperty("filesystem");
+    expect(launch?.request.arguments_.slice(-2)).toEqual([
+      "app-server",
+      "--stdio",
+    ]);
+    expect(launch?.request.owner).toMatchObject({ kind: "codex-session" });
+    expect(
+      helperEnvironment(
+        { targetTriple: "linux-x64" },
+        {
+          authorization: { codex: authorization() },
+          owner: request.owner,
+        },
+      ),
+    ).toEqual(
+      Object.fromEntries([
+        [PROCESS_HOST_FILESYSTEM_VARIABLE, "vendor-sandbox"],
+      ]),
+    );
   });
 });

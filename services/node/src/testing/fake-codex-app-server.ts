@@ -44,7 +44,7 @@ process.stdin.on("data", (chunk) => {
         : "unexpected failure\\u0007 with sk-test-1234 and " + "x".repeat(3000);
       send({ id: message.id, error: { code: -32603, message: text, data: { secret: "sk-data-9999" } } });
     } else if (message.method === "thread/start" || message.method === "thread/resume") {
-      send({ id: message.id, result: { thread: { id: message.params.threadId ?? "thread_01" } } });
+      send({ id: message.id, result: { sandbox: { type: { "external-thread": "externalSandbox", "future-thread": "futureSandbox", "unconfined-thread": "dangerFullAccess" }[mode] ?? "readOnly" }, thread: { id: message.params.threadId ?? "thread_01" } } });
       if (mode === "mcp-worker") send({ method: "mcpServer/startupStatus/updated", params: { name: "maia_worker", status: "ready" } });
       if (mode === "mcp-leak") send({ method: "mcpServer/startupStatus/updated", params: { name: "railway", status: "starting" } });
     } else if (message.method === "turn/start" && mode === "reject-turn") {

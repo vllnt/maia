@@ -22,8 +22,15 @@ const accountSchema = Schema.Struct({
   requiresOpenaiAuth: Schema.Boolean,
 });
 const threadSchema = Schema.Struct({
+  sandbox: Schema.Struct({ type: Schema.String }),
   thread: Schema.Struct({ id: Schema.String }),
 });
+
+/** Sandbox policies Codex confines a sandboxed Session's commands with. */
+const CONFINED_SANDBOXES: ReadonlySet<string> = new Set([
+  "readOnly",
+  "workspaceWrite",
+]);
 const codexErrorSchema = Schema.Struct({
   codexErrorInfo: Schema.optional(Schema.Unknown),
   message: Schema.optional(Schema.String),
@@ -116,13 +123,54 @@ export const requireCodexAccount = (
     : Effect.void;
 };
 
+/**
+ * The thread of a sandboxed Session. Maia asks for a confined profile, and a
+ * resumed or adopted thread may carry an unrestricted setting from an earlier
+ * run, so a thread passes when Codex reports a confined policy and fails
+ * otherwise, an unknown policy included. The policy is not compared with the
+ * Session's access yet.
+ */
 export const codexThreadId = (
   result: unknown,
 ): Effect.Effect<string, NodeRuntimeError> => {
   const thread = decodeWith(threadSchema)(result);
-  return thread === undefined
-    ? Effect.fail(invalid("Codex did not return a thread."))
-    : Effect.succeed(thread.thread.id);
+  if (thread === undefined)
+    return Effect.fail(invalid("Codex did not return a thread."));
+  return CONFINED_SANDBOXES.has(thread.sandbox.type)
+    ? Effect.succeed(thread.thread.id)
+    : Effect.fail(
+        invalid(
+          "Codex opened the thread without its sandbox, which a sandboxed Session never runs without.",
+        ),
+      );
+};
+
+const hostThreadSchema = Schema.Struct({
+  approvalPolicy: Schema.Unknown,
+  sandbox: Schema.Struct({ type: Schema.String }),
+  thread: Schema.Struct({ id: Schema.String }),
+});
+
+/**
+ * The thread of a host-authority Session, once Codex reports the posture Maia
+ * asked for: the approval policy and `dangerFullAccess`. Anything else, such
+ * as a user configuration that won over the request, fails the launch.
+ */
+export const codexHostThreadId = (
+  result: unknown,
+  approvalPolicy: string,
+): Effect.Effect<string, NodeRuntimeError> => {
+  const thread = decodeWith(hostThreadSchema)(result);
+  if (thread === undefined)
+    return Effect.fail(invalid("Codex did not return a thread."));
+  return thread.approvalPolicy === approvalPolicy &&
+    thread.sandbox.type === "dangerFullAccess"
+    ? Effect.succeed(thread.thread.id)
+    : Effect.fail(
+        invalid(
+          `Codex did not apply the host-authority posture: expected approval policy '${approvalPolicy}' with full access.`,
+        ),
+      );
 };
 
 export const startedCodexTurn = (result: unknown) =>

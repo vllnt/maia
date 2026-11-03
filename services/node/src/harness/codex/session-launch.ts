@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import type { Connection } from "@maiaos/protocol";
+import { type Connection, SESSION_PERMISSION_MODES } from "@maiaos/protocol";
 
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
@@ -9,6 +9,7 @@ import {
   codexGatewayEnvironment,
   type GatewayLaunch,
 } from "../gateway/index.js";
+import { hostAuthorityEnvironment } from "../host-authority/index.js";
 import {
   WORKER_MCP_ENVIRONMENT,
   WORKER_MCP_SERVER,
@@ -461,6 +462,50 @@ const appServerArguments = (input: LaunchInput): readonly string[] => [
 export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({
   arguments_: appServerArguments(input),
   environment: launchEnvironment(input),
+  executable: input.executable,
+  owner: {
+    commandId: input.activation.commandId,
+    kind: "codex-session",
+    sessionId: input.activation.sessionId,
+    workspaceId: input.activation.workspaceId,
+  },
+  workingDirectory: input.activation.workingDirectory,
+});
+
+export type CodexHostApprovalPolicy =
+  (typeof SESSION_PERMISSION_MODES)["codex-cli"][number];
+
+/** What a host Session without a named policy gets, so no user config decides it. */
+const CODEX_HOST_DEFAULT_APPROVAL_POLICY: CodexHostApprovalPolicy =
+  "on-request";
+
+/**
+ * The approval policy a host-authority Session starts and resumes with: its
+ * persisted one, or `on-request`. Undefined when the persisted value is not
+ * one the app-server defines.
+ */
+export const codexHostApprovalPolicy = (
+  activation: Pick<ExecutorSessionActivationInput, "hostAuthority">,
+): CodexHostApprovalPolicy | undefined => {
+  const permission = activation.hostAuthority?.permission;
+  return permission === undefined
+    ? CODEX_HOST_DEFAULT_APPROVAL_POLICY
+    : SESSION_PERMISSION_MODES["codex-cli"].find((mode) => mode === permission);
+};
+
+/**
+ * A host-authority app-server: no profile, feature, MCP, prompt or worker
+ * override, so Codex runs with the user's own configuration. The thread's
+ * sandbox and approval policy ride `thread/start` and `thread/resume`.
+ */
+export const codexHostLaunch = (input: {
+  readonly activation: ExecutorSessionActivationInput;
+  readonly base: Readonly<NodeJS.ProcessEnv>;
+  readonly executable: string;
+  readonly prefixArguments: readonly string[];
+}): CodexSessionLaunch => ({
+  arguments_: [...input.prefixArguments, "app-server", "--stdio"],
+  environment: hostAuthorityEnvironment(input.base),
   executable: input.executable,
   owner: {
     commandId: input.activation.commandId,

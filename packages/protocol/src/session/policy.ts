@@ -64,7 +64,8 @@ export const HOST_AUTHORITY_DISABLED_ERROR_CODE =
 /**
  * The permission modes a host-authority Session passes through to its vendor
  * CLI unchanged: Claude Code's `--permission-mode` and Codex's approval
- * policy. Maia never maps one kind's value to another's.
+ * policy. Maia never maps one kind's value to another's. Codex 0.163's
+ * app-server rejects `on-failure` (observed), so the list omits it.
  */
 export const SESSION_PERMISSION_MODES = {
   ["claude-code"]: [
@@ -74,7 +75,7 @@ export const SESSION_PERMISSION_MODES = {
     "dontAsk",
     "bypassPermissions",
   ],
-  ["codex-cli"]: ["untrusted", "on-failure", "on-request", "never"],
+  ["codex-cli"]: ["untrusted", "on-request", "never"],
 } as const;
 
 /**

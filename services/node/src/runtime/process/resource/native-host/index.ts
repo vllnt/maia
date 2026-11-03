@@ -22,7 +22,11 @@ export {
   type LandlockScopedState,
   SCOPED_LANDLOCK_ABI,
 } from "./landlock-abi.js";
-export { makePosixNativeProcessHostBootstrap } from "./posix-bootstrap.js";
+export {
+  helperEnvironment,
+  makePosixNativeProcessHostBootstrap,
+  PROCESS_HOST_FILESYSTEM_VARIABLE,
+} from "./posix-bootstrap.js";
 export {
   type NativeManagedLifecycle,
   projectNativeHostSamplingDiagnostics,

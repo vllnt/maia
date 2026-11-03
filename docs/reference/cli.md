@@ -624,10 +624,15 @@ namespaces` (`allowed`, `no_nesting` or `restricted`); `--json` carries
   owner) opts one Codex or Claude Code Session out of the Maia sandbox. The
   harness runs in the Workspace's checkout (or `--cwd`) as the Node's user,
   with that user's network, `git push`, `gh`, installs and vendor
-  configuration. `--permission <mode>` passes the vendor's own permission
+  configuration. Host admission skips the Linux sandbox prerequisites above,
+  since no vendor sandbox runs. `--permission <mode>` passes the vendor's own permission
   mode or approval policy unchanged (the values are
-  `SESSION_PERMISSION_MODES` in the protocol); without it the harness's
-  default applies, and `--permission` without `--host-authority` is refused. The flag needs `--connection` or
+  `SESSION_PERMISSION_MODES` in the protocol). Without it Claude Code uses its
+  own configured default, and Codex uses the fixed approval policy
+  `on-request`, which overrides the user's Codex configuration. Maia answers
+  every command-approval request Codex emits with a decline, and commands
+  that need no approval still run with host authority. `--permission` without `--host-authority`
+  is refused. The flag needs `--connection` or
   `--executor` and refuses `--base`, `--agent` and `--role`. The Node's owner
   must start it with `MAIA_HOST_AUTHORITY=enabled`: otherwise create, start and
   resume of such a Session fail with `host_authority_disabled`, and
@@ -638,9 +643,9 @@ none` for it and `-` for a sandboxed Session; `session show` and `--json`
   also report the stored `permission` mode (such as `bypassPermissions`). It
   runs on the user's own vendor configuration, so it binds a system-default
   account: the Node picks one granted to the Project, and a named Maia-managed
-  account (or a gateway) is refused at create. Claude Code host-authority is a
-  source candidate; Codex host-authority is unsupported, and creating one fails
-  with `command_not_implemented`.
+  account (or a gateway) is refused at create. Claude Code and Codex host
+  authority are source candidates. Codex accepts the policies `untrusted`,
+  `on-request` and `never`.
 - `session create --role` sets what the Session's own credential reaches:
   `worker` (the default) or `orchestrator`
   ([Session roles and Project guards](#session-roles-and-project-guards)).

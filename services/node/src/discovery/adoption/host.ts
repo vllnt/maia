@@ -11,7 +11,6 @@ import {
 import {
   type HostAuthoritySetting,
   requireHostAuthorityEnabled,
-  requireHostAuthorityExecutor,
   requirePermissionForExecutor,
 } from "../../session/host-authority/index.js";
 
@@ -79,10 +78,24 @@ export const requireResumeLaunchRoot = (
     : Effect.void;
 
 /**
- * A host adoption needs the Node's owner to have enabled the mode, an executor
- * whose launch honors it, a permission mode that executor defines and, for
- * Claude Code, a session store the launch reads. Preview and confirmation both
- * ask, so a switch turned off after the preview refuses.
+ * Host adoption covers Claude Code sessions alone: its resume guard reads
+ * Claude's session records. Codex host Sessions start new threads; the shared executor list
+ * admits Codex for creation, so adoption names its own limit.
+ */
+const requireClaudeAdoption = (executor: "claude-code" | "codex-cli") =>
+  executor === "claude-code"
+    ? Effect.void
+    : Effect.fail(
+        refused(
+          "Host authority adopts Claude Code sessions only. Adopt a Codex session without --host-authority.",
+        ),
+      );
+
+/**
+ * A host adoption needs the Node's owner to have enabled the mode, a Claude
+ * Code session, a permission mode Claude Code defines and a session store the
+ * launch reads. Preview and confirmation both ask, so a switch turned off
+ * after the preview refuses.
  */
 export const admitHostAdoption = (
   services: HostAdoptionServices,
@@ -90,14 +103,10 @@ export const admitHostAdoption = (
 ): Effect.Effect<void, NodeRuntimeError> =>
   adoption.hostAuthority === true
     ? requireHostAuthorityEnabled(services.hostAuthority).pipe(
-        Effect.andThen(requireHostAuthorityExecutor(adoption.executor)),
+        Effect.andThen(requireClaudeAdoption(adoption.executor)),
         Effect.andThen(
           requirePermissionForExecutor(adoption.executor, adoption.permission),
         ),
-        Effect.andThen(
-          adoption.executor === "claude-code"
-            ? requireLaunchRoot(services)
-            : Effect.void,
-        ),
+        Effect.andThen(requireLaunchRoot(services)),
       )
     : Effect.void;

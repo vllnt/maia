@@ -55,6 +55,8 @@ import {
 } from "./session-channel.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
+  codexHostApprovalPolicy,
+  codexHostLaunch,
   codexInstructions,
   codexProgramReads,
   codexSessionCacheDirectory,
@@ -69,6 +71,7 @@ import { listCodexMcpServerNames } from "./session-mcp.js";
 import {
   codexErrorNotification,
   codexFailureDetail,
+  codexHostThreadId,
   codexLimitResetAt,
   codexNotificationTurnId,
   codexThreadId,
@@ -156,6 +159,32 @@ const privateDirectory = (path: string) =>
   });
 
 /**
+ * A host-authority Session runs on the user's own Codex configuration, so it
+ * takes a system-default account: never a gateway or a Maia-managed account
+ * folder. It reads no gateway key and makes no Session temp folder.
+ */
+const hostConnection = Effect.fn("CodexSession.hostConnection")(function* (
+  input: OpenInput,
+  connection: Connection,
+) {
+  if (codexHostApprovalPolicy(input.activation) === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The Session's approval policy is not one the Codex app-server defines.",
+      ),
+    );
+  if (connection.configRoot.kind !== "system-default")
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "A host-authority Session runs on the user's own Codex configuration; use a system-default Connection.",
+      ),
+    );
+  return { connection, gateway: undefined };
+});
+
+/**
  * The Session's Codex account, or its gateway with the key read for this
  * launch. A disabled Connection, of either kind, fails closed.
  */
@@ -166,7 +195,8 @@ const requireCodexConnection = Effect.fn("CodexSession.requireConnection")(
     );
     if (
       (connection.executor !== "codex-cli" &&
-        connection.executor !== "gateway") ||
+        (input.activation.hostAuthority !== undefined ||
+          connection.executor !== "gateway")) ||
       connection.state !== "enabled"
     )
       return yield* Effect.fail(
@@ -175,6 +205,8 @@ const requireCodexConnection = Effect.fn("CodexSession.requireConnection")(
           "The Session's Codex connection is not enabled.",
         ),
       );
+    if (input.activation.hostAuthority !== undefined)
+      return yield* hostConnection(input, connection);
     const gateway = yield* resolveGatewayLaunch(
       input.dependencies.secrets,
       connection,
@@ -218,7 +250,28 @@ const handshake = Effect.fn("CodexSession.handshake")(function* (
 const launchDirectory = (activation: ExecutorSessionActivationInput): string =>
   activation.startDirectory?.path ?? activation.workingDirectory;
 
-/** The thread takes its approval policy from the launch's worker profile. */
+/**
+ * A host-authority thread names its sandbox and approval policy on every
+ * start and resume, so no persisted thread setting or user configuration
+ * decides them; Codex's response must match them.
+ */
+const hostPosture = (activation: ExecutorSessionActivationInput) =>
+  activation.hostAuthority === undefined
+    ? {}
+    : {
+        approvalPolicy: codexHostApprovalPolicy(activation),
+        sandbox: "danger-full-access",
+      };
+
+const threadIdFrom = (activation: ExecutorSessionActivationInput) => {
+  const policy = codexHostApprovalPolicy(activation);
+  return (result: unknown) =>
+    activation.hostAuthority === undefined
+      ? codexThreadId(result)
+      : codexHostThreadId(result, policy ?? "");
+};
+
+/** The thread takes its approval policy from the launch's worker profile, or from the host posture. */
 const openThread = (
   channel: CodexSessionChannel,
   activation: ExecutorSessionActivationInput,
@@ -229,18 +282,22 @@ const openThread = (
         activation.request.kind === "start"
           ? {
               method: "thread/start",
-              params: { cwd: launchDirectory(activation) },
+              params: {
+                cwd: launchDirectory(activation),
+                ...hostPosture(activation),
+              },
             }
           : {
               method: "thread/resume",
               params: {
                 cwd: launchDirectory(activation),
                 threadId: activation.request.runtimeThreadId,
+                ...hostPosture(activation),
               },
             },
       ),
     ),
-    Effect.flatMap(codexThreadId),
+    Effect.flatMap(threadIdFrom(activation)),
   );
 
 /**
@@ -966,9 +1023,35 @@ const workerMcpFor = Effect.fn("CodexSession.workerMcp")(function* (
   });
 });
 
+/**
+ * A host-authority launch, prepared before any Session credential, worker
+ * MCP, gateway key or MCP discovery: it has none of them. The capacity gate
+ * admits it first, when the Node supplies one.
+ */
+const launchHostProcess = Effect.fn("CodexSession.launchHost")(function* (
+  input: OpenInput,
+) {
+  yield* requireCodexConnection(input);
+  const owned = yield* acquireCodexSessionProcess(
+    input.dependencies.manager,
+    codexHostLaunch({
+      activation: input.activation,
+      base: input.dependencies.environment,
+      ...(yield* input.dependencies.resolveExecutable()),
+    }),
+  );
+  return {
+    channel: new CodexSessionChannel(owned.transport, undefined, true),
+    gateway: false,
+    owned,
+  };
+});
+
 const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   input: OpenInput,
 ) {
+  if (input.activation.hostAuthority !== undefined)
+    return yield* launchHostProcess(input);
   const launch = yield* prepareLaunch(input);
   yield* acquireSessionFiles(input.dependencies.fileSystem, launch.profile);
   const mcpServers = yield* discoverMcpServers(input, launch);

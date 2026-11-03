@@ -148,13 +148,14 @@ export class CodexSessionChannel {
   constructor(
     private readonly transport: CodexJsonLineTransport,
     private readonly admittedMcp?: string,
+    private readonly allowsUserMcp = false,
   ) {}
 
   activity(): ConversationActivity {
     return this.#activity.snapshot();
   }
 
-  /** Ends the Session when the process fails or leaves Maia's worker profile. */
+  /** Ends the Session when the process fails or leaves Maia's worker profile; a host Session, which runs the user's own MCP servers, skips that check. */
   failure(): Effect.Effect<never, NodeRuntimeError> {
     return Effect.raceFirst(
       mapFailure(this.transport.failure()),
@@ -268,6 +269,7 @@ export class CodexSessionChannel {
     if (record.kind !== "request")
       this.#activity.record(codexRecordKind(record));
     if (
+      !this.allowsUserMcp &&
       record.kind === "notification" &&
       isCodexMcpStartup(record, this.admittedMcp)
     )

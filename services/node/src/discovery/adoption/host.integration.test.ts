@@ -96,7 +96,9 @@ const resume = (hostClaudeConfigRoot: string) =>
 
 const hostPreview = (
   nativeId: string,
-  extra: HostAdoption = {},
+  extra: HostAdoption & {
+    readonly executor?: "claude-code" | "codex-cli";
+  } = {},
 ): DiscoveryRequest => {
   sequence += 1;
   return {
@@ -154,9 +156,17 @@ describe("host-authority adoption", () => {
     expect(off.code).toBe("host_authority_disabled");
   });
 
+  it("refuses host authority for a Codex session before it looks anything up", async () => {
+    const refused = await failWith("enabled")(
+      hostPreview(first, { executor: "codex-cli" }),
+    );
+    expect(refused.code).toBe("adoption_refused");
+    expect(refused.message).toContain("Claude Code sessions only");
+  });
+
   it("refuses a permission mode Claude Code does not define", async () => {
     const refused = await failWith("enabled")(
-      hostPreview(first, { permission: "on-failure" }),
+      hostPreview(first, { permission: "untrusted" }),
     );
     expect(refused.message).toContain("not one Claude Code defines");
   });

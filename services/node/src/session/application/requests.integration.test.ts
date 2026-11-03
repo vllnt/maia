@@ -226,21 +226,6 @@ describe("host-authority admission", () => {
     },
   );
 
-  it("refuses an executor whose launch does not honor host authority yet instead of running it sandboxed", async () => {
-    await withDatabase(async (database) => {
-      const workspaceId = await registerWorkspace(database);
-      const connection = await createConnection(database, systemDefaultRoot);
-      const error = await run(
-        executeSessionRequest(
-          services(database, "enabled"),
-          hostCreate(workspaceId, connection.connectionId),
-        ).pipe(Effect.flip),
-      );
-      expect(error.code).toBe("command_not_implemented");
-      expect(await sessionCount(database)).toBe(0);
-    });
-  });
-
   it("denies a Session or a non-operator actor, enabled or not", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);

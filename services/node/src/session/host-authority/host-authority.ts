@@ -126,12 +126,14 @@ export const denyHostTurn = (
     );
 
 /**
- * The executor kinds whose launch honors host authority; creation, start and
- * resume refuse the others rather than run them inside the Maia sandbox
- * while the Session reports `containment: none`.
+ * The executor kinds whose launch honors host authority, listed on purpose: a
+ * new executor kind gets no host admission until someone lists it here.
+ * Creation, start and resume refuse the others rather than run them inside the
+ * Maia sandbox while the Session reports `containment: none`.
  */
 const HOST_AUTHORITY_EXECUTORS: ReadonlySet<ExecutorKind> = new Set([
   "claude-code",
+  "codex-cli",
 ]);
 
 export const requireHostAuthorityExecutor = (
@@ -142,7 +144,7 @@ export const requireHostAuthorityExecutor = (
     : Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          `Host-authority Sessions are not implemented for ${kind === "codex-cli" ? "Codex" : "Claude Code"}.`,
+          `Host-authority Sessions are not implemented for ${kind}.`,
         ),
       );
 

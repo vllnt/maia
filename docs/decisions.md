@@ -6622,9 +6622,11 @@ PATH` until a person installed one by hand. Shipping it in the release
   the default and the only mode of every other path.
   - **Opt-in:** `--host-authority` on `session create`, protocol field
     `hostAuthority: true`, with the vendor's own `--permission` mode
-    (`permission`) passed through unchanged. The default is the harness's own:
-    Claude's permission requests route through Maia approvals, and Claude's own
-    permission mode and rules decide which calls ask. `bypassPermissions` is allowed
+    (`permission`) passed through unchanged. Without `--permission`, Claude Code
+    uses its own default: its permission requests route through Maia approvals,
+    and Claude's own permission mode and rules decide which calls ask. Codex
+    starts with the fixed approval policy `on-request`, which overrides the
+    user's Codex configuration. `bypassPermissions` is allowed
     only as that explicit host opt-in, matching the risk of today's lanes: it
     is never a default, only the operator's create sets it, the Session stores
     it with `containment: none` and shows it in create, show, its receipt and
@@ -6701,10 +6703,9 @@ PATH` until a person installed one by hand. Shipping it in the release
     transcript-free trace Maia already keeps, not from a sandbox.
   - Only the owner accepts this entry. Until then it is a proposal and the
     code ships behind the kill switch, off by default.
-  - Until each executor's launch lands, the Node refuses to create a
-    host-authority Session for it (`command_not_implemented`) rather than run
-    it sandboxed under a `containment: none` label. Claude Code's has landed
-    (source candidate); Codex's is next.
+  - Both launches are source candidates. A host-authority Session never
+    runs sandboxed under a `containment: none` label: its launch takes the
+    host branch before any credential, MCP or gateway preparation.
   - Claude Code launches with the user's `user`, `project` and `local`
     settings sources, no Maia sandbox settings, hook guard, tool list, MCP
     config or plugin, and the caller's permission mode (the SDK's `default`
@@ -6712,6 +6713,24 @@ PATH` until a person installed one by hand. Shipping it in the release
     leaves `CLAUDE_CONFIG_DIR` unset so the user's own settings endpoint
     applies; a gateway Connection is refused. The command line must match the
     planned flags, each once.
+  - Codex launches the plain `codex app-server --stdio`: no profile, feature,
+    MCP, web-search, prompt or developer-instruction override, so the user's
+    own `config.toml` applies. `thread/start` and `thread/resume` both name the
+    sandbox `danger-full-access` and the Session's approval policy
+    (`untrusted`, `on-request` or `never`; `on-request` when none), and the
+    launch fails closed unless Codex's response reports that policy and
+    `dangerFullAccess`. `on-failure` is not a value: the 0.163 app-server
+    rejects it, so `session create` refuses it. Only a system-default
+    Connection runs a host Session; it leaves `CODEX_HOME` unset (the user's
+    own `~/.codex`), and a Maia-managed or gateway Connection is refused.
+  - Maia has no command-approval flow for a host Codex Session: it declines
+    every command-approval request Codex emits, and no person can approve one
+    through Maia. Commands that need no approval still run with host
+    authority, and `never` makes Codex ask for none. Under `untrusted` and
+    `on-request`, a command Codex would have asked about does not run, so those
+    policies suit a lane whose work needs no command approval.
+  - A host Session keeps the user's own MCP servers: Maia does not stop it when
+    one starts.
 - **Links:** [D-015](#d-015), [D-184](#d-184), [D-196](#d-196),
   [containment policy](./maia-swarm/external-executors.md#containment-policy),
   [CLI reference](./reference/cli.md).

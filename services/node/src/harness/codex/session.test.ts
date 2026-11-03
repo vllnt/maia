@@ -105,7 +105,7 @@ process.stdin.on("data", (chunk) => {
     } else if (message.method === "mcpServerStatus/list") {
       send({ id: message.id, result: { data: [], nextCursor: null } });
     } else if (message.method === "thread/start") {
-      send({ id: message.id, result: { thread: { id: "thread_gw" } } });
+      send({ id: message.id, result: { sandbox: { type: "readOnly" }, thread: { id: "thread_gw" } } });
     } else if (message.method === "turn/start") {
       send({ id: message.id, result: { turn: { id: "turn_gw", status: "inProgress" } } });
       void fetch(overrides[provider + ".base_url"] + "/responses", {

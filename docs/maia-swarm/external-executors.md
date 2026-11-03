@@ -768,11 +768,9 @@ above applies to every other Session unchanged.
   cgroup, but that accounting is cooperative: an unrestricted child can move
   descendants out of it, so the limits bind only the processes that stay
   (a limit accepted in D-198).
-- Source candidate status per executor: the protocol, storage, kill switch,
-  receipt, event and status field, and the Claude Code launch, are in the
-  source. The Codex launch follows, and until it does the Node refuses to
-  create one with `command_not_implemented` rather than run it sandboxed under
-  a `containment: none` label.
+- Source candidate status: the protocol, storage, kill switch, receipt,
+  event and status field, and the Claude Code and Codex launches, are in the
+  source.
 - A host Claude Code launch loads the user's `user`, `project` and `local`
   settings sources, so the user's own settings endpoint, hooks and MCP servers
   apply. It sets no `CLAUDE_CONFIG_DIR` and no SDK marker, so Claude reads the
@@ -786,6 +784,18 @@ above applies to every other Session unchanged.
   SDK's permission callback to Maia's approval path, so `approval list` and
   `approval respond` answer it as they do for a coding worker. With no
   person to ask, the call is denied at once.
+- A host Codex launch is the plain `codex app-server --stdio`: none of the
+  profile, feature, MCP, web-search or prompt overrides below apply, so the
+  user's own `config.toml` does. Each `thread/start` and `thread/resume`
+  names the sandbox `danger-full-access` and the Session's approval policy
+  (`untrusted`, `on-request` or `never`; `on-request` when none); the launch
+  fails closed unless Codex's response reports both. `on-failure` is not a
+  Codex value (its app-server rejects it). Only a system-default Connection
+  runs a host Session, so `CODEX_HOME` stays unset; a Maia-managed
+  Connection or a gateway is refused. A request the approval policy raises is
+  declined and no person can approve it through Maia, so `untrusted` and
+  `on-request` suit work that needs no command approval. The user's own MCP
+  servers start and do not end the Session.
 
 Codex also inherits the account's `config.toml`, and `-c mcp_servers={}`
 merges into the user's MCP table instead of replacing it
