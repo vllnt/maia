@@ -371,6 +371,7 @@ const queryOptions = (
   claudeSessionOptions({
     ...launch,
     activation,
+    canUseTool: turns.permissionPrompt(),
     guard: turns.guard({
       access: activation.access,
       ...(approvals === undefined ? {} : { approvals }),
@@ -542,6 +543,7 @@ const expectedSpawn = (input: OpenInput, started: StartedQuery) => ({
   access: input.activation.access,
   executable: started.executable,
   readDenials: started.readDenials,
+  ...(started.options.canUseTool === undefined ? {} : { questions: true }),
   session: {
     id: started.sessionUuid,
     resumed: input.activation.request.kind === "resume",

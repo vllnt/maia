@@ -1,4 +1,8 @@
-import { query, type SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
+import {
+  type Options,
+  query,
+  type SpawnOptions,
+} from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it } from "vitest";
 
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
@@ -7,8 +11,10 @@ import {
   claudeHostOptions,
   claudeHostPermission,
   claudeSessionLaunchRequest,
+  claudeSessionOptions,
   hostPermissionValid,
   requireExpectedClaudeHostSpawn,
+  requireExpectedClaudeSpawn,
 } from "./session-launch.js";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
@@ -287,5 +293,86 @@ describe("Claude host-authority launch", () => {
     });
     expect(sandboxed.filesystem).toBeUndefined();
     expect(sandboxed.readDenials).toEqual(["/home/u/.maia/auth.json"]);
+  });
+});
+
+const refuseEverything: NonNullable<Options["canUseTool"]> = () =>
+  Promise.resolve({ behavior: "deny", message: "no one to ask" });
+
+describe("Claude coding worker permission callback", () => {
+  const worker = (extra: Partial<Parameters<typeof claudeSessionOptions>[0]>) =>
+    claudeSessionOptions({
+      activation: {
+        ...sandboxedActivation,
+        access: "write",
+        nodePrivateRoot: "/home/user/private",
+      },
+      canUseTool: refuseEverything,
+      environment: {},
+      executable: "/usr/bin/claude",
+      guard: () => Promise.resolve({}),
+      sessionUuid: SESSION,
+      spawn: () => {
+        throw new Error("not spawned");
+      },
+      ...extra,
+    });
+
+  it("carries the callback only when questions are on, so Claude keeps AskUserQuestion", () => {
+    expect(worker({ questions: true }).canUseTool).toBe(refuseEverything);
+    expect(worker({ questions: true }).tools).toContain("AskUserQuestion");
+    expect(worker({ questions: false })).not.toHaveProperty("canUseTool");
+    expect(worker({})).not.toHaveProperty("canUseTool");
+  });
+
+  it("gives a reading worker no callback even when an approvals service exists", () => {
+    const reading = worker({
+      activation: {
+        ...sandboxedActivation,
+        access: "read",
+        nodePrivateRoot: "/home/user/private",
+      },
+      questions: true,
+    });
+    expect(reading).not.toHaveProperty("canUseTool");
+    expect(reading.tools).not.toContain("AskUserQuestion");
+  });
+
+  const SANDBOX_FLAGS = [
+    "--setting-sources=",
+    "--permission-mode",
+    "dontAsk",
+    `--session-id=${SESSION}`,
+  ];
+  const decideWorker = (flags: readonly string[], questions?: boolean) => {
+    const decision = requireExpectedClaudeSpawn(spawnRequest(flags), {
+      access: "read",
+      executable: "/usr/bin/claude",
+      readDenials: [],
+      ...(questions === undefined ? {} : { questions }),
+      session: { id: SESSION, resumed: false },
+      workingDirectory: "/home/user/checkout",
+    });
+    return "code" in decision ? decision.code : "admitted";
+  };
+
+  it("admits one stdio permission tool when questions are on and none otherwise", () => {
+    const prompt = ["--permission-prompt-tool", "stdio"];
+    expect(decideWorker([...SANDBOX_FLAGS, ...prompt], true)).toBe("admitted");
+    expect(decideWorker(SANDBOX_FLAGS, true)).toBe("configuration_invalid");
+    expect(decideWorker([...SANDBOX_FLAGS, ...prompt])).toBe(
+      "configuration_invalid",
+    );
+    expect(decideWorker(SANDBOX_FLAGS)).toBe("admitted");
+    // The helper plans a reading worker: it never carries the flag.
+    expect(decideWorker([...SANDBOX_FLAGS, ...prompt], false)).toBe(
+      "configuration_invalid",
+    );
+    expect(decideWorker([...SANDBOX_FLAGS, ...prompt, ...prompt], true)).toBe(
+      "configuration_invalid",
+    );
+    expect(
+      decideWorker([...SANDBOX_FLAGS, "--permission-prompt-tool", "mcp"], true),
+    ).toBe("configuration_invalid");
   });
 });

@@ -292,6 +292,10 @@ const scriptedQuery =
         ...(options.permissionMode === undefined
           ? []
           : ["--permission-mode", options.permissionMode]),
+        // The Agent SDK adds the stdio permission tool when a callback exists.
+        ...(options.canUseTool === undefined
+          ? []
+          : ["--permission-prompt-tool", "stdio"]),
         ...(options.resume === undefined ? [] : [`--resume=${options.resume}`]),
         ...(options.sessionId === undefined
           ? []

@@ -332,6 +332,11 @@ export const executorOptions = (
  */
 type ClaudeSessionOptionsInput = {
   readonly activation: ExecutorSessionActivationInput;
+  /**
+   * With questions on, Claude enables AskUserQuestion when a permission
+   * callback exists. The callback refuses every tool: the guard decides.
+   */
+  readonly canUseTool?: CanUseTool;
   readonly environment: Record<string, string>;
   readonly executable: string;
   readonly guard: HookCallback;
@@ -355,6 +360,11 @@ export const claudeSessionOptions = (
   input: ClaudeSessionOptionsInput,
 ): Options => ({
   ...workerMcpOptions(input),
+  ...(input.questions === true &&
+  input.activation.access === "write" &&
+  input.canUseTool !== undefined
+    ? { canUseTool: input.canUseTool }
+    : {}),
   cwd: launchDirectory(input.activation),
   ...executorOptions(input.activation.executor),
   env: input.environment,
@@ -395,6 +405,7 @@ const SDK_FLAGS: FlagGrammar = new Map([
   ["--mcp-config", "next"],
   ["--output-format", "next"],
   ["--permission-mode", "next"],
+  ["--permission-prompt-tool", "next"],
   ["--plugin-dir-no-mcp", "next"],
   ["--resume", "inline"],
   ["--session-id", "inline"],
@@ -488,6 +499,8 @@ type ExpectedClaudeSpawn = {
   readonly executable: string;
   /** Maia's worker Skill plugin, admitted without MCP discovery. */
   readonly pluginDirectory?: string;
+  /** A coding worker with questions on carries the permission callback. */
+  readonly questions?: boolean;
   /** The Node's read denials, as named and where they lie. */
   readonly readDenials: readonly string[];
   /** The sandbox Maia planned for a coding worker. */
@@ -539,8 +552,14 @@ const identityRefusal = (
     flags,
     expected.session.resumed ? "--session-id" : "--resume",
   );
+  const prompts = valuesOf(flags, "--permission-prompt-tool");
+  const promptHolds =
+    expected.questions === true
+      ? prompts.length === 1 && prompts[0] === "stdio"
+      : prompts.length === 0;
   return modes.length === 1 &&
     modes[0] === "dontAsk" &&
+    promptHolds &&
     opened.length === 1 &&
     opened[0] === expected.session.id &&
     other.length === 0

@@ -400,6 +400,13 @@ describe("Claude host-authority permission prompts", () => {
       message:
         "Maia has no person to ask for this call right now, so it is refused.",
     });
+    // A coding worker's callback has no person: it refuses a question as well.
+    expect(
+      await prompt(turns, undefined, {
+        input: { questions: [] },
+        tool: "AskUserQuestion",
+      }),
+    ).toMatchObject({ behavior: "deny" });
     const idle = new ClaudeTurns();
     expect(
       await prompt(idle, setup().person, {
