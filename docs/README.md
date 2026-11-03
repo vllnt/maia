@@ -37,7 +37,7 @@ Current source status lives in the [repository README](../README.md), the
 
 - [Maia builds Maia](./self-hosting.md): self-hosting SH0–SH3, the
   autonomous development loop and the rules for parallel agents.
-- Maia Cloud is planned separately.
+- A managed version is planned; it is tracked outside this repository ([D-205](./decisions.md#d-205)).
 
 - [Agent operations acceptance](./maia-swarm/agent-operations.md): acceptance
   for S53–S73

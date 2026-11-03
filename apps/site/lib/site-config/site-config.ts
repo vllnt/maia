@@ -54,7 +54,7 @@ export const canonicalSourceLinks = {
   architecture: `${sourceRepositoryUrl}/blob/main/ARCHITECTURE.md`,
   cliGuide: `${sourceRepositoryUrl}/blob/main/apps/cli/README.md`,
   cliReadme: `${sourceRepositoryUrl}/blob/main/apps/cli/README.md`,
-  cliRoadmap: `${sourceRepositoryUrl}/blob/main/ROADMAP.md#2-cli-and-sdk`,
+  cliRoadmap: `${sourceRepositoryUrl}/blob/main/ROADMAP.md#delivery-plan`,
   componentCatalog: `${sourceRepositoryUrl}/blob/main/AGENTS.md#component-map`,
   development: `${sourceRepositoryUrl}/blob/main/docs/development.md`,
   llms: `${sourceRepositoryUrl}/blob/main/llms.txt`,

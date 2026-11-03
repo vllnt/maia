@@ -62,7 +62,7 @@ void test("getting started qualifies private repository access", () => {
 void test("CLI notes point at canonical component and roadmap authority", () => {
   const body = readDocument("cli");
   assert.match(body, /apps\/cli\/README\.md/u);
-  assert.match(body, /ROADMAP\.md#2-cli-and-sdk/u);
+  assert.match(body, /ROADMAP\.md#delivery-plan/u);
   assert.match(body, /maia help --json/u);
 });
 

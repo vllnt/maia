@@ -62,7 +62,7 @@ relative to the repository root.
 | Configuration and policy management: versioned, diffable, rollback, explained allow and deny | SOC 2 change management, ISO 27001 A.8.9 and A.8.32 | Preview, confirmation and receipt exist; S13 configurator, S47e action policy and S71 tool admission planned   | E5, S47e, S71 |
 | Security management system, policies, risk register, evidence                                | SOC 2, ISO 27001                                    | Absent                                                                                                         | E4            |
 | Access reviews, incident exercises, recovery tests, vendor reviews                           | SOC 2, ISO 27001                                    | Incident steps in `SECURITY.md`; runbooks planned in `docs/operations.md`                                      | E4            |
-| Privacy policy and processor agreement                                                       | GDPR                                                | Absent; needed with the fully managed Maia Cloud                                                               | E4            |
+| Privacy policy and processor agreement                                                       | GDPR                                                | Absent; needed with a managed version, tracked outside this repository                                         | E4            |
 
 Already in place: a random loopback bearer compared in constant time;
 Session credentials stored as digests with a 24-hour life; exact Host and

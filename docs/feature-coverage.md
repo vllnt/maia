@@ -78,7 +78,7 @@ owns it, or marks it open or not planned. Status lives in the named
 | Third-party and Maia verified extensions: Skills, agents, tools, routines, services                         | S73                                                                                       |
 | GitHub data and actions for agents without a person's `gh` credentials                                      | S61                                                                                       |
 | Create an extension in one command, a live dev loop, or with Maia itself; a reviewed public directory       | S73e, S73f                                                                                |
-| Self-managed deployment recipes (the hosted Maia Cloud is planned in a private repository)                  | S58, RL4                                                                                  |
+| Self-managed deployment recipes (a managed version is tracked outside this repository)                      | S58, RL4                                                                                  |
 | Isolation between people on a shared Node; consented cross-person delegation                                | ORG7                                                                                      |
 | Reporting lines between Agents for escalation and review routing                                            | S49                                                                                       |
 | Alerts on queue wait, failures, lost runs, quota and cost per merge                                         | S74                                                                                       |

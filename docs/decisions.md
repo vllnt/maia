@@ -18,7 +18,7 @@ D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184, D-198, D-199); orchestra
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
 (D-035–D-038, D-069, D-128, D-168, D-169, D-188, D-195); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatibility and
-hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176, D-196);
+hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176, D-196, D-205);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161, D-175, D-177, D-183); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
 D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189, D-191, D-192, D-194, D-200); execution
@@ -3238,7 +3238,9 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Consequences:** capabilities the cloud needs (S58, RL4–RL6, MN4, S63,
   S70, ORG, E2) ship in the open Node first; the GDPR privacy and processor documents become required with the fully
   managed mode.
-- **Links:** [roadmap](../ROADMAP.md#project4).
+- **Links:** [roadmap](../ROADMAP.md#managed-version).
+- **Note (D-205, 3 November 2026):** pricing, seats and access are tracked outside
+  this repository since [D-205](#d-205).
 
 <a id="d-116"></a>
 
@@ -6853,3 +6855,25 @@ PATH` until a person installed one by hand. Shipping it in the release
   ([D-160](#d-160)).
 - **Rejected:** a raise per change; trimming unrelated source to make room.
 - **Links:** [D-181](#d-181), [D-192](#d-192), [D-194](#d-194), [D-198](#d-198).
+
+<a id="d-205"></a>
+
+## D-205 Repository boundary: the managed cloud product lives only in the cloud repository (2026-11-03) — status: accepted
+
+- **Decision (owner, 3 November 2026):** the managed cloud product, its landing
+  page, pricing, waitlist or access requests and signup flows live only in the
+  cloud repository. This repository holds the open-source product and its docs
+  site (`apps/site`), which may mention that a managed version exists with one
+  link and nothing more. Until a cloud address exists, the site carries no
+  link.
+- **Why:** one owner per surface. A product page and its conversion flows change
+  on a different schedule and for a different audience than open-source
+  documentation, and the public repository must not carry them.
+- **Rejected:** keeping a cloud landing or waitlist in `apps/site`; describing
+  cloud pricing or availability in the open-source docs.
+- **Consequences:** `apps/site` wording about a hosted signup, waitlist,
+  invitation or managed control plane is removed. Managed-version
+  planning lives outside this repository; the roadmap and docs say only that a
+  managed version is planned. [D-115](#d-115) already places its control plane
+  in a private repository.
+- **Links:** [D-115](#d-115), [site README](../apps/site/README.md).

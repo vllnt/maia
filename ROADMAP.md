@@ -229,7 +229,7 @@ the production migration (D-150), then SH1, SH2 (the production deployment's rea
 beside it) and the breadth of Phases 3–6. Neither the first version nor the
 cutover waits for SH1 or SH2.
 
-The milestones end at v0.1.0, the public launch together with Maia Cloud,
+The milestones end at v0.1.0 (public launch),
 around early 2027. Until then, canary only (D-185, source candidate): no
 stable or `latest` tag.
 
@@ -832,7 +832,7 @@ Client projections and the personal agent, each after its CLI path:
   identities, **RL6** seamless updates after RL4 and S70, **RL7** Windows CLI
   and SDK after RL3–RL4, Windows Desktop after DP2a and its design, **RL8**
   security releases after RL4, self-managed deployment recipes after S58 and
-  RL4 ([Maia Cloud](#project4)); [release and
+  RL4 ([managed version](#managed-version)); [release and
   dogfood gates](#release-and-dogfood-gates) apply to every release.
 
 **Later:** S21, S43, agent discovery and messaging between organizations (never
@@ -3071,7 +3071,7 @@ messages, each Node stamping and receipting its side, never shared authority
 
 Design: [Release, update and compatibility](./docs/release.md). Canary only: CI publishes a canary for the newest green push to `main`
 (D-185, source candidate). There are no stable or `latest` tags before
-v0.1.0, the public launch together with Maia Cloud; stable and next stay blocked
+v0.1.0 (public launch); stable and next stay blocked
 ([D-132](./docs/decisions.md#d-132)). Each stage ships on its own.
 
 | Stage | Deliverable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Status                                                                                                                                                             |
@@ -3086,16 +3086,11 @@ v0.1.0, the public launch together with Maia Cloud; stable and next stay blocked
 | RL7   | Windows CLI and SDK, connecting to a Node on macOS, Linux or WSL2; Windows Desktop only after a remote-only bootstrap, transport, credential custody and a reviewed Windows confirmation dialog exist, failing closed until then as Linux does; no native Windows Node host in v1 but TM1b's terminals (D-175)                                                                                                                                                                                                            | CLI and SDK after RL3–RL4; Desktop after DP2a and that design                                                                                                      |
 | RL8   | Security releases: a `security` mark (severity, advisory ID), installable on every supported channel within hours; a signed advisory and revocation feed the Node and CLI verify, cache and enforce; receipted auto-update under owner policy, staged across a fleet; compromised-dependency runbook and daily scan. [Design](./docs/release.md#security-releases-planned)                                                                                                                                                | CI half now; Node and CLI after RL4; fleet after MN1 and RL6                                                                                                       |
 
-### Maia Cloud
+### Managed version
 
-The hosted Maia Cloud is planned in a private repository (D-115). This
-repository keeps what it relies on, with no cloud-only operation, build or
-fork: every mode runs the released Node, CLI and Desktop; what the cloud needs
-(S58, RL4–RL6, MN4, S63, S70, ORG1–ORG7, E2) ships here first; each
-organization gets its own Control Node, never shared (D-002); a tenant can
-export and restore on a self-hosted Node with the same state digest (S63).
-Self-managed deployment recipes live here, after S58 and RL4, so self-hosters
-need nothing else.
+A managed version is planned; it is developed and tracked outside this repository
+([D-205](./docs/decisions.md#d-205)). Self-managed deployment recipes live here,
+after S58 and RL4, so self-hosters need nothing else.
 
 ## Release and dogfood gates
 
