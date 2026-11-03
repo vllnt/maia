@@ -612,7 +612,7 @@ void test("verifies exact canary tarball manifests", () => {
 void test("refuses to verify stable tarball versions", () => {
   assert.throws(
     () => verifyNpmTarballs({ directory: "/unused", version: "0.1.0" }),
-    /D-132/u,
+    /D-202/u,
   );
 });
 

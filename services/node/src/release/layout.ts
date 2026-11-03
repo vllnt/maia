@@ -83,7 +83,7 @@ export const quoted = (text: string): string =>
 
 /**
  * A version Maia may install: `X.Y.Z-canary.N` or `X.Y.Z-nightly.YYYYMMDD.N`.
- * The channel rules refuse stable, next and every other shape (D-132). A
+ * The channel rules refuse stable, next and every other shape (D-202). A
  * passing version also makes a safe directory name.
  */
 export const installableVersion = (
@@ -92,7 +92,7 @@ export const installableVersion = (
   Effect.try({
     catch: () =>
       refuse(
-        `${quoted(text)} is not a version this build installs: use an exact X.Y.Z-nightly.YYYYMMDD.N or X.Y.Z-canary.N version. Stable and next stay blocked until the owner lifts D-132.`,
+        `${quoted(text)} is not a version this build installs: use an exact X.Y.Z-nightly.YYYYMMDD.N or X.Y.Z-canary.N version. Maia ships canary builds only (D-202).`,
       ),
     try: () => {
       installableChannelOf(text);

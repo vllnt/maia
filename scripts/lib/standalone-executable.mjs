@@ -296,7 +296,7 @@ const buildBundle = async (input, manifest, paths) => {
 /**
  * The release version a CI build embeds in place of the workspace's, from
  * `MAIA_RELEASE_VERSION`: the build runs before the release rewrites the
- * manifests. A stable or next version throws (D-132).
+ * manifests. A version Maia does not publish throws (D-202).
  * @param {Readonly<Record<string, string | undefined>>} environment
  */
 export const npmPackageVersionOverrideFromEnvironment = (environment) => {

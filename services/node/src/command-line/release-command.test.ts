@@ -642,7 +642,7 @@ layer(platformLayer)("maia-node release", (it) => {
     }),
   );
 
-  it.effect("exits 70 for a refusal and names D-132 for stable", () =>
+  it.effect("exits 70 for a refusal and names D-202 for stable", () =>
     Effect.gen(function* () {
       const world = yield* releaseWorld();
       const stable = yield* cli(world, [
@@ -655,7 +655,7 @@ layer(platformLayer)("maia-node release", (it) => {
       expect(yield* jsonOf(stable.stderr)).toMatchObject({
         error: {
           code: "release_refused",
-          message: expect.stringContaining("D-132"),
+          message: expect.stringContaining("D-202"),
           retryable: false,
         },
       });

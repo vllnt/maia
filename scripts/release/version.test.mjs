@@ -53,16 +53,16 @@ void test("reads the bump from Conventional Commits", () => {
   );
 });
 
-void test("applies a bump to the last stable version", () => {
+void test("applies a bump to the base version of the canary line", () => {
   assert.equal(applyBump("1.2.3", "major"), "2.0.0");
   assert.equal(applyBump("1.2.3", "minor"), "1.3.0");
   assert.equal(applyBump("1.2.3", "patch"), "1.2.4");
   assert.throws(() => applyBump("1.2.3-rc.1", "patch"), /pre-release/u);
-  // Every release after the last stable one moves at least one patch.
+  // The canary line moves at least one patch past its base.
   assert.equal(upcomingVersion("0.3.0", ["docs: x"]), "0.3.1");
 });
 
-void test("builds canary versions that sort before their stable release", () => {
+void test("builds canary versions that sort before the plain version they are built for", () => {
   assert.equal(canaryVersion({ base: "0.4.0", sequence: 3 }), "0.4.0-canary.3");
   assert.throws(
     () => canaryVersion({ base: "0.4.0", sequence: 0 }),
@@ -90,7 +90,7 @@ void test("publishes canary versions and nothing else", () => {
     assert.throws(
       () => publishedChannelOf(version),
       new TypeError(
-        `Maia publishes canary builds only, not ${version}: stable, next and nightly stay blocked (D-132, D-185).`,
+        `Maia publishes canary builds only, not ${version} (D-202).`,
       ),
     );
   });
@@ -107,7 +107,7 @@ const commit = (root, message) =>
 const tag = (root, tag) =>
   runIsolatedGit({ arguments: ["tag", tag], cwd: root });
 
-/** A repository released as v0.3.0, with one fix and two canaries since. */
+/** A repository with a v0.3.0 base release tag, one fix and two canaries since. */
 const releasedRepository = () => {
   const root = mkdtempSync(join(tmpdir(), "maia-version-"));
   initializeFixtureRepository(root);
@@ -117,7 +117,7 @@ const releasedRepository = () => {
   commit(root, "fix: after the release");
   tag(root, "v0.3.1-canary.1");
   tag(root, "v0.3.1-canary.2");
-  // A pre-release tag of an unknown kind is not a stable release.
+  // A pre-release tag of an unknown kind is not a base release.
   tag(root, "v9.0.0-beta.1");
   return root;
 };
@@ -149,7 +149,7 @@ void test("refuses to resolve a stable, next or nightly release", (context) => {
   /** @type {const} */ (["stable", "next", "nightly"]).forEach((channel) => {
     assert.throws(
       () => resolveRelease({ channel, root }),
-      /canary builds only.*D-185/u,
+      /canary builds only.*D-202/u,
       channel,
     );
   });

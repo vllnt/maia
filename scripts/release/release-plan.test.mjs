@@ -2,14 +2,23 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 import test from "node:test";
+import { fileURLToPath, URL } from "node:url";
 
 import {
   initializeFixtureRepository,
+  runCommand,
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import { isGreenCiRun, planRelease } from "./release-plan.mjs";
+import {
+  isGreenCiRun,
+  mayPublish,
+  planRelease,
+  staleSource,
+  tipOf,
+} from "./release-plan.mjs";
 
 const sha = "61321b2d34b7eefcba4045cb4263bce01258f21f";
 const repository = "vllnt/maia";
@@ -81,17 +90,196 @@ const fixtureRepository = (context) => {
   };
   /** @param {string} tag */
   const tag = (tag) => runIsolatedGit({ arguments: ["tag", tag], cwd: root });
-  return { commit, root, tag };
+  /** @param {ReadonlyArray<string>} arguments_ */
+  const git = (arguments_) =>
+    runIsolatedGit({ arguments: [...arguments_], cwd: root });
+  return { commit, git, root, tag };
 };
 
 void test("plans the next canary after every tagged or published one", (context) => {
   const { commit, root, tag } = fixtureRepository(context);
   commit("feat: first slice");
   tag("v0.1.0-canary.1");
-  assert.deepEqual(planRelease({ published: ["0.1.0-canary.4"], root }), {
-    channel: "canary",
-    publish: true,
-    reason: "Publishing 0.1.0-canary.5.",
-    version: "0.1.0-canary.5",
+  const tip = commit("feat: second slice");
+  assert.deepEqual(
+    planRelease({
+      published: ["0.1.0-canary.4"],
+      root,
+      source: { sha: tip, tip },
+    }),
+    {
+      channel: "canary",
+      publish: true,
+      reason: "Publishing 0.1.0-canary.5.",
+      release: true,
+      version: "0.1.0-canary.5",
+    },
+  );
+});
+
+void test("only a real run of main may publish", () => {
+  const main = "refs/heads/main";
+  assert.equal(mayPublish({ dryRun: false, ref: main }), true);
+  assert.equal(mayPublish({ dryRun: true, ref: main }), false);
+  assert.equal(mayPublish({ dryRun: false, ref: "refs/heads/feat/x" }), false);
+  assert.equal(mayPublish({ dryRun: true, ref: "refs/heads/feat/x" }), false);
+  assert.equal(mayPublish({ dryRun: false, ref: "refs/tags/v0.1.0" }), false);
+  assert.equal(mayPublish({ dryRun: false, ref: "" }), false);
+});
+
+void test("reads the tip of main from the GitHub reference", () => {
+  assert.equal(tipOf({ object: { sha } }), sha);
+  [{}, { object: {} }, { object: { sha: "" } }, undefined].forEach((value) => {
+    assert.throws(() => tipOf(value), /did not name the tip of main/u);
   });
+});
+
+void test("publishes the tip of main when no canary carries it yet", (context) => {
+  const { commit, root, tag } = fixtureRepository(context);
+  const first = commit("feat: first slice");
+  tag("v0.1.0-canary.1");
+  const tip = commit("feat: second slice");
+  assert.deepEqual(
+    planRelease({ published: [], root, source: { sha: tip, tip } }),
+    {
+      channel: "canary",
+      publish: true,
+      reason: "Publishing 0.1.0-canary.2.",
+      release: true,
+      version: "0.1.0-canary.2",
+    },
+  );
+  assert.equal(staleSource({ root, sha: tip, tip }), "");
+  assert.notEqual(first, tip);
+});
+
+void test("refuses a rerun of older source, which would take canary and latest back", (context) => {
+  const { commit, root, tag } = fixtureRepository(context);
+  const older = commit("feat: first slice");
+  tag("v0.1.0-canary.1");
+  const tip = commit("feat: second slice");
+  const plan = planRelease({
+    published: ["0.1.0-canary.1"],
+    root,
+    source: { sha: older, tip },
+  });
+  assert.equal(plan.publish, false);
+  assert.equal(plan.release, undefined);
+  assert.match(plan.reason, /is not the tip of main/u);
+  assert.equal(plan.version, undefined);
+});
+
+void test("refuses the tip that the newest canary already carries", (context) => {
+  const { commit, root, tag } = fixtureRepository(context);
+  commit("feat: first slice");
+  const tip = commit("feat: second slice");
+  tag("v0.1.0-canary.2");
+  const plan = planRelease({
+    published: ["0.1.0-canary.2"],
+    root,
+    source: { sha: tip, tip },
+  });
+  assert.equal(plan.publish, false);
+  assert.match(plan.reason, /v0\.1\.0-canary\.2 already carries/u);
+});
+
+void test("refuses a tip that a canary built from a branch already carries", (context) => {
+  const { commit, git, root, tag } = fixtureRepository(context);
+  const tip = commit("feat: first slice");
+  git(["switch", "--quiet", "--create", "feat/older-dispatch"]);
+  commit("feat: only on the branch");
+  tag("v0.1.0-canary.3");
+  git(["switch", "--quiet", "-"]);
+  assert.match(staleSource({ root, sha: tip, tip }), /already carries/u);
+});
+
+void test("takes the newest canary by its numbers, not by its spelling", (context) => {
+  const { commit, root, tag } = fixtureRepository(context);
+  commit("feat: first slice");
+  tag("v0.1.0-canary.9");
+  const second = commit("feat: second slice");
+  tag("v0.1.0-canary.10");
+  assert.match(
+    staleSource({ root, sha: second, tip: second }),
+    /v0\.1\.0-canary\.10 already carries/u,
+  );
+  const tip = commit("feat: third slice");
+  assert.equal(staleSource({ root, sha: tip, tip }), "");
+});
+
+void test("ignores tags that look like a canary but are not one", (context) => {
+  const { commit, root, tag } = fixtureRepository(context);
+  const first = commit("feat: first slice");
+  const tip = commit("feat: second slice");
+  const malformed = [
+    "v9.9.9-canary.preview",
+    "v9.9.9-canary.1.2",
+    "v9.9.9-canary.01",
+    "v9.9-canary.3",
+    "v9.9.9-canary.x1",
+  ];
+  malformed.forEach(tag);
+  assert.equal(staleSource({ root, sha: tip, tip }), "");
+  runIsolatedGit({
+    arguments: ["tag", "v0.1.0-canary.4", first],
+    cwd: root,
+  });
+  assert.equal(staleSource({ root, sha: tip, tip }), "");
+  assert.match(
+    staleSource({ root, sha: first, tip: first }),
+    /v0\.1\.0-canary\.4 already carries/u,
+  );
+});
+
+void test("a higher tag that publishedChannelOf refuses never hides the canary on the tip", (context) => {
+  const { commit, root, tag } = fixtureRepository(context);
+  const unrelated = commit("feat: first slice");
+  const tip = commit("feat: second slice");
+  runIsolatedGit({ arguments: ["tag", "v0.1.0-canary.4", tip], cwd: root });
+  [
+    "v9.9.9-canary.0",
+    "v9.9.9-canary.9007199254740993",
+    "v9.9.9-canary.99999999999999999999",
+    "v9.9.9-canary.preview",
+  ].forEach((name) => {
+    runIsolatedGit({ arguments: ["tag", name, unrelated], cwd: root });
+    assert.match(
+      staleSource({ root, sha: tip, tip }),
+      /v0\.1\.0-canary\.4 already carries/u,
+      name,
+    );
+  });
+  tag("v0.1.0-canary.5");
+  assert.match(
+    staleSource({ root, sha: tip, tip }),
+    /v0\.1\.0-canary\.5 already carries/u,
+  );
+});
+
+void test("a run that publishes nothing builds the commit it is given and may be older", (context) => {
+  const { commit, root, tag } = fixtureRepository(context);
+  commit("feat: first slice");
+  tag("v0.1.0-canary.1");
+  commit("feat: second slice");
+  const plan = planRelease({ published: [], root });
+  assert.equal(plan.publish, true);
+  assert.equal(plan.release, false);
+  assert.equal(plan.version, "0.1.0-canary.2");
+  assert.match(plan.reason, /publishing nothing/u);
+});
+
+void test("the command refuses a run that does not say which reference it started from", () => {
+  const result = runCommand({
+    arguments: [
+      fileURLToPath(new URL("release-plan.mjs", import.meta.url)),
+      "--channel",
+      "canary",
+      "--sha",
+      sha,
+    ],
+    command: process.execPath,
+    cwd: tmpdir(),
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Expected --ref/u);
 });

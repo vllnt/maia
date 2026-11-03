@@ -12,9 +12,9 @@ every action and enforces every policy, so people set the intent and the
 rules and agents carry them out.
 
 > **Pre-release.** Most of the roadmap is planned, and "Source candidate" means
-> built and tested here but not release-qualified. npm carries only `nightly`
-> and `canary` builds, and no stable release exists
-> ([D-132](./docs/decisions.md#d-132)). Run Maia from a source checkout.
+> built and tested here but not release-qualified. Maia publishes `canary` builds
+> to npm only, and `latest` follows the newest one; Maia has no stable release
+> ([D-202](./docs/decisions.md#d-202)). Run Maia from a source checkout.
 
 ## Status
 

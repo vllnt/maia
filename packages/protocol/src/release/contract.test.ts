@@ -8,7 +8,7 @@ import {
   RELEASE_CHANNELS,
 } from "./version.js";
 
-const D132 = /D-132/u;
+const D202 = /D-202/u;
 
 describe("release version parsing", () => {
   it("parses release and pre-release versions", () => {
@@ -44,7 +44,7 @@ describe("release channel of a version", () => {
   });
 });
 
-describe("installable channel (D-132)", () => {
+describe("installable channel (D-202)", () => {
   it.each([
     ["0.1.0-canary.3", "canary"],
     ["0.1.0-canary.1", "canary"],
@@ -56,9 +56,9 @@ describe("installable channel (D-132)", () => {
   });
 
   it.each(["0.1.0", "1.0.0", "0.1.0-rc.1", "0.1.0-rc.2"])(
-    "blocks the stable and next version %s with the D-132 message",
+    "blocks the stable and next version %s with the D-202 message",
     (version) => {
-      expect(() => installableChannelOf(version)).toThrow(D132);
+      expect(() => installableChannelOf(version)).toThrow(D202);
       expect(() => installableChannelOf(version)).toThrow(TypeError);
     },
   );

@@ -18,7 +18,7 @@ D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184, D-198, D-199); orchestra
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
 (D-035–D-038, D-069, D-128, D-168, D-169, D-188, D-195); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatibility and
-hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176, D-196, D-205);
+hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176, D-196, D-202, D-205);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161, D-175, D-177, D-183); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
 D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189, D-191, D-192, D-194, D-200); execution
@@ -759,7 +759,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 <a id="d-043"></a>
 
-## D-043 Release channels on the 0.1.0 line; publishing paused (2026-10-01) — status: accepted, amended by [D-132](#d-132)
+## D-043 Release channels on the 0.1.0 line; publishing paused (2026-10-01) — status: accepted, amended by [D-132](#d-132), [D-202](#d-202)
 
 - **Decision:** one lockstep version for every public package and the desktop
   app; `version.txt` holds the last stable release and Conventional Commits
@@ -3571,7 +3571,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-132"></a>
 
-## D-132 CI publishes canary and nightly builds; stable and next stay blocked (2026-10-23) — status: accepted
+## D-132 CI publishes canary and nightly builds; stable and next stay blocked (2026-10-23) — status: accepted, amended by [D-202](#d-202)
 
 - **Decision (owner):** `.github/workflows/publish.yml` publishes through npm
   trusted publishing (OIDC, no stored token):
@@ -6058,7 +6058,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-185"></a>
 
-## D-185 Every green push to main publishes a canary; nightlies stop and `latest` stays frozen until v0.1.0 (2026-10-31) — status: accepted
+## D-185 Every green push to main publishes a canary; nightlies stop and `latest` stays frozen until v0.1.0 (2026-10-31) — status: accepted, amended by [D-202](#d-202)
 
 - **Decision (owner):** amends [D-132](#d-132).
   - **Canary per push.** `.github/workflows/publish.yml` publishes one
@@ -6855,6 +6855,88 @@ PATH` until a person installed one by hand. Shipping it in the release
   ([D-160](#d-160)).
 - **Rejected:** a raise per change; trimming unrelated source to make room.
 - **Links:** [D-181](#d-181), [D-192](#d-192), [D-194](#d-194), [D-198](#d-198).
+
+<a id="d-202"></a>
+
+## D-202 Canary only, long-term (2026-11-03) — status: accepted
+
+- **Decision (owner, 3 November 2026):** amends [D-043](#d-043),
+  [D-132](#d-132) and [D-185](#d-185), and supersedes the "until v0.1.0"
+  clause of D-185.
+  - **One channel for good.** Maia stays on the canary channel before and after
+    the public launch. There is no stable, next or nightly channel, no
+    promotion step and no stable release, not even at v0.1.0. The v0.1.0 name
+    is not a release milestone.
+  - **`latest` follows the newest canary.** A separate `latest` job in
+    `.github/workflows/publish.yml` moves the `latest` dist-tag of every public
+    package to each canary that publishes, after the release is recorded.
+    `latest` follows the `canary` tag and moves forward only. A default
+    install of a package therefore gets the newest canary, as the `canary` tag
+    does.
+  - **Only a real run of `main` publishes, and only its tip.** A canary
+    publishes from a push to `main` (or a dispatch from `main`) that is not a
+    dry run. A dispatch from any other branch is always a dry run: it builds
+    and tests, publishes nothing and moves neither tag. This supersedes the
+    "on demand from a green branch" clause of D-132 and D-185. The plan
+    refuses a source commit that is not the tip of `main`, or that the newest
+    canary tag already carries, before it allocates a version, so a rerun of
+    an older run cannot publish older code over a newer canary or take
+    `latest` back. A refused plan skips the build and the publish and is not a
+    failure. The `publish`, `release` and `latest` jobs each repeat the whole
+    rule (not a dry run, and `main`) instead of trusting the jobs before them.
+  - **The hard block stays.** `publishedChannelOf`, `requireCanary`,
+    `installableChannelOf`, `installableVersion` and the `release` job still
+    refuse any version that is not a `-canary.N` prerelease, and the new
+    `latest` command refuses one too. Nightly builds published before D-185
+    stay installable and are never published again.
+  - **Automatic updates follow canary only.** The updater ([ZU](../ROADMAP.md))
+    reads the `canary` dist-tag, never `latest` or any other tag, and
+    `maia update` has no channel to choose.
+- **Why:** one channel is less to build, test, explain and keep safe. The
+  promotion path, its soak rules and a second install track served a stable
+  release that Maia no longer plans, and `latest` was frozen on a stale
+  nightly that no longer matched what the updater and the installers follow.
+- **Rejected:**
+  - _Keeping a stable channel for a later launch:_ unused paths that need
+    tests and wording for a release that is not planned.
+  - _Letting a branch dispatch publish:_ a branch canary would move the
+    `canary` tag, which the updater follows, and `latest`, so any repository
+    writer could put unreviewed code on every default install.
+  - _Moving `latest` only for canaries built from `main`, with branch canaries
+    still moving `canary`:_ the two tags would name different builds for no
+    stable release to protect.
+  - _Guarding the retry only by version number:_ a rerun of the whole
+    workflow for older source allocates a new, higher sequence number, so the
+    forward-only check on `latest` passes for older code. The guard compares
+    commits instead.
+  - _Moving `latest` inside the publish job:_ a failed dist-tag move (the one
+    step proven only by a real run) would then block the verification and the
+    GitHub release.
+  - _Deleting the stable, next and nightly names from the code:_ the release
+    scripts need them to recognise and refuse such a version, and removing them
+    touches the public export list and several files for no behavior change.
+- **Consequences:** D-185's rejection of pointing `latest` at the newest canary
+  no longer holds, because no stable release exists to protect. The first run
+  after this lands proves the OIDC `dist-tag add`: it needs npm 11.21.0 or
+  newer (the job installs it) and dist-tag changes allowed on each package's
+  trusted publisher. If it fails, the `latest` job fails and nothing else does;
+  the packages not yet moved keep their `latest`, and a rerun of the job or the
+  next canary moves them. The `main`-only rule lives in the workflow and the
+  plan, which a branch with write access can edit; the second layer is a
+  protected, `main`-only environment required by each npm trusted publisher.
+  It needs the npm settings, so it is an owner follow-up and is not part of
+  this change. The publish step reads each package's `canary` tag before it
+  publishes a version npm lacks and refuses when the tag names a newer canary,
+  so a rerun of the failed jobs of an older run cannot move the tag back. The
+  main tip is read once, when the run plans: a push that lands later is the
+  next run's canary, and the serialized runs publish in the order they plan.
+  The telemetry documents still name per-channel defaults ([D-046](#d-046)); this
+  decision does not change them. [Release](./release.md), the roadmap and the
+  READMEs say "canary only" and no longer name a stable promotion. The
+  `RELEASE_CHANNELS` vocabulary and `version.txt` stay as they are.
+- **Links:** [release](./release.md#versions-and-channels),
+  [publishing canary](./release.md#publishing-canary),
+  [D-043](#d-043), [D-132](#d-132), [D-185](#d-185).
 
 <a id="d-205"></a>
 

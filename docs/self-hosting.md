@@ -46,7 +46,7 @@ and on this repository, so their cutover meets problems already fixed.
   Production setups run their read-only shadow without waiting for SH2,
   and their cutover no longer waits for it ([D-150](./decisions.md#d-150)).
 - **SH3, continuous delivery to itself (after RL6).** The dogfood Node
-  takes each nightly release that passes its gates and updates itself
+  takes each canary that passes its gates and updates itself
   without losing a run.
 
 ## The loop
@@ -80,7 +80,7 @@ From SH1, one Workspace for this repository holds the loop:
    one on, binds from SH2, when pull requests come from this repository's
    GitHub App rather than a person's account.
 
-5. **Release.** Every merge reaches the next nightly once RL1 ships.
+5. **Release.** Every merge reaches the next canary once RL1 ships.
 6. **Measure and improve.** From SH2, S74 watches the Workspace. A weekly optimizer
    Routine reads the measures below and proposes changes to caps, Skills,
    models and schedules as previews.
@@ -162,6 +162,6 @@ SH0's first week sets the baseline. Each later step must keep or improve it.
 - SH2: no worker launch carries a person's GitHub credentials, and the FR
   cutover gates other than update survival (SH3's) hold on this repository
   for seven consecutive days.
-- SH3: a nightly update while units run loses no run.
+- SH3: a canary update while units run loses no run.
 - At every step, merges follow this Workspace's policy: a change it
   protects is merged only by a person.

@@ -422,8 +422,8 @@ minutes on the machine that holds the SSH access. One tick:
 
 1. Stops with exit 0 while updates are paused (`remote pause`).
 2. Reads the exact version the `canary` npm dist-tag names from the registry.
-   `canary` is the only channel the config accepts, because nightly builds
-   stopped (D-185).
+   `canary` is the only channel the config accepts, because Maia ships canary
+   builds only (D-202); the updater never follows `latest` or any other tag.
 3. Walks the Nodes of the config in order. A Node already on that version is
    recorded. A Node behind it waits until the Node before it has run the
    version for `soakMinutes` (60 by default). The first Node that may update

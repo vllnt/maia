@@ -11,22 +11,27 @@ import { parseArgs } from "node:util";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runCommand } from "../lib/process.mjs";
 
-import { ambientCredentials, verifyNpmTarballs } from "./npm-packages.mjs";
+import {
+  ambientCredentials,
+  RELEASE_PACKAGES,
+  verifyNpmTarballs,
+} from "./npm-packages.mjs";
 import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
 
 /**
  * Publishes the verified tarballs of one release to npm through trusted
  * publishing (OIDC, no stored token), dependencies first, on the channel's
  * dist-tag, then waits once, for all packages at the same time, until the
- * registry serves the same bytes without `latest` pointing at them: npm can
- * take up to twenty minutes to serve a version it accepted. One budget from
- * the script's start bounds every publish, registry read and wait. Nothing
- * here moves `latest` (D-185). A stable, next or nightly version never gets
- * here: `publishedChannelOf` refuses it (D-132). A rerun skips a version npm already holds with the same
- * bytes once its channel tag names it or a newer release, and fails on
- * different bytes. It waits for a version npm holds but does not serve yet,
- * and checks its bytes before it publishes any later package, which may
- * depend on it.
+ * registry serves the same bytes with the channel tag on them: npm can take up
+ * to twenty minutes to serve a version it accepted. One budget from the
+ * script's start bounds every publish, registry read and wait. `publish` never
+ * moves `latest`; the separate `latest` command does, once the release has
+ * installed from npm and has its tag (D-202). A stable, next or nightly
+ * version never gets here: `publishedChannelOf` refuses it. A rerun skips a
+ * version npm already holds with the same bytes once its channel tag names it
+ * or a newer release, and fails on different bytes. It waits for a version npm
+ * holds but does not serve yet, and checks its bytes before it publishes any
+ * later package, which may depend on it.
  * @typedef {Readonly<{ id: string; tag: string; tarball: string }>} PublishStep
  * @typedef {Readonly<{ cwd: string; environment: Readonly<NodeJS.ProcessEnv> }>} NpmContext
  * @typedef {Readonly<{ now: () => number; sleep: (milliseconds: number) => Promise<void> }>} Clock
@@ -35,6 +40,7 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
  * @typedef {Readonly<{ expected: string; publishedAt: number; servedAt?: number; status: "held" | "published" | "served"; step: PublishStep }>} Pending
  * @typedef {Pending & Readonly<{ servedAt: number }>} Served
  * @typedef {Readonly<{ clock: Clock; deadline: number; reads: Reads; version: string }>} Wait
+ * @typedef {Readonly<{ clock: Clock; lookups: Lookups; report: (line: string) => void; tagLatest: (spec: string) => Readonly<{ status: number; stderr: string }>; version: string }>} Latest
  * @typedef {Readonly<{ clock: Clock; deadline: number; lookups: Lookups; publish: (step: PublishStep, timeoutMilliseconds: number) => Readonly<{ status: number; stderr: string }>; report: (line: string) => void; version: string }>} Release
  */
 
@@ -44,6 +50,7 @@ export const pollMilliseconds = 10_000;
 export const publishBudgetMilliseconds = 2_280_000;
 export const publishCommandMilliseconds = 300_000;
 export const registryReadMilliseconds = 15_000;
+const latestWaitMilliseconds = 180_000;
 
 /**
  * The publish steps for verified packages, in their publishing order.
@@ -57,6 +64,15 @@ export const publishSteps = ({ directory, packages, version }) => {
     tag: channel,
     tarball: join(resolve(directory), file),
   }));
+};
+
+/**
+ * The packages whose `latest` moves to `version`, which must be a canary.
+ * @param {string} version
+ */
+export const latestPackages = (version) => {
+  publishedChannelOf(version);
+  return RELEASE_PACKAGES.map(({ id }) => id);
 };
 
 /**
@@ -76,6 +92,25 @@ export const movesTagsOverOidc = (version) =>
 const channelOrder = (version) => {
   const { major, minor, patch, prerelease } = parseVersion(version);
   return [major, minor, patch, ...prerelease.slice(1).map(Number)];
+};
+
+/**
+ * Whether `latest` moves from `current` to the canary `version`: unless it
+ * already names that canary or a newer one, so a rerun of an older run never
+ * takes it back. Any other tag, such as the nightly `latest` held before
+ * D-202, gives way.
+ * @param {string} current @param {string} version
+ */
+export const movesLatestForward = (current, version) => {
+  if (current === "") return true;
+  try {
+    return (
+      channelOf(current) !== "canary" ||
+      !isAtLeast(channelOrder(current), channelOrder(version))
+    );
+  } catch {
+    return true;
+  }
 };
 
 /** @param {string} tarball */
@@ -297,31 +332,40 @@ const npmPublish = (context) => (step, timeoutMilliseconds) =>
 
 /**
  * Why a rerun may not skip a version npm already holds, or "" when it may:
- * the channel tag names it or a newer release of its channel, and `latest`
- * never names a canary.
- * @param {Readonly<{ channel: string; latest: string; tagged: string; version: string }>} tags
+ * the channel tag names it or a newer release of its channel.
+ * @param {Readonly<{ channel: string; tagged: string; version: string }>} tags
  */
-export const rerunTagProblem = ({ channel, latest, tagged, version }) => {
-  if (
-    tagged === "" ||
-    channelOf(tagged) !== channel ||
-    !isAtLeast(channelOrder(tagged), channelOrder(version))
-  ) {
-    return `${channel} names ${tagged || "nothing"}, not ${version} or newer.`;
-  }
-  return channel === "canary" && latest === version
-    ? `latest names the canary ${version}.`
+export const rerunTagProblem = ({ channel, tagged, version }) =>
+  tagged === "" ||
+  channelOf(tagged) !== channel ||
+  !isAtLeast(channelOrder(tagged), channelOrder(version))
+    ? `${channel} names ${tagged || "nothing"}, not ${version} or newer.`
     : "";
-};
 
-/** @param {Reads} reads @param {PublishStep} step @param {string} version */
-const assertRerunTags = async (reads, step, version) => {
-  const problem = rerunTagProblem({
+/**
+ * Why a version npm lacks may not publish, or "" when it may: the channel tag
+ * already names a newer release, which the publish would take back.
+ * @param {Readonly<{ channel: string; tagged: string; version: string }>} tags
+ */
+export const publishTagProblem = ({ channel, tagged, version }) =>
+  tagged !== "" &&
+  channelOf(tagged) === channel &&
+  !isAtLeast(channelOrder(version), channelOrder(tagged))
+    ? `${channel} names ${tagged}, newer than ${version}; publishing would move it back.`
+    : "";
+
+/**
+ * Checks the channel tag before a step; a failed read fails the step.
+ * @param {Reads} reads @param {PublishStep} step
+ * @param {Readonly<{ held: boolean; version: string }>} release
+ */
+const assertTags = async (reads, step, { held, version }) => {
+  const tags = {
     channel: step.tag,
-    latest: await reads.tagged(step.id, "latest"),
     tagged: await reads.tagged(step.id, step.tag),
     version,
-  });
+  };
+  const problem = held ? rerunTagProblem(tags) : publishTagProblem(tags);
   if (problem !== "") throw new Error(`${step.id}: ${problem}`);
 };
 
@@ -355,7 +399,7 @@ const publishStep = async (release, reads, step) => {
     expected,
     `${step.id}@${version}`,
   );
-  if (served !== "") await assertRerunTags(reads, step, version);
+  await assertTags(reads, step, { held: served !== "", version });
   const status = served === "" ? publishOnce(release, step) : "served";
   return { expected, publishedAt: clock.now(), status, step };
 };
@@ -384,8 +428,7 @@ const tagReached =
   ({ status, step }, version) =>
   (tagged) =>
     status === "held"
-      ? rerunTagProblem({ channel: step.tag, latest: "", tagged, version }) ===
-        ""
+      ? rerunTagProblem({ channel: step.tag, tagged, version }) === ""
       : tagged === version;
 
 /** @param {Wait} wait @param {Pending} pending */
@@ -397,17 +440,6 @@ const awaitTag = ({ clock, deadline, reads, version }, pending) =>
     read: () => reads.tagged(pending.step.id, pending.step.tag),
     what: `${pending.step.id} ${pending.step.tag} on ${version}`,
   });
-
-/** @param {Wait} wait @param {Pending} pending */
-const assertLatest = async ({ reads, version }, { status, step }) => {
-  if (status === "held") {
-    await assertRerunTags(reads, step, version);
-    return;
-  }
-  if ((await reads.tagged(step.id, "latest")) === version) {
-    throw new Error(`Publishing ${step.id}@${version} moved latest to it.`);
-  }
-};
 
 /**
  * Waits until npm serves the packed integrity of a published version, and
@@ -433,7 +465,6 @@ export const settleStep = async (wait, pending) => {
   if (status === "served") return `${spec}: already published`;
   const { publishedAt, servedAt } = await awaitBytes(wait, pending);
   await awaitTag(wait, pending);
-  await assertLatest(wait, pending);
   const seconds = Math.round((servedAt - publishedAt) / 1000);
   const held = status === "held" ? ", npm already held it" : "";
   return `${spec}: on ${step.tag}, served after ${String(seconds)} s${held}`;
@@ -477,6 +508,50 @@ export const publishRelease = async (release, steps) => {
 };
 
 /**
+ * Moves `latest` of one package to the canary `version`, which npm must
+ * already serve, unless it names that canary or a newer one.
+ * @param {Latest} latest @param {string} id
+ */
+const latestStep = async (latest, id) => {
+  const { clock, lookups, tagLatest, version } = latest;
+  const spec = `${id}@${version}`;
+  if ((await lookups.integrity(id, version, registryReadMilliseconds)) === "") {
+    throw new Error(`npm does not serve ${spec}; publish it first.`);
+  }
+  const current = await lookups.tagged(id, "latest", registryReadMilliseconds);
+  if (!movesLatestForward(current, version)) {
+    return `${spec}: latest stays on ${current}`;
+  }
+  const moved = tagLatest(spec);
+  if (moved.status !== 0) {
+    throw new Error(
+      `${moved.stderr.trim()}\nMoving latest through OIDC needs dist-tag changes allowed on the package's npm trusted publisher.`,
+    );
+  }
+  await awaitServed({
+    accept: (tagged) => tagged === version,
+    clock,
+    deadline: clock.now() + latestWaitMilliseconds,
+    read: () => lookups.tagged(id, "latest", registryReadMilliseconds),
+    what: `${id} latest on ${version}`,
+  });
+  return `${spec}: now latest`;
+};
+
+/**
+ * Moves `latest` of every public package to the canary `latest.version`, one
+ * package at a time. A failure stops there: the packages after it keep their
+ * `latest`, and a rerun moves the rest.
+ * @param {Latest} latest
+ */
+export const latestRelease = async (latest) => {
+  await latestPackages(latest.version).reduce(async (previous, id) => {
+    await previous;
+    latest.report(await latestStep(latest, id));
+  }, Promise.resolve());
+};
+
+/**
  * npm configured from a private directory that holds no credential, so OIDC
  * is the way in and no stray `.npmrc` around the working directory applies.
  * @returns {NpmContext}
@@ -511,6 +586,23 @@ const oidcContext = () => {
   return context;
 };
 
+/** @param {string} version */
+const latestCommand = async (version) => {
+  latestPackages(version); // refuses a version that is not a canary before npm runs
+  const context = oidcContext();
+  await withSystemClock((clock) =>
+    latestRelease({
+      clock,
+      lookups: npmLookups,
+      report: (line) => {
+        process.stdout.write(`${line}\n`);
+      },
+      tagLatest: (spec) => npm(context, ["dist-tag", "add", spec, "latest"]),
+      version,
+    }),
+  );
+};
+
 /** @param {string} directory @param {string} version */
 const publishCommand = async (directory, version) => {
   const steps = publishSteps({
@@ -542,8 +634,11 @@ const publishCommand = async (directory, version) => {
  */
 const runCommandLine = async (command, { directory, version }) => {
   if (version === undefined) throw new Error("Expected --version.");
+  if (command === "latest") return latestCommand(version);
   if (command !== "publish" || directory === undefined) {
-    throw new Error("Usage: publish-npm.mjs publish --directory D --version V");
+    throw new Error(
+      "Usage: publish-npm.mjs publish --directory D --version V | latest --version V",
+    );
   }
   return publishCommand(directory, version);
 };

@@ -9,11 +9,11 @@ import { runChecked } from "../lib/process.mjs";
 
 /**
  * One version for every public package, and the channel it ships on. The
- * repository holds the base version in `version.txt`; CI derives pre-release
- * versions from it and never commits them. Maia publishes canary builds; stable,
- * next and nightly stay blocked until the owner lifts it (D-132,
- * D-185), so nothing here produces or accepts their versions. The parsing and
- * channel rules live in `@maiaos/protocol` (`release/version.ts`), which Node loads as source here.
+ * repository holds the base version of the canary line in `version.txt`; CI
+ * derives pre-release versions from it and never commits them. Maia publishes
+ * canary builds and no other channel (D-202), so nothing here produces or
+ * accepts a stable, next or nightly version. The parsing and channel rules live in
+ * `@maiaos/protocol` (`release/version.ts`), which Node loads as source here.
  * See docs/release.md.
  */
 
@@ -28,7 +28,7 @@ export {
 
 /**
  * The channel of a version Maia may publish, which is its npm dist-tag: `canary`
- * (D-185). Any other version, nightly included, throws.
+ * (D-202). Any other version, nightly included, throws.
  * @param {string} version
  * @returns {"canary"}
  */
@@ -42,7 +42,7 @@ export const publishedChannelOf = (version) => {
   }
   if (channel !== "canary") {
     throw new TypeError(
-      `Maia publishes canary builds only, not ${version}: stable, next and nightly stay blocked (D-132, D-185).`,
+      `Maia publishes canary builds only, not ${version} (D-202).`,
     );
   }
   return "canary";
@@ -88,14 +88,14 @@ export const bumpFromCommits = (messages, major) =>
     );
 
 /**
- * The stable version the next release ships: `version.txt` holds the last
- * stable release, and every release after it moves at least one patch.
- * @param {string} lastStable
+ * The base version of the upcoming canary line: `version.txt` holds the base
+ * the line builds on, and the line moves at least one patch past it.
+ * @param {string} lastBase
  * @param {readonly string[]} messages
  */
-export const upcomingVersion = (lastStable, messages) => {
-  const bump = bumpFromCommits(messages, parseVersion(lastStable).major);
-  return applyBump(lastStable, bump === "none" ? "patch" : bump);
+export const upcomingVersion = (lastBase, messages) => {
+  const bump = bumpFromCommits(messages, parseVersion(lastBase).major);
+  return applyBump(lastBase, bump === "none" ? "patch" : bump);
 };
 
 /** @param {string} base @param {ReleaseBump} bump */
@@ -122,8 +122,8 @@ export const applyBump = (base, bump) => {
 };
 
 /**
- * A canary of the upcoming base version, so it sorts after every release
- * before it and before the stable release it leads to.
+ * A canary of the upcoming base version, so it sorts after every earlier
+ * line and before the plain version that number names.
  * @param {{ base: string; sequence: number }} input
  */
 export const canaryVersion = ({ base, sequence }) => {
@@ -150,8 +150,8 @@ const readBaseVersion = (root) => {
 const git = (root, commandArguments) =>
   runChecked({ arguments: commandArguments, command: "git", cwd: root }).trim();
 
-/** @param {string} tag a tag such as `v0.4.0`; pre-release tags are not stable */
-const isStableTag = (tag) => {
+/** @param {string} tag a tag such as `v0.4.0`; pre-release tags are not a base release */
+const isReleaseTag = (tag) => {
   if (!tag.startsWith("v")) return false;
   try {
     return parseVersion(tag.slice(1)).prerelease.length === 0;
@@ -168,14 +168,15 @@ const taggedVersions = (root) =>
     .map((tag) => tag.slice(1));
 
 /**
- * Commit messages since the last stable tag (all history if none).
+ * Commit messages since the last base release tag (all history if none; Maia
+ * tags canaries, which carry a suffix, so none exists).
  * @param {string} root
  */
-const commitsSinceLastStable = (root) => {
-  const lastStable = git(root, ["tag", "--list", "v*", "--sort=-v:refname"])
+const commitsSinceLastRelease = (root) => {
+  const lastRelease = git(root, ["tag", "--list", "v*", "--sort=-v:refname"])
     .split("\n")
-    .find((tag) => isStableTag(tag));
-  const range = lastStable === undefined ? "HEAD" : `${lastStable}..HEAD`;
+    .find((tag) => isReleaseTag(tag));
+  const range = lastRelease === undefined ? "HEAD" : `${lastRelease}..HEAD`;
   const log = git(root, ["log", "--format=%B%x00", range]);
   return log
     .split("\0")
@@ -198,7 +199,7 @@ const nextSequence = (prefix, versions) =>
 /**
  * The version the next canary publishes, after every canary of the upcoming
  * version already tagged in Git or `published` to npm. Asking for any other
- * channel throws (D-132, D-185).
+ * channel throws (D-202).
  * @param {{ channel: ReleaseChannel;
  * published?: ReadonlyArray<string>; root: string }} input
  * @returns {{ channel: "canary"; version: string }}
@@ -206,12 +207,12 @@ const nextSequence = (prefix, versions) =>
 export const resolveRelease = ({ channel, published = [], root }) => {
   if (channel !== "canary") {
     throw new TypeError(
-      `Maia publishes canary builds only, not ${channel}: stable, next and nightly stay blocked until the owner lifts it (D-132, D-185).`,
+      `Maia publishes canary builds only, not ${channel} (D-202).`,
     );
   }
   const upcoming = upcomingVersion(
     readBaseVersion(root),
-    commitsSinceLastStable(root),
+    commitsSinceLastRelease(root),
   );
   return {
     channel,

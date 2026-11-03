@@ -4,9 +4,10 @@ The operation registry and Effect Schema contracts that Maia Node and every
 Maia OS client agree on: operation IDs, request and response envelopes, errors,
 receipts and MCP tool definitions.
 
-> **Pre-release.** npm carries only `nightly` and `canary` builds, which are
-> not release-qualified. No stable release exists
-> ([D-132](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-132)).
+> **Pre-release.** Maia publishes `canary` builds to npm only, and `latest` follows the newest
+> one (earlier nightly builds are historical). They are not release-qualified,
+> and Maia has no stable release
+> ([D-202](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-202)).
 
 ## Requirements
 
@@ -15,7 +16,7 @@ Node.js 24.22.1.
 ## Install
 
 ```sh
-pnpm add @maiaos/protocol@nightly
+pnpm add @maiaos/protocol@canary
 ```
 
 ## Usage

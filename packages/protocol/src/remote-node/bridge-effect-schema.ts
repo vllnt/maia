@@ -47,8 +47,8 @@ export const bridgeRequestFrameEffectSchema = Schema.Struct({
 });
 
 /**
- * A maia-node version Maia builds: the numbers of a local build (`0.0.0`) or a
- * stable release, with the `-nightly.YYYYMMDD.N` or `-canary.N` the release
+ * A maia-node version Maia builds: the numbers of a local build (`0.0.0`) or
+ * of a release, with the `-nightly.YYYYMMDD.N` or `-canary.N` the release
  * pipeline adds. A client prints it, so no other text passes.
  */
 const bridgeVersionSchema = Schema.String.check(

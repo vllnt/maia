@@ -5,9 +5,10 @@ a client's renderer and
 [`@maiaos/sdk`](https://github.com/vllnt/maia/blob/main/packages/sdk/README.md),
 so every client reads Maia Node state and sends requests the same way.
 
-> **Pre-release.** npm carries only `nightly` and `canary` builds, which are
-> not release-qualified. No stable release exists
-> ([D-132](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-132)).
+> **Pre-release.** Maia publishes `canary` builds to npm only, and `latest` follows the newest
+> one (earlier nightly builds are historical). They are not release-qualified,
+> and Maia has no stable release
+> ([D-202](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-202)).
 > Nothing in this package is a stability promise: entry points, names and
 > shapes can change in any build.
 
@@ -26,7 +27,7 @@ installs with this package.
 ## Install
 
 ```sh
-pnpm add @maiaos/client-core@nightly   # or @canary, or an exact version
+pnpm add @maiaos/client-core@canary   # or an exact version
 ```
 
 ## Usage

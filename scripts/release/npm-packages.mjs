@@ -320,7 +320,7 @@ const planNpmPackage = ({ entry, root, version }) => {
 
 /**
  * Sets every public package to the release version and pins its Maia
- * dependencies to it. A version Maia does not publish throws first (D-132).
+ * dependencies to it. A version Maia does not publish throws first (D-202).
  * @param {{ root: string; version: string }} input
  */
 export const prepareNpmPackages = ({ root, version }) => {
@@ -1028,7 +1028,7 @@ const verifyNpmTarball = ({ absoluteDirectory, id, observed, version }) => {
 
 /**
  * Checks the packed tarball of every public package at the release version,
- * in publishing order. A version Maia does not publish throws first (D-132).
+ * in publishing order. A version Maia does not publish throws first (D-202).
  * @param {{ directory: string; version: string }} input
  */
 export const verifyNpmTarballs = ({ directory, version }) => {

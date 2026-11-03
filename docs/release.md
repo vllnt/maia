@@ -2,7 +2,8 @@
 
 Status: design for the distribution stages RL0–RL5 in the
 [roadmap](../ROADMAP.md#distribution-channels-cicd-updates-and-compatibility)
-([D-043](./decisions.md#d-043), amended by [D-132](./decisions.md#d-132)).
+([D-043](./decisions.md#d-043), amended by [D-132](./decisions.md#d-132) and
+[D-202](./decisions.md#d-202)).
 Implemented: `version.txt` (`0.0.0`) and the pull request and `main` pipeline
 under [CI/CD](#cicd). Source candidate until its first canary publishes:
 [publishing canary](#publishing-canary) from
@@ -12,9 +13,9 @@ and [updating it](#update-one-machine-to-a-channel-or-a-version).
 Everything else is planned.
 
 Maia runs on other people's machines next to their work, so a release that
-breaks an existing install is worse than a late one. Stable and next stay
-blocked until the owner lifts D-132; lifting it is a decision and a code
-change, not a setting.
+breaks an existing install is worse than a late one. Maia stays on the canary
+channel for good ([D-202](./decisions.md#d-202)): there is no stable or next
+release, and every build is a canary.
 
 ## Principles
 
@@ -26,10 +27,12 @@ change, not a setting.
    oldest supported and one middle published version with seeded state. The
    running Node, not the installed files, must report the new version.
 3. **No waivers.** A missing, skipped or failed required gate means the build
-   can only ship to a pre-release channel. Nobody can force a stable release.
-4. **Stable is promoted, never built.** Stable is a soaked `next` build, which
-   is a soaked nightly build. Promotion moves a dist-tag to an existing,
-   already-tested version.
+   does not ship. Nobody can force a release past a gate.
+4. **One channel, nothing promoted.** Maia ships canary builds only. No build
+   is promoted to another channel, and no version without a canary suffix is
+   ever published. A canary is not a license to break an install: configuration
+   stays backward-compatible, migrations are forward-only and safe (principle
+   6), and a breaking change ships with a migration and a changelog note.
 5. **Old and new talk or refuse clearly.** Every connection starts with a
    version handshake. A mismatch fails before any operation, names which side
    is behind and prints the exact command that fixes it.
@@ -48,35 +51,39 @@ change, not a setting.
 All public packages (`@maiaos/protocol`, `sdk`, `agent`, `node`, `client-core`,
 `cli`) and the desktop app share one version.
 
-- `version.txt` holds the last stable release (`0.0.0` today; nothing is
-  released).
+- `version.txt` holds the base version of the canary line (`0.0.0` today).
+  Maia never releases a plain version: every build is a canary
+  ([D-202](./decisions.md#d-202)).
 - The upcoming version is computed from the Conventional Commits since the last
-  stable tag: `feat` raises the minor; `fix` or no relevant commit raises the
-  patch; `!` or `BREAKING CHANGE` raises the minor while the major is 0 (the
-  major after 1.0). With `0.0.0` and `feat` commits the line is **0.1.0**.
-- Pre-releases are pre-releases of that upcoming version, so they sort after
-  every earlier release and before the stable release they lead to. CI derives
+  base release tag, of which none exists: `feat` raises the minor; `fix` or no
+  relevant commit raises the patch; `!` or `BREAKING CHANGE` raises the minor
+  while the major is 0 (the major after 1.0). With `0.0.0` and `feat` commits
+  the line is **0.1.0**.
+- Canaries are pre-releases of that upcoming version, so they sort after every
+  earlier line and before the plain version they are numbered for. CI derives
   them (RL1) and never commits them. Commit identity lives in build metadata,
   not in the version.
 - The channel is always derived from the version suffix:
 
-| Channel | Version                    | npm dist-tag | Built from                                                 | Who uses it                 |
-| ------- | -------------------------- | ------------ | ---------------------------------------------------------- | --------------------------- |
-| stable  | `0.1.0`                    | `latest`     | promotion of a `next` build after its soak                 | everyone by default         |
-| next    | `0.1.0-rc.N`               | `next`       | promotion of a nightly build                               | early adopters              |
-| nightly | `0.1.0-nightly.YYYYMMDD.N` | `nightly`    | stopped ([D-185](./decisions.md#d-185))                    | none                        |
-| canary  | `0.1.0-canary.N`           | `canary`     | every green push to `main`, and any green branch on demand | the team and opted-in users |
+| Channel | Version          | npm dist-tag       | Built from                                                       | Who uses it |
+| ------- | ---------------- | ------------------ | ---------------------------------------------------------------- | ----------- |
+| canary  | `0.1.0-canary.N` | `canary`, `latest` | every green push to `main`, and a dispatch from `main` on demand | everyone    |
 
-- Until the v0.1.0 public launch, no stable, next or nightly build exists and
-  nothing moves `latest` ([D-185](./decisions.md#d-185)); every build is a
-  canary. When stable ships, `latest` moves to it.
-- Soak before promotion: nightly to next after 24 hours without a regression
-  report; next to stable after 7 days. Stable releases at most once a week.
-- A bad release is never unpublished: deprecate it, move the dist-tag back to
+- Canary is the only channel, now and after the public launch. There is no
+  stable, next or nightly build, no promotion between channels and no soak
+  stage; the release scripts and the workflow refuse any other version
+  ([D-202](./decisions.md#d-202)). Nightly builds published before
+  [D-185](./decisions.md#d-185) stay on npm and still install.
+- `latest` follows `canary`: it names the newest canary published. The
+  last job of the publish workflow moves it once the canary has installed from
+  npm and has its tag and its GitHub release, whether a green push or a
+  dispatch from `main` published it. `latest` never moves back to an older
+  canary.
+- A bad release is never unpublished: deprecate it, move the dist-tags back to
   the previous good version, ship a fix as a new version.
 - The release workflow writes the changelog from the same commits, tags the
-  release (for example `v0.1.0-nightly.20261001.1`), creates the GitHub release
-  with artifacts and digests, and links the evidence of every gate.
+  release (for example `v0.1.0-canary.7`), creates the GitHub release with
+  artifacts and digests, and links the evidence of every gate.
 
 ## CI/CD
 
@@ -101,10 +108,10 @@ planned):
    upgrade-from-published-versions run on macOS and Linux (install, start the
    Node as a service, handshake, run a worker on a fixture, drain, update, check
    the running version, roll back).
-4. Publish the exact tarballs to the channel's dist-tag with trusted publishing
-   (OIDC, no stored tokens). Stable also needs a human approval.
+4. Publish the exact tarballs to the `canary` dist-tag with trusted publishing
+   (OIDC, no stored tokens).
 5. Verify the registry serves the same integrity, then create the tag, the
-   GitHub release and the changelog.
+   GitHub release and the changelog, and move `latest` to the canary.
 
 **One Node package.** The Node embeds the digest of each native helper at build
 time, so `@maiaos/node` is one tarball that carries the `darwin-arm64` and
@@ -114,17 +121,21 @@ for its platform; a platform with none fails closed
 
 ## Publishing canary
 
-Source candidate ([D-132](./decisions.md#d-132), [D-185](./decisions.md#d-185)).
+Source candidate ([D-132](./decisions.md#d-132), [D-185](./decisions.md#d-185),
+[D-202](./decisions.md#d-202)).
 `.github/workflows/publish.yml` plans the version on a green commit, compiles
 the Linux process host on Ubuntu, builds the tarballs once on macOS, installs
 and starts them on macOS and on Linux, publishes those bytes through OIDC,
 installs them back from npm and tags a GitHub pre-release. Every green CI run
 of a push to `main` publishes a canary: the newest green push wins, and a
 push superseded while another publish runs is skipped (the next canary carries
-its changes). The release scripts and the workflow refuse stable, next and
-nightly versions, and nothing moves `latest`: the nightly channel and the
-`latest` promotion are removed (D-185). v0.1.0 adds stable publishing as its
-own change.
+its changes). Only a real run of `main` publishes, and only its tip: the plan
+refuses an older commit, so a rerun of an older run publishes nothing, and a
+dispatch from another branch only builds and tests. The release scripts and
+the workflow refuse stable, next and nightly versions (D-202). The `latest` job
+runs last, for every canary that publishes, and moves `latest` of every public
+package to it, never back to an older canary; a dist-tag change through OIDC
+needs it allowed on each package's npm trusted publisher.
 
 Both installs are lockfile-free, so a package's loose dependency ranges float
 to whatever npm serves that day. `@maiaos/agent` therefore pins every Pi
@@ -142,22 +153,31 @@ sign-in flow. Replaying the Linux install from the frozen lockfile is not yet
 part of the check.
 
 ```sh
-gh workflow run publish.yml --ref feat/my-change                  # a canary of a green branch, up to date with its base
-gh workflow run publish.yml -f dry-run=true --ref feat/my-change  # build and test only
+gh workflow run publish.yml --ref main                            # publish main's tip when no push did
+gh workflow run publish.yml -f dry-run=true --ref feat/my-change  # build and test only; a branch never publishes
 
 pnpm add -g @maiaos/cli@canary @maiaos/node@canary   # or an exact version
 ```
 
 - **A bad release** is never unpublished: deprecate the bad version and ship
   the fix as the next canary.
-- **A dispatch** joins the same queue as the pushes, so a dispatch that fails
-  its green check (a tree CI has not passed) can replace a pending push
-  publish; the next green push publishes its changes.
-- **A failed run:** use **Re-run failed jobs** to keep its version, unless
-  another run published a canary meanwhile; then re-run the whole workflow, so
-  the plan counts the new version and picks the next number; it skips
-  bytes npm already holds and fails on different ones. A GitHub release that
-  already exists keeps its files the same way: the job compares the sha256 of
+- **Only a real run of `main` publishes, and only its tip.** A dispatch from
+  `main` joins the same queue as the pushes, so one that fails its green check
+  (a tree CI has not passed) can replace a pending push publish; the next green
+  push publishes its changes. A dispatch from any other branch, and a dry run,
+  build and test and publish nothing, so `canary` and `latest` always name
+  source that `main` holds. The plan also refuses a commit that is no longer
+  the tip of `main`, or that the newest canary tag already carries, and says
+  so: rerunning an older run can never give older source a newer canary number
+  and take `canary` or `latest` back.
+- **A failed run:** use **Re-run failed jobs**, which keeps the plan and its
+  version; it skips bytes npm already holds and fails on different ones. A
+  package whose `canary` tag names a newer canary is never published under the
+  older version, so the failed jobs of an older run stop there instead of
+  moving the tag back. Do not re-run the whole workflow of an older run (its
+  plan refuses source that is no longer the tip of `main`); let the next green
+  push, or a dispatch from `main`, publish the tip instead. A GitHub release
+  that already exists keeps its files the same way: the job compares the sha256 of
   each asset with the build, fails on a difference before it uploads anything,
   and attaches only the assets that are missing. It never replaces a
   published asset, because an installed version must stay the bytes people
@@ -440,11 +460,11 @@ Planned for RL3. One command, identical on macOS and Linux, run locally or over
 SSH:
 
 ```text
-maia-install [--channel stable|next|nightly|canary] [--version <exact>]
+maia-install [--version <exact>]
 ```
 
 It installs a private, pinned Node.js runtime and the requested Maia version
-into `~/.maia/versions/<version>/` (nothing global, no `sudo`), verifies npm
+(the newest canary by default) into `~/.maia/versions/<version>/` (nothing global, no `sudo`), verifies npm
 integrity and registry signatures, points `~/.maia/current` at it, links
 `~/.local/bin/maia` to `~/.maia/bin/maia`, and registers the Node as a user
 service pinned to that version: a LaunchAgent on macOS, a systemd user unit on
@@ -464,16 +484,17 @@ RL4's original design and are revised when ZU2a lands.
 Planned for RL4. The offline [`release update`](#update-one-machine-to-a-channel-or-a-version)
 covers install and select on a stopped profile; the rest below is not built.
 
-- **Check.** The Node checks its channel's dist-tag once a day with jitter,
+- **Check.** The Node checks the `canary` dist-tag once a day with jitter,
   caches the answer and reports it in `node.status`; offline checks stay silent.
   The CLI prints a one-line notice from that cache in interactive terminals
   only. `MAIA_NO_UPDATE_NOTIFIER=1` turns the notice off.
-- **Policy.** Per install: `auto`, `notify` (default) or `off`, plus the
-  channel. It lives in Node runtime configuration; changing it goes through
-  preview, confirmation and a receipt. Until RL6's
+- **Policy.** Per install: `auto`, `notify` (default) or `off`. It lives in
+  Node runtime configuration; changing it goes through preview, confirmation
+  and a receipt. Until RL6's
   [seamless updates](#seamless-updates-planned), `auto` applies only when no
-  Session is running; stable updates wait 3 days after release.
-- **Apply** (`maia update [--channel] [--version]`, previewed and explicitly
+  Session is running. Updates follow canary builds only
+  ([D-202](./decisions.md#d-202)).
+- **Apply** (`maia update [--version]`, previewed and explicitly
   confirmed like every consequential mutation):
   1. Install the target side by side in `~/.maia/versions/<version>/` and verify
      it (integrity, signatures, `maia --version`, `maia doctor`).
@@ -491,25 +512,22 @@ covers install and select on a stopped profile; the rest below is not built.
 - Updating never happens inside a foreground Node; a declined restart leaves a
   pending-restart marker that `maia status` reports.
 
-## Channels on one machine (planned)
+## Versions on one machine (planned)
 
-RL3 and RL4. One machine moves between channels and exact versions, and back.
+RL3 and RL4. One machine moves between exact canary versions, and back.
 Switching moves a pointer and never deletes data. The first slice, a manual
 switch that refuses data it cannot read, is
 [built](#install-and-switch-builds-on-one-machine).
 
-- `maia channel set nightly|canary` follows a channel from the next update;
-  `maia update --version <exact>` installs one build; `maia rollback` returns
-  to the previous version and its data.
-- The default track follows npm `latest`. Choosing `stable` fails, naming
-  D-132, until a stable release exists.
-- Canary versions sort before nightly ones, so a switch names its exact
-  target, and the data decides whether it is safe.
+- `maia update --version <exact>` installs one build; `maia rollback` returns
+  to the previous version and its data. There is no channel to choose
+  ([D-202](./decisions.md#d-202)).
+- A switch names its exact target, and the data decides whether it is safe.
 - Every switch follows [Updates](#updates): side-by-side install, backup
   before migration, restart on the exact version, verify, roll back on
   failure. An older build refuses newer data and names the fix.
-- Acceptance: a release job takes seeded state through nightly, canary, an
-  exact canary, nightly again and a rollback, checking version and data.
+- Acceptance: a release job takes seeded state through an exact canary, an
+  older exact canary and a rollback, checking version and data.
 
 ## Seamless updates (planned)
 
@@ -564,7 +582,7 @@ harness handoff needs S60.
   removed operation keeps a deprecation window of at least two minor
   versions.
 - **Pools.** After MN4 and S66, a pool updates one Node at a time, starting
-  with a canary Node: cordon it (S70), let its Sessions finish or move (S66),
+  with a pilot Node: cordon it (S70), let its Sessions finish or move (S66),
   update, verify, then uncordon. The rollout stops at the first failure and
   rolls that Node back; Nodes stay within one minor version of each other.
 - **Harness executables.** Codex, Claude Code and Pi keep their recorded
@@ -599,18 +617,16 @@ approval never runs.
 ## Security releases (planned)
 
 RL8. A fix for a vulnerability or a compromised dependency reaches every
-install within hours, on the channels that exist ([D-132](./decisions.md#d-132)).
+install within hours, on the one channel ([D-202](./decisions.md#d-202)).
 The Node owns update authority; protocol entries come first, then the SDK,
 Node and CLI.
 
 - **Mark.** The release plan marks a release `security` with a severity and an
   advisory ID (the GitHub advisory of [`SECURITY.md`](../SECURITY.md)). It
-  publishes its tested bytes, skips the soak, the weekly limit and the 3-day
-  stable wait but never a gate, and is installable and announced on every
-  channel within 4 hours of the merge (`release.security.install.h`). Nightly
-  and canary now; next and stable once D-132 lifts, the fixed build promoted,
-  never rebuilt.
-- **Feed.** One signed document per channel: a sequence number, an expiry, each
+  publishes its tested bytes, never skips a gate, and is installable and
+  announced as the newest canary within 4 hours of the merge
+  (`release.security.install.h`); the fixed build is never rebuilt.
+- **Feed.** One signed document: a sequence number, an expiry, each
   fixed version with its package digests and each **revoked** version with its
   advisory ID. The protocol owns the schema; the Node and the CLI share one
   verifier.
@@ -692,10 +708,9 @@ before any other operation. Protocol versioning rules are in
 
 ## Desktop
 
-Planned for RL5. The Tauri app uses the signed Tauri updater with one feed per
-channel. The signing key lives only in CI secrets. Because the source repository
+Planned for RL5. The Tauri app uses the signed Tauri updater with one canary
+feed. The signing key lives only in CI secrets. Because the source repository
 is private, feeds and installers are served from a public release location. The
 app shows the Node's handshake result and offers the same update flow for the
-Node it is connected to. The release host, signing identities and the approval
-to leave canary mode are pending owner decisions
-([decision log](./decisions.md#d-043)).
+Node it is connected to. The release host and signing identities are pending
+owner decisions ([decision log](./decisions.md#d-043)).

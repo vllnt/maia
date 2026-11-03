@@ -419,7 +419,7 @@ export const resolveHome = (layout: ReleaseLayout) =>
 /**
  * Installs one exact nightly or canary beside the others. A channel name
  * resolves to the exact version its dist-tag names now. Stable and next are
- * refused (D-132). An installed version is never changed again. The home is
+ * refused (D-202). An installed version is never changed again. The home is
  * resolved to its real path once, before the lock.
  */
 export const installRelease = (input: {

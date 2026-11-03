@@ -5,9 +5,10 @@ runs, both built on the official
 [`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)
 SDK.
 
-> **Pre-release.** npm carries only `nightly` and `canary` builds, which are
-> not release-qualified. No stable release exists
-> ([D-132](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-132)).
+> **Pre-release.** Maia publishes `canary` builds to npm only, and `latest` follows the newest
+> one (earlier nightly builds are historical). They are not release-qualified,
+> and Maia has no stable release
+> ([D-202](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-202)).
 
 ## Requirements
 
@@ -18,11 +19,11 @@ Node.js 24.22.1.
 `maia agent` ships with the `maia` CLI:
 
 ```sh
-pnpm add -g @maiaos/cli@nightly
+pnpm add -g @maiaos/cli@canary
 ```
 
 To embed the library in your own process, use
-`pnpm add @maiaos/agent@nightly`.
+`pnpm add @maiaos/agent@canary`.
 
 ## Usage
 

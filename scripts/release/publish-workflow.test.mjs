@@ -16,6 +16,7 @@ import { fileURLToPath, URL } from "node:url";
 import { parse } from "yaml";
 
 import { minimumNpm, publishBudgetMilliseconds } from "./publish-npm.mjs";
+import { mayPublish } from "./release-plan.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflowPath = `${repositoryRoot}/.github/workflows/publish.yml`;
@@ -53,7 +54,7 @@ const stepIndex = (job, pattern) => {
   return index;
 };
 
-void test("publishes canary only, never a nightly, stable, next or latest release", () => {
+void test("publishes canary only, never a nightly, stable or next release, and names latest only through its script", () => {
   const triggers = requireRecord(workflow.on);
   assert.deepEqual(Object.keys(triggers), [
     "workflow_run",
@@ -83,7 +84,7 @@ void test("plans a canary only for a dispatch or a green push to main of this re
   );
   assert.match(
     commandsOf("plan").join("\n"),
-    /release-plan\.mjs --channel "\$RELEASE_CHANNEL" --sha "\$RELEASE_SHA"/u,
+    /release-plan\.mjs --channel "\$RELEASE_CHANNEL" --sha "\$RELEASE_SHA" --ref "\$GITHUB_REF" --dry-run "\$DRY_RUN"$/u,
   );
 });
 
@@ -92,7 +93,7 @@ void test("never lets a run that publishes nothing replace a queued one", () => 
   assert.equal(concurrency["cancel-in-progress"], false);
   assert.equal(
     concurrency.group,
-    "publish-${{ (inputs.dry-run || (github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push'))) && github.run_id || 'canary' }}",
+    "publish-${{ (inputs.dry-run || github.ref != 'refs/heads/main' || (github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push'))) && github.run_id || 'canary' }}",
   );
 });
 
@@ -124,6 +125,7 @@ void test("builds once, tests the tarballs, then publishes those bytes", () => {
     "publish",
     "verify",
     "release",
+    "latest",
   ]);
   assert.ok(
     stepIndex("build", /pnpm --filter @maiaos\/node\.\.\./u) <
@@ -137,7 +139,6 @@ void test("builds once, tests the tarballs, then publishes those bytes", () => {
     stepIndex("publish", /sha256sum --check --strict SHA256SUMS/u) <
       stepIndex("publish", /publish-npm\.mjs publish/u),
   );
-  assert.equal(workflowJob("publish").if, "inputs.dry-run != true");
   assert.deepEqual(workflowJob("publish").needs, [
     "plan",
     "build",
@@ -315,6 +316,109 @@ void test("installs the published release before tagging it, and tags it", () =>
   );
 });
 
+/**
+ * Whether a job condition holds, for conditions made of `&&` and comparisons
+ * of a context value with `true` or a string, which is all the workflow uses.
+ * @param {unknown} condition @param {Readonly<Record<string, unknown>>} context
+ */
+const holds = (condition, context) => {
+  assert.equal(typeof condition, "string", "the job has a condition");
+  return String(condition)
+    .split(" && ")
+    .every((comparison) => {
+      const match = /^(\S+) (==|!=) (true|'[^']*')$/u.exec(comparison);
+      assert.ok(match, `${comparison} is a comparison this test evaluates`);
+      const [, name = "", operator, literal = ""] = match;
+      const expected = literal === "true" ? true : literal.slice(1, -1);
+      return (context[name] === expected) === (operator === "==");
+    });
+};
+
+/**
+ * Which mutating jobs run for a run of `ref`, with the plan's own verdict.
+ * @param {Readonly<{ dryRun?: boolean; ref: string }>} run
+ */
+const mutatingJobsRunning = ({ dryRun, ref }) => {
+  const context = {
+    ["github.ref"]: ref,
+    ["inputs.dry-run"]: dryRun,
+    ["needs.plan.outputs.release"]: String(
+      mayPublish({ dryRun: dryRun === true, ref }),
+    ),
+  };
+  const publish = holds(workflowJob("publish").if, context);
+  const release = publish && holds(workflowJob("release").if, context);
+  return {
+    latest: release && holds(workflowJob("latest").if, context),
+    publish,
+    release,
+  };
+};
+
+void test("publishes and moves latest only for a real run of main", () => {
+  const main = "refs/heads/main";
+  const branch = "refs/heads/feat/my-change";
+  const everything = { latest: true, publish: true, release: true };
+  const nothing = { latest: false, publish: false, release: false };
+  [
+    ["a green push to main", { ref: main }, everything],
+    ["a dispatch from main", { dryRun: false, ref: main }, everything],
+    ["a dry run from main", { dryRun: true, ref: main }, nothing],
+    ["a dispatch from a branch", { dryRun: false, ref: branch }, nothing],
+    ["a dry run from a branch", { dryRun: true, ref: branch }, nothing],
+  ].forEach(([name, run, expected]) => {
+    assert.deepEqual(
+      mutatingJobsRunning(/** @type {{ ref: string }} */ (run)),
+      expected,
+      String(name),
+    );
+  });
+});
+
+void test("every mutating job repeats the whole rule, even when the jobs before it succeeded", () => {
+  const main = "refs/heads/main";
+  const branch = "refs/heads/feat/my-change";
+  [
+    { dryRun: false, ref: main, runs: true },
+    { dryRun: true, ref: main, runs: false },
+    { dryRun: false, ref: branch, runs: false },
+    { dryRun: true, ref: branch, runs: false },
+  ].forEach(({ dryRun, ref, runs }) => {
+    const afterEverything = {
+      ["github.ref"]: ref,
+      ["inputs.dry-run"]: dryRun,
+      ["needs.plan.outputs.release"]: "true",
+    };
+    ["publish", "release", "latest"].forEach((name) => {
+      assert.equal(
+        holds(workflowJob(name).if, afterEverything),
+        runs,
+        `${name} for ${ref} with dry-run ${String(dryRun)}`,
+      );
+    });
+  });
+});
+
+void test("moves latest to every canary that publishes, only after the release is recorded", () => {
+  const job = workflowJob("latest");
+  assert.deepEqual(job.needs, ["plan", "release"]);
+  assert.deepEqual(workflowJob("release").needs, ["plan", "verify"]);
+  assert.deepEqual(workflowJob("verify").needs, ["plan", "publish"]);
+  assert.equal(job["runs-on"], "ubuntu-latest");
+  assert.deepEqual(job.permissions, {
+    contents: "read",
+    ["id-token"]: "write",
+  });
+  assert.deepEqual(commandsOf("latest"), [
+    `npm install --global npm@${minimumNpm.join(".")}`,
+    'node scripts/release/publish-npm.mjs latest --version "$VERSION"',
+  ]);
+  assert.equal(
+    stepRunning("latest", /publish-npm\.mjs latest/u),
+    stepsOf("latest").at(-1),
+  );
+});
+
 void test("tags canary versions only", () => {
   const command = commandsOf("release").join("\n");
   assert.match(command, /\*-canary\.\*\) ;;/u);
@@ -348,7 +452,7 @@ void test("publishes through OIDC with no stored credential", () => {
 void test("uses pnpm everywhere but the OIDC registry write", () => {
   const npmCommand = /(?<![\w-])np[mx](?![\w-])/u;
   Object.keys(requireRecord(workflow.jobs)).forEach((name) => {
-    const writes = name === "publish";
+    const writes = name === "publish" || name === "latest";
     const commands = commandsOf(name);
     assert.equal(commands.join("\n").includes("publish-npm.mjs"), writes, name);
     assert.deepEqual(
@@ -374,13 +478,19 @@ void test("uses pnpm everywhere but the OIDC registry write", () => {
 });
 
 void test("checks out the planned commit in every job that runs code", () => {
-  ["plan", "linux-host", "build", "test-linux", "publish", "verify"].forEach(
-    (name) => {
-      const checkout = requireRecord(stepsOf(name)[0]?.with);
-      assert.equal(checkout.ref, "${{ env.RELEASE_SHA }}");
-      assert.equal(checkout["persist-credentials"], false);
-    },
-  );
+  [
+    "plan",
+    "linux-host",
+    "build",
+    "test-linux",
+    "publish",
+    "verify",
+    "latest",
+  ].forEach((name) => {
+    const checkout = requireRecord(stepsOf(name)[0]?.with);
+    assert.equal(checkout.ref, "${{ env.RELEASE_SHA }}");
+    assert.equal(checkout["persist-credentials"], false);
+  });
 });
 
 void test("splits local check into a quality graph and package tests", () => {

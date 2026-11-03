@@ -12,7 +12,7 @@ export const RELEASE_CHANNELS = [
 
 export type ReleaseChannel = (typeof RELEASE_CHANNELS)[number];
 
-/** The channels Maia builds and installs while D-132 blocks stable and next. */
+/** The channels Maia installs: canary, which it ships alone (D-202), and the nightly builds published before D-185. */
 export type InstallableChannel = Extract<ReleaseChannel, "canary" | "nightly">;
 
 export type ParsedVersion = {
@@ -89,13 +89,13 @@ const isBuiltVersion = (channel: InstallableChannel, version: string) => {
  * The channel of a version Maia may publish or install, which is also its npm
  * dist-tag. `X.Y.Z-canary.N` and `X.Y.Z-nightly.YYYYMMDD.N` pass; stable,
  * next and every other pre-release shape, such as the retired
- * `-canary.<sha>.manual.N`, throw (D-132).
+ * `-canary.<sha>.manual.N`, throw (D-202).
  */
 export const installableChannelOf = (version: string): InstallableChannel => {
   const channel = channelOf(version);
   if (channel !== "canary" && channel !== "nightly") {
     throw new TypeError(
-      `Maia publishes canary and nightly versions only, not ${version}: stable and next stay blocked until the owner lifts it (D-132).`,
+      `Maia ships canary builds only, not ${version} (D-202).`,
     );
   }
   if (!isBuiltVersion(channel, version)) {

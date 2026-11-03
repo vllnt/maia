@@ -650,7 +650,7 @@ void test("rejects an unbounded package-version override", async () => {
   try {
     await assert.rejects(
       buildProject(root, { packageVersionOverride: "0.2.0" }),
-      /D-132/u,
+      /D-202/u,
     );
   } finally {
     rmSync(root, { force: true, recursive: true });

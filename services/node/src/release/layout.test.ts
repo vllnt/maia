@@ -74,10 +74,10 @@ describe("installable versions", () => {
     );
   });
 
-  it.effect("names D-132 when the version is stable", () =>
+  it.effect("names D-202 when the version is stable", () =>
     Effect.gen(function* () {
       const error = yield* refusal(installableVersion("1.0.0"));
-      expect(error.message).toContain("D-132");
+      expect(error.message).toContain("D-202");
     }),
   );
 

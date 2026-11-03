@@ -4,9 +4,10 @@ The TypeScript SDK for Maia Node: typed, validated calls to create and drive
 AI coding agent Sessions, send turns, wait for results, read receipts and
 observe events.
 
-> **Pre-release.** npm carries only `nightly` and `canary` builds, which are
-> not release-qualified. No stable release exists
-> ([D-132](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-132)).
+> **Pre-release.** Maia publishes `canary` builds to npm only, and `latest` follows the newest
+> one (earlier nightly builds are historical). They are not release-qualified,
+> and Maia has no stable release
+> ([D-202](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-202)).
 
 ## Requirements
 
@@ -17,7 +18,7 @@ observe events.
 ## Install
 
 ```sh
-pnpm add @maiaos/sdk@nightly
+pnpm add @maiaos/sdk@canary
 ```
 
 ## Usage

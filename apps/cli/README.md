@@ -4,9 +4,10 @@ The `maia` command-line tool and MCP server for Maia OS: start, drive, observe
 and stop swarms of AI coding agents (Claude Code and Codex workers) from a
 terminal, a script or another agent.
 
-> **Pre-release.** npm carries only `canary` builds (nightlies are historical; none are built since D-185), which are
-> not release-qualified. No stable release exists
-> ([D-132](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-132)).
+> **Pre-release.** Maia publishes `canary` builds to npm only, and `latest` follows the newest
+> one (earlier nightly builds are historical). They are not release-qualified,
+> and Maia has no stable release
+> ([D-202](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-202)).
 
 ## Requirements
 

@@ -7,17 +7,22 @@ import { fetchGitHubJson, repositoryApiUrl } from "../lib/github-api.mjs";
 import { runCommand } from "../lib/process.mjs";
 
 import { RELEASE_PACKAGES } from "./npm-packages.mjs";
-import { resolveRelease } from "./version.mjs";
+import { publishedChannelOf, resolveRelease } from "./version.mjs";
 
 /**
  * Decides whether a commit publishes, and at which version. A canary needs a
  * green CI run of its exact commit from this repository: a push, or a pull
  * request run whose recorded tested tree is the commit's, since such a run
- * tests the merge with a base that can move. Stable, next and nightly stay
- * blocked (D-132, D-185): `resolveRelease` refuses them.
+ * tests the merge with a base that can move. Maia publishes canary builds and
+ * no other channel (D-202): `resolveRelease` refuses the rest. A real run of
+ * `main` publishes (`mayPublish`), and its tip alone, so a rerun of older
+ * source never takes `canary` or `latest` back (`staleSource`); any other run
+ * builds and tests and publishes nothing.
  * @typedef {Readonly<Record<string, unknown>>} JsonObject
- * @typedef {Readonly<{ channel?: "canary"; publish: boolean; reason: string; version?: string }>} ReleasePlan
+ * @typedef {Readonly<{ channel?: "canary"; publish: boolean; reason: string; release?: boolean; version?: string }>} ReleasePlan
  */
+
+const mainRef = "refs/heads/main";
 
 /** @param {unknown} value @returns {JsonObject} */
 const record = (value) =>
@@ -62,16 +67,79 @@ const gitOutput = (root, arguments_) => {
 };
 
 /**
- * @param {Readonly<{ published: ReadonlyArray<string>; root: string }>} input
+ * Whether a run may publish: a real run of `main`. Any other run builds and
+ * tests, so `canary` and `latest` name source that `main` holds.
+ * @param {Readonly<{ dryRun: boolean; ref: string }>} run
+ */
+export const mayPublish = ({ dryRun, ref }) => !dryRun && ref === mainRef;
+
+/** @param {string} tag a `v*-canary.*` tag */
+const isCanaryTag = (tag) => {
+  try {
+    return publishedChannelOf(tag.slice(1)) === "canary";
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The newest tag `publishedChannelOf` accepts (canary.10 follows canary.9), or
+ * "" before the first. A refused tag cannot hide the canary on the tip.
+ * @param {string} root
+ */
+const newestCanaryTag = (root) =>
+  gitOutput(root, ["tag", "--list", "--sort=-version:refname", "v*-canary.*"])
+    .split("\n")
+    .find(isCanaryTag) ?? "";
+
+/**
+ * Why `sha` may not publish, or "" when it may. It must be the tip of `main`
+ * (`tip`), and the newest canary must not already carry it: a rerun of older
+ * source would take `canary` and `latest` back to older code.
+ * @param {Readonly<{ root: string; sha: string; tip: string }>} source
+ */
+export const staleSource = ({ root, sha, tip }) => {
+  if (sha !== tip) {
+    return `${sha} is not the tip of main (${tip}); older source must not take canary and latest back.`;
+  }
+  const tag = newestCanaryTag(root);
+  if (tag === "") return "";
+  const carried = runCommand({
+    arguments: ["merge-base", "--is-ancestor", sha, `${tag}^{commit}`],
+    command: "git",
+    cwd: root,
+  });
+  if (carried.status === 0) {
+    return `${tag} already carries ${sha}; there is nothing new to publish.`;
+  }
+  if (carried.status !== 1) throw new Error(carried.stderr.trim());
+  return "";
+};
+
+/**
+ * `source` is a real run of `main`: its commit and the tip; omitted otherwise.
+ * @param {Readonly<{ published: ReadonlyArray<string>; root: string; source?: Readonly<{ sha: string; tip: string }> }>} input
  * @returns {ReleasePlan}
  */
-export const planRelease = ({ published, root }) => {
+export const planRelease = ({ published, root, source }) => {
+  const stale = source === undefined ? "" : staleSource({ root, ...source });
+  if (stale !== "")
+    return { publish: false, reason: `Not publishing: ${stale}` };
   const { channel, version } = resolveRelease({
     channel: "canary",
     published,
     root,
   });
-  return { channel, publish: true, reason: `Publishing ${version}.`, version };
+  const release = source !== undefined;
+  return {
+    channel,
+    publish: true,
+    reason: release
+      ? `Publishing ${version}.`
+      : `Building ${version} and publishing nothing: only a real run of main publishes.`,
+    release,
+    version,
+  };
 };
 
 /**
@@ -167,15 +235,34 @@ const assertGreenCi = async (input) => {
 const requireCanary = (value) => {
   if (value !== "canary") {
     throw new TypeError(
-      `Maia publishes canary builds only, not ${value} (D-132, D-185).`,
+      `Maia publishes canary builds only, not ${value} (D-202).`,
     );
   }
 };
+
+/** The commit `main` points at, from its GitHub reference. @param {unknown} value */
+export const tipOf = (value) => {
+  const sha = record(record(value).object).sha;
+  if (typeof sha !== "string" || sha === "") {
+    throw new TypeError("GitHub did not name the tip of main.");
+  }
+  return sha;
+};
+
+/** @param {Readonly<NodeJS.ProcessEnv>} environment */
+const mainTip = async (environment) =>
+  tipOf(
+    await fetchGitHubJson(
+      repositoryApiUrl(environment, "git/ref/heads/main"),
+      environment.GITHUB_TOKEN ?? "",
+    ),
+  );
 
 /** @param {ReleasePlan} plan @param {string | undefined} outputPath */
 const writePlan = (plan, outputPath) => {
   const lines = [
     `publish=${String(plan.publish)}`,
+    `release=${String(plan.release === true)}`,
     `version=${plan.version ?? ""}`,
     `channel=${plan.channel ?? ""}`,
   ];
@@ -184,21 +271,41 @@ const writePlan = (plan, outputPath) => {
   process.stdout.write(`${plan.reason}\n`);
 };
 
-const runCli = async () => {
+const parseArguments = () => {
   const { values } = parseArgs({
-    options: { channel: { type: "string" }, sha: { type: "string" } },
+    options: {
+      channel: { type: "string" },
+      ["dry-run"]: { type: "string" },
+      ref: { type: "string" },
+      sha: { type: "string" },
+    },
   });
   requireCanary(values.channel ?? "");
-  const sha = values.sha ?? "";
+  if (values.ref === undefined || values.ref === "") {
+    throw new Error("Expected --ref, the Git reference the run started from.");
+  }
+  return {
+    dryRun: values["dry-run"] === "true",
+    ref: values.ref,
+    sha: values.sha ?? "",
+  };
+};
+
+const runCli = async () => {
+  const { dryRun, ref, sha } = parseArguments();
   if (gitOutput(repositoryRoot, ["rev-parse", "HEAD"]) !== sha) {
     throw new Error(`The checkout is not at the release commit ${sha}.`);
   }
   const environment = process.env;
   await assertGreenCi({ environment, sha });
+  const source = mayPublish({ dryRun, ref })
+    ? { sha, tip: await mainTip(environment) }
+    : undefined;
   writePlan(
     planRelease({
       published: publishedVersions(repositoryRoot),
       root: repositoryRoot,
+      source,
     }),
     environment.GITHUB_OUTPUT,
   );

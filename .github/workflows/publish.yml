@@ -1,7 +1,10 @@
 # This filename is the npm trusted-publisher identity of every @maiaos
-# package. It publishes canary builds only (D-185): stable, next and latest
-# stay blocked until the owner lifts D-132, and it never calls the release
-# scripts' nightly or latest paths.
+# package. It publishes canary builds only (D-202): the release scripts refuse
+# every other version, and every canary that publishes also becomes latest in
+# the last job, once it has installed from npm and has its tag and release.
+# Only a real run of main publishes, and only main's tip: a dispatch from any
+# other branch, and a dry run, build and test and publish nothing, so canary
+# and latest always name source that main holds.
 name: Publish
 
 on:
@@ -20,12 +23,13 @@ on:
 # One publish at a time, so canary numbers never race. GitHub keeps one
 # running and one pending run per group: a burst of green pushes publishes the
 # newest, and the next canary carries the skipped changes. A run that
-# publishes nothing (a dry run, or a CI run that is not a green push) gets a
-# group of its own. A dispatch shares the group, so one that fails its green
-# check can replace a pending publish; the next green push covers it.
+# publishes nothing (a dry run, a dispatch from another branch, or a CI run
+# that is not a green push) gets a group of its own. A dispatch from main
+# shares the group, so one that fails its green check can replace a pending
+# publish; the next green push covers it.
 concurrency:
   cancel-in-progress: false
-  group: publish-${{ (inputs.dry-run || (github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push'))) && github.run_id || 'canary' }}
+  group: publish-${{ (inputs.dry-run || github.ref != 'refs/heads/main' || (github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push'))) && github.run_id || 'canary' }}
 
 permissions:
   contents: read
@@ -54,6 +58,7 @@ jobs:
     outputs:
       channel: ${{ steps.plan.outputs.channel }}
       publish: ${{ steps.plan.outputs.publish }}
+      release: ${{ steps.plan.outputs.release }}
       version: ${{ steps.plan.outputs.version }}
     steps:
       - name: Check out the release commit
@@ -79,8 +84,9 @@ jobs:
       - id: plan
         name: Require green CI and pick the version
         env:
+          DRY_RUN: ${{ inputs.dry-run == true }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/release/release-plan.mjs --channel "$RELEASE_CHANNEL" --sha "$RELEASE_SHA"
+        run: node scripts/release/release-plan.mjs --channel "$RELEASE_CHANNEL" --sha "$RELEASE_SHA" --ref "$GITHUB_REF" --dry-run "$DRY_RUN"
 
   linux-host:
     name: Build the Linux process host
@@ -257,7 +263,10 @@ jobs:
   publish:
     name: Publish to npm
     needs: [plan, build, test-linux]
-    if: inputs.dry-run != true
+    # Every job that changes npm or GitHub repeats the whole rule (a real run
+    # of main) rather than trust the jobs before it; the plan says the same
+    # (mayPublish).
+    if: inputs.dry-run != true && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'
     # npm trusted publishing (OIDC) accepts GitHub-hosted runners only. This
     # job runs no third-party code: the release scripts use Node built-ins.
     runs-on: ubuntu-latest
@@ -330,6 +339,7 @@ jobs:
   release:
     name: Tag and record the release
     needs: [plan, verify]
+    if: inputs.dry-run != true && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -349,7 +359,7 @@ jobs:
         run: |
           case "$VERSION" in
             *-canary.*) ;;
-            *) echo "Refusing to tag $VERSION: stable and next stay blocked (D-132)." >&2; exit 1 ;;
+            *) echo "Refusing to tag $VERSION: Maia publishes canary builds only (D-202)." >&2; exit 1 ;;
           esac
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             # A published version never changes: an existing asset must match the build, and only a missing one is attached.
@@ -370,3 +380,33 @@ jobs:
               --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
               --prerelease --generate-notes --title "v$VERSION"
           fi
+
+  latest:
+    name: Move latest to the canary
+    needs: [plan, release]
+    # latest follows the canary tag: it names the canary of main that just
+    # installed from npm and got its tag and release.
+    if: inputs.dry-run != true && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Check out the release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RELEASE_SHA }}
+          set-safe-directory: false
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install npm with OIDC dist-tag support
+        run: npm install --global npm@11.21.0
+      - name: Move latest
+        run: node scripts/release/publish-npm.mjs latest --version "$VERSION"

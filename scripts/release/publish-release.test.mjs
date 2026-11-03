@@ -6,7 +6,9 @@ import { join } from "node:path";
 import test, { after } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
+import { RELEASE_PACKAGES } from "./npm-packages.mjs";
 import {
+  latestRelease,
   publishBudgetMilliseconds,
   publishCommandMilliseconds,
   publishRelease,
@@ -14,15 +16,17 @@ import {
 } from "./publish-npm.mjs";
 
 /**
- * @typedef {Readonly<{ already?: Readonly<{ latest?: string; other?: boolean; tag?: string; visibleAt: number }>; lag?: number; refusal?: string }>} Script
+ * @typedef {Readonly<{ already?: Readonly<{ other?: boolean; tag?: string; visibleAt: number }>; lag?: number; refusal?: string; tagged?: string }>} Script
  * @typedef {{ sleepers: Array<{ wake: number; wakeUp: () => void }>; time: number }} Time
  * @typedef {import("./publish-npm.mjs").Release} Release
+ * @typedef {import("./publish-npm.mjs").Latest} Latest
  * @typedef {Map<string, { integrity: string; visibleAt: number }>} Documents
  * @typedef {{ lines: string[]; publishes: Array<{ at: number; id: string; timeoutMilliseconds: number }>; reads: Array<{ at: number; timeoutMilliseconds: number }> }} Seen
  * @typedef {Readonly<{ documents: Documents; publishMilliseconds: number; readMilliseconds: number; scripts: Readonly<Record<string, Script>>; seen: Seen; state: Time; tags: Map<string, Record<string, string>> }>} World
  */
 
 const version = "0.1.0-canary.7";
+const newerCanary = "0.1.0-canary.10";
 const heldStderr =
   "npm error code E409\nnpm error 409 Conflict - PUT https://registry.npmjs.org/x - Cannot publish over previously staged/published version 0.1.0-canary.7";
 const directory = mkdtempSync(join(tmpdir(), "publish-release-test-"));
@@ -106,16 +110,14 @@ const seeded = (scripts) => {
   /** @type {World["tags"]} */
   const tags = new Map();
   steps.forEach((step) => {
-    const already = scripts[step.id]?.already;
+    const { already, tagged } = scripts[step.id] ?? {};
+    if (tagged !== undefined) tags.set(step.id, { canary: tagged });
     if (already === undefined) return;
     documents.set(step.id, {
       integrity: already.other === true ? "sha512-other" : packedOf(step),
       visibleAt: already.visibleAt,
     });
-    tags.set(step.id, {
-      canary: already.tag ?? version,
-      latest: already.latest ?? "",
-    });
+    tags.set(step.id, { canary: already.tag ?? version });
   });
   return { documents, tags };
 };
@@ -160,7 +162,7 @@ const npmOf =
       integrity: packedOf(step),
       visibleAt: state.time + (script?.lag ?? 0),
     });
-    tags.set(step.id, { canary: version, latest: "" });
+    tags.set(step.id, { canary: version });
     return { status: 0, stderr: "" };
   };
 
@@ -272,11 +274,6 @@ void test("refuses a served package that fails the byte or tag checks, before pu
       failure:
         /@maiaos\/protocol: canary names 0\.1\.0-canary\.3, not 0\.1\.0-canary\.7 or newer\./u,
     },
-    {
-      already: { latest: version, visibleAt: 0 },
-      failure:
-        /@maiaos\/protocol: latest names the canary 0\.1\.0-canary\.7\./u,
-    },
   ];
   await Promise.all(
     cases.map(async ({ already, failure }) => {
@@ -285,6 +282,55 @@ void test("refuses a served package that fails the byte or tag checks, before pu
       assert.deepEqual(world.seen.publishes, []);
     }),
   );
+});
+
+void test("does not publish a missing version under a newer canary tag, which it would take back", async () => {
+  const world = simulate({
+    [protocol.id]: { already: { tag: newerCanary, visibleAt: 0 } },
+    [sdk.id]: { tagged: newerCanary },
+  });
+  await assert.rejects(
+    world.run(),
+    /@maiaos\/sdk: canary names 0\.1\.0-canary\.10, newer than 0\.1\.0-canary\.7; publishing would move it back\./u,
+  );
+  assert.deepEqual(world.seen.publishes, []);
+});
+
+void test("publishes a missing version under an older tag, a nightly or the same canary", async () => {
+  const world = simulate({
+    [cli.id]: { tagged: version },
+    [node.id]: { tagged: "0.1.0-nightly.20261027.2" },
+    [sdk.id]: { tagged: "0.1.0-canary.3" },
+  });
+  await world.run();
+  assert.deepEqual(
+    world.seen.publishes.map(({ id }) => id),
+    steps.map(({ id }) => id),
+  );
+});
+
+void test("fails closed when the channel tag cannot be read before a publish", async () => {
+  /** @type {string[]} */
+  const publishes = [];
+  const release = {
+    clock: { now: () => 0, sleep: () => Promise.resolve() },
+    deadline: publishBudgetMilliseconds,
+    lookups: {
+      integrity: () => Promise.resolve(""),
+      tagged: () =>
+        Promise.reject(new Error("npm answered 503 for dist-tags.")),
+    },
+    publish: (/** @type {{ id: string }} */ step) => {
+      publishes.push(step.id);
+      return { status: 0, stderr: "" };
+    },
+    report: () => {
+      /* nothing to report */
+    },
+    version,
+  };
+  await assert.rejects(publishRelease(release, steps), /npm answered 503/u);
+  assert.deepEqual(publishes, []);
 });
 
 void test("fails at once on any other npm publish error, publishing nothing after it", async () => {
@@ -327,7 +373,7 @@ void test("starts no registry read once the budget is spent", async () => {
 });
 
 void test("starts no npm publish once a slow read has spent the budget", async () => {
-  const world = simulate({}, 400_000, 300_000);
+  const world = simulate({}, 400_000, 150_000);
   await assert.rejects(
     world.run(),
     /budget ran out before publishing @maiaos\/cli\./u,
@@ -356,5 +402,176 @@ void test("bounds every registry read by the time the budget has left", async ()
       ({ timeoutMilliseconds }) =>
         timeoutMilliseconds < registryReadMilliseconds,
     ),
+  );
+});
+
+/**
+ * @typedef {Readonly<{ latest?: Readonly<Record<string, string>>; refuse?: Readonly<Record<string, string>>; served?: boolean; tagLag?: number; version?: string }>} LatestScript
+ */
+
+const nightly = "0.1.0-nightly.20261027.2";
+const packageIds = RELEASE_PACKAGES.map(({ id }) => id);
+
+/**
+ * @typedef {Map<string, { at: number; version: string }>} LatestTags
+ */
+
+/** @param {Readonly<Record<string, string>>} latest */
+const latestTagsOf = (latest) =>
+  /** @type {LatestTags} */ (
+    new Map(
+      Object.entries(latest).map(([id, tagged]) => [
+        id,
+        { at: 0, version: tagged },
+      ]),
+    )
+  );
+
+/**
+ * @param {LatestTags} tags @param {Time} state @param {boolean} served
+ * @returns {Latest["lookups"]}
+ */
+const latestLookups = (tags, state, served) => ({
+  integrity: () => Promise.resolve(served ? "sha512-served" : ""),
+  tagged: (id) => {
+    const tag = tags.get(id);
+    return Promise.resolve(
+      tag !== undefined && state.time >= tag.at ? tag.version : "",
+    );
+  },
+});
+
+/**
+ * An npm whose dist-tag move takes `tagLag` ms of the virtual clock to show,
+ * and which refuses the packages named in `refuse`.
+ * @param {LatestScript} script
+ * @param {Readonly<{ moves: string[]; state: Time; tags: LatestTags }>} world
+ * @returns {Latest["tagLatest"]}
+ */
+const latestNpm =
+  ({ refuse = {}, tagLag = 0, version: moved = version }, world) =>
+  (spec) => {
+    const { moves, state, tags } = world;
+    moves.push(spec);
+    const id = spec.slice(0, spec.lastIndexOf("@"));
+    const refusal = refuse[id];
+    if (refusal !== undefined) return { status: 1, stderr: refusal };
+    tags.set(id, { at: state.time + tagLag, version: moved });
+    return { status: 0, stderr: "" };
+  };
+
+/**
+ * A registry that serves the canary and holds a `latest` per package, and an
+ * npm that moves it after `tagLag` ms of the virtual clock.
+ * @param {LatestScript} script
+ */
+const simulateLatest = (script = {}) => {
+  const { latest = {}, served = true, version: moved = version } = script;
+  /** @type {Time} */
+  const state = { sleepers: [], time: 0 };
+  const tags = latestTagsOf(latest);
+  /** @type {string[]} */
+  const moves = [];
+  /** @type {string[]} */
+  const lines = [];
+  const run = () =>
+    finish(
+      state,
+      latestRelease({
+        clock: clockOf(state),
+        lookups: latestLookups(tags, state, served),
+        report: (line) => {
+          lines.push(line);
+        },
+        tagLatest: latestNpm(script, { moves, state, tags }),
+        version: moved,
+      }),
+    );
+  return { lines, moves, run, state };
+};
+
+void test("moves latest of every package to the canary, from nothing, a nightly or an older canary", async () => {
+  const world = simulateLatest({
+    latest: {
+      [packageIds[1] ?? ""]: nightly,
+      [packageIds[2] ?? ""]: "0.1.0-canary.3",
+    },
+  });
+  await world.run();
+  assert.deepEqual(
+    world.moves,
+    packageIds.map((id) => `${id}@${version}`),
+  );
+  assert.deepEqual(
+    world.lines,
+    packageIds.map((id) => `${id}@${version}: now latest`),
+  );
+});
+
+void test("leaves latest on the same canary or a newer one, so a rerun never takes it back", async () => {
+  const world = simulateLatest({
+    latest: {
+      [packageIds[0] ?? ""]: version,
+      [packageIds[1] ?? ""]: "0.1.0-canary.9",
+    },
+  });
+  await world.run();
+  assert.deepEqual(
+    world.moves,
+    packageIds.slice(2).map((id) => `${id}@${version}`),
+  );
+  assert.deepEqual(world.lines.slice(0, 2), [
+    `${packageIds[0] ?? ""}@${version}: latest stays on ${version}`,
+    `${packageIds[1] ?? ""}@${version}: latest stays on 0.1.0-canary.9`,
+  ]);
+});
+
+void test("waits until npm serves the new latest tag", async () => {
+  const world = simulateLatest({ tagLag: 60_000 });
+  await world.run();
+  assert.equal(world.lines.length, packageIds.length);
+  assert.ok(world.state.time >= 60_000 * packageIds.length);
+});
+
+void test("fails when npm never serves the new latest tag", async () => {
+  const world = simulateLatest({ tagLag: 100 * publishBudgetMilliseconds });
+  await assert.rejects(
+    world.run(),
+    /npm never served @maiaos\/protocol latest/u,
+  );
+  assert.equal(world.moves.length, 1);
+});
+
+void test("moves nothing for a canary npm does not serve", async () => {
+  const world = simulateLatest({ served: false });
+  await assert.rejects(
+    world.run(),
+    /npm does not serve @maiaos\/protocol@0\.1\.0-canary\.7; publish it first\./u,
+  );
+  assert.deepEqual(world.moves, []);
+});
+
+void test("stops at a refused dist-tag move and names the trusted publisher", async () => {
+  const refused = packageIds[1] ?? "";
+  const world = simulateLatest({
+    refuse: { [refused]: "npm error code E403\nnpm error 403 Forbidden" },
+  });
+  await assert.rejects(
+    world.run(),
+    /E403[\s\S]*dist-tag changes allowed on the package's npm trusted publisher/u,
+  );
+  assert.deepEqual(world.moves, [
+    `${packageIds[0] ?? ""}@${version}`,
+    `${refused}@${version}`,
+  ]);
+});
+
+void test("moves nothing to a version that is not a canary", async () => {
+  await Promise.all(
+    ["0.1.0", "0.1.0-rc.1", nightly].map(async (other) => {
+      const world = simulateLatest({ version: other });
+      await assert.rejects(world.run(), /canary builds only.*D-202/u);
+      assert.deepEqual(world.moves, []);
+    }),
   );
 });

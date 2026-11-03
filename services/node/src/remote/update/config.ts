@@ -39,7 +39,7 @@ const nodeSchema = Schema.Union([
  * has run the release for `soakMinutes`.
  */
 export const updaterConfigSchema = Schema.Struct({
-  /** The canary channel is the one channel, because D-185 stopped nightly builds. */
+  /** The canary channel is the one channel, because Maia ships no other build (D-202). */
   channel: Schema.optionalKey(Schema.Literal("canary")),
   nodes: Schema.Array(nodeSchema).check(
     Schema.isMinLength(1),

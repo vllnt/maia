@@ -2,15 +2,19 @@ import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
+import { RELEASE_PACKAGES } from "./npm-packages.mjs";
 import {
   awaitServed,
+  latestPackages,
   missNote,
+  movesLatestForward,
   movesTagsOverOidc,
   pollMilliseconds,
   publishBudgetMilliseconds,
   publishCommandMilliseconds,
   publishOutcome,
   publishSteps,
+  publishTagProblem,
   registryReadMilliseconds,
   rerunTagProblem,
   settleStep,
@@ -45,11 +49,41 @@ void test("never plans a stable, next or nightly publish", () => {
     (version) => {
       assert.throws(
         () => publishSteps({ directory: "out", packages, version }),
-        /D-132/u,
+        /D-202/u,
         version,
       );
     },
   );
+});
+
+void test("moves latest to a canary only, for every public package", () => {
+  assert.deepEqual(
+    latestPackages("0.1.0-canary.4"),
+    RELEASE_PACKAGES.map(({ id }) => id),
+  );
+  ["0.1.0", "1.0.0", "0.1.0-rc.1", "0.1.0-nightly.20261022.2"].forEach(
+    (version) => {
+      assert.throws(() => latestPackages(version), /D-202/u, version);
+    },
+  );
+});
+
+void test("moves latest forward from nothing, another channel or an older canary only", () => {
+  const canary = "0.1.0-canary.7";
+  [
+    "",
+    "0.1.0-nightly.20261027.2",
+    "0.1.0",
+    "0.1.0-rc.1",
+    "0.1.0-beta.1",
+    "0.1.0-canary.6",
+    "0.0.9-canary.40",
+  ].forEach((current) => {
+    assert.equal(movesLatestForward(current, canary), true, current);
+  });
+  ["0.1.0-canary.7", "0.1.0-canary.10", "0.2.0-canary.1"].forEach((current) => {
+    assert.equal(movesLatestForward(current, canary), false, current);
+  });
 });
 
 void test("needs npm 11.21.0 or later to move dist-tags over OIDC", () => {
@@ -61,17 +95,40 @@ void test("needs npm 11.21.0 or later to move dist-tags over OIDC", () => {
 });
 
 void test("a rerun skips a held version once its channel tag names it or newer", () => {
-  const canary = { channel: "canary", latest: "", version: "0.1.0-canary.4" };
+  const canary = { channel: "canary", version: "0.1.0-canary.4" };
   assert.equal(rerunTagProblem({ ...canary, tagged: "0.1.0-canary.4" }), "");
   assert.equal(rerunTagProblem({ ...canary, tagged: "0.1.0-canary.10" }), "");
   [
     { ...canary, tagged: "" },
     { ...canary, tagged: "0.1.0-canary.3" },
     { ...canary, tagged: "0.1.0-nightly.20261023.1" },
-    { ...canary, latest: "0.1.0-canary.4", tagged: "0.1.0-canary.4" },
   ].forEach((tags) => {
     assert.notEqual(rerunTagProblem(tags), "");
   });
+});
+
+void test("a missing version does not publish under a newer channel tag", () => {
+  const canary = { channel: "canary", version: "0.1.0-canary.9" };
+  [
+    "",
+    "0.1.0-canary.9",
+    "0.1.0-canary.8",
+    "0.1.0-nightly.20261023.1",
+    "0.0.9-canary.12",
+  ].forEach((tagged) => {
+    assert.equal(publishTagProblem({ ...canary, tagged }), "", tagged);
+  });
+  ["0.1.0-canary.10", "0.1.1-canary.1", "0.2.0-canary.1"].forEach((tagged) => {
+    assert.match(
+      publishTagProblem({ ...canary, tagged }),
+      /would move it back/u,
+      tagged,
+    );
+  });
+  assert.throws(
+    () => publishTagProblem({ ...canary, tagged: "preview" }),
+    /Invalid version/u,
+  );
 });
 
 const version = "0.1.0-canary.7";
@@ -302,10 +359,7 @@ void test("leaves a version npm serves already alone", async () => {
 });
 
 void test("waits out a version npm holds but does not serve yet", async () => {
-  const { state, wait } = waitOf(["", packed], {
-    canary: newer,
-    latest: "0.1.0-nightly.20260101.1",
-  });
+  const { state, wait } = waitOf(["", packed], { canary: newer });
   assert.equal(
     await settleStep(wait, pendingOf("held")),
     `${cli.id}@${version}: on canary, served after ${String(pollMilliseconds / 1000)} s, npm already held it`,
@@ -348,18 +402,6 @@ void test("fails at once when npm serves other bytes than were packed", async ()
         assert.deepEqual(state.sleeps, [pollMilliseconds], status);
       },
     ),
-  );
-});
-
-void test("fails when publishing moved latest to the version", async () => {
-  const tags = { canary: version, latest: version };
-  await assert.rejects(
-    settleStep(waitOf([packed], tags).wait, pendingOf("published")),
-    /Publishing @maiaos\/cli@0\.1\.0-canary\.7 moved latest to it\./u,
-  );
-  await assert.rejects(
-    settleStep(waitOf([packed], tags).wait, pendingOf("held")),
-    /latest names the canary 0\.1\.0-canary\.7\./u,
   );
 });
 

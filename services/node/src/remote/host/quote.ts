@@ -25,8 +25,8 @@ export const unitNameFor = (profile: string): string =>
 export const PATH_SEGMENT_PATTERN: RegExp = SEGMENT_PATTERN;
 
 /**
- * A Maia release version: the numbers of a local build (`0.0.0`) or of a
- * stable release, `0.1.0-canary.2` or `0.1.0-nightly.20261023.1`, the forms
+ * A Maia release version: the numbers of a local build (`0.0.0`),
+ * `0.1.0-canary.2` or `0.1.0-nightly.20261023.1`, the forms
  * `scripts/release/version.mjs` produces and nothing else.
  */
 export const MAIA_VERSION_PATTERN =
