@@ -14,6 +14,10 @@ import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
 } from "../../../storage/journal/index.js";
+import {
+  markSessionActivity,
+  reconcileSessionActivity,
+} from "../../activity/index.js";
 import { sessionRuntimePolicy } from "../../runtime/index.js";
 import {
   findSessionGrantRefusal,
@@ -123,6 +127,7 @@ const updateSessionRevision = (input: {
       input.expectedRevision,
     );
   requireChanged(result.changes);
+  markSessionActivity(input.database, input.row.sessionId, input.recordedAt);
 };
 
 type TurnEventMutation = {
@@ -634,5 +639,7 @@ export const reconcileInFlightTurns = (
       recordedAt,
     );
   });
-  return rows.length + reconcileFailedSessionTurns(database, recordedAt);
+  const count = rows.length + reconcileFailedSessionTurns(database, recordedAt);
+  reconcileSessionActivity(database, recordedAt);
+  return count;
 };

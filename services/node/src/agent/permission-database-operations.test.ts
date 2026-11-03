@@ -181,7 +181,8 @@ it.effect(
       expect(before.session_agent_permission_previews).toHaveLength(0);
       expect(before.session_agent_permissions).toHaveLength(1);
       expect(before.command_receipts).toHaveLength(2);
-      expect(before.domain_events).toHaveLength(2);
+      // The Session's created and first activity events, and the grant.
+      expect(before.domain_events).toHaveLength(3);
       expect(before.session_runtime_activations).toHaveLength(0);
       yield* TestClock.adjust("3 minutes");
       expect(yield* f.execute(request)).toEqual({

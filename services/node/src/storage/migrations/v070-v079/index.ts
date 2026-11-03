@@ -5,3 +5,7 @@ export { migrationSeventyThreeSql } from "./v073.js";
 export { journalCountDeleteTrigger, migrationSeventyFourSql } from "./v074.js";
 export { migrationSeventyFiveSql } from "./v075.js";
 export { migrationSeventySixSql } from "./v076.js";
+export {
+  migrationSeventySevenSql,
+  runSessionActivityMigration,
+} from "./v077.js";

@@ -10,6 +10,12 @@ import {
   identifierSchema,
 } from "../../events/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  discardBeforeCommit,
+  noteFollowUpCommand,
+  noteTransactionCommand,
+  runBeforeCommit,
+} from "../transaction/index.js";
 
 import { advanceSignedSqliteInteger } from "./sqlite-integer.js";
 
@@ -206,6 +212,7 @@ type JournalWrite = {
 };
 
 const insertReceipt = (write: JournalWrite, receiptId: string): void => {
+  noteTransactionCommand(write.database, write.input.commandId);
   write.database
     .prepare(
       `INSERT INTO command_receipts(
@@ -321,6 +328,12 @@ type CommandTransaction = Omit<JournalWrite, "recordedAt"> & {
   readonly mutate: (recordedAt: string) => void;
   readonly recordedAt: (() => string) | string;
 };
+/** Opens a write transaction with no command or mark left from an earlier one. */
+const beginWrite = (database: DatabaseSync): void => {
+  database.exec("BEGIN IMMEDIATE");
+  discardBeforeCommit(database);
+};
+
 const noMutation = (): void => undefined;
 
 const writeNewCommand = (
@@ -338,7 +351,7 @@ const writeNewCommand = (
 const transactNewCommand = (
   write: CommandTransaction,
 ): PersistedCommandResult => {
-  write.database.exec("BEGIN IMMEDIATE");
+  beginWrite(write.database);
   try {
     const concurrent = findReceipt(write.database, write.input.commandId);
     if (concurrent !== undefined) {
@@ -355,9 +368,11 @@ const transactNewCommand = (
       );
     }
     const result = writeNewCommand(write, advanceSignedSqliteInteger(revision));
+    runBeforeCommit(write.database);
     write.database.exec("COMMIT");
     return result;
   } catch (error) {
+    discardBeforeCommit(write.database);
     write.database.exec("ROLLBACK");
     throw error;
   }
@@ -409,7 +424,7 @@ const commitReceiptMutationBody = (
 const transactNewCommandWithReceiptMutation = (
   write: ReceiptMutationTransaction,
 ): PersistedCommandResult => {
-  write.database.exec("BEGIN IMMEDIATE");
+  beginWrite(write.database);
   try {
     const concurrent = findReceipt(write.database, write.input.commandId);
     if (concurrent !== undefined) {
@@ -427,9 +442,11 @@ const transactNewCommandWithReceiptMutation = (
     }
     const aggregateRevision = advanceSignedSqliteInteger(revision);
     const result = commitReceiptMutationBody(write, aggregateRevision);
+    runBeforeCommit(write.database);
     write.database.exec("COMMIT");
     return result;
   } catch (error) {
+    discardBeforeCommit(write.database);
     write.database.exec("ROLLBACK");
     throw error;
   }
@@ -514,7 +531,7 @@ const transactIdempotentReceipt = (
   write: IdempotentCommandWrite,
   parsed: PersistedCommand,
 ): PersistedCommandResult => {
-  write.database.exec("BEGIN IMMEDIATE");
+  beginWrite(write.database);
   try {
     const concurrent = findReceipt(write.database, parsed.commandId);
     const result =
@@ -526,9 +543,11 @@ const transactIdempotentReceipt = (
           )
         : duplicateResult(concurrent, parsed);
     if (concurrent === undefined) write.validate();
+    runBeforeCommit(write.database);
     write.database.exec("COMMIT");
     return result;
   } catch (error) {
+    discardBeforeCommit(write.database);
     write.database.exec("ROLLBACK");
     throw error;
   }
@@ -634,6 +653,7 @@ const commitFollowUpEvent = (
     );
   }
   const aggregateRevision = advanceSignedSqliteInteger(revision);
+  noteFollowUpCommand(write.database, decoded.commandId);
   write.mutate();
   const result = insertFollowUpEvent({
     aggregateRevision,
@@ -659,11 +679,14 @@ const transactFollowUpEvent = (
 ): { readonly aggregateRevision: string; readonly eventCursor: string } => {
   const nested = write.database.isTransaction;
   write.database.exec(nested ? "SAVEPOINT follow_up_event" : "BEGIN IMMEDIATE");
+  if (!nested) discardBeforeCommit(write.database);
   try {
     const result = commitFollowUpEvent(write, decoded);
+    if (!nested) runBeforeCommit(write.database);
     write.database.exec(nested ? "RELEASE follow_up_event" : "COMMIT");
     return result;
   } catch (error) {
+    if (!nested) discardBeforeCommit(write.database);
     write.database.exec(
       nested
         ? "ROLLBACK TO follow_up_event; RELEASE follow_up_event"
@@ -677,6 +700,45 @@ export const appendFollowUpEventWithMutation = (
   input: FollowUpWrite,
 ): { readonly aggregateRevision: string; readonly eventCursor: string } =>
   transactFollowUpEvent(input, decodeFollowUpEvent(input.event));
+
+type DerivedEvent = {
+  readonly aggregateId: string;
+  readonly aggregateType: string;
+  /** The command that caused the event; its receipt has to exist already. */
+  readonly commandId?: string;
+  readonly kind: string;
+  readonly payloadJson: string;
+  readonly recordedAt: string;
+};
+
+/**
+ * Appends an event on a subject that no command owns, in the caller's open
+ * transaction, and moves the subject's revision to the event's sequence. The
+ * next sequence is the subject's revision plus one.
+ */
+export const appendDerivedEvent = (
+  database: DatabaseSync,
+  event: DerivedEvent,
+): bigint => {
+  const identity = decodeAggregateIdentity({
+    aggregateId: event.aggregateId,
+    aggregateType: event.aggregateType,
+  });
+  const sequence = advanceSignedSqliteInteger(
+    readAggregateRevision(database, identity),
+  );
+  appendEvent(database, {
+    ...identity,
+    aggregateSequence: sequence,
+    ...(event.commandId === undefined ? {} : { commandId: event.commandId }),
+    kind: event.kind,
+    payloadJson: event.payloadJson,
+    recordedAt: event.recordedAt,
+    version: 1,
+  });
+  updateRevision(database, identity, sequence);
+  return sequence;
+};
 
 export const getAggregateRevision = (
   database: DatabaseSync,

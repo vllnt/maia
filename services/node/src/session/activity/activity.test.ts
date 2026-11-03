@@ -1,0 +1,286 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+import { activityOf, type ActivityState } from "./activity.js";
+
+const STOPPED: readonly ActivityState[] = [
+  "failed",
+  "recovering",
+  "starting",
+  "stopped",
+  "stopping",
+];
+const LIVE: readonly ActivityState[] = [
+  "idle",
+  "interrupted",
+  "running",
+  "waiting-approval",
+];
+
+describe("activityOf", () => {
+  it.each(STOPPED)(
+    "reports %s as stopped whatever else is pending",
+    (state) => {
+      expect(
+        activityOf({
+          frontApprovalId: "approval_1",
+          hasActiveTurn: true,
+          state,
+        }),
+      ).toEqual({ activity: "stopped" });
+    },
+  );
+
+  it.each(LIVE)("reports an approval first in %s", (state) => {
+    expect(
+      activityOf({ frontApprovalId: "approval_1", hasActiveTurn: true, state }),
+    ).toEqual({ activity: "waiting_approval", approvalId: "approval_1" });
+  });
+
+  it.each(LIVE)("reports working while any turn is active in %s", (state) => {
+    expect(activityOf({ hasActiveTurn: true, state })).toEqual({
+      activity: "working",
+    });
+  });
+
+  it.each(LIVE)("reports idle with nothing active in %s", (state) => {
+    expect(activityOf({ hasActiveTurn: false, state })).toEqual({
+      activity: "idle",
+    });
+  });
+
+  it("reports idle in waiting-approval when no live approval remains", () => {
+    expect(
+      activityOf({ hasActiveTurn: false, state: "waiting-approval" }),
+    ).toEqual({ activity: "idle" });
+  });
+});
+
+const sourceRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
+
+/** Writers of what decides activity that cannot change it. */
+const EXEMPT = new Set(["session/storage/rename.ts"]);
+
+const WRITES =
+  /UPDATE\s+sessions\s+SET|INSERT\s+INTO\s+sessions\b|INSERT\s+INTO\s+session_turns|UPDATE\s+session_turns|INSERT\s+INTO\s+session_approvals|UPDATE\s+session_approvals/iu;
+
+const sourceFiles = (directory: string): readonly string[] =>
+  readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      return entry.name === "migrations" || entry.name === "testing"
+        ? []
+        : sourceFiles(path);
+    }
+    return path.endsWith(".ts") && !path.endsWith(".test.ts") ? [path] : [];
+  });
+
+// This guard is a heuristic over source text. The behavioural tests in
+// settle.test.ts are the proof that every writer settles.
+/** The top-level declarations of a file, each with its name and text. */
+const declarationsOf = (
+  text: string,
+): readonly { readonly body: string; readonly name: string }[] =>
+  text
+    .split(/^(?=(?:export )?(?:async )?(?:const|function) )/mu)
+    .map((body) => ({
+      body,
+      name:
+        /^(?:export )?(?:async )?(?:const|function) (\w+)/u.exec(body)?.[1] ??
+        "",
+    }));
+
+/**
+ * Writers without their own mark. A `helper:` entry names the function in the
+ * same file that marks the Session in the same transaction; the test checks
+ * that it does. Any other entry names a column that cannot change activity.
+ */
+const UNMARKED_WRITERS = new Map<string, string>([
+  ["session/activity/settle.ts#settleSessionActivity", "the checkpoint column"],
+  [
+    "session/storage/record/transition.ts#markSessionStopped",
+    "the stop_revision column",
+  ],
+  [
+    "session/turn/storage/interrupt.ts#updateFailedTurnRow",
+    "helper:updateSessionRevision",
+  ],
+  [
+    "session/turn/storage/interrupt.ts#updateInterruptedTurnRow",
+    "helper:updateSessionRevision",
+  ],
+  [
+    "session/turn/storage/lifecycle.ts#interruptTurn",
+    "helper:updateSessionRevision",
+  ],
+  [
+    "session/turn/storage/lifecycle.ts#markTurnRunning",
+    "helper:updateSessionRevision",
+  ],
+  [
+    "session/turn/storage/lifecycle.ts#setDispatching",
+    "helper:updateSessionRevision",
+  ],
+  [
+    "session/turn/storage/lifecycle.ts#updateCompletedTurn",
+    "helper:updateSessionRevision",
+  ],
+  [
+    "session/turn/storage/lifecycle.ts#updateFailedTurn",
+    "helper:updateSessionRevision",
+  ],
+  [
+    "session/turn/storage/send.ts#advanceSessionRevision",
+    "the revision column",
+  ],
+  ["session/turn/storage/send.ts#titleFromFirstTurn", "the title column"],
+]);
+
+type Declarations = ReturnType<typeof declarationsOf>;
+
+/** The declarations a declaration calls by name. */
+const calledBy = (
+  declarations: Declarations,
+  caller: string,
+): readonly string[] => {
+  const body = declarations.find(({ name }) => name === caller)?.body ?? "";
+  return declarations
+    .filter(({ name }) => name !== caller && body.includes(`${name}(`))
+    .map(({ name }) => name);
+};
+
+const reaches = (
+  declarations: Declarations,
+  search: {
+    readonly from: readonly string[];
+    readonly seen?: readonly string[];
+    readonly target: string;
+  },
+): boolean => {
+  const [name, ...rest] = search.from;
+  const seen = search.seen ?? [];
+  if (name === undefined) return false;
+  if (name === search.target) return true;
+  return reaches(declarations, {
+    from: seen.includes(name)
+      ? rest
+      : [...rest, ...calledBy(declarations, name)],
+    seen: [...seen, name],
+    target: search.target,
+  });
+};
+
+/**
+ * A `helper:` exemption holds when the helper marks the Session, a runner
+ * (a declaration that runs a `mutateTurn` callback and calls the helper) exists,
+ * and a call path leads from the writer's entry to that runner. The entry is
+ * the writer when it passes `mutateTurn` inline, else the declarations that
+ * run `mutateTurn` and call the writer.
+ */
+const helperServes = (
+  declarations: Declarations,
+  writer: { readonly body: string; readonly name: string },
+  helper: string,
+): boolean => {
+  const marks = declarations.some(
+    ({ body, name }) => name === helper && body.includes("markSessionActivity"),
+  );
+  const runners = declarations.filter(
+    ({ body, name }) =>
+      name !== helper &&
+      body.includes(`${helper}(`) &&
+      body.includes("mutateTurn("),
+  );
+  const entries = writer.body.includes("mutateTurn:")
+    ? [writer.name]
+    : declarations
+        .filter(
+          ({ body, name }) =>
+            name !== writer.name &&
+            body.includes("mutateTurn") &&
+            body.includes(`${writer.name}(`),
+        )
+        .map(({ name }) => name);
+  return (
+    marks &&
+    runners.some(({ name }) =>
+      reaches(declarations, { from: entries, target: name }),
+    )
+  );
+};
+
+/** The writers in one file that neither mark the Session nor hold a valid exemption. */
+const unmarkedIn = (path: string, text: string): readonly string[] => {
+  const declarations = declarationsOf(text);
+  return declarations
+    .filter(
+      ({ body }) => WRITES.test(body) && !body.includes("markSessionActivity"),
+    )
+    .filter((writer) => {
+      const { name } = writer;
+      const reason = UNMARKED_WRITERS.get(`${path}#${name}`);
+      if (reason === undefined) return true;
+      return (
+        reason.startsWith("helper:") &&
+        !helperServes(declarations, writer, reason.slice("helper:".length))
+      );
+    })
+    .map(({ name }) => `${path}#${name}`);
+};
+
+const lifecycleWriter = (callback: boolean, runnerCall: string) =>
+  `export const interruptTurn = (db) => {\n  ${callback ? `${runnerCall}(db, { mutateTurn: () => {` : "{"}\n    db.prepare("UPDATE session_turns SET x = 1").run();\n  ${callback ? "} });" : "}"}\n};\n`;
+const lifecycleHelper = (mark: string) =>
+  `const updateSessionRevision = (db) => {\n  ${mark}\n};\n`;
+const lifecycleRunner = (callsHelper: boolean) =>
+  `const applyMutation = (db, input) => {\n  input.mutateTurn();\n  ${callsHelper ? "updateSessionRevision(db);" : ""}\n};\n`;
+
+const lifecycleText = (
+  options: {
+    readonly callback?: boolean;
+    readonly calls?: boolean;
+    readonly mark?: string;
+    readonly runnerCall?: string;
+  } = {},
+) =>
+  lifecycleHelper(options.mark ?? "markSessionActivity(db);") +
+  lifecycleRunner(options.calls ?? true) +
+  lifecycleWriter(
+    options.callback ?? true,
+    options.runnerCall ?? "applyMutation",
+  );
+
+describe("session activity coverage", () => {
+  it("marks the Session inside every function that writes what decides its activity", () => {
+    const unmarked = sourceFiles(sourceRoot)
+      .map((path) => relative(sourceRoot, path))
+      .filter((path) => !EXEMPT.has(path))
+      .flatMap((path) =>
+        unmarkedIn(path, readFileSync(join(sourceRoot, path), "utf8")),
+      );
+    expect(unmarked).toEqual([]);
+  });
+
+  it("flags SQL split over several lines", () => {
+    const text =
+      "export const bad = (db) => {\n  db.prepare(`UPDATE\n    sessions\n    SET state = 1`).run();\n};\n";
+    expect(unmarkedIn("x.ts", text)).toEqual(["x.ts#bad"]);
+  });
+
+  it("accepts a helper only when a runner calls it, it marks, and the writer reaches that runner", () => {
+    const path = "session/turn/storage/lifecycle.ts";
+    const flagged = [`${path}#interruptTurn`];
+    expect(unmarkedIn(path, lifecycleText())).toEqual([]);
+    expect(unmarkedIn(path, lifecycleText({ callback: false }))).toEqual(
+      flagged,
+    );
+    expect(unmarkedIn(path, lifecycleText({ calls: false }))).toEqual(flagged);
+    expect(unmarkedIn(path, lifecycleText({ mark: "" }))).toEqual(flagged);
+    expect(unmarkedIn(path, lifecycleText({ runnerCall: "run" }))).toEqual(
+      flagged,
+    );
+  });
+});

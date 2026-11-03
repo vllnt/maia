@@ -18,6 +18,7 @@ import {
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../../../testing/database.js";
+import { readSessionActivity } from "../../activity/index.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
@@ -426,6 +427,14 @@ describe("durable turn interrupt commands", () => {
       phase: "settled",
       turn: { state: "interrupted" },
     });
+    expect(
+      database
+        .prepare("SELECT activity FROM sessions WHERE session_id = ?")
+        .get(sessionId)?.activity,
+    ).toBe(
+      readSessionActivity(database, sessionId, "2026-08-10T08:00:10.000Z")
+        ?.activity,
+    );
     expect(
       settleTurnInterrupt(
         database,

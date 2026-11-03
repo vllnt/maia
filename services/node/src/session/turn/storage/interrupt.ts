@@ -17,6 +17,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../../storage/journal/index.js";
+import { markSessionActivity } from "../../activity/index.js";
 import { sessionRuntimePolicy } from "../../runtime/index.js";
 import {
   readSession,
@@ -439,6 +440,7 @@ const updateSessionRevision = (input: {
       input.expectedRevision,
     );
   requireChanged(result.changes);
+  markSessionActivity(input.database, input.sessionId, input.recordedAt);
 };
 
 type SessionTurnMutation = {

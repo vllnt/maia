@@ -95,10 +95,12 @@ import {
   migrationSeventyFiveSql,
   migrationSeventyFourSql,
   migrationSeventyOneSql,
+  migrationSeventySevenSql,
   migrationSeventySixSql,
   migrationSeventySql,
   migrationSeventyThreeSql,
   migrationSeventyTwoSql,
+  runSessionActivityMigration,
 } from "../migrations/v070-v079/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -739,7 +741,11 @@ type Migration = {
   readonly checksum: string;
   readonly name: string;
   /** Applies the SQL in place of a plain exec; a throw rolls the batch back. */
-  readonly run?: (database: DatabaseSync, sql: string) => void;
+  readonly run?: (
+    database: DatabaseSync,
+    sql: string,
+    appliedAt: string,
+  ) => void;
   readonly sql: string;
   readonly version: number;
 };
@@ -1205,6 +1211,13 @@ const migrations: readonly Migration[] = [
     sql: migrationSeventySixSql,
     version: 76,
   },
+  {
+    checksum: migrationChecksum(migrationSeventySevenSql),
+    name: "session-activity",
+    run: runSessionActivityMigration,
+    sql: migrationSeventySevenSql,
+    version: 77,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = migrations.length;
@@ -1413,7 +1426,7 @@ const applyOneMigration = (
 ): void => {
   const sql = migrationSqlForWrite(write, migration);
   if (migration.run === undefined) write.database.exec(sql);
-  else migration.run(write.database, sql);
+  else migration.run(write.database, sql, write.appliedAt);
   write.insert.run(
     migration.version,
     migration.name,

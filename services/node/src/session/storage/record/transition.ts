@@ -9,6 +9,11 @@ import {
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { advanceSignedSqliteInteger } from "../../../storage/journal/index.js";
 import {
+  discardBeforeCommit,
+  runBeforeCommit,
+} from "../../../storage/transaction/index.js";
+import { markSessionActivity } from "../../activity/index.js";
+import {
   projectStoredSession,
   type StoredSession,
 } from "../projection/index.js";
@@ -57,6 +62,7 @@ export const updateSessionState = (
       "The session changed before its lifecycle was persisted.",
       true,
     );
+  markSessionActivity(database, session.id, recordedAt);
 };
 
 /** Keeps the revision of a stop event on the Session row, for the attention rules. */
@@ -75,11 +81,14 @@ export const inTransaction = <TValue>(
   body: () => TValue,
 ): TValue => {
   database.exec("BEGIN IMMEDIATE");
+  discardBeforeCommit(database);
   try {
     const value = body();
+    runBeforeCommit(database);
     database.exec("COMMIT");
     return value;
   } catch (error) {
+    discardBeforeCommit(database);
     database.exec("ROLLBACK");
     throw error;
   }

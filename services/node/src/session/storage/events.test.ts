@@ -3,7 +3,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { SESSION_ACTIVITY_SUBJECT_TYPE } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { appendEvent } from "../../events/index.js";
 import { pruneOldest } from "../../events/retention/index.js";
 import { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
@@ -67,7 +66,7 @@ describe("session event pagination", () => {
     });
     expect(secondEvents).toMatchObject({
       headSessionCursor: "1",
-      items: [{ globalCursor: "2", sessionCursor: "1" }],
+      items: [{ globalCursor: "3", sessionCursor: "1" }],
     });
     expect(
       listSessionEvents(database, {
@@ -102,15 +101,15 @@ describe("session event pagination", () => {
       },
       sessionTestRecordedAt,
     );
-    appendEvent(database, {
-      aggregateId: session.id,
-      aggregateSequence: 1n,
-      aggregateType: SESSION_ACTIVITY_SUBJECT_TYPE,
-      kind: "session.activity.changed",
-      payloadJson: '{"from":null,"to":"idle"}',
-      recordedAt: sessionTestRecordedAt,
-      version: 1,
-    });
+    const announced = database
+      .prepare(
+        `SELECT event_type AS kind, aggregate_sequence AS sequence
+         FROM domain_events WHERE aggregate_type = ? AND aggregate_id = ?`,
+      )
+      .all(SESSION_ACTIVITY_SUBJECT_TYPE, session.id);
+    expect(announced).toEqual([
+      { kind: "session.activity.changed", sequence: 1 },
+    ]);
     const page = listSessionEvents(database, {
       afterSessionCursor: "0",
       limit: 32,

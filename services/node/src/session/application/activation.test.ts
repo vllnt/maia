@@ -36,6 +36,7 @@ import {
 import {
   migrationFiftyEightSql,
   migrationFiftyFiveSql,
+  migrationFiftyFourSql,
   runtimeFailureColumnsSql,
 } from "../../storage/migrations/v050-v059/index.js";
 import {
@@ -50,6 +51,7 @@ import {
 } from "../../storage/migrations/v070-v079/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
+  addSessionActivityColumnsSql,
   downgradeLegacyJournal,
   dropEventRowStateSql,
   dropRuntimeFailureColumnsSql,
@@ -491,7 +493,9 @@ describe("session activation application recovery", () => {
               runtimeFailureColumnsSql +
               migrationFiftyEightSql +
               migrationSeventyTwoSql +
-              migrationSeventyThreeSql,
+              migrationSeventyThreeSql +
+              migrationFiftyFourSql +
+              addSessionActivityColumnsSql,
           );
         } finally {
           fixtureSchema.close();

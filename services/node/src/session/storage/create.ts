@@ -32,6 +32,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
+import { markSessionActivity } from "../activity/index.js";
 
 import {
   agentExecutor,
@@ -269,6 +270,7 @@ const insertSession = (
       session.updatedAt,
       startDirectory ?? "",
     );
+  markSessionActivity(database, session.id, session.createdAt);
 };
 
 const decodePersistedSessionCreate = (

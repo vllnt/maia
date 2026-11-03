@@ -11,6 +11,7 @@ import {
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { markSessionActivity } from "../session/activity/index.js";
 import {
   commitCommandWithMutation,
   type PersistedCommandResult,
@@ -202,6 +203,11 @@ export const writeApprovalRecord = (
       "UPDATE session_approvals SET status = ?, record_json = ? WHERE approval_id = ?",
     )
     .run(approval.status, JSON.stringify(approval), approval.approvalId);
+  markSessionActivity(
+    database,
+    approval.sessionId,
+    approval.resolution?.resolvedAt ?? approval.createdAt,
+  );
 };
 
 const insertApproval = (database: DatabaseSync, approval: Approval): void => {
@@ -219,6 +225,7 @@ const insertApproval = (database: DatabaseSync, approval: Approval): void => {
       approval.createdAt,
       approval.expiresAt,
     );
+  markSessionActivity(database, approval.sessionId, approval.createdAt);
 };
 
 const pendingCount = Schema.decodeUnknownSync(

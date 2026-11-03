@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { discardBeforeCommit, runBeforeCommit } from "./before-commit.js";
+
 const retire = (database: DatabaseSync): void => {
   try {
     database.close();
@@ -18,6 +20,7 @@ const retire = (database: DatabaseSync): void => {
  * becomes the cause of the original error, which the caller still sees.
  */
 const settleFailure = (database: DatabaseSync, error: unknown): void => {
+  discardBeforeCommit(database);
   if (!database.isTransaction) return;
   try {
     database.exec("ROLLBACK");
@@ -35,7 +38,7 @@ const settleFailure = (database: DatabaseSync, error: unknown): void => {
  * The one place a write transaction begins. `BEGIN IMMEDIATE` takes the write
  * lock before `body` runs, so a read in the body never goes stale and the
  * body samples the clock after the lock. `body` returns, and the transaction
- * commits; `body` throws, and the transaction rolls back and the error
+ * runs the before-commit hooks and commits; `body` throws, and the transaction rolls back and the error
  * propagates with its code unchanged. If the rollback fails, the
  * connection closes instead (see settleFailure).
  */
@@ -44,8 +47,11 @@ export const inImmediateTransaction = <TValue>(
   body: () => TValue,
 ): TValue => {
   database.exec("BEGIN IMMEDIATE");
+  // A note left by an owner that committed without hooks never reaches this transaction.
+  discardBeforeCommit(database);
   try {
     const value = body();
+    runBeforeCommit(database);
     database.exec("COMMIT");
     return value;
   } catch (error) {

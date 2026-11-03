@@ -1,4 +1,5 @@
 export {
+  appendDerivedEvent,
   appendFollowUpEventWithMutation,
   commitCommand,
   commitCommandInCurrentTransaction,

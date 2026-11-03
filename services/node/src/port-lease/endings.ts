@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { PORT_LEASE_AGGREGATE_TYPE } from "@maiaos/protocol";
 
 import { appendFollowUpEventWithMutation } from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import {
   listExpiredPortLeases,
@@ -63,17 +64,12 @@ const endAll = (
   now: string,
 ): number => {
   if (endings.length === 0) return 0;
-  database.exec("BEGIN IMMEDIATE");
-  try {
+  return inImmediateTransaction(database, () => {
     endings.forEach((ending) => {
       endLease(database, ending, now);
     });
-    database.exec("COMMIT");
     return endings.length;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
+  });
 };
 
 /** Expires every active lease whose time to live has passed at `now`. */

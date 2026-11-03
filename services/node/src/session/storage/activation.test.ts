@@ -84,9 +84,35 @@ const sessionWriteSnapshot = (database: DatabaseSync, sessionId: string) =>
         (SELECT status FROM session_runtime_activations
           WHERE session_id = ?) AS activationStatus,
         (SELECT count(*) FROM command_receipts) AS receipts,
-        (SELECT count(*) FROM domain_events) AS events`,
+        (SELECT count(*) FROM domain_events) AS events,
+        (SELECT activity FROM sessions WHERE session_id = ?) AS activity,
+        (SELECT count(*) FROM domain_events
+          WHERE aggregate_type = 'session-activity') AS activityEvents,
+        (SELECT revision FROM aggregate_revisions
+          WHERE aggregate_type = 'session-activity'
+            AND aggregate_id = ?) AS head`,
     )
-    .get(sessionId, sessionId, sessionId);
+    .get(sessionId, sessionId, sessionId, sessionId, sessionId);
+
+/** The announced activity changes of a Session, oldest first, as `from>to`. */
+const activityTrail = (
+  database: DatabaseSync,
+  sessionId: string,
+): readonly string[] =>
+  database
+    .prepare(
+      `SELECT payload_json AS payloadJson FROM domain_events
+       WHERE aggregate_type = 'session-activity' AND aggregate_id = ?
+       ORDER BY aggregate_sequence`,
+    )
+    .all(sessionId)
+    .map((row) => {
+      const payload = JSON.parse(String(row.payloadJson)) as {
+        from: null | string;
+        to: string;
+      };
+      return `${String(payload.from)}>${payload.to}`;
+    });
 
 describe("session runtime activation", () => {
   let database: DatabaseSync;
@@ -552,6 +578,10 @@ describe("session runtime activation", () => {
         "2026-08-10T08:00:03.000Z",
       ),
     ).toMatchObject({ status: "recovering" });
+    expect(activityTrail(database, sessionId).slice(-1)).toEqual([
+      "idle>stopped",
+    ]);
+    const whileRecovering = activityTrail(database, sessionId);
     expect(() =>
       completeSessionActivation(
         database,
@@ -576,6 +606,10 @@ describe("session runtime activation", () => {
         "2026-08-10T08:00:04.000Z",
       ),
     ).toMatchObject({ revision: "5", state: "running" });
+    expect(activityTrail(database, sessionId)).toEqual([
+      ...whileRecovering,
+      "stopped>idle",
+    ]);
     expect(
       listSessionEvents(database, {
         afterSessionCursor: "3",
@@ -592,6 +626,44 @@ describe("session runtime activation", () => {
       },
       { eventType: "session.runtime.resumed", sessionCursor: "5" },
     ]);
+  });
+
+  it("rolls back the checkpoint, the activity event and its head when the checkpoint write fails after the event", () => {
+    const parameters = {
+      commandId: "command_session_recovery_settle_fails",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionStartRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    claimQueuedSessionActivation(database, sessionId, sessionTestRecordedAt);
+    completeSessionActivation(
+      database,
+      {
+        executableVersion: "0.147.0",
+        runtimeSessionId: "runtime_session_settle_fails",
+        runtimeThreadId: "runtime_thread_settle_fails",
+        sessionId,
+      },
+      sessionTestRecordedAt,
+    );
+    const before = sessionWriteSnapshot(database, sessionId);
+    database.exec(
+      `CREATE TEMP TRIGGER refuse_checkpoint BEFORE UPDATE OF activity ON sessions
+       BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+    );
+    expect(() =>
+      claimReadySessionRecovery(database, sessionId, sessionTestRecordedAt),
+    ).toThrow("refused");
+    database.exec("DROP TRIGGER refuse_checkpoint");
+    expect(sessionWriteSnapshot(database, sessionId)).toEqual(before);
   });
 
   it("rolls back saturated recovery admission without changing ready authority", () => {

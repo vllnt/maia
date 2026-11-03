@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { FailureDetail } from "@maiaos/protocol";
 
+import { markSessionActivity } from "../activity/index.js";
+
 import type { SessionActivationFailureReason } from "./activation-record.js";
 
 export const markActivationReady = (input: {
@@ -32,6 +34,7 @@ export const markActivationReady = (input: {
        WHERE session_id = ?`,
     )
     .run(input.revision, input.recordedAt, input.sessionId);
+  markSessionActivity(input.database, input.sessionId, input.recordedAt);
 };
 
 export const markActivationRecovering = (input: {
@@ -52,6 +55,7 @@ export const markActivationRecovering = (input: {
        updated_at = ? WHERE session_id = ? AND state = 'running'`,
     )
     .run(input.revision, input.recordedAt, input.sessionId);
+  markSessionActivity(input.database, input.sessionId, input.recordedAt);
 };
 
 export const markActivationFailed = (input: {
@@ -82,4 +86,5 @@ export const markActivationFailed = (input: {
        WHERE session_id = ?`,
     )
     .run(input.revision, input.recordedAt, input.sessionId);
+  markSessionActivity(input.database, input.sessionId, input.recordedAt);
 };

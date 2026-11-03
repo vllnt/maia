@@ -98,6 +98,36 @@ it.effect(
         };
         const child = spawnSession(database, input, sessionTestRecordedAt);
         expect(child.session.agentDefinitionRef).toEqual(snapshot.reference);
+        expect(
+          database
+            .prepare(
+              `SELECT activity, activity_approval_id AS approvalId
+               FROM sessions WHERE session_id = ?`,
+            )
+            .get(child.session.id),
+        ).toEqual(
+          JSON.parse('{"activity":"idle","approvalId":null}') as object,
+        );
+        expect(
+          database
+            .prepare(
+              `SELECT payload_json AS payload, command_id AS commandId,
+                aggregate_sequence AS sequence,
+                (SELECT revision FROM aggregate_revisions
+                  WHERE aggregate_type = 'session-activity'
+                    AND aggregate_id = ?) AS head
+               FROM domain_events
+               WHERE aggregate_type = 'session-activity' AND aggregate_id = ?`,
+            )
+            .all(child.session.id, child.session.id),
+        ).toEqual([
+          {
+            commandId: "child",
+            head: 1,
+            payload: '{"from":null,"to":"idle"}',
+            sequence: 1,
+          },
+        ]);
         expect(showSession(database, child.session.id).session).toEqual(
           child.session,
         );
@@ -159,6 +189,45 @@ it.effect(
           ).toThrow();
           expect(counts()).toEqual(before);
         });
+        const activityState = () =>
+          database
+            .prepare(
+              `SELECT
+                (SELECT group_concat(session_id || ':' || ifnull(activity, 'none'))
+                  FROM sessions) AS checkpoints,
+                (SELECT count(*) FROM domain_events
+                  WHERE aggregate_type = 'session-activity') AS events,
+                (SELECT group_concat(aggregate_id || ':' || revision)
+                  FROM aggregate_revisions
+                  WHERE aggregate_type = 'session-activity') AS head`,
+            )
+            .get();
+        const activityBefore = activityState();
+        expect(activityBefore?.checkpoints).not.toContain(":none");
+        expect(Number(activityBefore?.events)).toBe(
+          Number(
+            database.prepare("SELECT count(*) AS n FROM sessions").get()?.n,
+          ),
+        );
+        database.exec(
+          `CREATE TEMP TRIGGER refuse_checkpoint BEFORE UPDATE OF activity ON sessions
+           BEGIN SELECT RAISE(ABORT, 'settle'); END`,
+        );
+        const settling = { ...parameters, commandId: "settle_spawn" };
+        expect(() =>
+          spawnSession(
+            database,
+            {
+              ...input,
+              parameters: settling,
+              requestDigest: sessionSpawnRequestDigest(settling),
+            },
+            sessionTestRecordedAt,
+          ),
+        ).toThrow("settle");
+        database.exec("DROP TRIGGER refuse_checkpoint");
+        expect(counts()).toEqual(before);
+        expect(activityState()).toEqual(activityBefore);
         database.exec(
           "CREATE TRIGGER reject_spawn_event BEFORE INSERT ON domain_events BEGIN SELECT RAISE(ABORT, 'fixture'); END",
         );
@@ -345,12 +414,14 @@ it.effect(
           "session_agent_definitions",
           "session_mailboxes",
           "command_receipts",
-          "domain_events",
         ].forEach((table) => {
           expect(
             database.prepare(`SELECT count(*) AS n FROM ${table}`).get(),
           ).toEqual({ n: 2 });
         });
+        expect(
+          database.prepare("SELECT count(*) AS n FROM domain_events").get(),
+        ).toEqual({ n: 4 });
         expect(
           database
             .prepare("SELECT count(*) AS n FROM session_runtime_activations")

@@ -22,6 +22,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
+import { markSessionActivity } from "../activity/index.js";
 import { sessionRuntimePolicy } from "../runtime/index.js";
 
 import type { SessionPiProviderSelection } from "./activation-record.js";
@@ -216,6 +217,7 @@ const markSessionStarting = (input: ActivationInsert): void => {
       input.session.id,
       BigInt(input.session.revision) - 1n,
     );
+  markSessionActivity(input.database, input.session.id, input.recordedAt);
 };
 
 const insertActivation = (input: ActivationInsert): void => {

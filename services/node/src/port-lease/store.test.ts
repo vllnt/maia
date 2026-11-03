@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect } from "vitest";
 
+import { reconcileSessionActivity } from "../session/activity/index.js";
 import {
   fakeProbe,
   insertSession,
@@ -125,6 +126,17 @@ describe("durable port leases", () => {
           { sequence: 1, type: "port.lease.acquired" },
           { sequence: 2, type: "port.lease.released" },
         ]);
+        // A lease ending notes its command; a later reconcile of Session activity names none.
+        expect(
+          reconcileSessionActivity(after, "2026-01-01T00:02:00.000Z"),
+        ).toBeGreaterThan(0);
+        expect(
+          after
+            .prepare(
+              "SELECT command_id AS commandId FROM domain_events WHERE aggregate_type = 'session-activity' AND aggregate_id = 'session_live'",
+            )
+            .get()?.commandId,
+        ).toBe(nothing);
         after.close();
       }),
   );

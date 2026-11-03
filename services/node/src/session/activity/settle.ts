@@ -1,0 +1,235 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import {
+  SESSION_ACTIVITY_SUBJECT_TYPE,
+  type SessionActivity,
+} from "@maiaos/protocol";
+import { Schema } from "effect";
+
+import { appendDerivedEvent } from "../../storage/journal/index.js";
+import {
+  type BeforeCommitContext,
+  inImmediateTransaction,
+  onBeforeCommit,
+} from "../../storage/transaction/index.js";
+
+import {
+  activityOf,
+  type ActivityState,
+  type ActivityValue,
+} from "./activity.js";
+
+const SESSION_ACTIVITY_KIND = "session.activity.changed";
+
+/** The Sessions a write touched in the open transaction, with the time of that write. */
+const touched = new WeakMap<DatabaseSync, Map<string, string>>();
+
+const STATES = [
+  "idle",
+  "starting",
+  "running",
+  "waiting-approval",
+  "interrupted",
+  "recovering",
+  "stopping",
+  "stopped",
+  "failed",
+] as const satisfies readonly ActivityState[];
+
+const sessionRowSchema = Schema.Struct({
+  activity: Schema.NullOr(
+    Schema.Literals(["stopped", "waiting_approval", "working", "idle"]),
+  ),
+  approvalId: Schema.NullOr(Schema.String),
+  state: Schema.Literals(STATES),
+});
+
+type SessionRow = Schema.Schema.Type<typeof sessionRowSchema>;
+
+const decodeSessionRow = Schema.decodeUnknownSync(sessionRowSchema);
+
+/** The earliest approval that still waits for a person, if any. */
+const frontApproval = (
+  database: DatabaseSync,
+  sessionId: string,
+  now: string,
+): string | undefined => {
+  const row = database
+    .prepare(
+      `SELECT approval_id AS approvalId FROM session_approvals
+       WHERE session_id = ? AND status = 'pending' AND expires_at > ?
+         AND kind != 'question'
+       ORDER BY created_at, approval_id LIMIT 1`,
+    )
+    .get(sessionId, now);
+  return typeof row?.approvalId === "string" ? row.approvalId : undefined;
+};
+
+const hasActiveTurn = (database: DatabaseSync, sessionId: string): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS active FROM session_turns
+       WHERE session_id = ? AND state IN ('queued', 'dispatching', 'running')
+       LIMIT 1`,
+    )
+    .get(sessionId) !== undefined;
+
+const readSessionRow = (
+  database: DatabaseSync,
+  sessionId: string,
+): SessionRow | undefined => {
+  const row = database
+    .prepare(
+      `SELECT state, activity, activity_approval_id AS approvalId
+       FROM sessions WHERE session_id = ?`,
+    )
+    .get(sessionId);
+  return row === undefined ? undefined : decodeSessionRow(row);
+};
+
+/** The live activity of a Session at `now`, or undefined for an unknown Session. */
+export const readSessionActivity = (
+  database: DatabaseSync,
+  sessionId: string,
+  now: string,
+): ActivityValue | undefined => {
+  const row = readSessionRow(database, sessionId);
+  if (row === undefined) return undefined;
+  const approvalId = frontApproval(database, sessionId, now);
+  return activityOf({
+    ...(approvalId === undefined ? {} : { frontApprovalId: approvalId }),
+    hasActiveTurn: hasActiveTurn(database, sessionId),
+    state: row.state,
+  });
+};
+
+/** A command that caused the change, when its receipt is in the journal. */
+const causalCommand = (
+  database: DatabaseSync,
+  commandId: string | undefined,
+): { readonly commandId?: string } =>
+  commandId !== undefined &&
+  database
+    .prepare("SELECT 1 FROM command_receipts WHERE command_id = ?")
+    .get(commandId) !== undefined
+    ? { commandId }
+    : {};
+
+type Change = {
+  readonly from: null | SessionActivity;
+  readonly next: ActivityValue;
+};
+
+const payloadOf = ({ from, next }: Change): string =>
+  JSON.stringify({
+    ...(next.approvalId === undefined ? {} : { approvalId: next.approvalId }),
+    from,
+    to: next.activity,
+  });
+
+/**
+ * Announces a Session's activity if it differs from the last announcement.
+ * The checkpoint on the Session row is that announcement, so a late or
+ * repeated call announces nothing twice.
+ */
+export const settleSessionActivity = (
+  database: DatabaseSync,
+  sessionId: string,
+  at: { readonly commandId?: string; readonly recordedAt: string },
+): void => {
+  const row = readSessionRow(database, sessionId);
+  const next = readSessionActivity(database, sessionId, at.recordedAt);
+  if (row === undefined || next === undefined) return;
+  if (
+    row.activity === next.activity &&
+    (row.approvalId ?? "") === (next.approvalId ?? "")
+  )
+    return;
+  appendDerivedEvent(database, {
+    aggregateId: sessionId,
+    aggregateType: SESSION_ACTIVITY_SUBJECT_TYPE,
+    ...causalCommand(database, at.commandId),
+    kind: SESSION_ACTIVITY_KIND,
+    payloadJson: payloadOf({ from: row.activity, next }),
+    recordedAt: at.recordedAt,
+  });
+  database
+    .prepare(
+      "UPDATE sessions SET activity = ?, activity_approval_id = NULLIF(?, '') WHERE session_id = ?",
+    )
+    .run(next.activity, next.approvalId ?? "", sessionId);
+};
+
+const forgetMarks = (database: DatabaseSync): void => {
+  touched.delete(database);
+};
+
+const flush = (database: DatabaseSync, context: BeforeCommitContext): void => {
+  const marked = touched.get(database);
+  if (marked === undefined || marked.size === 0) return;
+  touched.delete(database);
+  [...marked.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .forEach(([sessionId, recordedAt]) => {
+      settleSessionActivity(database, sessionId, {
+        ...context,
+        recordedAt,
+      });
+    });
+};
+
+/**
+ * Records that a write changed what decides a Session's activity: its state,
+ * a turn's state or an approval's status. The transaction settles the Session
+ * once, after its last write and before it commits, whatever the count of
+ * writes that touch it. Call this beside every such write.
+ */
+export const markSessionActivity = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+): void => {
+  const marked = touched.get(database) ?? new Map<string, string>();
+  marked.set(sessionId, recordedAt);
+  touched.set(database, marked);
+  onBeforeCommit(database, flush, forgetMarks);
+};
+
+/** Whether the checkpoint still says what the Session does at `now`. */
+const isAnnounced = (
+  database: DatabaseSync,
+  sessionId: string,
+  now: string,
+): boolean => {
+  const checkpoint = readSessionRow(database, sessionId);
+  const live = readSessionActivity(database, sessionId, now);
+  return (
+    checkpoint === undefined ||
+    live === undefined ||
+    (checkpoint.activity === live.activity &&
+      (checkpoint.approvalId ?? "") === (live.approvalId ?? ""))
+  );
+};
+
+/**
+ * Announces every Session whose checkpoint differs from its live activity, in
+ * one transaction, and returns the count. A Node runs this at start, so a
+ * crash between a write and its settle cannot leave a Session unannounced.
+ */
+export const reconcileSessionActivity = (
+  database: DatabaseSync,
+  recordedAt: string,
+): number => {
+  const stale = database
+    .prepare("SELECT session_id AS sessionId FROM sessions ORDER BY sequence")
+    .all()
+    .map((row) => String(row.sessionId))
+    .filter((sessionId) => !isAnnounced(database, sessionId, recordedAt));
+  if (stale.length === 0) return 0;
+  inImmediateTransaction(database, () => {
+    stale.forEach((sessionId) => {
+      markSessionActivity(database, sessionId, recordedAt);
+    });
+  });
+  return stale.length;
+};

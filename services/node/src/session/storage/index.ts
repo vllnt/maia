@@ -26,7 +26,11 @@ export {
   sessionCreateResultFromCommand,
 } from "./create.js";
 export { listSessionEvents } from "./events.js";
-export { resumeSession, stopSessionForHold } from "./lifecycle-command.js";
+export {
+  resumeSession,
+  stopSession,
+  stopSessionForHold,
+} from "./lifecycle-command.js";
 export {
   makeSessionLifecycleDatabaseOperations,
   type SessionLifecycleDatabaseOperations,

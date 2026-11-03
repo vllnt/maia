@@ -16,7 +16,7 @@ Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
 D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184, D-199); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
-(D-035–D-038, D-069, D-128, D-168, D-169, D-188); configuration, Skills and extensions (D-039–D-041,
+(D-035–D-038, D-069, D-128, D-168, D-169, D-188, D-195); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176, D-196);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
@@ -6487,6 +6487,48 @@ PATH` until a person installed one by hand. Shipping it in the release
   ([D-160](#d-160)).
 - **Rejected:** a raise per change. Two known, small growths fit one decision.
 - **Links:** [D-181](#d-181), [D-192](#d-192), [D-160](#d-160).
+
+<a id="d-195"></a>
+
+## D-195 Session activity is announced from the write path with a checkpoint (2026-11-02) — status: accepted
+
+- **Decision (plan v3, EV1b):** each Session row keeps the last announced
+  activity (`sessions.activity`, `activity_approval_id`, migration v077). Every
+  write that decides activity marks the Session; one before-commit hook per
+  enclosing transaction compares the checkpoint with the live value and
+  appends `session.activity.changed` through the journal owner. Existing
+  Sessions take their live value in the migration with no event. A start-up
+  reconcile settles stale checkpoints without a command ID.
+- **Why:** deriving activity at read time cannot tell a consumer that it
+  changed. Settling after the last write and before the commit keeps the event
+  in the same transaction as its cause, and a coverage test lists the writers.
+- **Measured (the hook alone):** on a file database, 2,000 bare Session state
+  flips that each change the activity take 1.03 ms at p95 with the settle hook
+  (derivation, checkpoint and one appended event) against 0.09 ms for the same
+  flip without it, under the 20 ms append ceiling
+  (`MAIA_NODE_RUN_EVENT_BENCHMARK=1`, `settle.test.ts`). This is not a full
+  command latency or allocated-page growth measurement (receipt, primary event
+  and revision included); that is not claimed here.
+  Each such mutation adds one event of about 30 bytes of stored payload to the
+  journal (`event_journal_meta.payload_bytes`), against 0 bytes before EV1b.
+- **Rollback:** pending marks and the noted command live outside SQLite, so
+  every transaction owner that rolls back discards them first
+  (`discardBeforeCommit`), and the owners that write activity (the journal's
+  write transactions, `inImmediateTransaction` and the Session transition
+  transaction) clear the command context when they begin, so a stale ID never
+  reaches their next transaction. A transaction opened elsewhere, such as the
+  connection upkeep store, does not take part and does not write activity. A failure that code
+  catches inside a transaction which then commits is not covered: its marks
+  stay and settle with the commit.
+- **Downgrade:** older Nodes refuse a database at v077, so going back means
+  restoring the backup taken before the upgrade.
+- **Migration clock:** the v077 backfill judges approval expiry by the
+  migration's supplied timestamp, never the wall clock.
+- **Rejected:**
+  - _An event per write:_ one command can move several states, so consumers
+    would see transient values.
+  - _Settling after the commit:_ a crash would lose the event.
+- **Links:** [Events](./reference/events.md), [D-188](#d-188).
 
 <a id="d-196"></a>
 

@@ -16,6 +16,7 @@ import {
 import {
   migrationFiftyEightSql,
   migrationFiftyFiveSql,
+  migrationFiftyFourSql,
   runtimeFailureColumnsSql,
 } from "../storage/migrations/v050-v059/index.js";
 import {
@@ -50,10 +51,20 @@ export const dropSessionTitleColumnSql =
 export const dropSessionStartDirectoryColumnSql =
   "ALTER TABLE sessions DROP COLUMN start_directory;";
 
-/** Removes migration 72's receipt revision and 73's state columns, for fixtures that restore an older shape. */
+/** Adds migration 75's activity checkpoint columns without its backfill, for fixtures that seed an older shape. */
+export const addSessionActivityColumnsSql = `ALTER TABLE sessions ADD COLUMN activity TEXT;
+ALTER TABLE sessions ADD COLUMN activity_approval_id TEXT;`;
+
+/** Removes migration 75's activity checkpoint and the approvals table a fixture seeds with it, for fixtures that restore an older shape. */
+export const dropSessionActivitySql = `DROP TABLE session_approvals;
+ALTER TABLE sessions DROP COLUMN activity;
+ALTER TABLE sessions DROP COLUMN activity_approval_id;`;
+
+/** Removes migration 72's receipt revision, 73's state columns and 75's activity checkpoint, for fixtures that restore an older shape. */
 export const dropEventRowStateSql = `DROP TABLE turn_interrupts;
 ALTER TABLE sessions DROP COLUMN stop_revision;
-ALTER TABLE command_receipts DROP COLUMN aggregate_revision;`;
+ALTER TABLE command_receipts DROP COLUMN aggregate_revision;
+${dropSessionActivitySql}`;
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -145,7 +156,9 @@ export const prepareLegacySessionFixture = (path: string) =>
           runtimeFailureColumnsSql +
           migrationFiftyEightSql +
           migrationSeventyTwoSql +
-          migrationSeventyThreeSql,
+          migrationSeventyThreeSql +
+          migrationFiftyFourSql +
+          addSessionActivityColumnsSql,
       ),
     ),
   );

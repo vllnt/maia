@@ -3,6 +3,8 @@ export {
   executeApprovalRequest,
   isApprovalRequest,
 } from "./application.js";
+export { closeApproval, openApproval } from "./records.js";
+export { respondToApproval } from "./respond.js";
 export {
   type ApprovalService,
   type ApprovalServiceInput,

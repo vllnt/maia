@@ -28,6 +28,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../../storage/journal/index.js";
+import { markSessionActivity } from "../../activity/index.js";
 import { sessionRuntimePolicy } from "../../runtime/index.js";
 import type { StoredSession } from "../../storage/projection/index.js";
 import {
@@ -227,6 +228,7 @@ const insertTurn = (
       turn.createdAt,
       turn.updatedAt,
     );
+  markSessionActivity(database, turn.sessionId, turn.createdAt);
 };
 
 const advanceSessionRevision = (

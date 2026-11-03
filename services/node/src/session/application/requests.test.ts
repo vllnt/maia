@@ -213,12 +213,14 @@ it.effect(
                 "session_agent_definitions",
                 "session_mailboxes",
                 "command_receipts",
-                "domain_events",
               ].forEach((table) => {
                 expect(
                   db.prepare(`SELECT count(*) AS n FROM ${table}`).get(),
                 ).toEqual({ n: 1 });
               });
+              expect(
+                db.prepare("SELECT count(*) AS n FROM domain_events").get(),
+              ).toEqual({ n: 2 });
               expect(
                 db.prepare("SELECT count(*) AS n FROM session_spawns").get(),
               ).toEqual({ n: 0 });
