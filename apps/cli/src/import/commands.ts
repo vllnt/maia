@@ -1,3 +1,9 @@
+import {
+  ADOPTION_REFUSED_ERROR_CODE,
+  type ProtocolError,
+  type SessionAdoptAlreadyAdopted,
+  type SessionAdoptConfirmParameters,
+} from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import {
@@ -14,11 +20,22 @@ import {
 } from "../command-line/index.js";
 import type { CliNodeResult } from "../local-node/index.js";
 
+import {
+  confirmImport,
+  firstFailure,
+  type ImportPlan,
+  type ImportResult,
+  previewImport,
+  readImportPlan,
+} from "./batch.js";
 import { readAdopt, readHistory, readScan } from "./input.js";
+import { parseManifest, readManifestFile } from "./manifest.js";
 import {
   formatAdoptConfirm,
   formatAdoptPreview,
   formatHistory,
+  formatImportPreview,
+  formatImportResult,
   formatScan,
 } from "./output.js";
 
@@ -98,13 +115,19 @@ export const runHistoryRead = (
     });
   }).pipe(Effect.catch(failed(context)));
 
-const previewIdOf = (preview: object): string => {
+/** The handle of a piped preview and the digest the Node must find behind it. */
+const confirmationOf = (preview: object): SessionAdoptConfirmParameters => {
   const previewId: unknown = Reflect.get(preview, "previewId");
-  if (typeof previewId !== "string" || !previewId.startsWith("adopt_"))
+  const inputDigest: unknown = Reflect.get(preview, "inputDigest");
+  if (
+    typeof previewId !== "string" ||
+    !previewId.startsWith("adopt_") ||
+    typeof inputDigest !== "string"
+  )
     throw new CliArgumentError(
       "The piped preview is invalid; pipe the output of 'maia --json session adopt … --dry-run'.",
     );
-  return previewId;
+  return { inputDigest, previewId };
 };
 
 /** The adopt leaf's options and how it confirms; a piped confirmation takes no session. */
@@ -133,11 +156,13 @@ export const runAdopt = (
     const confirmSessionAdopt = yield* required(context, "confirmSessionAdopt");
     return yield* runTwoPhase({
       confirm: (preview) =>
-        Effect.suspend(() => confirmSessionAdopt(previewIdOf(preview))),
+        Effect.suspend(() => confirmSessionAdopt(confirmationOf(preview))),
       context,
       mode,
       preview: () =>
-        Effect.suspend(() => previewSessionAdopt(readAdopt(parsed))),
+        Effect.suspend(() => previewSessionAdopt(readAdopt(parsed))).pipe(
+          Effect.map(refuseAlreadyAdopted),
+        ),
       prompt: { describe: formatAdoptPreview, question: "Adopt this session?" },
       writeConfirm: (result) =>
         write(result, context, {
@@ -149,5 +174,108 @@ export const runAdopt = (
           command: "session.adopt.preview",
           format: formatAdoptPreview,
         }),
+    });
+  }).pipe(Effect.catch(failed(context)));
+
+/** The refusal `maia session adopt` has always printed for a native session a Maia Session holds. */
+const refuseAlreadyAdopted = <TValue extends object>(
+  response: CliNodeResult<SessionAdoptAlreadyAdopted | TValue>,
+): CliNodeResult<TValue> =>
+  response.ok && "alreadyAdopted" in response.value
+    ? {
+        error: {
+          code: ADOPTION_REFUSED_ERROR_CODE,
+          message: `Maia Session ${response.value.alreadyAdopted.sessionId} already adopted this session.`,
+          retryable: false,
+        },
+        ok: false,
+      }
+    : (response as CliNodeResult<TValue>);
+
+const IMPORT_INCOMPLETE = 1;
+
+/** Reads `--from` for a preview and refuses it beside `--confirm-stdin`, which takes the piped preview. */
+const readImportSource = (
+  parsed: ReturnType<typeof parseOptions>,
+  mode: ReturnType<typeof readTwoPhaseMode>,
+): string => {
+  const from = parsed.options.get("--from");
+  if (mode === "confirm-stdin" && from !== undefined)
+    throw new CliArgumentError(
+      "Option '--from' belongs to the preview; '--confirm-stdin' takes the piped preview.",
+    );
+  if (mode !== "confirm-stdin" && from === undefined)
+    throw new CliArgumentError("Option '--from' is required.");
+  return from ?? "";
+};
+
+const importWriter =
+  <TValue extends ImportPlan | ImportResult>(
+    context: CommandContext,
+    format: (value: TValue) => string,
+    failure?: (value: TValue) => ProtocolError | undefined,
+  ) =>
+  (result: CliNodeResult<TValue>): number => {
+    if (!result.ok) return reportError(result.error, context);
+    const error = failure?.(result.value);
+    writeSuccess(
+      { command: "session.import", result: result.value },
+      error === undefined ? context : { ...context, error, ok: false },
+      () => format(result.value),
+    );
+    return error === undefined ? 0 : IMPORT_INCOMPLETE;
+  };
+
+const ok = <TValue>(value: TValue) => ({ ok: true as const, value });
+
+const IMPORT_PROMPT = {
+  describe: formatImportPreview,
+  question: "Adopt these sessions?",
+};
+
+const readImportArguments = (
+  tokens: readonly string[],
+  context: CommandContext,
+) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--from"]),
+    new Set(TWO_PHASE_FLAGS),
+  );
+  requirePositionals(parsed.positionals, 0);
+  const mode = readTwoPhaseMode(parsed.flags, context);
+  return { from: readImportSource(parsed, mode), mode };
+};
+
+/**
+ * `maia session import --from <file>`: previews every manifest entry with
+ * the adopt operations, then confirms the previews it saved. The preview
+ * is one JSON artifact; `--confirm-stdin` takes it back and never reads the
+ * manifest again.
+ */
+export const runImport = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { from, mode } = readImportArguments(tokens, context);
+    const previewAdopt = yield* required(context, "previewSessionAdopt");
+    const confirmAdopt = yield* required(context, "confirmSessionAdopt");
+    return yield* runTwoPhase({
+      confirm: (piped) =>
+        Effect.suspend(() =>
+          confirmImport(readImportPlan(piped), confirmAdopt),
+        ).pipe(Effect.map(ok)),
+      context,
+      mode,
+      preview: () =>
+        readManifestFile(from).pipe(
+          Effect.flatMap(parseManifest),
+          Effect.flatMap((entries) => previewImport(entries, previewAdopt)),
+          Effect.map(ok),
+        ),
+      prompt: IMPORT_PROMPT,
+      writeConfirm: importWriter(context, formatImportResult, firstFailure),
+      writePreview: importWriter(context, formatImportPreview),
     });
   }).pipe(Effect.catch(failed(context)));

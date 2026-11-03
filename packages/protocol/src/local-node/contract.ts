@@ -86,6 +86,7 @@ import type {
 import type {
   DiscoverySessionsListParameters,
   DiscoverySessionsListResult,
+  SessionAdoptAlreadyAdopted,
   SessionAdoptConfirmParameters,
   SessionAdoptConfirmResult,
   SessionAdoptPreviewParameters,
@@ -1043,6 +1044,7 @@ export type LocalNodeSuccessResult =
   | RunLedgerTaskSettleResult
   | RunLedgerTaskShowResult
   | RuntimeProbeResult
+  | SessionAdoptAlreadyAdopted
   | SessionAdoptConfirmResult
   | SessionAdoptPreviewResult
   | SessionHistoryReadResult

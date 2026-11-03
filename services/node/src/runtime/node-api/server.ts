@@ -9,6 +9,7 @@ import type { Duplex } from "node:stream";
 
 import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
 import {
+  ALREADY_ADOPTED_ERROR_CODE,
   type ApprovalRespondParameters,
   type ApprovalRespondResult,
   COORDINATOR_TOOL_OPERATIONS,
@@ -336,6 +337,7 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["storage_conflict", 409],
   ["turn_not_queued", 409],
   ["turn_queue_full", 429],
+  [ALREADY_ADOPTED_ERROR_CODE, 409],
   [HOST_AUTHORITY_DISABLED_ERROR_CODE, 403],
   [SESSION_GUARD_ERROR_CODES.maxDepth, 429],
   [SESSION_GUARD_ERROR_CODES.maxLeasesPerSession, 429],

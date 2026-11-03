@@ -983,7 +983,10 @@ the limit below.
    (add `--attest-ended` for Codex, which keeps no liveness record), check the
    directory and Connection in the preview, then
    `maia --json session adopt --confirm-stdin < preview.json` within 15 minutes.
-   The Session starts `stopped`.
+   The Session starts `stopped`. For many sessions, list them in a file and run
+   `maia --json session import --from sessions.json --dry-run > import.json`,
+   then `maia --json session import --confirm-stdin < import.json`; a rerun
+   adopts nothing more. Detect the installed harnesses with `maia agents detect`.
 5. **Resume and check.** `maia session resume <session-id> --expected-revision <n>`,
    then send a turn asking for a fact only the old conversation holds, and
    compare `maia session history read <session-id>` with the old transcript.

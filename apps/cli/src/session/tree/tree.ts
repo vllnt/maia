@@ -184,6 +184,17 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session import (--from <file> [--dry-run] | --confirm-stdin)",
+      1,
+      ["session.adopt.preview", "session.adopt.confirm"],
+      "Adopt the sessions a file lists after one preview.",
+      {
+        example: "maia --json session import --from sessions.json --dry-run",
+        kind: "composite",
+        run: [discovery, "runImport"],
+      },
+    ],
+    [
       "session agent-permission set (--input-stdin --dry-run | --confirm-stdin)",
       1,
       ["session.agent-permission.preview", "session.agent-permission.confirm"],

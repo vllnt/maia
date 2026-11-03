@@ -2,11 +2,12 @@ import {
   type DiscoverySessionsListParameters,
   discoverySessionsListParametersSchema,
   type DiscoverySessionsListResult,
+  type SessionAdoptConfirmParameters,
   sessionAdoptConfirmParametersSchema,
   type SessionAdoptConfirmResult,
+  type SessionAdoptPreviewOutcome,
   type SessionAdoptPreviewParameters,
   sessionAdoptPreviewParametersSchema,
-  type SessionAdoptPreviewResult,
   type SessionHistoryReadParameters,
   sessionHistoryReadParametersSchema,
   type SessionHistoryReadResult,
@@ -26,7 +27,7 @@ type AdoptInput = Omit<SessionAdoptPreviewParameters, "commandId"> & {
 const makePreviewClient = (node: CliNodeOperations) => ({
   previewSessionAdopt: (
     input: AdoptInput,
-  ): CliNodeEffect<SessionAdoptPreviewResult> =>
+  ): CliNodeEffect<SessionAdoptPreviewOutcome> =>
     Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
       node.runValidatedNodeOperation(
         { ...input, commandId },
@@ -39,10 +40,10 @@ const makePreviewClient = (node: CliNodeOperations) => ({
 
 const makeConfirmClient = (node: CliNodeOperations) => ({
   confirmSessionAdopt: (
-    previewId: string,
+    input: SessionAdoptConfirmParameters,
   ): CliNodeEffect<SessionAdoptConfirmResult> =>
     node.runValidatedNodeOperation(
-      { previewId },
+      input,
       sessionAdoptConfirmParametersSchema,
       (client, parameters, options) =>
         client.confirmSessionAdopt(parameters, options),

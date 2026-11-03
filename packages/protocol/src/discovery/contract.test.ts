@@ -9,8 +9,10 @@ import {
 } from "../local-node/index.js";
 
 import {
+  ALREADY_ADOPTED_ERROR_CODE,
   discoverySessionsListParametersSchema,
   discoverySessionsListResultSchema,
+  sessionAdoptAlreadyAdoptedSchema,
   sessionAdoptConfirmParametersSchema,
   sessionAdoptConfirmResultSchema,
   sessionAdoptPreviewParametersSchema,
@@ -253,6 +255,24 @@ describe("discovery contracts", () => {
     ).toBe(true);
   });
 
+  it("answers a preview for an adopted native session with the holder, no preview ID", () => {
+    const adopted = {
+      alreadyAdopted: { sessionId: "session_01" },
+      executor: "codex-cli",
+      method: "session.adopt.preview",
+      nativeId,
+    };
+    expect(sessionAdoptAlreadyAdoptedSchema.parse(adopted)).toEqual(adopted);
+    expect(() =>
+      sessionAdoptAlreadyAdoptedSchema.parse({
+        ...adopted,
+        previewId: `adopt_${"p".repeat(43)}`,
+      }),
+    ).toThrow();
+    expect(() => sessionAdoptPreviewResultSchema.parse(adopted)).toThrow();
+    expect(ALREADY_ADOPTED_ERROR_CODE).toBe("already_adopted");
+  });
+
   it("binds an adoption to one preview and a stopped executor Session", () => {
     expect(
       sessionAdoptPreviewParametersSchema.parse({
@@ -282,6 +302,21 @@ describe("discovery contracts", () => {
         previewId: `other_${"p".repeat(43)}`,
       }),
     ).toThrow();
+    expect(() =>
+      sessionAdoptConfirmParametersSchema.parse({
+        inputDigest: "not-a-digest",
+        previewId: adoptPreview.previewId,
+      }),
+    ).toThrow();
+    expect(
+      sessionAdoptConfirmParametersSchema.parse({
+        inputDigest: adoptPreview.inputDigest,
+        previewId: adoptPreview.previewId,
+      }),
+    ).toEqual({
+      inputDigest: adoptPreview.inputDigest,
+      previewId: adoptPreview.previewId,
+    });
     const confirmed = {
       actorId: "actor_local_user",
       adoption: {

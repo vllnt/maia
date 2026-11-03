@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import { Effect } from "effect";
+import * as Stream from "effect/Stream";
 
+import { readBoundedStdin } from "../command-line/input/index.js";
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 
 import { formatScan } from "./output.js";
@@ -135,7 +140,15 @@ const capture = (stdin?: string) => {
     stderr: (text) => {
       stderr.push(text);
     },
-    ...(stdin === undefined ? {} : { stdin: () => Effect.succeed(stdin) }),
+    ...(stdin === undefined
+      ? {}
+      : {
+          stdin: (request) =>
+            readBoundedStdin(
+              Stream.make(new TextEncoder().encode(stdin)),
+              request,
+            ),
+        }),
     stdout: (text) => {
       stdout.push(text);
     },
@@ -145,26 +158,49 @@ const capture = (stdin?: string) => {
 
 type Calls = Record<string, unknown[]>;
 
-const recording = (calls: Calls) => {
+type Doubles = {
+  readonly confirm?: unknown;
+  readonly failure?: { code: string; message: string; retryable: boolean };
+  readonly preview?: unknown;
+};
+
+const recording = (
+  calls: Calls,
+  { confirm = adopted, failure, preview = adoptPreview }: Doubles = {},
+) => {
   const answer = (name: string, value: unknown) => (input: unknown) =>
     Effect.sync(() => {
       calls[name] = [...(calls[name] ?? []), input];
       return { ok: true, value };
     });
   return {
-    confirmSessionAdopt: answer("confirmSessionAdopt", adopted),
+    confirmSessionAdopt:
+      failure === undefined
+        ? answer("confirmSessionAdopt", confirm)
+        : (input: unknown) =>
+            Effect.sync(() => {
+              calls.confirmSessionAdopt = [
+                ...(calls.confirmSessionAdopt ?? []),
+                input,
+              ];
+              return { error: failure, ok: false };
+            }),
     listDiscoveredSessions: answer("listDiscoveredSessions", listResult),
-    previewSessionAdopt: answer("previewSessionAdopt", adoptPreview),
+    previewSessionAdopt: answer("previewSessionAdopt", preview),
     readSessionHistory: answer("readSessionHistory", history),
   } as Partial<CliDependencies> as CliDependencies;
 };
 
-const run = (arguments_: readonly string[], stdin?: string) =>
+const run = (
+  arguments_: readonly string[],
+  stdin?: string,
+  doubles?: Doubles,
+) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const calls: Calls = {};
       const output = capture(stdin);
-      const code = yield* makeCli(recording(calls))(
+      const code = yield* makeCli(recording(calls, doubles))(
         arguments_,
         "0.0.0",
         output.io,
@@ -250,7 +286,9 @@ void test("session adopt --confirm-stdin confirms a piped preview and names the 
       result: { command: "session.adopt.preview", result: adoptPreview },
     }),
   );
-  assert.deepEqual(calls.confirmSessionAdopt, [adoptPreviewId]);
+  assert.deepEqual(calls.confirmSessionAdopt, [
+    { inputDigest: digest, previewId: adoptPreviewId },
+  ]);
   assert.match(
     output.stdout.join(""),
     /maia session resume session_01 --expected-revision 1/u,
@@ -356,4 +394,245 @@ void test("session adopt previews and session history reads a native target", as
       "invalid_argument",
     );
   });
+});
+
+const alreadyAdopted = {
+  alreadyAdopted: { sessionId: "session_held" },
+  executor: "claude-code",
+  method: "session.adopt.preview",
+  nativeId,
+};
+
+void test("session adopt keeps its refusal for a session a Maia Session holds", async () => {
+  const { code, output } = await run(
+    [
+      "--json",
+      "session",
+      "adopt",
+      `claude:${nativeId}`,
+      "--workspace",
+      "w",
+      "--dry-run",
+    ],
+    undefined,
+    { preview: alreadyAdopted },
+  );
+  assert.equal(code, 70);
+  const error = (
+    JSON.parse(output.stderr.join("")) as {
+      error: { code: string; message: string };
+    }
+  ).error;
+  assert.equal(error.code, "adoption_refused");
+  assert.equal(
+    error.message,
+    "Maia Session session_held already adopted this session.",
+  );
+});
+
+const manifestFile = async (entries: readonly object[]) => {
+  const directory = await mkdtemp(join(tmpdir(), "maia-import-cli-"));
+  const file = join(directory, "sessions.json");
+  await writeFile(file, JSON.stringify({ entries }));
+  return file;
+};
+
+void test("session import --dry-run previews every entry and confirms none", async () => {
+  const file = await manifestFile([
+    { harness: "claude-code", nativeId, workspaceId: "workspace_01" },
+  ]);
+  const { calls, code, output } = await run([
+    "--json",
+    "session",
+    "import",
+    "--from",
+    file,
+    "--dry-run",
+  ]);
+  assert.equal(code, 0);
+  assert.equal(calls.previewSessionAdopt?.length, 1);
+  assert.equal(calls.confirmSessionAdopt, undefined);
+  const result = (
+    JSON.parse(output.stdout.join("")) as {
+      result: {
+        command: string;
+        result: {
+          entries: { outcome: string; previewId: string }[];
+          method: string;
+        };
+      };
+    }
+  ).result;
+  assert.equal(result.command, "session.import");
+  assert.equal(result.result.method, "session.import.preview");
+  assert.deepEqual(
+    result.result.entries.map((e) => [e.outcome, e.previewId]),
+    [["adopt", adoptPreviewId]],
+  );
+});
+
+void test("session import --confirm-stdin confirms the piped previews and reads no file", async () => {
+  const file = await manifestFile([
+    { harness: "claude-code", nativeId, workspaceId: "workspace_01" },
+  ]);
+  const previewed = await run([
+    "--json",
+    "session",
+    "import",
+    "--from",
+    file,
+    "--dry-run",
+  ]);
+  const artifact = previewed.output.stdout.join("");
+  const { commandId } = (
+    JSON.parse(artifact) as {
+      result: { result: { entries: { commandId: string }[] } };
+    }
+  ).result.result.entries[0] ?? { commandId: "" };
+  const { calls, code, output } = await run(
+    ["--json", "session", "import", "--confirm-stdin"],
+    artifact,
+    { confirm: { ...adopted, commandId } },
+  );
+  assert.equal(code, 0);
+  assert.deepEqual(calls.confirmSessionAdopt, [
+    { inputDigest: digest, previewId: adoptPreviewId },
+  ]);
+  assert.equal(calls.previewSessionAdopt, undefined);
+  const entries = (
+    JSON.parse(output.stdout.join("")) as {
+      result: { result: { entries: { outcome: string; sessionId: string }[] } };
+    }
+  ).result.result.entries;
+  assert.deepEqual(
+    entries.map((e) => [e.outcome, e.sessionId]),
+    [["adopted", "session_01"]],
+  );
+});
+
+type Envelope = {
+  error?: { code: string };
+  ok: boolean;
+  result: { result: { entries: { outcome: string }[] } };
+};
+
+const previewArtifact = async (preview?: unknown, count = 1) => {
+  const file = await manifestFile(
+    Array.from({ length: count }, (_, index) => ({
+      harness: "claude-code",
+      nativeId: `${nativeId}-${String(index)}`,
+      workspaceId: "workspace_01",
+    })),
+  );
+  const { output } = await run(
+    ["--json", "session", "import", "--from", file, "--dry-run"],
+    undefined,
+    { preview },
+  );
+  const artifact = output.stdout.join("");
+  const { commandId } = (
+    JSON.parse(artifact) as {
+      result: { result: { entries: { commandId: string }[] } };
+    }
+  ).result.result.entries[0] ?? { commandId: "" };
+  return { artifact, commandId };
+};
+
+void test("session import --confirm-stdin reports a refused entry as ok:false with its error", async () => {
+  const { artifact } = await previewArtifact();
+  const { code, output } = await run(
+    ["--json", "session", "import", "--confirm-stdin"],
+    artifact,
+    {
+      failure: {
+        code: "storage_conflict",
+        message: "The preview expired; preview again.",
+        retryable: false,
+      },
+    },
+  );
+  const envelope = JSON.parse(output.stdout.join("")) as Envelope;
+  assert.equal(code, 1);
+  assert.equal(envelope.ok, false);
+  assert.equal(envelope.error?.code, "adoption_refused");
+  assert.deepEqual(
+    envelope.result.result.entries.map((entry) => entry.outcome),
+    ["refused"],
+  );
+});
+
+void test("session import --confirm-stdin reports a lost acknowledgement as ok:false", async () => {
+  const { artifact } = await previewArtifact();
+  const { code, output } = await run(
+    ["--json", "session", "import", "--confirm-stdin"],
+    artifact,
+    {
+      failure: {
+        code: "outcome_unknown",
+        message: "No answer arrived.",
+        retryable: false,
+      },
+    },
+  );
+  const envelope = JSON.parse(output.stdout.join("")) as Envelope;
+  assert.equal(code, 1);
+  assert.equal(envelope.ok, false);
+  assert.equal(envelope.error?.code, "outcome_unknown");
+  assert.deepEqual(
+    envelope.result.result.entries.map((entry) => entry.outcome),
+    ["unknown"],
+  );
+});
+
+void test("a preview printed near the stdin limit is read whole by --confirm-stdin", async () => {
+  const count = 16;
+  const bare = await previewArtifact(undefined, count);
+  const room = 65_536 - new TextEncoder().encode(bare.artifact).length;
+  const preview = {
+    ...adoptPreview,
+    workingDirectory: "x".repeat(
+      adoptPreview.workingDirectory.length + Math.floor(room / count),
+    ),
+  };
+  const { artifact } = await previewArtifact(preview, count);
+  const bytes = new TextEncoder().encode(artifact).length;
+  assert.ok(bytes <= 65_536 && bytes > 65_536 - count, String(bytes));
+  // Trailing blanks keep the JSON valid and set the size to each boundary
+  // byte; the real bounded reader decides which side fails.
+  const exact = `${artifact}${" ".repeat(65_536 - bytes)}`;
+  assert.equal(new TextEncoder().encode(exact).length, 65_536);
+  const { output } = await run(
+    ["--json", "session", "import", "--confirm-stdin"],
+    exact,
+  );
+  const envelope = JSON.parse(output.stdout.join("")) as Envelope;
+  assert.equal(envelope.result.result.entries.length, count);
+  const over = await run(
+    ["--json", "session", "import", "--confirm-stdin"],
+    `${exact} `,
+  );
+  assert.equal(over.code, 64);
+  assert.deepEqual(over.calls, {});
+  assert.match(over.output.stderr.join(""), /exceeds the bounded/u);
+});
+
+[
+  ["session", "import", "--dry-run"],
+  ["session", "import", "--from", "sessions.json", "--confirm-stdin"],
+  ["session", "import", "--from", "/nonexistent/sessions.json", "--dry-run"],
+].forEach((arguments_) => {
+  void test(`rejects '${arguments_.join(" ")}' before transport`, async () => {
+    const { calls, code } = await run(["--json", ...arguments_]);
+    assert.equal(code, 64);
+    assert.deepEqual(calls, {});
+  });
+});
+
+void test("session import --confirm-stdin rejects a piped preview that is not an import", async () => {
+  const { calls, code } = await run(
+    ["--json", "session", "import", "--confirm-stdin"],
+    JSON.stringify(adoptPreview),
+  );
+  assert.equal(code, 64);
+  assert.deepEqual(calls, {});
 });

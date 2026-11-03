@@ -208,6 +208,7 @@ export {
 } from "./container/index.js";
 export {
   ADOPTION_REFUSED_ERROR_CODE,
+  ALREADY_ADOPTED_ERROR_CODE,
   type DiscoveredSession,
   type DiscoveryClient,
   type DiscoveryGroup,
@@ -215,9 +216,11 @@ export {
   discoverySessionsListParametersSchema,
   type DiscoverySessionsListResult,
   makeDiscoveryClient,
+  type SessionAdoptAlreadyAdopted,
   type SessionAdoptConfirmParameters,
   sessionAdoptConfirmParametersSchema,
   type SessionAdoptConfirmResult,
+  type SessionAdoptPreviewOutcome,
   type SessionAdoptPreviewParameters,
   sessionAdoptPreviewParametersSchema,
   type SessionAdoptPreviewResult,

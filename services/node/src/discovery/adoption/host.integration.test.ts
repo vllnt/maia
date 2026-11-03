@@ -184,7 +184,7 @@ describe("host-authority adoption", () => {
     const previewed = await runWith("enabled")(
       hostPreview(first, { permission: "acceptEdits" }),
     );
-    if (previewed.method !== "session.adopt.preview") throw new Error("method");
+    if (!("previewId" in previewed)) throw new Error("method");
     expect(previewed).toMatchObject({
       hostAuthority: true,
       permission: "acceptEdits",
@@ -199,7 +199,7 @@ describe("host-authority adoption", () => {
   it("adopts into a host-authority Session whose containment is none", async () => {
     const run = runWith("enabled");
     const previewed = await run(hostPreview(second, { permission: "plan" }));
-    if (previewed.method !== "session.adopt.preview") throw new Error("method");
+    if (!("previewId" in previewed)) throw new Error("method");
     const adopted = await run({
       method: "session.adopt.confirm",
       parameters: { previewId: previewed.previewId },
@@ -370,5 +370,14 @@ describe("host-authority adoption", () => {
     expect(stored.method).toBe("session.adopt.preview");
     const retried = await failWith("disabled")(request);
     expect(retried.code).toBe("host_authority_disabled");
+  });
+
+  it("skips a host-adopted session when the switch is off, as it did when the switch was on", async () => {
+    const request = hostPreview(second, { permission: "plan" });
+    const skipped = await runWith("disabled")(request);
+    expect(skipped).toMatchObject({
+      alreadyAdopted: { sessionId: adoptedId },
+      nativeId: second,
+    });
   });
 });

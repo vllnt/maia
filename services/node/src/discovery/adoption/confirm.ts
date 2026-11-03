@@ -134,6 +134,13 @@ export const confirmAdoption = Effect.fn("Discovery.confirmAdoption")(
       parse: (value) => sessionAdoptPreviewResultSchema.parse(value),
       previewId: parameters.previewId,
     });
+    if (
+      parameters.inputDigest !== undefined &&
+      parameters.inputDigest !== preview.inputDigest
+    )
+      return yield* Effect.fail(
+        refused("The stored preview differs from the one the caller holds."),
+      );
     if (state === "confirmed") {
       const replayed = yield* replayConfirmation(services, {
         ...preview,

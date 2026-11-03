@@ -22,6 +22,8 @@ export const MAX_HISTORY_PAGE_SIZE = 50;
 export const MAX_HISTORY_TEXT_CHARACTERS = 4000;
 /** A refused adoption, with a message that names the fix. */
 export const ADOPTION_REFUSED_ERROR_CODE = "adoption_refused";
+/** A confirmation lost the claim: another Maia Session already adopted the native session. */
+export const ALREADY_ADOPTED_ERROR_CODE = "already_adopted";
 
 const MAX_PATH_CHARACTERS = 4096;
 const MAX_CONTENT_CHARACTERS = 512;
@@ -327,7 +329,20 @@ export const sessionAdoptPreviewResultEffectSchema = Schema.Struct({
   workspaceId: id,
 }).check(Schema.makeFilter(forward));
 
+/**
+ * What a preview answers for a native session a Maia Session already
+ * adopted: no preview, no change, and the ID of the Session that holds the claim.
+ */
+export const sessionAdoptAlreadyAdoptedEffectSchema = Schema.Struct({
+  alreadyAdopted: Schema.Struct({ sessionId: id }),
+  executor: nativeExecutorEffectSchema,
+  method: Schema.Literal("session.adopt.preview"),
+  nativeId: nativeSessionIdEffectSchema,
+});
+
 export const sessionAdoptConfirmParametersEffectSchema = Schema.Struct({
+  /** The digest the caller expects the stored preview to hold; the Node refuses a different one before it changes anything. */
+  inputDigest: Schema.optional(digest),
   previewId: adoptionPreviewIdEffectSchema,
 });
 
@@ -385,5 +400,6 @@ export const discoveryResultEffectSchema = Schema.Union([
   discoverySessionsListResultEffectSchema,
   sessionHistoryReadResultEffectSchema,
   sessionAdoptPreviewResultEffectSchema,
+  sessionAdoptAlreadyAdoptedEffectSchema,
   sessionAdoptConfirmResultEffectSchema,
 ]);

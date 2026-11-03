@@ -3,8 +3,8 @@ import type {
   DiscoverySessionsListResult,
   SessionAdoptConfirmParameters,
   SessionAdoptConfirmResult,
+  SessionAdoptPreviewOutcome,
   SessionAdoptPreviewParameters,
-  SessionAdoptPreviewResult,
   SessionHistoryReadParameters,
   SessionHistoryReadResult,
 } from "@maiaos/protocol";
@@ -29,7 +29,7 @@ export type DiscoveryClient = {
   readonly previewSessionAdopt: (
     parameters: SessionAdoptPreviewParameters,
     options: LocalNodeRequestOptions,
-  ) => Promise<SessionAdoptPreviewResult>;
+  ) => Promise<SessionAdoptPreviewOutcome>;
   readonly readSessionHistory: (
     parameters: SessionHistoryReadParameters,
     options: LocalNodeRequestOptions,
@@ -45,14 +45,17 @@ export const makeDiscoveryClient = (
 
 export {
   ADOPTION_REFUSED_ERROR_CODE,
+  ALREADY_ADOPTED_ERROR_CODE,
   type DiscoveredSession,
   type DiscoveryGroup,
   type DiscoverySessionsListParameters,
   discoverySessionsListParametersSchema,
   type DiscoverySessionsListResult,
+  type SessionAdoptAlreadyAdopted,
   type SessionAdoptConfirmParameters,
   sessionAdoptConfirmParametersSchema,
   type SessionAdoptConfirmResult,
+  type SessionAdoptPreviewOutcome,
   type SessionAdoptPreviewParameters,
   sessionAdoptPreviewParametersSchema,
   type SessionAdoptPreviewResult,

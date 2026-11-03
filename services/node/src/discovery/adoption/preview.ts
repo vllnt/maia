@@ -1,4 +1,6 @@
 import {
+  ALREADY_ADOPTED_ERROR_CODE,
+  type SessionAdoptPreviewOutcome,
   type SessionAdoptPreviewParameters,
   type SessionAdoptPreviewResult,
   sessionAdoptPreviewResultSchema,
@@ -30,6 +32,7 @@ import {
   iso,
   issuePreview,
   replayStoredPreview,
+  requireCommandBinding,
   storePreview,
 } from "./stored-preview.js";
 
@@ -72,20 +75,33 @@ const requireConnection = Effect.fn("Discovery.requireAdoptionConnection")(
   },
 );
 
-/** No earlier adoption and no Maia-run Session holds this native session. */
+type Claim = { readonly executor: NativeExecutor; readonly nativeId: string };
+
+/** The Maia Session that adopted this native session, if one did. */
+const adoptedBy = Effect.fn("Discovery.adoptedBy")(function* (
+  services: DiscoveryServices,
+  claim: Claim,
+) {
+  const knowledge = yield* services.database.readDiscoveryKnowledge;
+  return knowledge.adoptions.get(nativeKey(claim.executor, claim.nativeId));
+});
+
+/**
+ * No earlier adoption and no Maia-run Session holds this native session. An
+ * earlier adoption fails with the typed code a competing confirmation gets.
+ */
 export const requireUnclaimed = Effect.fn("Discovery.requireUnclaimed")(
-  function* (
-    services: DiscoveryServices,
-    claim: { readonly executor: NativeExecutor; readonly nativeId: string },
-  ) {
-    const knowledge = yield* services.database.readDiscoveryKnowledge;
-    const key = nativeKey(claim.executor, claim.nativeId);
-    const adopted = knowledge.adoptions.get(key);
+  function* (services: DiscoveryServices, claim: Claim) {
+    const adopted = yield* adoptedBy(services, claim);
     if (adopted !== undefined)
       return yield* Effect.fail(
-        refused(`Maia Session ${adopted} already adopted this session.`),
+        makeNodeRuntimeError(
+          ALREADY_ADOPTED_ERROR_CODE,
+          `Maia Session ${adopted} already adopted this session.`,
+        ),
       );
-    if (knowledge.maiaNativeKeys.has(key))
+    const knowledge = yield* services.database.readDiscoveryKnowledge;
+    if (knowledge.maiaNativeKeys.has(nativeKey(claim.executor, claim.nativeId)))
       return yield* Effect.fail(refused("Maia already runs this session."));
   },
 );
@@ -200,6 +216,17 @@ const replayRequest = ({ actorId, issued, parameters }: PreviewRequest) => ({
   parse: (value: unknown) => sessionAdoptPreviewResultSchema.parse(value),
 });
 
+const alreadyAdopted = (
+  { executor, nativeId }: SessionAdoptPreviewParameters,
+  sessionId: string,
+) =>
+  ({
+    alreadyAdopted: { sessionId },
+    executor,
+    method: "session.adopt.preview" as const,
+    nativeId,
+  }) satisfies SessionAdoptPreviewOutcome;
+
 const freshPreview = Effect.fn("Discovery.freshAdoptionPreview")(function* (
   services: DiscoveryServices,
   { actorId, issued, parameters }: PreviewRequest,
@@ -228,22 +255,29 @@ const freshPreview = Effect.fn("Discovery.freshAdoptionPreview")(function* (
 /**
  * Checks everything adoption needs and stores the exact adoption a person
  * confirms: an ended native session, a system-default account, no earlier
- * claim, and a Workspace of the same repository. A retried command ID
- * replays its stored preview once the host mode passes admission again;
- * confirmation rechecks it all.
+ * claim, and a Workspace of the same repository. The Node skips a session an
+ * earlier adoption holds before host admission, once the command ID's earlier
+ * preview, if any, matches the request. A retried command ID replays
+ * its stored preview once the host mode passes admission again; confirmation
+ * rechecks it all.
  */
 export const previewAdoption = Effect.fn("Discovery.previewAdoption")(
   function* (
     services: DiscoveryServices,
     actorId: string,
     parameters: SessionAdoptPreviewParameters,
-  ): Effect.fn.Return<SessionAdoptPreviewResult, NodeRuntimeError> {
-    yield* admitHostAdoption(services, parameters);
+  ): Effect.fn.Return<SessionAdoptPreviewOutcome, NodeRuntimeError> {
     const request = {
       actorId,
       issued: yield* issuePreview("adopt"),
       parameters,
     };
+    const adopted = yield* adoptedBy(services, parameters);
+    if (adopted !== undefined) {
+      yield* requireCommandBinding(services, replayRequest(request));
+      return alreadyAdopted(parameters, adopted);
+    }
+    yield* admitHostAdoption(services, parameters);
     const replayed = yield* replayStoredPreview(
       services,
       replayRequest(request),

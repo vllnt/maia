@@ -323,6 +323,9 @@ const WAIT_ENTRY_DELTA = 2;
 const TERMINAL_KEYS_ENTRY_DELTA = 2;
 // AI0: the maia-sessions and maia-node Skills.
 const SKILLS_ENTRY_DELTA = 2;
+// E3: `maia session import` (batch and manifest), each a module; the build
+// prunes their declarations.
+const IMPORT_ENTRY_DELTA = 2;
 // Re-measured for the Linux install slice (D-183), as D-154 and D-181 ask of
 // the next slice: merged with main at 07d65713, the package packs to 491,811
 // bytes and unpacks to 1,546,309 (495 entries). Re-measured for the Session
@@ -372,8 +375,10 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // covers the honest-status change. D-200: E1 (Session labels) measures 383,548
 // bytes after merging main at 0a19f554, 756 over main's 382,792 at d7bdbee0, and
 // the ceiling rises by 4 KiB from 382,976 (374 KiB) to 387,072 (378 KiB),
-// which also covers the queued #192, #195 and E5 growth.
-const STANDALONE_CEILING_BYTES = 378 * 1024;
+// which also covers the queued #192, #195 and E5 growth. D-210: `session
+// import` measures 389,652 bytes after merging main, and the ceiling rises
+// from 387,072 (378 KiB) to 390,144 (381 KiB).
+const STANDALONE_CEILING_BYTES = 381 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -1007,7 +1012,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       FLEET_ENTRY_DELTA +
       WAIT_ENTRY_DELTA +
       TERMINAL_KEYS_ENTRY_DELTA +
-      SKILLS_ENTRY_DELTA -
+      SKILLS_ENTRY_DELTA +
+      IMPORT_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT -
       PRUNED_LIBRARY_ENTRY_COUNT,
   );

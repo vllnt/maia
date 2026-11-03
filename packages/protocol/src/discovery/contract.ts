@@ -3,6 +3,7 @@ import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
   ADOPTION_REFUSED_ERROR_CODE as adoptionrefusederrorcodeValue,
+  ALREADY_ADOPTED_ERROR_CODE as alreadyadoptederrorcodeValue,
   DEFAULT_DISCOVERY_WINDOW_DAYS as defaultdiscoverywindowdaysValue,
   discoveredSessionEffectSchema,
   discoveryGroupEffectSchema,
@@ -14,6 +15,7 @@ import {
   MAX_DISCOVERY_WINDOW_DAYS as maxdiscoverywindowdaysValue,
   MAX_HISTORY_PAGE_SIZE as maxhistorypagesizeValue,
   MAX_HISTORY_TEXT_CHARACTERS as maxhistorytextcharactersValue,
+  sessionAdoptAlreadyAdoptedEffectSchema,
   sessionAdoptConfirmParametersEffectSchema,
   sessionAdoptConfirmResultEffectSchema,
   sessionAdoptPreviewParametersEffectSchema,
@@ -75,6 +77,15 @@ export const sessionAdoptPreviewResultSchema = makeEffectRuntimeSchema(
 export type SessionAdoptPreviewResult = InferRuntimeSchema<
   typeof sessionAdoptPreviewResultSchema
 >;
+export const sessionAdoptAlreadyAdoptedSchema = makeEffectRuntimeSchema(
+  sessionAdoptAlreadyAdoptedEffectSchema,
+);
+export type SessionAdoptAlreadyAdopted = InferRuntimeSchema<
+  typeof sessionAdoptAlreadyAdoptedSchema
+>;
+/** A preview answers with a preview to confirm, or names the Session that already holds the claim. */
+export type SessionAdoptPreviewOutcome =
+  SessionAdoptAlreadyAdopted | SessionAdoptPreviewResult;
 export const sessionAdoptConfirmParametersSchema = makeEffectRuntimeSchema(
   sessionAdoptConfirmParametersEffectSchema,
 );
@@ -89,6 +100,8 @@ export type SessionAdoptConfirmResult = InferRuntimeSchema<
 >;
 export const ADOPTION_REFUSED_ERROR_CODE: "adoption_refused" =
   adoptionrefusederrorcodeValue;
+export const ALREADY_ADOPTED_ERROR_CODE: "already_adopted" =
+  alreadyadoptederrorcodeValue;
 export const DEFAULT_DISCOVERY_WINDOW_DAYS: number =
   defaultdiscoverywindowdaysValue;
 export const MAX_DISCOVERY_GROUPS: number = maxdiscoverygroupsValue;

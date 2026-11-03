@@ -29,6 +29,9 @@ const live = "1e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const inWorktree = "2e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const later = "3e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const retried = "4e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
+const bound = "7e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
+const unclaimed = "8e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
+const claimed = "9e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
 let harness: DiscoveryHarness;
 let workspaceId = "";
@@ -63,7 +66,8 @@ const preview = (
 
 const previewId = async (request: DiscoveryRequest) => {
   const result = await run(request);
-  if (result.method !== "session.adopt.preview") throw new Error("method");
+  if (result.method !== "session.adopt.preview" || "alreadyAdopted" in result)
+    throw new Error("method");
   return result;
 };
 
@@ -91,6 +95,16 @@ const storedPreview = (input: {
     previewJson: "{}",
   });
 
+let connection: Promise<string> | undefined;
+
+/** Creates the system-default account on first use and shares it after. */
+const ensureConnection = (): Promise<string> =>
+  (connection ??= createSystemDefaultConnection(
+    harness.database,
+    "claude-code",
+    projectId,
+  ));
+
 const confirm = (id: string): DiscoveryRequest => ({
   method: "session.adopt.confirm",
   parameters: { previewId: id },
@@ -98,6 +112,7 @@ const confirm = (id: string): DiscoveryRequest => ({
 
 beforeAll(async () => {
   harness = await makeDiscoveryHarness();
+  connection = undefined;
   vi.stubEnv("CLAUDE_CONFIG_DIR", harness.claudeRoot);
   const sessions = [
     { cwd: harness.repository, sessionId: ended },
@@ -105,6 +120,9 @@ beforeAll(async () => {
     { cwd: harness.worktree, sessionId: inWorktree },
     { cwd: harness.repository, sessionId: later },
     { cwd: harness.repository, sessionId: retried },
+    { cwd: harness.repository, sessionId: bound },
+    { cwd: harness.repository, sessionId: unclaimed },
+    { cwd: harness.repository, sessionId: claimed },
   ];
   await Promise.all(
     sessions.map((session) =>
@@ -150,11 +168,7 @@ describe("session adoption", () => {
   });
 
   it("adopts an ended Claude session once, stopped on its native identity", async () => {
-    const connectionId = await createSystemDefaultConnection(
-      harness.database,
-      "claude-code",
-      projectId,
-    );
+    const connectionId = await ensureConnection();
     const previewed = await previewId(preview("claude-code", ended));
     expect(previewed).toMatchObject({
       connectionId,
@@ -189,8 +203,13 @@ describe("session adoption", () => {
       status: "stopped",
       thread: ended,
     });
-    const again = await fail(preview("claude-code", ended));
-    expect(again.message).toContain(adopted.session.id);
+    const again = await run(preview("claude-code", ended));
+    expect(again).toEqual({
+      alreadyAdopted: { sessionId: adopted.session.id },
+      executor: "claude-code",
+      method: "session.adopt.preview",
+      nativeId: ended,
+    });
     const resumeParameters = {
       commandId: "command_resume_adopted",
       expectedRevision: adopted.session.revision,
@@ -257,11 +276,17 @@ describe("session adoption", () => {
       workingDirectory: harness.repository,
       workingDirectoryOrigin: "relocated",
     });
+    const competing = await previewId(
+      preview("codex-cli", "codex_feature", true),
+    );
     const adopted = await run(confirm(previewed.previewId));
     expect(adopted).toMatchObject({
       adoption: { executor: "codex-cli", workingDirectoryOrigin: "relocated" },
       delivery: "new",
     });
+    const lost = await fail(confirm(competing.previewId));
+    expect(lost.code).toBe("already_adopted");
+    expect(lost.message).toContain("already adopted");
   });
 
   it("fails closed when liveness evidence cannot be read", async () => {
@@ -288,11 +313,12 @@ describe("session adoption", () => {
       message: "No preview has this ID for you; preview again.",
     });
     const adopted = await run(confirm(replayed.previewId));
+    if (adopted.method !== "session.adopt.confirm") throw new Error("method");
     expect(adopted).toMatchObject({ delivery: "new" });
-    const afterConfirm = await fail(retriedPreview(retried));
+    const afterConfirm = await run(retriedPreview(retried));
     expect(afterConfirm).toMatchObject({
-      code: "storage_conflict",
-      message: expect.stringContaining("already confirmed"),
+      alreadyAdopted: { sessionId: adopted.session.id },
+      nativeId: retried,
     });
   });
 
@@ -330,6 +356,56 @@ describe("session adoption", () => {
     expect(foreign).toMatchObject({
       code: "storage_conflict",
       message: "The command identifier was already used for different input.",
+    });
+  });
+
+  it("refuses a handle whose stored preview holds another digest before it adopts anything", async () => {
+    await ensureConnection();
+    const previewed = await previewId(preview("claude-code", bound));
+    const swapped = await fail({
+      method: "session.adopt.confirm",
+      parameters: {
+        inputDigest: `sha256:${"0".repeat(64)}`,
+        previewId: previewed.previewId,
+      },
+    });
+    expect(swapped.code).toBe("adoption_refused");
+    const intact = await run({
+      method: "session.adopt.confirm",
+      parameters: {
+        inputDigest: previewed.inputDigest,
+        previewId: previewed.previewId,
+      },
+    });
+    expect(intact.method).toBe("session.adopt.confirm");
+  });
+
+  it("checks a reused command ID before it skips an adopted session", async () => {
+    await ensureConnection();
+    const holder = await previewId(preview("claude-code", claimed));
+    await run(confirm(holder.previewId));
+    await previewId(commandPreview("command_adopt_reused", unclaimed));
+    const changed = await fail(commandPreview("command_adopt_reused", claimed));
+    expect(changed).toMatchObject({
+      code: "storage_conflict",
+      message: "The command identifier was already used for different input.",
+    });
+    await Effect.runPromise(
+      storedPreview({
+        actorId: "actor_other",
+        commandId: "command_adopt_reused_foreign",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    );
+    const foreign = await fail(
+      commandPreview("command_adopt_reused_foreign", claimed),
+    );
+    expect(foreign.code).toBe("storage_conflict");
+    const fresh = await run(
+      commandPreview("command_adopt_fresh_skip", claimed),
+    );
+    expect(fresh).toMatchObject({
+      alreadyAdopted: { sessionId: expect.any(String) },
     });
   });
 

@@ -1,5 +1,6 @@
 import {
   ADOPTION_REFUSED_ERROR_CODE,
+  ALREADY_ADOPTED_ERROR_CODE,
   APPROVAL_ERROR_CODES,
   EXECUTOR_HOST_ERROR_CODES,
   type FailureDetail,
@@ -21,6 +22,7 @@ import { Schema } from "effect";
 
 export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   ADOPTION_REFUSED_ERROR_CODE,
+  ALREADY_ADOPTED_ERROR_CODE,
   "already_running",
   ...APPROVAL_ERROR_CODES,
   "authentication_failed",

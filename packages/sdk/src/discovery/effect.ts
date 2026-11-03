@@ -2,11 +2,12 @@ import {
   type DiscoverySessionsListParameters,
   type DiscoverySessionsListResult,
   discoverySessionsListResultSchema,
+  sessionAdoptAlreadyAdoptedSchema,
   type SessionAdoptConfirmParameters,
   type SessionAdoptConfirmResult,
   sessionAdoptConfirmResultSchema,
+  type SessionAdoptPreviewOutcome,
   type SessionAdoptPreviewParameters,
-  type SessionAdoptPreviewResult,
   sessionAdoptPreviewResultSchema,
   type SessionHistoryReadParameters,
   type SessionHistoryReadResult,
@@ -85,7 +86,19 @@ const parseHistory = (
 const parseAdoptPreview = (
   value: unknown,
   parameters: SessionAdoptPreviewParameters,
-): SessionAdoptPreviewResult => {
+): SessionAdoptPreviewOutcome => {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "alreadyAdopted" in value
+  ) {
+    const adopted = sessionAdoptAlreadyAdoptedSchema.parse(value);
+    requireMatch(
+      adopted.executor === parameters.executor &&
+        adopted.nativeId === parameters.nativeId,
+    );
+    return adopted;
+  }
   const result = sessionAdoptPreviewResultSchema.parse(value);
   requireMatch(
     result.commandId === parameters.commandId &&

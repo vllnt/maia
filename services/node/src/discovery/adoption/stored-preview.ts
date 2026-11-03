@@ -188,6 +188,36 @@ export const replayStoredPreview = <TPreview>(
       ),
     );
 
+/**
+ * A command ID's earlier preview, if it has not expired, binds the caller and
+ * the input: another actor or other input conflicts. It checks without
+ * reissuing, so a path that answers without a new preview still honors the
+ * binding.
+ */
+export const requireCommandBinding = <TPreview>(
+  services: DiscoveryServices,
+  request: ReplayRequest<TPreview>,
+): Effect.Effect<void, NodeRuntimeError> =>
+  services.database
+    .readDiscoveryPreviewByCommand(request.kind, request.commandId)
+    .pipe(
+      Effect.flatMap((stored) => {
+        if (stored === undefined) return Effect.void;
+        if (stored.actorId !== request.actorId)
+          return Effect.fail(commandConflict());
+        if (request.issued.now >= Date.parse(stored.expiresAt))
+          return Effect.void;
+        return decodeStored(
+          stored.previewJson,
+          request.parse,
+          request.issued.previewId,
+        ).pipe(
+          Effect.filterOrFail(request.matches, commandConflict),
+          Effect.asVoid,
+        );
+      }),
+    );
+
 export const requireUnexpired = Effect.fn("Discovery.requireUnexpired")(
   function* (expiresAt: string) {
     const now = yield* Clock.currentTimeMillis;

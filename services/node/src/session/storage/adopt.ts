@@ -1,6 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { Session, SessionCreateParameters } from "@maiaos/protocol";
+import {
+  ALREADY_ADOPTED_ERROR_CODE,
+  type Session,
+  type SessionCreateParameters,
+} from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
@@ -143,7 +147,7 @@ const insertClaim = ({
 }: AdoptionWrite): void => {
   if (findSessionAdoption(database, input.claim) !== undefined)
     throw makeNodeRuntimeError(
-      "storage_conflict",
+      ALREADY_ADOPTED_ERROR_CODE,
       "Another Maia Session already adopted this native session.",
     );
   database

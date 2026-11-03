@@ -518,6 +518,39 @@ void test("adoption previews each choice and confirms one sheet at a time with r
     }),
   ));
 
+void test("a native session a Maia Session already adopted is refused at preview, with nothing to confirm", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const fake = node({
+        ["discovery.sessions.list"]: (request) =>
+          Effect.succeed(scan(request, true)),
+        ["session.adopt.preview"]: (request) =>
+          Effect.succeed({
+            alreadyAdopted: { sessionId: "session_holder" },
+            executor: text(request, "executor"),
+            method: "session.adopt.preview",
+            nativeId: text(request, "nativeId"),
+          }),
+        ["workspace.list"]: workspaces,
+      });
+      const onboarding = yield* makeOnboarding(fake.client);
+      yield* onboarding.scan(false);
+      yield* onboarding.previewAdoptions([
+        { attestEnded: false, key: `claude-code:${ended}` },
+      ]);
+      const state = yield* onboarding.current;
+      assert.deepEqual(
+        state.adoptions.map((entry) => [entry.stage, entry.error?.detail]),
+        [
+          [
+            "refused",
+            "Maia Session session_holder already adopted this session.",
+          ],
+        ],
+      );
+    }),
+  ));
+
 void test("a declined sheet stops the batch and sends nothing more", () =>
   Effect.runPromise(
     Effect.gen(function* () {

@@ -9,6 +9,8 @@ import type {
 
 import { cell } from "../command-line/index.js";
 
+import type { ImportedEntry, ImportPlan, ImportResult } from "./batch.js";
+
 /**
  * Compact text for people and model coordinators: one line per item, tab
  * separated, control characters replaced. `--json` keeps the full result.
@@ -126,3 +128,46 @@ export const formatHistory = (result: SessionHistoryReadResult): string =>
       ? ""
       : line("next", `--offset ${String(result.nextOffset)}`),
   ].join("");
+
+/** The authority an entry would adopt with, so a person sees it before confirming. */
+const adoptDetail = (
+  entry: ImportedEntry | ImportPlan["entries"][number],
+): readonly string[] =>
+  "workspaceId" in entry
+    ? [
+        `workspace ${entry.workspaceId}`,
+        `account ${entry.connectionId}`,
+        entry.workingDirectory,
+        entry.hostAuthority === true
+          ? `host authority${entry.permission === undefined ? "" : ` ${entry.permission}`}`
+          : "contained",
+      ]
+    : [];
+
+const importLine = (
+  entry: ImportedEntry | ImportPlan["entries"][number],
+): string => {
+  const name = `${entry.harness === "claude-code" ? "claude" : "codex"}:${entry.nativeId}`;
+  const detail = [
+    ...adoptDetail(entry),
+    "sessionId" in entry ? entry.sessionId : undefined,
+    "reason" in entry ? entry.reason : undefined,
+    "previewId" in entry ? `preview ${entry.previewId}` : undefined,
+    "commandId" in entry && !("previewId" in entry)
+      ? `command ${entry.commandId}`
+      : undefined,
+  ].filter((part) => part !== undefined);
+  return line(`#${String(entry.index)}`, entry.outcome, name, ...detail);
+};
+
+export const formatImportPreview = (plan: ImportPlan): string =>
+  [
+    ...plan.entries.map(importLine),
+    line(
+      "confirm",
+      "maia --json session import --from <file> --dry-run | maia session import --confirm-stdin",
+    ),
+  ].join("");
+
+export const formatImportResult = (result: ImportResult): string =>
+  result.entries.map(importLine).join("");

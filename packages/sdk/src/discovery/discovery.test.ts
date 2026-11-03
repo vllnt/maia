@@ -307,6 +307,30 @@ void test("discovery SDK rejects answers that widen the request", () =>
     }),
   ));
 
+void test("a preview for an adopted native session returns the holder and rejects a mismatched native session", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const alreadyAdopted = {
+        alreadyAdopted: { sessionId: "session_01" },
+        executor: adoptParameters.executor,
+        method: "session.adopt.preview",
+        nativeId: adoptParameters.nativeId,
+      };
+      const result = yield* Effect.promise<unknown>(() =>
+        clientFor(alreadyAdopted).previewSessionAdopt(adoptParameters, options),
+      );
+      assert.deepEqual(result, alreadyAdopted);
+      yield* rejected(
+        () =>
+          clientFor({
+            ...alreadyAdopted,
+            nativeId: "other",
+          }).previewSessionAdopt(adoptParameters, options),
+        "invalid_response",
+      );
+    }),
+  ));
+
 void test("a confirmation whose answer is lost reports an unknown outcome", () =>
   Effect.runPromise(
     rejected(

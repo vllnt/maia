@@ -624,6 +624,17 @@ const requestPreview = (
         options,
       ),
     ),
+  ).pipe(
+    Effect.flatMap((outcome) =>
+      "alreadyAdopted" in outcome
+        ? Effect.fail(
+            refusal(
+              "session.adopt.preview",
+              `Maia Session ${outcome.alreadyAdopted.sessionId} already adopted this session.`,
+            ),
+          )
+        : Effect.succeed(outcome),
+    ),
   );
 
 const previewOne = (

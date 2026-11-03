@@ -250,6 +250,7 @@ export {
 } from "./coordinator-tool/index.js";
 export {
   ADOPTION_REFUSED_ERROR_CODE,
+  ALREADY_ADOPTED_ERROR_CODE,
   DEFAULT_DISCOVERY_WINDOW_DAYS,
   type DiscoveredSession,
   discoveredSessionSchema,
@@ -265,10 +266,13 @@ export {
   MAX_DISCOVERY_WINDOW_DAYS,
   MAX_HISTORY_PAGE_SIZE,
   MAX_HISTORY_TEXT_CHARACTERS,
+  type SessionAdoptAlreadyAdopted,
+  sessionAdoptAlreadyAdoptedSchema,
   type SessionAdoptConfirmParameters,
   sessionAdoptConfirmParametersSchema,
   type SessionAdoptConfirmResult,
   sessionAdoptConfirmResultSchema,
+  type SessionAdoptPreviewOutcome,
   type SessionAdoptPreviewParameters,
   sessionAdoptPreviewParametersSchema,
   type SessionAdoptPreviewResult,

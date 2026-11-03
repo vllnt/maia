@@ -1472,6 +1472,7 @@ messages and adopt an ended one as a Maia Session (S11,
 ```text
 … import scan [--source claude,codex] [--since <days>d] [--root <path>] [--running] [--adopted | --not-adopted] [--include-content] [--limit <1..100>] [--after <cursor>]
 … session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run] | --confirm-stdin)
+… session import (--from <file> [--dry-run] | --confirm-stdin)
 … session history read <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]
 ```
 
@@ -1542,6 +1543,35 @@ system-default`) and a Workspace of the same repository. The Session runs
   `MAIA_HOST_AUTHORITY=enabled` switch at Node start, and shows
   `containment: none` like a created host Session. The mode is part of the
   preview digest and cannot change after adoption.
+- `session import` adopts many sessions after one review. It composes
+  `session.adopt.preview` and `session.adopt.confirm` once per entry; it adds
+  no operation, store or migration. `--from <file>` names a JSON file
+  `{ "entries": [ ... ] }` of 1 to 64 entries and at most 65,536 bytes, each
+  `{ "harness": "claude-code"|"codex-cli", "nativeId", "workspaceId",
+"attestEnded"?, "hostAuthority"?: { "permission"? } }`. The caller resolves
+  each Workspace; the CLI does no directory matching. `--dry-run` previews
+  every entry, mints one command ID per entry and prints an artifact of at
+  most 65,536 bytes (the stdin bound; a larger one fails, so split the file).
+  Each entry shows its Workspace, account, working directory and host
+  authority with any permission mode. `--confirm-stdin` confirms exactly the previews
+  in that artifact and never rereads the file; they expire after 15 minutes. If
+  a confirmation answers a different command ID, input digest, executor,
+  native ID or account than its preview, the entry ends `unknown` and the rest
+  are `not-attempted`.
+  Each entry ends as `adopted`, `skipped` (the native session already belongs
+  to a Session, found at preview or at a competing confirmation), `refused`
+  (with the Node's reason, for example Codex with `hostAuthority`, D-198),
+  `unknown` (the answer may have committed; the rest are `not-attempted`; run
+  `maia receipt show <command-id>` before importing again) or `not-attempted`.
+  A rerun after success adopts nothing. The exit code is non-zero unless every
+  entry is `adopted` or `skipped`; then `--json` prints `ok: false` with the
+  first failure's `error` (`adoption_refused`, or `outcome_unknown` for an
+  `unknown` entry) and the full `result` listing every entry. `title`, `labels` and `role` are refused
+  per entry until this Node adopts with them.
+- `session.adopt.preview` answers `{ alreadyAdopted: { sessionId } }`, with no
+  preview ID and no change, when the native session already belongs to a
+  Session; `session adopt` keeps its refusal text. A confirmation that loses
+  the claim to another adoption fails with `already_adopted` (HTTP 409).
 - Planned (S11b, [D-171](../decisions.md#d-171)): scans run on their own,
   every origin but Maia's own is onboarded for its owner, an ended session is
   claimed without `adopt`, and a running one is observed through a managed
