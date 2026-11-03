@@ -28,6 +28,7 @@ type ShownAuthorization =
   | {
       readonly authorization: {
         readonly executablePath: string;
+        readonly executableSha256?: string;
         readonly state: string;
       };
     };
@@ -52,7 +53,12 @@ export const authorizedClaudeExecutable = (
           "Claude Code is not authorized on this node. Run 'maia integration plan claude-code' and 'apply'.",
         ),
       );
-    return { executable: shown.authorization.executablePath };
+    return {
+      executable: shown.authorization.executablePath,
+      ...(shown.authorization.executableSha256 === undefined
+        ? {}
+        : { executableSha256: shown.authorization.executableSha256 }),
+    };
   });
 
 /**

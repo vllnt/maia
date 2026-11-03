@@ -61,6 +61,10 @@ import {
   failClaudeInitialization,
 } from "./process-connection.js";
 import {
+  type ExecutableVersionReader,
+  procEnvironMitigation,
+} from "./sandbox/index.js";
+import {
   claudeEffort,
   claudeHostOptions,
   claudeLaunchEnvironment,
@@ -94,6 +98,12 @@ export type ClaudeExecutorDependencies = {
   readonly approvals?: WorkerApprovals;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   /**
+   * What `--version` prints for the approved binary; a coding launch
+   * reads it to decide the sandbox's proc mitigation. Without it, or on a
+   * failed read, the sandbox keeps its plain settings.
+   */
+  readonly executableVersion?: ExecutableVersionReader;
+  /**
    * What a Linux host gives the vendor's own sandbox; Session creation
    * refuses up front when it lacks a prerequisite. Absent elsewhere.
    */
@@ -122,7 +132,7 @@ export type ClaudeExecutorDependencies = {
     usage: ConnectionUsage,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly resolveExecutable: () => Effect.Effect<
-    { readonly executable: string },
+    { readonly executable: string; readonly executableSha256?: string },
     NodeRuntimeError
   >;
   /** Where a launch finds a gateway Connection's key; a gateway Session fails closed without it. */
@@ -406,6 +416,8 @@ type QueryLaunch = {
   readonly environment: Record<string, string>;
   readonly executable: string;
   readonly files: FileSystem.FileSystem;
+  /** Whether the coding sandbox re-allows the per-process environment files. */
+  readonly procEnvironMitigation?: boolean;
   /** The read denials as named and where they lie. */
   readonly readDenials: readonly string[];
   readonly sessionUuid: string;
@@ -547,6 +559,31 @@ type PreparedQuery = QueryLaunch & {
   readonly gateway?: GatewayLaunch;
 };
 
+/** The approved executable and file system, with the sandbox mitigation a coding launch carries. */
+const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
+  input: OpenInput,
+  gateway: GatewayLaunch | undefined,
+) {
+  const { executableVersion, platform, resolveExecutable } = input.dependencies;
+  const { executable, executableSha256 } = yield* resolveExecutable();
+  const files = yield* fileSystem;
+  const mitigated =
+    input.activation.access === "write" &&
+    (yield* procEnvironMitigation({
+      executable,
+      files,
+      platform: platform ?? process.platform,
+      ...(gateway === undefined ? {} : { gatewayBaseUrl: gateway.baseUrl }),
+      ...(executableSha256 === undefined ? {} : { executableSha256 }),
+      ...(executableVersion === undefined ? {} : { executableVersion }),
+    }));
+  return {
+    executable,
+    files,
+    ...(mitigated ? { procEnvironMitigation: true } : {}),
+  };
+});
+
 const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
   function* (
     input: OpenInput,
@@ -557,8 +594,7 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
       ...(approvals === undefined ? {} : { approvals }),
       bridge: new ClaudeProcessBridge(),
       environment: yield* plannedEnvironment(input, connection, gateway),
-      executable: (yield* input.dependencies.resolveExecutable()).executable,
-      files: yield* fileSystem,
+      ...(yield* executableLaunch(input, gateway)),
       readDenials: deniedLocations(input.dependencies.readDenials ?? []),
       sessionUuid: sessionUuidFor(input.activation),
       turns: turnsFor(input),

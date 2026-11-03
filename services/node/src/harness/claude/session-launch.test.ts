@@ -423,3 +423,47 @@ describe("Claude coding worker permission callback", () => {
     ).toBe("configuration_invalid");
   });
 });
+
+describe("Claude coding sandbox", () => {
+  const coding = {
+    ...sandboxedActivation,
+    access: "write",
+    nodePrivateRoot: "/home/user/.maia",
+    runtimeDirectory: "/run/user/1000/maia/node/session",
+  } as ExecutorSessionActivationInput;
+
+  it("keeps today's settings unless the mitigation applies", () => {
+    const sandbox = claudeWorkerSandbox({ activation: coding });
+    expect(sandbox.filesystem?.allowRead).toEqual([
+      "/home/user/checkout",
+      expect.any(String),
+    ]);
+    expect(sandbox).not.toHaveProperty("enableWeakerNestedSandbox");
+  });
+
+  it("re-allows the per-process environment files and pins Claude's own procfs when it applies", () => {
+    const sandbox = claudeWorkerSandbox({
+      activation: coding,
+      procEnvironMitigation: true,
+    });
+    expect(sandbox.filesystem?.allowRead).toContain("/proc/[0-9]*/environ");
+    expect(sandbox.enableWeakerNestedSandbox).toBe(false);
+    expect(sandbox.filesystem?.denyRead).toContain("/home");
+    expect(sandbox.failIfUnavailable).toBe(true);
+  });
+
+  it("gives a reading Session no sandbox, whatever the mitigation says", () => {
+    const options = claudeSessionOptions({
+      activation: sandboxedActivation,
+      environment: {},
+      executable: "/usr/bin/claude",
+      guard: () => Promise.resolve({}),
+      procEnvironMitigation: true,
+      sessionUuid: SESSION,
+      spawn: () => {
+        throw new Error("not spawned");
+      },
+    });
+    expect(options.sandbox).toBeUndefined();
+  });
+});

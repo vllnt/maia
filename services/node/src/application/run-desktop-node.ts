@@ -80,6 +80,7 @@ import {
 import {
   authorizedClaudeExecutable,
   makeClaudeExecutorRuntime,
+  makeExecutableVersionReader,
 } from "../harness/claude/index.js";
 import {
   authorizedCodexExecutable,
@@ -1345,6 +1346,25 @@ const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
   };
 };
 
+/** Claude launches the approved binary and reads its version from that file to choose the Bash sandbox's settings. */
+const claudeDependencies = Effect.fn("DesktopNode.claudeDependencies")(
+  function* (
+    input: RuntimeInput,
+    base: LocalPrerequisites,
+    fileSystem: FileSystem.FileSystem,
+  ) {
+    return {
+      ...executorBase(input, base),
+      executableVersion: yield* makeExecutableVersionReader(fileSystem),
+      query: (request: Parameters<typeof claudeQuery>[0]) =>
+        claudeQuery(request),
+      resolveExecutable: authorizedClaudeExecutable(() =>
+        base.storage.database.showClaudeCodeIntegrationAuthorization(),
+      ),
+    };
+  },
+);
+
 /**
  * One runtime per vendor, each launching the binary a person approved with
  * `maia integration apply <vendor>` and no other.
@@ -1367,13 +1387,7 @@ const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
       { ...options, streams: base.sessionStreams },
     );
     const claude = yield* makeClaudeExecutorRuntime(
-      {
-        ...executorBase(input, base),
-        query: (request) => claudeQuery(request),
-        resolveExecutable: authorizedClaudeExecutable(() =>
-          database.showClaudeCodeIntegrationAuthorization(),
-        ),
-      },
+      yield* claudeDependencies(input, base, fileSystem),
       { ...options, streams: base.sessionStreams },
     );
     const executors: ExecutorRuntimes = (kind) =>

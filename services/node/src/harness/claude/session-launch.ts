@@ -50,6 +50,7 @@ import {
 } from "../worker-mcp/index.js";
 
 import { toolsFor } from "./policy.js";
+import { PROC_ENVIRON_ALLOW } from "./sandbox/index.js";
 import { ASK_USER_QUESTION_TOOL } from "./turns.js";
 
 const inheritedKeys = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
@@ -191,18 +192,26 @@ const sandboxReadDenials = (input: {
 export const claudeWorkerSandbox = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly home?: string;
+  /** Re-allow the per-process environment files (see `PROC_ENVIRON_ALLOW`) and pin Claude's own procfs. */
+  readonly procEnvironMitigation?: boolean;
   readonly readDenials?: readonly string[];
 }): NonNullable<Options["sandbox"]> => {
   const worktree = input.activation.workingDirectory;
   const temporary = claudeSessionTemporaryDirectory(input.activation);
+  const mitigated = input.procEnvironMitigation === true;
   return {
     allowUnsandboxedCommands: false,
     autoAllowBashIfSandboxed: true,
     credentials: { envVars: [{ mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" }] },
+    ...(mitigated ? { enableWeakerNestedSandbox: false } : {}),
     enabled: true,
     failIfUnavailable: true,
     filesystem: {
-      allowRead: [worktree, temporary],
+      allowRead: [
+        worktree,
+        temporary,
+        ...(mitigated ? [PROC_ENVIRON_ALLOW] : []),
+      ],
       allowWrite: [worktree, temporary],
       denyRead: sandboxReadDenials(input),
     },
@@ -223,17 +232,23 @@ const claudeDenialRules = (
 
 /** A coding worker's Bash runs in its sandbox; a reading worker has no Bash. */
 const sandboxFor = (
-  activation: ExecutorSessionActivationInput,
-  environment: Record<string, string>,
-  readDenials: readonly string[] | undefined,
+  input: Pick<
+    ClaudeSessionOptionsInput,
+    "activation" | "environment" | "procEnvironMitigation" | "readDenials"
+  >,
 ): Pick<Options, "sandbox"> => {
-  if (activation.access !== "write") return {};
-  const home = environment.HOME;
+  if (input.activation.access !== "write") return {};
+  const home = input.environment.HOME;
   return {
     sandbox: claudeWorkerSandbox({
-      activation,
+      activation: input.activation,
       ...(home === undefined ? {} : { home }),
-      ...(readDenials === undefined ? {} : { readDenials }),
+      ...(input.procEnvironMitigation === true
+        ? { procEnvironMitigation: true }
+        : {}),
+      ...(input.readDenials === undefined
+        ? {}
+        : { readDenials: input.readDenials }),
     }),
   };
 };
@@ -339,6 +354,8 @@ type ClaudeSessionOptionsInput = {
   readonly environment: Record<string, string>;
   readonly executable: string;
   readonly guard: HookCallback;
+  /** Whether the coding sandbox re-allows the per-process environment files; see `procEnvironMitigation`. */
+  readonly procEnvironMitigation?: boolean;
   /** A coding worker with a person to answer also gets AskUserQuestion. */
   readonly questions?: boolean;
   /** The Node's read denials, as named and where they lie. */
@@ -373,7 +390,7 @@ export const claudeSessionOptions = (
   includePartialMessages: true,
   pathToClaudeCodeExecutable: input.executable,
   permissionMode: "dontAsk",
-  ...sandboxFor(input.activation, input.environment, input.readDenials),
+  ...sandboxFor(input),
   ...(input.activation.access === "write"
     ? { disallowedTools: [...claudeDenialRules(input.readDenials ?? [])] }
     : {}),
