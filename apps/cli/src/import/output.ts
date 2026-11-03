@@ -90,6 +90,15 @@ export const formatAdoptPreview = (preview: SessionAdoptPreviewResult) =>
       ...(preview.hostAuthority === true
         ? ["containment none (host authority)"]
         : []),
+      ...(preview.role === undefined ? [] : [`role ${preview.role}`]),
+      ...(preview.labels === undefined
+        ? []
+        : [
+            `labels ${Object.entries(preview.labels)
+              .map(([key, value]) => `${key}=${value}`)
+              .join(",")}`,
+          ]),
+      ...(preview.title === undefined ? [] : [`title ${preview.title}`]),
     ),
     line(
       "confirm",

@@ -29,3 +29,24 @@ export const defaultSessionTitle = (text: string): string | undefined => {
   if (line.length <= MAX_SESSION_TITLE_LENGTH) return line;
   return `${truncate(line, MAX_SESSION_TITLE_LENGTH - 1).trimEnd()}…`;
 };
+
+const TITLE_SEPARATOR = " · ";
+
+/**
+ * The title a manager Session takes when its caller names none: the Project
+ * name, a dot and the owner. A title over the bound keeps the whole owner and
+ * cuts the Project name with an ellipsis; an owner label is at most 64
+ * characters, so a Project name keeps at least some characters.
+ */
+export const managerSessionTitle = (
+  projectName: string,
+  owner: string,
+): string => {
+  const whole = `${projectName}${TITLE_SEPARATOR}${owner}`;
+  if (whole.length <= MAX_SESSION_TITLE_LENGTH) return whole;
+  const room =
+    MAX_SESSION_TITLE_LENGTH - owner.length - TITLE_SEPARATOR.length - 1;
+  return room < 1
+    ? truncate(owner, MAX_SESSION_TITLE_LENGTH)
+    : `${truncate(projectName, room).trimEnd()}…${TITLE_SEPARATOR}${owner}`;
+};

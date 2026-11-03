@@ -34,7 +34,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]",
+      "session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--label <key=value>...] [--attention] [--limit <1..100>] [--after <cursor>]",
       0,
       "session.list",
       "List Sessions of a Project, or all of them.",
@@ -172,7 +172,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run] | --confirm-stdin)",
+      "session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run] | --confirm-stdin)",
       1,
       ["session.adopt.preview", "session.adopt.confirm"],
       "Adopt a Claude Code or Codex session after a preview.",

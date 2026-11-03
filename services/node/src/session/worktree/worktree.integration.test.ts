@@ -512,6 +512,18 @@ describe("coding Session worktrees", () => {
     expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(0);
   });
 
+  it("keeps the checkout of an archived Session when a lost manager create discards its Workspace", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await archive(fixture, session.id, session.revision);
+    await Effect.runPromise(fixture.service.discard(session.workspaceId));
+    expect(await exists(root)).toBe(true);
+    expect(await runGit(fixture.repository, ["worktree", "list"])).toContain(
+      root,
+    );
+  });
+
   it("reports the snapshot it made when an archive is retried after a crash", async () => {
     const fixture = await fixtureWith();
     const session = await createCoding(fixture);

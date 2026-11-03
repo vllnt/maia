@@ -13,6 +13,7 @@ export {
   hostAuthoritySetting,
 } from "./host-authority/index.js";
 export {
+  makeSessionLaunchGate,
   makeSessionRuntimeAdmission,
   type SessionRuntimeAdmission,
 } from "./runtime/index.js";
@@ -26,11 +27,13 @@ export {
   type CreateSessionInput,
   failSessionActivation,
   findSessionAdoption,
+  isStaleActivationAttempt,
   lastTurnFailedSql,
   listSessionActivations,
   listSessionEvents,
   listSessions,
   makeSessionMailboxDatabaseOperations,
+  managerSessionTitle,
   type NativeSessionClaim,
   openQuestionSql,
   pendingApprovalSql,
@@ -38,6 +41,7 @@ export {
   projectPersistedSession,
   readDefinitionSnapshot,
   readSession,
+  readSessionActivation,
   type SessionActivationFailureReason,
   sessionCreateRequestDigest,
   sessionInboxAckRequestDigest,

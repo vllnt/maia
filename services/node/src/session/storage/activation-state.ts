@@ -54,11 +54,24 @@ export const claimQueuedSessionActivation = (
   }
 };
 
+/**
+ * Whether a later stop moved the Session past the activation attempt that
+ * holds `stopRevision`; a write from that attempt must change nothing.
+ */
+export const isStaleActivationAttempt = (
+  database: DatabaseSync,
+  sessionId: string,
+  stopRevision: string | undefined,
+): boolean =>
+  stopRevision !== undefined &&
+  readSessionActivation(database, sessionId)?.stopRevision !== stopRevision;
+
 type ActivationCompletion = {
   readonly executableVersion: string;
   readonly runtimeSessionId: string;
   readonly runtimeThreadId: string;
   readonly sessionId: string;
+  readonly stopRevision?: string;
 };
 
 type ActivationEvent = {
@@ -189,6 +202,8 @@ export const completeSessionActivation = (
   input: ActivationCompletion,
   recordedAt: string,
 ): Session => {
+  if (isStaleActivationAttempt(database, input.sessionId, input.stopRevision))
+    return readSession(database, input.sessionId);
   const [activation, session] = requireCompletionState(database, input);
   appendCompletionEvent({
     activation,
@@ -276,12 +291,14 @@ export const failSessionActivation = (
     readonly failure?: FailureDetail;
     readonly reason: SessionActivationFailureReason;
     readonly sessionId: string;
+    readonly stopRevision?: string;
   },
   recordedAt: string,
 ): Session => {
   const activation = readSessionActivation(database, input.sessionId);
   if (
     activation === undefined ||
+    isStaleActivationAttempt(database, input.sessionId, input.stopRevision) ||
     activation.status === "failed" ||
     activation.status === "stopped"
   ) {
@@ -309,6 +326,8 @@ export const failSessionActivationRejectingTurns = (
   input: Parameters<typeof failSessionActivation>[1],
   recordedAt: string,
 ): void => {
+  if (isStaleActivationAttempt(database, input.sessionId, input.stopRevision))
+    return;
   inTransaction(database, () => {
     failSessionActivation(database, input, recordedAt);
     rejectPendingSessionTurns(database, input.sessionId, recordedAt);

@@ -23,7 +23,7 @@ import {
   snapshotSessionWorktree,
 } from "./lifecycle.js";
 import { sessionWorktreePolicy } from "./policy.js";
-import { pruneAfter, pruneDue } from "./prune.js";
+import { discardUnownedWorktree, pruneAfter, pruneDue } from "./prune.js";
 
 /** The Node-owned lifecycle of coding Session worktrees. */
 export type SessionWorktreeService = {
@@ -38,6 +38,8 @@ export type SessionWorktreeService = {
   readonly diff: (
     parameters: SessionDiffParameters,
   ) => Effect.Effect<SessionDiffResult, NodeRuntimeError>;
+  /** Removes a created worktree that no Session came to own; a failure stays in the log. */
+  readonly discard: (workspaceId: string) => Effect.Effect<void>;
   /**
    * Before each launch: the one-time Project setup, then the worker Skills,
    * answering the Skills injected and the Git directories the worker may
@@ -83,6 +85,18 @@ export const makeSessionWorktreeService = (
   create: (parameters, actorId) =>
     createSessionWorktree(input, parameters, actorId),
   diff: (parameters) => diffSessionWorktree(input, parameters),
+  discard: (workspaceId) =>
+    discardUnownedWorktree(input, workspaceId).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning(
+          "maia.node.session_worktree_discard_failed",
+          new Map<string, unknown>([
+            ["code", error.code],
+            ["workspaceId", workspaceId],
+          ]),
+        ),
+      ),
+    ),
   prepare: (sessionId) => prepareSessionWorktree(input, sessionId),
   pruneAfter: pruneAfter(input),
   pruneDue: pruneDue(input),

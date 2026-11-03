@@ -43,7 +43,7 @@ import {
   sessionRuntimeProfile,
   updateSessionState,
 } from "./record/index.js";
-import { requireActiveWorktreeIfAny } from "./worktree/index.js";
+import { requireNotArchived } from "./worktree/index.js";
 
 type LifecycleMethod = "session.resume" | "session.stop";
 
@@ -313,7 +313,7 @@ const prepareResume = (
     input.parameters,
     RESUMABLE_STATES,
   );
-  requireActiveWorktreeIfAny(database, current.id);
+  requireNotArchived(database, current.id);
   const activation = requireResumableActivation(database, current);
   requireStartCapacity(database, current, {
     recordedAt,

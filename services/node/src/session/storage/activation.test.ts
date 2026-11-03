@@ -512,6 +512,63 @@ describe("session runtime activation", () => {
     expect(persisted.runtimeThreadId).toBeNull();
   });
 
+  it("ignores the writes of an activation attempt a later stop moved past", () => {
+    const parameters = {
+      commandId: "command_session_start_stale",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionStartRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    const attempt = claimQueuedSessionActivation(
+      database,
+      sessionId,
+      "2026-08-10T08:00:01.000Z",
+    );
+    expect(attempt?.stopRevision).toBe("0");
+    database
+      .prepare("UPDATE sessions SET stop_revision = 9 WHERE session_id = ?")
+      .run(sessionId);
+    const before = sessionWriteSnapshot(database, sessionId);
+    failSessionActivation(
+      database,
+      {
+        reason: "activation_failed",
+        sessionId,
+        ...(attempt?.stopRevision === undefined
+          ? {}
+          : { stopRevision: attempt.stopRevision }),
+      },
+      "2026-08-10T08:00:02.000Z",
+    );
+    completeSessionActivation(
+      database,
+      {
+        executableVersion: "1.0.0",
+        runtimeSessionId: "runtime_stale",
+        runtimeThreadId: "thread_stale",
+        sessionId,
+        stopRevision: "0",
+      },
+      "2026-08-10T08:00:03.000Z",
+    );
+    expect(sessionWriteSnapshot(database, sessionId)).toEqual(before);
+    expect(
+      failSessionActivation(
+        database,
+        { reason: "activation_failed", sessionId, stopRevision: "9" },
+        "2026-08-10T08:00:04.000Z",
+      ),
+    ).toMatchObject({ state: "failed" });
+  });
+
   it("rolls back saturated activation failure without terminalizing it", () => {
     const parameters = {
       commandId: "command_session_failure_saturated",

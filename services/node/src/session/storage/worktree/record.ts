@@ -166,6 +166,15 @@ export const readSessionWorktree = (
   return row === undefined ? undefined : recordFromRow(row);
 };
 
+/** Whether any Session, whatever its state, uses the Workspace. */
+export const isWorkspaceReferencedBySession = (
+  database: DatabaseSync,
+  workspaceId: string,
+): boolean =>
+  database
+    .prepare("SELECT 1 FROM sessions WHERE workspace_id = ? LIMIT 1")
+    .get(workspaceId) !== undefined;
+
 export const requireSessionWorktree = (
   database: DatabaseSync,
   sessionId: string,
@@ -230,15 +239,27 @@ export const recordSessionWorktreeSkills = (
     .run(JSON.stringify(input.skills), input.recordedAt, input.sessionId);
 };
 
-/** Start and resume refuse a coding Session after its archive. */
-export const requireActiveWorktreeIfAny = (
+/**
+ * Start and resume refuse a Session after its archive, with or without a
+ * worktree: an archived manager's slot may belong to a replacement now.
+ */
+export const requireNotArchived = (
   database: DatabaseSync,
   sessionId: string,
 ): void => {
   const record = readSessionWorktree(database, sessionId);
-  if (record === undefined || record.state === "active") return;
+  const archived = database
+    .prepare(
+      "SELECT 1 AS archived FROM sessions WHERE session_id = ? AND archived_at IS NOT NULL",
+    )
+    .get(sessionId);
+  if (
+    archived === undefined &&
+    (record === undefined || record.state === "active")
+  )
+    return;
   throw makeNodeRuntimeError(
     "storage_conflict",
-    "The coding Session is archived; create a new Session from its branch.",
+    "The Session is archived; create a new Session from its branch.",
   );
 };

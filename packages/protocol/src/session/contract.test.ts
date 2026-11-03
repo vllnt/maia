@@ -24,6 +24,7 @@ import {
 } from "./contract.js";
 import {
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
+  MANAGER_EXISTS_ERROR_CODE,
   MAX_SESSION_TITLE_LENGTH,
   MAX_SESSION_WAIT_MILLISECONDS,
   SESSION_EFFORT_LEVELS,
@@ -665,6 +666,33 @@ describe("session.list protocol", () => {
     });
   });
 
+  it("filters by labels, each with one value, up to the label limit", () => {
+    [
+      { labels: { owner: "ana" } },
+      { labels: { lane: "e4", owner: "ana" }, limit: 10, states: ["failed"] },
+    ].forEach((parameters) => {
+      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
+        true,
+      );
+    });
+    [
+      { labels: Object.fromEntries([["Owner", "ana"]]) },
+      { labels: { owner: 7 } },
+      { labels: { owner: "" } },
+      { labels: { owner: "two words" } },
+      { labels: ["owner=ana"] },
+      {
+        labels: Object.fromEntries(
+          Array.from({ length: 9 }, (_, index) => [`key${String(index)}`, "v"]),
+        ),
+      },
+    ].forEach((parameters) => {
+      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
+        false,
+      );
+    });
+  });
+
   it("rejects an empty or unknown state filter and a non-boolean attention filter", () => {
     [
       { afterCursor: "0", limit: 50, states: [] },
@@ -1074,6 +1102,23 @@ describe("host-authority Session creation", () => {
     ).toEqual([false, false, false, false]);
   });
 
+  it("takes the orchestrator role only with an owner label", () => {
+    const manager = {
+      ...parameters,
+      labels: { owner: "ana" },
+      role: "orchestrator",
+    };
+    expect(accepts(manager)).toBe(true);
+    expect(
+      [
+        { ...manager, labels: undefined },
+        { ...manager, labels: { team: "core" } },
+        { ...manager, role: "worker" },
+        { ...manager, role: "reviewer" },
+      ].map(accepts),
+    ).toEqual([false, false, false, false]);
+  });
+
   it("requires an executor or an account so a Session never guesses its launcher", () => {
     const { connectionId: _connectionId, ...bare } = parameters;
     expect(accepts(bare)).toBe(false);
@@ -1090,5 +1135,6 @@ describe("host-authority Session creation", () => {
       sessionSchema.safeParse({ ...session, containment: "sandbox" }).success,
     ).toBe(false);
     expect(HOST_AUTHORITY_DISABLED_ERROR_CODE).toBe("host_authority_disabled");
+    expect(MANAGER_EXISTS_ERROR_CODE).toBe("manager_exists");
   });
 });

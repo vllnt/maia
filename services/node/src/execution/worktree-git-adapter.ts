@@ -911,13 +911,18 @@ const planRemove = Effect.fn("ExecutionWorktree.planRemove")(function* (
   return yield* services.database.planExecutionWorktreeRemove(workspaceId);
 });
 
+/** `unreferencedOnly` keeps the checkout when a Session uses the Workspace, checked as the removal commits. */
+type WorktreeRemoveOptions = { readonly unreferencedOnly?: boolean };
+
 const remove = Effect.fn("ExecutionWorktree.remove")(function* (
   services: WorktreeServices,
   parameters: ExecutionWorktreeRemoveApplyParameters,
+  options: WorktreeRemoveOptions = {},
 ) {
   const prepared = yield* services.database.prepareExecutionWorktreeRemove({
     parameters,
     requestDigest: executionWorktreeRemoveRequestDigest(parameters),
+    ...(options.unreferencedOnly === true ? { unreferencedOnly: true } : {}),
   });
   return prepared.operation.state === "prepared"
     ? yield* guardedDispatch(services, prepared)
@@ -1153,7 +1158,7 @@ export const makeExecutionWorktreeGitAdapter = (
     planRemove: (workspaceId) => planRemove(services, workspaceId),
     reconcile: (parameters, actorId) =>
       reconcile(services, parameters, actorId),
-    remove: (parameters) => remove(services, parameters),
+    remove: (parameters, options) => remove(services, parameters, options),
     showCheckpoint: (checkpointId) =>
       services.database.showExecutionWorktreeCheckpoint(checkpointId),
     status: (workspaceId) => status(services, workspaceId),
@@ -1187,6 +1192,7 @@ export class ExecutionWorktreeGitAdapter extends Context.Service<
     ) => Effect.Effect<ExecutionWorktreeReconcileResult, NodeRuntimeError>;
     readonly remove: (
       parameters: ExecutionWorktreeRemoveApplyParameters,
+      options?: WorktreeRemoveOptions,
     ) => Effect.Effect<ExecutionWorktreeRemoveApplyResult, NodeRuntimeError>;
     readonly showCheckpoint: (
       checkpointId: string,

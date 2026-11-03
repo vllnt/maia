@@ -575,6 +575,7 @@
     "maiaConfigDocumentSchema": "value",
     "MaiaConfigVersion": "type",
     "maiaConfigVersionSchema": "value",
+    "MANAGER_EXISTS_ERROR_CODE": "value",
     "MAX_AGENT_PAGE_SIZE": "value",
     "MAX_APPROVAL_ANSWER_BYTES": "value",
     "MAX_APPROVAL_PAGE_SIZE": "value",

@@ -18,6 +18,7 @@ import {
   makeSession,
   persistSessionAndMailbox,
   readWorkspaceSnapshot,
+  withManagerTitle,
 } from "./create.js";
 import type { SessionExecutor } from "./executor/index.js";
 import {
@@ -44,10 +45,15 @@ export type AdoptSessionInput = {
   readonly consume: () => void;
   /** Host authority and its permission mode, fixed for the Session's life (D-198). */
   readonly hostAuthority?: true;
+  /** Labels, role and title, as `session.create` takes them: a manager claims its slot (D-201). */
+  readonly labels?: SessionCreateParameters["labels"];
   readonly permission?: NonNullable<SessionCreateParameters["permission"]>;
   readonly requestDigest: string;
   /** The rest of the confirmation result, kept with the receipt for replay. */
   readonly result: (session: Session) => Record<string, unknown>;
+  readonly role?: SessionCreateParameters["role"];
+  /** An explicit title wins over a manager's default. */
+  readonly title?: SessionCreateParameters["title"];
   readonly workingDirectory: string;
   readonly workingDirectoryOrigin: "original" | "relocated";
   readonly workspaceId: string;
@@ -82,24 +88,42 @@ const hostParameters = (input: AdoptSessionInput) =>
       }
     : {};
 
+/** The creation fields an adoption shares with `session.create`: host authority, labels, role and title. */
+const adoptionParameters = (
+  input: AdoptSessionInput,
+): SessionCreateParameters => ({
+  commandId: input.commandId,
+  expectedRevision: "0",
+  ...hostParameters(input),
+  ...(input.labels === undefined ? {} : { labels: input.labels }),
+  ...(input.role === undefined ? {} : { role: input.role }),
+  ...(input.title === undefined ? {} : { title: input.title }),
+  workspaceId: input.workspaceId,
+});
+
 const adoptedSession = (
   database: DatabaseSync,
   input: AdoptSessionInput,
   recordedAt: string,
-): StoredSession => ({
-  ...makeSession({
-    executor: { connectionId: input.connectionId, kind: input.claim.executor },
-    parameters: {
-      commandId: input.commandId,
-      expectedRevision: "0",
-      ...hostParameters(input),
-      workspaceId: input.workspaceId,
-    },
-    recordedAt,
-    workspace: readWorkspaceSnapshot(database, input.workspaceId),
-  }),
-  state: "stopped",
-});
+): StoredSession => {
+  const workspace = readWorkspaceSnapshot(database, input.workspaceId);
+  return {
+    ...makeSession({
+      executor: {
+        connectionId: input.connectionId,
+        kind: input.claim.executor,
+      },
+      parameters: withManagerTitle(
+        database,
+        { parameters: adoptionParameters(input) },
+        workspace.projectId,
+      ),
+      recordedAt,
+      workspace,
+    }),
+    state: "stopped",
+  };
+};
 
 type AdoptionWrite = {
   readonly database: DatabaseSync;
@@ -241,12 +265,7 @@ export const adoptSession = (
     input: adoptionCommand(input, session),
     mutate: () => {
       persistSessionAndMailbox(database, {
-        parameters: {
-          commandId: input.commandId,
-          expectedRevision: "0",
-          ...hostParameters(input),
-          workspaceId: input.workspaceId,
-        },
+        parameters: adoptionParameters(input),
         recordedAt,
         session,
       });

@@ -39,9 +39,16 @@ export type StoredPreview = {
   readonly state: "confirmed" | "open";
 };
 
+/** An adoption target as stored: the Project name instead of the title rule. */
+export type AdoptionTargetRow = Omit<AdoptionTarget, "managerTitle"> & {
+  readonly projectName: string;
+};
+
 export type AdoptionTarget = {
   readonly checkoutPath: string;
   readonly gitCommonDirectory: string;
+  /** The title a manager Session takes for an owner when its caller names none. */
+  readonly managerTitle: (owner: string) => string;
   readonly projectId: string;
   readonly workspaceId: string;
 };

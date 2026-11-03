@@ -29,7 +29,7 @@ const createSession = (
       parameters: {
         commandId,
         expectedRevision: "0",
-        ...(role === undefined ? {} : { role }),
+        ...(role === undefined ? {} : { labels: { owner: commandId }, role }),
         workspaceId: fixture.workspaceId,
       },
     })

@@ -44,4 +44,55 @@ describe("Session list query", () => {
     ).toEqual(created.slice(DEFAULT_SESSION_LIST_PAGE_SIZE));
     database.close();
   });
+
+  it("filters by every label before the page is cut", () => {
+    const database = makeSessionTestDatabase();
+    const make = (index: number, labels?: Record<string, string>) => {
+      const parameters = {
+        commandId: `command_label_${String(index)}`,
+        expectedRevision: "0",
+        ...(labels === undefined ? {} : { labels }),
+        workspaceId: "workspace_01",
+      } as const;
+      return createSession(
+        database,
+        {
+          actorId: "actor_local_user",
+          parameters,
+          requestDigest: sessionCreateRequestDigest(parameters),
+        },
+        sessionTestRecordedAt,
+      ).session.id;
+    };
+    const ids = [
+      make(0, { lane: "a", owner: "ana" }),
+      make(1),
+      make(2, { owner: "ana" }),
+      make(3, { lane: "a", owner: "bo" }),
+      make(4, { lane: "a", owner: "ana" }),
+    ];
+    const listed = (labels: Record<string, string>, limit?: number) =>
+      listSessions(database, {
+        labels,
+        ...(limit === undefined ? {} : { limit }),
+      });
+    expect(listed({ owner: "ana" }).items.map(({ id }) => id)).toEqual([
+      ids[0],
+      ids[2],
+      ids[4],
+    ]);
+    expect(
+      listed({ lane: "a", owner: "ana" }).items.map(({ id }) => id),
+    ).toEqual([ids[0], ids[4]]);
+    expect(listed({ owner: "nobody" }).items).toEqual([]);
+    const page = listed({ owner: "ana" }, 2);
+    expect(page.items.map(({ id }) => id)).toEqual([ids[0], ids[2]]);
+    expect(
+      listSessions(database, {
+        afterCursor: page.nextCursor,
+        labels: { owner: "ana" },
+      }).items.map(({ id }) => id),
+    ).toEqual([ids[4]]);
+    database.close();
+  });
 });

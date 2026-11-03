@@ -83,6 +83,15 @@ const parseHistory = (
   return result;
 };
 
+/** Labels match as sets of pairs, whatever order either side lists them. */
+const sameLabels = (
+  left: Readonly<Record<string, string>> | undefined,
+  right: Readonly<Record<string, string>> | undefined,
+): boolean =>
+  JSON.stringify(Object.entries(left ?? {}).toSorted()) ===
+  JSON.stringify(Object.entries(right ?? {}).toSorted());
+
+/** A request that names no title accepts the default title the Node resolved. */
 const parseAdoptPreview = (
   value: unknown,
   parameters: SessionAdoptPreviewParameters,
@@ -105,7 +114,10 @@ const parseAdoptPreview = (
       result.executor === parameters.executor &&
       result.nativeId === parameters.nativeId &&
       result.workspaceId === parameters.workspaceId &&
-      result.attestEnded === (parameters.attestEnded === true),
+      result.attestEnded === (parameters.attestEnded === true) &&
+      result.role === parameters.role &&
+      (parameters.title === undefined || result.title === parameters.title) &&
+      sameLabels(result.labels, parameters.labels),
   );
   return result;
 };

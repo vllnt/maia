@@ -4,6 +4,7 @@ import type {
   Session,
   SessionResult,
 } from "@maiaos/protocol";
+import { MANAGER_EXISTS_ERROR_CODE } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
 
 import { AgentDefinitionResolver } from "../../agent/index.js";
@@ -29,6 +30,7 @@ import {
   requirePermissionForExecutor,
 } from "../host-authority/index.js";
 import {
+  type CreateSessionWorktree,
   sessionCreateResultFromCommand,
   sessionSpawnResultFromCommand,
   sessionStartResultFromCommand,
@@ -194,17 +196,12 @@ const codingWorktree = (
   parameters: Extract<
     SessionRequest,
     { readonly method: "session.create" }
-  >["parameters"],
+  >["parameters"] & { readonly worktree: { readonly baseRef: string } },
   actorId: string,
-) => {
-  const worktree = parameters.worktree;
-  if (worktree === undefined) return Effect.void;
-  return requireWorktrees(services).pipe(
-    Effect.flatMap((worktrees) =>
-      worktrees.create({ ...parameters, worktree }, actorId),
-    ),
+) =>
+  requireWorktrees(services).pipe(
+    Effect.flatMap((worktrees) => worktrees.create(parameters, actorId)),
   );
-};
 
 type CreateParameters = Extract<
   SessionRequest,
@@ -309,20 +306,123 @@ const requireUsableExecutor = Effect.fn("Session.requireUsableExecutor")(
   },
 );
 
-/** Creates the Session after its coding worktree, when it asks for one. */
+/**
+ * Refuses a manager create that finds its slot taken before it provisions a
+ * checkout. The create transaction repeats the check, so a racing create
+ * finds the slot taken there.
+ */
+const requireFreeManagerSlot = (
+  services: SessionRequestServices,
+  input: Pick<
+    Parameters<NodeDatabaseResource["createSession"]>[0],
+    "parameters" | "parentSessionId"
+  >,
+) =>
+  input.parameters.worktree === undefined ||
+  input.parameters.role !== "orchestrator" ||
+  input.parentSessionId !== undefined
+    ? Effect.void
+    : services.database.checkManagerAdmission({
+        ...(input.parameters.labels === undefined
+          ? {}
+          : { labels: input.parameters.labels }),
+        role: "orchestrator",
+        workspaceId: input.parameters.workspaceId,
+      });
+
+/**
+ * When the create transaction loses the manager slot to a racing create, the
+ * checkout this attempt provisioned has no Session to own or prune it, so the
+ * worktree owner removes it.
+ */
+const discardWorktreeOfLostManagerSlot =
+  (
+    services: SessionRequestServices,
+    worktree: CreateSessionWorktree | undefined,
+  ) =>
+  <TResult>(
+    create: Effect.Effect<TResult, NodeRuntimeError>,
+  ): Effect.Effect<TResult, NodeRuntimeError> =>
+    create.pipe(
+      Effect.tapError((error) =>
+        error.code === MANAGER_EXISTS_ERROR_CODE &&
+        worktree !== undefined &&
+        services.worktrees !== undefined
+          ? services.worktrees.discard(worktree.workspaceId)
+          : Effect.void,
+      ),
+    );
+
+type CreationReceipt = Exclude<
+  Effect.Success<ReturnType<typeof receiptedCreation>>,
+  undefined
+>;
+
+type Replay = Effect.Effect<Option.Option<CreationReceipt>, NodeRuntimeError>;
+
+/**
+ * A taken slot refuses a manager create unless this same command already
+ * created the Session: two identical creates can both miss the first receipt
+ * lookup, and the loser replays the winner's receipt.
+ */
+const replayOrRefuse = (replay: Replay) => (error: NodeRuntimeError) =>
+  error.code === MANAGER_EXISTS_ERROR_CODE
+    ? Effect.flatMap(replay, (receipted) =>
+        Option.isNone(receipted)
+          ? Effect.fail(error)
+          : Effect.succeed(receipted),
+      )
+    : Effect.fail(error);
+
+type CreateInput = Omit<
+  Parameters<NodeDatabaseResource["createSession"]>[0],
+  "worktree"
+>;
+
+/** The coding worktree the create asks for, provisioned now; none for a Session without one. */
+const requestedWorktree = (
+  services: SessionRequestServices,
+  input: CreateInput,
+): Effect.Effect<Option.Option<CreateSessionWorktree>, NodeRuntimeError> => {
+  const { worktree: requested } = input.parameters;
+  return requested === undefined
+    ? Effect.succeed(Option.none())
+    : codingWorktree(
+        services,
+        { ...input.parameters, worktree: requested },
+        input.actorId,
+      ).pipe(Effect.map(Option.some));
+};
+
+/** Provisions the checkout, then creates the Session; a lost manager slot discards the checkout. */
+const createProvisioned = Effect.fn("Session.createProvisioned")(function* (
+  services: SessionRequestServices,
+  input: CreateInput,
+) {
+  const worktree = Option.getOrUndefined(
+    yield* requestedWorktree(services, input),
+  );
+  return yield* services.database
+    .createSession({
+      ...input,
+      ...(worktree === undefined ? {} : { worktree }),
+    })
+    .pipe(discardWorktreeOfLostManagerSlot(services, worktree));
+});
+
+/** The Session, created after the coding worktree its caller asks for. */
 const createWithWorktree = Effect.fn("Session.createWithWorktree")(function* (
   services: SessionRequestServices,
-  input: Omit<Parameters<NodeDatabaseResource["createSession"]>[0], "worktree">,
+  input: CreateInput,
+  replay: Replay,
 ) {
-  const worktree = yield* codingWorktree(
-    services,
-    input.parameters,
-    input.actorId,
+  const slot = yield* requireFreeManagerSlot(services, input).pipe(
+    Effect.as(Option.none<CreationReceipt>()),
+    Effect.catch(replayOrRefuse(replay)),
   );
-  return yield* services.database.createSession({
-    ...input,
-    ...(worktree === undefined ? {} : { worktree }),
-  });
+  return Option.isSome(slot)
+    ? slot.value
+    : yield* createProvisioned(services, input);
 });
 
 type CreationCommand = {
@@ -372,6 +472,36 @@ const createChild = Effect.fn("Session.createChild")(function* (
   return yield* child.create;
 });
 
+/** What the create needs beyond the caller's parameters: who creates it and which digest it answers. */
+const createInputOf = (
+  command: CreationCommand,
+  checked: Omit<CreateInput, "requestDigest" | keyof SessionCreator>,
+): CreateInput => ({
+  ...checked,
+  ...command.creator,
+  requestDigest: command.requestDigest,
+});
+
+/** What the create checks before it provisions anything: the Agent, its executor and the definition. */
+const checkedCreation = Effect.fn("Session.checkedCreation")(function* (
+  services: SessionRequestServices,
+  parameters: CreateParameters,
+) {
+  const agent = yield* namedAgent(services, parameters.agentId);
+  yield* requireUsableExecutor(services, { agent, parameters });
+  const definitionSnapshot = yield* resolveDefinitionSnapshot(
+    services,
+    parameters.definitionRef,
+  );
+  return {
+    ...(Option.isNone(agent)
+      ? {}
+      : { checkedAgentRevision: agent.value.revision }),
+    ...(definitionSnapshot === undefined ? {} : { definitionSnapshot }),
+    parameters,
+  };
+});
+
 const persistSessionCreation = Effect.fn("Session.persistCreation")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
@@ -379,21 +509,13 @@ const persistSessionCreation = Effect.fn("Session.persistCreation")(function* (
 ) {
   yield* services.headroom ?? Effect.void;
   const { parameters } = request;
-  const agent = yield* namedAgent(services, parameters.agentId);
-  yield* requireUsableExecutor(services, { agent, parameters });
-  const definitionSnapshot = yield* resolveDefinitionSnapshot(
+  const create = createWithWorktree(
     services,
-    parameters.definitionRef,
+    createInputOf(command, yield* checkedCreation(services, parameters)),
+    receiptedCreation(services, request, command).pipe(
+      Effect.map(Option.fromNullishOr),
+    ),
   );
-  const create = createWithWorktree(services, {
-    ...(Option.isNone(agent)
-      ? {}
-      : { checkedAgentRevision: agent.value.revision }),
-    ...(definitionSnapshot === undefined ? {} : { definitionSnapshot }),
-    ...command.creator,
-    parameters,
-    requestDigest: command.requestDigest,
-  });
   const { parentSessionId } = command.creator;
   if (parentSessionId === undefined || parameters.worktree === undefined)
     return yield* create;
@@ -636,6 +758,12 @@ export const endStoppedSessionRuntime = Effect.fn("Session.endStoppedRuntime")(
     sessionId: string,
   ) {
     const { session } = yield* services.database.showSession(sessionId);
+    yield* services.database.launches.cancel(
+      sessionId,
+      services.database
+        .showSession(sessionId)
+        .pipe(Effect.map((shown) => shown.session.state === "stopped")),
+    );
     const stop = runtimeFor(services, session)?.stopSession;
     if (stop === undefined) return true;
     const stillStopped = services.database
@@ -689,12 +817,13 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
 ) {
   const { session } = yield* services.database.showSession(sessionId);
   if (!RESUMABLE_SESSION_STATES.has(session.state)) return;
-  const stop = runtimeFor(services, session)?.stopSession;
   const stillResumable = services.database
     .showSession(sessionId)
     .pipe(
       Effect.map((shown) => RESUMABLE_SESSION_STATES.has(shown.session.state)),
     );
+  yield* services.database.launches.cancel(sessionId, stillResumable);
+  const stop = runtimeFor(services, session)?.stopSession;
   const ended =
     stop === undefined ? true : yield* stop(session.id, stillResumable);
   if (!ended)

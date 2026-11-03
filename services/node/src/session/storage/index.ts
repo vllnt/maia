@@ -4,7 +4,9 @@ export {
   completeSessionActivation,
   failSessionActivation,
   failSessionActivationRejectingTurns,
+  isStaleActivationAttempt,
   listSessionActivations,
+  readSessionActivation,
   type SessionActivationFailureReason,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
@@ -50,6 +52,7 @@ export {
 export {
   lastTurnFailedSql,
   listSessions,
+  managerSessionTitle,
   openQuestionSql,
   pendingApprovalSql,
   readDefinitionSnapshot,

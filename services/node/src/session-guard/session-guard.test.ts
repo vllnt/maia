@@ -89,6 +89,9 @@ const create = (
   const parameters = {
     commandId,
     expectedRevision: "0" as const,
+    ...(creator.role === "orchestrator" && creator.parentSessionId === undefined
+      ? { labels: { owner: commandId } }
+      : {}),
     ...(creator.role === undefined ? {} : { role: creator.role }),
     workspaceId: "workspace_01",
   };

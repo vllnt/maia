@@ -51,6 +51,7 @@ import {
   migrationSeventyThreeSql,
   migrationSeventyTwoSql,
 } from "../../storage/migrations/v070-v079/index.js";
+import { migrationEightySql } from "../../storage/migrations/v080-v089/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
@@ -58,12 +59,14 @@ import {
   dropEventRowStateSql,
   dropHostAuthoritySql,
   dropRuntimeFailureColumnsSql,
+  dropSessionArchivedAtSql,
   dropSessionLabelsSql,
   dropSessionStartDirectoryColumnSql,
   dropSessionTitleColumnSql,
 } from "../../testing/legacy-session.js";
 import {
   sessionCreateRequestDigest,
+  sessionLifecycleRequestDigest,
   sessionStartRequestDigest,
 } from "../storage/record/index.js";
 import {
@@ -75,7 +78,11 @@ import {
   reconcileSessionActivations,
   scheduleNewSessionActivation,
 } from "./activation.js";
-import { executeSessionRequest, startSessionRequest } from "./requests.js";
+import {
+  endStoppedSessionRuntime,
+  executeSessionRequest,
+  startSessionRequest,
+} from "./requests.js";
 
 const actorId = "actor_local_user";
 
@@ -501,7 +508,8 @@ describe("session activation application recovery", () => {
               migrationFiftyFourSql +
               addSessionActivityColumnsSql +
               migrationSeventyEightSql +
-              migrationSeventyNineSql,
+              migrationSeventyNineSql +
+              migrationEightySql,
           );
         } finally {
           fixtureSchema.close();
@@ -553,6 +561,7 @@ describe("session activation application recovery", () => {
       ${dropEventRowStateSql}
       ${dropHostAuthoritySql}
       ${dropSessionLabelsSql}
+      ${dropSessionArchivedAtSql}
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'
       WHERE session_id = '${created.session.id}';
@@ -855,6 +864,314 @@ describe("session activation application recovery", () => {
     expect(scheduled).toEqual([]);
     expect(failedSession.session.state).toBe("failed");
     expect(failedTurn.turn.state).toBe("failed");
+  });
+
+  it("leaves a resumed Session alone when the repository check of its replaced attempt fails", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const activeDatabase = database;
+    const workspaceId = await registerWorkspace(activeDatabase);
+    const replaced = await createReadySession(
+      activeDatabase,
+      workspaceId,
+      "swapped",
+    );
+    const stopAndResume = Effect.gen(function* () {
+      const first = yield* activeDatabase.showSession(replaced.sessionId);
+      const stop = {
+        commandId: "command_swapped_stop",
+        expectedRevision: first.session.revision,
+        sessionId: replaced.sessionId,
+      };
+      yield* activeDatabase.stopSession({
+        actorId,
+        parameters: stop,
+        requestDigest: sessionLifecycleRequestDigest("session.stop", stop),
+      });
+      const stopped = yield* activeDatabase.showSession(replaced.sessionId);
+      const resume = {
+        commandId: "command_swapped_resume",
+        expectedRevision: stopped.session.revision,
+        sessionId: replaced.sessionId,
+      };
+      yield* activeDatabase.resumeSession({
+        actorId,
+        parameters: resume,
+        requestDigest: sessionLifecycleRequestDigest("session.resume", resume),
+      });
+    });
+    const inspector = RepositoryInspector.of({
+      inspect: healthyInspector.inspect,
+      revalidate: () =>
+        stopAndResume.pipe(
+          Effect.andThen(
+            Effect.fail(
+              makeNodeRuntimeError(
+                "repository_invalid",
+                "The checkout was replaced.",
+              ),
+            ),
+          ),
+        ),
+    });
+    const pi: PiManagedRuntimeService = {
+      activateSession: () => Effect.void,
+      interruptRunningTurn: () => Effect.die("No turn is live."),
+      wakeSession: () => Effect.void,
+    };
+    await Effect.runPromise(
+      reconcileSessionActivations({
+        database: activeDatabase,
+        inspector,
+        pi,
+        runtime: runtime(paths),
+      }),
+    ).catch(() => "the stale attempt may report its failure");
+    const after = await Effect.runPromise(
+      activeDatabase.showSession(replaced.sessionId),
+    );
+    expect(after.session.state).not.toBe("failed");
+  });
+
+  it("tells the runtime a launch is withdrawn once a stop or archive ended the Session", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const activeDatabase = database;
+    const workspaceId = await registerWorkspace(activeDatabase);
+    const recovered = await createReadySession(
+      activeDatabase,
+      workspaceId,
+      "withdrawn",
+    );
+    const wanted: Effect.Effect<boolean, unknown>[] = [];
+    const pi: PiManagedRuntimeService = {
+      activateSession: (input) => {
+        if (input.stillWanted !== undefined) wanted.push(input.stillWanted);
+        return Effect.void;
+      },
+      interruptRunningTurn: () => Effect.die("No turn is live."),
+      wakeSession: () => Effect.void,
+    };
+    await Effect.runPromise(
+      reconcileSessionActivations({
+        database: activeDatabase,
+        inspector: healthyInspector,
+        pi,
+        runtime: runtime(paths),
+      }),
+    );
+    expect(wanted).toHaveLength(1);
+    const [stillWanted] = wanted;
+    if (stillWanted === undefined) throw new Error("setup");
+    expect(await Effect.runPromise(stillWanted)).toBe(true);
+    const { session } = await Effect.runPromise(
+      activeDatabase.showSession(recovered.sessionId),
+    );
+    const stop = {
+      commandId: "command_withdrawn_stop",
+      expectedRevision: session.revision,
+      sessionId: recovered.sessionId,
+    };
+    await Effect.runPromise(
+      activeDatabase.stopSession({
+        actorId,
+        parameters: stop,
+        requestDigest: sessionLifecycleRequestDigest("session.stop", stop),
+      }),
+    );
+    expect(await Effect.runPromise(stillWanted)).toBe(false);
+  });
+
+  it("opens no runtime for a launch an archive cancelled while it validated the repository", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const activeDatabase = database;
+    const workspaceId = await registerWorkspace(activeDatabase);
+    const recovered = await createReadySession(
+      activeDatabase,
+      workspaceId,
+      "validating",
+    );
+    const activePaths = paths;
+    const opened: string[] = [];
+    const pi: PiManagedRuntimeService = {
+      activateSession: (input) =>
+        Effect.sync(() => {
+          opened.push(input.sessionId);
+        }),
+      interruptRunningTurn: () => Effect.die("No turn is live."),
+      wakeSession: () => Effect.void,
+    };
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<true>();
+        const release = yield* Deferred.make<true>();
+        const pausedInspector = RepositoryInspector.of({
+          inspect: () => Effect.die("Repository inspection is not used."),
+          revalidate: () =>
+            Deferred.succeed(entered, true).pipe(
+              Effect.andThen(Deferred.await(release)),
+            ),
+        });
+        const launch = yield* Effect.forkChild(
+          reconcileSessionActivations({
+            database: activeDatabase,
+            inspector: pausedInspector,
+            pi,
+            runtime: runtime(activePaths),
+          }),
+        );
+        yield* Deferred.await(entered);
+        const { session } = yield* activeDatabase.showSession(
+          recovered.sessionId,
+        );
+        const stop = {
+          commandId: "command_validating_stop",
+          expectedRevision: session.revision,
+          sessionId: recovered.sessionId,
+        };
+        yield* activeDatabase.stopSession({
+          actorId,
+          parameters: stop,
+          requestDigest: sessionLifecycleRequestDigest("session.stop", stop),
+        });
+        yield* endStoppedSessionRuntime(
+          { database: activeDatabase, pi },
+          recovered.sessionId,
+        );
+        yield* Deferred.succeed(release, true);
+        yield* Fiber.join(launch);
+      }),
+    );
+    expect(opened).toEqual([]);
+    const after = await Effect.runPromise(
+      activeDatabase.showSession(recovered.sessionId),
+    );
+    expect(after.session.state).toBe("stopped");
+  });
+
+  it("keeps the launch of a newer activation when a stale stop retry ends the runtime", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const activeDatabase = database;
+    const workspaceId = await registerWorkspace(activeDatabase);
+    const recovered = await createReadySession(
+      activeDatabase,
+      workspaceId,
+      "validating",
+    );
+    const activePaths = paths;
+    const opened: string[] = [];
+    const pi: PiManagedRuntimeService = {
+      activateSession: (input) =>
+        Effect.sync(() => {
+          opened.push(input.sessionId);
+        }),
+      interruptRunningTurn: () => Effect.die("No turn is live."),
+      wakeSession: () => Effect.void,
+    };
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<true>();
+        const release = yield* Deferred.make<true>();
+        const pausedInspector = RepositoryInspector.of({
+          inspect: () => Effect.die("Repository inspection is not used."),
+          revalidate: () =>
+            Deferred.succeed(entered, true).pipe(
+              Effect.andThen(Deferred.await(release)),
+            ),
+        });
+        const launch = yield* Effect.forkChild(
+          reconcileSessionActivations({
+            database: activeDatabase,
+            inspector: pausedInspector,
+            pi,
+            runtime: runtime(activePaths),
+          }),
+        );
+        yield* Deferred.await(entered);
+        yield* endStoppedSessionRuntime(
+          { database: activeDatabase, pi },
+          recovered.sessionId,
+        );
+        yield* Deferred.succeed(release, true);
+        yield* Fiber.join(launch);
+      }),
+    );
+    expect(opened).toEqual([recovered.sessionId]);
+  });
+
+  it("ends the launch and ignores the failure of an activation a stop and a resume replaced", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const activeDatabase = database;
+    const workspaceId = await registerWorkspace(activeDatabase);
+    const recovered = await createReadySession(
+      activeDatabase,
+      workspaceId,
+      "replaced",
+    );
+    const wanted: Effect.Effect<boolean, unknown>[] = [];
+    const reports: ((
+      reason: "activation_failed",
+    ) => Effect.Effect<void, unknown>)[] = [];
+    const pi: PiManagedRuntimeService = {
+      activateSession: (input) => {
+        reports.push((reason) => input.onFailed(reason));
+        if (input.stillWanted !== undefined) wanted.push(input.stillWanted);
+        return Effect.void;
+      },
+      interruptRunningTurn: () => Effect.die("No turn is live."),
+      wakeSession: () => Effect.void,
+    };
+    await Effect.runPromise(
+      reconcileSessionActivations({
+        database: activeDatabase,
+        inspector: healthyInspector,
+        pi,
+        runtime: runtime(paths),
+      }),
+    );
+    const [staleReport] = reports;
+    if (staleReport === undefined) throw new Error("setup");
+    const first = await Effect.runPromise(
+      activeDatabase.showSession(recovered.sessionId),
+    );
+    const stop = {
+      commandId: "command_replaced_stop",
+      expectedRevision: first.session.revision,
+      sessionId: recovered.sessionId,
+    };
+    await Effect.runPromise(
+      activeDatabase.stopSession({
+        actorId,
+        parameters: stop,
+        requestDigest: sessionLifecycleRequestDigest("session.stop", stop),
+      }),
+    );
+    const stopped = await Effect.runPromise(
+      activeDatabase.showSession(recovered.sessionId),
+    );
+    const resume = {
+      commandId: "command_replaced_resume",
+      expectedRevision: stopped.session.revision,
+      sessionId: recovered.sessionId,
+    };
+    await Effect.runPromise(
+      activeDatabase.resumeSession({
+        actorId,
+        parameters: resume,
+        requestDigest: sessionLifecycleRequestDigest("session.resume", resume),
+      }),
+    );
+    const resumed = await Effect.runPromise(
+      activeDatabase.showSession(recovered.sessionId),
+    );
+    const [staleWanted] = wanted;
+    if (staleWanted === undefined) throw new Error("setup");
+    expect(await Effect.runPromise(staleWanted)).toBe(false);
+    await Effect.runPromise(staleReport("activation_failed"));
+    const after = await Effect.runPromise(
+      activeDatabase.showSession(recovered.sessionId),
+    );
+    expect(after.session.state).toBe(resumed.session.state);
+    expect(after.session.state).not.toBe("failed");
+    expect(after.session.revision).toBe(resumed.session.revision);
   });
 
   it("fails through the typed channel without scheduling a malformed persisted resume", async () => {

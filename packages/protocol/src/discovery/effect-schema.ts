@@ -7,9 +7,12 @@ import {
 } from "../envelope/effect-schema.js";
 import {
   sessionEffectSchema,
+  sessionLabelsEffectSchema,
   sessionPermissionEffectSchema,
+  sessionTitleEffectSchema,
   supportsPermission,
 } from "../session/effect-schema.js";
+import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 
 /** Stores Maia reads to find existing sessions. */
 export const DISCOVERY_SOURCES = ["claude", "codex"] as const;
@@ -275,6 +278,25 @@ const hostAdoption = {
   permission: Schema.optional(sessionPermissionEffectSchema),
 };
 
+/**
+ * The labels, role and title an adopted Session takes, as `session.create` does
+ * ([D-201](../../../../docs/decisions.md#d-201)): a lane adopted as a manager
+ * claims the Project's manager slot of its `owner` label. Bound into the
+ * preview digest, like the permission mode.
+ */
+const managerAdoption = {
+  labels: Schema.optional(sessionLabelsEffectSchema),
+  role: Schema.optional(sessionRoleEffectSchema),
+  title: Schema.optional(sessionTitleEffectSchema),
+};
+
+/** An orchestrator needs the `owner` label that names its manager slot. */
+const orchestratorHasOwner = (value: {
+  readonly labels?: Readonly<Record<string, string>>;
+  readonly role?: string;
+}): boolean =>
+  value.role !== "orchestrator" || value.labels?.owner !== undefined;
+
 /** A permission mode needs host authority and a value the executor kind defines. */
 const adoptionPermissionAllowed = (value: {
   readonly executor: "claude-code" | "codex-cli";
@@ -294,6 +316,7 @@ export const sessionAdoptPreviewParametersEffectSchema = Schema.Struct({
   commandId: id,
   executor: nativeExecutorEffectSchema,
   ...hostAdoption,
+  ...managerAdoption,
   nativeId: nativeSessionIdEffectSchema,
   /**
    * The Session runs in this Workspace's primary checkout, which must share
@@ -304,6 +327,9 @@ export const sessionAdoptPreviewParametersEffectSchema = Schema.Struct({
   Schema.makeFilter(adoptionPermissionAllowed, {
     expected:
       "a permission mode only with host authority, at a value its executor kind supports",
+  }),
+  Schema.makeFilter(orchestratorHasOwner, {
+    expected: "an orchestrator with an owner label",
   }),
 );
 
@@ -320,6 +346,7 @@ export const sessionAdoptPreviewResultEffectSchema = Schema.Struct({
   ...adoption,
   attestEnded: Schema.Boolean,
   ...hostAdoption,
+  ...managerAdoption,
   lastActivityAt: recordedAtEffectSchema,
   liveness: nativeLivenessEffectSchema,
   livenessEvidence: nativeLivenessEvidenceEffectSchema,

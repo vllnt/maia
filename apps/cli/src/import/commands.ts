@@ -10,9 +10,12 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  LABEL_OPTION,
   parseOptions,
+  parseOptionsWith,
   readTwoPhaseMode,
   reportError,
+  requireOneLabelPerOption,
   requirePositionals,
   runTwoPhase,
   TWO_PHASE_FLAGS,
@@ -132,11 +135,24 @@ const confirmationOf = (preview: object): SessionAdoptConfirmParameters => {
 
 /** The adopt leaf's options and how it confirms; a piped confirmation takes no session. */
 const readAdoptMode = (tokens: readonly string[], context: CommandContext) => {
-  const parsed = parseOptions(
-    tokens,
-    new Set(["--command-id", "--permission", "--workspace"]),
-    new Set(["--attest-ended", "--host-authority", ...TWO_PHASE_FLAGS]),
-  );
+  requireOneLabelPerOption(tokens);
+  const parsed = parseOptionsWith(tokens, {
+    allowed: new Set([
+      "--command-id",
+      "--label",
+      "--name",
+      "--permission",
+      "--role",
+      "--title",
+      "--workspace",
+    ]),
+    allowedFlags: new Set([
+      "--attest-ended",
+      "--host-authority",
+      ...TWO_PHASE_FLAGS,
+    ]),
+    repeatable: LABEL_OPTION,
+  });
   const mode = readTwoPhaseMode(parsed.flags, context);
   if (mode === "confirm-stdin") requirePositionals(parsed.positionals, 0);
   return { mode, parsed };

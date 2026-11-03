@@ -27,7 +27,7 @@ const createRunning = (
   const parameters = {
     commandId,
     expectedRevision: "0" as const,
-    ...(role === undefined ? {} : { role }),
+    ...(role === undefined ? {} : { labels: { owner: commandId }, role }),
     workspaceId: "workspace_01",
   };
   const { session } = createSession(

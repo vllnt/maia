@@ -23,7 +23,9 @@ import {
 } from "../../runtime/errors/index.js";
 import {
   insertSessionLineage,
+  MANAGER_OWNER_LABEL,
   requireChildAdmission,
+  requireManagerSlot,
   type SessionLineage,
 } from "../../session-guard/index.js";
 import {
@@ -52,6 +54,7 @@ import {
   type StoredSession,
 } from "./projection/index.js";
 import {
+  managerSessionTitle,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
@@ -423,6 +426,11 @@ export const persistSessionAndMailbox = (
   requireUnchangedWorkspace(database, session);
   requireSessionAdmission(database, session);
   const lineage = admitLineage(database, input);
+  requireManagerSlot(database, {
+    labels: session.labels,
+    lineage,
+    projectId: session.projectId,
+  });
   insertExecutorBindingIfAny(database, session, recordedAt);
   insertSession(database, session, parameters);
   insertSessionLineage(database, session.id, lineage);
@@ -605,18 +613,57 @@ const chosenExecutor = (
   return chosen;
 };
 
+/**
+ * A top-level orchestrator without a name takes `<project> · <owner>`
+ * ([D-201](../../../../../docs/decisions.md#d-201)); a caller's title wins.
+ */
+const projectNameOf = (
+  database: DatabaseSync,
+  projectId: string,
+): string | undefined => {
+  const row = database
+    .prepare("SELECT name FROM projects WHERE project_id = ?")
+    .get(projectId);
+  return typeof row?.name === "string" ? row.name : undefined;
+};
+
+export const withManagerTitle = (
+  database: DatabaseSync,
+  input: Pick<CreateSessionInput, "parameters" | "parentSessionId">,
+  projectId: string,
+): SessionCreateParameters => {
+  const { parameters, parentSessionId } = input;
+  const owner = parameters.labels?.[MANAGER_OWNER_LABEL];
+  if (
+    parameters.title !== undefined ||
+    parameters.role !== "orchestrator" ||
+    parentSessionId !== undefined ||
+    owner === undefined
+  )
+    return parameters;
+  const name = projectNameOf(database, projectId);
+  return name === undefined
+    ? parameters
+    : { ...parameters, title: managerSessionTitle(name, owner) };
+};
+
+type PrepareInput = Pick<
+  CreateSessionInput,
+  "parameters" | "parentSessionId"
+> & {
+  readonly checkedAgentRevision?: string;
+  readonly recordedAt: string;
+  readonly worktree?: CreateSessionWorktree;
+};
+
 const prepareSession = (
   database: DatabaseSync,
-  input: {
-    readonly checkedAgentRevision?: string;
-    readonly parameters: SessionCreateParameters;
-    readonly recordedAt: string;
-    readonly worktree?: CreateSessionWorktree;
-  },
+  input: PrepareInput,
 ): { readonly agent?: AgentRecord; readonly session: StoredSession } => {
-  const { parameters, recordedAt, worktree } = input;
+  const { recordedAt, worktree } = input;
   const workspace = workspaceFor(database, input);
   const { projectId } = workspace;
+  const parameters = withManagerTitle(database, input, projectId);
   const { agent } = agentFor(database, { ...input, projectId });
   const chosen = chosenExecutor(database, {
     ...(agent === undefined ? {} : { agent }),

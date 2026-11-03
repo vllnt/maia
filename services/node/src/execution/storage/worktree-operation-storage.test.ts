@@ -373,6 +373,54 @@ describe("execution worktree storage", () => {
     database.close();
   });
 
+  it("refuses a discard once a stopped Session uses the Workspace, as the removal commits", () => {
+    const database = makeDatabase();
+    const ready = createReadyWorktree(database);
+    const workspaceId = ready.prepared.workspace.id;
+    const plan = planExecutionWorktreeRemove(database, workspaceId).plan;
+    const parameters = {
+      commandId: "command_remove_discard",
+      expectedWorkspaceRevision: plan.workspaceRevision,
+      planDigest: plan.digest,
+      planId: plan.id,
+      workspaceId,
+    };
+    database
+      .prepare(
+        "INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime, profile, state, revision, created_at, updated_at) VALUES ('session_adopted', ?, ?, 'pi', 'pi-rpc', 'stopped', 1, ?, ?)",
+      )
+      .run(
+        workspaceId,
+        BigInt(plan.workspaceRevision),
+        "2026-08-22T00:00:02.000Z",
+        "2026-08-22T00:00:02.000Z",
+      );
+    expect(
+      planExecutionWorktreeRemove(database, workspaceId).plan,
+    ).toMatchObject({ eligible: true });
+    expect(() =>
+      prepareExecutionWorktreeRemove(database, {
+        parameters,
+        recordedAt: "2026-08-22T00:00:03.000Z",
+        requestDigest: digest(parameters),
+        unreferencedOnly: true,
+      }),
+    ).toThrow(/Session uses the Workspace/u);
+    expect(
+      database
+        .prepare("SELECT state FROM workspaces WHERE workspace_id = ?")
+        .get(workspaceId),
+    ).toEqual({ state: "ready" });
+    expect(
+      prepareExecutionWorktreeRemove(database, {
+        parameters,
+        recordedAt: "2026-08-22T00:00:04.000Z",
+        requestDigest: digest(parameters),
+      }),
+    ).toMatchObject({ operation: { kind: "remove", state: "prepared" } });
+    database.close();
+  });
+
   it("persists removal before cleanup and retains an exact terminal ownership record", () => {
     const database = makeDatabase();
     const ready = createReadyWorktree(database);

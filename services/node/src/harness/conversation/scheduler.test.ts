@@ -235,6 +235,56 @@ const endsWhileStopping = (promptFirst: boolean) =>
   );
 
 describe("shared Session conversation scheduler", () => {
+  it("opens no runtime for a launch the Session no longer wants", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const asked = yield* Deferred.make<true>();
+          let opened = 0;
+          const runtime = yield* service(() => {
+            opened += 1;
+            return Effect.succeed(conversation(() => Effect.never));
+          });
+          yield* runtime.activateSession({
+            ...activation(state, "never"),
+            stillWanted: Deferred.succeed(asked, true).pipe(Effect.as(false)),
+          });
+          yield* Deferred.await(asked);
+          yield* Effect.sleep("20 millis");
+          return { callbacks: state.callbacks, opened };
+        }),
+      ),
+    );
+    expect(result).toEqual({ callbacks: [], opened: 0 });
+  });
+
+  it("lets a stop interrupt a launch that waits on its check, so the runtime never opens", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const asking = yield* Deferred.make<true>();
+          let opened = 0;
+          const runtime = yield* service(() => {
+            opened += 1;
+            return Effect.succeed(conversation(() => Effect.never));
+          });
+          yield* runtime.activateSession({
+            ...activation(state, "never"),
+            stillWanted: Deferred.succeed(asking, true).pipe(
+              Effect.andThen(Effect.never),
+            ),
+          });
+          yield* Deferred.await(asking);
+          const ended = yield* runtime.stopSession("session_executor");
+          return { callbacks: state.callbacks, ended, opened };
+        }),
+      ),
+    );
+    expect(result).toEqual({ callbacks: [], ended: true, opened: 0 });
+  });
+
   it("opens once, binds the runtime thread and settles a turn with text", async () => {
     const result = await Effect.runPromise(
       Effect.scoped(

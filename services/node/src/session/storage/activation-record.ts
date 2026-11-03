@@ -58,6 +58,11 @@ export type SessionRuntimeActivation = {
   /** Where the Session starts inside `workingDirectory`, as it asked; absent for the root. */
   readonly startDirectory?: string;
   readonly status: SessionActivationStatus;
+  /**
+   * The Session's stop revision at the read of this activation. A later stop
+   * moves the revision and makes the writes of this attempt stale.
+   */
+  readonly stopRevision?: string;
   readonly updatedAt: string;
   readonly workingDirectory: string;
   readonly workspaceId: string;
@@ -105,6 +110,7 @@ const activationRowSchema = Schema.Struct({
     "recovering",
     "stopped",
   ]),
+  stopRevision: Schema.String,
   updatedAt: Schema.String,
   workingDirectory: Schema.String,
   workspaceId: Schema.String,
@@ -245,6 +251,7 @@ const activationFromRow = (row: unknown): SessionRuntimeActivation => {
     sessionId: value.sessionId,
     ...startDirectoryFromRow(value.startDirectory),
     status: value.status,
+    stopRevision: value.stopRevision,
     updatedAt: value.updatedAt,
     workingDirectory: value.workingDirectory,
     workspaceId: value.workspaceId,
@@ -259,6 +266,7 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   activation.command_id AS commandId, activation.runtime, activation.profile,
   sessions.workspace_id AS workspaceId,
   sessions.start_directory AS startDirectory,
+  CAST(COALESCE(sessions.stop_revision, 0) AS TEXT) AS stopRevision,
   sessions.host_authority AS hostAuthority,
   sessions.permission_mode AS permission,
   activation.status, activation.working_directory AS workingDirectory,

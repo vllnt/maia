@@ -818,12 +818,68 @@ const startManagedActivation = Effect.fn("ManagedPi.startActivation")(
   },
 );
 
-const managedActivation = (
+/** Answers whether the Session still wants this launch; a read that fails withdraws it. */
+const launchWanted = (activation: PiManagedSessionActivationInput) =>
+  (activation.stillWanted ?? Effect.succeed(true)).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.pi_managed_launch_check_failed",
+        new Map([
+          ["code", error.code],
+          ["sessionId", activation.sessionId],
+        ]),
+      ).pipe(Effect.as(false)),
+    ),
+  );
+
+/** A launch the Session no longer wants ends here, before any worker opens. */
+const wantedManagedActivation = (
   state: SchedulerState,
   activation: PiManagedSessionActivationInput,
 ) =>
-  Effect.scoped(startManagedActivation(state, activation)).pipe(
+  launchWanted(activation).pipe(
+    Effect.flatMap((wanted) =>
+      wanted
+        ? Effect.scoped(startManagedActivation(state, activation))
+        : Effect.logInfo(
+            "maia.node.pi_managed_launch_withdrawn",
+            new Map([["sessionId", activation.sessionId]]),
+          ),
+    ),
+  );
+
+const managedActivation = (
+  state: SchedulerState,
+  activation: PiManagedSessionActivationInput,
+  registered: Deferred.Deferred<boolean>,
+) =>
+  Deferred.await(registered).pipe(
+    Effect.andThen(wantedManagedActivation(state, activation)),
     Effect.ensuring(cleanupManagedActivation(state, activation)),
+  );
+
+/**
+ * Starts the activation fiber and registers it, with nothing that waits in
+ * between, so a cancelled launch never leaves a Session marked active with
+ * no fiber a stop could find. The fiber waits for the registration to finish,
+ * so its launch check always follows it.
+ */
+const registerManagedActivation = (
+  state: SchedulerState,
+  activation: PiManagedSessionActivationInput,
+) =>
+  Effect.uninterruptible(
+    Effect.gen(function* () {
+      state.active.add(activation.sessionId);
+      const registered = yield* Deferred.make<boolean>();
+      const fiber = yield* FiberSet.run(
+        state.fibers,
+        managedActivation(state, activation, registered),
+      );
+      if (state.active.has(activation.sessionId))
+        state.activations.set(activation.sessionId, fiber);
+      yield* Deferred.succeed(registered, true);
+    }),
   );
 
 const schedule = (
@@ -834,13 +890,7 @@ const schedule = (
     Effect.gen(function* () {
       if (state.active.has(activation.sessionId)) return;
       if (!(yield* state.sharedAdmission.admit(activation.sessionId))) return;
-      state.active.add(activation.sessionId);
-      const fiber = yield* FiberSet.run(
-        state.fibers,
-        managedActivation(state, activation),
-      );
-      if (state.active.has(activation.sessionId))
-        state.activations.set(activation.sessionId, fiber);
+      yield* registerManagedActivation(state, activation);
     }),
   );
 

@@ -128,15 +128,16 @@ describe("discovery storage", () => {
         harness.database.readSystemDefaultConnection("codex-cli"),
       ),
     ).toEqual({ connectionId, enabled: true });
-    expect(
-      await Effect.runPromise(
-        harness.database.readAdoptionTarget(registered.workspace.id),
-      ),
-    ).toEqual({
+    const target = await Effect.runPromise(
+      harness.database.readAdoptionTarget(registered.workspace.id),
+    );
+    expect(target).toEqual({
       checkoutPath: harness.repository,
       gitCommonDirectory: `${harness.repository}/.git`,
+      managerTitle: expect.any(Function),
       projectId: registered.project.id,
       workspaceId: registered.workspace.id,
     });
+    expect(target?.managerTitle("ana")).toBe("App · ana");
   });
 });

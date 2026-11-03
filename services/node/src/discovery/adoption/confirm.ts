@@ -20,6 +20,7 @@ import {
 } from "../sessions/index.js";
 
 import { admitHostAdoption, hostAdoptionOf } from "./host.js";
+import { managerAdoptionOf } from "./manager.js";
 import { requireUnclaimed } from "./preview.js";
 import {
   confirmationOf,
@@ -100,6 +101,7 @@ const commit = (
       commandId: preview.commandId,
       connectionId: preview.connectionId,
       ...hostAdoptionOf(preview),
+      ...managerAdoptionOf(preview),
       previewId: preview.previewId,
       requestDigest: preview.inputDigest.slice("sha256:".length),
       result: (session) => resultOf(preview, session),

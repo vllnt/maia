@@ -149,6 +149,7 @@ export type ExecutionDatabaseOperations = {
   readonly prepareExecutionWorktreeRemove: (input: {
     readonly parameters: ExecutionWorktreeRemoveApplyParameters;
     readonly requestDigest: string;
+    readonly unreferencedOnly?: boolean;
   }) => Effect.Effect<ExecutionWorktreeRemoveApplyResult, NodeRuntimeError>;
   readonly readExecutionCatalog: () => Effect.Effect<
     ExecutionCatalogGetResult,

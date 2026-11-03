@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 
 import {
-  type AdoptionTarget,
+  type AdoptionTargetRow,
   type MaiaKnowledge,
   nativeKey,
   type SessionNativeIdentity,
@@ -89,20 +89,23 @@ const targetSchema = Schema.Struct({
   checkoutPath: Schema.String,
   gitCommonDirectory: Schema.String,
   projectId: Schema.String,
+  projectName: Schema.String,
   workspaceId: Schema.String,
 });
 
 export const readTarget = (
   database: DatabaseSync,
   workspaceId: string,
-): AdoptionTarget | undefined => {
+): AdoptionTargetRow | undefined => {
   const row = database
     .prepare(
       `SELECT workspaces.workspace_id AS workspaceId,
          workspaces.project_id AS projectId,
+         projects.name AS projectName,
          workspace_checkouts.path AS checkoutPath,
          repositories.git_common_directory AS gitCommonDirectory
        FROM workspaces
+       JOIN projects ON projects.project_id = workspaces.project_id
        JOIN workspace_checkouts
          ON workspace_checkouts.workspace_id = workspaces.workspace_id
          AND workspace_checkouts.role = 'primary'

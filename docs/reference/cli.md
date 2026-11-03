@@ -451,7 +451,7 @@ stands for `maia [--json] [--profile <name>]`.
 … workspace show <workspace-id>
 … workspace repository attach <path> --workspace <workspace-id> --expected-revision <revision> [--name <name>] [--command-id <id>]
 … session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--message <text> | --prompt-stdin | --from-file <path>]
-… session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]
+… session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--label <key=value>...] [--attention] [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
 … session events list --session <session-id> [--limit <1..32>] [--after <session-cursor>]
 … session observe [<session-id>...] [--stall-after <duration>]
@@ -572,6 +572,24 @@ namespaces` (`allowed`, `no_nesting` or `restricted`); `--json` carries
   not when its last turn ran); human `session show` prints `labels` and
   `updated` too. A prompted create (`--message`, `--prompt-stdin`) keeps its
   labels.
+- `session list --label <key>=<value>` (repeatable) keeps the Sessions that
+  carry every given label, with the exact value, before the page is cut. The
+  SDK takes the same `labels` object on `session.list`.
+- One manager per Project and owner ([D-201](../decisions.md#d-201)):
+  `session create --role orchestrator --label owner=<name>` (also with
+  `--host-authority`) and `session adopt --role orchestrator --label
+owner=<name>` create a Project's manager. A top-level orchestrator needs the
+  `owner` label. While another top-level orchestrator of the same Project and
+  `owner` is not archived, the Node refuses with `manager_exists` (exit 70,
+  not retryable) and names that Session; reattach to it, resume it or archive
+  it first. A stopped manager keeps its slot; the slot frees when
+  `session archive` finishes, and an archived Session cannot start or resume.
+  A manager's default title is `<project> · <owner>`; `--title` (alias
+  `--name`) on create or adopt wins. `session create --host-authority` takes no
+  role except `orchestrator` with an `owner` label.
+  A manager created without `--title` or `--name` is titled `<project name> ·
+<owner>`. An orchestrator child is not a manager. The guarantee holds per
+  Node database, and `owner` is a label the caller asserts, not a login.
 - `session list --all` lists every Session of the Node in creation order;
   `--state` keeps the named states and `--attention` the Sessions that need a
   person. JSON carries the Node's `attention` value of each listed Session
@@ -633,7 +651,7 @@ namespaces` (`allowed`, `no_nesting` or `restricted`); `--json` carries
   every command-approval request Codex emits with a decline, and commands
   that need no approval still run with host authority. `--permission` without `--host-authority`
   is refused. The flag needs `--connection` or
-  `--executor` and refuses `--base`, `--agent` and `--role`. The Node's owner
+  `--executor` and refuses `--base` and `--agent`; `--role orchestrator` records the role and the manager slot ([D-201](../decisions.md#d-201)) but grants no credential, since the Session runs outside the Maia sandbox. The Node's owner
   must start it with `MAIA_HOST_AUTHORITY=enabled`: otherwise create, start and
   resume of such a Session fail with `host_authority_disabled`, and
   `node status` shows `host authority: disabled`. A Session credential or an
@@ -1047,8 +1065,9 @@ list` appends the reason and detail to `session.runtime.failed` and
   state, revision, branch, snapshot and the time the Node prunes the worktree. A
   Session without a worktree (a read-only or failed one) has nothing to keep:
   `session archive` stops it, ends its runtime and prints the line
-  `no worktree to keep`. That archive is not durable: `session resume` still
-  works for it.
+  `no worktree to keep`. That archive is final too: `session start` and
+  `session resume` refuse the Session, and a manager's slot frees with it
+  ([D-201](../decisions.md#d-201)).
 - `session attach` follows one Session's item stream
   ([design](../maia-node/architecture.md#live-session-item-stream)): the
   replay or snapshot, then each message, reasoning summary, command, tool
@@ -1471,7 +1490,7 @@ messages and adopt an ended one as a Maia Session (S11,
 
 ```text
 … import scan [--source claude,codex] [--since <days>d] [--root <path>] [--running] [--adopted | --not-adopted] [--include-content] [--limit <1..100>] [--after <cursor>]
-… session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run] | --confirm-stdin)
+… session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run] | --confirm-stdin)
 … session import (--from <file> [--dry-run] | --confirm-stdin)
 … session history read <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]
 ```

@@ -105,6 +105,10 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "the stop_revision column",
   ],
   [
+    "session/storage/worktree/command.ts#markSessionArchived",
+    "the archived_at column",
+  ],
+  [
     "session/turn/storage/interrupt.ts#updateFailedTurnRow",
     "helper:updateSessionRevision",
   ],

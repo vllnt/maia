@@ -1701,6 +1701,35 @@ const runList = async (argv: readonly string[]) => {
   return { calls, code, output: out.join("") };
 };
 
+void test("session list --label sends every label and refuses a malformed or comma-joined one", async () => {
+  const labeled = await runList([
+    "session",
+    "list",
+    "--all",
+    "--label",
+    "owner=ana",
+    "--label",
+    "lane=main",
+  ]);
+  assert.equal(labeled.code, 0);
+  assert.deepEqual(labeled.calls, [
+    { afterCursor: "0", labels: { lane: "main", owner: "ana" }, limit: 20 },
+  ]);
+  const refusals = await Promise.all(
+    [
+      ["--label", "owner"],
+      ["--label", "owner=a,lane=b"],
+    ].map((extra) => runList(["session", "list", "--all", ...extra])),
+  );
+  assert.deepEqual(
+    refusals.map(({ calls, code }) => [code, calls.length]),
+    [
+      [64, 0],
+      [64, 0],
+    ],
+  );
+});
+
 void test("session list --all filters the whole Node by state and attention and prints the attention column", async () => {
   const all = await runList([
     "session",

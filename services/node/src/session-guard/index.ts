@@ -20,5 +20,11 @@ export {
   readSessionProjectId,
   sessionProjectGuard,
 } from "./limits.js";
+export {
+  checkManagerAdmission,
+  isManagerLineage,
+  MANAGER_OWNER_LABEL,
+  requireManagerSlot,
+} from "./manager.js";
 export { previewProjectGuard } from "./preview.js";
 export { confirmProjectGuard } from "./project-guard.js";

@@ -1,7 +1,7 @@
 import { MAX_SESSION_TITLE_LENGTH, sessionSchema } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import { defaultSessionTitle } from "./title.js";
+import { defaultSessionTitle, managerSessionTitle } from "./title.js";
 
 const session = {
   createdAt: "2026-10-03T10:00:00.000Z",
@@ -56,5 +56,21 @@ describe("a Session's default title", () => {
           }).success,
       ),
     ).toEqual([true, true, true, true]);
+  });
+});
+
+describe("a manager's default title", () => {
+  it("joins the Project name and the owner", () => {
+    expect(managerSessionTitle("Maia", "ana")).toBe("Maia · ana");
+  });
+
+  it("keeps the whole owner and cuts the Project name to the bound", () => {
+    const owner = "o".repeat(64);
+    const title = managerSessionTitle("P".repeat(200), owner);
+    expect(title).toHaveLength(MAX_SESSION_TITLE_LENGTH);
+    expect(title.endsWith(` · ${owner}`)).toBe(true);
+    expect(title.startsWith("PPPP")).toBe(true);
+    expect(title).toContain("…");
+    expect(managerSessionTitle("P".repeat(200), owner)).toBe(title);
   });
 });

@@ -109,6 +109,12 @@ type Spawn = {
 };
 
 /** Creates, starts and sends one Session's first turn; returns the Session and turn. */
+/** A held top-level orchestrator: the Node needs its owner label. */
+const orchestrator = (owner: string): Spawn => ({
+  extra: ["--role", "orchestrator", "--label", `owner=${owner}`],
+  message: FAKE_EXECUTOR_HOLD_MARKER,
+});
+
 const spawn = (root: string, workspaceId: string, session: Spawn) =>
   Effect.map(
     cli(root, {
@@ -171,12 +177,8 @@ it.live.skipIf(process.platform !== "linux")(
       yield* startFakeExecutorNode(root, fakeExecutorRuntimes(credentials));
       yield* setUpAsPerson(root, 4);
       const workspaceId = yield* workspaceOf(root);
-      const orchestrator: Spawn = {
-        extra: ["--role", "orchestrator"],
-        message: FAKE_EXECUTOR_HOLD_MARKER,
-      };
-      const lead = yield* spawn(root, workspaceId, orchestrator);
-      const other = yield* spawn(root, workspaceId, orchestrator);
+      const lead = yield* spawn(root, workspaceId, orchestrator("lead"));
+      const other = yield* spawn(root, workspaceId, orchestrator("other"));
       const leadEnvironment = yield* launchOf(credentials, lead.sessionId);
       const otherEnvironment = yield* launchOf(credentials, other.sessionId);
 

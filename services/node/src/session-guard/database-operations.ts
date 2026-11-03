@@ -18,6 +18,7 @@ import {
   type SessionLineage,
 } from "./admission.js";
 import { readProjectGuard } from "./limits.js";
+import { checkManagerAdmission } from "./manager.js";
 import { previewProjectGuard } from "./preview.js";
 import { confirmProjectGuard } from "./project-guard.js";
 
@@ -68,6 +69,10 @@ export type ProjectGuardDatabaseOperations = {
   readonly checkChildAdmission: (
     child: ChildAdmissionInput,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Reads whether a top-level orchestrator's manager slot is free; the create transaction decides. */
+  readonly checkManagerAdmission: (
+    input: Parameters<typeof checkManagerAdmission>[1],
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly confirmProjectGuard: (input: {
     readonly actorId: string;
     readonly parameters: ProjectGuardConfirmParameters;
@@ -96,33 +101,39 @@ export type ProjectGuardDatabaseOperations = {
   ) => Effect.Effect<ProjectGuardShowResult, NodeRuntimeError>;
 };
 
+/** The guard reads: each one decides in a later write transaction, so none holds a lock. */
+const makeGuardReads = (database: DatabaseSync) => ({
+  checkChildAdmission: (child: ChildAdmissionInput) =>
+    wrapStoreRead(() => {
+      requireChildAdmission(database, child);
+    }),
+  checkManagerAdmission: (input: Parameters<typeof checkManagerAdmission>[1]) =>
+    wrapStoreRead(() => {
+      checkManagerAdmission(database, input);
+    }),
+  readSessionLineage: (sessionId: string) =>
+    wrapStoreRead(() => readSessionLineage(database, sessionId)),
+  showProjectGuard: (projectId: string) =>
+    wrapStoreRead(() => ({
+      guard: readProjectGuard(database, projectId),
+      method: "project.guard.show" as const,
+    })),
+});
+
 /** Guard writes share the Node's single writer, so admission sees each committed limit. */
 export const makeProjectGuardDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-): ProjectGuardDatabaseOperations => {
+): ProjectGuardDatabaseOperations => ({
+  ...makeGuardReads(database),
+  confirmProjectGuard: (input) =>
+    wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
+      confirmProjectGuard(database, input, recordedAt),
+    ),
+  previewProjectGuard: (input) =>
+    wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
+      previewProjectGuard(database, input, recordedAt),
+    ),
   // Creations in flight die with the Node, so the locks need no storage.
-  const serializeChildCreation = makeCreationLocks();
-  return {
-    checkChildAdmission: (child) =>
-      wrapStoreRead(() => {
-        requireChildAdmission(database, child);
-      }),
-    confirmProjectGuard: (input) =>
-      wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
-        confirmProjectGuard(database, input, recordedAt),
-      ),
-    previewProjectGuard: (input) =>
-      wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
-        previewProjectGuard(database, input, recordedAt),
-      ),
-    readSessionLineage: (sessionId) =>
-      wrapStoreRead(() => readSessionLineage(database, sessionId)),
-    serializeChildCreation,
-    showProjectGuard: (projectId) =>
-      wrapStoreRead(() => ({
-        guard: readProjectGuard(database, projectId),
-        method: "project.guard.show" as const,
-      })),
-  };
-};
+  serializeChildCreation: makeCreationLocks(),
+});

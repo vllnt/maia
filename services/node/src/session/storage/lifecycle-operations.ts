@@ -11,7 +11,11 @@ import {
   asNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import { sessionRuntimePolicy } from "../runtime/index.js";
+import {
+  makeSessionLaunchGate,
+  type SessionLaunchGate,
+  sessionRuntimePolicy,
+} from "../runtime/index.js";
 
 import {
   resumeSession,
@@ -21,6 +25,8 @@ import {
 import { renameSession, type SessionRenameInput } from "./rename.js";
 
 export type SessionLifecycleDatabaseOperations = {
+  /** The launch work in flight before a runtime registers a Session; a stop or archive cancels it. */
+  readonly launches: SessionLaunchGate;
   readonly renameSession: (
     input: SessionRenameInput,
   ) => Effect.Effect<SessionRenameResult, NodeRuntimeError>;
@@ -53,6 +59,7 @@ export const makeSessionLifecycleDatabaseOperations = (
   semaphore: Semaphore.Semaphore,
   maximumActiveSessions: number = sessionRuntimePolicy.maximumActiveSessions,
 ): SessionLifecycleDatabaseOperations => ({
+  launches: makeSessionLaunchGate(),
   renameSession: (input) =>
     withWrite(
       semaphore,

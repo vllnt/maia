@@ -190,10 +190,12 @@ import {
   type CreateSessionInput,
   failSessionActivation,
   failSessionActivationRejectingTurns,
+  isStaleActivationAttempt,
   listSessionActivations,
   listSessionEvents,
   makeSessionLifecycleDatabaseOperations,
   makeSessionWorktreeStore,
+  readSessionActivation,
   type SessionActivationFailureReason,
   type SessionLifecycleDatabaseOperations,
   type SessionPiProviderSelection,
@@ -482,6 +484,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly runtimeSessionId: string;
       readonly runtimeThreadId: string;
       readonly sessionId: string;
+      readonly stopRevision?: string;
     }) => Effect.Effect<void, NodeRuntimeError>;
     readonly completeTurn: (input: {
       readonly responseText: string;
@@ -514,16 +517,22 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly failPendingSessionTurnsForRepositoryChange: (
       sessionId: string,
     ) => Effect.Effect<number, NodeRuntimeError>;
+    /**
+     * Answers whether it applied: a `stopRevision` that a later stop moved
+     * past marks a stale attempt, which changes nothing.
+     */
     readonly failSessionActivation: (input: {
       readonly failure?: FailureDetail;
       readonly reason: SessionActivationFailureReason;
       readonly sessionId: string;
-    }) => Effect.Effect<void, NodeRuntimeError>;
+      readonly stopRevision?: string;
+    }) => Effect.Effect<boolean, NodeRuntimeError>;
     /** Fails the activation and rejects its queued turns in one transaction. */
     readonly failSessionActivationRejectingTurns: (input: {
       readonly failure?: FailureDetail;
       readonly reason: SessionActivationFailureReason;
       readonly sessionId: string;
+      readonly stopRevision?: string;
     }) => Effect.Effect<void, NodeRuntimeError>;
     readonly failTurn: (input: {
       readonly failure?: FailureDetail;
@@ -650,6 +659,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readSessionIdentity: (
       sessionId: string,
     ) => Effect.Effect<PersistedSessionIdentity, NodeRuntimeError>;
+    /** The Session's current stop revision; an activation attempt holds the one it read. */
+    readonly readSessionStopRevision: (
+      sessionId: string,
+    ) => Effect.Effect<string | undefined, NodeRuntimeError>;
     readonly readTurnInterrupt: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
@@ -1111,11 +1124,12 @@ type SessionActivationOperations = Pick<
   | "failSessionActivation"
   | "failSessionActivationRejectingTurns"
   | "listSessionActivations"
+  | "readSessionStopRevision"
 >;
 
 type SessionActivationMutationOperations = Omit<
   SessionActivationOperations,
-  "listSessionActivations"
+  "listSessionActivations" | "readSessionStopRevision"
 >;
 
 const makeSessionActivationClaimOperations = (
@@ -1141,6 +1155,18 @@ const makeSessionActivationClaimOperations = (
     ),
 });
 
+/** Fails the activation unless a later stop replaced its attempt; answers whether it did. */
+const failCurrentActivation = (
+  database: DatabaseSync,
+  input: Parameters<typeof failSessionActivation>[1],
+  recordedAt: string,
+): boolean => {
+  if (isStaleActivationAttempt(database, input.sessionId, input.stopRevision))
+    return false;
+  failSessionActivation(database, input, recordedAt);
+  return true;
+};
+
 const makeSessionActivationCompletionOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -1160,9 +1186,7 @@ const makeSessionActivationCompletionOperations = (
     withSessionWrite(
       semaphore,
       "The session activation failure could not be persisted.",
-      (recordedAt) => {
-        failSessionActivation(database, input, recordedAt);
-      },
+      (recordedAt) => failCurrentActivation(database, input, recordedAt),
     ),
 });
 
@@ -1192,6 +1216,10 @@ const makeSessionActivationOperations = (
   ...makeSessionActivationRejectionOperation(database, semaphore),
   listSessionActivations: (status, limit) =>
     wrapSessionRead(() => listSessionActivations(database, status, limit)),
+  readSessionStopRevision: (sessionId) =>
+    wrapSessionRead(
+      () => readSessionActivation(database, sessionId)?.stopRevision,
+    ),
 });
 
 type SessionTurnLifecycleOperations = Pick<

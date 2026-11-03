@@ -66,6 +66,16 @@ const attentionClause = (
   };
 };
 
+/** One clause per label: a Session matches when it carries every label with its given value. */
+const labelClauses = (
+  labels: SessionListParameters["labels"],
+): readonly Clause[] =>
+  Object.entries(labels ?? {}).map(([key, value]) => ({
+    sql: `EXISTS (SELECT 1 FROM json_each(sessions.labels_json)
+      WHERE json_each.key = ? AND json_each.value = ?)`,
+    values: [key, value],
+  }));
+
 const listClauses = (
   parameters: SessionListParameters,
   context: SessionListAttentionContext | undefined,
@@ -85,6 +95,7 @@ const listClauses = (
           values: [JSON.stringify(parameters.states)],
         },
       ]),
+  ...labelClauses(parameters.labels),
   ...(parameters.attention === true ? [attentionClause(context)] : []),
 ];
 

@@ -16,6 +16,7 @@ import {
 } from "./command.js";
 import {
   type InjectedSkill,
+  isWorkspaceReferencedBySession,
   listDueSessionWorktrees,
   readSessionWorktree,
   recordSessionWorktreeSetup,
@@ -32,6 +33,10 @@ export type SessionWorktreeStore = {
   readonly archive: (
     input: ArchiveSessionInput,
   ) => Effect.Effect<SessionArchiveResult, NodeRuntimeError>;
+  /** Whether any Session, in any state, uses the Workspace. */
+  readonly isReferenced: (
+    workspaceId: string,
+  ) => Effect.Effect<boolean, NodeRuntimeError>;
   readonly listDue: (
     now: string,
     limit: number,
@@ -121,6 +126,8 @@ export const makeSessionWorktreeStore = (
     write(semaphore, "The Maia session archive could not be persisted.", (at) =>
       archiveSession(database, input, at),
     ),
+  isReferenced: (workspaceId) =>
+    read(() => isWorkspaceReferencedBySession(database, workspaceId)),
   listDue: (now, limit) =>
     read(() => listDueSessionWorktrees(database, now, limit)),
   read: (sessionId) => read(() => readSessionWorktree(database, sessionId)),

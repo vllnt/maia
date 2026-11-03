@@ -125,3 +125,42 @@ export const pruneDue = (
     Effect.map((outcomes) => outcomes.filter(Boolean).length),
     Effect.catch(() => Effect.succeed(0)),
   );
+
+const logKept = (workspaceId: string, reason: string) =>
+  Effect.logWarning(
+    "maia.node.session_worktree_discard_kept",
+    new Map<string, unknown>([
+      ["reason", reason],
+      ["workspaceId", workspaceId],
+    ]),
+  );
+
+/**
+ * Removes the checkout a refused manager create provisioned. The checkout
+ * stays, and a warning says why, when a Session references the Workspace, the
+ * worktree owner's plan has blockers or the removal fails. The reference
+ * check runs before the plan and again inside the removal's transaction, where
+ * a Session of any state, such as one an adoption created, blocks it.
+ * Nothing retries a kept checkout.
+ */
+export const discardUnownedWorktree = Effect.fn(
+  "SessionWorktree.discardUnowned",
+)(function* (input: SessionWorktreeServiceInput, workspaceId: string) {
+  if (yield* input.database.sessionWorktrees.isReferenced(workspaceId))
+    return yield* logKept(workspaceId, "session_references_workspace");
+  const { plan } = yield* input.worktrees.planRemove(workspaceId);
+  if (!plan.eligible)
+    return yield* logKept(workspaceId, plan.blockers.join(","));
+  const removed = yield* input.worktrees.remove(
+    {
+      commandId: derivedCommandId("command_discard", workspaceId, plan.id),
+      expectedWorkspaceRevision: plan.workspaceRevision,
+      planDigest: plan.digest,
+      planId: plan.id,
+      workspaceId,
+    },
+    { unreferencedOnly: true },
+  );
+  if (removed.operation.state !== "succeeded")
+    yield* logKept(workspaceId, `removal_${removed.operation.state}`);
+});

@@ -169,9 +169,23 @@ const makeFakeExecutors = () => {
   return { executors, hooks, launched, stopped, woken };
 };
 
-/** A worktree service that records the actor of each create; it yields mid-create, or waits on the command's `holds` entry, so concurrent requests interleave. */
+const fakeWorktree = (
+  workspaceId: string,
+  parameters: Parameters<SessionWorktreeService["create"]>[0],
+) => ({
+  baseRef: parameters.worktree.baseRef,
+  baseRevision: "e".repeat(40),
+  branch: `maia/${workspaceId}`,
+  copiedPaths: [],
+  sourceWorkspaceId: parameters.workspaceId,
+  workerSkills: false,
+  workspaceId,
+});
+
+/** A worktree service that records the actor of each create and each discard; it yields mid-create, or waits on the command's `holds` entry, so concurrent requests interleave. */
 const makeFakeWorktrees = (workspaceId: string) => {
   const created: { actorId?: string; commandId: string }[] = [];
+  const discarded: string[] = [];
   const holds = new Map<string, Effect.Effect<void>>();
   const unused = () => Effect.die("A child test never uses this.");
   const service: SessionWorktreeService = {
@@ -179,25 +193,21 @@ const makeFakeWorktrees = (workspaceId: string) => {
       (holds.get(parameters.commandId) ?? Effect.yieldNow).pipe(
         Effect.map(() => {
           created.push({ actorId, commandId: parameters.commandId });
-          return {
-            baseRef: parameters.worktree.baseRef,
-            baseRevision: "e".repeat(40),
-            branch: `maia/${workspaceId}`,
-            copiedPaths: [],
-            sourceWorkspaceId: parameters.workspaceId,
-            workerSkills: false,
-            workspaceId,
-          };
+          return fakeWorktree(workspaceId, parameters);
         }),
       ),
     diff: unused,
+    discard: (discardedId) =>
+      Effect.sync(() => {
+        discarded.push(discardedId);
+      }),
     prepare: () => Effect.succeed({ skills: [] }),
     pruneAfter: Effect.succeed(""),
     pruneDue: Effect.succeed(0),
     runPruning: Effect.never,
     snapshot: unused,
   };
-  return { created, holds, service };
+  return { created, discarded, holds, service };
 };
 
 const controlServices = (
@@ -249,7 +259,11 @@ const makeFakeServices = (input: {
   return {
     executors: recorded,
     services,
-    worktrees: { created: worktrees.created, holds: worktrees.holds },
+    worktrees: {
+      created: worktrees.created,
+      discarded: worktrees.discarded,
+      holds: worktrees.holds,
+    },
   };
 };
 

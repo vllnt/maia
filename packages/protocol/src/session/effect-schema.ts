@@ -392,6 +392,7 @@ type HostAuthorityFields = {
   readonly definitionRef?: unknown;
   readonly executor?: keyof typeof SESSION_PERMISSION_MODES;
   readonly hostAuthority?: true;
+  readonly labels?: Readonly<Record<string, string>>;
   readonly permission?: string;
   readonly role?: string;
   readonly worktree?: unknown;
@@ -399,8 +400,11 @@ type HostAuthorityFields = {
 
 /**
  * A permission mode needs host authority. Host authority needs an executor or
- * an account, and takes no Agent, definition, role or worktree: those are the
- * sandboxed worker's options. A mode must be one the executor kind defines.
+ * an account, and takes no Agent, definition or worktree: those are the
+ * sandboxed worker's options. The one role it takes is `orchestrator` with an
+ * `owner` label: it records the manager slot
+ * ([D-201](../../../../docs/decisions.md#d-201)) and grants no credential. A
+ * mode must be one the executor kind defines.
  */
 const hostAuthorityAllowed = (value: HostAuthorityFields): boolean =>
   value.hostAuthority === undefined
@@ -408,8 +412,9 @@ const hostAuthorityAllowed = (value: HostAuthorityFields): boolean =>
     : (value.connectionId !== undefined || value.executor !== undefined) &&
       value.agentId === undefined &&
       value.definitionRef === undefined &&
-      value.role === undefined &&
       value.worktree === undefined &&
+      (value.role === undefined ||
+        (value.role === "orchestrator" && value.labels?.owner !== undefined)) &&
       (value.permission === undefined ||
         value.executor === undefined ||
         supportsPermission(value.executor, value.permission));
@@ -471,7 +476,7 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
       hostAuthorityAllowed(value),
     {
       expected:
-        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent; a start directory only for an executor Session, relative to the worktree when there is one; host authority only for an executor Session without a worktree, Agent or role, and a permission mode only with it, at a value its kind supports",
+        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent; a start directory only for an executor Session, relative to the worktree when there is one; host authority only for an executor Session without a worktree or Agent (its one role is orchestrator, with an owner label), and a permission mode only with it, at a value its kind supports",
     },
   ),
 );
@@ -495,6 +500,8 @@ export const sessionSpawnParametersEffectSchema = Schema.Struct({
 export const sessionListParametersEffectSchema = Schema.Struct({
   afterCursor: Schema.optional(revisionEffectSchema),
   attention: Schema.optional(Schema.Boolean),
+  /** Sessions that carry these labels, each with the given value. */
+  labels: Schema.optional(sessionLabelsEffectSchema),
   limit: Schema.optional(pageSizeEffectSchema),
   projectId: Schema.optional(protocolIdentifierEffectSchema),
   states: Schema.optional(

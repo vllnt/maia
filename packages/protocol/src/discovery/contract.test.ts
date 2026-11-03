@@ -255,6 +255,37 @@ describe("discovery contracts", () => {
     ).toBe(true);
   });
 
+  it("takes a role, labels and a title for an adoption, as session create does", () => {
+    const base = {
+      commandId: "command_01",
+      executor: "claude-code",
+      nativeId,
+      workspaceId: "workspace_01",
+    };
+    const manager = {
+      ...base,
+      labels: { owner: "ana" },
+      role: "orchestrator",
+      title: "app · ana",
+    };
+    expect(sessionAdoptPreviewParametersSchema.parse(manager)).toEqual(manager);
+    expect(
+      sessionAdoptPreviewResultSchema.parse({ ...adoptPreview, ...manager }),
+    ).toMatchObject({ labels: { owner: "ana" }, role: "orchestrator" });
+    [
+      { ...base, role: "orchestrator" },
+      { ...base, labels: { owner: "ana" }, role: "boss" },
+      { ...base, labels: Object.fromEntries([["Owner", "ana"]]) },
+      { ...base, labels: { owner: 7 } },
+      { ...base, title: "" },
+      { ...base, title: "t".repeat(81) },
+    ].forEach((invalid) => {
+      expect(() =>
+        sessionAdoptPreviewParametersSchema.parse(invalid),
+      ).toThrow();
+    });
+  });
+
   it("answers a preview for an adopted native session with the holder, no preview ID", () => {
     const adopted = {
       alreadyAdopted: { sessionId: "session_01" },

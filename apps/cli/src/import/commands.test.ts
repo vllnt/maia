@@ -158,6 +158,21 @@ const capture = (stdin?: string) => {
 
 type Calls = Record<string, unknown[]>;
 
+/** The role, labels and title a preview echoes from its request. */
+const managerFields = (input: unknown) =>
+  typeof input === "object" && input !== null
+    ? Object.fromEntries(
+        Object.entries(input).filter(([key]) =>
+          ["labels", "role", "title"].includes(key),
+        ),
+      )
+    : {};
+
+const withManagerFields = (preview: unknown, input: unknown) =>
+  typeof preview === "object" && preview !== null
+    ? { ...preview, ...managerFields(input) }
+    : preview;
+
 type Doubles = {
   readonly confirm?: unknown;
   readonly failure?: { code: string; message: string; retryable: boolean };
@@ -186,7 +201,8 @@ const recording = (
               return { error: failure, ok: false };
             }),
     listDiscoveredSessions: answer("listDiscoveredSessions", listResult),
-    previewSessionAdopt: answer("previewSessionAdopt", preview),
+    previewSessionAdopt: (input: unknown) =>
+      answer("previewSessionAdopt", withManagerFields(preview, input))(input),
     readSessionHistory: answer("readSessionHistory", history),
   } as Partial<CliDependencies> as CliDependencies;
 };
@@ -316,6 +332,60 @@ void test("session adopt --host-authority previews a host-authority adoption", a
       workspaceId: "workspace_01",
     },
   ]);
+});
+
+void test("session adopt --role orchestrator --label previews a manager adoption and refuses a comma or a bad role", async () => {
+  const adopt = await run([
+    "session",
+    "adopt",
+    `claude:${nativeId}`,
+    "--workspace",
+    "workspace_01",
+    "--role",
+    "orchestrator",
+    "--label",
+    "owner=ana",
+    "--label",
+    "lane=main",
+    "--name",
+    "Lead",
+    "--dry-run",
+  ]);
+  assert.deepEqual(adopt.calls.previewSessionAdopt, [
+    {
+      executor: "claude-code",
+      labels: { lane: "main", owner: "ana" },
+      nativeId,
+      role: "orchestrator",
+      title: "Lead",
+      workspaceId: "workspace_01",
+    },
+  ]);
+  const shown = adopt.output.stdout.join("");
+  assert.match(shown, /\trole orchestrator\t/u);
+  assert.match(shown, /\tlabels owner=ana,lane=main\t/u);
+  assert.match(shown, /\ttitle Lead\n/u);
+  const base = [
+    "session",
+    "adopt",
+    `claude:${nativeId}`,
+    "--workspace",
+    "workspace_01",
+    "--dry-run",
+  ];
+  const refused = await Promise.all([
+    run([...base, "--label", "owner=a,lane=b"]),
+    run([...base, "--role", "boss"]),
+    run([...base, "--title", "a", "--name", "b"]),
+  ]);
+  assert.deepEqual(
+    refused.map((result) => [result.code, result.calls.previewSessionAdopt]),
+    [
+      [64, undefined],
+      [64, undefined],
+      [64, undefined],
+    ],
+  );
 });
 
 void test("session adopt previews and session history reads a native target", async () => {

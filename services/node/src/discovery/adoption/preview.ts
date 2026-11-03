@@ -28,6 +28,13 @@ import {
   hostAdoptionOf,
 } from "./host.js";
 import {
+  type ManagerAdoption,
+  managerAdoptionOf,
+  sameManagerAdoption,
+  storedManagerRequest,
+  withDefaultManagerTitle,
+} from "./manager.js";
+import {
   inputDigest,
   iso,
   issuePreview,
@@ -38,6 +45,7 @@ import {
 
 /** What a confirmation commits, independent of the liveness it observed. */
 type Binding = HostAdoption &
+  ManagerAdoption &
   Pick<
     SessionAdoptPreviewResult,
     | "actorId"
@@ -182,6 +190,9 @@ const bindingOf = Effect.fn("Discovery.adoptionBinding")(function* (
     connectionId,
     executor: parameters.executor,
     ...hostAdoptionOf(parameters),
+    ...managerAdoptionOf(
+      withDefaultManagerTitle(parameters, target.managerTitle),
+    ),
     nativeId: parameters.nativeId,
     projectId: target.projectId,
     workingDirectory: target.checkoutPath,
@@ -193,11 +204,15 @@ const bindingOf = Effect.fn("Discovery.adoptionBinding")(function* (
 /** The request a stored preview answers; a replay needs every field equal. */
 const sameRequest =
   (parameters: SessionAdoptPreviewParameters) =>
-  (stored: SessionAdoptPreviewResult): boolean =>
+  (stored: SessionAdoptPreviewResult, requestIdentity: unknown): boolean =>
     stored.attestEnded === (parameters.attestEnded === true) &&
     stored.executor === parameters.executor &&
     stored.hostAuthority === parameters.hostAuthority &&
     stored.permission === parameters.permission &&
+    sameManagerAdoption(
+      storedManagerRequest(requestIdentity, stored),
+      parameters,
+    ) &&
     stored.nativeId === parameters.nativeId &&
     stored.workspaceId === parameters.workspaceId;
 
@@ -248,7 +263,12 @@ const freshPreview = Effect.fn("Discovery.freshAdoptionPreview")(function* (
     method: "session.adopt.preview",
     previewId: issued.previewId,
   });
-  yield* storePreview(services, { actorId, kind: "adopt", preview });
+  yield* storePreview(services, {
+    actorId,
+    kind: "adopt",
+    preview,
+    requestIdentity: managerAdoptionOf(parameters),
+  });
   return preview;
 });
 

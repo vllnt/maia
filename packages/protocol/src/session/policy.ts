@@ -62,6 +62,14 @@ export const HOST_AUTHORITY_DISABLED_ERROR_CODE =
   "host_authority_disabled" as const;
 
 /**
+ * A Node refuses to create a top-level orchestrator Session while another
+ * one of the same Project and `owner` label is not archived
+ * ([D-201](../../../../docs/decisions.md#d-201)). The refusal names the
+ * existing Session; the caller reattaches to it or resumes it instead.
+ */
+export const MANAGER_EXISTS_ERROR_CODE = "manager_exists" as const;
+
+/**
  * The permission modes a host-authority Session passes through to its vendor
  * CLI unchanged: Claude Code's `--permission-mode` and Codex's approval
  * policy. Maia never maps one kind's value to another's. Codex 0.163's

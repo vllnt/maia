@@ -15,7 +15,7 @@ decision. "Planned" names the roadmap slice that implements it.
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
 D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184, D-198, D-199); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
-D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
+D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178, D-201); agent, context and retention
 (D-035–D-038, D-069, D-128, D-168, D-169, D-188, D-195); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176, D-196, D-202, D-205);
@@ -6855,6 +6855,116 @@ PATH` until a person installed one by hand. Shipping it in the release
   ([D-160](#d-160)).
 - **Rejected:** a raise per change; trimming unrelated source to make room.
 - **Links:** [D-181](#d-181), [D-192](#d-192), [D-194](#d-194), [D-198](#d-198).
+
+<a id="d-201"></a>
+
+## D-201 One manager per Project and owner, enforced by the Node (2026-11-03) — status: proposed
+
+- **Decision (lead, 3 November 2026):** a Node refuses to create a top-level
+  orchestrator Session while another one of the same Project and `owner` label
+  is not archived. The refusal is `manager_exists` (HTTP 409, not retryable,
+  CLI exit 70) and names the existing Session; the caller reattaches to it,
+  resumes it or archives it first.
+  - A manager is a Session with role `orchestrator`, no parent, in a Workspace
+    of the Project, with the label `owner=<name>`. An orchestrator child is
+    not a manager, and a top-level orchestrator without an `owner` label is
+    refused (`configuration_invalid`).
+  - Every route that makes a Session applies the rule inside the write
+    transaction that inserts it: `session create`, host-authority create and
+    `session adopt` (which takes the optional `role`, `labels` and `title` on its
+    preview, bound into the digest). A replayed command answers from its
+    receipt before the rule runs, so a retry never fails on its own slot.
+  - A stopped or failed manager keeps the slot. The slot frees when its
+    archive finishes: migration 80 adds `sessions.archived_at`, set in the
+    transaction of the final successful archive, after the runtime ended and
+    the worktree snapshot exists. A failed archive keeps the slot. Start and
+    resume refuse an archived Session.
+  - A replacement and its predecessor never run together. A launch has two
+    parts: the work before its runtime registers it (the repository check)
+    and the runtime's own registered fiber. The Node's launch gate owns the
+    first part, so a stop or archive cancels it and waits for its end before
+    it ends the runtime. Each runtime asks, once its fiber registers and
+    right before the runtime opens, whether the Session still starts or
+    recovers; a stop or archive that committed first ends the launch, and a
+    later one interrupts the registered fiber. An archive never frees the slot
+    under a launch that is still validating. A launch that began after a stop
+    committed finds the Session no longer wanted. Resume, and its stale-runtime
+    drain, cancel the older launches of the Session too. A cancel counts the
+    launches in flight, then checks that the Session is still stopped (or
+    resumable), and only then interrupts them: a retried stop never cancels
+    the launch of a resume that committed since.
+  - Admission (the hold, grant and adoption checks that can fail an
+    activation) runs inside the launch gate, with the repository check, so a
+    stop or archive cancels and waits for it too, on the recovery path as on a
+    new launch. Each activation attempt is also fenced: the attempt carries
+    the Session's stop revision (`sessions.stop_revision`, set whenever a stop
+    or archive commits), and a start, failure or rejection write from an
+    attempt whose revision is no longer current changes nothing. A stop and a
+    resume that happen while a first admission is pending leave the resumed
+    Session untouched when the first attempt fails late. The same revision
+    gates the launch itself: the check right before a runtime opens also
+    requires that no stop moved the revision since the attempt read it, so a
+    stopped and resumed Session never runs its older launch beside the new one.
+    The fence follows stops; a failed Session resumed without a stop relies on the resume drain
+    that joins the older launch.
+  - A manager without a name takes the title `<project name> · <owner>`, cut
+    to 80 characters by shortening the Project name. An explicit name wins.
+  - `session list --label key=value` (repeatable) returns the Sessions that
+    carry every label, before pagination.
+  - A manager create checks its slot before it provisions a checkout, so a
+    refused create leaves nothing behind. A create that loses the race inside
+    the transaction asks the worktree owner to remove the checkout it
+    provisioned, and the branch ref stays, as after a prune. The Node keeps the
+    checkout, and logs why, when any Session references the Workspace, the
+    removal plan is not eligible or the removal does not succeed; nothing
+    retries a kept checkout, and a person removes it. The reference check runs
+    again inside the removal's own transaction, right before the Workspace
+    leaves `ready`, and counts Sessions in every state, so a Session that an
+    adoption creates (stopped) between the plan and the removal keeps its
+    checkout. Only this discard counts stopped and failed Sessions; the
+    ordinary pruning of an archived worktree is unchanged.
+  - The adoption preview a person reads shows the role, labels and title the
+    confirmation commits. A manager preview without a title resolves
+    `<project name> · <owner>` at preview time and binds it into the digest.
+    The preview also stores the request as sent (title omitted stays omitted),
+    and a retry matches on that identity, not on the resolved title: after a
+    Project rename an identical retry still replays the preview a person read,
+    and an omitted title never matches a title a person chose.
+  - Two identical creates that both miss the first receipt lookup meet the
+    slot check once one has committed: the loser replays the winner's receipt
+    before the check refuses it.
+  - Archive is final for every Session, with or without a worktree: start and
+    resume refuse an archived Session. A Session archived without a worktree
+    could be resumed before; that is a breaking change.
+  - Migration 80 backfills `archived_at` only where a worktree is already
+    archived or removed (the worktree's last update time), so a legacy
+    archived manager does not hold a slot forever. It invents no owners:
+    existing orchestrators without an owner label hold no slot, and existing
+    duplicates stay as they are.
+- **Why:** a person runs one manager per repository, and bots that restart
+  must find that manager again instead of starting a second one. A rule kept
+  in each client cannot hold when two clients race; the Node owns the slot, so
+  it does.
+- **Limits (stated, not hidden):**
+  - Activation ordering rests on the launch gate (cancel, join and state
+    checks) and the stop-revision fence, not on one serialization per
+    Session. A review of that design found no surviving race; the fence
+    follows stops, so a failed Session resumed without a stop relies on the
+    resume drain and join.
+  - The guarantee holds per Node profile database. For the cutover each
+    Project has one designated Node and its bots are pinned to it; two Nodes
+    with separate databases do not see each other's managers.
+  - The `owner` label is metadata the caller asserts. It names a slot; it
+    does not authenticate a person. Who may act as an owner is still decided
+    by the Node's actors and roles ([D-180](#d-180)).
+  - A host-authority Session with role `orchestrator` records the role and
+    holds the slot, but gets no Maia credential: the role bounds nothing for
+    a Session that runs outside the Maia sandbox ([D-198](#d-198)).
+- **Rejected:** a unique index (`sessions` has no Project or role column, and
+  the lineage role never changes); a per-client check; counting orchestrator
+  children; inventing owners for existing Sessions.
+- **Links:** [D-151](#d-151), [D-180](#d-180), [D-198](#d-198),
+  [contracts](./reference/contracts.md), [CLI reference](./reference/cli.md).
 
 <a id="d-202"></a>
 

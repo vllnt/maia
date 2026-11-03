@@ -42,7 +42,11 @@ export const issuePreview = Effect.fn("Discovery.issuePreview")(function* (
   };
 });
 
-/** Keeps a preview without its ID, which stays with the caller alone. */
+/**
+ * Keeps a preview without its ID, which stays with the caller alone. A
+ * `requestIdentity` keeps the request as the caller sent it, apart from the
+ * values the Node resolved into the preview, so a retry compares like with like.
+ */
 export const storePreview = (
   services: DiscoveryServices,
   input: {
@@ -53,6 +57,7 @@ export const storePreview = (
       readonly expiresAt: string;
       readonly previewId: string;
     };
+    readonly requestIdentity?: unknown;
   },
 ) => {
   const { previewId, ...stored } = input.preview;
@@ -62,18 +67,38 @@ export const storePreview = (
     expiresAt: stored.expiresAt,
     kind: input.kind,
     previewId,
-    previewJson: JSON.stringify(stored),
+    previewJson: JSON.stringify({
+      ...stored,
+      ...(input.requestIdentity === undefined
+        ? {}
+        : { requestIdentity: input.requestIdentity }),
+    }),
   });
 };
+
+const decodeStoredWithIdentity = <TPreview>(
+  previewJson: string,
+  parse: (value: unknown) => TPreview,
+  previewId: string,
+): Effect.Effect<
+  { readonly preview: TPreview; readonly requestIdentity: unknown },
+  NodeRuntimeError
+> =>
+  Schema.decodeUnknownEffect(recordSchema)(previewJson).pipe(
+    Effect.mapError(corrupt),
+    Effect.map(({ requestIdentity, ...json }) => ({
+      preview: parse({ ...json, previewId }),
+      requestIdentity,
+    })),
+  );
 
 const decodeStored = <TPreview>(
   previewJson: string,
   parse: (value: unknown) => TPreview,
   previewId: string,
 ): Effect.Effect<TPreview, NodeRuntimeError> =>
-  Schema.decodeUnknownEffect(recordSchema)(previewJson).pipe(
-    Effect.mapError(corrupt),
-    Effect.map((json) => parse({ ...json, previewId })),
+  decodeStoredWithIdentity(previewJson, parse, previewId).pipe(
+    Effect.map(({ preview }) => preview),
   );
 
 /** A stored preview of the caller's, decoded with its ID put back. */
@@ -140,7 +165,8 @@ type ReplayRequest<TPreview> = {
   readonly commandId: string;
   readonly issued: { readonly now: number; readonly previewId: string };
   readonly kind: PreviewKind;
-  readonly matches: (preview: TPreview) => boolean;
+  /** Whether the retry repeats the request; the identity is what `storePreview` kept. */
+  readonly matches: (preview: TPreview, requestIdentity: unknown) => boolean;
   readonly parse: (value: unknown) => TPreview;
 };
 
@@ -149,12 +175,13 @@ const reissue = Effect.fn("Discovery.reissuePreview")(function* <TPreview>(
   request: ReplayRequest<TPreview>,
   stored: StoredPreview,
 ) {
-  const preview = yield* decodeStored(
+  const { preview, requestIdentity } = yield* decodeStoredWithIdentity(
     stored.previewJson,
     request.parse,
     request.issued.previewId,
   );
-  if (!request.matches(preview)) return yield* Effect.fail(commandConflict());
+  if (!request.matches(preview, requestIdentity))
+    return yield* Effect.fail(commandConflict());
   yield* services.database.reissueDiscoveryPreview({
     actorId: request.actorId,
     commandId: request.commandId,
@@ -207,12 +234,16 @@ export const requireCommandBinding = <TPreview>(
           return Effect.fail(commandConflict());
         if (request.issued.now >= Date.parse(stored.expiresAt))
           return Effect.void;
-        return decodeStored(
+        return decodeStoredWithIdentity(
           stored.previewJson,
           request.parse,
           request.issued.previewId,
         ).pipe(
-          Effect.filterOrFail(request.matches, commandConflict),
+          Effect.filterOrFail(
+            ({ preview, requestIdentity }) =>
+              request.matches(preview, requestIdentity),
+            commandConflict,
+          ),
           Effect.asVoid,
         );
       }),

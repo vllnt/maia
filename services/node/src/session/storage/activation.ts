@@ -4,6 +4,7 @@ export {
 } from "./activation-command.js";
 export {
   listSessionActivations,
+  readSessionActivation,
   type SessionActivationFailureReason,
   type SessionActivationStatus,
   type SessionPiProviderSelection,
@@ -15,4 +16,5 @@ export {
   completeSessionActivation,
   failSessionActivation,
   failSessionActivationRejectingTurns,
+  isStaleActivationAttempt,
 } from "./activation-state.js";

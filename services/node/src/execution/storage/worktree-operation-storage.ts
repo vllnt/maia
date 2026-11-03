@@ -61,6 +61,12 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 
+import {
+  hasActiveInstanceOperation,
+  hasActiveSession,
+  hasPlacement,
+  requireUnreferencedWorkspace,
+} from "./instance-storage.js";
 import type { ImportedWorktreeIdentity } from "./worktree-observation-storage.js";
 
 const ACTOR_ID = "actor_local_user";
@@ -150,8 +156,6 @@ const identityRowSchema = Schema.Struct({
 const decodeIdentityRow = Schema.decodeUnknownSync(identityRowSchema);
 
 const instanceRevisionRowSchema = Schema.Struct({ revision: Schema.BigInt });
-const countRowSchema = Schema.Struct({ count: Schema.BigInt });
-const decodeCountRow = Schema.decodeUnknownSync(countRowSchema);
 
 const operationSelect = `SELECT operation_id AS id, command_id AS commandId,
  operation_kind AS kind, workspace_id AS workspaceId,
@@ -1472,37 +1476,6 @@ const readIdentity = (database: DatabaseSync, workspaceId: string) => {
   );
 };
 
-const count = (database: DatabaseSync, sql: string, value: string): bigint =>
-  decodeCountRow(statementWithBigInts(database, sql).get(value)).count;
-
-const hasActiveSession = (
-  database: DatabaseSync,
-  workspaceId: string,
-): boolean =>
-  count(
-    database,
-    `SELECT count(*) AS count FROM sessions
-     WHERE workspace_id = ? AND state NOT IN ('stopped', 'failed')`,
-    workspaceId,
-  ) > 0n;
-
-const hasPlacement = (database: DatabaseSync, workspaceId: string): boolean =>
-  count(
-    database,
-    "SELECT count(*) AS count FROM execution_placements WHERE workspace_id = ?",
-    workspaceId,
-  ) > 0n;
-
-const hasActiveInstanceOperation = (
-  database: DatabaseSync,
-  instanceId: string,
-): boolean =>
-  count(
-    database,
-    "SELECT count(*) AS count FROM execution_active_operations WHERE instance_id = ?",
-    instanceId,
-  ) > 0n;
-
 const identityBlockers = (
   identity: ReturnType<typeof readIdentity>,
 ): ExecutionWorktreeRemoveBlocker[] => {
@@ -1598,6 +1571,8 @@ type PrepareRemoveInput = {
   readonly parameters: ExecutionWorktreeRemoveApplyParameters;
   readonly recordedAt: string;
   readonly requestDigest: string;
+  /** Refuses the removal in the same transaction when any Session, in any state, uses the Workspace. */
+  readonly unreferencedOnly?: boolean;
 };
 
 const requireCurrentRemovePlan = (
@@ -1801,6 +1776,8 @@ export const prepareExecutionWorktreeRemove = (
   const replay = replayRemoval(database, parameters, rawInput.requestDigest);
   if (replay !== undefined) return replay;
   requireCurrentRemovePlan(database, parameters);
+  if (rawInput.unreferencedOnly === true)
+    requireUnreferencedWorkspace(database, parameters.workspaceId);
   const result = commitPreparedRemoval(database, rawInput, parameters);
   return removeResultFromCommand(database, parameters.commandId, result);
 };

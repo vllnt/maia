@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { ConfigProvider, Effect, Layer, Ref } from "effect";
+import { ConfigProvider, Deferred, Effect, Fiber, Layer, Ref } from "effect";
 import { describe, expect } from "vitest";
 
 import { defaultHeadroomConfig } from "../configuration/index.js";
@@ -18,6 +18,126 @@ import {
   sessionPrincipalFixture,
   sessionPrincipalFixtureWithHeadroom,
 } from "./testing/session-principal.js";
+
+type Fixture = Effect.Success<typeof sessionPrincipalFixture>;
+
+const CODING_WORKTREE = { baseRef: "main" } as const;
+
+const errorOf = (effect: Effect.Effect<unknown, { readonly code: string }>) =>
+  effect.pipe(
+    Effect.flip,
+    Effect.map((error) => error.code),
+  );
+
+/** A top-level orchestrator the operator creates in its own worktree, owned by `owner`. */
+const createManager = (
+  fixture: Fixture,
+  input: { readonly commandId: string; readonly connectionId: string },
+) =>
+  fixture.operator({
+    method: "session.create",
+    parameters: {
+      commandId: input.commandId,
+      connectionId: input.connectionId,
+      expectedRevision: "0",
+      labels: { owner: "ana" },
+      role: "orchestrator",
+      workspaceId: fixture.workspaceId,
+      worktree: CODING_WORKTREE,
+    },
+  });
+
+describe("a manager Session's worktree", () => {
+  it.effect(
+    "is not provisioned for a manager create the taken slot refuses",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(3);
+        yield* createManager(fixture, {
+          commandId: "command_manager_1",
+          connectionId,
+        });
+        const code = yield* errorOf(
+          createManager(fixture, {
+            commandId: "command_manager_2",
+            connectionId,
+          }),
+        );
+        expect(code).toBe("manager_exists");
+        expect(
+          fixture.worktrees.created.map(({ commandId }) => commandId),
+        ).toEqual(["command_manager_1"]);
+        expect(fixture.worktrees.discarded).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "answers an identical create that missed the receipt with that receipt",
+    () =>
+      Effect.gen(function* () {
+        const calls = { count: 0 };
+        const gate = yield* Deferred.make<true>();
+        const fixture = yield* sessionPrincipalFixtureWithHeadroom(
+          Effect.suspend(() => {
+            calls.count += 1;
+            return calls.count === 2 ? Deferred.await(gate) : Effect.void;
+          }),
+        );
+        const connectionId = yield* fixture.connection(3);
+        const identical = createManager(fixture, {
+          commandId: "command_manager_same",
+          connectionId,
+        }).pipe(
+          Effect.map((result) => ("delivery" in result ? result.delivery : "")),
+        );
+        const racing = yield* Effect.forkChild(
+          Effect.all([identical, identical], { concurrency: "unbounded" }),
+        );
+        yield* Effect.forEach(
+          Array.from({ length: 50 }),
+          () => Effect.yieldNow,
+        );
+        yield* Deferred.succeed(gate, true);
+        const deliveries = yield* Fiber.join(racing);
+        expect(deliveries.toSorted()).toEqual(["duplicate", "new"]);
+        expect(fixture.worktrees.created).toHaveLength(1);
+        expect(fixture.worktrees.discarded).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "is removed when a racing create takes the slot after the check",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(3);
+        const gate = yield* Deferred.make<true>();
+        fixture.worktrees.holds.set("command_race_a", Deferred.await(gate));
+        fixture.worktrees.holds.set("command_race_b", Deferred.await(gate));
+        const race = yield* Effect.forkChild(
+          Effect.forEach(
+            ["command_race_a", "command_race_b"],
+            (commandId) =>
+              createManager(fixture, { commandId, connectionId }).pipe(
+                Effect.map(() => "created"),
+                Effect.catch((error) => Effect.succeed(error.code)),
+              ),
+            { concurrency: "unbounded" },
+          ),
+        );
+        yield* Effect.forEach(
+          Array.from({ length: 50 }),
+          () => Effect.yieldNow,
+        );
+        yield* Deferred.succeed(gate, true);
+        const outcomes = yield* Fiber.join(race);
+        expect(fixture.worktrees.created).toHaveLength(2);
+        expect(outcomes.toSorted()).toEqual(["created", "manager_exists"]);
+        expect(fixture.worktrees.discarded).toEqual([fixture.workspaceId]);
+      }).pipe(Effect.scoped),
+  );
+});
 
 it.effect(
   "reconciles every uncertain launch above the old cap, even after lowering admission",

@@ -9,8 +9,11 @@ import {
   CliArgumentError,
   type ParsedOptions,
   parseOptions,
+  readLabels,
   readPageSize,
   readPermission,
+  readSessionRole,
+  readSessionTitle,
   requirePositionals,
 } from "../command-line/index.js";
 
@@ -164,6 +167,7 @@ export const readAdopt = (parsed: ParsedOptions) => {
       "Option '--permission' needs '--host-authority'.",
     );
   const target = readNativeTarget(parsed.positionals[0] ?? "");
+  const title = readSessionTitle(parsed.options);
   return {
     ...(parsed.flags.has("--attest-ended")
       ? { attestEnded: true as const }
@@ -173,6 +177,9 @@ export const readAdopt = (parsed: ParsedOptions) => {
     ...readPermission(permission, (value) =>
       validPermission(value, target.executor),
     ),
+    ...readLabels(parsed.options.get("--label")),
+    ...readSessionRole(parsed.options.get("--role")),
+    ...(title === undefined ? {} : { title }),
     ...target,
     workspaceId,
   };

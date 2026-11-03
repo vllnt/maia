@@ -25,15 +25,20 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  LABEL_OPTION,
   type ParsedOptions,
   parseOptions,
   parseOptionsWith,
   readCursor,
   readDuration,
   readExpectedRevision,
+  readLabels,
   readPageSize,
   readPermission,
+  readSessionRole,
+  readSessionTitle,
   readWaitTimeoutSeconds,
+  requireOneLabelPerOption,
   requirePositionals,
   writeNodeResult,
 } from "../command-line/index.js";
@@ -194,15 +199,6 @@ const readEffort = (
   );
 };
 
-/** `--role` bounds what the Session's own credential reaches; the Node defaults to `worker`. */
-const readSessionRole = (
-  value: string | undefined,
-): Pick<CreateSessionInput, "role"> => {
-  if (value === undefined) return {};
-  if (value === "worker" || value === "orchestrator") return { role: value };
-  throw new CliArgumentError("Option '--role' must be worker or orchestrator.");
-};
-
 /** What an Agent definition already fixes: its harness, Connection, model and effort. */
 const AGENT_FIXED_OPTIONS = [
   "--agent-definition",
@@ -225,51 +221,6 @@ const readAgentId = (
       `Option '--agent' fixes the harness, Connection, model and effort; drop '${clash}'.`,
     );
   return { agentId };
-};
-
-const LABEL_OPTION: ReadonlySet<string> = new Set(["--label"]);
-
-/** Each `--label` takes one pair: the parser joins repeats with commas, so a comma inside one would pass as two. */
-const requireOneLabelPerOption = (tokens: readonly string[]): void => {
-  const given = tokens.flatMap((token, index) => {
-    if (tokens[index - 1] === "--label") return [token];
-    return token.startsWith("--label=") ? [token.slice("--label=".length)] : [];
-  });
-  if (given.some((value) => value.includes(",")))
-    throw new CliArgumentError(
-      "Option '--label' takes one key=value; repeat the option for more.",
-    );
-};
-
-/**
- * `--label key=value`, repeated: the parser joins repeats with commas, which
- * a label value cannot contain. The protocol schema checks each key and value.
- */
-const readLabels = (
-  value: string | undefined,
-): Pick<CreateSessionInput, "labels"> => {
-  if (value === undefined) return {};
-  const pairs = value.split(",").map((pair): readonly [string, string] => {
-    const separator = pair.indexOf("=");
-    if (separator < 1)
-      throw new CliArgumentError("Option '--label' takes key=value.");
-    return [pair.slice(0, separator), pair.slice(separator + 1)];
-  });
-  const duplicate = pairs.find(
-    ([key], index) => pairs.findIndex(([other]) => other === key) !== index,
-  );
-  if (duplicate !== undefined)
-    throw new CliArgumentError(`Label '${duplicate[0]}' is given twice.`);
-  return { labels: Object.fromEntries(pairs) };
-};
-
-/** `--name` is an alias of `--title`; naming a Session both ways is a usage error. */
-const readSessionTitle = (
-  options: ReadonlyMap<string, string>,
-): string | undefined => {
-  if (options.has("--name") && options.has("--title"))
-    throw new CliArgumentError("Use one of '--name' or '--title'.");
-  return options.get("--title") ?? options.get("--name");
 };
 
 /** The command, account or executor kind, model, role and base ref a create names. */
@@ -532,11 +483,12 @@ export const runSessionCreate = (
 
 /** One Project with `--project`, or the whole Node with `--all`, filtered. */
 const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
-  const parsed = parseOptions(
-    tokens,
-    new Set(["--after", "--limit", "--project", "--state"]),
-    new Set(["--all", "--attention"]),
-  );
+  requireOneLabelPerOption(tokens);
+  const parsed = parseOptionsWith(tokens, {
+    allowed: new Set(["--after", "--label", "--limit", "--project", "--state"]),
+    allowedFlags: new Set(["--all", "--attention"]),
+    repeatable: LABEL_OPTION,
+  });
   requirePositionals(parsed.positionals, 0);
   const projectId = parsed.options.get("--project");
   if ((projectId === undefined) === !parsed.flags.has("--all"))
@@ -545,6 +497,7 @@ const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
   return {
     afterCursor: readCursor(parsed.options.get("--after")),
     limit: readPageSize(parsed.options.get("--limit")),
+    ...readLabels(parsed.options.get("--label")),
     ...(projectId === undefined ? {} : { projectId }),
     ...(parsed.flags.has("--attention") ? { attention: true } : {}),
     ...(states === undefined ? {} : { states }),

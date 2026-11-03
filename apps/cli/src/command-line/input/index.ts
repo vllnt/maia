@@ -22,6 +22,13 @@ export {
   unknownCommand,
 } from "./arguments.js";
 export {
+  LABEL_OPTION,
+  readLabels,
+  readSessionRole,
+  readSessionTitle,
+  requireOneLabelPerOption,
+} from "./manager-options.js";
+export {
   promptLine,
   type PromptOptions,
   terminalIsInteractive,

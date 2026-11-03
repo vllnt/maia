@@ -219,14 +219,35 @@ const commitKeep = (
   );
 };
 
+/** The archive is final here: the Project's manager slot frees with it (D-201). */
+const markSessionArchived = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+): void => {
+  database
+    .prepare(
+      "UPDATE sessions SET archived_at = ? WHERE session_id = ? AND archived_at IS NULL",
+    )
+    .run(recordedAt, sessionId);
+};
+
 const commitArchive = (
   database: DatabaseSync,
   input: ArchiveSessionInput,
   recordedAt: string,
-): PersistedCommandResult =>
-  input.worktree === undefined
-    ? commitRetire(database, input, recordedAt)
-    : commitKeep(database, { ...input, worktree: input.worktree }, recordedAt);
+): PersistedCommandResult => {
+  const result =
+    input.worktree === undefined
+      ? commitRetire(database, input, recordedAt)
+      : commitKeep(
+          database,
+          { ...input, worktree: input.worktree },
+          recordedAt,
+        );
+  markSessionArchived(database, input.parameters.sessionId, recordedAt);
+  return result;
+};
 
 /**
  * Archives a stopped or idle coding Session after the Node committed its

@@ -23,6 +23,61 @@ const statementWithBigInts = (
   return statement;
 };
 
+const countRowSchema = Schema.Struct({ count: Schema.BigInt });
+const decodeCountRow = Schema.decodeUnknownSync(countRowSchema);
+
+const count = (database: DatabaseSync, sql: string, value: string): bigint =>
+  decodeCountRow(statementWithBigInts(database, sql).get(value)).count;
+
+export const hasActiveSession = (
+  database: DatabaseSync,
+  workspaceId: string,
+): boolean =>
+  count(
+    database,
+    `SELECT count(*) AS count FROM sessions
+     WHERE workspace_id = ? AND state NOT IN ('stopped', 'failed')`,
+    workspaceId,
+  ) > 0n;
+
+export const hasPlacement = (
+  database: DatabaseSync,
+  workspaceId: string,
+): boolean =>
+  count(
+    database,
+    "SELECT count(*) AS count FROM execution_placements WHERE workspace_id = ?",
+    workspaceId,
+  ) > 0n;
+
+export const hasActiveInstanceOperation = (
+  database: DatabaseSync,
+  instanceId: string,
+): boolean =>
+  count(
+    database,
+    "SELECT count(*) AS count FROM execution_active_operations WHERE instance_id = ?",
+    instanceId,
+  ) > 0n;
+
+/** Refuses a discard when any Session, in any state, uses the Workspace. */
+export const requireUnreferencedWorkspace = (
+  database: DatabaseSync,
+  workspaceId: string,
+): void => {
+  const referenced =
+    count(
+      database,
+      "SELECT count(*) AS count FROM sessions WHERE workspace_id = ?",
+      workspaceId,
+    ) > 0n;
+  if (!referenced) return;
+  throw makeNodeRuntimeError(
+    "storage_conflict",
+    "A Session uses the Workspace, so its worktree stays.",
+  );
+};
+
 const instanceRowSchema = Schema.Struct({
   id: Schema.String,
   revision: Schema.BigInt,

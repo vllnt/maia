@@ -581,11 +581,23 @@ const settleFailedActivation = Effect.fn("Conversation.settleFailedActivation")(
   },
 );
 
+/** A launch the Session no longer wants ends here, before any runtime opens. */
+const runWantedActivation = Effect.fn("Conversation.runWantedActivation")(
+  function* (run: ActivationRun) {
+    const wanted = yield* run.activation.stillWanted ?? Effect.succeed(true);
+    if (wanted) return yield* runActivation(run);
+    yield* Effect.logInfo(
+      `maia.node.${run.state.runtimeName}_launch_withdrawn`,
+      new Map([["sessionId", run.activation.sessionId]]),
+    );
+  },
+);
+
 const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
   function* (run: ActivationRun) {
     const started = { value: false };
     const outcome = yield* Effect.result(
-      runActivation({
+      runWantedActivation({
         ...run,
         activation: trackStart(run.activation, started),
       }),
@@ -643,6 +655,36 @@ const startActivation = Effect.fn("Conversation.startActivation")(function* (
   yield* runScheduledActivation({ activation, ...stream, plan, state, wake });
 });
 
+/**
+ * Starts the activation fiber and registers it, with nothing that waits in
+ * between, so a cancelled launch never leaves a Session marked active with
+ * no fiber a stop could find. The fiber waits for the registration to finish,
+ * so its launch check always follows it.
+ */
+const registerActivation = (
+  state: SchedulerState,
+  activation: ConversationActivation,
+  plan: ActivationPlan,
+) =>
+  Effect.uninterruptible(
+    Effect.gen(function* () {
+      state.active.add(activation.sessionId);
+      const registered = yield* Deferred.make<boolean>();
+      const fiber = yield* FiberSet.run(
+        state.fibers,
+        Deferred.await(registered).pipe(
+          Effect.andThen(
+            Effect.scoped(startActivation(state, activation, plan)),
+          ),
+          Effect.ensuring(cleanupActivation(state, activation)),
+        ),
+      );
+      if (state.active.has(activation.sessionId))
+        state.activations.set(activation.sessionId, fiber);
+      yield* Deferred.succeed(registered, true);
+    }),
+  );
+
 const schedule = (
   state: SchedulerState,
   activation: ConversationActivation,
@@ -652,15 +694,7 @@ const schedule = (
     Effect.gen(function* () {
       if (state.active.has(activation.sessionId)) return;
       if (!(yield* state.sharedAdmission.admit(activation.sessionId))) return;
-      state.active.add(activation.sessionId);
-      const fiber = yield* FiberSet.run(
-        state.fibers,
-        Effect.scoped(startActivation(state, activation, plan)).pipe(
-          Effect.ensuring(cleanupActivation(state, activation)),
-        ),
-      );
-      if (state.active.has(activation.sessionId))
-        state.activations.set(activation.sessionId, fiber);
+      yield* registerActivation(state, activation, plan);
     }),
   );
 

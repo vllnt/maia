@@ -29,6 +29,8 @@ const live = "1e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const inWorktree = "2e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const later = "3e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const retried = "4e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
+const managerOne = "5e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
+const managerTwo = "6e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const bound = "7e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const unclaimed = "8e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const claimed = "9e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
@@ -70,6 +72,23 @@ const previewId = async (request: DiscoveryRequest) => {
     throw new Error("method");
   return result;
 };
+
+const managerPreview = (
+  commandId: string,
+  nativeId: string,
+  options: { readonly owner?: string; readonly title?: string } = {},
+): DiscoveryRequest => ({
+  method: "session.adopt.preview",
+  parameters: {
+    commandId,
+    executor: "claude-code",
+    labels: { owner: options.owner ?? "ana" },
+    nativeId,
+    role: "orchestrator",
+    ...(options.title === undefined ? {} : { title: options.title }),
+    workspaceId,
+  },
+});
 
 const commandPreview = (
   commandId: string,
@@ -120,6 +139,8 @@ beforeAll(async () => {
     { cwd: harness.worktree, sessionId: inWorktree },
     { cwd: harness.repository, sessionId: later },
     { cwd: harness.repository, sessionId: retried },
+    { cwd: harness.repository, sessionId: managerOne },
+    { cwd: harness.repository, sessionId: managerTwo },
     { cwd: harness.repository, sessionId: bound },
     { cwd: harness.repository, sessionId: unclaimed },
     { cwd: harness.repository, sessionId: claimed },
@@ -356,6 +377,81 @@ describe("session adoption", () => {
     expect(foreign).toMatchObject({
       code: "storage_conflict",
       message: "The command identifier was already used for different input.",
+    });
+  });
+
+  it("adopts a Session as its owner's manager, once per Project and owner", async () => {
+    const first = await previewId(
+      managerPreview("command_adopt_manager_1", managerOne),
+    );
+    expect(first).toMatchObject({
+      labels: { owner: "ana" },
+      role: "orchestrator",
+      title: "App · ana",
+    });
+    const replayed = await previewId(
+      managerPreview("command_adopt_manager_1", managerOne),
+    );
+    expect(replayed.title).toBe("App · ana");
+    const renaming = new DatabaseSync(
+      join(harness.root, "node", "maia.sqlite"),
+    );
+    renaming.prepare("UPDATE projects SET name = 'Renamed'").run();
+    renaming.close();
+    const afterRename = await previewId(
+      managerPreview("command_adopt_manager_1", managerOne),
+    );
+    expect(afterRename.title).toBe("App · ana");
+    const retryWithOtherLabels = await fail(
+      managerPreview("command_adopt_manager_1", managerOne, { owner: "bo" }),
+    );
+    expect(retryWithOtherLabels.code).toBe("storage_conflict");
+    const adopted = await run(confirm(afterRename.previewId));
+    if (adopted.method !== "session.adopt.confirm") throw new Error("method");
+    expect(adopted.session).toMatchObject({
+      labels: { owner: "ana" },
+      state: "stopped",
+      title: "App · ana",
+    });
+    const database = new DatabaseSync(
+      join(harness.root, "node", "maia.sqlite"),
+    );
+    const lineage = database
+      .prepare(
+        "SELECT role, parent_session_id IS NULL AS topLevel FROM session_lineage WHERE session_id = ?",
+      )
+      .get(adopted.session.id);
+    database.close();
+    expect(lineage).toEqual({ role: "orchestrator", topLevel: 1 });
+    const second = await previewId(
+      managerPreview("command_adopt_manager_2", managerTwo),
+    );
+    const refused = await fail(confirm(second.previewId));
+    expect(refused).toMatchObject({
+      code: "manager_exists",
+      message: expect.stringContaining(adopted.session.id),
+    });
+    const otherOwner = await previewId(
+      managerPreview("command_adopt_manager_3", managerTwo, {
+        owner: "bo",
+        title: "Lead",
+      }),
+    );
+    expect(otherOwner.title).toBe("Lead");
+    const retitled = await fail(
+      managerPreview("command_adopt_manager_3", managerTwo, {
+        owner: "bo",
+        title: "Other",
+      }),
+    );
+    expect(retitled.code).toBe("storage_conflict");
+    const untitled = await fail(
+      managerPreview("command_adopt_manager_3", managerTwo, { owner: "bo" }),
+    );
+    expect(untitled.code).toBe("storage_conflict");
+    expect(await run(confirm(otherOwner.previewId))).toMatchObject({
+      delivery: "new",
+      session: { title: "Lead" },
     });
   });
 

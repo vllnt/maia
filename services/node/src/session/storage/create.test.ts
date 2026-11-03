@@ -409,6 +409,45 @@ describe("session creation", () => {
     expect(receipts[0]).toContain('"permission":"never"');
   });
 
+  it("lets a host-authority Session hold a manager slot, recording the role", () => {
+    const connectionId = grantedConnection(database, "codex-host", {
+      systemDefault: true,
+    });
+    const make = (commandId: string) => {
+      const parameters = {
+        commandId,
+        connectionId,
+        expectedRevision: "0",
+        hostAuthority: true,
+        labels: { owner: "ana" },
+        role: "orchestrator",
+        workspaceId: "workspace_01",
+      } as const;
+      return createSession(
+        database,
+        {
+          actorId,
+          parameters,
+          requestDigest: sessionCreateRequestDigest(parameters),
+        },
+        sessionTestRecordedAt,
+      );
+    };
+    const created = make("command_host_manager_1");
+    expect(created.session).toMatchObject({
+      containment: "none",
+      title: "Project · ana",
+    });
+    expect(
+      database
+        .prepare("SELECT role FROM session_lineage WHERE session_id = ?")
+        .get(created.session.id),
+    ).toEqual({ role: "orchestrator" });
+    expect(() => make("command_host_manager_2")).toThrow(
+      expect.objectContaining({ code: "manager_exists" }),
+    );
+  });
+
   it("binds a host-authority Session to a system-default account, never a Maia-managed one", () => {
     grantedConnection(database, "a-managed");
     const systemDefault = grantedConnection(database, "z-system", {

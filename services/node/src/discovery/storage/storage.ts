@@ -2,14 +2,14 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect, type Semaphore } from "effect";
 
-import { adoptSession } from "../../session/index.js";
+import { adoptSession, managerSessionTitle } from "../../session/index.js";
 import {
   findPersistedCommand,
   wrapStoreRead,
   wrapStoreWrite,
 } from "../../storage/journal/index.js";
 
-import type { DiscoveryDatabaseOperations } from "./model.js";
+import type { AdoptionTarget, DiscoveryDatabaseOperations } from "./model.js";
 import {
   consumePreview,
   readPreview,
@@ -44,6 +44,19 @@ const confirmAdoption =
       ),
     );
 
+const readTargetWithTitle = (
+  database: DatabaseSync,
+  workspaceId: string,
+): AdoptionTarget | undefined => {
+  const row = readTarget(database, workspaceId);
+  if (row === undefined) return undefined;
+  const { projectName, ...target } = row;
+  return {
+    ...target,
+    managerTitle: (owner) => managerSessionTitle(projectName, owner),
+  };
+};
+
 const makeReads = (
   database: DatabaseSync,
 ): Pick<
@@ -60,7 +73,7 @@ const makeReads = (
   findDiscoveryCommand: (input) =>
     wrapStoreRead(() => findPersistedCommand(database, input)),
   readAdoptionTarget: (workspaceId) =>
-    wrapStoreRead(() => readTarget(database, workspaceId)),
+    wrapStoreRead(() => readTargetWithTitle(database, workspaceId)),
   readDiscoveryKnowledge: wrapStoreRead(() => readKnowledge(database)),
   readDiscoveryPreview: (kind, previewId) =>
     wrapStoreRead(() => readPreview(database, kind, previewId)),

@@ -96,17 +96,28 @@ type RuntimeRecoveryFailure = {
   readonly reason: "activation_failed" | "runtime_exited";
 };
 
+/**
+ * Binds a write to the activation attempt that makes it: a stop since the
+ * attempt began leaves the write stale, and the store changes nothing.
+ */
+const stopRevisionOf = (activation: SessionRuntimeActivation) =>
+  activation.stopRevision === undefined
+    ? {}
+    : { stopRevision: activation.stopRevision };
+
 const failRuntimeRecovery = Effect.fn("Session.failRuntimeRecovery")(function* (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
   { failure, reason }: RuntimeRecoveryFailure,
 ) {
-  yield* services.database.failSessionActivation({
+  const applied = yield* services.database.failSessionActivation({
     ...(failure === undefined ? {} : { failure }),
     reason,
     sessionId: activation.sessionId,
+    ...stopRevisionOf(activation),
   });
-  yield* services.database.failPendingSessionTurns(activation.sessionId);
+  if (applied)
+    yield* services.database.failPendingSessionTurns(activation.sessionId);
 });
 
 const makeActivationFailureCallback =
@@ -124,6 +135,7 @@ const makeActivationStartedCallback =
       .completeSessionActivation({
         ...binding,
         sessionId: activation.sessionId,
+        ...stopRevisionOf(activation),
       })
       .pipe(Effect.asVoid);
 
@@ -170,6 +182,7 @@ const failActivationAndRethrow = (
       failure: failureDetailOf(error),
       reason: "activation_failed",
       sessionId: activation.sessionId,
+      ...stopRevisionOf(activation),
     })
     .pipe(Effect.andThen(Effect.fail(error)));
 
@@ -217,6 +230,45 @@ const requireUnboundSession = Effect.fn("Session.requireUnboundSession")(
   },
 );
 
+/**
+ * The launch survives while the Session still starts or recovers and no stop
+ * moved the stop revision its attempt read. A stop or archive that commits
+ * first ends the launch, so the runtime never opens for a Session whose slot an
+ * archive may have freed, and a stop followed by a resume ends the older
+ * launch even though the Session starts again.
+ */
+const launchStillWanted = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+): Effect.Effect<boolean, NodeRuntimeError> =>
+  Effect.all([
+    services.database.showSession(activation.sessionId),
+    services.database.readSessionStopRevision(activation.sessionId),
+  ]).pipe(
+    Effect.map(
+      ([{ session }, stopRevision]) =>
+        (session.state === "starting" || session.state === "recovering") &&
+        stopRevision === activation.stopRevision,
+    ),
+  );
+
+/**
+ * Runs a Session's launch as one the lifecycle can cancel: a stop or archive
+ * waits for it, and a launch that began after one committed asks the Session
+ * first and ends without a failure.
+ */
+const cancellableLaunch = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  launch: Effect.Effect<unknown, NodeRuntimeError>,
+) =>
+  services.database.launches.run(
+    activation.sessionId,
+    launchStillWanted(services, activation).pipe(
+      Effect.flatMap((wanted) => (wanted ? launch : Effect.void)),
+    ),
+  );
+
 const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
@@ -234,6 +286,7 @@ const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
     provider,
     request,
     sessionId: activation.sessionId,
+    stillWanted: launchStillWanted(services, activation),
     turns: makePiTurnOperations(services, activation),
     workingDirectory: activation.workingDirectory,
     workspaceId: activation.workspaceId,
@@ -336,6 +389,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       request,
       sessionId: activation.sessionId,
       ...(startDirectory === undefined ? {} : { startDirectory }),
+      stillWanted: launchStillWanted(services, activation),
       turns: makePiTurnOperations(services, activation),
       workingDirectory: activation.workingDirectory,
       workspaceId: activation.workspaceId,
@@ -409,14 +463,16 @@ const failRepositoryRecovery = Effect.fn("Session.failRepositoryRecovery")(
     activation: SessionRuntimeActivation,
     error: NodeRuntimeError,
   ) {
-    yield* services.database.failPendingSessionTurnsForRepositoryChange(
-      activation.sessionId,
-    );
-    yield* services.database.failSessionActivation({
+    const applied = yield* services.database.failSessionActivation({
       failure: failureDetailOf(error),
       reason: "activation_failed",
       sessionId: activation.sessionId,
+      ...stopRevisionOf(activation),
     });
+    if (applied)
+      yield* services.database.failPendingSessionTurnsForRepositoryChange(
+        activation.sessionId,
+      );
   },
 );
 
@@ -547,6 +603,7 @@ const failBlockedActivation = Effect.fn("Session.failBlockedActivation")(
       failure: failureDetailOf(refusal),
       reason: "activation_failed",
       sessionId,
+      ...stopRevisionOf(activation),
     });
     return true;
   },
@@ -558,7 +615,6 @@ const scheduleRecoverableActivation = Effect.fn(
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
 ) {
-  if (yield* failBlockedActivation(services, activation)) return;
   const activate = isActivatable(activation)
     ? revalidateActivationRepository(services, activation).pipe(
         Effect.flatMap(() => activateValidatedSession(services, activation)),
@@ -567,9 +623,19 @@ const scheduleRecoverableActivation = Effect.fn(
         failure: notActivatable,
         reason: "activation_failed",
       });
-  yield* activate.pipe(
-    Effect.catch((error) =>
-      recoverExpectedActivationFailure(services, activation, error),
+  yield* cancellableLaunch(
+    services,
+    activation,
+    failBlockedActivation(services, activation).pipe(
+      Effect.flatMap((blocked) =>
+        blocked
+          ? Effect.void
+          : activate.pipe(
+              Effect.catch((error) =>
+                recoverExpectedActivationFailure(services, activation, error),
+              ),
+            ),
+      ),
     ),
   );
 });
@@ -599,8 +665,15 @@ export const scheduleNewSessionActivation = Effect.fn(
   const activation =
     yield* services.database.claimQueuedSessionActivation(sessionId);
   if (activation === undefined) return;
-  if (yield* failBlockedActivation(services, activation)) return;
-  yield* scheduleActivation(services, activation);
+  yield* cancellableLaunch(
+    services,
+    activation,
+    failBlockedActivation(services, activation).pipe(
+      Effect.flatMap((blocked) =>
+        blocked ? Effect.void : scheduleActivation(services, activation),
+      ),
+    ),
+  );
 });
 
 const failUncertainLaunches = Effect.fn("Session.failUncertainLaunches")(

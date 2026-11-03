@@ -69,6 +69,13 @@ export type PiManagedSessionActivationInput = {
       }
     | { readonly kind: "start" };
   readonly sessionId: string;
+  /**
+   * Answers whether the Session still wants this launch. The scheduler asks
+   * once it has registered the fiber, right before the runtime opens, so a stop
+   * or archive that landed earlier ends the launch and a later one interrupts
+   * the registered fiber; the runtime never opens for a Session that ended.
+   */
+  readonly stillWanted?: Effect.Effect<boolean, NodeRuntimeError>;
   readonly turns: PiManagedTurnOperations;
   readonly workingDirectory: string;
   readonly workspaceId: string;

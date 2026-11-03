@@ -11,6 +11,7 @@ import type { InstalledHarnessInventoryObservation } from "../harness/installed/
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
+import { makeSessionLaunchGate } from "../session/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 import type { LiveTerminalRuntimeService } from "../terminal/live/index.js";
 
@@ -965,6 +966,7 @@ const lifecycleServices = (
       database: {
         value: {
           findCommand: noPersistedCommand,
+          launches: makeSessionLaunchGate(),
           resumeSession: () =>
             Effect.sync(() => calls.push("database.resume")).pipe(
               Effect.andThen(

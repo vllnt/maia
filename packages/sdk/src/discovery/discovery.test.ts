@@ -307,6 +307,58 @@ void test("discovery SDK rejects answers that widen the request", () =>
     }),
   ));
 
+void test("a preview that answers other manager fields than the request is invalid", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const asked = {
+        ...adoptParameters,
+        labels: { lane: "e4", owner: "ana" },
+        role: "orchestrator",
+        title: "app · ana",
+      } as const;
+      const echoed = { ...adoptPreview, ...asked };
+      const accepted = yield* Effect.promise(() =>
+        clientFor({
+          ...echoed,
+          labels: { lane: "e4", owner: "ana" },
+        }).previewSessionAdopt(asked, options),
+      );
+      assert.ok(!("alreadyAdopted" in accepted));
+      assert.equal(accepted.role, "orchestrator");
+      const defaulted = yield* Effect.promise(() =>
+        clientFor({ ...echoed, title: "app · ana" }).previewSessionAdopt(
+          { ...asked, title: undefined },
+          options,
+        ),
+      );
+      assert.ok(!("alreadyAdopted" in defaulted));
+      assert.equal(defaulted.title, "app · ana");
+      yield* Effect.forEach(
+        [
+          { ...echoed, role: undefined },
+          { ...echoed, labels: { lane: "e4", owner: "bo" } },
+          { ...echoed, labels: undefined },
+          { ...echoed, title: "app · bo" },
+          { ...echoed, title: undefined },
+        ],
+        (answer) =>
+          rejected(
+            () => clientFor(answer).previewSessionAdopt(asked, options),
+            "invalid_response",
+          ),
+      );
+      yield* rejected(
+        () =>
+          clientFor({
+            ...adoptPreview,
+            labels: { owner: "ana" },
+            role: "orchestrator",
+          }).previewSessionAdopt(adoptParameters, options),
+        "invalid_response",
+      );
+    }),
+  ));
+
 void test("a preview for an adopted native session returns the holder and rejects a mismatched native session", () =>
   Effect.runPromise(
     Effect.gen(function* () {
