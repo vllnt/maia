@@ -22,6 +22,7 @@ import {
 
 import {
   makeNodeRuntimeError,
+  makeProcessExitError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
@@ -546,7 +547,7 @@ const requireSubscription = (
 const pump = (query: Query, turns: ClaudeTurns) =>
   Stream.runForEach(
     Stream.fromAsyncIterable(query, () =>
-      makeNodeRuntimeError("transport_failed", "The Claude process failed."),
+      makeProcessExitError("The Claude process failed."),
     ),
     (message) =>
       Effect.try({
@@ -567,9 +568,7 @@ const pump = (query: Query, turns: ClaudeTurns) =>
         }),
       onSuccess: () =>
         Effect.sync(() => {
-          turns.end(
-            makeNodeRuntimeError("transport_failed", "Claude Code exited."),
-          );
+          turns.end(makeProcessExitError("Claude Code exited."));
         }),
     }),
   );

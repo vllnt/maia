@@ -88,6 +88,8 @@ export class NodeRuntimeError extends Error {
   readonly code: NodeRuntimeErrorCode;
   /** What a runtime reported about the work it failed, when it said. */
   readonly failure?: FailureDetail;
+  /** True when the runtime's process ended, as opposed to a runtime error. */
+  readonly processExit?: true;
   readonly retryable: boolean;
   /** What is full, on a `saturated` refusal that knows. */
   readonly saturation?: SaturationKind;
@@ -96,6 +98,7 @@ export class NodeRuntimeError extends Error {
     readonly code: NodeRuntimeErrorCode;
     readonly failure?: FailureDetail;
     readonly message: string;
+    readonly processExit?: true;
     readonly retryable: boolean;
     readonly saturation?: SaturationKind;
   }) {
@@ -103,6 +106,7 @@ export class NodeRuntimeError extends Error {
     this.name = "NodeRuntimeError";
     this.code = options.code;
     if (options.failure !== undefined) this.failure = options.failure;
+    if (options.processExit === true) this.processExit = true;
     this.retryable = options.retryable;
     if (options.saturation !== undefined) this.saturation = options.saturation;
   }
@@ -137,6 +141,15 @@ export const makeNodeRuntimeError = (
   message: string,
   retryable = false,
 ): NodeRuntimeError => new NodeRuntimeError({ code, message, retryable });
+
+/** A runtime whose process ended, whatever the cause; a stop is one cause. */
+export const makeProcessExitError = (message: string): NodeRuntimeError =>
+  new NodeRuntimeError({
+    code: "transport_failed",
+    message,
+    processExit: true,
+    retryable: false,
+  });
 
 /**
  * A build refuses data it cannot read without changing it: `newer` data was

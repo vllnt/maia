@@ -2,6 +2,7 @@ import { Deferred, Effect } from "effect";
 
 import {
   makeNodeRuntimeError,
+  makeProcessExitError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
@@ -104,12 +105,13 @@ export const codexTransportError = (
       "frame_invalid",
       "Codex produced an invalid protocol record.",
     );
-  return makeNodeRuntimeError(
-    "transport_failed",
+  const message =
     failure.exit === undefined
       ? "The Codex app-server process is unavailable."
-      : `The Codex app-server process is unavailable (${failure.exit}).`,
-  );
+      : `The Codex app-server process is unavailable (${failure.exit}).`;
+  return failure.reason === "runtime_exited"
+    ? makeProcessExitError(message)
+    : makeNodeRuntimeError("transport_failed", message);
 };
 
 const mapFailure = (

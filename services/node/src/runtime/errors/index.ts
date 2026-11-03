@@ -2,6 +2,7 @@ export {
   asNodeRuntimeError,
   failureDetailOf,
   makeNodeRuntimeError,
+  makeProcessExitError,
   makeSaturatedError,
   makeStorageIncompatibleError,
   NodeRuntimeError,

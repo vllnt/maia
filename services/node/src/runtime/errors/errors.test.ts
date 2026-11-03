@@ -104,6 +104,8 @@ const REVIEWED_FAILURE_PRODUCERS = [
   // The fallback, and the factory that carries no failure.
   "runtime/errors/errors.ts: export const failureDetailOf = (error: NodeRuntimeError): FailureDetail => {",
   "runtime/errors/errors.ts: ): NodeRuntimeError => new NodeRuntimeError({ code, message, retryable });",
+  // A runtime process that ended: the caller's constant message, no failure.
+  "runtime/errors/errors.ts: new NodeRuntimeError({",
   // A saturated refusal with a caller's constant message and no failure.
   "runtime/errors/errors.ts: new NodeRuntimeError({",
   // Constant sentences for refused, held and interrupted launches. A revoked

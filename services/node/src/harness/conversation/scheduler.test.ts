@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   makeNodeRuntimeError,
+  makeProcessExitError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
@@ -128,6 +129,109 @@ const recordingStreams = (state: Harness) => ({
 const harness = Effect.gen(function* () {
   return { callbacks: [], done: yield* Deferred.make<true>() };
 });
+
+/** The turn callbacks of a Session whose first turn completes after the Node's stop did or did not begin. */
+const turnsAfterFirstCompletes = (stopFirst: boolean) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const state = yield* harness;
+      const first = yield* Deferred.make<ConversationSettlement>();
+      const stopRequested = yield* Deferred.make<true>();
+      const second = { ...turn, id: "turn_second" } as Turn;
+      const admission = yield* makeSessionRuntimeAdmission({
+        stopping: Deferred.isDone(stopRequested),
+      });
+      const runtime =
+        yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+          {
+            executableVersion: "0.153.4",
+            openConversation: () =>
+              Effect.succeed(
+                conversation((input) =>
+                  Effect.succeed({
+                    requestId: input.requestId,
+                    settled:
+                      input.turnId === turn.id
+                        ? Deferred.await(first)
+                        : Effect.never,
+                  }),
+                ),
+              ),
+            runtimeName: "test_executor",
+          },
+          { admission, requestIdFor: (turnId) => `executor.${turnId}` },
+        );
+      yield* runtime.activateSession(
+        activation(state, "turn.started", [turn, second]),
+      );
+      yield* Deferred.await(state.done);
+      // The first turn is in flight when the stop begins and completes while
+      // another runtime's teardown still runs.
+      if (stopFirst) yield* Deferred.succeed(stopRequested, true);
+      yield* Deferred.succeed(first, { responseText: "first" });
+      yield* TestClock.adjust("1 second");
+      return state.callbacks.filter((entry: string) =>
+        entry.startsWith("turn."),
+      );
+    }),
+  );
+
+/** The turn callbacks of a Session whose runtime ends, in either order, after the Node's stop began. */
+const endsWhileStopping = (promptFirst: boolean) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const state = yield* harness;
+      const exit = yield* Deferred.make<never, NodeRuntimeError>();
+      const settled = yield* Deferred.make<
+        ConversationSettlement,
+        NodeRuntimeError
+      >();
+      const stopRequested = yield* Deferred.make<true>();
+      const admission = yield* makeSessionRuntimeAdmission({
+        stopping: Deferred.isDone(stopRequested),
+      });
+      const ended = makeProcessExitError(
+        "The Codex app-server process is unavailable (exit code 0).",
+      );
+      const runtime =
+        yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+          {
+            executableVersion: "0.153.4",
+            openConversation: () =>
+              Effect.succeed({
+                ...conversation((input) =>
+                  Effect.succeed({
+                    requestId: input.requestId,
+                    settled: Deferred.await(settled),
+                  }),
+                ),
+                failure: Deferred.await(exit),
+              }),
+            runtimeName: "test_executor",
+          },
+          {
+            admission,
+            requestIdFor: (turnId) => `executor.${turnId}`,
+            streams: recordingStreams(state),
+          },
+        );
+      yield* runtime.activateSession(activation(state, "turn.started"));
+      yield* Deferred.await(state.done);
+      yield* Deferred.succeed(stopRequested, true);
+      const endTurn = Deferred.fail(settled, ended);
+      const endRuntime = Deferred.fail(exit, ended);
+      yield* promptFirst ? endTurn : endRuntime;
+      yield* TestClock.adjust("1 second");
+      yield* promptFirst ? endRuntime : endTurn;
+      yield* TestClock.adjust("1 second");
+      return state.callbacks.filter(
+        (entry: string) =>
+          entry.startsWith("activation.failed") ||
+          entry.startsWith("stream.turn.") ||
+          entry.startsWith("turn."),
+      );
+    }),
+  );
 
 describe("shared Session conversation scheduler", () => {
   it("opens once, binds the runtime thread and settles a turn with text", async () => {
@@ -397,6 +501,195 @@ describe("shared Session conversation scheduler", () => {
       },
     });
   });
+
+  it.each([
+    { endings: [], kind: "processExit", stopFirst: true },
+    {
+      endings: [
+        "turn.failed:runtime_exited:outcome-unknown",
+        "activation.failed:runtime_exited",
+      ],
+      kind: "processExit",
+      stopFirst: false,
+    },
+    {
+      endings: [
+        "turn.failed:runtime_exited:outcome-unknown",
+        "activation.failed:runtime_exited",
+      ],
+      kind: "vendorRefusal",
+      stopFirst: true,
+    },
+    {
+      endings: [
+        "turn.failed:runtime_exited:outcome-unknown",
+        "activation.failed:runtime_exited",
+      ],
+      kind: "configurationFailure",
+      stopFirst: true,
+    },
+  ] as const)(
+    "a $kind mid-turn ends its Session only when the Node's stop did not cause it (stop first: $stopFirst)",
+    async ({ endings, kind, stopFirst }) => {
+      const failure = {
+        configurationFailure: makeNodeRuntimeError(
+          "configuration_invalid",
+          "The Codex configuration is invalid.",
+        ),
+        processExit: makeProcessExitError(
+          "The Codex app-server process is unavailable (exit code 0).",
+        ),
+        // The Codex adapter reports policy refusals and vendor errors as transport failures.
+        vendorRefusal: makeNodeRuntimeError(
+          "transport_failed",
+          "The Codex turn ended as interrupted.",
+        ),
+      }[kind];
+      const result = await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const state = yield* harness;
+            const exit = yield* Deferred.make<never, NodeRuntimeError>();
+            const stopRequested = yield* Deferred.make<true>();
+            const released = yield* Deferred.make<true>();
+            const admission = yield* makeSessionRuntimeAdmission({
+              afterRelease: () => Deferred.succeed(released, true),
+              stopping: Deferred.isDone(stopRequested),
+            });
+            const runtime =
+              yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+                {
+                  executableVersion: "0.153.4",
+                  openConversation: () =>
+                    Effect.succeed({
+                      ...conversation((input) =>
+                        Effect.succeed({
+                          requestId: input.requestId,
+                          settled: Effect.never,
+                        }),
+                      ),
+                      failure: Deferred.await(exit),
+                    }),
+                  runtimeName: "test_executor",
+                },
+                { admission, requestIdFor: (turnId) => `executor.${turnId}` },
+              );
+            yield* runtime.activateSession(activation(state, "turn.started"));
+            yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+            // The Node's stop begins, then its worker exits as the stop signal reaches it.
+            if (stopFirst) yield* Deferred.succeed(stopRequested, true);
+            yield* Deferred.fail(exit, failure);
+            // Releasing the slot is the last step of the activation's end.
+            yield* Deferred.await(released).pipe(Effect.timeout("2 seconds"));
+            return state.callbacks.filter(
+              (entry: string) =>
+                entry.startsWith("activation.failed") ||
+                entry.startsWith("turn."),
+            );
+          }),
+        ),
+      );
+      expect(result).toEqual([
+        "turn.started:executor.turn_executor",
+        ...endings,
+      ]);
+    },
+  );
+
+  effectIt.effect("claims the next queued turn while the Node runs", () =>
+    turnsAfterFirstCompletes(false).pipe(
+      Effect.map((callbacks) => {
+        expect(callbacks).toEqual([
+          "turn.started:executor.turn_executor",
+          "turn.completed:first",
+          "turn.started:executor.turn_second",
+        ]);
+      }),
+    ),
+  );
+
+  effectIt.effect(
+    "leaves the next queued turn queued once the Node stops",
+    () =>
+      turnsAfterFirstCompletes(true).pipe(
+        Effect.map((callbacks) => {
+          expect(callbacks).toEqual([
+            "turn.started:executor.turn_executor",
+            "turn.completed:first",
+          ]);
+        }),
+      ),
+  );
+
+  effectIt.effect.each([
+    { order: "the prompt failure first", promptFirst: true },
+    { order: "the runtime exit first", promptFirst: false },
+  ])(
+    "marks neither the turn nor the Session failed when a worker ends once the Node stops ($order)",
+    ({ promptFirst }) =>
+      endsWhileStopping(promptFirst).pipe(
+        Effect.map((callbacks) => {
+          // Neither the ledger nor the stream records the turn as ended.
+          expect(callbacks).toEqual([
+            "stream.turn.started:turn_executor",
+            "turn.started:executor.turn_executor",
+          ]);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "claims nothing when the Node begins to stop during the dispatch validation",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const stopRequested = yield* Deferred.make<true>();
+          const validated = yield* Deferred.make<true>();
+          const claims: string[] = [];
+          const admission = yield* makeSessionRuntimeAdmission({
+            stopping: Deferred.isDone(stopRequested),
+          });
+          const runtime =
+            yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+              {
+                executableVersion: "0.153.4",
+                openConversation: () =>
+                  Effect.succeed(
+                    conversation((input) =>
+                      Effect.succeed({
+                        requestId: input.requestId,
+                        settled: Effect.never,
+                      }),
+                    ),
+                  ),
+                runtimeName: "test_executor",
+              },
+              { admission, requestIdFor: (turnId) => `executor.${turnId}` },
+            );
+          const base = activation(state, "never");
+          yield* runtime.activateSession({
+            ...base,
+            turns: {
+              ...base.turns,
+              beforeDispatch: () =>
+                Deferred.succeed(stopRequested, true).pipe(
+                  Effect.andThen(Deferred.succeed(validated, true)),
+                  Effect.asVoid,
+                ),
+              claimNext: () =>
+                Effect.sync(() => {
+                  claims.push("claimed");
+                  return turn;
+                }),
+            },
+          });
+          yield* Deferred.await(validated);
+          yield* TestClock.adjust("1 second");
+          expect(claims).toEqual([]);
+        }),
+      ),
+  );
 
   it("keeps a turn whose runtime could not confirm it stopped outcome-unknown, with why", async () => {
     const failures: unknown[] = [];

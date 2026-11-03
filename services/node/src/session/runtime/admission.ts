@@ -14,6 +14,11 @@ export type SessionRuntimeAdmission = {
     sessionId: string,
   ) => Effect.Effect<boolean, NodeRuntimeError>;
   readonly release: (sessionId: string) => Effect.Effect<void>;
+  /**
+   * True from the first step of the Node's stop. A runtime that ends then did
+   * not fail, so its Session stays recoverable.
+   */
+  readonly stopping: Effect.Effect<boolean>;
 };
 
 export type SessionRuntimeAdmissionOptions = {
@@ -25,6 +30,8 @@ export type SessionRuntimeAdmissionOptions = {
   readonly maximumActiveSessions?: number;
   /** Exact persisted activations accepted before this startup, restored once. */
   readonly previouslyAdmittedSessions?: ReadonlySet<string>;
+  /** Reads the Node's stop request; absent, the Node never stops. */
+  readonly stopping?: Effect.Effect<boolean>;
 };
 
 type AdmissionState = {
@@ -81,6 +88,7 @@ export const makeSessionRuntimeAdmission = Effect.fn(
           }),
         )
         .pipe(Effect.andThen(afterRelease(sessionId))),
+    stopping: options.stopping ?? Effect.succeed(false),
   };
 });
 

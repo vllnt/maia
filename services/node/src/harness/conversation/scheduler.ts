@@ -266,6 +266,20 @@ const failTurn = (
   error: NodeRuntimeError,
 ) => activation.turns.onFailed({ ...turnFailure(error), turnId: turn.id });
 
+/**
+ * A runtime process that ends once the Node is stopping did not fail: its
+ * activation stays for the next start to recover, and an in-flight turn is
+ * reconciled as for a crash. A vendor error, a refusal or any other failure is
+ * not an exit, so it still fails them.
+ */
+const endedByStop = (
+  state: SchedulerState,
+  failure: NodeRuntimeError,
+): Effect.Effect<boolean> =>
+  failure.processExit === true
+    ? state.sharedAdmission.stopping
+    : Effect.succeed(false);
+
 const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
   context: TurnContext,
   turn: Turn,
@@ -362,22 +376,13 @@ const recordedTurnStatus = (
   return Result.isSuccess(settled) ? "completed" : "failed";
 };
 
-const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
+/** Records the settlement, then reports it: the stream never leads the ledger. */
+const settleAndReport = (
   context: TurnContext,
   live: LiveTurn,
-) {
-  const settled = yield* Effect.result(live.prompt.settled);
-  // An interrupt that recorded the turn owns it, so the stream follows it.
-  if (live.settled) {
-    yield* streamTurn(context, (ingest) => {
-      ingest.turnCompleted("interrupted");
-    });
-    return;
-  }
-  live.settled = true;
-  context.state.liveTurns.delete(context.activation.sessionId);
-  // The stream reports the end after the ledger records it, never before.
-  yield* recordSettlement(context, live, settled).pipe(
+  settled: TurnSettlement,
+) =>
+  recordSettlement(context, live, settled).pipe(
     Effect.onExit((exit) => {
       const status = recordedTurnStatus(settled, exit);
       return status === undefined
@@ -392,6 +397,28 @@ const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
           });
     }),
   );
+
+const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
+  context: TurnContext,
+  live: LiveTurn,
+) {
+  const settled = yield* Effect.result(live.prompt.settled);
+  // An interrupt that recorded the turn owns it, so the stream follows it.
+  if (live.settled) {
+    yield* streamTurn(context, (ingest) => {
+      ingest.turnCompleted("interrupted");
+    });
+    return;
+  }
+  live.settled = true;
+  context.state.liveTurns.delete(context.activation.sessionId);
+  // A process that the Node's stop ended leaves the turn to the next start:
+  // neither the ledger nor the stream records it as failed.
+  const ended =
+    Result.isFailure(settled) &&
+    (yield* endedByStop(context.state, settled.failure));
+  if (ended) return;
+  yield* settleAndReport(context, live, settled);
 });
 
 const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
@@ -409,6 +436,7 @@ const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
     }),
   );
   if (opened._tag === "Failure") {
+    if (yield* endedByStop(context.state, opened.failure)) return;
     yield* streamTurn(context, (ingest) => {
       ingest.turnCompleted("failed", definiteFailure(opened.failure));
     });
@@ -422,8 +450,14 @@ const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
 const drainNextTurn = Effect.fn("Conversation.drainNextTurn")(function* (
   context: TurnContext,
 ): Effect.fn.Return<void, NodeRuntimeError> {
+  // A stopping Node claims nothing: a queued turn stays queued for the next start.
+  if (yield* context.state.sharedAdmission.stopping) return;
   yield* context.activation.turns.beforeDispatch();
-  const turn = yield* context.activation.turns.claimNext();
+  // The validation above is asynchronous, so look again right before the claim.
+  if (yield* context.state.sharedAdmission.stopping) return;
+  const turn = yield* context.activation.turns.claimNext(
+    context.state.sharedAdmission.stopping,
+  );
   if (turn === undefined) return;
   const revalidated = yield* Effect.result(
     context.activation.turns.beforeDispatch(),
@@ -521,6 +555,32 @@ const failLiveTurnOrLog = (run: ActivationRun, failure: NodeRuntimeError) =>
     ),
   );
 
+/** Records why an activation ended and fails its Session, unless the Node is stopping. */
+const settleFailedActivation = Effect.fn("Conversation.settleFailedActivation")(
+  function* (run: ActivationRun, failure: NodeRuntimeError, started: boolean) {
+    const fields = new Map<string, unknown>([
+      ["code", failure.code],
+      ["sessionId", run.activation.sessionId],
+    ]);
+    if (yield* endedByStop(run.state, failure)) {
+      yield* Effect.logInfo(
+        `maia.node.${run.state.runtimeName}_runtime_ended_while_stopping`,
+        fields,
+      );
+      return;
+    }
+    yield* Effect.logWarning(
+      `maia.node.${run.state.runtimeName}_activation_failed`,
+      new Map([...fields, ["message", failure.message], ["started", started]]),
+    );
+    yield* failLiveTurnOrLog(run, failure);
+    yield* run.activation.onFailed(
+      started ? "runtime_exited" : "activation_failed",
+      failureDetailOf(failure),
+    );
+  },
+);
+
 const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
   function* (run: ActivationRun) {
     const started = { value: false };
@@ -530,22 +590,8 @@ const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
         activation: trackStart(run.activation, started),
       }),
     );
-    if (outcome._tag === "Failure") {
-      yield* Effect.logWarning(
-        `maia.node.${run.state.runtimeName}_activation_failed`,
-        new Map<string, unknown>([
-          ["code", outcome.failure.code],
-          ["message", outcome.failure.message],
-          ["sessionId", run.activation.sessionId],
-          ["started", started.value],
-        ]),
-      );
-      yield* failLiveTurnOrLog(run, outcome.failure);
-      yield* run.activation.onFailed(
-        started.value ? "runtime_exited" : "activation_failed",
-        failureDetailOf(outcome.failure),
-      );
-    }
+    if (outcome._tag === "Failure")
+      yield* settleFailedActivation(run, outcome.failure, started.value);
   },
 );
 

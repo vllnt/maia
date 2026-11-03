@@ -242,7 +242,7 @@ Type=simple
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
-KillMode=control-group
+KillMode=mixed
 Delegate=yes
 DelegateSubgroup=node
 UMask=0077
@@ -472,7 +472,10 @@ version` (both must report the release version), recording the release in the
   `Delegate=yes`, `DelegateSubgroup=node`, `NoNewPrivileges=yes`,
   `UMask=0077`, `LimitCORE=0`, `LockPersonality=yes`, `RestrictRealtime=yes`,
   `RestrictSUIDSGID=yes`, `SystemCallArchitectures=native`,
-  `KillMode=control-group`, `Restart=on-failure` and
+  `KillMode=mixed` (a stop sends SIGTERM to the Node alone, which ends its own
+  workers after it records that it is stopping; systemd kills what remains once
+  it exits or after `TimeoutStopSec`; a managed unit installed earlier picks up
+  `KillMode=mixed` on its next install or update), `Restart=on-failure` and
   `UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS
 MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT` (the bridge launcher and
   the version check drop them too). `MAIA_HOME=<root>`,

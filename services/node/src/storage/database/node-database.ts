@@ -462,6 +462,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
     readonly claimNextQueuedTurn: (
       sessionId: string,
+      /** Claims nothing when this reads true, read inside the database lock. */
+      refuseWhen?: Effect.Effect<boolean>,
     ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
     readonly claimPreparedTurnInterrupt: (
       commandId: string,
@@ -1082,20 +1084,24 @@ const wrapSessionRead = <TValue>(
     try: operation,
   });
 
+const writeSession = <TValue>(
+  message: string,
+  operation: (recordedAt: string) => TValue,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  Effect.gen(function* () {
+    const recordedAt = DateTime.formatIso(yield* DateTime.now);
+    return yield* Effect.try({
+      catch: (error) => asNodeRuntimeError(error, "storage_failed", message),
+      try: () => operation(recordedAt),
+    });
+  });
+
 const withSessionWrite = <TValue>(
   semaphore: Semaphore.Semaphore,
   message: string,
   operation: (recordedAt: string) => TValue,
 ): Effect.Effect<TValue, NodeRuntimeError> =>
-  semaphore.withPermit(
-    Effect.gen(function* () {
-      const recordedAt = DateTime.formatIso(yield* DateTime.now);
-      return yield* Effect.try({
-        catch: (error) => asNodeRuntimeError(error, "storage_failed", message),
-        try: () => operation(recordedAt),
-      });
-    }),
-  );
+  semaphore.withPermit(writeSession(message, operation));
 
 type SessionActivationOperations = Pick<
   NodeDatabaseResource,
@@ -1207,6 +1213,32 @@ type SessionTurnLifecycleOperations = Pick<
   | "settleTurnInterrupt"
 >;
 
+const noTurn: Turn | undefined = undefined;
+
+/** Reads the refusal after taking the lock, so a claim that waited for the lock obeys it. */
+const claimUnlessRefused = (
+  context: {
+    readonly database: DatabaseSync;
+    readonly semaphore: Semaphore.Semaphore;
+  },
+  sessionId: string,
+  refuseWhen: Effect.Effect<boolean>,
+): Effect.Effect<Turn | undefined, NodeRuntimeError> =>
+  context.semaphore.withPermit(
+    refuseWhen.pipe(
+      Effect.flatMap(
+        (refused): Effect.Effect<Turn | undefined, NodeRuntimeError> =>
+          refused
+            ? Effect.succeed(noTurn)
+            : writeSession(
+                "The queued turn could not be claimed.",
+                (recordedAt) =>
+                  claimNextQueuedTurn(context.database, sessionId, recordedAt),
+              ),
+      ),
+    ),
+  );
+
 const makeTurnDispatchOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -1214,12 +1246,8 @@ const makeTurnDispatchOperations = (
   SessionTurnLifecycleOperations,
   "claimNextQueuedTurn" | "markTurnRunning" | "reconcileInFlightTurns"
 > => ({
-  claimNextQueuedTurn: (sessionId) =>
-    withSessionWrite(
-      semaphore,
-      "The queued turn could not be claimed.",
-      (recordedAt) => claimNextQueuedTurn(database, sessionId, recordedAt),
-    ),
+  claimNextQueuedTurn: (sessionId, refuseWhen = Effect.succeed(false)) =>
+    claimUnlessRefused({ database, semaphore }, sessionId, refuseWhen),
   markTurnRunning: (input) =>
     withSessionWrite(
       semaphore,

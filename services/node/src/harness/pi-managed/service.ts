@@ -12,7 +12,10 @@ export type PiManagedSessionBinding = {
 
 export type PiManagedTurnOperations = {
   readonly beforeDispatch: () => Effect.Effect<void, NodeRuntimeError>;
-  readonly claimNext: () => Effect.Effect<Turn | undefined, NodeRuntimeError>;
+  /** Claims nothing when `refuseWhen` reads true, read inside the claim's lock. */
+  readonly claimNext: (
+    refuseWhen?: Effect.Effect<boolean>,
+  ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
   readonly onCompleted: (input: {
     readonly responseText: string;
     readonly tokenUsage?: TurnTokenUsage;

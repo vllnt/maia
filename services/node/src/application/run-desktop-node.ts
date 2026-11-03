@@ -1044,6 +1044,7 @@ const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
       maximumActiveSessions: (database.admissionCaps ?? defaultAdmissionCaps)
         .maximumActiveSessions,
       previouslyAdmittedSessions,
+      stopping: Deferred.isDone(input.context.stopped),
     });
     // A launch scope revokes its own credential before admission frees its slot.
     const sessionCredentials = yield* makeSessionCredentials(database, {

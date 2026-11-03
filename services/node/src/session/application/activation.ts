@@ -125,7 +125,8 @@ const makePiTurnOperations = (
   activation: SessionRuntimeActivation,
 ): PiManagedTurnOperations => ({
   beforeDispatch: () => revalidateActivationRepository(services, activation),
-  claimNext: () => services.database.claimNextQueuedTurn(activation.sessionId),
+  claimNext: (refuseWhen) =>
+    services.database.claimNextQueuedTurn(activation.sessionId, refuseWhen),
   onCompleted: (input) =>
     services.database.completeTurn(input).pipe(Effect.asVoid),
   onFailed: (input) => services.database.failTurn(input).pipe(Effect.asVoid),
