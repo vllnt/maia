@@ -878,8 +878,8 @@ live item stream (S12b).
 … session stop <session-id> --expected-revision <revision> [--command-id <id>]
 … session resume <session-id> --expected-revision <revision> [--command-id <id>]
 … session wait <session-id> --until <state>[,<state>...] [--timeout <duration>]
-… session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]
-… session turn show <turn-id> [--include-content]
+… session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--wait] [--command-id <id>]
+… session turn show (<turn-id> | --session <session-id> --latest) [--include-content]
 … session turn wait <turn-id>... [--any] [--timeout <duration>]
 … session turn queue <session-id>
 … session turn cancel <turn-id> --expected-turn-revision <revision> [--command-id <id>]
@@ -907,6 +907,27 @@ interrupt` included (as `--expected-session-revision`): `session show`
   turn at the turn's own revision (from `queue`); a turn that already left the
   queue fails with `turn_not_queued`, so use `session turn interrupt` for it.
   A cancelled turn reads `failed` with reason `turn_rejected`.
+- A script that drives a Session sends and waits in one step:
+  `session turn send --session <ref> --prompt-stdin --expected-revision <revision>
+--wait`. The Node compares the revision, so a change in between fails
+  with exit 75 and the message names the revision to retry at; retry with the
+  same `--command-id` so the Node replays the receipt instead of sending twice.
+  `--wait` then waits until the turn's outcome, at most 24h (the `turn wait`
+  maximum; exit 74 after that), and exits as `session turn wait` does (0
+  settled, 70 failed, 74 not settled, 76 outcome unknown); the JSON result adds `wait`, the
+  `turn.wait` result. Without `--wait` the command returns once the turn is
+  queued. `session wait` waits for a Session state, not for a turn: use
+  `session turn wait <turn-id>` (or `--wait`) to know a turn is done. A
+  terminal ID or an unknown Session ID fails with `resource_not_found` (exit
+  66). To read the last result without keeping the turn ID, `session turn show
+--session <ref> --latest --include-content` shows the Session's newest turn
+  that ran: running or settled, never a queued turn or one that failed before it ran
+  (cancelled, rejected by the runtime or cut by a stop), so such a follow-up
+  leaves the previous result in place (its
+  `latestTurnId`, on `session show` and `session list`). A Session with no such turn gives an
+  empty result (no `turn` field) and exit 0. `latestTurnId` is an optional field
+  added to Session responses: a reader that rejects unknown fields must ignore
+  it or update.
 - Steering a running turn is **Planned** (S26b, [D-144](../decisions.md#d-144)).
 - Stop, resume and wait semantics are in
   [vendor executors](../maia-swarm/external-executors.md#stop-resume-and-wait).

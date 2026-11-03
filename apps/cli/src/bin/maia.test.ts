@@ -147,6 +147,11 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // EV0e slice 4: storage.events in status output, 509,965 packed bytes measured, +500.
 // AI1b Skills listing: 510,422 packed bytes measured on main at e2eeeda4
 // (510,018 without it), a delta of 404, +400.
+// E2/E3: `session turn show --latest` and `session turn send --wait` add their
+// parsers, output and the Session's `latestTurnId`. Measured after merging main
+// at eded07ca: 512,451 packed bytes against the approved 486,807, 25,644 over
+// and 1,304 past the 24,340 trigger (standalone 381,828 bytes, under the
+// ceiling, which stays); this review approves 1,400.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -190,7 +195,8 @@ const APPROVED_PACKED_BYTES =
   400 +
   300 +
   300 +
-  600;
+  600 +
+  1400;
 // D-199 slice (b): `--as-coordinator` on the three approval verbs, the
 // `asCoordinator` flag on the approval client's two methods add 503 packed bytes
 // (511,617 against main's 511,114 at 91160e48), which put the package 470

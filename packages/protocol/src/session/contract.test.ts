@@ -704,6 +704,18 @@ describe("session.list protocol", () => {
   });
 });
 
+describe("Session latest turn", () => {
+  it("carries the newest turn's identifier when the Session has one", () => {
+    expect(sessionSchema.parse(session).latestTurnId).toBeUndefined();
+    expect(
+      sessionSchema.parse({ ...session, latestTurnId: "turn_01" }),
+    ).toEqual({ ...session, latestTurnId: "turn_01" });
+    expect(
+      sessionSchema.safeParse({ ...session, latestTurnId: "" }).success,
+    ).toBe(false);
+  });
+});
+
 describe("Session titles", () => {
   const at = "2026-10-03T12:00:00.000Z";
   const receipt = {

@@ -21,6 +21,8 @@ import {
   createSession,
   failSessionActivation,
   listSessionEvents,
+  listSessions,
+  showSession,
   startSession,
 } from "../../storage/index.js";
 import {
@@ -177,6 +179,108 @@ describe("durable session turns", () => {
         responseText: "History response",
       },
     ]);
+  });
+
+  it("names the newest turn with output on the Session, in show and in list", () => {
+    expect(
+      showSession(database, sessionId).session.latestTurnId,
+    ).toBeUndefined();
+    const first = send(database, {
+      commandId: "command_latest_first",
+      expectedRevision: "3",
+      sessionId,
+    });
+    expect(
+      showSession(database, sessionId).session.latestTurnId,
+    ).toBeUndefined();
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_latest", turnId: first.turn.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    expect(showSession(database, sessionId).session.latestTurnId).toBe(
+      first.turn.id,
+    );
+    completeTurn(
+      database,
+      { responseText: "Latest response", turnId: first.turn.id },
+      "2026-08-10T08:00:07.000Z",
+    );
+    send(database, {
+      commandId: "command_latest_second",
+      expectedRevision: "7",
+      sessionId,
+    });
+    expect(showSession(database, sessionId).session.latestTurnId).toBe(
+      first.turn.id,
+    );
+    expect(
+      listSessions(database, {}).items.map((item) => item.latestTurnId),
+    ).toEqual([first.turn.id]);
+  });
+
+  it("keeps the latest turn on the one that ran when a later turn failed before it ran", () => {
+    const first = send(database, {
+      commandId: "command_ran_first",
+      expectedRevision: "3",
+      sessionId,
+    });
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_ran", turnId: first.turn.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    completeTurn(
+      database,
+      { responseText: "Ran", turnId: first.turn.id },
+      "2026-08-10T08:00:07.000Z",
+    );
+    const rejected = send(database, {
+      commandId: "command_ran_rejected",
+      expectedRevision: "7",
+      sessionId,
+    });
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:08.000Z");
+    failTurn(
+      database,
+      {
+        reason: "runtime_failed",
+        state: "failed",
+        turnId: rejected.turn.id,
+      },
+      "2026-08-10T08:00:09.000Z",
+    );
+    expect(showSession(database, sessionId).session.latestTurnId).toBe(
+      first.turn.id,
+    );
+    const queued = send(database, {
+      commandId: "command_ran_queued",
+      expectedRevision: readSession(database, sessionId).revision,
+      sessionId,
+    });
+    failPendingSessionTurnsForRepositoryChange(
+      database,
+      sessionId,
+      "2026-08-10T08:00:10.000Z",
+    );
+    expect(showTurn(database, queued.turn.id).turn.state).toBe("failed");
+    expect(showSession(database, sessionId).session.latestTurnId).toBe(
+      first.turn.id,
+    );
+  });
+
+  it("refuses to send a turn to a terminal or an unknown ID", () => {
+    ["session_missing", `terminal_${"0".repeat(32)}`].forEach((missing) => {
+      expect(() =>
+        send(database, {
+          commandId: `command_${missing.slice(0, 8)}`,
+          expectedRevision: "1",
+          sessionId: missing,
+        }),
+      ).toThrow(expect.objectContaining({ code: "resource_not_found" }));
+    });
   });
 
   it("atomically accepts, replays, shows, and journals a queued turn", () => {
@@ -1157,6 +1261,34 @@ describe("turn queue and cancel storage", () => {
     expect(() => readTurnQueue(database, "session_missing")).toThrow(
       expect.objectContaining({ code: "resource_not_found" }),
     );
+  });
+
+  it("keeps the latest turn on the one that ran when a later turn is cancelled", () => {
+    const first = queueTurn("Ran");
+    expect(runFirst()).toBe(first.id);
+    const waiting = queueTurn("Withdrawn");
+    cancel(waiting, "command_cancel_latest_running");
+    expect(showSession(database, sessionId).session.latestTurnId).toBe(
+      first.id,
+    );
+    completeTurn(
+      database,
+      { responseText: "Done", turnId: first.id },
+      "2026-08-10T08:00:08.000Z",
+    );
+    const next = queueTurn("Also withdrawn");
+    cancel(next, "command_cancel_latest_completed");
+    expect(showSession(database, sessionId).session.latestTurnId).toBe(
+      first.id,
+    );
+  });
+
+  it("names no latest turn when the only turn was cancelled before it ran", () => {
+    const waiting = queueTurn("Withdrawn");
+    cancel(waiting, "command_cancel_latest_none");
+    expect(
+      showSession(database, sessionId).session.latestTurnId,
+    ).toBeUndefined();
   });
 
   it("cancels a queued turn once, replays the same command and leaves the running turn alone", () => {

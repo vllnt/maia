@@ -156,6 +156,8 @@ export const sessionEffectSchema = Schema.Struct({
   executor: Schema.optional(sessionExecutorEffectSchema),
   /** Why the runtime of a failed Session failed, when Maia knows. */
   failure: Schema.optional(failureDetailEffectSchema),
+  /** The Session's newest turn that ran (running or settled); a turn that never ran (queued, withdrawn or rejected) never counts; absent until one runs. */
+  latestTurnId: Schema.optional(protocolIdentifierEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
   /** Set at creation or by a rename; otherwise the first line of the first turn. */
   title: Schema.optional(sessionTitleEffectSchema),

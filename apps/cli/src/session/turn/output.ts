@@ -25,6 +25,8 @@ export type CliTurnMutation = {
     readonly sessionId: string;
     readonly state: TurnInterruptResult["turn"]["state"];
     readonly turnId: string;
+    /** Present when `turn send --wait` waited for the turn. */
+    readonly wait?: TurnWaitResult;
   };
 };
 
@@ -47,6 +49,12 @@ export type CliTurnShow = {
           readonly state: TurnShowResult["turn"]["state"];
           readonly tokenUsage?: TurnTokenUsage;
         };
+      }
+    /** `--latest` on a Session with no turn that has output: no `turn`. */
+    | {
+        readonly contentIncluded: false;
+        readonly method: "turn.show";
+        readonly turn?: undefined;
       };
 };
 
@@ -66,6 +74,12 @@ export const formatTurnMutation = ({ result }: CliTurnMutation): string =>
     ["state", result.state],
     ["revision", result.revision],
   ]);
+
+/** A send that waited prints the turn's final state; one that did not, the queued turn. */
+export const formatTurnSend = (output: CliTurnMutation): string =>
+  output.result.wait === undefined
+    ? formatTurnMutation(output)
+    : formatTurnWait({ command: "turn.wait", result: output.result.wait });
 
 const turnFields = (
   turn: Pick<
@@ -113,10 +127,13 @@ const formatContent = (turn: TurnShowResult["turn"]): string =>
   `input:\n${block(turn.input.text)}\n${turn.state === "completed" ? `response:\n${block(turn.responseText)}\n` : ""}`;
 
 const shownContent = (result: CliTurnShow["result"]): string =>
-  result.contentIncluded ? formatContent(result.turn) : "";
+  result.contentIncluded && result.turn !== undefined
+    ? formatContent(result.turn)
+    : "";
 
 export const formatTurnShow = ({ result }: CliTurnShow): string => {
   const { turn } = result;
+  if (turn === undefined) return "no turn with output yet\n";
   const failure =
     "failure" in turn &&
     (turn.state === "failed" || turn.state === "outcome-unknown")

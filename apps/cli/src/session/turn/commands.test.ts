@@ -584,3 +584,263 @@ void test("routes ordinary turn commands to the node boundary", async () => {
     true,
   );
 });
+
+const session = {
+  createdAt,
+  id: "session_01",
+  latestTurnId: "turn_09",
+  projectId: "project_01",
+  revision: "6",
+  schemaVersion: 4,
+  state: "running",
+  updatedAt: createdAt,
+  workspaceId: "workspace_01",
+  workspaceRevision: "1",
+} as const;
+
+const sentTurn = {
+  delivery: "new",
+  method: "turn.send",
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: "1",
+    commandId: "command_turn_01",
+    createdAt,
+    eventCursor: "8",
+    method: "turn.send",
+    receiptId: "receipt_turn_01",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: turn.id, type: "turn" },
+    updatedAt: createdAt,
+  },
+  turn,
+} as const;
+
+const waitResult = (
+  state: "completed" | "failed" | "outcome-unknown" | "running",
+) => ({
+  method: "turn.wait" as const,
+  satisfied: state !== "running",
+  turns: [
+    {
+      id: turn.id,
+      revision: "3",
+      sessionId: turn.sessionId,
+      state,
+      updatedAt: createdAt,
+    },
+  ],
+});
+
+/** A send whose Session reads at revision 6, whose turn settles as `state`. */
+const runSend = async (
+  extra: readonly string[],
+  state: "completed" | "failed" | "outcome-unknown" | "running" = "completed",
+) => {
+  const calls: unknown[] = [];
+  const capture = createIo();
+  const cli = makeTestCli(
+    makeDependencies({
+      sendTurn: (input) => {
+        calls.push(["send", input]);
+        return Effect.succeed({ ok: true, value: sentTurn });
+      },
+      showSession: (sessionId) => {
+        calls.push(["show", sessionId]);
+        return Effect.succeed({
+          ok: true,
+          value: { method: "session.show", session },
+        });
+      },
+      waitTurns: (input) => {
+        calls.push(["wait", input]);
+        return Effect.succeed({ ok: true, value: waitResult(state) });
+      },
+    }),
+  );
+  const code = await cli(
+    [
+      "session",
+      "turn",
+      "send",
+      "--session",
+      session.id,
+      "--prompt-stdin",
+      ...extra,
+    ],
+    "0.0.0",
+    capture.io,
+  );
+  return { calls, code, stdout: capture.stdout.join("") };
+};
+
+void test("turn send passes the same command ID and revision on a retry", async () => {
+  const retryArguments = ["--expected-revision", "6", "--command-id", "send-1"];
+  const first = await runSend(retryArguments);
+  const retry = await runSend(retryArguments);
+  assert.equal(first.code, 0);
+  assert.deepEqual(retry.calls, first.calls);
+  assert.deepEqual(first.calls[0], [
+    "send",
+    {
+      commandId: "send-1",
+      expectedRevision: "6",
+      prompt: "Inspect the repository.",
+      sessionId: session.id,
+    },
+  ]);
+});
+
+void test("turn send --wait waits for its turn and exits by the outcome", async () => {
+  const done = await runSend(["--expected-revision", "6", "--wait", "--json"]);
+  assert.equal(done.code, 0);
+  assert.deepEqual(done.calls[1], [
+    "wait",
+    {
+      mode: "all",
+      timeoutMilliseconds: 24 * 60 * 60 * 1000,
+      turnIds: [turn.id],
+    },
+  ]);
+  assert.deepEqual(
+    JSON.parse(done.stdout).result.result.wait,
+    waitResult("completed"),
+  );
+  const failed = await runSend(
+    ["--expected-revision", "6", "--wait"],
+    "failed",
+  );
+  assert.equal(failed.code, 70);
+  assert.match(failed.stdout, /^turn: {5}turn_01\nstate: {4}failed\n/u);
+  const unsettled = await runSend(
+    ["--expected-revision", "6", "--wait"],
+    "running",
+  );
+  assert.equal(unsettled.code, 74);
+});
+
+void test("turn send --wait exits 76 when a stopped Session leaves the outcome unknown", async () => {
+  const run = await runSend(
+    ["--expected-revision", "6", "--wait"],
+    "outcome-unknown",
+  );
+  assert.equal(run.code, 76);
+});
+
+void test("turn send --wait names the accepted turn when the wait itself fails", async () => {
+  const capture = createIo();
+  const cli = makeTestCli(
+    makeDependencies({
+      sendTurn: () => Effect.succeed({ ok: true, value: sentTurn }),
+      waitTurns: () =>
+        Effect.succeed({
+          error: {
+            code: "node_unavailable",
+            message: "The Node stopped answering.",
+            retryable: true,
+          },
+          ok: false,
+        }),
+    }),
+  );
+  const code = await cli(
+    [
+      "session",
+      "turn",
+      "send",
+      "--session",
+      session.id,
+      "--prompt-stdin",
+      "--expected-revision",
+      "6",
+      "--wait",
+    ],
+    "0.0.0",
+    capture.io,
+  );
+  assert.equal(code, 69);
+  assert.match(
+    capture.stderr.join(""),
+    /Turn turn_01 was accepted, but waiting for it failed: The Node stopped answering\. Follow it with 'maia session turn wait turn_01'\./u,
+  );
+});
+
+const runShow = async (
+  argv: readonly string[],
+  latestTurnId: false | string = session.latestTurnId,
+) => {
+  const calls: unknown[] = [];
+  const capture = createIo();
+  const { latestTurnId: _omitted, ...withoutTurn } = session;
+  const cli = makeTestCli(
+    makeDependencies({
+      showSession: (sessionId) => {
+        calls.push(["session", sessionId]);
+        return Effect.succeed({
+          ok: true,
+          value: {
+            method: "session.show",
+            session:
+              latestTurnId === false
+                ? withoutTurn
+                : { ...withoutTurn, latestTurnId },
+          },
+        });
+      },
+      showTurn: (turnId) => {
+        calls.push(["turn", turnId]);
+        return Effect.succeed({
+          ok: true,
+          value: { method: "turn.show", turn },
+        });
+      },
+    }),
+  );
+  const code = await cli(
+    ["session", "turn", "show", ...argv],
+    "0.0.0",
+    capture.io,
+  );
+  return {
+    calls,
+    code,
+    stderr: capture.stderr.join(""),
+    stdout: capture.stdout.join(""),
+  };
+};
+
+void test("turn show --session --latest shows the Session's newest turn", async () => {
+  const run = await runShow(["--session", session.id, "--latest"]);
+  assert.equal(run.code, 0);
+  assert.deepEqual(run.calls, [
+    ["session", session.id],
+    ["turn", "turn_09"],
+  ]);
+});
+
+void test("turn show --latest is empty for a Session without output and refuses a half-given selector", async () => {
+  const empty = await runShow(
+    ["--session", session.id, "--latest", "--json"],
+    false,
+  );
+  assert.equal(empty.code, 0);
+  assert.deepEqual(empty.calls, [["session", session.id]]);
+  assert.deepEqual(JSON.parse(empty.stdout).result.result, {
+    contentIncluded: false,
+    method: "turn.show",
+  });
+  const halves = await Promise.all([
+    runShow(["--latest"]),
+    runShow(["--session", session.id]),
+    runShow(["turn_01", "--latest", "--session", session.id]),
+  ]);
+  assert.deepEqual(
+    halves.map((run) => [run.code, run.calls.length]),
+    [
+      [64, 0],
+      [64, 0],
+      [64, 0],
+    ],
+  );
+});

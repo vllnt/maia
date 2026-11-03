@@ -93,6 +93,7 @@ const sessionRowSchema = Schema.Struct({
   executorJson: Schema.NullOr(Schema.String),
   failureJson: Schema.NullOr(Schema.String),
   id: Schema.String,
+  latestTurnId: Schema.NullOr(Schema.String),
   profile: Schema.String,
   projectId: Schema.String,
   revision: Schema.BigInt,
@@ -131,6 +132,10 @@ export const sessionSelect = `SELECT sessions.sequence,
     FROM session_runtime_activations
     WHERE session_id = sessions.session_id AND sessions.state = 'failed'
       AND failure_code IS NOT NULL) AS failureJson,
+  (SELECT turn_id FROM session_turns WHERE session_id = sessions.session_id
+    AND state NOT IN ('queued', 'dispatching')
+    AND NOT (state = 'failed' AND runtime_turn_id IS NULL)
+    ORDER BY sequence DESC LIMIT 1) AS latestTurnId,
   sessions.state, sessions.revision, sessions.title,
   sessions.created_at AS createdAt,
   sessions.updated_at AS updatedAt, workspaces.project_id AS projectId
@@ -162,6 +167,7 @@ export const sessionFromRow = (
     ...definitionProjection(row.definitionRefJson),
     ...executorProjection(row.executorJson),
     ...failureProjection(row, onUnreadable),
+    ...(row.latestTurnId === null ? {} : { latestTurnId: row.latestTurnId }),
     ...(row.title === null ? {} : { title: row.title }),
     ...worktreeProjection(row.worktreeJson),
   };

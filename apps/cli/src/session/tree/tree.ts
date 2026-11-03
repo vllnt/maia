@@ -212,13 +212,13 @@ export const SESSION_TREE: TreeFragment = {
       { run: [session, "runSessionInboxAck"] },
     ],
     [
-      "session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]",
+      "session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--wait] [--command-id <id>]",
       1,
       "turn.send",
-      "Send a turn from stdin; it queues behind the running turn.",
+      "Send a turn from stdin; it queues. --wait returns once it is done.",
       {
         example:
-          "printf %s 'Explain the build' | maia --json session turn send --session session_1 --prompt-stdin --expected-revision 2 --command-id send-1",
+          "printf %s 'Explain the build' | maia --json session turn send --session session_1 --prompt-stdin --expected-revision 2 --wait --command-id send-1",
         route: "--session",
         run: [turn, "runTurnSend"],
       },
@@ -247,13 +247,14 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session turn show <turn-id> [--include-content]",
+      "session turn show (<turn-id> | --session <session-id> --latest) [--include-content]",
       1,
       "turn.show",
-      "Show one turn, its usage and, with --include-content, its text.",
+      "Show a turn or a Session's latest turn; --include-content adds its text.",
       {
-        example: "maia --json session turn show turn_1 --include-content",
-        route: "<turn-id>",
+        example:
+          "maia --json session turn show --session session_1 --latest --include-content",
+        route: ["<turn-id>", "--session"],
         run: [turn, "runTurnShow"],
       },
     ],

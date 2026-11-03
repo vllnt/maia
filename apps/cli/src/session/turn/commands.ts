@@ -18,15 +18,24 @@ import {
   readExpectedRevision,
   readRevisionOption,
   readWaitTimeoutSeconds,
+  reportError,
   requirePositionals,
   writeNodeResult,
+  writeSuccess,
 } from "../../command-line/index.js";
+import type { CliNodeEffect } from "../../local-node/index.js";
 
 import type { WaitTurnsInput } from "./client.js";
-import type { CliTurnQueue, CliTurnShow, CliTurnWait } from "./output.js";
+import type {
+  CliTurnMutation,
+  CliTurnQueue,
+  CliTurnShow,
+  CliTurnWait,
+} from "./output.js";
 import {
   formatTurnMutation,
   formatTurnQueue,
+  formatTurnSend,
   formatTurnShow,
   formatTurnWait,
   turnWaitExitCode,
@@ -45,10 +54,14 @@ const summarizeTurnMutation = (
   turnId: result.turn.id,
 });
 
+/** `--wait` has no default deadline of its own: it waits up to the longest `turn wait` allows. */
+const SEND_WAIT_MILLISECONDS = 24 * 60 * 60 * 1000;
+
 type TurnSendArguments = {
   readonly commandId?: string;
   readonly expectedRevision: string;
   readonly sessionId: string;
+  readonly wait: boolean;
 };
 
 const parseTurnSendArguments = (
@@ -57,7 +70,7 @@ const parseTurnSendArguments = (
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", "--expected-revision", "--session"]),
-    new Set(["--prompt-stdin"]),
+    new Set(["--prompt-stdin", "--wait"]),
   );
   requirePositionals(parsed.positionals, 0);
   const sessionId = parsed.options.get("--session");
@@ -73,11 +86,51 @@ const parseTurnSendArguments = (
       parsed.options.get("--expected-revision"),
     ),
     sessionId,
+    wait: parsed.flags.has("--wait"),
     ...(commandId === undefined ? {} : { commandId }),
   };
 };
 
-/** `maia session turn send --session <session-id>`: the message queues behind the running turn. */
+/** A failed wait for an accepted turn: say the turn exists and how to follow it. */
+const waitFailure = <TError extends { readonly message: string }>(
+  turnId: string,
+  error: TError,
+): TError => ({
+  ...error,
+  message: `Turn ${turnId} was accepted, but waiting for it failed: ${error.message} Follow it with 'maia session turn wait ${turnId}'.`,
+});
+
+const waitForSentTurn = (
+  context: CommandContext,
+  sent: TurnSendResult,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { waitTurns } = context.dependencies;
+    if (waitTurns === undefined)
+      throw new CliArgumentError("Turn wait is unavailable.");
+    const waited = yield* waitTurns({
+      mode: "all",
+      timeoutMilliseconds: SEND_WAIT_MILLISECONDS,
+      turnIds: [sent.turn.id],
+    });
+    if (!waited.ok)
+      return reportError(waitFailure(sent.turn.id, waited.error), context);
+    writeSuccess(
+      {
+        command: "turn.send",
+        result: { ...summarizeTurnMutation(sent), wait: waited.value },
+      } satisfies CliTurnMutation,
+      context,
+      formatTurnSend,
+    );
+    return turnWaitExitCode(waited.value);
+  });
+
+/**
+ * `maia session turn send --session <session-id>`: the message queues behind
+ * the running turn. With `--wait` it then waits for that turn and exits by its
+ * outcome, as `session turn wait` does.
+ */
 export const runTurnSend = (
   tokens: readonly string[],
   context: CommandContext,
@@ -92,14 +145,21 @@ export const runTurnSend = (
       maxBytes: MAX_TURN_INPUT_BYTES,
       maxChunks: 1024,
     });
-    const result = yield* context.dependencies.sendTurn({ ...input, prompt });
-    return writeNodeResult(result, context, {
-      toResult: (value) => ({
-        command: "turn.send" as const,
-        result: summarizeTurnMutation(value),
-      }),
-      toText: formatTurnMutation,
+    const sent = yield* context.dependencies.sendTurn({
+      ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
+      expectedRevision: input.expectedRevision,
+      prompt,
+      sessionId: input.sessionId,
     });
+    if (!sent.ok || !input.wait)
+      return writeNodeResult(sent, context, {
+        toResult: (value): CliTurnMutation => ({
+          command: "turn.send",
+          result: summarizeTurnMutation(value),
+        }),
+        toText: formatTurnSend,
+      });
+    return yield* waitForSentTurn(context, sent.value);
   });
 
 type TurnMutationArguments = {
@@ -203,7 +263,10 @@ export const runTurnQueue = (
 
 type TurnShowArguments = {
   readonly includeContent: boolean;
-  readonly turnId: string;
+  /** A turn ID, or the Session whose newest turn `--latest` shows. */
+  readonly target:
+    | { readonly sessionId: string; readonly type: "latest" }
+    | { readonly turnId: string; readonly type: "turn" };
 };
 
 const parseTurnShowArguments = (
@@ -211,16 +274,23 @@ const parseTurnShowArguments = (
 ): TurnShowArguments => {
   const parsed = parseOptions(
     tokens,
-    new Set(),
-    new Set(["--include-content"]),
+    new Set(["--session"]),
+    new Set(["--include-content", "--latest"]),
   );
-  requirePositionals(parsed.positionals, 1);
   const includeContent = parsed.flags.has("--include-content");
+  const sessionId = parsed.options.get("--session");
+  if (sessionId !== undefined || parsed.flags.has("--latest")) {
+    if (sessionId === undefined || !parsed.flags.has("--latest"))
+      throw new CliArgumentError("Use '--session' and '--latest' together.");
+    requirePositionals(parsed.positionals, 0);
+    return { includeContent, target: { sessionId, type: "latest" } };
+  }
+  requirePositionals(parsed.positionals, 1);
   const turnId = parsed.positionals[0];
   if (turnId === undefined) {
     throw new CliArgumentError("The turn identifier is missing.");
   }
-  return { includeContent, turnId };
+  return { includeContent, target: { turnId, type: "turn" } };
 };
 
 type TurnTerminalProjection = {
@@ -268,18 +338,45 @@ const summarizeTurnShow = (value: TurnShowResult, includeContent: boolean) =>
     ? { ...value, contentIncluded: true as const }
     : projectTurnWithoutContent(value);
 
-/** `maia session turn show <turn-id>`: its usage, and its text with `--include-content`. */
+/** The turn to show: the one named, or the Session's newest with output; none when it has no such turn. */
+const turnToShow = (
+  context: CommandContext,
+  target: TurnShowArguments["target"],
+): CliNodeEffect<TurnShowResult | undefined> => {
+  const { showSession, showTurn } = context.dependencies;
+  if (target.type === "turn") return showTurn(target.turnId);
+  return Effect.flatMap(
+    showSession(target.sessionId),
+    (shown): CliNodeEffect<TurnShowResult | undefined> => {
+      if (!shown.ok)
+        return Effect.succeed({ error: shown.error, ok: false as const });
+      const { latestTurnId } = shown.value.session;
+      return latestTurnId === undefined
+        ? Effect.succeed({ ok: true as const, value: undefined })
+        : showTurn(latestTurnId);
+    },
+  );
+};
+
+/**
+ * `maia session turn show <turn-id>` or `--session <session-id> --latest`
+ * (the Session's newest turn that has output; an empty result when it has
+ * none): its usage, and its text with `--include-content`.
+ */
 export const runTurnShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
     const input = parseTurnShowArguments(tokens);
-    const result = yield* context.dependencies.showTurn(input.turnId);
+    const result = yield* turnToShow(context, input.target);
     return writeNodeResult(result, context, {
       toResult: (value): CliTurnShow => ({
         command: "turn.show",
-        result: summarizeTurnShow(value, input.includeContent),
+        result:
+          value === undefined
+            ? { contentIncluded: false, method: "turn.show" }
+            : summarizeTurnShow(value, input.includeContent),
       }),
       toText: formatTurnShow,
     });
