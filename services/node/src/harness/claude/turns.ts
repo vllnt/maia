@@ -18,7 +18,12 @@ import {
   type WorkerApprovalOutcome,
 } from "../conversation/index.js";
 
-import { type ClaudeItemStream, claudeTurnUsage } from "./items.js";
+import {
+  type ClaudeItemStream,
+  type ClaudeModelCall,
+  claudeModelCall,
+  claudeTurnUsage,
+} from "./items.js";
 import { activityKind, rejectedUntil, turnOutcome } from "./messages.js";
 import {
   editPathChain,
@@ -166,6 +171,8 @@ type ActiveTurn = {
     NodeRuntimeError
   >;
   interrupted: boolean;
+  /** The turn's latest main-thread model call, the context in use. */
+  lastCall?: ClaudeModelCall;
   limited: boolean;
   readonly requestId: string;
   /** The Maia turn, which an approval request names. */
@@ -472,6 +479,7 @@ export class ClaudeTurns {
   observe(message: SDKMessage): void {
     this.activity.record(activityKind(message));
     this.items?.observe(message);
+    this.noteModelCall(message);
     if (message.type === "rate_limit_event") {
       const limitedUntil = rejectedUntil(message);
       if (limitedUntil === undefined) return;
@@ -480,6 +488,12 @@ export class ClaudeTurns {
       return;
     }
     if (message.type === "result") this.settle(message);
+  }
+
+  private noteModelCall(message: SDKMessage): void {
+    const active = this.#active;
+    if (active !== undefined)
+      active.lastCall = claudeModelCall(message, active.lastCall);
   }
 
   /** Queues one prompt; undefined when a turn is already running. */
@@ -511,7 +525,7 @@ export class ClaudeTurns {
     if (active === undefined) return;
     this.#active = undefined;
     const outcome = turnOutcome(message, active);
-    const tokenUsage = claudeTurnUsage(message);
+    const tokenUsage = claudeTurnUsage(message, active.lastCall);
     Deferred.doneUnsafe(
       active.deferred,
       outcome.kind === "completed"

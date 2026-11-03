@@ -258,7 +258,7 @@ describe("Codex app-server item adapter (recorded fixtures)", () => {
   });
 });
 
-const usage = (total: number, last: number) => ({
+const usage = (total: number, last: number, window?: unknown) => ({
   method: "thread/tokenUsage/updated",
   params: {
     tokenUsage: {
@@ -269,6 +269,7 @@ const usage = (total: number, last: number) => ({
         reasoningOutputTokens: 0,
         totalTokens: last,
       },
+      ...(window === undefined ? {} : { modelContextWindow: window }),
       total: {
         cachedInputTokens: 0,
         inputTokens: total,
@@ -348,6 +349,48 @@ describe("Codex token usage", () => {
 
   it("reports no usage for a turn Codex reported none for", async () => {
     expect(await usageItems([BEGIN, started, completed])).toEqual([]);
+  });
+});
+
+/** The turn's recorded usage after these notifications, as the Session stores it. */
+const settlementOf = (records: readonly unknown[]) => {
+  const counter = new CodexTurnUsage();
+  counter.begin();
+  records.forEach((raw) => {
+    counter.observe(classifyCodexRecord(raw));
+  });
+  return counter.settlement();
+};
+
+describe("Codex turn context", () => {
+  it("reports the last call's input against the model's window", () => {
+    expect(
+      settlementOf([usage(100, 100, 1000), usage(260, 160, 1000)]),
+    ).toMatchObject({
+      contextTokens: 160,
+      contextWindow: 1000,
+      inputTokens: 260,
+    });
+  });
+
+  it("reports no context without a usable window", () => {
+    [undefined, JSON.parse("null"), 0].forEach((window: unknown) => {
+      const settled = settlementOf([usage(100, 100, window)]);
+      expect(settled).toMatchObject({ inputTokens: 100 });
+      expect(settled).not.toHaveProperty("contextTokens");
+      expect(settled).not.toHaveProperty("contextWindow");
+    });
+  });
+
+  it("keeps the context out of the item stream's usage", async () => {
+    const [item] = await usageItems([
+      BEGIN,
+      started,
+      usage(100, 100, 1000),
+      completed,
+    ]);
+    expect(item).toMatchObject({ inputTokens: 100 });
+    expect(item).not.toHaveProperty("contextTokens");
   });
 });
 

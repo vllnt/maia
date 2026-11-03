@@ -150,15 +150,19 @@ const completedToolItem = (
     : item;
 };
 
-/** A token count Claude reported, or zero; the adapter never throws. */
-const tokens = (usage: unknown, name: string): number => {
+/** A token count Claude reported; undefined when it reported none. */
+const reported = (usage: unknown, name: string): number | undefined => {
   const value = Predicate.isObject(usage)
     ? Reflect.get(usage, name)
     : undefined;
   return typeof value === "number" && Number.isFinite(value)
     ? Math.max(0, Math.round(value))
-    : 0;
+    : undefined;
 };
+
+/** A token count Claude reported, or zero; the adapter never throws. */
+const tokens = (usage: unknown, name: string): number =>
+  reported(usage, name) ?? 0;
 
 /**
  * Claude reports input tokens without its cache reads and writes; the
@@ -188,13 +192,115 @@ const modelCalls = (result: ResultMessage) => {
     : {};
 };
 
-/** A turn's tokens and model calls from its result; nothing without usage. */
+/** The input tokens of one main-thread model call, by how Claude counts them. */
+type CallInput = {
+  readonly cacheCreation: number;
+  readonly cacheRead: number;
+  readonly input: number;
+};
+
+/** One main-thread model call: Claude's message, its model and input tokens. */
+export type ClaudeModelCall = CallInput & {
+  /** A `message_delta` reported input counts, which later snapshots do not override. */
+  readonly corrected: boolean;
+  readonly id: string;
+  readonly model: string;
+};
+
+const INPUT_FIELDS = [
+  "cache_creation_input_tokens",
+  "cache_read_input_tokens",
+  "input_tokens",
+] as const;
+
+/** The call's counts with the fields this usage reports; the rest stay as they were. */
+const callInput = (usage: unknown, base?: CallInput): CallInput => ({
+  cacheCreation:
+    reported(usage, "cache_creation_input_tokens") ?? base?.cacheCreation ?? 0,
+  cacheRead: reported(usage, "cache_read_input_tokens") ?? base?.cacheRead ?? 0,
+  input: reported(usage, "input_tokens") ?? base?.input ?? 0,
+});
+
+/**
+ * A message's model call from its start or an assistant frame: a snapshot
+ * that sets the counts, unless a `message_delta` of the same message already
+ * corrected them.
+ */
+const callOf = (
+  message: { readonly id?: unknown; readonly model?: unknown; usage?: unknown },
+  previous?: ClaudeModelCall,
+): ClaudeModelCall | undefined => {
+  const { id, model, usage } = message;
+  if (typeof id !== "string" || typeof model !== "string") return previous;
+  if (!Predicate.isObject(usage)) return previous;
+  if (previous?.id === id && previous.corrected) return previous;
+  return { ...callInput(usage), corrected: false, id, model };
+};
+
+/** A `message_delta`'s usage is the message's final count: it replaces the earlier values it reports. */
+const correctedCall = (
+  previous: ClaudeModelCall,
+  usage: unknown,
+): ClaudeModelCall => ({
+  ...previous,
+  ...callInput(usage, previous),
+  corrected:
+    previous.corrected ||
+    INPUT_FIELDS.some((name) => reported(usage, name) !== undefined),
+});
+
+/**
+ * The main thread's current model call after this message: a stream start or
+ * an assistant frame sets its model and input, and a later `message_delta`
+ * replaces the counts it reports. A subagent's message, or any other, leaves
+ * the call unchanged. The turn's last such call is the context in use.
+ */
+export const claudeModelCall = (
+  message: SDKMessage,
+  previous?: ClaudeModelCall,
+): ClaudeModelCall | undefined => {
+  if (Reflect.get(message, "parent_tool_use_id") !== null) return previous;
+  if (message.type === "assistant") return callOf(message.message, previous);
+  if (message.type !== "stream_event") return previous;
+  const { event } = message;
+  if (event.type === "message_start") return callOf(event.message, previous);
+  return event.type === "message_delta" && previous !== undefined
+    ? correctedCall(previous, event.usage)
+    : previous;
+};
+
+/**
+ * The turn's context in use and the window of the model that ran it. Claude
+ * keys `modelUsage` by model; a call whose model has no usable window, or no
+ * call at all, reports no context rather than a guess.
+ */
+const claudeContext = (result: ResultMessage, call?: ClaudeModelCall) => {
+  const models: unknown = Reflect.get(result, "modelUsage");
+  const entry: unknown =
+    call !== undefined && Predicate.isObject(models)
+      ? Reflect.get(models, call.model)
+      : undefined;
+  const window = tokens(entry, "contextWindow");
+  return call === undefined || window === 0
+    ? {}
+    : {
+        contextTokens: call.input + call.cacheCreation + call.cacheRead,
+        contextWindow: window,
+      };
+};
+
+/** A turn's tokens, context and model calls from its result; nothing without usage. */
 export const claudeTurnUsage = (
   result: ResultMessage,
+  lastCall?: ClaudeModelCall,
 ): TurnTokenUsage | undefined => {
   const usage: unknown = Reflect.get(result, "usage");
   return Predicate.isObject(usage)
-    ? { ...usageTokens(usage), ...modelCalls(result) }
+    ? {
+        ...usageTokens(usage),
+        ...modelCalls(result),
+        ...claudeContext(result, lastCall),
+      }
     : undefined;
 };
 

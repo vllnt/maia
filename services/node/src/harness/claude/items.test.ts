@@ -14,7 +14,12 @@ import {
 } from "../../testing/database.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
 
-import { ClaudeItemStream, claudeTurnUsage, failedExitCode } from "./items.js";
+import {
+  ClaudeItemStream,
+  claudeModelCall,
+  claudeTurnUsage,
+  failedExitCode,
+} from "./items.js";
 import {
   type ClaudeRecording,
   loadClaudeRecording as loadFixture,
@@ -678,6 +683,223 @@ describe("Claude turn usage", () => {
       reasoningOutputTokens: 0,
       totalTokens: 17,
     });
+  });
+});
+
+/** JSON null, which the SDK sends for a main-thread frame's parent tool call. */
+const NO_PARENT: unknown = JSON.parse("null");
+
+type Entries = readonly (readonly [string, unknown])[];
+
+/** An assistant frame as the SDK sends it; a subagent's names its parent tool call. */
+const assistantFrame = (
+  model: string,
+  usage: Entries,
+  options: { id?: string; parent?: string } = {},
+) =>
+  sdkMessage([
+    ["type", "assistant"],
+    ["parent_tool_use_id", options.parent ?? NO_PARENT],
+    [
+      "message",
+      {
+        content: [],
+        id: options.id ?? "msg_1",
+        model,
+        usage: Object.fromEntries(usage),
+      },
+    ],
+  ]);
+
+/** A stream event of the main thread's message `id`, as the SDK relays it. */
+const streamFrame = (event: Readonly<Record<string, unknown>>) =>
+  sdkMessage([
+    ["type", "stream_event"],
+    ["parent_tool_use_id", NO_PARENT],
+    ["event", event],
+  ]);
+
+const messageStart = (id: string, usage: Entries) =>
+  streamFrame({
+    message: { id, model: "claude-main", usage: Object.fromEntries(usage) },
+    type: "message_start",
+  });
+
+const messageDelta = (usage: Entries) =>
+  streamFrame({ type: "message_delta", usage: Object.fromEntries(usage) });
+
+/** A result whose `modelUsage` holds one context window per model name. */
+const windowsOf = (windows: Entries) =>
+  resultWith([
+    ["modelUsage", Object.fromEntries(windows)],
+    ["usage", reportedUsage],
+  ]);
+
+const WINDOW = { contextWindow: 200_000 };
+
+/** The usage a turn settles with after these frames and a result with a window. */
+const settledUsage = async (frames: readonly SDKMessage[]) => {
+  const turns = new ClaudeTurns();
+  const deferred = turns.start({
+    requestId: "claude.turn.delta",
+    text: "go",
+    turnId: "turn_delta",
+  });
+  [...frames, windowsOf([["claude-main", WINDOW]])].forEach((message) => {
+    turns.observe(message);
+  });
+  if (deferred === undefined) throw new Error("No turn started.");
+  const settlement = await Effect.runPromise(Deferred.await(deferred));
+  return settlement.tokenUsage;
+};
+
+describe("Claude turn context", () => {
+  const call = {
+    cacheCreation: 0,
+    cacheRead: 0,
+    corrected: false,
+    id: "msg_1",
+    input: 14,
+    model: "claude-main",
+  };
+
+  it("takes a main-thread call's input with its cache reads and writes", () => {
+    expect(
+      claudeModelCall(
+        assistantFrame("claude-main", [
+          ["cache_creation_input_tokens", 5],
+          ["cache_read_input_tokens", 4],
+          ["input_tokens", 10],
+        ]),
+      ),
+    ).toEqual({
+      cacheCreation: 5,
+      cacheRead: 4,
+      corrected: false,
+      id: "msg_1",
+      input: 10,
+      model: "claude-main",
+    });
+  });
+
+  it("ignores a subagent's call and any other message", () => {
+    expect(
+      claudeModelCall(
+        assistantFrame("claude-sub", [["input_tokens", 9]], {
+          parent: "toolu_1",
+        }),
+      ),
+    ).toBeUndefined();
+    expect(claudeModelCall(resultWith([]))).toBeUndefined();
+    expect(
+      claudeModelCall(sdkMessage([["type", "assistant"]])),
+    ).toBeUndefined();
+  });
+
+  it("reports the last call's input against its model's window", () => {
+    expect(
+      claudeTurnUsage(
+        windowsOf([
+          ["claude-main", WINDOW],
+          ["claude-sub", { contextWindow: 1000 }],
+        ]),
+        call,
+      ),
+    ).toMatchObject({ contextTokens: 14, contextWindow: 200_000 });
+  });
+
+  it("reports no context when the model has no window entry", () => {
+    const context = (windows: Entries, last?: typeof call) => {
+      const usage = claudeTurnUsage(windowsOf(windows), last);
+      return [usage?.contextTokens, usage?.contextWindow];
+    };
+    const none = [undefined, undefined];
+    expect(context([["other-model", WINDOW]], call)).toEqual(none);
+    expect(context([["claude-main", {}]], call)).toEqual(none);
+    expect(context([], call)).toEqual(none);
+    expect(context([["claude-main", WINDOW]])).toEqual(none);
+  });
+
+  it("uses the turn's last main-thread call, not a subagent's or the sum", async () => {
+    const turns = new ClaudeTurns();
+    const deferred = turns.start({
+      requestId: "claude.turn.ctx",
+      text: "go",
+      turnId: "turn_ctx",
+    });
+    [
+      assistantFrame("claude-main", [["input_tokens", 100]], { id: "msg_a" }),
+      assistantFrame("claude-sub", [["input_tokens", 900]], {
+        id: "msg_s",
+        parent: "toolu_1",
+      }),
+      assistantFrame("claude-main", [["input_tokens", 150]], { id: "msg_b" }),
+      windowsOf([["claude-main", { contextWindow: 1000 }]]),
+    ].forEach((message) => {
+      turns.observe(message);
+    });
+    if (deferred === undefined) throw new Error("No turn started.");
+    const settlement = await Effect.runPromise(Deferred.await(deferred));
+    expect(settlement.tokenUsage).toMatchObject({
+      contextTokens: 150,
+      contextWindow: 1000,
+    });
+  });
+
+  it("lets a message_delta lower or zero the counts it reports", async () => {
+    const start = messageStart("msg_1", [
+      ["cache_read_input_tokens", 30],
+      ["input_tokens", 100],
+    ]);
+    const stale = assistantFrame("claude-main", [
+      ["cache_read_input_tokens", 30],
+      ["input_tokens", 100],
+    ]);
+    const reclassified = messageDelta([
+      ["cache_read_input_tokens", 20],
+      ["input_tokens", 80],
+    ]);
+    expect(await settledUsage([start, stale, reclassified])).toMatchObject({
+      contextTokens: 100,
+    });
+    expect(await settledUsage([start, reclassified, stale])).toMatchObject({
+      contextTokens: 100,
+    });
+    expect(
+      await settledUsage([
+        start,
+        messageDelta([["cache_read_input_tokens", 0]]),
+      ]),
+    ).toMatchObject({ contextTokens: 100 });
+  });
+
+  it("starts the next message from its own counts, not the last one's correction", async () => {
+    expect(
+      await settledUsage([
+        messageStart("msg_1", [["input_tokens", 100]]),
+        messageDelta([["input_tokens", 150]]),
+        messageStart("msg_2", [["input_tokens", 90]]),
+      ]),
+    ).toMatchObject({ contextTokens: 90 });
+  });
+
+  it("takes the counts a message_delta corrects, in either frame order", async () => {
+    const start = messageStart("msg_1", [["input_tokens", 100]]);
+    const stale = assistantFrame("claude-main", [["input_tokens", 100]]);
+    const correction = messageDelta([
+      ["cache_read_input_tokens", 20],
+      ["input_tokens", 150],
+      ["output_tokens", 7],
+    ]);
+    expect(await settledUsage([start, stale, correction])).toMatchObject({
+      contextTokens: 170,
+    });
+    expect(await settledUsage([start, correction, stale])).toMatchObject({
+      contextTokens: 170,
+    });
+    expect(
+      await settledUsage([start, messageDelta([["output_tokens", 7]])]),
+    ).toMatchObject({ contextTokens: 100 });
   });
 });
 

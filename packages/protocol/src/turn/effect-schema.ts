@@ -45,8 +45,16 @@ const tokenCountEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0),
 );
 
+const contextWindowEffectSchema = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1),
+);
+
 export const turnTokenUsageEffectSchema = Schema.Struct({
   cachedInputTokens: tokenCountEffectSchema,
+  /** The input tokens of the turn's last model call: the context in use. */
+  contextTokens: Schema.optional(tokenCountEffectSchema),
+  /** The model's context window in tokens, reported with `contextTokens` or not at all. */
+  contextWindow: Schema.optional(contextWindowEffectSchema),
   inputTokens: tokenCountEffectSchema,
   /** Model calls the runtime reported for the turn; absent when it reported none. */
   modelCallCount: Schema.optional(tokenCountEffectSchema),

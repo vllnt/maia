@@ -49,6 +49,8 @@ describe("turn protocol", () => {
         state: "completed",
         tokenUsage: {
           cachedInputTokens: 12,
+          contextTokens: 18,
+          contextWindow: 200_000,
           inputTokens: 20,
           modelCallCount: 3,
           outputTokens: 8,
@@ -59,6 +61,7 @@ describe("turn protocol", () => {
     ).toMatchObject({
       responseText: "Repository inspected.",
       state: "completed",
+      tokenUsage: { contextTokens: 18, contextWindow: 200_000 },
     });
     expect(
       turnSendParametersSchema.parse({
@@ -163,6 +166,18 @@ describe("turn protocol", () => {
         totalTokens: 1,
       }).success,
     ).toBe(false);
+    [-1, 0, 1.5].forEach((contextWindow) => {
+      expect(
+        turnTokenUsageSchema.safeParse({
+          cachedInputTokens: 0,
+          contextWindow,
+          inputTokens: 1,
+          outputTokens: 0,
+          reasoningOutputTokens: 0,
+          totalTokens: 1,
+        }).success,
+      ).toBe(false);
+    });
     const event = {
       commandId: "command_turn_01",
       eventType: "turn.queued",

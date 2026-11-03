@@ -1006,7 +1006,18 @@ list` appends the reason and detail to `session.runtime.failed` and
   `turn.failed`. `session turn show` prints a completed turn's tokens, with
   its model calls when the runtime counted them (Codex from its token-usage
   notifications; Claude Code from its result's `num_turns`, the SDK's count
-  of model round-trips in the turn).
+  of model round-trips in the turn). It adds a `context:` line, the input
+  tokens of the turn's last model call against the model's context window and
+  as a percentage, when the runtime reported both (Codex: `last` and
+  `modelContextWindow`; Claude Code: the last main-thread call and the result's
+  `modelUsage` window for that model, never a guess when the model has no
+  entry). The turn's `tokenUsage` carries them as the optional `contextTokens`
+  and `contextWindow`. Maia's decoders reject unknown fields, so upgrade the
+  client and the Node together: an older client refuses a turn that carries
+  them, and a downgraded Node cannot read the stored usage of such a turn.
+  Usage is stored only for a completed turn, so a running, failed or
+  interrupted turn shows no context, and an older turn has none: read it
+  between turns, with `session turn show --session <ref> --latest`.
 - `session create --cwd <path>` starts a Codex or Claude Code Session in a
   folder of its Workspace. A relative path resolves against the Workspace
   root, or against the Session's worktree with `--base`, never against the

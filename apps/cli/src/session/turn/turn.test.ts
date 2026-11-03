@@ -194,7 +194,13 @@ void test("turn show prints a turn's tokens with its model calls, when counted",
     reasoningOutputTokens: 2,
     totalTokens: 250,
   };
-  const show = (usage: typeof tokenUsage & { modelCallCount?: number }) =>
+  const show = (
+    usage: typeof tokenUsage & {
+      contextTokens?: number;
+      contextWindow?: number;
+      modelCallCount?: number;
+    },
+  ) =>
     formatTurnShow({
       command: "turn.show",
       result: {
@@ -220,6 +226,11 @@ void test("turn show prints a turn's tokens with its model calls, when counted",
     show(tokenUsage),
     "turn:     turn_a\nstate:    completed\nrevision: 4\nsession:  session_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250\n",
   );
+  assert.equal(
+    show({ ...tokenUsage, contextTokens: 150, contextWindow: 1000 }),
+    "turn:     turn_a\nstate:    completed\nrevision: 4\nsession:  session_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250\ncontext: 150 of 1000 tokens (15%)\n",
+  );
+  assert.equal(show({ ...tokenUsage, contextTokens: 150 }), show(tokenUsage));
 });
 
 const createdAt = "2026-10-23T08:00:00.000Z";

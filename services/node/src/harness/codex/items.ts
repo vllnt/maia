@@ -241,6 +241,7 @@ const decodeTokenUsage = decodeWith(
   Schema.Struct({
     tokenUsage: Schema.Struct({
       last: tokenBreakdownSchema,
+      modelContextWindow: Schema.optional(Schema.NullOr(Schema.Number)),
       total: tokenBreakdownSchema,
     }),
   }),
@@ -257,6 +258,20 @@ const subtract = (
     total.reasoningOutputTokens - last.reasoningOutputTokens,
   totalTokens: total.totalTokens - last.totalTokens,
 });
+
+type Context = { contextTokens?: number; contextWindow?: number };
+
+/** The last call's input against the model's window; empty without a window. */
+const contextOf = (
+  last: TokenBreakdown,
+  window: null | number | undefined,
+): Context =>
+  window === null || window === undefined || window <= 0
+    ? {}
+    : {
+        contextTokens: Math.max(0, Math.round(last.inputTokens)),
+        contextWindow: Math.round(window),
+      };
 
 const difference = (
   baseline: TokenBreakdown,
@@ -278,6 +293,8 @@ export class CodexTurnUsage {
     | {
         readonly baseline: TokenBreakdown;
         readonly calls: number;
+        /** The last model call's input and the model's window, when reported. */
+        readonly context: Context;
         readonly latest: TokenBreakdown;
       };
 
@@ -294,7 +311,7 @@ export class CodexTurnUsage {
       return;
     const usage = decodeTokenUsage(record.params)?.tokenUsage;
     if (usage === undefined) return;
-    const { last, total } = usage;
+    const { last, modelContextWindow, total } = usage;
     const previous = this.#total;
     this.#total = total;
     if (previous !== undefined && total.totalTokens <= previous.totalTokens)
@@ -302,8 +319,20 @@ export class CodexTurnUsage {
     this.#turn = {
       baseline: this.#turn?.baseline ?? subtract(total, last),
       calls: (this.#turn?.calls ?? 0) + 1,
+      context: contextOf(last, modelContextWindow),
       latest: total,
     };
+  }
+
+  /**
+   * The turn's usage as the Session records it: `turn()` plus the context in
+   * use. The item stream shows the counts alone.
+   */
+  settlement(): TurnTokenUsage | undefined {
+    const usage = this.turn();
+    return usage === undefined
+      ? undefined
+      : { ...usage, ...this.#turn?.context };
   }
 
   /** The running turn's usage and model calls; nothing when Codex reported none. */

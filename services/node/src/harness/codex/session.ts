@@ -365,7 +365,7 @@ const settleFromCompletion = (
   const completion = completedCodexTurn(parameters);
   if (completion === undefined || completion.id !== state.turnId) return;
   if (completion.status === "completed") {
-    const tokenUsage = state.usage.turn();
+    const tokenUsage = state.usage.settlement();
     return Effect.succeed({
       responseText: state.lastText,
       ...(tokenUsage === undefined ? {} : { tokenUsage }),

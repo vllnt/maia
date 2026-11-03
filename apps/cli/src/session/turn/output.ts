@@ -117,11 +117,16 @@ export const formatTurnQueue = ({ result }: CliTurnQueue): string => {
   });
 };
 
-/** Token counts a turn reported, and its model calls when the runtime counted them. */
+const formatContext = (usage: TurnTokenUsage): string =>
+  usage.contextTokens === undefined || usage.contextWindow === undefined
+    ? ""
+    : `context: ${String(usage.contextTokens)} of ${String(usage.contextWindow)} tokens (${String(Math.round((100 * usage.contextTokens) / usage.contextWindow))}%)\n`;
+
+/** Token counts a turn reported, its model calls when counted, and its context in use. */
 const formatUsage = (usage: TurnTokenUsage | undefined): string =>
   usage === undefined
     ? ""
-    : `tokens: input ${String(usage.inputTokens)} (cached ${String(usage.cachedInputTokens)}), output ${String(usage.outputTokens)} (reasoning ${String(usage.reasoningOutputTokens)}), total ${String(usage.totalTokens)}${usage.modelCallCount === undefined ? "" : `, model calls ${String(usage.modelCallCount)}`}\n`;
+    : `tokens: input ${String(usage.inputTokens)} (cached ${String(usage.cachedInputTokens)}), output ${String(usage.outputTokens)} (reasoning ${String(usage.reasoningOutputTokens)}), total ${String(usage.totalTokens)}${usage.modelCallCount === undefined ? "" : `, model calls ${String(usage.modelCallCount)}`}\n${formatContext(usage)}`;
 
 const formatContent = (turn: TurnShowResult["turn"]): string =>
   `input:\n${block(turn.input.text)}\n${turn.state === "completed" ? `response:\n${block(turn.responseText)}\n` : ""}`;
