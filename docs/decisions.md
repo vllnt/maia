@@ -6588,6 +6588,25 @@ PATH` until a person installed one by hand. Shipping it in the release
   - ZU2a replaces RL4's automatic update and RL6's pause-based update; there is
     no second update path.
   - Dates are best cases until the ZU0 spikes land.
+- **Amended 2026-11-02 (ZU0 spikes):**
+  - Helpers and their holder run in their own systemd unit
+    (`KillMode=control-group`), apart from the Node unit. A Node restart never
+    touches the helper unit; an explicit drain stops it. Reason: in one unit
+    with `KillMode=process`, a restart cleared the delegated `subtree_control`
+    and the helper failed closed with `containment_lost`.
+  - The helper control socket is abstract, owned outside every target's
+    Landlock domain, and opened with a lease-token handshake. Terminals have
+    no Landlock domain, so for them the token is the only barrier.
+  - A worker's environment is fixed at launch and a new credential revokes the
+    old one, so an adopted Session keeps its credential, bound to the helper
+    ID and start time. It is revoked at once when adoption fails or the lease
+    ends; every other credential is still revoked at start.
+  - Cutover scope: "survive a restart" for the first cutover means a drained
+    restart and a resume by ID. Sessions keep their IDs, resume their
+    conversations and no turn is cut, because the update waits for idle. Live
+    adoption (ZU1a) follows after the cutover.
+  - Evidence: [spikes](./maia-node/zero-impact-updates-spikes.md); contract:
+    [zero-impact updates](./maia-node/zero-impact-updates.md).
 - **Links:** [D-090](#d-090), [D-098](#d-098), [D-183](#d-183), [D-185](#d-185),
   [D-188](#d-188), [release](./release.md), [operations](./operations.md).
 

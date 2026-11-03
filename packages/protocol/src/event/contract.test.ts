@@ -229,6 +229,9 @@ describe("event cursors", () => {
   });
 });
 
+const payloadOf = (kind: string, payload: unknown) =>
+  findEventKind(kind)?.payloadSchema?.safeParse(payload).success;
+
 describe("event kind registry", () => {
   it("registers each kind once, in the grammar, under its first segment", () => {
     const kinds = EVENT_KIND_REGISTRY.map((entry) => entry.kind);
@@ -247,6 +250,39 @@ describe("event kind registry", () => {
     expect(findEventKind("terminal.mutation.outcome-unknown")?.exposure).toBe(
       "internal",
     );
+  });
+  it("registers the update kinds as internal with strict payloads", () => {
+    ["update.started", "update.done", "update.rolled_back"].forEach((kind) => {
+      expect(findEventKind(kind)).toMatchObject({
+        exposure: "internal",
+        maxPayloadBytes: 512,
+        source: "update",
+      });
+    });
+    const started = { from: "0.1.0-a", to: "0.1.0-b", updateId: "upd_1" };
+    expect(payloadOf("update.started", started)).toBe(true);
+    expect(payloadOf("update.done", { to: "0.1.0-b", updateId: "upd_1" })).toBe(
+      true,
+    );
+    expect(
+      payloadOf("update.rolled_back", { ...started, reason: "session_lost" }),
+    ).toBe(true);
+  });
+  it("rejects update payloads with unknown fields, free text or oversized values", () => {
+    const started = { from: "0.1.0-a", to: "0.1.0-b", updateId: "upd_1" };
+    expect(payloadOf("update.started", { ...started, host: "vps" })).toBe(
+      false,
+    );
+    expect(
+      payloadOf("update.started", { ...started, to: "x".repeat(65) }),
+    ).toBe(false);
+    expect(payloadOf("update.started", { ...started, to: "has space" })).toBe(
+      false,
+    );
+    expect(payloadOf("update.done", { to: "0.1.0-b" })).toBe(false);
+    expect(
+      payloadOf("update.rolled_back", { ...started, reason: "disk is full" }),
+    ).toBe(false);
   });
   it("streams only the Session activity kind and keeps the rest internal", () => {
     expect(

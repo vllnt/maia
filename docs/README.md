@@ -48,6 +48,8 @@ Current source status lives in the [repository README](../README.md), the
 - [Maia Node](./maia-node/architecture.md),
   [harness configuration](./maia-node/harness-configuration.md) and
   [local telemetry](./maia-node/telemetry.md)
+- [Zero-impact updates](./maia-node/zero-impact-updates.md) (the recovery
+  contract) and its [spikes](./maia-node/zero-impact-updates-spikes.md)
 - [Maia Agent](./maia-agent/architecture.md),
   [coordinator learning](./maia-agent/coordinator-learning.md), the
   [Pi harness migration](./maia-agent/pi-harness-migration.md) and its

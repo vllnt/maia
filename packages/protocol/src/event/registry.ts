@@ -2,6 +2,11 @@ import type { RuntimeSchema } from "../runtime-schema/index.js";
 
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
 import { sessionActivityChangedSchema } from "./session-activity.js";
+import {
+  updateDoneSchema,
+  updateRolledBackSchema,
+  updateStartedSchema,
+} from "./update.js";
 
 /** Who may read a kind through the event reads: a `public` kind streams, an `internal` one does not. */
 export type EventExposure = "internal" | "public";
@@ -186,6 +191,8 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "interrupt.settled",
     ],
   ],
+  // Registered ahead of their producer (ZU2a, D-196) with strict payloads.
+  ["update", ["started", "done", "rolled_back"]],
   ["voice", ["pi.relay.acknowledged"]],
   [
     "workspace",
@@ -199,6 +206,39 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
 ];
 
 const ACTIVITY_PAYLOAD_BYTES = 256;
+const UPDATE_PAYLOAD_BYTES = 512;
+
+/** The kinds that carry their own payload schema and a cap tighter than the journal's. */
+const OWN_PAYLOADS: ReadonlyMap<
+  string,
+  Pick<EventKindRegistration, "maxPayloadBytes" | "payloadSchema">
+> = new Map([
+  [
+    "session.activity.changed",
+    {
+      maxPayloadBytes: ACTIVITY_PAYLOAD_BYTES,
+      payloadSchema: sessionActivityChangedSchema,
+    },
+  ],
+  [
+    "update.done",
+    { maxPayloadBytes: UPDATE_PAYLOAD_BYTES, payloadSchema: updateDoneSchema },
+  ],
+  [
+    "update.rolled_back",
+    {
+      maxPayloadBytes: UPDATE_PAYLOAD_BYTES,
+      payloadSchema: updateRolledBackSchema,
+    },
+  ],
+  [
+    "update.started",
+    {
+      maxPayloadBytes: UPDATE_PAYLOAD_BYTES,
+      payloadSchema: updateStartedSchema,
+    },
+  ],
+]);
 
 /** A kind's registration: the journal's defaults, tightened for a kind with its own schema. */
 const registrationOf = (
@@ -206,22 +246,14 @@ const registrationOf = (
   name: string,
 ): EventKindRegistration => {
   const kind = `${source}.${name}`;
-  return kind === "session.activity.changed"
-    ? {
-        exposure: "public",
-        kind,
-        maxPayloadBytes: ACTIVITY_PAYLOAD_BYTES,
-        payloadSchema: sessionActivityChangedSchema,
-        source,
-        version: 1,
-      }
-    : {
-        exposure: "internal",
-        kind,
-        maxPayloadBytes: MAX_EVENT_PAYLOAD_BYTES,
-        source,
-        version: 1,
-      };
+  return {
+    exposure: kind === "session.activity.changed" ? "public" : "internal",
+    kind,
+    maxPayloadBytes: MAX_EVENT_PAYLOAD_BYTES,
+    source,
+    version: 1,
+    ...OWN_PAYLOADS.get(kind),
+  };
 };
 
 export const EVENT_KIND_REGISTRY: readonly EventKindRegistration[] =

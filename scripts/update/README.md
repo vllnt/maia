@@ -1,0 +1,34 @@
+# Zero-impact update checks
+
+Support for the [ZU track](../../docs/maia-node/zero-impact-updates.md)
+([D-196](../../docs/decisions.md#d-196)).
+
+- [`dummy-session.mjs`](./dummy-session.mjs): a deterministic terminal program
+  with a checkable output stream. Its [test](./dummy-session.test.mjs) runs in
+  `pnpm test:tooling`. The adoption checks (ZU1a) use it as the surviving
+  Session, so a hole, duplicate or gap in its output shows up as a failure.
+- [`spikes/`](./spikes): the two ZU0 spikes, repeatable with the real process
+  host. Results: [spikes](../../docs/maia-node/zero-impact-updates-spikes.md).
+
+## What proves what
+
+The ZU minimum restarts a Node after a drain and resumes by Session ID; it does
+not keep processes alive across the restart. Its checks live in the update
+pull requests (#181, #182 and #183), not on `main` yet, and not in a separate
+suite. Each proves only what the second column says:
+
+| Property                        | Where                   | What it proves                                                                                                                                                                   |
+| ------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rollback after a failed upgrade | #181                    | A fake host: a failed restart or a lost Session switches back to the previous release and reports `rolled_back`; a fresh install does not roll back. No real Node restarts.      |
+| Session IDs survive the restart | #181                    | The check logic (`recovery.test.ts`) and a bridge to a built Node with no Sessions (`steps.test.ts`). No real Session is restarted and resumed.                                  |
+| Drain                           | #182                    | The hold, wait and release calls against a scripted client and a built Node (`drain.test.ts`, `drain.integration.test.ts`). No running turn is drained.                          |
+| Kill switch                     | #182                    | The flag file stops an install before the upload, verify, drain and activate steps (`pause.test.ts`, `install.integration.test.ts`).                                             |
+| Unit survives a reboot          | #183 and a manual check | The unit file is `enabled` and the user lingers (`steps.test.ts`). That is a setting check, not a reboot. Reboot survival is proven only by the manual check, until PT0 runs it. |
+
+Not covered, and not claimed:
+
+- An N-1 to N upgrade with published artifacts. The tests above use a local
+  fake host and the built Node of the same commit.
+- A surviving process across the restart (adoption). The upgrade suite for it,
+  with the dummy Session above, is built with ZU1a and expected red until then.
+- A reboot of a real host (PT0).

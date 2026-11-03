@@ -38,9 +38,19 @@ const base = {
 
 const ACTIVITY_KIND = "session.activity.changed";
 
+/** Kinds that carry their own payload schema, with a payload each accepts. */
+const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
+  ["update.done", '{"to":"1.2.0","updateId":"update_1"}'],
+  [
+    "update.rolled_back",
+    '{"from":"1.2.0","reason":"not_ready","to":"1.1.0","updateId":"update_1"}',
+  ],
+  ["update.started", '{"from":"1.1.0","to":"1.2.0","updateId":"update_1"}'],
+  [ACTIVITY_KIND, '{"from":null,"to":"idle"}'],
+]);
+
 /** A payload every registered kind accepts. */
-const payloadOf = (kind: string): string =>
-  kind === ACTIVITY_KIND ? '{"from":null,"to":"idle"}' : "{}";
+const payloadOf = (kind: string): string => OWN_PAYLOAD_JSON.get(kind) ?? "{}";
 
 const append = (payloadJson: string): void => {
   appendEvent(openJournal(), {
