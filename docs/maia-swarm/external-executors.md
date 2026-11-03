@@ -468,6 +468,16 @@ A coding Session (S5) writes code in a worktree of its own
   own child ([D-151](../decisions.md#d-151)): the fan-out guards and the
   Connection's Session cap bound it either way.
 - Integration (rebase, tests, merge, pull request) stays with a person.
+- A coding Session's lane, from start to retirement:
+  1. `session create --base <ref> ...` makes the worktree and the branch
+     `maia/<workspace-id>`.
+  2. `session stop` ends the runtime only. The worktree and its changes stay,
+     and `session resume` continues in them.
+  3. `session archive` retires the lane: it commits the changes to the
+     branch, and an hour later the Node removes the worktree folder. The
+     branch is never deleted; a person or a script merges or pushes it, and
+     deletes it with Git when done. Archive is the cleanup verb; a stopped
+     Session keeps its folder until it is archived.
 
 - Before each launch the Node injects the `maia-worker` Skill: into
   `.agents/skills/maia-worker/` in the worktree, ignored through the
