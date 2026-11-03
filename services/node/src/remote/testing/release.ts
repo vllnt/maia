@@ -22,13 +22,16 @@ const writeAgentPackage = async (directory: string): Promise<void> => {
   await writeFile(join(agent, "dist/managed-worker/main.js"), "export {};\n");
 };
 
-const manifestFor = (files: { bundle: string; helper: string; main: string }) =>
+const manifestFor = (
+  files: { bundle: string; helper: string; main: string },
+  version: string,
+) =>
   JSON.stringify({
     application: {
       name: "@maiaos/node",
       path: "maia-node.mjs",
       sha256: sha256(files.bundle),
-      version: "0.0.0",
+      version,
     },
     artifacts: [
       {
@@ -46,7 +49,10 @@ const manifestFor = (files: { bundle: string; helper: string; main: string }) =>
   });
 
 /** A minimal linux-x64 stage: launcher, bundle, CLI, helper, manifest and the agent package. */
-export const writeReleaseStage = async (directory: string): Promise<string> => {
+export const writeReleaseStage = async (
+  directory: string,
+  version = "0.0.0",
+): Promise<string> => {
   await writeAgentPackage(directory);
   const files = {
     bundle: "console.log('bundle');\n",
@@ -58,6 +64,6 @@ export const writeReleaseStage = async (directory: string): Promise<string> => {
   await writeFile(join(directory, "maia.mjs"), "console.log('cli');\n");
   await writeFile(join(directory, "maia-process-host-linux-x64"), files.helper);
   const manifest = join(directory, "maia-node.release.json");
-  await writeFile(manifest, manifestFor(files));
+  await writeFile(manifest, manifestFor(files, version));
   return manifest;
 };

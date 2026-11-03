@@ -1,7 +1,12 @@
 export { FreeSpace, freeSpaceLayer } from "./disk/index.js";
 export { guardManagedStart } from "./guard.js";
 export { installRelease, type InstallResult } from "./install.js";
-export { layoutOf, type ReleaseLayout } from "./layout.js";
+export {
+  channelOfVersion,
+  compareVersions,
+  layoutOf,
+  type ReleaseLayout,
+} from "./layout.js";
 export {
   publicBytesFetcher,
   releaseHttpClientLayer,

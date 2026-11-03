@@ -1,0 +1,10 @@
+export { readUpdaterConfig, type UpdaterConfig } from "./config.js";
+export {
+  fetchVerifiedRelease,
+  NPM_REGISTRY,
+  resolveChannelVersion,
+} from "./fetch.js";
+export { liveOperations, type LivePlatform } from "./live.js";
+export { lockPathOf, withUpdateLock } from "./lock.js";
+export { runUpdate, type UpdateReport } from "./run.js";
+export { defaultStateFile } from "./state.js";

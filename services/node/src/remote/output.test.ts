@@ -1,12 +1,19 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { RemoteCommand } from "./command/index.js";
 import { RemoteInstallError } from "./install/index.js";
-import { probeReply, supportedLine, writeFailure } from "./output.js";
+import {
+  probeReply,
+  supportedLine,
+  updateReply,
+  writeFailure,
+} from "./output.js";
 import { supportedFacts, VPS_PROBE_OUTPUT } from "./testing/facts.js";
 import {
   makeTestHome,
@@ -15,6 +22,11 @@ import {
   type TestHome,
 } from "./testing/host.js";
 import { writeReleaseStage } from "./testing/release.js";
+import {
+  defaultStateFile,
+  lockPathOf,
+  withUpdateLock,
+} from "./update/index.js";
 
 const SECRET = "sk-live-SECRET";
 
@@ -206,5 +218,46 @@ describe("remote probe", () => {
       host: "vps",
       supported: true,
     });
+  });
+});
+
+describe("remote update at the command boundary", () => {
+  it("refuses while another run holds the lock, before any registry request", async () => {
+    const state = await mkdtemp(join(tmpdir(), "maia-update-command-"));
+    const config = join(state, "updater.json");
+    await writeFile(
+      config,
+      JSON.stringify({ nodes: [{ local: true, name: "a" }] }),
+    );
+    const requests: string[] = [];
+    const transport: typeof globalThis.fetch = (input) => {
+      requests.push(String(input));
+      return Promise.reject(new Error("offline"));
+    };
+    const environment = ConfigProvider.layer(
+      ConfigProvider.fromEnv({
+        env: {
+          ["HOME"]: state,
+          ["PATH"]: "/usr/bin",
+          ["XDG_STATE_HOME"]: state,
+        },
+      }),
+    );
+    const lock = await Effect.runPromise(
+      defaultStateFile.pipe(
+        Effect.map(lockPathOf),
+        Effect.provide(environment),
+      ),
+    );
+    const refused = await Effect.runPromise(
+      withUpdateLock(lock, updateReply({ config }).pipe(Effect.flip)).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, transport),
+        Effect.provide(environment),
+        Effect.provide(platformLayer),
+      ),
+    );
+    await rm(state, { force: true, recursive: true });
+    expect(refused).toMatchObject({ code: "busy" });
+    expect(requests).toEqual([]);
   });
 });

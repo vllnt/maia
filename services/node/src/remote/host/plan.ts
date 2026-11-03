@@ -730,6 +730,24 @@ export type RollbackOutcome =
       readonly service: ServiceDefinition;
     };
 
+/** The service of the active release, or undefined when no release is active. */
+export const activeService = (
+  facts: HostFacts,
+): ServiceDefinition | undefined => {
+  const current = currentManifest(facts);
+  const active = activeOf(current);
+  return current === undefined || active === undefined
+    ? undefined
+    : serviceDefinition({
+        home: facts.home,
+        pathDirectories: pinnedDirectoriesFromPath(facts.unit.path, facts.root),
+        profile: current.profile,
+        releaseId: active.id,
+        root: facts.root,
+        runtimeId: active.runtime,
+      });
+};
+
 /** The installed manifest, its active release and the previous one, when all three remain on the host. */
 const rollbackPair = (facts: HostFacts) => {
   const current = currentManifest(facts);

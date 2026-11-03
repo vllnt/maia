@@ -9,6 +9,7 @@ export {
   verifyRelease,
 } from "./install.js";
 export {
+  checkNodeReady,
   rollbackRemoteNode,
   type RollbackReport,
   uninstallRemoteNode,

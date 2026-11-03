@@ -2,6 +2,7 @@ import { Effect } from "effect";
 
 import type { RemoteCommand } from "../command/index.js";
 import {
+  activeService,
   assessRoot,
   currentManifest,
   type HostFacts,
@@ -19,6 +20,7 @@ import {
 
 import { RemoteInstallError } from "./error.js";
 import {
+  awaitNodeReady,
   keyValues,
   listedValues,
   NodeHealth,
@@ -178,6 +180,36 @@ export const rollbackHeld = (
       readyMs,
       to: target.manifest.active ?? "",
     };
+  });
+
+/**
+ * Waits for the profile's active release to be a ready, hard-contained Node
+ * at `version` and returns the process it answered with, so a caller can
+ * tell a restart from a Node that kept running.
+ */
+export const checkNodeReady = (input: {
+  readonly profile: string;
+  readonly root: RootSpec;
+  readonly version: string;
+}): Effect.Effect<
+  { readonly instanceId: string },
+  RemoteInstallError,
+  RemoteCommand
+> =>
+  Effect.gen(function* () {
+    const installed = yield* probeInstalled(input);
+    const service = activeService(installed.facts);
+    const active = installed.manifest.active ?? "";
+    if (service === undefined || releaseVersionOf(active) !== input.version) {
+      return yield* Effect.fail(
+        new RemoteInstallError({
+          code: "not_ready",
+          message: `The active release is not ${input.version}.`,
+        }),
+      );
+    }
+    const ready = yield* awaitNodeReady(service, input.version);
+    return { instanceId: ready.hello.status.instanceId };
   });
 
 /**

@@ -27,11 +27,22 @@ import {
   uninstallRemoteNode,
 } from "./install/index.js";
 import { factsSummary, planSummary } from "./registry/index.js";
+import {
+  defaultStateFile,
+  liveOperations,
+  type LivePlatform,
+  lockPathOf,
+  readUpdaterConfig,
+  runUpdate,
+  type UpdateReport,
+  withUpdateLock,
+} from "./update/index.js";
 
 const EXIT_OK = 0;
 const EXIT_USAGE = 64;
 const EXIT_UNAVAILABLE = 69;
 const EXIT_TEMPORARY = 75;
+const EXIT_FAILED = 70;
 
 export type RemoteCliIo = {
   readonly stderr: (text: string) => void;
@@ -246,6 +257,46 @@ export const switchReply = (
         ? `Updates are paused on this machine (${file}).\n`
         : "Updates are running again on this machine.\n",
       result: { command: `remote.${command.command}`, file, paused },
+    };
+  });
+
+const updateLines = (report: UpdateReport): string => {
+  if (report.paused)
+    return "Updates are paused on this machine; nothing was checked.\n";
+  const nodes = report.nodes.map(
+    ({ detail, name, outcome }) =>
+      `  ${name}: ${outcome}${detail === undefined ? "" : ` (${detail})`}`,
+  );
+  return [`Channel release ${report.target ?? "unknown"}:`, ...nodes, ""].join(
+    "\n",
+  );
+};
+
+/**
+ * `remote update`: one tick of the updater. It exits non-zero when a Node failed;
+ * waiting, busy, paused and already-current Nodes exit 0 so the timer tries
+ * again on its next tick.
+ */
+export const updateReply = (command: {
+  readonly config: string;
+}): Effect.Effect<
+  Reply,
+  RemoteInstallError,
+  FileSystem.FileSystem | LivePlatform
+> =>
+  Effect.gen(function* () {
+    const config = yield* readUpdaterConfig(command.config);
+    const stateFile = yield* defaultStateFile;
+    const operations = yield* liveOperations(config);
+    const report = yield* withUpdateLock(
+      lockPathOf(stateFile),
+      runUpdate({ config, operations, stateFile }),
+    );
+    const failed = report.nodes.some(({ outcome }) => outcome === "failed");
+    return {
+      code: failed ? EXIT_FAILED : EXIT_OK,
+      human: updateLines(report),
+      result: { command: "remote.update", ...report },
     };
   });
 

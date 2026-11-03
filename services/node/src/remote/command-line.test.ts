@@ -60,6 +60,24 @@ describe("remote command line", () => {
     ).toEqual(expect.stringContaining("takes"));
   });
 
+  it("parses the updater tick and refuses a missing config or a host", () => {
+    expect(
+      parseRemoteCommandLine([
+        "remote",
+        "update",
+        "--config",
+        "/c/u.json",
+        "--json",
+      ]),
+    ).toEqual({ command: "update", config: "/c/u.json", json: true });
+    expect(parseRemoteCommandLine(["remote", "update"])).toEqual(
+      expect.stringContaining("--config"),
+    );
+    expect(
+      parseRemoteCommandLine(["remote", "update", "vps", "--config", "/c"]),
+    ).toEqual(expect.stringContaining("--config"));
+  });
+
   it("parses the bridge with its profile", () => {
     expect(parseRemoteCommandLine(["bridge", "--profile", "dev-s10"])).toEqual({
       command: "bridge",

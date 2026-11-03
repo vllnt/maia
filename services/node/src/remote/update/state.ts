@@ -1,0 +1,135 @@
+import { dirname, join } from "node:path";
+
+import { Effect, FileSystem, Schema } from "effect";
+
+import { defaultPauseFile, RemoteInstallError } from "../install/index.js";
+
+const MAX_STATE_BYTES = 64 * 1024;
+const STATE_MODE = 0o600;
+
+/**
+ * What the updater remembers per Node: the version it last saw or put there,
+ * when that became true and the process that ran it (a new process means a
+ * restart), plus a version the Node rolled back, which the updater never
+ * tries twice.
+ */
+const nodeStateSchema = Schema.Struct({
+  failed: Schema.optionalKey(Schema.String),
+  instanceId: Schema.optionalKey(Schema.String),
+  reachedAt: Schema.optionalKey(Schema.Number),
+  version: Schema.optionalKey(Schema.String),
+});
+
+/**
+ * `attempts` names the version an install is moving each Node to. The run
+ * writes it before the install touches the Node and clears it afterwards, so
+ * a run that dies midway leaves a record the next run reconciles.
+ */
+export const updaterStateSchema = Schema.Struct({
+  attempts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  nodes: Schema.Record(Schema.String, nodeStateSchema),
+});
+
+export type NodeState = typeof nodeStateSchema.Type;
+export type UpdaterState = typeof updaterStateSchema.Type;
+
+/** Beside the pause flag, in the state home. */
+export const defaultStateFile: Effect.Effect<string> = Effect.map(
+  defaultPauseFile,
+  (flag) => join(dirname(flag), "update-state.json"),
+);
+
+export const EMPTY_STATE: UpdaterState = { nodes: {} };
+
+const decodeState = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(updaterStateSchema),
+);
+const encodeState = Schema.encodeSync(
+  Schema.fromJsonString(updaterStateSchema),
+);
+
+const unusable = (reason: string) =>
+  new RemoteInstallError({
+    code: "blocked",
+    message: `The updater state file (update-state.json in the Maia state directory) ${reason}; repair or remove it.`,
+  });
+
+/**
+ * The saved state, or empty when no file exists. A file that is unreadable,
+ * oversized or invalid fails the run: reading it as empty would forget which
+ * releases rolled back and which installs were under way.
+ */
+export const readState = (
+  file: string,
+): Effect.Effect<UpdaterState, RemoteInstallError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    if (!(yield* fileSystem.exists(file))) return EMPTY_STATE;
+    const info = yield* fileSystem.stat(file);
+    if (info.type !== "File" || Number(info.size) > MAX_STATE_BYTES) {
+      return yield* Effect.fail(
+        unusable("is not a regular file of bounded size"),
+      );
+    }
+    return yield* fileSystem.readFileString(file).pipe(
+      Effect.flatMap(decodeState),
+      Effect.mapError(() => unusable("is invalid")),
+    );
+  }).pipe(
+    Effect.catchTag("PlatformError", () =>
+      Effect.fail(unusable("cannot be read")),
+    ),
+  );
+
+/**
+ * Writes through a temporary file and a rename, so a crash never leaves half
+ * a file. The file belongs to its owner alone whatever the umask.
+ */
+export const writeState = (
+  file: string,
+  state: UpdaterState,
+): Effect.Effect<void, RemoteInstallError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* fileSystem.makeDirectory(dirname(file), { recursive: true });
+    const temporary = `${file}.${String(process.pid)}.tmp`;
+    yield* fileSystem.writeFileString(temporary, `${encodeState(state)}\n`, {
+      mode: STATE_MODE,
+    });
+    yield* fileSystem.chmod(temporary, STATE_MODE);
+    yield* fileSystem.rename(temporary, file);
+  }).pipe(
+    Effect.catchTag("PlatformError", () =>
+      Effect.fail(unusable("cannot be written")),
+    ),
+  );
+
+export const withNode = (
+  state: UpdaterState,
+  name: string,
+  node: NodeState,
+): UpdaterState => ({
+  ...state,
+  nodes: { ...state.nodes, [name]: { ...state.nodes[name], ...node } },
+});
+
+/** The state with an install of `version` under way on the Node. */
+export const withAttempt = (
+  state: UpdaterState,
+  name: string,
+  version: string,
+): UpdaterState => ({
+  ...state,
+  attempts: { ...state.attempts, [name]: version },
+});
+
+/** The state once no install is under way on the Node. */
+export const withoutAttempt = (
+  state: UpdaterState,
+  name: string,
+): UpdaterState => ({
+  ...state,
+  attempts: Object.fromEntries(
+    Object.entries(state.attempts ?? {}).filter(([key]) => key !== name),
+  ),
+});

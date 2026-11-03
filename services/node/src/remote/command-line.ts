@@ -25,6 +25,7 @@ import {
   rollbackReply,
   switchReply,
   uninstallReply,
+  updateReply,
   writeFailure,
   writeReply,
 } from "./output.js";
@@ -53,7 +54,12 @@ export type RemoteCommandLine =
       readonly json: boolean;
       readonly reason: string;
     }
-  | { readonly command: "resume"; readonly json: boolean };
+  | { readonly command: "resume"; readonly json: boolean }
+  | {
+      readonly command: "update";
+      readonly config: string;
+      readonly json: boolean;
+    };
 
 export const REMOTE_USAGE = [
   "maia-node bridge [--profile <name>]",
@@ -61,6 +67,7 @@ export const REMOTE_USAGE = [
   "maia-node remote install <ssh-host> --release <maia-node.release.json> --node-runtime <node> [--root <dir>] [--profile <name>] [--keep <n>] [--json]",
   "maia-node remote pause [--reason <text>] [--json]",
   "maia-node remote resume [--json]",
+  "maia-node remote update --config <updater.json> [--json]",
   "maia-node remote rollback <ssh-host> [--root <dir>] [--profile <name>] [--json]",
   "maia-node remote uninstall <ssh-host> [--root <dir>] [--profile <name>] [--purge] [--json]",
 ] as const;
@@ -72,6 +79,7 @@ type ReadOptions = {
 };
 
 const VALUE_OPTIONS = new Set([
+  "--config",
   "--keep",
   "--node-runtime",
   "--profile",
@@ -234,15 +242,27 @@ const parseSwitch = (
     : { command: "resume", json };
 };
 
+const parseUpdate = (tokens: readonly string[]): RemoteCommandLine | string => {
+  const read = readOptions(tokens);
+  if (typeof read === "string") return read;
+  const config = text(read.options, "--config");
+  return config === undefined ||
+    read.positional.length > 0 ||
+    unexpectedOption(read.options, ["--config", "--json"]) !== undefined
+    ? "remote update takes --config <file> and --json only."
+    : { command: "update", config, json: read.options.has("--json") };
+};
+
 const parseRemote = (
   subcommand: string | undefined,
   tokens: readonly string[],
 ): RemoteCommandLine | string => {
+  if (subcommand === "update") return parseUpdate(tokens);
   if (subcommand === "pause" || subcommand === "resume") {
     return parseSwitch(subcommand, tokens);
   }
   if (!isSubcommand(subcommand)) {
-    return "Use remote probe, install, pause, resume, rollback or uninstall.";
+    return "Use remote probe, install, pause, resume, rollback, uninstall or update.";
   }
   const read = readOptions(tokens);
   if (typeof read === "string") return read;
@@ -299,7 +319,7 @@ export const remotePlatformLayer: Layer.Layer<RemotePlatform> = Layer.mergeAll(
 
 type TargetCommand = Exclude<
   RemoteCommandLine,
-  { command: "bridge" | "pause" | "resume" }
+  { command: "bridge" | "pause" | "resume" | "update" }
 >;
 
 const replyFor = (command: TargetCommand) => {
@@ -349,13 +369,32 @@ const runSwitch = (
     ),
   );
 
+const runUpdateCommand = (
+  command: Extract<RemoteCommandLine, { command: "update" }>,
+  io: RemoteCliIo,
+): Effect.Effect<number, never, ChildProcessSpawner | FileSystem.FileSystem> =>
+  updateReply(command).pipe(
+    Effect.map((reply) => writeReply(io, command.json, reply)),
+    Effect.catchTag("RemoteInstallError", (error) =>
+      Effect.sync(() => writeFailure(io, command.json, error)),
+    ),
+  );
+
 const runOther = (
   command: Exclude<RemoteCommandLine, { command: "bridge" }>,
   io: RemoteCliIo,
-): Effect.Effect<number, never, ChildProcessSpawner | FileSystem.FileSystem> =>
-  command.command === "pause" || command.command === "resume"
-    ? runSwitch(command, io)
+): Effect.Effect<
+  number,
+  never,
+  ChildProcessSpawner | FileSystem.FileSystem
+> => {
+  if (command.command === "pause" || command.command === "resume") {
+    return runSwitch(command, io);
+  }
+  return command.command === "update"
+    ? runUpdateCommand(command, io)
     : runTarget(command, io);
+};
 
 /** Runs a parsed bridge or remote command on the Node platform layer. */
 export const runRemoteCommandLine = (

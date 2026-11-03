@@ -1,0 +1,118 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Effect } from "effect";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { platformLayer } from "../testing/host.js";
+
+import { readUpdaterConfig } from "./config.js";
+
+let directory: string;
+
+beforeAll(async () => {
+  directory = await mkdtemp(join(tmpdir(), "maia-config-"));
+});
+
+afterAll(async () => {
+  await rm(directory, { force: true, recursive: true });
+});
+
+const read = async (config: unknown) => {
+  const path = join(directory, "updater.json");
+  await writeFile(
+    path,
+    typeof config === "string" ? config : JSON.stringify(config),
+  );
+  return Effect.runPromise(
+    readUpdaterConfig(path).pipe(
+      Effect.provide(platformLayer),
+      Effect.match({
+        onFailure: (error) => error.message,
+        onSuccess: (value) => value,
+      }),
+    ),
+  );
+};
+
+describe("updater config", () => {
+  it("reads Nodes in order, local and over SSH, with optional settings", async () => {
+    const config = await read({
+      channel: "canary",
+      nodes: [
+        { local: true, name: "here", root: "~/.maia" },
+        {
+          host: "worker.example",
+          name: "there",
+          profile: "prod",
+          runtime: "/opt/node/bin/node",
+        },
+      ],
+      registry: "https://registry.npmjs.org",
+      soakMinutes: 90,
+    });
+    expect(typeof config).toBe("object");
+    expect(config).toMatchObject({ soakMinutes: 90 });
+  });
+
+  it.each([
+    ["no nodes", { nodes: [] }],
+    ["a Node with neither local nor host", { nodes: [{ name: "x" }] }],
+    [
+      "a host that could be an ssh option",
+      { nodes: [{ host: "-oProxyCommand=x", name: "x" }] },
+    ],
+    ["a bad Node name", { nodes: [{ local: true, name: "Bad Name" }] }],
+    [
+      "a negative soak",
+      { nodes: [{ local: true, name: "a" }], soakMinutes: -1 },
+    ],
+    [
+      "an unknown channel",
+      { channel: "latest", nodes: [{ local: true, name: "a" }] },
+    ],
+    [
+      "the nightly channel, which D-185 stopped",
+      { channel: "nightly", nodes: [{ local: true, name: "a" }] },
+    ],
+    [
+      "an http registry",
+      {
+        nodes: [{ local: true, name: "a" }],
+        registry: "http://registry.npmjs.org",
+      },
+    ],
+  ])("refuses %s", async (_name, config) => {
+    expect(await read(config)).toBe("The updater config is invalid.");
+  });
+
+  it("refuses repeated names and a root that is neither home nor absolute", async () => {
+    expect(
+      await read({
+        nodes: [
+          { local: true, name: "a" },
+          { host: "h", name: "a" },
+        ],
+      }),
+    ).toBe("The updater config repeats a Node name.");
+    expect(
+      await read({ nodes: [{ local: true, name: "a", root: "relative/dir" }] }),
+    ).toBe("Node a has an invalid root.");
+  });
+
+  it("refuses text that is not JSON and a file that is missing", async () => {
+    expect(await read("not json")).toBe("The updater config is invalid.");
+    expect(
+      await Effect.runPromise(
+        readUpdaterConfig(join(directory, "missing.json")).pipe(
+          Effect.provide(platformLayer),
+          Effect.match({
+            onFailure: (error) => error.message,
+            onSuccess: () => "",
+          }),
+        ),
+      ),
+    ).toBe("The updater config could not be read.");
+  });
+});

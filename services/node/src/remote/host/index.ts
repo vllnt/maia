@@ -22,6 +22,7 @@ export {
 } from "./facts.js";
 export { type InstallManifest, readInstallManifest } from "./manifest.js";
 export {
+  activeService,
   type AgentPackage,
   type ArtifactFile,
   checksumLines,
@@ -41,6 +42,7 @@ export {
   type PlanOutcome,
   planRollback,
   type ReleaseArtifacts,
+  releaseIdFor,
   releaseVersionOf,
   type RunningRelease,
   type ServiceDefinition,

@@ -1,0 +1,247 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Effect } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { planInstall, releaseIdFor } from "../host/index.js";
+import {
+  type installRemoteNode,
+  readReleaseArtifacts,
+} from "../install/index.js";
+import { supportedFacts } from "../testing/facts.js";
+import { platformLayer } from "../testing/host.js";
+import { writeReleaseStage } from "../testing/release.js";
+
+import {
+  forwardOnly,
+  installedVersionOf,
+  liveOperations,
+  NodeInstaller,
+} from "./live.js";
+
+let stage: string;
+
+beforeEach(async () => {
+  stage = await mkdtemp(join(tmpdir(), "maia-live-"));
+});
+
+afterEach(async () => {
+  await rm(stage, { force: true, recursive: true });
+});
+
+const node = { local: true, name: "a" } as const;
+
+describe("liveOperations", () => {
+  it("sends registry requests on the client that hands redirects back", async () => {
+    const modes: string[] = [];
+    const transport: typeof globalThis.fetch = (_input, init) => {
+      modes.push(init?.redirect ?? "follow");
+      return Promise.resolve(
+        init?.redirect === "manual"
+          ? new Response(undefined, {
+              headers: { location: "https://example.invalid/elsewhere" },
+              status: 302,
+            })
+          : Response.json({ name: "@maiaos/node", version: "9.9.9" }),
+      );
+    };
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* () {
+        const operations = yield* liveOperations({
+          channel: "canary",
+          nodes: [{ local: true, name: "a" }],
+        });
+        return yield* operations.resolve("canary");
+      }).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, transport),
+        Effect.provide(platformLayer),
+        Effect.match({
+          onFailure: (error) => error.message,
+          onSuccess: (version) => `resolved ${version}`,
+        }),
+      ),
+    );
+    expect(modes).toEqual(["manual"]);
+    expect(outcome).toContain("Could not read");
+  });
+
+  it("downloads the release on the client that hands redirects back", async () => {
+    const modes: string[] = [];
+    const transport: typeof globalThis.fetch = (_input, init) => {
+      modes.push(init?.redirect ?? "follow");
+      return Promise.resolve(
+        new Response(undefined, {
+          headers: { location: "https://example.invalid/elsewhere" },
+          status: 302,
+        }),
+      );
+    };
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* () {
+        const operations = yield* liveOperations({
+          channel: "canary",
+          nodes: [node],
+        });
+        return yield* operations.stage("1.0.0-canary.1");
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(FetchHttpClient.Fetch, transport),
+        Effect.provide(platformLayer),
+        Effect.match({
+          onFailure: (error) => error.message,
+          onSuccess: () => "staged",
+        }),
+      ),
+    );
+    expect(modes.length).toBeGreaterThan(0);
+    expect(new Set(modes)).toEqual(new Set(["manual"]));
+    expect(outcome).not.toBe("staged");
+  });
+
+  it("reads the version from a release ID the installer wrote", async () => {
+    const manifest = await writeReleaseStage(stage);
+    const artifacts = await Effect.runPromise(
+      readReleaseArtifacts({
+        releaseManifest: manifest,
+        runtime: process.execPath,
+      }).pipe(Effect.provide(platformLayer)),
+    );
+    const id = releaseIdFor(artifacts);
+    const facts = supportedFacts({
+      manifest: JSON.stringify({
+        active: id,
+        createdRoot: false,
+        profile: "default",
+        releases: [{ id, runtime: "node-0123456789ab" }],
+        schema: "maia.remote-install/v1",
+        unit: "maia-node-default.service",
+      }),
+    });
+    expect(id).toMatch(/^0\.0\.0-[a-f0-9]{12}$/u);
+    expect(installedVersionOf(facts)).toBe("0.0.0");
+  });
+
+  it("refuses a staged release that is not the verified version, before any install", async () => {
+    const manifest = await writeReleaseStage(stage);
+    const failure = await Effect.runPromise(
+      Effect.gen(function* () {
+        const operations = yield* liveOperations({
+          channel: "canary",
+          nodes: [node],
+        });
+        return yield* operations.install(node, manifest, "9.9.9");
+      }).pipe(Effect.flip, Effect.provide(platformLayer)),
+    );
+    expect(failure).toMatchObject({ code: "artifacts_invalid" });
+    expect(failure.message).toContain("not the verified 9.9.9");
+  });
+
+  describe("an install that must still move forward", () => {
+    const OLD = "1.0.0-canary.10-0123456789ab";
+    it.each([
+      {
+        expected: "plan_changed",
+        mode: "upgrade",
+        name: "a manual install moved the host past the staged release",
+        previous: OLD,
+        version: "1.0.0-canary.9",
+      },
+      {
+        expected: "plan_changed",
+        mode: "upgrade",
+        name: "the host left the channel",
+        previous: "1.0.0-nightly.20261101.1-0123456789ab",
+        version: "1.0.0-canary.9",
+      },
+      {
+        expected: "forward",
+        mode: "upgrade",
+        name: "the update is newer",
+        previous: OLD,
+        version: "1.0.0-canary.11",
+      },
+      {
+        expected: "forward",
+        mode: "install",
+        name: "this is a first install",
+        previous: undefined,
+        version: "1.0.0-canary.9",
+      },
+      {
+        expected: "forward",
+        mode: "reinstall",
+        name: "this is a reinstall",
+        previous: "1.0.0-canary.8-0123456789ab",
+        version: "1.0.0-canary.9",
+      },
+    ] as const)("$name", async ({ expected, mode, previous, version }) => {
+      const outcome = await Effect.runPromise(
+        forwardOnly(version)({
+          activeManifest: previous === undefined ? {} : { previous },
+          mode,
+        }).pipe(
+          Effect.match({
+            onFailure: (error) => error.code,
+            onSuccess: () => "forward",
+          }),
+        ),
+      );
+      expect(outcome).toBe(expected);
+    });
+  });
+
+  it("hands the install a guard that refuses an update the host has moved past", async () => {
+    const manifest = await writeReleaseStage(stage, "1.0.0-canary.9");
+    const artifacts = await Effect.runPromise(
+      readReleaseArtifacts({
+        releaseManifest: manifest,
+        runtime: process.execPath,
+      }).pipe(Effect.provide(platformLayer)),
+    );
+    // A manual install moved the host to canary.10 while this update staged.
+    const newer = "1.0.0-canary.10-0123456789ab";
+    const planned = planInstall({
+      artifacts,
+      facts: supportedFacts({
+        manifest: JSON.stringify({
+          active: newer,
+          createdRoot: false,
+          profile: "default",
+          releases: [{ id: newer, runtime: "node-0123456789ab" }],
+          schema: "maia.remote-install/v1",
+          unit: "maia-node-default.service",
+        }),
+      }),
+      request: { host: "local", keepReleases: 3, profile: "default" },
+    });
+    if (planned._tag !== "Ready")
+      throw new Error("the fixture plan is blocked");
+    const applied: string[] = [];
+    const installer: typeof installRemoteNode = (input) =>
+      (input.accept ?? (() => Effect.void))(planned.plan).pipe(
+        Effect.flatMap(() => {
+          applied.push("written");
+          return Effect.die("applied");
+        }),
+      );
+    const failure = await Effect.runPromise(
+      Effect.gen(function* () {
+        const operations = yield* liveOperations({
+          channel: "canary",
+          nodes: [node],
+        });
+        return yield* operations.install(node, manifest, "1.0.0-canary.9");
+      }).pipe(
+        Effect.flip,
+        Effect.provideService(NodeInstaller, installer),
+        Effect.provide(platformLayer),
+      ),
+    );
+    expect(planned.plan.mode).toBe("upgrade");
+    expect(failure).toMatchObject({ code: "plan_changed" });
+    expect(applied).toEqual([]);
+  });
+});

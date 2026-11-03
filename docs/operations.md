@@ -336,6 +336,7 @@ maia-node remote rollback <ssh-host>
 maia-node remote uninstall <ssh-host> [--purge]
 maia-node remote pause [--reason <text>]
 maia-node remote resume
+maia-node remote update --config <updater.json>
 ```
 
 An upgrade rolls back by itself when the new release is not healthy after the
@@ -402,6 +403,115 @@ previous one has the same host settings. Maia checks the Sessions first: a
 Session that did not come back rolls the update back even when the host also
 fails the reboot check. A `systemctl show` that fails, or a unit state that
 systemd does not report, fails the step; it is never read as a stopped unit.
+
+### Automatic canary updates (source candidate)
+
+`maia-node remote update --config <updater.json>` is one tick of the updater;
+a systemd user timer ([`scripts/update`](../scripts/update)) runs it every 15
+minutes on the machine that holds the SSH access. One tick:
+
+1. Stops with exit 0 while updates are paused (`remote pause`).
+2. Reads the exact version the `canary` npm dist-tag names from the registry.
+   `canary` is the only channel the config accepts, because nightly builds
+   stopped (D-185).
+3. Walks the Nodes of the config in order. A Node already on that version is
+   recorded. A Node behind it waits until the Node before it has run the
+   version for `soakMinutes` (60 by default). The first Node that may update
+   gets the release through the same `remote install` as above: drain, swap,
+   ready check, Session check and automatic rollback.
+4. Stops at the first Node that waits, is busy (`busy` exit 75 from install)
+   or fails, so a bad release never reaches the next Node. A Node that rolled
+   back is skipped for that version, so a later tick does not retry it; the
+   next release is tried again. Exit code 70 means a Node failed; every other
+   outcome exits 0 and the timer tries again.
+
+Before anything is installed the updater downloads `@maiaos/node`,
+`@maiaos/cli` and `@maiaos/agent` at that exact version from the registry and
+refuses on any mismatch: a registry signature (ECDSA P-256 over
+`name@version:integrity`, checked against the registry's listed, unexpired
+keys; any other key type fails), the tarball URL, or the sha512 integrity.
+Maia keeps no key of its own. The registry URL is a config value (default
+`https://registry.npmjs.org`); every registry request refuses redirects.
+
+Maia unpacks the tarball itself, with no `tar` process: only regular files and
+directories below `package/` pass, links, devices, FIFOs, absolute paths, `..`
+segments and set-id modes fail the whole archive before anything is written.
+An archive also fails when it expands past 256 MiB, holds more than 4,096
+entries (metadata headers and the parent directories a path implies count),
+nests deeper than 64 directories, or carries more than 64 KiB or 64 records of
+extended-header metadata. The unpacked release must report the verified
+version in its own manifest before anything installs. The clock is read just
+before each package's signature check.
+
+A signature shows who published a release, not which release is newest, so the
+updater refuses a target it cannot parse, one on another channel than the
+installed version, and any downgrade, and it also refuses when the installed
+version cannot be read; `maia-node remote rollback` or an explicit install is
+the way back. The same check runs again on the fresh install plan, before the install lock
+is taken, so a manual install that moves the Node past the target while the
+release is staged makes the update fail `plan_changed` with nothing written. An
+install that lands after that probe is caught under the lock, where the
+manifest must still match the probe; the update then fails `step_failed` with
+nothing written. Provenance attestations are not checked yet.
+
+Before the next Node starts, the Node before it must still be running,
+ready and on the target version, and must report the same instance ID the
+updater recorded when it updated (a missing or changed ID counts as a
+restart); otherwise the rollout stops and the soak starts over. The registry's
+answer must be a release of the configured channel, checked before any Node.
+
+The updater writes an attempt record to its state file before it installs. A
+rollback that finished holds the target; a failure before the Node changed
+(`blocked`, `busy`, `paused`, invalid artifacts) drops the record; any other
+failure keeps it, so the next tick reconciles it and never reinstalls that
+target on a Node whose state it cannot vouch for: a Node that never reached
+the version is held on it, one that did restarts its soak. A state file that
+is corrupt, too large or unreadable fails the tick (exit 69) instead of
+counting as empty; the file is mode 0600.
+
+A lock file keeps a manual tick and the timer from running at once; the second
+exits 75 and the timer tries again. It sits in an `update-lock` directory beside
+the state file. The updater creates that directory with mode 0700 (and sets it
+to exactly 0700 once checked) and the lock file with mode 0600. It refuses, with
+exit 69 and a message naming the path, the lock directory or the state
+directory that holds it when either is a symbolic link, belongs to another user
+or lets the group or others write. The check assumes the state directory's
+ancestors are not writable by other users. The lock is written to a draft file
+created with the exclusive flag, so a file or link already at the draft path
+fails the tick without being written through, then linked into place. The lock
+records the holder's process ID and start time, and nothing ever takes it
+over, however old. Known limit: crash recovery is not automatic yet. A run
+that died (a crash, a reboot, a kill) leaves its lock, and every later tick
+exits 75 with the holder's recorded process ID, start time and the lock path
+in its message. To recover, confirm that no update run is active (the recorded
+process is gone), then remove the lock file by hand; the next tick reconciles
+the attempt record as described above.
+
+```json
+{
+  "channel": "canary",
+  "soakMinutes": 60,
+  "nodes": [
+    { "name": "controller", "local": true },
+    {
+      "name": "worker",
+      "host": "<ssh-host>",
+      "root": "~/.maia",
+      "profile": "default"
+    }
+  ]
+}
+```
+
+A Node is `local` (this machine, no SSH) or a `host` the user's SSH
+configuration reaches; `root`, `profile` and `runtime` (the Node.js to upload,
+this process's by default) are optional. The list is configuration, not code.
+The updater keeps its soak clocks and rolled-back versions in
+`$XDG_STATE_HOME/maia/update-state.json` beside the pause flag, and logs one
+line per Node to the journal (`journalctl --user -u maia-update`). The unit
+takes a lock (`flock`) so a manual run and a tick never overlap.
+`update.started`, `update.done` and `update.rolled_back` events are not emitted
+by the updater yet.
 
 Several servers share one CLI until MN1 enrolls remote Nodes
 ([D-141](./decisions.md#d-141)): each runs its own loopback-only Node,
