@@ -59,6 +59,20 @@ const refusalMessage = (refusal: SessionCreationRefusal): string =>
     ? `Task line ${String(refusal.line)} exceeds ${String(MAX_TURN_INPUT_BYTES)} bytes.`
     : `A batch holds at most ${String(MAX_SESSION_CREATION_TASKS)} tasks; line ${String(refusal.line)} is beyond it.`;
 
+/** Where a Session starts and whether it runs as the Node's user (D-198). */
+const toStartFields = ({
+  cwd,
+  hostAuthority,
+  permission,
+}: SessionTasksRequest["selection"]): Pick<
+  SessionCreationInput["session"],
+  "cwd" | "hostAuthority" | "permission"
+> => ({
+  ...(cwd === undefined ? {} : { cwd }),
+  ...(hostAuthority === undefined ? {} : { hostAuthority }),
+  ...(permission === undefined ? {} : { permission }),
+});
+
 /** What every Session of the batch takes: the selection without the batch's own fields. */
 const toTemplate = (
   selection: SessionTasksRequest["selection"],
@@ -67,24 +81,21 @@ const toTemplate = (
     agentId,
     baseRef,
     connectionId,
-    cwd,
     effort,
     executor,
-    hostAuthority,
+    labels,
     model,
-    permission,
     role,
     title,
   } = selection;
   return {
     ...(agentId === undefined ? {} : { agentId }),
     ...(connectionId === undefined ? {} : { connectionId }),
-    ...(cwd === undefined ? {} : { cwd }),
+    ...toStartFields(selection),
     ...(effort === undefined ? {} : { effort }),
     ...(executor === undefined ? {} : { executor }),
-    ...(hostAuthority === undefined ? {} : { hostAuthority }),
+    ...(labels === undefined ? {} : { labels }),
     ...(model === undefined ? {} : { model }),
-    ...(permission === undefined ? {} : { permission }),
     ...(role === undefined ? {} : { role }),
     ...(title === undefined ? {} : { title }),
     ...(baseRef === undefined ? {} : { worktree: { baseRef } }),

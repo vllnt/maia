@@ -162,19 +162,20 @@ const createdHostPayload = (
           : { permission: parameters.permission }),
       };
 
-/** The account or Agent definition a new Session binds to, and its title. */
+/** The account or Agent definition a new Session binds to, its title and labels. */
 const sessionSelection = (
   parameters: SessionCreateParameters,
   executor: SessionExecutor | undefined,
 ): Pick<
   StoredSession,
-  "agentDefinitionRef" | "containment" | "executor" | "title"
+  "agentDefinitionRef" | "containment" | "executor" | "labels" | "title"
 > => ({
   ...(parameters.definitionRef === undefined
     ? {}
     : { agentDefinitionRef: parameters.definitionRef }),
   ...(executor === undefined ? {} : { executor }),
   ...(parameters.title === undefined ? {} : { title: parameters.title }),
+  ...(parameters.labels === undefined ? {} : { labels: parameters.labels }),
   ...(parameters.hostAuthority === true
     ? { containment: "none" as const }
     : {}),
@@ -270,34 +271,46 @@ const requireUnchangedWorkspace = (
   }
 };
 
+type SessionHostFields = Pick<
+  SessionCreateParameters,
+  "cwd" | "hostAuthority" | "permission"
+>;
+
+/** The values of the `sessions` insert, in column order. */
+const sessionInsertValues = (
+  session: StoredSession,
+  host: SessionHostFields,
+) => [
+  session.id,
+  session.workspaceId,
+  BigInt(session.workspaceRevision),
+  session.runtime,
+  sessionRuntimeProfile(session).profile,
+  session.state,
+  BigInt(session.revision),
+  session.title ?? "",
+  session.createdAt,
+  session.updatedAt,
+  host.cwd ?? "",
+  host.hostAuthority === true ? 1 : 0,
+  host.permission ?? "",
+  session.labels === undefined ? "" : JSON.stringify(session.labels),
+];
+
 const insertSession = (
   database: DatabaseSync,
   session: StoredSession,
-  host: Pick<SessionCreateParameters, "cwd" | "hostAuthority" | "permission">,
+  host: SessionHostFields,
 ): void => {
   database
     .prepare(
       `INSERT INTO sessions(
         session_id, workspace_id, workspace_revision, runtime, profile, state,
         revision, title, created_at, updated_at, start_directory,
-        host_authority, permission_mode
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''))`,
+        host_authority, permission_mode, labels_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''))`,
     )
-    .run(
-      session.id,
-      session.workspaceId,
-      BigInt(session.workspaceRevision),
-      session.runtime,
-      sessionRuntimeProfile(session).profile,
-      session.state,
-      BigInt(session.revision),
-      session.title ?? "",
-      session.createdAt,
-      session.updatedAt,
-      host.cwd ?? "",
-      host.hostAuthority === true ? 1 : 0,
-      host.permission ?? "",
-    );
+    .run(...sessionInsertValues(session, host));
   markSessionActivity(database, session.id, session.createdAt);
 };
 

@@ -706,6 +706,55 @@ describe("session.list protocol", () => {
   });
 });
 
+describe("Session labels", () => {
+  const create = {
+    commandId: "create_labeled",
+    expectedRevision: "0",
+    workspaceId: "workspace_01",
+  } as const;
+  const accepts = (labels: Record<string, string>) =>
+    sessionCreateParametersSchema.safeParse({ ...create, labels }).success;
+
+  it("accepts up to 8 short owner, lane and goal labels at creation and on a Session", () => {
+    const labels = { goal: "fix-build", lane: "e1", owner: "ci-bot" };
+    expect(accepts(labels)).toBe(true);
+    expect(sessionSchema.parse({ ...session, labels })).toEqual({
+      ...session,
+      labels,
+    });
+    expect(
+      accepts(
+        Object.fromEntries(
+          Array.from({ length: 8 }, (_, index) => [`k${String(index)}`, "v"]),
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("refuses too many labels and unsafe keys or values", () => {
+    expect(
+      accepts(
+        Object.fromEntries(
+          Array.from({ length: 9 }, (_, index) => [`k${String(index)}`, "v"]),
+        ),
+      ),
+    ).toBe(false);
+    [
+      Object.fromEntries([["Owner", "ci-bot"]]),
+      Object.fromEntries([["1lane", "x"]]),
+      { ["k".repeat(33)]: "x" },
+      { owner: "" },
+      { owner: "a b" },
+      { owner: "a,b" },
+      { owner: "v".repeat(65) },
+      { owner: "née" },
+      { owner: "tab\there" },
+    ].forEach((labels) => {
+      expect(accepts(labels)).toBe(false);
+    });
+  });
+});
+
 describe("Session latest turn", () => {
   it("carries the newest turn's identifier when the Session has one", () => {
     expect(sessionSchema.parse(session).latestTurnId).toBeUndefined();

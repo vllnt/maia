@@ -65,6 +65,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--cwd",
   "--effort",
   "--executor",
+  "--label",
   "--model",
   "--name",
   "--permission",
@@ -90,6 +91,9 @@ const summarizeSessionCreation = (result: SessionCreateResult) => ({
   revision: result.session.revision,
   sessionId: result.session.id,
   state: result.session.state,
+  ...(result.session.labels === undefined
+    ? {}
+    : { labels: result.session.labels }),
   ...(result.session.title === undefined
     ? {}
     : { title: result.session.title }),
@@ -219,6 +223,42 @@ const readAgentId = (
   return { agentId };
 };
 
+const LABEL_OPTION: ReadonlySet<string> = new Set(["--label"]);
+
+/** Each `--label` takes one pair: the parser joins repeats with commas, so a comma inside one would pass as two. */
+const requireOneLabelPerOption = (tokens: readonly string[]): void => {
+  const given = tokens.flatMap((token, index) => {
+    if (tokens[index - 1] === "--label") return [token];
+    return token.startsWith("--label=") ? [token.slice("--label=".length)] : [];
+  });
+  if (given.some((value) => value.includes(",")))
+    throw new CliArgumentError(
+      "Option '--label' takes one key=value; repeat the option for more.",
+    );
+};
+
+/**
+ * `--label key=value`, repeated: the parser joins repeats with commas, which
+ * a label value cannot contain. The protocol schema checks each key and value.
+ */
+const readLabels = (
+  value: string | undefined,
+): Pick<CreateSessionInput, "labels"> => {
+  if (value === undefined) return {};
+  const pairs = value.split(",").map((pair): readonly [string, string] => {
+    const separator = pair.indexOf("=");
+    if (separator < 1)
+      throw new CliArgumentError("Option '--label' takes key=value.");
+    return [pair.slice(0, separator), pair.slice(separator + 1)];
+  });
+  const duplicate = pairs.find(
+    ([key], index) => pairs.findIndex(([other]) => other === key) !== index,
+  );
+  if (duplicate !== undefined)
+    throw new CliArgumentError(`Label '${duplicate[0]}' is given twice.`);
+  return { labels: Object.fromEntries(pairs) };
+};
+
 /** `--name` is an alias of `--title`; naming a Session both ways is a usage error. */
 const readSessionTitle = (
   options: ReadonlyMap<string, string>,
@@ -249,6 +289,7 @@ const readSessionSelection = (
     ...(effort === undefined ? {} : { effort }),
     ...(executor === undefined ? {} : { executor }),
     ...(model === undefined ? {} : { model }),
+    ...readLabels(options.get("--label")),
     ...readSessionRole(options.get("--role")),
     ...(title === undefined ? {} : { title }),
     ...readHostAuthority({ flags, options }),
@@ -405,6 +446,10 @@ const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
     throw new CliArgumentError(
       "Option '--title' or '--name' names one Session; with '--from-file' each Session takes its task's first line.",
     );
+  if (file !== undefined && parsed.options.has("--label"))
+    throw new CliArgumentError(
+      "Option '--label' labels one Session; it cannot be used with '--from-file'.",
+    );
   if (file !== undefined) return { kind: "file", path: file };
   if (message !== undefined) return { kind: "message", text: message };
   return stdin ? { kind: "stdin" } : undefined;
@@ -465,11 +510,12 @@ export const runSessionCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => {
-  const parsed = parseOptions(
-    tokens,
-    TASK_OPTIONS,
-    new Set(["--host-authority", "--prompt-stdin"]),
-  );
+  requireOneLabelPerOption(tokens);
+  const parsed = parseOptionsWith(tokens, {
+    allowed: TASK_OPTIONS,
+    allowedFlags: new Set(["--host-authority", "--prompt-stdin"]),
+    repeatable: LABEL_OPTION,
+  });
   const source = taskSource(parsed);
   if (source !== undefined)
     return runSessionTasks(readSessionTasks(parsed, source), context);

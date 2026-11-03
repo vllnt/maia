@@ -189,7 +189,7 @@ void test("session show prints the revision that every Session mutation needs as
   assert.deepEqual(shown.calls, [["show", session.id]]);
   assert.equal(
     shown.output,
-    "session:   session_coder\nstate:     idle\nrevision:  1\nworkspace: workspace_coder\n",
+    `session:   session_coder\nstate:     idle\nrevision:  1\nworkspace: workspace_coder\nupdated:   ${at}\n`,
   );
 });
 

@@ -16,6 +16,7 @@ import {
   scriptedDependencies,
 } from "../testing/scripted-node.js";
 
+import { formatSessionList } from "./output/index.js";
 import { observed } from "./testing/observation.js";
 import { reached, waiting } from "./testing/wait.js";
 
@@ -781,6 +782,71 @@ void test("treats --name as the title and refuses both", async () => {
     64,
   );
   assert.deepEqual(titles, ["Fix build"]);
+});
+
+void test("session create --label sends the labels and refuses a malformed or repeated key", async () => {
+  const sent: unknown[] = [];
+  const cli = makeTestCli(
+    makeDependencies({
+      createSession: (input) => {
+        sent.push(input.labels);
+        return Effect.succeed({
+          ok: true,
+          value: {
+            delivery: "new",
+            method: "session.create",
+            receipt,
+            session: { ...session, labels: { lane: "e1", owner: "ci-bot" } },
+          },
+        });
+      },
+    }),
+  );
+  const create = ["session", "create", "--workspace", session.workspaceId];
+  const labeled = createIo();
+  assert.equal(
+    await cli(
+      [
+        ...create,
+        "--executor",
+        "codex-cli",
+        "--label",
+        "owner=ci-bot",
+        "--label",
+        "lane=e1",
+        "--json",
+      ],
+      "0.0.0",
+      labeled.io,
+    ),
+    0,
+  );
+  assert.deepEqual(sent, [{ lane: "e1", owner: "ci-bot" }]);
+  assert.deepEqual(JSON.parse(labeled.stdout.join("")).result.result.labels, {
+    lane: "e1",
+    owner: "ci-bot",
+  });
+  const refusals = await Promise.all(
+    [
+      ["--label", "owner"],
+      ["--label", "=ci-bot"],
+      ["--label", "owner=a", "--label", "owner=b"],
+      ["--label", "goal=fix,owner=ci-bot"],
+      ["--label=goal=fix,owner=ci-bot"],
+      ["--label", "owner=ci-bot", "--from-file", "tasks.txt"],
+    ].map((extra) => cli([...create, ...extra], "0.0.0", createIo().io)),
+  );
+  assert.deepEqual(refusals, [64, 64, 64, 64, 64, 64]);
+  assert.equal(sent.length, 1);
+});
+
+void test("the session list shows each Session's labels and last change", () => {
+  const text = formatSessionList({
+    items: [{ ...session, labels: { lane: "e1", owner: "ci-bot" } }, session],
+    method: "session.list",
+  });
+  assert.match(text, /LABELS +LAST ACTIVE\n/u);
+  assert.match(text, /lane=e1,owner=ci-bot +2026-08-10T08:00:00\.000Z\n/u);
 });
 
 void test("refuses --agent beside a selection the Agent definition already fixes", async () => {
@@ -1657,7 +1723,7 @@ void test("session list --all filters the whole Node by state and attention and 
   ]);
   assert.equal(
     all.output,
-    "SESSION     STATE   WORKSPACE     ATTENTION  CONTAINMENT  TITLE\nsession_01  failed  workspace_01  failed     -            -\nsession_02  idle    workspace_01  -          -            -\n",
+    "SESSION     STATE   WORKSPACE     ATTENTION  CONTAINMENT  TITLE  LABELS  LAST ACTIVE\nsession_01  failed  workspace_01  failed     -            -      -       2026-08-10T08:00:00.000Z\nsession_02  idle    workspace_01  -          -            -      -       2026-08-10T08:00:00.000Z\n",
   );
   const project = await runList(["session", "list", "--project", "project_01"]);
   assert.deepEqual(project.calls, [

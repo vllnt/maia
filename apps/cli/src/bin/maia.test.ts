@@ -197,12 +197,18 @@ const APPROVED_PACKED_BYTES =
   300 +
   600 +
   1400 +
-  1500;
+  1500 +
+  1200;
 // D-198 host-authority Sessions: `--host-authority` and `--permission` on
 // `session create`, `containment` in the Session output and `hostAuthority` in
 // the status output add 1,438 packed bytes (512,552 against main's 511,114 at
 // eded07ca), which put the package 1,405 bytes past the review trigger; this
 // review approves 1,500.
+// E1: `--label` on `session create`, the `labels` of the prompted-create
+// template, the LABELS and LAST ACTIVE list columns and the `labels` and
+// `updated` lines of `session show` add about 1,100 packed bytes (515,399
+// merged with main at 0a19f554, 24,575 is the review trigger and 1,200 covers
+// the growth; standalone 383,548 bytes, see D-200); this review approves 1,200.
 // D-199 slice (b): `--as-coordinator` on the three approval verbs, the
 // `asCoordinator` flag on the approval client's two methods add 503 packed bytes
 // (511,617 against main's 511,114 at 91160e48), which put the package 470
@@ -324,8 +330,11 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // 379,920, and the ceiling rises by 1 KiB to 380,928 (372 KiB). D-194: #170
 // (the saturated cause in SDK discovery) measures 381,108 bytes, 476 over main's
 // 380,632 at 7a525427, and one ceiling raise of 2 KiB to 382,976 (374 KiB) also
-// covers the honest-status change.
-const STANDALONE_CEILING_BYTES = 374 * 1024;
+// covers the honest-status change. D-200: E1 (Session labels) measures 383,548
+// bytes after merging main at 0a19f554, 756 over main's 382,792 at d7bdbee0, and
+// the ceiling rises by 4 KiB from 382,976 (374 KiB) to 387,072 (378 KiB),
+// which also covers the queued #192, #195 and E5 growth.
+const STANDALONE_CEILING_BYTES = 378 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

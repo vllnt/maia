@@ -77,6 +77,8 @@ export type CreateSessionInput = {
   readonly executor?: SessionCreateParameters["executor"];
   /** Opts the Session out of the Maia sandbox (D-198): it runs as the Node's user in an existing `cwd`. */
   readonly hostAuthority?: SessionCreateParameters["hostAuthority"];
+  /** Up to 8 owner/lane/goal labels, shown in every Session list. */
+  readonly labels?: SessionCreateParameters["labels"];
   /** A model the gateway connection serves. */
   readonly model?: string;
   /** The vendor permission mode or approval policy of a host-authority Session. */

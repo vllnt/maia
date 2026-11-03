@@ -1,8 +1,16 @@
-import type { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../../storage/schema/index.js";
 import {
   grantTestConnection,
   seedTestConnection,
@@ -56,6 +64,103 @@ describe("session creation", () => {
     expect(sessionCreateRequestDigest({ ...base, cwd: "a" })).not.toBe(
       sessionCreateRequestDigest(base),
     );
+  });
+
+  const createLabeled = (
+    target: DatabaseSync,
+    commandId: string,
+    labels?: Record<string, string>,
+  ) => {
+    const parameters = {
+      commandId,
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+      ...(labels === undefined ? {} : { labels }),
+    } as const;
+    return createSession(
+      target,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionCreateRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+  };
+
+  it("stores labels, lists them and keeps them in the command digest", () => {
+    const base = {
+      commandId: "command_session_labels",
+      executor: "codex-cli",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    expect(
+      sessionCreateRequestDigest({ ...base, labels: { owner: "ci-bot" } }),
+    ).not.toBe(
+      sessionCreateRequestDigest({ ...base, labels: { owner: "other-bot" } }),
+    );
+    expect(
+      sessionCreateRequestDigest({
+        ...base,
+        labels: { lane: "a", owner: "ci-bot" },
+      }),
+    ).toBe(
+      sessionCreateRequestDigest({
+        ...base,
+        labels: Object.fromEntries([
+          ["owner", "ci-bot"],
+          ["lane", "a"],
+        ]),
+      }),
+    );
+    const first = createLabeled(database, "command_label_1", {
+      lane: "e1",
+      owner: "ci-bot",
+    });
+    createLabeled(database, "command_label_2", { owner: "other-bot" });
+    createLabeled(database, "command_label_3");
+    expect(first.session.labels).toEqual({ lane: "e1", owner: "ci-bot" });
+    expect(showSession(database, first.session.id).session.labels).toEqual({
+      lane: "e1",
+      owner: "ci-bot",
+    });
+    expect(listSessions(database, {}).items.map((item) => item.labels)).toEqual(
+      [{ lane: "e1", owner: "ci-bot" }, { owner: "other-bot" }, undefined],
+    );
+  });
+
+  it("returns the labels after a Node restart", () => {
+    const root = mkdtempSync(join(tmpdir(), "maia-session-labels-"));
+    const path = join(root, "maia.sqlite");
+    try {
+      const open = (): DatabaseSync => {
+        const file = new DatabaseSync(path);
+        configureDatabase(file);
+        applyMigrations(file, LATEST_SCHEMA_VERSION, sessionTestRecordedAt);
+        return file;
+      };
+      const first = open();
+      seedSessionTestWorkspace(first, {
+        projectId: "project_01",
+        revision: 2n,
+        workspaceId: "workspace_01",
+      });
+      const created = createLabeled(first, "command_label_restart", {
+        owner: "ci-bot",
+      });
+      first.close();
+      const second = open();
+      expect(showSession(second, created.session.id).session.labels).toEqual({
+        owner: "ci-bot",
+      });
+      expect(listSessions(second, {}).items.map((item) => item.labels)).toEqual(
+        [{ owner: "ci-bot" }],
+      );
+      second.close();
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
   });
 
   it("atomically creates, replays, lists, and shows an idle session", () => {

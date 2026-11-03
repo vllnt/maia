@@ -150,6 +150,26 @@ void test("--message creates one Session in the named Workspace and sends the te
   });
 });
 
+void test("--label with --message gives the Session its labels", async () => {
+  const result = await runTasks([
+    "--json",
+    "session",
+    "create",
+    "--workspace",
+    "workspace_01",
+    "--label",
+    "owner=ci-bot",
+    "--label",
+    "lane=e1",
+    "--message",
+    "Fix the flaky test.",
+  ]);
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.planned[0]?.session, {
+    labels: { lane: "e1", owner: "ci-bot" },
+  });
+});
+
 void test("--message sends the Agent definition and the effort to session.create", async () => {
   const agentId = `agent_${"a".repeat(32)}`;
   const fromAgent = await runTasks([

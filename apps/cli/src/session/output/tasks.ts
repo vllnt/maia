@@ -80,7 +80,19 @@ const SESSION_HEADERS = [
   "ATTENTION",
   "CONTAINMENT",
   "TITLE",
+  "LABELS",
+  "LAST ACTIVE",
 ];
+
+/** `key=value,...`, or `-` for a Session with no labels. */
+export const labelCells = (
+  labels: Readonly<Record<string, string>> | undefined,
+): string =>
+  labels === undefined
+    ? "-"
+    : Object.entries(labels)
+        .map(([key, value]) => `${key}=${value}`)
+        .join(",");
 
 const sessionCells = (
   session: ListedSession,
@@ -92,9 +104,11 @@ const sessionCells = (
   attention ?? "-",
   session.containment ?? "-",
   cell(session.title ?? "-"),
+  labelCells(session.labels),
+  session.updatedAt,
 ];
 
-/** A table of Sessions: ID, state, Workspace, why one needs a person, `none` for a host-authority Session, and title. */
+/** A table of Sessions: ID, state, Workspace, why one needs a person, `none` for a host-authority Session, title, labels and when the Session last changed. */
 export const formatSessionList = (result: SessionListResult): string => {
   const attention = new Map(
     (result.attention ?? []).map((item) => [item.sessionId, item.attention]),

@@ -19,6 +19,9 @@ import {
 } from "./observation-effect-schema.js";
 import {
   MAX_SESSION_INBOX_CHECK_LIMIT,
+  MAX_SESSION_LABEL_KEY_LENGTH,
+  MAX_SESSION_LABEL_VALUE_LENGTH,
+  MAX_SESSION_LABELS,
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
   MAX_SESSION_TITLE_LENGTH,
@@ -82,6 +85,36 @@ export const sessionTitleEffectSchema = Schema.String.check(
       expected:
         "a one-line title of 1 to 80 characters without surrounding spaces",
     },
+  ),
+);
+
+/**
+ * Up to 8 labels that tell a person or a bot which lane a Session belongs to
+ * (owner, lane, goal). A key is a lower-case name of up to 32 characters; a
+ * value is 1 to 64 printable ASCII characters without spaces or commas. A
+ * label is not a place for secrets: it shows in every Session list.
+ */
+export const sessionLabelsEffectSchema = Schema.Record(
+  Schema.String.check(
+    Schema.isPattern(
+      new RegExp(
+        `^[a-z][a-z0-9_-]{0,${String(MAX_SESSION_LABEL_KEY_LENGTH - 1)}}$`,
+        "u",
+      ),
+    ),
+  ),
+  Schema.String.check(
+    Schema.isPattern(
+      new RegExp(
+        `^[\\x21-\\x2b\\x2d-\\x7e]{1,${String(MAX_SESSION_LABEL_VALUE_LENGTH)}}$`,
+        "u",
+      ),
+    ),
+  ),
+).check(
+  Schema.makeFilter(
+    (value) => Object.keys(value).length <= MAX_SESSION_LABELS,
+    { expected: "at most 8 labels" },
   ),
 );
 
@@ -174,6 +207,8 @@ export const sessionEffectSchema = Schema.Struct({
   executor: Schema.optional(sessionExecutorEffectSchema),
   /** Why the runtime of a failed Session failed, when Maia knows. */
   failure: Schema.optional(failureDetailEffectSchema),
+  /** Set at creation; absent when the Session has no labels. */
+  labels: Schema.optional(sessionLabelsEffectSchema),
   /** The Session's newest turn that ran (running or settled); a turn that never ran (queued, withdrawn or rejected) never counts; absent until one runs. */
   latestTurnId: Schema.optional(protocolIdentifierEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
@@ -396,6 +431,7 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   effort: Schema.optional(sessionEffortEffectSchema),
   executor: Schema.optional(sessionExecutorKindEffectSchema),
   hostAuthority: Schema.optional(Schema.Literal(true)),
+  labels: Schema.optional(sessionLabelsEffectSchema),
   model: Schema.optional(connectionModelIdEffectSchema),
   permission: Schema.optional(sessionPermissionEffectSchema),
   role: Schema.optional(sessionRoleEffectSchema),

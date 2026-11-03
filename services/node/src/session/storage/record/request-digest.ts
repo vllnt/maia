@@ -38,8 +38,8 @@ const selectionDigestPart = (
 
 /**
  * A role, a parent the Node stamps for a Session that creates a child, a
- * worktree, a start directory, a title and host authority with its permission
- * mode join the digest when present, so earlier commands keep theirs.
+ * worktree, a start directory, a title, labels and host authority with its
+ * permission mode join the digest when present, so earlier commands keep theirs.
  */
 const optionalCreateDigestParts = (
   parameters: SessionCreateParameters,
@@ -52,6 +52,16 @@ const optionalCreateDigestParts = (
     : [["worktree", parameters.worktree.baseRef]]),
   ...(parameters.title === undefined ? [] : [["title", parameters.title]]),
   ...(parameters.cwd === undefined ? [] : [["cwd", parameters.cwd]]),
+  ...(parameters.labels === undefined
+    ? []
+    : [
+        [
+          "labels",
+          ...Object.entries(parameters.labels)
+            .map(([key, value]) => `${key}=${value}`)
+            .sort(),
+        ],
+      ]),
   ...(parameters.hostAuthority === undefined
     ? []
     : [["host-authority", parameters.permission ?? ""]]),

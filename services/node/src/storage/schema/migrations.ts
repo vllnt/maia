@@ -95,6 +95,7 @@ import {
   migrationSeventyEightSql,
   migrationSeventyFiveSql,
   migrationSeventyFourSql,
+  migrationSeventyNineSql,
   migrationSeventyOneSql,
   migrationSeventySevenSql,
   migrationSeventySixSql,
@@ -1224,6 +1225,12 @@ const migrations: readonly Migration[] = [
     name: "host-authority-sessions",
     sql: migrationSeventyEightSql,
     version: 78,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventyNineSql),
+    name: "session-labels",
+    sql: migrationSeventyNineSql,
+    version: 79,
   },
 ];
 

@@ -38,6 +38,13 @@ const worktreeProjection = (
   return worktree === undefined ? {} : { worktree };
 };
 
+const decodeLabels = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
+
+const labelsProjection = (labelsJson: null | string) =>
+  labelsJson === null ? {} : { labels: decodeLabels(labelsJson) };
+
 const definitionProjection = (
   value: null | string,
 ): Pick<StoredSession, "agentDefinitionRef"> =>
@@ -94,6 +101,7 @@ const sessionRowSchema = Schema.Struct({
   executorJson: Schema.NullOr(Schema.String),
   failureJson: Schema.NullOr(Schema.String),
   id: Schema.String,
+  labelsJson: Schema.NullOr(Schema.String),
   latestTurnId: Schema.NullOr(Schema.String),
   profile: Schema.String,
   projectId: Schema.String,
@@ -140,6 +148,7 @@ export const sessionSelect = `SELECT sessions.sequence,
     AND NOT (state = 'failed' AND runtime_turn_id IS NULL)
     ORDER BY sequence DESC LIMIT 1) AS latestTurnId,
   sessions.state, sessions.revision, sessions.title,
+  sessions.labels_json AS labelsJson,
   sessions.created_at AS createdAt,
   sessions.updated_at AS updatedAt, workspaces.project_id AS projectId
   FROM sessions
@@ -173,6 +182,7 @@ export const sessionFromRow = (
     ...failureProjection(row, onUnreadable),
     ...(row.latestTurnId === null ? {} : { latestTurnId: row.latestTurnId }),
     ...(row.title === null ? {} : { title: row.title }),
+    ...labelsProjection(row.labelsJson),
     ...worktreeProjection(row.worktreeJson),
   };
 };

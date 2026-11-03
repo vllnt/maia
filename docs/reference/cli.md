@@ -450,7 +450,7 @@ stands for `maia [--json] [--profile <name>]`.
 … workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … workspace show <workspace-id>
 … workspace repository attach <path> --workspace <workspace-id> --expected-revision <revision> [--name <name>] [--command-id <id>]
-… session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--message <text> | --prompt-stdin | --from-file <path>]
+… session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--message <text> | --prompt-stdin | --from-file <path>]
 … session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
 … session events list --session <session-id> [--limit <1..32>] [--after <session-cursor>]
@@ -554,8 +554,22 @@ namespaces` (`allowed`, `no_nesting` or `restricted`); `--json` carries
   instead. Only an SDK caller that keeps the outcomes retries in place.
   `--command-id` names the one Session of `--message` or `--prompt-stdin`
   (its start and first turn take `<id>.start` and `<id>.send`) and is refused
-  with `--from-file`, as are `--title` and `--name` (each Session of a file takes its
+  with `--from-file`, as are `--title`, `--name` and `--label` (each Session of a file takes its
   task's first line). The Agent definition flags do not apply.
+- `session create --label <key>=<value>` (repeatable) puts up to 8 labels on a
+  new Session, such as `owner=ci-bot`, `lane=e1` or `goal=fix-build`. A key is a
+  lower-case name of up to 32 characters (`a-z`, digits, `_`, `-`; it starts
+  with a letter); a value is 1 to 64 printable ASCII characters without spaces
+  or commas. Labels are set at creation, are part of the command's identity (a
+  retry with the same command ID must repeat them), stay with the Session
+  across Node restarts, and show in every list: never put a secret in one.
+  JSON `session list` and `session show`
+  carry `labels` (absent when a Session has none); the text list adds a
+  `LABELS` column of `key=value` pairs (`-` when none) and a `LAST ACTIVE`
+  column, which is the Session's `updatedAt` (when its record last changed,
+  not when its last turn ran); human `session show` prints `labels` and
+  `updated` too. A prompted create (`--message`, `--prompt-stdin`) keeps its
+  labels.
 - `session list --all` lists every Session of the Node in creation order;
   `--state` keeps the named states and `--attention` the Sessions that need a
   person. JSON carries the Node's `attention` value of each listed Session

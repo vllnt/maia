@@ -90,6 +90,7 @@ export const projectStoredSession = (session: StoredSession): Session =>
       ? {}
       : { failure: session.failure }),
     id: session.id,
+    ...(session.labels === undefined ? {} : { labels: session.labels }),
     ...(session.latestTurnId === undefined
       ? {}
       : { latestTurnId: session.latestTurnId }),

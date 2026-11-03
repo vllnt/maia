@@ -32,6 +32,7 @@ import {
   type CliSessionTasksResult,
   formatSessionList,
   formatSessionTasks,
+  labelCells,
 } from "./tasks.js";
 
 type CliSessionInboxCheckDelivery = {
@@ -236,6 +237,11 @@ export const formatSessionShow = ({
     ["revision", session.revision],
     ["workspace", session.workspaceId],
     ["containment", session.containment],
+    [
+      "labels",
+      session.labels === undefined ? undefined : labelCells(session.labels),
+    ],
+    ["updated", session.updatedAt],
   ])}${formatFailure(session.failure)}`;
 
 /** A started, stopped or resumed Session; one still starting names how to wait for it. */

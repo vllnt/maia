@@ -21,7 +21,7 @@ D-087, D-105, D-114, D-121, D-124, D-127, D-170, D-190); home, release, compatib
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176, D-196);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161, D-175, D-177, D-183); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
-D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189, D-191, D-192, D-194); execution
+D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189, D-191, D-192, D-194, D-200); execution
 authorizations (D-060, D-129).
 
 <a id="d-001"></a>
@@ -6486,7 +6486,8 @@ PATH` until a person installed one by hand. Shipping it in the release
   trimming source moves the compressed payload by hundreds of bytes either way
   ([D-160](#d-160)).
 - **Rejected:** a raise per change. Two known, small growths fit one decision.
-- **Links:** [D-181](#d-181), [D-192](#d-192), [D-160](#d-160).
+- **Links:** [D-181](#d-181), [D-192](#d-192), [D-160](#d-160). Raised again by
+  [D-200](#d-200).
 
 <a id="d-195"></a>
 
@@ -6773,3 +6774,27 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [D-086](#d-086), [D-168](#d-168), [D-180](#d-180),
   [D-186](#d-186), [vendor executors](./maia-swarm/external-executors.md#approvals-and-worker-questions),
   [CLI reference](./reference/cli.md).
+
+<a id="d-200"></a>
+
+## D-200 The CLI standalone ceiling rises from 374 KiB to 378 KiB (2026-11-03) — status: accepted
+
+- **Decision (lead, 3 November 2026):** `STANDALONE_CEILING_BYTES` in
+  `apps/cli/src/bin/maia.test.ts` rises by 4 KiB, from 382,976 bytes (374 KiB)
+  to 387,072 bytes (378 KiB), under the per-change accounting of
+  [D-181](#d-181) and in the style of [D-192](#d-192) and [D-194](#d-194).
+  One raise covers the queued growth, so the cutover week needs no second one:
+  - Main at d7bdbee0 measures 382,792 bytes, 184 under the old ceiling.
+  - E1 (Session labels, #199) merged with main at 0a19f554 measures 383,548
+    bytes, 756 over main (measured).
+  - #192 adds about 208 bytes (measured on its branch).
+  - #195 adds about 1,400 bytes (measured on its branch).
+  - E5 adds a few hundred bytes (estimated).
+  - Together, about 385,600 bytes: over a 376 KiB (385,024) ceiling and 1,472
+    under 387,072.
+- **Why:** only 184 bytes were free after the host-authority change
+  ([D-198](#d-198)), so the next growth of any size passes the ceiling, and
+  trimming source moves the compressed payload by hundreds of bytes either way
+  ([D-160](#d-160)).
+- **Rejected:** a raise per change; trimming unrelated source to make room.
+- **Links:** [D-181](#d-181), [D-192](#d-192), [D-194](#d-194), [D-198](#d-198).

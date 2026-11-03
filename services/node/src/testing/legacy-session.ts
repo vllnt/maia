@@ -26,6 +26,7 @@ import {
 } from "../storage/migrations/v060-v069/index.js";
 import {
   migrationSeventyEightSql,
+  migrationSeventyNineSql,
   migrationSeventySql,
   migrationSeventyThreeSql,
   migrationSeventyTwoSql,
@@ -71,6 +72,10 @@ ${dropSessionActivitySql}`;
 export const dropHostAuthoritySql = `DROP TRIGGER sessions_host_authority_immutable;
 ALTER TABLE sessions DROP COLUMN permission_mode;
 ALTER TABLE sessions DROP COLUMN host_authority;`;
+
+/** Removes migration 79's Session labels, for fixtures that restore an older shape. */
+export const dropSessionLabelsSql =
+  "ALTER TABLE sessions DROP COLUMN labels_json;";
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -161,7 +166,8 @@ const writerRelationsSql =
   migrationSeventyThreeSql +
   migrationFiftyFourSql +
   addSessionActivityColumnsSql +
-  migrationSeventyEightSql;
+  migrationSeventyEightSql +
+  migrationSeventyNineSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -196,7 +202,7 @@ const restoreSessionTables = (path: string) =>
     ${dropRuntimeFailureColumnsSql}
     ${dropSessionTitleColumnSql}
     ${dropSessionStartDirectoryColumnSql}
-    ${dropEventRowStateSql} ${dropHostAuthoritySql}
+    ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql}
   `,
   );
 
