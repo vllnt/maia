@@ -44,6 +44,22 @@ describe("remote command line", () => {
     });
   });
 
+  it("parses the update kill switch without a host", () => {
+    expect(
+      parseRemoteCommandLine(["remote", "pause", "--reason", "bad canary"]),
+    ).toEqual({ command: "pause", json: false, reason: "bad canary" });
+    expect(parseRemoteCommandLine(["remote", "resume", "--json"])).toEqual({
+      command: "resume",
+      json: true,
+    });
+    expect(parseRemoteCommandLine(["remote", "resume", "vps"])).toEqual(
+      expect.stringContaining("takes"),
+    );
+    expect(
+      parseRemoteCommandLine(["remote", "resume", "--reason", "x"]),
+    ).toEqual(expect.stringContaining("takes"));
+  });
+
   it("parses the bridge with its profile", () => {
     expect(parseRemoteCommandLine(["bridge", "--profile", "dev-s10"])).toEqual({
       command: "bridge",

@@ -39,6 +39,7 @@ import {
   lockNonce,
   readSessionStates,
   runStep,
+  unitIsActive,
 } from "./steps.js";
 
 const NODE_BIN = fileURLToPath(
@@ -472,6 +473,31 @@ describe("readiness over the bridge", () => {
         expect(JSON.stringify(error)).not.toMatch(
           /SECRET123|\/home\/maia|token=|status=70/u,
         );
+      }),
+    30_000,
+  );
+
+  it.live(
+    "reads a stopped and a running unit, and refuses a unit whose state systemd did not report",
+    () =>
+      Effect.gen(function* () {
+        const unit = "maia-node-dev-test.service";
+        const check = (state: string) =>
+          unitIsActive(unit).pipe(
+            Effect.provide(
+              localHostLayer({
+                ...home,
+                environment: {
+                  ...home.environment,
+                  ["MAIA_FAKE_ACTIVE_STATE"]: state,
+                },
+              }),
+            ),
+          );
+        expect(yield* check("active")).toBe(true);
+        expect(yield* check("inactive")).toBe(false);
+        const error = yield* Effect.flip(check("unknown"));
+        expect(error.message).toContain("did not report whether");
       }),
     30_000,
   );

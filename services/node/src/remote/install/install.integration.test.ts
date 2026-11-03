@@ -40,6 +40,7 @@ import {
 } from "../testing/host.js";
 
 import { hashFile, readAgentPackage } from "./artifacts.js";
+import { NodeDrain } from "./drain.js";
 import { RemoteInstallError } from "./error.js";
 import {
   activateRelease,
@@ -49,6 +50,7 @@ import {
   verifyRelease,
 } from "./install.js";
 import { rollbackRemoteNode, uninstallRemoteNode } from "./lifecycle.js";
+import { pauseUpdates, resumeUpdates } from "./pause.js";
 import {
   NodeHealth,
   probeHost,
@@ -109,6 +111,9 @@ const runWith = <TValue, TError>(
   );
 
 const rootPath = () => join(home.home, ".maia");
+
+/** A kill-switch flag file that never exists. */
+const NEVER_PAUSED = () => join(home.home, "never-paused");
 
 const SYMBOLIC_LINK =
   "A path Maia manages is a symbolic link; Maia never follows one.";
@@ -279,6 +284,15 @@ const scriptedHealth = (script: HealthScript) => ({
       new Map((script.sessions ?? []).map((id) => [id, "idle"] as const)),
     ),
 });
+
+/** Provides the scripted health and no drain: the unit runs a stand-in release with no Node to drain. */
+const withHealth =
+  (script: HealthScript) =>
+  <TValue, TError, TContext>(effect: Effect.Effect<TValue, TError, TContext>) =>
+    effect.pipe(
+      Effect.provideService(NodeHealth, scriptedHealth(script)),
+      Effect.provideService(NodeDrain, () => Effect.void),
+    );
 
 const resetSystemctlLog = () => writeFile(join(home.home, "systemctl.log"), "");
 
@@ -516,7 +530,7 @@ describe("remote install steps on a local host", () => {
     expect(plan.mode).toBe("upgrade");
     const failure = await runWith(
       { ["MAIA_FAKE_ACTIVE_STATE"]: "failed" },
-      applyWithRollback(ROOT, plan).pipe(Effect.flip),
+      applyWithRollback(ROOT, plan, NEVER_PAUSED()).pipe(Effect.flip),
     );
     expect(failure.code).toBe("not_ready");
     expect(failure.detail).toContain("Automatic rollback also failed");
@@ -536,7 +550,9 @@ describe("remote install steps on a local host", () => {
         Effect.gen(function* () {
           const plan = yield* planFor(helperC);
           expect(plan.mode).toBe("install");
-          return yield* Effect.flip(applyWithRollback(ROOT, plan));
+          return yield* Effect.flip(
+            applyWithRollback(ROOT, plan, NEVER_PAUSED()),
+          );
         }),
       );
       expect(failure.code).toBe("not_ready");
@@ -551,8 +567,8 @@ describe("remote install steps on a local host", () => {
     const plan = await run(planFor(helperC));
     const script: HealthScript = { bad: plan.release.id, checks: [] };
     const failure = await run(
-      applyWithRollback(ROOT, plan).pipe(
-        Effect.provideService(NodeHealth, scriptedHealth(script)),
+      applyWithRollback(ROOT, plan, NEVER_PAUSED()).pipe(
+        withHealth(script),
         Effect.flip,
       ),
     );
@@ -584,8 +600,8 @@ describe("remote install steps on a local host", () => {
     };
     const failure = await runWith(
       { ["MAIA_FAKE_ACTIVE_STATE"]: "active" },
-      applyWithRollback(ROOT, plan).pipe(
-        Effect.provideService(NodeHealth, scriptedHealth(script)),
+      applyWithRollback(ROOT, plan, NEVER_PAUSED()).pipe(
+        withHealth(script),
         Effect.flip,
       ),
     );
@@ -599,11 +615,27 @@ describe("remote install steps on a local host", () => {
     ]);
   });
 
+  it("stops an upgrade before the swap when the running Node cannot be drained", async () => {
+    const before = await linkedRelease();
+    const plan = await run(planFor(helperC));
+    expect(plan.mode).toBe("upgrade");
+    await resetSystemctlLog();
+    // The unit runs a stand-in release, so the default drain finds no Node to open.
+    const failure = await runWith(
+      { ["MAIA_FAKE_ACTIVE_STATE"]: "active" },
+      applyWithRollback(ROOT, plan, NEVER_PAUSED()).pipe(Effect.flip),
+    );
+    expect(failure.code).toBe("step_failed");
+    expect(await linkedRelease()).toBe(before);
+    const calls = await systemctlCalls();
+    expect(calls.filter((call) => call.includes("restart"))).toEqual([]);
+  });
+
   it("treats a restart that fails after the swap as a failed release", async () => {
     const plan = await run(planFor(helperC));
     const failure = await runWith(
       { ["MAIA_FAKE_ACTIVE_STATE"]: "inactive", ["MAIA_FAKE_FAIL"]: "restart" },
-      applyWithRollback(ROOT, plan).pipe(Effect.flip),
+      applyWithRollback(ROOT, plan, NEVER_PAUSED()).pipe(Effect.flip),
     );
     expect(failure.code).toBe("not_ready");
     expect(failure.detail).toContain("Automatic rollback also failed");
@@ -619,6 +651,25 @@ describe("remote install steps on a local host", () => {
     );
     expect(failure.code).toBe("not_installed");
     expect(failure.message).toContain("nothing to roll back from");
+  });
+
+  it("refuses a paused update before it changes the host", async () => {
+    const before = await readFile(join(rootPath(), "install.json"), "utf8");
+    const plan = await run(planFor(helperC));
+    const flag = join(home.home, "update-paused");
+    await run(pauseUpdates(flag, "bad canary"));
+    try {
+      const failure = await run(
+        applyWithRollback(ROOT, plan, flag).pipe(Effect.flip),
+      );
+      expect(failure.code).toBe("paused");
+      expect(failure.detail).toBe("bad canary");
+      expect(await readFile(join(rootPath(), "install.json"), "utf8")).toBe(
+        before,
+      );
+    } finally {
+      await run(resumeUpdates(flag));
+    }
   });
 
   it("takes the lock for a manifest written with a tab and a carriage return", async () => {

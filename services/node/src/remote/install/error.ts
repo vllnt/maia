@@ -5,8 +5,10 @@ import type { Blocker, HostFacts } from "../host/index.js";
 export type RemoteInstallErrorCode =
   | "artifacts_invalid"
   | "blocked"
+  | "busy"
   | "not_installed"
   | "not_ready"
+  | "paused"
   | "plan_changed"
   | "probe_failed"
   | "rolled_back"

@@ -23,6 +23,7 @@ import {
   type RemoteCliIo,
   type RemoteTarget,
   rollbackReply,
+  switchReply,
   uninstallReply,
   writeFailure,
   writeReply,
@@ -46,12 +47,20 @@ export type RemoteCommandLine =
     })
   | (RemoteTarget & { readonly command: "rollback" })
   | (RemoteTarget & { readonly command: "uninstall"; readonly purge: boolean })
-  | { readonly command: "bridge"; readonly profile: string };
+  | { readonly command: "bridge"; readonly profile: string }
+  | {
+      readonly command: "pause";
+      readonly json: boolean;
+      readonly reason: string;
+    }
+  | { readonly command: "resume"; readonly json: boolean };
 
 export const REMOTE_USAGE = [
   "maia-node bridge [--profile <name>]",
   "maia-node remote probe <ssh-host> [--root <dir>] [--profile <name>] [--release <maia-node.release.json> --node-runtime <node>] [--json]",
   "maia-node remote install <ssh-host> --release <maia-node.release.json> --node-runtime <node> [--root <dir>] [--profile <name>] [--keep <n>] [--json]",
+  "maia-node remote pause [--reason <text>] [--json]",
+  "maia-node remote resume [--json]",
   "maia-node remote rollback <ssh-host> [--root <dir>] [--profile <name>] [--json]",
   "maia-node remote uninstall <ssh-host> [--root <dir>] [--profile <name>] [--purge] [--json]",
 ] as const;
@@ -66,6 +75,7 @@ const VALUE_OPTIONS = new Set([
   "--keep",
   "--node-runtime",
   "--profile",
+  "--reason",
   "--release",
   "--root",
 ]);
@@ -207,12 +217,32 @@ const parseSubcommand = (
     : { ...target, command: "uninstall", purge: options.has("--purge") };
 };
 
+const parseSwitch = (
+  subcommand: "pause" | "resume",
+  tokens: readonly string[],
+): RemoteCommandLine | string => {
+  const read = readOptions(tokens);
+  if (typeof read === "string") return read;
+  const allowed = subcommand === "pause" ? ["--json", "--reason"] : ["--json"];
+  const unexpected = unexpectedOption(read.options, allowed);
+  if (unexpected !== undefined || read.positional.length > 0) {
+    return `remote ${subcommand} takes ${allowed.join(" and ")} only.`;
+  }
+  const json = read.options.has("--json");
+  return subcommand === "pause"
+    ? { command: "pause", json, reason: text(read.options, "--reason") ?? "" }
+    : { command: "resume", json };
+};
+
 const parseRemote = (
   subcommand: string | undefined,
   tokens: readonly string[],
 ): RemoteCommandLine | string => {
+  if (subcommand === "pause" || subcommand === "resume") {
+    return parseSwitch(subcommand, tokens);
+  }
   if (!isSubcommand(subcommand)) {
-    return "Use remote probe, install, rollback or uninstall.";
+    return "Use remote probe, install, pause, resume, rollback or uninstall.";
   }
   const read = readOptions(tokens);
   if (typeof read === "string") return read;
@@ -267,7 +297,10 @@ export const remotePlatformLayer: Layer.Layer<RemotePlatform> = Layer.mergeAll(
   ),
 );
 
-type TargetCommand = Exclude<RemoteCommandLine, { command: "bridge" }>;
+type TargetCommand = Exclude<
+  RemoteCommandLine,
+  { command: "bridge" | "pause" | "resume" }
+>;
 
 const replyFor = (command: TargetCommand) => {
   switch (command.command) {
@@ -305,6 +338,25 @@ const runTarget = (
     ),
   );
 
+const runSwitch = (
+  command: Extract<RemoteCommandLine, { command: "pause" | "resume" }>,
+  io: RemoteCliIo,
+): Effect.Effect<number, never, FileSystem.FileSystem> =>
+  switchReply(command).pipe(
+    Effect.map((reply) => writeReply(io, command.json, reply)),
+    Effect.catchTag("RemoteInstallError", (error) =>
+      Effect.sync(() => writeFailure(io, command.json, error)),
+    ),
+  );
+
+const runOther = (
+  command: Exclude<RemoteCommandLine, { command: "bridge" }>,
+  io: RemoteCliIo,
+): Effect.Effect<number, never, ChildProcessSpawner | FileSystem.FileSystem> =>
+  command.command === "pause" || command.command === "resume"
+    ? runSwitch(command, io)
+    : runTarget(command, io);
+
 /** Runs a parsed bridge or remote command on the Node platform layer. */
 export const runRemoteCommandLine = (
   command: RemoteCommandLine,
@@ -322,4 +374,4 @@ export const runRemoteCommandLine = (
           : { runtimeRootOverride: options.runtimeRootOverride }),
         version: options.version,
       })
-    : runTarget(command, options.io);
+    : runOther(command, options.io);

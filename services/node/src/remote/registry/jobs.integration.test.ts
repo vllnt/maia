@@ -3,11 +3,23 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
-import { Duration, Effect, Layer, Schedule, Semaphore } from "effect";
-import { afterAll, beforeAll, describe, expect } from "vitest";
+import {
+  ConfigProvider,
+  Duration,
+  Effect,
+  Layer,
+  Schedule,
+  Semaphore,
+} from "effect";
+import { afterAll, beforeAll, describe, expect, vi } from "vitest";
 
 import { openPortLeaseDatabase } from "../../testing/port-lease-database.js";
 import { localRemoteCommand, RemoteCommand } from "../command/index.js";
+import {
+  parseRemoteCommandLine,
+  remotePlatformLayer,
+  runRemoteCommandLine,
+} from "../index.js";
 import { VPS_PROBE_OUTPUT } from "../testing/facts.js";
 import {
   makeTestHome,
@@ -182,6 +194,92 @@ describe("remote install jobs", () => {
           ),
         ).toBe("storage_conflict");
         expect(hostCalls).toHaveLength(2);
+      }).pipe(Effect.scoped),
+    60_000,
+  );
+
+  it.live(
+    "refuse an install job after the shell paused updates, whatever XDG_STATE_HOME the job sees",
+    () =>
+      Effect.gen(function* () {
+        const state = (directory: string) =>
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: {
+                ["HOME"]: home.home,
+                ["XDG_STATE_HOME"]: join(home.home, directory),
+              },
+            }),
+          );
+        const command = parseRemoteCommandLine([
+          "remote",
+          "pause",
+          "--reason",
+          "bad canary",
+        ]);
+        if (typeof command === "string") return yield* Effect.die(command);
+        const exit = yield* runRemoteCommandLine(command, {
+          io: { stderr: vi.fn(), stdout: vi.fn() },
+          version: "0.0.0",
+        }).pipe(
+          Effect.provide(remotePlatformLayer),
+          Effect.provide(state("shell-state")),
+        );
+        expect(exit).toBe(0);
+        const runtime = join(home.home, "runtime-paused");
+        yield* Effect.promise(() => writeFile(runtime, "runtime P\n"));
+        const store = makeRemoteNodeStore({
+          database: openPortLeaseDatabase(),
+          semaphore: yield* Semaphore.make(1),
+        });
+        const jobs = yield* makeRemoteNodeJobs({
+          hostLayer: () =>
+            linuxHost.pipe(Layer.provide(localRemoteCommand(home.environment))),
+          platform: platformLayer,
+          store,
+        }).pipe(Effect.provide(state("profile-state")));
+        const services = { jobs, profile: "dev-test", store };
+        const parameters = {
+          commandId: "command_paused",
+          host: "local",
+          keep: 3,
+          name: "paused",
+          nodeRuntime: runtime,
+          profile: "dev-test",
+          release,
+          root: "~/.maia-paused",
+          waitMs: 4000,
+        };
+        const preview = yield* executeRemoteNodeRequest(services, {
+          method: "node.remote.install.preview",
+          parameters,
+        });
+        if (
+          preview.method !== "node.remote.install.preview" ||
+          preview.state !== "ready"
+        )
+          return yield* Effect.die(new Error(JSON.stringify(preview)));
+        const settled = yield* executeRemoteNodeRequest(services, {
+          method: "node.remote.install.confirm",
+          parameters: {
+            ...parameters,
+            inputDigest: preview.inputDigest,
+            planDigest: preview.planDigest,
+            proof: preview.proof,
+          },
+        }).pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced(Duration.millis(100)),
+            until: (result) =>
+              "node" in result && result.node.state !== "installing",
+          }),
+          Effect.provide(state("profile-state")),
+        );
+        expect("node" in settled && settled.node).toMatchObject({
+          error: { code: "paused" },
+          state: "install_failed",
+        });
+        expect(existsSync(join(home.home, ".maia-paused"))).toBe(false);
       }).pipe(Effect.scoped),
     60_000,
   );

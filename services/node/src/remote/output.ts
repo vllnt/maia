@@ -14,12 +14,15 @@ import {
   withoutTerminalControls,
 } from "./host/index.js";
 import {
+  defaultPauseFile,
   installRemoteNode,
   type InstallReport,
+  pauseUpdates,
   probeHost,
   readReleaseArtifacts,
   type ReadyReport,
   type RemoteInstallError,
+  resumeUpdates,
   rollbackRemoteNode,
   uninstallRemoteNode,
 } from "./install/index.js";
@@ -226,6 +229,25 @@ export const installReply = (
       result: installResult(command.host, command.keep, report),
     })),
   );
+
+/** `remote pause` and `remote resume`: set or clear the machine's update kill switch. */
+export const switchReply = (
+  command:
+    | { readonly command: "pause"; readonly reason: string }
+    | { readonly command: "resume" },
+): Effect.Effect<Reply, RemoteInstallError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const file = yield* defaultPauseFile;
+    const paused = command.command === "pause";
+    yield* paused ? pauseUpdates(file, command.reason) : resumeUpdates(file);
+    return {
+      code: EXIT_OK,
+      human: paused
+        ? `Updates are paused on this machine (${file}).\n`
+        : "Updates are running again on this machine.\n",
+      result: { command: `remote.${command.command}`, file, paused },
+    };
+  });
 
 export const rollbackReply = (command: RemoteTarget): ReplyEffect =>
   rollbackRemoteNode(command).pipe(

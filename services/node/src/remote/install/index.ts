@@ -15,6 +15,12 @@ export {
   type UninstallReport,
 } from "./lifecycle.js";
 export {
+  assertNotPaused,
+  defaultPauseFile,
+  pauseUpdates,
+  resumeUpdates,
+} from "./pause.js";
+export {
   awaitNodeReady,
   NodeHealth,
   probeHost,

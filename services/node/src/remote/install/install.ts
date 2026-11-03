@@ -17,8 +17,10 @@ import {
   type RootSpec,
 } from "../host/index.js";
 
+import { NodeDrain } from "./drain.js";
 import { RemoteInstallError } from "./error.js";
 import { rollbackHeld } from "./lifecycle.js";
+import { assertNotPaused, defaultPauseFile } from "./pause.js";
 import { asNotReady, liveSessions, recoverByRollback } from "./recovery.js";
 import {
   keyValues,
@@ -242,6 +244,18 @@ const sessionsBefore = (plan: InstallPlan) =>
       )
     : Effect.succeed<readonly string[]>([]);
 
+/** Runs a stage while updates are running, never while paused. */
+const unlessPaused =
+  (pauseFile: string) =>
+  <TValue, TError, TContext>(
+    stage: Effect.Effect<TValue, TError, TContext>,
+  ): Effect.Effect<
+    TValue,
+    RemoteInstallError | TError,
+    FileSystem.FileSystem | TContext
+  > =>
+    assertNotPaused(pauseFile).pipe(Effect.andThen(stage));
+
 /**
  * A restart that fails once the launcher, unit and manifest name the new
  * release leaves that release active but not running: a readiness failure.
@@ -298,16 +312,37 @@ const failAfterSwap = (
   );
 };
 
+/** Uploads and verifies the release, then drains an upgrade, none of it while paused. */
+const stageRelease = (plan: InstallPlan, nonce: string, pauseFile: string) =>
+  Effect.gen(function* () {
+    const gate = unlessPaused(pauseFile);
+    const [, uploadMs] = yield* timed(gate(uploadRelease(plan, nonce)));
+    const [, verifyMs] = yield* timed(gate(verifyRelease(plan, nonce)));
+    if (plan.mode === "upgrade") {
+      const drain = yield* Effect.service(NodeDrain);
+      yield* gate(drain(plan.service, nonce));
+    }
+    return { uploadMs, verifyMs };
+  });
+
 /**
  * Runs the update under the install lock, rollback included. Pruning runs
  * after the new release qualifies, outside the rollback handler.
  */
-export const applyWithRollback = (root: RootSpec, plan: InstallPlan) =>
+export const applyWithRollback = (
+  root: RootSpec,
+  plan: InstallPlan,
+  pauseFile: string,
+) =>
   withInstallLock({ ...plan.lock, root: plan.root }, (nonce) =>
     Effect.gen(function* () {
-      const [, uploadMs] = yield* timed(uploadRelease(plan, nonce));
-      const [, verifyMs] = yield* timed(verifyRelease(plan, nonce));
+      const { uploadMs, verifyMs } = yield* stageRelease(
+        plan,
+        nonce,
+        pauseFile,
+      );
       const alive = yield* sessionsBefore(plan);
+      yield* assertNotPaused(pauseFile);
       const { activateMs, activation, ready, readyMs } = yield* swapAndSettle(
         plan,
         nonce,
@@ -354,6 +389,8 @@ type InstallInput = {
   ) => Effect.Effect<void, RemoteInstallError>;
   readonly artifacts: ReleaseArtifacts;
   readonly executables?: ExecutableOverrides;
+  /** The kill-switch flag file; the machine's default when absent. */
+  readonly pauseFile?: string;
   readonly request: InstallRequest;
   readonly root: RootSpec;
 };
@@ -376,6 +413,8 @@ export const installRemoteNode = (
 > =>
   timed(
     Effect.gen(function* () {
+      const pauseFile = input.pauseFile ?? (yield* defaultPauseFile);
+      yield* assertNotPaused(pauseFile);
       const [facts, probeMs] = yield* timed(probeFor(input));
       const plan = yield* blocked(
         input.request.host,
@@ -383,7 +422,7 @@ export const installRemoteNode = (
         planInstall({ ...input, facts }),
       );
       if (input.accept !== undefined) yield* input.accept(plan);
-      const applied = yield* applyWithRollback(input.root, plan);
+      const applied = yield* applyWithRollback(input.root, plan, pauseFile);
       return { ...applied, facts, plan, probeMs };
     }),
   ).pipe(

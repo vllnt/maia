@@ -1,0 +1,330 @@
+import { Duration, Effect } from "effect";
+import { describe, expect, it } from "vitest";
+
+import {
+  type DrainClient,
+  drainToIdle,
+  type OpenClient,
+  reconnecting,
+} from "./drain.js";
+
+const CONFIRMATION = {
+  inputDigest: `sha256:${"a".repeat(64)}`,
+  proof: "p".repeat(43),
+} as const;
+const FAST = { poll: Duration.millis(1), wait: Duration.millis(500) };
+
+const ok = <TValue>(value: TValue) => Effect.succeed(value);
+
+type Fake = {
+  readonly calls: string[];
+  /** One connection, shared by every call; once it drops it stays dropped. */
+  readonly client: DrainClient;
+  /** Every confirmation the Node received, as sent. */
+  readonly confirmations: string[];
+  /** The holds the Node still keeps. */
+  readonly held: () => readonly string[];
+  /** A fresh connection for each call. */
+  readonly open: OpenClient;
+};
+
+type Faults = {
+  /** The first place confirm commits, then the connection drops. */
+  readonly dropConnection?: boolean;
+  /** Every place confirm commits, then never answers. */
+  readonly hangPlace?: boolean;
+  /** The first lookups of the active holds fail. */
+  readonly listFailures?: number;
+  /** Every confirm commits and no response ever arrives. */
+  readonly lostEveryResponse?: boolean;
+  /** The first confirm of each kind commits, then the Node drops its response. */
+  readonly lostFirstResponse?: boolean;
+  /** Every place confirm commits and its answer never arrives. */
+  readonly lostPlace?: boolean;
+  readonly refuseTargets?: number;
+  /** Running Sessions and their turns. */
+  readonly running?: readonly {
+    readonly active: boolean;
+    readonly queued: number;
+  }[];
+  readonly stuckRelease?: boolean;
+};
+
+/**
+ * A Node with `projects` Projects whose transitional Session count follows
+ * `busyPolls`. It keeps the holds it commits, so a lookup finds them. Every
+ * effect changes state when it runs, so a retry runs the change again.
+ */
+const fakeNode = (
+  projects: number,
+  busyPolls: readonly number[],
+  faults: Faults = {},
+): Fake => {
+  const calls: string[] = [];
+  const confirmations: string[] = [];
+  const polls = [...busyPolls];
+  const active = new Set<string>();
+  const confirms = new Map<string, number>();
+  let listCalls = 0;
+  const holds = new Map<string, string>();
+  const holdFor = (commandId: string) =>
+    holds.get(commandId) ?? `hold_${String(holds.size + 1)}`;
+  const lost = (kind: string) => {
+    const count = (confirms.get(kind) ?? 0) + 1;
+    confirms.set(kind, count);
+    return (
+      faults.lostEveryResponse === true ||
+      (faults.lostFirstResponse === true && count === 1)
+    );
+  };
+  const connect = (): DrainClient => {
+    let dropped = false;
+    const live = <TValue>(run: () => TValue): Effect.Effect<TValue, Error> =>
+      Effect.suspend(() =>
+        dropped ? Effect.fail(new Error("connection closed")) : ok(run()),
+      );
+    return {
+      confirmHoldPlace: (parameters) =>
+        Effect.suspend(() => {
+          calls.push(`place:${String(parameters.targets.length)}`);
+          if (dropped) return Effect.fail(new Error("connection closed"));
+          confirmations.push(JSON.stringify(parameters));
+          if (parameters.targets.length === faults.refuseTargets)
+            return Effect.fail(new Error("refused"));
+          const id = holdFor(parameters.commandId);
+          holds.set(parameters.commandId, id);
+          active.add(id);
+          if (faults.dropConnection === true && confirms.size === 0) {
+            confirms.set("place", 1);
+            dropped = true;
+            return Effect.fail(new Error("connection closed"));
+          }
+          if (faults.hangPlace === true) return Effect.never;
+          if (faults.lostPlace === true)
+            return Effect.fail(new Error("response lost"));
+          return lost("place")
+            ? Effect.fail(new Error("response lost"))
+            : ok({ hold: { id, revision: "1" } });
+        }),
+      confirmHoldRelease: (parameters) =>
+        Effect.suspend(() => {
+          calls.push(`release:${parameters.holdId}`);
+          if (dropped) return Effect.fail(new Error("connection closed"));
+          confirmations.push(JSON.stringify(parameters));
+          if (faults.stuckRelease === true)
+            return Effect.fail(new Error("unreachable"));
+          active.delete(parameters.holdId);
+          return lost("release")
+            ? Effect.fail(new Error("response lost"))
+            : ok({});
+        }),
+      listHolds: () =>
+        Effect.suspend(() => {
+          listCalls += 1;
+          return listCalls <= (faults.listFailures ?? 0)
+            ? Effect.fail(new Error("lookup failed"))
+            : live(() => ({ items: [...active].map((id) => ({ id })) }));
+        }),
+      listProjects: () =>
+        live(() => ({
+          items: Array.from({ length: projects }, (_, index) => ({
+            id: `p${String(index)}`,
+          })),
+        })),
+      listSessions: (parameters) =>
+        live(() => {
+          if (parameters.states.includes("running")) {
+            return {
+              items: (faults.running ?? []).map((_turns, index) => ({
+                id: `r${String(index)}`,
+              })),
+            };
+          }
+          const count =
+            polls.length > 1 ? (polls.shift() ?? 0) : (polls[0] ?? 0);
+          calls.push(`busy:${String(count)}`);
+          return {
+            items: Array.from({ length: count }, (_, index) => ({
+              id: `s${String(index)}`,
+            })),
+          };
+        }),
+      listTurnQueue: ({ sessionId }) =>
+        live(() => {
+          const turns = (faults.running ?? [])[Number(sessionId.slice(1))];
+          return {
+            ...(turns?.active === true ? { activeTurn: { id: "turn_1" } } : {}),
+            queue: Array.from({ length: turns?.queued ?? 0 }, () => ({})),
+          };
+        }),
+      previewHoldPlace: (parameters) =>
+        live(() => ({
+          ...CONFIRMATION,
+          holdId: holdFor(parameters.commandId),
+        })),
+      previewHoldRelease: () => live(() => CONFIRMATION),
+    };
+  };
+  const shared = connect();
+  return {
+    calls,
+    client: shared,
+    confirmations,
+    held: () => [...active],
+    open: (use) => use(connect()),
+  };
+};
+
+describe("draining a Node before an update", () => {
+  it("holds every Project, waits until nothing is busy, then releases", async () => {
+    const node = fakeNode(3, [2, 1, 0]);
+    await Effect.runPromise(drainToIdle(node.client, "ab-12", FAST));
+    expect(node.calls).toEqual([
+      "place:3",
+      "busy:2",
+      "busy:1",
+      "busy:0",
+      "release:hold_1",
+    ]);
+  });
+
+  it("splits more Projects than one hold takes and releases each hold", async () => {
+    const node = fakeNode(130, [0]);
+    await Effect.runPromise(drainToIdle(node.client, "n", FAST));
+    expect(node.calls.filter((call) => call.startsWith("place"))).toEqual([
+      "place:64",
+      "place:64",
+      "place:2",
+    ]);
+    expect(
+      node.calls.filter((call) => call.startsWith("release")).sort(),
+    ).toEqual(["release:hold_1", "release:hold_2", "release:hold_3"]);
+  });
+
+  it("gives up as busy when Sessions never settle, and still releases", async () => {
+    const node = fakeNode(1, [1]);
+    const error = await Effect.runPromise(
+      Effect.flip(drainToIdle(node.client, "n", FAST)),
+    );
+    expect(error.code).toBe("busy");
+    expect(node.calls.at(-1)).toBe("release:hold_1");
+  });
+
+  it("releases a hold the Node committed when the drain is interrupted before the answer", async () => {
+    const node = fakeNode(1, [0], { hangPlace: true });
+    await Effect.runPromise(
+      drainToIdle(node.client, "n", FAST).pipe(
+        Effect.timeout(Duration.millis(50)),
+        Effect.exit,
+      ),
+    );
+    expect(node.calls).toContain("place:1");
+    expect(node.held()).toEqual([]);
+  });
+
+  it("releases a hold whose answer was lost when the lookup also failed", async () => {
+    const node = fakeNode(1, [0], { listFailures: 1, lostPlace: true });
+    const error = await Effect.runPromise(
+      Effect.flip(drainToIdle(node.client, "n", FAST)),
+    );
+    expect(error.message).toContain("did not confirm");
+    expect(node.held()).toEqual([]);
+  });
+
+  it("releases the holds it placed when a later hold is refused", async () => {
+    const node = fakeNode(70, [0], { refuseTargets: 6 });
+    const error = await Effect.runPromise(
+      Effect.flip(drainToIdle(node.client, "n", FAST)),
+    );
+    expect(error.message).toContain("did not confirm");
+    // Its preview named the refused hold, so cleanup tries it too and nothing stays held.
+    expect(node.calls.filter((call) => call.startsWith("release"))).toEqual([
+      "release:hold_1",
+      "release:hold_2",
+    ]);
+    expect(node.held()).toEqual([]);
+    expect(node.calls.filter((call) => call === "place:6")).toHaveLength(3);
+  });
+
+  it("names the hold it could not release", async () => {
+    const node = fakeNode(1, [0], { stuckRelease: true });
+    const error = await Effect.runPromise(
+      Effect.flip(drainToIdle(node.client, "n", FAST)),
+    );
+    expect(error.message).toContain("hold_1");
+    expect(
+      node.calls.filter((call) => call.startsWith("release")),
+    ).toHaveLength(3);
+  });
+
+  it("drains at once when a started Session sits between turns", async () => {
+    const node = fakeNode(1, [0], { running: [{ active: false, queued: 0 }] });
+    await Effect.runPromise(drainToIdle(node.client, "n", FAST));
+    expect(node.calls).toEqual(["place:1", "busy:0", "release:hold_1"]);
+  });
+
+  it.each([
+    ["an active turn", { active: true, queued: 0 }],
+    ["a queued turn", { active: false, queued: 1 }],
+  ])("waits for a running Session with %s", async (_label, turns) => {
+    const node = fakeNode(1, [0], { running: [turns] });
+    const error = await Effect.runPromise(
+      Effect.flip(drainToIdle(node.client, "n", FAST)),
+    );
+    expect(error.code).toBe("busy");
+    expect(node.calls.at(-1)).toBe("release:hold_1");
+  });
+
+  it("finds a hold whose confirmation response was lost and releases it", async () => {
+    const node = fakeNode(1, [0], {
+      lostEveryResponse: false,
+      lostFirstResponse: true,
+    });
+    await Effect.runPromise(drainToIdle(node.client, "n", FAST));
+    expect(node.calls).toEqual([
+      "place:1",
+      "place:1",
+      "busy:0",
+      "release:hold_1",
+      "release:hold_1",
+    ]);
+  });
+
+  it("finds a committed hold when no response ever arrives, and still releases it", async () => {
+    const node = fakeNode(1, [0], { lostEveryResponse: true });
+    await Effect.runPromise(drainToIdle(node.client, "n", FAST));
+    expect(node.calls.at(-1)).toBe("release:hold_1");
+    expect(node.calls.filter((call) => call === "place:1")).toHaveLength(3);
+  });
+
+  it("repeats the exact confirmation on a retry", async () => {
+    const node = fakeNode(1, [0], { lostFirstResponse: true });
+    await Effect.runPromise(drainToIdle(node.client, "n", FAST));
+    const places = node.confirmations.filter((entry) =>
+      entry.includes('"targets"'),
+    );
+    expect(places).toHaveLength(2);
+    expect(new Set(places).size).toBe(1);
+    const releases = node.confirmations.filter((entry) =>
+      entry.includes('"holdId"'),
+    );
+    expect(releases).toHaveLength(2);
+    expect(new Set(releases).size).toBe(1);
+  });
+
+  it("strands a committed hold when the one connection drops", async () => {
+    const node = fakeNode(1, [0], { dropConnection: true });
+    const error = await Effect.runPromise(
+      Effect.flip(drainToIdle(node.client, "n", FAST)),
+    );
+    // The dead connection cannot release it, and the failure names the hold.
+    expect(error.message).toContain("hold_1");
+    expect(error.message).toContain("still active");
+  });
+
+  it("reaches a committed hold again on a new connection and releases it", async () => {
+    const node = fakeNode(1, [0], { dropConnection: true });
+    await Effect.runPromise(drainToIdle(reconnecting(node.open), "n", FAST));
+    expect(node.calls.at(-1)).toBe("release:hold_1");
+  });
+});

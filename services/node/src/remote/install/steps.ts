@@ -312,12 +312,26 @@ export const readServiceState = (unitName: string) =>
     }),
   );
 
-/** Whether systemd runs the unit now; a stopped unit has no Sessions to protect. */
+/**
+ * Whether systemd runs the unit now; a stopped unit has no Sessions to
+ * protect. A state systemd did not report fails the step: Maia never treats
+ * an unknown unit as stopped.
+ */
 export const unitIsActive = (
   unitName: string,
 ): Effect.Effect<boolean, RemoteInstallError, RemoteCommand> =>
   readServiceState(unitName).pipe(
-    Effect.map((state) => state.activeState === "active"),
+    Effect.flatMap((state) =>
+      state.activeState === "unknown"
+        ? Effect.fail(
+            new RemoteInstallError({
+              code: "step_failed",
+              message: `systemd did not report whether ${unitName} runs; Maia changed nothing.`,
+              remedy: `systemctl --user status ${unitName} shows the state.`,
+            }),
+          )
+        : Effect.succeed(state.activeState === "active"),
+    ),
   );
 
 /**

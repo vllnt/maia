@@ -334,6 +334,8 @@ maia-node remote probe <ssh-host> [--root ~/.maia] [--profile default] [--releas
 maia-node remote install <ssh-host> --release <linux-x64 build>/maia-node.release.json --node-runtime <node 24.22.1 linux-x64> [--keep 3]
 maia-node remote rollback <ssh-host>
 maia-node remote uninstall <ssh-host> [--purge]
+maia-node remote pause [--reason <text>]
+maia-node remote resume
 ```
 
 An upgrade rolls back by itself when the new release is not healthy after the
@@ -354,6 +356,40 @@ advises checking which release is active first: the rollback may have switched
 before its own readiness check failed, so `remote rollback` could return to the
 bad release. A Session that the new release failed before the rollback stays
 failed; resume it with `session resume`.
+
+Before the restart of an upgrade the install drains the Node over the SSH
+bridge: it places a `keep` [emergency hold](#emergency-holds-implemented-today-source-candidate)
+on every Project (64 targets per hold), waits until no Session is `starting`,
+`stopping`, `recovering` or `waiting-approval` and no `running` Session has an
+active or queued turn (up to 30 minutes, checking every 5 seconds), then
+releases the holds and restarts at once. A started Session between turns does
+not block the update. Each call to the Node opens its own bridge, and Maia
+repeats a hold or release confirmation with the same command ID and proof; if
+the answer never arrives, Maia looks the hold up among the active holds, so a
+dropped connection does not strand a hold. A unit whose state systemd does not
+report fails the install before the active service changes (the upload and
+staging have already run). It releases first
+because a restart under a hold would leave idle Sessions unresumed; a turn that
+starts in the seconds between the release and the restart is cut like any
+restart today. A wait that runs out fails `busy` (exit 75, retryable) with the
+holds released and the active service unchanged, so a later run can try again. A Node whose unit is stopped is not drained,
+and neither is a first install or a reinstall; a running Node whose bridge does
+not open fails the install before the restart.
+
+Known limits of the drain, with a follow-up ("hold-aware restart", after the
+cutover): a `keep` hold can fail an activation that was already queued, and
+the holds are released before the snapshot and the swap, so admission reopens
+briefly in that gap.
+
+`remote pause` is the kill switch for updates: it writes
+`~/.local/state/maia/update-paused` on the machine that runs the install. The
+path ignores `XDG_STATE_HOME`, because a Node's unit sets it to the profile's
+state, so the shell command and the install jobs of a control Node share one
+flag. While the file exists every install on that
+machine fails `paused` (exit 75, retryable) at its start and before the
+upload, the verify and the activate step; rollback and uninstall stay
+available. `remote resume` removes the file. A flag the machine cannot read
+also pauses.
 
 Several servers share one CLI until MN1 enrolls remote Nodes
 ([D-141](./decisions.md#d-141)): each runs its own loopback-only Node,
