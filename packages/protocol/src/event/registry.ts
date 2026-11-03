@@ -208,7 +208,7 @@ const registrationOf = (
   const kind = `${source}.${name}`;
   return kind === "session.activity.changed"
     ? {
-        exposure: "internal",
+        exposure: "public",
         kind,
         maxPayloadBytes: ACTIVITY_PAYLOAD_BYTES,
         payloadSchema: sessionActivityChangedSchema,

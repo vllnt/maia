@@ -151,7 +151,7 @@ the core.
 
 `session.activity.changed` is the one kind whose subject is not the entity it describes: its subject type is `session-activity` and its ID is the Session ID, so the Session's own history, revisions and `session.events.list` never see it. The subject's `seq` counts activity events only; never compare it with `Session.revision`. A consumer treats the event as an invalidation and re-reads the Session, including after a `reset`.
 
-The Node announces activity from the write path (EV1b, still internal). Every write that decides activity (a Session state, a turn state or an approval status) marks the Session; one hook per enclosing transaction then settles it after the transaction's last write and before it commits, so a rollback leaves no event and a replayed command appends none. The Session row keeps a checkpoint (`sessions.activity` and `activity_approval_id`): the last announced value. Settle compares it with the live value and appends one event when they differ. The event carries the causing command ID when its receipt is in the journal. A new Session announces `null` to its first value. At start the Node settles every Session whose checkpoint is stale, with no command ID, so a crash between a write and its settle loses nothing. An approval that expires by the clock announces only when the Node closes it, so a late close delays that event; Reading the live activity on `session.show` and `session.list` arrives with EV1c; until then the kind stays internal and no public read returns it. See [D-195](../decisions.md#d-195).
+The Node announces activity from the write path (EV1b). Every write that decides activity (a Session state, a turn state or an approval status) marks the Session; one hook per enclosing transaction then settles it after the transaction's last write and before it commits, so a rollback leaves no event and a replayed command appends none. The Session row keeps a checkpoint (`sessions.activity` and `activity_approval_id`): the last announced value. Settle compares it with the live value and appends one event when they differ. The event carries the causing command ID when its receipt is in the journal. A new Session announces `null` to its first value. At start the Node settles every Session whose checkpoint is stale, with no command ID, so a crash between a write and its settle loses nothing. An approval that expires by the clock announces only when the Node closes it, so a late close delays that event; The kind is `public`: `events.read` returns it (see Exposure below), the first public kind. Reading the live activity on `session.show` and `session.list` arrives with EV1c. See [D-195](../decisions.md#d-195).
 
 `hook.*` events are never delivered to hooks, so a failing hook cannot feed
 itself. `node.unreachable` / `node.reachable` are written by the control Node
@@ -441,8 +441,24 @@ one no more than it could read itself.
 
 | Call                                                                | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `events.read { since?, kinds?, subject?, limit? }`                  | Events after `since`, in order: at most 100 per page and 192 KiB serialized, counting the cursor and metadata (under the 256 KiB frame cap; a page always holds one event, and append caps a payload at 64 KiB); one read examines at most 5,000 sequence numbers, so a page can come back empty with `next` moved forward and the reader keeps reading until the position in `next` reaches `head`; returns `status: "ok"` with `next`, `head` and `oldest` (decimal strings). |
+| `events.read { since?, kinds?, subject?, limit? }`                  | Events after `since`, in order: at most 100 per page and 192 KiB serialized, counting the cursor and metadata (under the 256 KiB frame cap; a page always holds one event, and append caps a payload at 64 KiB); one read examines at most 5,000 sequence numbers, so a page can come back empty with `next` moved forward and the reader keeps reading while pages return events; returns `status: "ok"` with `next`, `head` and `oldest` (decimal strings). |
 | `events.watch { since?, kinds?, subject?, limit? }` (the live lane) | The same stream after `read` catches up, on the `/api/v1/observations` socket: `snapshot`, `event`, `heartbeat`, `gap`, `reset` frames (see below). Source candidate.                                                                                                                                                                                                                                                                                                           |
+
+### The CLI reads events
+
+`maia events read [--kind <kind>]... [--since <cursor>] [--subject <type>:<id>] [--limit <1..100>]`
+is the `events.read` operation as a command, locally and with `--node`; each
+flag is the parameter of the same name. With `--json` the result is the
+operation's response unchanged (`status`, `events`, `next`, `head`, `oldest`,
+or the reset and invalid-cursor results), nested as every Node-backed command
+nests it: `{ ok, result: { command: "events.read", result: <response> } }`. Every response status exits `0`, an empty page and
+`cursor_reset_required` included, so a script reads `status`; a usage error (an unknown `--kind`, a `--subject` that is not
+`session-activity:<id>`, a bad `--limit`) exits `64` before any request and an
+unavailable Node exits `69`. Read, handle, then store `next` only from an `ok`
+page. Back off after an empty page, and treat `cursor_reset_required` and
+`invalid_cursor` (which has no `next`) by dropping the cursor and reading
+again. Never compare two `next` values: every read renews the cursor's
+expiry, so `next` can change at the same position.
 
 **Watch frames.** The first message names `events.watch` and the `read`
 filter; `limit` sizes each page. Each frame carries the stream fields of the
@@ -483,9 +499,9 @@ per-principal and per-Node limits in the Limits table.
 - **Filters** (`kinds`, `subject`) narrow what is returned, never what is
   counted: the cursor is still the journal position, so a filtered consumer
   does not skip.
-- **Exposure.** A read returns only kinds the registry marks `public`. Every
-  existing kind is `internal`, so on a production Node `events.read` returns no
-  events until EV1 marks the first kind public. The read takes its visible
+- **Exposure.** A read returns only kinds the registry marks `public`. `session.activity.changed` is
+  the only `public` kind; every other kind is `internal`, so on a production Node
+  `events.read` returns activity events and nothing else. The read takes its visible
   kinds as an input, which lets the tests use a public kind.
 - **Durability and retention** are EV0e: the `events.fsync` policy, the
   size and age bounds and the pruner. Until then nothing prunes the journal,

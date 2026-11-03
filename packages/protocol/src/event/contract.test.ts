@@ -248,10 +248,12 @@ describe("event kind registry", () => {
       "internal",
     );
   });
-  it("keeps every existing kind internal until a slice streams it", () => {
+  it("streams only the Session activity kind and keeps the rest internal", () => {
     expect(
-      EVENT_KIND_REGISTRY.every((entry) => entry.exposure === "internal"),
-    ).toBe(true);
+      EVENT_KIND_REGISTRY.filter((entry) => entry.exposure === "public").map(
+        (entry) => entry.kind,
+      ),
+    ).toEqual(["session.activity.changed"]);
   });
   it("finds a registered kind and nothing else", () => {
     expect(findEventKind("session.stopped")?.source).toBe("session");

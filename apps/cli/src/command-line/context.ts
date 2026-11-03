@@ -157,8 +157,8 @@ import type {
   makeTerminalClient,
 } from "../terminal/index.js";
 
+import type { CliIo, CliResolution } from "./emit/index.js";
 import type { CliArgumentError } from "./input/index.js";
-import type { CliIo, CliResolution } from "./output.js";
 
 type OrchestrationClient = ReturnType<typeof makeOrchestrationClient>;
 type SessionClient = ReturnType<typeof makeSessionClient>;

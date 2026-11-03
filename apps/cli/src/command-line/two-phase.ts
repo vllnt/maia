@@ -5,6 +5,7 @@ import * as Exit from "effect/Exit";
 import type { CliNodeResult } from "../local-node/index.js";
 
 import type { CommandContext } from "./context.js";
+import { decodeJsonText } from "./emit/index.js";
 import {
   CliArgumentError,
   parseOptions,
@@ -12,7 +13,6 @@ import {
   replayStdin,
   requirePositionals,
 } from "./input/index.js";
-import { decodeJsonText } from "./json.js";
 
 /**
  * How a two-phase leaf confirms: `prompt` asks the person at the terminal;

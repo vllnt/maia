@@ -198,7 +198,8 @@ const APPROVED_PACKED_BYTES =
   600 +
   1400 +
   1500 +
-  1200;
+  1200 +
+  2700;
 // D-198 host-authority Sessions: `--host-authority` and `--permission` on
 // `session create`, `containment` in the Session output and `hostAuthority` in
 // the status output add 1,438 packed bytes (512,552 against main's 511,114 at
@@ -217,6 +218,10 @@ const APPROVED_PACKED_BYTES =
 // reader and the `approvalGrants=` cell of `project guard show` add 404 packed
 // bytes (511,114 against main's 510,710 at 02cfb343), which put the package
 // 282 bytes past the review trigger; this review approves 300.
+// E8: `maia events read` adds eight packed entries (events, events/tree: a
+// module and its declaration each) and about 2,700 packed bytes: the pack measured 512,876
+// with the command, then +928 for the local checks of --kind,
+// --subject and --since (513,804 packed, 1,619,950 unpacked, 525 entries).
 // D-194: #170 (the saturated cause in SDK discovery) adds about 300 packed
 // bytes. The package packs to 510,627 bytes (517 entries) merged with main at
 // 7a525427, which put it 110 bytes over the review trigger before this term.
@@ -257,10 +262,13 @@ const SCOPE_FIRST_TREE_ENTRY_DELTA = 42;
 // the typed call client, session rename and the command tree's placeholder
 // patterns: eight modules, each with its declaration.
 const REFERENCE_ENTRY_DELTA = 16;
+// E8: the events scope (index, commands, tree and its index) and the
+// command-line/emit scope index that keeps it out of the command-tree cycle.
+const EVENTS_ENTRY_DELTA = 10;
 // EF2: the process runtime and its deferred Stdio reader (bootstrap/process,
 // bootstrap/stdio), the deferred CLI services (cli/services), the JSON
-// decoder and its deferred Schema half (command-line/json,
-// command-line/json-decoder) and the deferred stdin fold
+// decoder and its deferred Schema half (command-line/emit/json,
+// command-line/emit/json-decoder) and the deferred stdin fold
 // (command-line/input/stdin-stream) add twelve entries, a module and a
 // declaration each.
 const EFFECT_ENTRY_DELTA = 12;
@@ -301,7 +309,9 @@ const SKILLS_ENTRY_DELTA = 2;
 // entries), 64,340 above that reference and 1,196 below the review limit, so
 // the unpacked reference moves there. The packed reference stays: main packs
 // to 511,114, 17,618 above it.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 493_496;
+// Re-measured at main 3daa1dee: main packs to 515,600 bytes, 22,104 above
+// 493,496 and 2,570 below the review limit, so the packed reference moves there.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 515_600;
 const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_613_941;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
@@ -769,6 +779,7 @@ void test("keeps current product pack growth under the review trigger", () => {
       COMMAND_TREE_ENTRY_DELTA +
       SCOPE_FIRST_TREE_ENTRY_DELTA +
       REFERENCE_ENTRY_DELTA +
+      EVENTS_ENTRY_DELTA +
       TEAM_WORKSPACE_ENTRY_DELTA +
       AGENTS_ENTRY_DELTA +
       ROUTINE_ENTRY_DELTA +
@@ -810,7 +821,8 @@ void test("keeps Node clients off the startup and help paths", () => {
   assert.deepEqual(
     startup.filter(
       (path) =>
-        path.includes("/sdk/dist/") || path === "src/command-line/output.ts",
+        path.includes("/sdk/dist/") ||
+        path === "src/command-line/emit/output.ts",
     ),
     [],
   );

@@ -22,9 +22,10 @@ const NODE_HELP_BUDGET_BYTES = 2560;
  * One address space (D-175) and node register (D-176) reach 69,687 bytes;
  * this review sets 69 KiB. The grant and pool nodes (S2, D-147) reach 71,362
  * bytes with a nightly version; this review sets 70 KiB. `session wait` (MP1)
- * reaches 71,711 bytes; this review sets 71 KiB.
+ * reaches 71,711 bytes; this review sets 71 KiB. `events read` (E8) reaches
+ * 72,760 bytes with a nightly version; this review sets 72 KiB.
  */
-const TREE_HELP_BUDGET_BYTES = 71 * 1024;
+const TREE_HELP_BUDGET_BYTES = 72 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

@@ -21,7 +21,7 @@ export const EVENT_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,

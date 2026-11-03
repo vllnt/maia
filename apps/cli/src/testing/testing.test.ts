@@ -32,7 +32,7 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 169;
+const REMOTE_LEAF_COUNT = 170;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, or a cross-field rule. */
 const GATED_LEAVES = { confirmation: 12, input: 6, person: 3, stdin: 5 };
 const NODE_NAME = "probe-node";
@@ -85,7 +85,7 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 136;
+const REACHING_LEAF_COUNT = 137;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 
@@ -399,7 +399,7 @@ const sources = (directory: string): readonly string[] =>
       : [];
   });
 
-/** Writers of the output stream besides `command-line/output.ts`, each with why it stays JSON-correct. */
+/** Writers of the output stream besides `command-line/emit/output.ts`, each with why it stays JSON-correct. */
 const STDOUT_WRITERS: readonly (readonly [path: string, why: string])[] = [
   ["bootstrap/run.ts", "the installation failure writes its own JSON result"],
   [
@@ -411,10 +411,10 @@ const STDOUT_WRITERS: readonly (readonly [path: string, why: string])[] = [
   ["session/attach.ts", "writes one JSON frame per line when --json is set"],
 ];
 
-void test("only command-line/output.ts and the listed writers call io.stdout", () => {
+void test("only command-line/emit/output.ts and the listed writers call io.stdout", () => {
   const writers = sources(SOURCE_ROOT)
     .map((path) => relative(SOURCE_ROOT, path))
-    .filter((path) => path !== "command-line/output.ts")
+    .filter((path) => path !== "command-line/emit/output.ts")
     .filter((path) =>
       /\bio\.stdout\(/u.test(readFileSync(join(SOURCE_ROOT, path), "utf8")),
     );
@@ -593,7 +593,7 @@ const execSetup = (argv: readonly string[]) =>
   Effect.runPromise(runArguments(argv, setupNode));
 
 /**
- * The JSON success writers besides `command-line/output.ts`: `setup`
+ * The JSON success writers besides `command-line/emit/output.ts`: `setup`
  * (connection/system.ts) and `node list` (remote-node/commands.ts, which
  * manages this machine and so refuses --node). The other writers print no
  * JSON success: session/attach.ts streams NDJSON frames, bootstrap/run.ts

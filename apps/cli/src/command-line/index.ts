@@ -5,6 +5,30 @@ export {
   type CommandEffect,
   LOCAL_NODE,
 } from "./context.js";
+export { decodeJsonText, jsonLine } from "./emit/index.js";
+export {
+  type CliCommandOutput,
+  type CliErrorOutput,
+  type CliIo,
+  type CliResolution,
+  type CliSuccessOutput,
+  type CliSuccessResult,
+  exitCodeOf,
+  type NodeResultPresenter,
+  reportError,
+  writeNodeResult,
+  writeSuccess,
+} from "./emit/index.js";
+export {
+  block,
+  cell,
+  type CliTable,
+  fields,
+  formatRows,
+  tab,
+  withNextPage,
+  withPrunedHistory,
+} from "./emit/index.js";
 export {
   argumentsAreBounded,
   type ArgumentToken,
@@ -29,30 +53,6 @@ export {
   tokenizeArguments,
   unknownCommand,
 } from "./input/index.js";
-export { decodeJsonText, jsonLine } from "./json.js";
-export {
-  type CliCommandOutput,
-  type CliErrorOutput,
-  type CliIo,
-  type CliResolution,
-  type CliSuccessOutput,
-  type CliSuccessResult,
-  exitCodeOf,
-  type NodeResultPresenter,
-  reportError,
-  writeNodeResult,
-  writeSuccess,
-} from "./output.js";
-export {
-  block,
-  cell,
-  type CliTable,
-  fields,
-  formatRows,
-  tab,
-  withNextPage,
-  withPrunedHistory,
-} from "./rows.js";
 export {
   askToConfirm,
   canPrompt,

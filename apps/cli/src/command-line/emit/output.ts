@@ -5,13 +5,13 @@ import type * as Effect from "effect/Effect";
 import type {
   CliMutationRecovery,
   CliNodeResult,
-} from "../local-node/index.js";
-
+} from "../../local-node/index.js";
 import type {
   BoundedStdinRequest,
   CliArgumentError,
   PromptOptions,
-} from "./input/index.js";
+} from "../input/index.js";
+
 import { jsonLine } from "./json.js";
 import { cell } from "./rows.js";
 

@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { isControlCharacter } from "@maiaos/sdk";
 
-import { INVISIBLE } from "../testing/fixtures/index.js";
+import { INVISIBLE } from "../../testing/fixtures/index.js";
 
 import {
   block,

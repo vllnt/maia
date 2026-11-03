@@ -457,6 +457,7 @@ stands for `maia [--json] [--profile <name>]`.
 … session observe [<session-id>...] [--stall-after <duration>]
 … receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]
 … receipt show <command-id>
+… events read [--kind <kind>]... [--since <cursor>] [--subject <type>:<id>] [--limit <1..100>]
 ```
 
 Plus `help`, `version`, `completion`, `doctor` and the
@@ -469,6 +470,7 @@ Plus `help`, `version`, `completion`, `doctor` and the
   ([D-191](../decisions.md#d-191)) and lead the text with
   `earlier history pruned; oldest retained cursor N`. `receipt show` adds
   `eventsPruned` and, in text, an `events-pruned` column.
+- `events read` ([source candidate](./events.md#the-cli-reads-events)) prints one page of the Node's public events after `--since`; see [events](./events.md).
 - `node status` reports Node readiness with storage and process health;
   `--json` returns a compact projection, including `admissionCaps` with
   `maximumActiveSessions` and `defaultAccountSessions`. Set

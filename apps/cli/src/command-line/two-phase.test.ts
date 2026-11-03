@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import { constVoid } from "effect/Function";
 
 import type { CommandContext } from "./context.js";
-import type { CliIo } from "./output.js";
+import type { CliIo } from "./emit/index.js";
 import {
   confirmationOf,
   readPipedPreview,

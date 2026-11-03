@@ -6521,6 +6521,8 @@ PATH` until a person installed one by hand. Shipping it in the release
   connection upkeep store, does not take part and does not write activity. A failure that code
   catches inside a transaction which then commits is not covered: its marks
   stay and settle with the commit.
+- **Exposure:** the kind is `public` (owner priority, 2 November 2026): it is the
+  first kind `events.read` returns. Every other kind stays internal.
 - **Downgrade:** older Nodes refuse a database at v077, so going back means
   restoring the backup taken before the upgrade.
 - **Migration clock:** the v077 backfill judges approval expiry by the
