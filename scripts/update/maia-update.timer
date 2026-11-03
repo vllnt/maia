@@ -1,11 +1,13 @@
-# Runs maia-update.service every 15 minutes. The updater keeps the soak and the
-# one-Node-at-a-time order in its own state, so this period is not the soak.
+# Runs maia-update.service every 5 minutes. A tick that finds no new release only
+# reads one registry answer. The updater keeps the soak and the one-Node-at-a-time
+# order in its own state, so this period is not the soak.
 [Unit]
-Description=Run the Maia canary updater every 15 minutes
+Description=Run the Maia canary updater every 5 minutes
 
 [Timer]
-OnCalendar=*:0/15
-RandomizedDelaySec=2min
+OnBootSec=2min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
 Persistent=true
 
 [Install]
