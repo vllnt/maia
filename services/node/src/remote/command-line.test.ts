@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { LOCAL_HOST } from "./command/index.js";
 import { parseRemoteCommandLine } from "./command-line.js";
+import { SSH_HOST_PATTERN } from "./host/index.js";
 
 describe("remote command line", () => {
   it("defaults the root to ~/.maia and the profile to default", () => {
@@ -76,6 +78,60 @@ describe("remote command line", () => {
     expect(
       parseRemoteCommandLine(["remote", "update", "vps", "--config", "/c"]),
     ).toEqual(expect.stringContaining("--config"));
+  });
+
+  it("takes this machine with --local instead of an SSH host", () => {
+    expect(
+      parseRemoteCommandLine(["remote", "probe", "--local", "--json"]),
+    ).toEqual({
+      command: "probe",
+      host: LOCAL_HOST,
+      json: true,
+      profile: "default",
+      root: { kind: "home", segments: [".maia"] },
+      rootText: "~/.maia",
+    });
+    expect(
+      parseRemoteCommandLine([
+        "remote",
+        "install",
+        "--local",
+        "--release",
+        "/b/maia-node.release.json",
+        "--node-runtime",
+        "/b/node",
+        "--profile",
+        "dogfoodb",
+      ]),
+    ).toMatchObject({
+      command: "install",
+      host: LOCAL_HOST,
+      profile: "dogfoodb",
+    });
+    expect(parseRemoteCommandLine(["remote", "rollback", "--local"])).toEqual(
+      expect.objectContaining({ command: "rollback", host: LOCAL_HOST }),
+    );
+    expect(
+      parseRemoteCommandLine(["remote", "uninstall", "--local", "--purge"]),
+    ).toEqual(expect.objectContaining({ host: LOCAL_HOST, purge: true }));
+  });
+
+  it("keeps a host named local an SSH host", () => {
+    expect(parseRemoteCommandLine(["remote", "probe", "local"])).toMatchObject({
+      host: "local",
+    });
+    expect(LOCAL_HOST).not.toMatch(SSH_HOST_PATTERN);
+  });
+
+  it.each([
+    [["remote", "probe", "--local", "vps"], "Name one SSH host"],
+    [["remote", "probe", "vps", "--local", "--local"], "may be used once"],
+    [["remote", "pause", "--local"], "takes"],
+    [["remote", "update", "--config", "/c", "--local"], "--config"],
+  ])("refuses %j as a local or SSH target", (argv, message) => {
+    expect(parseRemoteCommandLine(argv)).toEqual(
+      expect.stringContaining(message),
+    );
   });
 
   it("parses the bridge with its profile", () => {

@@ -202,8 +202,9 @@ ${commandLines}
 
 Desktop-local lifecycle, readiness, status, and shutdown are implemented.
 A remote Node runs as a systemd user service reached over the SSH stdio
-bridge; it never listens beyond loopback. A local background service remains
-planned and unavailable.
+bridge; it never listens beyond loopback. On Linux, \`maia-node remote install
+--local\` installs the same managed service on this machine, with no SSH. A
+local background service for other systems remains planned and unavailable.
 `;
 };
 

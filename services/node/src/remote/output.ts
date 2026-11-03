@@ -1,7 +1,7 @@
 import { Effect, type FileSystem } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import type { RemoteCommand } from "./command/index.js";
+import { LOCAL_HOST, type RemoteCommand } from "./command/index.js";
 import {
   assessHost,
   type Blocker,
@@ -182,7 +182,7 @@ const installSummary = (host: string, report: InstallReport): string => {
     `  uploaded:  ${uploadedText(plan)}`,
     `  service:   ${changed ? "unit written" : "unit unchanged"}, ${restarted ? "restarted" : "not restarted"}`,
     `  ready:     pid ${String(ready.hello.status.pid)}, ${ready.hello.status.processResources.capability.mode}`,
-    `  bridge:    ssh ${host} ${plan.service.launcherPath}`,
+    `  bridge:    ${host === LOCAL_HOST ? "" : `ssh ${host} `}${plan.service.launcherPath}`,
     `  pruned:    ${pruned.length === 0 ? "none" : pruned.join(", ")}`,
     `  time:      ${timingText(timings)}`,
     "",

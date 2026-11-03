@@ -55,6 +55,7 @@ describe("maia-node CLI", () => {
     expect(execute([], capture)).toBe(0);
     expect(capture.stdout.join("")).toMatch(/desktop-local node sidecar/u);
     expect(capture.stdout.join("")).toMatch(/SSH stdio\s+bridge/u);
+    expect(capture.stdout.join("")).toMatch(/remote install\s+--local/u);
     expect(capture.stdout.join("")).toMatch(/planned and unavailable/u);
     expect(capture.stderr).toEqual([]);
   });

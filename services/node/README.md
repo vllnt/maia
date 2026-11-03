@@ -52,8 +52,9 @@ worktree and never touches your real `~/.maia`. See the
 
 **Source candidate.** The Node validates and authorizes each operation, stores
 the result in SQLite, writes a receipt and runs Codex and Claude Code workers
-as child processes under a native process host. A local background service is
-planned. The
+as child processes under a native process host. On Linux,
+`maia-node remote install --local` installs a managed background service on
+this machine; other systems are planned. The
 [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md) tracks each
 slice.
 

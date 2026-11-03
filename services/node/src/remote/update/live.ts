@@ -1,8 +1,13 @@
-import { Config, Context, Effect, FileSystem, Option } from "effect";
+import { Context, Effect, FileSystem } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { releaseHttpClientLayer } from "../../release/index.js";
-import { localRemoteCommand, sshRemoteCommand } from "../command/index.js";
+import {
+  LOCAL_HOST,
+  localEnvironment,
+  localRemoteCommand,
+  sshRemoteCommand,
+} from "../command/index.js";
 import {
   currentManifest,
   type HostFacts,
@@ -121,7 +126,7 @@ const installOn = ({ environment, manifest, node, version }: Install) =>
       accept: forwardOnly(version),
       artifacts,
       request: {
-        host: "host" in node ? node.host : "local",
+        host: "host" in node ? node.host : LOCAL_HOST,
         keepReleases: KEEP_RELEASES,
         profile: nodeProfile(node),
       },
@@ -176,35 +181,6 @@ const stageRelease = (registry: string, version: string) =>
       );
     return yield* fetchVerifiedRelease({ directory, registry, version });
   });
-
-/**
- * The variables a local Node's scripts may see: what `systemctl --user`
- * and the shell need, and nothing else, so tokens in the updater's own
- * environment never reach a script.
- */
-const LOCAL_VARIABLES = [
-  "DBUS_SESSION_BUS_ADDRESS",
-  "HOME",
-  "LANG",
-  "LOGNAME",
-  "PATH",
-  "SHELL",
-  "USER",
-  "XDG_CONFIG_HOME",
-  "XDG_RUNTIME_DIR",
-  "XDG_STATE_HOME",
-] as const;
-
-const localEnvironment = Effect.forEach(LOCAL_VARIABLES, (name) =>
-  Config.option(Config.String(name)).pipe(
-    Effect.map((value) => Option.map(value, (text) => [name, text] as const)),
-    Effect.orDie,
-  ),
-).pipe(
-  Effect.map((entries) =>
-    Object.fromEntries(entries.flatMap((entry) => Option.toArray(entry))),
-  ),
-);
 
 /**
  * Every registry request goes through the platform `fetch` with redirects

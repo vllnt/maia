@@ -6,7 +6,7 @@ import { Effect, type FileSystem, Layer, type Stdio } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { serveBridge } from "./bridge/index.js";
-import { sshRemoteCommand } from "./command/index.js";
+import { LOCAL_HOST, remoteCommandFor } from "./command/index.js";
 import {
   DEFAULT_INSTALL_PROFILE as DEFAULT_PROFILE,
   DEFAULT_INSTALL_ROOT as DEFAULT_ROOT,
@@ -63,13 +63,13 @@ export type RemoteCommandLine =
 
 export const REMOTE_USAGE = [
   "maia-node bridge [--profile <name>]",
-  "maia-node remote probe <ssh-host> [--root <dir>] [--profile <name>] [--release <maia-node.release.json> --node-runtime <node>] [--json]",
-  "maia-node remote install <ssh-host> --release <maia-node.release.json> --node-runtime <node> [--root <dir>] [--profile <name>] [--keep <n>] [--json]",
+  "maia-node remote probe (<ssh-host> | --local) [--root <dir>] [--profile <name>] [--release <maia-node.release.json> --node-runtime <node>] [--json]",
+  "maia-node remote install (<ssh-host> | --local) --release <maia-node.release.json> --node-runtime <node> [--root <dir>] [--profile <name>] [--keep <n>] [--json]",
   "maia-node remote pause [--reason <text>] [--json]",
   "maia-node remote resume [--json]",
   "maia-node remote update --config <updater.json> [--json]",
-  "maia-node remote rollback <ssh-host> [--root <dir>] [--profile <name>] [--json]",
-  "maia-node remote uninstall <ssh-host> [--root <dir>] [--profile <name>] [--purge] [--json]",
+  "maia-node remote rollback (<ssh-host> | --local) [--root <dir>] [--profile <name>] [--json]",
+  "maia-node remote uninstall (<ssh-host> | --local) [--root <dir>] [--profile <name>] [--purge] [--json]",
 ] as const;
 
 type Options = ReadonlyMap<string, string | true>;
@@ -87,7 +87,7 @@ const VALUE_OPTIONS = new Set([
   "--release",
   "--root",
 ]);
-const FLAG_OPTIONS = new Set(["--json", "--purge"]);
+const FLAG_OPTIONS = new Set(["--json", "--local", "--purge"]);
 
 const EMPTY_READ: ReadOptions = { options: new Map(), positional: [] };
 
@@ -142,11 +142,23 @@ const unexpectedOption = (
 ): string | undefined =>
   [...options.keys()].find((name) => !names.includes(name));
 
-const parseTarget = (read: ReadOptions): RemoteTarget | string => {
+const SSH_HOST_MESSAGE =
+  "Name one SSH host (letters, digits, '.', '_', '@' and '-'), or give --local for this machine.";
+
+/** The host a command names: this machine with `--local`, else the one SSH host. */
+const hostOf = (read: ReadOptions): string | undefined => {
   const [host, ...rest] = read.positional;
-  if (host === undefined || rest.length > 0 || !SSH_HOST_PATTERN.test(host)) {
-    return "Name one SSH host (letters, digits, '.', '_', '@' and '-').";
+  if (read.options.has("--local")) {
+    return host === undefined ? LOCAL_HOST : undefined;
   }
+  return host !== undefined && rest.length === 0 && SSH_HOST_PATTERN.test(host)
+    ? host
+    : undefined;
+};
+
+const parseTarget = (read: ReadOptions): RemoteTarget | string => {
+  const host = hostOf(read);
+  if (host === undefined) return SSH_HOST_MESSAGE;
   const profile = text(read.options, "--profile") ?? DEFAULT_PROFILE;
   if (!PROFILE_PATTERN.test(profile)) return "The profile name is invalid.";
   const rootText = text(read.options, "--root") ?? DEFAULT_ROOT;
@@ -160,14 +172,22 @@ const COMMAND_OPTIONS = {
   install: [
     "--json",
     "--keep",
+    "--local",
     "--node-runtime",
     "--profile",
     "--release",
     "--root",
   ],
-  probe: ["--json", "--node-runtime", "--profile", "--release", "--root"],
-  rollback: ["--json", "--profile", "--root"],
-  uninstall: ["--json", "--profile", "--purge", "--root"],
+  probe: [
+    "--json",
+    "--local",
+    "--node-runtime",
+    "--profile",
+    "--release",
+    "--root",
+  ],
+  rollback: ["--json", "--local", "--profile", "--root"],
+  uninstall: ["--json", "--local", "--profile", "--purge", "--root"],
 } as const;
 
 type Subcommand = keyof typeof COMMAND_OPTIONS;
@@ -343,7 +363,7 @@ const runTarget = (
   io: RemoteCliIo,
 ): Effect.Effect<number, never, ChildProcessSpawner | FileSystem.FileSystem> =>
   replyFor(command).pipe(
-    Effect.provide(sshRemoteCommand(command.host)),
+    Effect.provide(remoteCommandFor(command.host)),
     Effect.map((reply) => writeReply(io, command.json, reply)),
     Effect.catchTag("RemoteInstallError", (error) =>
       Effect.sync(() => writeFailure(io, command.json, error)),

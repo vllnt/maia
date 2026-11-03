@@ -1,10 +1,12 @@
 import { sshCommandArguments } from "@maiaos/sdk/node/effect";
 import {
+  Config,
   Context,
   Data,
   Duration,
   Effect,
   Layer,
+  Option,
   type PlatformError,
   type Scope,
   Stream,
@@ -254,3 +256,43 @@ export const localRemoteCommand = (
       }),
     ),
   );
+
+/** The host token a plan and a command give this machine: the flag that names it, which no SSH host name can match. */
+export const LOCAL_HOST = "--local";
+
+/**
+ * The variables a local Node's scripts may see: what `systemctl --user`
+ * and the shell need, and nothing else, so tokens in the caller's own
+ * environment never reach a script.
+ */
+const LOCAL_VARIABLES = [
+  "DBUS_SESSION_BUS_ADDRESS",
+  "HOME",
+  "LANG",
+  "LOGNAME",
+  "PATH",
+  "SHELL",
+  "USER",
+  "XDG_CONFIG_HOME",
+  "XDG_RUNTIME_DIR",
+  "XDG_STATE_HOME",
+] as const;
+
+export const localEnvironment = Effect.forEach(LOCAL_VARIABLES, (name) =>
+  Config.option(Config.String(name)).pipe(
+    Effect.map((value) => Option.map(value, (text) => [name, text] as const)),
+    Effect.orDie,
+  ),
+).pipe(
+  Effect.map((entries) =>
+    Object.fromEntries(entries.flatMap((entry) => Option.toArray(entry))),
+  ),
+);
+
+/** The commands of one target: this machine for `LOCAL_HOST`, SSH for any other host. */
+export const remoteCommandFor = (
+  host: string,
+): Layer.Layer<RemoteCommand, never, ChildProcessSpawner> =>
+  host === LOCAL_HOST
+    ? Layer.unwrap(Effect.map(localEnvironment, localRemoteCommand))
+    : sshRemoteCommand(host);

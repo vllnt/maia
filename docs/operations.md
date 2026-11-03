@@ -330,14 +330,24 @@ runs the pinned vendor sign-in on that host with `ssh -t`, so the
 credential stays there. The Node executable keeps its own commands:
 
 ```sh
-maia-node remote probe <ssh-host> [--root ~/.maia] [--profile default] [--release <file> --node-runtime <file>]
-maia-node remote install <ssh-host> --release <linux-x64 build>/maia-node.release.json --node-runtime <node 24.22.1 linux-x64> [--keep 3]
-maia-node remote rollback <ssh-host>
-maia-node remote uninstall <ssh-host> [--purge]
+maia-node remote probe (<ssh-host> | --local) [--root ~/.maia] [--profile default] [--release <file> --node-runtime <file>]
+maia-node remote install (<ssh-host> | --local) --release <linux-x64 build>/maia-node.release.json --node-runtime <node 24.22.1 linux-x64> [--keep 3]
+maia-node remote rollback (<ssh-host> | --local)
+maia-node remote uninstall (<ssh-host> | --local) [--purge]
 maia-node remote pause [--reason <text>]
 maia-node remote resume
 maia-node remote update --config <updater.json>
 ```
+
+`--local` replaces the SSH host with this machine: the same probe, plan,
+install, drain and rollback run in a local shell. These low-level commands run
+directly; the confirmation step belongs to `maia node install`, which wraps
+them. A local shell gets only the variables `systemctl --user` and the shell need (`HOME`, `PATH`, `XDG_*`,
+`DBUS_SESSION_BUS_ADDRESS` and a few more), so a token in your environment never
+reaches a script. A machine that holds its own Node needs no SSH server and no
+login key for it; the managed unit it writes is the one the
+[updater](#automatic-canary-updates-source-candidate) can then update. A host
+named `local` stays an SSH host: only the flag names this machine.
 
 An upgrade rolls back by itself when the new release is not healthy after the
 swap: it is not ready, a readiness step fails, or a Session that was alive
@@ -512,6 +522,15 @@ line per Node to the journal (`journalctl --user -u maia-update`). The unit
 takes a lock (`flock`) so a manual run and a tick never overlap.
 `update.started`, `update.done` and `update.rolled_back` events are not emitted
 by the updater yet.
+
+The updater only updates a Node that `remote install` put there (`--local` for
+this machine); a Node with no managed install fails the tick with "Maia
+installed no release here".
+
+An update restarts the Node, and with it the harness processes of its Sessions:
+the install drains the Sessions to idle, restarts, then resumes each Session by
+its ID. The Session survives, its process does not, so the Sessions an update
+affects are not zero until ZU1a keeps the processes alive across the restart.
 
 Several servers share one CLI until MN1 enrolls remote Nodes
 ([D-141](./decisions.md#d-141)): each runs its own loopback-only Node,

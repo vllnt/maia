@@ -1,8 +1,14 @@
 import { existsSync } from "node:fs";
 
-import { Effect, Stream } from "effect";
+import { ConfigProvider, Effect, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  parseRemoteCommandLine,
+  REMOTE_USAGE,
+  remotePlatformLayer,
+  runRemoteCommandLine,
+} from "../index.js";
 import {
   makeTestHome,
   platformLayer,
@@ -11,9 +17,12 @@ import {
 } from "../testing/host.js";
 
 import {
+  LOCAL_HOST,
+  localEnvironment,
   localRemoteCommand,
   MAX_ENCODED_SCRIPT_BYTES,
   RemoteCommand,
+  remoteCommandFor,
   sshRemoteCommand,
 } from "./command.js";
 
@@ -109,5 +118,96 @@ describe("SSH remote command", () => {
       ),
     );
     expect(exit._tag).toBe("Failure");
+  });
+});
+
+const targetOf = (host: string) =>
+  Effect.runPromise(
+    Effect.map(RemoteCommand, (command) => command.target).pipe(
+      Effect.provide(remoteCommandFor(host)),
+      Effect.provide(platformLayer),
+    ),
+  );
+
+describe("the local target", () => {
+  it("runs this machine for the local host and SSH for any other", async () => {
+    expect(await targetOf(LOCAL_HOST)).toBe("local");
+    expect(await targetOf("node-a")).toBe("ssh:node-a");
+    expect(await targetOf("local")).toBe("ssh:local");
+  });
+
+  it("probes this machine through the command line in a temporary HOME", async () => {
+    const command = parseRemoteCommandLine([
+      "remote",
+      "probe",
+      "--local",
+      "--json",
+      "--root",
+      `${home.home}/.maia`,
+    ]);
+    if (typeof command === "string") throw new Error(command);
+    const out: string[] = [];
+    const errors: string[] = [];
+    const exit = await Effect.runPromise(
+      runRemoteCommandLine(command, {
+        io: {
+          stderr: (text) => errors.push(text),
+          stdout: (text) => out.push(text),
+        },
+        version: "0.0.0",
+      }).pipe(
+        Effect.provide(remotePlatformLayer),
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({ env: home.environment }),
+          ),
+        ),
+      ),
+    );
+    expect(errors.join("")).not.toContain("ssh");
+    const reply = JSON.parse(out.join("")) as {
+      readonly result: {
+        readonly blockers: readonly unknown[];
+        readonly supported: boolean;
+      };
+    };
+    // 0 for a supported machine, 69 for one that cannot run a contained Node
+    // (no Linux user manager, macOS): the exit code and the probe agree.
+    expect([0, 69]).toContain(exit);
+    expect(reply.result.supported).toBe(exit === 0);
+    expect(reply.result.blockers.length === 0).toBe(exit === 0);
+    expect(JSON.stringify(reply)).toContain(home.home);
+  });
+
+  it("documents --local on every command that takes a host", () => {
+    const hosted = REMOTE_USAGE.filter((line) => line.includes("<ssh-host>"));
+    expect(hosted).toHaveLength(4);
+    expect(
+      hosted.every((line) => line.includes("(<ssh-host> | --local)")),
+    ).toBe(true);
+  });
+
+  it("passes a script the allowlisted variables and no token", async () => {
+    const environment = await Effect.runPromise(
+      localEnvironment.pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: Object.fromEntries([
+                ["GH_TOKEN", "secret"],
+                ["HOME", "/h"],
+                ["PATH", "/p"],
+              ]),
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(environment).toEqual(
+      Object.fromEntries([
+        ["HOME", "/h"],
+        ["PATH", "/p"],
+      ]),
+    );
   });
 });
