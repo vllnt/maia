@@ -144,6 +144,7 @@ the core.
 | Producer (slice)           | Kinds                                                                                                                                                                                                           |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Session state (EV1)        | `session.activity.changed` (from, to, approval ID), registered in EV1a and still internal                                                                                                                       |
+| Session status (E13)       | `session.status.changed` (from, to, and the approval ID while the Session waits on one); public, subject type `session-status`; identifiers only                                                                |
 | Updates (ZU2a)             | `update.started` (update ID, from, to), `update.done` (update ID, to), `update.rolled_back` (update ID, from, to, reason class); IDs, versions and class codes only, registered ahead of the producer, internal |
 | Questions (EV5)            | the existing `question.opened`, `question.answered`, `question.cancelled` (IDs and state only); no parallel kinds                                                                                               |
 | Output match (needs TM2b)  | `terminal.output.matched` (terminal ID, rule ID, position; never the text)                                                                                                                                      |
@@ -153,6 +154,20 @@ the core.
 `session.activity.changed` is the one kind whose subject is not the entity it describes: its subject type is `session-activity` and its ID is the Session ID, so the Session's own history, revisions and `session.events.list` never see it. The subject's `seq` counts activity events only; never compare it with `Session.revision`. A consumer treats the event as an invalidation and re-reads the Session, including after a `reset`.
 
 The Node announces activity from the write path (EV1b). Every write that decides activity (a Session state, a turn state or an approval status) marks the Session; one hook per enclosing transaction then settles it after the transaction's last write and before it commits, so a rollback leaves no event and a replayed command appends none. The Session row keeps a checkpoint (`sessions.activity` and `activity_approval_id`): the last announced value. Settle compares it with the live value and appends one event when they differ. The event carries the causing command ID when its receipt is in the journal. A new Session announces `null` to its first value. At start the Node settles every Session whose checkpoint is stale, with no command ID, so a crash between a write and its settle loses nothing. An approval that expires by the clock announces only when the Node closes it, so a late close delays that event; The kind is `public`: `events.read` returns it (see Exposure below), the first public kind. Reading the live activity on `session.show` and `session.list` arrives with EV1c. See [D-195](../decisions.md#d-195).
+
+`session.status.changed` follows the same path (E13): the same mark, the same settle hook, and a checkpoint on the Session row (`sessions.status` and `status_approval_id`), so one transaction announces both. Its subject type is `session-status` and its ID is the Session ID. A change of the prompt a Session waits on announces too (`question` to `question` with another approval ID), so a consumer never misses question B behind question A. The payload carries identifiers alone: `from`, `to` and, while the Session waits, the `approvalId`. The journal never holds the prompt's text or options (D-168): `session show` and `approval show` return them to a reader who may read the approval, and a webhook delivery carries metadata alone. The status derives from rows alone. A stored value outside the status list reads as `unknown`. The harness's own signals (compaction, quota) are not statuses yet: no adapter reports them, and a status is added when something produces it.
+
+| Status     | When (first match wins)                                                                                                             |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `ended`    | the Session is stopped or stopping                                                                                                  |
+| `error`    | the Session failed, or it is idle and its newest attempt failed, including a start the runtime refused; accepted work supersedes it |
+| `starting` | the Session is starting or recovering; this hides every runtime fact below                                                          |
+| `question` | the earliest live pending prompt is a question                                                                                      |
+| `approval` | the earliest live pending prompt is a command, file change or tool request                                                          |
+| `unknown`  | the stored value is not a known status, or a waiting Session's approval record cannot be read                                       |
+| `working`  | a turn is queued, dispatching or running                                                                                            |
+| `done`     | idle, and the newest attempt completed (a failed, interrupted or outcome-unknown turn is never `done`)                              |
+| `idle`     | none of the above                                                                                                                   |
 
 `hook.*` events are never delivered to hooks, so a failing hook cannot feed
 itself. `node.unreachable` / `node.reachable` are written by the control Node
@@ -500,9 +515,9 @@ per-principal and per-Node limits in the Limits table.
 - **Filters** (`kinds`, `subject`) narrow what is returned, never what is
   counted: the cursor is still the journal position, so a filtered consumer
   does not skip.
-- **Exposure.** A read returns only kinds the registry marks `public`. `session.activity.changed` is
-  the only `public` kind; every other kind is `internal`, so on a production Node
-  `events.read` returns activity events and nothing else. The read takes its visible
+- **Exposure.** A read returns only kinds the registry marks `public`. `session.activity.changed` and
+  `session.status.changed` are the only `public` kinds; every other kind is
+  `internal`, so on a production Node `events.read` returns those two and nothing else. The read takes its visible
   kinds as an input, which lets the tests use a public kind.
 - **Durability and retention** are EV0e: the `events.fsync` policy, the
   size and age bounds and the pruner. Until then nothing prunes the journal,

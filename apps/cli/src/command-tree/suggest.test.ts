@@ -8,7 +8,7 @@ const RETIRED: readonly (readonly [string, string])[] = [
   ["approve approval_1", "maia session approval approve"],
   ["approvals list", "maia session approval list"],
   ["deny approval_1", "maia session approval deny"],
-  ["answer approval_1", "maia session approval answer"],
+  ["answer approval_1", "maia session answer"],
   ["turn send session_1", "maia session turn send"],
   ["turn wait turn_1", "maia session turn wait"],
   ["turn", "maia session turn"],

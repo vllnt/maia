@@ -220,7 +220,7 @@ it.effect(
               });
               expect(
                 db.prepare("SELECT count(*) AS n FROM domain_events").get(),
-              ).toEqual({ n: 2 });
+              ).toEqual({ n: 3 });
               expect(
                 db.prepare("SELECT count(*) AS n FROM session_spawns").get(),
               ).toEqual({ n: 0 });
@@ -243,7 +243,11 @@ it.effect(
               limit: 10,
               projectId: "project_01",
             })).items,
-          ).toContainEqual({ ...child.session, activity: "idle" });
+          ).toContainEqual({
+            ...child.session,
+            activity: "idle",
+            status: "idle",
+          });
           const childDenied = yield* executeSessionRequest(services, {
             method: "session.start",
             parameters: {

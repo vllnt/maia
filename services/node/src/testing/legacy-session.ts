@@ -58,6 +58,10 @@ export const dropSessionStartDirectoryColumnSql =
 export const addSessionActivityColumnsSql = `ALTER TABLE sessions ADD COLUMN activity TEXT;
 ALTER TABLE sessions ADD COLUMN activity_approval_id TEXT;`;
 
+/** Adds migration 81's status checkpoint columns without its backfill, for fixtures that seed an older shape. */
+export const addSessionStatusColumnsSql = `ALTER TABLE sessions ADD COLUMN status TEXT;
+ALTER TABLE sessions ADD COLUMN status_approval_id TEXT;`;
+
 /** Removes migration 75's activity checkpoint and the approvals table a fixture seeds with it, for fixtures that restore an older shape. */
 export const dropSessionActivitySql = `DROP TABLE session_approvals;
 ALTER TABLE sessions DROP COLUMN activity;
@@ -73,6 +77,10 @@ ${dropSessionActivitySql}`;
 export const dropHostAuthoritySql = `DROP TRIGGER sessions_host_authority_immutable;
 ALTER TABLE sessions DROP COLUMN permission_mode;
 ALTER TABLE sessions DROP COLUMN host_authority;`;
+
+/** Removes migration 81's status checkpoint, for fixtures that restore an older shape. */
+export const dropSessionStatusSql = `ALTER TABLE sessions DROP COLUMN status;
+ALTER TABLE sessions DROP COLUMN status_approval_id;`;
 
 /** Removes migration 79's Session labels, for fixtures that restore an older shape. */
 export const dropSessionLabelsSql =
@@ -173,7 +181,8 @@ const writerRelationsSql =
   addSessionActivityColumnsSql +
   migrationSeventyEightSql +
   migrationSeventyNineSql +
-  migrationEightySql;
+  migrationEightySql +
+  addSessionStatusColumnsSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -208,7 +217,7 @@ const restoreSessionTables = (path: string) =>
     ${dropRuntimeFailureColumnsSql}
     ${dropSessionTitleColumnSql}
     ${dropSessionStartDirectoryColumnSql}
-    ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql} ${dropSessionArchivedAtSql}
+    ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql} ${dropSessionArchivedAtSql} ${dropSessionStatusSql}
   `,
   );
 

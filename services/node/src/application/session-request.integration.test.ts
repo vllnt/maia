@@ -745,24 +745,17 @@ const seedListedSessions = (
   });
 };
 
-const listOverHttp = (
+const callOverHttp = (
   origin: string,
   headers: readonly (readonly [string, string])[],
-  projectId?: string,
+  call: { readonly method: string; readonly parameters: object },
 ) =>
   Effect.promise(() =>
     fetch(`${origin}/api/v1/operations`, {
       body: JSON.stringify({
         kind: "request",
         messageId: "request_list_scope",
-        payload: {
-          method: "session.list",
-          parameters: {
-            afterCursor: "0",
-            limit: 10,
-            ...(projectId === undefined ? {} : { projectId }),
-          },
-        },
+        payload: call,
         protocolVersion: "maia.protocol/v1alpha1",
       }),
       headers: new Headers([
@@ -776,6 +769,20 @@ const listOverHttp = (
       (response) => localNodeResponseEnvelopeSchema.parse(response).payload,
     ),
   );
+
+const listOverHttp = (
+  origin: string,
+  headers: readonly (readonly [string, string])[],
+  projectId?: string,
+) =>
+  callOverHttp(origin, headers, {
+    method: "session.list",
+    parameters: {
+      afterCursor: "0",
+      limit: 10,
+      ...(projectId === undefined ? {} : { projectId }),
+    },
+  });
 
 it.effect(
   "a human lists every Project and may name either Project explicitly",
@@ -902,6 +909,71 @@ const scopedSessionClient = (
           ),
         );
         expect(error.remoteError?.code).toBe("authentication_failed");
+      }).pipe(Effect.scoped),
+  );
+});
+
+(["worker", "orchestrator"] as const).forEach((role) => {
+  it.effect(
+    `a ${role} sees a waiting Session's status in its Project list but never the prompt`,
+    () =>
+      Effect.gen(function* () {
+        const { fixture, origin } = yield* serve;
+        const { client } = yield* scopedSessionClient(fixture, origin, role);
+        yield* Effect.forkChild(
+          fixture.database.approvals.ask({
+            executor: "claude-code",
+            forSessionOffered: false,
+            kind: "question",
+            options: [
+              { label: "Postgres", optionId: "option_1" },
+              { label: "SQLite", optionId: "option_2" },
+            ],
+            reason: undefined,
+            sessionId: "session_alpha",
+            summary: "Database\nWhich one?",
+            turnId: "turn_prompt",
+            workspaceId: "workspace_alpha",
+          }),
+        );
+        const open = yield* Effect.gen(function* () {
+          yield* Effect.yieldNow;
+          const { items } = yield* fixture.database.approvals.list({
+            limit: 10,
+          });
+          return items[0] ?? (yield* Effect.fail("not yet"));
+        }).pipe(Effect.eventually);
+        const listed = yield* client.listSessions(
+          { afterCursor: "0", limit: 10 },
+          { messageId: "request_prompt_list" },
+        );
+        const own = listed.items.find(
+          (session) => session.id === "session_alpha",
+        );
+        expect(own?.status).toBe("question");
+        expect(own?.prompt).toBeUndefined();
+        const human = yield* listOverHttp(origin, [bearer]);
+        if (!human.ok || human.result.method !== "session.list")
+          return yield* Effect.die("Expected the human Session list.");
+        const seen = human.result.items.find(
+          (session) => session.id === "session_alpha",
+        );
+        expect(seen?.status).toBe("question");
+        expect(seen?.prompt).toEqual({
+          approvalId: open.approvalId,
+          expiresAt: seen?.prompt?.expiresAt,
+          kind: "question",
+        });
+        expect(JSON.stringify(human.result)).not.toContain("Which one?");
+        const shown = yield* callOverHttp(origin, [bearer], {
+          method: "session.show",
+          parameters: { sessionId: "session_alpha" },
+        });
+        if (!shown.ok || shown.result.method !== "session.show")
+          return yield* Effect.die("Expected the human Session.");
+        expect(shown.result.session.prompt?.summary).toBe(
+          "Database\nWhich one?",
+        );
       }).pipe(Effect.scoped),
   );
 });

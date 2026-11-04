@@ -63,6 +63,13 @@ const previousPiRpcSession = {
   schemaVersion: 3,
 } as const;
 
+const accepted = (value: object) =>
+  sessionWaitResultSchema.safeParse({
+    method: "session.wait",
+    satisfied: true,
+    session: { ...session, ...value },
+  }).success;
+
 describe("Session Agent definition pins", () => {
   const definitionRef = {
     contentDigest: `sha256:${"a".repeat(64)}`,
@@ -965,6 +972,40 @@ describe("session.wait contract", () => {
         session: { ...session, latestTurnState: "lost" },
       }).success,
     ).toBe(false);
+  });
+
+  it("ties a Session's prompt to its status and its kind", () => {
+    const prompt = {
+      approvalId: "approval_01",
+      expiresAt: "2026-11-03T08:10:00.000Z",
+      summary: "Database\nWhich one?",
+    };
+    const question = {
+      ...prompt,
+      kind: "question",
+      options: [
+        { label: "Postgres", optionId: "option_1" },
+        { label: "SQLite", optionId: "option_2" },
+      ],
+    };
+    expect([
+      accepted({ prompt: question, status: "question" }),
+      accepted({ prompt: { ...prompt, kind: "command" }, status: "approval" }),
+      accepted({ status: "working" }),
+      accepted({}),
+      accepted({ status: "question" }),
+      accepted({ status: "approval" }),
+    ]).toEqual([true, true, true, true, true, true]);
+    expect([
+      accepted({ prompt: question, status: "approval" }),
+      accepted({ prompt: { ...prompt, kind: "command" }, status: "question" }),
+      accepted({ prompt: question, status: "working" }),
+      accepted({ prompt: question }),
+      accepted({
+        prompt: { ...prompt, kind: "command", options: question.options },
+        status: "approval",
+      }),
+    ]).toEqual([false, false, false, false, false]);
   });
 
   it.each([

@@ -30,12 +30,23 @@ void test("labels an idle Session whose latest turn completed as done, and nothi
     [
       { activity: "idle", latestTurnState: "completed" },
       { activity: "idle", latestTurnState: "failed" },
+      { activity: "idle", latestTurnState: "completed", status: "done" },
+      { activity: "idle", latestTurnState: "completed", status: "error" },
       { activity: "idle" },
       { activity: "working", latestTurnState: "completed" },
       { activity: "waiting_approval" },
       {},
     ].map((session) => activityLabel(session as never)),
-    ["done", "idle", "idle", "working", "waiting_approval", "-"],
+    [
+      "done",
+      "idle",
+      "done",
+      "idle",
+      "idle",
+      "working",
+      "waiting_approval",
+      "-",
+    ],
   );
 });
 
@@ -56,6 +67,10 @@ void test("shows the activity and the latest turn state only when the Node repor
     text({ activity: "idle", latestTurnState: "completed" }),
     /activity:\s+done\nlatest-turn:\s+completed\n/u,
   );
+  assert.match(
+    text({ activity: "idle", latestTurnState: "completed", status: "error" }),
+    /activity:\s+idle\nlatest-turn:\s+completed\n/u,
+  );
   assert.doesNotMatch(text({}), /activity|latest-turn/u);
 });
 
@@ -73,4 +88,42 @@ void test("shows a Session's labels and last change in the human session show", 
   assert.match(text, /labels: +lane=e1,owner=ci-bot\n/u);
   assert.match(text, /updated: +2026-08-10T08:00:00\.000Z\n/u);
   assert.doesNotMatch(formatSessionShow({ session } as never), /labels/u);
+});
+
+void test("shows the status, and the prompt with its options while the Session waits on one", () => {
+  const session = {
+    createdAt: "2026-11-03T08:00:00.000Z",
+    id: "session_01",
+    projectId: "project_01",
+    revision: "3",
+    schemaVersion: "maia.session.v1",
+    state: "running",
+    updatedAt: "2026-11-03T08:00:00.000Z",
+    workspaceId: "workspace_01",
+  } as const;
+  const text = formatSessionShow({
+    session: {
+      ...session,
+      prompt: {
+        approvalId: "approval_01",
+        expiresAt: "2026-11-03T08:10:00.000Z",
+        kind: "question",
+        options: [
+          { label: "Postgres", optionId: "option_1" },
+          { label: "SQLite", optionId: "option_2" },
+        ],
+        summary: "Database\nWhich one?",
+      },
+      status: "question",
+    } as never,
+  });
+  assert.match(text, /status:\s+question\n/u);
+  assert.match(
+    text,
+    /prompt: approval_01\tquestion\texpires=2026-11-03T08:10:00.000Z\n {4}Database\n {4}Which one\?\n {2}option_1\tPostgres\n {2}option_2\tSQLite\n/u,
+  );
+  assert.doesNotMatch(
+    formatSessionShow({ session: session as never }),
+    /status|prompt/u,
+  );
 });

@@ -1,8 +1,11 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
+  type ApprovalPrompt,
   protocolErrorCodeSchema,
   SESSION_PERMISSION_MODES,
+  type SessionStatus,
+  sessionStatusSchema,
 } from "@maiaos/protocol";
 import {
   agentDefinitionReferenceSchema,
@@ -11,6 +14,7 @@ import {
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { decodePrompt, RAN_TURN_FILTER } from "../../activity/index.js";
 import {
   executorFromJson,
   sessionExecutorJsonColumn,
@@ -111,10 +115,12 @@ const sessionRowSchema = Schema.Struct({
   permission: Schema.NullOr(Schema.String),
   profile: Schema.String,
   projectId: Schema.String,
+  promptJson: Schema.NullOr(Schema.String),
   revision: Schema.BigInt,
   runtime: Schema.String,
   sequence: Schema.BigInt,
   state: Schema.String,
+  status: Schema.NullOr(Schema.String),
   title: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
   workspaceId: Schema.String,
@@ -152,13 +158,14 @@ export const sessionSelect = `SELECT sessions.sequence,
       AND failure_code IS NOT NULL) AS failureJson,
   sessions.activity,
   (SELECT turn_id FROM session_turns WHERE session_id = sessions.session_id
-    AND state NOT IN ('queued', 'dispatching')
-    AND NOT (state = 'failed' AND runtime_turn_id IS NULL)
+    AND ${RAN_TURN_FILTER}
     ORDER BY sequence DESC LIMIT 1) AS latestTurnId,
   (SELECT state FROM session_turns WHERE session_id = sessions.session_id
-    AND state NOT IN ('queued', 'dispatching')
-    AND NOT (state = 'failed' AND runtime_turn_id IS NULL)
+    AND ${RAN_TURN_FILTER}
     ORDER BY sequence DESC LIMIT 1) AS latestTurnState,
+  sessions.status,
+  (SELECT record_json FROM session_approvals
+    WHERE approval_id = sessions.status_approval_id) AS promptJson,
   sessions.state, sessions.revision, sessions.title,
   sessions.labels_json AS labelsJson,
   sessions.created_at AS createdAt,
@@ -170,16 +177,61 @@ export const decodeSessionRow = (row: unknown): SessionRow =>
   decodeSessionRowValue(row);
 
 /**
- * What a Session is doing and how its newest turn ended: read by
- * `session.list` and `session.show`, which add them to the Session.
+ * The status and prompt a Session shows. A stored value outside the closed
+ * status schema, or a waiting status whose approval record cannot supply a
+ * matching prompt, reads as `unknown` with none, so a damaged row never makes
+ * the Session unreadable.
+ */
+const statusFields = (
+  row: SessionRow,
+): { prompt?: ApprovalPrompt; status?: SessionStatus } => {
+  if (row.status === null) return {};
+  const decoded = sessionStatusSchema.safeParse(row.status);
+  if (!decoded.success) return { status: "unknown" };
+  const status = decoded.data;
+  if (status !== "question" && status !== "approval") return { status };
+  const prompt = decodePrompt(row.promptJson);
+  return prompt === undefined ||
+    (status === "question") !== (prompt.kind === "question")
+    ? { status: "unknown" }
+    : { prompt, status };
+};
+
+const listedFields = (
+  fields: { prompt?: ApprovalPrompt; status?: SessionStatus },
+  listing: boolean,
+) =>
+  listing && fields.prompt !== undefined
+    ? { ...fields, prompt: listedPrompt(fields.prompt) }
+    : fields;
+
+/** A listing names the prompt and never carries its text or options. */
+const listedPrompt = ({
+  approvalId,
+  expiresAt,
+  kind,
+}: ApprovalPrompt): ApprovalPrompt => ({ approvalId, expiresAt, kind });
+
+/**
+ * What a Session is doing, the prompt it waits on and how its newest turn
+ * ended: read by `session.list` and `session.show`, which add them to the
+ * Session. A listing (`listing: true`) keeps the prompt's ID, kind and expiry,
+ * so a page of 100 Sessions cannot pass the response limit.
  */
 export const observedFields = (
   row: SessionRow,
-): { activity?: string; latestTurnState?: string } => ({
+  listing = false,
+): {
+  activity?: string;
+  latestTurnState?: string;
+  prompt?: ApprovalPrompt;
+  status?: string;
+} => ({
   ...(row.activity === null ? {} : { activity: row.activity }),
   ...(row.latestTurnState === null
     ? {}
     : { latestTurnState: row.latestTurnState }),
+  ...listedFields(statusFields(row), listing),
 });
 
 /** The stored permission mode, or a corrupt-storage failure for a value no vendor defines. */

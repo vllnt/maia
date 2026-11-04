@@ -32,5 +32,8 @@ export {
 } from "./registry.js";
 export {
   SESSION_ACTIVITY_SUBJECT_TYPE,
+  SESSION_STATUS_SUBJECT_TYPE,
   type SessionActivity,
+  type SessionStatus,
+  sessionStatusSchema,
 } from "./session-activity.js";

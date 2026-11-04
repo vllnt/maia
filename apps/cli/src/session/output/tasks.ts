@@ -86,6 +86,7 @@ const SESSION_HEADERS = [
   "SESSION",
   "STATE",
   "ACTIVITY",
+  "STATUS",
   "WORKSPACE",
   "ATTENTION",
   "CONTAINMENT",
@@ -94,13 +95,18 @@ const SESSION_HEADERS = [
   "LAST ACTIVE",
 ];
 
-/** The activity, with `done` for an idle Session whose newest turn that ran completed. */
+/** The activity, with `done` for an idle Session whose status is `done`. */
 export const activityLabel = (
-  session: Pick<ListedSession, "activity" | "latestTurnState">,
-): string =>
-  session.activity === "idle" && session.latestTurnState === "completed"
+  session: Pick<ListedSession, "activity" | "latestTurnState" | "status">,
+): string => {
+  const completed =
+    session.status === undefined
+      ? session.latestTurnState === "completed"
+      : session.status === "done";
+  return session.activity === "idle" && completed
     ? "done"
     : (session.activity ?? "-");
+};
 
 /** `key=value,...`, or `-` for a Session with no labels. */
 export const labelCells = (
@@ -119,6 +125,7 @@ const sessionCells = (
   session.id,
   session.state,
   activityLabel(session),
+  session.status ?? "-",
   session.workspaceId,
   attention ?? "-",
   session.containment ?? "-",

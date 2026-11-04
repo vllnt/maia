@@ -711,6 +711,24 @@ Session object as `session.show`) add two optional fields to each Session:
 turn `latestTurnId` names, absent until a turn runs). No other operation
 returns them.
 
+**Source candidate (E13).** The same two operations (and `session.wait`) add
+`status` and `prompt`. `status` is one of `starting`, `working`, `idle`,
+`question`, `approval`, `error`, `done`, `ended` and `unknown`: the value `session.status.changed` last announced. `prompt` is
+`{ approvalId, expiresAt, kind, options?, summary }` of the approval the Session
+waits on, the text a person reads, bounded by the approval's own limits (8 KiB
+of text, at most 8 options). It appears only while `status` is `question` or
+`approval`, with a matching `kind` (`question` for the first, any other kind for
+the second), and only to a reader `approval.show` admits: a Session principal's
+`session.list` returns the status without the prompt. A `session.list` page
+names the prompt by `approvalId`, `kind` and `expiresAt` only, with no `summary`
+or `options`, because 100 Sessions of 8 KiB text pass the response limit;
+`session.show` and `approval.show` return the text. The field is `status`, not `state`, because a Session already has a lifecycle
+`state` (`running`, `failed`, `stopped`, ...); `status` is the derived view a
+person or bot acts on, and the lifecycle state stays the source of truth. Both
+are absent from every other operation's Session. A new field
+on a response changes the exported contract: a client and its Node upgrade
+together, because an older strict client rejects a Session that carries them.
+
 Compatibility: the exported contract changes (`session.wait` also takes
 `activities`, and `states` becomes optional when `activities` is given), with
 no SDK source edit. A newer reader accepts an older Node's responses, because

@@ -230,6 +230,21 @@ const formatAgentPermission = (
     ? `${result.result.sessionId}\t${result.result.expiresAt}\n`
     : `${result.result.receipt.receiptId}\t${result.result.delivery}\n`;
 
+/** The prompt a Session waits on: what it asks, and how `session answer` replies. */
+const formatPrompt = (
+  prompt: SessionShowResult["session"]["prompt"],
+): string =>
+  prompt === undefined
+    ? ""
+    : `prompt: ${prompt.approvalId}\t${prompt.kind}\texpires=${prompt.expiresAt}\n${(
+        prompt.summary ?? ""
+      )
+        .split("\n")
+        .map((line) => `    ${line}`)
+        .join("\n")}\n${(prompt.options ?? [])
+        .map((option) => `  ${option.optionId}\t${option.label}\n`)
+        .join("")}`;
+
 /** One Session's identity, state and failure; `session show` and `session wait` print it. */
 export const formatSessionShow = ({
   session,
@@ -237,6 +252,9 @@ export const formatSessionShow = ({
   `${fields([
     ["session", session.id],
     ["state", session.state],
+    ...(session.status === undefined
+      ? []
+      : [["status", session.status] as [string, string]]),
     ...(session.activity === undefined
       ? []
       : [["activity", activityLabel(session)] as [string, string]]),
@@ -252,7 +270,7 @@ export const formatSessionShow = ({
       session.labels === undefined ? undefined : labelCells(session.labels),
     ],
     ["updated", session.updatedAt],
-  ])}${formatFailure(session.failure)}`;
+  ])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}`;
 
 /** A started, stopped or resumed Session; one still starting names how to wait for it. */
 const formatLifecycle = ({

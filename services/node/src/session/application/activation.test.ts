@@ -55,6 +55,7 @@ import { migrationEightySql } from "../../storage/migrations/v080-v089/index.js"
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
+  addSessionStatusColumnsSql,
   downgradeLegacyJournal,
   dropEventRowStateSql,
   dropHostAuthoritySql,
@@ -62,6 +63,7 @@ import {
   dropSessionArchivedAtSql,
   dropSessionLabelsSql,
   dropSessionStartDirectoryColumnSql,
+  dropSessionStatusSql,
   dropSessionTitleColumnSql,
 } from "../../testing/legacy-session.js";
 import {
@@ -509,7 +511,8 @@ describe("session activation application recovery", () => {
               addSessionActivityColumnsSql +
               migrationSeventyEightSql +
               migrationSeventyNineSql +
-              migrationEightySql,
+              migrationEightySql +
+              addSessionStatusColumnsSql,
           );
         } finally {
           fixtureSchema.close();
@@ -561,6 +564,7 @@ describe("session activation application recovery", () => {
       ${dropEventRowStateSql}
       ${dropHostAuthoritySql}
       ${dropSessionLabelsSql}
+      ${dropSessionStatusSql}
       ${dropSessionArchivedAtSql}
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'

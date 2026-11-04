@@ -66,7 +66,7 @@ describe("session event pagination", () => {
     });
     expect(secondEvents).toMatchObject({
       headSessionCursor: "1",
-      items: [{ globalCursor: "3", sessionCursor: "1" }],
+      items: [{ globalCursor: "4", sessionCursor: "1" }],
     });
     expect(
       listSessionEvents(database, {

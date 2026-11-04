@@ -4,9 +4,18 @@ export {
   type ActivityState,
   type ActivityValue,
 } from "./activity.js";
+export { decodePrompt } from "./prompt.js";
 export {
   markSessionActivity,
   readSessionActivity,
+  readSessionStatus,
   reconcileSessionActivity,
   settleSessionActivity,
 } from "./settle.js";
+export {
+  RAN_TURN_FILTER,
+  type StatusFacts,
+  statusOf,
+  type StatusPrompt,
+  type StatusValue,
+} from "./status.js";

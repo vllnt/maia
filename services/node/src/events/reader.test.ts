@@ -29,7 +29,7 @@ const openJournal = (): DatabaseSync => {
 };
 
 describe("journal reader", () => {
-  it("returns Session activity changes and no internal kind", async () => {
+  it("returns Session activity and status changes and no internal kind", async () => {
     const database = openJournal();
     insertSession(database, "session_a");
     inImmediateTransaction(database, () => {
@@ -53,6 +53,7 @@ describe("journal reader", () => {
     if (page.status !== "ok") throw new Error("The read must be a page.");
     expect(page.events.map((event) => event.kind)).toEqual([
       "session.activity.changed",
+      "session.status.changed",
     ]);
     expect(page.events[0]?.payload).toEqual(
       JSON.parse('{"from":null,"to":"stopped"}'),

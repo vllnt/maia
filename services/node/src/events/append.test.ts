@@ -40,6 +40,7 @@ const ACTIVITY_KIND = "session.activity.changed";
 
 /** Kinds that carry their own payload schema, with a payload each accepts. */
 const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
+  ["session.status.changed", '{"from":null,"to":"idle"}'],
   ["update.done", '{"to":"1.2.0","updateId":"update_1"}'],
   [
     "update.rolled_back",

@@ -981,6 +981,7 @@ export {
   runtimeProbeResultSchema,
   SESSION_ACTIVITY_SUBJECT_TYPE,
   SESSION_EFFORT_LEVELS,
+  SESSION_STATUS_SUBJECT_TYPE,
   sessionArchiveParametersSchema,
   sessionArchiveResultSchema,
   sessionAttachFrameSchema,

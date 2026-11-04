@@ -5,4 +5,5 @@ export {
   runApprovalDeny,
   runApprovalList,
   runApprovalShow,
+  runSessionAnswer,
 } from "./commands.js";

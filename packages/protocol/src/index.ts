@@ -40,6 +40,8 @@ export {
   approvalListParametersSchema,
   type ApprovalListResult,
   approvalListResultSchema,
+  type ApprovalPrompt,
+  approvalPromptSchema,
   type ApprovalRespondParameters,
   approvalRespondParametersSchema,
   type ApprovalRespondResult,
@@ -333,7 +335,10 @@ export {
   MAX_EVENTS_READ_LIMIT,
   MAX_EVENTS_READ_PAGE_BYTES,
   SESSION_ACTIVITY_SUBJECT_TYPE,
+  SESSION_STATUS_SUBJECT_TYPE,
   type SessionActivity,
+  type SessionStatus,
+  sessionStatusSchema,
 } from "./event/index.js";
 export {
   type EventsWatchFrame,

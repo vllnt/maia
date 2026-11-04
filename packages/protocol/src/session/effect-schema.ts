@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { agentDefinitionReferenceEffectSchema } from "../agent/effect-schema.js";
+import { approvalPromptEffectSchema } from "../approval/effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
 import {
@@ -10,7 +11,10 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 import { hasControlCharacter } from "../envelope/index.js";
-import { sessionActivityEffectSchema } from "../event/effect-schema.js";
+import {
+  sessionActivityEffectSchema,
+  sessionStatusEffectSchema,
+} from "../event/effect-schema.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 import { turnStateEffectSchema } from "../turn/effect-schema.js";
@@ -179,6 +183,19 @@ export const supportsPermission = (
 ): boolean =>
   (SESSION_PERMISSION_MODES[kind] as readonly string[]).includes(permission);
 
+/** A prompt, when a reader may see it, goes with a status that says the Session waits on one, and its kind matches; options belong to a question. */
+const promptMatchesStatus = (value: {
+  readonly prompt?: { readonly kind: string; readonly options?: unknown };
+  readonly status?: string;
+}): boolean => {
+  if (value.prompt === undefined) return true;
+  return value.status === "question"
+    ? value.prompt.kind === "question"
+    : value.status === "approval" &&
+        value.prompt.kind !== "question" &&
+        value.prompt.options === undefined;
+};
+
 /**
  * Creation binds a vendor executor Session to one named account, once. A
  * Session on a gateway Connection may also fix the model the gateway serves,
@@ -219,7 +236,18 @@ export const sessionEffectSchema = Schema.Struct({
   latestTurnState: Schema.optional(turnStateEffectSchema),
   /** The permission mode a host-authority Session passes to its vendor CLI, fixed at creation; none is the vendor default. */
   permission: Schema.optional(sessionPermissionEffectSchema),
+  /**
+   * The prompt a `question` or `approval` Session waits on, with its text and
+   * options. `session.list` and `session.show` return it while `status` is
+   * one of the two and never otherwise: a `question` names a question
+   * prompt, an `approval` any other kind. A reader who may not read the
+   * approval (a Session principal listing its Project) gets the status without
+   * it.
+   */
+  prompt: Schema.optional(approvalPromptEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
+  /** What the Session is doing; present on `session.list` and `session.show`. */
+  status: Schema.optional(sessionStatusEffectSchema),
   /** Set at creation or by a rename; otherwise the first line of the first turn. */
   title: Schema.optional(sessionTitleEffectSchema),
   /** A coding Session's own worktree; a reading Session has none. */
@@ -230,10 +258,11 @@ export const sessionEffectSchema = Schema.Struct({
       (value.executor === undefined ||
         value.agentDefinitionRef === undefined) &&
       (value.worktree === undefined || value.executor !== undefined) &&
-      (value.failure === undefined || value.state === "failed"),
+      (value.failure === undefined || value.state === "failed") &&
+      promptMatchesStatus(value),
     {
       expected:
-        "an executor Session without an Agent definition, and a worktree only for an executor Session",
+        "an executor Session without an Agent definition, a worktree only for an executor Session, and a prompt only with its status",
     },
   ),
 );

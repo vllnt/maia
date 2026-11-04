@@ -231,6 +231,63 @@ it.live.skipIf(process.platform !== "linux")(
         answered.receipt.actorId,
       ]).toEqual([actorId, actorId]);
 
+      // The same answer through `session answer`, on a second question.
+      const second = yield* spawn(root, workspaceId, {
+        as: leadEnvironment,
+        message: FAKE_EXECUTOR_QUESTION_MARKER,
+      });
+      const secondApprovalId = yield* untilAsked(
+        root,
+        second.sessionId,
+        leadEnvironment,
+      );
+      const answerSecond = (
+        as: Environment,
+        sessionId: string,
+        commandId: string,
+      ) =>
+        run(root, {
+          argv: [
+            "session",
+            "answer",
+            sessionId,
+            "SQLite",
+            "--prompt",
+            secondApprovalId,
+            "--command-id",
+            commandId,
+          ],
+          as,
+        });
+      const refusedAnswers = yield* Effect.forEach(
+        [
+          answerSecond(otherEnvironment, second.sessionId, "command_denied"),
+          answerSecond(leadEnvironment, child.sessionId, "command_mismatch"),
+        ],
+        (output) => Effect.map(output, interactionCliError),
+      );
+      expect(refusedAnswers).toEqual(["role_denied", "invalid_argument"]);
+      const answeredSecond = resultOf(
+        yield* answerSecond(
+          leadEnvironment,
+          second.sessionId,
+          "command_answer_second",
+        ),
+      ) as { readonly receipt: { readonly actorId: string } };
+      expect(answeredSecond.receipt.actorId).toBe(actorId);
+      const stale = yield* answerSecond(
+        leadEnvironment,
+        second.sessionId,
+        "command_answer_stale",
+      );
+      // The command prints the prompt first, then the refusal.
+      expect(
+        interactionCliError({
+          ...stale,
+          stderr: stale.stderr.trimEnd().split("\n").at(-1) ?? "",
+        }),
+      ).toBe("approval_closed");
+
       const waited = turnWaitResultSchema.parse(
         yield* cli(root, {
           argv: ["session", "turn", "wait", child.turnId, "--timeout", "5s"],

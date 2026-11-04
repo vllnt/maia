@@ -59,6 +59,7 @@ import {
 import {
   markSessionActivity,
   readSessionActivity,
+  readSessionStatus,
   reconcileSessionActivity,
 } from "./index.js";
 
@@ -109,6 +110,26 @@ const trail = (database: DatabaseSync, sessionId: string): readonly string[] =>
       `${event.from}>${event.to}${event.approvalId === undefined ? "" : `(${event.approvalId})`}`,
   );
 
+const statusTrail = (
+  database: DatabaseSync,
+  sessionId: string,
+): readonly string[] =>
+  database
+    .prepare(
+      `SELECT payload_json AS payloadJson FROM domain_events
+       WHERE aggregate_type = 'session-status' AND aggregate_id = ?
+       ORDER BY aggregate_sequence`,
+    )
+    .all(sessionId)
+    .map((row) => {
+      const payload = JSON.parse(String(row.payloadJson)) as {
+        approvalId?: string;
+        from: null | string;
+        to: string;
+      };
+      return `${String(payload.from)}>${payload.to}${payload.approvalId === undefined ? "" : `(${payload.approvalId})`}`;
+    });
+
 const checkpoint = (database: DatabaseSync, sessionId: string): string => {
   const row = database
     .prepare(
@@ -130,10 +151,13 @@ describe("session activity settling", () => {
     );
   };
 
+  const trailFrom = (skip: number) =>
+    statusTrail(database, sessionId).slice(skip);
+  const liveStatus = () => readSessionStatus(database, sessionId, at(59));
   const ask = (
     approvalId: string,
     now: string,
-    { expiresAt = EXPIRES, kind = "command" } = {},
+    { expiresAt = EXPIRES, kind = "command", summary = "run it" } = {},
   ) =>
     openApproval(
       database,
@@ -143,14 +167,14 @@ describe("session activity settling", () => {
         forSessionOffered: false,
         kind,
         sessionId,
-        summary: "run it",
+        summary,
         turnId: "turn_x",
         workspaceId: "workspace_01",
         ...(kind === "question"
           ? {
               options: [
-                { label: "A", optionId: "option_1" },
-                { label: "B", optionId: "option_2" },
+                { label: `${summary} A`, optionId: "option_1" },
+                { label: `${summary} B`, optionId: "option_2" },
               ],
             }
           : {}),
@@ -233,6 +257,9 @@ describe("session activity settling", () => {
       at(3),
     );
   };
+
+  const revision = (): string =>
+    showSession(database, sessionId).session.revision;
 
   const send = (commandId: string, expectedRevision: string): string => {
     const parameters = {
@@ -666,6 +693,212 @@ describe("session activity settling", () => {
       "waiting_approval>working",
     ]);
     expectSettled();
+  });
+  describe("status", () => {
+    it("announces one event per change and names the prompt it waits on", () => {
+      expect(statusTrail(database, sessionId)).toEqual(["null>idle"]);
+      const turnId = running();
+      expect(trailFrom(1)).toEqual([
+        "idle>starting",
+        "starting>idle",
+        "idle>working",
+      ]);
+      ask("approval_q1", at(7), { kind: "question" });
+      ask("approval_q2", at(8), { kind: "question" });
+      ask("approval_c1", at(9));
+      expect(trailFrom(4)).toEqual(["working>question(approval_q1)"]);
+      close("approval_q1", at(10));
+      close("approval_q2", at(11));
+      expect(trailFrom(5)).toEqual([
+        "question>question(approval_q2)",
+        "question>approval(approval_c1)",
+      ]);
+      close("approval_c1", at(12));
+      completeTurn(database, { responseText: "done", turnId }, at(13));
+      expect(trailFrom(7)).toEqual(["approval>working", "working>done"]);
+      expect(liveStatus()).toEqual({ status: "done" });
+      expect(
+        database
+          .prepare("SELECT status FROM sessions WHERE session_id = ?")
+          .get(sessionId)?.status,
+      ).toBe("done");
+    });
+
+    it("keeps a failed turn an error until accepted work supersedes it", () => {
+      const turnId = running();
+      failTurn(
+        database,
+        { reason: "runtime_failed", state: "failed", turnId },
+        at(7),
+      );
+      expect(liveStatus()?.status).toBe("error");
+      const next = send("command_send_2", "7");
+      expect(liveStatus()?.status).toBe("working");
+      claimNextQueuedTurn(database, sessionId, at(8));
+      markTurnRunning(
+        database,
+        { runtimeTurnId: "runtime_2", turnId: next },
+        at(9),
+      );
+      completeTurn(database, { responseText: "ok", turnId: next }, at(10));
+      expect(trailFrom(4)).toEqual([
+        "working>error",
+        "error>working",
+        "working>done",
+      ]);
+    });
+
+    it("reads a refused start after a success as an error, and a withdrawn turn as nothing", () => {
+      const turnId = running();
+      completeTurn(database, { responseText: "ok", turnId }, at(7));
+      expect(liveStatus()?.status).toBe("done");
+      const refused = send("command_send_2", revision());
+      claimNextQueuedTurn(database, sessionId, at(8));
+      failTurn(
+        database,
+        { reason: "runtime_failed", state: "failed", turnId: refused },
+        at(9),
+      );
+      expect(liveStatus()?.status).toBe("error");
+      const withdrawn = send("command_send_3", revision());
+      failTurn(
+        database,
+        { reason: "turn_rejected", state: "failed", turnId: withdrawn },
+        at(10),
+      );
+      expect(liveStatus()?.status).toBe("error");
+    });
+
+    it("reads a refused first start as an error", () => {
+      activate();
+      const refused = send("command_send", "3");
+      claimNextQueuedTurn(database, sessionId, at(5));
+      failTurn(
+        database,
+        { reason: "runtime_failed", state: "failed", turnId: refused },
+        at(6),
+      );
+      expect(liveStatus()?.status).toBe("error");
+      expect(trailFrom(-1)).toEqual(["working>error"]);
+    });
+
+    it("keeps a withdrawn first turn idle", () => {
+      activate();
+      const withdrawn = send("command_send", "3");
+      failTurn(
+        database,
+        { reason: "turn_rejected", state: "failed", turnId: withdrawn },
+        at(5),
+      );
+      expect(liveStatus()?.status).toBe("idle");
+    });
+
+    it("names the approval in the event and keeps every word of the prompt out of the journal", () => {
+      const canary = "CANARY-7f3a-secret";
+      running();
+      ask("approval_q", at(7), { kind: "question", summary: canary });
+      close("approval_q", at(8));
+      ask("approval_c", at(9), { summary: canary });
+      const rows = database
+        .prepare("SELECT payload_json AS payloadJson FROM domain_events")
+        .all()
+        .map((row) => String(row.payloadJson));
+      expect(rows.some((row) => row.includes(canary))).toBe(false);
+      expect(rows).toContain(
+        JSON.stringify({
+          approvalId: "approval_q",
+          from: "working",
+          to: "question",
+        }),
+      );
+      expect(trailFrom(-3)).toEqual([
+        "working>question(approval_q)",
+        "question>working",
+        "working>approval(approval_c)",
+      ]);
+    });
+
+    it("reads a status it cannot decode as unknown, never throws, and re-announces it from unknown", () => {
+      running();
+      database.exec("UPDATE sessions SET status = 'paused'");
+      expect(showSession(database, sessionId).session.status).toBe("unknown");
+      expect(
+        listSessions(database, {}).items.find((item) => item.id === sessionId)
+          ?.status,
+      ).toBe("unknown");
+      expect(reconcileSessionActivity(database, at(30))).toBe(1);
+      expect(trailFrom(-1)).toEqual(["unknown>working"]);
+    });
+
+    it("reads a waiting Session whose approval record is unreadable as unknown with no prompt", () => {
+      running();
+      ask("approval_q", at(7), { kind: "question" });
+      database.exec(
+        "UPDATE session_approvals SET record_json = '{\"damaged\": true}'",
+      );
+      expect(liveStatus()).toEqual({ status: "unknown" });
+      const { session } = showSession(database, sessionId);
+      expect(session.prompt).toBeUndefined();
+      expect(session.status).toBe("unknown");
+    });
+
+    it("announces nothing and keeps reconciling when an undecodable status meets an unreadable approval", () => {
+      running();
+      ask("approval_q", at(7), { kind: "question" });
+      database.exec(
+        "UPDATE sessions SET status = 'paused', status_approval_id = 'approval_q'",
+      );
+      database.exec(
+        "UPDATE session_approvals SET record_json = '{\"damaged\": true}'",
+      );
+      const before = trailFrom(0);
+      expect(liveStatus()).toEqual({ status: "unknown" });
+      expect(reconcileSessionActivity(database, at(30))).toBe(0);
+      expect(trailFrom(0)).toEqual(before);
+    });
+
+    it("reads the status and the prompt on show and list, and the prompt only while waiting", () => {
+      running();
+      ask("approval_q", at(7), { kind: "question" });
+      const { session } = showSession(database, sessionId);
+      expect(session.status).toBe("question");
+      expect(session.prompt).toEqual({
+        approvalId: "approval_q",
+        expiresAt: EXPIRES,
+        kind: "question",
+        options: [
+          { label: "run it A", optionId: "option_1" },
+          { label: "run it B", optionId: "option_2" },
+        ],
+        summary: "run it",
+      });
+      const listed = listSessions(database, {}).items.find(
+        (item) => item.id === sessionId,
+      );
+      expect(listed).toEqual({
+        ...session,
+        prompt: {
+          approvalId: "approval_q",
+          expiresAt: EXPIRES,
+          kind: "question",
+        },
+      });
+      expect(JSON.stringify(listed)).not.toContain("run it");
+      close("approval_q", at(8));
+      const after = showSession(database, sessionId).session;
+      expect(after.status).toBe("working");
+      expect(after.prompt).toBeUndefined();
+    });
+
+    it("announces a Session whose checkpoint is missing once at start", () => {
+      running();
+      database
+        .prepare("UPDATE sessions SET status = NULL, status_approval_id = NULL")
+        .run();
+      expect(reconcileSessionActivity(database, at(30))).toBe(1);
+      expect(reconcileSessionActivity(database, at(31))).toBe(0);
+      expect(statusTrail(database, sessionId).at(-1)).toBe("null>working");
+    });
   });
 });
 

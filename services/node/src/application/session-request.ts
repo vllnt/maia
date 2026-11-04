@@ -7,6 +7,7 @@ import {
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_ROLE_OPERATIONS,
   type SessionCreateResult,
+  type SessionListResult,
   type TurnShowResult,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
@@ -269,6 +270,16 @@ const superviseChildApproval = (
   );
 };
 
+/**
+ * A Session principal lists its whole Project, but `approval.show` denies it
+ * its siblings' and parent's prompts, so a listing carries each Session's
+ * status and never the prompt behind it.
+ */
+const withoutPrompts = (page: SessionListResult): SessionListResult => ({
+  ...page,
+  items: page.items.map(({ prompt: _, ...session }) => session),
+});
+
 const listProjectSessions = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
@@ -285,7 +296,7 @@ const listProjectSessions = (
   return listSessionsWithAttention(services.sessions, {
     ...request.parameters,
     projectId,
-  });
+  }).pipe(Effect.map(withoutPrompts));
 };
 
 const showOwnProjectGuard = (

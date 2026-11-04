@@ -122,7 +122,7 @@ export const listSessions = (
   return sessionListResultSchema.parse({
     items: visible.map((row) => ({
       ...projectStoredSession(sessionFromRow(row, noteFailures)),
-      ...observedFields(row),
+      ...observedFields(row, true),
     })),
     method: "session.list",
     ...(rows.length > limit && last !== undefined

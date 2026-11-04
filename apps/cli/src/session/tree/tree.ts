@@ -59,7 +59,7 @@ export const SESSION_TREE: TreeFragment = {
       "session wait <session-id> [--until <state>[,<state>...]] [--activity <activity>[,<activity>...]] [--timeout <duration>]",
       1,
       "session.wait",
-      "Wait until a Session reaches a state or activity; exits 74 on timeout.",
+      "Wait for a state or activity; exits 74 on timeout.",
       {
         example:
           "maia --json session wait session_1 --activity idle,waiting_approval,stopped --timeout 10m",
@@ -71,7 +71,7 @@ export const SESSION_TREE: TreeFragment = {
       "session rename <session-id> --title <text> --expected-revision <revision> [--command-id <id>]",
       1,
       "session.rename",
-      "Rename a Session at its current revision.",
+      "Rename a Session.",
       {
         example:
           "maia --json session rename session_1 --title 'Fix the build' --expected-revision 2",
@@ -126,7 +126,7 @@ export const SESSION_TREE: TreeFragment = {
       "session diff <session-id> [--stat]",
       1,
       "session.diff",
-      "Show the changes a coding Session made.",
+      "Show a coding Session's changes.",
       {
         example: "maia session diff session_1 --stat",
         route: "<session-id>",
@@ -147,7 +147,7 @@ export const SESSION_TREE: TreeFragment = {
       "session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]",
       1,
       "session.attach",
-      "Follow a Session's live items.",
+      "Follow its live items.",
       {
         example: "maia session attach session_1",
         route: "<session-id>",
@@ -175,7 +175,7 @@ export const SESSION_TREE: TreeFragment = {
       "session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run] | --confirm-stdin)",
       1,
       ["session.adopt.preview", "session.adopt.confirm"],
-      "Adopt a Claude Code or Codex session after a preview.",
+      "Adopt a Claude or Codex session after a preview.",
       {
         example:
           "maia --json session adopt codex:019a --workspace workspace_1 --dry-run",
@@ -343,6 +343,17 @@ export const SESSION_TREE: TreeFragment = {
         kind: "discriminant",
         route: "<approval-id>",
         run: [approval, "runApprovalAnswer"],
+      },
+    ],
+    [
+      "session answer <session-id> <answer> --prompt <approval-id> [--as-coordinator] [--command-id <id>]",
+      1,
+      "approval.respond",
+      "Answer a Session's prompt.",
+      {
+        kind: "discriminant",
+        route: "<session-id>",
+        run: [approval, "runSessionAnswer"],
       },
     ],
     [

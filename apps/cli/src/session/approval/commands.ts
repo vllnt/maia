@@ -127,7 +127,7 @@ export const runApprovalShow = (
  * `--as-coordinator` answers as the coordinator principal instead, without a
  * terminal, where the Project grants it (D-199).
  */
-const requirePerson = (context: CommandContext, verb: ApprovalVerb): void => {
+const requirePerson = (context: CommandContext, verb: string): void => {
   if (context.io.interactive !== true || context.io.prompt === undefined)
     throw new CliArgumentError(
       `Only a person can ${verb}: run 'maia session approval ${verb}' at an interactive terminal, or answer from Desktop.`,
@@ -231,24 +231,19 @@ type DecisionInput = {
   readonly approvalId: string;
   readonly asCoordinator: boolean;
   readonly commandId?: string;
-  readonly requested: Decision;
+  /** The decision, or how to pick it from the approval. */
+  readonly requested: ((approval: Approval) => Decision) | Decision;
 };
 
-/** Shows the request, confirms an approval, then answers with the digest read. */
-const decide = (
+/** Answers with the digest the person read. */
+const respond = (
   context: CommandContext,
-  { approvalId, asCoordinator, commandId, requested }: DecisionInput,
-) => {
-  const { respondToApproval, showApproval } = context.dependencies;
-  if (respondToApproval === undefined || showApproval === undefined)
-    return missing("decision");
-  return Effect.gen(function* () {
-    const shown = yield* showApproval({ approvalId }, asCoordinator);
-    if (!shown.ok) return write(context)(shown);
-    const { approval } = shown.value;
-    const decision = resolveAnswer(approval, requested);
-    const reading = { approval, asCoordinator, decision };
-    if (!(yield* confirmed(context, reading))) return notConfirmed(context);
+  { approvalId, asCoordinator, commandId }: DecisionInput,
+  { approval, decision }: Reading,
+) =>
+  Effect.gen(function* () {
+    const { respondToApproval } = context.dependencies;
+    if (respondToApproval === undefined) return yield* missing("decision");
     const id = yield* commandIdentifier(commandId);
     return write(context)(
       yield* respondToApproval(
@@ -261,6 +256,25 @@ const decide = (
         asCoordinator,
       ),
     );
+  });
+
+/** Shows the request, confirms an approval, then answers with the digest read. */
+const decide = (context: CommandContext, input: DecisionInput) => {
+  const { approvalId, asCoordinator, requested } = input;
+  const { respondToApproval, showApproval } = context.dependencies;
+  if (respondToApproval === undefined || showApproval === undefined)
+    return missing("decision");
+  return Effect.gen(function* () {
+    const shown = yield* showApproval({ approvalId }, asCoordinator);
+    if (!shown.ok) return write(context)(shown);
+    const { approval } = shown.value;
+    const decision = resolveAnswer(
+      approval,
+      typeof requested === "function" ? requested(approval) : requested,
+    );
+    const reading = { approval, asCoordinator, decision };
+    if (!(yield* confirmed(context, reading))) return notConfirmed(context);
+    return yield* respond(context, input, reading);
   });
 };
 
@@ -313,3 +327,110 @@ export const runApprovalAnswer = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => runDecision("answer", tokens, context);
+
+/**
+ * The decision an answer text means for a prompt: a question takes the text as
+ * its answer, so a literal `approve` answers a question; any other request
+ * takes `approve` or `deny`.
+ */
+const answerDecision = (approval: Approval, text: string): Decision => {
+  if (approval.kind === "question") return { answer: text, decision: "answer" };
+  const word = text.trim().toLowerCase();
+  if (word === "approve" || word === "deny") return { decision: word };
+  throw new CliArgumentError(
+    `This ${approval.kind} request takes 'approve' or 'deny', not an answer.`,
+  );
+};
+
+type Answering = {
+  readonly asCoordinator: boolean;
+  readonly credential: boolean;
+  readonly sessionId: string;
+  readonly text: string;
+};
+
+/** The decision for the prompt that the caller named, after its checks. */
+const decisionFor = (
+  context: CommandContext,
+  approval: Approval,
+  { asCoordinator, credential, sessionId, text }: Answering,
+): Decision => {
+  if (approval.sessionId !== sessionId)
+    throw new CliArgumentError(
+      `Prompt '${approval.approvalId}' belongs to ${approval.sessionId}, not ${sessionId}.`,
+    );
+  const decision = answerDecision(approval, text);
+  const verb = decision.decision;
+  if (!asCoordinator && !(credential && verb === "answer"))
+    requirePerson(context, verb);
+  return decision;
+};
+
+/** A Session whose status is unknown gets no answer: the prompt may not be its own. */
+const statusUnreadable = (context: CommandContext): number =>
+  reportError(
+    {
+      code: "invalid_argument",
+      message: "The Session's status is unknown; no answer was sent.",
+      retryable: false,
+    },
+    context,
+  );
+
+const parseAnswer = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--prompt"]),
+    new Set(["--as-coordinator"]),
+  );
+  requirePositionals(parsed.positionals, 2);
+  const [sessionId = "", text = ""] = parsed.positionals;
+  const approvalId = parsed.options.get("--prompt");
+  if (approvalId === undefined)
+    throw new CliArgumentError(
+      "Option '--prompt' is required: name the prompt that 'session show' printed.",
+    );
+  const commandId = parsed.options.get("--command-id");
+  return {
+    approvalId,
+    asCoordinator: parsed.flags.has("--as-coordinator"),
+    ...(commandId === undefined ? {} : { commandId }),
+    sessionId,
+    text,
+  };
+};
+
+/**
+ * `maia session answer <session-id> <answer> --prompt <approval-id>`: the
+ * answer to the prompt that `session show` printed, through `approval.respond`
+ * with the same checks as `session approval answer|approve|deny`. The answer
+ * must name the prompt ID, so an answer meant for one prompt never lands on the one that
+ * replaced it: the Node refuses a prompt once it has resolved, expired or
+ * changed, and the prompt must belong to the Session. A Session with an
+ * unknown status gets no answer. The original `--command-id` retries an answer
+ * that went through: the Node replays the receipt.
+ */
+export const runSessionAnswer = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  const { sessionId, text, ...input } = parseAnswer(tokens);
+  return Effect.gen(function* () {
+    const credential = yield* holdsSessionCredential;
+    const shown = yield* context.dependencies.showSession(sessionId);
+    if (!shown.ok) return reportError(shown.error, context);
+    if (shown.value.session.status === "unknown")
+      return statusUnreadable(context);
+    const { asCoordinator } = input;
+    return yield* decide(context, {
+      ...input,
+      requested: (approval) =>
+        decisionFor(context, approval, {
+          asCoordinator,
+          credential,
+          sessionId,
+          text,
+        }),
+    });
+  });
+};

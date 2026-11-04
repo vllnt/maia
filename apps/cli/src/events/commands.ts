@@ -4,6 +4,7 @@ import {
   type LocalNodeCallResult,
   localNodeRequestPayloadSchema,
   SESSION_ACTIVITY_SUBJECT_TYPE,
+  SESSION_STATUS_SUBJECT_TYPE,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
@@ -35,9 +36,12 @@ const readSubject = (value: string): NonNullable<Parameters["subject"]> => {
   if (split < 1 || split === value.length - 1)
     throw new CliArgumentError("Option '--subject' must be <type>:<id>.");
   const type = value.slice(0, split);
-  if (type !== SESSION_ACTIVITY_SUBJECT_TYPE)
+  if (
+    type !== SESSION_ACTIVITY_SUBJECT_TYPE &&
+    type !== SESSION_STATUS_SUBJECT_TYPE
+  )
     throw new CliArgumentError(
-      `Option '--subject' type must be ${SESSION_ACTIVITY_SUBJECT_TYPE}.`,
+      `Option '--subject' type must be ${SESSION_ACTIVITY_SUBJECT_TYPE} or ${SESSION_STATUS_SUBJECT_TYPE}.`,
     );
   return { id: value.slice(split + 1), type };
 };

@@ -9,6 +9,8 @@ export {
   approvalListParametersSchema,
   type ApprovalListResult,
   approvalListResultSchema,
+  type ApprovalPrompt,
+  approvalPromptSchema,
   type ApprovalRespondParameters,
   approvalRespondParametersSchema,
   type ApprovalRespondResult,

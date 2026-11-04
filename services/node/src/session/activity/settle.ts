@@ -2,7 +2,9 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   SESSION_ACTIVITY_SUBJECT_TYPE,
+  SESSION_STATUS_SUBJECT_TYPE,
   type SessionActivity,
+  sessionStatusSchema,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -18,8 +20,17 @@ import {
   type ActivityState,
   type ActivityValue,
 } from "./activity.js";
+import { readPrompt } from "./prompt.js";
+import {
+  readFrontPrompt,
+  readLatestTurnState,
+  statusKey,
+  statusOf,
+  type StatusValue,
+} from "./status.js";
 
 const SESSION_ACTIVITY_KIND = "session.activity.changed";
+const SESSION_STATUS_KIND = "session.status.changed";
 
 /** The Sessions a write touched in the open transaction, with the time of that write. */
 const touched = new WeakMap<DatabaseSync, Map<string, string>>();
@@ -42,6 +53,8 @@ const sessionRowSchema = Schema.Struct({
   ),
   approvalId: Schema.NullOr(Schema.String),
   state: Schema.Literals(STATES),
+  status: Schema.NullOr(Schema.String),
+  statusApprovalId: Schema.NullOr(Schema.String),
 });
 
 type SessionRow = Schema.Schema.Type<typeof sessionRowSchema>;
@@ -80,7 +93,8 @@ const readSessionRow = (
 ): SessionRow | undefined => {
   const row = database
     .prepare(
-      `SELECT state, activity, activity_approval_id AS approvalId
+      `SELECT state, activity, activity_approval_id AS approvalId,
+         status, status_approval_id AS statusApprovalId
        FROM sessions WHERE session_id = ?`,
     )
     .get(sessionId);
@@ -101,6 +115,28 @@ export const readSessionActivity = (
     hasActiveTurn: hasActiveTurn(database, sessionId),
     state: row.state,
   });
+};
+
+/** The live status of a Session at `now`, or undefined for an unknown Session. */
+export const readSessionStatus = (
+  database: DatabaseSync,
+  sessionId: string,
+  now: string,
+): StatusValue | undefined => {
+  const row = readSessionRow(database, sessionId);
+  if (row === undefined) return undefined;
+  const front = readFrontPrompt(database, sessionId, now);
+  const latestTurnState = readLatestTurnState(database, sessionId);
+  const status = statusOf({
+    hasActiveTurn: hasActiveTurn(database, sessionId),
+    ...(latestTurnState === undefined ? {} : { latestTurnState }),
+    ...(front === undefined ? {} : { prompt: front }),
+    state: row.state,
+  });
+  if (status.approvalId === undefined) return status;
+  return readPrompt(database, status.approvalId) === undefined
+    ? { status: "unknown" }
+    : status;
 };
 
 /** A command that caused the change, when its receipt is in the journal. */
@@ -128,14 +164,26 @@ const payloadOf = ({ from, next }: Change): string =>
   });
 
 /**
- * Announces a Session's activity if it differs from the last announcement.
- * The checkpoint on the Session row is that announcement, so a late or
- * repeated call announces nothing twice.
+ * The status the checkpoint columns last announced, or none before the first.
+ * An unreadable status is `unknown` and names no prompt, as a live `unknown`
+ * does, so the two compare equal.
  */
-export const settleSessionActivity = (
+const checkpointOf = (row: SessionRow): StatusValue | undefined => {
+  if (row.status === null) return undefined;
+  const decoded = sessionStatusSchema.safeParse(row.status);
+  if (!decoded.success) return { status: "unknown" };
+  const { data: status } = decoded;
+  return row.statusApprovalId === null || status === "unknown"
+    ? { status }
+    : { approvalId: row.statusApprovalId, status };
+};
+
+type Moment = { readonly commandId?: string; readonly recordedAt: string };
+
+const settleActivity = (
   database: DatabaseSync,
   sessionId: string,
-  at: { readonly commandId?: string; readonly recordedAt: string },
+  at: Moment,
 ): void => {
   const row = readSessionRow(database, sessionId);
   const next = readSessionActivity(database, sessionId, at.recordedAt);
@@ -158,6 +206,49 @@ export const settleSessionActivity = (
       "UPDATE sessions SET activity = ?, activity_approval_id = NULLIF(?, '') WHERE session_id = ?",
     )
     .run(next.activity, next.approvalId ?? "", sessionId);
+};
+
+const settleStatus = (
+  database: DatabaseSync,
+  sessionId: string,
+  at: Moment,
+): void => {
+  const row = readSessionRow(database, sessionId);
+  const next = readSessionStatus(database, sessionId, at.recordedAt);
+  if (row === undefined || next === undefined) return;
+  const from = checkpointOf(row);
+  if (statusKey(from) === statusKey(next)) return;
+  appendDerivedEvent(database, {
+    aggregateId: sessionId,
+    aggregateType: SESSION_STATUS_SUBJECT_TYPE,
+    ...causalCommand(database, at.commandId),
+    kind: SESSION_STATUS_KIND,
+    payloadJson: JSON.stringify({
+      ...(next.approvalId === undefined ? {} : { approvalId: next.approvalId }),
+      from: from === undefined ? row.status : from.status,
+      to: next.status,
+    }),
+    recordedAt: at.recordedAt,
+  });
+  database
+    .prepare(
+      "UPDATE sessions SET status = ?, status_approval_id = NULLIF(?, '') WHERE session_id = ?",
+    )
+    .run(next.status, next.approvalId ?? "", sessionId);
+};
+
+/**
+ * Announces a Session's activity and status if either differs from its last
+ * announcement. The checkpoint columns on the Session row are that
+ * announcement, so a late or repeated call announces nothing twice.
+ */
+export const settleSessionActivity = (
+  database: DatabaseSync,
+  sessionId: string,
+  at: Moment,
+): void => {
+  settleActivity(database, sessionId, at);
+  settleStatus(database, sessionId, at);
 };
 
 const forgetMarks = (database: DatabaseSync): void => {
@@ -203,11 +294,14 @@ const isAnnounced = (
 ): boolean => {
   const checkpoint = readSessionRow(database, sessionId);
   const live = readSessionActivity(database, sessionId, now);
+  const status = readSessionStatus(database, sessionId, now);
   return (
     checkpoint === undefined ||
     live === undefined ||
+    status === undefined ||
     (checkpoint.activity === live.activity &&
-      (checkpoint.approvalId ?? "") === (live.approvalId ?? ""))
+      (checkpoint.approvalId ?? "") === (live.approvalId ?? "") &&
+      statusKey(checkpointOf(checkpoint)) === statusKey(status))
   );
 };
 

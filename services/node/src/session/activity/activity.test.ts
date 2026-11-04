@@ -99,7 +99,8 @@ const declarationsOf = (
  * that it does. Any other entry names a column that cannot change activity.
  */
 const UNMARKED_WRITERS = new Map<string, string>([
-  ["session/activity/settle.ts#settleSessionActivity", "the checkpoint column"],
+  ["session/activity/settle.ts#settleActivity", "the checkpoint column"],
+  ["session/activity/settle.ts#settleStatus", "the checkpoint columns"],
   [
     "session/storage/record/transition.ts#markSessionStopped",
     "the stop_revision column",

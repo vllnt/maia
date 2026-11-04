@@ -32,7 +32,7 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 171;
+const REMOTE_LEAF_COUNT = 172;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, or a cross-field rule. */
 const GATED_LEAVES = { confirmation: 13, input: 6, person: 3, stdin: 5 };
 const NODE_NAME = "probe-node";
@@ -85,7 +85,7 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 137;
+const REACHING_LEAF_COUNT = 138;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 

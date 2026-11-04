@@ -1002,10 +1002,15 @@ interrupt` included (as `--expected-session-revision`): `session show`
   settled and 76 when a turn's outcome is unknown, and never returns turn text
   (`session turn show --include-content` does).
   `session list` and `session show` (also with `--json`) report each Session's
+  `status` (what to do about it: `starting`, `working`, `idle`, `question`,
+  `approval`, `error`, `done`, `ended` or
+  `unknown`; [events](events.md)), and while it is `question` or
+  `approval` the pending `prompt` (`session show` prints it with its options). They also report each Session's
   `activity` (`stopped`, `waiting_approval`, `working` or `idle`) and its newest
   turn that ran as `latestTurnState` (beside `latestTurnId`; absent until a
-  turn runs). A Session is **done** when its activity is `idle` and
-  `latestTurnState` is `completed`; the text output prints `done` for it. `session wait <id>
+  turn runs). A Session is **done** when its activity is `idle` and its
+  `status` is `done` (its newest attempt completed, not an attempt a
+  runtime refused to start); the text output prints `done` for it. `session wait <id>
 --activity idle,waiting_approval,stopped` returns when the Session is no
   longer working, and the reached `latestTurnState` tells how the newest turn that ran
   ended.
@@ -1161,6 +1166,7 @@ What running workers wait on a person for (S1, S4b;
 … session approval approve <approval-id> [--for-session] [--as-coordinator] [--command-id <id>]
 … session approval deny <approval-id> [--reason <text>] [--as-coordinator] [--command-id <id>]
 … session approval answer <approval-id> (--text <answer> | --option <option-id>) [--as-coordinator] [--command-id <id>]
+… session answer <session-id> <answer> --prompt <approval-id> [--as-coordinator] [--command-id <id>]
 ```
 
 - `session approval list` and `show` map to `approval.list` and `approval.show`, also
@@ -1192,6 +1198,21 @@ What running workers wait on a person for (S1, S4b;
   only to the request the person read; `approve` also asks a person `[y/N]`.
   `--for-session` approves the same request for the Session until its worker
   restarts, where the vendor offers it (Codex). `--option` answers with that option's label.
+- `session answer` answers the prompt a Session waits on, the one `session show`
+  prints under `prompt:`. It runs the
+  same show, confirm and `approval.respond` path as `session approval`, so it
+  adds no authority: a person, the Project's coordinator grant and an
+  orchestrator's own child are the callers allowed above, and the Node checks
+  each. A question takes the text (or an option id, sent as its label) as its
+  answer, so the literal `approve` answers a question; a command, file or tool
+  request takes `approve` or `deny`. `--prompt <approval-id>` is required: it names the prompt that `session show`
+  printed, so an answer meant for one prompt never lands on the one that replaced
+  it. The prompt must belong to the Session, and the Node refuses it once it is
+  resolved, expired or replaced (`approval_closed`, `approval_expired`,
+  `approval_request_changed`). A retry repeats `--prompt` with the original
+  `--command-id`, and the Node replays the receipt. A Session whose status is
+  `unknown` gets no answer: the command reads the Session first and stops.
+  `--as-coordinator` is optional.
 - A decision is final: a retry with the same command id replays its receipt;
   any other decision on a resolved request is `approval_closed`, after the
   expiry `approval_expired`, and on a changed request

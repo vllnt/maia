@@ -4,6 +4,8 @@ import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 import {
   sessionActivityChangedEffectSchema,
   sessionActivityEffectSchema,
+  sessionStatusChangedEffectSchema,
+  sessionStatusEffectSchema,
 } from "./session-activity-effect-schema.js";
 
 /**
@@ -23,4 +25,23 @@ export const sessionActivityChangedSchema = makeEffectRuntimeSchema(
 );
 export type SessionActivityChanged = InferRuntimeSchema<
   typeof sessionActivityChangedSchema
+>;
+
+/**
+ * The subject kind of `session.status.changed`: the subject ID is the Session
+ * ID, and the subject's sequence counts status events alone. Never compare it
+ * with a Session's revision or its activity events.
+ */
+export const SESSION_STATUS_SUBJECT_TYPE = "session-status";
+
+export const sessionStatusSchema = makeEffectRuntimeSchema(
+  sessionStatusEffectSchema,
+);
+export type SessionStatus = InferRuntimeSchema<typeof sessionStatusSchema>;
+
+export const sessionStatusChangedSchema = makeEffectRuntimeSchema(
+  sessionStatusChangedEffectSchema,
+);
+export type SessionStatusChanged = InferRuntimeSchema<
+  typeof sessionStatusChangedSchema
 >;

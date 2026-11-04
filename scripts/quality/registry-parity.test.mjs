@@ -112,7 +112,7 @@ void test("accounts for every operation added since the stale 107 count", () => 
   const { report } = currentReport();
   assert.equal(
     report.cases.filter((entry) => entry.method === "approval.respond").length,
-    3,
+    4,
   );
   OPERATIONS_SINCE_107.forEach((method) => {
     assert.equal(

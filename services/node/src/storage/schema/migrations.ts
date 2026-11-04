@@ -104,7 +104,10 @@ import {
   migrationSeventyTwoSql,
   runSessionActivityMigration,
 } from "../migrations/v070-v079/index.js";
-import { migrationEightySql } from "../migrations/v080-v089/index.js";
+import {
+  migrationEightyOneSql,
+  migrationEightySql,
+} from "../migrations/v080-v089/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1238,6 +1241,13 @@ const migrations: readonly Migration[] = [
     name: "session-archived-at",
     sql: migrationEightySql,
     version: 80,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyOneSql),
+    name: "session-status",
+    run: runSessionActivityMigration,
+    sql: migrationEightyOneSql,
+    version: 81,
   },
 ];
 

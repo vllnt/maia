@@ -6,6 +6,7 @@ import {
   APPROVAL_TTL_MILLISECONDS as ttlMilliseconds,
   approvalEffectSchema,
   approvalListParametersEffectSchema,
+  approvalPromptEffectSchema,
   approvalRespondParametersEffectSchema,
   approvalShowParametersEffectSchema,
   MAX_APPROVAL_ANSWER_BYTES as maximumAnswerBytes,
@@ -32,6 +33,11 @@ export type ApprovalErrorCode = (typeof APPROVAL_ERROR_CODES)[number];
 
 export const approvalSchema = makeEffectRuntimeSchema(approvalEffectSchema);
 export type Approval = InferRuntimeSchema<typeof approvalSchema>;
+
+export const approvalPromptSchema = makeEffectRuntimeSchema(
+  approvalPromptEffectSchema,
+);
+export type ApprovalPrompt = InferRuntimeSchema<typeof approvalPromptSchema>;
 
 export const approvalListParametersSchema = makeEffectRuntimeSchema(
   approvalListParametersEffectSchema,

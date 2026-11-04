@@ -42,6 +42,23 @@ const question = {
   summary: "Database\nWhich one?",
 } as const;
 
+const sessionShown = (status: string) => ({
+  method: "session.show",
+  session: {
+    createdAt: "2026-10-03T11:00:00.000Z",
+    executor: { connectionId: "connection_codex", kind: "codex-cli" },
+    id: "session_01",
+    projectId: "project_app",
+    revision: "1",
+    schemaVersion: 4,
+    state: "running",
+    status,
+    updatedAt: "2026-10-03T12:00:00.000Z",
+    workspaceId: "workspace_01",
+    workspaceRevision: "1",
+  },
+});
+
 const resolved = (input: {
   readonly approval: typeof pending | typeof question;
   readonly commandId: string;
@@ -121,7 +138,11 @@ const fixture = (
               payload: {
                 ok: true as const,
                 result:
-                  results[methodOf(envelope.payload).replace("approval.", "")],
+                  results[
+                    methodOf(envelope.payload)
+                      .replace("approval.", "")
+                      .replace("session.show", "sessionShow")
+                  ],
               },
               protocolVersion: MAIA_PROTOCOL_VERSION,
             }),
@@ -489,5 +510,176 @@ void test("--as-coordinator deny and answer also skip the terminal, and a person
         "coordinator",
         "coordinator",
       ]);
+    }),
+  ));
+
+void test("session answer sends a question's option, and a literal approve is an answer", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture(
+        {
+          respond: resolved({
+            approval: question,
+            commandId: "command_answer",
+            resolution: { answer: "approve" },
+            status: "answered",
+          }),
+          sessionShow: sessionShown("question"),
+          show: { approval: question, method: "approval.show" },
+        },
+        { reply: "" },
+      );
+      assert.equal(
+        yield* output.run([
+          "--json",
+          "session",
+          "answer",
+          "session_01",
+          "approve",
+          "--prompt",
+          "approval_01",
+          "--command-id",
+          "command_answer",
+        ]),
+        0,
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), [
+        { method: "session.show", parameters: { sessionId: "session_01" } },
+        { method: "approval.show", parameters: { approvalId: "approval_01" } },
+        {
+          method: "approval.respond",
+          parameters: {
+            answer: "approve",
+            approvalId: "approval_01",
+            commandId: "command_answer",
+            decision: "answer",
+            requestDigest: digest,
+          },
+        },
+      ]);
+    }),
+  ));
+
+void test("session answer refuses a prompt that belongs to another Session and sends no answer", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture(
+        {
+          sessionShow: sessionShown("question"),
+          show: { approval: question, method: "approval.show" },
+        },
+        { reply: "" },
+      );
+      assert.equal(
+        yield* output.run([
+          "session",
+          "answer",
+          "session_other",
+          "SQLite",
+          "--prompt",
+          "approval_01",
+        ]),
+        64,
+      );
+      assert.match(
+        (yield* Ref.get(output.stderr)).join(""),
+        /Prompt 'approval_01' belongs to session_01, not session_other/u,
+      );
+      assert.deepEqual(
+        (yield* Ref.get(output.requests)).map((request) => methodOf(request)),
+        ["session.show", "approval.show"],
+      );
+    }),
+  ));
+
+void test("session answer needs the prompt the caller read and sends nothing without it", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({}, { reply: "" });
+      assert.equal(
+        yield* output.run(["session", "answer", "session_01", "SQLite"]),
+        64,
+      );
+      assert.match(
+        (yield* Ref.get(output.stderr)).join(""),
+        /Option '--prompt' is required/u,
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), []);
+    }),
+  ));
+
+void test("session answer to a command request takes approve or deny, and a person decides", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const wrong = yield* fixture(
+        { sessionShow: sessionShown("approval"), show: shown },
+        { reply: "y" },
+      );
+      assert.equal(
+        yield* wrong.run([
+          "session",
+          "answer",
+          "session_01",
+          "SQLite",
+          "--prompt",
+          "approval_01",
+        ]),
+        64,
+      );
+      assert.match(
+        (yield* Ref.get(wrong.stderr)).join(""),
+        /takes 'approve' or 'deny'/u,
+      );
+      const noPerson = yield* fixture({
+        sessionShow: sessionShown("approval"),
+        show: shown,
+      });
+      assert.equal(
+        yield* noPerson.run([
+          "session",
+          "answer",
+          "session_01",
+          "approve",
+          "--prompt",
+          "approval_01",
+        ]),
+        64,
+      );
+      assert.match(
+        (yield* Ref.get(noPerson.stderr)).join(""),
+        /Only a person can approve/u,
+      );
+    }),
+  ));
+
+void test("session answer refuses a Session whose status is unknown and sends no answer", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture(
+        {
+          sessionShow: sessionShown("unknown"),
+          show: { approval: question, method: "approval.show" },
+        },
+        { reply: "" },
+      );
+      assert.equal(
+        yield* output.run([
+          "session",
+          "answer",
+          "session_01",
+          "SQLite",
+          "--prompt",
+          "approval_01",
+        ]),
+        64,
+      );
+      assert.match(
+        (yield* Ref.get(output.stderr)).join(""),
+        /status is unknown; no answer was sent/u,
+      );
+      assert.deepEqual(
+        (yield* Ref.get(output.requests)).map((request) => methodOf(request)),
+        ["session.show"],
+      );
     }),
   ));

@@ -162,12 +162,15 @@ describe("schema-v29 fixed Pi Session writes", () => {
         const {
           activity: _activity,
           latestTurnState: _turn,
+          prompt: _prompt,
+          status: _status,
           ...snapshot
         } = shown;
         expect(projected).toEqual(snapshot);
         const receipt = receiptResultFromCommand(commandId, persisted, "1");
         expect(receipt.result).toEqual(snapshot);
         expect(receipt.result).not.toHaveProperty("activity");
+        expect(receipt.result).not.toHaveProperty("status");
         expect(receipt.result).not.toHaveProperty("latestTurnState");
         expect(receipt.result).not.toHaveProperty("profile");
         expect(receipt.result).not.toHaveProperty("runtime");

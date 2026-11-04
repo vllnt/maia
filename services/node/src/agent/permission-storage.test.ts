@@ -426,7 +426,7 @@ it.effect(
         ).toEqual({ n: 2 });
         expect(
           f.db.prepare("SELECT count(*) AS n FROM domain_events").get(),
-        ).toEqual({ n: 3 });
+        ).toEqual({ n: 4 });
         expect(
           f.db
             .prepare("SELECT count(*) AS n FROM session_agent_permissions")

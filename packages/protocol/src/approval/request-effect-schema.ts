@@ -74,10 +74,13 @@ export const approvalDecisionEffectSchema = Schema.Literals([
   "approve_for_session",
   "deny",
 ]);
-const optionEffectSchema = Schema.Struct({
+export const approvalOptionEffectSchema = Schema.Struct({
   label: text(240),
   optionId: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,31}$/u)),
 });
+const optionsEffectSchema = Schema.optional(
+  Schema.Array(approvalOptionEffectSchema).check(Schema.isBetweenLength(2, 8)),
+);
 const revision = aggregateRevisionEffectSchema.check(
   Schema.isPattern(/^[12]$/u),
 );
@@ -133,9 +136,7 @@ export const approvalEffectSchema = Schema.Struct({
   /** Whether the vendor can apply an approval to the rest of the Session. */
   forSessionOffered: Schema.Boolean,
   kind: approvalKindEffectSchema,
-  options: Schema.optional(
-    Schema.Array(optionEffectSchema).check(Schema.isBetweenLength(2, 8)),
-  ),
+  options: optionsEffectSchema,
   /** The worker's own explanation, when it gave one. */
   reason: Schema.optional(text(MAX_APPROVAL_REASON_BYTES)),
   requestDigest: approvalDigestEffectSchema,
@@ -156,6 +157,21 @@ export const approvalEffectSchema = Schema.Struct({
     { expected: "a consistent approval lifecycle" },
   ),
 );
+
+/**
+ * What a person or a bot reads to answer a Session that waits on a prompt: the
+ * approval's identity, kind, bounded text and options. It carries no digest
+ * and no resolution; `approval.show` returns the whole record. A Session
+ * listing names the prompt without `summary` and `options`, so a page of
+ * Sessions stays small; `session.show` returns the text.
+ */
+export const approvalPromptEffectSchema = Schema.Struct({
+  approvalId: id,
+  expiresAt: recordedAtEffectSchema,
+  kind: approvalKindEffectSchema,
+  options: optionsEffectSchema,
+  summary: Schema.optional(text(MAX_APPROVAL_SUMMARY_BYTES)),
+});
 
 export const approvalListParametersEffectSchema = Schema.Struct({
   limit: Schema.Int.check(

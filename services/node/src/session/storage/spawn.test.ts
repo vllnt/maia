@@ -137,7 +137,11 @@ it.effect(
             limit: 10,
             projectId: "project_01",
           }).items,
-        ).toContainEqual({ ...child.session, activity: "idle" });
+        ).toContainEqual({
+          ...child.session,
+          activity: "idle",
+          status: "idle",
+        });
         expect(readDefinitionSnapshot(database, child.session.id)).toEqual(
           snapshot,
         );
@@ -421,7 +425,7 @@ it.effect(
         });
         expect(
           database.prepare("SELECT count(*) AS n FROM domain_events").get(),
-        ).toEqual({ n: 4 });
+        ).toEqual({ n: 6 });
         expect(
           database
             .prepare("SELECT count(*) AS n FROM session_runtime_activations")

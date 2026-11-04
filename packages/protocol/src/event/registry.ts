@@ -1,7 +1,10 @@
 import type { RuntimeSchema } from "../runtime-schema/index.js";
 
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
-import { sessionActivityChangedSchema } from "./session-activity.js";
+import {
+  sessionActivityChangedSchema,
+  sessionStatusChangedSchema,
+} from "./session-activity.js";
 import {
   updateDoneSchema,
   updateRolledBackSchema,
@@ -156,6 +159,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "worktree.removed",
       "agent-permission.granted",
       "activity.changed",
+      "status.changed",
     ],
   ],
   ["team-workspace", ["bootstrapped"]],
@@ -221,6 +225,13 @@ const OWN_PAYLOADS: ReadonlyMap<
     },
   ],
   [
+    "session.status.changed",
+    {
+      maxPayloadBytes: ACTIVITY_PAYLOAD_BYTES,
+      payloadSchema: sessionStatusChangedSchema,
+    },
+  ],
+  [
     "update.done",
     { maxPayloadBytes: UPDATE_PAYLOAD_BYTES, payloadSchema: updateDoneSchema },
   ],
@@ -240,6 +251,12 @@ const OWN_PAYLOADS: ReadonlyMap<
   ],
 ]);
 
+/** The kinds a client may stream. */
+const PUBLIC_KINDS: ReadonlySet<string> = new Set([
+  "session.activity.changed",
+  "session.status.changed",
+]);
+
 /** A kind's registration: the journal's defaults, tightened for a kind with its own schema. */
 const registrationOf = (
   source: string,
@@ -247,7 +264,7 @@ const registrationOf = (
 ): EventKindRegistration => {
   const kind = `${source}.${name}`;
   return {
-    exposure: kind === "session.activity.changed" ? "public" : "internal",
+    exposure: PUBLIC_KINDS.has(kind) ? "public" : "internal",
     kind,
     maxPayloadBytes: MAX_EVENT_PAYLOAD_BYTES,
     source,
