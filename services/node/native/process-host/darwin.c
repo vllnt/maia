@@ -114,6 +114,16 @@ typedef struct {
    * not be listed, so some descendant may be untracked.
    */
   bool members_untracked;
+  /* The target exited: its output at that moment is still being queued. */
+  bool exit_draining;
+  /* The drain reads the terminal master, not the target's pipe, and waits for the Node until the deadline. */
+  bool exit_terminal;
+  uint64_t exit_deadline_milliseconds;
+  /* The Terminal reports only a hangup while its output waits: poll it again when the queue has room. */
+  bool terminal_hangup;
+  size_t exit_stdout_remaining;
+  size_t exit_stderr_remaining;
+  maia_output_stall output_stall;
   const char *prepare_diagnostic;
   bool has_attachment;
   uint8_t attachment_credential[MAIA_INVOCATION_ATTACHMENT_BYTES];
@@ -142,6 +152,18 @@ static uint64_t maia_monotonic_nanoseconds(void) {
 static uint64_t maia_monotonic_milliseconds(void) {
   return maia_monotonic_nanoseconds() / 1000000ULL;
 }
+
+/* Time the machine was awake: a laptop's sleep never counts as a stalled reader. */
+static uint64_t maia_awake_milliseconds(void) {
+  struct timespec value;
+  if (clock_gettime(CLOCK_UPTIME_RAW, &value) != 0) {
+    return maia_monotonic_milliseconds();
+  }
+  return (uint64_t)value.tv_sec * 1000ULL + (uint64_t)value.tv_nsec / 1000000ULL;
+}
+
+/* A Terminal's exit drain waits this long for the Node to read, as on Linux. */
+#define MAIA_TERMINAL_DRAIN_MILLISECONDS 1000ULL
 
 static uint64_t maia_next_sample_deadline(uint64_t previous, uint64_t now) {
   uint64_t next = previous + MAIA_SAMPLE_MILLISECONDS;
@@ -662,6 +684,9 @@ static int maia_queue_snapshot(maia_host *host, uint64_t now) {
                      now - host->target_started_milliseconds);
   maia_write_metrics(payload + 88U, &helper,
                      now - host->helper_started_milliseconds);
+  /* A snapshot the Node has not started to read is stale: replace it. */
+  (void)maia_queue_cancel_unwritten_type(&host->outbound,
+                                         MAIA_MESSAGE_SNAPSHOT);
   return maia_queue_control(host, MAIA_MESSAGE_SNAPSHOT, payload,
                             sizeof(payload));
 }
@@ -1412,10 +1437,34 @@ static int maia_handle_frame(maia_host *host, const maia_frame *frame) {
   }
 }
 
+/*
+ * A full queue holds the target's output back: the host stops reading, the
+ * pipe fills and the target's own write waits. After the exit or failure frame
+ * the host reads only to discard, so nothing is held back then.
+ */
+static bool maia_output_blocked(const maia_host *host) {
+  return !host->terminal_sent &&
+         maia_queue_data_room(&host->outbound,
+                              host->launch.maximum_pending_output_bytes) == 0U;
+}
+
+/* A reader pauses while the queue is full and while the exit drain owns the pipes. */
+static bool maia_output_paused(const maia_host *host) {
+  return host->exit_draining || maia_output_blocked(host);
+}
+
 static int maia_read_target_output(maia_host *host, int descriptor,
                                    uint16_t message_type) {
+  if (maia_output_paused(host)) {
+    return 0;
+  }
   uint8_t buffer[MAIA_MAX_DATA_BYTES];
-  const size_t capacity = host->launch.maximum_data_chunk_bytes;
+  size_t capacity = host->launch.maximum_data_chunk_bytes;
+  if (!host->terminal_sent) {
+    const size_t room = maia_queue_data_room(
+        &host->outbound, host->launch.maximum_pending_output_bytes);
+    capacity = room < capacity ? room : capacity;
+  }
   const ssize_t bytes = read(descriptor, buffer, capacity);
   if (bytes > 0) {
     /* The exit or failure frame ended the Node's output: nothing follows it. */
@@ -1472,8 +1521,14 @@ static int maia_write_target_input(maia_host *host) {
     } else if (bytes < 0 && errno != EAGAIN && errno != EWOULDBLOCK &&
                errno != EINTR) {
       if (host->launch.interactive_terminal) {
-        maia_close_descriptor(&host->terminal_master);
-        if (host->phase == MAIA_PHASE_RUNNING) {
+        host->pending_input_offset = 0U;
+        host->pending_input_length = 0U;
+        /* Output that waits for the Node stays readable: only a free queue closes. */
+        if (!maia_output_paused(host)) {
+          maia_close_descriptor(&host->terminal_master);
+        }
+        /* An exited target is already ending: its drain ends the tree. */
+        if (host->phase == MAIA_PHASE_RUNNING && !host->exit_draining) {
           maia_terminate(host);
         }
         return 0;
@@ -1502,32 +1557,111 @@ static int maia_write_target_input(maia_host *host) {
 
 /*
  * The exit frame ends the Node's output, which puts the output the target
- * wrote before it. A target that has exited wrote all of it already: queue the
- * bytes its pipes or its terminal hold now. Output a descendant writes after
- * that snapshot is the cutoff: the exit frame ends the stream, and the host
- * drops what follows. A read that fails or a queue that fills reports a
- * failure instead of an exit, which keeps the Node from taking a truncated
- * stream for a complete one.
+ * wrote before it. A target that has exited wrote all of it already: the host
+ * queues the bytes its pipes or its terminal hold at that moment. Output a
+ * descendant writes after that snapshot is the cutoff: the exit frame ends the
+ * stream, and the host drops what follows. A queue the Node does not read from
+ * holds the rest back: the drain resumes as the Node reads
+ * (`maia_advance_exit_drain`), and a stall ends it in a failure, never in an
+ * exit that follows a truncated stream.
  */
-static void maia_queue_output_before_exit(maia_host *host) {
+static void maia_begin_exit_drain(maia_host *host) {
   if (host->terminal_sent || host->parent_lost) {
     return;
   }
   const bool terminal = host->terminal_master >= 0;
-  maia_drain_result result = maia_drain_output(
-      &host->outbound, host->nonce, &host->launch,
-      terminal ? host->terminal_master : host->target_stdout,
-      MAIA_MESSAGE_STDOUT_DATA, STDOUT_FILENO, terminal);
-  if (result == MAIA_DRAIN_COMPLETE) {
-    result = maia_drain_output(&host->outbound, host->nonce, &host->launch,
-                               host->target_stderr, MAIA_MESSAGE_STDERR_DATA,
-                               STDOUT_FILENO, false);
+  if (maia_pending_output(terminal ? host->terminal_master
+                                   : host->target_stdout,
+                          terminal, &host->exit_stdout_remaining) != 0 ||
+      maia_pending_output(host->target_stderr, false,
+                          &host->exit_stderr_remaining) != 0) {
+    (void)maia_queue_failure(host, 5U, 7U, "output_incomplete");
+    return;
   }
-  if (result == MAIA_DRAIN_SATURATED) {
-    (void)maia_queue_failure(host, 5U, 6U, "output_saturated");
-  } else if (result == MAIA_DRAIN_INCOMPLETE) {
+  host->exit_terminal = terminal;
+  host->exit_deadline_milliseconds =
+      maia_monotonic_milliseconds() + MAIA_TERMINAL_DRAIN_MILLISECONDS;
+  host->exit_draining = true;
+}
+
+/* A stall reports what the queue held, for the Node's log. */
+static void maia_fail_output_stalled(maia_host *host, uint64_t stalled) {
+  char text[96];
+  const int length =
+      snprintf(text, sizeof(text),
+               "output_saturated queue_bytes=%zu chunks=%zu stalled_ms=%llu",
+               host->outbound.data_bytes, host->outbound.data_chunks,
+               (unsigned long long)stalled);
+  host->exit_draining = false;
+  if (!host->terminal_sent) {
+    (void)maia_queue_failure(host, 5U, 6U,
+                             length > 0 ? text : "output_saturated");
+  }
+  maia_terminate(host);
+}
+
+/* The output ends short: the Node asked for the end, a Terminal's wait ran out, or a descriptor closed with bytes unread. */
+static void maia_end_drain_incomplete(maia_host *host) {
+  host->exit_draining = false;
+  if (!host->terminal_sent) {
     (void)maia_queue_failure(host, 5U, 7U, "output_incomplete");
   }
+  maia_terminate(host);
+}
+
+/*
+ * Queues what the exit snapshot still holds, as the queue has room. Once it is
+ * all queued the exit frame follows it. A Node that has asked the tree to end
+ * gets no wait: a full queue then ends the output incomplete, which a stop that
+ * the Node asked for settles as its own. A Terminal waits for the Node until
+ * its drain deadline, as on Linux.
+ */
+static void maia_advance_exit_drain(maia_host *host) {
+  if (!host->exit_draining) {
+    return;
+  }
+  if (host->terminal_sent) {
+    host->exit_draining = false;
+    return;
+  }
+  const int source =
+      host->exit_terminal ? host->terminal_master : host->target_stdout;
+  maia_drain_result result = MAIA_DRAIN_BLOCKED;
+  for (;;) {
+    result = maia_drain_step(&host->outbound, host->nonce, &host->launch,
+                             source, MAIA_MESSAGE_STDOUT_DATA,
+                             &host->exit_stdout_remaining);
+    if (result == MAIA_DRAIN_COMPLETE) {
+      result = maia_drain_step(&host->outbound, host->nonce, &host->launch,
+                               host->target_stderr, MAIA_MESSAGE_STDERR_DATA,
+                               &host->exit_stderr_remaining);
+    }
+    if (result != MAIA_DRAIN_BLOCKED) {
+      break;
+    }
+    const uint64_t before = host->outbound.written_bytes;
+    (void)maia_queue_flush(&host->outbound, STDOUT_FILENO);
+    if (host->outbound.written_bytes == before &&
+        host->phase == MAIA_PHASE_TERMINATING) {
+      /* A flush that gave up after interrupted writes gets one more try. */
+      (void)maia_queue_flush(&host->outbound, STDOUT_FILENO);
+    }
+    if (host->outbound.written_bytes == before) {
+      if (host->exit_terminal
+              ? maia_monotonic_milliseconds() >= host->exit_deadline_milliseconds
+              : host->phase == MAIA_PHASE_TERMINATING) {
+        maia_end_drain_incomplete(host);
+      }
+      return;
+    }
+  }
+  if (result == MAIA_DRAIN_INCOMPLETE) {
+    maia_end_drain_incomplete(host);
+    return;
+  }
+  host->exit_draining = false;
+  (void)maia_queue_exit(host);
+  maia_terminate(host);
 }
 
 static void maia_observe_target_exit(maia_host *host) {
@@ -1541,11 +1675,13 @@ static void maia_observe_target_exit(maia_host *host) {
   if (result == host->target) {
     host->target_exit_observed = true;
     host->target_status = status;
-    maia_queue_output_before_exit(host);
-    if (!host->terminal_sent) {
+    maia_begin_exit_drain(host);
+    maia_advance_exit_drain(host);
+    if (!host->exit_draining && !host->terminal_sent) {
+      /* Nothing to drain (the Node is gone): the exit ends the stream. */
       (void)maia_queue_exit(host);
     }
-    if (host->phase != MAIA_PHASE_TERMINATING) {
+    if (host->phase != MAIA_PHASE_TERMINATING && !host->exit_draining) {
       maia_terminate(host);
     }
   }
@@ -1704,18 +1840,25 @@ static int maia_event_loop(maia_host *host) {
       descriptors[count++] =
           (struct pollfd){.fd = STDOUT_FILENO, .events = POLLOUT};
     }
+    const bool paused = maia_output_paused(host);
+    if (!paused) {
+      host->terminal_hangup = false;
+    }
+    const short input_events = host->pending_input_length > 0U ? POLLOUT : 0;
+    const short read_events = paused ? 0 : POLLIN;
     if (host->terminal_master >= 0 &&
         (host->phase == MAIA_PHASE_RUNNING ||
          host->phase == MAIA_PHASE_TERMINATING)) {
-      descriptors[count++] = (struct pollfd){
-          .fd = host->terminal_master,
-          .events = (short)(POLLIN |
-                            (host->pending_input_length > 0U ? POLLOUT : 0))};
-    } else if (host->target_stdout >= 0) {
+      if (!host->terminal_hangup && (read_events | input_events) != 0) {
+        descriptors[count++] =
+            (struct pollfd){.fd = host->terminal_master,
+                            .events = (short)(read_events | input_events)};
+      }
+    } else if (host->target_stdout >= 0 && !paused) {
       descriptors[count++] =
           (struct pollfd){.fd = host->target_stdout, .events = POLLIN};
     }
-    if (host->target_stderr >= 0) {
+    if (host->target_stderr >= 0 && !paused) {
       descriptors[count++] =
           (struct pollfd){.fd = host->target_stderr, .events = POLLIN};
     }
@@ -1780,10 +1923,18 @@ static int maia_event_loop(maia_host *host) {
           }
           maia_close_descriptor(&host->terminal_master);
         }
-        /* An error with nothing to read or write would wake poll forever. */
+        /*
+         * An error with nothing to read or write would wake poll forever. While
+         * the output waits for the Node the master stays open and unread: its
+         * unread bytes are the stream's tail.
+         */
         if (host->terminal_master == descriptor.fd &&
-            (descriptor.revents & (POLLIN | POLLHUP | POLLOUT)) == 0) {
-          maia_close_descriptor(&host->terminal_master);
+            (descriptor.revents & (POLLIN | POLLOUT)) == 0) {
+          if (maia_output_paused(host)) {
+            host->terminal_hangup = true;
+          } else if ((descriptor.revents & POLLHUP) == 0) {
+            maia_close_descriptor(&host->terminal_master);
+          }
         }
       } else if (descriptor.fd == host->target_stdout) {
         if (maia_read_target_output(host, descriptor.fd,
@@ -1822,7 +1973,16 @@ static int maia_event_loop(maia_host *host) {
       }
     }
     maia_observe_target_exit(host);
+    maia_advance_exit_drain(host);
     const uint64_t now = maia_monotonic_milliseconds();
+    /* A person's Terminal waits for the Node as long as it takes. */
+    const uint64_t awake = maia_awake_milliseconds();
+    if (!host->launch.interactive_terminal &&
+        maia_output_stalled(&host->output_stall, &host->outbound,
+                            maia_output_blocked(host), awake)) {
+      maia_fail_output_stalled(host,
+                               awake - host->output_stall.since_milliseconds);
+    }
     if (host->phase == MAIA_PHASE_RUNNING) {
       (void)maia_observe_members(host);
       if (now >= host->next_sample_milliseconds) {

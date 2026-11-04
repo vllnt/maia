@@ -36,6 +36,7 @@ import {
   processResourcePolicy,
   type ProcessTerminationReason,
   type RegisteredProcessResourceLaunchRequest,
+  settlementReason,
   type SkillsLaunchAuthorization,
   type VendorLaunchAuthorization,
 } from "./contract/index.js";
@@ -629,13 +630,6 @@ type SettlementClaim = {
   readonly reason: ProcessTerminationReason;
 };
 
-const cleanupReason = (
-  lifecycle: NativeEntryLifecycle,
-  exit: ManagedProcessExit,
-): ProcessTerminationReason =>
-  lifecycle.terminationReason ??
-  (exit.state === "failed" ? "host_failure" : "leader_exited");
-
 const claimSettlement = (
   entry: NativeManagerEntry,
   settlement: NativeSettlement,
@@ -644,7 +638,10 @@ const claimSettlement = (
     entry.lifecycle,
     (current) => {
       if (current.settled) return [undefined, current];
-      const reason = cleanupReason(current, settlement.exit);
+      const reason = settlementReason(
+        current.terminationReason,
+        settlement.exit,
+      );
       const clean = settlement.cleanup?.state === "clean";
       return [
         { clean, reason },

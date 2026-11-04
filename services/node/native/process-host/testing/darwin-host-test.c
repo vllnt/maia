@@ -139,7 +139,7 @@ static bool summarize_stream(int descriptor, stream_summary *summary) {
     if (offset + MAIA_FRAME_HEADER_BYTES + payload > (size_t)length) {
       return false;
     }
-    if (type == MAIA_MESSAGE_STDOUT_DATA) {
+    if (type == MAIA_MESSAGE_STDOUT_DATA || type == MAIA_MESSAGE_STDERR_DATA) {
       summary->output_bytes += payload;
     } else if (type == MAIA_MESSAGE_EXIT) {
       summary->exits += 1U;
@@ -167,6 +167,12 @@ typedef struct {
   bool close_slave;
   /* A queue that holds one chunk, so a chunk still pending blocks the next. */
   bool one_chunk_queue;
+  /* The Node did not ask for the end: a full queue pauses the drain, which resumes as the Node reads. */
+  bool running;
+  /* Pipe only: the output sits in the target's stderr pipe, not its stdout pipe. */
+  bool on_stderr;
+  /* The source closes after the first turn, as a hangup or an input error closes it. */
+  bool close_source;
   int interrupted_reads;
   int interrupted_writes;
   /* The diagnostic of the failure that ends the stream, NULL for an exit. */
@@ -206,7 +212,44 @@ static const drain_case drain_cases[] = {
      .output = MAIA_TEST_OUTPUT_BYTES,
      .one_chunk_queue = true,
      .interrupted_writes = 16,
-     .failure = "output_saturated",
+     .failure = "output_incomplete",
+     .delivered = MAIA_TEST_CHUNK_BYTES},
+    /* A full queue pauses a drain nobody ended; every byte arrives, then the exit. */
+    {.name = "drain-paused-resumes",
+     .output = MAIA_TEST_OUTPUT_BYTES,
+     .one_chunk_queue = true,
+     .running = true,
+     .delivered = MAIA_TEST_OUTPUT_BYTES},
+    {.name = "terminal-drain-paused-resumes",
+     .terminal = true,
+     .output = MAIA_TEST_OUTPUT_BYTES,
+     .one_chunk_queue = true,
+     .running = true,
+     .delivered = MAIA_TEST_OUTPUT_BYTES},
+    /* The stderr leg drains like the stdout leg. */
+    {.name = "drain-stderr-paused-resumes",
+     .output = MAIA_TEST_OUTPUT_BYTES,
+     .on_stderr = true,
+     .one_chunk_queue = true,
+     .running = true,
+     .delivered = MAIA_TEST_OUTPUT_BYTES},
+    /* A source that closes with bytes unread never ends in an exit. */
+    {.name = "terminal-closed-mid-drain",
+     .terminal = true,
+     .output = MAIA_TEST_OUTPUT_BYTES,
+     .one_chunk_queue = true,
+     .running = true,
+     .interrupted_writes = 16,
+     .close_source = true,
+     .failure = "output_incomplete",
+     .delivered = MAIA_TEST_CHUNK_BYTES},
+    {.name = "pipe-closed-mid-drain",
+     .output = MAIA_TEST_OUTPUT_BYTES,
+     .one_chunk_queue = true,
+     .running = true,
+     .interrupted_writes = 16,
+     .close_source = true,
+     .failure = "output_incomplete",
      .delivered = MAIA_TEST_CHUNK_BYTES},
 };
 
@@ -251,12 +294,16 @@ static int open_pipe_source(const drain_case *check, maia_host *host,
   (void)close(source[1]);
   source[1] = -1;
   host->terminal_master = -1;
-  host->target_stdout = source[0];
+  if (check->on_stderr) {
+    host->target_stderr = source[0];
+  } else {
+    host->target_stdout = source[0];
+  }
   return 0;
 }
 
 /* The host sees its target exit and reports it, as its loop does. */
-static int observe_exit(maia_host *host) {
+static int observe_exit(maia_host *host, bool running) {
   siginfo_t status;
   const pid_t target = fork();
   if (target < 0) {
@@ -270,7 +317,7 @@ static int observe_exit(maia_host *host) {
     return -1;
   }
   host->target = target;
-  host->phase = MAIA_PHASE_TERMINATING;
+  host->phase = running ? MAIA_PHASE_RUNNING : MAIA_PHASE_TERMINATING;
   maia_observe_target_exit(host);
   return host->target_exit_observed ? 0 : -1;
 }
@@ -286,7 +333,8 @@ static bool stream_matches(const stream_summary *summary,
   }
   return summary->exits == 0U && summary->failures == 1U &&
          summary->last == MAIA_MESSAGE_FAILED &&
-         strcmp(summary->diagnostic, check->failure) == 0;
+         strncmp(summary->diagnostic, check->failure, strlen(check->failure)) ==
+             0;
 }
 
 /*
@@ -319,10 +367,26 @@ static int run_drain(const drain_case *check) {
   }
   interrupted_reads = check->interrupted_reads;
   interrupted_writes = check->interrupted_writes;
-  result = observe_exit(host) == 0 ? 0 : 2;
+  result = observe_exit(host, check->running) == 0 ? 0 : 2;
   interrupted_reads = 0;
   interrupted_writes = 0;
   if (result != 0) {
+    goto done;
+  }
+  /* The Node reads between the host's turns: the drain resumes until it ends. */
+  host->target = -1;
+  if (check->close_source) {
+    maia_close_descriptor(check->terminal ? &host->terminal_master
+                                          : &host->target_stdout);
+    master = check->terminal ? -1 : master;
+    source[0] = check->terminal ? source[0] : -1;
+  }
+  for (int turn = 0; turn < 64 && host->exit_draining; turn += 1) {
+    (void)maia_queue_flush(&host->outbound, STDOUT_FILENO);
+    maia_advance_exit_drain(host);
+  }
+  if (host->exit_draining) {
+    result = 6;
     goto done;
   }
   if (maia_queue_flush(&host->outbound, STDOUT_FILENO) != 1) {

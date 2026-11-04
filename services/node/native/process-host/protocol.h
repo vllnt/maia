@@ -25,6 +25,18 @@
 #define MAIA_MAX_PENDING_INPUT_BYTES (64U * 1024U)
 #define MAIA_MAX_PENDING_OUTPUT_BYTES (256U * 1024U)
 #define MAIA_MAX_PENDING_OUTPUT_CHUNKS 256U
+/*
+ * The host stops reading a full output queue, so the target's own pipe holds
+ * its output back. A queue that makes no write progress for this long means the
+ * Node does not read: the host reports a failure and ends the tree. One value
+ * for every platform; a test build shortens it with a compile flag, and no
+ * environment variable changes it.
+ */
+#ifdef MAIA_TEST_OUTPUT_STALL_MILLISECONDS
+#define MAIA_OUTPUT_STALL_MILLISECONDS MAIA_TEST_OUTPUT_STALL_MILLISECONDS
+#else
+#define MAIA_OUTPUT_STALL_MILLISECONDS 30000ULL
+#endif
 #define MAIA_MAX_CONTROL_MESSAGES 4096U
 #define MAIA_MAX_CONTROL_QUEUE_BYTES (64U * 1024U)
 #define MAIA_MAX_PROCESSES 1024U
@@ -158,6 +170,7 @@ typedef struct {
   size_t control_bytes;
   size_t data_bytes;
   size_t data_chunks;
+  uint64_t written_bytes;
 } maia_outbound_queue;
 
 typedef struct {
@@ -207,6 +220,23 @@ int maia_queue_cancel_unwritten_type(maia_outbound_queue *queue,
                                      uint16_t type);
 void maia_queue_destroy(maia_outbound_queue *queue);
 bool maia_queue_empty(const maia_outbound_queue *queue);
+/* The data bytes the queue takes now: none once it holds the most chunks. */
+size_t maia_queue_data_room(const maia_outbound_queue *queue,
+                            uint32_t maximum_data_bytes);
+
+/* How long a full queue has gone without a byte written to the Node. */
+typedef struct {
+  uint64_t since_milliseconds;
+  uint64_t written_bytes;
+} maia_output_stall;
+/*
+ * Call once a loop turn. `blocked` says the queue holds output back from the
+ * target. True once the queue has stayed blocked for the stall limit with no
+ * write progress; any progress, or a queue with room, restarts the count.
+ */
+bool maia_output_stalled(maia_output_stall *stall,
+                         const maia_outbound_queue *queue, bool blocked,
+                         uint64_t now_milliseconds);
 
 #if !defined(_WIN32)
 int maia_set_nonblocking(int descriptor);
@@ -218,21 +248,26 @@ int maia_queue_flush(maia_outbound_queue *queue, int descriptor);
 
 typedef enum {
   MAIA_DRAIN_COMPLETE,
-  MAIA_DRAIN_SATURATED,
+  MAIA_DRAIN_BLOCKED,
   MAIA_DRAIN_INCOMPLETE,
 } maia_drain_result;
 /*
- * Queues the bytes `descriptor` holds now as data frames of `type`, flushing
- * to `output_descriptor` so only a slow reader fills the queue. It reads no
- * more than it found: output written later is for the caller to cut off.
+ * The bytes `descriptor` holds now, which an exit drain moves into the queue.
  * A macOS terminal master counts the output it holds with TIOCOUTQ
  * (`terminal`), where a pipe, and a Linux terminal master, use FIONREAD.
  */
-maia_drain_result maia_drain_output(maia_outbound_queue *queue,
-                                    const uint8_t nonce[MAIA_NONCE_BYTES],
-                                    const maia_launch *launch, int descriptor,
-                                    uint16_t type, int output_descriptor,
-                                    bool terminal);
+int maia_pending_output(int descriptor, bool terminal, size_t *bytes);
+/*
+ * Queues up to `*remaining` of the bytes `descriptor` holds as data frames of
+ * `type`, as the queue has room, and lowers `*remaining` by what it queued.
+ * It reads no more than the snapshot found: output written later is for the
+ * caller to cut off. COMPLETE means nothing remains, BLOCKED that the queue
+ * is full (the caller flushes and calls again), INCOMPLETE that a read failed.
+ */
+maia_drain_result maia_drain_step(maia_outbound_queue *queue,
+                                  const uint8_t nonce[MAIA_NONCE_BYTES],
+                                  const maia_launch *launch, int descriptor,
+                                  uint16_t type, size_t *remaining);
 #endif
 
 int maia_parse_launch(const uint8_t *payload, size_t payload_length,

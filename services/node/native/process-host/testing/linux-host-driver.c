@@ -50,6 +50,8 @@ typedef struct {
   size_t stdout_length;
   /* Every stdout byte received, kept or not. */
   size_t stdout_bytes;
+  /* Every stderr byte received. */
+  size_t stderr_bytes;
   /* Every 'x' among them: the terminal burst scenarios write only that byte. */
   size_t stdout_marked;
   /* An output frame arrived after the exit or failed frame. */
@@ -89,6 +91,7 @@ typedef struct {
   /* What `pump` waits for in the terminal scenarios. */
   size_t awaited_acknowledgements;
   const char *awaited_text;
+  size_t awaited_marked;
 } driver;
 
 typedef struct {
@@ -226,6 +229,9 @@ static void handle_frame(driver *state, uint16_t type, const uint8_t *payload,
     state->output_after_terminal =
         state->output_after_terminal || state->exited || state->failed;
   }
+  if (type == MAIA_MESSAGE_STDERR_DATA) {
+    state->stderr_bytes += length;
+  }
   if (type == MAIA_MESSAGE_STDOUT_DATA) {
     state->stdout_bytes += length;
     for (uint32_t index = 0U; index < length; index += 1U) {
@@ -288,6 +294,21 @@ static void handle_frame(driver *state, uint16_t type, const uint8_t *payload,
   }
 }
 
+/* Handles every whole frame the buffer holds. */
+static void consume_frames(driver *state) {
+  while (state->length >= MAIA_FRAME_HEADER_BYTES) {
+    const uint32_t payload = maia_read_u32(state->buffer + 12U);
+    const size_t total = MAIA_FRAME_HEADER_BYTES + payload;
+    if (state->length < total) {
+      break;
+    }
+    handle_frame(state, maia_read_u16(state->buffer + 10U),
+                 state->buffer + MAIA_FRAME_HEADER_BYTES, payload);
+    memmove(state->buffer, state->buffer + total, state->length - total);
+    state->length -= total;
+  }
+}
+
 /* Reads frames until `until` holds or the deadline passes. */
 static int pump(driver *state, bool (*until)(const driver *), int milliseconds) {
   const uint64_t deadline = now_milliseconds() + (uint64_t)milliseconds;
@@ -308,19 +329,30 @@ static int pump(driver *state, bool (*until)(const driver *), int milliseconds) 
       return until(state) ? 0 : -1;
     }
     state->length += (size_t)bytes;
-    while (state->length >= MAIA_FRAME_HEADER_BYTES) {
-      const uint32_t payload = maia_read_u32(state->buffer + 12U);
-      const size_t total = MAIA_FRAME_HEADER_BYTES + payload;
-      if (state->length < total) {
-        break;
-      }
-      handle_frame(state, maia_read_u16(state->buffer + 10U),
-                   state->buffer + MAIA_FRAME_HEADER_BYTES, payload);
-      memmove(state->buffer, state->buffer + total, state->length - total);
-      state->length -= total;
-    }
+    consume_frames(state);
   }
   return 0;
+}
+
+/* Reads a little at a time for `milliseconds`: a Node that reads, but slowly. */
+static void slow_pump(driver *state, int milliseconds) {
+  const uint64_t deadline = now_milliseconds() + (uint64_t)milliseconds;
+  while (now_milliseconds() < deadline) {
+    struct pollfd descriptor = {.fd = state->events, .events = POLLIN};
+    if (poll(&descriptor, 1U, 100) <= 0) {
+      continue;
+    }
+    const size_t room = sizeof(state->buffer) - state->length;
+    const ssize_t bytes =
+        read(state->events, state->buffer + state->length,
+             room < 2048U ? room : 2048U);
+    if (bytes <= 0) {
+      return;
+    }
+    state->length += (size_t)bytes;
+    consume_frames(state);
+    (void)usleep(200U * 1000U);
+  }
 }
 
 static bool is_prepared(const driver *state) {
@@ -330,6 +362,9 @@ static bool is_started(const driver *state) {
   return state->started || state->failed;
 }
 static bool is_cleaned(const driver *state) { return state->cleaned; }
+static bool has_marked(const driver *state) {
+  return state->stdout_marked >= state->awaited_marked || state->failed;
+}
 
 static int spawn_helper(driver *state, const char *helper, const char *target) {
   int control[2];
@@ -555,32 +590,128 @@ static int scenario_exit(driver *state, const char *target, const char *work) {
 }
 
 /*
+ * The bytes that make a target exit while the host's exit drain is paused: the
+ * host's 256 KiB queue and the Node's pipe full, and part of the target's own
+ * pipe too. A quarter of one pipe past the first two sits inside the window the
+ * kernel's pipe size sets, whatever that size is on this machine.
+ */
+static size_t held_burst_bytes(void) {
+  int channel[2];
+  long pipe_bytes = 65536;
+  if (pipe(channel) == 0) {
+    const int size = fcntl(channel[0], F_GETPIPE_SZ);
+    pipe_bytes = size > 0 ? size : pipe_bytes;
+    (void)close(channel[0]);
+    (void)close(channel[1]);
+  }
+  return 262144U + (size_t)pipe_bytes + (size_t)pipe_bytes / 4U;
+}
+
+/*
  * A target that writes and ends at once leaves output in its pipe when the
  * helper sees it exit. Every byte must reach the Node ahead of the exit frame.
  */
 static int scenario_burst(driver *state, const char *target, const char *work,
-                          uint32_t chunk_bytes, size_t written) {
+                          uint32_t chunk_bytes, size_t written,
+                          unsigned int hold_milliseconds, bool on_stderr) {
   char count[32];
   (void)snprintf(count, sizeof(count), "%zu", written);
-  const char *const arguments[] = {"burst", count};
+  const char *const arguments[] = {on_stderr ? "burst-error" : "burst", count};
   limits bounds = roomy;
   bounds.chunk_bytes = chunk_bytes;
   if (send_launch(state, target, arguments, 2U, work, &bounds) != 0 ||
-      start(state) != 0 ||
-      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+      start(state) != 0) {
+    return fail("burst start");
+  }
+  /* A Node that reads late: the output waits in the pipes and the queue. */
+  if (hold_milliseconds > 0U) {
+    (void)usleep(hold_milliseconds * 1000U);
+  }
+  if (pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
     return fail("burst run");
   }
   if (!state->exited || state->exit_kind != 1U || state->exit_code != 0U) {
     (void)fprintf(stderr, "failure=%s\n", state->failure);
     return fail("burst exit");
   }
-  if (state->stdout_bytes != written) {
-    (void)fprintf(stderr, "stdout bytes: %zu of %zu\n", state->stdout_bytes,
-                  written);
+  const size_t received = on_stderr ? state->stderr_bytes : state->stdout_bytes;
+  if (received != written) {
+    (void)fprintf(stderr, "output bytes: %zu of %zu\n", received, written);
     return fail("the exit reported a truncated stream");
   }
   if (state->output_after_terminal) {
     return fail("output followed the exit frame");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A target floods its output and the Node does not read it. The host stops
+ * reading, so the target's own write waits and nothing is lost, until the
+ * stall limit; then it reports `output_saturated`, ends the tree and sends the
+ * cleanup. The build of these scenarios shortens the limit to 1.5 s.
+ *   stall-flood: no read at all: the failure arrives, the target is dead before
+ *                the driver reads anything.
+ *   stall-slow: a little progress each 200 ms, over three times the limit: no
+ *               failure, the target stays alive, a terminate still cleans up.
+ *   terminate-blocked: a terminate while the queue is full ends at once, in
+ *               `output_incomplete` (the Node asked for the end, so the host
+ *               never reports a saturation), and a clean cleanup follows.
+ */
+static int scenario_stall(driver *state, const char *target, const char *work,
+                          const char *variant) {
+  char pids[512];
+  (void)snprintf(pids, sizeof(pids), "%s/pids", work);
+  const char *const arguments[] = {"flood", pids};
+  const bool stall = strcmp(variant, "stall-flood") == 0;
+  if (send_launch(state, target, arguments, 2U, work, &roomy) != 0 ||
+      start(state) != 0 || wait_for_file(pids, 5000) != 0) {
+    return fail("flood start");
+  }
+  if (stall) {
+    (void)usleep(3500U * 1000U);
+    if (pids_alive(pids) != 0) {
+      return fail("the target outlived the stall limit");
+    }
+  } else if (strcmp(variant, "stall-slow") == 0) {
+    slow_pump(state, 5000);
+    if (state->failed || pids_alive(pids) != 1) {
+      (void)fprintf(stderr, "failure=%s\n", state->failure);
+      return fail("a Node that reads slowly was treated as stalled");
+    }
+  } else {
+    (void)usleep(1000U * 1000U);
+  }
+  const bool blocked_end = strcmp(variant, "terminate-blocked") == 0;
+  const uint64_t asked_at = now_milliseconds();
+  if (!stall && terminate(state) != 0) {
+    return fail("terminate");
+  }
+  if (blocked_end) {
+    /* Still not reading: the drain finds the queue and the pipe full. */
+    (void)usleep(500U * 1000U);
+  }
+  if (pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the cleanup proof never arrived");
+  }
+  if (blocked_end &&
+      (!state->failed || strcmp(state->failure, "output_incomplete") != 0 ||
+       state->exited)) {
+    (void)fprintf(stderr, "failure=%s exited=%d\n", state->failure,
+                  state->exited);
+    return fail("the blocked end did not report output_incomplete");
+  }
+  if (blocked_end && now_milliseconds() - asked_at > 4000U) {
+    return fail("the blocked end waited for the Node");
+  }
+  if (stall && (!state->failed ||
+                strncmp(state->failure, "output_saturated queue_bytes=", 28U) !=
+                    0)) {
+    (void)fprintf(stderr, "failure=%s\n", state->failure);
+    return fail("the stall did not end in output_saturated");
+  }
+  if (state->output_after_terminal || pids_alive(pids) != 0) {
+    return fail("output followed the end, or the target survived");
   }
   return expect_clean(state) != 0 ? 1 : finish(state, 0);
 }
@@ -1661,15 +1792,14 @@ static int scenario_terminal_stale_group(driver *state, const char *work) {
 }
 
 /*
- * Output saturates (the driver stops reading) while a write is still pending
- * because the shell is not reading its input. This guards the saturation
- * path: the failure, then only the cleanup (the Node rejects anything else
- * and stops before the cleanup), with the driver's rule that nothing but the
- * cleanup may follow a failure. It does not force the race of a pending
- * write finishing in the pass that queues the failure; that window is a few
- * microseconds wide.
+ * The driver stops reading while a write is still pending because the shell
+ * is not reading its input, and the flood fills the output queue. A Terminal
+ * pauses: the host stops reading the PTY, the flood waits in the kernel, and
+ * once the driver reads again every byte arrives, with no failure, in a
+ * Terminal that is still alive. The pending write keeps its own wake-up while
+ * the output is paused.
  */
-static int scenario_terminal_saturated_input(driver *state, const char *work) {
+static int scenario_terminal_output_pause(driver *state, const char *work) {
   const char *const script =
       "stty raw -echo; echo ready-$((6*7)); sleep 1; "
       "(head -c 3000000 /dev/zero | tr '\\0' x) & exec cat > /dev/null";
@@ -1699,14 +1829,26 @@ static int scenario_terminal_saturated_input(driver *state, const char *work) {
   if (!pending) {
     return fail("the input never stayed pending");
   }
-  /* Not reading now: the flood saturates the output queue as the shell reads. */
-  usleep(1800U * 1000U);
-  if (pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
-    return fail("the cleanup proof never arrived");
+  /*
+   * Not reading now: the flood fills the output queue as the shell reads. The
+   * pause outlasts the stall limit of the stall build (1.5 s) by a wide margin:
+   * a Terminal must wait, never fail on a stall.
+   */
+  const long idle_before = process_cpu_ticks(state->helper);
+  usleep(4000U * 1000U);
+  const long idle_after = process_cpu_ticks(state->helper);
+  if (idle_before < 0 || idle_after < 0 ||
+      idle_after - idle_before > sysconf(_SC_CLK_TCK) / 2L) {
+    (void)fprintf(stderr, "helper used %ld ticks in 4 s of pause\n",
+                  idle_after - idle_before);
+    return fail("the helper spun while the Terminal output was paused");
   }
-  if (!state->failed || strcmp(state->failure, "output_saturated") != 0) {
-    (void)fprintf(stderr, "failure=%s\n", state->failure);
-    return fail("the output did not saturate");
+  state->awaited_marked = 3000000U;
+  if (pump(state, has_marked, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      state->failed || state->stdout_marked < 3000000U) {
+    (void)fprintf(stderr, "failure=%s marked=%zu\n", state->failure,
+                  state->stdout_marked);
+    return fail("the paused Terminal lost output or died");
   }
   return finish(state, 0);
 }
@@ -1954,6 +2096,43 @@ static int scenario_terminal_exit_burst(driver *state, const char *work,
   return expect_terminal_clean(state) != 0 ? 1 : finish(state, 0);
 }
 
+/*
+ * The Node closes its pipe while a Terminal's exit drain waits for room in a
+ * full queue: the drain must end at once, not poll a dead pipe for its whole
+ * deadline.
+ */
+static int scenario_terminal_exit_closed_pipe(driver *state, const char *work) {
+  const char *const arguments[] = {
+      "--noprofile", "--norc", "-c",
+      "head -c 1500000 /dev/zero | tr '\\0' x"};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 4U, work, 80U, 24U) != 0 ||
+      start_terminal(state) != 0) {
+    return 1;
+  }
+  /* The shell is done and the drain waits: queue and the Node's pipe are full. */
+  usleep(800U * 1000U);
+  const long before = process_cpu_ticks(state->helper);
+  (void)close(state->events);
+  state->events = -1;
+  usleep(1500U * 1000U);
+  const long after = process_cpu_ticks(state->helper);
+  if (before < 0 || after < 0) {
+    return fail("reading the helper CPU time");
+  }
+  if (after - before > sysconf(_SC_CLK_TCK) / 5L) {
+    (void)fprintf(stderr, "helper used %ld ticks after the pipe closed\n",
+                  after - before);
+    return fail("the drain spun on the Node's closed pipe");
+  }
+  (void)close(state->control);
+  int status = 0;
+  if (waitpid(state->helper, &status, 0) != state->helper) {
+    return fail("helper not reaped");
+  }
+  return trees_remaining() == 0 ? 0 : fail("a tree cgroup remains");
+}
+
 /* The Linux helper runs hard containment or a person's Terminal, no other tier. */
 static int scenario_terminal_tier_refused(driver *state, const char *work) {
   const char *const arguments[] = {"--noprofile", "--norc", "-i"};
@@ -2021,8 +2200,8 @@ static int scenario_terminal(driver *state, const char *helper,
   if (strcmp(variant, "stale-group") == 0) {
     return scenario_terminal_stale_group(state, work);
   }
-  if (strcmp(variant, "saturated-input") == 0) {
-    return scenario_terminal_saturated_input(state, work);
+  if (strcmp(variant, "output-pause") == 0) {
+    return scenario_terminal_output_pause(state, work);
   }
   if (strcmp(variant, "signal-members") == 0) {
     return scenario_terminal_signal_members(state, work);
@@ -2032,6 +2211,9 @@ static int scenario_terminal(driver *state, const char *helper,
   }
   if (strcmp(variant, "exit-burst") == 0) {
     return scenario_terminal_exit_burst(state, work, 8192U);
+  }
+  if (strcmp(variant, "exit-closed-pipe") == 0) {
+    return scenario_terminal_exit_closed_pipe(state, work);
   }
   if (strcmp(variant, "exit-burst-large") == 0) {
     return scenario_terminal_exit_burst(state, work, 200000U);
@@ -2108,9 +2290,25 @@ int main(int argument_count, char **arguments) {
   } else if (strcmp(scenario, "exit") == 0) {
     result = scenario_exit(state, target, work);
   } else if (strcmp(scenario, "burst") == 0) {
-    result = scenario_burst(state, target, work, 0U, 48U * 1024U);
+    result = scenario_burst(state, target, work, 0U, 48U * 1024U, 0U, false);
+  } else if (strcmp(scenario, "burst-held") == 0) {
+    /* The target exits while the exit drain is paused (see held_burst_bytes). */
+    result = scenario_burst(state, target, work, 0U, held_burst_bytes(), 1500U,
+                            false);
+  } else if (strcmp(scenario, "burst-held-stderr") == 0) {
+    /* The same pause on the stderr leg of the drain. */
+    result = scenario_burst(state, target, work, 0U, held_burst_bytes(), 1500U,
+                            true);
+  } else if (strcmp(scenario, "burst-flood") == 0) {
+    result = scenario_burst(state, target, work, 0U, 4U * 1024U * 1024U, 1500U,
+                            false);
+  } else if (strcmp(scenario, "terminate-blocked") == 0) {
+    result = scenario_stall(state, target, work, "terminate-blocked");
+  } else if (strcmp(scenario, "stall-flood") == 0 ||
+             strcmp(scenario, "stall-slow") == 0) {
+    result = scenario_stall(state, target, work, scenario);
   } else if (strcmp(scenario, "burst-small-chunks") == 0) {
-    result = scenario_burst(state, target, work, 1U, 1024U);
+    result = scenario_burst(state, target, work, 1U, 1024U, 0U, false);
   } else if (strcmp(scenario, "descriptors") == 0) {
     result = scenario_descriptors(state, target, work);
   } else if (strcmp(scenario, "terminate") == 0) {

@@ -34,7 +34,7 @@ export {
   type SkillsLaunchAuthorization,
   type VendorLaunchAuthorization,
 } from "./contract.js";
-export { describeProcessExit } from "./exit.js";
+export { describeProcessExit, settlementReason } from "./exit.js";
 export {
   type CodexAuthorizationCleanup,
   hasAuthorizedSpawn,

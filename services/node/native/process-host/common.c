@@ -231,6 +231,7 @@ int maia_queue_advance(maia_outbound_queue *queue, size_t length) {
     return -1;
   }
   queue->head->offset += length;
+  queue->written_bytes += length;
   if (queue->head->offset == queue->head->length) {
     maia_queue_remove_head(queue);
   }
@@ -303,14 +304,11 @@ int maia_queue_flush(maia_outbound_queue *queue, int descriptor) {
   return 1;
 }
 
-maia_drain_result maia_drain_output(maia_outbound_queue *queue,
-                                    const uint8_t nonce[MAIA_NONCE_BYTES],
-                                    const maia_launch *launch, int descriptor,
-                                    uint16_t type, int output_descriptor,
-                                    bool terminal) {
+int maia_pending_output(int descriptor, bool terminal, size_t *bytes) {
   int available = 0;
+  *bytes = 0U;
   if (descriptor < 0) {
-    return MAIA_DRAIN_COMPLETE;
+    return 0;
   }
   /*
    * On macOS, FIONREAD on a terminal master counts the input its slave has
@@ -318,14 +316,31 @@ maia_drain_result maia_drain_output(maia_outbound_queue *queue,
    */
   if (ioctl(descriptor, terminal ? TIOCOUTQ : FIONREAD, &available) != 0 ||
       available < 0) {
+    return -1;
+  }
+  *bytes = (size_t)available;
+  return 0;
+}
+
+maia_drain_result maia_drain_step(maia_outbound_queue *queue,
+                                  const uint8_t nonce[MAIA_NONCE_BYTES],
+                                  const maia_launch *launch, int descriptor,
+                                  uint16_t type, size_t *remaining) {
+  /* A descriptor that closed with bytes still to read is a truncated stream. */
+  if (descriptor < 0 && *remaining > 0U) {
     return MAIA_DRAIN_INCOMPLETE;
   }
-  size_t remaining = (size_t)available;
-  while (remaining > 0U) {
+  while (*remaining > 0U) {
     uint8_t buffer[MAIA_MAX_DATA_BYTES];
     size_t capacity = launch->maximum_data_chunk_bytes;
     capacity = capacity > sizeof(buffer) ? sizeof(buffer) : capacity;
-    capacity = remaining < capacity ? remaining : capacity;
+    capacity = *remaining < capacity ? *remaining : capacity;
+    const size_t room =
+        maia_queue_data_room(queue, launch->maximum_pending_output_bytes);
+    if (room == 0U) {
+      return MAIA_DRAIN_BLOCKED;
+    }
+    capacity = room < capacity ? room : capacity;
     ssize_t bytes = -1;
     for (int attempt = 0; attempt < MAIA_INTERRUPT_ATTEMPTS; attempt += 1) {
       bytes = read(descriptor, buffer, capacity);
@@ -333,21 +348,12 @@ maia_drain_result maia_drain_output(maia_outbound_queue *queue,
         break;
       }
     }
-    if (bytes <= 0) {
+    if (bytes <= 0 ||
+        maia_queue_frame(queue, type, nonce, buffer, (uint32_t)bytes, true,
+                         launch->maximum_pending_output_bytes) != 0) {
       return MAIA_DRAIN_INCOMPLETE;
     }
-    remaining -= (size_t)bytes;
-    int queued = maia_queue_frame(queue, type, nonce, buffer, (uint32_t)bytes,
-                                  true, launch->maximum_pending_output_bytes);
-    if (queued != 0) {
-      (void)maia_queue_flush(queue, output_descriptor);
-      queued = maia_queue_frame(queue, type, nonce, buffer, (uint32_t)bytes,
-                                true, launch->maximum_pending_output_bytes);
-    }
-    if (queued != 0) {
-      return MAIA_DRAIN_SATURATED;
-    }
-    (void)maia_queue_flush(queue, output_descriptor);
+    *remaining -= (size_t)bytes;
   }
   return MAIA_DRAIN_COMPLETE;
 }
@@ -361,6 +367,32 @@ void maia_queue_destroy(maia_outbound_queue *queue) {
 
 bool maia_queue_empty(const maia_outbound_queue *queue) {
   return queue->head == NULL;
+}
+
+size_t maia_queue_data_room(const maia_outbound_queue *queue,
+                            uint32_t maximum_data_bytes) {
+  if (queue->data_chunks >= MAIA_MAX_PENDING_OUTPUT_CHUNKS ||
+      queue->data_bytes >= maximum_data_bytes) {
+    return 0U;
+  }
+  return maximum_data_bytes - queue->data_bytes;
+}
+
+bool maia_output_stalled(maia_output_stall *stall,
+                         const maia_outbound_queue *queue, bool blocked,
+                         uint64_t now_milliseconds) {
+  const bool progressed = queue->written_bytes != stall->written_bytes;
+  stall->written_bytes = queue->written_bytes;
+  if (!blocked) {
+    stall->since_milliseconds = 0U;
+    return false;
+  }
+  if (progressed || stall->since_milliseconds == 0U) {
+    stall->since_milliseconds = now_milliseconds;
+    return false;
+  }
+  return now_milliseconds - stall->since_milliseconds >=
+         MAIA_OUTPUT_STALL_MILLISECONDS;
 }
 
 typedef struct {

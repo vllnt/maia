@@ -204,8 +204,16 @@ static int escape_group(const char *path, int ignore_term) {
   return stopped;
 }
 
-static int flood_output(void) {
+/* Writes until stopped; given a path, records its pid there first. */
+static int flood_output(const char *path) {
   char output[16384];
+  if (path != NULL) {
+    char text[32];
+    (void)snprintf(text, sizeof(text), "%ld\n", (long)getpid());
+    if (write_text(path, text) != 0) {
+      return 2;
+    }
+  }
   memset(output, 'x', sizeof(output));
   while (!stopping) {
     const ssize_t written = write(STDOUT_FILENO, output, sizeof(output));
@@ -218,7 +226,7 @@ static int flood_output(void) {
 
 /* Writes the byte count (48 KiB unless given) and ends at once: the host sees
  * the exit with output unread. */
-static int burst_output(const char *count) {
+static int burst_output(const char *count, int stream) {
   char output[4096];
   size_t remaining = 48U * 1024U;
   if (count != NULL) {
@@ -233,7 +241,7 @@ static int burst_output(const char *count) {
   memset(output, 'x', sizeof(output));
   while (remaining > 0U) {
     const size_t block = remaining < sizeof(output) ? remaining : sizeof(output);
-    if (write(STDOUT_FILENO, output, block) != (ssize_t)block) {
+    if (write(stream, output, block) != (ssize_t)block) {
       return 13;
     }
     remaining -= block;
@@ -719,11 +727,15 @@ int main(int argument_count, char **arguments) {
   if (strcmp(arguments[1], "escape-stubborn") == 0 && argument_count == 3) {
     return escape_group(arguments[2], 1);
   }
-  if (strcmp(arguments[1], "flood") == 0) {
-    return flood_output();
+  if (strcmp(arguments[1], "flood") == 0 && argument_count <= 3) {
+    return flood_output(argument_count == 3 ? arguments[2] : NULL);
   }
   if (strcmp(arguments[1], "burst") == 0 && argument_count <= 3) {
-    return burst_output(argument_count == 3 ? arguments[2] : NULL);
+    return burst_output(argument_count == 3 ? arguments[2] : NULL,
+                        STDOUT_FILENO);
+  }
+  if (strcmp(arguments[1], "burst-error") == 0 && argument_count == 3) {
+    return burst_output(arguments[2], STDERR_FILENO);
   }
   if (strcmp(arguments[1], "allocate") == 0 && argument_count == 3) {
     return allocate(arguments[2]);
