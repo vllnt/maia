@@ -22,7 +22,10 @@ import {
   startSession,
 } from "./activation.js";
 import { readSessionActivation } from "./activation-record.js";
-import { claimReadySessionRecovery } from "./activation-state.js";
+import {
+  claimReadySessionRecovery,
+  setRecoveryExhausted,
+} from "./activation-state.js";
 import { createSession } from "./create.js";
 import { listSessionEvents } from "./events.js";
 import { resumeSession, stopSession } from "./lifecycle-command.js";
@@ -93,6 +96,13 @@ const makeReadySession = (database: DatabaseSync): string => {
     "2026-08-10T08:00:03.000Z",
   );
   return sessionId;
+};
+
+const readActivation = (database: DatabaseSync, sessionId: string) => {
+  const activation = readSessionActivation(database, sessionId);
+  if (activation === undefined)
+    throw new Error("The test Session has no activation.");
+  return activation;
 };
 
 const lifecycleInput = (
@@ -280,6 +290,131 @@ describe("Session stop and resume storage", () => {
     ).toBe("running");
   });
 
+  it("drops the exhaustion write of a try that a resume replaced, even before the resume registers", () => {
+    const sessionId = makeReadySession(database);
+    // The recovery claim and the resume share one clock reading.
+    claimReadySessionRecovery(database, sessionId, "2026-08-10T08:00:20.000Z");
+    // The fourth try read its activation, then lost the race to a resume.
+    const staleTry = readActivation(database, sessionId);
+    const exhausted = {
+      code: "recovery_exhausted",
+      message: "Resuming stopped.",
+    };
+    setRecoveryExhausted({
+      activation: staleTry,
+      database,
+      failure: exhausted,
+      recordedAt: "2026-08-10T08:00:06.000Z",
+    });
+    const stopped = readSession(database, sessionId);
+    const resumed = resume(database, {
+      commandId: "command_resume_before_stale_write",
+      expectedRevision: stopped.revision,
+      sessionId,
+    });
+    expect(resumed.session).not.toHaveProperty("recovery");
+    expect(
+      readActivation(database, sessionId).updatedAt > staleTry.updatedAt,
+    ).toBe(true);
+
+    // The resume still validates its repository and has not registered. The
+    // stale callback arrives now and must leave the new cycle alone.
+    setRecoveryExhausted({
+      activation: staleTry,
+      database,
+      failure: exhausted,
+      recordedAt: "2026-08-10T08:00:21.000Z",
+    });
+    const after = readSession(database, sessionId);
+    expect(after).not.toHaveProperty("recovery");
+    expect(after.revision).toBe(resumed.session.revision);
+
+    // The new cycle exhausts through its own activation read.
+    setRecoveryExhausted({
+      activation: readActivation(database, sessionId),
+      database,
+      failure: exhausted,
+      recordedAt: "2026-08-10T08:00:22.000Z",
+    });
+    expect(readSession(database, sessionId)).toHaveProperty("recovery");
+  });
+
+  describe("on a clock that never moves", () => {
+    // The fixture reached ready at this instant, so every write below repeats it.
+    const at = "2026-08-10T08:00:03.000Z";
+    const lifecycle = (
+      method: "session.resume" | "session.stop",
+      database: DatabaseSync,
+      sessionId: string,
+    ) => {
+      const parameters = {
+        commandId: `command_${method}_${String(Math.random())}`,
+        expectedRevision: readSession(database, sessionId).revision,
+        sessionId,
+      };
+      const run = method === "session.stop" ? stopSession : resumeSession;
+      run(database, lifecycleInput(method, parameters), at);
+    };
+    // Each way a Session leaves its recovery cycle and then recovers again.
+    const returns: readonly (readonly [
+      string,
+      (database: DatabaseSync, sessionId: string) => void,
+    ])[] = [
+      [
+        "completes, then recovers",
+        (database, sessionId) => {
+          completeSessionActivation(
+            database,
+            { executableVersion: "0.147.0", sessionId, ...threadIdentity },
+            at,
+          );
+          claimReadySessionRecovery(database, sessionId, at);
+        },
+      ],
+      [
+        "fails, then resumes",
+        (database, sessionId) => {
+          failSessionActivation(
+            database,
+            { reason: "runtime_exited", sessionId },
+            at,
+          );
+          lifecycle("session.resume", database, sessionId);
+        },
+      ],
+      [
+        "stops, then resumes",
+        (database, sessionId) => {
+          lifecycle("session.stop", database, sessionId);
+          lifecycle("session.resume", database, sessionId);
+        },
+      ],
+    ];
+
+    it.each(returns)(
+      "drops the reason write of an older recovery cycle that %s",
+      (_name, leave) => {
+        const sessionId = makeReadySession(database);
+        claimReadySessionRecovery(database, sessionId, at);
+        const staleTry = readActivation(database, sessionId);
+        leave(database, sessionId);
+        expect(readSession(database, sessionId).state).toBe("recovering");
+        expect(
+          readActivation(database, sessionId).updatedAt > staleTry.updatedAt,
+        ).toBe(true);
+
+        const before = readSession(database, sessionId);
+        setRecoveryExhausted({
+          activation: staleTry,
+          database,
+          failure: { code: "recovery_exhausted", message: "Resuming stopped." },
+          recordedAt: at,
+        });
+        expect(readSession(database, sessionId)).toEqual(before);
+      },
+    );
+  });
+
   it("resumes a recovering Session on its thread and keeps its queued turn", () => {
     const sessionId = makeReadySession(database);
     const queued = send(database, {
@@ -288,14 +423,22 @@ describe("Session stop and resume storage", () => {
       sessionId,
     });
     claimReadySessionRecovery(database, sessionId, "2026-08-10T08:00:05.000Z");
+    setRecoveryExhausted({
+      activation: readActivation(database, sessionId),
+      database,
+      failure: { code: "recovery_exhausted", message: "Resuming stopped." },
+      recordedAt: "2026-08-10T08:00:06.000Z",
+    });
     const { revision, state } = readSession(database, sessionId);
     expect(state).toBe("recovering");
+    expect(readSession(database, sessionId)).toHaveProperty("recovery");
 
     const resumed = resume(database, {
       commandId: "command_resume_recovering",
       expectedRevision: revision,
       sessionId,
     });
+    expect(resumed.session).not.toHaveProperty("recovery");
 
     expect(resumed.session.state).toBe("recovering");
     expect(resumed.session.revision).not.toBe(revision);

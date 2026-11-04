@@ -358,3 +358,12 @@ export const listSessionActivations = (
     )
     .all(status, limit)
     .map((row) => withAgentInstruction(database, activationFromRow(row)));
+
+/**
+ * The value every write of an activation row gives `updated_at`: the record
+ * time, or a millisecond past the row's last value when the clock repeats or
+ * steps back. The column always rises, so a value read earlier never matches
+ * a row that a later write touched, which binds a recovery reason write to the
+ * state it read. A Session has one row, created with it and never recreated.
+ */
+export const risingUpdatedAtSql = `max(?, strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))`;

@@ -10,6 +10,7 @@ export {
   type SessionActivationFailureReason,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
+  setRecoveryExhausted,
 } from "./activation.js";
 export {
   sessionStartResultFromCommand,

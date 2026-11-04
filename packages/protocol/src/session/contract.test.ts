@@ -71,6 +71,17 @@ const accepted = (value: object) =>
     session: { ...session, ...value },
   }).success;
 
+const recoveryUpdatedEvent = (payload: unknown) => ({
+  commandId: "command_recovery",
+  eventType: "session.runtime.recovery.updated",
+  globalCursor: "9",
+  payload,
+  recordedAt: "2026-09-30T08:05:00.000Z",
+  schemaVersion: 4,
+  sessionCursor: "4",
+  sessionId: "session_01",
+});
+
 describe("Session Agent definition pins", () => {
   const definitionRef = {
     contentDigest: `sha256:${"a".repeat(64)}`,
@@ -410,6 +421,40 @@ describe("session protocol", () => {
         (state) => sessionSchema.safeParse({ ...session, state }).success,
       ),
     ).toBe(true);
+  });
+
+  it("reports a changed recovery reason as an event, with the reason absent once cleared", () => {
+    const recovery = { code: "recovery_exhausted", message: "Run: resume." };
+    expect(
+      [{ recovery }, {}, { recovery: { code: "Bad Code", message: "x" } }].map(
+        (payload) =>
+          sessionEventSchema.safeParse(recoveryUpdatedEvent(payload)).success,
+      ),
+    ).toEqual([true, true, false]);
+  });
+
+  it("carries a recovery reason only while the Session is recovering", () => {
+    const recovery = {
+      code: "recovery_exhausted",
+      message: "Resuming stopped after 4 tries. Run: maia session resume s_1",
+    };
+    expect(
+      sessionSchema.safeParse({ ...session, recovery, state: "recovering" })
+        .success,
+    ).toBe(true);
+    ["failed", "running", "stopped", "stopping"].forEach((state) => {
+      expect(
+        sessionSchema.safeParse({ ...session, recovery, state }).success,
+        state,
+      ).toBe(false);
+    });
+    expect(
+      sessionSchema.safeParse({
+        ...session,
+        recovery: { code: "Bad Code", message: "x" },
+        state: "recovering",
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects fabricated runtime state and excess fields", () => {

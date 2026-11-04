@@ -73,6 +73,7 @@ const activation = (
     commandId: "command_executor",
     executor: { connectionId: "connection_01", kind: "codex-cli" },
     nodePrivateRoot: "/private/maia",
+    onExhausted: record("activation.exhausted"),
     onFailed: (reason) => record(`activation.failed:${reason}`),
     onStarted: (binding) =>
       record(`activation.started:${binding.runtimeThreadId}`),
@@ -970,7 +971,7 @@ describe("shared Session conversation scheduler", () => {
           ).toHaveLength(4);
           expect(trace.at(-1)).toBe("closed:4");
           expect(trace).not.toContain("unavailable:5");
-          expect(callbacks).toEqual([]);
+          expect(callbacks).toEqual(["activation.exhausted"]);
         }),
       ),
   );
@@ -1065,7 +1066,7 @@ describe("shared Session conversation scheduler", () => {
           "unavailable:3",
           "unavailable:4",
         ]);
-        expect(callbacks).toEqual([]);
+        expect(callbacks).toEqual(["activation.exhausted"]);
       }),
     ),
   );

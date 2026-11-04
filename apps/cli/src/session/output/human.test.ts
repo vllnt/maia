@@ -74,6 +74,31 @@ void test("shows the activity and the latest turn state only when the Node repor
   assert.doesNotMatch(text({}), /activity|latest-turn/u);
 });
 
+void test("shows why a recovering Session stopped retrying in the human session show", () => {
+  const session = {
+    id: "session_01",
+    projectId: "project_01",
+    revision: "3",
+    schemaVersion: "maia.session.v1",
+    state: "recovering",
+    updatedAt: "2026-11-03T08:00:00.000Z",
+    workspaceId: "workspace_01",
+  } as const;
+  const show = (extra: object) =>
+    formatSessionShow({ session: { ...session, ...extra } as never });
+  assert.match(
+    show({
+      recovery: {
+        code: "recovery_exhausted",
+        message:
+          "Resuming stopped after 4 tries. Run: maia session resume session_01",
+      },
+    }),
+    /recovering: recovery_exhausted: Resuming stopped after 4 tries\. Run: maia session resume session_01\n$/u,
+  );
+  assert.doesNotMatch(show({}), /recovery_exhausted|recovering:/u);
+});
+
 void test("shows a Session's labels and last change in the human session show", () => {
   const session = {
     id: "session_01",

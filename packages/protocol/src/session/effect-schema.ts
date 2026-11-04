@@ -248,6 +248,12 @@ export const sessionEffectSchema = Schema.Struct({
    * it.
    */
   prompt: Schema.optional(approvalPromptEffectSchema),
+  /**
+   * Why a recovering Session stopped retrying: its retries ran out and it waits
+   * for `session.resume` or a Node start. Absent while it still retries and in
+   * every other state.
+   */
+  recovery: Schema.optional(failureDetailEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
   /** Why `session.list` with `settled` returned this Session: `stopped` or `failed` by state, `idle` after its idle time. */
   settledReason: Schema.optional(
@@ -266,10 +272,11 @@ export const sessionEffectSchema = Schema.Struct({
         value.agentDefinitionRef === undefined) &&
       (value.worktree === undefined || value.executor !== undefined) &&
       (value.failure === undefined || value.state === "failed") &&
+      (value.recovery === undefined || value.state === "recovering") &&
       promptMatchesStatus(value),
     {
       expected:
-        "an executor Session without an Agent definition, a worktree only for an executor Session, and a prompt only with its status",
+        "an executor Session without an Agent definition, a worktree only for an executor Session, a recovery reason only while recovering, and a prompt only with its status",
     },
   ),
 );
@@ -347,6 +354,16 @@ const sessionRuntimeRecoveryRequestedEventEffectSchema =
     emptyPayloadEffectSchema,
   );
 
+/**
+ * Why a recovering Session stopped retrying changed: `recovery` holds the new
+ * reason, and its absence means a try started and cleared it.
+ */
+const sessionRuntimeRecoveryUpdatedEventEffectSchema =
+  sessionEventWithPayloadEffectSchema(
+    "session.runtime.recovery.updated",
+    Schema.Struct({ recovery: Schema.optional(failureDetailEffectSchema) }),
+  );
+
 const sessionRuntimeResumedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.runtime.resumed",
@@ -406,6 +423,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionStartRequestedEventEffectSchema,
   sessionRuntimeStartedEventEffectSchema,
   sessionRuntimeRecoveryRequestedEventEffectSchema,
+  sessionRuntimeRecoveryUpdatedEventEffectSchema,
   sessionRuntimeResumedEventEffectSchema,
   sessionRuntimeFailedEventEffectSchema,
   sessionStoppedEventEffectSchema,

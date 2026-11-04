@@ -26,6 +26,7 @@ import { rejectPendingSessionTurns } from "../turn/storage/index.js";
 import { requireStartCapacity } from "./activation-command.js";
 import {
   readSessionActivation,
+  risingUpdatedAtSql,
   type SessionRuntimeActivation,
 } from "./activation-record.js";
 import {
@@ -171,7 +172,7 @@ const markActivationStopped = (
     .prepare(
       `UPDATE session_runtime_activations SET status = 'stopped',
        failure_reason = NULL, failure_code = NULL, failure_message = NULL,
-       updated_at = ? WHERE session_id = ?`,
+       updated_at = ${risingUpdatedAtSql} WHERE session_id = ?`,
     )
     .run(recordedAt, sessionId);
 };
@@ -303,10 +304,10 @@ const reopenActivation = (input: {
       input.activation.runtimeThreadId === undefined
         ? `UPDATE session_runtime_activations SET status = 'queued',
            failure_reason = NULL, failure_code = NULL, failure_message = NULL,
-       updated_at = ? WHERE session_id = ?`
+       updated_at = ${risingUpdatedAtSql} WHERE session_id = ?`
         : `UPDATE session_runtime_activations SET status = 'recovering',
            failure_reason = NULL, failure_code = NULL, failure_message = NULL,
-       updated_at = ? WHERE session_id = ?`,
+       updated_at = ${risingUpdatedAtSql} WHERE session_id = ?`,
     )
     .run(input.recordedAt, input.activation.sessionId);
 };

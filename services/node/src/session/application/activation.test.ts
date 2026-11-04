@@ -768,6 +768,55 @@ describe("session activation application recovery", () => {
     ).resolves.toMatchObject({ turn: { state: "outcome-unknown" } });
   });
 
+  it("records why a recovering Session stopped retrying and clears it when the next start tries again", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const workspaceId = await registerWorkspace(database);
+    const stuck = await createReadySession(database, workspaceId, "stuck");
+    const [node, profile] = [database, paths];
+    let exhaust = true;
+    const pi: PiManagedRuntimeService = {
+      activateSession: (input) =>
+        exhaust && input.onExhausted !== undefined
+          ? input.onExhausted
+          : Effect.fail(
+              makeNodeRuntimeError("transport_failed", "Still unavailable."),
+            ),
+      interruptRunningTurn: () => Effect.die("No turn is live."),
+      wakeSession: () => Effect.void,
+    };
+    const reconcile = () =>
+      Effect.runPromise(
+        reconcileSessionActivations({
+          database: node,
+          inspector: healthyInspector,
+          pi,
+          runtime: runtime(profile),
+        }),
+      );
+    const show = async () => {
+      const { session } = await Effect.runPromise(
+        node.showSession(stuck.sessionId),
+      );
+      return session;
+    };
+
+    await reconcile();
+    expect(await show()).toMatchObject({
+      recovery: {
+        code: "recovery_exhausted",
+        message: expect.stringContaining(
+          `maia session resume ${stuck.sessionId}`,
+        ),
+      },
+      state: "recovering",
+    });
+
+    // The Node starts again: a try begins, so no reason stands while it runs.
+    exhaust = false;
+    await reconcile();
+    expect(await show()).not.toHaveProperty("recovery");
+  });
+
   it("keeps a Session recovering after a transient scheduling failure and resumes the next session", async () => {
     if (database === undefined || paths === undefined) throw new Error("setup");
     const workspaceId = await registerWorkspace(database);

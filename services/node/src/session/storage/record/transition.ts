@@ -20,8 +20,12 @@ import {
 
 import { sessionRuntimeProfile } from "./runtime-profile.js";
 
-/** A failure describes the failed state alone; a transition leaves it behind. */
-const withoutFailure = ({ failure, ...session }: Session): Session => session;
+/**
+ * A failure describes the failed state and a recovery reason the recovering
+ * state alone; a transition leaves them behind.
+ */
+const withoutFailure = ({ failure, recovery, ...session }: Session): Session =>
+  session;
 
 /** The Session one revision later, in `state`. */
 export const nextSession = (

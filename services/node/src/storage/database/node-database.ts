@@ -202,6 +202,7 @@ import {
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
   type SessionWorktreeStore,
+  setRecoveryExhausted,
   spawnSession,
   type SpawnSessionInput,
   startSession,
@@ -741,6 +742,14 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     }) => Effect.Effect<TurnSendResult, NodeRuntimeError>;
     /** Coding Session worktrees: source, setup, archive and pruning. */
     readonly sessionWorktrees: SessionWorktreeStore;
+    /**
+     * Records, or with no failure clears, why a recovering Session stopped
+     * retrying, in the recovery cycle of `activation`.
+     */
+    readonly setRecoveryExhausted: (
+      activation: Pick<SessionRuntimeActivation, "sessionId" | "updatedAt">,
+      failure?: FailureDetail,
+    ) => Effect.Effect<void, NodeRuntimeError>;
     readonly settleCodexIntegrationRevocation: (input: {
       readonly commandId: string;
       readonly outcome: "cleanup_unknown" | "revoked";
@@ -1140,6 +1149,7 @@ type SessionActivationOperations = Pick<
   | "failSessionActivationRejectingTurns"
   | "listSessionActivations"
   | "readSessionStopRevision"
+  | "setRecoveryExhausted"
 >;
 
 type SessionActivationMutationOperations = Omit<
@@ -1167,6 +1177,25 @@ const makeSessionActivationClaimOperations = (
       "The session recovery could not be claimed.",
       (recordedAt) =>
         claimReadySessionRecovery(database, sessionId, recordedAt),
+    ),
+});
+
+const makeSessionRecoveryReasonOperation = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionActivationOperations, "setRecoveryExhausted"> => ({
+  setRecoveryExhausted: (activation, failure) =>
+    withSessionWrite(
+      semaphore,
+      "The session recovery reason could not be recorded.",
+      (recordedAt) => {
+        setRecoveryExhausted({
+          activation,
+          database,
+          ...(failure === undefined ? {} : { failure }),
+          recordedAt,
+        });
+      },
     ),
 });
 
@@ -1229,6 +1258,7 @@ const makeSessionActivationOperations = (
   ...makeSessionActivationClaimOperations(database, semaphore),
   ...makeSessionActivationCompletionOperations(database, semaphore),
   ...makeSessionActivationRejectionOperation(database, semaphore),
+  ...makeSessionRecoveryReasonOperation(database, semaphore),
   listSessionActivations: (status, limit) =>
     wrapSessionRead(() => listSessionActivations(database, status, limit)),
   readSessionStopRevision: (sessionId) =>

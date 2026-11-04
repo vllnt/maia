@@ -18,6 +18,8 @@ export type ResumeRetryState = {
 
 /** The part of an activation that its retries read. */
 export type ResumeOwner = {
+  /** Records that the tries ran out; the Session stays recovering. */
+  readonly onExhausted?: Effect.Effect<void, NodeRuntimeError>;
   readonly onUnavailable?: (
     attempt: number,
   ) => Effect.Effect<void, NodeRuntimeError>;
@@ -50,6 +52,24 @@ const logUnavailable = (
     ]),
   );
 
+/** The record is a courtesy to readers: a failed write leaves a log line, not a failed Session. */
+const recordExhaustion = (
+  state: ResumeRetryState,
+  sessionId: string,
+  record: Effect.Effect<void, NodeRuntimeError>,
+) =>
+  record.pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        `maia.node.${state.runtimeName}_recovery_reason_unrecorded`,
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", sessionId],
+        ]),
+      ),
+    ),
+  );
+
 /**
  * Waits after a try that left the Session recovering, then hands the next try
  * to the activation's owner, which repeats its own checks. Runs after the
@@ -62,10 +82,19 @@ const logUnavailable = (
 export const retryAfterWait = Effect.fn("Conversation.retryAfterWait")(
   function* (state: ResumeRetryState, owner: ResumeOwner, token: symbol) {
     const attempt = attemptOf(owner);
-    const { onUnavailable, sessionId } = owner;
+    const { onExhausted, onUnavailable, sessionId } = owner;
     const exhausted = onUnavailable === undefined || attempt >= RESUME_ATTEMPTS;
     yield* logUnavailable(state, owner, exhausted);
-    if (onUnavailable === undefined || exhausted) return;
+    if (onUnavailable === undefined) return;
+    if (exhausted) {
+      // A newer activation of the Session owns its state.
+      if (
+        onExhausted !== undefined &&
+        state.generations.get(sessionId) === token
+      )
+        yield* recordExhaustion(state, sessionId, onExhausted);
+      return;
+    }
     yield* Effect.sleep(Duration.times(RESUME_BACKOFF, attempt));
     const current = state.generations.get(sessionId) === token;
     if (current && !(yield* state.sharedAdmission.stopping))

@@ -30,7 +30,7 @@ import {
   requireHostAuthorityEnabled,
   requireHostAuthorityExecutor,
 } from "../host-authority/index.js";
-import { sessionRuntimePolicy } from "../runtime/index.js";
+import { RESUME_ATTEMPTS, sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionRuntimeActivation } from "../storage/index.js";
 
 export type SessionActivationRuntime = {
@@ -175,11 +175,22 @@ const makeActivationStartedCallback =
       })
       .pipe(Effect.asVoid);
 
+/** The tries ran out: the Session stays recovering, with the reason and the remedy on record. */
+const makeActivationExhaustedCallback = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) =>
+  services.database.setRecoveryExhausted(activation, {
+    code: "recovery_exhausted",
+    message: `Resuming stopped after ${String(RESUME_ATTEMPTS)} tries. Run: maia session resume ${activation.sessionId}`,
+  });
+
 /** How a runtime reports the end of an activation back to its Session. */
 const activationCallbacks = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
 ) => ({
+  onExhausted: makeActivationExhaustedCallback(services, activation),
   onFailed: makeActivationFailureCallback(services, activation),
   onRecovering: makeActivationRecoveringCallback(services, activation),
   onStarted: makeActivationStartedCallback(services, activation),
@@ -699,6 +710,8 @@ const scheduleRecoverableActivation = Effect.fn(
   activation: SessionRuntimeActivation,
   attempt: number,
 ) {
+  // A Node start or a resume begins the tries again: no reason stands now.
+  if (attempt === 1) yield* services.database.setRecoveryExhausted(activation);
   yield* cancellableLaunch(
     services,
     activation,

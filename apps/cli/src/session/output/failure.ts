@@ -10,12 +10,12 @@ export const formatFailureCell = (failure: Failure): string =>
   cell(`${failure.code}: ${failure.message}`);
 
 /**
- * Why a Session or turn failed, or gave up on a turn whose outcome stays
- * unknown, on its own line after its state.
+ * Why a Session or turn failed, gave up on a turn whose outcome stays
+ * unknown, or stopped retrying its recovery, on its own line after its state.
  */
 export const formatFailure = (
   failure?: Failure,
-  state: "failed" | "outcome-unknown" = "failed",
+  state: "failed" | "outcome-unknown" | "recovering" = "failed",
 ): string =>
   failure === undefined ? "" : `${state}: ${formatFailureCell(failure)}\n`;
 

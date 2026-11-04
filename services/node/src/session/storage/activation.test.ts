@@ -16,16 +16,37 @@ import {
   completeSessionActivation,
   failSessionActivation,
   listSessionActivations,
+  setRecoveryExhausted,
   startSession as startStoredSession,
 } from "./activation.js";
+import { readSessionActivation } from "./activation-record.js";
 import { createSession } from "./create.js";
 import { listSessionEvents } from "./events.js";
 import {
+  readSession,
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
 } from "./record/index.js";
 
 const actorId = "actor_local_user";
+
+const readActivation = (database: DatabaseSync, sessionId: string) => {
+  const activation = readSessionActivation(database, sessionId);
+  if (activation === undefined)
+    throw new Error("The test Session has no activation.");
+  return activation;
+};
+
+/** The newest event through the public read path, which validates each stored payload. */
+const lastEvent = (database: DatabaseSync, sessionId: string) => {
+  const { items } = listSessionEvents(database, {
+    afterSessionCursor: "0",
+    limit: 32,
+    sessionId,
+  });
+  const { eventType, payload } = items.at(-1) ?? {};
+  return { payload, type: eventType };
+};
 const testProvider = {
   model: "openai-codex/gpt-5.5",
   poolId: "pool_default",
@@ -683,6 +704,97 @@ describe("session runtime activation", () => {
       },
       { eventType: "session.runtime.resumed", sessionCursor: "5" },
     ]);
+  });
+
+  it("records why a recovering Session stopped retrying as a revisioned change, and clears it when a try starts or the Session starts", () => {
+    const parameters = {
+      commandId: "command_session_start_exhausted",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionStartRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    claimQueuedSessionActivation(
+      database,
+      sessionId,
+      "2026-08-10T08:00:01.000Z",
+    );
+    const reason = {
+      code: "recovery_exhausted",
+      message: `Resuming stopped after 4 tries. Run: maia session resume ${sessionId}`,
+    };
+    const setReason = (recordedAt: string, failure?: typeof reason) => {
+      setRecoveryExhausted({
+        activation: readActivation(database, sessionId),
+        database,
+        ...(failure === undefined ? {} : { failure }),
+        recordedAt,
+      });
+    };
+    // Not recovering yet: nothing to record.
+    setReason("2026-08-10T08:00:02.000Z", reason);
+    expect(readSession(database, sessionId)).not.toHaveProperty("recovery");
+    completeSessionActivation(
+      database,
+      {
+        executableVersion: "0.147.0",
+        runtimeSessionId: "runtime_session_exhausted",
+        runtimeThreadId: "runtime_thread_exhausted",
+        sessionId,
+      },
+      "2026-08-10T08:00:03.000Z",
+    );
+    claimReadySessionRecovery(database, sessionId, "2026-08-10T08:00:04.000Z");
+    // Still retrying: no reason, and clearing a missing reason changes nothing.
+    setReason("2026-08-10T08:00:04.500Z");
+    expect(readSession(database, sessionId)).not.toHaveProperty("recovery");
+
+    const before = readSession(database, sessionId);
+    setReason("2026-08-10T08:00:05.000Z", reason);
+    const exhausted = readSession(database, sessionId);
+    expect(exhausted).toMatchObject({ recovery: reason, state: "recovering" });
+    expect(exhausted).not.toHaveProperty("failure");
+    // Clients refresh on a revision change, so the reason moves it and says why.
+    expect(BigInt(exhausted.revision)).toBe(BigInt(before.revision) + 1n);
+    expect(lastEvent(database, sessionId)).toEqual({
+      payload: { recovery: reason },
+      type: "session.runtime.recovery.updated",
+    });
+    // The same cycle records its reason once.
+    setReason("2026-08-10T08:00:05.500Z", reason);
+    expect(readSession(database, sessionId).revision).toBe(exhausted.revision);
+
+    setReason("2026-08-10T08:00:06.000Z");
+    const cleared = readSession(database, sessionId);
+    expect(cleared).not.toHaveProperty("recovery");
+    expect(BigInt(cleared.revision)).toBe(BigInt(exhausted.revision) + 1n);
+    expect(lastEvent(database, sessionId)).toEqual({
+      payload: {},
+      type: "session.runtime.recovery.updated",
+    });
+
+    setReason("2026-08-10T08:00:07.000Z", reason);
+    completeSessionActivation(
+      database,
+      {
+        executableVersion: "0.147.0",
+        runtimeSessionId: "runtime_session_exhausted",
+        runtimeThreadId: "runtime_thread_exhausted",
+        sessionId,
+      },
+      "2026-08-10T08:00:08.000Z",
+    );
+    expect(readSession(database, sessionId)).toMatchObject({
+      state: "running",
+    });
+    expect(readSession(database, sessionId)).not.toHaveProperty("recovery");
   });
 
   it("rolls back the checkpoint, the activity event and its head when the checkpoint write fails after the event", () => {

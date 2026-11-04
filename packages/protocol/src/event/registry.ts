@@ -161,6 +161,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "runtime.resumed",
       "runtime.failed",
       "runtime.recovery.requested",
+      "runtime.recovery.updated",
       "message.sent",
       "inbox.acknowledged",
       "worktree.removed",

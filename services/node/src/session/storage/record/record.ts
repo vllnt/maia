@@ -84,19 +84,22 @@ export const noteSessionFailures =
 
 /**
  * A stored failure the protocol cannot carry, such as one an older or newer
- * Node wrote, reads as no failure so the Session itself stays readable.
+ * Node wrote, reads as no failure so the Session itself stays readable. A
+ * recovering Session carries it as the reason its retries stopped.
  */
 const failureProjection = (
   row: SessionRow,
   onUnreadable?: UnreadableFailureSink,
-): Pick<StoredSession, "failure"> => {
+): Pick<StoredSession, "failure" | "recovery"> => {
   if (row.failureJson === null) return {};
   const stored = decodeStoredFailure(row.failureJson);
   if (
     stored._tag === "Some" &&
     protocolErrorCodeSchema.safeParse(stored.value.code).success
   )
-    return { failure: stored.value };
+    return row.state === "recovering"
+      ? { recovery: stored.value }
+      : { failure: stored.value };
   onUnreadable?.(row.id);
   return {};
 };
@@ -154,7 +157,8 @@ export const sessionSelect = `SELECT sessions.sequence,
   ${sessionWorktreeJsonColumn},
   (SELECT json_object('code', failure_code, 'message', failure_message)
     FROM session_runtime_activations
-    WHERE session_id = sessions.session_id AND sessions.state = 'failed'
+    WHERE session_id = sessions.session_id
+      AND sessions.state IN ('failed', 'recovering')
       AND failure_code IS NOT NULL) AS failureJson,
   sessions.activity,
   (SELECT turn_id FROM session_turns WHERE session_id = sessions.session_id

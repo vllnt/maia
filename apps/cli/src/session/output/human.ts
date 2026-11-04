@@ -270,7 +270,7 @@ export const formatSessionShow = ({
       session.labels === undefined ? undefined : labelCells(session.labels),
     ],
     ["updated", session.updatedAt],
-  ])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}`;
+  ])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}${formatFailure(session.recovery, "recovering")}`;
 
 /** A started, stopped or resumed Session; one still starting names how to wait for it. */
 const formatLifecycle = ({

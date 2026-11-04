@@ -88,6 +88,17 @@ const hostFields = (
     : { permission: session.permission }),
 });
 
+/** The reason a failed Session failed, or a recovering one stopped retrying. */
+const stateReason = (
+  session: StoredSession,
+): Pick<StoredSession, "failure" | "recovery"> => {
+  if (session.state === "failed" && session.failure !== undefined)
+    return { failure: session.failure };
+  if (session.state === "recovering" && session.recovery !== undefined)
+    return { recovery: session.recovery };
+  return {};
+};
+
 export const projectStoredSession = (session: StoredSession): Session =>
   sessionSchema.parse({
     ...(session.agentDefinitionRef === undefined
@@ -96,9 +107,7 @@ export const projectStoredSession = (session: StoredSession): Session =>
     ...hostFields(session),
     createdAt: session.createdAt,
     ...(session.executor === undefined ? {} : { executor: session.executor }),
-    ...(session.failure === undefined || session.state !== "failed"
-      ? {}
-      : { failure: session.failure }),
+    ...stateReason(session),
     id: session.id,
     ...(session.labels === undefined ? {} : { labels: session.labels }),
     ...(session.latestTurnId === undefined

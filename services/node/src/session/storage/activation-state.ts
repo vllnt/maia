@@ -16,9 +16,11 @@ import {
   markActivationFailed,
   markActivationReady,
   markActivationRecovering,
+  markRecoveryReason,
 } from "./activation-mutations.js";
 import {
   readSessionActivation,
+  risingUpdatedAtSql,
   type SessionActivationFailureReason,
   type SessionRuntimeActivation,
 } from "./activation-record.js";
@@ -45,7 +47,8 @@ export const claimQueuedSessionActivation = (
     database
       .prepare(
         `UPDATE session_runtime_activations
-         SET status = 'launching', updated_at = ? WHERE session_id = ?`,
+         SET status = 'launching', updated_at = ${risingUpdatedAtSql}
+         WHERE session_id = ?`,
       )
       .run(recordedAt, sessionId);
     const claimed = readSessionActivation(database, sessionId);
@@ -260,6 +263,71 @@ export const claimReadySessionRecovery = (
     }
     appendRecoveryEvent({ activation, database, recordedAt, session });
     return readSessionActivation(database, sessionId);
+  });
+};
+
+/**
+ * Records why a recovering Session stopped retrying, or clears the reason when
+ * a try starts, as a revisioned Session change that clients see. The write
+ * binds to one recovery cycle by the activation's `updatedAt`, which a cycle
+ * start (a recovery claim or a resume) writes: a try of an older cycle, or a
+ * Session that moved on since (resumed, stopped, failed), changes nothing.
+ * The reason shares the failure columns, which a recovering activation never
+ * otherwise fills.
+ */
+type RecoveryReasonChange = {
+  readonly activation: Pick<
+    SessionRuntimeActivation,
+    "sessionId" | "updatedAt"
+  >;
+  readonly database: DatabaseSync;
+  readonly failure?: FailureDetail;
+  readonly recordedAt: string;
+};
+
+/** The cycle's activation and Session, when a change of its reason still applies. */
+const readOpenRecoveryCycle = (
+  input: RecoveryReasonChange,
+): readonly [SessionRuntimeActivation, StoredSession] | undefined => {
+  const { activation, database, failure } = input;
+  const current = readSessionActivation(database, activation.sessionId);
+  const session = readSession(database, activation.sessionId);
+  const open =
+    current?.status === "recovering" &&
+    current.updatedAt === activation.updatedAt &&
+    session.state === "recovering" &&
+    (session.recovery === undefined) === (failure !== undefined);
+  return open ? [current, session] : undefined;
+};
+
+export const setRecoveryExhausted = (input: RecoveryReasonChange): void => {
+  const { database, failure, recordedAt } = input;
+  inTransaction(database, () => {
+    const cycle = readOpenRecoveryCycle(input);
+    if (cycle === undefined) return;
+    const [activation, session] = cycle;
+    const revision = advanceSignedSqliteInteger(session.revision);
+    appendActivationEvent({
+      activation,
+      database,
+      eventPayload: {
+        ...(failure === undefined ? {} : { recovery: failure }),
+        ...sessionRuntimeProfile(session),
+      },
+      eventType: "session.runtime.recovery.updated",
+      mutate: () => {
+        markRecoveryReason({
+          cycle: activation.updatedAt,
+          database,
+          ...(failure === undefined ? {} : { failure }),
+          recordedAt,
+          revision,
+          sessionId: session.id,
+        });
+      },
+      recordedAt,
+      session,
+    });
   });
 };
 

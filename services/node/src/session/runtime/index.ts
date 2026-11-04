@@ -10,6 +10,7 @@ export {
 export { sessionRuntimePolicy } from "./policy.js";
 export {
   releaseGeneration,
+  RESUME_ATTEMPTS,
   type ResumeRetryState,
   retryAfterWait,
   waitForCapacity,
