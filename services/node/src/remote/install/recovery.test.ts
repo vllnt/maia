@@ -1,11 +1,16 @@
+import { MaiaClientError } from "@maiaos/sdk";
+import { BridgeError } from "@maiaos/sdk/node/effect";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
+import { RemoteCommandError } from "../command/index.js";
 
 import { RemoteInstallError } from "./error.js";
 import {
   checkSessionsBack,
   describeLost,
   liveSessions,
+  readFailure,
   recoverByRollback,
   rollsBack,
 } from "./recovery.js";
@@ -162,5 +167,117 @@ describe("which failures call for a rollback", () => {
         new RemoteInstallError({ code: "reboot_unsafe", message: "no linger" }),
       ),
     ).toBe(false);
+  });
+});
+
+const remote = (retryable: boolean) => ({
+  remoteError: {
+    code: "command_not_implemented",
+    message: "The Node said no.",
+    retryable,
+  },
+});
+
+describe("the failure of a Session list read", () => {
+  const cases: readonly (readonly [
+    string,
+    unknown,
+    "not_ready" | "step_failed",
+  ])[] = [
+    [
+      "a deadline",
+      new MaiaClientError("deadline_exceeded", "Too slow."),
+      "not_ready",
+    ],
+    [
+      "an unknown outcome",
+      new MaiaClientError("outcome_unknown", "Lost."),
+      "not_ready",
+    ],
+    [
+      "a saturated bridge",
+      new MaiaClientError("saturated", "Full."),
+      "not_ready",
+    ],
+    [
+      "no Node behind the bridge",
+      new BridgeError({ message: "host text", reason: "node_unavailable" }),
+      "not_ready",
+    ],
+    [
+      "a closed bridge",
+      new BridgeError({ message: "host text", reason: "closed" }),
+      "not_ready",
+    ],
+    [
+      "a bridge deadline",
+      new BridgeError({ message: "host text", reason: "deadline_exceeded" }),
+      "not_ready",
+    ],
+    [
+      "a command deadline",
+      new RemoteCommandError({
+        message: "host text",
+        reason: "deadline_exceeded",
+      }),
+      "not_ready",
+    ],
+    [
+      "a refusal",
+      new MaiaClientError("remote_error", "Refused.", remote(false)),
+      "step_failed",
+    ],
+    [
+      "a refusal that claims it may retry",
+      new MaiaClientError("remote_error", "Refused.", remote(true)),
+      "step_failed",
+    ],
+    [
+      "a synthesized transport failure",
+      new MaiaClientError(
+        "transport_failure",
+        "Unknown frame code.",
+        remote(true),
+      ),
+      "step_failed",
+    ],
+    [
+      "a bridge transport failure",
+      new MaiaClientError("transport_failure", "Closed under the request."),
+      "step_failed",
+    ],
+    [
+      "an invalid answer",
+      new MaiaClientError("invalid_response", "Bad."),
+      "step_failed",
+    ],
+    [
+      "a bridge protocol mismatch",
+      new BridgeError({ message: "host text", reason: "protocol_invalid" }),
+      "step_failed",
+    ],
+    [
+      "a command that did not start",
+      new RemoteCommandError({ message: "host text", reason: "spawn_failed" }),
+      "step_failed",
+    ],
+    ["an unknown failure", new Error("host text"), "step_failed"],
+    ["a thrown string", "host text", "step_failed"],
+  ];
+
+  it.each(cases)("classifies %s", (_name, cause, code) => {
+    const error = readFailure(cause);
+    expect(error.code).toBe(code);
+    expect(error.message).toContain("The Node did not list its Sessions (");
+    expect(error.message).not.toContain("host text");
+  });
+
+  it("keeps the client error's code and message", () => {
+    const error = readFailure(
+      new MaiaClientError("remote_error", "Refused.", remote(false)),
+    );
+    expect(error.message).toBe(
+      "The Node did not list its Sessions (remote_error: Refused.).",
+    );
   });
 });

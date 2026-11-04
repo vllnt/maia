@@ -1,11 +1,14 @@
+import { existsSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { it } from "@effect/vitest";
+import { MaiaClientError } from "@maiaos/sdk";
 import { openNodeBridge } from "@maiaos/sdk/node/effect";
-import { Effect, Exit, Layer, Scope, Sink, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Scope, Sink, Stream } from "effect";
 import * as Spawner from "effect/process/ChildProcessSpawner";
+import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
 import { sshRemoteCommand } from "../command/index.js";
@@ -30,6 +33,7 @@ import {
   startBridgeTestNode,
 } from "../testing/node.js";
 
+import { RemoteInstallError } from "./error.js";
 import { recoverByRollback } from "./recovery.js";
 import {
   awaitNodeReady,
@@ -37,6 +41,7 @@ import {
   keyValues,
   listedValues,
   lockNonce,
+  readPages,
   readSessionStates,
   rebootProblem,
   runStep,
@@ -352,14 +357,14 @@ describe("readiness over the bridge", () => {
   });
 
   /** The launcher an install writes, here pointing at the test-mode Node. */
-  const writeLauncher = async (path: string) => {
+  const writeLauncher = async (path: string, before = "") => {
     const environment = Object.entries(nodeTestEnvironment(nodeRoot))
       .map(([name, value]) => `export ${name}='${value}'`)
       .join("\n");
     await mkdir(dirname(path), { recursive: true });
     await writeFile(
       path,
-      `#!/bin/sh\n${environment}\nexec '${process.execPath}' '${NODE_BIN}' bridge --profile ${BRIDGE_TEST_PROFILE}\n`,
+      `#!/bin/sh\n${before}${environment}\nexec '${process.execPath}' '${NODE_BIN}' bridge --profile ${BRIDGE_TEST_PROFILE}\n`,
     );
     await chmod(path, 0o700);
   };
@@ -583,6 +588,35 @@ describe("readiness over the bridge", () => {
   );
 
   it.live(
+    "keeps asking after the bridge answers that no Node is ready yet",
+    () =>
+      Effect.gen(function* () {
+        const launcher = join(home.home, "restarting-launcher");
+        const flag = join(home.home, "restarting-answered");
+        const frame = JSON.stringify({
+          message: "no Node",
+          protocol: "maia.node.stdio/v1",
+          reason: "node_unavailable",
+          type: "unavailable",
+        });
+        yield* Effect.promise(() =>
+          writeLauncher(
+            launcher,
+            `if [ ! -e '${flag}' ]; then : > '${flag}'; printf '%s\\n' '${frame}'; exit 0; fi\n`,
+          ),
+        );
+        const error = yield* awaitSessionsBack(launcher, ["ses_gone"]).pipe(
+          Effect.flip,
+          Effect.provide(localHostLayer(home)),
+        );
+        expect(existsSync(flag)).toBe(true);
+        expect(error.message).toContain("ses_gone is no longer alive");
+        expect(error.message).not.toContain("node_unavailable");
+      }),
+    30_000,
+  );
+
+  it.live(
     "rolls back to the old release when the Session check loses a Session",
     () =>
       Effect.gen(function* () {
@@ -603,6 +637,131 @@ describe("readiness over the bridge", () => {
         expect(error.detail).toContain("ses_gone is no longer alive");
       }),
     30_000,
+  );
+});
+
+const waitWith = (read: () => ReturnType<typeof readSessionStates>) =>
+  awaitSessionsBack("unused", ["ses_a"], read).pipe(
+    Effect.provide(sshAnswering(0, "")),
+    Effect.forkChild,
+  );
+
+const listFailing = (failure: MaiaClientError) => {
+  let asked = 0;
+  return {
+    asked: () => asked,
+    read: () =>
+      readPages(
+        () =>
+          Effect.suspend(() => {
+            asked += 1;
+            return Effect.fail(failure);
+          }),
+        { page: 0, states: new Map<string, string>() },
+      ),
+  };
+};
+
+describe("waiting for the Sessions after a restart", () => {
+  const unanswered = new RemoteInstallError({
+    code: "not_ready",
+    message: "The Node did not list its Sessions.",
+  });
+  it.effect("keeps asking while the Node does not list its Sessions", () =>
+    Effect.gen(function* () {
+      let asked = 0;
+      const fiber = yield* waitWith(() =>
+        Effect.suspend(() => {
+          asked += 1;
+          return asked < 3
+            ? Effect.fail(unanswered)
+            : Effect.succeed(new Map([["ses_a", "idle"]]));
+        }),
+      );
+      yield* TestClock.adjust("4 seconds");
+      yield* Fiber.join(fiber);
+      expect(asked).toBe(3);
+    }),
+  );
+
+  it.effect("names the last reason when the list never answers", () =>
+    Effect.gen(function* () {
+      const fiber = yield* waitWith(() => Effect.fail(unanswered));
+      yield* TestClock.adjust("121 seconds");
+      const error = yield* Effect.flip(Fiber.join(fiber));
+      expect(error.code).toBe("not_ready");
+      expect(error.message).toContain(
+        "did not recover within the deadline. Last check: The Node did not list its Sessions.",
+      );
+    }),
+  );
+
+  it.effect(
+    "fails at once, with its cause, when the Node refuses the list",
+    () =>
+      Effect.gen(function* () {
+        const failing = listFailing(
+          new MaiaClientError("remote_error", "The request is not allowed.", {
+            remoteError: {
+              code: "command_not_implemented",
+              message: "The request is not allowed.",
+              retryable: false,
+            },
+          }),
+        );
+        const fiber = yield* waitWith(failing.read);
+        const error = yield* Effect.flip(Fiber.join(fiber));
+        expect(failing.asked()).toBe(1);
+        expect(error.code).toBe("step_failed");
+        expect(error.message).toContain(
+          "remote_error: The request is not allowed.",
+        );
+      }),
+  );
+
+  it.effect("keeps asking after an unknown outcome until the deadline", () =>
+    Effect.gen(function* () {
+      const failing = listFailing(
+        new MaiaClientError(
+          "outcome_unknown",
+          "The bridged request outcome is unknown.",
+        ),
+      );
+      const fiber = yield* waitWith(failing.read);
+      yield* TestClock.adjust("5 seconds");
+      expect(failing.asked()).toBeGreaterThan(1);
+      yield* TestClock.adjust("121 seconds");
+      const error = yield* Effect.flip(Fiber.join(fiber));
+      expect(error.message).toContain("outcome_unknown");
+    }),
+  );
+
+  it.effect("reads a lost Session once and does not wait for it", () =>
+    Effect.gen(function* () {
+      let asked = 0;
+      const fiber = yield* waitWith(() =>
+        Effect.suspend(() => {
+          asked += 1;
+          return Effect.succeed(new Map<string, string>());
+        }),
+      );
+      yield* TestClock.adjust("121 seconds");
+      const error = yield* Effect.flip(Fiber.join(fiber));
+      expect(asked).toBe(1);
+      expect(error.message).toContain("ses_a is no longer alive");
+    }),
+  );
+
+  it.effect("fails at once when the list itself is refused", () =>
+    Effect.gen(function* () {
+      const refused = new RemoteInstallError({
+        code: "step_failed",
+        message: "Too many live Sessions to check.",
+      });
+      const fiber = yield* waitWith(() => Effect.fail(refused));
+      const error = yield* Effect.flip(Fiber.join(fiber));
+      expect(error.code).toBe("step_failed");
+    }),
   );
 });
 

@@ -1,4 +1,8 @@
+import { MaiaClientError } from "@maiaos/sdk";
+import { BridgeError } from "@maiaos/sdk/node/effect";
 import { Effect } from "effect";
+
+import { RemoteCommandError } from "../command/index.js";
 
 import { RemoteInstallError } from "./error.js";
 
@@ -55,6 +59,62 @@ export const checkSessionsBack = (
 /** The problems as one sentence; Session IDs are Maia's own, never host text. */
 export const describeLost = (problems: readonly string[]): string =>
   `After the restart these Sessions did not come back: ${problems.slice(0, 5).join("; ")}${problems.length > 5 ? `; and ${String(problems.length - 5)} more` : ""}.`;
+
+/** Client codes that mean the Node did not answer this time. A refusal, a synthesized `transport_failure` and an unknown frame code are not among them. */
+const RETRYABLE_CLIENT_CODES: ReadonlySet<string> = new Set([
+  "deadline_exceeded",
+  "outcome_unknown",
+  "saturated",
+]);
+
+/** Bridge reasons that mean no Node answered yet, as against a bridge that speaks another protocol. */
+const RETRYABLE_BRIDGE_REASONS: ReadonlySet<string> = new Set([
+  "closed",
+  "deadline_exceeded",
+  "node_unavailable",
+]);
+
+const MAXIMUM_CAUSE = 200;
+
+type ReadCause = { readonly retryable: boolean; readonly why: string };
+
+/** Why a read failed: a client error gives its code and its own message, capped; a bridge or command error gives its reason, with no bridge or host text. */
+const causeOf = (error: unknown): ReadCause => {
+  if (error instanceof MaiaClientError) {
+    return {
+      retryable: RETRYABLE_CLIENT_CODES.has(error.code),
+      why: `${error.code}: ${error.message.slice(0, MAXIMUM_CAUSE)}`,
+    };
+  }
+  if (error instanceof BridgeError) {
+    return {
+      retryable: RETRYABLE_BRIDGE_REASONS.has(error.reason),
+      why: error.reason,
+    };
+  }
+  if (error instanceof RemoteCommandError) {
+    return {
+      retryable: error.reason === "deadline_exceeded",
+      why: error.reason,
+    };
+  }
+  return { retryable: false, why: "an unknown failure" };
+};
+
+/**
+ * The failure of one Session list read. A failure that means the Node did not answer
+ * (a deadline, no Node behind the bridge, a bridge that closed) is `not_ready`, so the caller asks again; every other one (a refusal, a
+ * bridge that speaks another protocol, a malformed answer) is `step_failed`
+ * and ends the wait at once. Both name the cause: a client error's code and
+ * message (capped at 200 characters), or the reason of a bridge or command error.
+ */
+export const readFailure = (error: unknown): RemoteInstallError => {
+  const cause = causeOf(error);
+  return new RemoteInstallError({
+    code: cause.retryable ? "not_ready" : "step_failed",
+    message: `The Node did not list its Sessions (${cause.why}).`,
+  });
+};
 
 /**
  * Whether a failure after the swap calls for a rollback. A host setting that

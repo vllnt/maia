@@ -46,6 +46,7 @@ import {
   checkSessionsBack,
   describeLost,
   LIVE_STATE_LIST,
+  readFailure,
   type SessionStates,
 } from "./recovery.js";
 
@@ -523,7 +524,7 @@ type PageRead = {
 };
 
 /** Reads the pages one after another into `states`, up to the page bound. */
-const readPages = (
+export const readPages = (
   list: SessionLister,
   read: PageRead,
 ): Effect.Effect<SessionStates, RemoteInstallError> =>
@@ -537,9 +538,7 @@ const readPages = (
         },
         { messageId: `update-sessions-${String(read.page)}` },
       ).pipe(
-        Effect.mapError(() =>
-          sessionFailure("The Node did not list its Sessions."),
-        ),
+        Effect.mapError(readFailure),
         Effect.flatMap((result) => {
           result.items.forEach((item) => read.states.set(item.id, item.state));
           return result.nextCursor === undefined
@@ -574,9 +573,7 @@ export const readSessionStates = (
     }),
   ).pipe(
     Effect.mapError((error: unknown) =>
-      error instanceof RemoteInstallError
-        ? error
-        : sessionFailure("The Node did not answer its Session list."),
+      error instanceof RemoteInstallError ? error : readFailure(error),
     ),
   );
 
@@ -598,33 +595,73 @@ const sessionsPending = (
 };
 
 /**
+ * A read that did not answer yet waits like a Session still recovering; any
+ * other failure ends the wait. This runs on the read alone: a lost Session
+ * is also `not_ready`, and `sessionsPending` fails it after this mapping, so
+ * it never retries.
+ */
+const retryableRead = (error: RemoteInstallError) =>
+  error.code === "not_ready"
+    ? new NotReadyYet({ message: error.message })
+    : error;
+
+/** Keeps the latest reason the Sessions were not checked, for the deadline's message. */
+const noteReason =
+  (last: { reason: string }) => (error: NotReadyYet | RemoteInstallError) =>
+    error._tag === "NotReadyYet"
+      ? Effect.sync(() => {
+          last.reason = error.message;
+        })
+      : Effect.void;
+
+const withSessionsDeadline = <TContext>(
+  check: Effect.Effect<void, RemoteInstallError, TContext>,
+  last: { reason: string },
+) =>
+  check.pipe(
+    Effect.timeoutOrElse({
+      duration: SESSIONS_DEADLINE,
+      orElse: () =>
+        Effect.fail(
+          sessionFailure(
+            `Sessions did not recover within the deadline. Last check: ${last.reason}`,
+          ),
+        ),
+    }),
+  );
+
+/**
  * Waits until every Session in `before` is alive again under its own ID. A
  * Session that is missing, failed or stopped fails the update at once; one
- * still recovering gets until the deadline.
+ * still recovering gets until the deadline, and so does a Node whose list
+ * does not answer yet (a busy host, a restart under load). The deadline's
+ * message keeps the last reason the check was not done.
  */
 export const awaitSessionsBack = (
   launcherPath: string,
   before: readonly string[],
+  read: typeof readSessionStates = readSessionStates,
 ): Effect.Effect<void, RemoteInstallError, RemoteCommand> =>
   before.length === 0
     ? Effect.void
-    : readSessionStates(launcherPath).pipe(
-        Effect.flatMap((after) => sessionsPending(before, after)),
-        Effect.retry({
-          schedule: Schedule.spaced(Duration.seconds(2)),
-          while: (error) => error._tag === "NotReadyYet",
-        }),
-        Effect.catchTag("NotReadyYet", (error) =>
-          Effect.fail(sessionFailure(error.message)),
-        ),
-        Effect.timeoutOrElse({
-          duration: SESSIONS_DEADLINE,
-          orElse: () =>
-            Effect.fail(
-              sessionFailure("Sessions did not recover within the deadline."),
+    : Effect.suspend(() => {
+        const last = { reason: "no read finished before the deadline" };
+        return withSessionsDeadline(
+          read(launcherPath).pipe(
+            Effect.mapError(retryableRead),
+            Effect.flatMap((after) => sessionsPending(before, after)),
+            Effect.tapError(noteReason(last)),
+            Effect.retry({
+              schedule: Schedule.spaced(Duration.seconds(2)),
+              while: (error) => error._tag === "NotReadyYet",
+            }),
+            Effect.catchTag("NotReadyYet", (error) =>
+              Effect.fail(sessionFailure(error.message)),
             ),
-        }),
-      );
+          ),
+          last,
+        );
+      });
 
 /** Milliseconds `effect` took, with its value. */
 export const timed = <TValue, TError, TContext>(
