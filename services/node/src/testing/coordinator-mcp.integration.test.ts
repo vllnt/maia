@@ -47,8 +47,7 @@ import {
  * 1.5 KiB per result and a 15 KiB tool list. Polls (the same call repeated
  * while a Session starts or a turn runs) depend on machine speed, so a hang
  * guard bounds them instead. A change that adds round trips or bloats a result fails
- * here first; raise a budget together with its reason in
- * https://maia-os.vllnt.com/en/docs/maia-swarm/usability-audit.
+ * here first; raise a budget together with its reason.
  */
 const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;

@@ -8,7 +8,7 @@ Support for the [ZU track](https://maia-os.vllnt.com/en/docs/maia-node/zero-impa
   `pnpm test:tooling`. The adoption checks (ZU1a) use it as the surviving
   Session, so a hole, duplicate or gap in its output shows up as a failure.
 - [`spikes/`](./spikes): the two ZU0 spikes, repeatable with the real process
-  host. Results: [spikes](https://maia-os.vllnt.com/en/docs/maia-node/zero-impact-updates-spikes).
+  host.
 
 ## What proves what
 
