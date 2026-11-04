@@ -10,6 +10,7 @@ import { RemoteCommand } from "./command/index.js";
 import { RemoteInstallError } from "./install/index.js";
 import {
   probeReply,
+  rollbackSentence,
   supportedLine,
   updateExitCode,
   updateReply,
@@ -323,5 +324,81 @@ describe("remote update at the command boundary", () => {
     expect(reply.result).toMatchObject({
       nodes: [{ name: "a", outcome: "busy" }],
     });
+  });
+});
+
+describe("remote update after a failed rollback", () => {
+  it("fails every tick with the remedy until --repaired closes it", async () => {
+    const state = await mkdtemp(join(tmpdir(), "maia-update-command-"));
+    const config = join(state, "updater.json");
+    await writeFile(
+      config,
+      JSON.stringify({ nodes: [{ local: true, name: "a" }] }),
+    );
+    const stuck = new RemoteInstallError({
+      code: "not_ready",
+      message: "The new release is not ready.",
+      remedy: "Do not start the unit.",
+    });
+    const operations: UpdateOperations = {
+      assertNotPaused: Effect.void,
+      install: () => Effect.fail(stuck),
+      installedVersion: () => Effect.succeed("1.0.0-canary.9"),
+      ready: () => Effect.succeed({ instanceId: "instance-1" }),
+      resolve: () => Effect.succeed("1.0.0-canary.9"),
+      stage: () => Effect.succeed("/staged/maia-node.release.json"),
+    };
+    const environment = ConfigProvider.layer(
+      ConfigProvider.fromEnv({
+        env: {
+          ["HOME"]: state,
+          ["PATH"]: "/usr/bin",
+          ["XDG_STATE_HOME"]: state,
+        },
+      }),
+    );
+    const run = (command: { readonly repaired?: string }) =>
+      Effect.runPromise(
+        updateReply({ config, ...command }, () =>
+          Effect.succeed({
+            ...operations,
+            installedVersion: () => Effect.succeed("1.0.0-canary.8"),
+          }),
+        ).pipe(Effect.provide(environment), Effect.provide(platformLayer)),
+      );
+    const first = await run({});
+    const again = await Effect.runPromise(
+      updateReply({ config }, () => Effect.succeed(operations)).pipe(
+        Effect.provide(environment),
+        Effect.provide(platformLayer),
+      ),
+    );
+    const closed = await run({ repaired: "a" });
+    const after = await Effect.runPromise(
+      updateReply({ config }, () => Effect.succeed(operations)).pipe(
+        Effect.provide(environment),
+        Effect.provide(platformLayer),
+      ),
+    );
+    await rm(state, { force: true, recursive: true });
+    expect([first.code, again.code]).toEqual([70, 70]);
+    expect(again.human).toContain("Do not start the unit.");
+    expect(closed.code).toBe(0);
+    expect(closed.human).toContain("Closed the repair of a");
+    expect(after.human).toContain("a: current");
+  });
+});
+
+describe("the manual rollback reply", () => {
+  it("says the database was not restored", () => {
+    const sentence = rollbackSentence("vps", {
+      from: "0.0.0-new",
+      pid: 7,
+      readyMs: 1500,
+      to: "0.0.0-old",
+    });
+
+    expect(sentence).toContain("back from 0.0.0-new to 0.0.0-old");
+    expect(sentence).toContain("The database was not restored.");
   });
 });

@@ -59,6 +59,7 @@ export type RemoteCommandLine =
       readonly command: "update";
       readonly config: string;
       readonly json: boolean;
+      readonly repaired?: string;
     };
 
 export const REMOTE_USAGE = [
@@ -67,7 +68,7 @@ export const REMOTE_USAGE = [
   "maia-node remote install (<ssh-host> | --local) --release <maia-node.release.json> --node-runtime <node> [--root <dir>] [--profile <name>] [--keep <n>] [--json]",
   "maia-node remote pause [--reason <text>] [--json]",
   "maia-node remote resume [--json]",
-  "maia-node remote update --config <updater.json> [--json]",
+  "maia-node remote update --config <updater.json> [--repaired <node-name>] [--json]",
   "maia-node remote rollback (<ssh-host> | --local) [--root <dir>] [--profile <name>] [--json]",
   "maia-node remote uninstall (<ssh-host> | --local) [--root <dir>] [--profile <name>] [--purge] [--json]",
 ] as const;
@@ -85,6 +86,7 @@ const VALUE_OPTIONS = new Set([
   "--profile",
   "--reason",
   "--release",
+  "--repaired",
   "--root",
 ]);
 const FLAG_OPTIONS = new Set(["--json", "--local", "--purge"]);
@@ -266,11 +268,18 @@ const parseUpdate = (tokens: readonly string[]): RemoteCommandLine | string => {
   const read = readOptions(tokens);
   if (typeof read === "string") return read;
   const config = text(read.options, "--config");
+  const repaired = text(read.options, "--repaired");
   return config === undefined ||
     read.positional.length > 0 ||
-    unexpectedOption(read.options, ["--config", "--json"]) !== undefined
-    ? "remote update takes --config <file> and --json only."
-    : { command: "update", config, json: read.options.has("--json") };
+    unexpectedOption(read.options, ["--config", "--json", "--repaired"]) !==
+      undefined
+    ? "remote update takes --config <file>, --repaired <node-name> and --json only."
+    : {
+        command: "update",
+        config,
+        json: read.options.has("--json"),
+        ...(repaired === undefined ? {} : { repaired }),
+      };
 };
 
 const parseRemote = (

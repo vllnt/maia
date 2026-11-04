@@ -16,6 +16,7 @@ import { platformLayer } from "../testing/host.js";
 
 import type { UpdaterConfig, UpdaterNode } from "./config.js";
 import { runUpdate, type UpdateOperations } from "./run.js";
+import { clearRepair, stateKey } from "./state.js";
 
 const MINUTE = 60_000;
 const TARGET = "1.0.0-canary.9";
@@ -31,8 +32,12 @@ afterEach(async () => {
   await rm(directory, { force: true, recursive: true });
 });
 
-const failure = (code: RemoteInstallErrorCode) =>
-  new RemoteInstallError({ code, message: `fake ${code}` });
+const failure = (code: RemoteInstallErrorCode, remedy?: string) =>
+  new RemoteInstallError({
+    code,
+    message: `fake ${code}`,
+    ...(remedy === undefined ? {} : { remedy }),
+  });
 
 type Fake = {
   readonly calls: string[];
@@ -45,6 +50,8 @@ type Fake = {
 
 type Faults = {
   readonly installFails?: Readonly<Record<string, RemoteInstallErrorCode>>;
+  /** An install that fails with this remedy, as a rollback that could not run does. */
+  readonly installRemedy?: string;
   readonly notReady?: string;
   readonly paused?: boolean;
   readonly probeFails?: string;
@@ -78,7 +85,8 @@ const fake = (
       calls.push(`install ${node.name} ${version}`);
       calls.push(`state ${savedState()}`);
       const code = faults.installFails?.[node.name];
-      if (code !== undefined) return Effect.fail(failure(code));
+      if (code !== undefined)
+        return Effect.fail(failure(code, faults.installRemedy));
       installed.set(node.name, target);
       instances.set(node.name, "instance-200");
       return Effect.succeed({ instanceId: "instance-200" });
@@ -111,6 +119,8 @@ const fake = (
 };
 
 const node = (name: string): UpdaterNode => ({ local: true, name });
+const KEY_A = stateKey(node("a"));
+const repair = (text: string) => ({ repair: { text } });
 const config = (...names: readonly string[]): UpdaterConfig => ({
   nodes: names.map(node),
   soakMinutes: 60,
@@ -129,6 +139,20 @@ const outcomes = (report: {
     readonly outcome: string;
   }[];
 }) => report.nodes.map(({ name, outcome }) => `${name}:${outcome}`);
+
+const tickOn = (nodes: UpdaterConfig["nodes"], operations: UpdateOperations) =>
+  runUpdate({
+    config: { nodes, soakMinutes: 60 },
+    operations,
+    stateFile: join(directory, "state.json"),
+  }).pipe(Effect.provide(platformLayer));
+const seedRepair = (node: UpdaterNode) =>
+  Effect.promise(() =>
+    writeFile(
+      join(directory, "state.json"),
+      JSON.stringify({ nodes: { [stateKey(node)]: repair("fix it") } }),
+    ),
+  );
 
 describe("updater run", () => {
   it.effect("does nothing while updates are paused", () =>
@@ -235,6 +259,204 @@ describe("updater run", () => {
     }),
   );
 
+  const REMEDY = "Do not start the unit; repair the database first.";
+  const failOnce = fake(
+    { a: OLD },
+    { installFails: { a: "not_ready" }, installRemedy: REMEDY },
+  );
+
+  it.effect(
+    "keeps a failed rollback's remedy on every later tick, without probing, whatever the Node answers",
+    () =>
+      Effect.gen(function* () {
+        const failed = yield* tick(failOnce.operations, ["a"]);
+        expect(outcomes(failed)).toEqual(["a:failed"]);
+        expect(failed.nodes[0]?.detail).toContain(REMEDY);
+        expect(failed.nodes[0]?.detail).toContain("--repaired a");
+
+        // A restarted unit that answers ready, and one that fails its probe.
+        yield* Effect.forEach([{}, { probeFails: "a" }], (faults) =>
+          Effect.gen(function* () {
+            const later = fake({ a: TARGET }, faults);
+            const held = yield* tick(later.operations, ["a"]);
+            expect(outcomes(held)).toEqual(["a:failed"]);
+            expect(held.nodes[0]?.detail).toContain(REMEDY);
+            expect(held.target).toBeUndefined();
+            expect(later.calls).toEqual([]);
+          }),
+        );
+        expect(savedState()).toContain(REMEDY);
+      }),
+  );
+
+  it.effect(
+    "refuses a state file that keeps a Node under its bare name, without a probe or install",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          writeFile(
+            join(directory, "state.json"),
+            JSON.stringify({
+              attempts: { b: TARGET },
+              nodes: { a: { failed: TARGET } },
+            }),
+          ),
+        );
+        const { calls, operations } = fake({ a: OLD });
+        const report = yield* tick(operations, ["a"]);
+        expect(outcomes(report)).toEqual(["a:failed", "b:failed"]);
+        expect(report.nodes[0]?.detail).toContain("remove the entries");
+        expect(report.target).toBeUndefined();
+        expect(calls).toEqual([]);
+      }),
+  );
+
+  it.effect("keeps a local Node and an SSH host named local apart", () =>
+    Effect.gen(function* () {
+      yield* seedRepair({ local: true, name: "a" });
+      const ssh = fake({ a: TARGET });
+      const report = yield* tickOn(
+        [{ host: "local", name: "a" }],
+        ssh.operations,
+      );
+      expect(outcomes(report)).toEqual([expect.stringContaining("a|local|")]);
+      expect(report.nodes[0]?.detail).toContain("matches no configured Node");
+      expect(report.nodes[0]?.detail).not.toContain("fix it");
+    }),
+  );
+
+  it.effect.each([
+    [
+      "a case change of the user",
+      "CaseUser@worker.example",
+      "caseuser@worker.example",
+    ],
+    ["a trailing dot", "worker.example", "worker.example."],
+  ] as const)(
+    "refuses a repair whose SSH destination differs by %s",
+    ([, was, now]) =>
+      Effect.gen(function* () {
+        expect(stateKey({ host: was, name: "a" })).not.toBe(
+          stateKey({ host: now, name: "a" }),
+        );
+        yield* seedRepair({ host: was, name: "a" });
+        const respelled = fake({ a: TARGET });
+        const report = yield* tickOn(
+          [{ host: now, name: "a" }],
+          respelled.operations,
+        );
+        expect(outcomes(report)).toEqual([
+          expect.stringContaining(`ssh:${was}|`),
+        ]);
+        expect(report.nodes[0]?.detail).toContain("an open repair");
+        expect(report.nodes[0]?.detail).toContain("no update runs");
+        expect(respelled.calls).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "refuses an interrupted install whose destination the config respelled, without a reinstall",
+    () =>
+      Effect.gen(function* () {
+        const was: UpdaterNode = { host: "worker.example", name: "a" };
+        yield* Effect.promise(() =>
+          writeFile(
+            join(directory, "state.json"),
+            JSON.stringify({
+              attempts: { [stateKey(was)]: TARGET },
+              nodes: {},
+            }),
+          ),
+        );
+        const respelled = fake({ a: OLD });
+        const report = yield* tickOn(
+          [{ host: "worker.example.", name: "a" }],
+          respelled.operations,
+        );
+        expect(outcomes(report)).toEqual([
+          expect.stringContaining("ssh:worker.example|"),
+        ]);
+        expect(report.nodes[0]?.detail).toContain("an install under way");
+        expect(respelled.calls).toEqual([]);
+      }),
+  );
+
+  it.effect("closes one destination's repair and not a lookalike's", () =>
+    Effect.gen(function* () {
+      const stateFile = join(directory, "state.json");
+      const upper: UpdaterNode = { host: "CaseUser@worker.example", name: "a" };
+      const lower: UpdaterNode = { host: "caseuser@worker.example", name: "a" };
+      yield* Effect.promise(() =>
+        writeFile(
+          stateFile,
+          JSON.stringify({
+            nodes: {
+              [stateKey(lower)]: repair("fix lower"),
+              [stateKey(upper)]: repair("fix upper"),
+            },
+          }),
+        ),
+      );
+      const closed = yield* clearRepair(stateFile, upper).pipe(
+        Effect.provide(platformLayer),
+      );
+      expect(closed).toBe("fix upper");
+      expect(savedState()).toContain("fix lower");
+      expect(savedState()).not.toContain("fix upper");
+    }),
+  );
+
+  it.effect(
+    "refuses a repair whose host the config now names another way",
+    () =>
+      Effect.gen(function* () {
+        yield* seedRepair({ host: "worker.example", name: "a" });
+        const alias = fake({ a: TARGET });
+        const report = yield* tickOn(
+          [{ host: "10.0.0.7", name: "a" }],
+          alias.operations,
+        );
+        expect(outcomes(report)).toEqual([
+          expect.stringContaining("worker.example"),
+        ]);
+        expect(report.nodes[0]?.detail).toContain("an open repair");
+        expect(alias.calls).toEqual([]);
+      }),
+  );
+
+  it.effect("closes the repair of one Node only, on an explicit request", () =>
+    Effect.gen(function* () {
+      const stateFile = join(directory, "state.json");
+      yield* Effect.promise(() =>
+        writeFile(
+          stateFile,
+          JSON.stringify({
+            nodes: {
+              [KEY_A]: repair("fix a"),
+              [stateKey(node("b"))]: repair("fix b"),
+            },
+          }),
+        ),
+      );
+      const closed = yield* clearRepair(stateFile, node("a")).pipe(
+        Effect.provide(platformLayer),
+      );
+      expect(closed).toBe("fix a");
+      expect(savedState()).not.toContain("fix a");
+      expect(savedState()).toContain("fix b");
+      const again = yield* clearRepair(stateFile, node("a")).pipe(
+        Effect.provide(platformLayer),
+        Effect.flip,
+      );
+      expect(again.message).toContain("no open repair");
+      const held = yield* tick(fake({ a: TARGET, b: TARGET }).operations, [
+        "a",
+        "b",
+      ]);
+      expect(outcomes(held)).toEqual(["b:failed"]);
+    }),
+  );
+
   it.effect(
     "fails a Node that cannot be probed or has no install, and goes no further",
     () =>
@@ -276,7 +498,7 @@ describe("updater run", () => {
         ),
       );
       expect(saved).toMatchObject({
-        nodes: { a: { reachedAt: 0, version: TARGET } },
+        nodes: { [KEY_A]: { reachedAt: 0, version: TARGET } },
       });
     }),
   );
@@ -288,9 +510,9 @@ describe("updater run", () => {
         const { calls, operations } = fake({ a: OLD });
         yield* tick(operations, ["a"]);
         expect(calls.find((call) => call.startsWith("state "))).toContain(
-          `"attempts":{"a":"${TARGET}"}`,
+          `"attempts":{"${KEY_A}":"${TARGET}"}`,
         );
-        expect(savedState()).not.toContain('"attempts":{"a"');
+        expect(savedState()).not.toContain(`"attempts":{"${KEY_A}"`);
       }),
   );
 
@@ -301,7 +523,7 @@ describe("updater run", () => {
         yield* Effect.promise(() =>
           writeFile(
             join(directory, "state.json"),
-            JSON.stringify({ attempts: { a: TARGET }, nodes: {} }),
+            JSON.stringify({ attempts: { [KEY_A]: TARGET }, nodes: {} }),
           ),
         );
         const { calls, operations } = fake({ a: OLD });
@@ -319,9 +541,9 @@ describe("updater run", () => {
           writeFile(
             join(directory, "state.json"),
             JSON.stringify({
-              attempts: { a: TARGET },
+              attempts: { [KEY_A]: TARGET },
               nodes: {
-                a: {
+                [KEY_A]: {
                   instanceId: "instance-100",
                   reachedAt: 0,
                   version: TARGET,
@@ -334,7 +556,7 @@ describe("updater run", () => {
         const { operations } = fake({ a: TARGET, b: OLD });
         const report = yield* tick(operations, ["a", "b"]);
         expect(outcomes(report)).toEqual(["a:current", "b:waiting"]);
-        expect(savedState()).not.toContain('"attempts":{"a"');
+        expect(savedState()).not.toContain(`"attempts":{"${KEY_A}"`);
       }),
   );
 
@@ -346,10 +568,10 @@ describe("updater run", () => {
       );
       yield* tick(operations, ["a"]);
       expect(calls.find((call) => call.startsWith("state "))).toContain(
-        `"attempts":{"a":"${TARGET}"}`,
+        `"attempts":{"${KEY_A}":"${TARGET}"}`,
       );
       expect(savedState()).toContain(`"failed":"${TARGET}"`);
-      expect(savedState()).not.toContain('"attempts":{"a"');
+      expect(savedState()).not.toContain(`"attempts":{"${KEY_A}"`);
     }),
   );
 
@@ -360,7 +582,7 @@ describe("updater run", () => {
         const failing = fake({ a: OLD }, { installFails: { a: "not_ready" } });
         const report = yield* tick(failing.operations, ["a"]);
         expect(outcomes(report)).toEqual(["a:failed"]);
-        expect(savedState()).toContain(`"attempts":{"a":"${TARGET}"}`);
+        expect(savedState()).toContain(`"attempts":{"${KEY_A}":"${TARGET}"}`);
         const next = fake({ a: OLD });
         const again = yield* tick(next.operations, ["a"]);
         expect(outcomes(again)).toEqual(["a:held"]);
@@ -377,7 +599,7 @@ describe("updater run", () => {
         { installFails: { a: "artifacts_invalid" } },
       );
       yield* tick(failing.operations, ["a"]);
-      expect(savedState()).not.toContain('"attempts":{"a"');
+      expect(savedState()).not.toContain(`"attempts":{"${KEY_A}"`);
       const next = fake({ a: OLD });
       const again = yield* tick(next.operations, ["a"]);
       expect(outcomes(again)).toEqual(["a:updated"]);
@@ -440,7 +662,7 @@ describe("updater soak identity", () => {
         writeFile(
           join(directory, "state.json"),
           JSON.stringify({
-            nodes: { a: { reachedAt: 0, version: TARGET } },
+            nodes: { [KEY_A]: { reachedAt: 0, version: TARGET } },
           }),
         ),
       );

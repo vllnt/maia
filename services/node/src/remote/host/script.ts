@@ -46,6 +46,10 @@ export const REMOTE_REFUSAL_EXIT = 65;
 /** Starts the standard-error line a Maia script writes to say why it refused. */
 export const REMOTE_DIAGNOSTIC_PREFIX = "maia-remote: ";
 
+/** The refusal of a restore whose undo did not finish; the report names the folder that keeps the rest. */
+export const RESTORE_INCOMPLETE =
+  "The database restore stopped part way and could not be undone completely.";
+
 /**
  * Why a Maia script refuses: a closed set. The script prints an ID, and Maia
  * words the report from this table, so no text from the host reaches a report
@@ -65,6 +69,14 @@ const REFUSALS = {
   releaseCorrupt:
     "A file of the release is missing or does not match its SHA-256.",
   releaseMismatch: "The release holds different SHA256SUMS than the plan.",
+  restoreCheckFailed:
+    "The database backup failed its integrity check; the database was not changed.",
+  restoreFailed: "The database backup could not be put in place.",
+  restoreIncomplete: RESTORE_INCOMPLETE,
+  restorePointUnreadable:
+    "The migration backups could not be listed, so no restore point was taken.",
+  restoreVersionMismatch:
+    "The database backup is at another schema version than the restore point; the database was not changed.",
   rootForeign: "The install root holds files a Maia install did not create.",
   runtimeFailed: "The pinned runtime cannot run the bundle.",
   symbolicLink:
@@ -72,6 +84,7 @@ const REFUSALS = {
   systemdEnableFailed: "systemd could not enable the unit.",
   systemdReloadFailed: "systemd could not reload its units.",
   systemdRestartFailed: "systemd could not restart the unit.",
+  systemdStopFailed: "systemd could not stop the unit.",
   systemdUnavailable:
     "The systemd user manager does not answer; nothing was removed.",
   unitForeign: "The unit file has no Maia header.",
@@ -672,6 +685,230 @@ export const renderActivateScript = (
     ...START_SERVICE,
   ].join("\n");
 };
+
+const RESTORE_MARKER = ".restore-marker-";
+/** The backup name the Node writes: `migration-v<version>-<32 hex digits>.sqlite`. */
+const BACKUP_FILES = `migration-v*-${"?".repeat(32)}.sqlite`;
+
+/** Opens the backup without write access, with the pinned runtime; exit status 0 means `PRAGMA quick_check` says ok. */
+const QUICK_CHECK =
+  'const { DatabaseSync } = require("node:sqlite"); const database = new DatabaseSync(process.argv[1], { readOnly: true }); const rows = database.prepare("PRAGMA quick_check").all(); process.exit(rows.length === 1 && rows[0].quick_check === "ok" ? 0 : 1);';
+
+/** Prints the schema version (`PRAGMA user_version`) of the database in `process.argv[1]`, opened without write access. */
+const VERSION_QUERY =
+  'const { DatabaseSync } = require("node:sqlite"); const database = new DatabaseSync(process.argv[1], { readOnly: true }); process.stdout.write(String(database.prepare("PRAGMA user_version").get().user_version));';
+
+/** Shell that sets the variable to the schema version of the database in the file, or to nothing when it does not answer. */
+const readVersion = (runtime: string, variable: string, database: string) =>
+  `${variable}=$(${cleanEnvironment(`${shellQuote(runtime)} -e ${shellQuote(VERSION_QUERY)} ${database}`)} 2>/dev/null) || ${variable}=""; case $${variable} in ''|*[!0-9]*) ${variable}="";; esac`;
+
+/**
+ * Takes the restore point before the swap: a marker file named by the
+ * install's lock nonce. It holds the schema version of the database and the
+ * migration backups that exist now, and ends with an `end` line. The script
+ * writes a draft and renames it into place, so a script that dies half way
+ * leaves no marker, and the restore also refuses a marker without its `end`
+ * line. The restore treats any other backup as made by this update, whatever
+ * its file time says, and compares the version to tell whether the update
+ * migrated. An older marker goes, so a marker never outlives its install
+ * attempt.
+ */
+export const renderMarkRestorePointScript = (
+  step: LockedStep & {
+    readonly runtime: string;
+    readonly workingDirectory: string;
+  },
+): string =>
+  [
+    ...lockedPrologue(step),
+    `wd=${shellQuote(step.workingDirectory)}`,
+    'no_link "$wd"',
+    "holds_lock",
+    `rm -f "$wd"/${RESTORE_MARKER}*`,
+    `draft="$wd/${RESTORE_MARKER}draft-$nonce"`,
+    ': > "$draft"',
+    ...findDatabases(),
+    `printf 'databases=%s\\n' "$count" >> "$draft"`,
+    'if [ "$count" = 1 ]; then ' +
+      readVersion(step.runtime, "marked", '"$dir/maia.sqlite"') +
+      `; [ -z "$marked" ] || printf 'version=%s\\n' "$marked" >> "$draft"; fi`,
+    ...listBackups(),
+    `printf 'end\\n' >> "$draft"`,
+    `mv -- "$draft" "$wd/${RESTORE_MARKER}$nonce"`,
+  ].join("\n");
+
+/**
+ * Writes the name of each migration backup into the draft. A directory that
+ * exists but denies read or search access would list none, and a restore would
+ * then take an old backup for this update's, so it refuses and leaves no marker.
+ */
+const listBackups = (): readonly string[] => [
+  `unreadable() { rm -f "$draft"; ${refuse("restorePointUnreadable")}; }`,
+  'readable() { [ -r "$1" ] && [ -x "$1" ]; }',
+  'states="$wd/state/maia/state"',
+  'if [ -d "$states" ]; then readable "$states" || unreadable; fi',
+  `for profile in "$states"/*; do [ -d "$profile" ] || continue; readable "$profile" || unreadable; backups="$profile/migration-backups"; [ -d "$backups" ] || continue; readable "$backups" || unreadable; for f in "$backups"/${BACKUP_FILES}; do [ -f "$f" ] && printf '%s\\n' "\${f##*/}" >> "$draft"; done; done`,
+];
+
+/** Counts the profile databases below the working directory, and names the last as `$dir`. */
+const findDatabases = (): readonly string[] => [
+  'dir=""; count=0',
+  'for candidate in "$wd"/state/maia/state/*/maia.sqlite; do [ -f "$candidate" ] || continue; dir=${candidate%/maia.sqlite}; count=$((count + 1)); done',
+];
+
+/** A missing or unfinished restore point is `restore=unsafe`: the restore cannot tell whether the update migrated. */
+const requireMarker = (): readonly string[] => [
+  'marker="$wd/' + RESTORE_MARKER + '$nonce"',
+  `if [ ! -f "$marker" ] || [ -L "$marker" ] || ! grep -qx end "$marker"; then printf 'restore=unsafe\\nreason=no_marker\\n'; exit 0; fi`,
+];
+
+/**
+ * Stops the unit and checks that it stopped. Everything after reads a
+ * database that no Node can change, and the unit stays down through the
+ * rollback's activation: a Node that kept running, or that its supervisor
+ * restarted, could migrate after a read and before the old release starts.
+ */
+const stopUnit = (): readonly string[] => [
+  "holds_lock",
+  `systemctl --user stop "$unit" || ${refuse("systemdStopFailed")}`,
+  `active=$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null) || active=""`,
+  `case "$active" in inactive|failed) ;; *) ${refuse("systemdStopFailed")} ;; esac`,
+  "holds_lock",
+];
+
+/**
+ * The one profile state directory below the working directory. More than one
+ * database is `restore=unsafe`: the restore cannot tell which the update
+ * migrated. No database at all leaves nothing to restore when the restore
+ * point saw none either; a database that went missing is `restore=unsafe`.
+ */
+const findStateDirectory = (): readonly string[] => [
+  ...findDatabases(),
+  `if [ "$count" = 0 ]; then if [ "$(sed -n 's/^databases=//p' "$marker" | head -n 1)" = 0 ]; then printf 'restore=none\\n'; else printf 'restore=unsafe\\nreason=database_gone\\n'; fi; exit 0; fi`,
+  `if [ "$count" != 1 ]; then printf 'restore=unsafe\\nreason=many_databases\\n'; exit 0; fi`,
+  'no_link "$dir" "$dir/maia.sqlite" "$dir/migration-backups"',
+];
+
+/**
+ * The schema version decides whether the update migrated: the same as at the
+ * restore point leaves the database alone, whatever backups exist (a Node
+ * that crashes on every start writes one each time). Any other version, or a
+ * version that does not answer, needs a backup.
+ */
+const compareVersions = (runtime: string): readonly string[] => [
+  `marked=$(sed -n 's/^version=//p' "$marker" | head -n 1)`,
+  readVersion(runtime, "live", '"$dir/maia.sqlite"'),
+  `if [ -z "$marked" ] || [ -z "$live" ]; then printf 'restore=unsafe\\nreason=no_version\\n'; exit 0; fi`,
+  `if [ "$live" -eq "$marked" ]; then printf 'restore=none\\n'; exit 0; fi`,
+];
+
+/**
+ * The backups this update made: those the marker does not list, taken at the
+ * version of the restore point, the state from before the first migration.
+ * When two qualify, the older file wins, and a tie goes to the first name.
+ * With none, the restore cannot return the database and is unsafe.
+ */
+const pickBackup = (): readonly string[] => [
+  'backup=""',
+  `for f in "$dir"/migration-backups/${BACKUP_FILES}; do [ -f "$f" ] && [ ! -L "$f" ] || continue; grep -qxF -- "\${f##*/}" "$marker" && continue; v=\${f##*/migration-v}; v=\${v%%-*}; case $v in ''|*[!0-9]*) continue;; esac; [ "$v" -eq "$marked" ] || continue; if [ -z "$backup" ] || [ "$f" -ot "$backup" ]; then backup=$f; fi; done`,
+  `if [ -z "$backup" ]; then printf 'restore=unsafe\\nreason=migrated\\nmarked=%s\\nlive=%s\\n' "$marked" "$live"; exit 0; fi`,
+  `for f in "$dir"/migration-backups/${BACKUP_FILES}; do if [ -f "$f" ] && [ ! -L "$f" ] && [ "$f" != "$backup" ] && ! grep -qxF -- "\${f##*/}" "$marker"; then printf 'other=%s\\n' "\${f##*/}"; fi; done`,
+  `printf 'backup=%s\\n' "\${backup##*/}"`,
+];
+
+/** The newest `rolled-back-*` folders a restore keeps; the Node counts every entry of the backup directory against a limit. */
+const KEPT_ROLLED_BACK = 3;
+
+/**
+ * Undoes a swap that did not finish. While `armed`, any exit of the script
+ * (a refusal, `HUP`, `INT`, `TERM`) puts the write-ahead files back, removes
+ * the evidence link and the folder, and drops the copy, so the live database
+ * stands as before and has one name again. Once the rename committed, the
+ * live file is no longer the linked one and the undo changes nothing. A step
+ * of the undo that fails keeps the folder, with the link and any write-ahead
+ * file still in it, and refuses as `restoreIncomplete`; the unit stays stopped.
+ */
+const undoOnExit = (): readonly string[] => [
+  'tmp="$dir/.restore-$nonce.sqlite"; keptdir="$dir/migration-backups/$kept"; armed=1',
+  'drop() { rm -f "$tmp" "$tmp-wal" "$tmp-shm"; }',
+  'moveback() { for suffix in -wal -shm; do [ -e "$keptdir/maia.sqlite$suffix" ] || continue; if [ -e "$dir/maia.sqlite$suffix" ]; then bad=1; else mv "$keptdir/maia.sqlite$suffix" "$dir/" || bad=1; fi; done; }',
+  `undo() { drop; if [ -e "$keptdir/maia.sqlite" ] && ! [ "$dir/maia.sqlite" -ef "$keptdir/maia.sqlite" ]; then return 0; fi; bad=0; moveback; if [ "$bad" = 0 ]; then rm -f "$keptdir/maia.sqlite" || bad=1; [ ! -d "$keptdir" ] || rmdir "$keptdir" || bad=1; fi; [ "$bad" = 0 ] || ${refuse("restoreIncomplete")}; }`,
+  `trap '[ "$armed" = 0 ] || undo' EXIT`,
+  "trap 'exit 129' HUP",
+  "trap 'exit 130' INT",
+  "trap 'exit 143' TERM",
+];
+
+/** Copies the backup beside the database and proves it, before anything stops or moves. */
+const prepareRestoreCopy = (runtime: string): readonly string[] => [
+  "drop",
+  `cp -- "$backup" "$tmp" || ${refuse("restoreFailed")}`,
+  "sync",
+  `if ! (${cleanEnvironment(`${shellQuote(runtime)} -e ${shellQuote(QUICK_CHECK)} "$tmp"`)}) >/dev/null 2>&1; then ${refuse("restoreCheckFailed")}; fi`,
+  readVersion(runtime, "copied", '"$tmp"'),
+  `if [ -z "$copied" ] || [ "$copied" -ne "$marked" ]; then ${refuse("restoreVersionMismatch")}; fi`,
+  'rm -f "$tmp-wal" "$tmp-shm"',
+];
+
+/** Removes the `rolled-back-*` folders beyond the newest three. A failure here never undoes a restore. */
+const pruneRolledBack = (): readonly string[] => [
+  'rolled_back="$dir/migration-backups/rolled-back-????????T??????Z"',
+  'prune() { total=0; for old in $rolled_back; do if [ -d "$old" ] && [ ! -L "$old" ]; then total=$((total + 1)); fi; done; seen=0; for old in $rolled_back; do if [ -d "$old" ] && [ ! -L "$old" ]; then seen=$((seen + 1)); if [ "$seen" -le $((total - ' +
+    String(KEPT_ROLLED_BACK) +
+    ')) ] && [ "$old" != "$keptdir" ]; then rm -f "$old/maia.sqlite" "$old/maia.sqlite-wal" "$old/maia.sqlite-shm"; rmdir "$old" 2>/dev/null || :; fi; fi; done; }',
+  "prune || :",
+];
+
+/**
+ * With the unit stopped (see `stopUnit`), keeps the live database and its write-ahead files
+ * as evidence, then renames the proven copy over it in one step. The
+ * evidence link of the database comes first, because it changes nothing else.
+ * Until the rename, any exit undoes the moves, so the live database never
+ * stands without its log or with two names.
+ */
+const swapRestoredDatabase = (): readonly string[] => [
+  `mkdir "$keptdir" || ${refuse("restoreFailed")}`,
+  `ln "$dir/maia.sqlite" "$keptdir/maia.sqlite" || ${refuse("restoreFailed")}`,
+  'for suffix in -wal -shm; do if [ -e "$dir/maia.sqlite$suffix" ]; then mv "$dir/maia.sqlite$suffix" "$keptdir/" || ' +
+    refuse("restoreFailed") +
+    "; fi; done",
+  `mv -f "$tmp" "$dir/maia.sqlite" || ${refuse("restoreFailed")}`,
+  "armed=0",
+  "sync",
+  ...pruneRolledBack(),
+  `printf 'restore=restored\\nkept=%s\\nstate=%s\\n' "$kept" "\${dir##*/}"`,
+];
+
+/**
+ * Puts the migration backup an update made back in place of the database the
+ * new release migrated, for an automatic rollback. The restore point decides:
+ * no complete marker, or no unambiguous database, refuses it; a database at
+ * the version of the restore point stays. It picks the oldest backup the
+ * update made at that version and lists any other. `kept` names the folder
+ * that keeps the replaced database.
+ */
+export const renderRestoreStateScript = (
+  step: LockedStep & {
+    readonly kept: string;
+    readonly runtime: string;
+    readonly service: ServiceLocation;
+  },
+): string =>
+  [
+    ...lockedPrologue(step),
+    ...unitLocation(step.service),
+    `wd=${shellQuote(step.service.workingDirectory)}; kept=${shellQuote(step.kept)}`,
+    'no_link "$wd" "$wd/state"',
+    ...requireMarker(),
+    ...stopUnit(),
+    ...findStateDirectory(),
+    ...compareVersions(step.runtime),
+    ...pickBackup(),
+    "holds_lock",
+    ...undoOnExit(),
+    ...prepareRestoreCopy(step.runtime),
+    ...swapRestoredDatabase(),
+  ].join("\n");
 
 /**
  * The unit's state as systemd reports it and the user's linger, one `key=value`

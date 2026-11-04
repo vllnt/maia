@@ -25,8 +25,15 @@ import {
   asNotReady,
   liveSessions,
   recoverByRollback,
+  type Releases,
   rollsBack,
 } from "./recovery.js";
+import {
+  afterRestore,
+  markRestorePoint,
+  restoreBeforeRollback,
+  restoreTargetOf,
+} from "./restore.js";
 import {
   keyValues,
   listedValues,
@@ -318,46 +325,69 @@ const sessionsAfterRollback = (
     Effect.catch((error) => Effect.succeed({ sessions: error.message, to })),
   );
 
+/** What an update acts on: the Sessions alive before it, its plan and its root. */
+type UpdateTarget = {
+  readonly alive: readonly string[];
+  readonly plan: InstallPlan;
+  readonly root: RootSpec;
+};
+
+/**
+ * The automatic rollback: first the database restore, which fails closed
+ * before anything changes, then the switch back to the previous release and
+ * the check that the Sessions came back.
+ */
+const restoreAndRollBack = (
+  target: UpdateTarget,
+  nonce: string,
+  releases: Releases,
+) =>
+  restoreBeforeRollback(restoreTargetOf(target.plan), nonce).pipe(
+    Effect.flatMap((restore) =>
+      rollbackHeld(
+        {
+          expectActive: target.plan.release.id,
+          profile: target.plan.profile,
+          root: target.root,
+        },
+        nonce,
+      ).pipe(
+        Effect.mapError((failure) => afterRestore(restore, failure, releases)),
+        Effect.flatMap((report) =>
+          sessionsAfterRollback(target.plan, target.alive, report.to),
+        ),
+        Effect.map((outcome) =>
+          restore === undefined ? outcome : { ...outcome, restore },
+        ),
+      ),
+    ),
+  );
+
 /**
  * A failure after the swap leaves the new release active and not healthy. An
  * upgrade goes back to the previous release while it still holds the lock, so
  * no other install can slip in; a fresh install reports its own error.
  */
 const failAfterSwap = (
-  target: {
-    readonly alive: readonly string[];
-    readonly plan: InstallPlan;
-    readonly root: RootSpec;
-  },
+  target: UpdateTarget,
   nonce: string,
   error: RemoteInstallError,
 ) => {
-  const { alive, plan, root } = target;
+  const { plan } = target;
   const previous = plan.activeManifest.previous;
   if (plan.mode !== "upgrade" || previous === undefined || !rollsBack(error)) {
     return Effect.fail(error);
   }
+  const releases = { from: plan.release.id, to: previous };
   return recoverByRollback(
     Effect.fail(asNotReady(error)),
-    rollbackHeld(
-      {
-        expectActive: plan.release.id,
-        profile: plan.profile,
-        root,
-      },
-      nonce,
-    ).pipe(
-      Effect.flatMap((report) => sessionsAfterRollback(plan, alive, report.to)),
-    ),
-    { from: plan.release.id, to: previous },
+    restoreAndRollBack(target, nonce, releases),
+    releases,
   );
 };
 
 /** The swap and its health checks; a failure of either rolls an upgrade back. */
-const swapOrRollBack = (
-  target: Parameters<typeof failAfterSwap>[0],
-  nonce: string,
-) =>
+const swapOrRollBack = (target: UpdateTarget, nonce: string) =>
   swapAndSettle(target.plan, nonce, target.alive).pipe(
     Effect.catch((error) => failAfterSwap(target, nonce, error)),
   );
@@ -374,6 +404,12 @@ const stageRelease = (plan: InstallPlan, nonce: string, pauseFile: string) =>
     }
     return { uploadMs, verifyMs };
   });
+
+/** The last checks before the swap: the kill switch, then the restore point a rollback uses. */
+const beforeSwap = (plan: InstallPlan, nonce: string, pauseFile: string) =>
+  assertNotPaused(pauseFile).pipe(
+    Effect.andThen(markRestorePoint(restoreTargetOf(plan), nonce)),
+  );
 
 /**
  * Runs the update under the install lock, rollback included. Pruning runs
@@ -392,7 +428,7 @@ export const applyWithRollback = (
         pauseFile,
       );
       const alive = yield* sessionsBefore(plan);
-      yield* assertNotPaused(pauseFile);
+      yield* beforeSwap(plan, nonce, pauseFile);
       const { activateMs, activation, ready, readyMs } = yield* swapOrRollBack(
         { alive, plan, root },
         nonce,

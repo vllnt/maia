@@ -150,11 +150,14 @@ const rollbackFailed = (
     code: "not_ready",
     detail: `Automatic rollback also failed: ${rollbackFailure.message}`,
     message: failure.message,
-    remedy: `Check which release is active. If ${releases.to} is active but unhealthy, inspect its logs or reinstall it. Run remote rollback only while ${releases.from} is still active, because it would switch back to ${releases.from} otherwise.`,
+    remedy:
+      rollbackFailure.remedy ??
+      `Check which release is active. If ${releases.to} is active but unhealthy, inspect its logs or reinstall it. Run remote rollback only while ${releases.from} is still active, because it would switch back to ${releases.from} otherwise.`,
   });
 
-/** What a rollback reports: the release it returned to, and any Session that did not come back. */
+/** What a rollback reports: the release it returned to, what its database restore did, and any Session that did not come back. */
 export type RollbackOutcome = {
+  readonly restore?: string;
   readonly sessions?: string;
   readonly to: string;
 };
@@ -162,10 +165,9 @@ export type RollbackOutcome = {
 const rolledBack = (failure: RemoteInstallError, outcome: RollbackOutcome) =>
   new RemoteInstallError({
     code: "rolled_back",
-    detail:
-      outcome.sessions === undefined
-        ? failure.message
-        : `${failure.message} ${outcome.sessions}`,
+    detail: [failure.message, outcome.restore, outcome.sessions]
+      .filter((part) => part !== undefined)
+      .join(" "),
     message: `The new release did not become healthy; the host is back on ${outcome.to}.`,
     ...(outcome.sessions === undefined
       ? {}

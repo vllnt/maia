@@ -1,5 +1,15 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { deepEqual } from "node:assert/strict";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -29,7 +39,7 @@ command="$1"; shift
 case "$command" in
   show)
     for unit; do :; done
-    if [ -n "\${MAIA_FAKE_ACTIVE_STATE:-}" ]; then active="$MAIA_FAKE_ACTIVE_STATE"; elif [ -e "$state/$unit.active" ]; then active=active; else active=inactive; fi
+    if [ -e "$state/$unit.stopped" ]; then active=inactive; elif [ -n "\${MAIA_FAKE_ACTIVE_STATE:-}" ]; then active="$MAIA_FAKE_ACTIVE_STATE"; elif [ -e "$state/$unit.active" ]; then active=active; else active=inactive; fi
     case " $* " in
       *" --value "*) [ "$2" = ActiveState ] && echo "$active" || echo not-found ;;
       *) printf 'ActiveState=%s\\nSubState=running\\nMainPID=%s\\nNRestarts=0\\nUnitFileState=%s\\n' "$active" "$(cat "$state/$unit.mainpid" 2>/dev/null || echo 0)" "$([ -e "$state/$unit.enabled" ] && echo enabled || echo disabled)" ;;
@@ -39,8 +49,8 @@ case "$command" in
   disable) rm -f "$state/$1.enabled"; [ -n "\${now:-}" ] && rm -f "$state/$1.active" ;;
   is-enabled) [ -e "$state/$1.enabled" ] ;;
   is-active) [ -e "$state/$1.active" ] ;;
-  restart|start) touch "$state/$1.active" ;;
-  stop) rm -f "$state/$1.active" ;;
+  restart|start) rm -f "$state/$1.stopped"; touch "$state/$1.active" ;;
+  stop) [ -z "\${MAIA_FAKE_ON_STOP:-}" ] || sh -c "$MAIA_FAKE_ON_STOP"; rm -f "$state/$1.active"; [ -n "\${MAIA_FAKE_STOP_NOOP:-}" ] || touch "$state/$1.stopped" ;;
   *) : ;;
 esac
 `;
@@ -109,3 +119,25 @@ export const runLocal = <TValue, TError>(
   >,
 ): Promise<TValue> =>
   Effect.runPromise(effect.pipe(Effect.provide(localHostLayer(home))));
+
+/**
+ * A migrated database (schema version 81) in the Node's state directory under
+ * `workingDirectory`. The returned check proves the database has the same
+ * bytes, the same version and no neighbours, and removes the directory.
+ */
+export const guardDatabase = async (
+  workingDirectory: string,
+): Promise<() => Promise<void>> => {
+  const directory = join(workingDirectory, "state", "maia", "state", "guard");
+  const path = join(directory, "maia.sqlite");
+  await mkdir(directory, { recursive: true });
+  const created = new DatabaseSync(path);
+  created.exec("PRAGMA user_version = 81; CREATE TABLE notes (value TEXT)");
+  created.close();
+  const before = await readFile(path);
+  return async () => {
+    deepEqual(await readFile(path), before);
+    deepEqual(await readdir(directory), ["maia.sqlite"]);
+    await rm(directory, { force: true, recursive: true });
+  };
+};

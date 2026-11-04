@@ -11,6 +11,7 @@ import {
 import {
   type NodeState,
   readState,
+  stateKey,
   type UpdaterState,
   withAttempt,
   withNode,
@@ -113,8 +114,16 @@ const stopped = (
   stop: true,
 });
 
-const describeError = ({ code, message }: RemoteInstallError): string =>
-  `${code}: ${message}`;
+/** The failure as the report and the next tick show it: its message, detail and remedy. */
+const describeError = ({
+  code,
+  detail,
+  message,
+  remedy,
+}: RemoteInstallError): string =>
+  [`${code}: ${message}`, detail, remedy]
+    .filter((part) => part !== undefined)
+    .join(" ");
 
 /** One install under way: the position, the state with its attempt record, and the target. */
 type Attempt = {
@@ -138,26 +147,34 @@ const BEFORE_CHANGES: ReadonlySet<string> = new Set([
  * The step after a failed install. A rollback that finished holds the target;
  * a failure before the Node changed drops the attempt; any other failure
  * keeps the attempt record, so the next run reconciles it and never installs
- * the same target on a Node whose state it cannot vouch for.
+ * the same target on a Node whose state it cannot vouch for. A failure with a
+ * remedy also keeps its text as the Node's repair record.
  */
+/** The failure with the step that closes its repair. */
+const repairNote = (name: string, error: RemoteInstallError): string =>
+  `${describeError(error)} Once the Node is repaired, run 'maia-node remote update --config <updater.json> --repaired ${name}' to let updates go on.`;
+
 const afterInstallError = (
   attempt: Attempt,
   error: RemoteInstallError,
 ): Step => {
   const { attempted, position, target } = attempt;
   const { node, state } = position;
+  const key = stateKey(node);
+  const failed = (next: UpdaterState, detail = describeError(error)) =>
+    stopped({ ...position, state: next }, "failed", detail);
   if (error.code === "busy" || error.code === "paused") {
     return stopped(position, "busy", error.code);
   }
-  const next = (() => {
-    if (error.code === "rolled_back") {
-      return withNode(withoutAttempt(state, node.name), node.name, {
-        failed: target,
-      });
-    }
-    return BEFORE_CHANGES.has(error.code) ? state : attempted;
-  })();
-  return stopped({ ...position, state: next }, "failed", describeError(error));
+  if (error.code === "rolled_back") {
+    return failed(
+      withNode(withoutAttempt(state, key), key, { failed: target }),
+    );
+  }
+  if (BEFORE_CHANGES.has(error.code)) return failed(state);
+  if (error.remedy === undefined) return failed(attempted);
+  const text = repairNote(node.name, error);
+  return failed(withNode(attempted, key, { repair: { text } }), text);
 };
 
 /** The Node's record once an install reached ready. */
@@ -168,12 +185,12 @@ const afterInstall = (
   Effect.map(Clock.currentTimeMillis, (reachedAt): Step => ({
     report: { name: node.name, outcome: "updated" },
     state: withoutAttempt(
-      withNode(state, node.name, {
+      withNode(state, stateKey(node), {
         instanceId: record.instanceId,
         reachedAt,
         version: record.target,
       }),
-      node.name,
+      stateKey(node),
     ),
     stop: false,
   }));
@@ -186,7 +203,7 @@ const installStaged = <TContext>(
     const { node, state } = position;
     const { operations, staged, stateFile, target } = environment;
     const manifest = yield* staged;
-    const attempted = withAttempt(state, node.name, target);
+    const attempted = withAttempt(state, stateKey(node), target);
     yield* writeState(stateFile, attempted);
     return yield* operations.install(node, manifest, target).pipe(
       Effect.flatMap(({ instanceId }) =>
@@ -225,7 +242,7 @@ const soakOpen = (
   { now, soakMs, target }: Timing,
 ): boolean => {
   const before =
-    previous === undefined ? undefined : state.nodes[previous.name];
+    previous === undefined ? undefined : state.nodes[stateKey(previous)];
   return (
     before?.version === target &&
     before.reachedAt !== undefined &&
@@ -236,9 +253,9 @@ const soakOpen = (
 const current = ({ node, state }: Position, { now, target }: Timing): Step => ({
   report: { name: node.name, outcome: "current" },
   state:
-    state.nodes[node.name]?.version === target
+    state.nodes[stateKey(node)]?.version === target
       ? state
-      : withNode(state, node.name, { reachedAt: now, version: target }),
+      : withNode(state, stateKey(node), { reachedAt: now, version: target }),
   stop: false,
 });
 
@@ -301,15 +318,18 @@ const reconcile = (
   now: number,
 ): Position => {
   const { node, state } = position;
-  const attempt = state.attempts?.[node.name];
+  const attempt = state.attempts?.[stateKey(node)];
   if (attempt === undefined) return position;
-  const cleared = withoutAttempt(state, node.name);
+  const cleared = withoutAttempt(state, stateKey(node));
   return {
     ...position,
     state:
       installed === attempt
-        ? withNode(cleared, node.name, { reachedAt: now, version: attempt })
-        : withNode(cleared, node.name, { failed: attempt }),
+        ? withNode(cleared, stateKey(node), {
+            reachedAt: now,
+            version: attempt,
+          })
+        : withNode(cleared, stateKey(node), { failed: attempt }),
   };
 };
 
@@ -320,7 +340,7 @@ const soakRestart = (
   record: NodeState,
 ): Position => ({
   ...position,
-  state: withNode(position.state, previous.name, record),
+  state: withNode(position.state, stateKey(previous), record),
 });
 
 const checkPrevious = <TContext>(
@@ -353,7 +373,7 @@ const gate = <TContext>(
         `${previous.name} is not ready: ${describeError(checked.error)}`,
       );
     }
-    if (state.nodes[previous.name]?.instanceId === checked.info.instanceId)
+    if (state.nodes[stateKey(previous)]?.instanceId === checked.info.instanceId)
       return;
     const { instanceId } = checked.info;
     return stopped(
@@ -376,7 +396,7 @@ const stepNode = <TContext>(
     }
     const now = yield* Clock.currentTimeMillis;
     const settled = reconcile(position, probed.version, now);
-    if (settled.state.nodes[node.name]?.failed === target) {
+    if (settled.state.nodes[stateKey(node)]?.failed === target) {
       return stopped(
         settled,
         "held",
@@ -438,6 +458,83 @@ const requireChannel = (version: string, channel: string) =>
       );
 
 /**
+ * What an orphan entry holds: an open repair, a rolled-back release or an
+ * install under way. The state drops an attempt once it settles, so any
+ * attempt left is open. Each says why the tick refuses.
+ */
+const orphanKind = (state: UpdaterState, key: string): string | undefined => {
+  const node = state.nodes[key];
+  if (node?.repair !== undefined) return "an open repair";
+  if (node?.failed !== undefined) return "a rolled-back release";
+  return state.attempts?.[key] === undefined
+    ? undefined
+    : "an install under way";
+};
+
+/**
+ * The state entries that hold something but match no configured Node: a
+ * key of a bare Node name, or a Node whose host, root or profile was
+ * edited or aliased. They may guard a release or a repair, so the tick
+ * refuses instead of reading them as absent. Plain records of Nodes no longer
+ * configured stay out of the refusal.
+ */
+const orphanEntries = (
+  nodes: readonly UpdaterNode[],
+  state: UpdaterState,
+): readonly NodeReport[] => {
+  const configured = new Set(nodes.map(stateKey));
+  return [
+    ...new Set([
+      ...Object.keys(state.nodes),
+      ...Object.keys(state.attempts ?? {}),
+    ]),
+  ]
+    .filter((key) => !configured.has(key))
+    .flatMap((key) => {
+      const kind = orphanKind(state, key);
+      return kind === undefined
+        ? []
+        : [
+            {
+              detail: `The updater state keeps ${kind} under '${key}', which matches no configured Node. Check those Nodes, then remove the entries from update-state.json or restore the config. Edit update-state.json only while no update runs: pause or stop the timer first.`,
+              name: key,
+              outcome: "failed" as const,
+            },
+          ];
+    });
+};
+
+/**
+ * The Nodes with an open repair, as failed reports with their stored remedy.
+ * A repair closes when an operator runs `remote update --repaired`, never
+ * on readiness: a restarted unit can answer ready on a lost database.
+ */
+const repairsOwed = (
+  nodes: readonly UpdaterNode[],
+  state: UpdaterState,
+): readonly NodeReport[] =>
+  nodes.flatMap((node) => {
+    const repair = state.nodes[stateKey(node)]?.repair;
+    return repair === undefined
+      ? []
+      : [{ detail: repair.text, name: node.name, outcome: "failed" as const }];
+  });
+
+const isPaused = <TContext>(operations: UpdateOperations<TContext>) =>
+  operations.assertNotPaused.pipe(
+    Effect.as(false),
+    Effect.catchTag("RemoteInstallError", (error) =>
+      error.code === "paused" ? Effect.succeed(true) : Effect.fail(error),
+    ),
+  );
+
+/** Every entry that holds updates before a tick touches anything. */
+const refusals = (nodes: readonly UpdaterNode[], state: UpdaterState) => [
+  ...orphanEntries(nodes, state),
+  ...repairsOwed(nodes, state),
+];
+
+/**
  * One updater tick. Nodes go in config order. A Node already on the target
  * gets recorded; a Node behind it waits until the Node before has run the
  * target for the soak time; the first one that may update installs the
@@ -451,12 +548,12 @@ export const runUpdate = <TContext>(input: {
 }) =>
   Effect.gen(function* () {
     const { config, operations, stateFile } = input;
-    const paused = yield* operations.assertNotPaused.pipe(
-      Effect.as(false),
-      Effect.catchTag("RemoteInstallError", (error) =>
-        error.code === "paused" ? Effect.succeed(true) : Effect.fail(error),
-      ),
-    );
+    const state = yield* readState(stateFile);
+    const refused = refusals(config.nodes, state);
+    if (refused.length > 0) {
+      return { nodes: refused, paused: false } satisfies UpdateReport;
+    }
+    const paused = yield* isPaused(operations);
     if (paused) return { nodes: [], paused } satisfies UpdateReport;
     const channel = config.channel ?? "canary";
     const target = yield* operations
@@ -470,7 +567,6 @@ export const runUpdate = <TContext>(input: {
       stateFile,
       target,
     };
-    const state = yield* readState(stateFile);
     const nodes = yield* walk(0, { reports: [], state }, environment);
     return { nodes, paused, target } satisfies UpdateReport;
   }).pipe(Effect.scoped);

@@ -33,6 +33,7 @@ import {
 } from "../host/index.js";
 import { supportedFacts } from "../testing/facts.js";
 import {
+  guardDatabase,
   makeTestHome,
   removeTestHome,
   runLocal,
@@ -591,6 +592,7 @@ describe("remote install steps on a local host", () => {
     const rollback = planRollback(facts);
     if (rollback._tag !== "Ready") throw new TypeError(rollback.message);
     expect(rollback.manifest.active).toBe(first.release.id);
+    const intact = await guardDatabase(second.service.workingDirectory);
     await run(
       withInstallLock(
         { probedManifest: facts.manifest ?? "", root: second.root },
@@ -608,6 +610,7 @@ describe("remote install steps on a local host", () => {
       ),
     );
     expect(await linkedRelease()).toBe(first.release.id);
+    await intact();
   });
 
   it("rolls an upgrade back when the new release does not become ready", async () => {

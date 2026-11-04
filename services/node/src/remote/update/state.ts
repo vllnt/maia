@@ -2,7 +2,10 @@ import { dirname, join } from "node:path";
 
 import { Effect, FileSystem, Schema } from "effect";
 
+import { DEFAULT_INSTALL_ROOT } from "../host/index.js";
 import { defaultPauseFile, RemoteInstallError } from "../install/index.js";
+
+import { nodeProfile, type UpdaterNode } from "./config.js";
 
 const MAX_STATE_BYTES = 64 * 1024;
 const STATE_MODE = 0o600;
@@ -11,12 +14,14 @@ const STATE_MODE = 0o600;
  * What the updater remembers per Node: the version it last saw or put there,
  * when that became true and the process that ran it (a new process means a
  * restart), plus a version the Node rolled back, which the updater never
- * tries twice.
+ * tries twice. `repair` is a failed install that left the Node possibly down:
+ * the target and the failure with its remedy, kept until the Node is ready.
  */
 const nodeStateSchema = Schema.Struct({
   failed: Schema.optionalKey(Schema.String),
   instanceId: Schema.optionalKey(Schema.String),
   reachedAt: Schema.optionalKey(Schema.Number),
+  repair: Schema.optionalKey(Schema.Struct({ text: Schema.String })),
   version: Schema.optionalKey(Schema.String),
 });
 
@@ -112,6 +117,47 @@ export const withNode = (
   ...state,
   nodes: { ...state.nodes, [name]: { ...state.nodes[name], ...node } },
 });
+
+/**
+ * The key of a Node's records: its name with its transport (`local` or
+ * `ssh:<destination>`), root and profile. The destination is the exact string
+ * given to ssh, because ssh reads its user, case and trailing dot as they
+ * stand; any respelling is another Node and fails closed as an orphan.
+ */
+export const stateKey = (node: UpdaterNode): string =>
+  [
+    node.name,
+    "host" in node ? `ssh:${node.host}` : "local",
+    node.root ?? DEFAULT_INSTALL_ROOT,
+    nodeProfile(node),
+  ].join("|");
+
+/**
+ * Closes the Node's repair record and gives its text. Fails when none is
+ * open, so a mistyped name never looks like a repair.
+ */
+export const clearRepair = (
+  file: string,
+  node: UpdaterNode,
+): Effect.Effect<string, RemoteInstallError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const state = yield* readState(file);
+    const key = stateKey(node);
+    const { repair, ...rest } = state.nodes[key] ?? {};
+    if (repair === undefined) {
+      return yield* Effect.fail(
+        new RemoteInstallError({
+          code: "blocked",
+          message: `Node ${node.name} has no open repair.`,
+        }),
+      );
+    }
+    yield* writeState(file, {
+      ...state,
+      nodes: { ...state.nodes, [key]: rest },
+    });
+    return repair.text;
+  });
 
 /** The state with an install of `version` under way on the Node. */
 export const withAttempt = (

@@ -163,7 +163,7 @@ const HELP_COMMANDS = [
   {
     name: "remote",
     summary:
-      "Probe a Linux host over SSH, install a pinned Node as a systemd user service, roll it back or uninstall it.",
+      "Probe a Linux host over SSH, install a pinned Node as a systemd user service, roll it back (swaps the release, never restores the database) or uninstall it.",
   },
   {
     name: "state",

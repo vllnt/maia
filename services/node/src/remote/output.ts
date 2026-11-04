@@ -21,19 +21,22 @@ import {
   probeHost,
   readReleaseArtifacts,
   type ReadyReport,
-  type RemoteInstallError,
+  RemoteInstallError,
   resumeUpdates,
   rollbackRemoteNode,
+  type RollbackReport,
   uninstallRemoteNode,
 } from "./install/index.js";
 import { factsSummary, planSummary } from "./registry/index.js";
 import {
+  clearRepair,
   defaultStateFile,
   liveOperations,
   type LivePlatform,
   lockPathOf,
   readUpdaterConfig,
   runUpdate,
+  type UpdaterConfig,
   type UpdateReport,
   withUpdateLock,
 } from "./update/index.js";
@@ -267,9 +270,11 @@ const updateLines = (report: UpdateReport): string => {
     ({ detail, name, outcome }) =>
       `  ${name}: ${outcome}${detail === undefined ? "" : ` (${detail})`}`,
   );
-  return [`Channel release ${report.target ?? "unknown"}:`, ...nodes, ""].join(
-    "\n",
-  );
+  const header =
+    report.target === undefined
+      ? "Updates are held until an open repair is closed:"
+      : `Channel release ${report.target}:`;
+  return [header, ...nodes, ""].join("\n");
 };
 
 /**
@@ -286,13 +291,40 @@ export const updateExitCode = (report: UpdateReport): number => {
     : EXIT_OK;
 };
 
+/** `remote update --repaired`: closes one Node's open repair and says what it closed. */
+const repairedReply = (
+  config: UpdaterConfig,
+  stateFile: string,
+  name: string,
+) =>
+  Effect.gen(function* () {
+    const node = config.nodes.find((candidate) => candidate.name === name);
+    if (node === undefined) {
+      return yield* Effect.fail(
+        new RemoteInstallError({
+          code: "blocked",
+          message: `The updater config has no Node ${name}.`,
+        }),
+      );
+    }
+    const repair = yield* withUpdateLock(
+      lockPathOf(stateFile),
+      clearRepair(stateFile, node),
+    );
+    return {
+      code: EXIT_OK,
+      human: `Closed the repair of ${name}: ${repair}\nUpdates go on at the next tick.\n`,
+      result: { command: "remote.update", repair, repaired: name },
+    };
+  });
+
 /**
  * `remote update`: one tick of the updater. It exits 70 when a Node failed and
  * 75 when a Node was busy; waiting, paused and already-current Nodes exit 0.
  * The timer tries again on its next tick.
  */
 export const updateReply = (
-  command: { readonly config: string },
+  command: { readonly config: string; readonly repaired?: string },
   operationsFor: typeof liveOperations = liveOperations,
 ): Effect.Effect<
   Reply,
@@ -302,6 +334,9 @@ export const updateReply = (
   Effect.gen(function* () {
     const config = yield* readUpdaterConfig(command.config);
     const stateFile = yield* defaultStateFile;
+    if (command.repaired !== undefined) {
+      return yield* repairedReply(config, stateFile, command.repaired);
+    }
     const operations = yield* operationsFor(config);
     const report = yield* withUpdateLock(
       lockPathOf(stateFile),
@@ -314,11 +349,23 @@ export const updateReply = (
     };
   });
 
+/** The sentence for a manual rollback: the release switch, and that the database stays as found. */
+export const rollbackSentence = (
+  host: string,
+  report: Pick<RollbackReport, "from" | "readyMs" | "to"> & {
+    readonly pid: number;
+  },
+): string =>
+  `Rolled ${host} back from ${report.from} to ${report.to}; pid ${String(report.pid)} ready in ${seconds(report.readyMs)}. The database was not restored.\n`;
+
 export const rollbackReply = (command: RemoteTarget): ReplyEffect =>
   rollbackRemoteNode(command).pipe(
     Effect.map((report) => ({
       code: EXIT_OK,
-      human: `Rolled ${command.host} back from ${report.from} to ${report.to}; pid ${String(report.ready.hello.status.pid)} ready in ${seconds(report.readyMs)}.\n`,
+      human: rollbackSentence(command.host, {
+        ...report,
+        pid: report.ready.hello.status.pid,
+      }),
       result: {
         command: "remote.rollback",
         from: report.from,

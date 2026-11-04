@@ -197,4 +197,22 @@ describe("maia-node remote and bridge commands", () => {
       "version",
     ]);
   });
+
+  it("says in help that a manual rollback never restores the database", () => {
+    const harness = createHarness();
+
+    harness.execute(["--json", "--help"]);
+    const help = JSON.parse(harness.stdout.join("")) as {
+      readonly result: {
+        readonly commands: readonly {
+          readonly name: string;
+          readonly summary: string;
+        }[];
+      };
+    };
+    const remote = help.result.commands.find(
+      (command) => command.name === "remote",
+    );
+    expect(remote?.summary).toContain("never restores the database");
+  });
 });

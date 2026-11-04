@@ -7,4 +7,4 @@ export {
 export { liveOperations, type LivePlatform } from "./live.js";
 export { lockPathOf, withUpdateLock } from "./lock.js";
 export { runUpdate, type UpdateOperations, type UpdateReport } from "./run.js";
-export { defaultStateFile } from "./state.js";
+export { clearRepair, defaultStateFile } from "./state.js";

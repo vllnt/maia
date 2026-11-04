@@ -80,6 +80,27 @@ describe("remote command line", () => {
     ).toEqual(expect.stringContaining("--config"));
   });
 
+  it("parses --repaired with a Node name on the updater command only", () => {
+    expect(
+      parseRemoteCommandLine([
+        "remote",
+        "update",
+        "--config",
+        "/c/u.json",
+        "--repaired",
+        "a",
+      ]),
+    ).toEqual({
+      command: "update",
+      config: "/c/u.json",
+      json: false,
+      repaired: "a",
+    });
+    expect(
+      parseRemoteCommandLine(["remote", "pause", "--repaired", "a"]),
+    ).toEqual(expect.stringContaining("takes"));
+  });
+
   it("takes this machine with --local instead of an SSH host", () => {
     expect(
       parseRemoteCommandLine(["remote", "probe", "--local", "--json"]),

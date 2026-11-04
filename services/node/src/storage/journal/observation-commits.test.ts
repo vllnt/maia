@@ -483,6 +483,10 @@ describe("observation commit writers", () => {
           .filter(({ text }) => opensConnection(text))
           .map(({ path }) => path);
         expect(connections).toEqual([
+          // Generated restore script: opens the database while the Node is
+          // stopped, to read user_version and quick_check a backup copy; never
+          // writes journal-observed tables.
+          "remote/host/script.ts",
           // Writes integration authorization tables alone; checked below.
           "runtime/process/resource/integration-authorization-manager.ts",
           // Opens a migration backup without write access to verify it.
