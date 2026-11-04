@@ -79,6 +79,27 @@ export const formatScan = (result: DiscoverySessionsListResult): string => {
   ].join("");
 };
 
+/** The role, labels and title an adoption gives the Session; an unset part adds nothing. */
+const managerParts = ({
+  labels,
+  role,
+  title,
+}: {
+  readonly labels?: Readonly<Record<string, string>>;
+  readonly role?: string;
+  readonly title?: string;
+}): readonly string[] => [
+  ...(role === undefined ? [] : [`role ${role}`]),
+  ...(labels === undefined
+    ? []
+    : [
+        `labels ${Object.entries(labels)
+          .map(([key, value]) => `${key}=${value}`)
+          .join(",")}`,
+      ]),
+  ...(title === undefined ? [] : [`title ${title}`]),
+];
+
 export const formatAdoptPreview = (preview: SessionAdoptPreviewResult) =>
   [
     line(
@@ -90,15 +111,7 @@ export const formatAdoptPreview = (preview: SessionAdoptPreviewResult) =>
       ...(preview.hostAuthority === true
         ? ["containment none (host authority)"]
         : []),
-      ...(preview.role === undefined ? [] : [`role ${preview.role}`]),
-      ...(preview.labels === undefined
-        ? []
-        : [
-            `labels ${Object.entries(preview.labels)
-              .map(([key, value]) => `${key}=${value}`)
-              .join(",")}`,
-          ]),
-      ...(preview.title === undefined ? [] : [`title ${preview.title}`]),
+      ...managerParts(preview),
     ),
     line(
       "confirm",
@@ -150,6 +163,7 @@ const adoptDetail = (
         entry.hostAuthority === true
           ? `host authority${entry.permission === undefined ? "" : ` ${entry.permission}`}`
           : "contained",
+        ...managerParts(entry),
       ]
     : [];
 

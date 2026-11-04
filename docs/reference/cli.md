@@ -1567,12 +1567,15 @@ system-default`) and a Workspace of the same repository. The Session runs
   no operation, store or migration. `--from <file>` names a JSON file
   `{ "entries": [ ... ] }` of 1 to 64 entries and at most 65,536 bytes, each
   `{ "harness": "claude-code"|"codex-cli", "nativeId", "workspaceId",
-"attestEnded"?, "hostAuthority"?: { "permission"? } }`. The caller resolves
+"attestEnded"?, "hostAuthority"?: { "permission"? }, "title"?, "labels"?,
+"role"? }`. `title`, `labels` and `role` mean what they mean for `session adopt`
+  (an `orchestrator` needs an `owner` label and takes the Project's manager
+  slot, D-201); each is bound into the entry's preview digest. The caller resolves
   each Workspace; the CLI does no directory matching. `--dry-run` previews
   every entry, mints one command ID per entry and prints an artifact of at
   most 65,536 bytes (the stdin bound; a larger one fails, so split the file).
-  Each entry shows its Workspace, account, working directory and host
-  authority with any permission mode. `--confirm-stdin` confirms exactly the previews
+  Each entry shows its Workspace, account, working directory, host
+  authority with any permission mode, and any title, labels and role. `--confirm-stdin` confirms exactly the previews
   in that artifact and never rereads the file; they expire after 15 minutes. If
   a confirmation answers a different command ID, input digest, executor,
   native ID or account than its preview, the entry ends `unknown` and the rest
@@ -1585,8 +1588,7 @@ system-default`) and a Workspace of the same repository. The Session runs
   A rerun after success adopts nothing. The exit code is non-zero unless every
   entry is `adopted` or `skipped`; then `--json` prints `ok: false` with the
   first failure's `error` (`adoption_refused`, or `outcome_unknown` for an
-  `unknown` entry) and the full `result` listing every entry. `title`, `labels` and `role` are refused
-  per entry until this Node adopts with them.
+  `unknown` entry) and the full `result` listing every entry.
 - `session.adopt.preview` answers `{ alreadyAdopted: { sessionId } }`, with no
   preview ID and no change, when the native session already belongs to a
   Session; `session adopt` keeps its refusal text. A confirmation that loses

@@ -5,6 +5,7 @@ import {
   type SessionAdoptConfirmResult,
   type SessionAdoptPreviewOutcome,
   type SessionAdoptPreviewParameters,
+  type SessionAdoptPreviewResult,
 } from "@maiaos/sdk";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -45,11 +46,14 @@ const plannedEntry = Schema.Union([
     expiresAt: Schema.String,
     hostAuthority: Schema.optional(Schema.Literal(true)),
     inputDigest: Schema.String,
+    labels: Schema.optional(Schema.Record(Schema.String, Schema.String)),
     outcome: Schema.Literal("adopt"),
     permission: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
     previewId: Schema.String.check(
       Schema.isPattern(/^adopt_[A-Za-z0-9_-]{43}$/u),
     ),
+    role: Schema.optional(Schema.Literals(["orchestrator", "worker"])),
+    title: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
     workingDirectory: Schema.String.check(Schema.isMaxLength(4096)),
     workspaceId: sessionId,
   }),
@@ -130,6 +134,13 @@ const refusedBy = (
     reason: cut(`${error.code}: ${error.message}`),
   }) satisfies PlannedEntry;
 
+/** The labels, role and title the preview echoes, when the entry set them. */
+const managerFields = ({ labels, role, title }: SessionAdoptPreviewResult) => ({
+  ...(labels === undefined ? {} : { labels }),
+  ...(role === undefined ? {} : { role }),
+  ...(title === undefined ? {} : { title }),
+});
+
 const plannedFrom = (
   identity: Identity,
   commandId: string,
@@ -154,6 +165,7 @@ const plannedFrom = (
         ...(value.permission === undefined
           ? {}
           : { permission: value.permission }),
+        ...managerFields(value),
         previewId: value.previewId,
         workingDirectory: value.workingDirectory,
         workspaceId: value.workspaceId,
@@ -161,20 +173,13 @@ const plannedFrom = (
 
 const previewEntry = (entry: ManifestEntry, previewAdopt: PreviewAdopt) => {
   const identity = identityOf(entry);
-  const { refusal, request } = entry;
-  return refusal === undefined
-    ? Effect.gen(function* () {
-        const commandId = yield* newCliIdentifier("command");
-        const answer = yield* previewAdopt({ ...request, commandId });
-        return answer.ok
-          ? plannedFrom(identity, commandId, answer.value)
-          : refusedBy(identity, answer.error);
-      })
-    : Effect.succeed<PlannedEntry>({
-        ...identity,
-        outcome: "refused",
-        reason: refusal,
-      });
+  return Effect.gen(function* () {
+    const commandId = yield* newCliIdentifier("command");
+    const answer = yield* previewAdopt({ ...entry.request, commandId });
+    return answer.ok
+      ? plannedFrom(identity, commandId, answer.value)
+      : refusedBy(identity, answer.error);
+  });
 };
 
 /**

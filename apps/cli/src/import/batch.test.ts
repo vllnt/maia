@@ -64,6 +64,9 @@ const previewing =
           ...(input.permission === undefined
             ? {}
             : { permission: input.permission }),
+          ...(input.labels === undefined ? {} : { labels: input.labels }),
+          ...(input.role === undefined ? {} : { role: input.role }),
+          ...(input.title === undefined ? {} : { title: input.title }),
           previewId: previewIdOf(Number(input.nativeId.slice(6))),
           workingDirectory: "/work/repo",
           workspaceId: input.workspaceId,
@@ -105,7 +108,7 @@ void test("previews each entry once with its own command ID and keeps the Node's
   const seen: string[] = [];
   const plan = await run(
     previewImport(
-      manifestOf([entry(1), entry(2), entry(3), entry(4, { title: "x" })]),
+      manifestOf([entry(1), entry(2), entry(3), entry(4)]),
       previewing(
         {
           native2: {
@@ -125,7 +128,7 @@ void test("previews each entry once with its own command ID and keeps the Node's
   );
   assert.deepEqual(
     plan.entries.map((item) => item.outcome),
-    ["adopt", "skipped", "refused", "refused"],
+    ["adopt", "skipped", "refused", "adopt"],
   );
   assert.deepEqual(plan.entries[1], {
     harness: "claude-code",
@@ -134,15 +137,82 @@ void test("previews each entry once with its own command ID and keeps the Node's
     outcome: "skipped",
     sessionId: "session_held",
   });
-  assert.match(
-    (plan.entries[3] as { reason: string }).reason,
-    /cannot yet adopt with title/u,
-  );
-  assert.equal(seen.length, 3, "the unsupported entry makes no preview");
-  assert.equal(new Set(seen).size, 3);
+  assert.equal(seen.length, 4);
+  assert.equal(new Set(seen).size, 4);
   const again: string[] = [];
   await run(previewImport(manifestOf([entry(1)]), previewing({}, again)));
   assert.ok(!seen.includes(again[0] ?? ""), "a new run mints fresh IDs");
+});
+
+void test("an entry's title, labels and role reach the preview and the plan", async () => {
+  const sent: object[] = [];
+  const metadata = {
+    labels: { lane: "import", owner: "alice" },
+    role: "orchestrator",
+    title: "Import lead",
+  };
+  const plan = await run(
+    previewImport(
+      manifestOf([entry(1, { hostAuthority: {}, ...metadata })]),
+      (input) => {
+        sent.push(input);
+        return previewing({})(input);
+      },
+    ),
+  );
+  assert.deepEqual(
+    sent.map((request) => ({
+      labels: (request as { labels?: object }).labels,
+      role: (request as { role?: string }).role,
+      title: (request as { title?: string }).title,
+    })),
+    [metadata],
+  );
+  assert.deepEqual(
+    readImportPlan(JSON.parse(JSON.stringify(plan)) as object),
+    plan,
+  );
+  assert.deepEqual(
+    {
+      labels: (plan.entries[0] as { labels?: object }).labels,
+      role: (plan.entries[0] as { role?: string }).role,
+      title: (plan.entries[0] as { title?: string }).title,
+    },
+    metadata,
+  );
+});
+
+void test("a manifest rejects a bad title, label or role and an orchestrator without an owner", () => {
+  const invalid = [
+    { title: "" },
+    { title: "x".repeat(81) },
+    { labels: Object.fromEntries([["bad key", "v"]]) },
+    { labels: { owner: 1 } },
+    { role: "admin" },
+    { role: "orchestrator" },
+    { labels: { lane: "import" }, role: "orchestrator" },
+  ];
+  invalid.forEach((extra) => {
+    assert.throws(
+      () => manifestOf([entry(1, extra)]),
+      /is invalid/u,
+      JSON.stringify(extra),
+    );
+  });
+});
+
+void test("a piped plan with a bad role is invalid", async () => {
+  const plan = await run(
+    previewImport(manifestOf([entry(1, { role: "worker" })]), previewing({})),
+  );
+  assert.throws(
+    () =>
+      readImportPlan({
+        ...plan,
+        entries: [{ ...plan.entries[0], role: "admin" }],
+      }),
+    /piped preview is invalid/u,
+  );
 });
 
 const adoptPlan = (count: number): ImportPlan => ({

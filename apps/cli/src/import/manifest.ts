@@ -25,13 +25,11 @@ const ENTRY_KEYS = new Set([
 
 type Harness = "claude-code" | "codex-cli";
 
-/** One manifest entry: the adoption to preview, with a refusal when this Node cannot adopt it. */
+/** One manifest entry: the adoption to preview. */
 export type ManifestEntry = {
   readonly harness: Harness;
   readonly index: number;
   readonly nativeId: string;
-  /** Set when the entry asks for something this Node cannot adopt. */
-  readonly refusal?: string;
   readonly request: Omit<SessionAdoptPreviewParameters, "commandId">;
 };
 
@@ -83,16 +81,6 @@ const hostFields = (value: unknown, where: string) => {
   };
 };
 
-/** Title, labels and role arrive with the Session model; until then an entry that sets one gets a refusal. */
-const unsupportedFields = (entry: Json): string | undefined => {
-  const named = ["title", "labels", "role"].filter(
-    (key) => entry[key] !== undefined,
-  );
-  return named.length === 0
-    ? undefined
-    : `This Node cannot yet adopt with ${named.join(", ")}.`;
-};
-
 const readHarness = (value: Json, where: string): Harness => {
   const unknown = Object.keys(value).filter((key) => !ENTRY_KEYS.has(key));
   if (unknown.length > 0)
@@ -107,28 +95,25 @@ const parseEntry = (value: unknown, index: number): ManifestEntry => {
   const where = `Entry ${String(index)}`;
   if (!isRecord(value)) throw invalid(`${where} must be an object.`);
   const harness = readHarness(value, where);
-  const { attestEnded, hostAuthority, nativeId, workspaceId } = value;
+  const { attestEnded, hostAuthority, labels, nativeId, role, title } = value;
+  const { workspaceId } = value;
   const parsed = sessionAdoptPreviewParametersSchema.safeParse({
     ...(attestEnded === undefined ? {} : { attestEnded }),
     commandId: "command_manifest_check",
     executor: harness,
     ...hostFields(hostAuthority, where),
     nativeId,
+    ...(labels === undefined ? {} : { labels }),
+    ...(role === undefined ? {} : { role }),
+    ...(title === undefined ? {} : { title }),
     workspaceId,
   });
   if (!parsed.success)
     throw invalid(
-      `${where}: 'nativeId', 'workspaceId', 'attestEnded' or 'hostAuthority' is invalid.`,
+      `${where}: 'nativeId', 'workspaceId', 'attestEnded', 'hostAuthority', 'title', 'labels' or 'role' is invalid.`,
     );
   const { commandId: _commandId, ...request } = parsed.data;
-  const refusal = unsupportedFields(value);
-  return {
-    harness,
-    index,
-    nativeId: request.nativeId,
-    ...(refusal === undefined ? {} : { refusal }),
-    request,
-  };
+  return { harness, index, nativeId: request.nativeId, request };
 };
 
 const requireEntries = (document: unknown): readonly unknown[] => {

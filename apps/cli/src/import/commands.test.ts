@@ -541,6 +541,32 @@ void test("session import --dry-run previews every entry and confirms none", asy
   );
 });
 
+void test("session import --dry-run shows a title, labels and role only when an entry sets them", async () => {
+  const file = await manifestFile([
+    {
+      harness: "claude-code",
+      labels: { lane: "import", owner: "alice" },
+      nativeId,
+      role: "orchestrator",
+      title: "Import lead",
+      workspaceId: "workspace_01",
+    },
+  ]);
+  const plain = await manifestFile([
+    { harness: "claude-code", nativeId, workspaceId: "workspace_01" },
+  ]);
+  const shown = await run(["session", "import", "--from", file, "--dry-run"]);
+  const unset = await run(["session", "import", "--from", plain, "--dry-run"]);
+  assert.equal(shown.code, 0);
+  assert.match(shown.output.stdout.join(""), /\trole orchestrator\t/u);
+  assert.match(
+    shown.output.stdout.join(""),
+    /\tlabels lane=import,owner=alice\t/u,
+  );
+  assert.match(shown.output.stdout.join(""), /\ttitle Import lead\t/u);
+  assert.doesNotMatch(unset.output.stdout.join(""), /\t(role|labels|title) /u);
+});
+
 void test("session import --confirm-stdin confirms the piped previews and reads no file", async () => {
   const file = await manifestFile([
     { harness: "claude-code", nativeId, workspaceId: "workspace_01" },
