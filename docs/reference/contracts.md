@@ -712,7 +712,7 @@ turn `latestTurnId` names, absent until a turn runs). No other operation
 returns them.
 
 **Source candidate (E13).** The same two operations (and `session.wait`) add
-`status` and `prompt`. `status` is one of `starting`, `working`, `idle`,
+`status` and `prompt`. `status` is one of `starting`, `working`, `compacting`, `rate_limited`, `idle`,
 `question`, `approval`, `error`, `done`, `ended` and `unknown`: the value `session.status.changed` last announced. `prompt` is
 `{ approvalId, expiresAt, kind, options?, summary }` of the approval the Session
 waits on, the text a person reads, bounded by the approval's own limits (8 KiB

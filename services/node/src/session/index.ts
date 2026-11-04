@@ -86,6 +86,7 @@ export {
   sendTurn,
   settleRuntimeTurnInterrupt,
   settleTurnInterrupt,
+  setTurnSignal,
   showTurn,
   type TurnFailureReason,
   type TurnFailureState,

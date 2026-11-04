@@ -198,6 +198,8 @@ const makePiTurnOperations = (
   onFailed: (input) => services.database.failTurn(input).pipe(Effect.asVoid),
   onInterrupted: (turnId) =>
     services.database.settleRuntimeTurnInterrupt(turnId).pipe(Effect.asVoid),
+  onSignal: (input) =>
+    services.database.setTurnSignal(input).pipe(Effect.asVoid),
   onStarted: (input) =>
     services.database.markTurnRunning(input).pipe(Effect.asVoid),
 });

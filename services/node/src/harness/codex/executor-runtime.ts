@@ -93,12 +93,13 @@ export const makeCodexExecutorRuntime = (
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
       executableVersion: "codex-app-server",
-      openConversation: ({ activation, items, preparation }) =>
+      openConversation: ({ activation, items, preparation, signals }) =>
         openCodexConversation({
           activation,
           dependencies,
           ...(items === undefined ? {} : { items }),
           ...(preparation === undefined ? {} : { preparation }),
+          ...(signals === undefined ? {} : { signals }),
         }),
       requireUsable: usableAt(dependencies),
       runtimeName: "codex_session",

@@ -24,6 +24,7 @@ export {
   markTurnRunning,
   reconcileInFlightTurns,
   rejectPendingSessionTurns,
+  setTurnSignal,
   type TurnFailureReason,
   type TurnFailureState,
 } from "./lifecycle.js";

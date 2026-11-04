@@ -96,12 +96,13 @@ export const makeClaudeExecutorRuntime = (
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
       executableVersion: "claude-code",
-      openConversation: ({ activation, items, preparation }) =>
+      openConversation: ({ activation, items, preparation, signals }) =>
         openClaudeConversation({
           activation,
           dependencies,
           ...(items === undefined ? {} : { items }),
           ...(preparation === undefined ? {} : { preparation }),
+          ...(signals === undefined ? {} : { signals }),
         }),
       requireUsable: usableAt(dependencies),
       runtimeName: "claude_session",

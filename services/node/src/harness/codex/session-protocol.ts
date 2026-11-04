@@ -359,3 +359,87 @@ export const codexLimitResetAt = (result: unknown): string | undefined => {
   if (resets.length === 0) return undefined;
   return new Date(Math.max(...resets) * 1000).toISOString();
 };
+
+const itemTypeSchema = Schema.Struct({
+  item: Schema.Struct({ type: Schema.String }),
+});
+
+/** What a Codex frame says about the running turn's signal; the conversation module's report has the same shape. */
+type TurnSignalReport =
+  | { readonly clear: "compacting" | "rate_limited" | "unknown" }
+  | {
+      readonly name?: string;
+      readonly set: "compacting" | "rate_limited" | "unknown";
+    };
+
+const threadStatusSchema = Schema.Struct({
+  status: Schema.Struct({ type: Schema.String }),
+  threadId: Schema.optional(Schema.String),
+});
+
+const ACTIVITY_ITEM_TYPES: ReadonlySet<string> = new Set([
+  "agentMessage",
+  "commandExecution",
+  "dynamicToolCall",
+  "fileChange",
+  "mcpToolCall",
+  "reasoning",
+  "userMessage",
+]);
+
+const KNOWN_THREAD_STATUSES: ReadonlySet<string> = new Set([
+  "active",
+  "idle",
+  "notLoaded",
+  "systemError",
+]);
+
+const itemSignal = (
+  method: string,
+  parameters: unknown,
+): TurnSignalReport | undefined => {
+  const type = decodeWith(itemTypeSchema)(parameters)?.item.type;
+  if (type === "contextCompaction")
+    return method === "item/started"
+      ? { set: "compacting" }
+      : { clear: "compacting" };
+  return type !== undefined && ACTIVITY_ITEM_TYPES.has(type)
+    ? { clear: "rate_limited" }
+    : undefined;
+};
+
+/**
+ * What a turn notification says about the running turn's signal, or nothing.
+ * Codex starts and ends a `contextCompaction` item around a compaction, and
+ * reports a retried 429 as an `error` that will retry; a recognized item after
+ * that means the limit passed. A usage limit stays a terminal error. A thread
+ * status this version knows ends an unreadable signal and one it does not know
+ * reads as `unknown`, with its name. A status frame that names another thread
+ * than `threadId`, and a frame it cannot read, change nothing.
+ */
+export const codexSignal = (
+  method: string,
+  parameters: unknown,
+  threadId: string,
+): TurnSignalReport | undefined => {
+  if (method === "error") {
+    const reported = codexErrorNotification(parameters);
+    return reported?.willRetry === true &&
+      reported.failure.code === "rate_limited"
+      ? { set: "rate_limited" }
+      : undefined;
+  }
+  if (method === "thread/status/changed") {
+    const frame = decodeWith(threadStatusSchema)(parameters);
+    const type = frame?.status.type;
+    if (type === undefined) return undefined;
+    if (frame?.threadId !== undefined && frame.threadId !== threadId)
+      return undefined;
+    return KNOWN_THREAD_STATUSES.has(type)
+      ? { clear: "unknown" }
+      : { name: `thread_status:${type}`, set: "unknown" };
+  }
+  return method.startsWith("item/")
+    ? itemSignal(method, parameters)
+    : undefined;
+};

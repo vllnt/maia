@@ -29,3 +29,4 @@ export {
   makeConversationRuntimeService,
   type SessionConversation,
 } from "./scheduler.js";
+export { type TurnSignalReport, type TurnSignalSink } from "./signal.js";

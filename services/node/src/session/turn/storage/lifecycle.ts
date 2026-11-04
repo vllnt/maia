@@ -14,9 +14,11 @@ import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
 } from "../../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   markSessionActivity,
   reconcileSessionActivity,
+  type TurnSignalChange,
 } from "../../activity/index.js";
 import { sessionRuntimePolicy } from "../../runtime/index.js";
 import {
@@ -671,3 +673,41 @@ export const reconcileInFlightTurns = (
   reconcileSessionActivity(database, recordedAt);
   return count;
 };
+
+/**
+ * Records what the harness reported about a turn, or clears one signal. A
+ * turn that has started takes a signal, even before Maia records it as running
+ * (the harness can report in the first frame), and a turn that has ended does
+ * not, so a late report changes nothing. The status shows a signal once the
+ * turn runs. When the stored value changes, the Session
+ * gets a mark and the same transaction announces the new status. Returns
+ * whether it changed.
+ */
+export const setTurnSignal = (
+  database: DatabaseSync,
+  input: TurnSignalChange & { readonly turnId: string },
+  recordedAt: string,
+): boolean =>
+  inImmediateTransaction(database, () => {
+    const row =
+      "set" in input
+        ? database
+            .prepare(
+              `UPDATE session_turns SET signal = ?
+             WHERE turn_id = ? AND state IN ('dispatching', 'running')
+               AND (signal IS NULL OR signal != ?)
+             RETURNING session_id AS sessionId`,
+            )
+            .get(input.set, input.turnId, input.set)
+        : database
+            .prepare(
+              `UPDATE session_turns SET signal = NULL
+             WHERE turn_id = ? AND state IN ('dispatching', 'running')
+               AND (signal = ? OR signal = 'unknown')
+             RETURNING session_id AS sessionId`,
+            )
+            .get(input.turnId, input.clear);
+    if (typeof row?.sessionId !== "string") return false;
+    markSessionActivity(database, row.sessionId, recordedAt);
+    return true;
+  });

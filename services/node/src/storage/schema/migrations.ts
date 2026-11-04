@@ -107,6 +107,7 @@ import {
 import {
   migrationEightyOneSql,
   migrationEightySql,
+  migrationEightyThreeSql,
   migrationEightyTwoSql,
 } from "../migrations/v080-v089/index.js";
 
@@ -1255,6 +1256,12 @@ const migrations: readonly Migration[] = [
     name: "webhooks",
     sql: migrationEightyTwoSql,
     version: 82,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyThreeSql),
+    name: "turn-signal",
+    sql: migrationEightyThreeSql,
+    version: 83,
   },
 ];
 

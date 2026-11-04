@@ -30,6 +30,16 @@ describe("session.status.changed", () => {
     ).toBe(true);
   });
 
+  it("announces a harness signal as a status change", () => {
+    expect(status({ from: "working", to: "compacting" })).toBe(true);
+    expect(status({ from: "compacting", to: "rate_limited" })).toBe(true);
+    expect(status({ from: "rate_limited", to: "working" })).toBe(true);
+    expect(status({ from: "compacting", to: "compacting" })).toBe(false);
+    expect(
+      status({ approvalId: "approval_1", from: "working", to: "compacting" }),
+    ).toBe(false);
+  });
+
   it("refuses an approval ID that does not match the status", () => {
     expect(status({ from: "working", to: "approval" })).toBe(false);
     expect(status({ from: "working", to: "question" })).toBe(false);
@@ -42,7 +52,7 @@ describe("session.status.changed", () => {
     expect(status({ from: "idle", to: "idle" })).toBe(false);
     expect(status({ from: "unknown", to: "unknown" })).toBe(false);
     expect(status({ from: FIRST, to: "paused" })).toBe(false);
-    expect(status({ from: FIRST, to: "compacting" })).toBe(false);
+    expect(status({ from: FIRST, to: "thinking" })).toBe(false);
     expect(status({ from: FIRST, text: "Run rm?", to: "working" })).toBe(false);
     expect(
       status({

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   codexFailureDetail,
+  codexSignal,
   requireSupportedCodexVersion,
 } from "./session-protocol.js";
 
@@ -57,4 +58,80 @@ describe("an HTTP status in Codex's error", () => {
       });
     },
   );
+});
+
+describe("Codex signals", () => {
+  const retry429 = {
+    error: { message: "stream disconnected: 429 Too Many Requests" },
+    willRetry: true,
+  };
+  const compaction = { item: { id: "item_1", type: "contextCompaction" } };
+
+  it.each([
+    ["a retried 429", "error", retry429, { set: "rate_limited" }],
+    [
+      "a 429 that will not retry",
+      "error",
+      { ...retry429, willRetry: false },
+      undefined,
+    ],
+    [
+      "a retried lost connection",
+      "error",
+      { error: { message: "stream disconnected" }, willRetry: true },
+      undefined,
+    ],
+    [
+      "a usage limit",
+      "error",
+      {
+        error: { codexErrorInfo: "usageLimitExceeded" },
+        willRetry: false,
+      },
+      undefined,
+    ],
+    ["compaction starts", "item/started", compaction, { set: "compacting" }],
+    ["compaction ends", "item/completed", compaction, { clear: "compacting" }],
+    [
+      "a message item",
+      "item/completed",
+      { item: { text: "hi", type: "agentMessage" } },
+      { clear: "rate_limited" },
+    ],
+    ["a quota update", "account/rateLimits/updated", {}, undefined],
+    ["a thread status without a type", "thread/status/changed", {}, undefined],
+    ["an item without a type", "item/started", {}, undefined],
+    [
+      "an item of a type it does not know",
+      "item/completed",
+      { item: { type: "futureItem" } },
+      undefined,
+    ],
+    [
+      "a thread status it knows",
+      "thread/status/changed",
+      { status: { type: "active" } },
+      { clear: "unknown" },
+    ],
+    [
+      "a thread status it does not know",
+      "thread/status/changed",
+      { status: { type: "hibernating" } },
+      { name: "thread_status:hibernating", set: "unknown" },
+    ],
+    [
+      "a thread status of this thread",
+      "thread/status/changed",
+      { status: { type: "hibernating" }, threadId: "thread_1" },
+      { name: "thread_status:hibernating", set: "unknown" },
+    ],
+    [
+      "a thread status of another thread",
+      "thread/status/changed",
+      { status: { type: "hibernating" }, threadId: "thread_2" },
+      undefined,
+    ],
+  ] as const)("maps %s", (...row) => {
+    expect(codexSignal(row[1], row[2], "thread_1")).toEqual(row[3]);
+  });
 });

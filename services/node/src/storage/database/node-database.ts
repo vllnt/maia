@@ -182,6 +182,7 @@ import type {
   CodexIntegrationPlanTarget,
   CodexPolicyRevisionSnapshot,
 } from "../../runtime/process/resource/integration-authorization/index.js";
+import type { TurnSignalChange } from "../../session/activity/index.js";
 import {
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
@@ -247,6 +248,7 @@ import {
   sendTurn,
   settleRuntimeTurnInterrupt,
   settleTurnInterrupt,
+  setTurnSignal,
   showTurn,
   type TurnFailureReason,
   type TurnFailureState,
@@ -766,6 +768,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly settleTurnInterrupt: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
+    /** Records or clears what the harness reported about a running turn. */
+    readonly setTurnSignal: (
+      input: TurnSignalChange & { readonly turnId: string },
+    ) => Effect.Effect<boolean, NodeRuntimeError>;
     readonly showCodexIntegrationAuthorization: () => Effect.Effect<
       | undefined
       | {
@@ -1248,6 +1254,7 @@ type SessionTurnLifecycleOperations = Pick<
   | "reconcileInFlightTurns"
   | "settleRuntimeTurnInterrupt"
   | "settleTurnInterrupt"
+  | "setTurnSignal"
 >;
 
 const noTurn: Turn | undefined = undefined;
@@ -1298,6 +1305,18 @@ const makeTurnDispatchOperations = (
       (recordedAt) =>
         reconcileInFlightTurns(database, recordedAt) +
         reconcileInFlightTurnInterrupts(database, recordedAt),
+    ),
+});
+
+const makeTurnSignalOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionTurnLifecycleOperations, "setTurnSignal"> => ({
+  setTurnSignal: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The turn signal could not be persisted.",
+      (recordedAt) => setTurnSignal(database, input, recordedAt),
     ),
 });
 
@@ -1503,6 +1522,7 @@ const makeSessionTurnLifecycleOperations = (
   semaphore: Semaphore.Semaphore,
 ): SessionTurnLifecycleOperations => ({
   ...makeTurnDispatchOperations(database, semaphore),
+  ...makeTurnSignalOperations(database, semaphore),
   ...makeTurnCompletionOperations(database, semaphore),
   ...makeTurnInterruptOperations(database, semaphore),
   ...makePendingTurnFailureOperations(database, semaphore),

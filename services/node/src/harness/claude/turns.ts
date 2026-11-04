@@ -14,6 +14,7 @@ import {
 import {
   ConversationActivityTracker,
   type ConversationSettlement,
+  type TurnSignalSink,
   type WorkerApprovalAsk,
   type WorkerApprovalOutcome,
 } from "../conversation/index.js";
@@ -24,7 +25,12 @@ import {
   claudeModelCall,
   claudeTurnUsage,
 } from "./items.js";
-import { activityKind, rejectedUntil, turnOutcome } from "./messages.js";
+import {
+  activityKind,
+  claudeSignal,
+  rejectedUntil,
+  turnOutcome,
+} from "./messages.js";
 import {
   editPathChain,
   guardToolUse,
@@ -287,7 +293,10 @@ export class ClaudeTurns {
   readonly prompts = new PromptQueue();
   #active: ActiveTurn | undefined;
 
-  constructor(private readonly items?: ClaudeItemStream) {}
+  constructor(
+    private readonly items?: ClaudeItemStream,
+    private readonly signals?: TurnSignalSink,
+  ) {}
 
   /** Ends the conversation and fails a turn that was still waiting. */
   end(error: NodeRuntimeError): void {
@@ -480,6 +489,7 @@ export class ClaudeTurns {
     this.activity.record(activityKind(message));
     this.items?.observe(message);
     this.noteModelCall(message);
+    this.reportSignal(message);
     if (message.type === "rate_limit_event") {
       const limitedUntil = rejectedUntil(message);
       if (limitedUntil === undefined) return;
@@ -488,6 +498,14 @@ export class ClaudeTurns {
       return;
     }
     if (message.type === "result") this.settle(message);
+  }
+
+  /** Reports what the frame says about the running turn's signal. */
+  private reportSignal(message: SDKMessage): void {
+    const turnId = this.#active?.turnId;
+    const report = claudeSignal(message);
+    if (turnId !== undefined && report !== undefined)
+      this.signals?.(turnId, report);
   }
 
   private noteModelCall(message: SDKMessage): void {

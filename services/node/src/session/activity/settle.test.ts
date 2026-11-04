@@ -52,6 +52,7 @@ import {
   interruptTurn,
   markTurnRunning,
   sendTurn,
+  setTurnSignal,
   turnCancelRequestDigest,
   turnSendRequestDigest,
 } from "../turn/storage/index.js";
@@ -61,6 +62,7 @@ import {
   readSessionActivity,
   readSessionStatus,
   reconcileSessionActivity,
+  type TurnSignalChange,
 } from "./index.js";
 
 const actorId = "actor_local_user";
@@ -889,6 +891,101 @@ describe("session activity settling", () => {
       expect(after.status).toBe("working");
       expect(after.prompt).toBeUndefined();
     });
+
+    it("announces a harness signal, clears it by cause, and lets a prompt outrank it", () => {
+      const turnId = running();
+      const skip = statusTrail(database, sessionId).length;
+      const signal = (change: TurnSignalChange, second: number) =>
+        setTurnSignal(database, { ...change, turnId }, at(second));
+      expect(signal({ set: "compacting" }, 7)).toBe(true);
+      expect(signal({ set: "compacting" }, 8)).toBe(false);
+      expect(liveStatus()?.status).toBe("compacting");
+      expect(signal({ clear: "rate_limited" }, 9)).toBe(false);
+      ask("approval_q", at(10), { kind: "question" });
+      expect(liveStatus()?.status).toBe("question");
+      close("approval_q", at(11));
+      expect(signal({ set: "rate_limited" }, 12)).toBe(true);
+      expect(signal({ clear: "compacting" }, 13)).toBe(false);
+      expect(showSession(database, sessionId).session.status).toBe(
+        "rate_limited",
+      );
+      expect(signal({ clear: "rate_limited" }, 14)).toBe(true);
+      expect(trailFrom(skip)).toEqual([
+        "working>compacting",
+        "compacting>question(approval_q)",
+        "question>compacting",
+        "compacting>rate_limited",
+        "rate_limited>working",
+      ]);
+    });
+
+    it("ignores a signal for a turn that is not running, and never carries one to the next turn", () => {
+      const turnId = running();
+      setTurnSignal(database, { set: "rate_limited", turnId }, at(7));
+      completeTurn(database, { responseText: "done", turnId }, at(8));
+      expect(liveStatus()?.status).toBe("done");
+      const skip = statusTrail(database, sessionId).length;
+      const late = (id: string) =>
+        setTurnSignal(database, { set: "compacting", turnId: id }, at(9));
+      expect(late(turnId)).toBe(false);
+      expect(late("turn_missing")).toBe(false);
+      expect(trailFrom(skip)).toEqual([]);
+      const next = send("command_send_next", "7");
+      claimNextQueuedTurn(database, sessionId, at(10));
+      markTurnRunning(
+        database,
+        { runtimeTurnId: "runtime_2", turnId: next },
+        at(11),
+      );
+      expect(liveStatus()?.status).toBe("working");
+    });
+
+    it("keeps a signal reported before the turn is recorded as running", () => {
+      activate();
+      const turnId = send("command_early", "3");
+      claimNextQueuedTurn(database, sessionId, at(5));
+      const early = { set: "compacting", turnId } as const;
+      expect(setTurnSignal(database, early, at(6))).toBe(true);
+      markTurnRunning(database, { runtimeTurnId: "runtime_1", turnId }, at(7));
+      expect(liveStatus()?.status).toBe("compacting");
+    });
+
+    it("reads a stored signal it does not know as an unknown status", () => {
+      const turnId = running();
+      inImmediateTransaction(database, () => {
+        database
+          .prepare(
+            "UPDATE session_turns SET signal = 'thinking' WHERE turn_id = ?",
+          )
+          .run(turnId);
+        markSessionActivity(database, sessionId, at(7));
+      });
+      expect(liveStatus()).toEqual({ status: "unknown" });
+      expect(statusTrail(database, sessionId).at(-1)).toBe("working>unknown");
+    });
+
+    it("replaces an unreadable signal with a known status", () => {
+      const turnId = running();
+      const signal = (change: TurnSignalChange, second: number) =>
+        setTurnSignal(database, { ...change, turnId }, at(second));
+      expect(signal({ set: "unknown" }, 7)).toBe(true);
+      expect(liveStatus()).toEqual({ status: "unknown" });
+      expect(signal({ clear: "compacting" }, 8)).toBe(true);
+      expect(liveStatus()?.status).toBe("working");
+      expect(signal({ clear: "compacting" }, 9)).toBe(false);
+    });
+
+    it.each(["compacting", "rate_limited"] as const)(
+      "keeps a stored %s when an unreadable signal is cleared",
+      (name) => {
+        const turnId = running();
+        const signal = (change: TurnSignalChange, second: number) =>
+          setTurnSignal(database, { ...change, turnId }, at(second));
+        expect(signal({ set: name }, 7)).toBe(true);
+        expect(signal({ clear: "unknown" }, 8)).toBe(false);
+        expect(liveStatus()?.status).toBe(name);
+      },
+    );
 
     it("announces a Session whose checkpoint is missing once at start", () => {
       running();

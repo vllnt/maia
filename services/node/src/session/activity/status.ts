@@ -35,8 +35,20 @@ export type StatusFacts = {
   /** How the newest turn that ran ended; absent until one ran. */
   readonly latestTurnState?: string;
   readonly prompt?: StatusPrompt;
+  /** What the running turn's harness reported last, as stored; absent when none. */
+  readonly signal?: string;
   readonly state: ActivityState;
 };
+
+/**
+ * What a harness reported about its running turn. `unknown` is a status-bearing
+ * report this version cannot read.
+ */
+export type TurnSignal = "compacting" | "rate_limited" | "unknown";
+
+/** One change to a running turn's signal; `clear` removes that signal alone. */
+export type TurnSignalChange =
+  { readonly clear: TurnSignal } | { readonly set: TurnSignal };
 
 /** A Session's status, and the approval it waits on when `question` or `approval`. */
 export type StatusValue = {
@@ -64,7 +76,11 @@ const lifecycleStatus = (state: ActivityState): SessionStatus | undefined => {
   }
 };
 
+const signalStatus = (signal: string): SessionStatus =>
+  signal === "compacting" || signal === "rate_limited" ? signal : "unknown";
+
 const settledStatus = (facts: StatusFacts): SessionStatus => {
+  if (facts.signal !== undefined) return signalStatus(facts.signal);
   if (facts.hasActiveTurn) return "working";
   if (facts.latestTurnState === "completed") return "done";
   return facts.latestTurnState === "failed" ? "error" : "idle";
@@ -73,7 +89,7 @@ const settledStatus = (facts: StatusFacts): SessionStatus => {
 /**
  * What a Session is doing, first match wins: its lifecycle (ended, failed or
  * starting, which hide every runtime fact), a prompt that waits for an
- * answer, a turn that runs, then how the newest turn ended. `done` is an idle Session whose latest turn completed;
+ * answer, a harness signal on the running turn, a turn that runs, then how the newest turn ended. `done` is an idle Session whose latest turn completed;
  * a failed, interrupted or outcome-unknown turn is never `done`.
  */
 export const statusOf = (facts: StatusFacts): StatusValue => {
@@ -103,6 +119,21 @@ export const readFrontPrompt = (
   return typeof row?.approvalId === "string"
     ? { approvalId: row.approvalId, question: row.kind === "question" }
     : undefined;
+};
+
+/** The signal the running turn's harness reported last, if it reported one. */
+export const readRunningSignal = (
+  database: DatabaseSync,
+  sessionId: string,
+): string | undefined => {
+  const row = database
+    .prepare(
+      `SELECT signal FROM session_turns
+       WHERE session_id = ? AND state = 'running' AND signal IS NOT NULL
+       ORDER BY sequence DESC LIMIT 1`,
+    )
+    .get(sessionId);
+  return typeof row?.signal === "string" ? row.signal : undefined;
 };
 
 /** How the newest attempt ended or is going, if there was one. */

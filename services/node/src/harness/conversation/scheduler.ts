@@ -42,6 +42,7 @@ import type {
   ConversationObservation,
   RuntimeSessionObservation,
 } from "./observation.js";
+import { makeTurnSignalSink, type TurnSignalSink } from "./signal.js";
 
 /**
  * What a launch's preparation gave the runtime: the Skills injected and, for
@@ -117,6 +118,8 @@ export type ConversationRuntimeApplication<
     readonly items?: SessionItemSink;
     /** What the activation's `prepare` step gave this launch. */
     readonly preparation?: ActivationPreparation;
+    /** Where the adapter reports what its harness says about the running turn. */
+    readonly signals?: TurnSignalSink;
   }) => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>;
   /**
    * Fails with the fix-it step when this Node cannot launch the runtime now
@@ -943,12 +946,16 @@ const serviceFor = <TActivation extends ConversationActivation>(
   activateSession: (activation: TActivation) =>
     schedule(state, activation, {
       open: (request, items) =>
-        (activation.prepare ?? Effect.succeed(noPreparation)).pipe(
-          Effect.flatMap((preparation) =>
+        Effect.all([
+          activation.prepare ?? Effect.succeed(noPreparation),
+          makeTurnSignalSink(activation.turns),
+        ]).pipe(
+          Effect.flatMap(([preparation, signals]) =>
             application.openConversation({
               activation: { ...activation, request },
               ...(items === undefined ? {} : { items }),
               preparation,
+              ...(signals === undefined ? {} : { signals }),
             }),
           ),
         ),

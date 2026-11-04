@@ -24,6 +24,7 @@ import { readPrompt } from "./prompt.js";
 import {
   readFrontPrompt,
   readLatestTurnState,
+  readRunningSignal,
   statusKey,
   statusOf,
   type StatusValue,
@@ -127,10 +128,12 @@ export const readSessionStatus = (
   if (row === undefined) return undefined;
   const front = readFrontPrompt(database, sessionId, now);
   const latestTurnState = readLatestTurnState(database, sessionId);
+  const signal = readRunningSignal(database, sessionId);
   const status = statusOf({
     hasActiveTurn: hasActiveTurn(database, sessionId),
     ...(latestTurnState === undefined ? {} : { latestTurnState }),
     ...(front === undefined ? {} : { prompt: front }),
+    ...(signal === undefined ? {} : { signal }),
     state: row.state,
   });
   if (status.approvalId === undefined) return status;

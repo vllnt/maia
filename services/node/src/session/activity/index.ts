@@ -19,4 +19,6 @@ export {
   statusOf,
   type StatusPrompt,
   type StatusValue,
+  type TurnSignal,
+  type TurnSignalChange,
 } from "./status.js";

@@ -31,6 +31,29 @@ describe("statusOf", () => {
     },
   );
 
+  it.each([
+    ["compacting", "compacting"],
+    ["rate_limited", "rate_limited"],
+    ["thinking", "unknown"],
+  ] as const)(
+    "reports the running turn's %s signal as %s, after a prompt and before working",
+    (signal, expected) => {
+      expect(statusFor({ hasActiveTurn: true, signal })).toEqual({
+        status: expected,
+      });
+      expect(
+        statusFor({
+          hasActiveTurn: true,
+          prompt: { approvalId: "approval_1", question: false },
+          signal,
+        }),
+      ).toEqual({ approvalId: "approval_1", status: "approval" });
+      expect(
+        statusFor({ hasActiveTurn: true, signal, state: "stopped" }),
+      ).toEqual({ status: "ended" });
+    },
+  );
+
   it("puts a prompt before a turn", () => {
     expect(
       statusFor({

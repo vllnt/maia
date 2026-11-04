@@ -35,13 +35,15 @@ export const sessionActivityChangedEffectSchema = Schema.Struct({
  * What a Session is doing, in the words a person or a bot acts on. `question`
  * and `approval` name a prompt that waits for an answer; `done` is an idle
  * Session whose latest turn completed, `error` one whose latest turn failed or
- * whose runtime failed. `unknown` stands for a stored value this version does
- * not recognize. A harness signal such as compaction or quota adds a value when
- * an adapter reports it, so no value exists before something produces it.
+ * whose runtime failed. `compacting` and `rate_limited` come from a harness's
+ * own signal for the running turn. `unknown` stands for a stored value this
+ * version does not recognize, or a harness signal it cannot read.
  */
 export const sessionStatusEffectSchema = Schema.Literals([
   "starting",
   "working",
+  "compacting",
+  "rate_limited",
   "idle",
   "question",
   "approval",

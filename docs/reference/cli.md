@@ -1002,8 +1002,8 @@ interrupt` included (as `--expected-session-revision`): `session show`
   settled and 76 when a turn's outcome is unknown, and never returns turn text
   (`session turn show --include-content` does).
   `session list` and `session show` (also with `--json`) report each Session's
-  `status` (what to do about it: `starting`, `working`, `idle`, `question`,
-  `approval`, `error`, `done`, `ended` or
+  `status` (what to do about it: `starting`, `working`, `compacting`,
+  `rate_limited`, `idle`, `question`, `approval`, `error`, `done`, `ended` or
   `unknown`; [events](events.md)), and while it is `question` or
   `approval` the pending `prompt` (`session show` prints it with its options). They also report each Session's
   `activity` (`stopped`, `waiting_approval`, `working` or `idle`) and its newest

@@ -33,6 +33,7 @@ import {
   type ExecutorSessionActivationInput,
   injectsWorkerTools,
   type SessionConversation,
+  type TurnSignalSink,
   type WorkerApprovalOutcome,
   type WorkerApprovals,
 } from "../conversation/index.js";
@@ -74,6 +75,7 @@ import {
   codexHostThreadId,
   codexLimitResetAt,
   codexNotificationTurnId,
+  codexSignal,
   codexThreadId,
   completedCodexItem,
   completedCodexTurn,
@@ -146,6 +148,8 @@ type OpenInput = {
   readonly items?: SessionItemSink;
   /** What the activation's preparation gave this launch. */
   readonly preparation?: ActivationPreparation;
+  /** Where the conversation reports what Codex says about the running turn. */
+  readonly signals?: TurnSignalSink;
 };
 
 const privateDirectory = (path: string) =>
@@ -536,6 +540,8 @@ type PromptContext = {
     readonly clear: Effect.Effect<void>;
     readonly run: (effect: Effect.Effect<void>) => void;
   };
+  /** Where the turn reports what Codex says about its signal, when recorded. */
+  readonly signals?: TurnSignalSink;
   /** Where the Session's stream shows approval requests, when it streams. */
   readonly sink?: OpenInput["items"];
   readonly threadId: string;
@@ -581,6 +587,22 @@ const isStaleRecord = (
     ? context.endedTurns.has(turnId)
     : turnId !== state.turnId;
 };
+
+/** Reports a turn notification's signal, then hands the record on. */
+const reportingSignals =
+  (
+    context: PromptContext,
+    turnId: string,
+    handler: (record: CodexRpcRecord) => void,
+  ) =>
+  (record: CodexRpcRecord): void => {
+    const report =
+      record.kind === "notification"
+        ? codexSignal(record.method, record.params, context.threadId)
+        : undefined;
+    if (report !== undefined) context.signals?.(turnId, report);
+    handler(record);
+  };
 
 /** The usage count, then the item stream, read every turn record before the turn's own handler. */
 const observedBy =
@@ -689,7 +711,11 @@ const startTurn = (context: PromptContext, input: PromptInput) => {
     settled: Deferred.makeUnsafe(),
   };
   const startId = context.channel.nextId();
-  const handler = turnRouteHandler(state, deferreds, startId);
+  const handler = reportingSignals(
+    context,
+    input.turnId,
+    turnRouteHandler(state, deferreds, startId),
+  );
   const route = context.channel.route({
     budget: codexTurnBudget,
     onFailure: (failure) => {

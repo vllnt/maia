@@ -2,6 +2,7 @@ import type { FailureDetail, Turn, TurnTokenUsage } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { TurnSignalChange } from "../../session/activity/index.js";
 import type { RuntimeSessionObservation } from "../conversation/index.js";
 
 export type PiManagedSessionBinding = {
@@ -35,6 +36,13 @@ export type PiManagedTurnOperations = {
   }) => Effect.Effect<void, NodeRuntimeError>;
   readonly onInterrupted: (
     turnId: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  /**
+   * Records or clears what the harness reported about the running turn. A
+   * runtime that reports no signals leaves it out.
+   */
+  readonly onSignal?: (
+    input: TurnSignalChange & { readonly turnId: string },
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onStarted: (input: {
     readonly runtimeTurnId: string;

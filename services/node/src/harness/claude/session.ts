@@ -39,6 +39,7 @@ import {
   type ExecutorSessionActivationInput,
   injectsWorkerTools,
   type SessionConversation,
+  type TurnSignalSink,
   type WorkerApprovalOutcome,
   type WorkerApprovals,
 } from "../conversation/index.js";
@@ -157,6 +158,8 @@ type OpenInput = {
   readonly items?: SessionItemSink;
   /** What this launch's preparation injected, such as worker Skills. */
   readonly preparation?: ActivationPreparation;
+  /** Where the conversation reports what Claude says about the running turn. */
+  readonly signals?: TurnSignalSink;
 };
 
 const INITIALIZE_TIMEOUT = "60 seconds";
@@ -526,6 +529,7 @@ const workerPluginFor = (input: OpenInput, files: FileSystem.FileSystem) =>
 const turnsFor = (input: OpenInput) =>
   new ClaudeTurns(
     input.items === undefined ? undefined : new ClaudeItemStream(input.items),
+    input.signals,
   );
 
 const withMcp = (workerMcp: undefined | WorkerMcpLaunch) =>

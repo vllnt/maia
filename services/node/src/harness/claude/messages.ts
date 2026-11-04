@@ -4,6 +4,10 @@ import type {
   SDKResultMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 
+import type { TurnSignalReport } from "../conversation/index.js";
+
+import { sdkNull } from "./sdk-values.js";
+
 const MAX_KIND_LENGTH = 128;
 
 const toolUseNames = (message: Extract<SDKMessage, { type: "assistant" }>) =>
@@ -63,4 +67,49 @@ export const turnOutcome = (
     seen.limited ||
     ("api_error_status" in result && result.api_error_status === 429);
   return { kind: "failed", reason: limited ? "limited" : "error" };
+};
+
+const unreadable = (name: string): TurnSignalReport => ({
+  name,
+  set: "unknown",
+});
+
+const systemSignal = (
+  message: Extract<SDKMessage, { type: "system" }>,
+): TurnSignalReport | undefined => {
+  if (message.subtype === "compact_boundary") return { clear: "compacting" };
+  if (message.subtype === "api_retry")
+    return message.error_status === 429 ? { set: "rate_limited" } : undefined;
+  if (message.subtype !== "status") return undefined;
+  if (message.status === "compacting") return { set: "compacting" };
+  return message.status === "requesting" || message.status === sdkNull
+    ? { clear: "compacting" }
+    : unreadable(`status:${String(message.status)}`);
+};
+
+const rateLimitSignal = (
+  event: SDKRateLimitEvent,
+): TurnSignalReport | undefined => {
+  const { status } = event.rate_limit_info;
+  if (status === "rejected") return { set: "rate_limited" };
+  if (status === "allowed") return { clear: "rate_limited" };
+  return status === "allowed_warning"
+    ? undefined
+    : unreadable(`rate_limit:${String(status)}`);
+};
+
+/**
+ * What a frame says about the running turn's signal, or nothing: compaction
+ * starts and ends, a 429 retry or a rejected window limits the turn, and the
+ * next assistant frame without an error ends a limit. A status value this
+ * version cannot read maps to `unknown`, with its name.
+ */
+export const claudeSignal = (
+  message: SDKMessage,
+): TurnSignalReport | undefined => {
+  if (message.type === "system") return systemSignal(message);
+  if (message.type === "rate_limit_event") return rateLimitSignal(message);
+  return message.type === "assistant" && message.error === undefined
+    ? { clear: "rate_limited" }
+    : undefined;
 };
