@@ -157,7 +157,8 @@ const tooling = "quality tooling";
 const sizeMetrics = [
   bytes("cli.standalone.bytes", {
     ...bytesBudget,
-    description: "Standalone CLI bundle, apps/cli/dist/bin/maia.mjs",
+    description:
+      "Standalone CLI: the brotli payload plus the loader of apps/cli/dist/bin/maia.mjs, as the build records them in maia.payload.meta.json",
     owner: "apps/cli",
   }),
   bytes("node.standalone.bytes", {

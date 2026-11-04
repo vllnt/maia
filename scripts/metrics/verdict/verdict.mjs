@@ -182,7 +182,9 @@ const catalogedOutcome = ({
 /**
  * A measurement one side could not take. An exact metric the base measured
  * and the head no longer can fails: a broken collector or a missing artifact
- * must not pass, and then become the next baseline, unnoticed.
+ * must not pass, and then become the next baseline, unnoticed. A base that
+ * could not measure a metric the head now does is a change of unit, and
+ * a trailer alone accepts it.
  * @param {Readonly<{ acceptance: string | undefined; base: Measurement; head: Measurement }>} input
  * @returns {Outcome}
  */
@@ -192,7 +194,10 @@ const unavailableOutcome = ({ acceptance, base, head }) => {
     .join("; ");
   const lost =
     !isUnavailable(base) && findMetric(head.metric)?.noise === "exact";
-  if (!lost) return { note, verdict: "unavailable" };
+  const gained = isUnavailable(base) && !isUnavailable(head);
+  if (!lost && !(gained && acceptance !== undefined)) {
+    return { note, verdict: "unavailable" };
+  }
   return acceptance === undefined
     ? { note: `no longer measured: ${note}`, verdict: "fail" }
     : { note: `accepted: ${acceptance}`, verdict: "accepted" };

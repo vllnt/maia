@@ -35,6 +35,9 @@ const CLI_BIN_PATH = fileURLToPath(
 const PACKAGE_MANIFEST_PATH = fileURLToPath(
   new URL("../../package.json", import.meta.url),
 );
+const CLI_PAYLOAD_SIZES_PATH = fileURLToPath(
+  new URL("../../dist/bin/maia.payload.meta.json", import.meta.url),
+);
 const CLI_METAFILE_PATH = fileURLToPath(
   new URL("../../dist/bin/maia.meta.json", import.meta.url),
 );
@@ -68,38 +71,12 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // the decision log.
 const PACKED_CEILING_BYTES = 512 * 1024;
 const UNPACKED_CEILING_BYTES = 1536 * 1024;
-// Hard ceiling on the standalone executable. A change to it names its decision
-// in the decision log, which keeps the measured history. D-181: TM11 (D-175)
-// measures 365,440 bytes, 3,956 over main's 361,484, and the ceiling rises by
-// 4 KiB from 362,496 (354 KiB) to 366,592 (358 KiB). D-181: TM11b (D-175)
-// measures 367,068 bytes, 692 over main's 366,376 at 47e7489f, and the
-// ceiling rises by 1 KiB from 366,592 (358 KiB) to 367,616 (359 KiB).
-// D-181: the Linux executors lane (D-183, D-184) measures 367,636 bytes, 512
-// over main's 367,124 at 46f6071a, and the ceiling rises by 1 KiB from
-// 367,616 (359 KiB) to 368,640 (360 KiB). D-181: TM11b B+C (D-175) measures
-// 371,108 bytes, 3,472 over main's 367,636 at 16ccd416, and the ceiling rises
-// by 4 KiB from 368,640 (360 KiB) to 372,736 (364 KiB). D-181: TM3 (D-175)
-// measures 372,888 bytes, 1,488 over main's 371,400 at 511e38b0, and the
-// ceiling rises by 2 KiB from 372,736 (364 KiB) to 374,784 (366 KiB). D-147:
-// S2 (grants and pools) measures 376,576 bytes after merging main, and the
-// ceiling rises by 2 KiB from 374,784 (366 KiB) to 376,832 (368 KiB). MP1
-// (`session wait`) measures 377,324 bytes, and the ceiling rises by 1 KiB to
-// 377,856 (369 KiB). MP3 (`--cwd`, `--name`, named terminal keys) measures
-// 378,348 bytes after merging main, and the ceiling rises by 1 KiB from 377,856
-// (369 KiB) to 378,880 (370 KiB). EV0c-1 (`events.read` schemas in the
-// protocol entry) measures 379,544 bytes after merging main, and the ceiling
-// rises by 1 KiB to 379,904 (371 KiB). D-192 (AI0's shared `resolveCommand`,
-// #152's health literal): main b40ea1ec measures 379,736 and the branch
-// 379,920, and the ceiling rises by 1 KiB to 380,928 (372 KiB). D-194: #170
-// (the saturated cause in SDK discovery) measures 381,108 bytes, 476 over main's
-// 380,632 at 7a525427, and one ceiling raise of 2 KiB to 382,976 (374 KiB) also
-// covers the honest-status change. D-200: E1 (Session labels) measures 383,548
-// bytes after merging main at 0a19f554, 756 over main's 382,792 at d7bdbee0, and
-// the ceiling rises by 4 KiB from 382,976 (374 KiB) to 387,072 (378 KiB),
-// which also covers the queued #192, #195 and E5 growth. D-210: `session
-// import` measures 389,652 bytes after merging main, and the ceiling rises
-// from 387,072 (378 KiB) to 390,144 (381 KiB).
-const STANDALONE_CEILING_BYTES = 381 * 1024;
+// Hard ceiling on the standalone executable, in bytes of the brotli payload
+// plus the loader, the unit `cli.standalone.bytes` measures. A change to it
+// names its decision in the decision log, which keeps the measured history.
+// D-211: 292,612 bytes today plus the 16 KiB of payload whose cold start was
+// measured, with no cost beyond the noise of the host.
+const STANDALONE_CEILING_BYTES = 302 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -696,10 +673,30 @@ void test("keeps the pack within its fixed envelope", () => {
   );
 });
 
-void test("keeps the current standalone footprint within its ceiling", () => {
-  const standalone = readFileSync(CLI_BIN_PATH);
-  const standaloneText = standalone.toString("utf8");
-  assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
+/** The reader of the sizes the build records beside the executable. */
+type PayloadReader = {
+  readonly readPayloadSizes: (
+    executable: string,
+    sidecar: string,
+  ) => string | { readonly loaderBytes: number; readonly payloadBytes: number };
+};
+
+/** The bytes the gate counts, from the one reader the size gate uses. */
+const countedPayloadBytes = async () => {
+  const reader = (await import(
+    new URL("../../../../scripts/lib/standalone-payload.mjs", import.meta.url)
+      .href
+  )) as PayloadReader;
+  const sizes = reader.readPayloadSizes(CLI_BIN_PATH, CLI_PAYLOAD_SIZES_PATH);
+  assert.notEqual(typeof sizes, "string", String(sizes));
+  assert.ok(typeof sizes !== "string");
+  return sizes.loaderBytes + sizes.payloadBytes;
+};
+
+void test("keeps the current standalone footprint within its ceiling", async () => {
+  const standaloneText = readFileSync(CLI_BIN_PATH, "utf8");
+  const counted = await countedPayloadBytes();
+  assert.ok(counted <= STANDALONE_CEILING_BYTES, String(counted));
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
       standaloneText.includes(fragment),

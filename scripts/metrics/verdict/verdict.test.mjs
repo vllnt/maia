@@ -270,6 +270,26 @@ void test("reports unavailable, platform-bound and uncatalogued metrics", () => 
   );
 });
 
+void test("a trailer accepts a head the base could not measure, a change of unit", () => {
+  const unmeasured = {
+    metric: "cli.standalone.bytes",
+    reason: "maia.payload.meta.json is missing",
+    status: /** @type {const} */ ("unavailable"),
+  };
+  const acceptances = new Map([["cli.standalone.bytes", "the unit changes"]]);
+  const accepted = verdict(unmeasured, cli(292_612), { acceptances });
+  assert.deepEqual(
+    [accepted.verdict, accepted.note],
+    ["accepted", "accepted: the unit changes"],
+  );
+  assert.equal(verdict(unmeasured, cli(292_612)).verdict, "unavailable");
+  assert.equal(
+    verdict(unmeasured, unmeasured, { acceptances }).verdict,
+    "unavailable",
+    "a head that cannot measure either is not accepted",
+  );
+});
+
 void test("compares snapshots, marks new and removed metrics, and sorts by urgency", () => {
   const rows = compareSnapshots({
     base: snapshot([

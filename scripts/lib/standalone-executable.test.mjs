@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -17,6 +18,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { URL } from "node:url";
+import { brotliDecompressSync } from "node:zlib";
 
 import {
   collectNativeArtifacts,
@@ -26,6 +28,7 @@ import {
   buildStandaloneExecutable,
   npmPackageVersionOverrideFromEnvironment,
 } from "./standalone-executable.mjs";
+import { parsePayloadSizes } from "./standalone-payload.mjs";
 
 /** @param {string} content */
 const sha256 = (content) => createHash("sha256").update(content).digest("hex");
@@ -540,6 +543,50 @@ void test("compressed payload remains a standalone executable", async () => {
     assert.equal(result.error, undefined);
     assert.equal(result.status, 0);
     assert.equal(result.stdout, "42");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a compressed build records the loader and payload sizes the gate counts", async () => {
+  const root = makeProject("1.0.0");
+  try {
+    await buildProject(root, { compressPayload: true });
+    const executable = readFileSync(join(root, "dist", "bin", "tool-test.mjs"));
+    const sizes = parsePayloadSizes(
+      readFileSync(
+        join(root, "dist", "bin", "tool-test.payload.meta.json"),
+        "utf8",
+      ),
+    );
+    assert.notEqual(typeof sizes, "string");
+    const text = executable.toString("utf8");
+    const encoded = /B\.from\("([^"]+)","base64"\)/u.exec(text)?.[1] ?? "";
+    const payload = Buffer.from(encoded, "base64");
+    assert.deepEqual(sizes, {
+      fileBytes: executable.byteLength,
+      loaderBytes: executable.byteLength - encoded.length,
+      payloadBytes: payload.byteLength,
+      sha256: createHash("sha256").update(executable).digest("hex"),
+    });
+    assert.equal(
+      brotliDecompressSync(payload).toString("utf8").includes("42"),
+      true,
+    );
+    assert.ok(payload.byteLength < encoded.length);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a plain build records no payload sizes", async () => {
+  const root = makeProject("1.0.0");
+  try {
+    await buildProject(root, {});
+    assert.equal(
+      existsSync(join(root, "dist", "bin", "tool-test.payload.meta.json")),
+      false,
+    );
   } finally {
     rmSync(root, { force: true, recursive: true });
   }

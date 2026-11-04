@@ -6,6 +6,7 @@ import { parse } from "yaml";
 
 import { nodeBundleFiles } from "../../lib/node-bundle-files.mjs";
 import { runCommand } from "../../lib/process.mjs";
+import { readPayloadSizes } from "../../lib/standalone-payload.mjs";
 import { measureProtocolDeclarationGraph } from "../../quality/verify-protocol-public-declarations.mjs";
 
 import { throwIfInterrupted } from "./interrupt.mjs";
@@ -21,12 +22,6 @@ import { measured, unavailable } from "./measurement.mjs";
 /** @typedef {Readonly<{ name: string; path: string }>} WorkspacePackage */
 
 const buildHint = "run pnpm build, or pass --build";
-
-/** @param {string} root @param {string} path @param {string} metric @returns {Measurement} */
-const fileSize = (root, path, metric) =>
-  existsSync(join(root, path))
-    ? measured(metric, lstatSync(join(root, path)).size)
-    : unavailable(metric, `${path} is missing; ${buildHint}`);
 
 /**
  * The Node's code is two files, the launcher and the bundle; the metric sums them.
@@ -46,11 +41,35 @@ const nodeSize = (root) => {
     : unavailable(metric, `${missing} is missing; ${buildHint}`);
 };
 
+const cliBinary = "apps/cli/dist/bin/maia.mjs";
+const cliPayloadSizes = "apps/cli/dist/bin/maia.payload.meta.json";
+
+/**
+ * The CLI executable is a loader plus a brotli payload in base64 text. The
+ * metric counts the loader and the payload, from the sizes the build wrote,
+ * and fails when they are missing or describe another build.
+ * @param {string} root @returns {Measurement}
+ */
+const cliSize = (root) => {
+  const metric = "cli.standalone.bytes";
+  const missing = [cliBinary, cliPayloadSizes].find(
+    (path) => !existsSync(join(root, path)),
+  );
+  if (missing !== undefined) {
+    return unavailable(metric, `${missing} is missing; ${buildHint}`);
+  }
+  const sizes = readPayloadSizes(
+    join(root, cliBinary),
+    join(root, cliPayloadSizes),
+  );
+  if (typeof sizes === "string") {
+    return unavailable(metric, `${cliPayloadSizes} ${sizes}; ${buildHint}`);
+  }
+  return measured(metric, sizes.loaderBytes + sizes.payloadBytes);
+};
+
 /** @param {string} root @returns {ReadonlyArray<Measurement>} */
-export const standaloneSizes = (root) => [
-  fileSize(root, "apps/cli/dist/bin/maia.mjs", "cli.standalone.bytes"),
-  nodeSize(root),
-];
+export const standaloneSizes = (root) => [cliSize(root), nodeSize(root)];
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = (value) =>

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -11,6 +12,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
+
+import { formatPayloadSizes } from "../../lib/standalone-payload.mjs";
 
 import {
   bundleSizes,
@@ -38,11 +41,90 @@ const put = (root, path, content) => {
   writeFileSync(join(root, path), content);
 };
 
+const cliText = "x".repeat(1234);
+
+/** @param {string} root @param {Readonly<Record<string, unknown>>} [override] */
+const putCli = (root, override = {}) => {
+  put(root, "apps/cli/dist/bin/maia.mjs", cliText);
+  put(
+    root,
+    "apps/cli/dist/bin/maia.payload.meta.json",
+    formatPayloadSizes({
+      fileBytes: 1234,
+      loaderBytes: 34,
+      payloadBytes: 900,
+      sha256: createHash("sha256").update(cliText).digest("hex"),
+      ...override,
+    }),
+  );
+};
+
+void test("counts the CLI's loader and brotli payload, not its base64 text", (context) => {
+  const root = createRoot(context);
+  putCli(root);
+  assert.deepEqual(standaloneSizes(root)[0], {
+    metric: "cli.standalone.bytes",
+    value: 934,
+  });
+});
+
+/** @param {string} root */
+const unavailableBecause = (root) => {
+  const [cli] = standaloneSizes(root);
+  return cli?.metric === "cli.standalone.bytes" && "reason" in cli
+    ? cli.reason
+    : "";
+};
+
+void test("fails closed when the CLI's payload sizes are missing or invalid", (context) => {
+  const sidecar = "apps/cli/dist/bin/maia.payload.meta.json";
+  const empty = createRoot(context);
+  assert.match(unavailableBecause(empty), /maia\.mjs is missing/u);
+  const missing = createRoot(context);
+  put(missing, "apps/cli/dist/bin/maia.mjs", cliText);
+  assert.match(
+    unavailableBecause(missing),
+    /maia\.payload\.meta\.json is missing/u,
+  );
+  const broken = createRoot(context);
+  putCli(broken);
+  put(broken, sidecar, "not json");
+  assert.match(unavailableBecause(broken), /is not JSON/u);
+  const wrongSchema = createRoot(context);
+  putCli(wrongSchema);
+  put(wrongSchema, sidecar, '{"schema":"other","fileBytes":1234}');
+  assert.match(
+    unavailableBecause(wrongSchema),
+    /does not hold maia\.standalone-payload\/v1/u,
+  );
+});
+
+void test("fails closed when the CLI's payload sizes describe another build or do not add up", (context) => {
+  const stale = createRoot(context);
+  putCli(stale);
+  put(stale, "apps/cli/dist/bin/maia.mjs", "y".repeat(1234));
+  assert.match(
+    unavailableBecause(stale),
+    /describes another build/u,
+    "a file of the same length is another build",
+  );
+  const longer = createRoot(context);
+  putCli(longer);
+  put(longer, "apps/cli/dist/bin/maia.mjs", "x".repeat(1235));
+  assert.match(unavailableBecause(longer), /describes another build/u);
+  const falseCounts = createRoot(context);
+  putCli(falseCounts, { fileBytes: 5, loaderBytes: 1, payloadBytes: 1 });
+  assert.match(unavailableBecause(falseCounts), /describes another build/u);
+  const inconsistent = createRoot(context);
+  putCli(inconsistent, { loaderBytes: 1, payloadBytes: 1 });
+  assert.match(unavailableBecause(inconsistent), /do not add up/u);
+});
+
 void test("measures built standalone bundles, or says how to build them", (context) => {
   const root = createRoot(context);
-  put(root, "apps/cli/dist/bin/maia.mjs", "x".repeat(1234));
+  putCli(root);
   assert.deepEqual(standaloneSizes(root), [
-    { metric: "cli.standalone.bytes", value: 1234 },
+    { metric: "cli.standalone.bytes", value: 934 },
     {
       metric: "node.standalone.bytes",
       reason:

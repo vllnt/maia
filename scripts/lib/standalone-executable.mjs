@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -23,6 +24,7 @@ import {
   writeReleaseManifest,
 } from "./native-release-artifacts.mjs";
 import { componentNoticeFiles, readNoticeBodies } from "./notice-files.mjs";
+import { formatPayloadSizes } from "./standalone-payload.mjs";
 
 const bomReferenceField = "bom-ref";
 const maximumBundleComponents = 1024;
@@ -59,6 +61,7 @@ const exactNodeVersionPattern = /^\d+\.\d+\.\d+$/u;
  *   metafile: string,
  *   notices: string,
  *   outputDirectory: string,
+ *   payloadSizes: string,
  *   sbom: string,
  *   sourceMap: string,
  * }>} ArtifactPaths
@@ -172,6 +175,10 @@ const resolveArtifactPaths = (input) => {
     metafile: resolve(outputDirectory, `${input.artifactName}.meta.json`),
     notices: resolve(outputDirectory, `${input.artifactName}.NOTICES.txt`),
     outputDirectory,
+    payloadSizes: resolve(
+      outputDirectory,
+      `${input.artifactName}.payload.meta.json`,
+    ),
     sbom: resolve(outputDirectory, `${input.artifactName}.cdx.json`),
     sourceMap: resolve(outputDirectory, `${bundleName}.mjs.map`),
   };
@@ -223,7 +230,13 @@ const embeddedNodeVersionDefine = (input, manifest) => {
   return { [identifier]: JSON.stringify(manifest.enginesNode) };
 };
 
-/** @param {string} path */
+/**
+ * Replaces the bundle with a loader that inflates it, and returns the sizes
+ * the size gate counts: the brotli payload and the loader, not the base64
+ * text that carries the payload.
+ * @param {string} path
+ * @returns {import("./standalone-payload.mjs").PayloadSizes}
+ */
 const compressBundlePayload = (path) => {
   const source = readFileSync(path);
   const newline = source.indexOf(10);
@@ -233,13 +246,19 @@ const compressBundlePayload = (path) => {
       : source;
   const compressed = brotliCompressSync(payload, {
     params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 },
-  }).toString("base64");
+  });
+  const encoded = compressed.toString("base64");
   // Imports originating in this payload inherit the executable's location.
   // Keep the hook for deferred imports; dependencies keep their own parent URLs.
-  writeFileSync(
-    path,
-    `#!/usr/bin/env node\nimport{brotliDecompressSync as d}from"node:zlib";import{Buffer as B}from"node:buffer";import{registerHooks as h}from"node:module";const u="data:text/javascript;base64,"+d(B.from("${compressed}","base64")).toString("base64");h({resolve(s,c,n){return n(s,c.parentURL===u?{...c,parentURL:import.meta.url}:c)}});await import(u);\n`,
-  );
+  const executable = `#!/usr/bin/env node\nimport{brotliDecompressSync as d}from"node:zlib";import{Buffer as B}from"node:buffer";import{registerHooks as h}from"node:module";const u="data:text/javascript;base64,"+d(B.from("${encoded}","base64")).toString("base64");h({resolve(s,c,n){return n(s,c.parentURL===u?{...c,parentURL:import.meta.url}:c)}});await import(u);\n`;
+  writeFileSync(path, executable);
+  const fileBytes = Buffer.byteLength(executable);
+  return {
+    fileBytes,
+    loaderBytes: fileBytes - encoded.length,
+    payloadBytes: compressed.length,
+    sha256: createHash("sha256").update(executable).digest("hex"),
+  };
 };
 
 /** @param {StandaloneExecutableInput} input @param {PackageManifest} manifest */
@@ -251,7 +270,12 @@ const bundleDefines = (input, manifest) => ({
 
 /** @param {StandaloneExecutableInput} input @param {ArtifactPaths} paths @param {import("esbuild").Metafile} metafile */
 const finalizeBundle = (input, paths, metafile) => {
-  if (input.compressPayload === true) compressBundlePayload(paths.executable);
+  if (input.compressPayload === true) {
+    writeFileSync(
+      paths.payloadSizes,
+      formatPayloadSizes(compressBundlePayload(paths.executable)),
+    );
+  }
   writeFileSync(paths.metafile, `${JSON.stringify(metafile)}\n`);
   return metafile;
 };
