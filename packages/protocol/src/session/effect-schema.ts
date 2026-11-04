@@ -30,6 +30,7 @@ import {
   MAX_SESSION_LABELS,
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
+  MAX_SESSION_SETTLED_IDLE_SECONDS,
   MAX_SESSION_TITLE_LENGTH,
   MAX_SESSION_WAIT_MILLISECONDS,
   MAX_SESSION_WAIT_STATES,
@@ -45,9 +46,11 @@ import {
 import {
   sessionArchiveEffectSchema,
   sessionArchiveParametersEffectSchema,
+  sessionArchiveSummaryEffectSchema,
   sessionDiffParametersEffectSchema,
   sessionDiffResultEffectSchema,
   sessionStartDirectoryEffectSchema,
+  sessionTranscriptPathEffectSchema,
   sessionWorktreeCreatedEffectSchema,
   sessionWorktreeEffectSchema,
   sessionWorktreeRemovedEffectSchema,
@@ -246,6 +249,10 @@ export const sessionEffectSchema = Schema.Struct({
    */
   prompt: Schema.optional(approvalPromptEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
+  /** Why `session.list` with `settled` returned this Session: `stopped` or `failed` by state, `idle` after its idle time. */
+  settledReason: Schema.optional(
+    Schema.Literals(["failed", "idle", "stopped"]),
+  ),
   /** What the Session is doing; present on `session.list` and `session.show`. */
   status: Schema.optional(sessionStatusEffectSchema),
   /** Set at creation or by a rename; otherwise the first line of the first turn. */
@@ -529,17 +536,31 @@ export const sessionSpawnParametersEffectSchema = Schema.Struct({
 export const sessionListParametersEffectSchema = Schema.Struct({
   afterCursor: Schema.optional(revisionEffectSchema),
   attention: Schema.optional(Schema.Boolean),
+  /** With `settled`: how long a Session is idle before it counts as settled; the Node's default is one day. */
+  idleForSeconds: Schema.optional(
+    Schema.Int.check(
+      Schema.isGreaterThanOrEqualTo(0),
+      Schema.isLessThanOrEqualTo(MAX_SESSION_SETTLED_IDLE_SECONDS),
+    ),
+  ),
   /** Sessions that carry these labels, each with the given value. */
   labels: Schema.optional(sessionLabelsEffectSchema),
   limit: Schema.optional(pageSizeEffectSchema),
   projectId: Schema.optional(protocolIdentifierEffectSchema),
+  /** Keeps non-archived Sessions that stopped, failed or sat idle for `idleForSeconds`. */
+  settled: Schema.optional(Schema.Literal(true)),
   states: Schema.optional(
     Schema.Array(sessionStateEffectSchema).check(
       Schema.isMinLength(1),
       Schema.isMaxLength(9),
     ),
   ),
-});
+}).check(
+  Schema.makeFilter(
+    (value) => value.idleForSeconds === undefined || value.settled === true,
+    { expected: "an idle time only with the settled filter" },
+  ),
+);
 
 export const sessionShowParametersEffectSchema = Schema.Struct({
   sessionId: protocolIdentifierEffectSchema,
@@ -902,6 +923,9 @@ export const sessionArchiveResultEffectSchema = Schema.Struct({
   method: Schema.Literal("session.archive"),
   receipt: commandReceiptEffectSchema,
   session: sessionEffectSchema,
+  /** The caller's summary and transcript path, as the archive recorded them. */
+  summary: Schema.optional(sessionArchiveSummaryEffectSchema),
+  transcriptPath: Schema.optional(sessionTranscriptPathEffectSchema),
 }).check(
   Schema.makeFilter(
     ({ archive, receipt, session }) =>

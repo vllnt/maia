@@ -451,7 +451,7 @@ stands for `maia [--json] [--profile <name>]`.
 … workspace show <workspace-id>
 … workspace repository attach <path> --workspace <workspace-id> --expected-revision <revision> [--name <name>] [--command-id <id>]
 … session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--message <text> | --prompt-stdin | --from-file <path>]
-… session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--label <key=value>...] [--attention] [--limit <1..100>] [--after <cursor>]
+… session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--label <key=value>...] [--attention] [--settled [--idle-for <duration>]] [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
 … session events list --session <session-id> [--limit <1..32>] [--after <session-cursor>]
 … session observe [<session-id>...] [--stall-after <duration>]
@@ -932,7 +932,7 @@ live item stream (S12b).
 ```text
 … session rename <session-id> --title <text> --expected-revision <revision> [--command-id <id>]
 … session diff <session-id> [--stat]
-… session archive <session-id> --expected-revision <revision> [--command-id <id>]
+… session archive <session-id> --expected-revision <revision> [--summary <text>] [--transcript <path>] [--command-id <id>]
 … session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]
 … session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait [--timeout <duration>]]
 … session stop <session-id> --expected-revision <revision> [--command-id <id>]
@@ -1072,7 +1072,21 @@ list` appends the reason and detail to `session.runtime.failed` and
   `session archive` stops it, ends its runtime and prints the line
   `no worktree to keep`. That archive is final too: `session start` and
   `session resume` refuse the Session, and a manager's slot frees with it
-  ([D-201](../decisions.md#d-201)).
+  ([D-201](../decisions.md#d-201)). `session archive --summary <text>` (up to 2 KiB of UTF-8, written
+  by the caller) and `--transcript <path>` (a path the caller names, up to 4 KiB;
+  the Node records the path and never reads or stores transcript content) are
+  bound into the command, kept in its receipt, replayed with it and returned as
+  `summary` and `transcriptPath` in the JSON result. A retry must repeat them. The Node
+  guesses no vendor transcript path.
+- `session list --settled [--idle-for <duration>]` keeps the Sessions that are
+  not archived and are stopped, failed, done (idle with a completed latest
+  turn, settled at once), or idle for longer than the duration (`30s`, `10m`,
+  `24h`; default `24h`, at most `720h`). A Session is idle since its newest
+  turn changed, or since its record changed when it has no turn, so a rename
+  never postpones retirement. The
+  filter runs before the page is cut; each JSON item carries `settledReason`
+  (`stopped`, `failed` or `idle`) and the text table a `SETTLED` column. Retire
+  a settled Session with `session archive`.
 - `session attach` follows one Session's item stream
   ([design](../maia-node/architecture.md#live-session-item-stream)): the
   replay or snapshot, then each message, reasoning summary, command, tool

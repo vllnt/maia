@@ -27,9 +27,11 @@ const NODE_HELP_BUDGET_BYTES = 2688;
  * this review sets 69 KiB. The grant and pool nodes (S2, D-147) reach 71,362
  * bytes with a nightly version; this review sets 70 KiB. `session wait` (MP1)
  * reaches 71,711 bytes; this review sets 71 KiB. `events read` (E8) reaches
- * 72,760 bytes with a nightly version; this review sets 72 KiB.
+ * 72,760 bytes with a nightly version; this review sets 72 KiB. `session list
+ * --settled` and `session archive --summary` reach 73,732 bytes; this review
+ * sets 73 KiB.
  */
-const TREE_HELP_BUDGET_BYTES = 72 * 1024;
+const TREE_HELP_BUDGET_BYTES = 73 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

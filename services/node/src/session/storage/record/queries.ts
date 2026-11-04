@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 import {
   DEFAULT_SESSION_LIST_PAGE_SIZE,
+  DEFAULT_SESSION_SETTLED_IDLE_SECONDS,
   type SessionListParameters,
   sessionListParametersSchema,
   type SessionListResult,
@@ -11,6 +12,7 @@ import {
 } from "@maiaos/protocol";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { ATTEMPT_FILTER } from "../../activity/index.js";
 import { projectStoredSession } from "../projection/index.js";
 
 import {
@@ -66,6 +68,38 @@ const attentionClause = (
   };
 };
 
+/**
+ * Not archived, and stopped, failed, finished, or idle for `idleForSeconds`
+ * (one day by default). A finished Session sits idle after a completed latest
+ * attempt, the same attempt its `done` status follows, and settles at once. An idle Session is idle since its newest turn changed, or since
+ * its record last changed when it has no turn, so a rename never postpones
+ * retirement. Needs the clock.
+ */
+const settledClause = (
+  parameters: SessionListParameters,
+  context: SessionListAttentionContext | undefined,
+): Clause => {
+  if (context === undefined)
+    throw makeNodeRuntimeError(
+      "internal_error",
+      "The settled filter needs the clock.",
+    );
+  const idleFor =
+    (parameters.idleForSeconds ?? DEFAULT_SESSION_SETTLED_IDLE_SECONDS) * 1000;
+  return {
+    sql: `(sessions.archived_at IS NULL AND (
+      sessions.state IN ('stopped', 'failed')
+      OR (sessions.activity = 'idle' AND (
+        (SELECT t.state FROM session_turns t
+          WHERE t.session_id = sessions.session_id AND ${ATTEMPT_FILTER}
+          ORDER BY t.sequence DESC LIMIT 1) = 'completed'
+        OR COALESCE((SELECT MAX(t.updated_at) FROM session_turns t
+          WHERE t.session_id = sessions.session_id), sessions.updated_at) <= ?
+      ))))`,
+    values: [new Date(Date.parse(context.now) - idleFor).toISOString()],
+  };
+};
+
 /** One clause per label: a Session matches when it carries every label with its given value. */
 const labelClauses = (
   labels: SessionListParameters["labels"],
@@ -97,7 +131,22 @@ const listClauses = (
       ]),
   ...labelClauses(parameters.labels),
   ...(parameters.attention === true ? [attentionClause(context)] : []),
+  ...(parameters.settled === true ? [settledClause(parameters, context)] : []),
 ];
+
+/** The reason the settled filter keeps a Session. */
+const settledReasonOf = (state: string): "failed" | "idle" | "stopped" =>
+  state === "failed" || state === "stopped" ? state : "idle";
+
+const listedSession = (
+  row: ReturnType<typeof decodeSessionRow>,
+  noteFailures: ReturnType<typeof noteSessionFailures>,
+  settled: boolean,
+) => ({
+  ...projectStoredSession(sessionFromRow(row, noteFailures)),
+  ...observedFields(row, true),
+  ...(settled ? { settledReason: settledReasonOf(row.state) } : {}),
+});
 
 /** One page in creation order, of a Project or of the whole Node. */
 export const listSessions = (
@@ -120,10 +169,9 @@ export const listSessions = (
   const noteFailures = noteSessionFailures(database);
   const last = visible.at(-1);
   return sessionListResultSchema.parse({
-    items: visible.map((row) => ({
-      ...projectStoredSession(sessionFromRow(row, noteFailures)),
-      ...observedFields(row, true),
-    })),
+    items: visible.map((row) =>
+      listedSession(row, noteFailures, parameters.settled === true),
+    ),
     method: "session.list",
     ...(rows.length > limit && last !== undefined
       ? { nextCursor: last.sequence.toString() }

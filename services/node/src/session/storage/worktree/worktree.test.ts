@@ -14,6 +14,7 @@ import {
 } from "../../../storage/database/index.js";
 import { grantConnectionToProject } from "../../../testing/connection-access.js";
 import {
+  sessionArchiveRequestDigest,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionStartRequestDigest,
@@ -188,18 +189,24 @@ const archive = (
     /** A Session without a worktree has none to keep. */
     readonly kept?: false;
     readonly sessionId: string;
+    readonly summary?: string;
+    readonly transcriptPath?: string;
   },
 ) => {
   const parameters = {
     commandId: input.commandId ?? "command_s5_archive",
     expectedRevision: input.currentRevision,
     sessionId: input.sessionId,
+    ...(input.summary === undefined ? {} : { summary: input.summary }),
+    ...(input.transcriptPath === undefined
+      ? {}
+      : { transcriptPath: input.transcriptPath }),
   };
   return current.database.sessionWorktrees.archive({
     actorId,
     currentRevision: input.currentRevision,
     parameters,
-    requestDigest: sessionLifecycleRequestDigest("session.archive", parameters),
+    requestDigest: sessionArchiveRequestDigest(parameters),
     ...(input.kept === false
       ? {}
       : {
@@ -309,6 +316,46 @@ describe("coding Session worktree storage", () => {
         }),
       ),
     ).rejects.toMatchObject({ code: "storage_conflict" });
+  });
+
+  it("keeps the caller's summary and transcript path with the archive receipt and replays them", async () => {
+    const current = await fixture();
+    const { session } = await run(createReadOnly(current));
+    const note = {
+      currentRevision: session.revision,
+      kept: false as const,
+      sessionId: session.id,
+      summary: "Shipped the fix; two follow-ups filed.",
+      transcriptPath: "/home/ana/.claude/projects/app/abc.jsonl",
+    };
+    const retired = await run(archive(current, note));
+    expect(retired).toMatchObject({
+      delivery: "new",
+      summary: note.summary,
+      transcriptPath: note.transcriptPath,
+    });
+    const replay = await run(archive(current, note));
+    expect(replay).toMatchObject({
+      delivery: "duplicate",
+      summary: note.summary,
+      transcriptPath: note.transcriptPath,
+    });
+    await expect(
+      run(archive(current, { ...note, summary: "Another note." })),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    expect(
+      sessionArchiveRequestDigest({
+        commandId: "c",
+        expectedRevision: "1",
+        sessionId: "s",
+      }),
+    ).toBe(
+      sessionLifecycleRequestDigest("session.archive", {
+        commandId: "c",
+        expectedRevision: "1",
+        sessionId: "s",
+      }),
+    );
   });
 
   it("retires a Session without a worktree: it stops, with no archive, once", async () => {

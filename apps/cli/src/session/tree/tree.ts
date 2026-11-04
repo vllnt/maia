@@ -34,7 +34,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--label <key=value>...] [--attention] [--limit <1..100>] [--after <cursor>]",
+      "session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--label <key=value>...] [--attention] [--settled [--idle-for <duration>]] [--limit <1..100>] [--after <cursor>]",
       0,
       "session.list",
       "List Sessions of a Project, or all of them.",
@@ -111,7 +111,7 @@ export const SESSION_TREE: TreeFragment = {
       { route: "<session-id>", run: [session, "runSessionResume"] },
     ],
     [
-      "session archive <session-id> --expected-revision <revision> [--command-id <id>]",
+      "session archive <session-id> --expected-revision <revision> [--summary <text>] [--transcript <path>] [--command-id <id>]",
       1,
       "session.archive",
       "Archive a Session and retire its worktree.",

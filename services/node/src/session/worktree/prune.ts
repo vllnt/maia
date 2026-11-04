@@ -139,8 +139,9 @@ const logKept = (workspaceId: string, reason: string) =>
  * Removes the checkout a refused manager create provisioned. The checkout
  * stays, and a warning says why, when a Session references the Workspace, the
  * worktree owner's plan has blockers or the removal fails. The reference
- * check runs before the plan and again inside the removal's transaction, where
- * a Session of any state, such as one an adoption created, blocks it.
+ * check runs before the plan and again right before the removal's
+ * transaction, in the same synchronous step under the shared writer, where a
+ * Session of any state, such as one an adoption created, blocks it.
  * Nothing retries a kept checkout.
  */
 export const discardUnownedWorktree = Effect.fn(

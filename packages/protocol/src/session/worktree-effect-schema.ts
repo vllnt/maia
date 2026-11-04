@@ -8,11 +8,13 @@ import {
 import { hasControlCharacter } from "../envelope/index.js";
 
 import {
+  MAX_SESSION_ARCHIVE_SUMMARY_BYTES,
   MAX_SESSION_BASE_REF_BYTES,
   MAX_SESSION_DIFF_FILES,
   MAX_SESSION_DIFF_PATCH_BYTES,
   MAX_SESSION_DIFF_PATH_BYTES,
   MAX_SESSION_START_DIRECTORY_BYTES,
+  MAX_SESSION_TRANSCRIPT_PATH_BYTES,
 } from "./policy.js";
 
 const utf8 = new TextEncoder();
@@ -188,10 +190,41 @@ export const sessionDiffResultEffectSchema = Schema.Struct({
   ),
 );
 
+/** A caller-written note of up to 2 KiB, kept with the archive receipt. */
+export const sessionArchiveSummaryEffectSchema = Schema.String.check(
+  Schema.makeFilter(
+    (value) =>
+      value.length > 0 &&
+      utf8.encode(value).byteLength <= MAX_SESSION_ARCHIVE_SUMMARY_BYTES,
+    { expected: "a summary of 1 to 2048 bytes" },
+  ),
+);
+
+/** Where the caller says the vendor transcript lives; the Node records the path, never the content. */
+export const sessionTranscriptPathEffectSchema = Schema.String.check(
+  Schema.makeFilter(
+    (value) =>
+      value.length > 0 &&
+      !hasControlCharacter(value) &&
+      utf8.encode(value).byteLength <= MAX_SESSION_TRANSCRIPT_PATH_BYTES,
+    {
+      expected:
+        "a transcript path without control characters, up to 4096 bytes",
+    },
+  ),
+);
+
+/**
+ * `summary` and `transcriptPath` are what the caller wants kept with the
+ * archive ([D-201](../../../../docs/decisions.md#d-201)): both are optional,
+ * bound into the command's identity, and returned in its receipt.
+ */
 export const sessionArchiveParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
   expectedRevision: aggregateRevisionEffectSchema,
   sessionId: protocolIdentifierEffectSchema,
+  summary: Schema.optional(sessionArchiveSummaryEffectSchema),
+  transcriptPath: Schema.optional(sessionTranscriptPathEffectSchema),
 });
 
 /**

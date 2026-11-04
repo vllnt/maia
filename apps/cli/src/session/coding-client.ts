@@ -20,6 +20,8 @@ export type ArchiveSessionInput = {
   readonly commandId?: string;
   readonly expectedRevision: string;
   readonly sessionId: string;
+  readonly summary?: string;
+  readonly transcriptPath?: string;
 };
 
 /** Review and archive of coding Sessions, each one Node operation. */
@@ -30,9 +32,8 @@ export const makeCodingSessionClient = (node: CliNodeOperations) => ({
     Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
       node.runValidatedNodeOperation(
         {
+          ...input,
           commandId,
-          expectedRevision: input.expectedRevision,
-          sessionId: input.sessionId,
         },
         sessionArchiveParametersSchema,
         (client, parameters, options) =>

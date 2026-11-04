@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type {
+  SessionArchiveParameters,
   SessionCreateParameters,
   SessionRenameParameters,
   SessionSpawnParameters,
@@ -133,6 +134,29 @@ export const sessionLifecycleRequestDigest = (
       ]),
     )
     .digest("hex");
+
+/**
+ * The archive's identity: the lifecycle input plus the summary and transcript
+ * path the caller asks to keep. Without either it equals the lifecycle digest,
+ * so an archive receipt that predates them still replays.
+ */
+export const sessionArchiveRequestDigest = (
+  parameters: SessionArchiveParameters,
+): string =>
+  parameters.summary === undefined && parameters.transcriptPath === undefined
+    ? sessionLifecycleRequestDigest("session.archive", parameters)
+    : createHash("sha256")
+        .update(
+          JSON.stringify([
+            "session.archive",
+            parameters.commandId,
+            parameters.expectedRevision,
+            parameters.sessionId,
+            parameters.summary ?? "",
+            parameters.transcriptPath ?? "",
+          ]),
+        )
+        .digest("hex");
 
 export const sessionStartRequestDigest = (
   parameters: SessionStartParameters,

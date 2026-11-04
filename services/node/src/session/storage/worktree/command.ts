@@ -74,6 +74,8 @@ const persistedArchive = Schema.decodeUnknownSync(
     Schema.Struct({
       archive: Schema.optional(Schema.Unknown),
       session: Schema.Unknown,
+      summary: Schema.optional(Schema.String),
+      transcriptPath: Schema.optional(Schema.String),
     }),
   ),
 );
@@ -91,6 +93,8 @@ export const sessionArchiveResultFromCommand = (
       method: "session.archive",
       receipt: commandReceiptFromPersisted(commandId, result),
       session: projectPersistedSession(persisted.session),
+      summary: persisted.summary,
+      transcriptPath: persisted.transcriptPath,
     });
   } catch (error) {
     if (error instanceof NodeRuntimeError) throw error;
@@ -163,6 +167,8 @@ const archiveCommand = (input: {
   resultJson: JSON.stringify({
     archive: input.archive,
     session: projectStoredSession(input.next),
+    summary: input.command.parameters.summary,
+    transcriptPath: input.command.parameters.transcriptPath,
   }),
   targetId: input.next.id,
   targetType: SESSION_AGGREGATE_TYPE,

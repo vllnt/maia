@@ -12,6 +12,7 @@ import {
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_OBSERVE_IDS,
+  MAX_SESSION_SETTLED_IDLE_SECONDS,
   MAX_SESSION_STALL_AFTER_SECONDS,
   MIN_SESSION_STALL_AFTER_SECONDS,
   SESSION_EFFORT_LEVELS,
@@ -481,12 +482,43 @@ export const runSessionCreate = (
   );
 };
 
+/** `--settled [--idle-for <duration>]`; an idle time alone has nothing to apply to. */
+const readSettled = ({
+  flags,
+  options,
+}: ParsedOptions): Pick<ListSessionsInput, "idleForSeconds" | "settled"> => {
+  const idleFor = options.get("--idle-for");
+  if (!flags.has("--settled")) {
+    if (idleFor !== undefined)
+      throw new CliArgumentError("Use '--idle-for' with '--settled'.");
+    return {};
+  }
+  return {
+    ...(idleFor === undefined
+      ? {}
+      : {
+          idleForSeconds: readDuration(idleFor, "--idle-for", {
+            max: MAX_SESSION_SETTLED_IDLE_SECONDS,
+            min: 1,
+          }),
+        }),
+    settled: true,
+  };
+};
+
 /** One Project with `--project`, or the whole Node with `--all`, filtered. */
 const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
   requireOneLabelPerOption(tokens);
   const parsed = parseOptionsWith(tokens, {
-    allowed: new Set(["--after", "--label", "--limit", "--project", "--state"]),
-    allowedFlags: new Set(["--all", "--attention"]),
+    allowed: new Set([
+      "--after",
+      "--idle-for",
+      "--label",
+      "--limit",
+      "--project",
+      "--state",
+    ]),
+    allowedFlags: new Set(["--all", "--attention", "--settled"]),
     repeatable: LABEL_OPTION,
   });
   requirePositionals(parsed.positionals, 0);
@@ -496,6 +528,7 @@ const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
   const states = parsed.options.get("--state")?.split(",");
   return {
     afterCursor: readCursor(parsed.options.get("--after")),
+    ...readSettled(parsed),
     limit: readPageSize(parsed.options.get("--limit")),
     ...readLabels(parsed.options.get("--label")),
     ...(projectId === undefined ? {} : { projectId }),

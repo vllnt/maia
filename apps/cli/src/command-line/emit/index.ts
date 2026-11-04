@@ -19,6 +19,7 @@ export {
   type CliTable,
   fields,
   formatRows,
+  labelCells,
   tab,
   withNextPage,
   withPrunedHistory,

@@ -19,6 +19,7 @@ import {
   type CliIo,
   fields,
   formatRows,
+  labelCells,
   tab,
   withPrunedHistory,
   writeNodeResult,
@@ -33,7 +34,6 @@ import {
   type CliSessionTasksResult,
   formatSessionList,
   formatSessionTasks,
-  labelCells,
 } from "./tasks.js";
 
 type CliSessionInboxCheckDelivery = {

@@ -12,6 +12,13 @@ export const MAX_SESSION_OBSERVE_ITEMS = 64;
 export const DEFAULT_SESSION_STALL_AFTER_SECONDS = 180;
 export const MIN_SESSION_STALL_AFTER_SECONDS = 10;
 export const MAX_SESSION_STALL_AFTER_SECONDS = 86_400;
+/** A caller-written archive summary, in UTF-8 bytes. */
+export const MAX_SESSION_ARCHIVE_SUMMARY_BYTES = 2048;
+/** A transcript path an archive records, in UTF-8 bytes. */
+export const MAX_SESSION_TRANSCRIPT_PATH_BYTES = 4096;
+/** `session.list` `settled`: an idle Session counts as settled after this long, by default. */
+export const DEFAULT_SESSION_SETTLED_IDLE_SECONDS = 86_400;
+export const MAX_SESSION_SETTLED_IDLE_SECONDS = 2_592_000;
 export const MAX_SESSION_BASE_REF_BYTES = 255;
 export const MAX_SESSION_DIFF_FILES = 256;
 export const MAX_SESSION_DIFF_PATCH_BYTES = 48 * 1024;

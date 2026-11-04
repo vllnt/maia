@@ -6,6 +6,7 @@ import {
 } from "../local-node/index.js";
 
 import {
+  sessionArchiveParametersSchema,
   sessionCreateParametersSchema,
   sessionDeliverySchema,
   sessionEventSchema,
@@ -654,6 +655,38 @@ const listedSession = (id: string) => ({
   workspaceRevision: "1",
 });
 
+describe("session.archive record", () => {
+  const archive = {
+    commandId: "command_archive",
+    expectedRevision: "3",
+    sessionId: "session_a",
+  };
+
+  it("keeps an optional summary of up to 2 KiB and a transcript path", () => {
+    [
+      archive,
+      { ...archive, summary: "Shipped the fix." },
+      { ...archive, summary: "é".repeat(1024) },
+      { ...archive, transcriptPath: "/home/ana/.claude/projects/x/abc.jsonl" },
+    ].forEach((parameters) => {
+      expect(sessionArchiveParametersSchema.safeParse(parameters).success).toBe(
+        true,
+      );
+    });
+    [
+      { ...archive, summary: "" },
+      { ...archive, summary: "é".repeat(1025) },
+      { ...archive, transcriptPath: "" },
+      { ...archive, transcriptPath: "/tmp/a\nb" },
+      { ...archive, transcriptPath: `/${"a".repeat(4096)}` },
+    ].forEach((parameters) => {
+      expect(sessionArchiveParametersSchema.safeParse(parameters).success).toBe(
+        false,
+      );
+    });
+  });
+});
+
 describe("session.list protocol", () => {
   it("lists one Project or the whole Node, filtered by state and attention", () => {
     [
@@ -712,6 +745,47 @@ describe("session.list protocol", () => {
         false,
       );
     });
+  });
+
+  it("takes the settled filter, and an idle time only with it", () => {
+    [
+      { settled: true },
+      { idleForSeconds: 0, settled: true },
+      { idleForSeconds: 2_592_000, settled: true },
+    ].forEach((parameters) => {
+      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
+        true,
+      );
+    });
+    [
+      { idleForSeconds: 3600 },
+      { idleForSeconds: -1, settled: true },
+      { idleForSeconds: 2_592_001, settled: true },
+      { idleForSeconds: 1.5, settled: true },
+      { settled: false },
+    ].forEach((parameters) => {
+      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
+        false,
+      );
+    });
+    expect(
+      sessionListResultSchema.safeParse({
+        items: [
+          {
+            ...listedSession("session_a"),
+            settledReason: "idle",
+            status: "done",
+          },
+        ],
+        method: "session.list",
+      }).success,
+    ).toBe(true);
+    expect(
+      sessionListResultSchema.safeParse({
+        items: [{ ...listedSession("session_a"), settledReason: "bored" }],
+        method: "session.list",
+      }).success,
+    ).toBe(false);
   });
 
   it("names attention only for listed Sessions, once each", () => {

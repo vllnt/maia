@@ -86,9 +86,18 @@ const retiredResult = {
   session: { ...session, revision: "3", state: "stopped", worktree: undefined },
 } as const;
 
+const notedResult = {
+  ...retiredResult,
+  summary: "Shipped the fix.",
+  transcriptPath: "/home/ana/.claude/projects/app/abc.jsonl",
+} as const;
+
 const runCoding = async (
   argv: readonly string[],
-  archived: typeof archiveResult | typeof retiredResult = archiveResult,
+  archived:
+    | typeof archiveResult
+    | typeof notedResult
+    | typeof retiredResult = archiveResult,
 ) => {
   const calls: (readonly [string, unknown])[] = [];
   const output: string[] = [];
@@ -265,6 +274,46 @@ void test("session archive retires a Session without a worktree", async () => {
   ).result.result;
   assert.equal("archive" in result, false);
   assert.equal(result.state, "stopped");
+});
+
+void test("session archive sends the caller's summary and transcript path and prints what the receipt kept", async () => {
+  const noted = await runCoding(
+    [
+      "--json",
+      "session",
+      "archive",
+      session.id,
+      "--expected-revision",
+      "2",
+      "--command-id",
+      "command_archive",
+      "--summary",
+      "Shipped the fix.",
+      "--transcript",
+      "/home/ana/.claude/projects/app/abc.jsonl",
+    ],
+    notedResult,
+  );
+  assert.deepEqual(noted.calls, [
+    [
+      "archive",
+      {
+        commandId: "command_archive",
+        expectedRevision: "2",
+        sessionId: session.id,
+        summary: "Shipped the fix.",
+        transcriptPath: "/home/ana/.claude/projects/app/abc.jsonl",
+      },
+    ],
+  ]);
+  const result = (
+    JSON.parse(noted.output) as { result: { result: Record<string, unknown> } }
+  ).result.result;
+  assert.equal(result.summary, "Shipped the fix.");
+  assert.equal(
+    result.transcriptPath,
+    "/home/ana/.claude/projects/app/abc.jsonl",
+  );
 });
 
 void test("session archive sends the exact compare-and-set input", async () => {

@@ -10,6 +10,7 @@ import {
   requirePositionals,
 } from "../command-line/index.js";
 
+import type { ArchiveSessionInput } from "./coding-client.js";
 import { writeSessionResult } from "./output/index.js";
 
 const requireSessionId = (positionals: readonly string[]): string => {
@@ -47,33 +48,52 @@ const summarizeArchive = (result: SessionArchiveResult) => ({
   revision: result.session.revision,
   sessionId: result.session.id,
   state: result.session.state,
+  ...(result.summary === undefined ? {} : { summary: result.summary }),
+  ...(result.transcriptPath === undefined
+    ? {}
+    : { transcriptPath: result.transcriptPath }),
 });
+
+const readArchiveInput = (tokens: readonly string[]): ArchiveSessionInput => {
+  const parsed = parseOptions(
+    tokens,
+    new Set([
+      "--command-id",
+      "--expected-revision",
+      "--summary",
+      "--transcript",
+    ]),
+  );
+  requirePositionals(parsed.positionals, 1);
+  const commandId = parsed.options.get("--command-id");
+  const summary = parsed.options.get("--summary");
+  const transcriptPath = parsed.options.get("--transcript");
+  return {
+    ...(commandId === undefined ? {} : { commandId }),
+    expectedRevision: readExpectedRevision(
+      parsed.options.get("--expected-revision"),
+    ),
+    sessionId: requireSessionId(parsed.positionals),
+    ...(summary === undefined ? {} : { summary }),
+    ...(transcriptPath === undefined ? {} : { transcriptPath }),
+  };
+};
 
 /**
  * Stops a coding Session, keeps its work on its branch and schedules the
  * proven removal of its worktree. A Session without a worktree stops and ends its runtime.
+ * `--summary` and `--transcript` are the caller's note, kept in the receipt.
  */
 export const runSessionArchive = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(
-      tokens,
-      new Set(["--command-id", "--expected-revision"]),
-    );
-    requirePositionals(parsed.positionals, 1);
+    const input = readArchiveInput(tokens);
     const { archiveSession } = context.dependencies;
     if (archiveSession === undefined)
       throw new CliArgumentError("Session archive is unavailable.");
-    const commandId = parsed.options.get("--command-id");
-    const result = yield* archiveSession({
-      ...(commandId === undefined ? {} : { commandId }),
-      expectedRevision: readExpectedRevision(
-        parsed.options.get("--expected-revision"),
-      ),
-      sessionId: requireSessionId(parsed.positionals),
-    });
+    const result = yield* archiveSession(input);
     return writeSessionResult(result, context, (value) => ({
       command: "session.archive",
       result: summarizeArchive(value),

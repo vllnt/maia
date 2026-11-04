@@ -13,6 +13,7 @@ export {
   settleSessionActivity,
 } from "./settle.js";
 export {
+  ATTEMPT_FILTER,
   RAN_TURN_FILTER,
   type StatusFacts,
   statusOf,

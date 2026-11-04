@@ -33,6 +33,16 @@ export const cell = (value: string): string => replaceControls(value, "");
 /** Text with line breaks, such as a patch or a reply: it keeps its tabs and line breaks and swaps every other control for a replacement mark. */
 export const block = (value: string): string => replaceControls(value, "\t\n");
 
+/** `key=value,...`, or `-` for a record with no labels. */
+export const labelCells = (
+  labels: Readonly<Record<string, string>> | undefined,
+): string =>
+  labels === undefined
+    ? "-"
+    : Object.entries(labels)
+        .map(([key, value]) => `${key}=${value}`)
+        .join(",");
+
 /** One row: tab-separated cells. */
 export const tab = (values: readonly unknown[]): string => values.join("\t");
 

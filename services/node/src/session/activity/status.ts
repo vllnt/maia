@@ -18,7 +18,7 @@ export const RAN_TURN_FILTER = `state NOT IN ('queued', 'dispatching')
  * until accepted work supersedes it. A turn withdrawn from the queue or ended
  * by a stop never failed anything, so it does not count.
  */
-const ATTEMPT_FILTER = `state NOT IN ('queued', 'dispatching')
+export const ATTEMPT_FILTER = `state NOT IN ('queued', 'dispatching')
     AND NOT (state = 'failed' AND runtime_turn_id IS NULL
       AND failure_reason IS NOT 'runtime_failed')`;
 

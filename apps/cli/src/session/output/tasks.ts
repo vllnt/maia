@@ -5,6 +5,7 @@ import {
   cell,
   fields,
   formatRows,
+  labelCells,
   tab,
   withNextPage,
 } from "../../command-line/index.js";
@@ -108,15 +109,17 @@ export const activityLabel = (
     : (session.activity ?? "-");
 };
 
-/** `key=value,...`, or `-` for a Session with no labels. */
-export const labelCells = (
-  labels: Readonly<Record<string, string>> | undefined,
-): string =>
-  labels === undefined
-    ? "-"
-    : Object.entries(labels)
-        .map(([key, value]) => `${key}=${value}`)
-        .join(",");
+/** A `SETTLED` column with the reason, present when the list filtered for settled Sessions. */
+const sessionHeaders = (items: readonly ListedSession[]): readonly string[] =>
+  items.some((session) => session.settledReason !== undefined)
+    ? [...SESSION_HEADERS, "SETTLED"]
+    : SESSION_HEADERS;
+
+const settledCells = (
+  session: ListedSession,
+  headers: readonly string[],
+): readonly string[] =>
+  headers.length > SESSION_HEADERS.length ? [session.settledReason ?? "-"] : [];
 
 const sessionCells = (
   session: ListedSession,
@@ -139,11 +142,16 @@ export const formatSessionList = (result: SessionListResult): string => {
   const attention = new Map(
     (result.attention ?? []).map((item) => [item.sessionId, item.attention]),
   );
+  const headers = sessionHeaders(result.items);
   return withNextPage(
     formatRows(
       result.items,
-      (session) => tab(sessionCells(session, attention.get(session.id))),
-      { empty: "No Sessions.", headers: SESSION_HEADERS },
+      (session) =>
+        tab([
+          ...sessionCells(session, attention.get(session.id)),
+          ...settledCells(session, headers),
+        ]),
+      { empty: "No Sessions.", headers },
     ),
     result.nextCursor,
   );
@@ -175,15 +183,17 @@ export const formatMergedSessions = ({
       item.attention,
     ]),
   );
+  const headers = sessionHeaders(result.items);
   return formatMerged(
     result,
     (session) =>
-      tab(
-        sessionCells(
+      tab([
+        ...sessionCells(
           session,
           attention.get(sessionKey(session.node, session.id)),
         ),
-      ),
-    { empty: "No Sessions.", headers: SESSION_HEADERS },
+        ...settledCells(session, headers),
+      ]),
+    { empty: "No Sessions.", headers },
   );
 };

@@ -6911,6 +6911,16 @@ PATH` until a person installed one by hand. Shipping it in the release
     to 80 characters by shortening the Project name. An explicit name wins.
   - `session list --label key=value` (repeatable) returns the Sessions that
     carry every label, before pagination.
+  - `session list --settled [--idle-for <duration>]` returns the Sessions that
+    are not archived and are stopped, failed, done (idle with a completed
+    latest turn) or idle past the duration (default one day), before
+    pagination, each with `settledReason`. Idle time runs from the newest
+    turn's last change, or from the Session's own record only when it has no
+    turn, so a rename never postpones retirement.
+  - `session archive` takes an optional caller-written `summary` (up to 2 KiB)
+    and `transcriptPath`. Both are bound into the command, kept in its receipt
+    and returned with it. The Node records the path as given, never reads
+    transcript content and guesses no vendor layout ([D-168](#d-168)).
   - A manager create checks its slot before it provisions a checkout, so a
     refused create leaves nothing behind. A create that loses the race inside
     the transaction asks the worktree owner to remove the checkout it
@@ -6918,10 +6928,10 @@ PATH` until a person installed one by hand. Shipping it in the release
     checkout, and logs why, when any Session references the Workspace, the
     removal plan is not eligible or the removal does not succeed; nothing
     retries a kept checkout, and a person removes it. The reference check runs
-    again inside the removal's own transaction, right before the Workspace
-    leaves `ready`, and counts Sessions in every state, so a Session that an
-    adoption creates (stopped) between the plan and the removal keeps its
-    checkout. Only this discard counts stopped and failed Sessions; the
+    again right before the removal's transaction, in the same synchronous step
+    under the shared writer, and counts Sessions in every state, so a Session
+    that an adoption creates (stopped) between the plan and the removal keeps
+    its checkout. Only this discard counts stopped and failed Sessions; the
     ordinary pruning of an archived worktree is unchanged.
   - The adoption preview a person reads shows the role, labels and title the
     confirmation commits. A manager preview without a title resolves

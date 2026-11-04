@@ -16,7 +16,7 @@ import {
   scriptedDependencies,
 } from "../testing/scripted-node.js";
 
-import { formatSessionList } from "./output/index.js";
+import { formatMergedSessions, formatSessionList } from "./output/index.js";
 import { observed } from "./testing/observation.js";
 import { finishedTurn, reached, waiting } from "./testing/wait.js";
 
@@ -847,6 +847,26 @@ void test("the session list shows each Session's labels and last change", () => 
   });
   assert.match(text, /LABELS +LAST ACTIVE\n/u);
   assert.match(text, /lane=e1,owner=ci-bot +2026-08-10T08:00:00\.000Z\n/u);
+});
+
+void test("a settled list ends each row with its reason, after the status", () => {
+  const settled = {
+    ...session,
+    settledReason: "idle",
+    status: "done",
+  } as const;
+  const text = formatSessionList({ items: [settled], method: "session.list" });
+  assert.match(text, /STATUS .*LAST ACTIVE +SETTLED\n/u);
+  assert.match(text, /done .*2026-08-10T08:00:00\.000Z +idle\n/u);
+  const merged = formatMergedSessions({
+    result: {
+      items: [{ ...settled, node: "local" }],
+      method: "session.list",
+      nodes: [{ node: "local" }],
+    },
+  });
+  assert.match(merged, /LAST ACTIVE +SETTLED\n/u);
+  assert.match(merged, /done .*2026-08-10T08:00:00\.000Z +idle\n/u);
 });
 
 void test("refuses --agent beside a selection the Agent definition already fixes", async () => {
@@ -1724,6 +1744,40 @@ void test("session list --label sends every label and refuses a malformed or com
   assert.deepEqual(
     refusals.map(({ calls, code }) => [code, calls.length]),
     [
+      [64, 0],
+      [64, 0],
+    ],
+  );
+});
+
+void test("session list --settled sends the filter and the idle time, and refuses an idle time without it", async () => {
+  const settled = await runList([
+    "session",
+    "list",
+    "--all",
+    "--settled",
+    "--idle-for",
+    "2h",
+  ]);
+  assert.equal(settled.code, 0);
+  assert.deepEqual(settled.calls, [
+    { afterCursor: "0", idleForSeconds: 7200, limit: 20, settled: true },
+  ]);
+  const plain = await runList(["session", "list", "--all", "--settled"]);
+  assert.deepEqual(plain.calls, [
+    { afterCursor: "0", limit: 20, settled: true },
+  ]);
+  const refusals = await Promise.all(
+    [
+      ["--idle-for", "2h"],
+      ["--settled", "--idle-for", "soon"],
+      ["--settled", "--idle-for", "721h"],
+    ].map((extra) => runList(["session", "list", "--all", ...extra])),
+  );
+  assert.deepEqual(
+    refusals.map(({ calls, code }) => [code, calls.length]),
+    [
+      [64, 0],
       [64, 0],
       [64, 0],
     ],

@@ -14,7 +14,10 @@ import {
   sessionArchiveResultFromCommand,
   type SessionWorktreeRecord,
 } from "../storage/index.js";
-import { sessionLifecycleRequestDigest } from "../storage/record/index.js";
+import {
+  sessionArchiveRequestDigest,
+  sessionLifecycleRequestDigest,
+} from "../storage/record/index.js";
 import {
   derivedCommandId,
   type SessionWorktreeService,
@@ -177,10 +180,7 @@ export const archiveSession = Effect.fn("Session.archive")(function* (
   services: SessionArchiveServices,
   parameters: SessionArchiveParameters,
 ): Effect.fn.Return<SessionArchiveResult, NodeRuntimeError> {
-  const requestDigest = sessionLifecycleRequestDigest(
-    "session.archive",
-    parameters,
-  );
+  const requestDigest = sessionArchiveRequestDigest(parameters);
   const existing = yield* services.database.findCommand({
     actorId: LOCAL_USER_ACTOR_ID,
     commandId: parameters.commandId,

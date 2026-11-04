@@ -23,6 +23,7 @@ export {
   statementWithBigInts,
 } from "./record.js";
 export {
+  sessionArchiveRequestDigest,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionRenameRequestDigest,
