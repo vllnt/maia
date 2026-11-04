@@ -39,65 +39,71 @@ const instanceId = "instance_write_pressure";
 const BATCH_SIZE = 64;
 const MAX_PAGES = 1024;
 const MAX_CUMULATIVE_BYTES = 32 * 1024 * 1024;
+/** Longer than the 200 ms wait that decides a stream has stalled. */
+const LATE_READ_DELAY = "450 millis";
 type Page = {
   readonly afterCursor: string;
   readonly release: Deferred.Deferred<true>;
   readonly rows: readonly NodeApiObservationRecord[];
 };
 
-const makeJournal = Effect.gen(function* () {
-  const pages = yield* Effect.acquireRelease(
-    Queue.make<Page>({ capacity: 1, strategy: "dropping" }),
-    Queue.shutdown,
-  );
-  const head = yield* Ref.make(0n);
-  const reads = yield* Ref.make(0);
-  const snapshots = yield* Ref.make(0);
-  const database: NodeApiServerInput["database"] = {
-    listObservationRecords: ({ afterCursor, limit }) =>
-      limit === BATCH_SIZE
-        ? Effect.gen(function* () {
-            yield* Ref.update(reads, (count) => count + 1);
-            const rows = Array.from({ length: BATCH_SIZE }, (_, index) =>
-              nodeApiObservationRecordSchema.parse({
-                aggregateId: "a".repeat(128),
-                aggregateRevision: "1",
-                aggregateType: "session",
-                eventCursor: String(BigInt(afterCursor) + BigInt(index + 1)),
-                eventType: "e".repeat(128),
-                recordedAt: "2026-09-04T00:00:00.000Z",
-                schemaVersion: "maia.node-observation/v1",
-              }),
-            );
-            yield* Ref.set(head, BigInt(afterCursor) + BigInt(BATCH_SIZE));
-            const release = yield* Deferred.make<true>();
-            const accepted = yield* Queue.offer(pages, {
-              afterCursor,
-              release,
-              rows,
-            });
-            if (!accepted)
-              return yield* Effect.die(
-                new Error("Unexpected read-ahead in pressure fixture."),
+// `lateRead` numbers one read-ahead to hold back, as a loaded runner would.
+const makeJournal = (lateRead?: number) =>
+  Effect.gen(function* () {
+    const pages = yield* Effect.acquireRelease(
+      Queue.make<Page>({ capacity: 1, strategy: "dropping" }),
+      Queue.shutdown,
+    );
+    const head = yield* Ref.make(0n);
+    const reads = yield* Ref.make(0);
+    const snapshots = yield* Ref.make(0);
+    const database: NodeApiServerInput["database"] = {
+      listObservationRecords: ({ afterCursor, limit }) =>
+        limit === BATCH_SIZE
+          ? Effect.gen(function* () {
+              const read = yield* Ref.updateAndGet(reads, (count) => count + 1);
+              if (read === lateRead)
+                yield* TestClock.withLive(Effect.sleep(LATE_READ_DELAY));
+              const rows = Array.from({ length: BATCH_SIZE }, (_, index) =>
+                nodeApiObservationRecordSchema.parse({
+                  aggregateId: "a".repeat(128),
+                  aggregateRevision: "1",
+                  aggregateType: "session",
+                  eventCursor: String(BigInt(afterCursor) + BigInt(index + 1)),
+                  eventType: "e".repeat(128),
+                  recordedAt: "2026-09-04T00:00:00.000Z",
+                  schemaVersion: "maia.node-observation/v1",
+                }),
               );
-            yield* Deferred.await(release);
-            return rows;
-          })
-        : Effect.succeed([]),
-    observationCommits: quietObservationCommits,
-    readEventJournalSnapshot: () =>
-      Ref.update(snapshots, (count) => count + 1).pipe(
-        Effect.andThen(Ref.get(head)),
-        Effect.map((cursor) => ({
-          aggregates: [],
-          eventCursor: String(cursor),
-          oldestAvailableEventCursor: "1",
-        })),
-      ),
-  };
-  return { database, head, pages, reads, snapshots };
-});
-type Journal = Effect.Success<typeof makeJournal>;
+              yield* Ref.set(head, BigInt(afterCursor) + BigInt(BATCH_SIZE));
+              const release = yield* Deferred.make<true>();
+              const accepted = yield* Queue.offer(pages, {
+                afterCursor,
+                release,
+                rows,
+              });
+              if (!accepted)
+                return yield* Effect.die(
+                  new Error("Unexpected read-ahead in pressure fixture."),
+                );
+              yield* Deferred.await(release);
+              return rows;
+            })
+          : Effect.succeed([]),
+      observationCommits: quietObservationCommits,
+      readEventJournalSnapshot: () =>
+        Ref.update(snapshots, (count) => count + 1).pipe(
+          Effect.andThen(Ref.get(head)),
+          Effect.map((cursor) => ({
+            aggregates: [],
+            eventCursor: String(cursor),
+            oldestAvailableEventCursor: "1",
+          })),
+        ),
+    };
+    return { database, head, pages, reads, snapshots };
+  });
+type Journal = Effect.Success<ReturnType<typeof makeJournal>>;
 
 const acquirePeer = (origin: string, name: string, pause = false) =>
   Effect.gen(function* () {
@@ -253,9 +259,40 @@ const expectLifecycle = (origin: string, messageId: string) =>
     });
   });
 
+const completedWrites = (): Effect.Effect<number> =>
+  writeOutcomes.pipe(Effect.map((outcomes) => outcomes.get("completed") ?? 0));
+
+/**
+ * The next page, or none once the last released page's write has not
+ * completed: the server records a completed write before it reads ahead, so a
+ * finished write with no page yet is a late read, not a stalled peer.
+ */
+const nextPageOrStall = (
+  journal: Journal,
+  completedBefore: number,
+  released: number,
+): Effect.Effect<Option.Option<Page>> =>
+  Queue.take(journal.pages).pipe(
+    Effect.timeoutOption("200 millis"),
+    TestClock.withLive,
+    Effect.flatMap((next) =>
+      Option.isSome(next)
+        ? Effect.succeed(next)
+        : completedWrites().pipe(
+            Effect.flatMap((completed) =>
+              completed >= completedBefore + released
+                ? nextPageOrStall(journal, completedBefore, released)
+                : Effect.succeed(next),
+            ),
+          ),
+    ),
+  );
+
 const fillUntilBlocked = (journal: Journal) =>
   Effect.gen(function* () {
     let page = yield* Queue.take(journal.pages);
+    // Every snapshot write finished before the first read, so later writes count from here.
+    const completedBefore = yield* completedWrites();
     let released = 0;
     let cumulativeBytes = 0;
     return yield* Effect.gen(function* () {
@@ -271,10 +308,7 @@ const fillUntilBlocked = (journal: Journal) =>
           ),
         );
       yield* Deferred.succeed(current.release, true);
-      const next = yield* Queue.take(journal.pages).pipe(
-        Effect.timeoutOption("200 millis"),
-        TestClock.withLive,
-      );
+      const next = yield* nextPageOrStall(journal, completedBefore, released);
       if (Option.isSome(next)) {
         expect(next.value.afterCursor).toBe(current.rows.at(-1)?.eventCursor);
         page = next.value;
@@ -305,7 +339,7 @@ const shutdownResponse = (correlationId: string) =>
 
 const runPressureTest = (mode: "deadline" | "resume") =>
   Effect.gen(function* () {
-    const journal = yield* makeJournal;
+    const journal = yield* makeJournal();
     const controls = yield* Ref.make<readonly string[]>([]);
     const server = yield* (yield* NodeApiServer).acquire({
       cursorSigningKey: Buffer.alloc(32, 4),
@@ -408,9 +442,12 @@ const runPressureTest = (mode: "deadline" | "resume") =>
     );
   });
 
-const runShutdownTest = (mode: "deadline" | "held_request" | "resume") =>
+const runShutdownTest = (
+  mode: "deadline" | "held_request" | "resume",
+  lateRead?: number,
+) =>
   Effect.gen(function* () {
-    const journal = yield* makeJournal;
+    const journal = yield* makeJournal(lateRead);
     const forced = yield* Ref.make(0);
     const interrupted = yield* Ref.make(0);
     const started = yield* Deferred.make<true>();
@@ -572,6 +609,11 @@ describe("full Node API listener write pressure", () => {
   it.each(["resume", "deadline", "held_request"] as const)(
     "preserves write and shutdown ownership during %s",
     (mode) => runTest(runShutdownTest(mode)),
+    12_000,
+  );
+  it(
+    "keeps filling when a read-ahead arrives after the stall wait",
+    () => runTest(runShutdownTest("deadline", 3)),
     12_000,
   );
 });
