@@ -8,7 +8,6 @@ durable control-plane truth.
   Tauri-hosted Desktop renderer and native iOS/Android builds.
 - [`desktop`](./desktop/README.md) — macOS-first Tauri packaging and narrow
   native boundary.
-- [`site`](./site/README.md) — public documentation and marketing only.
 
 Desktop is the first graphical product. Mobile follows from the same
 `apps/client` application. There is no standalone web control application: the
@@ -19,5 +18,5 @@ Business mutations must use the protocol registry rather than direct UI,
 Tauri, Expo, voice, or agent-extension handlers. The complete voice-first,
 single-cockpit, infinite Swarm Canvas, streaming, mobile, and qualification
 contract is in
-[`docs/clients/architecture.md`](../docs/clients/architecture.md). See also
-[`ARCHITECTURE.md`](../ARCHITECTURE.md) and [`ROADMAP.md`](../ROADMAP.md).
+[`docs/clients/architecture.md`](https://maia-os.vllnt.com/en/docs/clients/architecture). See also
+[architecture](https://maia-os.vllnt.com/en/docs/architecture) and [roadmap](https://maia-os.vllnt.com/en/docs/roadmap).

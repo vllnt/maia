@@ -48,7 +48,7 @@ import {
  * while a Session starts or a turn runs) depend on machine speed, so a hang
  * guard bounds them instead. A change that adds round trips or bloats a result fails
  * here first; raise a budget together with its reason in
- * docs/maia-swarm/usability-audit.md.
+ * https://maia-os.vllnt.com/en/docs/maia-swarm/usability-audit.
  */
 const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;

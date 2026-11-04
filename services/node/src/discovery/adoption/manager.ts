@@ -5,7 +5,7 @@ import { MANAGER_OWNER_LABEL } from "../../session-guard/index.js";
 
 /**
  * The labels, role and title an adoption gives the Session, as `session.create`
- * does ([D-201](../../../../../docs/decisions.md#d-201)). The preview binds
+ * does ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)). The preview binds
  * them, so the confirmation commits what a person saw.
  */
 export type ManagerAdoption = {

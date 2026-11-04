@@ -14,7 +14,7 @@ import { runChecked } from "../lib/process.mjs";
  * canary builds and no other channel (D-202), so nothing here produces or
  * accepts a stable, next or nightly version. The parsing and channel rules live in
  * `@maiaos/protocol` (`release/version.ts`), which Node loads as source here.
- * See docs/release.md.
+ * See https://maia-os.vllnt.com/en/docs/release.
  */
 
 /** @typedef {import("../../packages/protocol/src/release/version.ts").ReleaseChannel} ReleaseChannel */

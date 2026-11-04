@@ -124,7 +124,7 @@ const profileImportPattern =
 const ignoreBlockPattern = /ignores\s*:\s*\[([^\]]*)\]/gu;
 const quotedValuePattern = /["']([^"']+)["']/gu;
 const allowedIgnorePattern =
-  /^(?:(?:\*\*\/)?(?:\.artifacts|\.cache|\.expo|\.next|\.test-dist|dist|node_modules|playwright-report|test-results)\/\*\*|eslint\.config\.mjs|expo-env\.d\.ts|next-env\.d\.ts|postcss\.config\.mjs)$/u;
+  /^(?:(?:\*\*\/)?(?:\.artifacts|\.cache|\.expo|\.test-dist|dist|node_modules|playwright-report|test-results)\/\*\*|eslint\.config\.mjs|expo-env\.d\.ts)$/u;
 
 /**
  * @typedef {Readonly<{

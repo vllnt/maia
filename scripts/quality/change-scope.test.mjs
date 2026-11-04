@@ -82,7 +82,6 @@ void test("Markdown that no task reads or ships selects no package", () => {
 void test("Markdown that code reads or ships still selects its readers", () => {
   [
     "apps/cli/README.md",
-    "apps/site/app/example/page.md",
     ".agents/skills/example/SKILL.md",
     "plugins/maia/references/usage.md",
     "scripts/fixtures/maia-core-skills/negative/claims-planned-as-implemented.md",

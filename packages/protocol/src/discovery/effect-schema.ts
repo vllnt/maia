@@ -280,7 +280,7 @@ const hostAdoption = {
 
 /**
  * The labels, role and title an adopted Session takes, as `session.create` does
- * ([D-201](../../../../docs/decisions.md#d-201)): a lane adopted as a manager
+ * ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)): a lane adopted as a manager
  * claims the Project's manager slot of its `owner` label. Bound into the
  * preview digest, like the permission mode.
  */

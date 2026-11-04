@@ -62,7 +62,7 @@ export const EXECUTOR_HOST_ERROR_CODES = {
 
 /**
  * A Node refuses to create, start or resume a host-authority Session
- * ([D-198](../../../../docs/decisions.md#d-198)) while its owner has not
+ * ([D-198](https://maia-os.vllnt.com/en/docs/decisions#d-198)) while its owner has not
  * enabled the mode; the Node's own setting, never the caller's, decides.
  */
 export const HOST_AUTHORITY_DISABLED_ERROR_CODE =
@@ -71,7 +71,7 @@ export const HOST_AUTHORITY_DISABLED_ERROR_CODE =
 /**
  * A Node refuses to create a top-level orchestrator Session while another
  * one of the same Project and `owner` label is not archived
- * ([D-201](../../../../docs/decisions.md#d-201)). The refusal names the
+ * ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)). The refusal names the
  * existing Session; the caller reattaches to it or resumes it instead.
  */
 export const MANAGER_EXISTS_ERROR_CODE = "manager_exists" as const;

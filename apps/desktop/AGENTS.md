@@ -5,8 +5,8 @@ Follow the root [AGENTS.md](../../AGENTS.md) and the
 is a thin Tauri v2 host for the exported `@maiaos/client` renderer, not a
 desktop backend or a fork of the product UI. Read the
 [Desktop README](./README.md), the
-[client architecture](../../docs/clients/architecture.md) and the
-[decision log](../../docs/decisions.md) before changing its scope.
+[client architecture](https://maia-os.vllnt.com/en/docs/clients/architecture) and the
+[decision log](https://maia-os.vllnt.com/en/docs/decisions) before changing its scope.
 
 ## Ownership boundary
 

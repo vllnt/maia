@@ -7,7 +7,7 @@ observe events.
 > **Pre-release.** Maia publishes `canary` builds to npm only, and `latest` follows the newest
 > one (earlier nightly builds are historical). They are not release-qualified,
 > and Maia has no stable release
-> ([D-202](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-202)).
+> ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)).
 
 ## Requirements
 
@@ -56,8 +56,8 @@ Node.
 
 ## Links
 
-- [SDK reference](https://github.com/vllnt/maia/blob/main/docs/reference/sdk.md)
-- [Normative contracts](https://github.com/vllnt/maia/blob/main/docs/reference/contracts.md)
+- [SDK reference](https://maia-os.vllnt.com/en/docs/reference/sdk)
+- [Normative contracts](https://maia-os.vllnt.com/en/docs/reference/contracts)
 - [`@maiaos/protocol`](https://github.com/vllnt/maia/blob/main/packages/protocol/README.md)
 - [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)

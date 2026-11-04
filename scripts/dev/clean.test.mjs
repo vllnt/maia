@@ -921,21 +921,21 @@ void test("asks GitHub nothing for a local base, which a merged pull request doe
 const writeIgnoredFiles = (root) => {
   writeFileSync(
     join(root, ".gitignore"),
-    ".cache/\n.env\nnode_modules/\ndist/\n.next/\n*.tsbuildinfo\ntarget/\n",
+    ".cache/\n.env\nnode_modules/\ndist/\n.expo/\n*.tsbuildinfo\ntarget/\n",
   );
   [
     "dist",
-    "apps/site/.next",
+    "apps/client/.expo",
     "apps/desktop/src-tauri/target",
     "node_modules/pkg/dist",
-    "apps/site/node_modules/dist",
+    "apps/client/node_modules/dist",
     ".cache/dev/maia-home",
   ].forEach((path) => {
     mkdirSync(join(root, path), { recursive: true });
     writeFileSync(join(root, path, "file"), "x\n");
   });
   writeFileSync(join(root, ".env"), "SECRET=1\n");
-  writeFileSync(join(root, "apps", "site", "tsconfig.tsbuildinfo"), "{}\n");
+  writeFileSync(join(root, "apps", "client", "tsconfig.tsbuildinfo"), "{}\n");
 };
 
 void test("lists ignored build outputs but never dependencies, caches or secrets", (context) => {
@@ -949,9 +949,9 @@ void test("lists ignored build outputs but never dependencies, caches or secrets
       .map((path) => path.slice(root.length + 1))
       .toSorted(),
     [
+      "apps/client/.expo",
+      "apps/client/tsconfig.tsbuildinfo",
       "apps/desktop/src-tauri/target",
-      "apps/site/.next",
-      "apps/site/tsconfig.tsbuildinfo",
       "dist",
     ],
   );

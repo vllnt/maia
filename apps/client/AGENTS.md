@@ -4,8 +4,8 @@ Follow the root [AGENTS.md](../../AGENTS.md) and the
 [source organization contract](../../docs/source-organization.md). This package
 is the universal Expo product renderer: a rebuildable projection of Maia Node,
 never a second authority. Read the [client README](./README.md), the
-[client architecture](../../docs/clients/architecture.md) and the
-[decision log](../../docs/decisions.md) before changing its scope.
+[client architecture](https://maia-os.vllnt.com/en/docs/clients/architecture) and the
+[decision log](https://maia-os.vllnt.com/en/docs/decisions) before changing its scope.
 
 ## Ownership boundary
 
@@ -155,7 +155,7 @@ src/
   give it a real consumer, and test focus, activation, disabled state, and
   accessibility projection.
 - Tab or pane behavior: no pane model is mounted or planned
-  ([UI target](../../docs/clients/ui.md)). A future one starts from a
+  ([UI target](https://maia-os.vllnt.com/en/docs/clients/ui)). A future one starts from a
   declarative bounded model and pure reducer, adds an Effect lifecycle
   transition only for a real competing interaction lifecycle, then connects a
   small feature-owned view and deterministic tests.

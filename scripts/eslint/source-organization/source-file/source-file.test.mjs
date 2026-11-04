@@ -19,13 +19,8 @@ void test("normalizes Windows and absolute workspace paths without matching unre
       workspace: "packages/sdk",
     },
   );
-  assert.deepEqual(sourceLocation("/repo/apps/site/lib/catalog.ts"), {
-    file: "lib/catalog.ts",
-    root: "apps/site",
-    workspace: "apps/site",
-  });
   assert.equal(sourceLocation("/repo/vendor/src/value.ts"), undefined);
-  assert.equal(sourceLocation("/repo/apps/site/content/page.mdx"), undefined);
+  assert.equal(sourceLocation("/repo/apps/docs/content/page.mdx"), undefined);
 });
 
 void test("file names separate stem, platform variant, test kind and declarations", () => {
@@ -63,7 +58,6 @@ void test("only production modules count as implementation files", () => {
     "packages/sdk/src/voice/relay.d.ts",
     "packages/sdk/src/voice/testing/relay-fixture.ts",
     "apps/client/src/app/settings/_layout.tsx",
-    "apps/site/app/docs/page.tsx",
   ].forEach((file) => {
     assert.equal(counted(file), false, file);
   });

@@ -46,7 +46,6 @@ const usage = "Usage: pnpm dev:clean [--yes] [--builds] [--base <ref>]";
 const buildOutputNames = new Set([
   ".artifacts",
   ".expo",
-  ".next",
   ".test-dist",
   ".turbo",
   "coverage",

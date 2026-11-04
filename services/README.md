@@ -6,4 +6,4 @@ The target agent execution boundary is one out-of-process worker based on offici
 
 Future remote workers provide disposable capacity. They do not own Tasks, Runs, Sessions, leases, or receipts. A2A peers map to durable Maia tasks and never receive internal worker authority.
 
-See [`ARCHITECTURE.md`](../ARCHITECTURE.md) and [`ROADMAP.md`](../ROADMAP.md).
+See [architecture](https://maia-os.vllnt.com/en/docs/architecture) and [roadmap](https://maia-os.vllnt.com/en/docs/roadmap).

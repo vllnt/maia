@@ -5,11 +5,11 @@ Node is the highest-authority service: durable user authority, Sessions,
 workers, receipts and event order live here.
 
 Read before changing: the [Node README](./README.md), the
-[roadmap](../../ROADMAP.md) (current source status), the
-[Node architecture](../../docs/maia-node/architecture.md),
+[roadmap](https://maia-os.vllnt.com/en/docs/roadmap) (current source status), the
+[Node architecture](https://maia-os.vllnt.com/en/docs/maia-node/architecture),
 [harness boundaries](./src/harness/README.md), the
 [telemetry scope](./src/telemetry/README.md) and the
-[decision log](../../docs/decisions.md).
+[decision log](https://maia-os.vllnt.com/en/docs/decisions).
 
 ## Boundaries
 
@@ -56,8 +56,8 @@ Read before changing: the [Node README](./README.md), the
   structured-unsupported. Missing measurements never become zero or an implicit
   allow, and nothing falls back to numeric PID/PGID signalling.
 - The process manager, not its caller, selects the containment tier
-  ([process tiers](../../docs/decisions.md#d-018),
-  [Linux host](../../docs/decisions.md#d-019)). Keep exact durable
+  ([process tiers](https://maia-os.vllnt.com/en/docs/decisions#d-018),
+  [Linux host](https://maia-os.vllnt.com/en/docs/decisions#d-019)). Keep exact durable
   authority, verified helper, interpreter and package identities, bounded
   resource ownership and positive cleanup evidence. Scanner and configuration
   state stay non-authoritative.
@@ -66,14 +66,14 @@ Read before changing: the [Node README](./README.md), the
   its integration authorization vouches; Claude Code launches a Maia-owned
   snapshot of the approved `claude`) and `vouched_runtime` for the exact Git
   adapter and, for the `secret-store` owner alone, the exact
-  `/usr/bin/security` ([D-139](../../docs/decisions.md#d-139); admitted only
+  `/usr/bin/security` ([D-139](https://maia-os.vllnt.com/en/docs/decisions#d-139); admitted only
   with arguments `-i`, an empty environment, piped stdin and no caller-chosen
   path). These state their
   cooperative, non-malicious assumptions and lack of survivor guarantee, are
   independently revocable and never admit untrusted work.
 - On Linux the `secret-store` owner alone may launch the exact
   `/usr/bin/systemd-creds` in the `hard_containment` tier
-  ([D-155](../../docs/decisions.md#d-155)), with one of three fixed argument
+  ([D-155](https://maia-os.vllnt.com/en/docs/decisions#d-155)), with one of three fixed argument
   lists, an empty environment, piped stdin and working directory `/`. The
   layer treats the tool as optional.
 - Missing hard-containment or platform evidence fails closed. Source tests do
@@ -82,7 +82,7 @@ Read before changing: the [Node README](./README.md), the
   removing old Session adapters does not enable them. Historical Codex Session
   qualification records apply only to their exact revisions and artifacts and
   never authorize managed-Pi execution. The bounded execution authorization of
-  2026-08-13 is recorded in the [decision log](../../docs/decisions.md#d-060).
+  2026-08-13 is recorded in the [decision log](https://maia-os.vllnt.com/en/docs/decisions#d-060).
 
 ## Effect and XState
 
@@ -125,7 +125,7 @@ Read before changing: the [Node README](./README.md), the
   loopback connections.
 - Add crash, cancellation, duplicate-command, malformed-input, permission and
   cleanup cases as each boundary activates.
-- Measure the budgets the [roadmap](../../ROADMAP.md) owns; never substitute a
+- Measure the budgets the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap) owns; never substitute a
   mock or a documentation assertion for real-boundary evidence.
 - Assert that credentials and sensitive fields never reach readiness,
   observability files, process arguments or error payloads.

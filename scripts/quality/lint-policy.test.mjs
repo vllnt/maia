@@ -586,36 +586,6 @@ void test("workspace configs compose every canonical architecture config", () =>
   );
 });
 
-void test("accepts generated Next.js ignore patterns used by the site", () => {
-  const findings = inspectLintPolicy([
-    {
-      content: `import { nextjs } from "@vllnt/eslint-config/nextjs";
-${architectureImports("../../")}
-export default [
-  sourceOrganization,
-  effectBoundaries,
-  testQuality,
-  {
-    ignores: [
-      ".next/**",
-      "dist/**",
-      "eslint.config.mjs",
-      "next-env.d.ts",
-      "node_modules/**",
-      "playwright-report/**",
-      "postcss.config.mjs",
-      "test-results/**",
-    ],
-  },
-  ...nextjs,
-];
-`,
-      path: "apps/site/eslint.config.mjs",
-    },
-  ]);
-  assert.deepEqual(findings, []);
-});
-
 void test("rejects source ignores and alternate config flags", () => {
   const findings = inspectLintPolicy([
     {

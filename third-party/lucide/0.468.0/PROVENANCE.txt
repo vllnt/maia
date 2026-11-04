@@ -1,7 +1,7 @@
 Retained upstream license for the glyph geometry that
 apps/client/src/ui/atoms/icon-glyphs.ts copies from lucide-react 0.468.0
-(ISC). The package is already in the workspace lockfile as a transitive
-dependency of @vllnt/ui; the client does not depend on it.
+(ISC). The client does not depend on the package; only the copied
+geometry and this license notice are kept.
 
 Package: https://registry.npmjs.org/lucide-react/-/lucide-react-0.468.0.tgz
 Integrity: sha512-6koYRhnM2N0GGZIdXzSeiNwguv1gt/FAjZOiPl76roBi3xKEXa4WmfpxgQwTTL4KipXjefrnf3oV4IsYhi4JFA==

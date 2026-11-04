@@ -8,7 +8,7 @@ SDK.
 > **Pre-release.** Maia publishes `canary` builds to npm only, and `latest` follows the newest
 > one (earlier nightly builds are historical). They are not release-qualified,
 > and Maia has no stable release
-> ([D-202](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-202)).
+> ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)).
 
 ## Requirements
 
@@ -49,7 +49,7 @@ Maia Agent as a general Node worker for swarms is planned.
 
 ## Links
 
-- [Agent architecture](https://github.com/vllnt/maia/blob/main/docs/maia-agent/architecture.md)
-- [CLI reference](https://github.com/vllnt/maia/blob/main/docs/reference/cli.md)
+- [Agent architecture](https://maia-os.vllnt.com/en/docs/maia-agent/architecture)
+- [CLI reference](https://maia-os.vllnt.com/en/docs/reference/cli)
 - [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)

@@ -182,7 +182,6 @@ const SKIP_DIRECTORY_NAMES = new Set([
   ".cache",
   ".expo",
   ".git",
-  ".next",
   ".test-dist",
   "coverage",
   "dist",
@@ -1676,13 +1675,7 @@ const inspectRootSnapshotFile = (root, name) => {
 
 /** @param {string} root */
 const inspectRootSnapshots = (root) => {
-  const rootFiles = [
-    "AGENTS.md",
-    "README.md",
-    "ROADMAP.md",
-    "llms.txt",
-    "package.json",
-  ];
+  const rootFiles = ["AGENTS.md", "README.md", "package.json"];
   return rootFiles.flatMap((name) => inspectRootSnapshotFile(root, name));
 };
 

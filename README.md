@@ -14,7 +14,7 @@ rules and agents carry them out.
 > **Pre-release.** Most of the roadmap is planned, and "Source candidate" means
 > built and tested here but not release-qualified. Maia publishes `canary` builds
 > to npm only, and `latest` follows the newest one; Maia has no stable release
-> ([D-202](./docs/decisions.md#d-202)). Run Maia from a source checkout.
+> ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)). Run Maia from a source checkout.
 
 ## Status
 
@@ -27,8 +27,8 @@ rules and agents carry them out.
 | Project Agent definitions and cron Routines                                                             | Source candidate |
 | Workspace Agents, multi-step and event Routines, organizations, enterprise controls, installer, updates | Planned          |
 
-The [roadmap](./ROADMAP.md) lists each slice, and `maia help --json` reports
-which commands are implemented.
+The [roadmap](https://maia-os.vllnt.com/en/docs/roadmap) lists each slice, and
+`maia help --json` reports which commands are implemented.
 
 ## Quick start
 
@@ -58,7 +58,7 @@ maia project register <path-to-repository>   # returns a projectId and a workspa
 
 `pnpm dev:node` runs only in a dev worktree and never touches your real
 `~/.maia`. To drive Maia from Claude Code or Codex, see the
-[coordinator plugin](./docs/maia-swarm/external-executors.md#coordinator-plugin-and-maia-mcp).
+[coordinator plugin](https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors#coordinator-plugin-and-maia-mcp).
 The [development guide](./docs/development.md) covers the daily loop, local
 gates, CI and troubleshooting.
 
@@ -69,7 +69,6 @@ gates, CI and troubleshooting.
 | [`apps/cli`](./apps/cli/README.md)                         | `@maiaos/cli`: the `maia` command and MCP server                        |
 | [`apps/desktop`](./apps/desktop/README.md)                 | Tauri desktop app hosting the shared client                             |
 | [`apps/client`](./apps/client/README.md)                   | Shared Expo application for Desktop, iOS and Android                    |
-| [`apps/site`](./apps/site/README.md)                       | Public documentation and marketing site                                 |
 | [`packages/protocol`](./packages/protocol/README.md)       | `@maiaos/protocol`: operation registry, schemas, errors, receipts       |
 | [`packages/sdk`](./packages/sdk/README.md)                 | `@maiaos/sdk`: typed TypeScript client for Maia Node                    |
 | [`packages/agent`](./packages/agent/README.md)             | `@maiaos/agent`: `maia agent` and the managed worker                    |
@@ -79,12 +78,11 @@ gates, CI and troubleshooting.
 
 ## Documentation
 
-- [Documentation index](./docs/README.md)
-- [Architecture](./ARCHITECTURE.md) and [roadmap](./ROADMAP.md)
-- [CLI reference](./docs/reference/cli.md) and
-  [normative contracts](./docs/reference/contracts.md)
-- [Release channels](./docs/release.md)
-- [Decision log](./docs/decisions.md)
+Documentation, the roadmap and the changelog live on the Maia site:
+
+- [Documentation](https://maia-os.vllnt.com/en/docs)
+- [Roadmap](https://maia-os.vllnt.com/en/docs/roadmap)
+- [Changelog](https://maia-os.vllnt.com/en/changelog)
 
 ## Security
 
@@ -94,9 +92,7 @@ operating-system user: a worktree is not a sandbox.
 
 ## Contributing
 
-Read [`AGENTS.md`](./AGENTS.md) and the
-[development guide](./docs/development.md) first. Commits follow Conventional
-Commits, and `pnpm check:changed` runs the checks your change can affect.
+Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md) first.
 
 ## License
 

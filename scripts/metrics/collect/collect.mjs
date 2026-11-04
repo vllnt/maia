@@ -304,7 +304,7 @@ export const withThrowawayHome = (work) => {
 
 /**
  * The packages whose built output the metrics read; Turborepo builds their
- * dependencies too, and skips the site and Desktop.
+ * dependencies too, and skips Desktop.
  */
 export const measuredPackages = Object.freeze([
   "@maiaos/agent",

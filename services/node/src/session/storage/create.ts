@@ -615,7 +615,7 @@ const chosenExecutor = (
 
 /**
  * A top-level orchestrator without a name takes `<project> · <owner>`
- * ([D-201](../../../../../docs/decisions.md#d-201)); a caller's title wins.
+ * ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)); a caller's title wins.
  */
 const projectNameOf = (
   database: DatabaseSync,

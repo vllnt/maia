@@ -157,25 +157,6 @@ void test("assets, queries and existing non-code files are not scope imports", (
     );
   }));
 
-void test("the site's @/ alias resolves like a relative import", () =>
-  withFixture((root) => {
-    putAll(root, [
-      "apps/site/lib/catalog/index.ts",
-      "apps/site/lib/catalog/entries.ts",
-    ]);
-    const [violation] = importsOf(root, "apps/site/app/docs/page.tsx", [
-      "@/lib/catalog",
-      "@/lib/catalog/index.ts",
-      "@/lib/catalog/entries",
-      "@/components/missing",
-    ]);
-    assert.equal(violation?.count, 2);
-    assert.match(
-      violation.messages[0] ?? "",
-      /^Import @\/lib\/catalog\/entries through its scope entry @\/lib\/catalog /u,
-    );
-  }));
-
 const protocol = "packages/protocol/src";
 
 /** @param {string} root */

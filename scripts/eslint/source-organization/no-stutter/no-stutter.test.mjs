@@ -15,7 +15,6 @@ void test("the scope's main file, its tests and unrelated names pass", () =>
       "packages/example/src/native-host/native-hosting.ts",
       "packages/example/src/native-host/use-native-host.ts",
       "packages/example/src/native-host/index.ts",
-      "apps/site/app/page/page.tsx",
     ].forEach((file) => {
       put(root, file);
       assert.deepEqual(checkFile(noStutter, { file, root }), [], file);

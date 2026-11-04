@@ -7,7 +7,6 @@
 .artifacts
 .cache
 .turbo
-**/.next
 **/node_modules
 **/playwright-report
 **/test-results

@@ -4,7 +4,7 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 
 /**
- * The deterministic dummy Session of the upgrade suite (docs/maia-node/zero-impact-updates.md).
+ * The deterministic dummy Session of the upgrade suite (https://maia-os.vllnt.com/en/docs/maia-node/zero-impact-updates).
  *
  * `node dummy-session.mjs terminal <id> <lines> <interval-ms>` is a plain
  * terminal program. It prints a READY line with its own pid and start time,

@@ -1,8 +1,8 @@
 # Scope-first source organization
 
 Status: approved plan for R0a
-([decision](./decisions.md#d-061)); the
-[roadmap](../ROADMAP.md#r0a--scope-first-organization-and-architecture-remediation)
+([decision](https://maia-os.vllnt.com/en/docs/decisions#d-061)); the
+[roadmap](https://maia-os.vllnt.com/en/docs/roadmap#r0a--scope-first-organization-and-architecture-remediation)
 owns the delivery order. Implemented: every package was moved into owned scopes
 on 2026-09-29, and the `maia-source` ESLint rules enforce the contract below
 at error severity. The SO6 migrations removed every violation that predated
@@ -10,7 +10,7 @@ the 2026-10-01 rules, so the shrink-only [baseline](#legacy-baseline) is empty.
 Planned: the open SO1a tooling gaps and the behavior work in SO3–SO5 and SO7.
 
 [Repository rules](../AGENTS.md) keep the authority, Effect, dependency and
-verification requirements. The [roadmap](../ROADMAP.md) owns current implementation status.
+verification requirements. The [roadmap](https://maia-os.vllnt.com/en/docs/roadmap) owns current implementation status.
 Do not copy these rules into every folder.
 
 ## Scopes
@@ -93,10 +93,10 @@ export type { InteractionClient } from "./client.js";
 ### Private Effect entries
 
 In `packages/protocol` a scope may add one private entry, `effect-schema.ts`,
-beside its transport-neutral `index.ts` ([D-062](./decisions.md#d-062)).
+beside its transport-neutral `index.ts` ([D-062](https://maia-os.vllnt.com/en/docs/decisions#d-062)).
 Protocol modules and tests import another scope's Effect Schema values through
 it. In `packages/sdk` a scope may add one private entry, `effect.ts`, holding
-its Effect-native operations ([D-068](./decisions.md#d-068)); the scope's
+its Effect-native operations ([D-068](https://maia-os.vllnt.com/en/docs/decisions#d-068)); the scope's
 Promise facade and other scopes' Effect code import it. No `index.ts`, the
 package entry included, imports one, so the public declaration graph never
 reaches `effect`. The policy object names each workspace with its entry stem.
@@ -151,7 +151,7 @@ an oversized folder by lifecycle, trust or behavior. The thresholds live in one
 
 ## Framework and native code
 
-- Expo Router and Next.js route trees keep their framework filenames; do not add
+- The Expo Router route tree keeps its framework filenames; do not add
   index routes to satisfy the barrel rule. Route behavior lives in feature
   scopes.
 - Generated declarations, executable bootstrap and test-support folders get only
@@ -160,7 +160,7 @@ an oversized folder by lifecycle, trust or behavior. The thresholds live in one
   files keep their platform boundary. No TypeScript indexes in native code,
   generated output, assets or documentation. ESLint checks do not cover Rust or
   Swift organization.
-- Planned ([D-182](./decisions.md#d-182)): new Rust crates for the terminal
+- Planned ([D-182](https://maia-os.vllnt.com/en/docs/decisions#d-182)): new Rust crates for the terminal
   screen engine/client, native process/PTY host and registry-generated binding
   live under `crates/` in a root Cargo workspace beside pnpm. Desktop's
   existing Tauri crate stays in `apps/desktop/src-tauri`. RN0 freezes the crate
@@ -189,7 +189,7 @@ Product requests go through public SDK operations to the Node. Rendering and
 pure local selection may stay plain TypeScript; Effect owns non-trivial request,
 stream, admission, deadline, cleanup and cancellation behavior. Keep standard
 `AbortSignal` and the SDK public facade; expose Effect types from the SDK only
-through `@maiaos/sdk/node/effect` ([D-068](./decisions.md#d-068)).
+through `@maiaos/sdk/node/effect` ([D-068](https://maia-os.vllnt.com/en/docs/decisions#d-068)).
 
 ## Remaining target splits (SO6)
 
@@ -218,7 +218,7 @@ Create these only with the work that needs them. `container.*` and execution
   `portfolio/` and `scope/`; `features/terminal/` into `client/`, `output/`,
   `renderer/` and `session/`), and the design foundation lives in
   `ui/theme/`. Platform APIs and provider adapters stay at the platform edge.
-  Reuse the Tamagui design system ([decision](./decisions.md#d-054)).
+  Reuse the Tamagui design system ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-054)).
 - **Client core:** add `observation/` with its vertical slice. Recovery stores
   are bounded, ephemeral and owned above the component they serve; they never
   become server truth.
@@ -229,12 +229,11 @@ Create these only with the work that needs them. `container.*` and execution
 
 The [`maia-source` rules](../scripts/eslint/source-organization/plugin/plugin.mjs)
 are exported through [an export-only entry](../scripts/eslint/source-organization/index.mjs)
-and composed at error severity in `eslint.config.mjs`,
-`apps/client/eslint.config.mjs` and `apps/site/eslint.config.mjs`. They cover
-JavaScript and TypeScript under `apps/*/src`, `packages/*/src` and
-`services/*/src`, plus the site's `app/`, `components/` and `lib/`. Each rule
-lives in its own folder with passing and failing fixtures, and each message
-names the fix and an anchor of this document.
+and composed at error severity in `eslint.config.mjs`
+and `apps/client/eslint.config.mjs`. They cover JavaScript and TypeScript under
+`apps/*/src`, `packages/*/src` and `services/*/src`. Each rule lives in its own
+folder with passing and failing fixtures, and each message names the fix and an
+anchor of this document.
 
 | Rule                  | Checks                                                                                                      |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -246,7 +245,7 @@ names the fix and an anchor of this document.
 | `prefix-cluster`      | siblings that share their first two kebab words                                                             |
 | `max-depth`           | folder levels below the source root                                                                         |
 | `test-pairing`        | a test beside the file it verifies, or the scope-wide test                                                  |
-| `scope-entry-imports` | relative and `@/` alias imports that leave a scope target its index; test support stays with tests          |
+| `scope-entry-imports` | relative imports that leave a scope target its index; test support stays with tests                         |
 
 Rules run per file, so the pre-commit hook can lint one staged file; directory
 rules read that file's on-disk siblings. An unreadable directory is an error that
@@ -259,15 +258,9 @@ Each exemption covers only the rules named, never neighboring helpers:
 - **Expo:** `index.tsx`, `_layout.tsx` and `+not-found.tsx` at any depth under
   `apps/client/src/app/`. Other Expo route names, such as `[id].tsx`, need an
   explicit admission in the rule, its fixtures and this list.
-- **Site:** the `.js`, `.jsx`, `.ts` and `.tsx` forms of `page`, `layout`,
-  `template`, `loading`, `error`, `global-error`, `not-found`, `default`,
-  `route`, `robots`, `sitemap`, `manifest`, `opengraph-image`, `twitter-image`,
-  `icon` and `apple-icon` at any depth under `apps/site/app/` or
-  `apps/site/src/app/`.
 - Route files need no index or test, do not count toward folder size and do not
   stutter. Route segments are not generic folders and may use `(group)`,
-  `[param]`, `[...rest]`, `@slot`, `_private`, `(.)intercepted` and dotted
-  names such as `llms.txt`.
+  `[param]`, `[...rest]` and `[[...optional]]`.
 - **Bootstrap:** direct non-test files in a workspace's `src/bin/` need no index
   or test.
 - **Fixtures:** direct non-test files in a scope's `testing/` (including
@@ -346,10 +339,8 @@ the same production source and checks, per workspace:
 
 - A relative import never leaves its workspace; cross-workspace imports use
   the package name.
-- A tsconfig alias is a package-shaped name that `tsc` emits unchanged, so only
-  a workspace listed in `aliasWorkspaces` (its bundler resolves aliases) may
-  use one. An alias there that maps into another workspace is held to the
-  layer rules.
+- A tsconfig alias is a package-shaped name that `tsc` emits unchanged, so no
+  workspace may use one.
 - A dynamic `import()` whose target is not a string literal fails in the
   dependency graph check, unless `computedImportAllowances` lists its file and
   line with a reason.
@@ -509,13 +500,13 @@ justification.
 
 **Owners:** protocol/SDK/Node and client presentation owners, after R9a's
 dependency, Effect Schema and catalog admission and the SO4/SO5 contracts
-([decision](./decisions.md#d-052)). Map mounted product views to real
+([decision](https://maia-os.vllnt.com/en/docs/decisions#d-052)). Map mounted product views to real
 SDK operations; qualify the official json-render packages, transitive closure,
 licenses and renderer parity before installing them. Build deterministic
 composition first, then bounded Jev ranking after R10a. Trusted confirmations
 stay authored; a provider outage keeps manual views and control and reports AI
 mode unavailable under the
-[shared readiness contract](./maia-swarm/architecture.md#roles-and-readiness).
+[shared readiness contract](https://maia-os.vllnt.com/en/docs/maia-swarm/architecture#roles-and-readiness).
 **Exit:** PF-27/DF-27 view parity and PF-28/DF-28 isolation and fairness,
 malformed stream handling, UI crashes, Jev outage, native, accessibility and
 reconnect evidence.
@@ -543,16 +534,16 @@ schemas.
 
 ## Completed phases
 
-Rows moved verbatim from the [roadmap](../ROADMAP.md) R0a table once done.
+Rows moved verbatim from the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap) R0a table once done.
 
-| Phase                                           | Deliverable and owner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Entry / exit and product mapping                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **SO1b — organization rules / Done**            | Quality tooling adds `folder-case`, `generic-file`, `folder-size` (at most 12 files), `prefix-cluster` (fewer than 4 shared prefixes), `no-stutter`, `scope-entry-imports`, `max-depth` (at most 5 levels) and `test-pairing` beside `layout`: one folder per rule with passing and failing fixtures, thresholds in one policy object, and messages that name the fix and a [policy anchor](./source-organization.md#eslint-enforcement) ([decision](./decisions.md#d-061)).                                      | Root/client/site configs run every rule at error; a single staged file and an unreadable directory are covered; ESLint and the full-tree scan agree per rule.                                                                                                                                                                                                                              |
-| **SO1c — shrink-only baseline / Done**          | One tracked baseline in `scripts/quality/lint-policy-baseline.json` records each legacy `(rule, path)` with its count. ESLint suppresses recorded counts only; `pnpm lint:policy` prints counts per rule and workspace; `audit.mjs --prune` only lowers entries.                                                                                                                                                                                                                                                  | A new violation fails lint and the tooling test; a stale or too-high entry fails until removed. Recorded 1 Oct 2026: 925 entries, 2403 occurrences.                                                                                                                                                                                                                                        |
-| **SO6a — `packages/agent` / Done**              | Drop the folder prefix from extension files and name worker tests after the files they verify; exports and the bin path unchanged.                                                                                                                                                                                                                                                                                                                                                                                | Baseline 7 -> 0 entries; 66 tests in 16 files before and after; typecheck, build and public declarations unchanged.                                                                                                                                                                                                                                                                        |
-| **SO6b — `packages/client-core` / Done**        | Drop the folder prefix from interaction and terminal files, merge portfolio failure tests into the scope test, and collect nested tests; export keys unchanged, two targets renamed.                                                                                                                                                                                                                                                                                                                              | Baseline 7 -> 0 entries; 68 tests before and after (14 -> 13 files); a nested sentinel that the old runner glob missed is collected.                                                                                                                                                                                                                                                       |
-| **SO6c — `apps/client` and `apps/site` / Done** | Split `features/voice` (six scopes), `features/terminal` and `features/workspace` (four each), move the design foundation to `ui/theme/`, give the error clipboard its own platform scope, drop folder prefixes in features, `platform/` and `platform/desktop`, route relative imports through scope entries and collect client tests recursively; routes and lazy chunks unchanged, the unmounted terminal client left out of the platform entry.                                                               | Baselines 162 -> 0 entries (296 occurrences) and 8 -> 0; 188 client and 52 site unit tests before and after; E2E 115 passed, 1 skipped, 1 known WebKit timeout before and after.                                                                                                                                                                                                           |
-| **SO6d — `packages/protocol` / Done**           | Drop names that repeat their folder; route imports through Effect-free scope entries and private `effect-schema.ts` entries (D-062); split `execution/` into catalog, placement, relocation and worktree scopes; move shared wire primitives to `envelope/` and turn events to `session/`; split contracts per family so tests pair; give feature descriptors and the operation registry their own scopes.                                                                                                        | Baseline 135 -> 0 entries (378 -> 0 occurrences); 481 -> 483 tests (two new scope tests), names unchanged; public export names locked and identical; no export or scope entry reaches effect.                                                                                                                                                                                              |
-| **SO6e — `packages/sdk` / Done**                | Drop folder prefixes from execution, node, request, session and voice files, pair the node, client and project-workspace tests with the files they verify, and collect nested tests; export keys unchanged, two voice subpath targets renamed.                                                                                                                                                                                                                                                                    | Baseline 25 -> 0 entries (25 occurrences); 122 tests before and after (24 -> 20 files); runtime and declared exports identical per key; a nested sentinel is collected and fails the run.                                                                                                                                                                                                  |
-| **SO6f — `apps/cli` / Done**                    | Route cross-scope imports through scope entries, move family output projections into `output/` sub-scopes and argument, prompt and stdin input into `command-line/input/`, load Node-backed families on demand, and pair tests with their files.                                                                                                                                                                                                                                                                  | Baseline 97 -> 0 entries; 359 -> 364 test runs (six formatter tests and a help-path guard added, two duplicate runs gone); standalone 259,256 bytes; help loads no Node client.                                                                                                                                                                                                            |
-| **SO6g — `services/node` / Done**               | Split `runtime/process/resource` (contract, tree, launch, native host), `storage` (database, journal, schema, versioned migrations as `storage/migrations/v030-v039/v035.ts`), `runtime` (errors, Node API with http, observation and request), `execution` and the Session and Terminal storages; give shared lower layers their own scopes so scope entries stay acyclic; move shared fixtures to `src/testing/`; name tests after the files they verify; route every cross-scope import through a scope entry. | Baseline 484 -> 0 entries (1441 -> 0 occurrences), so the repository baseline is empty; 1930 -> 1932 tests (two new Session digest tests), names unchanged; migration registry and fresh schema identical; no import cycle; public exports and bin unchanged; `maia-node.mjs` 2,999,442 -> 3,006,730 bytes (+0.24%: 56 entry modules, and three modules that entries now load at startup). |
+| Phase                                    | Deliverable and owner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Entry / exit and product mapping                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **SO1b — organization rules / Done**     | Quality tooling adds `folder-case`, `generic-file`, `folder-size` (at most 12 files), `prefix-cluster` (fewer than 4 shared prefixes), `no-stutter`, `scope-entry-imports`, `max-depth` (at most 5 levels) and `test-pairing` beside `layout`: one folder per rule with passing and failing fixtures, thresholds in one policy object, and messages that name the fix and a [policy anchor](./source-organization.md#eslint-enforcement) ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-061)).         | Root/client/site configs run every rule at error; a single staged file and an unreadable directory are covered; ESLint and the full-tree scan agree per rule.                                                                                                                                                                                                                              |
+| **SO1c — shrink-only baseline / Done**   | One tracked baseline in `scripts/quality/lint-policy-baseline.json` records each legacy `(rule, path)` with its count. ESLint suppresses recorded counts only; `pnpm lint:policy` prints counts per rule and workspace; `audit.mjs --prune` only lowers entries.                                                                                                                                                                                                                                                  | A new violation fails lint and the tooling test; a stale or too-high entry fails until removed. Recorded 1 Oct 2026: 925 entries, 2403 occurrences.                                                                                                                                                                                                                                        |
+| **SO6a — `packages/agent` / Done**       | Drop the folder prefix from extension files and name worker tests after the files they verify; exports and the bin path unchanged.                                                                                                                                                                                                                                                                                                                                                                                | Baseline 7 -> 0 entries; 66 tests in 16 files before and after; typecheck, build and public declarations unchanged.                                                                                                                                                                                                                                                                        |
+| **SO6b — `packages/client-core` / Done** | Drop the folder prefix from interaction and terminal files, merge portfolio failure tests into the scope test, and collect nested tests; export keys unchanged, two targets renamed.                                                                                                                                                                                                                                                                                                                              | Baseline 7 -> 0 entries; 68 tests before and after (14 -> 13 files); a nested sentinel that the old runner glob missed is collected.                                                                                                                                                                                                                                                       |
+| **SO6c — `apps/client` / Done**          | Split `features/voice` (six scopes), `features/terminal` and `features/workspace` (four each), move the design foundation to `ui/theme/`, give the error clipboard its own platform scope, drop folder prefixes in features, `platform/` and `platform/desktop`, route relative imports through scope entries and collect client tests recursively; routes and lazy chunks unchanged, the unmounted terminal client left out of the platform entry.                                                               | Baselines 162 -> 0 entries (296 occurrences) and 8 -> 0; 188 client unit tests before and after; E2E 115 passed, 1 skipped, 1 known WebKit timeout before and after.                                                                                                                                                                                                                       |
+| **SO6d — `packages/protocol` / Done**    | Drop names that repeat their folder; route imports through Effect-free scope entries and private `effect-schema.ts` entries (D-062); split `execution/` into catalog, placement, relocation and worktree scopes; move shared wire primitives to `envelope/` and turn events to `session/`; split contracts per family so tests pair; give feature descriptors and the operation registry their own scopes.                                                                                                        | Baseline 135 -> 0 entries (378 -> 0 occurrences); 481 -> 483 tests (two new scope tests), names unchanged; public export names locked and identical; no export or scope entry reaches effect.                                                                                                                                                                                              |
+| **SO6e — `packages/sdk` / Done**         | Drop folder prefixes from execution, node, request, session and voice files, pair the node, client and project-workspace tests with the files they verify, and collect nested tests; export keys unchanged, two voice subpath targets renamed.                                                                                                                                                                                                                                                                    | Baseline 25 -> 0 entries (25 occurrences); 122 tests before and after (24 -> 20 files); runtime and declared exports identical per key; a nested sentinel is collected and fails the run.                                                                                                                                                                                                  |
+| **SO6f — `apps/cli` / Done**             | Route cross-scope imports through scope entries, move family output projections into `output/` sub-scopes and argument, prompt and stdin input into `command-line/input/`, load Node-backed families on demand, and pair tests with their files.                                                                                                                                                                                                                                                                  | Baseline 97 -> 0 entries; 359 -> 364 test runs (six formatter tests and a help-path guard added, two duplicate runs gone); standalone 259,256 bytes; help loads no Node client.                                                                                                                                                                                                            |
+| **SO6g — `services/node` / Done**        | Split `runtime/process/resource` (contract, tree, launch, native host), `storage` (database, journal, schema, versioned migrations as `storage/migrations/v030-v039/v035.ts`), `runtime` (errors, Node API with http, observation and request), `execution` and the Session and Terminal storages; give shared lower layers their own scopes so scope entries stay acyclic; move shared fixtures to `src/testing/`; name tests after the files they verify; route every cross-scope import through a scope entry. | Baseline 484 -> 0 entries (1441 -> 0 occurrences), so the repository baseline is empty; 1930 -> 1932 tests (two new Session digest tests), names unchanged; migration registry and fresh schema identical; no import cycle; public exports and bin unchanged; `maia-node.mjs` 2,999,442 -> 3,006,730 bytes (+0.24%: 56 entry modules, and three modules that entries now load at startup). |

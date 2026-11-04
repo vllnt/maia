@@ -65,7 +65,6 @@ void test("covers .tsx, .mjs and nested scopes but not tests, testing support or
     testFile("orders/reader.spec.ts"),
     testFile("orders/testing/fixture.ts"),
     applicationFile("orders/reader.d.ts"),
-    "apps/site/lib/reader.ts",
   ].forEach((file) => {
     assert.deepEqual(reportsOf(promiseOrchestration, file, text), [], file);
   });

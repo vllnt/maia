@@ -45,29 +45,3 @@ void test("thresholds are positive integers in one frozen policy object", () => 
     assert.ok(Number.isSafeInteger(threshold) && threshold > 0);
   });
 });
-
-/** `{"@/*": ["./*"]}` becomes `{"@/": "."}`. @param {Readonly<Record<string, ReadonlyArray<string>>>} paths */
-const aliasesOf = (paths) =>
-  Object.fromEntries(
-    Object.entries(paths).map(([alias, [target = ""]]) => [
-      alias.replace(/\*$/u, ""),
-      target.replace(/\/?\*$/u, "") || ".",
-    ]),
-  );
-
-void test("import aliases match each workspace's tsconfig paths", () => {
-  Object.entries(sourceOrganizationPolicy.importAliases).forEach(
-    ([workspace, aliases]) => {
-      const config =
-        /** @type {{ compilerOptions: { paths: Record<string, string[]> } }} */ (
-          JSON.parse(
-            readFileSync(
-              join(repositoryRoot, workspace, "tsconfig.json"),
-              "utf8",
-            ),
-          )
-        );
-      assert.deepEqual(aliasesOf(config.compilerOptions.paths), aliases);
-    },
-  );
-});

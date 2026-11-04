@@ -1,9 +1,9 @@
 # Benchmarks and codebase metrics
 
-Status: source candidate for the first slice ([decision](./decisions.md#d-064)):
+Status: source candidate for the first slice ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-064)):
 `pnpm metrics`, `pnpm metrics:compare` and the CI `metrics` job on pushes to
 main. Rows marked planned in the catalog are not collected yet; the
-[roadmap](../ROADMAP.md#m0--continuous-measurement) owns their order.
+[roadmap](https://maia-os.vllnt.com/en/docs/roadmap#m0--continuous-measurement) owns their order.
 
 Every change to Maia should show what it did to size, speed and codebase
 health, better or worse, and a regression should ask for a decision instead
@@ -67,7 +67,7 @@ change is also significant (p < 0.01) on one machine, and its change never
 fails. `terminal.node.base.bytes`, the Node's idle memory, fails instead when
 a run measures more than 10% above the accepted value of
 `node.idle.memory.bytes`, whatever the base measured
-([D-177](./decisions.md#d-177)).
+([D-177](https://maia-os.vllnt.com/en/docs/decisions#d-177)).
 
 ### Suite `size`
 
@@ -145,7 +145,7 @@ a run measures more than 10% above the accepted value of
 | `node.request.throughput.rps`           | Status reads per second from 8 concurrent SDK clients (planned, RN0)                                                                                            | services/node  | rps   | higher | timing | -10%                                  |      |
 | `node.install.bytes`                    | A server install: runtime, Node and helpers (planned, RN0)                                                                                                      | services/node  | bytes | lower  | exact  | +5%                                   |      |
 
-Node and native-host changes ([D-182](./decisions.md#d-182)) are judged on
+Node and native-host changes ([D-182](https://maia-os.vllnt.com/en/docs/decisions#d-182)) are judged on
 this suite:
 
 - **What counts:** the TypeScript Node and its complete process-host/helper
@@ -229,7 +229,7 @@ regression to the metrics comparison. On the 12-core Linux development host,
 snapshot. Each suite writes `coverage/lcov.info`: Node's built-in coverage
 (`--experimental-test-coverage`, source-mapped for the compiled suites) for
 the `node:test` packages, `@vitest/coverage-v8` for protocol and the Node
-([decision](./decisions.md#d-066)). A suite that fails reports its package as
+([decision](https://maia-os.vllnt.com/en/docs/decisions#d-066)). A suite that fails reports its package as
 unavailable, not as a lower number. No floor gates coverage yet, and CI does
 not run it: it costs one full test run per package (3 min 22 s on a 12-core
 laptop, build included), so it adds no CI minutes.
@@ -270,7 +270,7 @@ is not a metric: it fails the run itself.
 
 ### Suite `agent`
 
-Planned (CE1, [D-173](./decisions.md#d-173)). Two kinds of number:
+Planned (CE1, [D-173](https://maia-os.vllnt.com/en/docs/decisions#d-173)). Two kinds of number:
 
 | Metric                      | Measures                                                                                   | Owner | Unit   | Better | Noise        | Warn        | Fail                     |
 | --------------------------- | ------------------------------------------------------------------------------------------ | ----- | ------ | ------ | ------------ | ----------- | ------------------------ |
@@ -291,9 +291,9 @@ fail.
 
 ### Suite `terminal`
 
-Source candidate (TM0, [D-175](./decisions.md#d-175)). It compares Maia's
+Source candidate (TM0, [D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)). It compares Maia's
 terminal multiplexer with other terminal multiplexers on one machine. The
-owner's target ([D-177](./decisions.md#d-177)): in every scenario, each
+owner's target ([D-177](https://maia-os.vllnt.com/en/docs/decisions#d-177)): in every scenario, each
 terminal and each pane costs less CPU, memory and disk than in othertool1. Maia has
 no row yet: its rows and their failures against othertool1 come with its
 multiplexer (TM2b). Until then only the Node's base can fail.
@@ -426,7 +426,7 @@ How it runs:
 ### Screen engines (TM0)
 
 Measured once, for the owner's pick before TM2b
-([D-175](./decisions.md#d-175)), on the development host (12 vCPU, Linux
+([D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)), on the development host (12 vCPU, Linux
 x64, rustc 1.99.1, othertool1 3.6), 28–29 October 2026. A harness outside the
 repository links each candidate crate into a binary of its own, beside a
 baseline binary with no engine, and feeds each the same bytes: the suite's
@@ -562,7 +562,7 @@ A new field or meaning needs `maia.metrics/v2`.
   either mode, when the head measures past its margin over the accepted
   value, whatever the base measured. The row keeps the base beside it.
   `terminal.node.base.bytes` fails more than 10% above the accepted value of
-  `node.idle.memory.bytes` ([D-177](./decisions.md#d-177)). A
+  `node.idle.memory.bytes` ([D-177](https://maia-os.vllnt.com/en/docs/decisions#d-177)). A
   `Metrics-Accepted` trailer accepts it for its own commits only: later runs
   compare with the same accepted value and fail again, so a lasting raise is
   a reviewed change of that value in the catalog.
@@ -675,4 +675,4 @@ These need the owner's approval (a new service, permission or dependency):
 - **A weekly triage owner** who reads the trends, as rustc does.
 - **The screen engine (TM2b):** one crate of
   [the measured three](#screen-engines-tm0), approved when TM2b adds it
-  ([D-175](./decisions.md#d-175)).
+  ([D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)).

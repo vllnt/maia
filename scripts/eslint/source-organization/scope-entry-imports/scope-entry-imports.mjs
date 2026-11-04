@@ -61,7 +61,7 @@ const resolveTarget = (specifier, target, fileSystem) => {
   };
 };
 
-const { importAliases, privateEffectEntries } = sourceOrganizationPolicy;
+const { privateEffectEntries } = sourceOrganizationPolicy;
 
 /** The private Effect entry stem of the source's workspace, if it has one. @param {SourceFile} source */
 const effectEntryStem = (source) => privateEffectEntries[source.workspace];
@@ -123,24 +123,11 @@ const entryFor = (specifier) => {
 const effectEntryFor = (specifier, stem) =>
   `${posix.dirname(specifier)}/${stem}.js`;
 
-/** Relative specifiers and the policy's workspace aliases resolve to a path. @param {SourceFile} source @param {string} specifier */
-const targetOf = (source, specifier) => {
-  if (specifier.startsWith("."))
-    return posix.normalize(posix.join(source.directory, specifier));
-  const aliases = importAliases[source.workspace] ?? {};
-  const alias = Object.keys(aliases).find((prefix) =>
-    specifier.startsWith(prefix),
-  );
-  return alias === undefined
-    ? undefined
-    : posix.normalize(
-        posix.join(
-          source.sourceRoot,
-          aliases[alias] ?? ".",
-          specifier.slice(alias.length),
-        ),
-      );
-};
+/** A relative specifier resolves to a path; any other does not. @param {SourceFile} source @param {string} specifier */
+const targetOf = (source, specifier) =>
+  specifier.startsWith(".")
+    ? posix.normalize(posix.join(source.directory, specifier))
+    : undefined;
 
 /** @param {string} path @param {string} target @param {FileSystem} fileSystem */
 const isAsset = (path, target, fileSystem) =>
@@ -191,7 +178,7 @@ const check = (input) =>
 export const scopeEntryImports = {
   check,
   description:
-    "An import that leaves its scope, relative or through a workspace alias, targets the other scope's index, not a private file; protocol and SDK scopes also share Effect values through one private entry (effect-schema.ts, effect.ts), which public entries never import.",
+    "An import that leaves its scope, by relative path, targets the other scope's index, not a private file; protocol and SDK scopes also share Effect values through one private entry (effect-schema.ts, effect.ts), which public entries never import.",
   messages: {
     effectEntry: `A public entry must not import the private Effect entry {{specifier}}; export only transport-neutral contracts from index.ts so that public declarations never reach effect (${policyLink("effectEntries")}).`,
     entry: `Import {{specifier}} through its scope entry {{entry}} and export what you need from that index.ts; private files stay inside their scope (${policyLink("imports")}).`,

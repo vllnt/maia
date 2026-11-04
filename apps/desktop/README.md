@@ -94,7 +94,7 @@ Without the key, text works and microphone startup fails closed.
   (`turn.send`) and typing into a terminal (`terminal.input.write`) go
   straight to the Node, as from the CLI; their risk class stays consequential,
   and registry parity pins this exact two-method exemption in
-  `node_methods.rs` ([D-076](../../docs/decisions.md#d-076)). Starting
+  `node_methods.rs` ([D-076](https://maia-os.vllnt.com/en/docs/decisions#d-076)). Starting
   Sessions is not prompted either. A compromised renderer can therefore drive
   agents, but only within their executor sandbox and profile (S5, S18). It
   cannot get an unsandboxed shell without a sheet, because creating a
@@ -114,7 +114,7 @@ Without the key, text works and microphone startup fails closed.
   sends no subscription.
 - **Remote Nodes.** `node_request` takes an optional `target`: `local`, or
   `remote:<name>` for a Node the local Node registered with `maia node install`
-  ([D-088](../../docs/decisions.md#d-088)). Rust reads that Node's host,
+  ([D-088](https://maia-os.vllnt.com/en/docs/decisions#d-088)). Rust reads that Node's host,
   root, profile and launcher from the local Node's `node.remote.list`, never
   from the renderer, runs `/usr/bin/ssh` with the SDK's options (batch mode,
   a connection of its own, nothing forwarded, `SendEnv=-*`) and the same
@@ -129,13 +129,13 @@ Without the key, text works and microphone startup fails closed.
   ssh's last line. The bridge carries no observation stream yet, so the
   cockpit reloads a remote Node every 15 seconds. Desktop never adds a Node;
   the cockpit shows the `maia node install` command. A Node recorded with
-  `maia node register` ([D-176](../../docs/decisions.md#d-176)) has no
+  `maia node register` ([D-176](https://maia-os.vllnt.com/en/docs/decisions#d-176)) has no
   install root, so Desktop refuses it as an invalid record for now.
 
 ## Dictation
 
 The microphone in the Session composer and the task dock turns speech into
-draft text ([D-089](../../docs/decisions.md#d-089)). Press it, or
+draft text ([D-089](https://maia-os.vllnt.com/en/docs/decisions#d-089)). Press it, or
 `mod+shift+D` in the field, to start; press it again to stop, or pause for 2
 seconds; Escape cancels and keeps the draft as it was. The field shows the
 words as you speak and takes no typing until the final text lands at the
@@ -249,10 +249,10 @@ confirmation, question answers, voice through Vercel AI Gateway, and a retained
 live-terminal bridge that the current route does not mount, and the Work
 cockpit over this computer's Node and every registered remote Node. Planned: signing,
 notarization and a signed updater (RL5); a reviewed Linux confirmation dialog; the full-screen cockpit in
-the [UI specification](../../docs/clients/ui.md); live observation of remote
+the [UI specification](https://maia-os.vllnt.com/en/docs/clients/ui); live observation of remote
 Nodes over the bridge; and a "Create or Pair Node" journey (device pairing
 over the tailnet, for mobile first), which is designed in the
-[client architecture](../../docs/clients/architecture.md) but not
+[client architecture](https://maia-os.vllnt.com/en/docs/clients/architecture) but not
 implemented.
 
 ## Development
@@ -270,8 +270,8 @@ corrupted local build; both are rebuilt per worktree.
 
 ## Documentation
 
-- [Desktop and mobile client architecture](../../docs/clients/architecture.md)
-- [UI specification](../../docs/clients/ui.md)
+- [Desktop and mobile client architecture](https://maia-os.vllnt.com/en/docs/clients/architecture)
+- [UI specification](https://maia-os.vllnt.com/en/docs/clients/ui)
 - [Shared Expo client](../client/README.md) and
   [Desktop platform adapters](../client/src/platform/desktop/README.md)
 - [Development guide](../../docs/development.md)

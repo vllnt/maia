@@ -1,7 +1,7 @@
 # Testing policy
 
 Status: Implemented for the rules marked **lint**; the rest is review
-([decision](./decisions.md#d-066)). Tests prefer real boundaries over mocks of
+([decision](https://maia-os.vllnt.com/en/docs/decisions#d-066)). Tests prefer real boundaries over mocks of
 owned code, because a mock can keep a test green while the real path is
 broken. The [`maia-test` ESLint rules](../scripts/eslint/test-quality/index.mjs)
 cover tests and `testing/` support in every workspace `src/`.

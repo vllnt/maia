@@ -13,7 +13,7 @@ import { realpathSync } from "node:fs";
  * (MAIA_PORT_RANGE).
  */
 
-/** @typedef {Readonly<{ clientE2e: number; desktopDevelopment: number; first: number; last: number; nodeLeaseRange: string; siteE2e: number; slot: number }>} PortBlock */
+/** @typedef {Readonly<{ clientE2e: number; desktopDevelopment: number; first: number; last: number; nodeLeaseRange: string; slot: number }>} PortBlock */
 
 export const portBlockBase = 20_000;
 export const portBlockSize = 100;
@@ -46,7 +46,6 @@ export const portBlock = (slot) => {
     first,
     last,
     nodeLeaseRange: `${String(first + leaseOffset)}-${String(last)}`,
-    siteE2e: first + 2,
     slot,
   };
 };

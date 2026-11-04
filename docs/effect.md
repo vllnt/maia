@@ -1,17 +1,17 @@
 # Effect boundaries
 
-Status: Implemented (R0b EF2-P0, [decision](./decisions.md#d-066)). The
+Status: Implemented (R0b EF2-P0, [decision](https://maia-os.vllnt.com/en/docs/decisions#d-066)). The
 [`maia-effect` ESLint rules](../scripts/eslint/effect-boundaries/index.mjs)
 run at error severity in every ESLint config, and the code that predates them
 sits in a shrink-only [baseline](#baseline). The per-package EF2 migrations in
-the [roadmap](../ROADMAP.md#r0b--effect-everywhere-minimal-dependencies-and-robust-tests)
+the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap#r0b--effect-everywhere-minimal-dependencies-and-robust-tests)
 only shrink it. The [repository rules](../AGENTS.md#effect-everywhere-in-typescript)
 own the requirement; this page says what the lint checks and what to write
 instead.
 
 **Scope.** Application code: every file in a workspace `src/` (`apps/*`,
 `packages/*`, `services/*`) except tests (`*.test.*`, `*.spec.*`), `testing/`
-support and declaration files. The site has no `src/`; package `scripts/` and
+support and declaration files. Package `scripts/` and
 repository tooling are out of scope (Effect applies there only to scripts that
 orchestrate processes, by review). [Tests](./testing.md) have their own rules.
 
@@ -54,7 +54,7 @@ Processes go through `ChildProcess` from `effect/process` with the
 `PubSub`, `Queue` or `Stream`. XState is being replaced by Effect: model a
 machine as a service with `Ref` or `SubscriptionRef` state and `Effect.fn`
 transitions. `jsonc-parser` left with the unwired Node configuration code (F7;
-[D-065](./decisions.md#d-065)). Type imports load nothing and pass,
+[D-065](https://maia-os.vllnt.com/en/docs/decisions#d-065)). Type imports load nothing and pass,
 including `import { type X }` (the repository does not set
 `verbatimModuleSyntax`).
 
@@ -153,7 +153,7 @@ every other rule still applies to it.
 - **SDK Promise facade:** the public SDK API and its `MaiaTransport` return
   Promises and take `AbortSignal`; its two public error classes extend `Error`
   so public declarations never reach `effect`. The facade runs each operation
-  of the SDK's Effect-native core once ([D-068](./decisions.md#d-068)), and
+  of the SDK's Effect-native core once ([D-068](https://maia-os.vllnt.com/en/docs/decisions#d-068)), and
   one module reads the platform `fetch` that the public
   `NodeApiTransportOptions.fetch` option defaults to.
 - **Pi adapters:** Pi's session factories, tool `execute` callbacks and event
@@ -210,7 +210,7 @@ clock.now()`) passes `ambient-reads`. Reviewers still check those.
 
 ## Completed phases
 
-Rows moved verbatim from the [roadmap](../ROADMAP.md) R0b table once done.
+Rows moved verbatim from the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap) R0b table once done.
 
 | Phase                                  | Deliverable                                                                                                                                                                  | Acceptance                                                                                                                                         |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -219,9 +219,9 @@ Rows moved verbatim from the [roadmap](../ROADMAP.md) R0b table once done.
 
 ## Progress notes
 
-Moved from the [roadmap](../ROADMAP.md#r0b--effect-everywhere-minimal-dependencies-and-robust-tests) R0b section.
+Moved from the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap#r0b--effect-everywhere-minimal-dependencies-and-robust-tests) R0b section.
 
-**EF0, done 2 October 2026 ([D-065](./decisions.md#d-065)).** `effect`,
+**EF0, done 2 October 2026 ([D-065](https://maia-os.vllnt.com/en/docs/decisions#d-065)).** `effect`,
 `@effect/platform-node-shared` and `@effect/vitest` are 4.0.0, with Vitest
 5.0.1. Every package builds and tests green, registry parity has 0 findings
 and the protocol public export snapshot is unchanged. The CLI standalone grows
@@ -229,7 +229,7 @@ from 259,700 to 279,060 bytes under a ceiling raised to 277 KiB, the Node
 executable from 3,006,405 to 3,037,358 bytes, and the client web entry by
 81,447 bytes (62,147 after the Lucide removal below).
 
-**R0b gates, 2 October 2026 ([D-066](./decisions.md#d-066)).** EF1 is
+**R0b gates, 2 October 2026 ([D-066](https://maia-os.vllnt.com/en/docs/decisions#d-066)).** EF1 is
 done and EF2's lint gate is in place: the `maia-effect` rules
 (this document) run at error severity on every
 workspace `src/`, with an allow-list of adapter files per capability. Their
@@ -275,7 +275,7 @@ reads in `local-node/profile-location.ts` remain: removing them without a
 behavior change needs the SDK and Node callers to pass those values.
 
 **EF2 and TQ1 for the SDK and the CLI (2 October 2026,
-[D-068](./decisions.md#d-068)).** Both packages reach 0 in the
+[D-068](https://maia-os.vllnt.com/en/docs/decisions#d-068)).** Both packages reach 0 in the
 `maia-effect` and `maia-test` baselines (the SDK 21 and 0, the CLI 230 and
 19). Every SDK operation is an Effect value behind the unchanged Promise API,
 and `@maiaos/sdk/node/effect` is the one public Effect entry. Every CLI command
@@ -287,7 +287,7 @@ casts. Coverage: SDK 90.49/91.05% (from 91.17/90.30%), CLI 88.55/86.86%
 under a ceiling raised to 288 KiB, and the cold start of `help` and
 `--version` from 73 to 84 ms (`pnpm metrics:compare`, load average 29).
 
-**DEP1, Pi 1.0.0 (2 October 2026, [D-067](./decisions.md#d-067)).** Pi
+**DEP1, Pi 1.0.0 (2 October 2026, [D-067](https://maia-os.vllnt.com/en/docs/decisions#d-067)).** Pi
 moves from 0.87.1 to 1.0.0 under a name-level release-age exclusion for
 official `@earendil-works/pi-*` packages and one exact
 `@earendil-works/chord@1.0.0` entry, removed after 8 October 2026, 19:13 UTC.

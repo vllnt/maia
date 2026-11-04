@@ -42,7 +42,7 @@ const existingManager = (
 
 /**
  * A Project has one manager per `owner` label value until that manager is
- * archived ([D-201](../../../../docs/decisions.md#d-201)). The check runs in
+ * archived ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)). The check runs in
  * the write transaction that inserts the Session, after a replayed command
  * found its receipt, so concurrent creates never pass together. A Session
  * without an owner label never held a slot.

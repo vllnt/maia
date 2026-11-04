@@ -35,11 +35,6 @@ export const sourceOrganizationPolicy = Object.freeze({
     "types",
     "utils",
   ]),
-  /** Workspace path aliases from tsconfig `paths`, mapped below the source root. */
-  importAliases:
-    /** @type {Readonly<Record<string, Readonly<Record<string, string>>>>} */ (
-      Object.freeze({ ["apps/site"]: Object.freeze({ ["@/"]: "." }) })
-    ),
   maximumFolderDepth: 5,
   maximumImplementationFiles: 12,
   minimumPrefixCluster: 4,

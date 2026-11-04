@@ -9,12 +9,9 @@ void test("accepts kebab-case folders, route segments and generic folders left t
   withFixture((root) => {
     [
       "packages/example/src/managed-turn/v2-reader/reader.ts",
-      "apps/site/app/llms.txt/route.ts",
-      "apps/site/app/docs/[slug]/page.tsx",
+      "apps/client/src/app/docs/[slug]/page.tsx",
       "apps/client/src/app/(tabs)/[[...rest]]/index.tsx",
-      "apps/site/app/docs/[slug-name]/[page_id]/page.tsx",
-      "apps/site/app/@modal/(.)photo/(..)(..)share/page.tsx",
-      "apps/site/app/_components/hero/page.tsx",
+      "apps/client/src/app/docs/[slug-name]/[page_id]/page.tsx",
       "packages/example/src/__tests__/value.test.ts",
     ].forEach((file) => {
       put(root, file);
@@ -53,7 +50,8 @@ void test("route syntax is admitted only inside framework route trees", () =>
     [
       "packages/example/src/[slug]/reader.ts",
       "apps/client/src/features/(group)/reader.ts",
-      "apps/site/components/docs.v2/reader.ts",
+      "apps/client/src/app/@modal/index.tsx",
+      "apps/client/src/components/docs.v2/reader.ts",
     ].forEach((file) => {
       put(root, file);
       assert.equal(checkFile(folderCase, { file, root }).length, 1, file);

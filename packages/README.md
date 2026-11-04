@@ -13,7 +13,7 @@ only when at least two real consumers need it.
 Desktop platform adapters live with their only consumer in
 [`apps/client/src/platform/desktop`](../apps/client/src/platform/desktop/README.md).
 Effect is the default runtime for application logic. See
-[`ARCHITECTURE.md`](../ARCHITECTURE.md).
+[architecture](https://maia-os.vllnt.com/en/docs/architecture).
 
 ## Development
 

@@ -3,7 +3,7 @@ import process from "node:process";
 
 import { inheritedEnvironment, labDigest } from "./record.mjs";
 
-/** On Linux each lab Node runs as a transient systemd user service, in the `node` subgroup of its delegated cgroup: the Maia process host creates worker cgroups beside the Node's own (docs/maia-swarm/external-executors.md). */
+/** On Linux each lab Node runs as a transient systemd user service, in the `node` subgroup of its delegated cgroup: the Maia process host creates worker cgroups beside the Node's own (https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors). */
 
 /** Whether lab Nodes run in delegated user units on this platform. */
 export const delegatesCgroups = process.platform === "linux";

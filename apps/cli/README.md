@@ -7,7 +7,7 @@ terminal, a script or another agent.
 > **Pre-release.** Maia publishes `canary` builds to npm only, and `latest` follows the newest
 > one (earlier nightly builds are historical). They are not release-qualified,
 > and Maia has no stable release
-> ([D-202](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-202)).
+> ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)).
 
 ## Requirements
 
@@ -50,12 +50,12 @@ runs Maia's own coding agent.
 and many command families are release-disabled; `maia help --json` reports
 each command's availability. The first-owner bootstrap of a Node
 (`maia node bootstrap`) is a source candidate and release-disabled; see
-[team Workspaces and Control Nodes](https://github.com/vllnt/maia/blob/main/docs/team-workspaces-and-control-nodes.md).
+[team Workspaces and Control Nodes](https://maia-os.vllnt.com/en/docs/team-workspaces-and-control-nodes).
 
 ## Links
 
-- [CLI reference](https://github.com/vllnt/maia/blob/main/docs/reference/cli.md):
+- [CLI reference](https://maia-os.vllnt.com/en/docs/reference/cli):
   grammar, JSON output and exit codes
-- [Normative contracts](https://github.com/vllnt/maia/blob/main/docs/reference/contracts.md)
+- [Normative contracts](https://maia-os.vllnt.com/en/docs/reference/contracts)
 - [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)

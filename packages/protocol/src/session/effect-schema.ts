@@ -224,7 +224,7 @@ export const sessionEffectSchema = Schema.Struct({
   agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   /**
    * `none` for a host-authority Session: the vendor harness runs as the
-   * Node's user with no Maia sandbox ([D-198](../../../../docs/decisions.md#d-198)).
+   * Node's user with no Maia sandbox ([D-198](https://maia-os.vllnt.com/en/docs/decisions#d-198)).
    * A sandboxed Session carries none.
    */
   containment: Schema.optional(Schema.Literal("none")),
@@ -439,7 +439,7 @@ type HostAuthorityFields = {
  * an account, and takes no Agent, definition or worktree: those are the
  * sandboxed worker's options. The one role it takes is `orchestrator` with an
  * `owner` label: it records the manager slot
- * ([D-201](../../../../docs/decisions.md#d-201)) and grants no credential. A
+ * ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)) and grants no credential. A
  * mode must be one the executor kind defines.
  */
 const hostAuthorityAllowed = (value: HostAuthorityFields): boolean =>
@@ -463,7 +463,7 @@ const hostAuthorityAllowed = (value: HostAuthorityFields): boolean =>
  * (`agentId`) supplies the harness, Connection, model and effort itself, so it
  * excludes every one of them. `role` (default `worker`) bounds what the
  * Session's own credential reaches. `hostAuthority` opts one executor Session
- * out of the Maia sandbox ([D-198](../../../../docs/decisions.md#d-198)): it
+ * out of the Maia sandbox ([D-198](https://maia-os.vllnt.com/en/docs/decisions#d-198)): it
  * runs in an existing `cwd` as the Node's user, takes no worktree, Agent or
  * role, and passes `permission` to its vendor CLI unchanged. A vendor
  * executor Session with `worktree` is a coding Session: it gets its own

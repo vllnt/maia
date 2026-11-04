@@ -52,7 +52,7 @@
  * chmod cannot take away its kill switch.
  *
  * This bounds the tree, not the user: a target still reads what the user can
- * read and writes outside /sys. See docs/maia-swarm/external-executors.md.
+ * read and writes outside /sys. See https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors.
  */
 
 #define MAIA_HELPER_ARTIFACT_FD 3

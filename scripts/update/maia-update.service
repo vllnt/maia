@@ -1,4 +1,4 @@
-# One tick of the Maia canary updater (docs/operations.md, "Automatic canary updates").
+# One tick of the Maia canary updater (https://maia-os.vllnt.com/en/docs/operations, "Automatic canary updates").
 # Copy this file and maia-update.timer to ~/.config/systemd/user/, set the path of
 # maia-node and write the updater config, then: systemctl --user enable --now maia-update.timer
 # flock exits 75 when another tick or a manual run holds the lock; that is not a failure.

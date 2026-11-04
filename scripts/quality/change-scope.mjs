@@ -80,9 +80,9 @@ const usage = `Usage:
 const isRecord = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Markdown that code reads: Skill bundles, test fixtures and site pages. */
+/** Markdown that code reads: Skill bundles, and test fixtures. */
 const markdownInputPattern =
-  /(?:^|\/)SKILL\.md$|^(?:apps\/cli\/guidance|apps\/site|plugins|scripts\/fixtures)\//u;
+  /(?:^|\/)SKILL\.md$|^(?:apps\/cli\/guidance|plugins|scripts\/fixtures)\//u;
 
 /**
  * Paths that feed no package task; the documentation and lint policies still

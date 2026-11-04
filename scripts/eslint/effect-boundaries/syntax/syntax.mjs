@@ -337,7 +337,7 @@ export const functionName = (node) => {
 export const isTestCode = (source) =>
   source.name.test || source.directories.includes("testing");
 
-/** A workspace `src/` file: not the site's framework tree, not a declaration. @param {SourceFile} source */
+/** A workspace `src/` file: not a declaration. @param {SourceFile} source */
 const isWorkspaceSource = (source) =>
   source.root === `${source.workspace}/src` && !source.name.declaration;
 

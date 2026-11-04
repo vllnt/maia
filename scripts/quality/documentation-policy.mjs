@@ -27,7 +27,7 @@ const importantFolders = [
   "scripts",
   "services",
 ];
-const repositoryEntryPoints = ["README.md", "ROADMAP.md", "llms.txt"];
+const repositoryEntryPoints = ["README.md"];
 const componentIndexPath = "AGENTS.md";
 const maximumAreaReadmeBytes = 2 * 1024 * 1024;
 const maximumComponentIndexBytes = 256 * 1024;

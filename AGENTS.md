@@ -14,28 +14,28 @@ collaboration faster, more reliable or easier to trust.
 
 Read the smallest document that owns your change.
 
-- [Roadmap](./ROADMAP.md): what is planned, in which order.
-- [Decision log](./docs/decisions.md): why something was chosen.
-- [Documentation index](./docs/README.md): every document.
-- [Architecture](./ARCHITECTURE.md): ownership, layers, `.maia` scopes.
-- [Contracts](./docs/reference/contracts.md): operation IDs, schemas, events,
-  receipts. [CLI reference](./docs/reference/cli.md): CLI grammar, model
+- [Roadmap](https://maia-os.vllnt.com/en/docs/roadmap): what is planned, in which order.
+- [Decision log](https://maia-os.vllnt.com/en/docs/decisions): why something was chosen.
+- [Documentation index](https://maia-os.vllnt.com/en/docs): every document.
+- [Architecture](https://maia-os.vllnt.com/en/docs/architecture): ownership, layers, `.maia` scopes.
+- [Contracts](https://maia-os.vllnt.com/en/docs/reference/contracts): operation IDs, schemas, events,
+  receipts. [CLI reference](https://maia-os.vllnt.com/en/docs/reference/cli): CLI grammar, model
   tools, JSON output.
-- [Node](./docs/maia-node/architecture.md): Sessions, identity, workers,
-  observation. [Harness configuration](./docs/maia-node/harness-configuration.md)
-  and [telemetry](./docs/maia-node/telemetry.md).
-- [Agent](./docs/maia-agent/architecture.md): Pi kernel, context, Skill
-  loading. [Skills](./docs/skills.md): standard operating procedures, their
+- [Node](https://maia-os.vllnt.com/en/docs/maia-node/architecture): Sessions, identity, workers,
+  observation. [Harness configuration](https://maia-os.vllnt.com/en/docs/maia-node/harness-configuration)
+  and [telemetry](https://maia-os.vllnt.com/en/docs/maia-node/telemetry).
+- [Agent](https://maia-os.vllnt.com/en/docs/maia-agent/architecture): Pi kernel, context, Skill
+  loading. [Skills](https://maia-os.vllnt.com/en/docs/skills): standard operating procedures, their
   pins, updates and tools.
-- [Swarm](./docs/maia-swarm/architecture.md): coordinators, delegation,
-  placement, A2A. [Coordination primitives](./docs/maia-swarm/coordination.md)
-  and [vendor executors](./docs/maia-swarm/external-executors.md).
-- [Providers](./docs/providers/architecture.md): accounts, login, model
+- [Swarm](https://maia-os.vllnt.com/en/docs/maia-swarm/architecture): coordinators, delegation,
+  placement, A2A. [Coordination primitives](https://maia-os.vllnt.com/en/docs/maia-swarm/coordination)
+  and [vendor executors](https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors).
+- [Providers](https://maia-os.vllnt.com/en/docs/providers/architecture): accounts, login, model
   providers.
-- [Clients](./docs/clients/architecture.md): Desktop and mobile.
-- [Operations](./docs/operations.md): deployment, identity, backup,
-  observability. [Team Workspaces and control Nodes](./docs/team-workspaces-and-control-nodes.md).
-- [Release](./docs/release.md): channels, updates, compatibility.
+- [Clients](https://maia-os.vllnt.com/en/docs/clients/architecture): Desktop and mobile.
+- [Operations](https://maia-os.vllnt.com/en/docs/operations): deployment, identity, backup,
+  observability. [Team Workspaces and control Nodes](https://maia-os.vllnt.com/en/docs/team-workspaces-and-control-nodes).
+- [Release](https://maia-os.vllnt.com/en/docs/release): channels, updates, compatibility.
 - [Development](./docs/development.md): setup, worktrees, local gates.
   [Benchmarks](./docs/benchmarks.md): metrics, comparisons, regression policy.
 - [Source organization](./docs/source-organization.md): folder, export and
@@ -47,7 +47,7 @@ Read the smallest document that owns your change.
 Read the component README, and its `AGENTS.md` rules where present, before
 changing its scope:
 
-- [CLI](./apps/cli/README.md), [client](./apps/client/README.md), [desktop](./apps/desktop/README.md), and [site](./apps/site/README.md)
+- [CLI](./apps/cli/README.md), [client](./apps/client/README.md) and [desktop](./apps/desktop/README.md)
 - [agent](./packages/agent/README.md), [client core](./packages/client-core/README.md), [protocol](./packages/protocol/README.md), and [SDK](./packages/sdk/README.md)
 - [node service](./services/node/README.md)
 
@@ -77,7 +77,7 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
 
 A supervisor may answer an agent's questions in place of a person at the
 terminal, within the authority its role already holds
-([D-180](./docs/decisions.md#d-180)); this protocol grants none. Every question
+([D-180](https://maia-os.vllnt.com/en/docs/decisions#d-180)); this protocol grants none. Every question
 an agent asks follows the same protocol:
 
 - Ask through the harness's question tool, never as prose, and only for a
@@ -91,8 +91,9 @@ an agent asks follows the same protocol:
   reversible and needs no authority or confirmation the agent lacks. A
   question about missing authority, a required confirmation or an action that
   cannot be undone waits for the answer.
-- Record a decision that outlives the task in the
-  [decision log](./docs/decisions.md).
+- Record a decision that outlives the task under `### Decision` in the pull
+  request body; a maintainer assigns the D-number at merge in the
+  [decision log](https://maia-os.vllnt.com/en/docs/decisions) on the site.
 
 ## Delivery order
 
@@ -101,7 +102,7 @@ an agent asks follows the same protocol:
 - CLI, the Expo renderer, native mobile and Desktop reach Maia Node only
   through public `@maiaos/sdk` operations and explicit platform transports.
   The terminal multiplexer's Rust client uses a binding generated from the
-  same registry ([D-175](./docs/decisions.md#d-175)). No product client creates
+  same registry ([D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)). No product client creates
   a parallel backend or authority path.
 - The CLI is the first complete client. UI work is never a prerequisite for
   Node or orchestration correctness.
@@ -161,7 +162,7 @@ an agent asks follows the same protocol:
   only shrink in the baseline.
 - Maia Node stays TypeScript/Effect. New Rust work is limited to the terminal
   screen engine/client and native process/PTY host, with a registry-generated
-  protocol binding ([D-182](./docs/decisions.md#d-182)). New crates live under
+  protocol binding ([D-182](https://maia-os.vllnt.com/en/docs/decisions#d-182)). New crates live under
   `crates/` in the root Cargo workspace; Desktop's existing Tauri crate stays
   in `apps/desktop`. They follow the conventions RN0 freezes in
   [source organization](./docs/source-organization.md#framework-and-native-code).
@@ -176,7 +177,7 @@ an agent asks follows the same protocol:
   checked against it.
 - `@maiaos/sdk` is the only TypeScript product-client request boundary; the
   multiplexer's Rust client uses the binding generated from the same registry
-  ([D-175](./docs/decisions.md#d-175)). Both transport typed operations and
+  ([D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)). Both transport typed operations and
   never own business authority.
 - Never implement a business operation directly in a voice prompt, React
   component, Tauri command, Expo module, mobile adapter or A2A handler.
@@ -247,6 +248,7 @@ an agent asks follows the same protocol:
 - Work in parallel through `pnpm dev:worktree create <name>`: each worktree
   gets its own branch, Maia profile, `MAIA_HOME` and port block.
   `pnpm dev:clean` removes the ones whose work landed.
-- Keep docs current when vocabulary, commands, schemas, protocol support or
-  roadmap status change. Record decisions in the
-  [decision log](./docs/decisions.md), not in other documents.
+- Public documentation, the roadmap and the changelog live on the Maia site,
+  not in this repository. When vocabulary, commands, schemas, protocol support
+  or roadmap status change, put the new or changed text in the pull request
+  body under `## Docs for the site import`, and a decision under `### Decision`.

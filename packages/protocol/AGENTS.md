@@ -2,7 +2,7 @@
 
 Follow the root [AGENTS.md](../../AGENTS.md) and these narrower rules. Read the
 [protocol README](./README.md) and the
-[normative contracts](../../docs/reference/contracts.md) before changing a
+[normative contracts](https://maia-os.vllnt.com/en/docs/reference/contracts) before changing a
 public schema.
 
 - Organize source by protocol concept (`envelope`, `capability`, `local-node`,
@@ -31,7 +31,7 @@ public schema.
 - Every `index.ts` is a transport-neutral entry and never exports an Effect
   Schema value or the Effect adapter. Another scope's Effect Schema values
   come through that scope's one private `effect-schema.ts` entry, which no
-  `index.ts` imports ([D-062](../../docs/decisions.md#d-062)). The
+  `index.ts` imports ([D-062](https://maia-os.vllnt.com/en/docs/decisions#d-062)). The
   `scope-entry-imports` rule rejects an index that imports such an entry, and
   the build fails when any scope `index.d.ts` or package export reaches
   `effect`.

@@ -7,7 +7,7 @@ receipts for swarms of AI coding agents.
 > **Pre-release.** Maia publishes `canary` builds to npm only, and `latest` follows the newest
 > one (earlier nightly builds are historical). They are not release-qualified,
 > and Maia has no stable release
-> ([D-202](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-202)).
+> ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)).
 
 ## Requirements
 
@@ -19,7 +19,7 @@ receipts for swarms of AI coding agents.
   install: the Node refuses a process host with a second hard link, which pnpm
   makes on ext4. Worker containment also needs a delegated cgroup v2 subtree
   and Linux 6.12 or later
-  ([operations](https://github.com/vllnt/maia/blob/main/docs/operations.md)).
+  ([operations](https://maia-os.vllnt.com/en/docs/operations)).
 - Claude Code or the Codex CLI, for workers.
 
 ## Install
@@ -56,14 +56,14 @@ the result in SQLite, writes a receipt and runs Codex and Claude Code workers
 as child processes under a native process host. On Linux,
 `maia-node remote install --local` installs a managed background service on
 this machine; other systems are planned. The
-[roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md) tracks each
+[roadmap](https://maia-os.vllnt.com/en/docs/roadmap) tracks each
 slice.
 
 ## Links
 
-- [Node architecture](https://github.com/vllnt/maia/blob/main/docs/maia-node/architecture.md)
-- [Operations](https://github.com/vllnt/maia/blob/main/docs/operations.md):
+- [Node architecture](https://maia-os.vllnt.com/en/docs/maia-node/architecture)
+- [Operations](https://maia-os.vllnt.com/en/docs/operations):
   lifecycle, remote Nodes, SQLite, backup and observability
-- [Vendor executors](https://github.com/vllnt/maia/blob/main/docs/maia-swarm/external-executors.md)
+- [Vendor executors](https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors)
 - [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)

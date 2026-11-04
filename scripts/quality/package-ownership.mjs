@@ -22,8 +22,7 @@ import {
  * target exports, and workspaces import each other along the delivery order.
  * Type imports count like value imports, because published declarations leak
  * them. A relative import never leaves its workspace, and a tsconfig alias is
- * a package-shaped name that tsc emits unchanged, so a workspace may use one
- * when its bundler resolves aliases.
+ * a package-shaped name that tsc emits unchanged, so no workspace may use one.
  * @typedef {Readonly<{ dependencies?: Record<string, string>; devDependencies?: Record<string, string>; exports?: unknown; name?: string; optionalDependencies?: Record<string, string>; peerDependencies?: Record<string, string> }>} Manifest
  * @typedef {Readonly<{ manifest: Manifest; paths: Readonly<Record<string, ReadonlyArray<string>>>; pathsBase: string }>} Member
  * @typedef {ReadonlyMap<string, Member>} Members directory -> member
@@ -36,11 +35,6 @@ export const bundledDevelopmentDependencies = [
     "@maiaos/sdk",
     "esbuild bundles it into dist/bin/maia-node-main.mjs",
   ],
-];
-
-/** @type {ReadonlyArray<readonly [string, string]>} */
-export const aliasWorkspaces = [
-  ["apps/site", "its bundler resolves the tsconfig paths"],
 ];
 
 /** The workspaces each layer may import, in delivery order: protocol, sdk, then the rest. */
@@ -104,31 +98,7 @@ const inspectPackage = (members, { directory, name, subpath }) => {
 };
 
 /**
- * The problems of a tsconfig alias import: forbidden outside a bundler
- * workspace, and held to the layer rules where it maps into another one.
- * @param {Members} members @param {string} directory
- * @param {ReadonlyArray<ReadonlyArray<string>>} aliased the targets of each matching alias
- */
-const inspectAlias = (members, directory, aliased) => {
-  if (!aliasWorkspaces.some(([allowed]) => allowed === directory))
-    return [
-      "imports a tsconfig alias, which tsc emits unchanged; import a real package or relative path",
-    ];
-  const base = members.get(directory)?.pathsBase ?? "";
-  return aliased
-    .flat()
-    .map((target) => workspaceOf(members, posix.join(base, target)))
-    .flatMap((other) =>
-      other !== undefined && other !== directory && forbidden(directory, other)
-        ? [
-            `imports ${other} through a tsconfig alias, which ${directory} may not depend on`,
-          ]
-        : [],
-    );
-};
-
-/**
- * The problems of an import that leaves the workspace by path or by alias.
+ * The problems of an import that leaves the workspace by path, or by alias.
  * @param {Members} members @param {string} path @param {string} specifier
  */
 const inspectReach = (members, path, specifier) => {
@@ -140,10 +110,14 @@ const inspectReach = (members, path, specifier) => {
       : [
           "imports another workspace by relative path; import it by package name",
         ];
-  const aliased = Object.entries(members.get(directory)?.paths ?? {})
-    .filter(([pattern]) => matchesAlias(pattern, specifier))
-    .map(([, targets]) => targets);
-  return aliased.length === 0 ? [] : inspectAlias(members, directory, aliased);
+  const aliased = Object.keys(members.get(directory)?.paths ?? {}).some(
+    (pattern) => matchesAlias(pattern, specifier),
+  );
+  return aliased
+    ? [
+        "imports a tsconfig alias, which tsc emits unchanged; import a real package or relative path",
+      ]
+    : [];
 };
 
 /** Whether a specifier needs no package check: builtin, self, alias or relative. @param {Members} members @param {string} directory @param {string} specifier */

@@ -7,7 +7,7 @@ receipts and MCP tool definitions.
 > **Pre-release.** Maia publishes `canary` builds to npm only, and `latest` follows the newest
 > one (earlier nightly builds are historical). They are not release-qualified,
 > and Maia has no stable release
-> ([D-202](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-202)).
+> ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)).
 
 ## Requirements
 
@@ -48,10 +48,10 @@ wire contracts: the Node validates every request against it, and the SDK, CLI
 and MCP server are generated from it or checked against it. The contracts
 carry the `maia.protocol/v1alpha1` identifier, and additions to it are listed
 in the [compatibility
-policy](https://github.com/vllnt/maia/blob/main/docs/reference/contracts.md#version-and-compatibility-policy).
+policy](https://maia-os.vllnt.com/en/docs/reference/contracts#version-and-compatibility-policy).
 
 ## Links
 
-- [Normative contracts](https://github.com/vllnt/maia/blob/main/docs/reference/contracts.md)
+- [Normative contracts](https://maia-os.vllnt.com/en/docs/reference/contracts)
 - [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)

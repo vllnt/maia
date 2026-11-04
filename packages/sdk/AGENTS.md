@@ -1,7 +1,7 @@
 # `@maiaos/sdk` rules
 
 Follow the root [AGENTS.md](../../AGENTS.md) and these narrower rules. Read the
-[SDK reference](../../docs/reference/sdk.md) before changing a public entry
+[SDK reference](https://maia-os.vllnt.com/en/docs/reference/sdk) before changing a public entry
 point.
 
 - The root export stays platform- and transport-neutral. Node filesystem,
@@ -22,7 +22,7 @@ point.
   `@maiaos/protocol`. SDK-only request, cancellation, transport, and connection
   abstractions stay here and must not expose Effect implementation types,
   except through the `@maiaos/sdk/node/effect` entry
-  ([D-068](../../docs/decisions.md#d-068)).
+  ([D-068](https://maia-os.vllnt.com/en/docs/decisions#d-068)).
 - Write each operation as an Effect value in its scope's private `effect.ts`
   entry; the Promise API is a thin facade that runs it once. No `index.ts`
   imports an `effect.ts` entry, so the Promise declarations never reach

@@ -9,7 +9,7 @@ void test("five folder levels below the source root pass", () =>
   withFixture((root) => {
     [
       "packages/example/src/a/b/c/d/e/value.ts",
-      "apps/site/app/docs/a/b/c/page.tsx",
+      "apps/client/src/app/docs/a/b/c/index.tsx",
     ].forEach((file) => {
       put(root, file);
       assert.deepEqual(checkFile(maxDepth, { file, root }), [], file);

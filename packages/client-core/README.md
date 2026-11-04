@@ -8,7 +8,7 @@ so every client reads Maia Node state and sends requests the same way.
 > **Pre-release.** Maia publishes `canary` builds to npm only, and `latest` follows the newest
 > one (earlier nightly builds are historical). They are not release-qualified,
 > and Maia has no stable release
-> ([D-202](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-202)).
+> ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)).
 > Nothing in this package is a stability promise: entry points, names and
 > shapes can change in any build.
 
@@ -16,7 +16,7 @@ Two Maia clients share it. The Expo client,
 [`@maiaos/client`](https://github.com/vllnt/maia/blob/main/apps/client/README.md)
 (Desktop and mobile), uses it today. The `maia` CLI will use it for its
 terminal dashboard
-([D-161](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-161),
+([D-161](https://maia-os.vllnt.com/en/docs/decisions#d-161),
 planned; the CLI does not use it yet).
 
 ## Requirements
@@ -101,7 +101,7 @@ protocol client and Maia Node is the authority.
 not release-qualified. The cockpit follows today's `observe.events` feed; the
 planned R1 aggregate subscription, view store and reconnect policy will replace
 its index load here; see the
-[client architecture](https://github.com/vllnt/maia/blob/main/docs/clients/architecture.md).
+[client architecture](https://maia-os.vllnt.com/en/docs/clients/architecture).
 
 - **Bulk creation.** A preview fixes every target, task and command ID and
   carries a digest; one confirmation runs it once, within its expiry. Each
@@ -120,7 +120,7 @@ its index load here; see the
 
 ## Links
 
-- [Desktop and mobile client architecture](https://github.com/vllnt/maia/blob/main/docs/clients/architecture.md)
+- [Desktop and mobile client architecture](https://maia-os.vllnt.com/en/docs/clients/architecture)
 - [`@maiaos/sdk`](https://github.com/vllnt/maia/blob/main/packages/sdk/README.md)
 - [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)

@@ -149,7 +149,7 @@ void test("a package never imports an app or a service", () => {
   assert.match(findings.join("\n"), /may not depend on/u);
 });
 
-void test("a tsconfig alias to a package-shaped name fails outside a bundler workspace", () => {
+void test("a tsconfig alias to a package-shaped name fails", () => {
   const owners = new Map(members).set(
     "packages/sdk",
     member(
@@ -161,11 +161,6 @@ void test("a tsconfig alias to a package-shaped name fails outside a bundler wor
     inspect(sdk, 'import "left-pad";', owners).join("\n"),
     /imports a tsconfig alias/u,
   );
-  const site = new Map(owners).set(
-    "apps/site",
-    member('{"name":"@maiaos/site"}', '{"@/*":["./*"]}'),
-  );
-  assert.deepEqual(inspect("apps/site/src/a.ts", 'import "@/x";', site), []);
 });
 
 void test("a relative import into another workspace fails", () => {

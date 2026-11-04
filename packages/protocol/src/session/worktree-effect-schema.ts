@@ -216,7 +216,7 @@ export const sessionTranscriptPathEffectSchema = Schema.String.check(
 
 /**
  * `summary` and `transcriptPath` are what the caller wants kept with the
- * archive ([D-201](../../../../docs/decisions.md#d-201)): both are optional,
+ * archive ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)): both are optional,
  * bound into the command's identity, and returned in its receipt.
  */
 export const sessionArchiveParametersEffectSchema = Schema.Struct({

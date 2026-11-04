@@ -1,14 +1,14 @@
 # Zero-impact update checks
 
-Support for the [ZU track](../../docs/maia-node/zero-impact-updates.md)
-([D-196](../../docs/decisions.md#d-196)).
+Support for the [ZU track](https://maia-os.vllnt.com/en/docs/maia-node/zero-impact-updates)
+([D-196](https://maia-os.vllnt.com/en/docs/decisions#d-196)).
 
 - [`dummy-session.mjs`](./dummy-session.mjs): a deterministic terminal program
   with a checkable output stream. Its [test](./dummy-session.test.mjs) runs in
   `pnpm test:tooling`. The adoption checks (ZU1a) use it as the surviving
   Session, so a hole, duplicate or gap in its output shows up as a failure.
 - [`spikes/`](./spikes): the two ZU0 spikes, repeatable with the real process
-  host. Results: [spikes](../../docs/maia-node/zero-impact-updates-spikes.md).
+  host. Results: [spikes](https://maia-os.vllnt.com/en/docs/maia-node/zero-impact-updates-spikes).
 
 ## What proves what
 

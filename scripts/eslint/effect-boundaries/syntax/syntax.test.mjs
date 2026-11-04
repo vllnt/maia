@@ -131,11 +131,9 @@ void test("application and test sources split one workspace src tree", () => {
     false,
   );
   assert.equal(isApplicationSource(source("packages/x/src/a/b.d.ts")), false);
-  assert.equal(isApplicationSource(source("apps/site/lib/a.ts")), false);
   assert.equal(isTestSource(source("packages/x/src/a/b.spec.ts")), true);
   assert.equal(isTestSource(source("packages/x/src/a/testing/f.ts")), true);
   assert.equal(isTestSource(source("packages/x/src/a/b.ts")), false);
-  assert.equal(isTestSource(source("apps/site/lib/a.test.ts")), false);
 });
 
 void test("owned modules are relative, @/ aliases or Maia workspaces", () => {

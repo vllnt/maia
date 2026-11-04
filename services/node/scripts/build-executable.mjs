@@ -50,7 +50,7 @@ const localNativeTarget = () => {
 };
 /**
  * A linux-x64 helper compiled on a Linux host; with it, any checkout bundles
- * a linux-x64 Node for `maia-node remote install` (docs/operations.md). The
+ * a linux-x64 Node for `maia-node remote install` (https://maia-os.vllnt.com/en/docs/operations). The
  * bundle then carries it beside the host this machine compiles.
  */
 const prebuiltLinuxProcessHost =

@@ -148,7 +148,6 @@ const skippedDirectories = new Set([
   ".artifacts",
   ".cache",
   ".expo",
-  ".next",
   ".test-dist",
   ".turbo",
   "dist",

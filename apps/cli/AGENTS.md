@@ -3,7 +3,7 @@
 Follow the root [AGENTS.md](../../AGENTS.md). This application is a thin,
 agent-efficient product client of `@maiaos/sdk`, never a second backend. Read
 the [CLI README](./README.md) and the
-[CLI reference](../../docs/reference/cli.md) before changing commands.
+[CLI reference](https://maia-os.vllnt.com/en/docs/reference/cli) before changing commands.
 
 - Node-facing commands use only public SDK entry points. Do not open IPC,
   credentials, descriptors, SQLite, Git, PTYs, runtimes, or desktop APIs here.
@@ -16,7 +16,7 @@ the [CLI README](./README.md) and the
   must not spawn, stop, replace, or adopt it implicitly. The one exception is
   `node bootstrap` (`src/team-workspace/`): it starts an empty Node for the
   profile with a private bootstrap channel and stops it when the command ends
-  ([D-136](../../docs/decisions.md#d-136)).
+  ([D-136](https://maia-os.vllnt.com/en/docs/decisions#d-136)).
 - Keep help/version on the dependency-light path. Load Node/Effect operational
   modules only for commands that need them, and measure cold-process latency
   before adding eager imports. Author each command once, as a leaf of a
@@ -30,7 +30,7 @@ the [CLI README](./README.md) and the
 - The release entry is a standalone tree-shaken executable under the hard
   ceiling `STANDALONE_CEILING_BYTES` in `src/bin/maia.test.ts`, with an
   external map, metafile, notices, and digest-bound SBOM. Each raise names its
-  decision in the [decision log](../../docs/decisions.md) (the latest: D-181,
+  decision in the [decision log](https://maia-os.vllnt.com/en/docs/decisions) (the latest: D-181,
   D-161, D-160, D-148, D-147, D-142). Preserve its copied-artifact proof and measure both executable and
   package/install growth.
 - Use Effect v4 for non-trivial command execution, cancellation, resources,

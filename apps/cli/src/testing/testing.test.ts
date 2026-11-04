@@ -67,7 +67,7 @@ const PROTOCOL_ERROR = {
 
 /** `maia mcp` speaks the stdio protocol and `maia doctor` reports its checks as a result: a test below holds each to its own contract. */
 const OWN_CONTRACT = new Set(["doctor", "mcp"]);
-/** An attached Session reaches the Node of its own credential, so these refuse `--node` by design (cli.md). */
+/** An attached Session reaches the Node of its own credential, so these refuse `--node` by design (https://maia-os.vllnt.com/en/docs/reference/cli). */
 const ATTACHED_ONLY = REMOTE_LEAVES.filter((leaf) =>
   ["session inbox ack", "session inbox check", "session message send"].includes(
     leaf.path.join(" "),

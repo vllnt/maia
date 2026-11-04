@@ -75,7 +75,7 @@ any deployment beyond loopback. Do not expose a Node outside `127.0.0.1`.
 
 ## Known limits
 
-- No managed secret store yet ([secrets](./docs/providers/architecture.md#secrets)):
+- No managed secret store yet ([secrets](https://maia-os.vllnt.com/en/docs/providers/architecture#secrets)):
   `auth.json` is plain JSON protected by file mode; on macOS the Pi RPC
   worker path writes a per-Session copy of a leased OAuth credential that is
   not removed afterwards; `maia agent login` writes `auth.json` without Maia's
@@ -85,10 +85,10 @@ any deployment beyond loopback. Do not expose a Node outside `127.0.0.1`.
   swapped in between the guard's check and the write can escape the
   worktree. Claude's Bash reads are a deny list, so `/tmp`, `/opt` and `/srv`
   stay readable; Codex's reads are an allow list that also covers a few
-  system paths ([vendor executors](./docs/maia-swarm/external-executors.md)).
+  system paths ([vendor executors](https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors)).
 - Containment bounds a worker's process tree, not its OS user. Separate
   prompts, Sessions, processes or worktrees are not full isolation between
-  coordinator owners ([Node isolation](./docs/maia-node/architecture.md#coordinator-owner-isolation)).
+  coordinator owners ([Node isolation](https://maia-os.vllnt.com/en/docs/maia-node/architecture#coordinator-owner-isolation)).
 - Session-bound worker credentials and guards (S18) and holds of one exact
   Project or account (S20) are source candidates, not qualified releases. Node
   and capability holds, `capability.revoke` and remote authentication
@@ -96,11 +96,11 @@ any deployment beyond loopback. Do not expose a Node outside `127.0.0.1`.
 - Not yet built for enterprise use: SSO, MFA and multiple users; a
   tamper-evident audit log; encryption at rest; signed releases and updates;
   a public reporting channel. The
-  [enterprise readiness plan](./docs/enterprise-readiness.md) lists every gap.
+  [enterprise readiness plan](https://maia-os.vllnt.com/en/docs/enterprise-readiness) lists every gap.
 
 The threat boundaries, secret handling, kill switches, backup and incident
-runbooks are in [operations](./docs/operations.md); credentials and sign-in
-are in [providers](./docs/providers/architecture.md).
+runbooks are in [operations](https://maia-os.vllnt.com/en/docs/operations); credentials and sign-in
+are in [providers](https://maia-os.vllnt.com/en/docs/providers/architecture).
 
 ## Handling a report
 

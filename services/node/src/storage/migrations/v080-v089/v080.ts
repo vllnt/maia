@@ -1,5 +1,5 @@
 /**
- * Archived Sessions ([D-201](../../../../../../docs/decisions.md#d-201)).
+ * Archived Sessions ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)).
  * `archived_at` is the time a Session's archive finished: its runtime ended,
  * its worktree snapshot stays and the archive receipt exists. A Session with
  * NULL here is not archived. The Project's manager slot frees when the archive

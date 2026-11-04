@@ -80,7 +80,7 @@ checkpointed observation partitions and cannot sit on the product execution
 path.
 
 Remote telemetry is deliberately not implemented. See
-[the target live observability contract](../../../../docs/operations.md#live-observability-contract)
+[the target live observability contract](https://maia-os.vllnt.com/en/docs/operations#live-observability-contract)
 for the mandatory unsampled evidence edges, live projections, retention,
 health, and qualification gates. This scope is the instrumentation and sink
 boundary; Maia Node remains the authority for correlated lifecycle evidence.

@@ -118,7 +118,7 @@ const preloadingManifests = () =>
 
 void test("declares the shared test environment for every package test that preloads it", () => {
   const preloading = preloadingManifests();
-  assert.ok(preloading.length >= 7, String(preloading.length));
+  assert.ok(preloading.length >= 6, String(preloading.length));
   preloading.forEach(({ name }) => {
     preloadFiles.forEach((path) => {
       assert.ok(

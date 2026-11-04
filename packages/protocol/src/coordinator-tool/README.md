@@ -3,7 +3,7 @@
 `coordinatorToolDefinitions()` lists the Node operations an external
 coordinator (Claude Code or Codex acting as the brain) may call as MCP tools.
 Each is a feature descriptor whose `projections.coordinator` names the tool
-([D-102](../../../../docs/decisions.md#d-102)), in registry order:
+([D-102](https://maia-os.vllnt.com/en/docs/decisions#d-102)), in registry order:
 `node.status`, `project.list`/`show`, `project.guard.show`, `workspace.list`/`show`,
 `connection.list`/`show`/`usage.show`, `session.list`/`show`/`create`/`start`/
 `observe`/`events.list`/`stop`/`resume`, `turn.send`/`show`/`wait`/`interrupt`,

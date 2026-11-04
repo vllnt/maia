@@ -52,8 +52,6 @@ const registerComponent = (root, component) => {
 const createRepository = (components = standardComponents) => {
   const root = mkdtempSync(join(tmpdir(), "maia-documentation-policy-"));
   writeFileSync(join(root, "README.md"), "# Repository\n");
-  writeFileSync(join(root, "ROADMAP.md"), "# Roadmap\n");
-  writeFileSync(join(root, "llms.txt"), "# Repository\n");
   importantFolders.forEach((folder) => {
     const directory = join(root, folder);
     mkdirSync(directory, { recursive: true });
@@ -85,10 +83,8 @@ void test("accepts bounded registered components and important folders", () => {
 void test("rejects missing repository entry-point documents", () => {
   withRepository((root) => {
     rmSync(join(root, "README.md"));
-    rmSync(join(root, "ROADMAP.md"));
     assert.deepEqual(checkDocumentationPolicy({ root }), [
       "README.md: required repository entry-point document is missing; add a regular UTF-8 text file",
-      "ROADMAP.md: required repository entry-point document is missing; add a regular UTF-8 text file",
     ]);
   });
 });
@@ -96,15 +92,16 @@ void test("rejects missing repository entry-point documents", () => {
 void test("rejects non-file and symbolic-link repository entry points", () => {
   withRepository((root) => {
     const rootReadme = join(root, "README.md");
-    const discoveryIndex = join(root, "llms.txt");
     rmSync(rootReadme);
     mkdirSync(rootReadme);
-    rmSync(discoveryIndex);
-    writeFileSync(join(root, "outside-docs.md"), "# outside\n");
-    symlinkSync(join(root, "outside-docs.md"), discoveryIndex);
     assert.deepEqual(checkDocumentationPolicy({ root }), [
       "README.md: repository entry-point document must be a regular file and must not be a symbolic link",
-      "llms.txt: repository entry-point document must be a regular file and must not be a symbolic link",
+    ]);
+    rmSync(rootReadme, { recursive: true });
+    writeFileSync(join(root, "outside-docs.md"), "# outside\n");
+    symlinkSync(join(root, "outside-docs.md"), rootReadme);
+    assert.deepEqual(checkDocumentationPolicy({ root }), [
+      "README.md: repository entry-point document must be a regular file and must not be a symbolic link",
     ]);
   });
 });
@@ -112,10 +109,12 @@ void test("rejects non-file and symbolic-link repository entry points", () => {
 void test("validates repository entry-point UTF-8 and byte bounds", () => {
   withRepository((root) => {
     writeFileSync(join(root, "README.md"), Buffer.from([255]));
-    writeFileSync(join(root, "ROADMAP.md"), Buffer.alloc(256 * 1024 + 1, 0x61));
     assert.deepEqual(checkDocumentationPolicy({ root }), [
       "README.md: repository entry-point document must contain valid UTF-8 text",
-      "ROADMAP.md: repository entry-point document exceeds the 262144 byte inspection limit",
+    ]);
+    writeFileSync(join(root, "README.md"), Buffer.alloc(256 * 1024 + 1, 0x61));
+    assert.deepEqual(checkDocumentationPolicy({ root }), [
+      "README.md: repository entry-point document exceeds the 262144 byte inspection limit",
     ]);
   });
 });

@@ -1,7 +1,7 @@
 # Connection protocol
 
 Source candidate for named vendor-executor accounts (`maia.connection/v1`). The
-decision record is [External brain and vendor executors](../../../../docs/maia-swarm/external-executors.md).
+decision record is [External brain and vendor executors](https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors).
 
 ## Operations
 

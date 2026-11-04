@@ -211,9 +211,6 @@ void test("root config loads from a package cwd and enforces TypeScript source",
 void test("client config loads from package cwd and enforces TypeScript source", async () => {
   await checkActualConfig("apps/client/eslint.config.mjs", "apps/client");
 });
-void test("site config loads from package cwd and enforces TypeScript source", async () => {
-  await checkActualConfig("apps/site/eslint.config.mjs", "apps/site");
-});
 
 const exemptEntries = [
   "apps/client/src/app/index.tsx",
@@ -221,9 +218,6 @@ const exemptEntries = [
   "apps/client/src/app/+not-found.tsx",
   "apps/client/src/app/account/index.tsx",
   "apps/client/src/app/common/_layout.tsx",
-  "apps/site/app/docs/page.tsx",
-  "apps/site/app/common/page.tsx",
-  "apps/site/app/llms.txt/route.ts",
   "packages/example/src/bin/main.ts",
   "packages/example/src/testing/fixture.ts",
   "packages/example/src/interaction/testing/fixture.ts",
@@ -239,10 +233,8 @@ const checkFrameworkEntries = async (root, eslint) => {
   /** @type {ReadonlyArray<readonly [string, readonly string[]]>} */
   const adjacent = [
     ["apps/client/src/app/helper.ts", ["entry", "tests"]],
-    ["apps/site/app/docs/helper.ts", ["entry", "tests"]],
     ["packages/example/src/testing/child/fixture.ts", ["entry", "tests"]],
     ["apps/client/src/app/common/helper.ts", ["generic", "entry", "tests"]],
-    ["apps/site/app/common/helper.ts", ["generic", "entry", "tests"]],
   ];
   await Promise.all(
     adjacent.map(async ([file, expected]) => {
@@ -268,20 +260,13 @@ const checkFrameworkConfig = async (input) => {
   }
 };
 
-void test("client and site configs admit only exact framework route files", async () => {
+void test("client config admits only exact framework route files", async () => {
   await checkFrameworkConfig({
     config: "apps/client/eslint.config.mjs",
     entry: "src/app/account/index.tsx",
     expected: ["entry", "tests"],
     helper: "src/app/account/helper.ts",
     workspace: "apps/client",
-  });
-  await checkFrameworkConfig({
-    config: "apps/site/eslint.config.mjs",
-    entry: "app/common/page.tsx",
-    expected: ["generic", "entry", "tests"],
-    helper: "app/common/helper.ts",
-    workspace: "apps/site",
   });
 });
 

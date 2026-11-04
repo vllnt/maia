@@ -5,9 +5,7 @@ const fileNamePattern =
   /^(?<stem>.+?)(?<platform>\.(?:android|ios|native|web))?(?<test>\.(?:integration\.)?(?:spec|test))?(?<declaration>\.d)?\.[cm]?[jt]sx?$/u;
 const clientRouteEntryPattern =
   /^app\/(?:[^/]+\/)*(?:index|_layout|\+not-found)\.tsx$/u;
-const siteRouteEntryPattern =
-  /^app\/(?:[^/]+\/)*(?:page|layout|template|loading|error|global-error|not-found|default|route|robots|sitemap|manifest|opengraph-image|twitter-image|icon|apple-icon)\.[jt]sx?$/u;
-const routeWorkspaces = new Set(["apps/client", "apps/site"]);
+const routeWorkspaces = new Set(["apps/client"]);
 
 /**
  * @typedef {Readonly<{
@@ -65,16 +63,9 @@ export const sourceLocation = (filename) => {
   const match = /(?:^|\/)((?:apps|packages|services)\/[^/]+)\/src\/(.+)$/u.exec(
     normalized,
   );
-  if (match) {
-    const workspace = match[1] ?? "";
-    return { file: match[2] ?? "", root: `${workspace}/src`, workspace };
-  }
-  const site = /(?:^|\/)apps\/site\/((?:app|components|lib)\/.+)$/u.exec(
-    normalized,
-  );
-  return site
-    ? { file: site[1] ?? "", root: "apps/site", workspace: "apps/site" }
-    : undefined;
+  if (!match) return;
+  const workspace = match[1] ?? "";
+  return { file: match[2] ?? "", root: `${workspace}/src`, workspace };
 };
 
 /** @param {string} filename @returns {SourceFile | undefined} */
@@ -106,8 +97,7 @@ export const fileKey = (source) => `${source.root}/${source.file}`;
 
 /** @param {SourceFile} source */
 export const isFrameworkEntry = ({ file, workspace }) =>
-  (workspace === "apps/client" && clientRouteEntryPattern.test(file)) ||
-  (workspace === "apps/site" && siteRouteEntryPattern.test(file));
+  workspace === "apps/client" && clientRouteEntryPattern.test(file);
 
 /** Route segments are URL paths, not ordinary scope folders. @param {SourceFile} source @param {number} index */
 export const isRouteSegment = (source, index) =>

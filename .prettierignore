@@ -1,10 +1,8 @@
 .artifacts/
 .cache/
 .expo/
-.next/
 .test-dist/
 expo-env.d.ts
-next-env.d.ts
 apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/target/
 coverage/

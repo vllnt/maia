@@ -15,8 +15,8 @@ pnpm dev:cli      # optional: installs ~/.local/bin/maia for this checkout
 ```
 
 The install pins TypeScript 7.0.2 as every package's `tsc`, and the
-TypeScript 6 API as `typescript` (CLI `tsc6`) for ESLint, Expo, Next.js and
-repository scripts ([D-063](./decisions.md#d-063)). Nothing in development,
+TypeScript 6 API as `typescript` (CLI `tsc6`) for ESLint, Expo and
+repository scripts ([D-063](https://maia-os.vllnt.com/en/docs/decisions#d-063)). Nothing in development,
 tests or CI needs Docker or starts a container.
 
 ## Daily loop
@@ -77,7 +77,7 @@ directory that predates the hand-over (for example a bare clone's leftover
 | `pre-push`   | `pnpm check:changed`: what CI checks for the change, tests included, and the growth budget. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. Only a push of branch deletions skips it: tags, every remote and commits a tracking ref holds get the checks. | 4 s documentation; 2.5 min a CLI change (it runs the Node tests too); 3 min a root or `scripts/` change, on a 12-core laptop |
 
 - **Signatures:** every commit must be signed; the repository refuses unsigned
-  pushes ([D-135](./decisions.md#d-135)). Before the gate, pre-push stops a
+  pushes ([D-135](https://maia-os.vllnt.com/en/docs/decisions#d-135)). Before the gate, pre-push stops a
   push whose new commits have no signature header and prints the fix (GitHub
   verifies the signature itself), and `pnpm dev:doctor` warns when this clone
   does not sign. It reads an update's range as `remote..local` and a new
@@ -154,7 +154,7 @@ skips it). CI checks it in a job of its own, so an overrun never stops the
 tests from reporting. The trailer counts in any paragraph of a commit message
 that holds nothing but `Key: value` lines, so the squash message GitHub writes
 from the branch's commits keeps it
-([D-130](./decisions.md#d-130), [D-131](./decisions.md#d-131)).
+([D-130](https://maia-os.vllnt.com/en/docs/decisions#d-130), [D-131](https://maia-os.vllnt.com/en/docs/decisions#d-131)).
 
 ## From change to main
 
@@ -170,7 +170,7 @@ machine, so a red CI run means a platform difference (Linux, the runners) or
 a check only CI runs (process hosts, E2E, metrics), not a missed step. CI
 runs only the jobs the change can affect ([CI](#ci)). Pull requests merge by
 squash, the only method the repository allows
-([D-131](./decisions.md#d-131)).
+([D-131](https://maia-os.vllnt.com/en/docs/decisions#d-131)).
 
 ## Parallel worktrees
 
@@ -221,19 +221,18 @@ derives its block from its path. `pnpm dev:worktree list` and
 | ----------------- | -------------------------------------------------------------------- | --------------------------- |
 | first             | Desktop dev server (`pnpm dev:desktop`)                              | `--port`                    |
 | first + 1         | client E2E server                                                    | `MAIA_CLIENT_E2E_PORT`      |
-| first + 2         | site E2E server                                                      | `MAIA_SITE_E2E_PORT`        |
 | first + 3         | offline gateway of `pnpm dev:lab scenario stress`                    | none                        |
 | first + 4         | loopback sshd of `pnpm dev:lab up --ssh`                             | none                        |
 | first + 10 – last | ports the worktree's dev Node leases to Sessions (`MAIA_PORT_RANGE`) | none; the block always wins |
 
 The Node's HTTP API listens on an ephemeral port it publishes in its runtime
-directory. `next dev` and Expo pick the next free port themselves.
+directory. Expo picks the next free port itself.
 
 `remove` refuses while the worktree's Node or a [lab](#dogfood-lab) Node runs,
 while a lock remains (pass `--force` after a crash), or while the worktree has
 uncommitted changes (`--force` discards them). It deletes the worktree and the
 Node data of its profile and its lab Nodes (today in the OS state directory
-under the profile hash; see [one home](./release.md#one-home-maia)). It keeps
+under the profile hash; see [one home](https://maia-os.vllnt.com/en/docs/release#one-home-maia)). It keeps
 the branch.
 
 The main checkout keeps its own `.cache/turbo`. To share the cache with your
@@ -244,7 +243,7 @@ dev worktrees, replace that directory with a link to the shared one.
 ```sh
 pnpm dev:clean            # what it would remove, and how much space
 pnpm dev:clean --yes      # remove it
-pnpm dev:clean --builds   # also this checkout's build outputs (dist, .next, coverage…)
+pnpm dev:clean --builds   # also this checkout's build outputs (dist, .expo, coverage…)
 ```
 
 It fetches `origin` and removes each dev worktree whose work landed in
@@ -284,13 +283,13 @@ past 7 days or 2 GB (`turbo.json`). `pnpm store prune` drops packages that no
 project on the machine uses.
 
 Agents building the roadmap in parallel follow the unit-of-work, lane and
-shared-file rules in [Maia builds Maia](./self-hosting.md#working-in-parallel).
+shared-file rules in [Maia builds Maia](https://maia-os.vllnt.com/en/docs/self-hosting#working-in-parallel).
 
 ## Dogfood lab
 
 `pnpm dev:lab` runs one to four real Nodes beside your own, to try Maia with
 Codex and Claude Code through a gateway Connection to a local model proxy
-([D-133](./decisions.md#d-133)). It refuses the main checkout: run it in a dev
+([D-133](https://maia-os.vllnt.com/en/docs/decisions#d-133)). It refuses the main checkout: run it in a dev
 worktree.
 
 ```sh
@@ -332,7 +331,7 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   worktree's Session ports. Those shares split the whole range that
   `pnpm dev:node` uses in the same worktree, so run one or the other. A Node's
   state follows its own `XDG_STATE_HOME` on Linux and `$HOME` on macOS, until
-  [one home](./release.md#one-home-maia) (RL3), so your `~/.maia`, `~/.codex`
+  [one home](https://maia-os.vllnt.com/en/docs/release#one-home-maia) (RL3), so your `~/.maia`, `~/.codex`
   and `~/.claude` stay untouched. On Linux that state home is `ml-<6 hex>` in
   `/run/user/<uid>`, the `XDG_RUNTIME_DIR` systemd-logind makes for you, and
   in no other folder. A coding Claude Code Session keeps its sandbox sockets
@@ -419,7 +418,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
   that parent is not delegated to you, as under a login session's scope, and with
   `landlock_scoped_unavailable` on a kernel below Landlock ABI 6 (the helper's own
   diagnostic is `landlock_unavailable`)
-  ([external executors](./maia-swarm/external-executors.md)). So on Linux
+  ([external executors](https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors)). So on Linux
   `up` runs each Node as a transient systemd user service,
   `maia-<profile>.service`, with `Delegate=yes` and `DelegateSubgroup=node`
   (the Node in `<unit>/node`, its workers beside it in the unit), started
@@ -448,7 +447,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
   macOS keeps detached child processes.
 - **SSH fleet:** `up --ssh` also starts a throwaway sshd of your own user on
   `127.0.0.1` (port `first + 4`), so one CLI can reach each lab Node over real
-  SSH as it reaches a server ([D-141](./decisions.md#d-141)). It runs on
+  SSH as it reaches a server ([D-141](https://maia-os.vllnt.com/en/docs/decisions#d-141)). It runs on
   Linux only, since sshd runs in a systemd user unit: on macOS, or where no
   user manager answers, `up --ssh` refuses before it starts anything, and
   lab Nodes without `--ssh` run as before. It uses the system OpenSSH (`/usr/bin/ssh`, `/usr/sbin/sshd`, `/usr/bin/ssh-keygen`).
@@ -634,7 +633,7 @@ cannot affect it. The change is the diff from a base:
 
 Everything under `docs/` selects no package, and neither does other Markdown,
 except the Markdown that code reads or ships: Skill files (`SKILL.md`), the
-CLI guidance, the site, plugins, test fixtures and each package's root
+CLI guidance, plugins, test fixtures and each package's root
 `README.md`, which its tarball carries. Any other path inside a package
 selects that package, its dependents, and any package whose task declares the
 path as a `$TURBO_ROOT$` input in `turbo.json`; any other path outside the
@@ -649,11 +648,11 @@ about 2 seconds and leave the self-hosted pool to the builds and tests; the
 macOS job installs only the Node's dependencies. The metrics job compares
 each push with the last passing push's snapshot and fails on an exact metric
 past its policy ([benchmarks](./benchmarks.md)). Publishing is a separate
-workflow; see [release](./release.md).
+workflow; see [release](https://maia-os.vllnt.com/en/docs/release).
 
 ## Agent gates (planned)
 
-The [DX track](../ROADMAP.md#dx--agent-developer-experience-and-ci-gates)
+The [DX track](https://maia-os.vllnt.com/en/docs/roadmap#dx--agent-developer-experience-and-ci-gates)
 gives an agent the same loop a person uses, with output it can parse. It adds
 no package: Node built-ins, Git, GitHub-native features and the tools above.
 
@@ -746,6 +745,3 @@ hardening guide.
   hard links to the pnpm store, which the Node refuses for the bundled Pi.
   `pnpm install` keeps an existing tree, so delete every `node_modules`
   directory and install again once.
-- **Shared cache and the site:** package outputs hold no absolute paths. The
-  site's Next.js standalone files do, so build the site with `--force` before
-  deploying it from a worktree.

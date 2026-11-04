@@ -49,7 +49,7 @@ A running Node is needed for live data; see the
 
 ## Status and direction
 
-Mounted today ([decision](../../docs/decisions.md#d-091)): a boot gate that
+Mounted today ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-091)): a boot gate that
 waits for the Desktop host to report a ready Node (starting it once, or
 offering "Start Maia"), then file-based routes in one app shell:
 
@@ -67,7 +67,7 @@ offering "Start Maia"), then file-based routes in one app shell:
 
 Search, filter and page live in the URL (`?q=&state=&page=`), so back,
 forward (`mod+[`, `mod+]`), the header back arrow and deep links replay a
-place. One Work cockpit above the routes ([decision](../../docs/decisions.md#d-079))
+place. One Work cockpit above the routes ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-079))
 serves every page: a page holds the rows that fit the window, `mod+K` opens
 the launcher, `j`/`k`/Enter/Escape triage, `[`/`]` turn pages, the command
 dock opens New Session with a typed task, and `?` lists every shortcut.
@@ -95,7 +95,7 @@ the SSH bridge; a connection failure remains visible with its reason. A creation
 preview stays bound to its original Node and is disabled if that Node disappears
 or its registration changes. A prepared lifecycle confirmation closes when its
 Node changes. Local Sessions keep the live item stream; remote Sessions read
-final turn text because the SSH bridge has no attach stream yet ([D-088](../../docs/decisions.md#d-088)).
+final turn text because the SSH bridge has no attach stream yet ([D-088](https://maia-os.vllnt.com/en/docs/decisions#d-088)).
 
 The visual language follows the owner's Pencil design: `src/ui/theme`
 holds its light and dark tokens (neutral canvas, white content surfaces, ink,
@@ -107,7 +107,7 @@ geometry copied under `third-party/lucide`. Inter and IBM Plex Mono are named
 first in the font stacks but not bundled, so a system font renders where they
 are not installed.
 
-The longer-term target in the [UI specification](../../docs/clients/ui.md)
+The longer-term target in the [UI specification](https://maia-os.vllnt.com/en/docs/clients/ui)
 adds one coordinator chat per Maia, Workspace or Project scope. A
 "Create or Pair Node" journey and a switcher across personal and organization
 Nodes are planned, not implemented; each SDK connection will address one
@@ -130,8 +130,8 @@ packaging.
 
 ## Documentation
 
-- [Desktop and mobile client architecture](../../docs/clients/architecture.md)
-- [UI specification](../../docs/clients/ui.md)
+- [Desktop and mobile client architecture](https://maia-os.vllnt.com/en/docs/clients/architecture)
+- [UI specification](https://maia-os.vllnt.com/en/docs/clients/ui)
 - [Presentation feature](./src/features/presentation/README.md)
 - [Desktop shell](../desktop/README.md)
 - [Repository map](../../README.md#repository-map)

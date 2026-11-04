@@ -111,6 +111,6 @@ pnpm --filter @maiaos/client build
 
 The real boundary is additionally checked by `@maiaos/desktop` native tests and
 headless WebKit compatibility evidence. See
-[Architecture](../../../../../ARCHITECTURE.md),
-[Desktop and mobile clients](../../../../../docs/clients/architecture.md), and
+[Architecture](https://maia-os.vllnt.com/en/docs/architecture),
+[Desktop and mobile clients](https://maia-os.vllnt.com/en/docs/clients/architecture), and
 [client documentation](../../../README.md).

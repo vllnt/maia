@@ -3,7 +3,7 @@
 Source candidate for the Run ledger over executor Sessions
 (`maia.run-ledger/v1`, S19): the coordinator's durable memory of a task graph
 whose dispatches are Codex or Claude Code Session turns
-([decision](../../../../docs/decisions.md#d-028)). The local-v1 terminal Run
+([decision](https://maia-os.vllnt.com/en/docs/decisions#d-028)). The local-v1 terminal Run
 (`run.create` and its `run.*` siblings) is a separate, unchanged record.
 
 ## Operations
