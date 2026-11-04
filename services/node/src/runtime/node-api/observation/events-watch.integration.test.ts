@@ -30,8 +30,10 @@ import {
 /** One journal read scans up to this count of sequences. */
 const SCAN_WINDOW_EVENTS = 5000;
 const at = "2026-10-30T10:00:00.250Z";
-const kind = EVENT_KIND_REGISTRY[0]?.kind ?? "";
-const otherKind = EVENT_KIND_REGISTRY[1]?.kind ?? "";
+// Kinds with no payload schema of their own accept the empty object these appends carry.
+const [kind = "", otherKind = ""] = EVENT_KIND_REGISTRY.filter(
+  (registration) => registration.payloadSchema === undefined,
+).map((registration) => registration.kind);
 
 const openJournal = (): DatabaseSync => {
   const database = new DatabaseSync(":memory:");

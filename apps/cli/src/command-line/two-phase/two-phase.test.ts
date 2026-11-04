@@ -4,8 +4,8 @@ import test from "node:test";
 import * as Effect from "effect/Effect";
 import { constVoid } from "effect/Function";
 
-import type { CommandContext } from "./context.js";
-import type { CliIo } from "./emit/index.js";
+import type { CliIo, OutputContext } from "../emit/index.js";
+
 import {
   confirmationOf,
   readPipedPreview,
@@ -13,11 +13,9 @@ import {
   runTwoPhase,
 } from "./two-phase.js";
 
-const contextOf = (io: Partial<CliIo>, json = false): CommandContext => ({
-  dependencies: {} as CommandContext["dependencies"],
+const contextOf = (io: Partial<CliIo>, json = false): OutputContext => ({
   io: { stderr: constVoid, stdout: constVoid, ...io },
   json,
-  version: "0.0.0",
 });
 
 const person = (answer: string, asked: string[] = []): Partial<CliIo> => ({

@@ -12,9 +12,19 @@ import {
   platformLayer,
 } from "../testing/release-fixture.js";
 
-import { guardManagedStart, managedInstallsOf } from "./guard.js";
+import {
+  guardManagedStart,
+  managedInstallsOf,
+  updatesSelectingThisNode,
+} from "./guard.js";
 import { encodeSelection, layoutOf, PROGRAMS } from "./layout.js";
 import { INSTALL_RECORD_FILE } from "./store.js";
+import {
+  listUpdates,
+  UPDATE_FORMAT,
+  type UpdateRecord,
+  writeUpdate,
+} from "./update-record.js";
 
 const PROFILE = "default";
 
@@ -399,6 +409,64 @@ layer(platformLayer)("the start-up guard", (it) => {
         }),
       );
       expect(error).toMatchObject({ code: "release_failed" });
+    }),
+  );
+});
+
+const updateRecord = (
+  layout: { readonly root: string },
+  phase: UpdateRecord["phase"],
+): UpdateRecord => ({
+  actor: { name: "operator", uid: 1000 },
+  database: "db",
+  digest: "0".repeat(64),
+  expiresAt: "2026-11-04T00:00:00.000Z",
+  format: UPDATE_FORMAT,
+  home: layout.root,
+  id: "a".repeat(32),
+  phase,
+  profile: PROFILE,
+  request: "r",
+  selectionAfter: {
+    current: NIGHTLY_2,
+    interpreter: process.execPath,
+    profile: PROFILE,
+  },
+  to: NIGHTLY_2,
+});
+
+layer(platformLayer)("the updates that selected this Node", (it) => {
+  ["selected", "applying"].forEach((phase) => {
+    it.effect(`names a ${phase} update whose version is the running one`, () =>
+      Effect.gen(function* () {
+        const layout = yield* homeWith(NIGHTLY_2);
+        const modulePath = yield* installTree(layout.root, NIGHTLY_2);
+        yield* writeUpdate(
+          layout,
+          updateRecord(layout, phase as UpdateRecord["phase"]),
+        );
+        const found = yield* updatesSelectingThisNode({
+          list: listUpdates,
+          modulePath,
+          profile: PROFILE,
+        });
+        expect(found).toEqual([{ id: "a".repeat(32), to: NIGHTLY_2 }]);
+      }),
+    );
+  });
+
+  it.effect("ignores a planned update", () =>
+    Effect.gen(function* () {
+      const layout = yield* homeWith(NIGHTLY_2);
+      const modulePath = yield* installTree(layout.root, NIGHTLY_2);
+      yield* writeUpdate(layout, updateRecord(layout, "planned"));
+      expect(
+        yield* updatesSelectingThisNode({
+          list: listUpdates,
+          modulePath,
+          profile: PROFILE,
+        }),
+      ).toEqual([]);
     }),
   );
 });

@@ -1,0 +1,128 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { listAggregateEvents } from "../events/index.js";
+import { makeSessionTestDatabase } from "../testing/database.js";
+
+import { makeRefusalLimiter } from "./database-operations.js";
+import {
+  appendAdmissionRefused,
+  appendNodeStarted,
+  appendNodeStopping,
+  appendUpdateDone,
+} from "./lifecycle.js";
+
+const at = "2026-11-03T10:00:00.000Z";
+const updateId = "a".repeat(32);
+
+const eventsOf = (database: DatabaseSync, type: string, id: string) =>
+  listAggregateEvents(database, {
+    afterAggregateSequence: "0",
+    aggregateId: id,
+    aggregateType: type,
+    limit: 20,
+  }).map((event) => ({
+    kind: event.eventType,
+    payload: JSON.parse(event.payloadJson) as unknown,
+  }));
+
+let database: DatabaseSync;
+beforeEach(() => {
+  database = makeSessionTestDatabase();
+});
+
+describe("node lifecycle events", () => {
+  it("reports a first start and a start after a stop as clean", () => {
+    appendNodeStarted(database, at);
+    appendNodeStopping(database, { reason: "stop", recordedAt: at });
+    appendNodeStarted(database, at);
+    expect(eventsOf(database, "node", "node")).toEqual([
+      { kind: "node.started", payload: { previousShutdown: "clean" } },
+      { kind: "node.stopping", payload: { reason: "stop" } },
+      { kind: "node.started", payload: { previousShutdown: "clean" } },
+    ]);
+  });
+
+  it("reports a start after a start with no stop as unclean", () => {
+    appendNodeStarted(database, at);
+    appendNodeStarted(database, at);
+    expect(eventsOf(database, "node", "node")[1]).toEqual({
+      kind: "node.started",
+      payload: { previousShutdown: "unclean" },
+    });
+  });
+
+  it("journals update.done once per update ID", () => {
+    expect(
+      appendUpdateDone(database, {
+        recordedAt: at,
+        to: "1.2.3-canary.4",
+        updateId,
+      }),
+    ).toBe(true);
+    expect(
+      appendUpdateDone(database, {
+        recordedAt: at,
+        to: "1.2.3-canary.4",
+        updateId,
+      }),
+    ).toBe(false);
+    expect(eventsOf(database, "update", updateId)).toEqual([
+      {
+        kind: "update.done",
+        payload: { to: "1.2.3-canary.4", updateId },
+      },
+    ]);
+  });
+
+  it("journals an admission refusal as class codes only", () => {
+    appendAdmissionRefused(database, {
+      reasonClass: "saturated",
+      recordedAt: at,
+      scope: "session.headroom",
+    });
+    expect(eventsOf(database, "admission", "admission")).toEqual([
+      {
+        kind: "admission.refused",
+        payload: { reasonClass: "saturated", scope: "session.headroom" },
+      },
+    ]);
+  });
+
+  it("counts the refusals a window merges and reports them on the next row", () => {
+    const limit = makeRefusalLimiter();
+    expect(limit("session.capacity", "2026-11-03T10:00:00.000Z")).toEqual({});
+    expect(
+      limit("session.capacity", "2026-11-03T10:00:10.000Z"),
+    ).toBeUndefined();
+    expect(
+      limit("session.capacity", "2026-11-03T10:00:20.000Z"),
+    ).toBeUndefined();
+    expect(limit("session.headroom", "2026-11-03T10:00:21.000Z")).toEqual({});
+    expect(limit("session.capacity", "2026-11-03T10:01:01.000Z")).toEqual({
+      droppedSinceLast: 2,
+    });
+  });
+
+  it("journals the dropped count and the Session of a refusal", () => {
+    appendAdmissionRefused(database, {
+      droppedSinceLast: 2,
+      reasonClass: "saturated",
+      recordedAt: at,
+      scope: "session.capacity",
+      sessionId: "session_1",
+    });
+    expect(eventsOf(database, "admission", "admission")).toEqual([
+      {
+        kind: "admission.refused",
+        payload: {
+          droppedSinceLast: 2,
+          reasonClass: "saturated",
+          scope: "session.capacity",
+          sessionId: "session_1",
+        },
+      },
+    ]);
+  });
+});

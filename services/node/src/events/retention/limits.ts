@@ -9,7 +9,7 @@ export const retentionMaxAgeMs = 14 * 24 * 60 * 60 * 1000;
 
 export const retentionMaxBytes = 64 * 1024 * 1024;
 
-/** Internal gate: off until every consumer of event history discloses pruned cursors; slice 5 of EV0e (ROADMAP) removes it. */
+/** Internal gate: off until every consumer of event history discloses pruned cursors; slice 5 of EV0e (ROADMAP) removes it. Webhook `session.ended` and `session.blocked` classification reads earlier start events, which pruning can delete; limits.test.ts holds this gate shut until a fix lands. */
 export const retentionEnabled = false as boolean;
 
 /** How far the journal runs past its limits. */

@@ -206,7 +206,12 @@ it.live(
                 "session_runtime_activations",
               ].map((table) => [
                 table,
-                db.prepare(`SELECT * FROM ${table}`).all(),
+                // A restart journals Node lifecycle events; the grant state excludes them.
+                db
+                  .prepare(
+                    `SELECT * FROM ${table}${table === "domain_events" || table === "aggregate_revisions" ? " WHERE aggregate_type != 'node'" : ""}`,
+                  )
+                  .all(),
               ]),
             ),
           ),

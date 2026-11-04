@@ -2,6 +2,11 @@ import type { RuntimeSchema } from "../runtime-schema/index.js";
 
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
 import {
+  admissionRefusedSchema,
+  nodeStartedSchema,
+  nodeStoppingSchema,
+} from "./lifecycle/index.js";
+import {
   sessionActivityChangedSchema,
   sessionStatusChangedSchema,
 } from "./session-activity.js";
@@ -34,6 +39,8 @@ export type EventKindRegistration = {
  * registers a tighter schema. A producer registers its new kind here.
  */
 const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
+  // Registered with the webhooks (D-203) with strict payloads.
+  ["admission", ["refused"]],
   ["agent", ["created", "disabled", "revised"]],
   ["approval", ["requested", "resolved"]],
   [
@@ -195,9 +202,11 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "interrupt.settled",
     ],
   ],
+  ["node", ["started", "stopping"]],
   // Registered ahead of their producer (ZU2a, D-196) with strict payloads.
   ["update", ["started", "done", "rolled_back"]],
   ["voice", ["pi.relay.acknowledged"]],
+  ["webhook", ["added", "redelivered", "removed", "tested"]],
   [
     "workspace",
     [
@@ -211,12 +220,34 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
 
 const ACTIVITY_PAYLOAD_BYTES = 256;
 const UPDATE_PAYLOAD_BYTES = 512;
+const LIFECYCLE_PAYLOAD_BYTES = 256;
 
 /** The kinds that carry their own payload schema and a cap tighter than the journal's. */
 const OWN_PAYLOADS: ReadonlyMap<
   string,
   Pick<EventKindRegistration, "maxPayloadBytes" | "payloadSchema">
 > = new Map([
+  [
+    "admission.refused",
+    {
+      maxPayloadBytes: LIFECYCLE_PAYLOAD_BYTES,
+      payloadSchema: admissionRefusedSchema,
+    },
+  ],
+  [
+    "node.started",
+    {
+      maxPayloadBytes: LIFECYCLE_PAYLOAD_BYTES,
+      payloadSchema: nodeStartedSchema,
+    },
+  ],
+  [
+    "node.stopping",
+    {
+      maxPayloadBytes: LIFECYCLE_PAYLOAD_BYTES,
+      payloadSchema: nodeStoppingSchema,
+    },
+  ],
   [
     "session.activity.changed",
     {
@@ -251,8 +282,11 @@ const OWN_PAYLOADS: ReadonlyMap<
   ],
 ]);
 
-/** The kinds a client may stream. */
+/** Kinds a reader and a webhook both see: IDs, class codes and time. */
 const PUBLIC_KINDS: ReadonlySet<string> = new Set([
+  "admission.refused",
+  "node.started",
+  "node.stopping",
   "session.activity.changed",
   "session.status.changed",
 ]);

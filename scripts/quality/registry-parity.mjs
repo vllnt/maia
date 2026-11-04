@@ -65,6 +65,7 @@ const SOURCE_PATHS = {
   sdkVoiceManagedTurn: "packages/sdk/src/voice/managed-turn.ts",
   sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
   sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
+  sdkWebhooks: "packages/sdk/src/webhooks/webhooks.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
 
@@ -97,6 +98,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/team-workspace/feature.ts",
   "packages/protocol/src/agents/feature.ts",
   "packages/protocol/src/event/feature.ts",
+  "packages/protocol/src/webhooks/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -359,6 +361,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoiceManagedTurn: RequiredSource;
  *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
+ *   sdkWebhooks: RequiredSource;
  *   tree: ReadonlyArray<RequiredSource>;
  *   treeFindings: ReadonlyArray<string>;
  *   voicePolicy: RequiredSource;
@@ -1799,6 +1802,7 @@ const loadSdkSources = (read) => ({
   sdkVoiceManagedTurn: read(SOURCE_PATHS.sdkVoiceManagedTurn),
   sdkVoiceOrchestrator: read(SOURCE_PATHS.sdkVoiceOrchestrator),
   sdkVoicePiRelay: read(SOURCE_PATHS.sdkVoicePiRelay),
+  sdkWebhooks: read(SOURCE_PATHS.sdkWebhooks),
 });
 
 /**
@@ -1878,7 +1882,8 @@ const sdkSourcesAreComplete = (sources) =>
   sources.sdkTeamWorkspace.content !== false &&
   sources.sdkVoiceManagedTurn.content !== false &&
   sources.sdkVoiceOrchestrator.content !== false &&
-  sources.sdkVoicePiRelay.content !== false;
+  sources.sdkVoicePiRelay.content !== false &&
+  sources.sdkWebhooks.content !== false;
 
 /** @param {RegistrySources} sources */
 const sourcesAreComplete = (sources) =>
@@ -1988,6 +1993,7 @@ const sdkClients = (required) => [
   [required.sdkVoiceManagedTurn, "VoiceManagedTurnClient"],
   [required.sdkVoiceOrchestrator, "VoiceOrchestratorClient"],
   [required.sdkVoicePiRelay, "VoicePiRelayClient"],
+  [required.sdkWebhooks, "WebhooksClient"],
 ];
 
 /** @param {RegistrySources} required */

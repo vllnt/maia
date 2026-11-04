@@ -1,5 +1,5 @@
 export { FreeSpace, freeSpaceLayer } from "./disk/index.js";
-export { guardManagedStart } from "./guard.js";
+export { guardManagedStart, updatesSelectingThisNode } from "./guard.js";
 export { installRelease, type InstallResult } from "./install.js";
 export {
   channelOfVersion,

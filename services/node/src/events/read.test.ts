@@ -21,7 +21,14 @@ import { type EventsReadContext, readEvents, SCAN_WINDOW } from "./read.js";
 const at = "2026-10-30T10:00:00.250Z";
 const now = "2026-10-31T10:00:00.000Z";
 const key = randomBytes(32);
-const [kindA, kindB, kindC] = EVENT_KIND_REGISTRY.map(({ kind }) => kind);
+// Kinds whose payload schema accepts an empty object.
+const [kindA, kindB, kindC] = EVENT_KIND_REGISTRY.map(
+  ({ kind }) => kind,
+).filter(
+  (kind) =>
+    kind.startsWith("session.") &&
+    !["session.activity.changed", "session.runtime.failed"].includes(kind),
+);
 if (kindA === undefined || kindB === undefined || kindC === undefined)
   throw new Error("The registry needs three kinds.");
 

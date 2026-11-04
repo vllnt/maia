@@ -92,7 +92,8 @@ FROM event_journal_meta AS meta LEFT JOIN (
 ) AS page ON 1
 ORDER BY page.global_sequence`;
 
-const sequenceOfId = (
+/** The journal position of an event, or nothing for an ID the journal no longer holds. */
+export const sequenceOfId = (
   database: DatabaseSync,
   id: string,
 ): bigint | undefined => {
@@ -102,6 +103,15 @@ const sequenceOfId = (
   statement.setReadBigInts(true);
   const row = statement.get(id);
   return row === undefined ? undefined : decodeSeq(row).seq;
+};
+
+/** The position of the newest event, or 0 for an empty journal. */
+export const journalHead = (database: DatabaseSync): bigint => {
+  const statement = database.prepare(
+    "SELECT COALESCE(MAX(global_sequence), 0) AS seq FROM domain_events",
+  );
+  statement.setReadBigInts(true);
+  return decodeSeq(statement.get()).seq;
 };
 
 /** Where the read starts, resolved before the journal bounds come back. */
@@ -438,3 +448,35 @@ export const readEvents = (
   context: EventsReadContext,
   parameters: EventsReadParameters,
 ): EventsReadResult => readEventsPage(database, context, parameters).result;
+
+/** The journal's Node ID, which every event envelope carries. */
+export const readJournalNodeId = (database: DatabaseSync): string => {
+  const row = database
+    .prepare("SELECT node_id AS nodeId FROM event_journal_meta")
+    .get();
+  return typeof row?.nodeId === "string" ? row.nodeId : "";
+};
+
+/**
+ * The latest of the given kinds that an identity recorded before a sequence,
+ * or undefined. Hooks use it to tell a stop of a running Session from one of a
+ * Session that was not running.
+ */
+export const previousKindOf = (
+  database: DatabaseSync,
+  input: {
+    readonly aggregateId: string;
+    readonly before: string;
+    readonly kinds: readonly string[];
+  },
+): string | undefined => {
+  const marks = input.kinds.map(() => "?").join(", ");
+  const row = database
+    .prepare(
+      `SELECT event_type AS kind FROM domain_events
+       WHERE aggregate_id = ? AND global_sequence < ? AND event_type IN (${marks})
+       ORDER BY global_sequence DESC LIMIT 1`,
+    )
+    .get(input.aggregateId, BigInt(input.before), ...input.kinds);
+  return typeof row?.kind === "string" ? row.kind : undefined;
+};

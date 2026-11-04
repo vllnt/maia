@@ -380,6 +380,16 @@ import type {
   VoicePiRelayReconcileResult,
   VoicePiRelayResult,
 } from "../voice/index.js";
+import type {
+  WebhooksChangeConfirmParameters,
+  WebhooksChangeConfirmResult,
+  WebhooksChangePreviewParameters,
+  WebhooksChangePreviewResult,
+  WebhooksDeliveriesParameters,
+  WebhooksDeliveriesResult,
+  WebhooksListParameters,
+  WebhooksListResult,
+} from "../webhooks/index.js";
 
 import {
   localNodeInvocationAuthenticationEffectSchema,
@@ -839,6 +849,10 @@ export type LocalNodeRequestPayload =
       "voice.pi.relay.reconcile",
       VoicePiRelayReconcileParameters
     >
+  | LocalNodeRequest<"webhooks.change.confirm", WebhooksChangeConfirmParameters>
+  | LocalNodeRequest<"webhooks.change.preview", WebhooksChangePreviewParameters>
+  | LocalNodeRequest<"webhooks.deliveries", WebhooksDeliveriesParameters>
+  | LocalNodeRequest<"webhooks.list", WebhooksListParameters>
   | LocalNodeRequest<"workspace.context.show", WorkspaceContextShowParameters>
   | LocalNodeRequest<
       "workspace.execution.configure",
@@ -1058,7 +1072,11 @@ export type LocalNodeSuccessResult =
   | VoiceOrchestratorToolCallResult
   | VoicePiRelayPreviewResult
   | VoicePiRelayReconcileResult
-  | VoicePiRelayResult;
+  | VoicePiRelayResult
+  | WebhooksChangeConfirmResult
+  | WebhooksChangePreviewResult
+  | WebhooksDeliveriesResult
+  | WebhooksListResult;
 
 const localNodeSuccessResultSchemaInferred = makeEffectRuntimeSchema(
   localNodeSuccessResultEffectSchema,

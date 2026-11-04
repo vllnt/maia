@@ -284,12 +284,18 @@ describe("event kind registry", () => {
       payloadOf("update.rolled_back", { ...started, reason: "disk is full" }),
     ).toBe(false);
   });
-  it("streams only the Session activity and status kinds and keeps the rest internal", () => {
+  it("streams the sanitized public kinds and keeps the rest internal", () => {
     expect(
       EVENT_KIND_REGISTRY.filter((entry) => entry.exposure === "public").map(
         (entry) => entry.kind,
       ),
-    ).toEqual(["session.activity.changed", "session.status.changed"]);
+    ).toEqual([
+      "admission.refused",
+      "session.activity.changed",
+      "session.status.changed",
+      "node.started",
+      "node.stopping",
+    ]);
   });
   it("finds a registered kind and nothing else", () => {
     expect(findEventKind("session.stopped")?.source).toBe("session");

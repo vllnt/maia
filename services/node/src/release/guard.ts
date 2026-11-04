@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { installableChannelOf } from "@maiaos/protocol";
 import { Effect, FileSystem, Option } from "effect";
 
-import { layoutOf, quoted, refuse } from "./layout.js";
+import { layoutOf, quoted, refuse, type ReleaseLayout } from "./layout.js";
 import {
   failedTo,
   INSTALL_RECORD_FILE,
@@ -124,4 +124,40 @@ export const guardManagedStart = (input: {
         ),
       );
     }
+  });
+
+/**
+ * The updates that selected the version this module runs as, for one profile.
+ * An `applying` record counts: a crash between the selection and the record leaves it so.
+ * A Node outside a managed tree, or one whose version no update selected,
+ * has none.
+ */
+export const updatesSelectingThisNode = (input: {
+  /** The update-record reader, passed in so this module keeps out of the record's import cycle. */
+  readonly list: (layout: ReleaseLayout) => Effect.Effect<
+    readonly {
+      readonly id: string;
+      readonly phase: string;
+      readonly profile: string;
+      readonly selectionAfter: { readonly current: string };
+      readonly to: string;
+    }[],
+    unknown,
+    FileSystem.FileSystem
+  >;
+  readonly modulePath: string;
+  readonly profile: string;
+}) =>
+  Effect.gen(function* () {
+    const managed = yield* managedInstallOf(input.modulePath);
+    if (managed === undefined) return [];
+    const records = yield* input.list(layoutOf(managed.root));
+    return records
+      .filter(
+        (record) =>
+          (record.phase === "selected" || record.phase === "applying") &&
+          record.profile === input.profile &&
+          record.selectionAfter.current === managed.version,
+      )
+      .map(({ id, to }) => ({ id, to }));
   });

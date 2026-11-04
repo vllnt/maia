@@ -308,6 +308,13 @@ import {
   showTerminal,
 } from "../../terminal/storage/record/index.js";
 import {
+  makeWebhookEngineStore,
+  makeWebhooksDatabaseOperations,
+  SOURCE_KINDS,
+  type WebhookEngineStore,
+  type WebhooksDatabaseOperations,
+} from "../../webhooks/index.js";
+import {
   acquireObservationCommits,
   commitCommand,
   findPersistedCommand,
@@ -373,6 +380,7 @@ export type DatabaseHealth = {
 };
 
 export type NodeDatabaseResource = AgentsDatabaseOperations &
+  WebhooksDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
   ConnectionDatabaseOperations &
   DiscoveryDatabaseOperations &
@@ -800,6 +808,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly provider?: SessionPiProviderSelection;
       readonly requestDigest: string;
     }) => Effect.Effect<SessionStartResult, NodeRuntimeError>;
+    readonly webhookEngineStore: WebhookEngineStore;
   };
 
 type NodeSqliteRuntime = readonly [database: typeof DatabaseSync];
@@ -2220,6 +2229,7 @@ const makeProjectPolicyOperations = (
   ...makeEmergencyHoldOperations(database, semaphore),
   ...makeRoutineDatabaseOperations(database, semaphore),
   ...makeAgentsDatabaseOperations(database, semaphore),
+  ...makeWebhooksDatabaseOperations(database, semaphore),
 });
 
 type ContextConfiguration = {
@@ -2279,6 +2289,19 @@ const registerUnreadableFailureReporter = (database: DatabaseSync) =>
     });
   });
 
+const makeEngineStore = (
+  database: DatabaseSync,
+  key: Parameters<typeof makeJournalReader>[0]["key"],
+  semaphore: Semaphore.Semaphore,
+) =>
+  makeWebhookEngineStore({
+    database,
+    key,
+    readSession,
+    semaphore,
+    sourceKinds: new Set(SOURCE_KINDS),
+  });
+
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
@@ -2302,6 +2325,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     ),
     admissionCaps: caps,
     journalReader: makeJournalReader({ database, key: cursorKey }),
+    webhookEngineStore: makeEngineStore(database, cursorKey, semaphore),
     ...makeEventJournalDatabaseOperations(database, semaphore, eventStatus),
     ...makeContextOperations(database, semaphore, { caps, paths }),
   } satisfies NodeDatabaseResource;

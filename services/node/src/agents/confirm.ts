@@ -7,6 +7,7 @@ import {
   type AgentsChangePreviewResult,
 } from "@maiaos/protocol";
 
+import { canonicalJson, hash } from "../canonical-json/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
@@ -27,8 +28,6 @@ import {
 import {
   agentContentDigest,
   appendAgentRevision,
-  canonicalJson,
-  hash,
   insertAgent,
   readAgent,
 } from "./record.js";

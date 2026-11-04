@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  HOOK_EVENT_KINDS,
+  hookBodySchema,
+  webhookChangeSchema,
+  webhooksChangeConfirmParametersSchema,
+  webhooksChangePreviewParametersSchema,
+  webhooksDeliveriesParametersSchema,
+  webhooksListParametersSchema,
+  webhookSpecSchema,
+} from "./index.js";
+
+const spec = {
+  allowPrivate: false,
+  events: ["session.idle", "node.started"],
+  filters: [{ key: "label.owner", value: "team-a" }],
+  secretEnv: "MAIA_HOOK_SECRET",
+  url: "https://receiver.example/hook",
+};
+
+describe("webhook spec", () => {
+  it("accepts a bounded HTTPS destination with a named secret variable", () => {
+    expect(webhookSpecSchema.safeParse(spec).success).toBe(true);
+  });
+
+  it("refuses credentials in the URL, other schemes and a secret value", () => {
+    [
+      { url: "https://user:pass@receiver.example/" },
+      { url: "ftp://receiver.example/" },
+      { url: "not a url" },
+      { secretEnv: "hunter2-secret-value" },
+      { secretEnv: "lowercase" },
+    ].forEach((patch) => {
+      expect(webhookSpecSchema.safeParse({ ...spec, ...patch }).success).toBe(
+        false,
+      );
+    });
+  });
+
+  it("refuses an unknown event, a duplicate event and an unknown filter key", () => {
+    [
+      { events: ["session.title.changed"] },
+      { events: ["session.idle", "session.idle"] },
+      { events: [] },
+      { filters: [{ key: "title", value: "x" }] },
+      {
+        filters: [
+          { key: "project", value: "a" },
+          { key: "project", value: "b" },
+        ],
+      },
+    ].forEach((patch) => {
+      expect(webhookSpecSchema.safeParse({ ...spec, ...patch }).success).toBe(
+        false,
+      );
+    });
+  });
+});
+
+describe("webhook change", () => {
+  it("names one exact webhook at its revision, or adds one", () => {
+    expect(webhookChangeSchema.safeParse({ kind: "add", spec }).success).toBe(
+      true,
+    );
+    expect(
+      webhookChangeSchema.safeParse({
+        expectedRevision: "2",
+        kind: "remove",
+        webhookId: "hook_1",
+      }).success,
+    ).toBe(true);
+    expect(
+      webhookChangeSchema.safeParse({ kind: "remove", webhookId: "hook_1" })
+        .success,
+    ).toBe(false);
+  });
+
+  it("has no way to target every webhook", () => {
+    expect(
+      webhooksChangePreviewParametersSchema.safeParse({
+        change: { kind: "remove", webhookId: "all" },
+        commandId: "cmd_1",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("webhooks operation parameters", () => {
+  it("bounds the page size of list and deliveries", () => {
+    [webhooksListParametersSchema, webhooksDeliveriesParametersSchema].forEach(
+      (schema) => {
+        expect(schema.safeParse({ limit: 100 }).success).toBe(true);
+        expect(schema.safeParse({ limit: 101 }).success).toBe(false);
+        expect(schema.safeParse({ limit: 0 }).success).toBe(false);
+      },
+    );
+    expect(
+      webhooksDeliveriesParametersSchema.safeParse({
+        failedOnly: true,
+        limit: 10,
+        webhookId: "hook_1",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("binds a confirm to a command, a digest and a proof", () => {
+    const confirm = {
+      change: { kind: "add", spec },
+      commandId: "cmd_1",
+      inputDigest: `sha256:${"a".repeat(64)}`,
+      proof: "p".repeat(43),
+    };
+    expect(
+      webhooksChangeConfirmParametersSchema.safeParse(confirm).success,
+    ).toBe(true);
+    expect(
+      webhooksChangeConfirmParametersSchema.safeParse({
+        ...confirm,
+        inputDigest: "sha256:short",
+      }).success,
+    ).toBe(false);
+    expect(
+      webhooksChangeConfirmParametersSchema.safeParse({
+        change: confirm.change,
+        commandId: "cmd_1",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("hook body", () => {
+  const body = {
+    context: { labels: { owner: "team-a" }, sessionId: "session_1" },
+    deliveryId: "delivery_1",
+    event: {
+      data: { failureClass: "runtime_exit", turnId: "turn_1" },
+      id: "evt_1",
+      kind: "session.turn.failed",
+      ts: "2026-11-03T10:00:00.000Z",
+    },
+    sample: false,
+    schemaVersion: "maia.hook.v1",
+  };
+
+  it("accepts the metadata-only projection", () => {
+    expect(hookBodySchema.safeParse(body).success).toBe(true);
+  });
+
+  it("refuses a field that could carry text a person wrote", () => {
+    expect(
+      hookBodySchema.safeParse({
+        ...body,
+        event: { ...body.event, data: { ...body.event.data, message: "boom" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      hookBodySchema.safeParse({
+        ...body,
+        context: { ...body.context, title: "first prompt line" },
+      }).success,
+    ).toBe(false);
+    expect(
+      hookBodySchema.safeParse({
+        ...body,
+        event: { ...body.event, data: { failureClass: "Boom: it broke" } },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("refuses a sample that is not the test event, and the reverse", () => {
+    expect(hookBodySchema.safeParse({ ...body, sample: true }).success).toBe(
+      false,
+    );
+    expect(
+      hookBodySchema.safeParse({
+        ...body,
+        event: { ...body.event, kind: "webhook.test" },
+      }).success,
+    ).toBe(false);
+    expect(
+      hookBodySchema.safeParse({
+        ...body,
+        event: { ...body.event, kind: "webhook.test" },
+        sample: true,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("refuses a lone surrogate in a label", () => {
+    expect(
+      hookBodySchema.safeParse({
+        ...body,
+        context: { ...body.context, labels: { owner: "team\uD800" } },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("lists the vocabulary with no hook.* kind", () => {
+    expect(HOOK_EVENT_KINDS).toContain("webhook.test");
+    expect(HOOK_EVENT_KINDS.some((kind) => kind.startsWith("hook."))).toBe(
+      false,
+    );
+  });
+});

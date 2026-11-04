@@ -29,11 +29,13 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:04d85ef0c00287dd81373532712469acb2329c760a4a6b0920330324b4a9595c";
+  "sha256:e2b2802a66ce81f4d58261d5de5616a869709f25b343706e319be3a74241fd46";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
   "agents.change.preview",
+  "webhooks.change.confirm",
+  "webhooks.change.preview",
 ]);
 /** Leaves that also hold subcommands: `agent extension` and `login gateway`. */
 const LEAVES_WITH_SUBCOMMANDS = ["agent", "login"] as const;
@@ -50,6 +52,7 @@ const ABSENT_FRAGMENTS = [
 /** A leaf ends in one of these verbs, or names an enumerated vendor. */
 const LEAF_VERBS = new Set([
   "ack",
+  "add",
   "acquire",
   "adopt",
   "answer",
@@ -65,6 +68,7 @@ const LEAF_VERBS = new Set([
   "close",
   "codex",
   "create",
+  "deliveries",
   "deny",
   "detect",
   "diff",
@@ -85,6 +89,7 @@ const LEAF_VERBS = new Set([
   "queue",
   "read",
   "reconcile",
+  "redeliver",
   "record",
   "register",
   "release",
@@ -110,6 +115,7 @@ const LEAF_VERBS = new Set([
   "start",
   "status",
   "stop",
+  "test",
   "wait",
   "write",
 ]);

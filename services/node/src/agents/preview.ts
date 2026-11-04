@@ -5,11 +5,16 @@ import type { DatabaseSync } from "node:sqlite";
 import type { AgentChange, AgentsChangePreviewResult } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import {
+  canonicalJson,
+  decodeJsonObject,
+  hash,
+} from "../canonical-json/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import { type AgentsRequest, parseAgentsResult } from "./contract.js";
-import { canonicalJson, decodeJsonObject, hash, readAgent } from "./record.js";
+import { readAgent } from "./record.js";
 import { requireAgentReferences, requireProject } from "./references.js";
 
 /**

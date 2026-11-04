@@ -267,7 +267,7 @@ const readObservation = (
     return { close: yield* Deferred.await(closed), frames };
   });
 
-const emptySnapshotPosition = { eventCursor: "0", revision: "0" } as const;
+const emptySnapshotPosition = { eventCursor: "1", revision: "0" } as const;
 
 const readSnapshot = (
   fixture: Effect.Success<typeof acquireFixture>,
@@ -342,7 +342,8 @@ const expectCursorRestart = (
     if (revision === undefined)
       throw new Error("Missing prior snapshot aggregate.");
     const current = yield* readSnapshot(fixture, credential, {
-      eventCursor: previous.checkpoint.eventCursor,
+      // The stop and the new start each journal one lifecycle event.
+      eventCursor: String(BigInt(previous.checkpoint.eventCursor) + 2n),
       revision,
     });
     expect(current.data).toEqual(previous.data);
@@ -407,10 +408,10 @@ it
         expect(yield* appendFixtureEvent(previous, 1)).toMatchObject({
           aggregateRevision: "1",
           duplicate: false,
-          eventCursor: "1",
+          eventCursor: "2",
         });
         const snapshot = yield* readSnapshot(previous, priorCredential, {
-          eventCursor: "1",
+          eventCursor: "2",
           revision: "1",
         });
         if (stop === "shutdown") {
@@ -447,7 +448,7 @@ it
         expect(yield* appendFixtureEvent(fixture, 2)).toMatchObject({
           aggregateRevision: "2",
           duplicate: false,
-          eventCursor: "2",
+          eventCursor: "5",
         });
         const { frames } = yield* readObservation(fixture, credential, {
           afterCursor: current.checkpoint.cursor,
@@ -455,7 +456,7 @@ it
         });
         expect(frames).toHaveLength(1);
         expect(frames[0]).toMatchObject({
-          checkpoint: { eventCursor: "2", instanceId: ready.instanceId },
+          checkpoint: { eventCursor: "5", instanceId: ready.instanceId },
           correlationId: "source_restart_resume",
           data: {
             records: [
@@ -463,7 +464,7 @@ it
                 aggregateId: "session_restart_probe",
                 aggregateRevision: "2",
                 aggregateType: "session",
-                eventCursor: "2",
+                eventCursor: "5",
                 eventType: "session.renamed",
               },
             ],
@@ -477,7 +478,7 @@ it
           /private_restart_fixture|command_restart_fixture|payloadJson|resultJson/u,
         );
         yield* readSnapshot(fixture, credential, {
-          eventCursor: "2",
+          eventCursor: "5",
           revision: "2",
         });
         expect(

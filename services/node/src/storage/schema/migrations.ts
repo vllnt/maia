@@ -107,6 +107,7 @@ import {
 import {
   migrationEightyOneSql,
   migrationEightySql,
+  migrationEightyTwoSql,
 } from "../migrations/v080-v089/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1248,6 +1249,12 @@ const migrations: readonly Migration[] = [
     run: runSessionActivityMigration,
     sql: migrationEightyOneSql,
     version: 81,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyTwoSql),
+    name: "webhooks",
+    sql: migrationEightyTwoSql,
+    version: 82,
   },
 ];
 

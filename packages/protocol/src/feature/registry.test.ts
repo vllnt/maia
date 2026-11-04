@@ -85,6 +85,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "team-workspace",
       "agents",
       "routine",
+      "webhooks",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -95,7 +96,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 120);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 124);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -149,6 +150,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "routine.create.confirm",
       "routine.disable.confirm",
       "routine.run.confirm",
+      "webhooks.change.confirm",
     ],
   );
 });

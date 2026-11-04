@@ -3,6 +3,7 @@ export {
   type ArgumentToken,
   CliArgumentError,
   missingArgument,
+  type OptionSpec,
   parseArguments,
   type ParsedArguments,
   type ParsedOptions,

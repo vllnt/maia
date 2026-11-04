@@ -31,6 +31,7 @@ test("binds every registered feature handler to an authoritative Node executor",
     "terminalLive",
     "turn",
     "voice",
+    "webhooks",
   ]);
   assert.deepEqual(
     [

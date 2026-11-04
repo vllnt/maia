@@ -2,17 +2,15 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
-import type { CliNodeResult } from "../local-node/index.js";
-
-import type { CommandContext } from "./context.js";
-import { decodeJsonText } from "./emit/index.js";
+import type { CliNodeResult } from "../../local-node/index.js";
+import { decodeJsonText, type OutputContext } from "../emit/index.js";
 import {
   CliArgumentError,
   parseOptions,
   recoverStdin,
   replayStdin,
   requirePositionals,
-} from "./input/index.js";
+} from "../input/index.js";
 
 /**
  * How a two-phase leaf confirms: `prompt` asks the person at the terminal;
@@ -28,7 +26,7 @@ export const TWO_PHASE_FLAGS: readonly string[] = [
 ];
 
 /** A person can answer a prompt: a terminal, no `--json`, no `--no-input`. */
-export const canPrompt = (context: CommandContext): boolean =>
+export const canPrompt = (context: OutputContext): boolean =>
   context.io.interactive === true &&
   context.io.prompt !== undefined &&
   !context.json;
@@ -52,7 +50,7 @@ export const requestedTwoPhaseMode = (
 
 /** Without a flag a person at a terminal confirms; anywhere else the leaf names its flags. */
 export const promptOrRefuse = (
-  context: CommandContext,
+  context: OutputContext,
   offersYes = false,
 ): "prompt" => {
   if (canPrompt(context)) return "prompt";
@@ -67,7 +65,7 @@ export const promptOrRefuse = (
  */
 export const readTwoPhaseMode = (
   flags: ReadonlySet<string>,
-  context: CommandContext,
+  context: OutputContext,
   offersYes = false,
 ): TwoPhaseMode =>
   requestedTwoPhaseMode(flags, offersYes) ?? promptOrRefuse(context, offersYes);
@@ -100,7 +98,7 @@ const unwrapPreview = (value: unknown): unknown => {
 
 /** Reads the preview piped to `--confirm-stdin`; its confirmation checks the fields. */
 export const readPipedPreview = (
-  context: CommandContext,
+  context: OutputContext,
 ): Effect.Effect<object, CliArgumentError> =>
   Effect.gen(function* () {
     const stdin = context.io.stdin;
@@ -119,10 +117,10 @@ export const readPipedPreview = (
  * and the command, whose stdin serves that input again. A failed read fails
  * the leaf's own read, which reports it as before.
  */
-export const peekStdin = (
-  context: CommandContext,
+export const peekStdin = <TContext extends OutputContext>(
+  context: TContext,
 ): Effect.Effect<{
-  readonly context: CommandContext;
+  readonly context: TContext;
   readonly input: unknown;
 }> =>
   Effect.gen(function* () {
@@ -188,7 +186,7 @@ export const confirmationOf = (
 
 /** Asks the person at the terminal; `y` or `yes` confirms, any other answer declines. */
 export const askToConfirm = (
-  context: CommandContext,
+  context: OutputContext,
   question: string,
 ): Effect.Effect<boolean> => {
   const prompt = context.io.prompt;
@@ -207,7 +205,7 @@ export type TwoPhaseSpec<TPreview extends object, TConfirm, TRequirements> = {
   readonly confirm: (
     preview: object,
   ) => Effect.Effect<CliNodeResult<TConfirm>, CliArgumentError, TRequirements>;
-  readonly context: CommandContext;
+  readonly context: OutputContext;
   readonly mode: TwoPhaseMode;
   readonly preview: () => Effect.Effect<
     CliNodeResult<TPreview>,
@@ -225,7 +223,7 @@ export type TwoPhaseSpec<TPreview extends object, TConfirm, TRequirements> = {
 
 /** Shows the preview to the person at the terminal; false when they decline. */
 const personConfirms = (
-  context: CommandContext,
+  context: OutputContext,
   description: string,
   question: string,
 ): Effect.Effect<boolean> =>
@@ -304,7 +302,7 @@ export type InputTwoPhaseSpec<
     parameters: TConfirmParameters,
   ) => Effect.Effect<CliNodeResult<TConfirm>, never, TRequirements>;
   readonly confirmSchema: SafeParser<TConfirmParameters>;
-  readonly context: CommandContext;
+  readonly context: OutputContext;
   readonly label: string;
   readonly preview?: (
     parameters: TPreviewParameters,
@@ -321,7 +319,7 @@ const unavailableOperation = (label: string) =>
 
 /** Reads and checks the preview input, then asks the Node for its preview. */
 const previewFromStdin = <TPreviewParameters, TPreview, TRequirements>(
-  context: CommandContext,
+  context: OutputContext,
   spec: {
     readonly label: string;
     readonly preview?: (

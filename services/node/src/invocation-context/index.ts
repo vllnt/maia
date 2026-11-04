@@ -1,6 +1,7 @@
 export {
   type InvocationAttachmentContextResolver,
   type InvocationAttachmentResolver,
+  makeInvocationAttachmentContextResolver,
   makeInvocationAttachmentResolver,
   showAuthenticatedClientContext,
 } from "./application.js";

@@ -34,6 +34,7 @@ import { reconcileSessionActivations } from "./activation.js";
 import {
   createSessionRequest,
   executeSessionRequest,
+  journalCapacityRefusal,
   startSessionRequest,
 } from "./requests.js";
 
@@ -755,6 +756,78 @@ describe("host-authority Sessions and the shared headroom gate", () => {
       );
       expect(activated).toEqual([sessionId]);
     });
+  });
+});
+
+describe("a resume refused for capacity", () => {
+  it("journals admission.refused for hooks and still refuses", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const connection = await createConnection(database, systemDefaultRoot);
+      const sessionId = await storeCreate(
+        database,
+        hostCreate(workspaceId, connection.connectionId),
+      );
+      const refusals: unknown[] = [];
+      const refusing = {
+        ...database,
+        recordAdmissionRefused: (input: unknown) =>
+          Effect.sync(() => {
+            refusals.push(input);
+          }),
+        resumeSession: () =>
+          Effect.fail(makeNodeRuntimeError("saturated", "refused")),
+      };
+      const error = await run(
+        executeSessionRequest(services(refusing, "enabled"), {
+          method: "session.resume",
+          parameters: {
+            commandId: "command_resume",
+            expectedRevision: "1",
+            sessionId,
+          },
+        }).pipe(Effect.flip),
+      );
+      expect(error.code).toBe("saturated");
+      expect(refusals).toEqual([
+        { reasonClass: "saturated", scope: "session.capacity", sessionId },
+      ]);
+    });
+  });
+});
+
+const journaled = async (code: "already_running" | "saturated") => {
+  const refusals: unknown[] = [];
+  const error = await run(
+    journalCapacityRefusal(
+      {
+        recordAdmissionRefused: (input) =>
+          Effect.sync(() => {
+            refusals.push(input);
+          }),
+      },
+      "session_1",
+    )(Effect.fail(makeNodeRuntimeError(code, "refused"))).pipe(Effect.flip),
+  );
+  return { error, refusals };
+};
+
+describe("the active-Session cap refusal", () => {
+  it("journals admission.refused with scope session.capacity and still refuses", async () => {
+    const { error, refusals } = await journaled("saturated");
+    expect(error.code).toBe("saturated");
+    expect(refusals).toEqual([
+      {
+        reasonClass: "saturated",
+        scope: "session.capacity",
+        sessionId: "session_1",
+      },
+    ]);
+  });
+
+  it("journals nothing for another failure", async () => {
+    const { refusals } = await journaled("already_running");
+    expect(refusals).toEqual([]);
   });
 });
 

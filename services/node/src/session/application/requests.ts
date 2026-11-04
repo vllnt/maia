@@ -646,6 +646,27 @@ const requireStartableRuntime = Effect.fn("Session.requireStartableRuntime")(
   },
 );
 
+/** Journals the active-Session cap refusal for hooks; a repeat within a minute adds nothing. */
+export const journalCapacityRefusal =
+  (
+    database: Pick<NodeDatabaseResource, "recordAdmissionRefused">,
+    sessionId: string,
+  ) =>
+  <TValue>(start: Effect.Effect<TValue, NodeRuntimeError>) =>
+    start.pipe(
+      Effect.tapError((error) =>
+        error.code === "saturated"
+          ? database
+              .recordAdmissionRefused({
+                reasonClass: "saturated",
+                scope: "session.capacity",
+                sessionId,
+              })
+              .pipe(Effect.ignore)
+          : Effect.void,
+      ),
+    );
+
 const commitSessionStart = Effect.fn("Session.commitStart")(function* (
   services: Pick<
     SessionRequestServices,
@@ -663,11 +684,15 @@ const commitSessionStart = Effect.fn("Session.commitStart")(function* (
     executor === undefined
       ? yield* selectPiProvider(services.providerPools)
       : undefined;
-  return yield* services.database.startSession({
-    ...(provider === undefined ? {} : { provider }),
-    ...command,
-    parameters: request.parameters,
-  });
+  return yield* services.database
+    .startSession({
+      ...(provider === undefined ? {} : { provider }),
+      ...command,
+      parameters: request.parameters,
+    })
+    .pipe(
+      journalCapacityRefusal(services.database, request.parameters.sessionId),
+    );
 });
 
 const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
@@ -851,6 +876,21 @@ const admitFreshResume = Effect.fn("Session.admitResume")(function* (
   if (existing === undefined) yield* services.headroom ?? Effect.void;
 });
 
+const commitResume = (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.resume" }>,
+  requestDigest: string,
+) =>
+  services.database
+    .resumeSession({
+      actorId: LOCAL_USER_ACTOR_ID,
+      parameters: request.parameters,
+      requestDigest,
+    })
+    .pipe(
+      journalCapacityRefusal(services.database, request.parameters.sessionId),
+    );
+
 const resumeSessionRequest = Effect.fn("Session.resume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
@@ -866,11 +906,7 @@ const resumeSessionRequest = Effect.fn("Session.resume")(function* (
   );
   yield* admitFreshResume(services, request, requestDigest);
   yield* drainStaleRuntime(services, request.parameters.sessionId);
-  const result = yield* services.database.resumeSession({
-    actorId: LOCAL_USER_ACTOR_ID,
-    parameters: request.parameters,
-    requestDigest,
-  });
+  const result = yield* commitResume(services, request, requestDigest);
   if (result.delivery === "new")
     yield* scheduleResumedSession(
       activationServices(services),

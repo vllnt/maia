@@ -20,6 +20,7 @@ import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
 import { TEAM_WORKSPACE_FEATURE } from "../team-workspace/index.js";
 import { TERMINAL_FEATURE } from "../terminal/index.js";
 import { VOICE_FEATURE } from "../voice/index.js";
+import { WEBHOOKS_FEATURE } from "../webhooks/index.js";
 
 import type {
   MaiaFeatureDescriptor,
@@ -73,6 +74,7 @@ type RegisteredFeatures = readonly [
   typeof TEAM_WORKSPACE_FEATURE,
   typeof AGENTS_FEATURE,
   typeof ROUTINE_FEATURE,
+  typeof WEBHOOKS_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -98,6 +100,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   TEAM_WORKSPACE_FEATURE,
   AGENTS_FEATURE,
   ROUTINE_FEATURE,
+  WEBHOOKS_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

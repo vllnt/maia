@@ -228,6 +228,11 @@ import {
   executeLocalControlRequest,
   type LocalControlCommandContext,
 } from "./control-request.js";
+import {
+  announceReady,
+  journalRefusals,
+  untilStopped,
+} from "./lifecycle-events.js";
 import { configuredStatus, nodeExecutorHost } from "./node-status.js";
 import { executeRoutinePrincipalRequest } from "./routine-request.js";
 import {
@@ -1035,9 +1040,13 @@ const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
 const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
   function* (input: RuntimeInput, database: NodeDatabaseResource) {
     // The fake-executor test Node starts no real process, so host load must not refuse it.
-    const headroom = yield* makeSessionHeadroom(
-      input.paths.stateDirectory,
-      input.options[testExecutorRuntimes] === undefined ? "live" : "idle",
+    const headroom = journalRefusals(
+      yield* makeSessionHeadroom(
+        input.paths.stateDirectory,
+        input.options[testExecutorRuntimes] === undefined ? "live" : "idle",
+      ),
+      "session.headroom",
+      database,
     );
     const portLeases = yield* acquirePortLeases(input, database);
     const previouslyAdmittedSessions =
@@ -1729,10 +1738,11 @@ const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
   yield* startScheduledSessions(input, resources);
   yield* startEventPruner(resources.database);
   yield* publishReadiness(nodeApiInput);
+  yield* announceReady(input, resources.database);
   yield* Deferred.await(input.context.stopped).pipe(
     Effect.raceFirst(resources.terminal.failure),
+    untilStopped(resources.database),
   );
-  yield* Effect.logInfo("maia.node.draining");
 });
 
 const resolveRuntimeInput = Effect.fn("DesktopNode.resolveInput")(function* (

@@ -15,7 +15,15 @@ export {
   type PersistedEvent,
   readEventJournalSnapshot,
 } from "./list.js";
-export { type EventsPage, type EventsReadContext, readEvents } from "./read.js";
+export {
+  type EventsPage,
+  type EventsReadContext,
+  journalHead,
+  previousKindOf,
+  readEvents,
+  readJournalNodeId,
+  sequenceOfId,
+} from "./read.js";
 export { type JournalReader, makeJournalReader } from "./reader.js";
 export {
   checkpointPassive,

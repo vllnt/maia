@@ -188,6 +188,13 @@ const boundaryAdapters = [
       "The hardened loopback servers (header deadlines, bounded writes) stay on node:http until an Effect HttpServer matches them (EF1 audit).",
   },
   {
+    adapter: "Pinned webhook connector",
+    allows: ["restricted-imports/http"],
+    files: ["services/node/src/webhooks/transport/connector.ts"],
+    reason:
+      "Effect's FetchHttpClient takes a fetch but offers no fixed-address lookup, so one connector on node:http and node:https connects to the validated address while the name stays the Host and TLS server name (D-203).",
+  },
+  {
     adapter: "Native process host",
     allows: ["restricted-imports/childProcess"],
     files: [

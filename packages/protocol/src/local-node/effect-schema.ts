@@ -131,6 +131,10 @@ import {
   voiceRequestPayloadEffectSchema,
   voiceSuccessResultEffectSchema,
 } from "../voice/effect-schema.js";
+import {
+  webhooksRequestEffectSchema,
+  webhooksResultEffectSchema,
+} from "../webhooks/effect-schema.js";
 
 import {
   LOCAL_NODE_TOKEN_LENGTH,
@@ -214,6 +218,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   containerRequestEffectSchema,
   holdRequestEffectSchema,
   agentsRequestEffectSchema,
+  webhooksRequestEffectSchema,
   discoveryRequestEffectSchema,
   teamWorkspaceRequestEffectSchema,
   terminalRequestPayloadEffectSchema,
@@ -535,6 +540,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof containerResultEffectSchema,
   typeof holdResultEffectSchema,
   typeof agentsResultEffectSchema,
+  typeof webhooksResultEffectSchema,
   typeof discoveryResultEffectSchema,
   typeof teamWorkspaceResultEffectSchema,
   typeof terminalSuccessResultEffectSchema,
@@ -575,6 +581,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     containerResultEffectSchema,
     holdResultEffectSchema,
     agentsResultEffectSchema,
+    webhooksResultEffectSchema,
     discoveryResultEffectSchema,
     teamWorkspaceResultEffectSchema,
     terminalSuccessResultEffectSchema,

@@ -12,6 +12,7 @@ import { NODE_TREE } from "../remote-node/tree/index.js";
 import { ROUTINE_TREE } from "../routine/tree/index.js";
 import { SESSION_TREE } from "../session/tree/index.js";
 import { TERMINAL_TREE } from "../terminal/tree/index.js";
+import { WEBHOOKS_TREE } from "../webhooks/tree/index.js";
 
 import { LOCAL_TREE } from "./local.js";
 import type {
@@ -66,6 +67,7 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   EXECUTION_TREE,
   SAFETY_TREE,
   AGENTS_TREE,
+  WEBHOOKS_TREE,
   LOCAL_TREE,
 ];
 
@@ -84,6 +86,7 @@ export const TREE_SECTIONS = [
       "port",
       "reference",
       "agents",
+      "webhooks",
     ],
   ],
   ["Accounts and Nodes", ["connection", "integration", "provider", "node"]],

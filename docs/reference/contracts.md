@@ -922,6 +922,30 @@ names which granted Connections a scope's Sessions rotate over.
   and `model`; then `session.show`, `session.start`, `session.stop` and
   `turn.send` on its fire's own Session. Anything else fails `role_denied`.
 
+### Webhook operations
+
+**Source candidate.** Four release-disabled operations (`releaseQualified:
+false`) in the `webhooks` feature (`packages/protocol/src/webhooks`), E12:
+
+| Operation                 | Risk          | Confirmation              | Receipt  | Exposure | SDK method              |
+| ------------------------- | ------------- | ------------------------- | -------- | -------- | ----------------------- |
+| `webhooks.list`           | read          | none                      | none     | CLI      | `listWebhooks`          |
+| `webhooks.deliveries`     | read          | none                      | none     | CLI      | `listWebhookDeliveries` |
+| `webhooks.change.preview` | reversible    | none                      | none     | CLI      | `previewWebhookChange`  |
+| `webhooks.change.confirm` | consequential | `trusted-client-required` | required | CLI      | `confirmWebhookChange`  |
+
+- All four are operator-only: an attached Session credential is refused.
+- The `change` is a union on `kind`: `add { spec }`, and `remove` and `test`
+  `{ webhookId, expectedRevision }`, and `redeliver { deliveryId,
+expectedRevision }`; the webhook is the one that owns the delivery.
+  The preview binds the action, input digest, actor, hook revision,
+  destination and expiry; confirmation compares the revision and commits in
+  one transaction. The effect class of the confirm is `external-uncertain`.
+- Webhook IDs match `hook_[a-f0-9]{32}`. The receipt names method
+  `webhooks.change.confirm` and target type `webhook`. A repeated `commandId`
+  replays the stored result with `delivery: "duplicate"`.
+- The record holds the secret's variable **name**, never its value.
+
 ### Agent definition operations
 
 **Source candidate.** Five release-disabled operations

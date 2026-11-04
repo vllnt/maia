@@ -1,0 +1,25 @@
+export { makeWebhooksClient } from "./client.js";
+export { type WebhooksClient } from "./webhooks.js";
+export {
+  MAX_WEBHOOK_PAGE_SIZE,
+  MAX_WEBHOOKS,
+  WEBHOOK_AGGREGATE_TYPE,
+  type WebhookChange,
+  webhookChangeSchema,
+  type WebhookDelivery,
+  type WebhookRecord,
+  type WebhooksChangeConfirmParameters,
+  webhooksChangeConfirmParametersSchema,
+  type WebhooksChangeConfirmResult,
+  type WebhooksChangePreviewParameters,
+  webhooksChangePreviewParametersSchema,
+  type WebhooksChangePreviewResult,
+  type WebhooksDeliveriesParameters,
+  webhooksDeliveriesParametersSchema,
+  type WebhooksDeliveriesResult,
+  type WebhooksListParameters,
+  webhooksListParametersSchema,
+  type WebhooksListResult,
+  type WebhookSpec,
+  webhookSpecSchema,
+} from "@maiaos/protocol";

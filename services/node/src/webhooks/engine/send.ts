@@ -1,0 +1,138 @@
+import { Effect, Layer } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+
+import { buildHookBody } from "../hook/index.js";
+import { ConnectorError, signBody } from "../transport/index.js";
+
+import type { Claimed, Settlement } from "./queue.js";
+
+/** What one send needs from the Node. */
+export type SendServices = {
+  /** True while the hook's creator is the profile's current operator client, with no attachment. */
+  readonly authorize: (actorId: string) => Effect.Effect<boolean>;
+  /** The pinned fetch for a hook; `allowPrivate` is the hook's own choice. */
+  readonly fetch: (allowPrivate: boolean) => typeof globalThis.fetch;
+  readonly nodeId: string;
+  /** The value of a Node environment variable, or an empty string; never logged or stored. */
+  readonly secret: (name: string) => Effect.Effect<string>;
+};
+
+const retry = (errorClass: string): Settlement => ({
+  errorClass,
+  kind: "retry",
+});
+
+/** Retry after a server error, a throttle or a timeout; any other status is final. */
+export const settlementOfStatus = (status: number): Settlement => {
+  if (status >= 200 && status < 300) return { kind: "delivered" };
+  if (status === 408 || status === 429 || status >= 500)
+    return retry(`http_${String(status)}`);
+  return { errorClass: `http_${String(status)}`, kind: "dead" };
+};
+
+const bodyOf = (claimed: Claimed, nodeId: string, nowIso: string): string =>
+  claimed.bodyJson ??
+  JSON.stringify(
+    buildHookBody({
+      context: {},
+      deliveryId: claimed.deliveryId,
+      draft: {
+        data: {},
+        eventId: claimed.eventId,
+        kind: "webhook.test",
+        node: nodeId,
+        ts: nowIso,
+      },
+    }),
+  );
+
+const headersOf = (
+  claimed: Claimed,
+  signed: { readonly signature: string; readonly timestamp: number },
+) =>
+  Object.fromEntries([
+    ["Idempotency-Key", claimed.eventId],
+    ["Maia-Delivery-Id", claimed.deliveryId],
+    ["Maia-Signature", signed.signature],
+    ["Maia-Timestamp", String(signed.timestamp)],
+  ]);
+
+const clientLayer = (fetch: typeof globalThis.fetch) =>
+  FetchHttpClient.layer.pipe(
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
+  );
+
+const post = (
+  services: SendServices,
+  claimed: Claimed,
+  signed: {
+    readonly body: string;
+    readonly signature: string;
+    readonly timestamp: number;
+  },
+) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+    const request = HttpClientRequest.post(claimed.spec.url).pipe(
+      HttpClientRequest.setHeaders(headersOf(claimed, signed)),
+      HttpClientRequest.bodyText(signed.body, "application/json"),
+    );
+    const response = yield* client.execute(request);
+    return response.status;
+  }).pipe(
+    Effect.scoped,
+    // A receiver gets no trace headers.
+    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+    Effect.provide(clientLayer(services.fetch(claimed.spec.allowPrivate))),
+  );
+
+/** The connector's code, found through the HTTP client's error wrapping. */
+const failureClass = (error: unknown): string => {
+  if (error instanceof ConnectorError) return error.code;
+  const cause =
+    typeof error === "object" && error !== null && "cause" in error
+      ? error.cause
+      : undefined;
+  return cause === undefined || cause === error
+    ? "network"
+    : failureClass(cause);
+};
+
+const signedBodyOf = (
+  services: SendServices,
+  claimed: Claimed,
+  at: { readonly nowMilliseconds: number; readonly secret: string },
+) => {
+  const { nowMilliseconds, secret } = at;
+  const body = bodyOf(
+    claimed,
+    services.nodeId,
+    new Date(nowMilliseconds).toISOString(),
+  );
+  const timestamp = Math.floor(nowMilliseconds / 1000);
+  const signature = signBody(secret, timestamp, new TextEncoder().encode(body));
+  return { body, signature, timestamp };
+};
+
+/**
+ * One admitted send: the Node checks authority and reads the secret now, and
+ * the body goes out signed. Every outcome is a settlement; nothing throws.
+ */
+export const sendDelivery = (
+  services: SendServices,
+  claimed: Claimed,
+  nowMilliseconds: number,
+): Effect.Effect<Settlement> =>
+  Effect.gen(function* () {
+    if (!(yield* services.authorize(claimed.actorId)))
+      return { errorClass: "authority_lost", kind: "denied" } as const;
+    const secret = yield* services.secret(claimed.spec.secretEnv);
+    if (secret === "") return retry("secret_unavailable");
+    const signed = signedBodyOf(services, claimed, { nowMilliseconds, secret });
+    return yield* post(services, claimed, signed).pipe(
+      Effect.map(settlementOfStatus),
+      Effect.catch((error) => Effect.succeed(retry(failureClass(error)))),
+    );
+  });

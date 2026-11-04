@@ -1,5 +1,6 @@
 import type { AgentsListResult } from "@maiaos/protocol";
 
+import { decodeJsonObject } from "../canonical-json/index.js";
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import {
   findPersistedCommand,
@@ -22,7 +23,6 @@ import {
 import {
   agentFromRow,
   agentSequence,
-  decodeJsonObject,
   listAgentRows,
   readAgent,
   readAgentRevision,

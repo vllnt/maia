@@ -36,6 +36,7 @@ export {
   CliArgumentError,
   LABEL_OPTION,
   missingArgument,
+  type OptionSpec,
   parseArguments,
   type ParsedArguments,
   type ParsedOptions,
@@ -76,4 +77,4 @@ export {
   runTwoPhase,
   TWO_PHASE_FLAGS,
   type TwoPhaseMode,
-} from "./two-phase.js";
+} from "./two-phase/index.js";

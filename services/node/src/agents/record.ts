@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
@@ -9,33 +8,18 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import {
+  canonicalJson,
+  decodeJsonObject,
+  hash,
+} from "../canonical-json/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-
-export const hash = (value: string): string =>
-  createHash("sha256").update(value).digest("hex");
-
-/** Keys in code-unit order at every depth, so equal values have one byte form. */
-export const canonicalJson = (value: unknown): string =>
-  JSON.stringify(value, (_key, nested: unknown) =>
-    typeof nested !== "object" || nested === null || Array.isArray(nested)
-      ? nested
-      : Object.fromEntries(
-          Object.entries(nested).toSorted(([left], [right]) =>
-            left < right ? -1 : Number(left > right),
-          ),
-        ),
-  );
 
 /** Names the content of an Agent, not its state: a disabled revision keeps it. */
 export const agentContentDigest = (
   projectId: string,
   spec: AgentSpec,
 ): string => `sha256:${hash(canonicalJson({ projectId, spec }))}`;
-
-/** Stored JSON text as an object; malformed text throws and the store fails closed. */
-export const decodeJsonObject = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
-);
 
 const rowSchema = Schema.Struct({
   contentDigest: Schema.String,

@@ -149,7 +149,7 @@ the core.
 | Questions (EV5)            | the existing `question.opened`, `question.answered`, `question.cancelled` (IDs and state only); no parallel kinds                                                                                               |
 | Output match (needs TM2b)  | `terminal.output.matched` (terminal ID, rule ID, position; never the text)                                                                                                                                      |
 | Node resources (EV4)       | `node.cpu.high/recovered`, `node.memory.low/recovered`, `node.disk.low/recovered`, `node.inode.low/recovered`, `node.unreachable`, `node.reachable`, `session.memory.high`                                      |
-| Hook delivery status (EV3) | `hook.delivery.failed`, `hook.delivery.recovered`                                                                                                                                                               |
+| Hook delivery status (EV3) | `hook.delivery.failed`, `hook.delivery.recovered` (not in the first webhooks slice)                                                                                                                             |
 
 `session.activity.changed` is the one kind whose subject is not the entity it describes: its subject type is `session-activity` and its ID is the Session ID, so the Session's own history, revisions and `session.events.list` never see it. The subject's `seq` counts activity events only; never compare it with `Session.revision`. A consumer treats the event as an invalidation and re-reads the Session, including after a `reset`.
 
@@ -515,9 +515,11 @@ per-principal and per-Node limits in the Limits table.
 - **Filters** (`kinds`, `subject`) narrow what is returned, never what is
   counted: the cursor is still the journal position, so a filtered consumer
   does not skip.
-- **Exposure.** A read returns only kinds the registry marks `public`. `session.activity.changed` and
-  `session.status.changed` are the only `public` kinds; every other kind is
-  `internal`, so on a production Node `events.read` returns those two and nothing else. The read takes its visible
+- **Exposure.** A read returns only kinds the registry marks `public`. `session.activity.changed`,
+  `session.status.changed`, `node.started`, `node.stopping` and
+  `admission.refused` are the `public` kinds (IDs, class codes and time only);
+  every other kind is `internal`. A hookable kind is public, so a webhook
+  consumer sees only events an `events.read` reader can also see. The read takes its visible
   kinds as an input, which lets the tests use a public kind.
 - **Durability and retention** are EV0e: the `events.fsync` policy, the
   size and age bounds and the pruner. Until then nothing prunes the journal,
@@ -587,46 +589,209 @@ remote cursor }` + an HMAC by the control Node. Each entry is the opaque
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `maia watch --json`     | One envelope per line; `--since <cursor\|id>`; `--kind`, `--subject` filters; prints `gap` as a line, then exits non-zero unless `--resume-at-oldest`. |
 | MCP, remote clients     | The same operations through the SDK; no separate feed.                                                                                                 |
-| Outbound webhooks (EV3) | The hook contract below.                                                                                                                               |
+| Outbound webhooks (EV3) | The webhooks contract below.                                                                                                                           |
 | Dashboard               | `events.read` for catch-up, then `events.watch`; on `cursor_reset_required` it re-reads state snapshots.                                               |
 
-## Outbound hook contract (EV3, spec only)
+## Outbound webhooks (EV3, source candidate)
 
-A hook is a consumer like any other, with a persisted cursor; it adds no
-journal.
+A webhook is a consumer like any other, with a persisted cursor; it adds no
+journal. No webhook exists until a person adds one. The decision text is in the
+pull request that adds webhooks. Code exists and is release-disabled
+(`releaseQualified: false`); delivery, retry and status labels stay
+**Source candidate** until qualification.
 
-- **Target:** any URL (HTTPS by default; plain HTTP only for loopback).
-- **Body:** `maia.hook.v1`: `{ schemaVersion, deliveryId, event, context }`.
-  `event` is the envelope. `context` is resolved at delivery through authorized
-  reads of the owners: Session or terminal ID, Node, working directory,
-  repository, and for `question.*` kinds the question text and options. The
-  journal never stores that text.
-- **Headers:** values come from an environment variable or a secret file
-  named in the hook's configuration, never inline in configuration, the
-  journal or logs; logs print header names only. Maia adds
-  `Idempotency-Key: <event id>` and `Maia-Delivery-Id`.
-- **Requests:** Effect-owned, each with a deadline (10 s default) and
-  cancellation; ordered per hook; total in-flight deliveries bounded (8).
-- **Cursor and retry state:** durable rows per hook (and per remote Node): the
-  cursor, `attempts` and `nextAttemptAt`. The cursor advances in a
-  transaction after a 2xx.
-- **Retry:** exponential backoff with full jitter (base 1 s, cap 5 min, 10
-  attempts). When attempts run out, the event is parked in a bounded failed
-  list (100 per hook, oldest dropped) and the cursor advances, so one bad
-  event never blocks a hook. `hooks retry` re-queues a parked event, or returns `expired` when the
-  source event has since been pruned; `hooks skip` drops it.
-- **Dedupe:** receivers may see an event more than once and dedupe on the
-  `Idempotency-Key`.
-- **Debounce:** optional per (hook, kind, subject) with `debounceMs`: only the
-  newest event ID and a skipped count are kept, never a list of IDs. State is
-  capped at 1,024 keys and 256 KiB per hook; on overflow the oldest pending
-  key is flushed at once and delivered without debounce.
-- **Status:** `pending`, `delivered`, `failed` (parked), with `attempts`,
-  `lastError` (class and status code, no response body) and `nextAttemptAt`,
-  read through an SDK operation and `hooks list`, and mirrored as
-  `hook.delivery.failed` / `hook.delivery.recovered`.
-- **CLI:** `hooks add/list/remove/test/retry/skip`; commands that mutate
-  follow preview, confirmation, compare-and-set, receipt.
+A Node polls the journal about once a second and delivers from its own queue,
+so a hook event arrives about a second after the journal records it, plus
+network time. The count of refusals merged by the one-per-minute limit
+(`droppedSinceLast`) is kept in memory and restarts at zero with the Node.
+
+### Vocabulary
+
+A webhook delivers **hook events**, a vocabulary derived from authoritative
+Node facts. Maia relays what it observed and never infers what a harness
+meant. Each hook event is built by the Node from stored rows into a strict,
+metadata-only projection; a stored payload is never forwarded.
+
+| Hook event               | Source                                                                    | Data (all optional fields are omitted when absent)                                                          |
+| ------------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `session.started`        | `session.runtime.started`, `session.runtime.resumed`                      | `resumed`                                                                                                   |
+| `session.working`        | `session.activity.changed` to `working`                                   |                                                                                                             |
+| `session.idle`           | `session.activity.changed` to `idle`                                      |                                                                                                             |
+| `session.blocked`        | `session.activity.changed` to `waiting_approval`                          | `approvalId`                                                                                                |
+| `session.turn.completed` | `turn.completed`                                                          | `turnId`                                                                                                    |
+| `session.turn.failed`    | `turn.failed`                                                             | `turnId`, `failureClass` (a code, never the message)                                                        |
+| `session.runtime.failed` | `session.runtime.failed`                                                  | `failureClass`                                                                                              |
+| `session.ended`          | `session.stopped`, `session.archived`                                     | `reason`: `stopped` or `archived`                                                                           |
+| `session.adopted`        | `session.created` carrying `adoptedFrom`                                  | `adoptedFrom`                                                                                               |
+| `admission.refused`      | a command refused by an admission limit (own transaction, after rollback) | `scope`, `reasonClass`, `droppedSinceLast` (refusals the one-per-minute limit merged), Session in `context` |
+| `node.started`           | the Node's start                                                          | `previousShutdown`: `clean` or `unclean`                                                                    |
+| `node.stopping`          | a graceful stop                                                           |                                                                                                             |
+| `update.done`            | the updater's success path                                                | `updateId`, `to`                                                                                            |
+
+- **Node down.** A crashed Node cannot announce itself. A crash is reported
+  afterwards by `node.started` with `previousShutdown: unclean`. Seeing a Node
+  go away while it is still down needs an observer on another Node; that is
+  out of scope here (EV4 `node.unreachable` covers a control Node).
+- **Blocked.** A second approval can be queued without an activity change, so
+  `approval.requested` also produces `session.blocked`. A hook gets one event
+  per `approvalId`, whichever of the two reaches it first.
+- **Ended.** A Session delivers one `session.ended` per episode: the first stop
+  or archive after it ran. Archiving a stopped Session delivers nothing. Stop,
+  resume, stop delivers two.
+- **Not delivered:** every other kind, and `hook.*` events (a failing hook
+  cannot feed itself).
+
+### Body (`maia.hook.v1`)
+
+```json
+{
+  "schemaVersion": "maia.hook.v1",
+  "deliveryId": "delivery_...",
+  "sample": false,
+  "event": {
+    "id": "...",
+    "kind": "session.turn.failed",
+    "ts": "2026-11-03T10:00:00.000Z",
+    "data": { "turnId": "turn_...", "failureClass": "runtime_exit" }
+  },
+  "context": {
+    "node": "...",
+    "sessionId": "session_...",
+    "projectId": "project_...",
+    "labels": { "owner": "...", "goal": "..." }
+  }
+}
+```
+
+- `event.id` is the journal event ID and the idempotency identity.
+  `sample` is `true` only for `webhooks test`, whose kind is `webhook.test`.
+- `context` is frozen when the Node ingests the event, not read again at
+  send time (only authority is re-checked then). It holds IDs and the label
+  values the user set. A Session
+  **title is never sent**: it can come from the first prompt line. A field
+  that is absent is omitted. Every string is control-character-stripped and
+  bounded; the whole body is at most 8 KiB.
+- The schema lives in `packages/protocol` and decodes strictly. A change adds
+  a new `schemaVersion`.
+
+### Requests and signature
+
+- **Target:** HTTPS; plain HTTP only when the connection really is to a
+  loopback address. No credentials in the URL. Redirects are never followed.
+  The response body is discarded; only the status class is recorded.
+- **Headers:** `Content-Type: application/json`, `Idempotency-Key: <event
+id>`, `Maia-Delivery-Id`, `Maia-Timestamp` (unix seconds, ASCII), and
+  `Maia-Signature: v1=<lowercase hex>`.
+- **Signature:** HMAC-SHA256 over the ASCII `Maia-Timestamp`, a `.`, and the
+  exact UTF-8 body bytes sent. Every attempt signs a fresh timestamp. A
+  receiver verifies the raw bytes (never a re-serialized body), compares in
+  constant time, rejects a timestamp more than 300 seconds in the past or
+  the future, and dedupes on `Idempotency-Key`. The window does not stop a
+  replay inside it; dedupe does.
+- **Secret:** the hook names an environment variable of the Node; the Node
+  reads it at send time. The secret is never stored, logged, traced, echoed
+  or put in a receipt, and HTTP tracing is off for these requests. A missing
+  or empty variable fails closed: the attempt is a retry with error class
+  `secret_unavailable`.
+- **Network:** the Node resolves the host, validates every answer, and
+  connects only to the approved address (hostname verification and SNI stay
+  on the host name), again on every attempt. Public addresses only by
+  default. Loopback is allowed for plain HTTP. Private and tailnet
+  ranges need `--allow-private` on the hook, shown in its confirmation.
+  Link-local ranges (169.254.0.0/16, fe80::/10) and cloud metadata ranges
+  are always refused. No proxy settings
+  are read. A deadline (10 s) and cancellation bound each request.
+
+### Authorization
+
+All six operations (add, list, test, remove, deliveries, redeliver) need the
+operator credential policy: a transport-authenticated operator with no
+Invocation attachment, as `executeApprovalRequest` enforces for approvals. A
+hook records the actor that added it. **Before every send** the Node checks
+that the profile's current authenticated client is that actor, is not an
+attached caller and is a `client` principal. That is the whole check: there is
+no deeper role lookup and no per-event scope check, because a hook's events
+are already limited to what its filters name. A failed check sends nothing:
+the delivery is `denied` with error class `authority_lost`, visible in
+`webhooks deliveries`, and the queue moves on.
+
+### Delivery state machine
+
+```text
+ journal event ──filter──▶ skipped
+        │ enqueue and cursor advance, one transaction
+        ▼
+     pending ──authorize──▶ denied (terminal)
+        │
+        ▼
+    in-flight ──2xx──▶ delivered (terminal)
+        │
+        └─error/timeout─▶ retry(attempts, nextAttemptAt) ──▶ in-flight
+                               │ attempts exhausted (10)
+                               ▼
+                          dead (parked)
+ redeliver: dead|delivered|denied ─▶ pending (cursor untouched; the retained
+            body is sent again, even after its journal row expired)
+```
+
+- **Cursor.** One durable row per hook (per source Node when federated):
+  cursor, and per delivery `attempts` and `nextAttemptAt`. Ingestion
+  reads a page of events, enqueues the matching ones and moves the cursor in
+  one transaction, so the cursor never passes an event that is not queued.
+  Attempts and schedule are persisted, so a restart keeps the retry budget.
+- **Crash boundaries.** A crash after the receiver answered but before the
+  commit delivers that event again (a duplicate, deduped by key). A crash
+  during parking leaves the event retrying. After a restart, persisted
+  in-flight work resumes with the same event ID and the preserved retry
+  budget; duplicates are allowed. No database transaction is held across a
+  request. The send permit is held through the active request and its socket
+  cleanup and released before any backoff.
+- **Ordering.** A hook has one send in flight at a time, oldest event first. A
+  newer event never passes an older one that waits for a retry. A parked event
+  does not block later ones, so a redelivered older event can arrive after
+  newer ones: redelivery is an explicit exception to order. Ingestion enqueues
+  a page of events and advances the hook's cursor in one transaction.
+- **Retry.** Exponential backoff with full jitter (base 1 s, cap 5 min, 10
+  attempts).
+- **Bounds.** 8 requests in flight in total (tests and redeliveries count),
+  32 hooks (typed refusal `saturated`), at most 1,000 waiting rows per hook (a hook at the cap stops reading; its cursor stays and a journal that expires past it leaves a gap marker), a parked list of 100 per hook, and the newest 100 settled (delivered or denied)
+  entries of a hook, none older than 7 days, trimmed on the engine tick so an idle hook ages out too. When
+  the oldest parked entry is dropped for a new one, the hook's
+  `droppedParked` counter rises; the count appears in `webhooks list`.
+- **Removal** interrupts and awaits the hook's running sends before it
+  returns. A send checks that its hook is still active inside the same fence,
+  so nothing starts after the removal commits; a request already transmitted is
+  uncertain and may still reach the receiver. Removing a hook deletes its
+  delivery rows, and the confirmation says so.
+- **What is guaranteed.** At-least-once delivery with receiver dedupe, and no
+  loss across a restart **within the retained journal history**. A journal
+  prefix pruned before delivery and a dropped parked entry are reported (a
+  gap marker on the hook, `gapOldest` and `gapResets`, and `droppedParked`),
+  never silent. A cursor cannot make delivery lossless against
+  retention; the journal pruner (EV0e) is still disabled by default.
+
+### Operations and CLI
+
+| Operation             | Risk                                | Notes                                                                                           |
+| --------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `webhooks.add`        | consequential                       | preview, confirmation, compare-and-set, receipt. Records URL, events, filters, secret **name**. |
+| `webhooks.remove`     | consequential                       | same; names the hook revision                                                                   |
+| `webhooks.list`       | read                                | hooks with state, `droppedParked`, last error class                                             |
+| `webhooks.deliveries` | read                                | paged; `--failed` lists parked and denied                                                       |
+| `webhooks.test`       | consequential, `external-uncertain` | sends one signed sample; same mutation flow, bound to the hook revision and destination         |
+| `webhooks.redeliver`  | consequential, `external-uncertain` | re-queues one delivery; same mutation flow, bound to the delivery                               |
+
+`maia webhooks add (--url <url> --secret-env <NAME> --event <hook-event>...
+[--label <key=value>...] [--project <project-id>] [--node-id <node-id>]
+[--allow-private] | --confirm-stdin)`, `webhooks list`, `webhooks remove
+<webhook-id> --expected-revision <revision>`, `webhooks test <webhook-id>
+--expected-revision <revision>`, `webhooks deliveries [--webhook <webhook-id>]
+[--failed]` and `webhooks redeliver
+<delivery-id> --expected-revision <revision>`. Every change takes `--dry-run`,
+`--confirm-stdin` and `--command-id`; see the [CLI reference](./cli.md#webhooks).
+Filters: `label.<key>` (`--label`), `project` and `node`; the event list is
+the kind filter. A filter on a field an event does not carry never matches.
+Debounce and the `hook.delivery.*` status events are not part of this slice.
 
 ## Node resource events (EV4, spec only)
 
@@ -691,7 +856,7 @@ before its views. Enterprise keeps E1–E5; these numbers are separate.
 | EV1d  | Turn completed, turn failed, runtime failed and inbox acknowledged as public events with the Session ID and class codes only, never text       | EV1c                    |
 | EV7   | Context-window threshold, per-turn usage and provider-quota events (D-173); a quota adapter reads an external snapshot; IDs and numbers only   | EV1c                    |
 | EV2   | `maia watch --json --since`, MCP and remote feeds; the federated read, the bridge stream, the ten-Node measurement                             | EV0c; bridge: TM3       |
-| EV3   | Outbound HTTP hooks: durable cursors, retry, delivery status (D-187, planned)                                                                  | EV0e                    |
+| EV3   | Outbound webhooks: durable cursors, signing, retry, delivery status (D-187, D-203; planned)                                                    | EV0e                    |
 | EV4   | Node resource events with hysteresis, and reachability events                                                                                  | EV0b; reachability: EV2 |
 | EV5   | Question events for the supervisor role (D-186, planned)                                                                                       | EV0c                    |
 | EV6   | Terminal lifecycle and gap rows move from `terminal_live_events` into the core                                                                 | EV0b; with TM2a         |

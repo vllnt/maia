@@ -64,16 +64,19 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * The Session activity module, which the event registry imports for its
  * payload schema, adds one file to the package entry and the feature registry
  * (176 and 104).
+ * The webhooks scope (entry, contract and schemas) and the lifecycle event
+ * schemas add two files to the package entry and three to the feature
+ * registry (178 and 107).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 176,
+      ["."]: 178,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
-      ["./feature-registry"]: 104,
+      ["./feature-registry"]: 107,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

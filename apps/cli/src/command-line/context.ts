@@ -156,6 +156,7 @@ import type {
   CreateTerminalInput,
   makeTerminalClient,
 } from "../terminal/index.js";
+import type { WebhooksCliDependencies } from "../webhooks/index.js";
 
 import type { CliIo, CliResolution } from "./emit/index.js";
 import type { CliArgumentError } from "./input/index.js";
@@ -181,7 +182,8 @@ export type CliDependencies = Partial<
     ProjectMetadataCliDependencies &
     RemoteNodeCliDependencies &
     RoutineCliDependencies &
-    RunLedgerCliDependencies
+    RunLedgerCliDependencies &
+    WebhooksCliDependencies
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (
     input: Parameters<SessionClient["acknowledgeAttachedSessionDelivery"]>[0],

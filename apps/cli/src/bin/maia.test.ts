@@ -70,7 +70,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // envelope, like the standalone ceiling below. A raise names its decision in
 // the decision log.
 const PACKED_CEILING_BYTES = 512 * 1024;
-const UNPACKED_CEILING_BYTES = 1536 * 1024;
+// D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
+const UNPACKED_CEILING_BYTES = 1600 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.

@@ -339,11 +339,7 @@
           "type apps/cli/src/terminal/index.ts"
         ],
         "apps/cli/src/command-line/index.ts": [
-          "static apps/cli/src/command-line/context.ts",
-          "static apps/cli/src/command-line/two-phase.ts"
-        ],
-        "apps/cli/src/command-line/two-phase.ts": [
-          "type apps/cli/src/command-line/context.ts"
+          "static apps/cli/src/command-line/context.ts"
         ],
         "apps/cli/src/command-receipt/command.ts": [
           "static apps/cli/src/command-line/index.ts",

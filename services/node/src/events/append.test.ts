@@ -40,6 +40,12 @@ const ACTIVITY_KIND = "session.activity.changed";
 
 /** Kinds that carry their own payload schema, with a payload each accepts. */
 const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
+  [
+    "admission.refused",
+    '{"reasonClass":"saturated","scope":"session.capacity"}',
+  ],
+  ["node.started", '{"previousShutdown":"clean"}'],
+  ["node.stopping", '{"reason":"stop"}'],
   ["session.status.changed", '{"from":null,"to":"idle"}'],
   ["update.done", '{"to":"1.2.0","updateId":"update_1"}'],
   [

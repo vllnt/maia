@@ -1,0 +1,35 @@
+import * as Schema from "effect/Schema";
+
+import { protocolIdentifierEffectSchema as id } from "../../envelope/effect-schema.js";
+
+/** A class code: a short lowercase token and never host text. */
+const classCodeSchema = Schema.String.check(
+  Schema.isBetweenLength(1, 64),
+  Schema.isPattern(/^[a-z][a-z0-9_.-]*$/u),
+);
+
+/** `node.started`: the Node came up and reports how its previous run ended. */
+export const nodeStartedEffectSchema = Schema.Struct({
+  previousShutdown: Schema.Literals(["clean", "unclean"]),
+});
+
+/** `node.stopping`: the Node begins a graceful stop. A crash writes nothing. */
+export const nodeStoppingEffectSchema = Schema.Struct({
+  reason: Schema.Literals(["stop"]),
+});
+
+/** `admission.refused`: an admission limit refuses a command. */
+export const admissionRefusedEffectSchema = Schema.Struct({
+  /** Refusals of the same scope that the one-per-minute limit merged into the previous row. */
+  droppedSinceLast: Schema.optional(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ maximum: 1_000_000_000, minimum: 1 }),
+    ),
+  ),
+  reasonClass: classCodeSchema,
+  resourceId: Schema.optional(id),
+  scope: classCodeSchema,
+  /** The Session the refusal names, when there is one. */
+  sessionId: Schema.optional(id),
+});

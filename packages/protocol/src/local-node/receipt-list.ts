@@ -105,6 +105,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "turn.interrupt",
   "turn.send",
   "voice.pi.relay",
+  "webhooks.change.confirm",
   "workspace.execution.configure",
   "workspace.membership.attach",
   "workspace.repository.attach",

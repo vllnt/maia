@@ -65,6 +65,7 @@ import {
   executeTerminalRequest,
 } from "../terminal/application/index.js";
 import { executeVoiceRequest } from "../voice/index.js";
+import { executeWebhooksRequest } from "../webhooks/index.js";
 
 import type {
   ControlServices,
@@ -381,6 +382,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executeLiveTerminalRequest(services.terminal, request),
   turn: executeTurnControlRequest,
   voice: executeVoiceControlRequest,
+  webhooks: (services, request, context) =>
+    executeWebhooksRequest(services, request, context.invocationCredential),
 };
 
 /** A control request whose operation has a feature descriptor. */

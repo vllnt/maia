@@ -1444,6 +1444,37 @@ a stored template and send its first turn
   finished. The Session keeps its history and diff, and `session resume` wakes
   it. A Session a person has sent another turn stays running.
 
+#### Webhooks
+
+**Source candidate.** Signed outbound webhooks for Node events (E12, EV3). The
+delivery contract is in [events](./events.md#outbound-webhooks-ev3-source-candidate).
+
+```text
+… webhooks list [--limit <1..100>] [--after <cursor>]
+… webhooks deliveries [--webhook <webhook-id>] [--failed] [--limit <1..100>] [--after <cursor>]
+… webhooks add (--url <http-url> --secret-env <VARIABLE> --event <kind>... [--label <key=value>...] [--project <project-id>] [--node-id <node-id>] [--allow-private] [--command-id <id>] [--dry-run] | --confirm-stdin)
+… webhooks test (<webhook-id> --expected-revision <revision> [--command-id <id>] [--dry-run] | --confirm-stdin)
+… webhooks remove (<webhook-id> --expected-revision <revision> [--command-id <id>] [--dry-run] | --confirm-stdin)
+… webhooks redeliver (<delivery-id> --expected-revision <revision> [--command-id <id>] [--dry-run] | --confirm-stdin)
+```
+
+- `webhooks list` is `webhooks.list` and `webhooks deliveries` is
+  `webhooks.deliveries`; neither is an MCP tool. `add`, `test`, `remove` and
+  `redeliver` are four leaves over one two-phase pair,
+  `webhooks.change.preview` and `webhooks.change.confirm`, operator-only: an
+  attached Session credential is refused, and there is no automatic
+  confirmation. At a terminal a change previews and asks y/N; `--dry-run` only
+  previews; `--confirm-stdin` confirms a `--json --dry-run` preview piped back
+  to the leaf that made it. A preview of another action exits 64 before any
+  request.
+- `--event` and `--label` repeat. `--label team=core` filters on
+  `label.team`. `--secret-env` names an environment variable of the Node; the
+  CLI never reads, prints or stores the secret.
+- A change is bound to its action, input, actor, hook revision, destination and
+  `--command-id`, and expires 30 seconds after the preview. A removal preview
+  states how many deliveries the removal deletes. `test` and `redeliver` send
+  to an external receiver, so a send already transmitted is uncertain.
+
 #### Agent definitions
 
 Versioned Agent definitions of a Project (S49, D-120).

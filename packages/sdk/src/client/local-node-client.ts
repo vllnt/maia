@@ -185,6 +185,7 @@ import type {
   VoiceManagedTurnClient,
   VoicePiRelayClient,
 } from "../voice/index.js";
+import type { WebhooksClient } from "../webhooks/index.js";
 
 import { createLocalNodeEffectClient } from "./effect.js";
 
@@ -193,6 +194,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   ProviderPoolClient &
   AgentPermissionClient &
   AgentsClient &
+  WebhooksClient &
   PresentationClient &
   ConnectionClient &
   ContainerClient &

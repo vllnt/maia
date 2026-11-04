@@ -128,6 +128,7 @@ import {
   makeVoiceManagedTurnOperations,
   makeVoicePiRelayOperations,
 } from "../voice/effect.js";
+import { makeWebhooksOperations } from "../webhooks/effect.js";
 
 import type { LocalNodeClient } from "./local-node-client.js";
 
@@ -1076,6 +1077,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeTeamWorkspaceOperations(request),
   ...makeAgentsOperations(request),
   ...makeRoutineOperations(request),
+  ...makeWebhooksOperations(request),
 });
 
 /** Run records, their mailbox, questions and dispatch settlement. */
