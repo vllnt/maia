@@ -650,8 +650,50 @@ void test(
   },
 );
 
-/** A run whose Nodes commit each create after the first receipt lookup, while the CLI answers as `behavior` says. @param {import("./fixtures/fake-nodes.mjs").Behavior} behavior */
-const commitAfterFirstLookup = async (behavior) => {
+/** Virtual time for a receipt search that waits for a commit: a pause ends when the Nodes have committed, then moves the clock, so a stall of the host cannot spend the window before the commit. A pause rejects when `signal` aborts first. @param {Promise<unknown>} committed @param {AbortSignal} signal */
+const clockAfter = (committed, signal) => {
+  const time = { now: 0 };
+  const never = new Promise((_resolve, reject) => {
+    signal.addEventListener(
+      "abort",
+      () => {
+        reject(new Error("commit never happened"));
+      },
+      { once: true },
+    );
+  });
+  return {
+    now: () => time.now,
+    sleep: async (/** @type {number} */ milliseconds) => {
+      await Promise.race([committed, never]);
+      time.now += milliseconds;
+    },
+  };
+};
+
+/** A controller that aborts when `signal` does. @param {AbortSignal} signal */
+const haltedBy = (signal) => {
+  const halt = new globalThis.AbortController();
+  signal.addEventListener(
+    "abort",
+    () => {
+      halt.abort();
+    },
+    { once: true },
+  );
+  return halt;
+};
+
+/** @param {import("./fixtures/fake-nodes.mjs").Fake} fake @param {Readonly<{ failed: boolean; summary: Readonly<{ unresolved: ReadonlyArray<string> }> }>} result */
+const assertCommitted = (fake, result) => {
+  assert.equal(fake.sessions.size, 2);
+  assert.equal(everyStopped([...fake.sessions.values()]), true);
+  assert.deepEqual(result.summary.unresolved, []);
+  assert.equal(result.failed, true);
+};
+
+/** A run whose Nodes commit each create after the first receipt lookup, while the CLI answers as `behavior` says. When the test ends or its own signal aborts, the run halts and the test waits for it, so a commit that never comes leaves nothing running. @param {import("./fixtures/fake-nodes.mjs").Behavior} behavior @param {AbortSignal} testSignal */
+const commitAfterFirstLookup = async (behavior, testSignal) => {
   const looked = barrier();
   const commit = barrier();
   const fake = fakeNodes({
@@ -661,25 +703,29 @@ const commitAfterFirstLookup = async (behavior) => {
     },
     ...behavior,
   });
+  const halt = haltedBy(testSignal);
   const running = stressWith(fake, gitRoot(), {
+    clock: clockAfter(commit.promise, halt.signal),
     options: { concurrency: 1, inject: {}, turns: 1 },
     receiptWindowMilliseconds: 1000,
+    signal: halt.signal,
   });
-  await looked.promise;
-  assert.equal(fake.sessions.size, 0);
-  commit.resolve();
-  const result = await running;
-  assert.equal(fake.sessions.size, 2);
-  assert.equal(everyStopped([...fake.sessions.values()]), true);
-  assert.deepEqual(result.summary.unresolved, []);
-  assert.equal(result.failed, true);
+  try {
+    await looked.promise;
+    assert.equal(fake.sessions.size, 0);
+    commit.resolve();
+    assertCommitted(fake, await running);
+  } finally {
+    halt.abort();
+    await Promise.allSettled([running]);
+  }
 };
 
 void test(
   "finds a Session that commits after the CLI failed and after the first receipt lookup",
   { timeout: 10_000 },
-  async () => {
-    await commitAfterFirstLookup({});
+  async ({ signal }) => {
+    await commitAfterFirstLookup({}, signal);
   },
 );
 
@@ -744,8 +790,8 @@ unknownAnswers.forEach(([label, lostAnswer]) => {
   void test(
     `finds the Session of a create the CLI answered as ${label}`,
     { timeout: 10_000 },
-    async () => {
-      await commitAfterFirstLookup({ lostAnswer });
+    async ({ signal }) => {
+      await commitAfterFirstLookup({ lostAnswer }, signal);
     },
   );
 });
