@@ -144,7 +144,7 @@ describe("Codex transport", () => {
 
     expect(result).toMatchObject({
       _tag: "Failure",
-      failure: { reason: "protocol_invalid" },
+      failure: { processEnded: true, reason: "protocol_invalid" },
     });
     transport.release();
   });

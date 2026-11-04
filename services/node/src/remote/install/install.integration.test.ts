@@ -52,6 +52,7 @@ import {
 import { rollbackRemoteNode, uninstallRemoteNode } from "./lifecycle.js";
 import { pauseUpdates, resumeUpdates } from "./pause.js";
 import {
+  awaitSessionsBack,
   NodeHealth,
   probeHost,
   type ReadyReport,
@@ -231,10 +232,14 @@ type HealthScript = {
   readonly base?: string;
   /** What each readiness check saw: the release the launcher names, and the lock. */
   readonly checks: { intruder?: string; locked: boolean; names: string }[];
-  /** Live Sessions before the swap, and those that do not come back. */
+  /** The Session that does not come back. */
   readonly lost?: string;
+  /** The lost Session stays lost after the rollback. */
+  readonly lostAgain?: boolean;
+  /** Reads that show every Session recovering first. */
+  readonly recoveringReads?: number;
   readonly sessions?: readonly string[];
-  /** The release that is ready but would not survive a reboot. */
+  /** The release ready but unsafe across a reboot. */
   readonly unsafe?: string;
 };
 
@@ -255,46 +260,69 @@ const answeringRelease = async (root: string): Promise<string> => {
  * records whether the install lock stood, and whether a second install could
  * take it.
  */
-const scriptedHealth = (script: HealthScript) => ({
-  awaitReady: () =>
-    Effect.gen(function* () {
-      const root = join(script.base ?? home.home, ".maia");
-      const names = yield* Effect.tryPromise({
-        catch: () => notHealthy("The release's Node does not answer."),
-        try: () => answeringRelease(root),
-      });
-      const locked = (yield* Effect.promise(() => readdir(root))).includes(
-        LOCK_DIRECTORY,
-      );
-      const intruder = yield* withInstallLock({ root }, () => Effect.void).pipe(
-        Effect.match({
-          onFailure: (error) => error.detail ?? error.message,
-          onSuccess: () => "took the lock",
-        }),
-      );
-      script.checks.push({ intruder, locked, names });
-      if (names === script.unsafe) {
-        return yield* Effect.fail(
-          new RemoteInstallError({
-            code: "reboot_unsafe",
-            message: "The Node runs but would not survive a reboot.",
-            remedy: "Enable linger.",
+const scriptedHealth = (script: HealthScript) => {
+  const sessionChecks: string[] = [];
+  const reads: string[] = [];
+  const settling = (launcher: string, before: readonly string[]) =>
+    awaitSessionsBack(launcher, before, () =>
+      Effect.sync(() => {
+        reads.push("read");
+        const state =
+          reads.length <= (script.recoveringReads ?? 0) ? "recovering" : "idle";
+        return new Map(before.map((id) => [id, state] as const));
+      }),
+    );
+  return {
+    awaitReady: () =>
+      Effect.gen(function* () {
+        const root = join(script.base ?? home.home, ".maia");
+        const names = yield* Effect.tryPromise({
+          catch: () => notHealthy("The release's Node does not answer."),
+          try: () => answeringRelease(root),
+        });
+        const locked = (yield* Effect.promise(() => readdir(root))).includes(
+          LOCK_DIRECTORY,
+        );
+        const intruder = yield* withInstallLock(
+          { root },
+          () => Effect.void,
+        ).pipe(
+          Effect.match({
+            onFailure: (error) => error.detail ?? error.message,
+            onSuccess: () => "took the lock",
           }),
         );
-      }
-      return names === script.bad
-        ? yield* Effect.fail(notHealthy("The new release is not ready."))
-        : ({} as ReadyReport);
-    }),
-  awaitSessions: (_launcher: string, before: readonly string[]) =>
-    script.lost !== undefined && before.includes(script.lost)
-      ? Effect.fail(notHealthy(`${script.lost} is no longer alive`))
-      : Effect.void,
-  listSessions: () =>
-    Effect.succeed(
-      new Map((script.sessions ?? []).map((id) => [id, "idle"] as const)),
-    ),
-});
+        script.checks.push({ intruder, locked, names });
+        if (names === script.unsafe) {
+          return yield* Effect.fail(
+            new RemoteInstallError({
+              code: "reboot_unsafe",
+              message: "The Node runs but would not survive a reboot.",
+              remedy: "Enable linger.",
+            }),
+          );
+        }
+        return names === script.bad
+          ? yield* Effect.fail(notHealthy("The new release is not ready."))
+          : ({} as ReadyReport);
+      }),
+    awaitSessions: (launcher: string, before: readonly string[]) =>
+      script.recoveringReads === undefined
+        ? Effect.suspend(() => {
+            sessionChecks.push("checked");
+            return script.lost !== undefined &&
+              before.includes(script.lost) &&
+              (sessionChecks.length === 1 || script.lostAgain === true)
+              ? Effect.fail(notHealthy(`${script.lost} is no longer alive`))
+              : Effect.void;
+          })
+        : settling(launcher, before),
+    listSessions: () =>
+      Effect.succeed(
+        new Map((script.sessions ?? []).map((id) => [id, "idle"] as const)),
+      ),
+  };
+};
 
 /** Provides the scripted health and no drain: the unit runs a stand-in release with no Node to drain. */
 const withHealth =
@@ -319,11 +347,10 @@ const sha256 = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
 /**
- * An upgrade on a host of its own, ready but unable to survive a reboot. The
- * host starts on one release and upgrades to another, so no earlier case can
- * turn this into a reinstall.
+ * An upgrade on a host of its own, so no earlier case can turn it into a
+ * reinstall. `unsafe` makes the new release ready but unsafe across a reboot.
  */
-const rebootUnsafeUpgrade = async (script: Partial<HealthScript>) => {
+const upgradeOnFreshHome = async (script: HealthScript, unsafe = false) => {
   const fresh = await makeTestHome();
   const linked = () => readlink(join(fresh.home, ".maia", "current"));
   try {
@@ -340,7 +367,7 @@ const rebootUnsafeUpgrade = async (script: Partial<HealthScript>) => {
         const before = yield* Effect.promise(linked);
         const plan = yield* planFor(helperB);
         expect(plan.mode).toBe("upgrade");
-        const failure = yield* applyWithRollback(
+        const result = yield* applyWithRollback(
           ROOT,
           plan,
           join(fresh.home, "never-paused"),
@@ -348,12 +375,18 @@ const rebootUnsafeUpgrade = async (script: Partial<HealthScript>) => {
           withHealth({
             ...script,
             base: fresh.home,
-            checks: [],
-            unsafe: plan.release.id,
+            unsafe: unsafe ? plan.release.id : undefined,
           }),
-          Effect.flip,
+          Effect.result,
         );
-        return { after: yield* Effect.promise(linked), before, failure, plan };
+        return {
+          after: yield* Effect.promise(linked),
+          before,
+          checks: script.checks,
+          failure: result._tag === "Failure" ? result.failure : undefined,
+          plan,
+          result,
+        };
       }),
     );
   } finally {
@@ -661,6 +694,8 @@ describe("remote install steps on a local host", () => {
     );
     expect(failure.code).toBe("rolled_back");
     expect(failure.detail).toContain("session_gone is no longer alive");
+    expect(failure.detail?.match(/session_gone/gu)).toHaveLength(1);
+    expect(failure.remedy).toBeUndefined();
     expect(await linkedRelease()).toBe(before.active);
     expect(await readManifest()).toMatchObject({ active: before.active });
     expect(script.checks.map((check) => check.names)).toEqual([
@@ -669,21 +704,48 @@ describe("remote install steps on a local host", () => {
     ]);
   });
 
-  it("keeps a release that would not survive a reboot when every Session is back", async () => {
-    const { after, failure, plan } = await rebootUnsafeUpgrade({
-      sessions: ["session_kept"],
+  it("names a Session that is still missing after a rollback", async () => {
+    const { after, before, failure } = await upgradeOnFreshHome({
+      checks: [],
+      lost: "session_gone",
+      lostAgain: true,
+      sessions: ["session_gone"],
     });
-    expect(failure.code).toBe("reboot_unsafe");
-    expect(failure.remedy).not.toMatch(/rollback/iu);
+    expect(failure?.code).toBe("rolled_back");
+    expect(
+      failure?.detail?.match(/session_gone is no longer alive/gu),
+    ).toHaveLength(2);
+    expect(failure?.remedy).toContain("maia session resume");
+    expect(after).toBe(before);
+  });
+
+  it("keeps the new release while a live Session is still recovering", async () => {
+    const { after, checks, plan, result } = await upgradeOnFreshHome({
+      checks: [],
+      recoveringReads: 2,
+      sessions: ["session_slow"],
+    });
+    expect(result._tag).toBe("Success");
+    expect(after).toBe(`versions/${plan.release.id}`);
+    expect(checks.map((check) => check.names)).toEqual([plan.release.id]);
+  });
+
+  it("keeps a release that would not survive a reboot when every Session is back", async () => {
+    const { after, failure, plan } = await upgradeOnFreshHome(
+      { checks: [], sessions: ["session_kept"] },
+      true,
+    );
+    expect(failure?.code).toBe("reboot_unsafe");
+    expect(failure?.remedy).not.toMatch(/rollback/iu);
     expect(after).toBe(`versions/${plan.release.id}`);
   });
 
   it("rolls back a lost Session even when the release would also not survive a reboot", async () => {
-    const { after, before, failure } = await rebootUnsafeUpgrade({
-      lost: "session_gone",
-      sessions: ["session_gone"],
-    });
-    expect(failure.code).toBe("rolled_back");
+    const { after, before, failure } = await upgradeOnFreshHome(
+      { checks: [], lost: "session_gone", sessions: ["session_gone"] },
+      true,
+    );
+    expect(failure?.code).toBe("rolled_back");
     expect(after).toBe(before);
   });
 

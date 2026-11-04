@@ -768,7 +768,7 @@ describe("session activation application recovery", () => {
     ).resolves.toMatchObject({ turn: { state: "outcome-unknown" } });
   });
 
-  it("isolates an expected runtime scheduling failure and resumes the next session", async () => {
+  it("keeps a Session recovering after a transient scheduling failure and resumes the next session", async () => {
     if (database === undefined || paths === undefined) throw new Error("setup");
     const workspaceId = await registerWorkspace(database);
     const failing = await createReadySession(database, workspaceId, "failing");
@@ -813,14 +813,9 @@ describe("session activation application recovery", () => {
       database.showSession(healthy.sessionId),
     );
     expect(scheduled).toEqual([failing.sessionId, healthy.sessionId]);
-    expect(failedSession.session).toMatchObject({
-      revision: "7",
-      state: "failed",
-    });
-    expect(failedTurn.turn).toMatchObject({
-      failureReason: "runtime_failed",
-      state: "failed",
-    });
+    // The transient failure leaves the Session recovering with its queue.
+    expect(failedSession.session).toMatchObject({ state: "recovering" });
+    expect(failedTurn.turn.state).toBe("queued");
     expect(resumedSession.session).toMatchObject({
       revision: "5",
       state: "running",

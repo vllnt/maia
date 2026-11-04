@@ -22,6 +22,7 @@ import {
   startSession,
 } from "./activation.js";
 import { readSessionActivation } from "./activation-record.js";
+import { claimReadySessionRecovery } from "./activation-state.js";
 import { createSession } from "./create.js";
 import { listSessionEvents } from "./events.js";
 import { resumeSession, stopSession } from "./lifecycle-command.js";
@@ -277,6 +278,74 @@ describe("Session stop and resume storage", () => {
         "2026-08-10T08:00:21.000Z",
       ).state,
     ).toBe("running");
+  });
+
+  it("resumes a recovering Session on its thread and keeps its queued turn", () => {
+    const sessionId = makeReadySession(database);
+    const queued = send(database, {
+      commandId: "command_turn_queued_recovering",
+      expectedRevision: "3",
+      sessionId,
+    });
+    claimReadySessionRecovery(database, sessionId, "2026-08-10T08:00:05.000Z");
+    const { revision, state } = readSession(database, sessionId);
+    expect(state).toBe("recovering");
+
+    const resumed = resume(database, {
+      commandId: "command_resume_recovering",
+      expectedRevision: revision,
+      sessionId,
+    });
+
+    expect(resumed.session.state).toBe("recovering");
+    expect(resumed.session.revision).not.toBe(revision);
+    expect(showTurn(database, queued.id).turn.state).toBe("queued");
+    expect(readSessionActivation(database, sessionId)).toMatchObject({
+      status: "recovering",
+      ...threadIdentity,
+    });
+    expect(
+      completeSessionActivation(
+        database,
+        { executableVersion: "0.147.0", sessionId, ...threadIdentity },
+        "2026-08-10T08:00:21.000Z",
+      ).state,
+    ).toBe("running");
+  });
+
+  it("settles the in-flight turn and records the recovery in one transaction", () => {
+    const sessionId = makeReadySession(database);
+    const claimed = send(database, {
+      commandId: "command_turn_claimed",
+      expectedRevision: "3",
+      sessionId,
+    });
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    database.exec(
+      `CREATE TEMP TRIGGER refuse_recovery BEFORE UPDATE OF status ON session_runtime_activations
+       WHEN NEW.status = 'recovering'
+       BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+    );
+    expect(() =>
+      claimReadySessionRecovery(
+        database,
+        sessionId,
+        "2026-08-10T08:00:06.000Z",
+      ),
+    ).toThrow("refused");
+    database.exec("DROP TRIGGER refuse_recovery");
+    // The refused recovery leaves the turn unchanged, so a restart settles both.
+    expect(showTurn(database, claimed.id).turn.state).toBe("dispatching");
+    expect(readSessionActivation(database, sessionId)?.status).toBe("ready");
+
+    claimReadySessionRecovery(database, sessionId, "2026-08-10T08:00:07.000Z");
+    expect(showTurn(database, claimed.id).turn).toMatchObject({
+      failureReason: "runtime_exited",
+      state: "outcome-unknown",
+    });
+    expect(readSessionActivation(database, sessionId)?.status).toBe(
+      "recovering",
+    );
   });
 
   it("resumes a Session stopped before launch as a fresh launch", () => {

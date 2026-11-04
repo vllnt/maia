@@ -573,6 +573,34 @@ export const listInFlightTurns = (
     .all(limit)
     .map(decodeTurnRow);
 
+/**
+ * Settles a Session's dispatching or running turns as outcome unknown when its
+ * runtime process ended, and leaves its queued turns queued. A turn claimed
+ * durably but not yet registered with the runtime has no live record to settle,
+ * so this reaches it by the ledger.
+ */
+export const failSessionInFlightTurns = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+): number => {
+  const rows = statementWithBigInts(
+    database,
+    `${turnSelect} WHERE session_id = ? AND state IN ('dispatching', 'running')
+     ORDER BY sequence`,
+  )
+    .all(sessionId)
+    .map(decodeTurnRow);
+  rows.forEach((row) => {
+    failTurn(
+      database,
+      { reason: "runtime_exited", state: "outcome-unknown", turnId: row.id },
+      recordedAt,
+    );
+  });
+  return rows.length;
+};
+
 const requireBoundedInFlightTurns = (
   database: DatabaseSync,
 ): readonly TurnRow[] => {

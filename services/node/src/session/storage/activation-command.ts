@@ -282,7 +282,10 @@ type CommitSessionStartInput = {
   readonly recordedAt: string;
 };
 
-/** Resume admits a runtime again, so it passes the same hold and capacity checks. */
+/**
+ * Resume admits a runtime again, so it passes the same hold and capacity checks.
+ * A recovering Session already holds its slots, so the hold check is the rest.
+ */
 export const requireStartCapacity = (
   database: DatabaseSync,
   session: StoredSession,
@@ -295,6 +298,7 @@ export const requireStartCapacity = (
   },
 ): void => {
   requireSessionAdmission(database, session);
+  if (session.state === "recovering") return;
   requireActivationCapacity(database, maximumActiveSessions);
   if (session.executor !== undefined)
     requireExecutorCapacity(database, session.executor, recordedAt);

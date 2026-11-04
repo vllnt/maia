@@ -301,16 +301,38 @@ const swapAndSettle = (
   });
 
 /**
+ * Rechecks the Sessions that were alive before the update against the release
+ * it returned to. The rollback already succeeded, so the report carries any
+ * Session that did not come back beside it and never hides the rollback.
+ */
+const sessionsAfterRollback = (
+  plan: InstallPlan,
+  alive: readonly string[],
+  to: string,
+) =>
+  Effect.service(NodeHealth).pipe(
+    Effect.flatMap((health) =>
+      health.awaitSessions(plan.service.launcherPath, alive),
+    ),
+    Effect.as({ to }),
+    Effect.catch((error) => Effect.succeed({ sessions: error.message, to })),
+  );
+
+/**
  * A failure after the swap leaves the new release active and not healthy. An
  * upgrade goes back to the previous release while it still holds the lock, so
  * no other install can slip in; a fresh install reports its own error.
  */
 const failAfterSwap = (
-  target: { readonly plan: InstallPlan; readonly root: RootSpec },
+  target: {
+    readonly alive: readonly string[];
+    readonly plan: InstallPlan;
+    readonly root: RootSpec;
+  },
   nonce: string,
   error: RemoteInstallError,
 ) => {
-  const { plan, root } = target;
+  const { alive, plan, root } = target;
   const previous = plan.activeManifest.previous;
   if (plan.mode !== "upgrade" || previous === undefined || !rollsBack(error)) {
     return Effect.fail(error);
@@ -324,10 +346,21 @@ const failAfterSwap = (
         root,
       },
       nonce,
+    ).pipe(
+      Effect.flatMap((report) => sessionsAfterRollback(plan, alive, report.to)),
     ),
     { from: plan.release.id, to: previous },
   );
 };
+
+/** The swap and its health checks; a failure of either rolls an upgrade back. */
+const swapOrRollBack = (
+  target: Parameters<typeof failAfterSwap>[0],
+  nonce: string,
+) =>
+  swapAndSettle(target.plan, nonce, target.alive).pipe(
+    Effect.catch((error) => failAfterSwap(target, nonce, error)),
+  );
 
 /** Uploads and verifies the release, then drains an upgrade, none of it while paused. */
 const stageRelease = (plan: InstallPlan, nonce: string, pauseFile: string) =>
@@ -360,12 +393,9 @@ export const applyWithRollback = (
       );
       const alive = yield* sessionsBefore(plan);
       yield* assertNotPaused(pauseFile);
-      const { activateMs, activation, ready, readyMs } = yield* swapAndSettle(
-        plan,
+      const { activateMs, activation, ready, readyMs } = yield* swapOrRollBack(
+        { alive, plan, root },
         nonce,
-        alive,
-      ).pipe(
-        Effect.catch((error) => failAfterSwap({ plan, root }, nonce, error)),
       );
       const pruned = yield* pruneReleases(plan, nonce);
       return {

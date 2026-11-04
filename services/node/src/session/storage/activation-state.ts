@@ -7,7 +7,10 @@ import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
 } from "../../storage/journal/index.js";
-import { rejectPendingSessionTurns } from "../turn/storage/index.js";
+import {
+  failSessionInFlightTurns,
+  rejectPendingSessionTurns,
+} from "../turn/storage/index.js";
 
 import {
   markActivationFailed,
@@ -242,17 +245,22 @@ export const claimReadySessionRecovery = (
   sessionId: string,
   recordedAt: string,
 ): SessionRuntimeActivation | undefined => {
-  const activation = readSessionActivation(database, sessionId);
-  if (activation?.status !== "ready") return;
-  const session = readSession(database, sessionId);
-  if (session.state !== "running") {
-    throw makeNodeRuntimeError(
-      "storage_corrupt",
-      "The ready runtime session state is invalid.",
-    );
-  }
-  appendRecoveryEvent({ activation, database, recordedAt, session });
-  return readSessionActivation(database, sessionId);
+  return inTransaction(database, () => {
+    const activation = readSessionActivation(database, sessionId);
+    if (activation?.status !== "ready") return;
+    // A turn the runtime never registered would block the queue after the
+    // resume. It settles in the transaction that records the recovery.
+    failSessionInFlightTurns(database, sessionId, recordedAt);
+    const session = readSession(database, sessionId);
+    if (session.state !== "running") {
+      throw makeNodeRuntimeError(
+        "storage_corrupt",
+        "The ready runtime session state is invalid.",
+      );
+    }
+    appendRecoveryEvent({ activation, database, recordedAt, session });
+    return readSessionActivation(database, sessionId);
+  });
 };
 
 const appendFailureEvent = (input: {

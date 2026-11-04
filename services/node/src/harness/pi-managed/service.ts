@@ -57,12 +57,28 @@ export type PiManagedSessionActivationInput = {
     reason: "activation_failed" | "runtime_exited",
     failure?: FailureDetail,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /**
+   * Records that the runtime process of a started Session ended while the Node
+   * runs, so the Session is recovering instead of failed. Without it that exit
+   * fails the Session.
+   */
+  readonly onRecovering?: Effect.Effect<void, NodeRuntimeError>;
   readonly onStarted: (
     binding: PiManagedSessionBinding,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  /**
+   * Called after a recovering Session's resume ended before the Session started
+   * and a wait followed, with the number of the next try. The owner decides
+   * whether to try again. Without it that failure fails the Session.
+   */
+  readonly onUnavailable?: (
+    attempt: number,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly provider: PiManagedProviderSelection;
   readonly request:
     | {
+        /** Which try of a recovering resume this is; the first when absent. */
+        readonly attempt?: number;
         readonly kind: "resume";
         readonly runtimeSessionId: string;
         readonly runtimeThreadId: string;

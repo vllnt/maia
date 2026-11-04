@@ -155,6 +155,23 @@ export const makeProcessExitError = (message: string): NodeRuntimeError =>
     retryable: false,
   });
 
+const TRANSIENT_FAILURE_CODES = new Set<NodeRuntimeErrorCode>([
+  "deadline_exceeded",
+  "frame_invalid",
+  "frame_too_large",
+  "outcome_unknown",
+  "saturated",
+  "transport_failed",
+]);
+
+/**
+ * Whether doing the same work again can succeed: the runtime's process ended,
+ * or its transport failed or ran out of room. Authorization, configuration and
+ * protocol errors are not transient.
+ */
+export const isTransientRuntimeFailure = (error: NodeRuntimeError): boolean =>
+  error.processExit === true || TRANSIENT_FAILURE_CODES.has(error.code);
+
 /**
  * A build refuses data it cannot read without changing it: `newer` data was
  * written by a later schema, `diverged` data by a migration history this build

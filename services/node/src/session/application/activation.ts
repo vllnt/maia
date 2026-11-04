@@ -18,6 +18,7 @@ import type {
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   failureDetailOf,
+  isTransientRuntimeFailure,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
@@ -72,6 +73,7 @@ type PiActivationRequest = Parameters<
 
 const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
   activation: SessionRuntimeActivation,
+  attempt: number,
 ) {
   if (
     activation.runtimeSessionId === undefined ||
@@ -85,6 +87,7 @@ const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
     );
   }
   return {
+    ...(attempt > 1 ? { attempt } : {}),
     kind: "resume" as const,
     runtimeSessionId: activation.runtimeSessionId,
     runtimeThreadId: activation.runtimeThreadId,
@@ -128,6 +131,39 @@ const makeActivationFailureCallback =
       reason,
     });
 
+/** A started Session whose runtime process ended is recovering, with its queue kept. */
+const makeActivationRecoveringCallback = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) =>
+  services.database
+    .claimReadySessionRecovery(activation.sessionId)
+    .pipe(Effect.asVoid);
+
+/**
+ * After a wait, tries a recovering Session again, unless something moved it on:
+ * a stop, a failure, or a resume by hand. It reads the Session afresh and runs
+ * the same checks as any other recovery.
+ */
+const makeActivationUnavailableCallback =
+  (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
+  (attempt: number): Effect.Effect<void, NodeRuntimeError> =>
+    services.database
+      .listSessionActivations(
+        "recovering",
+        sessionRuntimePolicy.maximumSupportedActiveSessions,
+      )
+      .pipe(
+        Effect.flatMap((recovering) => {
+          const current = recovering.find(
+            (candidate) => candidate.sessionId === activation.sessionId,
+          );
+          return current === undefined
+            ? Effect.void
+            : scheduleRecoverableActivation(services, current, attempt);
+        }),
+      );
+
 const makeActivationStartedCallback =
   (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
   (binding: PiManagedSessionBinding) =>
@@ -138,6 +174,17 @@ const makeActivationStartedCallback =
         ...stopRevisionOf(activation),
       })
       .pipe(Effect.asVoid);
+
+/** How a runtime reports the end of an activation back to its Session. */
+const activationCallbacks = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) => ({
+  onFailed: makeActivationFailureCallback(services, activation),
+  onRecovering: makeActivationRecoveringCallback(services, activation),
+  onStarted: makeActivationStartedCallback(services, activation),
+  onUnavailable: makeActivationUnavailableCallback(services, activation),
+});
 
 const makePiTurnOperations = (
   services: SessionActivationServices,
@@ -281,8 +328,7 @@ const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
     commandId: activation.commandId,
     nodePrivateRoot:
       services.runtime.stateDirectory ?? services.runtime.runtimeDirectory,
-    onFailed: makeActivationFailureCallback(services, activation),
-    onStarted: makeActivationStartedCallback(services, activation),
+    ...activationCallbacks(services, activation),
     provider,
     request,
     sessionId: activation.sessionId,
@@ -383,8 +429,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       executor,
       ...hostAuthorityField(activation),
       ...nodeDirectories(services),
-      onFailed: makeActivationFailureCallback(services, activation),
-      onStarted: makeActivationStartedCallback(services, activation),
+      ...activationCallbacks(services, activation),
       ...(yield* launchPreparation(services, activation)),
       request,
       sessionId: activation.sessionId,
@@ -410,6 +455,7 @@ const activateValidatedSession = Effect.fn("Session.activateValidatedSession")(
   function* (
     services: SessionActivationServices,
     activation: SessionRuntimeActivation,
+    attempt: number,
   ) {
     if (!isActivatable(activation)) {
       return yield* Effect.fail(
@@ -422,7 +468,7 @@ const activateValidatedSession = Effect.fn("Session.activateValidatedSession")(
     const request =
       activation.status === "launching"
         ? ({ kind: "start" } as const)
-        : yield* resumeRequest(activation);
+        : yield* resumeRequest(activation, attempt);
     return activation.runtime === "pi"
       ? yield* activatePiSession(services, activation, request)
       : yield* activateExecutorSession(services, activation, request);
@@ -433,7 +479,7 @@ const scheduleValidatedActivation = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
 ) =>
-  activateValidatedSession(services, activation).pipe(
+  activateValidatedSession(services, activation, 1).pipe(
     Effect.catch((error) =>
       failActivationAndRethrow(services, activation, error),
     ),
@@ -476,14 +522,24 @@ const failRepositoryRecovery = Effect.fn("Session.failRepositoryRecovery")(
   },
 );
 
-const expectedRuntimeRecoveryCodes = new Set<NodeRuntimeError["code"]>([
-  "deadline_exceeded",
-  "frame_invalid",
-  "frame_too_large",
-  "outcome_unknown",
-  "saturated",
-  "transport_failed",
-]);
+/**
+ * A transient failure before the runtime launched leaves the Session
+ * recovering with its work kept, and a Node start or `maia session resume` tries
+ * again.
+ */
+const keepRecoveringAfterFailure = (
+  activation: SessionRuntimeActivation,
+  error: NodeRuntimeError,
+) =>
+  Effect.logWarning(
+    "maia.node.session_activation_unavailable",
+    new Map<string, unknown>([
+      ["code", error.code],
+      ["remedy", `maia session resume ${activation.sessionId}`],
+      ["retry", "on the next Node start or an explicit resume"],
+      ["sessionId", activation.sessionId],
+    ]),
+  );
 
 const recoverExpectedActivationFailure = (
   services: SessionActivationServices,
@@ -496,12 +552,8 @@ const recoverExpectedActivationFailure = (
   ) {
     return failRepositoryRecovery(services, activation, error);
   }
-  if (expectedRuntimeRecoveryCodes.has(error.code)) {
-    return failRuntimeRecovery(services, activation, {
-      failure: failureDetailOf(error),
-      reason: "activation_failed",
-    });
-  }
+  if (isTransientRuntimeFailure(error))
+    return keepRecoveringAfterFailure(activation, error);
   return Effect.fail(error);
 };
 
@@ -609,34 +661,46 @@ const failBlockedActivation = Effect.fn("Session.failBlockedActivation")(
   },
 );
 
-const scheduleRecoverableActivation = Effect.fn(
-  "Session.scheduleRecoverableActivation",
-)(function* (
+/** One try: blocked work fails, anything else activates and recovers from an expected failure. */
+const activateOrRecover = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
-) {
+  attempt: number,
+) => {
   const activate = isActivatable(activation)
     ? revalidateActivationRepository(services, activation).pipe(
-        Effect.flatMap(() => activateValidatedSession(services, activation)),
+        Effect.flatMap(() =>
+          activateValidatedSession(services, activation, attempt),
+        ),
       )
     : failRuntimeRecovery(services, activation, {
         failure: notActivatable,
         reason: "activation_failed",
       });
+  return failBlockedActivation(services, activation).pipe(
+    Effect.flatMap((blocked) =>
+      blocked
+        ? Effect.void
+        : activate.pipe(
+            Effect.catch((error) =>
+              recoverExpectedActivationFailure(services, activation, error),
+            ),
+          ),
+    ),
+  );
+};
+
+const scheduleRecoverableActivation = Effect.fn(
+  "Session.scheduleRecoverableActivation",
+)(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  attempt: number,
+) {
   yield* cancellableLaunch(
     services,
     activation,
-    failBlockedActivation(services, activation).pipe(
-      Effect.flatMap((blocked) =>
-        blocked
-          ? Effect.void
-          : activate.pipe(
-              Effect.catch((error) =>
-                recoverExpectedActivationFailure(services, activation, error),
-              ),
-            ),
-      ),
-    ),
+    activateOrRecover(services, activation, attempt),
   );
 });
 
@@ -654,7 +718,7 @@ export const scheduleResumedSession = Effect.fn("Session.scheduleResumed")(
       (candidate) => candidate.sessionId === sessionId,
     );
     if (activation !== undefined)
-      return yield* scheduleRecoverableActivation(services, activation);
+      return yield* scheduleRecoverableActivation(services, activation, 1);
     yield* scheduleNewSessionActivation(services, sessionId);
   },
 );
@@ -749,7 +813,7 @@ const scheduleRecoverableActivations = Effect.fn(
           activation !== undefined,
       ),
     ],
-    (activation) => scheduleRecoverableActivation(services, activation),
+    (activation) => scheduleRecoverableActivation(services, activation, 1),
     { discard: true },
   );
 });

@@ -9,6 +9,7 @@ import type {
 } from "@maiaos/agent/managed-worker/protocol";
 import type { Turn } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type {
@@ -18,8 +19,10 @@ import type {
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 import { inspectManagedPiWorkerArtifact } from "../../runtime/process/resource/launch/index.js";
+import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 
+import type { PiManagedSessionActivationInput } from "./service.js";
 import type {
   ManagedPiWorkerRequest,
   ManagedPiWorkerSession,
@@ -177,6 +180,94 @@ const queuedTurn = {
   state: "dispatching",
   updatedAt: "2026-01-01T00:00:00.000Z",
 } as unknown as Turn;
+
+/**
+ * The try numbers a resume's owner receives when capacity refuses the first
+ * `refusals` admissions. `chain` hands each next try back to the runtime;
+ * `supersede` resumes again a second after the first wait began.
+ */
+const resumeUnderRefusal = (
+  refusals: number,
+  mode: "chain" | "single" | "supersede",
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(privateRoot);
+      const inner = yield* makeSessionRuntimeAdmission();
+      let seen = 0;
+      const admission = {
+        ...inner,
+        admit: (sessionId: string) =>
+          Effect.suspend(() => {
+            seen += 1;
+            return seen <= refusals
+              ? Effect.fail(
+                  makeNodeRuntimeError(
+                    "saturated",
+                    "Capacity is exhausted.",
+                    true,
+                  ),
+                )
+              : inner.admit(sessionId);
+          }),
+      };
+      const service = yield* makePiManagedRuntimeService(
+        {
+          artifact,
+          database: {} as NodeDatabaseResource,
+          manager: unusedManager,
+          providerLeases: providerLeases(),
+        },
+        {
+          admission,
+          openWorkerForTest: () => Effect.succeed(fakeWorker([])),
+        },
+      );
+      const numbers: number[] = [];
+      const input = (attempt: number): PiManagedSessionActivationInput => ({
+        activationAttemptId: "recovering:attempt_resume",
+        commandId: "command_resume",
+        nodePrivateRoot: root,
+        onFailed: () => Effect.void,
+        onStarted: () => Effect.void,
+        onUnavailable: (next) =>
+          Effect.sync(() => numbers.push(next)).pipe(
+            Effect.andThen(
+              mode === "chain"
+                ? service.activateSession(input(next))
+                : Effect.void,
+            ),
+          ),
+        provider,
+        request: {
+          attempt,
+          kind: "resume",
+          runtimeSessionId: "runtime_resume",
+          runtimeThreadId: "thread_resume",
+        },
+        sessionId: "session_resume",
+        turns: {
+          beforeDispatch: () => Effect.void,
+          claimNext: () => Effect.sync((): Turn | undefined => undefined),
+          onCompleted: () => Effect.void,
+          onFailed: () => Effect.void,
+          onInterrupted: () => Effect.void,
+          onStarted: () => Effect.void,
+        },
+        workingDirectory: root,
+        workspaceId: "workspace_resume",
+      });
+      yield* service.activateSession(input(1));
+      if (mode === "supersede") {
+        yield* TestClock.adjust("1 second");
+        yield* service.activateSession(input(1));
+      }
+      yield* Effect.forEach(Array.from({ length: 8 }), () =>
+        Effect.yieldNow.pipe(Effect.andThen(TestClock.adjust("2 seconds"))),
+      );
+      return numbers;
+    }),
+  ).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
 
 describe("managed Pi session scheduler", () => {
   it("rehydrates durable history and settles one turn in callback order", async () => {
@@ -898,5 +989,16 @@ describe("managed Pi session scheduler", () => {
 
     expect(reason).toBe("activation_failed");
     expect(opened).toBe(false);
+  });
+  it("hands the next try of a refused resume to its owner after a wait", async () => {
+    expect(await resumeUnderRefusal(1, "single")).toEqual([2]);
+  });
+
+  it("stops after four tries when capacity stays refused", async () => {
+    expect(await resumeUnderRefusal(99, "chain")).toEqual([2, 3, 4]);
+  });
+
+  it("ignores the wait of a refused resume once a newer resume is running", async () => {
+    expect(await resumeUnderRefusal(1, "supersede")).toEqual([]);
   });
 });

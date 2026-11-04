@@ -8,3 +8,9 @@ export {
   type SessionLaunchGate,
 } from "./launch-gate.js";
 export { sessionRuntimePolicy } from "./policy.js";
+export {
+  releaseGeneration,
+  type ResumeRetryState,
+  retryAfterWait,
+  waitForCapacity,
+} from "./resume-retry.js";

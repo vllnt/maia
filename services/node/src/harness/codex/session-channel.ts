@@ -100,6 +100,10 @@ export const codexTransportError = (
       "frame_too_large",
       "The Codex output exceeded its bound.",
     );
+  if (failure.reason === "protocol_invalid" && failure.processEnded)
+    return makeProcessExitError(
+      "The Codex app-server process ended in the middle of a record.",
+    );
   if (failure.reason === "protocol_invalid")
     return makeNodeRuntimeError(
       "frame_invalid",

@@ -108,7 +108,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Resume a stopped or failed Session at its current revision, on its recorded vendor thread when it has one.",
+          "Resume a stopped, failed or recovering Session at its current revision, on its recorded vendor thread when it has one; a recovering Session gets a fresh set of tries and keeps its queue.",
         destructive: false,
         readOnly: false,
       },

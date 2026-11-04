@@ -32,7 +32,10 @@ import type { ProcessResourceManagerService } from "../../runtime/process/resour
 import type { ResolvedManagedPiWorkerArtifact } from "../../runtime/process/resource/launch/index.js";
 import {
   makeSessionRuntimeAdmission,
+  releaseGeneration,
+  type ResumeRetryState,
   type SessionRuntimeAdmission,
+  waitForCapacity,
 } from "../../session/runtime/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 
@@ -146,14 +149,13 @@ type LiveTurn = {
 
 type ManagedPiWorkerOpener = typeof acquireManagedPiWorkerSession;
 
-type SchedulerState = {
+type SchedulerState = ResumeRetryState & {
   /** The fiber that owns each live activation; interrupting it ends the worker. */
   readonly activations: Map<string, Fiber.Fiber<unknown, NodeRuntimeErrorType>>;
   readonly active: Set<string>;
   readonly admission: Semaphore.Semaphore;
   readonly artifact: ResolvedManagedPiWorkerArtifact;
   readonly database: NodeDatabaseResource;
-  readonly fibers: FiberSet.FiberSet<unknown, NodeRuntimeErrorType>;
   readonly liveTurns: Map<string, LiveTurn>;
   readonly manager: ProcessResourceManagerService;
   readonly openWorker: ManagedPiWorkerOpener;
@@ -851,11 +853,17 @@ const wantedManagedActivation = (
 const managedActivation = (
   state: SchedulerState,
   activation: PiManagedSessionActivationInput,
-  registered: Deferred.Deferred<boolean>,
+  claim: {
+    readonly registered: Deferred.Deferred<boolean>;
+    readonly token: symbol;
+  },
 ) =>
-  Deferred.await(registered).pipe(
+  Deferred.await(claim.registered).pipe(
     Effect.andThen(wantedManagedActivation(state, activation)),
     Effect.ensuring(cleanupManagedActivation(state, activation)),
+    Effect.ensuring(
+      releaseGeneration(state, activation.sessionId, claim.token),
+    ),
   );
 
 /**
@@ -867,14 +875,16 @@ const managedActivation = (
 const registerManagedActivation = (
   state: SchedulerState,
   activation: PiManagedSessionActivationInput,
+  token: symbol,
 ) =>
   Effect.uninterruptible(
     Effect.gen(function* () {
       state.active.add(activation.sessionId);
+      state.generations.set(activation.sessionId, token);
       const registered = yield* Deferred.make<boolean>();
       const fiber = yield* FiberSet.run(
         state.fibers,
-        managedActivation(state, activation, registered),
+        managedActivation(state, activation, { registered, token }),
       );
       if (state.active.has(activation.sessionId))
         state.activations.set(activation.sessionId, fiber);
@@ -888,9 +898,14 @@ const schedule = (
 ) =>
   state.admission.withPermit(
     Effect.gen(function* () {
-      if (state.active.has(activation.sessionId)) return;
-      if (!(yield* state.sharedAdmission.admit(activation.sessionId))) return;
-      yield* registerManagedActivation(state, activation);
+      const { sessionId } = activation;
+      if (state.active.has(sessionId)) return;
+      const token = Symbol(sessionId);
+      const admitted = yield* state.sharedAdmission
+        .admit(sessionId)
+        .pipe(Effect.catch(waitForCapacity(state, activation, token)));
+      if (!admitted) return;
+      yield* registerManagedActivation(state, activation, token);
     }),
   );
 
@@ -1055,6 +1070,7 @@ const makeSchedulerState = Effect.fn("ManagedPi.makeSchedulerState")(function* (
     artifact: application.artifact,
     database: application.database,
     fibers,
+    generations: new Map<string, symbol>(),
     liveTurns: new Map<string, LiveTurn>(),
     manager: application.manager,
     openWorker: options.openWorkerForTest ?? acquireManagedPiWorkerSession,
@@ -1063,6 +1079,7 @@ const makeSchedulerState = Effect.fn("ManagedPi.makeSchedulerState")(function* (
       1,
       options.recoveryLeaseRetryMilliseconds ?? 1000,
     ),
+    runtimeName: "managed_pi",
     sharedAdmission:
       options.admission ?? (yield* makeSessionRuntimeAdmission()),
     wakeups: new Map<string, Queue.Queue<boolean>>(),

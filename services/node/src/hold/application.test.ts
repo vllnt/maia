@@ -6,6 +6,7 @@ import type {
   NodeApiObservationRecord,
 } from "@maiaos/protocol";
 import { Effect, Fiber, type Scope } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -14,9 +15,11 @@ import {
   makeConversationRuntimeService,
   type SessionConversation,
 } from "../harness/conversation/index.js";
+import type { PiManagedSessionActivationInput } from "../harness/pi-managed/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
+  makeProcessExitError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../runtime/index.js";
@@ -613,6 +616,60 @@ describe("emergency hold acceptance", () => {
       database.showSession(created.session.id),
     );
     expect(failed.session.state).toBe("failed");
+  });
+
+  it("does not try a recovering Session again once its Project is held during the wait", async () => {
+    if (harness === undefined) throw new Error("setup");
+    const { database, holds, paths } = harness;
+    const { projectId, workspaceId } = await registerWorkspace(
+      database,
+      "retry_hold",
+    );
+    const sessionId = await createReadyPiSession(database, workspaceId);
+    const opens: string[] = [];
+    const settle = Effect.forEach(Array.from({ length: 8 }), () =>
+      Effect.yieldNow.pipe(Effect.andThen(TestClock.adjust("2 seconds"))),
+    );
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const pi =
+            yield* makeConversationRuntimeService<PiManagedSessionActivationInput>(
+              {
+                executableVersion: "0.0.0-test",
+                openConversation: () =>
+                  Effect.suspend(() => {
+                    opens.push("open");
+                    return Effect.fail(
+                      makeProcessExitError("The process ended."),
+                    );
+                  }),
+                runtimeName: "test_runtime",
+              },
+              { requestIdFor: (turnId) => `runtime.${turnId}` },
+            );
+          yield* reconcileSessionActivations({
+            database,
+            inspector: healthyInspector,
+            pi,
+            runtime: {
+              maiaVersion: "0.0.0-test",
+              runtimeDirectory: paths.runtimeDirectory,
+            },
+          });
+          yield* Effect.yieldNow;
+          // The first try ended and the Session waits; now a hold covers its Project.
+          yield* placeHold(holds, {
+            running: "keep",
+            targets: [{ id: projectId, kind: "project" }],
+          });
+          yield* settle;
+        }),
+      ).pipe(Effect.provide(TestClock.layer())),
+    );
+    const shown = await Effect.runPromise(database.showSession(sessionId));
+    expect(opens).toEqual(["open"]);
+    expect(shown.session.state).toBe("failed");
   });
 
   it("keeps holds across a restart and recovery never resumes held work", async () => {

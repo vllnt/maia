@@ -1,6 +1,7 @@
 export {
   asNodeRuntimeError,
   failureDetailOf,
+  isTransientRuntimeFailure,
   makeNodeRuntimeError,
   makeProcessExitError,
   makeSaturatedError,

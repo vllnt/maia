@@ -17,12 +17,16 @@ import {
 
 import {
   failureDetailOf,
+  isTransientRuntimeFailure,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
   makeSessionRuntimeAdmission,
+  releaseGeneration,
+  retryAfterWait,
   type SessionRuntimeAdmission,
+  waitForCapacity,
 } from "../../session/runtime/index.js";
 import type {
   SessionItemSink,
@@ -143,6 +147,7 @@ export type ConversationRuntimeService<
 };
 
 type OpenConversation = (
+  request: ConversationActivation["request"],
   items?: SessionItemSink,
 ) => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>;
 type ActivationPlan = {
@@ -176,6 +181,8 @@ type SchedulerState = {
   readonly conversations: Map<string, LiveConversation>;
   readonly executableVersion: string;
   readonly fibers: FiberSet.FiberSet<unknown, NodeRuntimeError>;
+  /** Names each Session's newest activation, so an older wait cancels itself. */
+  readonly generations: Map<string, symbol>;
   readonly liveTurns: Map<string, LiveTurn>;
   /** Stable runtime name for supervision logs. */
   readonly runtimeName: string;
@@ -483,10 +490,13 @@ type ActivationRun = {
   readonly wake: Queue.Queue<boolean>;
 };
 
+const openForRun = (run: ActivationRun) =>
+  run.plan.open(run.activation.request, run.ingest?.items);
+
 const runActivation = Effect.fn("Conversation.runActivation")(function* (
   run: ActivationRun,
 ) {
-  const conversation = yield* run.plan.open(run.ingest?.items);
+  const conversation = yield* openForRun(run);
   run.state.conversations.set(run.activation.sessionId, {
     conversation,
     startedAt: yield* Clock.currentTimeMillis,
@@ -512,24 +522,32 @@ const runActivation = Effect.fn("Conversation.runActivation")(function* (
   );
 });
 
+type StartTracker = { started: boolean };
+
 const trackStart = (
   activation: ConversationActivation,
-  started: { value: boolean },
+  started: StartTracker,
 ): ConversationActivation => ({
   ...activation,
   onStarted: (binding) =>
     activation.onStarted(binding).pipe(
       Effect.tap(() =>
         Effect.sync(() => {
-          started.value = true;
+          started.started = true;
         }),
       ),
     ),
 });
 
+/**
+ * Ends the live turn for its viewers and its interrupt waiter. `record` also
+ * writes the failure to the ledger; a recovering Session leaves that to the
+ * write that records the recovery, so both commit together.
+ */
 const failLiveTurn = Effect.fn("Conversation.failLiveTurn")(function* (
   run: ActivationRun,
   failure: NodeRuntimeError,
+  record = true,
 ) {
   const live = run.state.liveTurns.get(run.activation.sessionId);
   if (live === undefined || live.settled) return;
@@ -537,7 +555,7 @@ const failLiveTurn = Effect.fn("Conversation.failLiveTurn")(function* (
   yield* streamTurn(run, (ingest) => {
     ingest.turnCompleted("failed", definiteFailure(failure));
   });
-  yield* failTurn(run.activation, live.turn, failure);
+  if (record) yield* failTurn(run.activation, live.turn, failure);
   yield* Deferred.fail(live.interruptOutcome, interruptFailure());
 });
 
@@ -581,6 +599,42 @@ const settleFailedActivation = Effect.fn("Conversation.settleFailedActivation")(
   },
 );
 
+/**
+ * Whether a failed activation leaves its Session recovering for another try:
+ * the failure is transient (its runtime process ended, or its transport
+ * failed), and either the Session had started and its activation records the
+ * recovery, or it resumes an existing thread and the owner takes the retry. A
+ * new thread's start is never tried again, because its outcome may be unknown.
+ * Everything else fails the Session.
+ */
+const staysRecovering = (
+  run: ActivationRun,
+  failure: NodeRuntimeError,
+  started: boolean,
+) =>
+  Effect.map(
+    endedByStop(run.state, failure),
+    (stopping) =>
+      !stopping &&
+      isTransientRuntimeFailure(failure) &&
+      (started
+        ? run.activation.onRecovering !== undefined
+        : run.activation.request.kind === "resume" &&
+          run.activation.onUnavailable !== undefined),
+  );
+
+/** A started Session whose runtime ended: its turn fails, its work stays queued. */
+const recoverStartedSession = Effect.fn("Conversation.recoverStartedSession")(
+  function* (run: ActivationRun, failure: NodeRuntimeError) {
+    const { activation, state } = run;
+    const { onRecovering = Effect.void, sessionId } = activation;
+    yield* failLiveTurn(run, failure, false);
+    state.liveTurns.delete(sessionId);
+    state.conversations.delete(sessionId);
+    yield* onRecovering;
+  },
+);
+
 /** A launch the Session no longer wants ends here, before any runtime opens. */
 const runWantedActivation = Effect.fn("Conversation.runWantedActivation")(
   function* (run: ActivationRun) {
@@ -593,17 +647,24 @@ const runWantedActivation = Effect.fn("Conversation.runWantedActivation")(
   },
 );
 
+/** Runs one try and answers whether the Session stays recovering for another. */
 const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
   function* (run: ActivationRun) {
-    const started = { value: false };
+    const tracker: StartTracker = { started: false };
     const outcome = yield* Effect.result(
       runWantedActivation({
         ...run,
-        activation: trackStart(run.activation, started),
+        activation: trackStart(run.activation, tracker),
       }),
     );
-    if (outcome._tag === "Failure")
-      yield* settleFailedActivation(run, outcome.failure, started.value);
+    if (outcome._tag === "Success") return false;
+    const { started } = tracker;
+    if (yield* staysRecovering(run, outcome.failure, started)) {
+      if (started) yield* recoverStartedSession(run, outcome.failure);
+      return true;
+    }
+    yield* settleFailedActivation(run, outcome.failure, started);
+    return false;
   },
 );
 
@@ -652,35 +713,65 @@ const startActivation = Effect.fn("Conversation.startActivation")(function* (
   const wake = yield* Queue.dropping<boolean>(1);
   state.wakeups.set(activation.sessionId, wake);
   const stream = yield* openStreamIngest(state, activation.sessionId);
-  yield* runScheduledActivation({ activation, ...stream, plan, state, wake });
+  return yield* runScheduledActivation({
+    activation,
+    ...stream,
+    plan,
+    state,
+    wake,
+  });
 });
+
+type ActivationTarget = {
+  readonly activation: ConversationActivation;
+  readonly plan: ActivationPlan;
+  readonly state: SchedulerState;
+};
+
+/** Ends the try; `token` still names the Session's newest activation while it stands. */
+const runTry = (target: ActivationTarget, token: symbol) =>
+  Effect.scoped(
+    startActivation(target.state, target.activation, target.plan),
+  ).pipe(
+    Effect.ensuring(cleanupActivation(target.state, target.activation)),
+    Effect.flatMap((unavailable) =>
+      unavailable
+        ? retryAfterWait(target.state, target.activation, token)
+        : Effect.void,
+    ),
+  );
 
 /**
  * Starts the activation fiber and registers it, with nothing that waits in
  * between, so a cancelled launch never leaves a Session marked active with
  * no fiber a stop could find. The fiber waits for the registration to finish,
- * so its launch check always follows it.
+ * so its launch check always follows it. A stop that ends the fiber before
+ * its try begins, or a Node that is stopping, still frees the Session's slot.
+ * A try that began frees its own slot, so the retry that follows keeps the
+ * slot of the activation it registers.
  */
-const registerActivation = (
-  state: SchedulerState,
-  activation: ConversationActivation,
-  plan: ActivationPlan,
-) =>
+const registerActivation = (target: ActivationTarget, token: symbol) =>
   Effect.uninterruptible(
     Effect.gen(function* () {
-      state.active.add(activation.sessionId);
+      const { activation, state } = target;
+      const { sessionId } = activation;
+      state.active.add(sessionId);
+      state.generations.set(sessionId, token);
       const registered = yield* Deferred.make<boolean>();
       const fiber = yield* FiberSet.run(
         state.fibers,
         Deferred.await(registered).pipe(
-          Effect.andThen(
-            Effect.scoped(startActivation(state, activation, plan)),
+          Effect.andThen(state.sharedAdmission.stopping),
+          Effect.onInterrupt(() => cleanupActivation(state, activation)),
+          Effect.flatMap((stopping) =>
+            stopping
+              ? cleanupActivation(state, activation)
+              : runTry(target, token),
           ),
-          Effect.ensuring(cleanupActivation(state, activation)),
+          Effect.ensuring(releaseGeneration(state, sessionId, token)),
         ),
       );
-      if (state.active.has(activation.sessionId))
-        state.activations.set(activation.sessionId, fiber);
+      if (state.active.has(sessionId)) state.activations.set(sessionId, fiber);
       yield* Deferred.succeed(registered, true);
     }),
   );
@@ -692,9 +783,14 @@ const schedule = (
 ) =>
   state.admission.withPermit(
     Effect.gen(function* () {
-      if (state.active.has(activation.sessionId)) return;
-      if (!(yield* state.sharedAdmission.admit(activation.sessionId))) return;
-      yield* registerActivation(state, activation, plan);
+      const { sessionId } = activation;
+      if (state.active.has(sessionId)) return;
+      const token = Symbol(sessionId);
+      const admitted = yield* state.sharedAdmission
+        .admit(sessionId)
+        .pipe(Effect.catch(waitForCapacity(state, activation, token)));
+      if (!admitted) return;
+      yield* registerActivation({ activation, plan, state }, token);
     }),
   );
 
@@ -828,6 +924,7 @@ const makeSchedulerState = Effect.fn("Conversation.makeSchedulerState")(
       conversations: new Map(),
       executableVersion: input.executableVersion,
       fibers: input.fibers,
+      generations: new Map(),
       liveTurns: new Map(),
       runtimeName: input.runtimeName,
       sharedAdmission:
@@ -845,11 +942,11 @@ const serviceFor = <TActivation extends ConversationActivation>(
 ): ConversationRuntimeService<TActivation> => ({
   activateSession: (activation: TActivation) =>
     schedule(state, activation, {
-      open: (items) =>
+      open: (request, items) =>
         (activation.prepare ?? Effect.succeed(noPreparation)).pipe(
           Effect.flatMap((preparation) =>
             application.openConversation({
-              activation,
+              activation: { ...activation, request },
               ...(items === undefined ? {} : { items }),
               preparation,
             }),

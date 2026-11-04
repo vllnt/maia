@@ -153,11 +153,26 @@ const rollbackFailed = (
     remedy: `Check which release is active. If ${releases.to} is active but unhealthy, inspect its logs or reinstall it. Run remote rollback only while ${releases.from} is still active, because it would switch back to ${releases.from} otherwise.`,
   });
 
-const rolledBack = (failure: RemoteInstallError, to: string) =>
+/** What a rollback reports: the release it returned to, and any Session that did not come back. */
+export type RollbackOutcome = {
+  readonly sessions?: string;
+  readonly to: string;
+};
+
+const rolledBack = (failure: RemoteInstallError, outcome: RollbackOutcome) =>
   new RemoteInstallError({
     code: "rolled_back",
-    detail: failure.message,
-    message: `The new release did not become healthy; the host is back on ${to}.`,
+    detail:
+      outcome.sessions === undefined
+        ? failure.message
+        : `${failure.message} ${outcome.sessions}`,
+    message: `The new release did not become healthy; the host is back on ${outcome.to}.`,
+    ...(outcome.sessions === undefined
+      ? {}
+      : {
+          remedy:
+            "A failed Session keeps its thread, and its queued turns failed with a recorded reason: run 'maia session resume <session-id>' for it, then send the work again.",
+        }),
   });
 
 /**
@@ -170,11 +185,7 @@ const rolledBack = (failure: RemoteInstallError, to: string) =>
  */
 export const recoverByRollback = <TValue, TContext, TRollback>(
   attempt: Effect.Effect<TValue, RemoteInstallError, TContext>,
-  rollback: Effect.Effect<
-    { readonly to: string },
-    RemoteInstallError,
-    TRollback
-  >,
+  rollback: Effect.Effect<RollbackOutcome, RemoteInstallError, TRollback>,
   releases: Releases,
 ): Effect.Effect<TValue, RemoteInstallError, TContext | TRollback> =>
   attempt.pipe(
@@ -185,7 +196,7 @@ export const recoverByRollback = <TValue, TContext, TRollback>(
           Effect.matchEffect({
             onFailure: (rollbackFailure) =>
               Effect.fail(rollbackFailed(failure, rollbackFailure, releases)),
-            onSuccess: (report) => Effect.fail(rolledBack(failure, report.to)),
+            onSuccess: (outcome) => Effect.fail(rolledBack(failure, outcome)),
           }),
         ),
     ),

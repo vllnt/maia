@@ -825,28 +825,33 @@ export const stopSessionRequest = Effect.fn("Session.stop")(function* (
 
 const RESUMABLE_SESSION_STATES = new Set<Session["state"]>([
   "failed",
+  "recovering",
   "stopped",
 ]);
 
 /**
  * A stopped or failed Session owns no live runtime, so any fiber still
  * tearing down is stale: interrupting joins that teardown before resume
- * commits, and the resumed activation never races its predecessor. The
- * runtime selects its activation, then this confirms the Session is still
- * resumable, so a duplicate resume that lost the race keeps the winner's
- * runtime.
+ * commits, and the resumed activation never races its predecessor. A
+ * recovering Session may have a try opening, which this cancels so the
+ * resume starts a fresh set of tries. The runtime selects its activation,
+ * then this confirms the Session is still resumable at the revision the
+ * request expects, so a duplicate or stale resume keeps the runtime of the
+ * request that won.
  */
 const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
   services: SessionRequestServices,
   sessionId: string,
+  expectedRevision: string,
 ) {
   const { session } = yield* services.database.showSession(sessionId);
-  if (!RESUMABLE_SESSION_STATES.has(session.state)) return;
+  const isTarget = (shown: Session) =>
+    RESUMABLE_SESSION_STATES.has(shown.state) &&
+    shown.revision === expectedRevision;
+  if (!isTarget(session)) return;
   const stillResumable = services.database
     .showSession(sessionId)
-    .pipe(
-      Effect.map((shown) => RESUMABLE_SESSION_STATES.has(shown.session.state)),
-    );
+    .pipe(Effect.map((shown) => isTarget(shown.session)));
   yield* services.database.launches.cancel(sessionId, stillResumable);
   const stop = runtimeFor(services, session)?.stopSession;
   const ended =
@@ -861,7 +866,10 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
     );
 });
 
-/** A resume that no receipt answers yet waits for the host's headroom. */
+/**
+ * A resume that no receipt answers yet waits for the host's headroom. Answers
+ * whether the request is new; a replay changes nothing, so it ends no runtime.
+ */
 const admitFreshResume = Effect.fn("Session.admitResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
@@ -874,6 +882,21 @@ const admitFreshResume = Effect.fn("Session.admitResume")(function* (
     requestDigest,
   });
   if (existing === undefined) yield* services.headroom ?? Effect.void;
+  return existing === undefined;
+});
+
+/** A new resume drains the stale runtime of its target; a replay changes nothing. */
+const drainForResume = Effect.fn("Session.drainForResume")(function* (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.resume" }>,
+  requestDigest: string,
+) {
+  if (yield* admitFreshResume(services, request, requestDigest))
+    yield* drainStaleRuntime(
+      services,
+      request.parameters.sessionId,
+      request.parameters.expectedRevision,
+    );
 });
 
 const commitResume = (
@@ -904,8 +927,7 @@ const resumeSessionRequest = Effect.fn("Session.resume")(function* (
     "session.resume",
     request.parameters,
   );
-  yield* admitFreshResume(services, request, requestDigest);
-  yield* drainStaleRuntime(services, request.parameters.sessionId);
+  yield* drainForResume(services, request, requestDigest);
   const result = yield* commitResume(services, request, requestDigest);
   if (result.delivery === "new")
     yield* scheduleResumedSession(

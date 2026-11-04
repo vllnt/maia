@@ -1,6 +1,14 @@
 import { it as effectIt } from "@effect/vitest";
 import type { SessionStreamRecord, Turn } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, Logger, type Scope, Semaphore } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Fiber,
+  Logger,
+  type Scope,
+  Semaphore,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
@@ -9,7 +17,10 @@ import {
   makeProcessExitError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
+import {
+  makeSessionRuntimeAdmission,
+  type SessionRuntimeAdmission,
+} from "../../session/runtime/index.js";
 import {
   makeSessionStreamDatabaseOperations,
   makeSessionStreamHub,
@@ -91,7 +102,8 @@ const conversation = (
 });
 
 const service = (
-  open: () => Effect.Effect<SessionConversation, never, Scope.Scope>,
+  open: () => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>,
+  extra: { readonly admission?: SessionRuntimeAdmission } = {},
 ) =>
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
@@ -99,7 +111,7 @@ const service = (
       openConversation: open,
       runtimeName: "test_executor",
     },
-    { requestIdFor: (turnId) => `executor.${turnId}` },
+    { ...extra, requestIdFor: (turnId) => `executor.${turnId}` },
   );
 
 /** Records the stream's turn reports beside the ledger callbacks, in order. */
@@ -131,7 +143,7 @@ const harness = Effect.gen(function* () {
   return { callbacks: [], done: yield* Deferred.make<true>() };
 });
 
-/** The turn callbacks of a Session whose first turn completes after the Node's stop did or did not begin. */
+/** The turn callbacks when the first turn completes before or after the Node's stop. */
 const turnsAfterFirstCompletes = (stopFirst: boolean) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -177,7 +189,250 @@ const turnsAfterFirstCompletes = (stopFirst: boolean) =>
     }),
   );
 
-/** The turn callbacks of a Session whose runtime ends, in either order, after the Node's stop began. */
+type Activator = {
+  readonly activateSession: (
+    input: ExecutorSessionActivationInput,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+};
+
+/** Stands in for the Session layer: activates again with the next try. */
+const withOwner = (
+  runtime: Activator,
+  input: ExecutorSessionActivationInput,
+  trace: string[] = [],
+): ExecutorSessionActivationInput => ({
+  ...input,
+  onUnavailable: (attempt) =>
+    Effect.sync(() => trace.push(`unavailable:${String(attempt)}`)).pipe(
+      Effect.andThen(
+        runtime.activateSession(
+          withOwner(
+            runtime,
+            {
+              ...input,
+              request: {
+                attempt,
+                kind: "resume",
+                runtimeSessionId: "thread_01",
+                runtimeThreadId: "thread_01",
+              },
+            },
+            trace,
+          ),
+        ),
+      ),
+    ),
+});
+
+type OpenScenario = {
+  readonly error?: NodeRuntimeError;
+  /** Tries that end before the Session starts. */
+  readonly exits: number;
+  readonly kind: "resume" | "start";
+  /** False leaves no owner for the next try. */
+  readonly owned?: boolean;
+  /** Admissions that capacity refuses first. */
+  readonly refusals?: number;
+};
+
+/** Capacity that refuses the first `refusals` admissions. */
+const refusingAdmission = Effect.fn("refusingAdmission")(function* (
+  refusals: number,
+) {
+  const inner = yield* makeSessionRuntimeAdmission();
+  let seen = 0;
+  return {
+    ...inner,
+    admit: (sessionId: string) =>
+      Effect.suspend(() => {
+        seen += 1;
+        return seen <= refusals
+          ? Effect.fail(
+              makeNodeRuntimeError("saturated", "Capacity is exhausted.", true),
+            )
+          : inner.admit(sessionId);
+      }),
+  };
+});
+
+/** What a Session records, and each runtime open and close, when the first `exits` tries fail. */
+const opensWith = ({
+  error = processExitAtOpen,
+  exits,
+  kind,
+  owned = true,
+  refusals = 0,
+}: OpenScenario) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const state = yield* harness;
+      const trace: string[] = [];
+      const runtime = yield* service(
+        () =>
+          Effect.gen(function* () {
+            const attempt = trace.filter((entry) =>
+              entry.startsWith("open"),
+            ).length;
+            trace.push(`open:${String(attempt + 1)}`);
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => trace.push(`closed:${String(attempt + 1)}`)),
+            );
+            return yield* attempt < exits
+              ? Effect.fail(error)
+              : Effect.succeed(conversation(() => Effect.never));
+          }),
+        { admission: yield* refusingAdmission(refusals) },
+      );
+      const input: ExecutorSessionActivationInput = {
+        ...activation(state, "never", []),
+        request:
+          kind === "resume"
+            ? {
+                kind,
+                runtimeSessionId: "thread_01",
+                runtimeThreadId: "thread_01",
+              }
+            : { kind },
+      };
+      yield* runtime.activateSession(
+        owned ? withOwner(runtime, input, trace) : input,
+      );
+      yield* Effect.forEach(Array.from({ length: 8 }), () =>
+        Effect.yieldNow.pipe(Effect.andThen(TestClock.adjust("2 seconds"))),
+      );
+      return { callbacks: state.callbacks, trace };
+    }),
+  );
+
+const processExitAtOpen = makeProcessExitError(
+  "The Codex app-server process is unavailable.",
+);
+
+/** How a started Session records its recovery: not at all, or with a failing write. */
+type RecoveryRecord = "absent" | "fails" | "records";
+
+/** What a started Session records when its process ends after the start. */
+const endsAfterStart = (recovery: RecoveryRecord) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const state: Harness = yield* harness;
+      const requests: string[] = [];
+      const runtime =
+        yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+          {
+            executableVersion: "0.153.4",
+            openConversation: ({ activation: opened }) =>
+              Effect.sync(() => {
+                requests.push(opened.request.kind);
+                return {
+                  ...conversation(() => Effect.never),
+                  failure:
+                    requests.length === 1
+                      ? Effect.fail(processExitAtOpen)
+                      : Effect.never,
+                };
+              }),
+            runtimeName: "test_executor",
+          },
+          { requestIdFor: (turnId) => `executor.${turnId}` },
+        );
+      const base = activation(state, "never", []);
+      const recorded = Effect.sync(() => {
+        state.callbacks.push("activation.recovering");
+      });
+      yield* runtime.activateSession(
+        recovery === "absent"
+          ? base
+          : withOwner(runtime, {
+              ...base,
+              onRecovering:
+                recovery === "records"
+                  ? recorded
+                  : Effect.fail(
+                      makeNodeRuntimeError("storage_failed", "Not written."),
+                    ),
+            }),
+      );
+      yield* Effect.forEach(Array.from({ length: 4 }), () =>
+        Effect.yieldNow.pipe(Effect.andThen(TestClock.adjust("2 seconds"))),
+      );
+      return { callbacks: state.callbacks, requests };
+    }),
+  );
+
+/** The tries after the Node's stop began during the wait for the next try. */
+const stopsDuringWait = Effect.scoped(
+  Effect.gen(function* () {
+    const state = yield* harness;
+    const stopRequested = yield* Deferred.make<true>();
+    const opens: string[] = [];
+    const admission = yield* makeSessionRuntimeAdmission({
+      stopping: Deferred.isDone(stopRequested),
+    });
+    const runtime = yield* service(
+      () =>
+        Effect.sync(() => opens.push("open")).pipe(
+          Effect.andThen(Effect.fail(processExitAtOpen)),
+        ),
+      { admission },
+    );
+    yield* runtime.activateSession(
+      withOwner(runtime, {
+        ...activation(state, "never", []),
+        request: {
+          kind: "resume",
+          runtimeSessionId: "thread_01",
+          runtimeThreadId: "thread_01",
+        },
+      }),
+    );
+    yield* Effect.yieldNow;
+    yield* Deferred.succeed(stopRequested, true);
+    yield* Effect.forEach(Array.from({ length: 4 }), () =>
+      Effect.yieldNow.pipe(Effect.andThen(TestClock.adjust("2 seconds"))),
+    );
+    return { callbacks: state.callbacks, opens };
+  }),
+);
+
+/** When each try opens, with a resume by hand during the first wait. */
+const resumedDuringWait = Effect.scoped(
+  Effect.gen(function* () {
+    const state = yield* harness;
+    const opens: number[] = [];
+    const runtime = yield* service(() =>
+      Clock.currentTimeMillis.pipe(
+        Effect.tap((at) => Effect.sync(() => opens.push(at))),
+        Effect.andThen(Effect.fail(processExitAtOpen)),
+      ),
+    );
+    const input: ExecutorSessionActivationInput = {
+      ...activation(state, "never", []),
+      request: {
+        kind: "resume",
+        runtimeSessionId: "thread_01",
+        runtimeThreadId: "thread_01",
+      },
+    };
+    const settle = Effect.forEach(
+      Array.from({ length: 3 }),
+      () => Effect.yieldNow,
+    );
+    yield* runtime.activateSession(withOwner(runtime, input));
+    yield* settle;
+    yield* TestClock.adjust("1 second");
+    yield* runtime.activateSession(withOwner(runtime, input));
+    yield* settle;
+    yield* TestClock.adjust("1 second");
+    yield* settle;
+    const whenFirstWaitEnds = [...opens];
+    yield* TestClock.adjust("1 second");
+    yield* settle;
+    return { opens, whenFirstWaitEnds };
+  }),
+);
+
+/** The turn callbacks when a runtime ends after the Node's stop began. */
 const endsWhileStopping = (promptFirst: boolean) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -283,6 +538,32 @@ describe("shared Session conversation scheduler", () => {
       ),
     );
     expect(result).toEqual({ callbacks: [], ended: true, opened: 0 });
+  });
+
+  it("frees the Session when a stop ends it before the first try", async () => {
+    const callbacks = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const inner = yield* makeSessionRuntimeAdmission();
+          let checks = 0;
+          const stopping = Effect.suspend(() => {
+            checks += 1;
+            return checks === 1 ? Effect.never : inner.stopping;
+          });
+          const runtime = yield* service(
+            () => Effect.succeed(conversation(() => Effect.never)),
+            { admission: { ...inner, stopping } },
+          );
+          yield* runtime.activateSession(activation(state, "never"));
+          yield* runtime.stopSession("session_executor");
+          yield* runtime.activateSession(activation(state, "never"));
+          yield* Effect.sleep("20 millis");
+          return state.callbacks;
+        }),
+      ),
+    );
+    expect(callbacks).toEqual(["activation.started:thread_01"]);
   });
 
   it("opens once, binds the runtime thread and settles a turn with text", async () => {
@@ -657,6 +938,187 @@ describe("shared Session conversation scheduler", () => {
         ]);
       }),
     ),
+  );
+
+  effectIt.effect(
+    "resumes a Session again, after its failed attempt closed, when its runtime process ends first",
+    () =>
+      opensWith({ exits: 2, kind: "resume" }).pipe(
+        Effect.map(({ callbacks, trace }) => {
+          expect(trace).toEqual([
+            "open:1",
+            "closed:1",
+            "unavailable:2",
+            "open:2",
+            "closed:2",
+            "unavailable:3",
+            "open:3",
+            "closed:3",
+          ]);
+          expect(callbacks).toEqual(["activation.started:thread_01"]);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "leaves the Session recovering, not failed, when every try of its resume ends",
+    () =>
+      opensWith({ exits: 99, kind: "resume" }).pipe(
+        Effect.map(({ callbacks, trace }) => {
+          expect(
+            trace.filter((entry) => entry.startsWith("open")),
+          ).toHaveLength(4);
+          expect(trace.at(-1)).toBe("closed:4");
+          expect(trace).not.toContain("unavailable:5");
+          expect(callbacks).toEqual([]);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "resumes a started Session on its bound thread when its process ends, and keeps it from failing",
+    () =>
+      endsAfterStart("records").pipe(
+        Effect.map(({ callbacks, requests }) => {
+          expect(requests).toEqual(["start", "resume"]);
+          expect(callbacks).toEqual([
+            "activation.started:thread_01",
+            "activation.recovering",
+            "activation.started:thread_01",
+          ]);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "fails a started Session whose process ends when its activation cannot record the recovery",
+    () =>
+      endsAfterStart("absent").pipe(
+        Effect.map(({ callbacks, requests }) => {
+          expect(requests).toEqual(["start"]);
+          expect(callbacks).toEqual([
+            "activation.started:thread_01",
+            "activation.failed:runtime_exited",
+          ]);
+        }),
+      ),
+  );
+
+  effectIt.effect("starts no try after the Node began to stop", () =>
+    stopsDuringWait.pipe(
+      Effect.map(({ callbacks, opens }) => {
+        expect(opens).toEqual(["open"]);
+        expect(callbacks).toEqual([]);
+      }),
+    ),
+  );
+
+  effectIt.effect(
+    "ignores the wait of an older activation when a resume by hand started a newer one",
+    () =>
+      resumedDuringWait.pipe(
+        Effect.map(({ opens, whenFirstWaitEnds }) => {
+          expect(whenFirstWaitEnds).toEqual([0, 1000]);
+          expect(opens).toEqual([0, 1000, 3000]);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "resumes again after a transport failure that is not an exit",
+    () =>
+      opensWith({
+        error: makeNodeRuntimeError(
+          "transport_failed",
+          "The transport failed.",
+        ),
+        exits: 1,
+        kind: "resume",
+      }).pipe(
+        Effect.map(({ callbacks, trace }) => {
+          expect(trace).toEqual([
+            "open:1",
+            "closed:1",
+            "unavailable:2",
+            "open:2",
+            "closed:2",
+          ]);
+          expect(callbacks).toEqual(["activation.started:thread_01"]);
+        }),
+      ),
+  );
+
+  effectIt.effect("tries a resume again after capacity refused it", () =>
+    opensWith({ exits: 0, kind: "resume", refusals: 1 }).pipe(
+      Effect.map(({ callbacks, trace }) => {
+        expect(trace).toEqual(["unavailable:2", "open:1", "closed:1"]);
+        expect(callbacks).toEqual(["activation.started:thread_01"]);
+      }),
+    ),
+  );
+
+  effectIt.effect("stops after four tries when capacity stays refused", () =>
+    opensWith({ exits: 0, kind: "resume", refusals: 99 }).pipe(
+      Effect.map(({ callbacks, trace }) => {
+        expect(trace).toEqual([
+          "unavailable:2",
+          "unavailable:3",
+          "unavailable:4",
+        ]);
+        expect(callbacks).toEqual([]);
+      }),
+    ),
+  );
+
+  effectIt.effect(
+    "fails a resume whose activation has no owner to take the next try",
+    () =>
+      opensWith({ exits: 1, kind: "resume", owned: false }).pipe(
+        Effect.map(({ callbacks, trace }) => {
+          expect(trace).toEqual(["open:1", "closed:1"]);
+          expect(callbacks).toEqual(["activation.failed:activation_failed"]);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "does not try again, or fail the Session, when the recovery cannot be recorded",
+    () =>
+      endsAfterStart("fails").pipe(
+        Effect.map(({ callbacks, requests }) => {
+          expect(requests).toEqual(["start"]);
+          expect(callbacks).toEqual(["activation.started:thread_01"]);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "fails a new thread's start at once, because its outcome may be unknown",
+    () =>
+      opensWith({ exits: 1, kind: "start" }).pipe(
+        Effect.map(({ callbacks, trace }) => {
+          expect(trace).toEqual(["open:1", "closed:1"]);
+          expect(callbacks).toEqual(["activation.failed:activation_failed"]);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "fails a resume at once after a failure that is not an exit",
+    () =>
+      opensWith({
+        error: makeNodeRuntimeError(
+          "command_not_implemented",
+          "Not authorized.",
+        ),
+        exits: 1,
+        kind: "resume",
+      }).pipe(
+        Effect.map(({ callbacks, trace }) => {
+          expect(trace).toEqual(["open:1", "closed:1"]);
+          expect(callbacks).toEqual(["activation.failed:activation_failed"]);
+        }),
+      ),
   );
 
   effectIt.effect(

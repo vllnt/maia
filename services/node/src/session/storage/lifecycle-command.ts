@@ -60,7 +60,15 @@ const STOPPABLE_STATES = new Set<Session["state"]>([
   "running",
   "starting",
 ]);
-const RESUMABLE_STATES = new Set<Session["state"]>(["failed", "stopped"]);
+/**
+ * A recovering Session is resumable too: its runtime keeps ending before the
+ * Session starts, and a resume gives it a fresh set of tries. The queue stays.
+ */
+const RESUMABLE_STATES = new Set<Session["state"]>([
+  "failed",
+  "recovering",
+  "stopped",
+]);
 
 const conflict = (message: string) =>
   makeNodeRuntimeError("storage_conflict", message, true);
@@ -349,8 +357,8 @@ const commitResume = (
 };
 
 /**
- * Resumes a stopped or failed Session: on its recorded runtime thread when
- * there is one, otherwise from a fresh launch.
+ * Resumes a stopped, failed or recovering Session: on its recorded runtime
+ * thread when there is one, otherwise from a fresh launch.
  */
 export const resumeSession = (
   database: DatabaseSync,

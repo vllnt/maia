@@ -187,6 +187,8 @@ export class CodexTransportFailure extends Error {
   constructor(
     readonly reason: CodexTransportFailureReason,
     exit?: ManagedProcessExit,
+    /** True when the record was invalid because the process ended in the middle of it. */
+    readonly processEnded = false,
   ) {
     super(reason);
     this.name = "CodexTransportFailure";
@@ -305,7 +307,7 @@ export class CodexJsonLineTransport {
   constructor(private readonly offerInput: (bytes: Uint8Array) => boolean) {}
 
   acceptRuntimeExit(exit?: ManagedProcessExit): void {
-    if (!this.finalizePending()) return;
+    if (!this.finalizePending(exit)) return;
     this.fail(new CodexTransportFailure("runtime_exited", exit));
   }
 
@@ -495,9 +497,10 @@ export class CodexJsonLineTransport {
     this.failDefect(error);
   }
 
-  private finalizePending(): boolean {
+  /** A record the process left unfinished is invalid, and the process ended too. */
+  private finalizePending(exit?: ManagedProcessExit): boolean {
     if (this.#pendingRawBytes === 0) return true;
-    this.fail(new CodexTransportFailure("protocol_invalid"));
+    this.fail(new CodexTransportFailure("protocol_invalid", exit, true));
     return false;
   }
 
