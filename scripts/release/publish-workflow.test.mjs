@@ -16,6 +16,10 @@ import { fileURLToPath, URL } from "node:url";
 import { parse } from "yaml";
 
 import { minimumNpm, publishBudgetMilliseconds } from "./publish-npm.mjs";
+import {
+  buildReferenceAssets,
+  REFERENCE_INDEX_NAME,
+} from "./reference-assets.mjs";
 import { mayPublish } from "./release-plan.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -543,6 +547,13 @@ const LOCAL_ASSETS = {
   ["maia-install.json"]: "lock",
   ["SHA256SUMS"]: "sums",
 };
+const REFERENCE_ASSETS = Object.fromEntries(
+  buildReferenceAssets({
+    sha: "0".repeat(40),
+    sources: { cliHelp: {}, configSchema: {}, sdkApi: {} },
+    version: RELEASE_VERSION,
+  }),
+);
 
 /** @param {string} directory @param {Record<string, string>} files */
 const writeFiles = (directory, files) => {
@@ -559,6 +570,7 @@ const writeFiles = (directory, files) => {
  */
 const prepareRelease = (work, published) => {
   writeFiles(join(work, "artifacts"), LOCAL_ASSETS);
+  writeFiles(join(work, "references"), REFERENCE_ASSETS);
   writeFiles(join(work, "release", "assets"), published ?? {});
   if (published !== undefined)
     writeFileSync(join(work, "release", "exists"), "");
@@ -587,6 +599,7 @@ const releaseStepEnvironment = (work) => ({
   ["FAKE_RELEASE"]: join(work, "release"),
   ["GITHUB_REPOSITORY"]: "vllnt/maia",
   ["PATH"]: `${join(work, "bin")}:/usr/bin:/bin`,
+  ["REFERENCES"]: join(work, "references"),
   ["RELEASE_SHA"]: "0".repeat(40),
   ["VERSION"]: RELEASE_VERSION,
 });
@@ -625,12 +638,16 @@ void test("attaches only the missing assets to an existing release and replaces 
   };
   const result = runReleaseStep({ published });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(Object.keys(result.kept).sort(), [
-    "SHA256SUMS",
-    "maia-install.json",
-    `maiaos-cli-${RELEASE_VERSION}.tgz`,
-    `maiaos-node-${RELEASE_VERSION}.tgz`,
-  ]);
+  assert.deepEqual(
+    Object.keys(result.kept).sort(),
+    [
+      "SHA256SUMS",
+      "maia-install.json",
+      `maiaos-cli-${RELEASE_VERSION}.tgz`,
+      `maiaos-node-${RELEASE_VERSION}.tgz`,
+      ...Object.keys(REFERENCE_ASSETS),
+    ].sort(),
+  );
   assert.equal(
     result.log.some((line) => line.includes("--clobber")),
     false,
@@ -654,5 +671,61 @@ void test("creates the release with every asset when none exists", () => {
   const result = runReleaseStep({});
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.log.some((line) => line.startsWith("release create")));
-  assert.deepEqual(result.kept, LOCAL_ASSETS);
+  assert.deepEqual(result.kept, { ...LOCAL_ASSETS, ...REFERENCE_ASSETS });
+});
+
+void test("refuses to replace a published reference whose bytes differ", () => {
+  const published = { [REFERENCE_INDEX_NAME]: "other bytes" };
+  const result = runReleaseStep({ published });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /differs/u);
+  assert.deepEqual(result.kept, published);
+});
+
+void test("checks that a second run writes the same references before they ship", () => {
+  const first = stepIndex(
+    "build",
+    /reference-assets\.mjs [^\n]*--sha "\$RELEASE_SHA"/u,
+  );
+  const again = stepIndex("build", /diff -r "\$REFERENCES" "\$again"/u);
+  assert.ok(first < again);
+  const names = stepsOf("build").map((step) => step.name);
+  assert.ok(
+    names.indexOf("Check that the references are reproducible") <
+      names.indexOf("Upload the references"),
+  );
+});
+
+void test("writes the references after the lifecycle and ships them as a separate artifact", () => {
+  assert.ok(
+    stepIndex("build", /installed-lifecycle\.mjs [^\n]*--lifecycle/u) <
+      stepIndex("build", /reference-assets\.mjs [^\n]*--sha "\$RELEASE_SHA"/u),
+  );
+  const uploads = stepsOf("build").filter((step) =>
+    String(step.uses).startsWith("actions/upload-artifact@"),
+  );
+  assert.deepEqual(
+    uploads.map((step) => requireRecord(step.with).name).sort(),
+    [
+      "npm-${{ needs.plan.outputs.version }}",
+      "reference-${{ needs.plan.outputs.version }}",
+    ],
+  );
+  const downloads = stepsOf("release").filter((step) =>
+    String(step.uses).startsWith("actions/download-artifact@"),
+  );
+  assert.deepEqual(
+    downloads.map((step) => requireRecord(step.with).name).sort(),
+    [
+      "npm-${{ needs.plan.outputs.version }}",
+      "reference-${{ needs.plan.outputs.version }}",
+    ],
+  );
+});
+
+void test("notifies nobody and holds no extra authority for the references", () => {
+  const uncommented = source.replaceAll(/^\s*#.*$/gmu, "");
+  assert.doesNotMatch(uncommented, /repository_dispatch|DISPATCH|secrets\./u);
+  assert.equal(workflowJob("build").permissions, undefined);
+  assert.deepEqual(workflowJob("release").permissions, { contents: "write" });
 });

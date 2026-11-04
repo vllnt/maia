@@ -187,6 +187,28 @@ jobs:
         run: node scripts/release/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle
       - name: Record the digests of the tarballs and the install lockfile
         run: (cd "$ARTIFACTS" && shasum -a 256 -- *.tgz maia-install.json > SHA256SUMS)
+      # The references are a separate artifact, so the tarballs' digest list and
+      # every check of it stay as they are. Their own digests are in the index.
+      - name: Write the machine-readable references
+        env:
+          REFERENCES: ${{ github.workspace }}/.artifacts/reference
+        run: node scripts/release/reference-assets.mjs --cli apps/cli/dist/bin/maia.mjs --directory "$REFERENCES" --sha "$RELEASE_SHA" --version "$VERSION"
+      # The same build must give the same bytes, or a retry could never match
+      # the assets an earlier attempt attached to the release.
+      - name: Check that the references are reproducible
+        env:
+          REFERENCES: ${{ github.workspace }}/.artifacts/reference
+        run: |
+          again="$RUNNER_TEMP/reference-again"
+          node scripts/release/reference-assets.mjs --cli apps/cli/dist/bin/maia.mjs --directory "$again" --sha "$RELEASE_SHA" --version "$VERSION"
+          diff -r "$REFERENCES" "$again"
+      - name: Upload the references
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          if-no-files-found: error
+          name: reference-${{ needs.plan.outputs.version }}
+          path: .artifacts/reference/
+          retention-days: 14
       - name: Upload the tarballs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -346,6 +368,7 @@ jobs:
       contents: write
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
+      REFERENCES: ${{ github.workspace }}/.artifacts/reference
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - name: Download the tarballs
@@ -353,6 +376,11 @@ jobs:
         with:
           name: npm-${{ needs.plan.outputs.version }}
           path: .artifacts/npm
+      - name: Download the references
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: reference-${{ needs.plan.outputs.version }}
+          path: .artifacts/reference
       - name: Create the tag and the GitHub pre-release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -365,7 +393,7 @@ jobs:
             # A published version never changes: an existing asset must match the build, and only a missing one is attached.
             published="$(mktemp -d)"
             missing=""
-            for file in "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS"; do
+            for file in "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/maia-reference-*.json; do
               name="$(basename "$file")"
               if gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$published" > /dev/null 2>&1; then
                 [ "$(shasum -a 256 < "$file")" = "$(shasum -a 256 < "$published/$name")" ] || { echo "Refusing to replace $name of v$VERSION: the published asset differs from this build." >&2; exit 1; }
@@ -376,7 +404,7 @@ jobs:
             [ -z "$missing" ] || gh release upload "v$VERSION" $missing --repo "$GITHUB_REPOSITORY"
             gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --draft=false --prerelease
           else
-            gh release create "v$VERSION" "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" \
+            gh release create "v$VERSION" "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/maia-reference-*.json \
               --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
               --prerelease --generate-notes --title "v$VERSION"
           fi

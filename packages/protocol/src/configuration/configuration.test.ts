@@ -1,3 +1,6 @@
+import * as JsonSchema from "effect/JsonSchema";
+import * as Schema from "effect/Schema";
+import * as SchemaRepresentation from "effect/SchemaRepresentation";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,8 +8,25 @@ import {
   MAIA_CONFIG_SCHEMA_ID,
   MAIA_CONFIG_VERSION,
   maiaConfigDocumentSchema,
+  maiaConfigJsonSchema,
   maiaConfigVersionSchema,
 } from "./configuration.js";
+
+const document = (key: "connections" | "profiles", size: number) => {
+  const entries = Array.from({ length: size }, (_unused, index) => [
+    `item${String(index)}`,
+    key === "connections" ? { endpoint: "https://example.com" } : {},
+  ]);
+  return key === "connections"
+    ? {
+        $schema: MAIA_CONFIG_SCHEMA_ID,
+        connections: Object.fromEntries(entries),
+      }
+    : {
+        $schema: MAIA_CONFIG_SCHEMA_ID,
+        runtimes: { profiles: Object.fromEntries(entries) },
+      };
+};
 
 describe("Maia configuration protocol", () => {
   it("owns the resolved configuration version as a runtime contract", () => {
@@ -51,5 +71,41 @@ describe("Maia configuration protocol", () => {
     { $schema: "https://schemas.maia.dev/config/v999.json" },
   ])("rejects unknown, unsafe, or unsupported input", (input) => {
     expect(maiaConfigDocumentSchema.safeParse(input).success).toBe(false);
+  });
+
+  it("publishes the document as a JSON Schema that names its version", () => {
+    const schema = maiaConfigJsonSchema();
+    expect(schema.type).toBe("object");
+    expect(JSON.stringify(schema)).toContain(MAIA_CONFIG_SCHEMA_ID);
+    expect(Object.keys(schema)).toContain("properties");
+  });
+
+  describe("collection limits", () => {
+    // The published JSON Schema, imported back as a validator.
+    const publishedValidator = Schema.is(
+      SchemaRepresentation.fromJsonSchemaDocument(
+        JsonSchema.fromSchemaDraft07(maiaConfigJsonSchema()),
+        { patterns: "apply" },
+      ),
+    );
+
+    it.each([
+      { accepted: 64, key: "connections", refused: 65 },
+      { accepted: 128, key: "profiles", refused: 129 },
+    ] as const)(
+      "the runtime and the published schema agree on $accepted and $refused $key",
+      ({ accepted, key, refused }) => {
+        [
+          [accepted, true],
+          [refused, false],
+        ].forEach(([size, valid]) => {
+          expect(
+            maiaConfigDocumentSchema.safeParse(document(key, Number(size)))
+              .success,
+          ).toBe(valid);
+          expect(publishedValidator(document(key, Number(size)))).toBe(valid);
+        });
+      },
+    );
   });
 });

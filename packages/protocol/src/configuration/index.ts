@@ -7,6 +7,7 @@ export {
   MAIA_CONFIG_VERSION,
   type MaiaConfigDocument,
   maiaConfigDocumentSchema,
+  maiaConfigJsonSchema,
   type MaiaConfigVersion,
   maiaConfigVersionSchema,
   type SecretReference,

@@ -89,6 +89,7 @@ export {
   MAIA_CONFIG_VERSION,
   type MaiaConfigDocument,
   maiaConfigDocumentSchema,
+  maiaConfigJsonSchema,
   type MaiaConfigVersion,
   maiaConfigVersionSchema,
   type SecretReference,
@@ -247,6 +248,7 @@ export {
   coordinatorToolDefinitions,
   coordinatorToolName,
   type CoordinatorToolOperation,
+  operationParametersJsonSchemas,
   type WorkerToolDefinition,
   workerToolDefinitions,
 } from "./coordinator-tool/index.js";

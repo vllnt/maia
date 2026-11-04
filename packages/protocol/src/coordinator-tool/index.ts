@@ -6,6 +6,7 @@ export {
   COORDINATOR_TOOL_OPERATIONS,
   coordinatorToolDefinitions,
   coordinatorToolName,
+  operationParametersJsonSchemas,
 } from "./registry.js";
 export {
   type WorkerToolDefinition,

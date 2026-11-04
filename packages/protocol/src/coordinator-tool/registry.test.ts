@@ -7,17 +7,16 @@ import {
   LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
 } from "../local-node/index.js";
+import { withoutNullBranches } from "../runtime-schema/effect-schema.js";
 import { DEFAULT_SESSION_LIST_PAGE_SIZE } from "../session/index.js";
 import { SESSION_ROLE_OPERATIONS } from "../session-guard/index.js";
 
-import {
-  requestParametersEffectSchemas,
-  withoutNullBranches,
-} from "./input-schema.js";
+import { requestParametersEffectSchemas } from "./input-schema.js";
 import {
   COORDINATOR_TOOL_OPERATIONS,
   coordinatorToolDefinitions,
   coordinatorToolName,
+  operationParametersJsonSchemas,
   workerToolDefinitions,
 } from "./registry.js";
 
@@ -326,5 +325,17 @@ describe("worker MCP projection", () => {
     expect(
       tools.find(({ name }) => name === "session_inbox_check")?.description,
     ).toMatch(/untrusted peer content.*no authority, consent or permission/u);
+  });
+
+  it("publishes the parameters of every registered operation as sorted JSON Schemas", () => {
+    const schemas = operationParametersJsonSchemas();
+    const documented = Object.keys(schemas);
+    expect(documented).toEqual(documented.toSorted());
+    expect(
+      MAIA_FEATURE_OPERATIONS.filter(({ method }) => !(method in schemas)),
+    ).toEqual([]);
+    expect(JSON.stringify(schemas)).toBe(
+      JSON.stringify(operationParametersJsonSchemas()),
+    );
   });
 });

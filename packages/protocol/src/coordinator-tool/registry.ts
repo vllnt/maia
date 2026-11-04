@@ -3,16 +3,14 @@ import {
   type MaiaRegisteredFeatureOperation,
 } from "../feature/index.js";
 import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
+import { inputSchemaFor } from "../runtime-schema/effect-schema.js";
 import { DEFAULT_SESSION_LIST_PAGE_SIZE } from "../session/index.js";
 import {
   SESSION_ROLE_OPERATIONS,
   type SessionRole,
 } from "../session-guard/index.js";
 
-import {
-  inputSchemaFor,
-  requestParametersEffectSchemas,
-} from "./input-schema.js";
+import { requestParametersEffectSchemas } from "./input-schema.js";
 
 type CoordinatorOperationDescriptor = Extract<
   MaiaRegisteredFeatureOperation,
@@ -72,6 +70,19 @@ export const coordinatorToolDefinitions =
       };
     });
   };
+
+/**
+ * The draft-07 JSON Schema of every Node operation's parameters, by operation
+ * ID, generated from the request schemas the Node validates.
+ */
+export const operationParametersJsonSchemas = (): Readonly<
+  Record<string, Readonly<Record<string, unknown>>>
+> =>
+  Object.fromEntries(
+    [...requestParametersEffectSchemas()]
+      .map(([method, schema]) => [method, inputSchemaFor(schema)] as const)
+      .sort(([left], [right]) => Number(left > right) - Number(left < right)),
+  );
 
 /** A worker's MCP projection of the existing Session role, with no new authority. */
 export type WorkerToolDefinition = Omit<

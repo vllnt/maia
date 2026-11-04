@@ -1,6 +1,9 @@
 import * as Schema from "effect/Schema";
 
-import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
+import {
+  inputSchemaFor,
+  makeEffectRuntimeSchema,
+} from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 const MAX_CONFIG_CAPABILITIES = 64;
@@ -118,7 +121,10 @@ const runtimePreferencesEffectSchema = Schema.Struct({
       Schema.makeFilter(
         (profiles) =>
           Object.keys(profiles).length <= MAX_CONFIG_COLLECTION_ITEMS,
-        { expected: "at most 128 runtime profiles" },
+        {
+          expected: "at most 128 runtime profiles",
+          toJsonSchema: () => ({ maxProperties: MAX_CONFIG_COLLECTION_ITEMS }),
+        },
       ),
     ),
   ),
@@ -166,7 +172,10 @@ const connectionsEffectSchema = Schema.Record(
   configRecordKeyCheck,
   Schema.makeFilter(
     (connections) => Object.keys(connections).length <= MAX_CONFIG_CONNECTIONS,
-    { expected: "at most 64 connections" },
+    {
+      expected: "at most 64 connections",
+      toJsonSchema: () => ({ maxProperties: MAX_CONFIG_CONNECTIONS }),
+    },
   ),
 );
 
@@ -186,6 +195,10 @@ const maiaConfigDocumentEffectSchema = Schema.Struct({
 export const maiaConfigDocumentSchema = makeEffectRuntimeSchema(
   maiaConfigDocumentEffectSchema,
 );
+
+/** The draft-07 JSON Schema of the configuration document. */
+export const maiaConfigJsonSchema = (): Readonly<Record<string, unknown>> =>
+  inputSchemaFor(maiaConfigDocumentEffectSchema);
 
 export type MaiaConfigDocument = InferRuntimeSchema<
   typeof maiaConfigDocumentSchema
