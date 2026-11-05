@@ -396,7 +396,7 @@ export function Conversation({
   const body = (
     <>
       {loading ? <Text role="status">Loading…</Text> : undefined}
-      {!loading && turns.length === 0 ? (
+      {!loading && !pruned && turns.length === 0 ? (
         <Text color="$mutedForeground">No messages yet.</Text>
       ) : undefined}
       {turns.map((turn) => (

@@ -7,6 +7,7 @@ import { rowOverheadBytes } from "./row-overhead.js";
 /** Rows recorded longer ago than this have expired. A constant until Node settings exist. */
 export const retentionMaxAgeMs = 14 * 24 * 60 * 60 * 1000;
 
+/** A safety valve: the journal prunes before 14 days when it passes this size. */
 export const retentionMaxBytes = 64 * 1024 * 1024;
 
 /** Internal gate: off until every consumer of event history discloses pruned cursors; slice 5 of EV0e removes it. Webhook `session.ended` and `session.blocked` classification reads earlier start events, which pruning can delete; limits.test.ts holds this gate shut until a fix lands. */
@@ -19,8 +20,9 @@ export type EventRetention = {
   readonly oldestAgeMs?: number;
 };
 
-export const isOverLimit = (retention: EventRetention): boolean =>
-  retention.excessBytes > 0 || (retention.oldestAgeMs ?? 0) > retentionMaxAgeMs;
+/** Size alone speeds the pruner up. Expired rows go at one batch per run. */
+export const isOverSize = (retention: EventRetention): boolean =>
+  retention.excessBytes > 0;
 
 /** The journal's logical size from its counters: payload bytes plus per-row overhead. A missing meta row fails. */
 export const logicalBytes = (database: DatabaseSync): number => {

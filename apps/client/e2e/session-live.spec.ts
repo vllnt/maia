@@ -15,6 +15,7 @@ import {
 
 const SCREENSHOTS = "../../.artifacts/session-live-screenshots";
 const STREAMING = "session_4_0";
+const QUIET = "session_1_0";
 
 /** Console errors and uncaught exceptions fail every journey. */
 const watchErrors = (page: Page) => {
@@ -507,5 +508,24 @@ test("@desktop @mobile a whole history shows no pruned note", async ({
     conversation.getByText("Fix the failing test").first(),
   ).toBeVisible();
   await expect(conversation.getByText(PRUNED_NOTE)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("@desktop @mobile a fully pruned history shows the note, not an empty conversation", async ({
+  page,
+}) => {
+  const errors = await openCockpit(page);
+  await page.evaluate(() => {
+    Reflect.set(
+      Reflect.get(globalThis, "__COCKPIT__") as object,
+      "prunedEvents",
+      100_000,
+    );
+  });
+  // A Session with no live records: the pruned journal is all it has to show.
+  const detail = await openSession(page, QUIET);
+  const conversation = detail.getByRole("region", { name: "Conversation" });
+  await expect(conversation.getByText(PRUNED_NOTE)).toHaveCount(1);
+  await expect(conversation.getByText("No messages yet.")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

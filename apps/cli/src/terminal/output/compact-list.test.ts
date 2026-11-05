@@ -901,7 +901,7 @@ void test("leads the human terminal events with where pruned history now starts"
         "human",
       ),
     ),
-    "earlier history pruned; oldest retained cursor 3\n",
+    "Earlier history was pruned.\n",
   );
   assert.equal(
     formatTerminalEvents(projectTerminalEventsResult(page, "human")),

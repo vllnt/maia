@@ -57,7 +57,7 @@ type EventPage = {
   readonly head: bigint;
   readonly items: readonly SessionEvent[];
   readonly next?: string;
-  /** Set when a prune removed events after the cursor: the oldest retained cursor. */
+  /** Set when a prune removed events after the cursor. Resume from `next`; with none, from the last item's cursor. On an empty page keep the cursor you sent, and use "0" if you have none. Never resume from this marker. */
   readonly oldest?: string;
 };
 

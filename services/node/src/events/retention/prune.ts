@@ -17,6 +17,8 @@ export type PruneInput = {
 };
 
 export type PruneResult = {
+  /** True when the journal was over its size limit, so the batch deleted by size and ignored age. */
+  readonly bySize: boolean;
   readonly deleted: number;
   /** True when the limit stopped the batch and the next row also qualifies. */
   readonly more: boolean;
@@ -55,9 +57,9 @@ const oldestRows = (database: DatabaseSync, limit: number): Candidate[] => {
 };
 
 /**
- * The prefix to delete: rows while each one has expired or the journal is
- * still over its size limit. The first row that is neither ends the prefix, so
- * a fresh row is never deleted and no hole appears behind it.
+ * The prefix to delete. Over the size limit, rows go until the journal fits
+ * and age does not count. Within the limit, rows go while they have expired. The
+ * first row that does not qualify ends the prefix, so no hole appears behind it.
  */
 const qualifying = (
   rows: readonly Candidate[],
@@ -65,8 +67,10 @@ const qualifying = (
   logical: number,
 ): readonly Candidate[] => {
   let remaining = logical;
+  const bySize = logical > input.maxBytes;
   const stop = rows.findIndex((row) => {
-    if (row.tsMs >= input.cutoffMs && remaining <= input.maxBytes) return true;
+    if (bySize ? remaining <= input.maxBytes : row.tsMs >= input.cutoffMs)
+      return true;
     remaining -= sizeOf(row.bytes);
     return false;
   });
@@ -88,8 +92,9 @@ const validated = (input: PruneInput): void => {
 };
 
 /**
- * Deletes the oldest journal rows that have expired or exceed the size limit,
- * at most `limit` in one IMMEDIATE transaction. Selection, delete and the
+ * Deletes the oldest journal rows, at most `limit` in one IMMEDIATE
+ * transaction: by size while the journal is over its limit, otherwise the
+ * expired rows. Selection, delete and the
  * counter triggers all run under the write lock, so the counters stay equal to
  * the journal and a failure rolls everything back. The retained rows stay a
  * contiguous suffix by sequence; `sqlite_sequence` and `last_event_id` keep the
@@ -101,17 +106,19 @@ export const pruneOldest = (
 ): PruneResult => {
   validated(input);
   return inImmediateTransaction(database, () => {
-    const rows = qualifying(
-      oldestRows(database, input.limit),
-      input,
-      logicalBytes(database),
-    );
+    const logical = logicalBytes(database);
+    const bySize = logical > input.maxBytes;
+    const rows = qualifying(oldestRows(database, input.limit), input, logical);
     const batch = rows.slice(0, input.limit);
     const last = batch.at(-1);
-    if (last === undefined) return { deleted: 0, more: false };
+    if (last === undefined) return { bySize, deleted: 0, more: false };
     const { changes } = database
       .prepare("DELETE FROM domain_events WHERE global_sequence <= ?")
       .run(last.seq);
-    return { deleted: Number(changes), more: rows.length > batch.length };
+    return {
+      bySize,
+      deleted: Number(changes),
+      more: rows.length > batch.length,
+    };
   });
 };

@@ -57,10 +57,28 @@ void test("human status shows retention only when the Node reports it", () => {
       },
     },
   });
-  assert.match(
-    text,
-    /events: 5 bytes over limit, oldest 360 h, checkpoint blocked/u,
-  );
+  assert.match(text, /events: history reaches back 15 days/u);
+  assert.match(text, /events: 5 bytes over the size limit/u);
+  assert.match(text, /events: checkpoint blocked/u);
+});
+
+const renderAge = (oldestAgeMs: number): string =>
+  formatHumanStatus({
+    command: "status",
+    node: {
+      ...NODE_STATUS,
+      storage: {
+        ...NODE_STATUS.storage,
+        events: { checkpointBlocked: false, excessBytes: 0, oldestAgeMs },
+      },
+    },
+  });
+
+void test("human status words young history and hides a clear checkpoint", () => {
+  assert.match(renderAge(86_400_000), /history reaches back 1 day$/mu);
+  assert.match(renderAge(3_600_000), /history reaches back less than a day/u);
+  assert.equal(renderAge(86_400_000).includes("checkpoint blocked"), false);
+  assert.equal(renderAge(86_400_000).includes("over the size limit"), false);
 });
 
 void test("compact status preserves effective admission caps without inventing older Node values", () => {

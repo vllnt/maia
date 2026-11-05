@@ -139,20 +139,33 @@ describe("local-node event retention status", () => {
     expect(retentionAccepted({})).toBe(false);
   });
 
-  it("is rejected by a strict reader written without the field, so clients and Node upgrade together", () => {
-    const previous = localNodeStatusResultSchema.safeParse(status).success;
-    expect(previous).toBe(true);
-    const strictStorage = Schema.Struct({
-      integrity: Schema.String,
-      journalMode: Schema.String,
-      schemaTag: Schema.String,
-      schemaVersion: Schema.Number,
+  it("is rejected by the storage block the last release read, so clients and Node upgrade together", () => {
+    // Copied from @maiaos/protocol 0.1.0-canary.28, dist/local-node/effect-schema.js, the `storage`
+    // field of `localNodeStatusResultEffectSchema` (npm pack @maiaos/protocol@0.1.0-canary.28). It
+    // predates `events`, so a canary.28 client reads the block with excess properties rejected.
+    const canary28Storage = Schema.Struct({
+      integrity: Schema.Literals(["ok", "unavailable"]),
+      journalMode: Schema.Literal("wal"),
+      schemaTag: Schema.String.check(
+        Schema.isBetweenLength(20, 64),
+        Schema.isPattern(/^maia\.node-storage\/v[1-9]\d*$/u),
+      ),
+      schemaVersion: Schema.Int.check(
+        Schema.isGreaterThan(0),
+        Schema.isLessThanOrEqualTo(65_535),
+      ),
     });
-    const strict = Schema.decodeUnknownResult(strictStorage, {
+    const previous = Schema.decodeUnknownResult(canary28Storage, {
       onExcessProperty: "error",
     });
-    expect(Result.isSuccess(strict(status.storage))).toBe(true);
-    expect(Result.isFailure(strict(withEvents.storage))).toBe(true);
+    // A Node that reports retention is a documented alpha break for that client.
+    expect(Result.isSuccess(previous(status.storage))).toBe(true);
+    expect(Result.isFailure(previous(withEvents.storage))).toBe(true);
+    // The current schema reads both, so a new client reads an old Node.
+    expect(localNodeStatusResultSchema.safeParse(status).success).toBe(true);
+    expect(localNodeStatusResultSchema.safeParse(withEvents).success).toBe(
+      true,
+    );
   });
 });
 

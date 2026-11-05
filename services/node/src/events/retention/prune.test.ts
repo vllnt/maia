@@ -112,7 +112,7 @@ describe("pruneOldest selection", () => {
       ...noLimit,
       cutoffMs: start + 2500,
     });
-    expect(result).toEqual({ deleted: 3, more: false });
+    expect(result).toEqual({ bySize: false, deleted: 3, more: false });
     expect(rows(database)).toEqual([4, 5]);
   });
 
@@ -141,26 +141,47 @@ describe("pruneOldest selection", () => {
     expect(rows(database)).toEqual([]);
   });
 
-  it("applies age and size together as the longer prefix", () => {
+  it("ignores age while over the size limit and size while within it", () => {
     const database = openJournal();
     [0, 1, 2, 3, 4, 5].forEach((second) => append(database, second, 100));
     const each = 100 + rowOverheadBytes;
-    const result = pruneOldest(database, {
-      cutoffMs: start + 1500,
+    // Every row has expired, but the size limit decides the count that go.
+    const bySize = pruneOldest(database, {
+      cutoffMs: start + 60_000,
       limit: 1000,
       maxBytes: 3 * each,
     });
-    expect(result.deleted).toBe(3);
+    expect(bySize).toEqual({ bySize: true, deleted: 3, more: false });
     expect(rows(database)).toEqual([4, 5, 6]);
+    // Within the limit, the expired rows go and nothing else.
+    const byAge = pruneOldest(database, {
+      cutoffMs: start + 4500,
+      limit: 1000,
+      maxBytes: 10 * each,
+    });
+    expect(byAge).toEqual({ bySize: false, deleted: 2, more: false });
+    expect(rows(database)).toEqual([6]);
   });
 
   it("caps a batch at the limit and continues where it stopped", () => {
     const database = openJournal();
     [0, 1, 2, 3, 4].forEach((second) => append(database, second));
     const input = { ...noLimit, cutoffMs: start + 60_000, limit: 2 };
-    expect(pruneOldest(database, input)).toEqual({ deleted: 2, more: true });
-    expect(pruneOldest(database, input)).toEqual({ deleted: 2, more: true });
-    expect(pruneOldest(database, input)).toEqual({ deleted: 1, more: false });
+    expect(pruneOldest(database, input)).toEqual({
+      bySize: false,
+      deleted: 2,
+      more: true,
+    });
+    expect(pruneOldest(database, input)).toEqual({
+      bySize: false,
+      deleted: 2,
+      more: true,
+    });
+    expect(pruneOldest(database, input)).toEqual({
+      bySize: false,
+      deleted: 1,
+      more: false,
+    });
     expect(rows(database)).toEqual([]);
   });
 
@@ -169,15 +190,23 @@ describe("pruneOldest selection", () => {
     [0, 1, 2].forEach((second) => append(database, second));
     expect(
       pruneOldest(database, { ...noLimit, cutoffMs: start + 1500, limit: 2 }),
-    ).toEqual({ deleted: 2, more: false });
+    ).toEqual({ bySize: false, deleted: 2, more: false });
   });
 
   it("writes nothing when both limits hold or the journal is empty", () => {
     const database = openJournal();
-    expect(pruneOldest(database, noLimit)).toEqual({ deleted: 0, more: false });
+    expect(pruneOldest(database, noLimit)).toEqual({
+      bySize: false,
+      deleted: 0,
+      more: false,
+    });
     [0, 1].forEach((second) => append(database, second));
     const before = total(database);
-    expect(pruneOldest(database, noLimit)).toEqual({ deleted: 0, more: false });
+    expect(pruneOldest(database, noLimit)).toEqual({
+      bySize: false,
+      deleted: 0,
+      more: false,
+    });
     expect(total(database)).toBe(before);
   });
 
@@ -243,10 +272,12 @@ describe("pruneOldest at the largest sequence", () => {
     insertAt(database, MAX_SEQUENCE - 1n, 1);
     insertAt(database, MAX_SEQUENCE, 2);
     expect(pruneOldest(database, everything)).toEqual({
+      bySize: false,
       deleted: 1,
       more: false,
     });
     expect(pruneOldest(database, everything)).toEqual({
+      bySize: false,
       deleted: 0,
       more: false,
     });
@@ -258,6 +289,7 @@ describe("pruneOldest at the largest sequence", () => {
     const database = openJournal();
     insertAt(database, MAX_SEQUENCE);
     expect(pruneOldest(database, { ...everything, maxBytes: 0 })).toEqual({
+      bySize: true,
       deleted: 0,
       more: false,
     });
@@ -720,7 +752,7 @@ describe("pruneOldest with a competing writer", () => {
         limit: 1000,
         maxBytes: 3 * each,
       });
-      expect(result).toEqual({ deleted: 3, more: false });
+      expect(result).toEqual({ bySize: true, deleted: 3, more: false });
       expect(recountMatches(database)).toBe(true);
     });
   }, 20_000);
@@ -752,7 +784,7 @@ describe("pruneOldest with a competing writer", () => {
       raise(flags, FLAGS.pruned);
       expect(signalled).toBe(true);
       expect(Atomics.load(flags, FLAGS.probedBusy)).toBe(1);
-      expect(result).toEqual({ deleted: 3, more: false });
+      expect(result).toEqual({ bySize: false, deleted: 3, more: false });
       arrive(flags, FLAGS.done);
       expect(Atomics.load(flags, FLAGS.ok)).toBe(1);
       expect(

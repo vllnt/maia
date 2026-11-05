@@ -17,7 +17,7 @@ void test("leads the human session events with where pruned history now starts",
       command: "session.events.list",
       result: { ...page, oldestRetainedCursor: "3" },
     }),
-    "earlier history pruned; oldest retained cursor 3\nNo events.\n",
+    "Earlier history was pruned.\nNo events.\n",
   );
   assert.equal(
     formatSessionResult({ command: "session.events.list", result: page }),

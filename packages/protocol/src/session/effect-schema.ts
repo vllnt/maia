@@ -888,7 +888,7 @@ export const sessionEventsListResultEffectSchema = Schema.Struct({
   ),
   method: Schema.Literal("session.events.list"),
   nextSessionCursor: Schema.optional(revisionEffectSchema),
-  /** Set when a prune removed events after the caller's cursor: the oldest retained cursor. */
+  /** Set when a prune removed events after the caller's cursor. Send `nextSessionCursor` as `afterSessionCursor`; with none, send the last item's cursor. On an empty page keep the cursor you sent, and send "0" if you have none. Never send this marker. */
   oldestRetainedCursor: Schema.optional(revisionEffectSchema),
   sessionId: protocolIdentifierEffectSchema,
 });

@@ -17,6 +17,7 @@ import {
 import { appendEvent } from "./append.js";
 import { filterDigest, mintCursor } from "./cursor.js";
 import { type EventsReadContext, readEvents, SCAN_WINDOW } from "./read.js";
+import { pruneOldest } from "./retention/index.js";
 
 const at = "2026-10-30T10:00:00.250Z";
 const now = "2026-10-31T10:00:00.000Z";
@@ -328,6 +329,30 @@ describe("reset boundaries", () => {
     expect(sequences(readEvents(database, context(), { since: next }))).toEqual(
       ["4", "5", "6"],
     );
+  });
+
+  it("resumes a reader's cursor after the real pruner deleted past it", () => {
+    const database = openJournal();
+    seed(database);
+    const page = ok(readEvents(database, context(), { limit: 2 }));
+    expect(sequences(page)).toEqual(["1", "2"]);
+    // The real pruner expires the three oldest rows, every one recorded before the cutoff.
+    const cutoffMs = Date.parse(at) + 1;
+    const result = pruneOldest(database, {
+      cutoffMs,
+      limit: 3,
+      maxBytes: Number.MAX_SAFE_INTEGER,
+    });
+    expect(result.deleted).toBe(3);
+    const stale = reset(readEvents(database, context(), { since: page.next }));
+    expect(stale.reason).toBe("position_pruned");
+    // The reset cursor sits before the oldest kept row and skips nothing.
+    const resumed = ok(readEvents(database, context(), { since: stale.next }));
+    expect(sequences(resumed)).toEqual(["4", "5", "6"]);
+    append(database, kindA);
+    expect(
+      sequences(readEvents(database, context(), { since: resumed.next })),
+    ).toEqual(["7"]);
   });
 
   it("keeps the head of an emptied journal and resets below it", () => {

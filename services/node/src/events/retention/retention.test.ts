@@ -21,8 +21,9 @@ import {
 } from "../../storage/schema/index.js";
 import { appendEvent } from "../index.js";
 
-import { retentionMaxAgeMs } from "./limits.js";
+import { retentionMaxAgeMs, retentionMaxBytes } from "./limits.js";
 import { runEventPrunerOnce } from "./pruner.js";
+import { rowOverheadBytes } from "./row-overhead.js";
 
 /**
  * Opt-in benchmark of the retention pruner (`events.prune.*` metrics). It
@@ -30,11 +31,14 @@ import { runEventPrunerOnce } from "./pruner.js";
  * samples are the activation evidence.
  */
 const ISSUE_EVERY_MS = 5;
-const OLD_ROWS = 80_000;
 const PINNED_ROWS = 20_000;
 /** Fewer overlapping appends than this say nothing about contention. */
 const MIN_OVERLAP = 20;
 const PAYLOAD = `{"p":"${"x".repeat(1000)}"}`;
+/** 10% past the size limit, so the size-driven batches run beside the age-driven ones. */
+const OLD_ROWS = Math.ceil(
+  (retentionMaxBytes * 1.1) / (PAYLOAD.length + rowOverheadBytes),
+);
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The issuer runs in its own process on a fixed schedule. Each sample holds the scheduled time, the time the issuer dispatched the append, the commit time and 1 when it failed. */
@@ -57,8 +61,8 @@ const first = epoch() + 50;
 process.stdout.write("ready\\n");
 const tick = () => {
   if (stopping) {
-    process.stdout.write(JSON.stringify({ cpu: process.cpuUsage(), failures, firstError, samples }) + "\\n");
-    process.exit(0);
+    process.stdout.write(JSON.stringify({ cpu: process.cpuUsage(), failures, firstError, samples }) + "\\n", () => process.exit(0));
+    return;
   }
   const scheduled = first + sequence * ${String(ISSUE_EVERY_MS)};
   const dispatched = epoch();
@@ -156,7 +160,7 @@ const startIssuer = async (path: string) => {
   });
   return async (): Promise<Issued> => {
     child.stdin.write("stop\n");
-    await new Promise((resolve) => child.once("exit", resolve));
+    await new Promise((resolve) => child.once("close", resolve));
     const line = output.split("\n").find((entry) => entry.startsWith("{"));
     return JSON.parse(line ?? "{}") as Issued;
   };
@@ -279,16 +283,31 @@ const prunedOut = (database: DatabaseSync): boolean => {
   return typeof oldest !== "number" || oldest >= Date.now() - retentionMaxAgeMs;
 };
 
-/** Runs the pruner until no row is older than the age limit; returns whether the last checkpoint stayed blocked. */
+/** The runs a scenario measures: size-driven batches first, then expired rows at one batch per run. */
+const MEASURED_RUNS = 200;
+
+/**
+ * Runs the pruner until no row is older than the age limit or the measured
+ * runs end; returns whether the last checkpoint stayed blocked. This harness
+ * spaces runs 50 ms apart, much tighter than the real 10 s (over the size
+ * limit) and 60 s (within it) delays between runs; the real 50 ms
+ * separates the batches inside one run. Runs with no gap would starve the
+ * issuer, which no real schedule does. A journal that the issuer
+ * keeps at its size limit never runs out of expired rows, so the run count
+ * bounds the scenario.
+ */
 const pruneAll = (
   database: DatabaseSync,
   store: Parameters<typeof runEventPrunerOnce>[0],
-  blocked = false,
+  progress: { readonly blocked: boolean; readonly runs: number },
 ): Effect.Effect<boolean, NodeRuntimeError> =>
-  prunedOut(database)
-    ? Effect.succeed(blocked)
-    : runEventPrunerOnce(store, blocked).pipe(
-        Effect.flatMap((next) => pruneAll(database, store, next)),
+  progress.runs === 0 || prunedOut(database)
+    ? Effect.succeed(progress.blocked)
+    : runEventPrunerOnce(store, progress.blocked).pipe(
+        Effect.tap(() => Effect.sleep("50 millis")),
+        Effect.flatMap((blocked) =>
+          pruneAll(database, store, { blocked, runs: progress.runs - 1 }),
+        ),
       );
 
 const contested = Effect.gen(function* () {
@@ -305,7 +324,7 @@ const contested = Effect.gen(function* () {
     yield* Effect.sleep("500 millis");
     const stopLoop = watchLoop();
     const cpuBefore = process.cpuUsage();
-    yield* pruneAll(database, store);
+    yield* pruneAll(database, store, { blocked: false, runs: MEASURED_RUNS });
     const cpu = process.cpuUsage(cpuBefore);
     const loopDelayMs = stopLoop();
     yield* Effect.sleep("500 millis");
@@ -368,7 +387,7 @@ const pinned = Effect.gen(function* () {
     const stop = yield* Effect.promise(() => startIssuer(path));
     const stopLoop = watchLoop();
     const cpuBefore = process.cpuUsage();
-    yield* pruneAll(database, store);
+    yield* pruneAll(database, store, { blocked: false, runs: MEASURED_RUNS });
     const blocked = yield* runEventPrunerOnce(store, true);
     const backlogBytes = wal(path);
     const blockedTruncates = truncates.length;

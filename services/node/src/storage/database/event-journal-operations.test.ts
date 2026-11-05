@@ -143,6 +143,7 @@ describe("event journal database operations", () => {
         }),
       );
       expect(yield* Fiber.join(batch)).toEqual({
+        bySize: false,
         checkpointFailed: false,
         deleted: 3,
         more: false,
@@ -235,6 +236,7 @@ describe("event journal pruning against SQLite", () => {
         maxBytes: 1 << 30,
       });
       expect(batch).toEqual({
+        bySize: false,
         checkpointFailed: true,
         deleted: 4,
         more: false,
@@ -263,24 +265,23 @@ describe("event journal pruning against SQLite", () => {
   );
 
   it.effect(
-    "stops at the budget after 100,000 real rows",
+    "deletes one batch of expired rows per run, not the whole backlog",
     () =>
       Effect.gen(function* () {
         const { database, operations } = yield* setup;
-        append(database, 100_500);
+        append(database, 3500);
         yield* TestClock.setTime(recorded + 15 * day);
         const fiber = yield* Effect.forkChild(runEventPruner(operations));
-        // The first batch runs at 60 s and 99 more fit in the next 4.95 s.
         yield* TestClock.adjust("60 seconds");
-        yield* TestClock.adjust("4950 millis");
-        expect(rowCount(database)).toBe(500);
+        expect(rowCount(database)).toBe(2500);
         expect(countersEqualRecount(database)).toBe(true);
-        // Without the budget the run would delete 499 of the 500 rows left now.
-        yield* TestClock.adjust("4 seconds");
-        expect(rowCount(database)).toBe(500);
+        // The rest waits for the next run: a wrong clock cannot empty the journal at once.
+        yield* TestClock.adjust("59 seconds");
+        expect(rowCount(database)).toBe(2500);
+        yield* TestClock.adjust("1 second");
+        expect(rowCount(database)).toBe(1500);
         yield* Fiber.interrupt(fiber);
       }),
-    60_000,
   );
 
   it.effect("sees a pinned reader block the checkpoint, then clear", () =>

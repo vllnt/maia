@@ -313,7 +313,10 @@ const formatEventsPage = ({
   items,
   oldestRetainedCursor,
 }: SessionResultOf<"session.events.list">): string =>
-  withPrunedHistory(formatSessionEvents(items), oldestRetainedCursor);
+  withPrunedHistory(
+    formatSessionEvents(items),
+    oldestRetainedCursor !== undefined,
+  );
 
 /** Each Session result as a person reads it, with the next command where one follows. */
 export const formatSessionResult = (result: CliSessionResult): string => {

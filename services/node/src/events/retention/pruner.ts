@@ -4,7 +4,7 @@ import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 
 import {
   type EventRetention,
-  isOverLimit,
+  isOverSize,
   retentionEnabled,
   retentionMaxAgeMs,
   retentionMaxBytes,
@@ -40,34 +40,48 @@ const IDLE_DELAY = Duration.seconds(60);
 /** The delay while over a limit, after a failed run, and for the one retry of a blocked checkpoint. */
 const RETRY_DELAY = Duration.seconds(10);
 
+/** What a run has done so far. Mutable, so an error mid-run keeps what earlier batches did. */
+type Progress = {
+  /** Whether the run may delete a batch of expired rows. */
+  readonly ageBatch: boolean;
+  checkpointFailed: boolean;
+  deleted: number;
+};
+
 /**
- * Deletes batches until the limits hold or the budget ends, and returns
- * the rows deleted. The writer is free again before each yield. Interruption
- * lands between batches: a batch in progress runs to its end.
+ * Deletes batches while the journal is over its size limit or the budget
+ * ends, recording the rows deleted in `progress`. Expired rows go at one
+ * batch per scheduled run, and a retry run (`ageBatch` false) deletes none by
+ * age, so a wrong clock cannot delete more than one batch a minute. The
+ * writer is free again before each yield. Interruption lands between
+ * batches: a batch in progress runs to its end.
  */
 const pruneBatches = (
   store: EventPrunerStore,
   started: bigint,
-  deleted: number,
-): Effect.Effect<number, NodeRuntimeError> =>
+  progress: Progress,
+): Effect.Effect<void, NodeRuntimeError> =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const batch = yield* store.pruneEventJournalBatch({
-      cutoffMs: now - retentionMaxAgeMs,
+      // A cutoff of 0 expires nothing, so a retry run deletes by size alone.
+      cutoffMs: progress.ageBatch ? now - retentionMaxAgeMs : 0,
       limit: BATCH_LIMIT,
       maxBytes: retentionMaxBytes,
     });
-    if (batch.checkpointFailed) {
-      yield* Effect.logWarning("maia.node.event_journal_checkpoint_failed");
-    }
-    const total = deleted + batch.deleted;
-    if (!batch.more) return total;
+    progress.checkpointFailed ||= batch.checkpointFailed;
+    progress.deleted += batch.deleted;
+    if (!batch.more || !batch.bySize) return;
     yield* Effect.sleep(YIELD);
     const elapsed = (yield* Clock.monotonicTimeNanos) - started;
-    return elapsed >= BUDGET_NANOS
-      ? total
-      : yield* pruneBatches(store, started, total);
+    if (elapsed < BUDGET_NANOS) yield* pruneBatches(store, started, progress);
   });
+
+/** One warning per run for failed checkpoints, also when the run errors. */
+const warnCheckpointFailed = (progress: Progress) =>
+  progress.checkpointFailed
+    ? Effect.logWarning("maia.node.event_journal_checkpoint_failed")
+    : Effect.void;
 
 /** Logs a run that outlasted the budget, whether it ended, failed or stopped. */
 const warnOverrun = (started: bigint) =>
@@ -95,12 +109,20 @@ const warnOverrun = (started: bigint) =>
 export const runEventPrunerOnce = (
   store: EventPrunerStore,
   blockedBefore: boolean,
+  ageBatch = true,
 ): Effect.Effect<boolean, NodeRuntimeError> =>
   Clock.monotonicTimeNanos.pipe(
     Effect.flatMap((started) =>
       Effect.gen(function* () {
-        const deleted = yield* pruneBatches(store, started, 0);
-        if (deleted === 0 && !blockedBefore) return false;
+        const progress: Progress = {
+          ageBatch,
+          checkpointFailed: false,
+          deleted: 0,
+        };
+        yield* pruneBatches(store, started, progress).pipe(
+          Effect.ensuring(Effect.suspend(() => warnCheckpointFailed(progress))),
+        );
+        if (progress.deleted === 0 && !blockedBefore) return false;
         // A truncate that throws leaves the checkpoint unproven, so the status reads blocked.
         const blocked = !(yield* store
           .checkpointEventJournal()
@@ -112,6 +134,8 @@ export const runEventPrunerOnce = (
   );
 
 type Pace = {
+  /** Whether this run may delete one batch of expired rows, on scheduled runs. */
+  readonly age: boolean;
   readonly blocked: boolean;
   readonly delay: Duration.Duration;
   readonly retried: boolean;
@@ -122,21 +146,26 @@ type Pace = {
  * blocked checkpoint gets one 10 s retry once the limits hold.
  */
 const paced = (blocked: boolean, over: boolean, retried: boolean): Pace => {
-  if (over) return { blocked, delay: RETRY_DELAY, retried: false };
+  if (over) return { age: false, blocked, delay: RETRY_DELAY, retried: false };
   if (blocked && !retried)
-    return { blocked, delay: RETRY_DELAY, retried: true };
-  return { blocked, delay: IDLE_DELAY, retried: blocked && retried };
+    return { age: false, blocked, delay: RETRY_DELAY, retried: true };
+  return { age: true, blocked, delay: IDLE_DELAY, retried: blocked && retried };
 };
 
-const failed: Pace = { blocked: true, delay: RETRY_DELAY, retried: false };
+const failed: Pace = {
+  age: false,
+  blocked: true,
+  delay: RETRY_DELAY,
+  retried: false,
+};
 
 const step = (store: EventPrunerStore, pace: Pace) =>
-  runEventPrunerOnce(store, pace.blocked).pipe(
+  runEventPrunerOnce(store, pace.blocked, pace.age).pipe(
     Effect.flatMap((blocked) =>
       Clock.currentTimeMillis.pipe(
         Effect.flatMap((now) => store.readEventRetention(now)),
         Effect.map((retention) =>
-          paced(blocked, isOverLimit(retention), pace.retried),
+          paced(blocked, isOverSize(retention), pace.retried),
         ),
       ),
     ),
@@ -165,7 +194,7 @@ const loop = (store: EventPrunerStore, pace: Pace): Effect.Effect<never> =>
   );
 
 export const runEventPruner = (store: EventPrunerStore): Effect.Effect<never> =>
-  loop(store, { blocked: false, delay: IDLE_DELAY, retried: false });
+  loop(store, { age: true, blocked: false, delay: IDLE_DELAY, retried: false });
 
 /**
  * Starts the pruner in the Node's scope. Closing the scope interrupts it and

@@ -128,7 +128,7 @@ export const formatTerminalEvents = (
 ): string =>
   withPrunedHistory(
     formatRows(result.items, formatTerminalEvent),
-    result.oldestRetainedCursor,
+    result.oldestRetainedCursor !== undefined,
   );
 
 /** A lost cursor leads with a gap row naming the oldest output still held. */

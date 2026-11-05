@@ -108,15 +108,25 @@ const executorHostLines = (
   ];
 };
 
+const days = (milliseconds: number): string => {
+  const count = Math.floor(milliseconds / 86_400_000);
+  if (count < 1) return "less than a day";
+  return count === 1 ? "1 day" : `${String(count)} days`;
+};
+
 const eventLines = (events: CliStatusResult["node"]["storage"]["events"]) =>
   events === undefined
     ? []
     : [
-        `events: ${String(events.excessBytes)} bytes over limit` +
-          (events.oldestAgeMs === undefined
-            ? ""
-            : `, oldest ${String(Math.floor(events.oldestAgeMs / 3_600_000))} h`) +
-          (events.checkpointBlocked === true ? ", checkpoint blocked" : ""),
+        ...(events.oldestAgeMs === undefined
+          ? []
+          : [`events: history reaches back ${days(events.oldestAgeMs)}`]),
+        ...(events.excessBytes > 0
+          ? [`events: ${String(events.excessBytes)} bytes over the size limit`]
+          : []),
+        ...(events.checkpointBlocked === true
+          ? ["events: checkpoint blocked"]
+          : []),
       ];
 
 /** A person reads the Node's state. */

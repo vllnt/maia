@@ -63,9 +63,9 @@ void test("a cell replaces tabs and line breaks, and a block keeps them", () => 
 });
 
 void test("leads with where pruned history now starts, only when it was pruned", () => {
-  assert.equal(withPrunedHistory("a\n"), "a\n");
+  assert.equal(withPrunedHistory("a\n", false), "a\n");
   assert.equal(
-    withPrunedHistory("a\n", "7"),
-    "earlier history pruned; oldest retained cursor 7\na\n",
+    withPrunedHistory("a\n", true),
+    "Earlier history was pruned.\na\n",
   );
 });
