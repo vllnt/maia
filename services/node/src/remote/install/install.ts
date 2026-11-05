@@ -34,6 +34,7 @@ import {
   restoreBeforeRollback,
   restoreTargetOf,
 } from "./restore.js";
+import { logStep } from "./step-log.js";
 import {
   keyValues,
   listedValues,
@@ -292,18 +293,23 @@ const swapAndSettle = (
 ) =>
   Effect.gen(function* () {
     const [activation, activateMs] = yield* timed(
-      activateOrNotReady(plan, nonce),
+      activateOrNotReady(plan, nonce).pipe(logStep("swap")),
     );
     const health = yield* Effect.service(NodeHealth);
     const sessionsBack = health.awaitSessions(plan.service.launcherPath, alive);
-    const [ready, readyMs] = yield* timed(
-      awaitActivated(plan).pipe(
-        Effect.tapError((error) =>
-          error.code === "reboot_unsafe" ? sessionsBack : Effect.void,
+    // The readiness step ends when the Sessions are back, so a lost Session
+    // shows as a failed step before the rollback starts.
+    const [ready, readyMs] = yield* Effect.gen(function* () {
+      const awaited = yield* timed(
+        awaitActivated(plan).pipe(
+          Effect.tapError((error) =>
+            error.code === "reboot_unsafe" ? sessionsBack : Effect.void,
+          ),
         ),
-      ),
-    );
-    yield* sessionsBack;
+      );
+      yield* sessionsBack;
+      return awaited;
+    }).pipe(logStep("ready"));
     return { activateMs, activation, ready, readyMs };
   });
 
@@ -361,6 +367,7 @@ const restoreAndRollBack = (
         ),
       ),
     ),
+    logStep("rollback"),
   );
 
 /**
@@ -392,24 +399,26 @@ const swapOrRollBack = (target: UpdateTarget, nonce: string) =>
     Effect.catch((error) => failAfterSwap(target, nonce, error)),
   );
 
-/** Uploads and verifies the release, then drains an upgrade, none of it while paused. */
+/** Uploads and verifies the release, takes the restore point, then drains an upgrade, none of it while paused. */
 const stageRelease = (plan: InstallPlan, nonce: string, pauseFile: string) =>
   Effect.gen(function* () {
     const gate = unlessPaused(pauseFile);
-    const [, uploadMs] = yield* timed(gate(uploadRelease(plan, nonce)));
-    const [, verifyMs] = yield* timed(gate(verifyRelease(plan, nonce)));
+    const [, uploadMs] = yield* timed(
+      gate(uploadRelease(plan, nonce).pipe(logStep("upload"))),
+    );
+    const [, verifyMs] = yield* timed(
+      gate(verifyRelease(plan, nonce).pipe(logStep("verify"))),
+    );
+    // Before the drain: a locked database waits here, with no hold placed and
+    // no Session snapshot taken. The version it reads does not change while the
+    // Node runs.
+    yield* gate(markRestorePoint(restoreTargetOf(plan), nonce));
     if (plan.mode === "upgrade") {
       const drain = yield* Effect.service(NodeDrain);
-      yield* gate(drain(plan.service, nonce));
+      yield* gate(drain(plan.service, nonce).pipe(logStep("drain")));
     }
     return { uploadMs, verifyMs };
   });
-
-/** The last checks before the swap: the kill switch, then the restore point a rollback uses. */
-const beforeSwap = (plan: InstallPlan, nonce: string, pauseFile: string) =>
-  assertNotPaused(pauseFile).pipe(
-    Effect.andThen(markRestorePoint(restoreTargetOf(plan), nonce)),
-  );
 
 /**
  * Runs the update under the install lock, rollback included. Pruning runs
@@ -428,12 +437,12 @@ export const applyWithRollback = (
         pauseFile,
       );
       const alive = yield* sessionsBefore(plan);
-      yield* beforeSwap(plan, nonce, pauseFile);
+      yield* assertNotPaused(pauseFile);
       const { activateMs, activation, ready, readyMs } = yield* swapOrRollBack(
         { alive, plan, root },
         nonce,
       );
-      const pruned = yield* pruneReleases(plan, nonce);
+      const pruned = yield* pruneReleases(plan, nonce).pipe(logStep("prune"));
       return {
         ...activation,
         pruned,
@@ -498,7 +507,9 @@ export const installRemoteNode = (
     Effect.gen(function* () {
       const pauseFile = input.pauseFile ?? (yield* defaultPauseFile);
       yield* assertNotPaused(pauseFile);
-      const [facts, probeMs] = yield* timed(probeFor(input));
+      const [facts, probeMs] = yield* timed(
+        probeFor(input).pipe(logStep("probe")),
+      );
       const plan = yield* blocked(
         input.request.host,
         facts,

@@ -2,7 +2,7 @@ import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChild
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import * as NodeStdio from "@effect/platform-node-shared/NodeStdio";
-import { Effect, type FileSystem, Layer, type Stdio } from "effect";
+import { Effect, type FileSystem, Layer, Logger, type Stdio } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { serveBridge } from "./bridge/index.js";
@@ -409,6 +409,24 @@ const runUpdateCommand = (
     ),
   );
 
+/**
+ * Where log lines go. Text mode writes one `<UTC time> <message>` line to
+ * stderr, which is the updater's journal. `--json` mode keeps stderr for the
+ * failure JSON, so it replaces Effect's default logger with none.
+ */
+export const logsFor = (json: boolean, io: RemoteCliIo) =>
+  Logger.layer(
+    json
+      ? []
+      : [
+          Logger.make(({ date, message }) => {
+            io.stderr(
+              `${date.toISOString()} ${[message].flat().map(String).join(" ")}\n`,
+            );
+          }),
+        ],
+  );
+
 const runOther = (
   command: Exclude<RemoteCommandLine, { command: "bridge" }>,
   io: RemoteCliIo,
@@ -417,12 +435,15 @@ const runOther = (
   never,
   ChildProcessSpawner | FileSystem.FileSystem
 > => {
+  const logs = logsFor(command.json, io);
   if (command.command === "pause" || command.command === "resume") {
-    return runSwitch(command, io);
+    return runSwitch(command, io).pipe(Effect.provide(logs));
   }
-  return command.command === "update"
-    ? runUpdateCommand(command, io)
-    : runTarget(command, io);
+  return (
+    command.command === "update"
+      ? runUpdateCommand(command, io)
+      : runTarget(command, io)
+  ).pipe(Effect.provide(logs));
 };
 
 /** Runs a parsed bridge or remote command on the Node platform layer. */

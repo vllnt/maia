@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { it as effectIt } from "@effect/vitest";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { describe, expect, it, vi } from "vitest";
 
 import { LOCAL_HOST } from "./command/index.js";
-import { parseRemoteCommandLine } from "./command-line.js";
+import { logsFor, parseRemoteCommandLine } from "./command-line.js";
 import { SSH_HOST_PATTERN } from "./host/index.js";
 
 describe("remote command line", () => {
@@ -211,4 +214,66 @@ describe("remote command line", () => {
       expect.stringContaining(message),
     );
   });
+});
+
+const capture = () => {
+  const out = { stderr: "", stdout: "" };
+  return {
+    io: {
+      stderr: (text: string) => {
+        out.stderr += text;
+      },
+      stdout: (text: string) => {
+        out.stdout += text;
+      },
+    },
+    out,
+  };
+};
+
+describe("remote command log lines", () => {
+  effectIt.effect(
+    "writes one UTC-timed line per entry to stderr in text mode",
+    () =>
+      Effect.gen(function* () {
+        const { io, out } = capture();
+        yield* TestClock.adjust("1 second");
+        yield* Effect.logInfo("step=drain state=start").pipe(
+          Effect.provide(logsFor(false, io)),
+        );
+        expect(out.stderr).toBe(
+          "1970-01-01T00:00:01.000Z step=drain state=start\n",
+        );
+        expect(out.stdout).toBe("");
+      }),
+  );
+
+  effectIt.live(
+    "writes nothing anywhere in --json mode, not even the default logger",
+    () =>
+      Effect.gen(function* () {
+        const { io, out } = capture();
+        const printed = [
+          vi.spyOn(globalThis.console, "log"),
+          vi.spyOn(globalThis.console, "info"),
+        ];
+        const count = () =>
+          printed.reduce((total, spy) => total + spy.mock.calls.length, 0);
+        try {
+          // Control: without the layer, Effect's default logger prints.
+          yield* Effect.logInfo("control");
+          expect(count()).toBe(1);
+          printed.forEach((spy) => spy.mockClear());
+          yield* Effect.logInfo("step=drain state=start").pipe(
+            Effect.provide(logsFor(true, io)),
+          );
+          expect(count()).toBe(0);
+        } finally {
+          printed.forEach((spy) => {
+            spy.mockRestore();
+          });
+        }
+        expect(out).toEqual({ stderr: "", stdout: "" });
+      }),
+  );
 });

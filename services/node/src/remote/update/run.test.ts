@@ -242,6 +242,25 @@ describe("updater run", () => {
     }),
   );
 
+  it.effect(
+    "defers a busy install that carries a remedy, with no attempt and no repair record, and tries again on the next tick",
+    () =>
+      Effect.gen(function* () {
+        const busy = fake(
+          { a: OLD },
+          { installFails: { a: "busy" }, installRemedy: "Run it again." },
+        );
+        expect(outcomes(yield* tick(busy.operations, ["a"]))).toEqual([
+          "a:busy",
+        ]);
+        expect(savedState()).not.toMatch(/attempt|repair/u);
+        const next = fake({ a: OLD });
+        expect(outcomes(yield* tick(next.operations, ["a"]))).toEqual([
+          "a:updated",
+        ]);
+      }),
+  );
+
   it.effect("holds a rolled-back release until a newer one is out", () =>
     Effect.gen(function* () {
       const { calls, operations } = fake(

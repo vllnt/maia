@@ -63,6 +63,8 @@ export {
   withoutTerminalControls,
 } from "./quote.js";
 export {
+  type BusyBound,
+  DEFAULT_BUSY_BOUND,
   type LockedStep,
   MAIA_ROOT_ENTRIES,
   refusalReason,
@@ -81,4 +83,5 @@ export {
   renderUnlockScript,
   renderUploadScript,
   RESTORE_INCOMPLETE,
+  RESTORE_POINT_BUSY,
 } from "./script.js";

@@ -2,16 +2,19 @@ import { Clock, Effect } from "effect";
 
 import type { RemoteCommand } from "../command/index.js";
 import {
+  type BusyBound,
   type InstallPlan,
   renderMarkRestorePointScript,
   renderRestoreStateScript,
   RESTORE_INCOMPLETE,
+  RESTORE_POINT_BUSY,
   RUNTIME_FILE,
   type ServiceLocation,
 } from "../host/index.js";
 
 import { RemoteInstallError } from "./error.js";
 import type { Releases } from "./recovery.js";
+import { logStep } from "./step-log.js";
 import { keyValues, runStep } from "./steps.js";
 
 const BACKUP_NAME = /^migration-v\d{1,6}-[a-f0-9]{32}\.sqlite$/u;
@@ -69,23 +72,48 @@ export const afterRestore = (
   });
 
 /**
- * Takes the restore point before the swap. A host that cannot take it still
+ * The database stayed locked through the whole bound: the update stops here,
+ * before any hold, swap or restart, and the next try runs it again. `busy`
+ * keeps the updater from recording a failed attempt or a repair.
+ */
+const restorePointBusy = () =>
+  new RemoteInstallError({
+    code: "busy",
+    message: `${RESTORE_POINT_BUSY} The new release was not activated.`,
+    remedy:
+      "Run the update again; the updater tries again on its next run. If the database stays locked, find the process that holds it.",
+  });
+
+/**
+ * Takes the restore point, before the drain. A host that cannot take it still
  * updates; its automatic rollback then fails closed, because the restore
- * cannot tell whether the update migrated the database.
+ * cannot tell whether the update migrated the database. A database that
+ * stays locked is the exception: the update stops before the drain or activation.
  */
 export const markRestorePoint = (
   target: RestoreTarget,
   nonce: string,
-): Effect.Effect<void, never, RemoteCommand> =>
+  busy?: BusyBound,
+): Effect.Effect<void, RemoteInstallError, RemoteCommand> =>
   runStep(
     "Mark restore point",
     renderMarkRestorePointScript({
+      ...(busy === undefined ? {} : { busy }),
       nonce,
       root: target.root,
       runtime: `${target.runtimeDirectory}/bin/${RUNTIME_FILE}`,
       workingDirectory: target.service.workingDirectory,
     }),
-  ).pipe(Effect.ignore);
+  ).pipe(
+    // Logs before the catch below drops a failure, so the log shows the step's real outcome.
+    logStep("restore-point"),
+    Effect.asVoid,
+    Effect.catch((error) =>
+      (error.detail ?? error.message).includes(RESTORE_POINT_BUSY)
+        ? Effect.fail(restorePointBusy())
+        : Effect.void,
+    ),
+  );
 
 const restoredNote = (stdout: string): string => {
   const values = keyValues(stdout);

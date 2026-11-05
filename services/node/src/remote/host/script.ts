@@ -50,6 +50,10 @@ export const REMOTE_DIAGNOSTIC_PREFIX = "maia-remote: ";
 export const RESTORE_INCOMPLETE =
   "The database restore stopped part way and could not be undone completely.";
 
+/** The refusal of a restore point whose database stayed locked; the update stops before the drain or activation. */
+export const RESTORE_POINT_BUSY =
+  "The database stayed locked, so no restore point was taken.";
+
 /**
  * Why a Maia script refuses: a closed set. The script prints an ID, and Maia
  * words the report from this table, so no text from the host reaches a report
@@ -73,6 +77,7 @@ const REFUSALS = {
     "The database backup failed its integrity check; the database was not changed.",
   restoreFailed: "The database backup could not be put in place.",
   restoreIncomplete: RESTORE_INCOMPLETE,
+  restorePointBusy: RESTORE_POINT_BUSY,
   restorePointUnreadable:
     "The migration backups could not be listed, so no restore point was taken.",
   restoreVersionMismatch:
@@ -694,13 +699,58 @@ const BACKUP_FILES = `migration-v*-${"?".repeat(32)}.sqlite`;
 const QUICK_CHECK =
   'const { DatabaseSync } = require("node:sqlite"); const database = new DatabaseSync(process.argv[1], { readOnly: true }); const rows = database.prepare("PRAGMA quick_check").all(); process.exit(rows.length === 1 && rows[0].quick_check === "ok" ? 0 : 1);';
 
-/** Prints the schema version (`PRAGMA user_version`) of the database in `process.argv[1]`, opened without write access. */
-const VERSION_QUERY =
-  'const { DatabaseSync } = require("node:sqlite"); const database = new DatabaseSync(process.argv[1], { readOnly: true }); process.stdout.write(String(database.prepare("PRAGMA user_version").get().user_version));';
+/** How long a read of the live database waits for a lock: each attempt waits `timeoutMs`, then the next starts `pauseSeconds` later. */
+export type BusyBound = {
+  readonly attempts: number;
+  readonly pauseSeconds: number;
+  readonly timeoutMs: number;
+};
 
-/** Shell that sets the variable to the schema version of the database in the file, or to nothing when it does not answer. */
-const readVersion = (runtime: string, variable: string, database: string) =>
-  `${variable}=$(${cleanEnvironment(`${shellQuote(runtime)} -e ${shellQuote(VERSION_QUERY)} ${database}`)} 2>/dev/null) || ${variable}=""; case $${variable} in ''|*[!0-9]*) ${variable}="";; esac`;
+/** About 11 s at most, in one place: before the drain, so no hold or Session snapshot waits on it. */
+export const DEFAULT_BUSY_BOUND: BusyBound = {
+  attempts: 3,
+  pauseSeconds: 1,
+  timeoutMs: 3000,
+};
+
+/** Exit status of the version reader when SQLite stayed busy; any other failure exits 1. */
+const BUSY_EXIT = 3;
+
+/**
+ * Prints the schema version (`PRAGMA user_version`) of the database in
+ * `process.argv[1]`, opened without write access and waiting up to `timeoutMs`
+ * for a lock. Any code of the BUSY family (the low byte of the result code is
+ * 5, so 261 `BUSY_RECOVERY` counts) exits 3.
+ */
+const versionQuery = (timeoutMs: number) =>
+  `const { DatabaseSync } = require("node:sqlite"); try { const database = new DatabaseSync(process.argv[1], { readOnly: true, timeout: ${String(timeoutMs)} }); process.stdout.write(String(database.prepare("PRAGMA user_version").get().user_version)); } catch (error) { process.exit(Number.isInteger(error.errcode) && (error.errcode & 255) === 5 ? ${String(BUSY_EXIT)} : 1); }`;
+
+/**
+ * Shell that sets the variable to the schema version of the database in the
+ * file, or to nothing when it does not answer, and `<variable>_busy` to 1 when
+ * the last attempt found the database locked. The loop reads again after a
+ * busy answer, up to the bound; the reader's own timeout already waits inside
+ * SQLite, and the loop covers a BUSY that SQLite returns without waiting.
+ */
+const readVersion = (
+  runtime: string,
+  target: {
+    readonly bound: BusyBound;
+    readonly database: string;
+    readonly variable: string;
+  },
+) => {
+  const { bound, database, variable } = target;
+  const read = cleanEnvironment(
+    `${shellQuote(runtime)} -e ${shellQuote(versionQuery(bound.timeoutMs))} ${database}`,
+  );
+  return [
+    `${variable}=""; ${variable}_busy=0; tries=0`,
+    `while [ "$tries" -lt ${String(bound.attempts)} ]; do tries=$((tries + 1)); status=0; answer=$(${read} 2>/dev/null) || status=$?`,
+    `case $status in 0) ${variable}=$answer; ${variable}_busy=0; break;; ${String(BUSY_EXIT)}) ${variable}_busy=1; [ "$tries" -ge ${String(bound.attempts)} ] || sleep ${String(bound.pauseSeconds)};; *) ${variable}_busy=0; break;; esac; done`,
+    `case $${variable} in ''|*[!0-9]*) ${variable}="";; esac`,
+  ].join("; ");
+};
 
 /**
  * Takes the restore point before the swap: a marker file named by the
@@ -715,6 +765,7 @@ const readVersion = (runtime: string, variable: string, database: string) =>
  */
 export const renderMarkRestorePointScript = (
   step: LockedStep & {
+    readonly busy?: BusyBound;
     readonly runtime: string;
     readonly workingDirectory: string;
   },
@@ -730,7 +781,12 @@ export const renderMarkRestorePointScript = (
     ...findDatabases(),
     `printf 'databases=%s\\n' "$count" >> "$draft"`,
     'if [ "$count" = 1 ]; then ' +
-      readVersion(step.runtime, "marked", '"$dir/maia.sqlite"') +
+      readVersion(step.runtime, {
+        bound: step.busy ?? DEFAULT_BUSY_BOUND,
+        database: '"$dir/maia.sqlite"',
+        variable: "marked",
+      }) +
+      `; if [ "$marked_busy" = 1 ]; then rm -f "$draft"; ${refuse("restorePointBusy")}; fi` +
       `; [ -z "$marked" ] || printf 'version=%s\\n' "$marked" >> "$draft"; fi`,
     ...listBackups(),
     `printf 'end\\n' >> "$draft"`,
@@ -797,7 +853,11 @@ const findStateDirectory = (): readonly string[] => [
  */
 const compareVersions = (runtime: string): readonly string[] => [
   `marked=$(sed -n 's/^version=//p' "$marker" | head -n 1)`,
-  readVersion(runtime, "live", '"$dir/maia.sqlite"'),
+  readVersion(runtime, {
+    bound: DEFAULT_BUSY_BOUND,
+    database: '"$dir/maia.sqlite"',
+    variable: "live",
+  }),
   `if [ -z "$marked" ] || [ -z "$live" ]; then printf 'restore=unsafe\\nreason=no_version\\n'; exit 0; fi`,
   `if [ "$live" -eq "$marked" ]; then printf 'restore=none\\n'; exit 0; fi`,
 ];
@@ -845,7 +905,11 @@ const prepareRestoreCopy = (runtime: string): readonly string[] => [
   `cp -- "$backup" "$tmp" || ${refuse("restoreFailed")}`,
   "sync",
   `if ! (${cleanEnvironment(`${shellQuote(runtime)} -e ${shellQuote(QUICK_CHECK)} "$tmp"`)}) >/dev/null 2>&1; then ${refuse("restoreCheckFailed")}; fi`,
-  readVersion(runtime, "copied", '"$tmp"'),
+  readVersion(runtime, {
+    bound: DEFAULT_BUSY_BOUND,
+    database: '"$tmp"',
+    variable: "copied",
+  }),
   `if [ -z "$copied" ] || [ "$copied" -ne "$marked" ]; then ${refuse("restoreVersionMismatch")}; fi`,
   'rm -f "$tmp-wal" "$tmp-shm"',
 ];
