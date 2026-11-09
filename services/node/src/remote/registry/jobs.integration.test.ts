@@ -108,6 +108,12 @@ const replacing = (key: string, value: string) => (stdout: string) =>
 const printing = (lines: string) => (stdout: string) =>
   stdout.replace("end=1\n", `${lines}\nend=1\n`);
 
+/** This test HOME as the job's HOME, so a pause flag on the real host never reaches a test. */
+const testHomeConfig = () =>
+  ConfigProvider.layer(
+    ConfigProvider.fromEnv({ env: { ["HOME"]: home.home } }),
+  );
+
 const codeOf = (effect: Effect.Effect<unknown, { readonly code: string }>) =>
   Effect.flip(effect).pipe(
     Effect.map((error) => error.code),
@@ -194,7 +200,7 @@ describe("remote install jobs", () => {
           ),
         ).toBe("storage_conflict");
         expect(hostCalls).toHaveLength(2);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(testHomeConfig())),
     60_000,
   );
 
@@ -202,12 +208,14 @@ describe("remote install jobs", () => {
     "refuse an install job after the shell paused updates, whatever XDG_STATE_HOME the job sees",
     () =>
       Effect.gen(function* () {
+        // Its own HOME: the pause flag it writes must not reach the other tests.
+        const paused = join(home.home, "paused-home");
         const state = (directory: string) =>
           ConfigProvider.layer(
             ConfigProvider.fromEnv({
               env: {
-                ["HOME"]: home.home,
-                ["XDG_STATE_HOME"]: join(home.home, directory),
+                ["HOME"]: paused,
+                ["XDG_STATE_HOME"]: join(paused, directory),
               },
             }),
           );
@@ -363,7 +371,7 @@ describe("remote install jobs", () => {
           "The probe printed a repeated or invalid value.",
         );
         expect(records).not.toContain(SECRET);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(testHomeConfig())),
     60_000,
   );
 
@@ -471,7 +479,7 @@ describe("remote install jobs", () => {
         expect(stored).not.toContain(SECRET);
         expect(shown + stored).not.toContain(LABEL);
         expect(shown).toContain("<not shown>");
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(testHomeConfig())),
     60_000,
   );
 });
