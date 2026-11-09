@@ -604,7 +604,7 @@ catalog, thresholds, CI job and how to accept a regression with a
 ## CI
 
 ```text
-                 scope (hosted): finds the base, decides which jobs run
+                 scope (2 vCPU): finds the base, decides which jobs run
                                    │
    ┌────────────┬─────────────┬────┴────────┬───────────────┬───────────────┬───────────────┐
  quality:     test: tooling  test: Node    client E2E     Linux process   macOS process   metrics
@@ -643,8 +643,9 @@ documentation policies, registry parity and the growth budget before a push;
 those checks run for every change. Jobs restore the pnpm store and the
 newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. The E2E job installs the Playwright browsers while the client
-builds. The scope and growth jobs run on GitHub-hosted runners, which start in
-about 2 seconds and leave the self-hosted pool to the builds and tests; the
+builds. The scope, growth and Linux cancel-watcher jobs run on the small
+`linux-2vcpu` pool lane, which shares one capacity budget with the 4-vCPU
+builds and tests; the macOS job and its watcher run on hosted runners, and the
 macOS job installs only the Node's dependencies. The metrics job compares
 each push with the last passing push's snapshot and fails on an exact metric
 past its policy ([benchmarks](./benchmarks.md)). Publishing is a separate

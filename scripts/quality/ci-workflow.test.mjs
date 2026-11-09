@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { matchesGlob } from "node:path";
+import { env } from "node:process";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 
@@ -209,9 +218,9 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
       },
     ),
     [
-      ["Decide which jobs run", "ubuntu-latest"],
+      ["Decide which jobs run", "linux-2vcpu"],
       ["Format, lint, typecheck, build", "linux-4vcpu"],
-      ["Growth budget", "ubuntu-latest"],
+      ["Growth budget", "linux-2vcpu"],
       ["Package tests (${{ matrix.shard }})", "linux-4vcpu"],
       ["Package tests (${{ matrix.shard }})", "linux-4vcpu"],
       ["Client renderer E2E", "linux-4vcpu"],
@@ -285,9 +294,22 @@ void test("a pull request run cancels at its first failed gate and a push never 
       "${{ failure() && github.event_name == 'pull_request' }}",
       name,
     );
-    // Hosted, so it starts at once, even when the self-hosted pool is busy.
-    assert.equal(job["runs-on"], "ubuntu-latest", name);
+    // A Linux gate's watcher runs on the small pool lane. The macOS gate's
+    // stays hosted: while billing blocks hosted runners, that gate fails without
+    // starting, and a pool watcher would cancel every Linux job of the run.
+    assert.equal(
+      job["runs-on"],
+      gate === "native-host-macos" ? "ubuntu-latest" : "linux-2vcpu",
+      name,
+    );
   });
+});
+
+void test("only the macOS gate's watcher runs on a hosted Linux runner", () => {
+  assert.deepEqual(
+    jobNames.filter((name) => workflowJob(name)["runs-on"] === "ubuntu-latest"),
+    ["cancel-after-native-host-macos"],
+  );
 });
 
 void test("a watcher runs one command that a fork's read-only token cannot fail", () => {
@@ -694,10 +716,36 @@ void test("the native path plan covers the Linux host job's own inputs", () => {
   assert.ok(matchesGlob(script, "services/node/native/**"), script);
 });
 
+void test("fails the Linux process host job on a kernel below 6.12 before its checks", (context) => {
+  const job = workflowJob("native-host-linux");
+  const names = workflowSteps(job).map((step) => step.name);
+  assert.ok(
+    names.indexOf("Require Linux 6.12 or later") <
+      names.indexOf("Build, analyze, fuzz and run every lifecycle scenario"),
+  );
+  const guard = String(workflowStep(job, "Require Linux 6.12 or later").run);
+  const bin = mkdtempSync(`${tmpdir()}/kernel-guard-`);
+  context.after(() => {
+    rmSync(bin, { force: true, recursive: true });
+  });
+  const exitFor = (/** @type {string} */ release) => {
+    writeFileSync(`${bin}/uname`, `#!/bin/sh\necho ${release}\n`);
+    chmodSync(`${bin}/uname`, 0o755);
+    return spawnSync("bash", ["-e", "-c", guard], {
+      env: { ["PATH"]: `${bin}:${env.PATH ?? ""}` },
+    }).status;
+  };
+  assert.equal(exitFor("6.8.0-147-generic"), 1);
+  assert.equal(exitFor("5.15.0-1-generic"), 1);
+  assert.equal(exitFor("6.11.9-1-generic"), 1);
+  assert.equal(exitFor("6.12.0-1-generic"), 0);
+  assert.equal(exitFor("7.0.0-42-generic"), 0);
+});
+
 void test("checks both native process hosts on their own operating systems", () => {
   const linux = workflowJob("native-host-linux");
   const macos = workflowJob("native-host-macos");
-  assert.equal(linux["runs-on"], "linux-4vcpu");
+  assert.equal(linux["runs-on"], "linux-4vcpu-hwe");
   assert.equal(macos["runs-on"], "macos-15");
   assert.match(
     /** @type {string} */ (
