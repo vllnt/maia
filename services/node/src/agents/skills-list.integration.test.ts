@@ -388,13 +388,16 @@ describeContained("Skills listing through the real process host", () => {
   });
 
   describe("with a stand-in CLI that misbehaves", { timeout: 30_000 }, () => {
-    it("ends a hung CLI at the deadline and leaves no process the manager owns", async () => {
+    it("ends a hung CLI at the host's wall-time limit and leaves no process the manager owns", async () => {
+      // The read deadline also covers the package check (up to 3.6 s at load 14). Past
+      // that check plus the 3 s wall limit, the host ends the CLI first at any load;
+      // the unit tests cover the deadline's own timeout.
       const { launches, left, reading } = await run(
         "setInterval(() => {}, 1000);\n",
-        { timeout: "1500 millis" },
+        { timeout: "8 seconds" },
       );
       expect(launches).toBe(1);
-      expect(reading).toEqual({ reason: "timeout", status: "unavailable" });
+      expect(reading).toEqual({ reason: "failed", status: "unavailable" });
       expect(left).toEqual(NOTHING_LEFT);
     });
 

@@ -17,6 +17,14 @@ import { runCommand, runIsolatedGit } from "../lib/process.mjs";
 
 import { checkLintPolicy, inspectLintPolicy } from "./lint-policy.mjs";
 
+/**
+ * Wall-clock backstop for the bounded child, which loads TypeScript and parses
+ * before it answers. The 128 MiB heap is what bounds hostile input; this
+ * stops a hang. The child takes about 1 s at load 17-27 on a 12-CPU host, but
+ * passed 10 s in a gate whose tooling suite ran 4x slower (335 s, not 77-119 s).
+ */
+const BOUNDED_CHILD_TIMEOUT_MS = 30_000;
+
 const createRepository = () => {
   const root = mkdtempSync(join(tmpdir(), "maia-lint-policy-"));
   runIsolatedGit({ arguments: ["init", "--quiet"], cwd: root });
@@ -51,7 +59,7 @@ const runPolicyInBoundedChild = (root) => {
     command: process.execPath,
     cwd: root,
     maximumBufferBytes: 64 * 1024,
-    timeoutMilliseconds: 10_000,
+    timeoutMilliseconds: BOUNDED_CHILD_TIMEOUT_MS,
   });
 };
 
@@ -76,7 +84,7 @@ const runWorkingPolicyInBoundedChild = (root) => {
     command: process.execPath,
     cwd: root,
     maximumBufferBytes: 64 * 1024,
-    timeoutMilliseconds: 10_000,
+    timeoutMilliseconds: BOUNDED_CHILD_TIMEOUT_MS,
   });
 };
 

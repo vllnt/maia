@@ -646,7 +646,10 @@ job saves it. The E2E job installs the Playwright browsers while the client
 builds. The scope, growth and Linux cancel-watcher jobs run on the small
 `linux-2vcpu` pool lane, which shares one capacity budget with the 4-vCPU
 builds and tests; the macOS job and its watcher run on hosted runners, and the
-macOS job installs only the Node's dependencies. The metrics job compares
+macOS job installs only the Node's dependencies. While the repository
+variable `HOSTED_RUNNERS_BLOCKED` is `true`, the macOS job is skipped, never
+passed, and the scope job warns that macOS did not run; publishing still
+needs the macOS build. The metrics job compares
 each push with the last passing push's snapshot and fails on an exact metric
 past its policy ([benchmarks](./benchmarks.md)). Publishing is a separate
 workflow; see [release](https://maia-os.vllnt.com/en/docs/release).
