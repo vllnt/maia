@@ -12,6 +12,7 @@ import { Deferred, Effect, FileSystem, Layer, Stream } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { expect } from "vitest";
 
+import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
 import { seedSessionTestWorkspace } from "../testing/database.js";
 
 import { SHIPPED_MAIA } from "./shipped-definitions.js";
@@ -67,6 +68,7 @@ it.live(
         ["TMPDIR", root],
         ["MAIA_CLI_TEST_MODE", "1"],
         ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
+        ...Object.entries(builtNodeHeadroomEnvironment),
         ["MAIA_NODE_TEST_MODE", "1"],
         ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],

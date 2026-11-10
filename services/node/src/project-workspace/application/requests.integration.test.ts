@@ -33,6 +33,7 @@ import {
   maxCaptureBytes as maxBytes,
   spoolDiagnostics,
 } from "../../testing/built-cli-output.js";
+import { builtNodeHeadroomEnvironment } from "../../testing/built-node-environment.js";
 
 const nodeBin = fileURLToPath(
   new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
@@ -56,6 +57,7 @@ const environment = (root: string) =>
     ["TMPDIR", root],
     ["MAIA_CLI_TEST_MODE", "1"],
     ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
+    ...Object.entries(builtNodeHeadroomEnvironment),
     ["MAIA_NODE_TEST_MODE", "1"],
     ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
     ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],

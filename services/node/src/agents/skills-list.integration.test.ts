@@ -368,17 +368,23 @@ describeContained("Skills listing through the real process host", () => {
     expect(milliseconds).toBeLessThan(DEADLINE_MILLISECONDS);
   });
 
-  it("reads a listing past the pinned CLI's 64 KiB pipe limit as unavailable, never ok", async () => {
+  it("reads a listing past the pinned CLI's 64 KiB pipe limit as unavailable or complete, never a partial ok", async () => {
     const home = await realpath(
       await mkdtemp(join(tmpdir(), "maia-skills-home-")),
     );
     await writeSkills(home, OVER_PIPE_LIMIT);
     const { reading } = await Effect.runPromise(listFor(home));
     await rm(home, { force: true, recursive: true });
-    expect(reading).toEqual({
-      reason: "invalid_output",
-      status: "unavailable",
-    });
+    // The CLI exits before stdout drains, so it cuts the listing at the pipe
+    // limit when its exit wins the race with the reader; under host load the
+    // whole listing sometimes arrives. A cut listing never decodes.
+    expect([
+      { reason: "invalid_output", status: "unavailable" },
+      {
+        folders: [{ harness: "claude-code", path: "~/.claude/skills" }],
+        status: "ok",
+      },
+    ]).toContainEqual(reading);
   });
 
   describe("with a stand-in CLI that misbehaves", { timeout: 30_000 }, () => {

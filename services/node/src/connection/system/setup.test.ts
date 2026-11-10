@@ -7,7 +7,7 @@ import {
   connectionSystemPreviewResultSchema,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import {
   confirmSystemConnections,
@@ -20,6 +20,10 @@ import {
   writeFake,
   writeHomeFile,
 } from "./testing/vendor-fakes.js";
+
+// A hang guard: each test runs fake vendor CLIs as real processes and opens
+// SQLite; 1.2-2.4 s at load 12-15 on 12 CPUs, past 5 s at load 30.
+vi.setConfig({ testTimeout: 15_000 });
 
 /** What a confirmation repeats from its preview, the previewed cap included. */
 const confirmationOf = (preview: {

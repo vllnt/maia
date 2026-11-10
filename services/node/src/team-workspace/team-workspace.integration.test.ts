@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 import { teamWorkspaceBootstrapApplyResultSchema } from "@maiaos/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
+
 import { PTY_RUNNER } from "./testing/pty-runner.js";
 
 const NODE_BIN = fileURLToPath(
@@ -76,6 +78,7 @@ const makeWorkspace = async (): Promise<Workspace> => {
     ...Object.fromEntries([
       ["MAIA_CLI_TEST_MODE", "1"],
       ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
+      ...Object.entries(builtNodeHeadroomEnvironment),
       ["MAIA_NODE_COMPILE_CACHE", "0"],
       ["MAIA_NODE_TEST_MODE", "1"],
       ["MAIA_NODE_TEST_RUNTIME_ROOT", root],

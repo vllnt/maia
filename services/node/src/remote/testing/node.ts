@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { Deferred, Effect, Stream } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 
+import { builtNodeHeadroomEnvironment } from "../../testing/built-node-environment.js";
+
 const NODE_BIN = fileURLToPath(
   new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
 );
@@ -20,6 +22,7 @@ export const removeNodeRoot = (root: string): Promise<void> =>
 
 /** The built Node's test mode, confined to `root` (HOME, runtime and state). */
 export const nodeTestEnvironment = (root: string) => ({
+  ...builtNodeHeadroomEnvironment,
   ["HOME"]: root,
   ["MAIA_HOME"]: join(root, "maia-home"),
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",

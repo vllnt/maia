@@ -12,6 +12,8 @@ import {
 import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, expect, it } from "vitest";
 
+import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
+
 const roots = new Set<string>();
 const builtChildren = new Set<ChildProcess>();
 const builtNodePath = fileURLToPath(
@@ -100,6 +102,7 @@ const startBuiltNode = async (root: string) => {
     {
       env: {
         ...process.env,
+        ...builtNodeHeadroomEnvironment,
         ["MAIA_NODE_COMPILE_CACHE"]: "0",
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
         ["MAIA_NODE_TEST_MODE"]: "1",

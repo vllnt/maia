@@ -21,6 +21,7 @@ import * as Predicate from "effect/Predicate";
 import { afterEach, expect, it } from "vitest";
 
 import { configureDatabase } from "../../storage/schema/index.js";
+import { builtNodeHeadroomEnvironment } from "../../testing/built-node-environment.js";
 
 import {
   claimPreparedExecutionWorktreeOperation,
@@ -99,6 +100,7 @@ const startNode = async (existingRoot?: string): Promise<RunningNode> => {
     {
       env: {
         ...process.env,
+        ...builtNodeHeadroomEnvironment,
         ["MAIA_NODE_COMPILE_CACHE"]: "0",
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
         ["MAIA_NODE_TEST_MODE"]: "1",

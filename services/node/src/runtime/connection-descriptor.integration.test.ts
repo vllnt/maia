@@ -11,6 +11,8 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { describe, expect } from "vitest";
 
+import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
+
 const BUILT_CLI = fileURLToPath(
   new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
@@ -47,6 +49,7 @@ const environment = (
 ): Readonly<Record<string, string>> =>
   Object.fromEntries([
     ["HOME", `${root}/home`],
+    ...(owner === "NODE" ? Object.entries(builtNodeHeadroomEnvironment) : []),
     [`MAIA_${owner}_TEST_MODE`, "1"],
     [`MAIA_${owner}_TEST_RUNTIME_ROOT`, `${root}/runtime`],
     ["PATH", `${dirname(EXACT_NODE)}:/usr/bin:/bin`],

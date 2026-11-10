@@ -17,7 +17,7 @@ import {
   Schedule,
   Scope,
 } from "effect";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import {
   processResourceManagerAuthorizedSpawn,
@@ -29,6 +29,10 @@ import { operationChannelFixture } from "../../testing/pi-managed-operation-chan
 
 import { acquireManagedPiWorkerSession } from "./session-launch.js";
 import { operationPortDatabase } from "./testing/operation-port.js";
+
+// A hang guard, as the process tests below already pass: the in-process
+// cases take 1.9-2.6 s at load 12-15 on 12 CPUs, past 5 s at load 30.
+vi.setConfig({ testTimeout: 15_000 });
 
 const connect = (database: Effect.Success<typeof operationPortDatabase>) =>
   Effect.gen(function* () {

@@ -61,6 +61,26 @@ echo "\${MAIA_FAKE_LINGER:-yes}"
 `;
 
 /**
+ * A stand-in for the host's resource readings: `awk` over `/proc/meminfo` or
+ * `/proc/loadavg` reads a calm host (75% memory free, load 0.1), so an
+ * update's resource check never defers a test because the test machine is
+ * busy. `MAIA_FAKE_LOAD` sets the 1-minute load. Every other `awk` call runs
+ * the real one.
+ */
+const FAKE_AWK = `#!/bin/sh
+live=
+for argument; do case "$argument" in /proc/meminfo|/proc/loadavg) live="$argument" ;; esac; done
+[ -n "$live" ] || exec /usr/bin/awk "$@"
+count=$#
+for argument; do [ "$argument" = "$live" ] || set -- "$@" "$argument"; done
+shift "$count"
+case "$live" in
+  /proc/meminfo) printf 'MemTotal: 16000000 kB\\nMemAvailable: 12000000 kB\\n' ;;
+  *) printf '%s 0.10 0.10 1/100 1\\n' "\${MAIA_FAKE_LOAD:-0.10}" ;;
+esac | /usr/bin/awk "$@"
+`;
+
+/**
  * The Node socket path bound keeps install roots short; macOS temporary
  * directories are too long, so tests use /tmp.
  */
@@ -71,7 +91,10 @@ export type TestHome = {
   readonly home: string;
 };
 
-/** A temporary HOME, by default with the fake systemctl first on PATH. */
+/**
+ * A temporary HOME with the calm resource readings, and by default the fake
+ * systemctl, first on PATH.
+ */
 export const makeTestHome = async (
   options: { readonly fakeSystemctl?: boolean } = {},
 ): Promise<TestHome> => {
@@ -84,6 +107,8 @@ export const makeTestHome = async (
     await writeFile(join(bin, "loginctl"), FAKE_LOGINCTL);
     await chmod(join(bin, "loginctl"), 0o755);
   }
+  await writeFile(join(bin, "awk"), FAKE_AWK);
+  await chmod(join(bin, "awk"), 0o755);
   return {
     environment: {
       ["HOME"]: home,

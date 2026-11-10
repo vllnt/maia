@@ -30,6 +30,7 @@ import {
   createTerminal,
   terminalCreateRequestDigest,
 } from "../terminal/storage/index.js";
+import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
 
 const NODE_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),
@@ -126,6 +127,7 @@ const startNode = async (
     {
       env: {
         ...process.env,
+        ...builtNodeHeadroomEnvironment,
         ["MAIA_NODE_COMPILE_CACHE"]: "0",
         ...options.environment,
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",

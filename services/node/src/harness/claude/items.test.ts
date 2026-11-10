@@ -1,7 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionStreamRecord, SessionTurnStatus } from "@maiaos/protocol";
 import { Deferred, Effect, Semaphore } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   makeSessionStreamDatabaseOperations,
@@ -25,6 +25,10 @@ import {
   loadClaudeRecording as loadFixture,
 } from "./testing/agent-sdk.js";
 import { ClaudeTurns } from "./turns.js";
+
+// A hang guard: a replay migrates a fresh SQLite database to the latest
+// schema; five in parallel take 4.5-5.5 s at load 12-16 on 12 CPUs.
+vi.setConfig({ testTimeout: 15_000 });
 
 /** Fixture fields no record may keep: hidden or raw content, or detail Maia drops. */
 const SENTINELS = [

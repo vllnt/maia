@@ -34,6 +34,7 @@ import * as Predicate from "effect/Predicate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LATEST_SCHEMA_VERSION } from "../storage/schema/index.js";
+import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
 
 import {
   AUTHENTICATED_READINESS_P95_BUDGET_MS,
@@ -156,6 +157,7 @@ const spawnNode = (
 ): ChildProcess => {
   const environment = {
     ...process.env,
+    ...builtNodeHeadroomEnvironment,
     ...options.environment,
     ["MAIA_DESKTOP_PARENT_PIPE"]: options.parentPipe === true ? "1" : "0",
     ["MAIA_HOME"]: root,
