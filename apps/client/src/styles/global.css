@@ -1,8 +1,8 @@
 :root {
-  /* Mirrors the canvas, content and focus roles in tamagui.config.ts. */
-  --background: #f7f7f7;
-  --foreground: #171717;
-  --ring: #171717;
+  /* Mirrors the canvas, content and focus roles in ui/theme/tokens.ts. */
+  --background: #ffffff;
+  --foreground: #000000;
+  --ring: #0a0a0a;
   color-scheme: light dark;
 }
 
@@ -10,7 +10,7 @@
   :root {
     --background: #000000;
     --foreground: #ffffff;
-    --ring: #ffffff;
+    --ring: #d4d4d4;
   }
 }
 

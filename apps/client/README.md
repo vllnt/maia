@@ -97,12 +97,14 @@ or its registration changes. A prepared lifecycle confirmation closes when its
 Node changes. Local Sessions keep the live item stream; remote Sessions read
 final turn text because the SSH bridge has no attach stream yet ([D-088](https://maia-os.vllnt.com/en/docs/decisions#d-088)).
 
-The visual language follows the owner's Pencil design: `src/ui/theme`
-holds its light and dark tokens (neutral canvas, white content surfaces, ink,
-positive, attention and negative signals, 16/24/28 px radii, 44/48/64 px
-controls and three depth shadows), `src/features/shell` the app shell, its
-three page templates and density breakpoints, and `src/ui/molecules` the shared header,
-grouped list section, row, statistic and command dock. Icons are Lucide
+The visual language follows the owner's Provider6 Maia theme: `src/ui/theme`
+takes most light and dark color roles and the spacing scale from the shared
+`@vllnt/ui-core` package (white canvas, magenta primary, positive, attention
+and negative signals; the mapping lives in `tokens.ts`) and keeps the 16/24/28 px
+radii, 44/48/64 px controls and three depth shadows; `src/features/shell` holds
+the app shell, its three page templates and density breakpoints; and
+`src/ui/molecules` the shared header, grouped list section, row, statistic and
+command dock. Icons are Lucide
 geometry copied under `third-party/lucide`. Inter and IBM Plex Mono are named
 first in the font stacks but not bundled, so a system font renders where they
 are not installed.

@@ -39,6 +39,7 @@ src/
 ├── ui/
 │   ├── theme/
 │   │   ├── tamagui.config.ts    # sole theme/token/font/responsive design authority
+│   │   ├── tokens.ts            # React Native-free color and spacing data, mapped from @vllnt/ui-core
 │   │   └── design-system-provider.tsx # universal Tamagui provider composition
 │   ├── atoms/                   # indivisible accessible controls with no product policy
 │   ├── molecules/               # proven compositions reused by multiple contexts
@@ -109,6 +110,8 @@ src/
   design-system foundation. Do not add the `tamagui` umbrella package,
   `@tamagui/config`, a compiler, a Vite integration, another styling library,
   or a second theme/token object without a fresh dependency-admission decision.
+  `@vllnt/ui-core` supplies the shared color and spacing values; only
+  `ui/theme/tokens.ts` imports it and maps them onto Maia's role names.
 - Use Tamagui themes, tokens, media, `styled`, and typed variants for visual
   primitives. Effect services, lifecycle transition tables, reducers,
   registries, durable formats, and terminal contracts must not import Tamagui.
@@ -147,8 +150,11 @@ src/
 
 ### Extension recipes
 
-- Theme or token: add the semantic key once to both themes or the typed token
-  category in `tamagui.config.ts`, consume the `$token` from a Tamagui primitive,
+- Theme or token: add the semantic key once to both themes in `ui/theme/tokens.ts`
+  (color roles, spacing) or to the typed token category in `tamagui.config.ts`.
+  A generic role belongs in vllnt/ui: map it in `sharedColors`, or keep it in
+  `pendingUpstream` until vllnt/ui ships it; only Maia-only roles go in `maia`.
+  Then consume the `$token` from a Tamagui primitive,
   and prove light/dark plus native/web behavior. Never add a feature palette.
 - Atom: add one product-neutral control in `src/ui/atoms`, compose it from
   `@tamagui/core` visuals plus the shared React Native interaction boundary,

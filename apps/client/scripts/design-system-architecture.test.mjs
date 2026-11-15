@@ -9,6 +9,7 @@ const clientDirectory = path.dirname(scriptsDirectory);
 const repositoryDirectory = path.resolve(clientDirectory, "../..");
 const sourceDirectory = path.join(clientDirectory, "src");
 const configPath = path.join(sourceDirectory, "ui/theme/tamagui.config.ts");
+const tokensPath = path.join(sourceDirectory, "ui/theme/tokens.ts");
 
 /**
  * @param {string} directory
@@ -47,11 +48,11 @@ function assertSourceArchitecture([file, source]) {
     /from\s+["'](?:tamagui|@tamagui\/(?!core(?:["']))[^"']+)["']/u,
     `${relative} imports an unadmitted Tamagui surface`,
   );
-  if (file !== configPath) {
+  if (file !== configPath && file !== tokensPath) {
     assert.doesNotMatch(
       source,
       /(?:#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\()/iu,
-      `${relative} defines a raw design color outside tamagui.config.ts`,
+      `${relative} defines a raw design color outside the theme tokens`,
     );
   }
   if (
@@ -100,6 +101,18 @@ function assertReactNativeBoundaryOwners(sources) {
   ]);
   assert.deepEqual(reactNativeValueImportOwners(sources, "Text"), []);
   assert.deepEqual(reactNativeValueImportOwners(sources, "View"), []);
+}
+
+/** @param {Array<[string, string]>} sources */
+function assertSharedTokenOwner(sources) {
+  assert.deepEqual(
+    sources.flatMap(([file, source]) =>
+      /["']@vllnt\/ui-core(?:\/[^"']*)?["']/u.test(source)
+        ? [path.relative(clientDirectory, file)]
+        : [],
+    ),
+    ["src/ui/theme/tokens.ts"],
+  );
 }
 
 /** @param {Array<[string, string]>} sources */
@@ -193,6 +206,21 @@ function assertTerminalImportOwners(sources) {
     }
   });
 }
+
+void test("the client pins shared VLLNT UI packages to exact published versions", async () => {
+  const shared = Object.entries(await readClientDependencies()).filter(
+    ([name]) => name.startsWith("@vllnt/ui"),
+  );
+  assert.notEqual(shared.length, 0, "the client consumes @vllnt/ui-core");
+  assert.deepEqual(
+    shared.filter(
+      ([, specifier]) =>
+        !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(String(specifier)),
+    ),
+    [],
+    "pin @vllnt/ui* to an exact published version (no range, link:, file: or git ref)",
+  );
+});
 
 void test("the client admits only the pinned Tamagui core surface", async () => {
   /** @type {unknown} */
@@ -288,6 +316,7 @@ void test("one typed config owns design values and feature models stay presentat
     [configPath],
   );
   sources.forEach(assertSourceArchitecture);
+  assertSharedTokenOwner(sources);
   assertReactDomBoundaryOwners(sources);
   assertReactNativeBoundaryOwners(sources);
 
