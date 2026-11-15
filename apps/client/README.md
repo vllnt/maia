@@ -23,7 +23,12 @@ From the repository root:
 pnpm --filter @maiaos/client dev    # Expo web development server
 pnpm dev:desktop                    # the same client inside the Desktop shell
 pnpm test:e2e:client                # rebuild the export and run Playwright
+pnpm --filter "@maiaos/client..." build  # the web export, with the packages it needs
 ```
+
+The `...` builds `@maiaos/client-core` and the other workspace dependencies
+first; `--filter @maiaos/client` alone fails in a fresh clone, where their
+`dist` folders do not exist yet.
 
 A running Node is needed for live data; see the
 [quick start](../../README.md#quick-start).
