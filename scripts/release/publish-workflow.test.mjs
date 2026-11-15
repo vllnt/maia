@@ -150,9 +150,9 @@ void test("builds once, tests the tarballs, then publishes those bytes", () => {
   ]);
 });
 
-void test("compiles the Linux process host from the release commit on a hosted runner", () => {
+void test("compiles the Linux process host from the release commit on the Linux pool", () => {
   const job = workflowJob("linux-host");
-  assert.equal(job["runs-on"], "ubuntu-24.04");
+  assert.equal(job["runs-on"], "linux-4vcpu");
   assert.equal(job.needs, "plan");
   assert.equal(job.if, "needs.plan.outputs.publish == 'true'");
   const compile = stepRunning("linux-host", /build-linux-process-host\.mjs/u);
@@ -191,7 +191,7 @@ void test("embeds that process host in the macOS build, pinned to the release co
 
 void test("tests the packed tarballs on Linux before anything publishes", () => {
   const job = workflowJob("test-linux");
-  assert.equal(job["runs-on"], "ubuntu-24.04");
+  assert.equal(job["runs-on"], "linux-4vcpu");
   assert.deepEqual(job.needs, ["plan", "build"]);
   assert.deepEqual(
     requireRecord(stepUsing("test-linux", "download-artifact").with),
@@ -219,7 +219,7 @@ void test("runs the Linux lifecycle in a delegated cgroup so the Node reports ha
 });
 
 void test("starts the installed Node with a Node.js that only the runner can write", () => {
-  // The image's /opt/hostedtoolcache is world-writable, and the Node refuses
+  // A runner image may keep the tool cache world-writable, and the Node refuses
   // a runtime that group or others can write. The test-linux job starts it,
   // and a step env of RUNNER_TOOL_CACHE does not move setup-node off it.
   const steps = stepsOf("test-linux");
@@ -421,6 +421,24 @@ void test("moves latest to every canary that publishes, only after the release i
     stepRunning("latest", /publish-npm\.mjs latest/u),
     stepsOf("latest").at(-1),
   );
+});
+
+void test("runs on hosted runners only the jobs that need npm OIDC or macOS", () => {
+  // npm trusted publishing needs a GitHub-hosted runner, and the pool
+  // has no macOS; every other job runs on the Linux pool.
+  assert.deepEqual(
+    Object.keys(requireRecord(workflow.jobs))
+      .filter(
+        (name) => !String(workflowJob(name)["runs-on"]).startsWith("linux-"),
+      )
+      .map((name) => [name, workflowJob(name)["runs-on"]]),
+    [
+      ["build", "macos-15"],
+      ["publish", "ubuntu-latest"],
+      ["latest", "ubuntu-latest"],
+    ],
+  );
+  assert.equal(workflowJob("release")["runs-on"], "linux-2vcpu");
 });
 
 void test("tags canary versions only", () => {

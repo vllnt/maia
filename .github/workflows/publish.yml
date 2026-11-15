@@ -94,7 +94,7 @@ jobs:
     if: needs.plan.outputs.publish == 'true'
     # The Node package also carries a linux-x64 process host, compiled here
     # from the release commit and embedded by the build below.
-    runs-on: ubuntu-24.04
+    runs-on: linux-4vcpu
     timeout-minutes: 15
     steps:
       - name: Check out the release commit
@@ -223,7 +223,7 @@ jobs:
     # The build above ran the lifecycle on macOS; the same bytes must run on
     # Linux, where the Node reports hard containment. No id-token here: the
     # install runs the packages' third-party code.
-    runs-on: ubuntu-24.04
+    runs-on: linux-4vcpu
     timeout-minutes: 15
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
@@ -245,12 +245,10 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      # The image makes /opt/hostedtoolcache world-writable
-      # (actions/runner-images configure-environment.sh: chmod -R 777
-      # $AGENT_TOOLSDIRECTORY) and preinstalls this Node.js there, so
-      # setup-node finds it in the cache. A step env of RUNNER_TOOL_CACHE
-      # does not change that: dry run 41106310641 still used the 777 copy.
-      # The lifecycle starts the installed Node with this runtime, and the
+      # A runner image may keep setup-node's tool cache world-writable (the
+      # hosted image does: actions/runner-images configure-environment.sh runs
+      # chmod -R 777 $AGENT_TOOLSDIRECTORY, and dry run 41106310641 used that
+      # copy even with a step env of RUNNER_TOOL_CACHE). The lifecycle starts the installed Node with this runtime, and the
       # Node refuses a runtime that group or others can write. A copy made
       # under umask 022 has mode 755 and goes first on PATH.
       - name: Give the Node.js runtime private permissions
@@ -362,7 +360,7 @@ jobs:
     name: Tag and record the release
     needs: [plan, verify]
     if: inputs.dry-run != true && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: linux-2vcpu
     timeout-minutes: 5
     permissions:
       contents: write
@@ -396,7 +394,7 @@ jobs:
             for file in "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/maia-reference-*.json; do
               name="$(basename "$file")"
               if gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$published" > /dev/null 2>&1; then
-                [ "$(shasum -a 256 < "$file")" = "$(shasum -a 256 < "$published/$name")" ] || { echo "Refusing to replace $name of v$VERSION: the published asset differs from this build." >&2; exit 1; }
+                [ "$(sha256sum < "$file")" = "$(sha256sum < "$published/$name")" ] || { echo "Refusing to replace $name of v$VERSION: the published asset differs from this build." >&2; exit 1; }
               else
                 missing="$missing $file"
               fi
