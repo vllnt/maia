@@ -52,6 +52,14 @@ supplies the Node stderr adapter and a serialized, rotating file writer capped
 at five 5 MiB files per profile. It enforces mode `0600` on POSIX and uses
 no-follow where Node exposes that flag.
 
+Maia Node (`runtime/observability.ts`) sends records to two places:
+
+- The rotating file gets every record: logs, spans, and metric snapshots.
+- stderr gets log records only, including `internal-error` records, through
+  `logRecordsOnly`. Under a service manager stderr lands in the journal and
+  syslog, and a metric snapshot every five seconds plus a record for each span
+  flooded them. Read metrics and traces from the file.
+
 Effect v4's core `Logger` is the logging API; Maia does not add a parallel
 `PlatformLogger` facade. Platform adapters use Effect `FileSystem` and `Stdio`
 services where those contracts retain Maia's security and backpressure
@@ -105,3 +113,5 @@ boundary; Maia Node remains the authority for correlated lifecycle evidence.
   preregistered words, never arbitrary or user-controlled strings.
 - File writers must be private, serialized, rotated, bounded, and non-fatal to
   the product workflow. Tests must prove scope-final flushing and redaction.
+- Keep live sinks, such as stderr, to log records. Wrap them in
+  `logRecordsOnly`; never send them metric snapshots or spans.

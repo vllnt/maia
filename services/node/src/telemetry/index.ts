@@ -1,5 +1,6 @@
 export {
   combineTelemetryWriters,
+  logRecordsOnly,
   makeTelemetryLayer,
   type TelemetryLayerOptions,
   type TelemetryWriter,

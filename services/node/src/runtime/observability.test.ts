@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { it as effectIt } from "@effect/vitest";
 import { Effect, Logger, Metric } from "effect";
 import { TestClock } from "effect/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { makeNodeRuntimeError } from "./errors/index.js";
 import {
@@ -89,14 +89,17 @@ describe("Node observability IPC accounting", () => {
   });
 });
 
+const scratchObservabilityPath = Effect.gen(function* () {
+  const directory = yield* Effect.acquireRelease(
+    Effect.tryPromise(() => mkdtemp(join(tmpdir(), "maia-observability-"))),
+    (path) => Effect.promise(() => rm(path, { force: true, recursive: true })),
+  );
+  return join(directory, "events.ndjson");
+});
+
 const deliverDrainingLog = (flushBeforeClose: boolean) =>
   Effect.gen(function* () {
-    const directory = yield* Effect.acquireRelease(
-      Effect.tryPromise(() => mkdtemp(join(tmpdir(), "maia-observability-"))),
-      (path) =>
-        Effect.promise(() => rm(path, { force: true, recursive: true })),
-    );
-    const path = join(directory, "events.ndjson");
+    const path = yield* scratchObservabilityPath;
     const observability = yield* makeNodeObservability(path);
     yield* Effect.logInfo("maia.node.draining").pipe(
       Effect.andThen(
@@ -132,5 +135,70 @@ describe("Node observability shutdown delivery", () => {
 
   effectIt.effect("delivers a log the periodic flush takes before close", () =>
     deliverDrainingLog(true),
+  );
+});
+
+const recordTypesOf = (lines: readonly string[]): ReadonlySet<string> =>
+  new Set(
+    lines
+      .filter((line) => line.startsWith("{"))
+      .map((line) => (JSON.parse(line) as { recordType: string }).recordType),
+  );
+
+const captureStderr = Effect.acquireRelease(
+  Effect.sync(() => {
+    const chunks: string[] = [];
+    const spy = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation((chunk) => {
+        chunks.push(String(chunk));
+        return true;
+      });
+    return { chunks, spy };
+  }),
+  ({ spy }) =>
+    Effect.sync(() => {
+      spy.mockRestore();
+    }),
+);
+
+const emitEveryRecordType = (flushBeforeClose: boolean) =>
+  Effect.gen(function* () {
+    const path = yield* scratchObservabilityPath;
+    const stderr = yield* captureStderr;
+    const observability = yield* makeNodeObservability(path);
+    yield* Effect.logInfo("maia.node.draining").pipe(
+      Effect.andThen(recordRejectedRequest("saturated")),
+      Effect.withSpan("maia.test.span"),
+      Effect.andThen(
+        flushBeforeClose ? TestClock.adjust("5 seconds") : Effect.void,
+      ),
+      Effect.provide(observability.layer),
+      Effect.scoped,
+    );
+    yield* observability.drain;
+    const fileLines = (yield* Effect.promise(() => readFile(path, "utf8")))
+      .trim()
+      .split("\n");
+    const stderrLines = stderr.chunks.join("").trim().split("\n");
+    expect(recordTypesOf(fileLines)).toEqual(
+      new Set(["log", "metric-snapshot", "trace"]),
+    );
+    expect(recordTypesOf(stderrLines)).toEqual(new Set(["log"]));
+  }).pipe(Effect.scoped);
+
+/**
+ * Under a service manager stderr lands in the journal and syslog, so it keeps
+ * log records; metric snapshots and spans reach the file alone. The final
+ * flush and the periodic flush take different writers, so each gets a test.
+ */
+describe("Node observability stderr", () => {
+  effectIt.effect("keeps metric snapshots and spans off stderr at close", () =>
+    emitEveryRecordType(false),
+  );
+
+  effectIt.effect(
+    "keeps metric snapshots and spans off stderr in a periodic flush",
+    () => emitEveryRecordType(true),
   );
 });

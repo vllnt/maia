@@ -2,7 +2,11 @@ import { it } from "@effect/vitest";
 import { Effect, Metric, Tracer } from "effect";
 import { expect, it as vitestIt } from "vitest";
 
-import { combineTelemetryWriters, makeTelemetryLayer } from "./layer.js";
+import {
+  combineTelemetryWriters,
+  logRecordsOnly,
+  makeTelemetryLayer,
+} from "./layer.js";
 
 it.effect("flushes structured logs when the Effect scope closes", () => {
   const batches: (readonly string[])[] = [];
@@ -779,6 +783,80 @@ it.effect("isolates a synchronous fan-out writer from its peers", () => {
     ),
   );
 });
+
+const recordTypesOf = (lines: readonly string[]) =>
+  lines
+    .map((line) => (JSON.parse(line) as { recordType: string }).recordType)
+    .sort();
+
+it.effect(
+  "narrows a writer to log records while a sibling writer keeps every record",
+  () => {
+    const narrowed: string[] = [];
+    const everything: string[] = [];
+    const write = combineTelemetryWriters([
+      logRecordsOnly((lines) =>
+        Effect.sync(() => {
+          narrowed.push(...lines);
+        }),
+      ),
+      (lines) =>
+        Effect.sync(() => {
+          everything.push(...lines);
+        }),
+    ]);
+    const layer = makeTelemetryLayer({
+      component: "narrow-test",
+      flushWindow: "1 hour",
+      write,
+    });
+
+    return Effect.logInfo("maia.test.log").pipe(
+      Effect.andThen(Metric.update(Metric.counter("maia_test_total"), 1)),
+      Effect.withSpan("maia.test.span"),
+      Effect.provide(layer),
+      Effect.scoped,
+      Effect.tap(() =>
+        Effect.sync(() => {
+          expect(recordTypesOf(everything)).toEqual(
+            expect.arrayContaining(["log", "metric-snapshot", "trace"]),
+          );
+          expect(recordTypesOf(narrowed)).toEqual(["log"]);
+        }),
+      ),
+    );
+  },
+);
+
+vitestIt(
+  "keeps only log and internal-error records in a narrowed writer",
+  () => {
+    const batches: (readonly string[])[] = [];
+    const write = logRecordsOnly((lines) =>
+      Effect.sync(() => {
+        batches.push(lines);
+      }),
+    );
+    const log = JSON.stringify({ recordType: "log" });
+    const internalError = JSON.stringify({ recordType: "internal-error" });
+    // A nested recordType, an unknown type, a missing type and a torn line are
+    // not log records, even when their text looks like one.
+    const lines = [
+      JSON.stringify({ message: { recordType: "log" }, recordType: "trace" }),
+      log,
+      JSON.stringify({ recordType: "metric-snapshot" }),
+      JSON.stringify({ recordType: "future-kind" }),
+      JSON.stringify({ message: "no type" }),
+      '{"recordType":"log"',
+      internalError,
+    ];
+
+    Effect.runSync(write(lines));
+    Effect.runSync(write([lines[0] ?? "", lines[2] ?? ""]));
+
+    expect(batches).toEqual([[log, internalError]]);
+  },
+);
 
 it.effect("flushes resource-finalizer logs before telemetry closes", () => {
   const batches: (readonly string[])[] = [];

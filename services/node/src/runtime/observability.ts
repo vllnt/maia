@@ -6,6 +6,7 @@ import { Effect, Metric } from "effect";
 
 import {
   combineTelemetryWriters,
+  logRecordsOnly,
   makeRotatingFileTelemetryRuntime,
   makeTelemetryLayer,
   stderrTelemetryWriter,
@@ -242,16 +243,16 @@ export const makeNodeObservability = Effect.fn("NodeObservability.make")(
     const file = yield* makeRotatingFileTelemetryRuntime(path, {
       ...(beforePhysicalWrite === undefined ? {} : { beforePhysicalWrite }),
     });
+    // Under a service manager stderr lands in the journal and syslog, so it
+    // carries log records; the file keeps every record.
+    const stderrLogs = logRecordsOnly(stderrTelemetryWriter);
     return {
       drain: file.drain,
       layer: makeTelemetryLayer({
         component: "node",
-        finalWrite: combineTelemetryWriters([
-          stderrTelemetryWriter,
-          file.writeFinal,
-        ]),
+        finalWrite: combineTelemetryWriters([stderrLogs, file.writeFinal]),
         sinkTimeout: "100 millis",
-        write: combineTelemetryWriters([stderrTelemetryWriter, file.write]),
+        write: combineTelemetryWriters([stderrLogs, file.write]),
       }),
     };
   },
