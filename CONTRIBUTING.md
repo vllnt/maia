@@ -41,12 +41,13 @@ CI runs the full suite.
 
 ## Documentation
 
-Public documentation, the roadmap and the changelog live on the
+Public documentation and the changelog live on the
 [Maia site](https://maia-os.vllnt.com/en/docs), not in this repository. When
 your change needs new or changed user-facing text, put it in the pull request
 body under `## Docs for the site import`, as the Markdown it would be. Put a
 decision that outlives the task under `### Decision`, a subsection of that
-heading.
+heading. The roadmap is [`ROADMAP.md`](./ROADMAP.md): a pull request that
+changes a slice's status updates it in the same pull request.
 Developer rules stay here: [development](./docs/development.md),
 [testing](./docs/testing.md), [Effect](./docs/effect.md),
 [source organization](./docs/source-organization.md) and

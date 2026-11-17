@@ -27,7 +27,7 @@ rules and agents carry them out.
 | Project Agent definitions and cron Routines                                                             | Source candidate |
 | Workspace Agents, multi-step and event Routines, organizations, enterprise controls, installer, updates | Planned          |
 
-The [roadmap](https://maia-os.vllnt.com/en/docs/roadmap) lists each slice, and
+The [roadmap](./ROADMAP.md) lists each slice, and
 `maia help --json` reports which commands are implemented.
 
 ## Quick start
@@ -78,10 +78,11 @@ gates, CI and troubleshooting.
 
 ## Documentation
 
-Documentation, the roadmap and the changelog live on the Maia site:
+Documentation and the changelog live on the Maia site; the roadmap lives in
+this repository:
 
 - [Documentation](https://maia-os.vllnt.com/en/docs)
-- [Roadmap](https://maia-os.vllnt.com/en/docs/roadmap)
+- [Roadmap](./ROADMAP.md)
 - [Changelog](https://maia-os.vllnt.com/en/changelog)
 
 ## Security

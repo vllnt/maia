@@ -5,7 +5,7 @@ Node is the highest-authority service: durable user authority, Sessions,
 workers, receipts and event order live here.
 
 Read before changing: the [Node README](./README.md), the
-[roadmap](https://maia-os.vllnt.com/en/docs/roadmap) (current source status), the
+[roadmap](../../ROADMAP.md) (current source status), the
 [Node architecture](https://maia-os.vllnt.com/en/docs/maia-node/architecture),
 [harness boundaries](./src/harness/README.md), the
 [telemetry scope](./src/telemetry/README.md) and the

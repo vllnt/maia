@@ -56,7 +56,7 @@ the result in SQLite, writes a receipt and runs Codex and Claude Code workers
 as child processes under a native process host. On Linux,
 `maia-node remote install --local` installs a managed background service on
 this machine; other systems are planned. The
-[roadmap](https://maia-os.vllnt.com/en/docs/roadmap) tracks each
+[roadmap](../../ROADMAP.md) tracks each
 slice.
 
 ## Links

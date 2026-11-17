@@ -14,7 +14,7 @@ collaboration faster, more reliable or easier to trust.
 
 Read the smallest document that owns your change.
 
-- [Roadmap](https://maia-os.vllnt.com/en/docs/roadmap): what is planned, in which order.
+- [Roadmap](./ROADMAP.md): what is planned, in which order.
 - [Decision log](https://maia-os.vllnt.com/en/docs/decisions): why something was chosen.
 - [Documentation index](https://maia-os.vllnt.com/en/docs): every document.
 - [Architecture](https://maia-os.vllnt.com/en/docs/architecture): ownership, layers, `.maia` scopes.
@@ -248,7 +248,9 @@ an agent asks follows the same protocol:
 - Work in parallel through `pnpm dev:worktree create <name>`: each worktree
   gets its own branch, Maia profile, `MAIA_HOME` and port block.
   `pnpm dev:clean` removes the ones whose work landed.
-- Public documentation, the roadmap and the changelog live on the Maia site,
-  not in this repository. When vocabulary, commands, schemas, protocol support
-  or roadmap status change, put the new or changed text in the pull request
-  body under `## Docs for the site import`, and a decision under `### Decision`.
+- Public documentation and the changelog live on the Maia site, not in this
+  repository; the roadmap lives in [`ROADMAP.md`](./ROADMAP.md) (D-227). When
+  vocabulary, commands, schemas or protocol support change, put the new or
+  changed text in the pull request body under `## Docs for the site import`,
+  and a decision under `### Decision`. A pull request that changes a slice's
+  status updates `ROADMAP.md` in the same pull request.
