@@ -29,7 +29,7 @@ tauri = { version = "=2.11.5", default-features = false, features = [
   "compression",
   "wry",
 ] }
-tokio = { version = "=1.53.1", default-features = false, features = ["net"] }
+tokio = { version = "=1.53.3", default-features = false, features = ["net"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect"] }
 
 [profile.release]
