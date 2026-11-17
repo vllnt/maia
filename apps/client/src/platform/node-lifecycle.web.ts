@@ -1,1 +1,4 @@
-export { createDesktopNodeLifecycle as createPlatformNodeLifecycle } from "./desktop";
+export {
+  createDesktopNodeLifecycle as createPlatformNodeLifecycle,
+  createDesktopReadySignal as createPlatformReadySignal,
+} from "./desktop";

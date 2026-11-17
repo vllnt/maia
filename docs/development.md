@@ -41,6 +41,11 @@ everything. The growth budget runs last. `--base <ref>` picks another base,
 budget still measures the whole change), and `--dry-run` prints the plan.
 Package tests get a throwaway `MAIA_HOME`.
 
+`pnpm dev:desktop:follow` rebuilds the Desktop app in the background when a
+branch changes its source and rolls back a build that does not start (source
+candidate; [self-update while dogfooding](../apps/desktop/README.md#self-update-while-dogfooding)).
+`pnpm dev:desktop:acceptance --root <new directory> [--fake]` proves that loop.
+
 The gate and the root scripts keep memory low on a shared host:
 
 - Turborepo runs two tasks at once (`turbo.json`), and Vitest two workers.

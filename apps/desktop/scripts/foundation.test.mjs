@@ -56,7 +56,7 @@ const tauriDependencies = (dependencies) =>
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, and on-device dictation into the composer.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, and the one-time ready signal a self-update follower waits for.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
@@ -75,6 +75,7 @@ const assertMainCapability = (capability) => {
     "allow-dictation-start",
     "allow-dictation-finish",
     "allow-dictation-cancel",
+    "allow-desktop-ready",
   ]);
   assert.equal(Object.hasOwn(capability, "remote"), false);
 };
@@ -102,6 +103,7 @@ const DESKTOP_COMMANDS = [
   "dictation_start",
   "dictation_finish",
   "dictation_cancel",
+  "desktop_ready",
 ];
 
 const desktopRustSources = () =>
@@ -118,6 +120,7 @@ const desktopRustSources = () =>
     "src/voice_bridge.rs",
     "src/os_microphone.rs",
     "src/dictation_bridge.rs",
+    "src/desktop_ready.rs",
   ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
     .join("\n");
@@ -131,6 +134,9 @@ const readRepositorySource = (relative) =>
   readFileSync(resolve(repositoryRoot, relative), "utf8");
 
 const readPlatformAdapters = () => ({
+  desktopReady: readRepositorySource(
+    "apps/client/src/platform/desktop/node-lifecycle.ts",
+  ),
   nodeStatus: readRepositorySource(
     "apps/client/src/platform/desktop/node-status.ts",
   ),
@@ -321,7 +327,7 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
   assert.deepEqual(
     [
       ...buildSource.matchAll(
-        /"((?:node|observation|session|terminal|voice|microphone|dictation)_[a-z_]+)"/gu,
+        /"((?:node|observation|session|terminal|voice|microphone|dictation|desktop)_[a-z_]+)"/gu,
       ),
     ].map((match) => match[1]),
     DESKTOP_COMMANDS,
@@ -427,6 +433,7 @@ void test("keeps Tauri imports at the platform edge of the shared Expo renderer"
   ]);
   const adapters = readPlatformAdapters();
   assertTauriAdapters([
+    adapters.desktopReady,
     adapters.nodeStatus,
     adapters.observation,
     adapters.terminal,

@@ -8,7 +8,10 @@ import {
 } from "@maiaos/client-core/boot";
 import { Effect, Stream } from "effect";
 
-import { createPlatformNodeLifecycle } from "../../platform";
+import {
+  createPlatformNodeLifecycle,
+  createPlatformReadySignal,
+} from "../../platform";
 import { launchEffect } from "../../platform/runtime";
 import { InlineState } from "../../ui/molecules";
 
@@ -40,6 +43,17 @@ const useBoot = (lifecycle?: NodeLifecycle) => {
 };
 
 /**
+ * Tells the Desktop host once that the root mounted, whatever state the Node
+ * is in: a build that renders has booted. It never runs if the module threw.
+ */
+const useReadySignal = () => {
+  useEffect(() => {
+    const signal = createPlatformReadySignal();
+    return signal === undefined ? undefined : launchEffect(signal);
+  }, []);
+};
+
+/**
  * Mounts the routes once the Desktop host reports a ready Node, so no
  * page reads a Node that is still starting. Platforms that supervise no
  * Node mount at once and show their own unavailable states.
@@ -47,6 +61,7 @@ const useBoot = (lifecycle?: NodeLifecycle) => {
 export function BootGate({ children }: { readonly children: ReactNode }) {
   const lifecycle = useMemo(() => createPlatformNodeLifecycle(), []);
   const { boot, state } = useBoot(lifecycle);
+  useReadySignal();
   if (lifecycle === undefined || state.phase === "ready") return children;
   const start =
     state.phase === "stopped" && boot !== undefined

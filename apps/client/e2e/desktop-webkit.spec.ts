@@ -810,12 +810,14 @@ test("@desktop-webkit voice token denial stays credential-free and fail closed",
       ),
     )
     .toBe(1);
-  // Every route also runs the cockpit reads. Voice adds the microphone
-  // and the short-lived token, and no credential command.
+  // Every route also runs the cockpit reads and tells the host the renderer
+  // mounted. Voice adds the microphone and the short-lived token, and no
+  // credential command.
   const bridgeCommands = await page.evaluate(() => [
     ...new Set(Reflect.get(window, "__MAIA_BRIDGE_COMMANDS__") as string[]),
   ]);
   expect(bridgeCommands.toSorted()).toEqual([
+    "desktop_ready",
     "microphone_permission",
     "node_request",
     "node_status",
@@ -858,12 +860,14 @@ test("@desktop-webkit lazy Realtime uses only the ephemeral token and pinned URL
       ),
     )
     .toBe(1);
-  // Every route also runs the cockpit reads. Voice adds the microphone
-  // and the short-lived token, and no credential command.
+  // Every route also runs the cockpit reads and tells the host the renderer
+  // mounted. Voice adds the microphone and the short-lived token, and no
+  // credential command.
   const bridgeCommands = await page.evaluate(() => [
     ...new Set(Reflect.get(window, "__MAIA_BRIDGE_COMMANDS__") as string[]),
   ]);
   expect(bridgeCommands.toSorted()).toEqual([
+    "desktop_ready",
     "microphone_permission",
     "node_request",
     "node_status",

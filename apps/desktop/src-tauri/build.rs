@@ -31,9 +31,26 @@ fn compile_macos_helpers() {
     compile_macos_helper("macos_dictation", &["AVFoundation", "Foundation", "Speech"]);
 }
 
+/// Passes a self-update build identity through to `option_env!`. An absent
+/// variable means a development build; a present one must be a short hex digest.
+fn pass_build_identity(name: &str) {
+    println!("cargo:rerun-if-env-changed={name}");
+    let Ok(value) = env::var(name) else {
+        return;
+    };
+    let hex = value.bytes().all(|byte| byte.is_ascii_hexdigit());
+    assert!(
+        hex && !value.is_empty() && value.len() <= 64,
+        "{name} must be a hex digest of at most 64 characters"
+    );
+    println!("cargo:rustc-env={name}={value}");
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=Info.plist");
     println!("cargo:rerun-if-changed=Entitlements.plist");
+    pass_build_identity("MAIA_DESKTOP_BUILD_COMMIT");
+    pass_build_identity("MAIA_DESKTOP_BUILD_TREE");
     compile_macos_helpers();
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
@@ -51,6 +68,7 @@ fn main() {
             "dictation_start",
             "dictation_finish",
             "dictation_cancel",
+            "desktop_ready",
         ]),
     ))
     .expect("failed to build the Maia Desktop Tauri context");

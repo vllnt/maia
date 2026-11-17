@@ -54,12 +54,13 @@ Without the key, text works and microphone startup fails closed.
   `apps/client/dist`; no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
-- **Narrow native bridge.** Fourteen Tauri commands (`node_request`,
+- **Narrow native bridge.** Fifteen Tauri commands (`node_request`,
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token`,
-  `microphone_permission`, and the three
-  [dictation](#dictation) commands) and no plugins.
+  `microphone_permission`, the three [dictation](#dictation) commands, and
+  `desktop_ready`, which only writes a ready record when a self-update
+  follower launched the app) and no plugins.
   `node_request` admits only the 73 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
@@ -238,6 +239,89 @@ open apps/desktop/src-tauri/target/release/bundle/macos/Maia.app
 
 Keychain access rebuilt across builds needs a stable signing identity, which
 this build does not have (planned with RL5).
+
+## Self-update while dogfooding
+
+**Source candidate.** An agent edits the app's own code and commits it to a
+branch; a follower rebuilds Desktop from that branch in the background, swaps
+the new build in, and rolls back if the new build does not come up. It is not
+an updater: it downloads nothing and Desktop still has no updater plugin
+(signed updates are RL5).
+
+```sh
+pnpm dev:desktop:follow                                  # follow main every 60 s
+pnpm dev:desktop:follow --ref feat/x --restart now --once  # one pass, swap at once
+```
+
+Options: `--checkout` (this checkout), `--ref` (`main`), `--state`
+(`<checkout>/.cache/dev/desktop-follow`), `--interval` (60 s), `--once`,
+`--stop-after` (seconds), `--restart now|on-exit` (`on-exit` swaps when you
+quit the app), `--ready-timeout` (90 s), `--build-timeout` (2700 s),
+`--build-command`, `--app` (relative to the build worktree, or absolute) and
+`--retry-bad` (forget the trees marked bad). Defaults build `build:native` on
+Linux and `build:app` on macOS, and look for the app under
+`apps/desktop/src-tauri/target`, or under an absolute `CARGO_TARGET_DIR` when
+that is set: the build inherits it, so one shared cargo target serves the build
+worktree. The follower deletes the built app before each build, so with a shared
+target another worktree's `release/maia-desktop` (`Maia.app` on macOS)
+disappears while a follower build runs.
+
+Each pass:
+
+1. Reads `--ref` and hashes the source tree Desktop builds from: `apps/client`,
+   `apps/desktop`, the workspace packages they depend on, the root manifests
+   and the lockfile. The same tree builds nothing, so docs, `scripts/` and
+   unrelated packages never trigger a rebuild.
+2. Builds in a detached worktree at `<state>/build`, copies the app to
+   `<state>/releases/<12-character commit>/` and keeps the current and previous
+   release plus three more. A build that runs past `--build-timeout` (time the
+   machine slept does not count) or dies to a signal is stopped with its whole
+   process group, tried once more and never marked bad; if it is interrupted
+   again the follower leaves that tree alone until it restarts. The same holds
+   for an app that does not contain the build's full commit (another worktree's
+   build replaced it in a shared target): the follower logs it and publishes
+   nothing. Only a build that exits with an error inside its deadline marks the
+   tree bad.
+3. Starts the release directly with `MAIA_DESKTOP_READY_FILE=<state>/ready.json`.
+   The renderer calls `desktop_ready` once the boot gate has rendered, and
+   Rust writes `{commit, tree, pid, readyAt}`. Only a record that matches the
+   release's commit, tree and process counts.
+4. Rolls back when no record arrives within `--ready-timeout`, or the same
+   tree exits 3 times in 10 minutes: it marks the tree bad in `state.json`,
+   stops it, starts the previous good release and prints
+   `rolled back <new> -> <previous>: <reason>`. A release that never reported
+   ready is never the previous one. A bad tree is not rebuilt; the
+   next edit has a new tree and builds, and `--retry-bad` builds the marked
+   trees again. With `--restart on-exit`, a built release that is waiting for
+   the app to quit is dropped when the ref returns to the running tree.
+
+`<state>` also holds `build.log`, `app.log` and a `lock`. Stopping the follower
+leaves the app running and the next start adopts it. An app that quits with
+code 0 after it was ready stays closed; a crash starts the same build again.
+Exit codes: 0 ok, 1 failed, 2 usage, 3 `--once` ended after a failed build or
+a rollback, 4 another follower holds the state directory.
+
+Limits: a lock left by a live process needs removing by hand; stopping a macOS
+app with SIGTERM may not be a clean quit.
+
+`pnpm dev:desktop:acceptance --root <new directory>` proves the loop on a
+scratch clone of this checkout's committed HEAD: first build, a visible edit
+(the window title), a deliberately broken edit that must roll back, and a stop
+that must leave the app running. It prints `PASS` or `FAIL` per step with
+timings and writes `desktop-follow-acceptance.json` under the root. The real
+run builds Tauri, so the first one is slow. `--fake` swaps the build for a
+small stand-in and finishes in seconds on any machine; `pnpm test:tooling`
+runs it.
+
+Observed: the real run passed twice on Linux on 9 Nov 2026, in a build
+container under Xvfb with WebKitGTK and no Node attached (the first screen
+reads "Maia isn't running"). Each run built the first commit, swapped in a
+visible edit (the window title became "Maia acceptance"), failed readiness on a
+deliberately broken edit (the ready timeout, 120 s), marked it bad and started
+the previous build again, and left the app running when the follower stopped.
+The real runs did not exercise a build timeout, a cancel, a retry, a sleep or
+`--retry-bad`; only the unit and state-machine tests cover those. A real run on
+macOS is still pending.
 
 ## Status and direction
 

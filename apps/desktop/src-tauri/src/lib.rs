@@ -1,3 +1,4 @@
+mod desktop_ready;
 mod dictation_bridge;
 mod native_confirmation;
 mod node_bridge;
@@ -58,7 +59,8 @@ pub fn run() {
             os_microphone::microphone_permission,
             dictation_bridge::dictation_start,
             dictation_bridge::dictation_finish,
-            dictation_bridge::dictation_cancel
+            dictation_bridge::dictation_cancel,
+            desktop_ready::desktop_ready
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Maia Desktop")

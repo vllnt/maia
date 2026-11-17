@@ -82,6 +82,11 @@ by the web voice-input projection before browser capture. It returns only
 `authorized`, `denied`, `unavailable`, or `not_required` outside the Desktop
 host, and imports the Tauri API on first use.
 
+`node-lifecycle.ts` also invokes `desktop_ready` once, from the boot gate, after
+the root mounts. The host writes a ready record only when a self-update
+follower launched it; a refusal only logs and never shows. Native builds and
+plain browsers skip it through the same `../node-lifecycle.ts` port.
+
 The native allowlist is the set of protocol feature descriptors with
 `desktop: "reviewed-renderer-local-node"`, plus the exact `node.status` read
 and one token-minting command; see the

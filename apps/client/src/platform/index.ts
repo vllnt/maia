@@ -14,7 +14,10 @@ export {
   createPlatformManagedSessionReads,
   createPlatformManagedTurnService,
 } from "./managed-session";
-export { createPlatformNodeLifecycle } from "./node-lifecycle";
+export {
+  createPlatformNodeLifecycle,
+  createPlatformReadySignal,
+} from "./node-lifecycle";
 export { prefersReducedMotion } from "./reduced-motion";
 export { PlatformSingleSessionClientProvider } from "./single-session-client";
 export { platformVoiceInputLayer, runVoiceInputEffect } from "./voice-input";

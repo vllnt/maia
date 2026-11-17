@@ -5,6 +5,7 @@ import { Effect } from "effect";
 
 import {
   makeDesktopNodeLifecycle,
+  makeDesktopReadySignal,
   parseLifecycleState,
 } from "./node-lifecycle.ts";
 
@@ -60,4 +61,21 @@ void test("each command reaches its own native command; a rejection is a typed e
         "node_lifecycle_start",
       ]);
     }),
+  ));
+
+void test("the ready signal reaches the native desktop_ready command once", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* makeDesktopReadySignal((command) => {
+        calls.push(command);
+        return Promise.resolve();
+      });
+      assert.deepEqual(calls, ["desktop_ready"]);
+    }),
+  ));
+
+void test("a host that refuses the ready signal never fails the renderer", () =>
+  Effect.runPromise(
+    makeDesktopReadySignal(() => Promise.reject(new Error("denied"))),
   ));
