@@ -675,7 +675,7 @@ workflow; see [release](https://maia-os.vllnt.com/en/docs/release).
 
 ## Agent gates (planned)
 
-The [DX track](https://maia-os.vllnt.com/en/docs/roadmap#dx--agent-developer-experience-and-ci-gates)
+The DX track (agent developer experience and CI gates)
 gives an agent the same loop a person uses, with output it can parse. It adds
 no package: Node built-ins, Git, GitHub-native features and the tools above.
 

@@ -125,7 +125,7 @@ Read before changing: the [Node README](./README.md), the
   loopback connections.
 - Add crash, cancellation, duplicate-command, malformed-input, permission and
   cleanup cases as each boundary activates.
-- Measure the budgets the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap) owns; never substitute a
+- Measure the budgets the [roadmap](../../ROADMAP.md) owns; never substitute a
   mock or a documentation assertion for real-boundary evidence.
 - Assert that credentials and sensitive fields never reach readiness,
   observability files, process arguments or error payloads.

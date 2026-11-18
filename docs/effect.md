@@ -3,8 +3,7 @@
 Status: Implemented (R0b EF2-P0, [decision](https://maia-os.vllnt.com/en/docs/decisions#d-066)). The
 [`maia-effect` ESLint rules](../scripts/eslint/effect-boundaries/index.mjs)
 run at error severity in every ESLint config, and the code that predates them
-sits in a shrink-only [baseline](#baseline). The per-package EF2 migrations in
-the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap#r0b--effect-everywhere-minimal-dependencies-and-robust-tests)
+sits in a shrink-only [baseline](#baseline). The per-package EF2 migrations
 only shrink it. The [repository rules](../AGENTS.md#effect-everywhere-in-typescript)
 own the requirement; this page says what the lint checks and what to write
 instead.
@@ -210,7 +209,7 @@ clock.now()`) passes `ambient-reads`. Reviewers still check those.
 
 ## Completed phases
 
-Rows moved verbatim from the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap) R0b table once done.
+Rows moved verbatim from the [roadmap](../ROADMAP.md) R0b table once done.
 
 | Phase                                  | Deliverable                                                                                                                                                                  | Acceptance                                                                                                                                         |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -219,7 +218,7 @@ Rows moved verbatim from the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap
 
 ## Progress notes
 
-Moved from the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap#r0b--effect-everywhere-minimal-dependencies-and-robust-tests) R0b section.
+Moved from the [roadmap](../ROADMAP.md) R0b section.
 
 **EF0, done 2 October 2026 ([D-065](https://maia-os.vllnt.com/en/docs/decisions#d-065)).** `effect`,
 `@effect/platform-node-shared` and `@effect/vitest` are 4.0.0, with Vitest

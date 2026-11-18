@@ -3,7 +3,7 @@
 Status: source candidate for the first slice ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-064)):
 `pnpm metrics`, `pnpm metrics:compare` and the CI `metrics` job on pushes to
 main. Rows marked planned in the catalog are not collected yet; the
-[roadmap](https://maia-os.vllnt.com/en/docs/roadmap#m0--continuous-measurement) owns their order.
+[roadmap](../ROADMAP.md) owns their order.
 
 Every change to Maia should show what it did to size, speed and codebase
 health, better or worse, and a regression should ask for a decision instead

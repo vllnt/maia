@@ -2,7 +2,7 @@
 
 Status: approved plan for R0a
 ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-061)); the
-[roadmap](https://maia-os.vllnt.com/en/docs/roadmap#r0a--scope-first-organization-and-architecture-remediation)
+[roadmap](../ROADMAP.md)
 owns the delivery order. Implemented: every package was moved into owned scopes
 on 2026-09-29, and the `maia-source` ESLint rules enforce the contract below
 at error severity. The SO6 migrations removed every violation that predated
@@ -534,7 +534,7 @@ schemas.
 
 ## Completed phases
 
-Rows moved verbatim from the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap) R0a table once done.
+Rows moved verbatim from the [roadmap](../ROADMAP.md) R0a table once done.
 
 | Phase                                    | Deliverable and owner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Entry / exit and product mapping                                                                                                                                                                                                                                                                                                                                                           |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

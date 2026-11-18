@@ -16,6 +16,7 @@ import { TextDecoder } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
+import { checkDocumentationDrift } from "./documentation-drift.mjs";
 import { checkRoadmap } from "./roadmap-policy.mjs";
 
 const componentContainers = ["apps", "packages", "services"];
@@ -710,6 +711,7 @@ const run = () => {
   }
   const findings = [
     ...checkDocumentationPolicy(),
+    ...checkDocumentationDrift(),
     ...checkRoadmap(
       readFileSync(resolve(repositoryRoot, "ROADMAP.md"), "utf8"),
     ),

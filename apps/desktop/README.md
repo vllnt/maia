@@ -61,7 +61,7 @@ Without the key, text works and microphone startup fails closed.
   `microphone_permission`, the three [dictation](#dictation) commands, and
   `desktop_ready`, which only writes a ready record when a self-update
   follower launched the app) and no plugins.
-  `node_request` admits only the 73 operations whose protocol feature
+  `node_request` admits only the 78 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
