@@ -7,6 +7,7 @@ import {
   lstatSync,
   opendirSync,
   openSync,
+  readFileSync,
   readSync,
 } from "node:fs";
 import { resolve } from "node:path";
@@ -14,6 +15,8 @@ import process from "node:process";
 import { TextDecoder } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+
+import { checkRoadmap } from "./roadmap-policy.mjs";
 
 const componentContainers = ["apps", "packages", "services"];
 const importantFolders = [
@@ -705,7 +708,12 @@ const run = () => {
     process.exitCode = 1;
     return;
   }
-  const findings = checkDocumentationPolicy();
+  const findings = [
+    ...checkDocumentationPolicy(),
+    ...checkRoadmap(
+      readFileSync(resolve(repositoryRoot, "ROADMAP.md"), "utf8"),
+    ),
+  ];
   findings.forEach((message) => {
     console.error(message);
   });

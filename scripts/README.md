@@ -16,7 +16,8 @@ Navigate with `rg --files scripts` and start from the owning script and its
 colocated tests. From the repository root, verify this tree with
 `pnpm test:tooling`, `pnpm typecheck:tooling`, and
 `pnpm exec eslint scripts --max-warnings 0`; `pnpm lint:documentation` checks
-its required navigation coverage.
+its required navigation coverage and that every `ROADMAP.md` slice row is a full
+definition of done.
 
 The [development guide](../docs/development.md) owns contributor commands,
 [repository rules](../AGENTS.md) own engineering gates, and the

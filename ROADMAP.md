@@ -1,10 +1,21 @@
 # Maia roadmap
 
-Status: ready to develop, 17 November 2026 (origin/main b87813b4). Each slice names its check,
-dependencies, lane and state. Decisions are in the
-[decision log](https://maia-os.vllnt.com/en/docs/decisions). This file (D-227) replaces the 4 November
-roadmap on the Maia site and the 10 November review draft. A pull request that changes the status of
-a slice updates this file in the same pull request.
+Status: ready to develop, 18 November 2026 (origin/main 7ec0d099). Every slice row is a definition
+of done: a check, a measurable KPI target, one failure path, its dependencies, its mutation class,
+its lane and its state. `node scripts/quality/roadmap-policy.mjs` fails on a row that misses one.
+Decisions are in the [decision log](https://maia-os.vllnt.com/en/docs/decisions). This file (D-227)
+replaces the 4 November roadmap on the Maia site and the 10 November review draft. A pull request
+that changes the status of a slice updates this file in the same pull request.
+
+Columns of every slice table:
+
+- **Check:** the command or observable result the lead reruns before the slice is done.
+- **KPI target:** the number the check must reach (a count, a limit, a time or a percentage).
+- **Failure path:** the one refusal or failure the check must also prove.
+- **Depends:** the slices and decisions that must be done first (— for none).
+- **Mutation:** `consequential` (preview, confirmation, compare-and-set with idempotency, then a
+  receipt), `mutation` (an idempotent write with a receipt and no confirmation), `read` (no write)
+  or `none` (tooling, tests or docs; no operation).
 
 Slice states: **On main** (merged); **Review** (built, a pull request, the gate or landing is
 pending); **Planned** (ready: only the slices and decisions in Depends are missing); **Blocked**
@@ -29,8 +40,8 @@ Non-negotiables, in every slice:
 
 - The Node is the source of truth; clients cache nothing as authority.
 - Consequential mutations follow preview, confirm, compare-and-set with idempotency, then receipt.
-- The Node binds to loopback by default. Tailnet reachability never replaces Maia authentication;
-  nothing is publicly exposed by default.
+- The Node binds to loopback by default. Private-network reach never replaces Maia
+  authentication; nothing is publicly exposed by default.
 - `packages/protocol` is the one operation contract; every surface is generated from it or checked
   against it.
 - No agent, bot or child Session gets more access than the principal that created it.
@@ -73,8 +84,8 @@ A slice is done when the lead, not the builder, reruns all of these and they pas
    policy, CLI command, the MCP tool when exposed to agents, then the Desktop and mobile
    projections the slice names, with a contract test per operation. A client slice adds no
    operation; a runtime slice lands it first.
-2. **The slice's own check passes,** including one failure path (and a test that fails without the
-   fix, for a bug fix).
+2. **The slice's own check passes and reaches its KPI target,** including its failure path (and a
+   test that fails without the fix, for a bug fix).
 3. **Consequential operations prove the mutation path:** the preview writes nothing; a stale
    revision, a changed input and an expired confirmation are refused; a retry with the same
    idempotency key returns the same receipt.
@@ -90,7 +101,7 @@ A slice is done when the lead, not the builder, reruns all of these and they pas
 A client holds one scoped credential per Node (N3). The SDK fans out reads and subscriptions and
 merges them for display; every write goes to the one Node that owns the target, and that Node
 writes the receipt. Each Node stays the authority for its own Sessions, and a person is a principal
-on each Node they connect to. There is no control Node and no shared state plane in v1 (D-FLEET).
+on each Node they connect to. There is no control Node and no shared state plane in v1 (D-228).
 
 ## Order
 
@@ -98,21 +109,69 @@ M0 lands the work in flight. M1 to M4 run in parallel in different lanes. M5 and
 operations of M1 to M4; M7 needs IN1, B5 and N4; M8 needs B2, B1 and S47b. D0 design runs in
 parallel and freezes each screen before its client slice.
 
+## Cutover goal v2: headless control plane
+
+The current goal makes Maia a complete headless, CLI-first control plane for coding-agent Sessions
+across connected Nodes: from one CLI, and from MCP where an operation is exposed, a person drives
+any Claude Code or Codex Session on any connected Node. Proof for every item lives on the
+[cutover tracking issue](https://github.com/vllnt/maia/issues/315): commands, commit SHA, CI run.
+No Desktop, mobile or other UI slice is in this goal; H6, U1 and D8 are split into a headless half
+(in the goal) and a client half (not in it).
+
+- **Phase 0:** G2, C1, DOC, plus DX-BASE, DX-LEAN, DX-GATE and a Phase 0 DX-IMPROVE.
+- **Phase 1, in this order** (parallel lanes may start once their Depends are done):
+  1. GEN (lands first and stays red until it is fail-closed and green); H1a, H1b, then H2, H3, H7
+     and H6-CLI.
+  2. N1 and MEM, in parallel with H6-CLI; N4 after N1 and H6-CLI.
+  3. S6, S7 and S8 after H1b; D8-RT after S7; QCAN on the existing queue; S1-SAFE qualifies the
+     existing move.
+  4. A7 after H1a and N4, with CAP and D-SPAWN; X2a and X2b after H1a and A7.
+  5. N2, N3, N5, IN1; B2, B1, B3, B4, B5, B6, B7 and AUTH as their Depends land.
+  6. A6 after N4; PR1 after D-233; X1 after D-234; SEC after IN1 (the A3 vault stays deferred).
+     DRIFT after N5, IN1 and X2b.
+  7. ZU1a to ZU1e and U1-CLI. From then on DX-SHIP is mandatory: every canary reaches Nodes through
+     that update path with no dropped Session.
+- **Phase 1 exit:** every Phase 0 and Phase 1 row is a source candidate on origin/main at one
+  recorded commit, with the B7 qualification, a Phase 1 DX-IMPROVE, a green DX-GATE, DX-SHIP, and
+  both proofs per item: test Nodes (two local Nodes plus the Linux runner) and a separate private
+  verification on real Nodes, reported as a generic summary.
+
+Later in this goal, not in Phase 1: computer-use and browser tools (X3, D-X3), rewind to a
+checkpoint (RW), edit and reorder queued messages (QED).
+
+## DX: ship velocity (standing, every phase)
+
+Five metrics, kept as a running series on the tracking issue: (1) time from merge to canary
+installed on Nodes (while CP1 blocks npm canaries, measured against the documented local-canary
+install of that commit), (2) PR CI wall time, (3) local loop time for lint, typecheck and test of a
+typical change set, (4) flaky tests in the stated window, (5) failed or rolled-back Node updates and
+any dropped Session.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| DX-BASE | Baseline for the five metrics: numbers, the commands that produced them, the flake and update windows, the commit SHA | `node scripts/metrics/dx-report.mjs check <report>` exits 0 on the dated baseline report | 5 of 5 metrics carry a number, a command and a commit SHA | a report missing one metric, its command or its SHA exits 1 naming the gap | — | none | runtime | Planned |
+| DX-LEAN | Scripts and CI follow the lean-dev defaults: test workers capped at 2 locally, Turbo `--concurrency=2` locally, ESLint `--cache`, incremental `tsc`, no idle dev servers or watchers, affected-only CI, shared pnpm store, a documented Node heap cap | `node scripts/quality/lean-dev.mjs` exits 0 in PR CI | 0 missing defaults; every exception has a one-line reason next to the setting | removing `--cache` from one lint script exits 1 naming the script | — | none | runtime | Planned |
+| DX-GATE | A phase exit is refused when a metric regressed against the baseline or the last accepted phase-exit report, unless the owner accepted a named exception | `node scripts/metrics/dx-report.mjs gate <report> --against <baseline>` exits 0 | 0 unaccepted regressions across the 5 metrics | a planted regression exits 1; a missing report exits 1 (fails closed); an owner-accepted exception passes and is named | DX-BASE | none | runtime | Planned |
+| DX-IMPROVE | Each phase leaves at least one measured improvement on one of the five metrics | the lead reruns the before and after commands and posts both numbers with the commit SHA on the tracking issue | at least 1 metric improved per phase exit | DX-GATE refuses a phase-exit report with no improved metric | DX-BASE, DX-GATE | none | runtime | Planned |
+| DX-SHIP | Every canary reaches Nodes through the zero-downtime update path once ZU1a to ZU1e are done | the upgrade suite updates test Nodes to a recorded canary with live Sessions | 0 dropped Sessions per canary; each failed or rolled-back update adds 1 to metric 5 | a Session dropped during the update fails the suite | ZU1a, ZU1b, ZU1c, ZU1d, ZU1e | none | runtime | Planned |
+| GEN | A fail-closed denylist check, its terms in a CI secret kept outside the repository, fails the build on deployment-specific identifiers in source, fixtures, commit messages and PR text; public package scopes already in the repository are allowed | `node scripts/quality/genericity.mjs` in PR CI and in the pre-push and pre-publish scans | 0 matches; the log prints file and line only, 0 matched terms | a planted fixture with a fake term from the secret fails; a missing secret fails closed and reports unverified | — | none | runtime | Blocked (the denylist CI secret is an owner action) |
+
 ## M0: land the work in flight
 
 <!-- prettier-ignore -->
-| ID | Slice | Check | Depends | Lane | State |
-|---|---|---|---|---|---|
-| G1 | Gates survive a loaded host: headroom off in tests, calm resource readings in the remote test home | `pnpm check:changed` green at host load 8 to 16; the guard test fails when a built-Node spawn misses the helper | — | runtime | On main (#302, #303) |
-| HRB | Hang guards: the lint-policy child has a 30 s limit; a hung Skills CLI ends at the host wall limit | `pnpm check:changed` green; `scripts/quality/lint-policy.test.mjs` and the Skills list integration test pass | — | runtime | On main (#305) |
-| G2 | The gate refuses to start below 8 GB available and shows the number | at 7 GB it refuses with the number; `MAIA_GATE_MIN_AVAILABLE_GB=0` overrides it; `dev:worktree create` branches from origin/main with no group-writable files | G1 | runtime | Planned |
-| D1 | Desktop self-build loop: build identity, ready record, a follower that rebuilds and reloads, rollback to the last ready build | desktop unit and follower tests; the Linux acceptance run on the final head | — | clients | On main (source candidate) |
-| A1 | A Routine runs a Project agent (the template's `agentId` on `routine create`) | contract test; after the next tick `routine show` lists the fire's Session, which records the agent's revision | — | agents | On main (source candidate) |
-| A2 | Standing agent: `mode: continue` fires into one Session | two fires land in one Session; a fire while the previous fire's turn is unsettled is skipped as an overlap, so a turn never runs twice | A1 | agents | On main (source candidate) |
-| D2 | Sidebar: Workspaces, then Projects, then Sessions | `playwright test --project=desktop-chromium e2e/sidebar.spec.ts` 14/14 (loading, unreachable and no-Desktop states included); 0 sidebar renders on j/j/k | D1 | clients | On main (source candidate) |
-| S1 | `maia session move <session> --to-node <node>`: preview, seed from a summary, archive the source | with two deterministic Nodes: dry-run writes nothing; happy path; refusal during an active turn; refusal when the source Node is unreachable; idempotent retry | — | runtime | On main (source candidate) |
-| C1 | CLI parity: every request method has a CLI usage or a written exemption | `node scripts/quality/registry-parity.mjs` fails on a method with neither; dropping one usage proves it | — | clients | Planned |
-| DOC | The decision log carries D-206 to D-227 with real status (the site copy ends at D-205); component READMEs match the code; links to old site roadmap sections (docs/benchmarks.md, docs/development.md, docs/effect.md, docs/source-organization.md, services/node/AGENTS.md) point at ROADMAP.md | a script compares each README count with the registry and fails on a mismatch (the Desktop README says 73 operations; the allowlist has 78) | — | runtime | Planned |
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| G1 | Gates survive a loaded host: headroom off in tests, calm resource readings in the remote test home | `pnpm check:changed` green at host load 8 to 16 | 0 headroom refusals inside tests at load up to 16 | the guard test fails when a built-Node spawn misses the helper | — | none | runtime | On main (#302, #303) |
+| HRB | Hang guards: the lint-policy child has a 30 s limit; a hung Skills CLI ends at the host wall limit | `node --test scripts/quality/lint-policy.test.mjs` and the Skills list integration test pass | the lint-policy child ends within 30 s | a hung Skills CLI child ends at the wall limit instead of hanging the gate | — | none | runtime | On main (#305) |
+| G2 | The gate refuses to start below 8 GB available and shows the number; `dev:worktree create` branches from origin/main with no group-writable files | the gate headroom test and the worktree test under `node --test scripts/dev/` pass on the Linux runner | refuses below 8 GB; 0 group-writable files in a new worktree | at 7 GB available the gate exits 1 printing 7 and 8; `MAIA_GATE_MIN_AVAILABLE_GB=0` lets it start | G1 | none | runtime | Planned |
+| D1 | Desktop self-build loop: build identity, ready record, a follower that rebuilds and reloads, rollback to the last ready build | desktop unit and follower tests; the Linux acceptance run on the final head | rollback to the last ready build in 1 step | a failed rebuild keeps the last ready build running | — | none | clients | On main (source candidate) |
+| A1 | A Routine runs a Project agent (the template's `agentId` on `routine create`) | contract test; after the next tick `routine show` lists the fire's Session, which records the agent's revision | 1 Session per fire, carrying 1 agent revision | an unknown `agentId` is refused at `routine create` | — | consequential | agents | On main (source candidate) |
+| A2 | Standing agent: `mode: continue` fires into one Session | contract test: two fires land in one Session | 2 fires, 1 Session, 0 turns run twice | a fire while the previous turn is unsettled is skipped as an overlap | A1 | consequential | agents | On main (source candidate) |
+| D2 | Sidebar: Workspaces, then Projects, then Sessions | `playwright test --project=desktop-chromium e2e/sidebar.spec.ts` | 14 of 14 pass; 0 sidebar renders on j/j/k | an unreachable Node shows its unreachable state, not an empty list | D1 | read | clients | On main (source candidate) |
+| S1 | `maia session move <session> --to-node <node>`: preview, seed from a summary, archive the source | the move tests with two deterministic Nodes | dry run writes 0 records; a retry creates 0 extra Sessions | refused during an active turn and when the source Node is unreachable | — | consequential | runtime | On main (source candidate) |
+| C1 | CLI parity: every request method has a CLI usage or a written exemption | `node scripts/quality/registry-parity.mjs` exits 0 | 212 of 212 request methods (100%) have a usage or an exemption with a reason | dropping one usage exits 1 naming the method | — | none | clients | Planned |
+| DOC | The decision log carries D-206 to D-227 with real status (the site copy ends at D-205); component READMEs match the code; links to old site roadmap sections (docs/benchmarks.md, docs/development.md, docs/effect.md, docs/source-organization.md, services/node/AGENTS.md) point at ROADMAP.md | a README-count script compares each README count with the registry and exits 0 in PR CI | 22 of 22 decisions D-206 to D-227 with a status; 0 README count mismatches; 0 links to the old site roadmap | the Desktop README's 73 operations against the allowlist's 78 exits 1 | — | none | runtime | Planned |
 
 M0 exits when every row is On main and the gate queue is empty. "Review (landing)" means the work
 is built on a local branch that is not yet pushed.
@@ -124,19 +183,22 @@ checklist; an ACP agent is one registry entry. The UI and policy never branch on
 clients take labels and capabilities from `executors.list`.
 
 <!-- prettier-ignore -->
-| ID | Slice | Check | Depends | Lane | State |
-|---|---|---|---|---|---|
-| H1a | Executor registry: `ExecutorKind` becomes a registered id (the `session.spawn` harness values join it); each executor declares capabilities (turn start, interrupt, steer, queue, streaming, tools and MCP, approvals, plan mode, context handoff, fork, resume, policy enforcement). Adapter interface in `services/node/src/harness/registry/`; no method without an M1 consumer | registry contract tests; a lint rule fails on a harness-name literal outside `harness/<name>/` and the registry; a test-only executor runs a full turn through the CLI | D-H1 | runtime | Planned |
-| H1b | Fallbacks for a missing capability: steer by interrupt-and-restart (a person sees which was used), fork by context handoff | the test executor without native steer or fork takes each fallback; an undeclared capability call fails naming the executor and capability | H1a | runtime | Planned |
-| H2 | Claude Code and Codex move onto the contract; the executor ternary in `run-desktop-node.ts` goes; capabilities are reported truthfully, and only permission modes the harness enforces are offered | existing Claude and Codex suites green; the harness-literal lint is at 0; the 89 non-test files naming an executor literal drop to the registry and the adapters | H1a | runtime | Planned |
-| H3 | Replay-fixture test kit: harness runs recorded locally for shared scenarios (simple, multi-turn, queued turn, interrupt, steer, resume, tool call, approval, fork), redacted of paths, tokens, hostnames and prompt text; CI only replays | every registered executor runs every scenario; a missing capability takes the declared fallback and an undeclared gap fails; a secret-and-path scan fails on an unredacted fixture | H1b | runtime | Planned |
-| H4 | ACP executor: one generic adapter; a registry entry gives binary discovery, args, environment, login check and permission-mode mapping. CI uses a Maia-owned ACP stub agent; one real agent (named in D-H4) is recorded for H3 | the stub and the recorded agent pass H3 with zero adapter code; removing an entry removes it from `maia executors list` | H3, D-H4 | runtime | Blocked (D-H4: the ACP SDK is a new dependency) |
-| H5 | Pi executor: Pi (official `@earendil-works/pi-*` packages, out of process) as a registered executor, replacing the separate `session.spawn` Pi path | `maia session create --executor pi` runs a Pi turn and passes H3 | H3 | agents | Planned |
-| H6 | `maia executors list` and `show`, and client pickers: per connection the login state, models and usage or rate-limit readings; plan mode where declared; a per-Session executor, model and connection switch where the capability allows | contract tests; the Desktop picker shows only declared capabilities; two connections for one executor are both listed and selectable | H1a | clients | Planned |
-| H7 | "Add a harness" guide and check: registration points for a native harness (adapter folder, registry entry, H3 fixtures, docs page) or an ACP agent (registry entry, H3 fixtures) | the check script fails when a point is missing for any registered executor | H2, H3 | runtime | Planned |
-| S6 | Steer a running turn: `turn.steer`, native where declared, otherwise interrupt-and-restart, which needs a confirmation because it discards in-flight work (the D-224 rule) | H3 steer scenario on Claude and Codex; a steer on an idle Session refuses; the fallback asks for confirmation | H1b | runtime | Planned |
-| S7 | Fork a Session: `session.fork` at a turn, native or by context handoff, with a new worktree from the checkpoint | contract test; the fork has its own worktree and history up to the fork point; the source is untouched | H1b | runtime | Planned |
-| S8 | Attachments on a turn: files and images on `turn.send` (size cap, type allow-list, stored per Session, passed through when supported) | contract test; an oversize file refuses before upload | H1a | runtime | Planned |
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| H1a | Executor registry: `ExecutorKind` becomes a registered id (the `session.spawn` harness values join it); each executor declares capabilities (turn start, interrupt, steer, queue, streaming, tools and MCP, approvals, plan mode, context handoff, fork, resume, policy enforcement). Adapter interface in `services/node/src/harness/registry/`; a test-only third executor is a first-class registration; no method without an M1 consumer | registry contract tests in `pnpm --filter @maiaos/node test`; the test-only executor runs a full turn through the CLI | 3 registered executors; harness-literal lint at 0 new findings | a harness-name literal outside `harness/<name>/` and the registry fails the lint | D-229 | read | runtime | Planned |
+| H1b | Fallbacks for a missing capability: steer by interrupt-and-restart (a person sees which was used), fork by context handoff | contract tests with the test executor, which declares neither native steer nor fork | 2 of 2 fallbacks taken and reported to the person | an undeclared capability call fails naming the executor and the capability | H1a | read | runtime | Planned |
+| H2 | Claude Code and Codex move onto the contract; the executor ternary in `run-desktop-node.ts` goes; capabilities are reported truthfully, and only permission modes the harness enforces are offered | the existing Claude Code and Codex suites green; the harness-literal lint in PR CI | 89 non-test files naming an executor literal outside the adapters and registry drop to 0 | offering a permission mode the harness does not enforce fails a contract test | H1a | none | runtime | Planned |
+| H3 | Replay-fixture test kit: harness runs recorded locally in a clean home with a neutral hostname for shared scenarios (simple, multi-turn, queued turn, interrupt, steer, resume, tool call, approval, fork), redacted of paths, tokens, hostnames and prompt text; CI only replays | the replay suite in PR CI plus the fixture scan | 9 scenarios for every registered executor, the test executor included; 0 unredacted fixtures | an unredacted fixture fails the scan; a missing capability without a declared fallback fails | H1b | none | runtime | Planned |
+| H4 | ACP executor: one generic adapter; a registry entry gives binary discovery, args, environment, login check and permission-mode mapping. CI uses a Maia-owned ACP stub agent; one real agent (named in D-H4) is recorded for H3 | the stub and the recorded agent pass H3 | 0 lines of adapter code per ACP agent | removing an entry removes it from `maia executors list` | H3, D-H4 | none | runtime | Blocked (D-H4: deferred by the owner on 18 November; the ACP SDK is a new dependency) |
+| H5 | Pi executor: Pi (official `@earendil-works/pi-*` packages, out of process) as a registered executor, replacing the separate `session.spawn` Pi path | `maia session create --executor pi` runs a Pi turn and passes H3 | 9 of 9 H3 scenarios | a missing Pi binary makes `maia executors show pi` report unavailable with the reason | H3 | none | agents | Planned (not in goal v2) |
+| H6-CLI | Headless half of H6: `maia executors list` and `show` report, per connection, the login state, models and usage or rate-limit readings; two connections for one executor are both listed and selectable; a Session switches executor, model or connection where the capability allows | CLI contract tests for list, show, two-connection selection and an allowed switch, against two test Nodes | 2 of 2 connections listed and selectable | a refused switch names the missing capability | H1a | consequential | runtime | Planned |
+| H6-UI | Client half of H6: the Desktop picker shows only declared capabilities and plan mode where declared | Playwright picker test at desktop and phone widths | 0 undeclared capabilities shown; 0 console errors | an executor without plan mode shows no plan-mode control | H6-CLI | read | clients | Planned (not in goal v2) |
+| H7 | "Add a harness" guide and check: registration points for a native harness (adapter folder, registry entry, H3 fixtures, docs page) or an ACP agent (registry entry, H3 fixtures) | the add-a-harness check script in PR CI | 0 missing registration points for every registered executor | deleting one fixture exits 1 naming the executor and the point | H2, H3 | none | runtime | Planned |
+| X2a | Harness commands: executors declare native slash commands by harness version, transport and class (read-only, mutating, refused); declared commands pass through from CLI and MCP and are listed only where declared; commands that change permissions, login, working directory or MCP servers are refused or mapped to a Maia operation | CLI and MCP contract tests: the test executor plus one declared command on Claude Code and one on Codex | 3 declared commands pass; 0 undeclared commands run | an undeclared command is refused by name; a bot's mutating command returns a preview, not a receipt | H1a, A7, D-235 | consequential | runtime | Planned |
+| S6 | Steer a running turn: `turn.steer`, native where declared, otherwise interrupt-and-restart, which needs a confirmation because it discards in-flight work (the D-224 rule) | H3 steer scenario on Claude Code and Codex plus a contract test | 2 of 2 harnesses pass; 0 source turns continue after a confirmed fallback | a steer on an idle Session is refused; the fallback without confirmation is refused | H1b, D-224 | consequential | runtime | Planned |
+| S7 | Fork a Session: `session.fork` at a turn, native or by context handoff, with a new worktree from the checkpoint | contract test | the fork's history equals the source's up to the fork turn; 0 changes to the source tree and history | a fork at a turn the Session does not have is refused | H1b | consequential | runtime | Planned |
+| S8 | Attachments on a turn: files and images on `turn.send` (size cap, type allow-list, stored per Session, passed through when supported) | contract test | 0 bytes uploaded for a refused file; the cap and allow-list are documented settings | an oversize or disallowed file is refused before upload | H1a | mutation | runtime | Planned |
+| QCAN | Cancel a queued message, including when cancel races dispatch; edit and reorder are later (QED) | contract test with a deterministic dispatch race | 0 cancelled messages start; 0 messages run twice | a cancel that loses the race is reported as already dispatched | — | mutation | runtime | Planned |
 
 ## M2: one place, many runners
 
@@ -144,14 +206,18 @@ Bar: every Session on every connected Node is reachable from one client, and a N
 looks healthy. A move never runs a turn twice (S1 lands in M0).
 
 <!-- prettier-ignore -->
-| ID | Slice | Check | Depends | Lane | State |
-|---|---|---|---|---|---|
-| N1 | Fleet view: `maia node list` and `maia session list --all-nodes` with reachable, version, update state, active Sessions and load per Node; extends `maia dashboard`. An unknown Node shows as unknown, never healthy | one reachable and one unreachable Node: the list shows both and the unreachable one says `unknown` | — | runtime | Planned |
-| N2 | Tailnet transport next to SSH: the Node stays on loopback; tailnet reach is an explicit per-Node setting (D-N2) that forwards to the loopback port, with Maia authentication on every request; SSH stays | a default install listens only on loopback; turning tailnet reach on needs a confirmation and writes a receipt; the CLI suite passes through a non-loopback listener on the Linux runner; a request without credentials is refused | D-N2 | runtime | Planned |
-| N3 | Pairing and scoped Node credentials: `maia node pair` gives a one-time code; the credential is scoped to one client and one role, revocable, and kept in the existing secret store | pair, use, revoke, then refused; a code is single-use and expires; the credential never appears in output or logs | N2 | runtime | Planned |
-| N4 | Choose where a Session runs: `session create --node <id>` plus a placement preview (capacity, executor availability, login state). The person picks; no auto-placement in v1 | contract test; creating on a Node without the executor logged in refuses with the reason | N1, H6 | runtime | Planned |
-| N5 | Fleet events: the SDK subscribes to each connected Node and merges Session status, turn state, inbox items and Node health into one stream (D-FLEET); hook event kinds (14 today) grow to include approvals, inbox items and Node health | a client connected to Nodes A and B sees a turn on B finish; a dropped Node shows `unknown` within the fleet ask deadline (12 s today) | N1, N3, D-FLEET | runtime | Planned |
-| U1 | Update control from one place: the updater's state, pause, resume and rollback become operations shown in N1, the CLI, MCP and Desktop | contract tests; pause stops the next update on a test Node; rollback needs a confirmation and writes a receipt | N1 | runtime | Planned |
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| N1 | Fleet view: `maia node list` and `maia session list --all-nodes` with reachability, version, update state, active Sessions, CPU load, memory and disk per Node; extends `maia dashboard`. Each reading has a timestamp and goes stale after the fleet ask deadline | CLI tests with one reachable and one unreachable local Node | both Nodes listed; a reading older than the 12 s fleet ask deadline is shown stale | the unreachable Node says `unknown`, never healthy; a frozen reading is shown stale, not live | — | read | runtime | Planned |
+| MEM | Memory-pressure guard for the Node and its harnesses, with events in the monitoring stream; warn, then refuse new work, before the process is OOM-killed; thresholds are numeric settings | fixture test under a forced low-memory reading, plus the emitted event | 0 protected in-flight turns killed; 1 event per threshold crossing | a new Session or turn is refused naming the threshold | — | none | runtime | Planned |
+| N2 | Private-network transport next to SSH: the Node stays on loopback; private-network reach is an explicit per-Node setting (D-230) that forwards to the loopback port, with Maia authentication on every request; SSH stays | the CLI suite through a non-loopback listener on the Linux runner | a default install has 0 non-loopback listeners; 100% of unauthenticated requests refused | a request without credentials is refused; turning reach on without confirmation is refused | D-230 | consequential | runtime | Planned |
+| N3 | Pairing and scoped Node credentials: `maia node pair` gives a one-time code; the credential is scoped to one client and one role, revocable, and kept in the existing secret store | contract tests: pair, use, revoke | a code works 1 time and expires; 0 credential values in output or logs | a revoked or expired credential is refused before any mutation | N2 | consequential | runtime | Planned |
+| N4 | Choose where a Session runs: `session create --node <id>` plus a placement preview (capacity, executor availability, login state). The person picks; no auto-placement in v1 | contract test | the preview shows 3 of 3 fields; 0 automatic placements | creating on a Node without the executor logged in is refused with the reason | N1, H6-CLI | mutation | runtime | Planned |
+| N5 | Fleet events: the SDK subscribes to each connected Node and merges Session status, turn state, inbox items and Node health into one stream (D-228) with reconnect cursors, duplicate suppression and visible gaps; hook event kinds (14 today) add approvals, inbox items and Node health, carrying ids and kinds, never body content | contract tests on two test Nodes | a dropped Node shows `unknown` within 12 s of the missed ask; 0 replayed events applied twice | a gap is shown, not hidden; an approval hook payload carries an id and kind, not the approval text | N1, N3, D-228 | read | runtime | Planned |
+| U1-CLI | Headless half of U1: the updater's state, pause, resume and rollback become CLI and MCP operations shown in N1 | CLI tests on a test Node; Linux-runner proof, macOS proof from the private verification until a macOS runner exists | pause stops 1 of 1 next update; a rollback writes 1 receipt | a rollback without confirmation is refused | N1 | consequential | runtime | Planned |
+| U1-UI | Client half of U1: update state and controls in Desktop | Playwright at desktop and phone widths | 0 console errors | a rollback from the app shows the confirmation before it runs | U1-CLI | consequential | clients | Planned (not in goal v2) |
+| S1-SAFE | Qualify `session move`: create on the destination, then archive the source; refuse during an active turn or when the source is unreachable; a worktree with uncommitted or unpushed work is refused or its branch carried, never deleted without preview and confirm; a summary move is declared as not a native-history or code transfer | the S1 tests plus the new cases on two deterministic test Nodes | 0 Sessions run in two places; a retry creates 0 duplicates | a dirty worktree refuses or carries as declared; a failure between destination create and source archive leaves the source intact | S1 | consequential | runtime | Planned |
+| X1 | Skills sync: a digest-pinned skills set per Workspace whose source is a Git commit (D-234); the client fans out and each authorized Node writes its own receipt; preview, a person's confirmation, then apply; drift shows in the fleet view; a local edit is proposed upstream or flagged, never silently overwritten; an offline Node shows stale and catches up; private skills are never proposed upstream | contract test on two test Nodes | 1 receipt per Node per apply; rollback restores the previous digest | a tampered digest on Node B is reported as drift and not used; edits on two Nodes show a conflict | N1, N3, D-234 | consequential | runtime | Planned |
 
 ## M3: zero-downtime updates
 
@@ -159,15 +225,15 @@ Bar: updating a Node or the Desktop app never cuts a running turn, and a bad rel
 back.
 
 <!-- prettier-ignore -->
-| ID | Slice | Check | Depends | Lane | State |
-|---|---|---|---|---|---|
-| ZU1a | Harness processes outlive the Node (D-196): the new Node adopts the running harness helpers and their turns; queued messages carry over | the upgrade suite keeps a live dummy Session byte-exact across a Node restart, on the Linux runner | — | runtime | Planned |
-| ZU1b | Idle-aware restart: wait up to 10 minutes for idle; past that the old Node drains busy Sessions while the new one serves the rest, then hands them over. Background work is held up to 30 minutes, then stopped with a note. Both are settings | a turn running during the update finishes on the old Node and its Session moves to the new one; nothing runs twice | ZU1a | runtime | Planned |
-| ZU1c | Crash rollback: three crashes in 10 minutes after an update return to the last good release and restore its database backup | a forced crash loop rolls back and the restored Node serves its Sessions | — | runtime | Planned |
-| ZU1d | Resume after a hard stop: a Session whose turn was cut resumes with a note, only if nobody wrote since; at most three automatic resumes per Session per hour; Sessions waiting on a person never resume by themselves | kill test: one resume with a note; a fourth crash within the hour does not resume | — | runtime | Planned |
-| ZU1e | Version negotiation: a client on an unsupported protocol version is refused with an update prompt, never with silent errors | contract test across two protocol versions | — | runtime | Planned |
-| CP1 | Canary publishes on every green main push (D-185); the macOS tarball build, the npm publish and `latest` run on hosted runners | a new canary on npm after a green main push, taken by a test Node's updater | Q1, Q4 | runtime | Blocked (hosted runners: billing hold, no new spend) |
-| DU | Desktop updates itself: signed updater artifacts and a rollback (D-DU names the updater dependency); the update never stops the Node or its Sessions | a macOS runner installs N, updates to N+1 during a running turn (the turn finishes) and rolls back to N | D1, D-DU, Q2, Q4 | clients | Blocked (D-DU: the updater is a new dependency; macOS runner) |
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| ZU1a | Harness processes outlive the Node (D-196): the new Node adopts the running harness helpers and their turns; queued messages, approvals, receipts and performed effects carry over | the upgrade suite on the Linux runner keeps a live dummy Session across a Node restart | byte-exact Session output; 1 queued message and 1 open approval survive; 0 effects repeated | a restart that drops the Session or its queued message fails the suite | — | none | runtime | Planned |
+| ZU1b | Idle-aware restart: wait up to 10 minutes for idle; past that the old Node drains busy Sessions while the new one serves the rest, then hands them over. Background work may be stopped after 30 minutes with a note. Both are settings | upgrade suite | waits at most 10 minutes; background stop at 30 minutes with a note; 0 turns run twice | a background job stopped by the cap is not restarted a second time | ZU1a | none | runtime | Planned |
+| ZU1c | Crash rollback: three crashes in 10 minutes after an update return to the last good release and restore its database backup; data written after the backup is kept aside and reported | crash-loop test | rollback after 3 crashes in 10 minutes; 0 writes dropped | a write made after the backup appears in the recovery report, not silently missing | — | none | runtime | Planned |
+| ZU1d | Resume after a hard stop: a Session whose turn was cut resumes with a note, only if nobody wrote since; at most three automatic resumes per Session per hour; Sessions waiting on a person never resume by themselves; uncertain external effects are flagged | kill test | at most 3 automatic resumes per Session per hour | a fourth crash in the hour does not resume; an intervening write or a Session waiting on a person does not resume | — | none | runtime | Planned |
+| ZU1e | Version negotiation: a client on an unsupported protocol version is refused with an update prompt, never with silent errors; mixed supported versions interoperate | contract test across two protocol versions | 0 writes before an incompatible version is refused | an incompatible client is refused with an update prompt before any mutation | — | none | runtime | Planned |
+| CP1 | Canary publishes on every green main push (D-185); the macOS tarball build, the npm publish and `latest` run on hosted runners | a new canary on npm after a green main push, taken by a test Node's updater | 1 canary per green main push | a failed publish leaves the `canary` dist-tag on the previous version | Q1, Q4 | none | runtime | Blocked (hosted runners: billing hold, no new spend) |
+| DU | Desktop updates itself: signed updater artifacts and a rollback (D-DU names the updater dependency); the update never stops the Node or its Sessions | a macOS runner installs N, updates to N+1 during a running turn and rolls back to N | 0 interrupted turns across the update | a bad signature refuses the update and keeps N | D1, D-DU, Q2, Q4 | none | clients | Blocked (D-DU: the updater is a new dependency; macOS runner) |
 
 ## M4: CLI and MCP control, for people and bots
 
@@ -176,60 +242,67 @@ is exposed to agents. An outside bot has its own identity and role: it can propo
 change but cannot confirm it.
 
 <!-- prettier-ignore -->
-| ID | Slice | Check | Depends | Lane | State |
-|---|---|---|---|---|---|
-| B2 | One per-surface exposure field for every request method. `projections` cover 124 of 212 methods: add the other 88 (execution 17, integration 12, terminal 8, node 7, project 7, run 7, session 6, others 24) and fold the eligibility table into it. Session, turn, approval, project, node, routine and webhook operations first | a test fails for a request method with no feature entry; no hand-kept eligibility table remains; each human-only or unsupported value has a one-line reason; the 124 current projections are unchanged | — | runtime | Planned |
-| B1 | MCP tools generated from the registry: the tool list and schemas already derive from `projections.coordinator` (50 tools); finish it so every tool's SDK call in `apps/cli/src/mcp/calls.ts` binds from the descriptor and each operation B2 exposes to MCP becomes a tool | the parity check fails when an MCP-exposed operation has no tool or call; all 50 current tools are still tools | B2, C1 | clients | Planned |
-| B3 | Remote MCP endpoint and bot principals: Streamable HTTP on the Node, reached like the Node API (N2); `maia principal add bot <name> --role <role>`; per-principal tokens (N3); roles map to tools | an MCP client with a bot token lists only its role's tools; a mutation tool returns a preview and a confirmation request, not a receipt; a revoked token is refused | N3, B1, D-B3 | runtime | Blocked (D-B3: the transport is a new dependency) |
-| IN1 | Person inbox: per Node `inbox.list`, `show`, `respond`, `settle`, `snooze` for one principal; kinds: harness approval, question, confirmation (a Maia mutation waiting for a person), failed turn, finished Session. The SDK merges connected Nodes' inboxes; `session inbox` and `run inbox` stay agent mailboxes | an approval created on Node B shows in `maia inbox` with A and B connected and is answered there, with the receipt on B; another principal's item is never shown; a settled item leaves the list | N5 | runtime | Planned |
-| B4 | Bot confirmation routing: a consequential action from a bot becomes a confirmation item in a person's inbox (D-180) | a bot proposes `session archive`; a person confirms from the inbox; the receipt names both; a bot never holds a confirm grant; a bot creating a Session with a wider permission mode than its role is refused | B3, IN1 | runtime | Planned |
-| B5 | Inbound triggers: signed webhook triggers for Routines with replay protection, dedupe, filters and a rate cap; loopback or tailnet ingress only in v1 (D-B5); the fired Session runs as the Routine's owner; the signing secret lives in the secret store | a valid signed call fires once; a replay, a bad signature and a call over the rate cap are refused | A1, D-B5 | agents | Planned |
-| PR1 | Pull request operations: `pr.link`, `pr.status` and `pr.watch` for a Session through a GitHub App Connection kind this slice adds (D-121; none exists on main yet): app credentials in the secret store, one installation per Workspace; the Node polls watched PRs and wakes the Session on failed checks, comments or conflicts | contract tests against a recorded GitHub API; `connection` create/show/revoke for the GitHub kind; a watched PR with a failed check wakes its Session once | D-PR1 | runtime | Planned |
-| B6 | Bot reference recipe: an always-on chat bot drives Maia through B3: list Sessions, start one, send, read, ask for a confirmation | an end-to-end test with an MCP client stub runs the recipe against a test Node | B3, B4 | clients | Planned |
-| B7 | CLI qualification pass for the leaves that B6, the docs quick start and the M5 flows call; the lead keeps the list in the CLI reference | each listed leaf has a CLI test against a deterministic Node and current help text; Implemented follows the release gates | C1 | clients | Planned |
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| B2 | One per-surface exposure field for every request method. `projections` cover 124 of 212 methods: add the other 88 (execution 17, integration 12, terminal 8, node 7, project 7, run 7, session 6, others 24) and fold the eligibility table into it. Session, turn, approval, project, node, routine and webhook operations first | the protocol registry test in PR CI | 212 of 212 methods with a feature entry; 1 exposure table; the 124 current projections unchanged | a request method with no feature entry fails the test; a human-only or unsupported value without a one-line reason fails | — | none | runtime | Planned |
+| B1 | MCP tools generated from the registry: the tool list and schemas already derive from `projections.coordinator` (50 tools); finish it so every tool's SDK call in `apps/cli/src/mcp/calls.ts` binds from the descriptor and each operation B2 exposes to MCP becomes a tool | the MCP parity check in PR CI | 100% of MCP-exposed operations have a tool and a call; 50 of 50 current tools kept | removing one call exits 1 naming the operation | B2, C1 | none | clients | Planned |
+| B3 | Remote MCP endpoint and bot principals: Streamable HTTP on the Node, reached like the Node API (N2); `maia principal add bot <name> --role <role>`; per-principal tokens (N3); roles map to tools | contract test with an MCP client and a bot token | a bot lists 0 tools outside its role | a mutation tool returns a preview and a confirmation request, not a receipt; a revoked token is refused | N3, B1, D-231 | consequential | runtime | Planned |
+| IN1 | Person inbox: per Node `inbox.list`, `show`, `respond`, `settle`, `snooze` for one principal; kinds: harness approval, question, confirmation (a Maia mutation waiting for a person), failed turn, finished Session. The SDK merges connected Nodes' inboxes; `session inbox` and `run inbox` stay agent mailboxes | CLI test on two test Nodes | 0 items of another principal shown; the receipt lands on the owning Node | an approval created on Node B is answered from `maia inbox` with A and B connected; a settled item leaves the list | N5 | consequential | runtime | Planned |
+| B4 | Bot confirmation routing: a consequential action from a bot becomes a confirmation item in a person's inbox (D-180) | contract test: a bot proposes `session archive`, a person confirms from the inbox | 0 confirm grants held by bots; the receipt names both principals | a bot confirm attempt is refused; a bot creating a Session with a wider permission mode than its role is refused | B3, IN1 | consequential | runtime | Planned |
+| B5 | Inbound triggers: signed webhook triggers for Routines with replay protection, dedupe, filters and a rate cap; loopback or private-network ingress only in v1 (D-232); the fired Session runs as the Routine's owner; the signing secret lives in the secret store | contract test | a valid signed call fires 1 time; 4 of 4 bad calls refused | a replay, a bad signature, a caller outside the allowed ingress and a call over the rate cap are refused | A1, D-232 | consequential | agents | Planned |
+| PR1 | Pull request operations: `pr.link`, `pr.status` and `pr.watch` for a Session through a GitHub App Connection kind this slice adds (D-121, D-233): app credentials in the secret store, one installation per Workspace; the Node polls watched PRs and wakes the Session on failed checks, conflicts or comments from allow-listed authors; comment text is untrusted data; commit, push and pull-request creation stay with the harness | contract tests against recorded GitHub API fixtures; `connection` create, show and revoke for the GitHub kind | 1 wake per event; 0 Maia commands open a pull request | a comment from an author not on the allow list does not wake the Session; the same event does not wake it twice | D-233 | consequential | runtime | Planned (live use needs the owner's GitHub App registration) |
+| B6 | Bot reference recipe: an always-on chat bot drives Maia through B3: list Sessions, start one, send, read, ask for a confirmation | end-to-end test with an MCP client stub against a test Node | 5 of 5 recipe steps pass | the confirmation step returns a preview, not a receipt | B3, B4 | none | clients | Planned |
+| B7 | CLI qualification pass for the leaves that B6, the docs quick start and the cutover goal use (start, send, read, queue, interrupt, resume, archive, diff and every new Phase 1 command); the lead keeps the list in the CLI reference | the CLI qualification log at the recorded commit | 100% of listed leaves have a CLI test against a deterministic Node and current help text | a listed leaf without a test fails the qualification | C1 | none | clients | Planned |
+| AUTH | End-to-end authorization: expired and revoked credentials, cross-principal inbox access, bot confirmation attempts, inbound triggers only under the Routine owner's authority | contract tests, each failing without its fix | 0 cases return another principal's item; 0 bot confirms accepted | an expired credential, a revoked credential and a bot confirm are each refused | N3, IN1, B4, B5 | none | runtime | Planned |
 
 ## M5: Desktop, one place for everything
 
 Bar: a day of agent work across several Nodes needs no terminal on Desktop. Every row builds on the
 existing cockpit, terminal and interaction views. Generic parts that `@vllnt/ui-native` will supply
-(T2) use a marked local stand-in until then, as D2 does.
+(T2) use a marked local stand-in until then, as D2 does. M5 is not in goal v2.
 
 <!-- prettier-ignore -->
-| ID | Slice | Check | Depends | Lane | State |
-|---|---|---|---|---|---|
-| D3 | Create and rename a Workspace or Project from the app (runtime first: `container.create`, `container.rename` and Project rename have no Desktop exposure yet; B2 classifies them) | contract test and a Playwright round trip | D2, B2 | runtime, then clients | Planned |
-| D4 | An agent waits for "Desktop restarted onto build X" (runtime first: protocol, SDK, Node, CLI) | a Session waits on a rebuilt build and wakes once it is ready | D1 | runtime, then clients | Planned |
-| D5 | Thread view: stream, composer with queue, steer and attachments, interrupt, approvals, diff, executor and model switch, plan mode, permission mode | Playwright at desktop and phone widths; 0 console errors; axe clean | S6, S8, H6 | clients | Planned |
-| D6 | All Nodes in one sidebar, with status, update state and a move action | an unreachable Node shows unknown; a move from the UI completes, with a receipt | N1, N5, S1 | clients | Planned |
-| D7 | Inbox: approvals, questions, confirmations, failed turns, finished Sessions; settle and snooze; a native notification for a new item | a confirmation from a bot (B4) is confirmed from Desktop; a new item raises one notification | IN1, B4 | clients | Planned |
-| D8 | Worktree handoff and Project setup scripts (runtime first: the script runs contained, and a new or changed script needs a confirmation) | a Session continues in a new worktree on a new branch; a changed setup script waits for confirmation before it runs | S7 | runtime, then clients | Planned |
-| D9 | Pull requests: link, watch, wake on checks, comments and conflicts | a watched PR wakes its Session on a failed check | PR1 | clients | Planned |
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| D3 | Create and rename a Workspace or Project from the app (runtime first: `container.create`, `container.rename` and Project rename have no Desktop exposure yet; B2 classifies them) | contract test and a Playwright round trip | 1 round trip each for create and rename; 0 console errors | a rename to a taken name is refused and shown | D2, B2 | consequential | clients | Planned |
+| D4 | An agent waits for "Desktop restarted onto build X" (runtime first: protocol, SDK, Node, CLI) | a Session waits on a rebuilt build and wakes once it is ready | 1 wake per ready build | a build that never becomes ready ends the wait at its deadline | D1 | read | clients | Planned |
+| D5 | Thread view: stream, composer with queue, steer and attachments, interrupt, approvals, diff, executor and model switch, plan mode, permission mode | Playwright at desktop and phone widths; axe | 0 console errors; 0 axe violations | an oversize attachment is refused in the composer before upload | S6, S8, H6-UI | consequential | clients | Planned |
+| D6 | All Nodes in one sidebar, with status, update state and a move action | Playwright with one reachable and one unreachable Node | a move completes with 1 receipt | an unreachable Node shows unknown | N1, N5, S1 | consequential | clients | Planned |
+| D7 | Inbox: approvals, questions, confirmations, failed turns, finished Sessions; settle and snooze; a native notification for a new item | Playwright plus a notification test | 1 notification per new item | a confirmation from a bot (B4) is confirmed from Desktop, never by the bot | IN1, B4 | consequential | clients | Planned |
+| D8-RT | Headless half of D8: one worktree per Session; Project setup scripts run contained with a timeout; a new or changed script waits for a person's confirmation; handoff preserves dirty and untracked work | contract tests | 0 writes outside the worktree; 1 of 1 dirty files present after handoff | a changed script does not run until confirmed; a script past its timeout is stopped | S7 | consequential | runtime | Planned |
+| D8-UI | Client half of D8: worktree handoff and script confirmation in Desktop | Playwright at desktop and phone widths | 0 console errors | a changed script shows the confirmation before it runs | D8-RT | consequential | clients | Planned (not in goal v2) |
+| D9 | Pull requests: link, watch, wake on checks, comments and conflicts | Playwright against recorded fixtures | 1 wake per failed check | a comment from an author off the allow list shows no wake | PR1 | read | clients | Planned |
 
 ## M6: mobile, the same work from the phone
 
 Bar: with the laptop asleep, a person reads Sessions, answers approvals and starts work from the
-phone, on any connected Node.
+phone, on any connected Node. M6 is not in goal v2.
 
 <!-- prettier-ignore -->
-| ID | Slice | Check | Depends | Lane | State |
-|---|---|---|---|---|---|
-| PH1 | Mobile projection: Session list and read, send (with attachments), interrupt, approvals, questions, inbox | every operation on that list has mobile exposure (B2; 0 today); contract tests through the SDK client | B2 | clients | Planned |
-| PH2 | Pair a phone with a Node or fleet: QR pairing (N3), revoke from Desktop | pair, then a revoked phone is refused | N3, D-PH2 | clients | Blocked (D-PH2: the scanner module is a new dependency) |
-| PH3 | Reach Nodes from the phone over the tailnet (a relay is under "Later") | a phone on the tailnet lists a Node's Sessions with its credential; without one the request is refused | N2 | runtime | Planned |
-| PH4 | Native iOS and Android builds | a macOS runner builds both; a smoke test on the iOS Simulator and Android Emulator | Q2, Q4 | clients | Blocked (macOS runner: hosted runners blocked, Q2) |
-| PH4b | Install on the owner's phone | the build installs through TestFlight and the Play internal track, pairs, and lists Sessions | PH4, PH2, Q5 | clients | Blocked (Q5: developer accounts are an owner action) |
-| PH5 | Push notifications with no content in the payload | a push carries only an id; the app fetches the content from the Node over its own authenticated connection | PH2, D-PH5 | clients | Blocked (D-PH5: the push service is a new dependency) |
-| PH6 | Approvals and questions on the phone | a harness approval created on Node B is answered from the phone and the receipt names the phone's principal; Maia confirmations stay on the CLI and Desktop in v1 | PH1, IN1 | clients | Planned |
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| PH1 | Mobile projection: Session list and read, send (with attachments), interrupt, approvals, questions, inbox | contract tests through the SDK client | 100% of listed operations have mobile exposure (B2; 0 today) | an operation without mobile exposure is refused by the client | B2 | read | clients | Planned |
+| PH2 | Pair a phone with a Node or fleet: QR pairing (N3), revoke from Desktop | pair, then revoke | 1 pairing per code | a revoked phone is refused | N3, D-PH2 | consequential | clients | Blocked (D-PH2: the scanner module is a new dependency) |
+| PH3 | Reach Nodes from the phone over the private network (a relay is under "Later") | a phone on the private network lists a Node's Sessions with its credential | 100% of requests without a credential refused | a request without a credential is refused | N2 | read | runtime | Planned |
+| PH4 | Native iOS and Android builds | a macOS runner builds both; a smoke test on the iOS Simulator and Android Emulator | 2 of 2 platforms build and pass the smoke test | a failed native build fails the job | Q2, Q4 | none | clients | Blocked (macOS runner: hosted runners blocked, Q2) |
+| PH4b | Install on the owner's phone | the build installs through TestFlight and the Play internal track, pairs, and lists Sessions | 2 of 2 stores install | an unpaired install lists 0 Sessions | PH4, PH2, Q5 | none | clients | Blocked (Q5: developer accounts are an owner action) |
+| PH5 | Push notifications with no content in the payload | a push carries only an id; the app fetches the content from the Node over its own authenticated connection | 0 content bytes in the payload | a fetch without a credential is refused | PH2, D-PH5 | read | clients | Blocked (D-PH5: the push service is a new dependency) |
+| PH6 | Approvals and questions on the phone | a harness approval created on Node B is answered from the phone | 1 receipt naming the phone's principal | a Maia confirmation is not offered on the phone in v1 | PH1, IN1 | consequential | clients | Planned |
 
 ## M7: always-on agents
 
 <!-- prettier-ignore -->
-| ID | Slice | Check | Depends | Lane | State |
-|---|---|---|---|---|---|
-| A4 | Brief card in the inbox: a short status summary an agent posts for a person | `interaction.create` with kind `brief`; `maia inbox` shows it | A2, IN1 | agents | Planned |
-| A6 | Schedules: once, interval, fixed time with weekdays, catch-up after downtime, skip if still running, pick the Node | each kind fires as stated in deterministic-clock tests; a missed run catches up once | A1, N4 | agents | Planned |
-| A3 | Vault, scoped secrets: grants from the existing secret store to named Sessions, masking in every event, an access log | a secret is injected only into granted Sessions, masked in every event, and each read is logged | D-A3 | agents | Blocked (D-A3: design and security review first; secrets are an owner hold) |
-| A7 | Delegation across executors and Nodes: `session spawn` gains an executor and a Node target | a child result returns to its parent; cancelling the parent cancels the children; a child with a wider permission mode than its parent is refused | H1a, N4 | agents | Planned |
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| A4 | Brief card in the inbox: a short status summary an agent posts for a person | `interaction.create` with kind `brief`; `maia inbox` shows it | 1 card per post | a brief over its size limit is refused | A2, IN1 | mutation | agents | Planned (not in goal v2) |
+| A6 | Schedules: once, interval, fixed time with weekdays; timezone and DST behaviour named; interval anchoring defined; bounded catch-up after downtime; skip if still running, durable across restart; the person picks the Node; a precheck script is contained, has a timeout, and a change waits for confirmation | deterministic-clock tests for each kind | 3 of 3 kinds fire as stated; catch-up runs at most the bounded count; 0 duplicate runs | a still-running job is skipped after a restart; a changed precheck does not run until confirmed | A1, N4 | consequential | agents | Planned |
+| A3 | Vault, scoped secrets: grants from the existing secret store to named Sessions, masking in every event, an access log | a secret is injected only into granted Sessions | 0 secret values in events; 1 log entry per read | a Session without a grant gets no value | D-A3 | consequential | agents | Blocked (D-A3: the hold is kept; Phase 1 ships SEC only) |
+| SEC | Name-only secret requests: an agent asks for a secret by name through the inbox; the person sets the value in that Node's secret store through the CLI; events, hooks and transcripts carry only the name | contract test plus a hook-payload assertion | 0 secret values in cards, events, hooks or transcripts | an inbox answer that contains a value is refused | IN1 | consequential | agents | Planned |
+| A7 | Delegation across executors and Nodes: `session spawn` gains an executor and a Node target | contract test on two test Nodes: a Claude Code parent spawns a Codex child on the second Node | 1 child result returns to its parent; 0 children left running after the parent's cancel | a child with a wider permission mode than its parent is refused | H1a, N4 | consequential | agents | Planned |
+| CAP | Numeric caps on depth, fan-out and concurrency, counted across Nodes; child approvals surface at the parent | contract test | defaults depth 3 and fan-out 8; 1 child approval in the parent's inbox | the next child past a cap is refused naming the cap; raising a cap without confirmation is refused | A7 | consequential | agents | Planned |
+| D-SPAWN | Cross-Node supervision (D-236): "wider" covers permission mode, Nodes, tools and budget; cancel is retried; a child whose Node is past the fleet ask deadline is marked orphaned, never assumed cancelled; children do not resume until reconciliation | contract test on two test Nodes with a dropped destination | 0 children assumed cancelled without a reply; orphan marked after the 12 s fleet ask deadline | grants wider than the parent's, or than the destination Node's own, are refused | A7, D-236 | consequential | agents | Planned |
+| X2b | Maia goals: `goal.set`, `goal.show` and `goal.clear`; states active, paused, cancelled, failed, done, budget, blocked; a numbered DoD whose lines carry an evidence reference; the parent or a person marks a line done, never the child alone; a budget hit (named unit) stops the Session; a restarted Session reloads the stored goal; native goal commands pass through and are never the authority (D-235) | contract test: a Claude Code parent spawns a Codex child with a goal | 7 states; 0 lines marked done by the child alone; 1 stored goal after restart | a budget hit stops the child; a native goal command that disagrees with the store is not treated as authority | H1a, A7, D-235 | consequential | agents | Planned |
+| DRIFT | Goal-drift detection: a Session or sub-agent declares its goal and the DoD IDs it serves (X2b); the Node compares ongoing activity (changed files, commands, pull request titles, time without progress on a declared DoD line) with that declaration and emits drift, stall and waiting-for-answer states as N5 events, signed outbound hooks and IN1 inbox items carrying ids and kinds, never content; a parent or a person sends a correction or pauses the Session | contract test on a recorded replay set of on-goal, drifting, stalled and waiting Sessions | drift or stall detected within 5 minutes of the triggering activity; at most 5% false alarms on the replay set | an on-goal Session raises no drift item; a hook or inbox payload carries an id and kind, not file names, commands or text; a pause without confirmation is refused | N5, IN1, X2b | consequential | agents | Planned |
 
 ## M8: third-party extensions (D-114)
 
@@ -238,19 +311,19 @@ what it may do, and disables, rolls back or archives it in one step. The design 
 [Maia extensions](https://maia-os.vllnt.com/en/docs/maia-swarm/extensions): a digest-pinned package
 of parts Maia already has, under seven contracts (provenance, compatibility, capability scoping,
 confirmation, isolation, rollback, audit). Third-party code runs only as a tool server or a
-sandboxed service whose own service account can never confirm.
+sandboxed service whose own service account can never confirm. M8 is not in goal v2.
 
 <!-- prettier-ignore -->
-| ID | Slice | Check | Depends | Lane | State |
-|---|---|---|---|---|---|
-| S73a | Inert parts (Skills, Agent and Routine templates, rules, eval rubrics) and the `extension.*` lifecycle (install preview and confirm, enable, disable, upgrade, rollback, archive, list, show, check), with `maia extension` commands | the conformance suite passes for a sample extension; an install preview lists every part and writes nothing; an incompatible manifest fails closed and names what is missing; rollback restores the previous digest | B2, D-114 | agents | Planned |
-| S73b | Tool servers: admitted by digest, granted per Agent (allow, ask or off) | a tool reaches only Agents granted it; a call outside the grant is refused; each call is audited with extension name, version and digest | S73a, B1 | agents | Planned |
-| S47b | Hard containment for extension services: a service runs under the process host's containment with no ambient filesystem, process, network or credential access, only its grants; an escape test suite (filesystem, network, process, credential, confirmation) ships with it | every case in the escape suite is refused on Linux and macOS runners; a granted path or host stays reachable | — | runtime | Planned |
-| S73c | Event sources and one sandboxed service per extension, with its own service account and exact grants | the S47b escape suite passes; the service touches only what its grants allow and cannot confirm; disable stops it at once | S73b, S47b, B5 | runtime | Planned (after S47b) |
-| S73d | Third-party sources: a Git URL at an exact commit or an archive by digest; trust levels Maia verified, Reviewed, Unreviewed; a Workspace policy picks the allowed levels | an Unreviewed extension needs an admin allowlist entry; a tag resolves once and is pinned; a tampered archive is refused | S73a, D-114 | runtime | Planned |
-| S73e | Authoring: `maia extension` new, dev, test, pack and publish | `new` then `dev` gives a working local extension with no other setup; a saved change within the envelope reloads without a prompt | S73a, S73c | clients | Planned |
-| S61 | First Maia verified extension: GitHub (the GitHub App Connection kind, D-121), so agents stop using a person's `gh` | an agent opens a pull request through the extension, never a personal credential; PR1 uses the same Connection | S73a to S73c, PR1 | runtime | Planned |
-| S73f | Public directory: index repository, publisher identity, review gates, a signed revocation feed | the review gate admits nothing unreviewed; a revoked digest is disabled on a test Node | S73d, two independent extensions | agents | Blocked (needs two independent extensions; review staffing is an owner choice) |
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| S73a | Inert parts (Skills, Agent and Routine templates, rules, eval rubrics) and the `extension.*` lifecycle (install preview and confirm, enable, disable, upgrade, rollback, archive, list, show, check), with `maia extension` commands | the conformance suite for a sample extension | the install preview lists 100% of parts and writes 0 records; rollback restores the previous digest | an incompatible manifest fails closed and names what is missing | B2, D-114 | consequential | agents | Planned |
+| S73b | Tool servers: admitted by digest, granted per Agent (allow, ask or off) | contract test | 1 audit record per call, with extension name, version and digest | a call outside the grant is refused | S73a, B1 | consequential | agents | Planned |
+| S47b | Hard containment for extension services: a service runs under the process host's containment with no ambient filesystem, process, network or credential access, only its grants; an escape test suite (filesystem, network, process, credential, confirmation) ships with it | the escape suite on Linux and macOS runners | 5 of 5 escape cases refused; 100% of granted paths and hosts reachable | a filesystem write outside the grant is refused | — | none | runtime | Planned |
+| S73c | Event sources and one sandboxed service per extension, with its own service account and exact grants | the S47b escape suite plus a disable test | disable stops the service within 1 tick; 0 confirms by a service account | the service touching anything outside its grants is refused | S73b, S47b, B5 | consequential | runtime | Planned (after S47b) |
+| S73d | Third-party sources: a Git URL at an exact commit or an archive by digest; trust levels Maia verified, Reviewed, Unreviewed; a Workspace policy picks the allowed levels | contract test | a tag resolves 1 time and is pinned | a tampered archive is refused; an Unreviewed extension without an admin allowlist entry is refused | S73a, D-114 | consequential | runtime | Planned |
+| S73e | Authoring: `maia extension` new, dev, test, pack and publish | `new` then `dev` gives a working local extension | 0 setup steps beyond `new` and `dev`; a saved change reloads without a prompt | a change outside the envelope asks before it reloads | S73a, S73c | none | clients | Planned |
+| S61 | First Maia verified extension: GitHub (the GitHub App Connection kind, D-121), so agents stop using a person's `gh` | an agent opens a pull request through the extension | 0 personal credentials used | a call without the Connection is refused | S73a, S73b, S73c, PR1 | consequential | runtime | Planned |
+| S73f | Public directory: index repository, publisher identity, review gates, a signed revocation feed | review gate and revocation tests | 0 unreviewed entries admitted | a revoked digest is disabled on a test Node | S73d | consequential | agents | Blocked (needs two independent extensions; review staffing is an owner choice) |
 
 Open for the owner, from D-114: manifest format, where Maia's own extensions live, the signing
 identity, the extension kit package, the directory's index repository, review staffing, ranking
@@ -258,54 +331,58 @@ and paid promotion.
 
 ## D0: design and shared UI (ui lane, parallel)
 
+D0 is not in goal v2.
+
 <!-- prettier-ignore -->
-| ID | Slice | Check | Depends | Lane | State |
-|---|---|---|---|---|---|
-| D0.1 | Maia design file in Provider6: flows and boards for every milestone screen | every kept board is reached from a flow (0 unreached); the design lint reports 0 errors at the named baseline | — | ui | Review (baseline named 14 November) |
-| D0.2 | Swap the design's generic parts to the shared VLLNT UI library | the swap check is clean through the last batch | D0.1 | ui | Blocked (library updates are frozen until its next cut) |
-| D0.4 | Frames frozen before each client slice ships (D5 to D9, PH1 to PH6) | the frame is reviewed before the client PR merges | D0.1 | ui | Planned |
-| T1 | Client color and spacing tokens from `@vllnt/ui-core` | theme unit test (every role, light and dark), contrast test, Playwright at desktop and phone widths, 0 console errors | — | ui | On main (#307) |
-| T2 | Generic atoms from `@vllnt/ui-native` inside the Tamagui client (D-226), one component per PR, leaf-first | a parity test per swapped atom (accessibility role, focus, disabled, light and dark); the export size delta is recorded | T1 | ui | Blocked (no `@vllnt/ui-native` canary since 17 September: `npm view @vllnt/ui-native versions`) |
-| S4 | Build the product screens from the frozen design once, on shared components | Playwright at desktop and phone widths, 0 console errors, axe clean; screens whose operations are missing (budgets, spend, federation) wait for protocol, SDK and Node first | T2, D0.4 | ui | Blocked (held by owner decision of 14 November until the ui-native canary) |
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| D0.1 | Maia design file in Provider6: flows and boards for every milestone screen | the design lint at the named baseline | 0 unreached boards; 0 design lint errors | a board reached from no flow fails the lint | — | none | ui | Review (baseline named 14 November) |
+| D0.2 | Swap the design's generic parts to the shared VLLNT UI library | the swap check through the last batch | 0 swap findings | a part with no library match is reported, not swapped | D0.1 | none | ui | Blocked (library updates are frozen until its next cut) |
+| D0.4 | Frames frozen before each client slice ships (D5 to D9, PH1 to PH6) | the frame is reviewed before the client PR merges | 100% of client slices have a frozen frame | a client PR without a frozen frame is held | D0.1 | none | ui | Planned |
+| T1 | Client color and spacing tokens from `@vllnt/ui-core` | theme unit test, contrast test, Playwright at desktop and phone widths | 100% of roles in light and dark; 0 console errors | a role below the contrast floor fails the test | — | none | ui | On main (#307) |
+| T2 | Generic atoms from `@vllnt/ui-native` inside the Tamagui client (D-226), one component per PR, leaf-first | a parity test per swapped atom (accessibility role, focus, disabled, light and dark) | 4 of 4 parity checks per atom; the export size delta recorded | an atom that loses its accessibility role fails the parity test | T1 | none | ui | Blocked (no `@vllnt/ui-native` canary since 17 September: `npm view @vllnt/ui-native versions`) |
+| S4 | Build the product screens from the frozen design once, on shared components | Playwright at desktop and phone widths; axe | 0 console errors; 0 axe violations | a screen whose operations are missing waits for protocol, SDK and Node first | T2, D0.4 | none | ui | Blocked (held by owner decision of 14 November until the ui-native canary) |
 
 ## Next up
 
-Lanes run in parallel; gates run one at a time. After M0, in this order:
-
-1. **lead:** record D-FLEET, D-H1, D-N2, D-B5 and D-PR1 as each slice starts; settle D-114 on scope; DOC. Owner
-   actions: Q4 (billing), Q5 (developer accounts), Q2 (macOS runner disk).
-2. **runtime:** G2, H1a and H1b (they unblock M1, S6, S7, N4 and A7); B2; N1; ZU1a;
-   N2, N3 and N5; IN1 (the inbox unblocks bots, Desktop and phone approvals).
-3. **clients:** C1 (it unblocks B7; with B2, B1); D3 once B2 lands; H6.
-4. **agents:** B5; H5 once H3 is on main; A6 once N4 is; S73a once B2 is.
-5. **ui:** D0.4 frames for the next client slices. T2 and S4 wait for the ui-native canary.
+Goal v2 sets the order: finish Phase 0 (G2, C1, DOC and the DX track), then Phase 1 as listed under
+[Cutover goal v2](#cutover-goal-v2-headless-control-plane). Lanes run in parallel; gates run one at
+a time. Owner actions still open: GitHub App registration (PR1 live use), the denylist CI secret
+(GEN), Q4 (billing, CP1), Q5 (developer accounts), Q2 (macOS runner disk) and a numeric budget.
 
 ## Decisions and owner questions
 
+On 18 November 2026 the owner took the recommended default for every gate below. The lead
+numbered the new ones from D-228.
+
 <!-- prettier-ignore -->
-| ID | Question (new dependency or service, if any) | Blocks | Recommended |
+| ID | Question (new dependency or service, if any) | Blocks | Status |
 |---|---|---|---|
 | D-114 | Third-party extensions (pending since 22 October) | M8 | Record the owner's 10 November direction as the go on scope; in-process Node code stays rejected; open choices under M8 stay with the owner |
-| D-FLEET | How many Nodes become one place | N5, IN1, D6 | Accept: client fan-out, one scoped credential per Node, no control Node in v1 |
-| D-H1 | Executor registry and capability contract | all of M1 | Accept: registered ids, capability declaration, the two fallbacks |
-| D-H4 | ACP support (new dependency: the ACP protocol and its official TypeScript SDK) | H4 | Accept, with a Maia-owned stub agent for CI and one named real agent for fixtures |
-| D-N2 | Tailnet reach with Maia authentication | N2, PH3 | Accept: loopback bind kept, explicit per-Node tailnet setting, SSH stays, never public by default |
-| D-B3 | Remote MCP endpoint and bot principals (new dependency: MCP Streamable HTTP) | B3, B4, B6 | Accept: Node API reach, per-principal tokens, roles decide tools, bots propose and people confirm |
-| D-B5 | Inbound trigger ingress | B5 | Accept: loopback or tailnet callers only in v1 |
-| D-PR1 | GitHub access for PR operations (uses the GitHub App Connection, D-121) | PR1, D9 | Accept: polling, no inbound webhook |
-| D-DU | Desktop updater trust model (new dependency: the Tauri updater plugin) | DU | Signed artifacts, rebuilt bundles only, no remote web bundles, no staged rollout |
-| D-PH2 | QR pairing on the phone (new dependency: an Expo camera or barcode module) | PH2 | Accept |
-| D-PH5 | Push notifications with no content (new dependency: Expo push service and module) | PH5 | Accept id-only payloads; the push account is an owner action |
-| D-A3 | Scoped secret grants | A3 | Design and security review first (secrets are an owner hold) |
+| D-228 (D-FLEET) | How many Nodes become one place | N5, IN1, D6 | Accepted: client fan-out, one scoped credential per Node, no control Node and no shared state plane in v1 |
+| D-229 (D-H1) | Executor registry and capability contract | all of M1 | Accepted: registered ids, capability declaration, the two fallbacks |
+| D-230 (D-N2) | Private-network reach with Maia authentication | N2, PH3 | Accepted: loopback bind kept, an explicit per-Node private-network setting, SSH stays, never public by default |
+| D-231 (D-B3) | Remote MCP endpoint and bot principals (new dependency: MCP Streamable HTTP) | B3, B4, B6 | Accepted: reached like the Node API, per-principal tokens, roles decide tools, bots propose and people confirm |
+| D-232 (D-B5) | Inbound trigger ingress | B5 | Accepted: loopback or private-network callers only in v1 |
+| D-233 (D-PR1) | GitHub access for PR operations (uses the GitHub App Connection, D-121) | PR1, D9 | Accepted: polling, no inbound webhook; commit, push and pull-request creation stay with the harness. The App registration is an owner action |
+| D-234 (D-X1) | Skills sync source and fan-out | X1 | Accepted: a Git commit is the source of the Workspace skills set; the client fans out; each Node writes its own receipt; only a person confirms; no control Node; private skills are not proposed upstream |
+| D-235 (D-X2) | Harness commands and Maia goals | X2a, X2b | Accepted: executors declare native slash commands by version, transport and class; privilege-changing commands are refused or mapped to a Maia operation; Maia's stored goal is the authority; native goal commands are pass-through only |
+| D-236 (D-SPAWN) | Cross-Node child supervision | A7 on a remote Node, X2b across Nodes, D-SPAWN | Accepted: the client, as the person or bot principal, creates the child on the destination Node, links parent and child ids, retries cancel, and marks the child orphaned after the fleet ask deadline; Nodes hold no credentials to other Nodes |
+| D-H4 | ACP support (new dependency: the ACP protocol and its official TypeScript SDK) | H4 | Deferred: reopen only if a Node must drive a harness other than Claude Code or Codex |
+| D-X3 | Computer-use and browser tools (new external CLIs) | X3 | Deferred to a later phase of the goal |
+| D-DU | Desktop updater trust model (new dependency: the Tauri updater plugin) | DU | Signed artifacts, rebuilt bundles only, no remote web bundles, no staged rollout (not in goal v2) |
+| D-PH2 | QR pairing on the phone (new dependency: an Expo camera or barcode module) | PH2 | Accept (not in goal v2) |
+| D-PH5 | Push notifications with no content (new dependency: Expo push service and module) | PH5 | Accept id-only payloads; the push account is an owner action (not in goal v2) |
+| D-A3 | Scoped secret grants | A3 | Hold kept: Phase 1 ships name-only requests (SEC) only; no secret value in an inbox, reply, event or hook |
 | D-219, D-222 | Shared-state plane (a database service) and web client with phone notifications, both proposed | later only | Keep proposed; no milestone depends on them; D-PH5 supersedes D-222 in part |
-| D-224 | Agent memory and confirmation rules (proposed) | S6 | Accept the interrupt-needs-confirmation rule S6 reuses; memory stays under Later |
+| D-224 | Agent memory and confirmation rules (proposed) | S6 | Accepted in part: the interrupt-needs-confirmation rule S6 reuses; memory stays under Later |
 | D-226 | `@vllnt/ui-native` atoms inside the Tamagui client | T2 | Accepted 9 November; the `apps/client/AGENTS.md` amendment lands with the first swap |
 | Q1 | Canary publish route (npm trusted publishing needs hosted runners) | CP1 | Partly settled by #306: Linux jobs on the Linux pool; the macOS build, npm publish and `latest` stay hosted |
 | Q2 | macOS runner disk | DU, PH4 | Free about 25 GB |
-| Q4 | Hosted-runner billing (spend) | CP1, DU, PH4, macOS CI | The owner chose no new spend (14 November); the hosted jobs stay blocked until billing returns or a macOS runner exists |
+| Q4 | Hosted-runner billing (spend) | CP1, DU, PH4, macOS CI | The owner keeps no new spend (14 and 18 November); the hosted jobs stay blocked until billing returns or a macOS runner exists |
 | Q5 | Apple developer and Google Play accounts (spend, accounts) | PH4b, PH5 | Owner action; recommended: one organization account each |
 
-The lead assigns D-numbers as slices start; the next free number is D-228.
+The lead assigns D-numbers as slices start; the next free number is D-237.
 
 ## Later, gated
 
@@ -314,9 +391,9 @@ Each track starts only when its gate is met and then needs its own slices and ch
 - **Shared-state plane (D-219):** after a self-hosted spike passes its limits; unlocks the web
   client (D-222), teams, enterprise and federation.
 - **Manager thread:** after M4 and M7. **Chat channels as clients, A2A peers:** after B3 and B4.
-- **Relay for phones off the tailnet** (a hosted service, needs owner approval). **Over-the-air phone updates:** after ZU1e and
-  an update-server decision. **Phone confirmations of Maia mutations:** after a trusted-confirmation
-  design for phones.
+- **Relay for phones off the private network** (a hosted service, needs owner approval).
+  **Over-the-air phone updates:** after ZU1e and an update-server decision. **Phone confirmations
+  of Maia mutations:** after a trusted-confirmation design for phones.
 - **Previews and devices:** after D5. **Customise Maia (layout diffs, revert):** after M5.
 - **Agent memory (D-224):** after A2 and a person-approval flow.
 - **Move from an unreachable Node:** after S1 and a fencing epoch per Session. **Automatic
@@ -334,6 +411,8 @@ Each track starts only when its gate is met and then needs its own slices and ch
 
 ## Release
 
-Canary only (D-202, D-185). The owner confirms, moves or withdraws the dated targets at M0 exit:
-readiness for external users in mid-December 2026, and open source in January 2027 on canary. CP1
-gates both: no canary has reached npm since 5 November.
+Canary only (D-202, D-185); there is no LTS or stable channel. The owner confirms, moves or
+withdraws the dated targets at M0 exit: readiness for external users in mid-December 2026, and
+open source in January 2027 on canary. CP1 gates both: no canary has reached npm since 5 November.
+Private verification uses a local build of a recorded origin/main commit; it is not a second
+channel and does not clear CP1.
