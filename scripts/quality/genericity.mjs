@@ -10,7 +10,8 @@ import { runRepositoryGit } from "../lib/process.mjs";
 /**
  * Fails closed on deployment-specific identifiers (GEN). The terms come from
  * the `MAIA_GEN_DENYLIST` secret, one per line, and on a developer machine
- * also from the file `MAIA_GEN_DENYLIST_FILE` names. Matching ignores case.
+ * also from the file `MAIA_GEN_DENYLIST_FILE` names. A term matches as a whole
+ * word, ignoring case.
  * The scan covers every tracked file, and on request commit messages and pull
  * request text. Nothing prints, logs or writes a term: a finding names a file
  * and a line. Without a term the scan reports "unverified" and never passes.
@@ -112,8 +113,20 @@ export const packageScopes = (root, tracked) => [
 ];
 
 /**
- * The 1-based lines of a text that hold a term, after the allowed scope
- * spans (`@scope/`) turn blank.
+ * A pattern that finds a lowercase term as a whole word: a letter or digit
+ * next to an edge of the term that is itself a letter or digit joins a longer
+ * word, so `betazetaprime` holds no `zeta`.
+ * @param {string} term
+ */
+const wholeWord = (term) =>
+  new RegExp(
+    `${/^[a-z0-9]/u.test(term) ? "(?<![a-z0-9])" : ""}${term.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`)}${/[a-z0-9]$/u.test(term) ? "(?![a-z0-9])" : ""}`,
+    "u",
+  );
+
+/**
+ * The 1-based lines of a text that hold a term as a whole word, after the
+ * allowed scope spans (`@scope/`) turn blank.
  * @param {ReadonlyArray<string>} terms @param {ReadonlyArray<string>} scopes
  * @returns {Matcher}
  */
@@ -122,6 +135,7 @@ export const lineMatcher = (terms, scopes) => {
     `@(?:${scopes.map((scope) => scope.replaceAll(".", String.raw`\.`)).join("|") || "(?!)"})/`,
     "gu",
   );
+  const patterns = terms.map((term) => wholeWord(term));
   return (text) => {
     const lowered = text.toLowerCase();
     if (!terms.some((term) => lowered.includes(term))) return [];
@@ -129,7 +143,7 @@ export const lineMatcher = (terms, scopes) => {
       .replace(allowed, " ")
       .split(/\r?\n/u)
       .flatMap((line, index) =>
-        terms.some((term) => line.includes(term)) ? [index + 1] : [],
+        patterns.some((pattern) => pattern.test(line)) ? [index + 1] : [],
       );
   };
 };

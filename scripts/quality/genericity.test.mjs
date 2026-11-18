@@ -99,6 +99,21 @@ void test("blanks the allowed package scopes and matches the rest ignoring case"
   );
 });
 
+void test("matches a term as a whole word, never inside a longer one", () => {
+  const matches = lineMatcher(["zeta", "/srv/a", "a.b"], []);
+  assert.deepEqual(matches("const betaZetaPrime = 1;"), [], "inside a word");
+  assert.deepEqual(matches("zetas and xzeta"), [], "a letter joins a word");
+  assert.deepEqual(matches("zeta2"), [], "a digit joins a word");
+  assert.deepEqual(matches("a zeta\n(zeta)\nzeta-node\nZETA."), [1, 2, 3, 4]);
+  assert.deepEqual(
+    matches("at x/srv/a."),
+    [1],
+    "an edge that is no letter needs no gap",
+  );
+  assert.deepEqual(matches("betazeta zeta"), [1], "a later whole match counts");
+  assert.deepEqual(matches("axb"), [], "a dot in a term is literal");
+});
+
 void test("derives the allowed scopes from the tracked manifests", (context) => {
   const root = fixtureRepository(context, {
     ["apps/a/package.json"]: JSON.stringify({
