@@ -26,26 +26,29 @@ details live in [`ROADMAP.md`](../ROADMAP.md); this ledger records whether each 
   no DX regression against the baseline below. The Phase 1 exit also needs DX-IMPROVE-1, DX-SHIP-1
   and DX-GATE-1.
 
-## DX baseline (18 November 2026, origin/main 7ec0d099)
+## DX baseline (18 November 2026, origin/main 7ec0d099; metrics 1 and 5 at 7e3dfde4)
+
+The machine-readable copy is `scripts/metrics/dx/reports/2026-11-18-baseline.json`; the Phase 0
+exit report is `scripts/metrics/dx/reports/2026-11-18-phase-0-exit.json`.
 
 <!-- prettier-ignore -->
 | Metric | Baseline | Command | Window |
 |---|---|---|---|
-| 1. Merge to canary installed on Nodes | Not measurable yet: CP1 blocks npm canaries (the last is 0.1.0-canary.64, 5 November) and no local-canary install path is documented. DX-BASE documents that path and records the first number | `npm view @maiaos/cli dist-tags` | — |
+| 1. Merge to canary installed on Nodes | 1.87 min median of 3 local build-to-installed runs of `7e3dfde4` (CP1 holds npm canaries, so this is the local-canary path; merge to green CI took a further 7.3 min) | the local-canary path in `scripts/metrics/dx/reports/2026-11-18-baseline.json` (`mergeToCanary.command`) | 18 November, 3 runs |
 | 2. PR CI wall time | median 9.9 min, p90 41.2 min (11 successful PR runs) | `gh run list --workflow ci.yml --event pull_request --created 2026-11-11..2026-11-18 --json conclusion,createdAt,updatedAt` (created to last update, successful runs) | 11 to 18 November |
-| 3. Local loop time | recorded with the first PR of this ledger (`pnpm check:changed` on a docs and tooling change set) | `time pnpm check:changed` | per change set |
+| 3. Local loop time | median 2574 s (2792 s, 2356 s) on a docs and tooling change set with every package in scope | `time pnpm check:changed` | per change set |
 | 4. Flaky tests | 0 CI reruns that turned green; 0 quarantined tests recorded | `gh run list --workflow ci.yml --created 2026-11-11..2026-11-18 --json attempt` (runs with attempt > 1) | 11 to 18 November |
-| 5. Failed or rolled-back updates | 0 recorded; no update record is collected from Nodes yet, so this is unverified | DX-BASE adds the collector | 11 to 18 November |
+| 5. Failed or rolled-back updates | 0 failed or rolled back, 0 dropped Sessions, of 0 updates attempted (no canary newer than 0.1.0-canary.64 exists; 8 of 10 publish runs never started) | `npm view @maiaos/node time --json`, the publish run list and the canary updater's journal on the test Nodes | 11 to 18 November |
 
 ## Standing DX track
 
 <!-- prettier-ignore -->
 | # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
 |---|---|---|---|---|---|---|---|---|
-| DX-1 | DX-BASE | a dated baseline report lists the five metrics, their commands, the flake and update windows and the commit SHA; metric 1 uses the documented local-canary install while CP1 is blocked | 5 of 5 metrics with a number, command and SHA | a report missing a metric, command or SHA fails its check | — | open | | |
-| DX-2 | DX-LEAN | a lean-dev check in PR CI: capped test workers, Turbo concurrency 2, ESLint `--cache`, incremental `tsc`, no idle dev servers, affected-only CI, shared pnpm store, documented heap cap | 0 missing defaults; each exception has a reason next to the setting | removing one default fails the check naming it | — | open | | |
-| DX-3 | DX-GATE | a report check compares a phase-exit report with the baseline and the last accepted report | 0 unaccepted regressions | a planted regression fails; a missing report fails closed; an owner-accepted exception passes and is named on the tracking issue | DX-BASE | open | | |
-| DX-4 | DX-IMPROVE | before and after numbers for one metric, with commands and SHA, rerun by someone other than the builder | at least 1 metric improved at each phase exit | a phase exit without it is refused | DX-BASE, DX-GATE | open | | |
+| DX-1 | DX-BASE | a dated baseline report lists the five metrics, their commands, the flake and update windows and the commit SHA; metric 1 uses the documented local-canary install while CP1 is blocked | 5 of 5 metrics with a number, command and SHA | a report missing a metric, command or SHA fails its check | — | in progress | `7e3dfde4` (#321) for metrics 2 to 4; metrics 1 and 5 in #324 | lead |
+| DX-2 | DX-LEAN | a lean-dev check in PR CI: capped test workers, Turbo concurrency 2, ESLint `--cache`, incremental `tsc`, no idle dev servers, affected-only CI, shared pnpm store, documented heap cap | 0 missing defaults; each exception has a reason next to the setting | removing one default fails the check naming it | — | ticked | `6a715170` (#322), CI 44382092972 (A) | CI 44382092972; lead |
+| DX-3 | DX-GATE | a report check compares a phase-exit report with the baseline and the last accepted report | 0 unaccepted regressions | a planted regression fails; a missing report fails closed; an owner-accepted exception passes and is named on the tracking issue | DX-BASE | ticked | `7e3dfde4` (#321), CI 44375028838 (A); phase-0 exit report gate exit 0 | CI 44375028838; lead |
+| DX-4 | DX-IMPROVE | before and after numbers for one metric, with commands and SHA, rerun by someone other than the builder | at least 1 metric improved at each phase exit | a phase exit without it is refused | DX-BASE, DX-GATE | in progress | Phase 0: local loop 2574 → 181 s (`reports/2026-11-18-phase-0-exit.json`), #324 | lead |
 | DX-5 | DX-SHIP | an update to a recorded canary on test Nodes keeps Sessions running; until ZU1a to ZU1e are ticked, the install path used is recorded and zero downtime is not claimed | 0 dropped Sessions per canary | a dropped Session fails the check and adds 1 to metric 5 | ZU1a, ZU1b, ZU1c, ZU1d, ZU1e | open | | |
 | DX-4.1 | DX-IMPROVE-1 | PR CI timing over the last 10 successful PR runs, created to last update, plus each required job's duration, from `gh run list` and `gh run view` | p90 at most 15 min and median at most 8 min; no single required job over 10 min | the slowest job is named in the Phase 1 exit report, with a fix PR | DX-BASE | open | | |
 | DX-5.1 | DX-SHIP-1 | a merge-to-canary timer and a failed-update counter, recorded per canary release | metric 1 and metric 5 each have a number for every canary release, never "not measurable" | a canary release without both numbers fails the report check | DX-BASE | open | | |
@@ -56,9 +59,9 @@ details live in [`ROADMAP.md`](../ROADMAP.md); this ledger records whether each 
 <!-- prettier-ignore -->
 | # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
 |---|---|---|---|---|---|---|---|---|
-| P0-1 | G2 | contract test of the gate's memory floor plus Linux-runner CI; `dev:worktree create` branches from origin/main | refuses below 8 GB; 0 group-writable files in a new worktree | at 7 GB it refuses and shows the number; `MAIA_GATE_MIN_AVAILABLE_GB=0` overrides | — | open | | |
-| P0-2 | C1 | `node scripts/quality/registry-parity.mjs` in PR CI | 100% of request methods have a CLI usage or a written exemption | dropping one usage fails naming the method | — | open | | |
-| P0-3 | DOC | the README-count script in PR CI; the decision log has D-206 to D-227 with real status; stale links point at `ROADMAP.md` | 0 count mismatches; 22 of 22 decisions with status | a README count that differs from the registry fails | — | open | | |
+| P0-1 | G2 | contract test of the gate's memory floor plus Linux-runner CI; `dev:worktree create` branches from origin/main | refuses below 8 GB; 0 group-writable files in a new worktree | at 7 GB it refuses and shows the number; `MAIA_GATE_MIN_AVAILABLE_GB=0` overrides | — | ticked | `491cb61a` (#323), CI 44383228932 (A) | CI 44383228932; lead |
+| P0-2 | C1 | `node scripts/quality/registry-parity.mjs` in PR CI | 100% of request methods have a CLI usage or a written exemption | dropping one usage fails naming the method | — | ticked | `7386c41b` (#317), CI 44362725621 (A) | CI 44362725621; lead |
+| P0-3 | DOC | the README-count script in PR CI; the decision log has D-206 to D-227 with real status; stale links point at `ROADMAP.md` | 0 count mismatches; 22 of 22 decisions with status | a README count that differs from the registry fails | — | ticked | `5c81d641` (#319), CI 44374279815 (A) | CI 44374279815; lead |
 
 ## Phase 1
 

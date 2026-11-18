@@ -1,0 +1,56 @@
+{
+  "acceptedExceptions": [],
+  "label": "phase-0-exit",
+  "metrics": {
+    "flakyCiReruns": {
+      "unit": "runs",
+      "command": "gh run list --workflow ci.yml --event pull_request --created 2026-11-18T16:00:00Z..2026-11-18T23:59:59Z --limit 500 --json attempt,conclusion,createdAt,updatedAt",
+      "sha": "491cb61a3d41d8ec3c25e86f0ae5557d9a9b3017",
+      "window": "created 2026-11-18T16:00:00Z..2026-11-18T23:59:59Z; 8 successful of 8 runs",
+      "values": {
+        "runs": 0
+      }
+    },
+    "localLoop": {
+      "unit": "seconds",
+      "command": "pnpm check:changed",
+      "sha": "491cb61a3d41d8ec3c25e86f0ae5557d9a9b3017",
+      "values": {
+        "median": 181
+      },
+      "window": "docs-and-tooling change sets after #320 (#320 own gate, #321, #323); gate runs in seconds: 192, 181, 116"
+    },
+    "mergeToCanary": {
+      "unit": "minutes",
+      "command": "local-canary path for a recorded commit, timed from build start to installed: node scripts/release/build-linux-process-host.mjs; pnpm --filter @maiaos/node... --filter @maiaos/client-core... --filter @maiaos/cli... build; node scripts/release/npm-packages.mjs prepare --version 0.0.0-canary.1; pnpm --dir <package> pack for the six public packages; node scripts/release/npm-packages.mjs verify; node scripts/release/installed-lifecycle.mjs --version 0.0.0-canary.1 --directory <artifacts> --lifecycle",
+      "sha": "7e3dfde4f11f8af712deb0f3e38755294c012298",
+      "window": "3 runs on 2026-11-18 on a Linux test host: 112.2, 117.4 and 68.0 seconds. Local build-to-installed, not npm-published merge-to-canary (CP1 holds publishing). The merge-to-green-CI part of that commit took 7.3 minutes (CI run 44375028838). Linux only: the macOS process host stood in by a copy, never run",
+      "values": {
+        "median": 1.87
+      }
+    },
+    "prCiTime": {
+      "unit": "minutes",
+      "command": "gh run list --workflow ci.yml --event pull_request --created 2026-11-18T16:00:00Z..2026-11-18T23:59:59Z --limit 500 --json attempt,conclusion,createdAt,updatedAt",
+      "sha": "491cb61a3d41d8ec3c25e86f0ae5557d9a9b3017",
+      "window": "created 2026-11-18T16:00:00Z..2026-11-18T23:59:59Z; 8 successful of 8 runs",
+      "values": {
+        "median": 7.6,
+        "p90": 26
+      }
+    },
+    "updateFailures": {
+      "unit": "count",
+      "command": "npm view @maiaos/node time --json; gh run list --workflow publish.yml --created 2026-11-11T00:00:00Z..2026-11-18T16:00:00Z --json conclusion,createdAt,event,databaseId; the canary updater's journal on the test Nodes, counting failed and rolled-back runs",
+      "sha": "7e3dfde4f11f8af712deb0f3e38755294c012298",
+      "window": "created 2026-11-11T00:00:00Z..2026-11-18T16:00:00Z; 0 updates attempted: no canary newer than 0.1.0-canary.64 (5 November) exists, and 8 of 10 publish runs never started (billing hold). The updater journal covers the last 32 hours of the window",
+      "values": {
+        "failedOrRolledBack": 0,
+        "sessionsDropped": 0
+      }
+    }
+  },
+  "phaseExit": true,
+  "recordedOn": "2026-11-18",
+  "schema": "maia.dx-report/v1"
+}
