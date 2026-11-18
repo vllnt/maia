@@ -1,0 +1,53 @@
+{
+  "acceptedExceptions": [],
+  "label": "baseline",
+  "metrics": {
+    "flakyCiReruns": {
+      "unit": "runs",
+      "command": "gh run list --workflow ci.yml --event pull_request --created 2026-11-11T00:00:00Z..2026-11-18T16:00:00Z --limit 500 --json attempt,conclusion,createdAt,updatedAt",
+      "sha": "7ec0d0999a4aeff5770a88f76e215565b2cb87a5",
+      "window": "created 2026-11-11T00:00:00Z..2026-11-18T16:00:00Z; 11 successful of 13 runs",
+      "values": {
+        "runs": 0
+      }
+    },
+    "localLoop": {
+      "unit": "seconds",
+      "command": "pnpm check:changed",
+      "sha": "7ec0d0999a4aeff5770a88f76e215565b2cb87a5",
+      "values": {
+        "median": 2574
+      },
+      "window": "docs-and-tooling change set, every package in scope; gate runs in seconds: 2792, 2356"
+    },
+    "mergeToCanary": {
+      "unit": "minutes",
+      "command": "none yet: time a documented local-canary install of a recorded commit, from its merge to the Node reporting that commit",
+      "reason": "Canary publishing is on hold (no npm canary since 0.1.0-canary.64, 5 November), so this metric is measured against a local-canary install of a recorded commit; none has been timed yet.",
+      "sha": "7ec0d0999a4aeff5770a88f76e215565b2cb87a5",
+      "status": "unmeasured",
+      "window": "not started"
+    },
+    "prCiTime": {
+      "unit": "minutes",
+      "command": "gh run list --workflow ci.yml --event pull_request --created 2026-11-11T00:00:00Z..2026-11-18T16:00:00Z --limit 500 --json attempt,conclusion,createdAt,updatedAt",
+      "sha": "7ec0d0999a4aeff5770a88f76e215565b2cb87a5",
+      "window": "created 2026-11-11T00:00:00Z..2026-11-18T16:00:00Z; 11 successful of 13 runs",
+      "values": {
+        "median": 9.9,
+        "p90": 41.2
+      }
+    },
+    "updateFailures": {
+      "unit": "count",
+      "command": "none yet: count failed or rolled-back Node updates and dropped Sessions over a stated window",
+      "reason": "No Node update record has been collected yet.",
+      "sha": "7ec0d0999a4aeff5770a88f76e215565b2cb87a5",
+      "status": "unmeasured",
+      "window": "not started"
+    }
+  },
+  "phaseExit": false,
+  "recordedOn": "2026-11-18",
+  "schema": "maia.dx-report/v1"
+}

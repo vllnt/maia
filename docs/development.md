@@ -608,6 +608,61 @@ Wall time on a loaded machine is noisy, so compare it this way only. The
 catalog, thresholds, CI job and how to accept a regression with a
 `Metrics-Accepted:` commit trailer are in [benchmarks](./benchmarks.md).
 
+### Track ship velocity
+
+Five numbers say how fast a change ships. `scripts/metrics/dx/dx.mjs` keeps
+them in JSON reports under `scripts/metrics/dx/reports/<date>-<label>.json`
+and compares a report with an earlier one. Lower is better for all five. It
+runs at phase exits, not in CI.
+
+| Metric                                | Key and numbers                                           | Source                                             | Regressed when it rises by more than |
+| ------------------------------------- | --------------------------------------------------------- | -------------------------------------------------- | ------------------------------------ |
+| 1. Merge to canary installed on Nodes | `mergeToCanary`: `median` minutes                         | recorded by hand                                   | 10%                                  |
+| 2. PR CI wall time                    | `prCiTime`: `median`, `p90` minutes                       | `collect`, successful runs, created to last update | 10% each                             |
+| 3. Local loop                         | `localLoop`: `median` seconds of `pnpm check:changed`     | `collect --gate-seconds`                           | 10%                                  |
+| 4. Flaky CI                           | `flakyCiReruns`: `runs` that passed on a second attempt   | `collect`, `attempt > 1`                           | any rise                             |
+| 5. Failed or rolled-back Node updates | `updateFailures`: `failedOrRolledBack`, `sessionsDropped` | recorded by hand                                   | any rise                             |
+
+```sh
+gh run list --workflow ci.yml --event pull_request --created <from>..<to> \
+  --limit 500 --json attempt,conclusion,createdAt,updatedAt > runs.json
+node scripts/metrics/dx/dx.mjs collect --runs runs.json --window <from>..<to> \
+  --sha <40-character commit> --label <name> [--date YYYY-MM-DD] \
+  [--gate-seconds <n> ... --change-set <text>] [--phase-exit] > <report>
+node scripts/metrics/dx/dx.mjs check <report>
+node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
+```
+
+- **Report.** Each metric records its `unit`, the `command` that produced it,
+  its `window`, the `sha` it measured, and either `values` or
+  `"status": "unmeasured"` with a `reason`. A metric with no measurement is
+  `unmeasured`, never 0. `collect` fills metrics 2 and 4, metric 3 when it
+  gets `--gate-seconds`, and leaves 1 and 5 unmeasured; record them by editing
+  the report. `--runs -` reads standard input, and `--phase-exit` marks the
+  report as the exit of a phase.
+- **Canary on hold.** No canary has been published since 5 November, so record
+  metric 1 against a documented local-canary install of a recorded commit, and
+  say so in its `command` and `window`.
+- **Quarantine.** Flaky tests count as reruns only. The quarantine file that
+  the Tests rule of [agent gates](#agent-gates-planned) describes does not
+  exist yet, so quarantined tests are not counted.
+- **`check <report>`** exits 1 when a metric, its `command`, `window` or `sha`
+  is missing, or a number is not recorded.
+- **`gate <report> --against <report>`** exits 1 and names each regressed
+  number, and fails closed when either report is missing, unreadable or
+  invalid. A number regresses when it rises by more than its tolerance, and
+  improves when it falls by more; timing tolerates 10%, a count none (the
+  table lives in `metricTable`, `scripts/metrics/dx/report.mjs`). `unmeasured`
+  against `unmeasured` is no change; a number against `unmeasured` is a new
+  measurement, not an improvement; a measured number that is `unmeasured` now
+  regresses.
+- **Exceptions.** A regression passes only when the report lists
+  `{ "metric": "<key>", "reference": "<issue comment URL>" }` in
+  `acceptedExceptions` for that metric. The gate cannot tell who accepted it;
+  the reference is what a reviewer checks.
+- **Phase exit.** A report with `"phaseExit": true` also fails when it improves
+  no number.
+
 ## CI
 
 ```text
