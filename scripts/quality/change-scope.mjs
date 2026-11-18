@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
-import { appendFileSync, readFileSync } from "node:fs";
-import { join, matchesGlob } from "node:path";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { join, matchesGlob, posix } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
@@ -12,9 +12,12 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
  * Decides which workspace packages a change can affect, so CI and the local
  * fast gate run Turborepo tasks for those packages and their dependents. A
  * path inside package X selects X, plus every package whose task declares
- * that path as a `$TURBO_ROOT$` input in turbo.json. Any other path except
- * documentation (root configuration, tooling, workflows, lockfile) widens the
- * scope to every package, and so does a missing base or a Git failure.
+ * that path as a `$TURBO_ROOT$` input in turbo.json. A path under `scripts/`
+ * selects the tooling and the packages whose tasks reach it (see
+ * `readScriptReach`); a script that no package task reaches selects the
+ * tooling alone. Any other path except documentation (root configuration,
+ * workflows, lockfile) widens the scope to every package, and so does a
+ * missing base, a Git failure or a script with no list of readers.
  *
  * The base depends on the run: a pull request diffs its merge commit against
  * the base parent; a push diffs against the newest commit whose CI run passed
@@ -26,12 +29,18 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 /** @typedef {Readonly<{ glob: string; packageName?: string }>} RootInput */
 
 /**
+ * `tooling` is a change to scripts that no package task reaches: the tooling
+ * checks run, the packages do not. `packages` carries `tooling` when a
+ * reachable script changed too.
  * @typedef {Readonly<
  *   | { kind: "all"; reason: string }
  *   | { kind: "none"; reason: string }
- *   | { kind: "packages"; names: ReadonlyArray<string>; reason: string }
+ *   | { kind: "tooling"; reason: string }
+ *   | { kind: "packages"; names: ReadonlyArray<string>; reason: string; tooling?: true }
  * >} ChangeScope
  */
+
+/** The packages whose tasks reach a `scripts/` path, or undefined for a path the file list lacks (deleted or renamed). @typedef {(path: string) => ReadonlyArray<string> | undefined} ScriptReach */
 
 /** @typedef {Readonly<{ all: true } | { all: false; names: ReadonlyArray<string> }>} PackageSelection */
 
@@ -60,6 +69,7 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
  */
 
 const turboRootPrefix = "$TURBO_ROOT$/";
+const scriptsPrefix = "scripts/";
 const packageNamePattern =
   /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u;
 const outputNamePattern = /^[a-z][a-z0-9-]*$/u;
@@ -140,17 +150,37 @@ export const readRootInputs = (configuration) => {
 };
 
 /**
- * @param {string} path
- * @param {Readonly<{ packages: ReadonlyArray<WorkspacePackage>; rootInputs: ReadonlyArray<RootInput> }>} context
- * @returns {Readonly<{ global: string } | { names: ReadonlyArray<string> }>}
+ * A script is tooling that no package owns. Without its readers (`undefined`)
+ * it could be anything, so it stays global.
+ * @param {string} path @param {ScriptReach | undefined} scriptReach
+ * @returns {Attribution}
  */
-const attributePath = (path, { packages, rootInputs }) => {
+const attributeScript = (path, scriptReach) => {
+  if (scriptReach === undefined) {
+    return { global: `${path} is outside every workspace package` };
+  }
+  const names = scriptReach(path);
+  // A deleted or renamed script left the file list, so nothing traces the
+  // scripts that loaded it back to it.
+  return names === undefined
+    ? { global: `${path} left the file list, so its readers are unknown` }
+    : { names, tooling: true };
+};
+
+/**
+ * @param {string} path
+ * @param {Readonly<{ packages: ReadonlyArray<WorkspacePackage>; rootInputs: ReadonlyArray<RootInput>; scriptReach?: ScriptReach | undefined }>} context
+ * @returns {Attribution}
+ */
+const attributePath = (path, { packages, rootInputs, scriptReach }) => {
   const owner = owningPackage(path, packages);
   /** A package's root README.md ships in its tarball. */
   const shipped = owner !== undefined && path === `${owner.path}/README.md`;
   if (isDocumentationPath(path) && !shipped) return { names: [] };
   if (owner === undefined) {
-    return { global: `${path} is outside every workspace package` };
+    return path.startsWith(scriptsPrefix)
+      ? attributeScript(path, scriptReach)
+      : { global: `${path} is outside every workspace package` };
   }
   const inputs = rootInputs.filter(({ glob }) => matchesRootInput(path, glob));
   if (inputs.some(({ packageName }) => packageName === undefined)) {
@@ -167,36 +197,58 @@ const attributePath = (path, { packages, rootInputs }) => {
 };
 
 /**
+ * @typedef {Readonly<{ global: string } | { names: ReadonlyArray<string>; tooling?: true }>} Attribution
+ */
+
+/** @param {ReadonlyArray<Attribution>} attributions @param {number} total @returns {ChangeScope} */
+const scopeOfAttributions = (attributions, total) => {
+  const names = [
+    ...new Set(
+      attributions.flatMap((entry) => ("names" in entry ? entry.names : [])),
+    ),
+  ].toSorted();
+  const tooling = attributions.some((entry) => "tooling" in entry);
+  const count = String(total);
+  if (names.length > 0) {
+    return {
+      kind: "packages",
+      names,
+      reason: `${count} changed path(s) touch ${names.join(", ")}${tooling ? " and the tooling" : ""}`,
+      ...(tooling ? { tooling: true } : {}),
+    };
+  }
+  return tooling
+    ? {
+        kind: "tooling",
+        reason: `${count} changed path(s) touch tooling that no package task reaches`,
+      }
+    : { kind: "none", reason: `${count} changed path(s) touch no package` };
+};
+
+/**
  * Maps changed paths to the packages that own them, before dependents are
  * added. A pure function: tests need neither Git nor Turborepo.
  * @param {Readonly<{
  *   changedPaths: ReadonlyArray<string>;
  *   packages: ReadonlyArray<WorkspacePackage>;
  *   rootInputs: ReadonlyArray<RootInput>;
+ *   scriptReach?: ScriptReach | undefined;
  * }>} input
  * @returns {ChangeScope}
  */
-export const classifyChanges = ({ changedPaths, packages, rootInputs }) => {
+export const classifyChanges = ({
+  changedPaths,
+  packages,
+  rootInputs,
+  scriptReach,
+}) => {
   const attributions = changedPaths.map((path) =>
-    attributePath(path, { packages, rootInputs }),
+    attributePath(path, { packages, rootInputs, scriptReach }),
   );
   const global = attributions.find((entry) => "global" in entry);
-  if (global !== undefined && "global" in global) {
-    return { kind: "all", reason: global.global };
-  }
-  const names = [
-    ...new Set(
-      attributions.flatMap((entry) => ("names" in entry ? entry.names : [])),
-    ),
-  ].toSorted();
-  const count = String(changedPaths.length);
-  return names.length === 0
-    ? { kind: "none", reason: `${count} changed path(s) touch no package` }
-    : {
-        kind: "packages",
-        names,
-        reason: `${count} changed path(s) touch ${names.join(", ")}`,
-      };
+  return global !== undefined && "global" in global
+    ? { kind: "all", reason: global.global }
+    : scopeOfAttributions(attributions, changedPaths.length);
 };
 
 /** @param {ChangeScope} scope @param {ReadonlyArray<string>} allNames */
@@ -490,6 +542,181 @@ export const listWorkspacePackages = (root, filters) => {
   return items.map((item) => workspacePackage(item));
 };
 
+/** `../` paths from a package file into `scripts/`: a file, a directory, a name prefix or a glob. */
+const scriptReferencePattern = /(?:\.\.\/)+scripts\/[\w@./*?{},-]*/gu;
+/** Relative paths in the string literals of a script: imports, URLs, file reads. */
+const relativeLiteralPattern = /["'`](\.{1,2}\/[\w@./*?{},-]*)/gu;
+const binaryPattern = /\.(?:gif|ico|jpe?g|otf|png|ttf|webp|woff2?)$/u;
+const codePattern = /\.[cm]?[jt]sx?$/u;
+
+/** @typedef {Readonly<{ names: ReadonlyArray<string>; reference: string }>} Seed A reference into `scripts/` and the packages that make it. */
+
+/** @param {string} root @param {string} path */
+const readText = (root, path) =>
+  existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8") : "";
+
+/**
+ * A reference made in `directory`, as a repository path without a trailing slash.
+ * @param {string} directory @param {string} reference
+ */
+const resolveReference = (directory, reference) =>
+  posix.join(directory, reference).replace(/\/$/u, "");
+
+/**
+ * Whether a reference covers a path: the file, a directory or name prefix, or a glob.
+ * @param {string} path @param {string} reference
+ */
+const reaches = (path, reference) =>
+  path.startsWith(reference) ||
+  (/[*?]/u.test(reference) && matchesRootInput(path, reference));
+
+/**
+ * @param {string} root @param {ReadonlyArray<string>} files @param {ReadonlyArray<WorkspacePackage>} packages
+ * @returns {ReadonlyArray<Seed>}
+ */
+const packageSeeds = (root, files, packages) =>
+  files.flatMap((path) => {
+    const owner = owningPackage(path, packages);
+    return owner === undefined ||
+      isDocumentationPath(path) ||
+      binaryPattern.test(path)
+      ? []
+      : [...readText(root, path).matchAll(scriptReferencePattern)]
+          .map(([match]) => resolveReference(posix.dirname(path), match))
+          .filter((reference) => reference.startsWith(scriptsPrefix))
+          .map((reference) => ({ names: [owner.name], reference }));
+  });
+
+/**
+ * A task without a package applies to every package.
+ * @param {ReadonlyArray<RootInput>} rootInputs @param {ReadonlyArray<WorkspacePackage>} packages
+ * @returns {ReadonlyArray<Seed>}
+ */
+const inputSeeds = (rootInputs, packages) =>
+  rootInputs
+    .filter(({ glob }) => glob.startsWith(scriptsPrefix))
+    .map(({ glob, packageName }) => ({
+      names:
+        packageName === undefined
+          ? packages.map(({ name }) => name)
+          : [packageName],
+      reference: glob,
+    }));
+
+/**
+ * The scripts that a script's relative string literals point at.
+ * @param {string} root @param {ReadonlyArray<string>} scripts @param {string} file
+ */
+const referencedScripts = (root, scripts, file) =>
+  codePattern.test(file)
+    ? [...readText(root, file).matchAll(relativeLiteralPattern)]
+        .map(([, literal = ""]) =>
+          resolveReference(posix.dirname(file), literal),
+        )
+        .filter((reference) => reference.startsWith(scriptsPrefix))
+        .flatMap((reference) =>
+          scripts.filter((path) => reaches(path, reference)),
+        )
+    : [];
+
+/**
+ * Every script a seed reaches, with the packages that reach it, following the
+ * relative paths in the scripts' string literals.
+ * @param {string} root @param {ReadonlyArray<string>} scripts @param {ReadonlyArray<Seed>} seeds
+ */
+const closureOf = (root, scripts, seeds) => {
+  /** @type {Map<string, Set<string>>} */
+  const reached = new Map();
+  /** @param {string} file @param {ReadonlyArray<string>} names */
+  const visit = (file, names) => {
+    const known = reached.get(file) ?? new Set();
+    reached.set(file, known);
+    if (names.every((name) => known.has(name))) return;
+    names.forEach((name) => known.add(name));
+    referencedScripts(root, scripts, file).forEach((next) => {
+      visit(next, names);
+    });
+  };
+  seeds.forEach(({ names, reference }) => {
+    scripts
+      .filter((path) => reaches(path, reference))
+      .forEach((path) => {
+        visit(path, names);
+      });
+  });
+  return reached;
+};
+
+/**
+ * The files under the scripts and the packages, tracked or not.
+ * @param {string} root @param {ReadonlyArray<WorkspacePackage>} packages
+ */
+const listFiles = (root, packages) => {
+  const listing = runGit(root, [
+    "ls-files",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+    "-z",
+    "--",
+    scriptsPrefix,
+    ...packages.map(({ path }) => path),
+  ]);
+  // The index still lists a file deleted from the working tree; drop it.
+  return listing.status === 0
+    ? nulSeparated(listing.stdout).filter((path) =>
+        existsSync(join(root, path)),
+      )
+    : undefined;
+};
+
+/**
+ * @param {ReadonlyArray<string>} files
+ * @param {Readonly<{ packages: ReadonlyArray<WorkspacePackage>; root: string; rootInputs: ReadonlyArray<RootInput> }>} input
+ * @returns {ScriptReach}
+ */
+const reachOf = (files, { packages, root, rootInputs }) => {
+  const seeds = [
+    ...packageSeeds(root, files, packages),
+    ...inputSeeds(rootInputs, packages),
+  ];
+  const reached = closureOf(
+    root,
+    files.filter((path) => path.startsWith(scriptsPrefix)),
+    seeds,
+  );
+  const known = new Set(files);
+  return (path) =>
+    known.has(path)
+      ? [
+          ...new Set([
+            ...seeds
+              .filter(({ reference }) => reaches(path, reference))
+              .flatMap(({ names }) => names),
+            ...(reached.get(path) ?? []),
+          ]),
+        ].toSorted()
+      : undefined;
+};
+
+/**
+ * The packages whose tasks reach each `scripts/` path, from facts in the
+ * repository: the `../scripts/...` paths in a package's files (manifest
+ * scripts and `--import` preloads, TypeScript and ESLint configurations,
+ * tests), the `$TURBO_ROOT$/scripts/...` inputs in turbo.json, and the files
+ * those scripts load, followed through the relative paths in their string
+ * literals (a computed part of a path reaches its whole directory). A path
+ * that a script builds by joining names at run time is invisible here:
+ * declare it as a `$TURBO_ROOT$` input. Without a Git file list there is no
+ * answer (`undefined`), and every script stays global.
+ * @param {Readonly<{ packages: ReadonlyArray<WorkspacePackage>; root: string; rootInputs: ReadonlyArray<RootInput> }>} input
+ * @returns {ScriptReach | undefined}
+ */
+export const readScriptReach = (input) => {
+  const files = listFiles(input.root, input.packages);
+  return files === undefined ? undefined : reachOf(files, input);
+};
+
 /**
  * @param {string} root @param {ReadonlyArray<string>} changedPaths
  * @returns {ChangeScope}
@@ -498,12 +725,19 @@ export const scopeForPaths = (root, changedPaths) => {
   if (changedPaths.length > maximumChangedPaths) {
     return { kind: "all", reason: "too many changed paths to attribute" };
   }
+  const packages = listWorkspacePackages(root, []);
+  const rootInputs = readRootInputs(
+    JSON.parse(readFileSync(join(root, "turbo.json"), "utf8")),
+  );
   const scope = classifyChanges({
     changedPaths,
-    packages: listWorkspacePackages(root, []),
-    rootInputs: readRootInputs(
-      JSON.parse(readFileSync(join(root, "turbo.json"), "utf8")),
-    ),
+    packages,
+    rootInputs,
+    ...(changedPaths.some(
+      (path) => path.startsWith(scriptsPrefix) && !isDocumentationPath(path),
+    )
+      ? { scriptReach: readScriptReach({ packages, root, rootInputs }) }
+      : {}),
   });
   if (scope.kind !== "packages") return scope;
   const dependents = listWorkspacePackages(
@@ -600,22 +834,31 @@ const writeGithubOutput = ({ environment, name, value }) => {
   }
 };
 
+/** @param {PackageSelection} selection @param {boolean} toolingOnly */
+const describeSelection = (selection, toolingOnly) => {
+  if (selection.all) return "every package";
+  if (toolingOnly) return "the tooling alone";
+  return `packages ${selection.names.join(", ") || "none"}`;
+};
+
 /**
+ * A plan with no package filter also runs for a change to the tooling alone,
+ * because the tooling tests share a job with the package tests.
  * @param {Readonly<{ options: ScopeOptions; root: string; scope: ChangeScope }>} input
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  */
 const reportPlan = (input, environment) => {
   const selection = selectionFor(input);
-  const run = selection.all || selection.names.length > 0;
-  const label = input.options.githubOutput ?? "plan";
+  const { exclude, githubOutput, include } = input.options;
+  const toolingOnly =
+    input.scope.kind === "tooling" && include.length + exclude.length === 0;
+  const run = selection.all || selection.names.length > 0 || toolingOnly;
   console.info(
-    `${label}: ${run ? "runs" : "skips"} (${selection.all ? "every package" : `packages ${selection.names.join(", ") || "none"}`})`,
+    `${githubOutput ?? "plan"}: ${run ? "runs" : "skips"} (${describeSelection(selection, toolingOnly)})`,
   );
   writeGithubOutput({
     environment,
-    ...(input.options.githubOutput === undefined
-      ? {}
-      : { name: input.options.githubOutput }),
+    ...(githubOutput === undefined ? {} : { name: githubOutput }),
     value: String(run),
   });
   return 0;
@@ -640,6 +883,20 @@ const reportPathPlan = ({ changes, environment, options }) => {
 };
 
 /**
+ * A push to main tests every package after a change to the tooling alone, so a
+ * script whose reach this model misses still meets every package test on main.
+ * @param {ChangeScope} scope @param {Readonly<NodeJS.ProcessEnv>} environment
+ * @returns {ChangeScope}
+ */
+export const mainBackstop = (scope, environment) =>
+  scope.kind === "tooling" && environment.GITHUB_EVENT_NAME === "push"
+    ? {
+        kind: "all",
+        reason: `${scope.reason}; a push to main tests every package`,
+      }
+    : scope;
+
+/**
  * @param {Readonly<{ arguments_: ReadonlyArray<string>; environment: Readonly<NodeJS.ProcessEnv>; root: string }>} input
  * @returns {number} the exit code
  */
@@ -654,7 +911,7 @@ export const runChangeScope = ({ arguments_, environment, root }) => {
   if (options.paths.length > 0) {
     return reportPathPlan({ changes, environment, options });
   }
-  const scope = scopeForChanges(root, changes);
+  const scope = mainBackstop(scopeForChanges(root, changes), environment);
   console.info(`Change scope: ${describeScope(scope)}`);
   const input = { options, root, scope };
   return options.mode === "turbo"

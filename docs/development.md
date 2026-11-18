@@ -34,12 +34,14 @@ tests or CI needs Docker or starts a container.
 
 `pnpm check:changed` maps each changed file to its package, adds the packages
 that depend on it, and runs lint, typecheck, build and test for those only.
-Documentation changes run format and policy checks. A change outside the
-packages (root configuration, `scripts/`, workflows, the lockfile) runs
-everything. The growth budget runs last. `--base <ref>` picks another base,
-`--since <ref>` checks only what changed after a later commit (the growth
-budget still measures the whole change), and `--dry-run` prints the plan.
-Package tests get a throwaway `MAIA_HOME`.
+Documentation changes run format and policy checks. A change under
+`scripts/` runs the tooling lint, typecheck and tests, plus the packages whose
+tasks reach the script ([CI](#ci)); a script that no package task reaches runs
+no package task. Any other change outside the packages (root configuration,
+workflows, the lockfile) runs everything. The growth budget runs last.
+`--base <ref>` picks another base, `--since <ref>` checks only what changed
+after a later commit (the growth budget still measures the whole change), and
+`--dry-run` prints the plan. Package tests get a throwaway `MAIA_HOME`.
 
 `pnpm dev:desktop:follow` rebuilds the Desktop app in the background when a
 branch changes its source and rolls back a build that does not start (source
@@ -614,8 +616,8 @@ catalog, thresholds, CI job and how to accept a regression with a
    ┌────────────┬─────────────┬────┴────────┬───────────────┬───────────────┬───────────────┐
  quality:     test: tooling  test: Node    client E2E     Linux process   macOS process   metrics
  format,      + packages     1/2 and 2/2   (client        host (native    host (Node      (push to main,
- policy, lint (any package)  (Node         changed)       sources, CI)    changed)        any package)
- typecheck,                  changed)
+ policy, lint (tooling or    (Node         changed)       sources, CI)    changed)        tooling or
+ typecheck,   any package)   changed)                                                     any package)
  build (saves
  the Turborepo
  cache)
@@ -641,11 +643,23 @@ except the Markdown that code reads or ships: Skill files (`SKILL.md`), the
 CLI guidance, plugins, test fixtures and each package's root
 `README.md`, which its tarball carries. Any other path inside a package
 selects that package, its dependents, and any package whose task declares the
-path as a `$TURBO_ROOT$` input in `turbo.json`; any other path outside the
-packages selects every package. A documentation-only change runs only the
-scope, quality and growth jobs in CI, and only format, the lint and
-documentation policies, registry parity and the growth budget before a push;
-those checks run for every change. Jobs restore the pnpm store and the
+path as a `$TURBO_ROOT$` input in `turbo.json`. A path under `scripts/`
+selects the tooling and the packages whose tasks reach it. A package task
+reaches a script when a package file names it by a `../scripts/...` path
+(manifest scripts, `--import` preloads, TypeScript, ESLint and test
+configuration, tests), when `turbo.json` lists it as a `$TURBO_ROOT$` input,
+or when a reached script loads it through a relative path in a string literal.
+A script that no package task reaches selects no package: the package-test job
+still runs, for the tooling tests, and skips the packages, and the Node and
+client jobs skip. A script a task loads through a path built at run
+time is invisible to this rule; declare it as a `$TURBO_ROOT$` input. When Git
+cannot list the files, for a deleted or renamed script, or for any other path
+outside the packages, every package is selected. A push to main tests every
+package after a change to the tooling alone, so a reach this rule misses still
+meets the package tests there. A documentation-only change runs only the scope, quality
+and growth jobs in CI, and only format, the lint and documentation policies,
+registry parity and the growth budget before a push; those checks run for
+every change. Jobs restore the pnpm store and the
 newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. The E2E job installs the Playwright browsers while the client
 builds. The scope, growth and Linux cancel-watcher jobs run on the small
@@ -687,7 +701,8 @@ becomes an annotation):
 ```
 
 - **Selection.** Turborepo's affected packages plus the existing change
-  scope; a root or `scripts/` change still runs everything.
+  scope; a root change still runs everything, and a `scripts/` change runs
+  the tooling and the packages that reach the script.
 - **Time.** Each check has a hang timeout that fails. M0 records
   `dx.verify.s`, the hook times and CI wall time as trends that warn; a
   blocking timing budget needs a reference machine

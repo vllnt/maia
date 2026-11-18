@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import console from "node:console";
 import {
+  appendFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -21,6 +22,7 @@ import {
   classifyChanges,
   filteredTurboArguments,
   findGreenBase,
+  mainBackstop,
   matchesRootInput,
   parseScopeArguments,
   planForPaths,
@@ -28,6 +30,7 @@ import {
   resolveChangeScope,
   runBaseMode,
   runChangeScope,
+  scopeForPaths,
   selectPackages,
 } from "./change-scope.mjs";
 
@@ -97,7 +100,7 @@ void test("Markdown that code reads or ships still selects its readers", () => {
   ]);
 });
 
-void test("root configuration, tooling and workflows select every package", () => {
+void test("root configuration, workflows and tooling without a reach select every package", () => {
   [
     "pnpm-lock.yaml",
     "turbo.json",
@@ -107,6 +110,61 @@ void test("root configuration, tooling and workflows select every package", () =
   ].forEach((path) => {
     const scope = classify(["apps/cli/src/index.ts", path]);
     assert.equal(scope.kind, "all", path);
+  });
+});
+
+/** @param {ReadonlyArray<string>} changedPaths @param {(path: string) => ReadonlyArray<string>} scriptReach */
+const classifyWithReach = (changedPaths, scriptReach) =>
+  classifyChanges({ changedPaths, packages, rootInputs, scriptReach });
+
+void test("a script that no package task reaches selects the tooling alone", () => {
+  assert.deepEqual(
+    classifyWithReach(
+      ["scripts/quality/documentation-policy.mjs", "docs/development.md"],
+      () => [],
+    ),
+    {
+      kind: "tooling",
+      reason: "2 changed path(s) touch tooling that no package task reaches",
+    },
+  );
+});
+
+/** The CLI's tasks reach the shared test environment and nothing else. @param {string} path */
+const reachOfCli = (path) =>
+  path === "scripts/lib/test-environment.mjs" ? ["@maiaos/cli"] : [];
+
+void test("a script that a package task reaches selects that package and the tooling", () => {
+  assert.deepEqual(
+    classifyWithReach(["scripts/lib/test-environment.mjs"], reachOfCli),
+    {
+      kind: "packages",
+      names: ["@maiaos/cli"],
+      reason: "1 changed path(s) touch @maiaos/cli and the tooling",
+      tooling: true,
+    },
+  );
+  const mixed = classifyWithReach(
+    ["apps/client/src/index.ts", "scripts/quality/documentation-policy.mjs"],
+    reachOfCli,
+  );
+  assert.deepEqual(mixed.kind === "packages" ? mixed.names : [], [
+    "@maiaos/client",
+  ]);
+  assert.equal(mixed.kind === "packages" && mixed.tooling, true);
+});
+
+void test("a script whose readers are unknown, and any other outside path, stays global", () => {
+  assert.equal(
+    classify(["scripts/quality/documentation-policy.mjs"]).kind,
+    "all",
+  );
+  [
+    "eslint.config.mjs",
+    ".github/workflows/ci.yml",
+    "plugins/maia/x.json",
+  ].forEach((path) => {
+    assert.equal(classifyWithReach([path], () => []).kind, "all", path);
   });
 });
 
@@ -615,5 +673,255 @@ void test("the turbo mode runs selected packages and skips an empty selection", 
     assert.equal(run([]), 0);
   } finally {
     rmSync(root, { force: true, recursive: true });
+  }
+});
+
+/** @type {ReadonlyArray<readonly [string, string]>} */
+const scriptFixtureFiles = [
+  [
+    "turbo.json",
+    JSON.stringify({
+      tasks: {
+        ["c#probe"]: {
+          cache: false,
+          inputs: ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/inputs/**"],
+        },
+        probe: { cache: false },
+      },
+    }),
+  ],
+  [
+    "packages/a/package.json",
+    JSON.stringify({
+      name: "a",
+      scripts: { probe: "node ../../scripts/lib/entry.mjs" },
+      version: "0.0.0",
+    }),
+  ],
+  [
+    "packages/c/tsconfig.json",
+    JSON.stringify({ include: ["../../scripts/shared/*.mjs"] }),
+  ],
+  ["scripts/lib/entry.mjs", 'import "./deep.mjs";\n'],
+  [
+    "scripts/lib/deep.mjs",
+    'export const schema = new URL("../data/schema.json", import.meta.url);\nexport const load = (name) => import("./plugins/" + name + ".mjs");\n',
+  ],
+  ["scripts/data/schema.json", "{}\n"],
+  ["scripts/inputs/seed.txt", "seed\n"],
+  ["scripts/lib/plugins/one.mjs", "export {};\n"],
+  ["scripts/lib/unrelated.mjs", "export {};\n"],
+  ["scripts/quality/policy.mjs", "export {};\n"],
+  ["scripts/shared/util.mjs", "export {};\n"],
+];
+
+/**
+ * Package a runs scripts/lib/entry.mjs, which loads deep.mjs, which reads a
+ * data file and loads a computed plugin name; package c lists scripts/shared
+ * in its TypeScript configuration, and turbo.json declares scripts/inputs for
+ * c's task. Package b depends on a.
+ */
+const createScriptWorkspace = () => {
+  const root = createWorkspace();
+  scriptFixtureFiles.forEach(([path, text]) => {
+    put(root, path, text);
+  });
+  commitAll(root, "scripts");
+  return root;
+};
+
+/** Appends to each path, plans the change against main, and commits it so the next change starts clean. @param {string} root @param {ReadonlyArray<string>} paths */
+const scopeOfEdits = (root, paths) => {
+  paths.forEach((path) => {
+    appendFileSync(join(root, path), "// edit\n");
+  });
+  const scope = resolveChangeScope({ base: "main", environment: {}, root });
+  commitAll(root, `edit ${paths.join(" ")}`);
+  return scope;
+};
+
+void test("a script no package task reaches selects the tooling alone", () => {
+  const root = createScriptWorkspace();
+  try {
+    assert.deepEqual(
+      scopeOfEdits(root, [
+        "scripts/quality/policy.mjs",
+        "scripts/lib/unrelated.mjs",
+        "notes.md",
+      ]),
+      {
+        kind: "tooling",
+        reason: "3 changed path(s) touch tooling that no package task reaches",
+      },
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+/** @type {ReadonlyArray<readonly [string, ReadonlyArray<string>]>} */
+const reachedScripts = [
+  // a's manifest script runs it; b depends on a
+  ["scripts/lib/entry.mjs", ["a", "b"]],
+  // the entry imports it
+  ["scripts/lib/deep.mjs", ["a", "b"]],
+  // deep.mjs loads a computed name from that directory
+  ["scripts/lib/plugins/one.mjs", ["a", "b"]],
+  // deep.mjs reads it by a relative URL
+  ["scripts/data/schema.json", ["a", "b"]],
+  // c's TypeScript configuration lists the directory
+  ["scripts/shared/util.mjs", ["c"]],
+  // turbo.json declares it as an input of c's task
+  ["scripts/inputs/seed.txt", ["c"]],
+];
+
+void test("a script a package task reaches selects its packages, their dependents and the tooling", () => {
+  const root = createScriptWorkspace();
+  try {
+    reachedScripts.forEach(([path, names]) => {
+      const scope = scopeOfEdits(root, [path]);
+      assert.deepEqual(
+        scope.kind === "packages" ? [scope.names, scope.tooling] : [scope.kind],
+        [names, true],
+        path,
+      );
+    });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a deleted or renamed script stays global: its readers can no longer be traced", () => {
+  const root = createScriptWorkspace();
+  try {
+    // entry.mjs imports deep.mjs; no package names deep.mjs itself.
+    rmSync(join(root, "scripts/lib/deep.mjs"));
+    const deleted = resolveChangeScope({ base: "main", environment: {}, root });
+    assert.equal(deleted.kind, "all");
+    assert.match(deleted.reason, /left the file list/u);
+    commitAll(root, "delete deep");
+    rmSync(join(root, "scripts/lib/unrelated.mjs"));
+    assert.equal(
+      resolveChangeScope({ base: "main", environment: {}, root }).kind,
+      "all",
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a brace glob in a package configuration reaches its scripts", () => {
+  const root = createScriptWorkspace();
+  try {
+    put(
+      root,
+      "packages/c/tsconfig.json",
+      JSON.stringify({ include: ["../../scripts/quality/**/*.{mjs,ts}"] }),
+    );
+    commitAll(root, "brace glob");
+    const scope = scopeOfEdits(root, ["scripts/quality/policy.mjs"]);
+    assert.deepEqual(scope.kind === "packages" ? scope.names : [scope.kind], [
+      "c",
+    ]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a push to main tests every package after a change to the tooling alone", () => {
+  /** @type {import("./change-scope.mjs").ChangeScope} */
+  const tooling = {
+    kind: "tooling",
+    reason: "1 changed path(s) touch tooling",
+  };
+  const push = mainBackstop(tooling, { [eventVariable]: "push" });
+  assert.equal(push.kind, "all");
+  assert.match(push.reason, /a push to main tests every package/u);
+  assert.deepEqual(
+    mainBackstop(tooling, { [eventVariable]: "pull_request" }),
+    tooling,
+  );
+  assert.deepEqual(mainBackstop(tooling, {}), tooling);
+  /** @type {import("./change-scope.mjs").ChangeScope} */
+  const packagesScope = { kind: "packages", names: ["a"], reason: "x" };
+  assert.deepEqual(
+    mainBackstop(packagesScope, { [eventVariable]: "push" }),
+    packagesScope,
+  );
+});
+
+void test("a script stays global when Git cannot list the repository files", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-change-scope-nogit-"));
+  try {
+    put(
+      root,
+      "package.json",
+      JSON.stringify({
+        name: "scope-fixture",
+        packageManager: "pnpm@11.20.0",
+        private: true,
+      }),
+    );
+    put(root, "pnpm-workspace.yaml", "packages:\n  - packages/*\n");
+    put(root, "turbo.json", JSON.stringify({ tasks: { probe: {} } }));
+    put(root, "packages/a/package.json", manifest("a"));
+    const scope = scopeForPaths(root, ["scripts/quality/policy.mjs"]);
+    assert.equal(scope.kind, "all");
+    assert.match(scope.reason, /outside every workspace package/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+/** Runs change-scope against the fixture, with the workflow output in a directory of its own. @param {string} root @param {string} output */
+const runPlanner =
+  (root, output) =>
+  /** @param {ReadonlyArray<string>} options */
+  (options) =>
+    runChangeScope({
+      arguments_: ["--base", "main", ...options],
+      environment: { ["GITHUB_OUTPUT"]: output },
+      root,
+    });
+
+void test("a change to the tooling alone runs the unfiltered plan and no package task", (context) => {
+  const root = createScriptWorkspace();
+  const directory = mkdtempSync(join(tmpdir(), "maia-change-output-"));
+  const output = join(directory, "output");
+  const messages = collectInfo(context);
+  const run = runPlanner(root, output);
+  try {
+    put(root, "scripts/quality/policy.mjs", "// edit\n");
+    assert.equal(run(["--github-output", "packages", "plan"]), 0);
+    assert.equal(
+      run(["--include", "a", "--github-output", "packages", "plan"]),
+      0,
+    );
+    assert.equal(run(["turbo", "run", "probe"]), 0);
+    assert.equal(
+      readFileSync(output, "utf8"),
+      "packages=true\npackages=false\n",
+    );
+    assert.match(messages.join("\n"), /packages: runs \(the tooling alone\)/u);
+    assert.match(messages.join("\n"), /Skipping turbo run probe/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+void test("a script a package task reaches runs the plans of the packages that reach it", () => {
+  const root = createScriptWorkspace();
+  const directory = mkdtempSync(join(tmpdir(), "maia-change-output-"));
+  const output = join(directory, "output");
+  const run = runPlanner(root, output);
+  try {
+    put(root, "scripts/lib/entry.mjs", "// edit\n");
+    run(["--include", "a", "--github-output", "node", "plan"]);
+    run(["--include", "c", "--github-output", "client", "plan"]);
+    assert.equal(readFileSync(output, "utf8"), "node=true\nclient=false\n");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+    rmSync(directory, { force: true, recursive: true });
   }
 });

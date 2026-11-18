@@ -15,6 +15,7 @@ import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
 
+import { scopeForPaths } from "./change-scope.mjs";
 import { parseGateArguments, planChange, planGate } from "./check-changed.mjs";
 
 const environment = { ["MAIA_HOME"]: "/tmp/maia-check-home" };
@@ -70,6 +71,79 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
       argument.startsWith("--concurrency"),
     ),
   );
+});
+
+void test("a change to scripts no package reaches runs the tooling checks and no package task", () => {
+  const steps = plan({ kind: "tooling", reason: "scripts" });
+  assert.deepEqual(
+    steps.map(({ name }) => name),
+    [
+      "format (2 changed file(s))",
+      "lint policy",
+      "documentation policy",
+      "registry parity",
+      "tooling lint",
+      "tooling typecheck",
+      "tooling tests",
+      "growth budget",
+    ],
+  );
+});
+
+void test("a script a package reaches adds the tooling checks to its packages", () => {
+  const steps = plan({
+    kind: "packages",
+    names: ["@maiaos/cli"],
+    reason: "scripts",
+    tooling: true,
+  });
+  assert.deepEqual(steps.map(({ name }) => name).slice(4), [
+    "tooling lint",
+    "tooling typecheck",
+    "tooling tests",
+    "packages: lint, typecheck, build, test",
+    "growth budget",
+  ]);
+  assert.deepEqual(steps.at(-2)?.arguments.slice(-1), ["--filter=@maiaos/cli"]);
+});
+
+void test("a quality script and a Markdown file plan the tooling checks and no package step", () => {
+  const changedPaths = [
+    "scripts/quality/documentation-policy.mjs",
+    "docs/development.md",
+  ];
+  const scope = scopeForPaths(repositoryRoot, changedPaths);
+  assert.equal(scope.kind, "tooling");
+  const names = planGate({
+    base: "origin/main",
+    changedPaths,
+    environment,
+    root: repositoryRoot,
+    scope,
+  }).map((step) => step.name);
+  assert.ok(names.includes("tooling tests"));
+  assert.ok(!names.some((name) => name.startsWith("packages")));
+});
+
+void test("a script a package task preloads still plans its packages", () => {
+  const changedPaths = ["scripts/lib/test-environment.mjs"];
+  const scope = scopeForPaths(repositoryRoot, changedPaths);
+  assert.equal(scope.kind, "packages");
+  assert.ok(
+    scope.kind === "packages" &&
+      scope.tooling === true &&
+      ["@maiaos/cli", "@maiaos/node", "@maiaos/sdk"].every((name) =>
+        scope.names.includes(name),
+      ),
+  );
+  const names = planGate({
+    base: "origin/main",
+    changedPaths,
+    environment,
+    root: repositoryRoot,
+    scope,
+  }).map((step) => step.name);
+  assert.ok(names.includes("packages: lint, typecheck, build, test"));
 });
 
 void test("MAIA_GATE_CONCURRENCY caps the Turborepo tasks", () => {

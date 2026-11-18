@@ -20,12 +20,15 @@ import { runStamped } from "./gate-stamp.mjs";
 /**
  * The fast local gate runs the checks that a change since the base can
  * affect; the pre-push hook runs it. Every change runs the format, policy
- * and growth checks. Package changes
- * add the tooling tests and Turborepo lint, typecheck, build and test for the
- * affected packages and their dependents. Root or tooling changes run every
- * check. Package tests get a throwaway MAIA_HOME. `pnpm check` stays the full
- * gate, and CI on main runs everything. A pass on a clean tree leaves a stamp
- * (gate-stamp.mjs) that lets a push of that tree skip the gate.
+ * and growth checks. Package changes add the tooling tests and Turborepo
+ * lint, typecheck, build and test for the affected packages and their
+ * dependents. A change to scripts that no package task reaches runs the
+ * tooling lint, typecheck and tests, and no package task; a script a package
+ * reaches adds the packages that reach it. Root changes run every check.
+ * Package tests get a throwaway MAIA_HOME. `pnpm check` stays the full gate,
+ * and a push to main tests every package after a change to the tooling
+ * alone. A pass on a clean tree leaves a stamp (gate-stamp.mjs) that lets a
+ * push of that tree skip the gate.
  */
 
 /** @typedef {import("./change-scope.mjs").ChangeScope} ChangeScope */
@@ -199,6 +202,12 @@ const packageStep = (root, scope, environment) => ({
   name: "packages: lint, typecheck, build, test",
 });
 
+/** Whether the change touches the scripts, so their lint and typecheck run. @param {ChangeScope} scope */
+const touchesTooling = (scope) =>
+  scope.kind === "all" ||
+  scope.kind === "tooling" ||
+  (scope.kind === "packages" && scope.tooling === true);
+
 /**
  * @param {Readonly<{ base: string; changedPaths: ReadonlyArray<string>; environment: Readonly<NodeJS.ProcessEnv>; root: string; scope: ChangeScope }>} input
  * @returns {ReadonlyArray<GateStep>}
@@ -208,9 +217,11 @@ export const planGate = ({ base, changedPaths, environment, root, scope }) => [
   ...(scope.kind === "none"
     ? []
     : [
-        ...(scope.kind === "all" ? toolingSteps(root) : []),
+        ...(touchesTooling(scope) ? toolingSteps(root) : []),
         { arguments: ["test:tooling"], command: "pnpm", name: "tooling tests" },
-        packageStep(root, scope, environment),
+        ...(scope.kind === "tooling"
+          ? []
+          : [packageStep(root, scope, environment)]),
       ]),
   growthStep(root, base),
 ];

@@ -612,12 +612,12 @@ warning is optional. Thresholds change only in a reviewed catalog commit.
 ## CI job and its cost
 
 The `metrics` job runs after the scope job, in parallel with the quality job,
-on pushes to main whose change selects any package (change-scope's `packages`
-output), so documentation-only pushes skip it; pull requests do not run it
-yet. It installs, builds the measured packages (unchanged ones restore from the
-Turborepo cache), finds and downloads the baseline, runs `size`, `health` and
-`startup`, and uploads the report (30 days) and, when it passes, the next
-baseline (90 days).
+on pushes to main whose change selects any package or the tooling
+(change-scope's `packages` output), so documentation-only pushes skip it; pull
+requests do not run it yet. It installs, builds the measured packages
+(unchanged ones restore from the Turborepo cache), finds and downloads the
+baseline, runs `size`, `health` and `startup`, and uploads the report (30
+days) and, when it passes, the next baseline (90 days).
 
 Estimated from today's CI step timings (pnpm and Node setup about 30 s,
 install 40-100 s, cache restore a few seconds) plus about 40 s of
