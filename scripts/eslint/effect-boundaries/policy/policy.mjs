@@ -221,6 +221,7 @@ export const effectBoundariesPolicy = Object.freeze({
     console: "logging-and-output",
     errors: "typed-errors",
     globals: "timers-and-fetch",
+    harness: "harness-literals",
     imports: "restricted-imports",
     journal: "event-journal",
     moduleState: "module-state",
@@ -234,7 +235,7 @@ export const effectBoundariesPolicy = Object.freeze({
 
 /**
  * @typedef {"adapters" | "ambientReads" | "baseline" | "console" | "errors"
- *   | "globals" | "imports" | "journal" | "moduleState" | "promises" | "sqlRows" | "transactions"} EffectAnchor
+ *   | "globals" | "harness" | "imports" | "journal" | "moduleState" | "promises" | "sqlRows" | "transactions"} EffectAnchor
  */
 
 /** @param {EffectAnchor} anchor */

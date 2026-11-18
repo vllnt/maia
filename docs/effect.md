@@ -25,6 +25,7 @@ orchestrate processes, by review). [Tests](./testing.md) have their own rules.
 | `console-output`        | `console.*`, `node:console`                                                                             | `Effect.log*` with a `Logger` layer; the `Console` or output service                                                      |
 | `immediate-transaction` | a literal `BEGIN …` passed to `exec(…)`                                                                 | `inImmediateTransaction` from `storage/transaction`                                                                       |
 | `event-journal-reads`   | a string or template literal naming `domain_events` or `event_journal_meta`                             | the events module: `listAggregateEvents`, `listObservationRecords`, `readEventJournalSnapshot`, the journal reader        |
+| `harness-literal`       | a string or template literal that is exactly `claude-code`, `codex-cli`, `maia-agent` or `pi`           | the executor registry; an adapter keeps its literals inside `harness/<name>/`                                             |
 | `sql-row-assertion`     | `as T` on `.prepare(…).get/all/iterate(…)`                                                              | `Schema.decodeUnknownSync` at the row reader; a malformed row is `storage_corrupt`                                        |
 
 Floating promises are already an error in every package through the shared
@@ -141,6 +142,21 @@ history), tests and test support are out of scope. The baseline for this rule
 is empty; the allow-list in [boundary adapters](#boundary-adapters) names the
 files that may name the tables: the events module's append, list and read
 files, and the observation-commit trigger that watches the journal for appends.
+
+## Harness literals
+
+The executor registry (`services/node/src/harness/registry`) names every
+executor ([roadmap](../ROADMAP.md) H1a). A string or template literal that is
+exactly `claude-code`, `codex-cli`, `maia-agent` or `pi` fails the lint
+anywhere in application code except the adapter folders
+`services/node/src/harness/{claude,codex,pi-managed,pi-rpc}/` and
+`services/node/src/harness/registry/`. A new adapter folder joins that list
+in the rule (`harness-literal.mjs`). The rule reads syntax: it sees the
+literal in a value or a type, and it misses an id built from parts or held in
+a variable. Tests and test support are out of scope. `packages/protocol` is in
+scope: its literals, like every other one that predates the rule, sit in the
+[baseline](#baseline) and only shrink as the executors move onto the registry
+(H2).
 
 ## Boundary adapters
 

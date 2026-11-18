@@ -104,6 +104,7 @@ const ledgers = {
       ["packages/sdk-extra/src/a.ts"]: 9,
       ["services/node/src/a.ts"]: 2,
     },
+    ["maia-effect/harness-literal"]: { ["services/node/src/c.ts"]: 40 },
     ["maia-effect/promise-orchestration"]: {
       ["services/node/src/b.ts"]: 5,
     },

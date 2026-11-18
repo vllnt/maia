@@ -93,13 +93,15 @@ export const baselineCounts = (root) => {
 
 /**
  * The ledger occurrences a metric counts per package: every Effect-boundary
- * entry, and the test-quality entries of the rules that reject mocks of
- * owned code.
+ * entry except the harness literals (an executor-registry gap, not an Effect
+ * gap), and the test-quality entries of the rules that reject mocks of owned
+ * code.
  */
 const ledgerMetrics = [
   {
     metric: "effect.gaps",
-    rules: (/** @type {string} */ rule) => rule.startsWith("maia-effect/"),
+    rules: (/** @type {string} */ rule) =>
+      rule.startsWith("maia-effect/") && rule !== "maia-effect/harness-literal",
     section: "effectBoundaries",
   },
   {
