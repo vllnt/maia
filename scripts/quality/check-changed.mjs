@@ -15,6 +15,7 @@ import {
   scopeForPaths,
   selectPackages,
 } from "./change-scope.mjs";
+import { assertMemoryFloor } from "./gate-memory.mjs";
 import { runStamped } from "./gate-stamp.mjs";
 
 /**
@@ -28,7 +29,8 @@ import { runStamped } from "./gate-stamp.mjs";
  * Package tests get a throwaway MAIA_HOME. `pnpm check` stays the full gate,
  * and a push to main tests every package after a change to the tooling
  * alone. A pass on a clean tree leaves a stamp (gate-stamp.mjs) that lets a
- * push of that tree skip the gate.
+ * push of that tree skip the gate. The gate refuses a host with too little
+ * available memory before its first check (gate-memory.mjs).
  */
 
 /** @typedef {import("./change-scope.mjs").ChangeScope} ChangeScope */
@@ -363,6 +365,22 @@ const rerunUnderHostLock = () =>
     { env: { ...process.env, ["MAIA_GATE_LOCKED"]: "1" }, stdio: "inherit" },
   );
 
+/**
+ * Runs the gate in this process. A real run checks the memory floor first,
+ * with the lock held: a gate that waited for another one reads the memory
+ * that gate freed.
+ * @param {GateOptions} options
+ */
+const runHere = (options) => {
+  if (!options.dryRun) assertMemoryFloor({ environment: process.env });
+  return runGate({
+    base: options.base ?? defaultBase(repositoryRoot),
+    dryRun: options.dryRun,
+    root: repositoryRoot,
+    ...(options.since === undefined ? {} : { since: options.since }),
+  });
+};
+
 if (isDirectRun(import.meta.url)) {
   try {
     const options = parseGateArguments(process.argv.slice(2));
@@ -374,12 +392,7 @@ if (isDirectRun(import.meta.url)) {
     process.exitCode =
       locked !== undefined && locked.error === undefined
         ? (locked.status ?? 1)
-        : runGate({
-            base: options.base ?? defaultBase(repositoryRoot),
-            dryRun: options.dryRun,
-            root: repositoryRoot,
-            ...(options.since === undefined ? {} : { since: options.since }),
-          });
+        : runHere(options);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

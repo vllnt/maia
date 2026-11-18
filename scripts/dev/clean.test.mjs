@@ -72,6 +72,7 @@ const createSandbox = () => {
   /** @param {string} name @param {string} [branch] */
   const create = (name, branch) =>
     createWorktree({
+      base: "HEAD",
       ...(branch === undefined ? {} : { branch }),
       environment: { ["MAIA_DEV_TURBO_CACHE"]: join(sandbox, "shared") },
       install: () => {

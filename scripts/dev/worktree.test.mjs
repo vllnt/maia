@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readlinkSync,
   realpathSync,
   rmSync,
@@ -60,6 +62,7 @@ const initializeRepository = (root) => {
   writeFileSync(join(root, "scripts", "dev", "isolation.mjs"), "export {};\n");
   git(root, ["add", "--all"]);
   git(root, ["commit", "--quiet", "--message", "isolation support"]);
+  git(root, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
 };
 
 /** @param {string} sandbox */
@@ -143,6 +146,108 @@ void test("creates an isolated worktree with a shared Turborepo cache", () => {
     assert.equal(listed[1]?.isolation?.name, "alpha");
     assert.equal(listed[1]?.branch, "wt/alpha");
   } finally {
+    sandbox.cleanup();
+  }
+});
+
+/** @param {string} path @returns {string} */
+const head = (path) => git(path, ["rev-parse", "HEAD"]).trim();
+
+void test("branches from origin/main, not HEAD, unless --base names a ref", () => {
+  const sandbox = createSandbox();
+  try {
+    const remote = head(sandbox.root);
+    git(sandbox.root, [
+      "commit",
+      "--allow-empty",
+      "--quiet",
+      "--message",
+      "local work",
+    ]);
+    const local = head(sandbox.root);
+    assert.notEqual(local, remote);
+    assert.equal(head(sandbox.create("alpha").path), remote);
+    assert.equal(head(sandbox.create("beta", { base: "HEAD" }).path), local);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("asks for a fetch when the base ref is missing", () => {
+  const sandbox = createSandbox();
+  try {
+    git(sandbox.root, ["update-ref", "-d", "refs/remotes/origin/main"]);
+    assert.throws(
+      () => sandbox.create("alpha"),
+      /origin\/main was not found; run git fetch origin or pass --base <ref>/u,
+    );
+    assert.throws(
+      () => sandbox.create("alpha", { base: "no-such-ref" }),
+      /no-such-ref was not found/u,
+    );
+    assert.equal(listWorktrees(sandbox.root).length, 1);
+    assert.equal(sandbox.create("alpha", { base: "HEAD" }).branch, "wt/alpha");
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+/**
+ * The files and directories under `path` that group or others can write. The
+ * walk skips symlinks and never follows them.
+ * @param {string} path @returns {ReadonlyArray<string>}
+ */
+const writableByOthers = (path) => {
+  const stats = lstatSync(path);
+  if (stats.isSymbolicLink()) return [];
+  return [
+    ...((stats.mode & 0o022) === 0 ? [] : [path]),
+    ...(stats.isDirectory()
+      ? readdirSync(path).flatMap((name) => writableByOthers(join(path, name)))
+      : []),
+  ];
+};
+
+/** @param {string} path */
+const modeOf = (path) => statSync(path).mode & 0o777;
+
+/**
+ * An install that copies files with modes of its own, as pnpm copies from a
+ * store whose files hold the group write bit, and writes into the shared cache.
+ * @param {string} worktree
+ */
+const copyingInstall = (worktree) => {
+  const modules = join(worktree, "node_modules", "pkg");
+  mkdirSync(modules, { recursive: true });
+  [
+    [join(modules, "index.js"), 0o666],
+    [join(modules, "tool"), 0o775],
+    [join(worktree, ".cache", "turbo", "entry"), 0o666],
+  ].forEach(([path, mode]) => {
+    writeFileSync(String(path), "x\n");
+    chmodSync(String(path), Number(mode));
+  });
+};
+
+void test("leaves no group- or world-writable file under a umask of 0002", () => {
+  const sandbox = createSandbox();
+  const caller = process.umask(0o002);
+  try {
+    const { path } = sandbox.create("alpha", { install: copyingInstall });
+    assert.deepEqual(writableByOthers(path), []);
+    assert.equal(modeOf(join(path, "node_modules/pkg/index.js")), 0o644);
+    assert.equal(modeOf(join(path, "node_modules/pkg/tool")), 0o755);
+    assert.equal(
+      modeOf(join(sandbox.environment.MAIA_DEV_TURBO_CACHE, "entry")),
+      0o666,
+      "the shared cache behind the link is not this worktree's to change",
+    );
+    assert.equal(
+      git(path, ["status", "--porcelain", "--untracked-files=normal"]),
+      "",
+    );
+  } finally {
+    process.umask(caller);
     sandbox.cleanup();
   }
 });

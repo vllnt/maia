@@ -225,8 +225,11 @@ const fakeFlock = () => {
   return { directory, record };
 };
 
-/** Runs the gate with the fake flock first on PATH. @param {ReadonlyArray<string>} arguments_ */
-const runWithFakeFlock = (arguments_) => {
+/**
+ * Runs the gate with the fake flock first on PATH.
+ * @param {ReadonlyArray<string>} arguments_ @param {Readonly<NodeJS.ProcessEnv>} [extra]
+ */
+const runWithFakeFlock = (arguments_, extra = {}) => {
   const { directory, record } = fakeFlock();
   try {
     const { MAIA_GATE_LOCKED: _held, ...inherited } = process.env;
@@ -240,6 +243,7 @@ const runWithFakeFlock = (arguments_) => {
         cwd: repositoryRoot,
         env: {
           ...inherited,
+          ...extra,
           ["PATH"]: `${directory}${delimiter}${process.env.PATH ?? ""}`,
           ["TMPDIR"]: directory,
         },
@@ -261,6 +265,37 @@ void test("a gate reruns under the host lock and exits with its code", () => {
   assert.equal(recorded, `1|${join(directory, "maia-gate.lock")}`);
 });
 
+/** No host reaches this floor, so the real reading falls below it. */
+const unreachableFloor = { ["MAIA_GATE_MIN_AVAILABLE_GB"]: "1000000000" };
+
+void test("a gate below the memory floor refuses before its first check", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(repositoryRoot, "scripts/quality/check-changed.mjs"),
+      "--since",
+      "HEAD",
+    ],
+    {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+      env: { ...process.env, ...unreachableFloor, ["MAIA_GATE_LOCKED"]: "1" },
+    },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /MAIA_GATE_MIN_AVAILABLE_GB=0 to override\.\n$/u);
+  assert.doesNotMatch(result.stdout, /Fast gate|PASS|FAIL/u);
+});
+
+void test("the memory floor is checked under the host lock, not before it", () => {
+  const { directory, recorded, status } = runWithFakeFlock(
+    ["--since", "HEAD"],
+    unreachableFloor,
+  );
+  assert.equal(status, 7);
+  assert.equal(recorded, `1|${join(directory, "maia-gate.lock")}`);
+});
+
 void test("a dry run takes no host lock", () => {
   const { recorded, status } = runWithFakeFlock([
     "--dry-run",
@@ -269,4 +304,12 @@ void test("a dry run takes no host lock", () => {
   ]);
   assert.equal(status, 0);
   assert.equal(recorded, undefined);
+});
+
+void test("a dry run runs no check, so the memory floor does not refuse it", () => {
+  const { status } = runWithFakeFlock(
+    ["--dry-run", "--since", "HEAD"],
+    unreachableFloor,
+  );
+  assert.equal(status, 0);
 });

@@ -1,6 +1,14 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
-import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
@@ -35,7 +43,9 @@ import { freePortSlot, hashedPortSlot, portBlock } from "./ports.mjs";
  * `pnpm dev:worktree` creates, lists and removes development worktrees. Each
  * one gets its own branch, its own Maia profile and MAIA_HOME (isolation.mjs),
  * its own port block (ports.mjs), dependencies linked from the shared pnpm
- * store, and a Turborepo cache shared with the other dev worktrees.
+ * store, and a Turborepo cache shared with the other dev worktrees. A new
+ * worktree starts from `origin/main` unless `--base` names another ref, and
+ * none of its files or directories is writable by group or others.
  */
 
 /** @typedef {import("./isolation.mjs").Isolation} Isolation */
@@ -45,7 +55,8 @@ import { freePortSlot, hashedPortSlot, portBlock } from "./ports.mjs";
 const usage = `Usage:
   pnpm dev:worktree create <name> [--base <ref>] [--branch <branch>] [--path <dir>]
   pnpm dev:worktree list
-  pnpm dev:worktree remove <name> [--force]`;
+  pnpm dev:worktree remove <name> [--force]
+create starts from origin/main unless --base names another ref.`;
 
 /** @param {string} root @param {ReadonlyArray<string>} arguments_ */
 const git = (root, arguments_) =>
@@ -125,6 +136,29 @@ export const linkTurboCache = (worktree, shared) => {
   return link;
 };
 
+/**
+ * Removes the group and world write bits from a worktree's files and
+ * directories, and skips every symlink with its target: the Turborepo cache
+ * behind `.cache/turbo` belongs to all dev worktrees. Git and the install
+ * create files under the caller's umask, where 0002 gives 0664, and the
+ * install copies a file from the shared pnpm store with the store's mode,
+ * which holds those bits once an install ran under that umask.
+ * `packageImportMethod: clone-or-copy` (pnpm-workspace.yaml) never hard-links
+ * a file to the store, so this changes nothing outside the worktree.
+ * @param {string} path
+ * @returns {void}
+ */
+const restrictWriteAccess = (path) => {
+  const stats = lstatSync(path);
+  if ((stats.mode & 0o022) !== 0) chmodSync(path, stats.mode & 0o7755);
+  if (!stats.isDirectory()) return;
+  readdirSync(path, { withFileTypes: true })
+    .filter((entry) => !entry.isSymbolicLink())
+    .forEach((entry) => {
+      restrictWriteAccess(join(path, entry.name));
+    });
+};
+
 /** @param {string} worktree */
 const installDependencies = (worktree) => {
   /** @param {ReadonlyArray<string>} extra */
@@ -175,6 +209,8 @@ const assertToolchain = (root) => {
  * }>} CreateOptions
  */
 
+const defaultBase = "origin/main";
+
 /** @param {string} root @param {string} name */
 const defaultWorktreePath = (root, name) => {
   const main = listWorktrees(root)[0]?.path ?? root;
@@ -187,7 +223,7 @@ const branchExists = (root, branch) =>
     .status === 0;
 
 /** @param {CreateOptions} options */
-const planCreation = ({ branch, name, path, root }) => {
+const planCreation = ({ base = defaultBase, branch, name, path, root }) => {
   assertWorktreeName(name);
   const location = resolve(path ?? defaultWorktreePath(root, name));
   const target = branch ?? `wt/${name}`;
@@ -204,7 +240,17 @@ const planCreation = ({ branch, name, path, root }) => {
       `Branch ${target} already exists; pass --branch ${target} to check it out or pick another name.`,
     );
   }
-  return { create: !branchExists(root, target), location, target };
+  const create = !branchExists(root, target);
+  if (
+    create &&
+    git(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`])
+      .status !== 0
+  ) {
+    throw new Error(
+      `${base} was not found; run git fetch origin or pass --base <ref>.`,
+    );
+  }
+  return { base, create, location, target };
 };
 
 /**
@@ -235,21 +281,15 @@ const takenPortSlots = (root) =>
 
 /** @param {CreateOptions} options */
 export const createWorktree = (options) => {
-  const {
-    base = "HEAD",
-    environment,
-    install = installDependencies,
-    name,
-    root,
-  } = options;
+  const { environment, install = installDependencies, name, root } = options;
   const plan = planCreation(options);
   const taken = takenPortSlots(root);
   const branchArguments = plan.create
-    ? ["-b", plan.target, plan.location, base]
+    ? ["-b", plan.target, plan.location, plan.base]
     : [plan.location, plan.target];
   gitChecked(root, ["worktree", "add", ...branchArguments]);
   try {
-    assertIsolationSupport(plan.location, base);
+    assertIsolationSupport(plan.location, plan.base);
     linkTurboCache(plan.location, sharedTurboCacheDirectory(environment));
     const isolation = writeIsolation(plan.location, {
       name,
@@ -257,6 +297,7 @@ export const createWorktree = (options) => {
       profile: createProfileName(name),
     });
     install(plan.location);
+    restrictWriteAccess(plan.location);
     return { branch: plan.target, isolation, path: plan.location };
   } catch (error) {
     git(root, ["worktree", "remove", "--force", plan.location]);

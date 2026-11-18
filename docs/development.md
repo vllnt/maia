@@ -56,6 +56,16 @@ The gate and the root scripts keep memory low on a shared host:
   run.
 - Where `flock` exists (Linux), one gate runs at a time on a host: a second
   waits on a lock file in the temporary directory.
+- The gate refuses to start when the host has less than 8 GB of available
+  memory (1 GB = 2^30 bytes) and prints the reading and the floor:
+  `7.0 GB available, the gate needs 8 GB; set MAIA_GATE_MIN_AVAILABLE_GB=0 to override.`
+  `MAIA_GATE_MIN_AVAILABLE_GB` sets another floor in GB, and `0` turns the
+  check off. The reading is `MemAvailable` from `/proc/meminfo` on Linux and
+  `process.availableMemory()` elsewhere. macOS counts free pages alone there,
+  so the reading runs low; lower the floor on a Mac. A host that gives no
+  reading is refused too, with the same override. The check runs once the
+  gate holds the host lock, so a gate that waited reads the memory the other
+  gate freed, and `--dry-run` skips it.
 - ESLint and `tsc` keep caches in `node_modules/.cache`, so a rerun checks
   only what changed. A type-aware lint rule can miss a type change in another
   file; CI starts every run with no ESLint cache and catches it.
@@ -215,7 +225,7 @@ squash, the only method the repository allows
 One command gives a person or an agent an isolated checkout:
 
 ```sh
-pnpm dev:worktree create fix-login            # from HEAD; --base, --branch, --path
+pnpm dev:worktree create fix-login            # from origin/main; --base, --branch, --path
 cd ../maiaos-worktrees/fix-login
 pnpm dev:node                                 # build and run this worktree's Node
 pnpm maia status                              # in another terminal: reaches that Node
@@ -225,7 +235,14 @@ pnpm dev:worktree remove fix-login            # from outside the worktree
 
 Each dev worktree has:
 
-- its own branch (`wt/<name>` unless `--branch` names one);
+- its own branch (`wt/<name>` unless `--branch` names one), started at
+  `origin/main` as your last fetch left it (`--base <ref>` picks another
+  ref; run `git fetch origin` first for the latest);
+- no file or directory that group or others can write, whatever your umask:
+  Git and the install create files under it (0002 gives 0664), and the
+  install copies pnpm store files with the store's modes. `create` removes
+  the write bits from the worktree's files and directories after the install.
+  It skips symlinks, so the shared Turborepo cache keeps its modes;
 - dependencies cloned from the shared pnpm store, or copied where the
   filesystem cannot clone (an offline install, online only when the store
   lacks a package);
@@ -824,6 +841,11 @@ hardening guide.
 - **A hook says the dependencies are not installed, or a Git client cannot
   find `node`:** run `pnpm dev:setup`; the hooks run `node` from the `PATH`
   that Git sees, so a desktop Git client needs Node on its `PATH`.
+- **`check:changed` stops with "GB available, the gate needs 8 GB":** the host
+  is short of memory. Stop what you can, or lower the floor for one run with
+  `MAIA_GATE_MIN_AVAILABLE_GB` (`0` turns the check off).
+- **`dev:worktree create` says "origin/main was not found":** run
+  `git fetch origin`, or pass `--base <ref>`.
 - **`dev:worktree create` cannot install offline:** it retries online; a lockfile
   change needs network access once.
 - **`dev:worktree remove` reports a remaining lock:** the dev Node crashed or is
