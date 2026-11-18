@@ -443,7 +443,7 @@ jobs:
           "${delegate[@]}" -p Delegate=yes -p DelegateSubgroup=driver \
             "--working-directory=$PWD/services/node" "--setenv=PATH=$PATH" \
             "--setenv=HOME=$HOME" --setenv=MAIA_NODE_RUN_LINUX_HOST=1 \
-            -- "$PWD/services/node/node_modules/.bin/vitest" run src/agents/skills-list.integration.test.ts
+            -- "$PWD/services/node/node_modules/.bin/vitest" run --maxWorkers=2 src/agents/skills-list.integration.test.ts
 
   native-host-macos:
     name: macOS process host
@@ -488,7 +488,7 @@ jobs:
       - name: Build the Node with its macOS process host
         run: pnpm exec turbo run build --filter=@maiaos/node...
       - name: Run process-resource and Keychain secret-store tests
-        run: pnpm --filter @maiaos/node exec vitest run src/runtime/process/resource src/secret-store
+        run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 src/runtime/process/resource src/secret-store
 
   metrics:
     name: Metrics

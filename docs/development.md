@@ -50,8 +50,10 @@ candidate; [self-update while dogfooding](../apps/desktop/README.md#self-update-
 
 The gate and the root scripts keep memory low on a shared host:
 
-- Turborepo runs two tasks at once (`turbo.json`), and Vitest two workers.
-  `MAIA_GATE_CONCURRENCY` and `VITEST_MAX_WORKERS` raise them for one run.
+- Turborepo runs two tasks at once (`turbo.json`), Vitest two workers
+  (`--maxWorkers=2`) and `node --test` two test files (`--test-concurrency=2`).
+  `MAIA_GATE_CONCURRENCY` and `VITEST_MAX_WORKERS` raise the first two for one
+  run.
 - Where `flock` exists (Linux), one gate runs at a time on a host: a second
   waits on a lock file in the temporary directory.
 - ESLint and `tsc` keep caches in `node_modules/.cache`, so a rerun checks
@@ -59,6 +61,35 @@ The gate and the root scripts keep memory low on a shared host:
   file; CI starts every run with no ESLint cache and catches it.
 - No script starts a dev server or a watcher on its own. Stop the ones you
   start, and run `pnpm dev:clean` once your worktrees' work lands.
+- A script or workflow that sets `NODE_OPTIONS` caps the heap with
+  `--max-old-space-size` (4096 MiB at most). A task that sets nothing runs
+  under Node's default heap until a measured out-of-memory failure adds the
+  cap.
+
+### Lean-development check
+
+`pnpm check:static` (so CI too) runs `node scripts/quality/lean-development.mjs`.
+It reads every workspace `package.json` script and every workflow `run` and
+`command` value, and prints one line per finding, naming the file, the script
+and the missing default:
+
+| Default           | What the check requires                                                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| ESLint            | Every `eslint` command passes `--cache`.                                                                                                  |
+| TypeScript        | Every `tsc --noEmit` command passes `--incremental` and `--tsBuildInfoFile`. A build that emits empties its output first, so it has none. |
+| Vitest workers    | Every `vitest` command passes `--maxWorkers=N` with N at most 2; a workflow may use up to `50%`.                                          |
+| Test files        | Every `node --test` command passes `--test-concurrency=N` with N at most 2.                                                               |
+| No watchers       | No `build`, `check`, `coverage`, `lint`, `test` or `typecheck` script, and no workflow step, passes `--watch`.                            |
+| Heap cap          | Every `NODE_OPTIONS=` includes `--max-old-space-size=N` with N at most 4096.                                                              |
+| Affected-only CI  | `ci.yml` runs `scripts/quality/change-scope.mjs`.                                                                                         |
+| Shared pnpm store | `pnpm-workspace.yaml` keeps `packageImportMethod: clone-or-copy`.                                                                         |
+| Turborepo         | `turbo.json` keeps `"concurrency": "2"` (or 1).                                                                                           |
+
+A script that needs to differ gets a row in the `exceptions` list of its rule
+in `scripts/quality/lean-development.mjs`: the file, the script and a reason.
+The check fails a row with no reason, and a row that no longer excuses a
+finding, so the list never goes stale. The colocated test proves each rule on
+temporary repositories.
 
 ## Git hooks
 

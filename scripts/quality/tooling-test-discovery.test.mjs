@@ -38,7 +38,7 @@ const toolingScript = () => {
   const script = manifest.scripts["test:tooling"];
   assert.equal(
     script,
-    `node --import ${preload} --test --test-concurrency=4 "scripts/**/*.test.mjs"`,
+    `node --import ${preload} --test --test-concurrency=2 "scripts/**/*.test.mjs"`,
   );
   return script.replace(preload, join(repositoryRoot, preload));
 };
