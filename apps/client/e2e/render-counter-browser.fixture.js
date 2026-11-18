@@ -10,6 +10,8 @@
   const counts = {
     approvals: 0,
     otherItems: 0,
+    sidebarRows: 0,
+    sidebarTrees: 0,
     turnsWithApproval: 0,
     turnsWithoutApproval: 0,
   };
@@ -34,6 +36,10 @@
     turn.items.some((entry) => itemKind(entry) === "approval_request");
   /** @param {Record<string, unknown>} props */
   const tally = (props) => {
+    if (Array.isArray(props.nodes) && Array.isArray(props.expandedIds))
+      count("sidebarTrees");
+    if (typeof props.onToggle === "function" && isRecord(props.row))
+      count("sidebarRows");
     const kind = itemKind(props.entry);
     if (kind === "approval_request") count("approvals");
     else if (kind !== undefined) count("otherItems");

@@ -8,6 +8,9 @@ export type RenderCounts = {
   readonly approvals: number;
   /** Components holding any other streamed item. */
   readonly otherItems: number;
+  /** Rows of the sidebar tree, and the trees that hold them. */
+  readonly sidebarRows: number;
+  readonly sidebarTrees: number;
   /** Conversation turns that hold an approval, and those that do not. */
   readonly turnsWithApproval: number;
   readonly turnsWithoutApproval: number;

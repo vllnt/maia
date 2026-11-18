@@ -44,7 +44,7 @@ void test("the layout owns recovery above every route, and the Session page keys
       const owner = yield* source("owner.tsx");
       assert.match(
         layout,
-        /<InteractionOwnerProvider>\s*<CockpitProvider>\s*<Slot \/>/u,
+        /<InteractionOwnerProvider>\s*<CockpitProvider>\s*<SidebarLayout>\s*<Slot \/>/u,
       );
       assert.match(owner, /useInteractionOwner\(\)/u);
       assert.match(page, /useOwnedInteractions\(\)/u);

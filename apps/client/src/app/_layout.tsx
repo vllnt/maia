@@ -6,6 +6,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { BootGate } from "../features/boot";
 import { CockpitProvider } from "../features/cockpit";
+import { SidebarLayout } from "../features/cockpit/sidebar";
 import { InteractionOwnerProvider } from "../features/interaction";
 import { PlatformSingleSessionClientProvider } from "../platform";
 import { ApplicationShell, InlineState } from "../ui/molecules";
@@ -32,7 +33,9 @@ export default function RootLayout() {
         <BootGate>
           <InteractionOwnerProvider>
             <CockpitProvider>
-              <Slot />
+              <SidebarLayout>
+                <Slot />
+              </SidebarLayout>
             </CockpitProvider>
           </InteractionOwnerProvider>
         </BootGate>
