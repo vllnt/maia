@@ -1,4 +1,4 @@
-import type { SessionCreationOutcome, SessionListResult } from "@maiaos/sdk";
+import type { SessionListResult } from "@maiaos/sdk";
 
 import { formatMerged } from "../../address-space/index.js";
 import {
@@ -10,22 +10,9 @@ import {
   withNextPage,
 } from "../../command-line/index.js";
 import type { ListedNode } from "../../fleet/index.js";
+import type { CliSessionTaskItem } from "../creation/index.js";
 
 import { formatFailureCell } from "./failure.js";
-
-/**
- * One task's Session as the CLI reports it: the Node's receipt of each step
- * that committed, and in `recovery` the command to reconcile.
- */
-export type CliSessionTaskItem = {
-  readonly error?: SessionCreationOutcome["error"];
-  readonly line: number;
-  readonly receipts: SessionCreationOutcome["receipts"];
-  readonly recovery?: { readonly commandId: string };
-  readonly sessionId?: string;
-  readonly stage: SessionCreationOutcome["stage"];
-  readonly turnId?: string;
-};
 
 export type CliSessionTasksResult = {
   readonly items: readonly CliSessionTaskItem[];

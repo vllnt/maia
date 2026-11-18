@@ -3,7 +3,6 @@ export {
   type CliServices,
   type CommandContext,
   type CommandEffect,
-  LOCAL_NODE,
 } from "./context.js";
 export { decodeJsonText, jsonLine } from "./emit/index.js";
 export {
@@ -35,6 +34,7 @@ export {
   type ArgumentToken,
   CliArgumentError,
   LABEL_OPTION,
+  LOCAL_NODE,
   missingArgument,
   type OptionSpec,
   parseArguments,

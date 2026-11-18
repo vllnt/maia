@@ -1,6 +1,7 @@
 import type { TreeFragment } from "../../command-tree/index.js";
 
 const session = () => import("../index.js");
+const move = () => import("../move/index.js");
 const turn = () => import("../turn/index.js");
 const approval = () => import("../approval/index.js");
 const interaction = () => import("../interaction/index.js");
@@ -120,6 +121,19 @@ export const SESSION_TREE: TreeFragment = {
           "maia --json session archive session_1 --expected-revision 3 --command-id archive-1",
         route: "<session-id>",
         run: [session, "runSessionArchive"],
+      },
+    ],
+    [
+      "session move <session-id> --to-node <name> [--project <id> | --workspace <id>] [--expected-revision <revision>] [--summary <text> | --summary-stdin] [--no-start] [--command-id <id>] [--dry-run | --yes]",
+      1,
+      "session.archive",
+      "Start a Session on another Node from this one's summary.",
+      {
+        example:
+          "maia session move session_1 --to-node worker-2 --project project_2 --dry-run",
+        kind: "composite",
+        route: "<session-id>",
+        run: [move, "runSessionMove"],
       },
     ],
     [

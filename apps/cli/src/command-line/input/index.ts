@@ -2,6 +2,7 @@ export {
   argumentsAreBounded,
   type ArgumentToken,
   CliArgumentError,
+  LOCAL_NODE,
   missingArgument,
   type OptionSpec,
   parseArguments,

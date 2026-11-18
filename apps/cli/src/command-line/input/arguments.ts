@@ -47,6 +47,9 @@ export const argumentsAreBounded = (arguments_: readonly string[]): boolean =>
     0,
   ) <= MAX_ARGUMENT_BYTES;
 
+/** The name `--node` and every Node label give this machine's own Node. */
+export const LOCAL_NODE = "local";
+
 const PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const NODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 type ValueOption = "--node" | "--profile";

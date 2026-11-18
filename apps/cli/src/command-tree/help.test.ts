@@ -16,10 +16,11 @@ import { findNode, treeNodes } from "./tree.js";
 /**
  * One budget per help page, so a family grows without a new pin. `session
  * import` takes the `session` node's JSON page to 2,620 bytes; this review
- * sets 2,688 (2.625 KiB).
+ * sets 2,688 (2.625 KiB). `session move` takes it to 2,831 bytes; this review
+ * sets 2,880 (2.8125 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 2688;
+const NODE_HELP_BUDGET_BYTES = 2880;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.

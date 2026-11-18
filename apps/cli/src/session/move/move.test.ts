@@ -1,0 +1,902 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type {
+  RemoteNodeRecord,
+  SessionCreationInput,
+  SessionCreationPlan,
+} from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+
+import type { LeafRunner } from "../../command-tree/index.js";
+import {
+  type CliDependencies,
+  type CliDependencyResolver,
+  type CliIo,
+  makeCli,
+} from "../../index.js";
+import type { CliNodeResult } from "../../local-node/index.js";
+import { testEnvironment } from "../../testing/cli.js";
+import type { CreateSessionInput } from "../index.js";
+
+import { runSessionMove } from "./index.js";
+
+void test("the move's own context type fits the CLI's context", () => {
+  const runner: LeafRunner = runSessionMove;
+  assert.equal(typeof runner, "function");
+});
+
+const at = "2026-11-01T00:00:00.000Z";
+const sourceId = `session_${"b".repeat(32)}`;
+const movedId = `session_${"0".repeat(31)}1`;
+const noteId = `note_${"0".repeat(31)}1`;
+const turnId = `turn_${"1".repeat(32)}`;
+const projectId = `project_${"d".repeat(32)}`;
+const workspaceId = `workspace_${"e".repeat(32)}`;
+const finalText = "The build is fixed; the next step is the release notes.";
+const header = `Moved from Maia Node local, Session ${sourceId}.\n\n`;
+
+const record = (name: string): RemoteNodeRecord => ({
+  createdAt: at,
+  executors: [],
+  host: `ubuntu@${name}`,
+  launcherPath: "/home/u/.maia/profiles/default/bridge",
+  maiaVersion: "0.1.0-nightly.20261023.1",
+  name,
+  profile: "default",
+  releaseId: "0.1.0-nightly.20261023.1-abcdefabcdef",
+  revision: "1",
+  root: "/home/u/.maia",
+  schemaVersion: "maia.remote-node/v1",
+  state: "ready",
+  unitName: "maia-node-default.service",
+  updatedAt: at,
+});
+
+const reply = <TValue>(value: object): Effect.Effect<CliNodeResult<TValue>> =>
+  Effect.succeed({ ok: true, value: value as TValue });
+
+const refuse = (
+  code: string,
+  recovery?: string,
+): Effect.Effect<CliNodeResult<never>> =>
+  Effect.succeed({
+    error: { code, message: `Refused: ${code}.`, retryable: false },
+    ok: false,
+    ...(recovery === undefined ? {} : { recovery: { commandId: recovery } }),
+  });
+
+type Options = {
+  /** The first archive fails this way; the next succeeds. */
+  readonly archive?: "unavailable" | "unknown";
+  /** The source is a coding Session whose worktree was already archived. */
+  readonly archivedSource?: boolean;
+  /** A turn runs on the source Session. */
+  readonly busy?: boolean;
+  /** The source is a coding Session: its worktree retires once an archive commits. */
+  readonly coding?: boolean;
+  /** The archive that answers `unknown` had committed on the Node. */
+  readonly committed?: boolean;
+  /** The Node holding the source Session. */
+  readonly holder?: "local" | "worker";
+  /** The latest turn's final text; without it the Session ran no turn. */
+  readonly turnText?: string;
+  /** The Node holding the source Session does not answer. */
+  readonly unreachable?: boolean;
+};
+
+const worktree = (state: "active" | "archived") => ({
+  baseRef: "main",
+  baseRevision: "a".repeat(40),
+  branch: "maia/session_01",
+  setup: "none",
+  state,
+});
+
+/**
+ * Two deterministic Nodes, `local` and the registered `worker`. `calls`
+ * names every request as `<node> <operation>`; a create or a note replays by
+ * command ID as the real Node does.
+ */
+const world = ({
+  archive,
+  archivedSource = false,
+  busy = false,
+  coding = false,
+  committed = false,
+  holder = "local",
+  turnText,
+  unreachable = false,
+}: Options = {}) => {
+  const calls: string[] = [];
+  const planned: SessionCreationInput[] = [];
+  const creates: CreateSessionInput[] = [];
+  const recorded: { projectId: string }[] = [];
+  const prompts: string[] = [];
+  const created = new Map<string, string>();
+  const notes = new Map<string, { body: string; id: string }>();
+  const archived = new Set<string>();
+  let archiveFailures = archive === undefined ? 0 : 1;
+  const session = {
+    createdAt: at,
+    executor: { connectionId: "connection_01", kind: "codex-cli" },
+    id: sourceId,
+    projectId: "project_01",
+    revision: "7",
+    schemaVersion: 4,
+    state: "idle",
+    updatedAt: at,
+    workspaceId: "workspace_01",
+    workspaceRevision: "1",
+    ...(archivedSource
+      ? { state: "stopped", worktree: worktree("archived") }
+      : {}),
+    ...(turnText === undefined && !busy
+      ? {}
+      : {
+          latestTurnId: turnId,
+          latestTurnState: busy ? "running" : "completed",
+        }),
+  };
+  /** What the holder reports now: a coding Session's worktree retires with its archive. */
+  const sourceNow = () => {
+    if (!coding) return session;
+    return archived.size > 0
+      ? {
+          ...session,
+          revision: "8",
+          state: "stopped",
+          worktree: worktree("archived"),
+        }
+      : { ...session, worktree: worktree("active") };
+  };
+  const sessionIdFor = (key: string) => {
+    const sessionId =
+      created.get(key) ??
+      `session_${"0".repeat(31)}${String(created.size + 1)}`;
+    created.set(key, sessionId);
+    return sessionId;
+  };
+  const node = (name: string): Partial<CliDependencies> => ({
+    archiveSession: (input) => {
+      calls.push(
+        `${name} session.archive ${input.sessionId} ${input.commandId ?? "-"} ${input.expectedRevision} ${input.summary ?? "-"}`,
+      );
+      if (archiveFailures > 0) {
+        archiveFailures -= 1;
+        if (committed) archived.add(input.commandId ?? "");
+        return archive === "unknown"
+          ? refuse("outcome_unknown", input.commandId)
+          : refuse("node_unavailable");
+      }
+      archived.add(input.commandId ?? "");
+      return reply({
+        delivery: "new",
+        method: "session.archive",
+        session: { ...session, revision: "8", state: "stopped" },
+      });
+    },
+    awaitSessionRunning: ({ sessionId }) =>
+      reply({ ...session, id: sessionId, revision: "3", state: "running" }),
+    createSession: (input) => {
+      calls.push(`${name} session.create ${input.commandId ?? "-"}`);
+      creates.push(input);
+      return reply({
+        delivery: "new",
+        method: "session.create",
+        session: {
+          ...session,
+          id: sessionIdFor(input.commandId ?? ""),
+          revision: "1",
+          state: "created",
+        },
+      });
+    },
+    getReceipt: (commandId) => {
+      calls.push(`${name} receipt.get ${commandId}`);
+      return archived.has(commandId)
+        ? reply({
+            method: "receipt.get",
+            receipt: {
+              method: "session.archive",
+              state: "succeeded",
+              target: { id: sourceId, type: "session" },
+            },
+          })
+        : refuse("resource_not_found");
+    },
+    listRemoteNodes: () =>
+      reply({ method: "node.remote.list", nodes: [record("worker")] }),
+    planSessions: (input) => {
+      calls.push(`${name} plan`);
+      planned.push(input);
+      const commands = (suffix: string) =>
+        `plan_${String(planned.length)}.${suffix}`;
+      return reply<SessionCreationPlan>({
+        items: [
+          {
+            commands: {
+              create: commands("create"),
+              send: commands("send"),
+              start: commands("start"),
+            },
+            index: 0,
+            line: 1,
+            task: input.text,
+          },
+        ],
+        refusals: [],
+        session: input.session,
+        workspaceId: input.workspaceId ?? workspaceId,
+      });
+    },
+    recordProjectContext: (input) => {
+      const key = input.commandId ?? "";
+      calls.push(`${name} note.record ${key}`);
+      recorded.push({ projectId: input.projectId });
+      const note = notes.get(key) ?? {
+        body: input.body,
+        id: `note_${"0".repeat(31)}${String(notes.size + 1)}`,
+      };
+      notes.set(key, note);
+      return reply({ delivery: "new", method: "project.context.record", note });
+    },
+    runSessions: (plan) => {
+      const key = plan.items[0]?.commands.create ?? "";
+      calls.push(`${name} run ${key}`);
+      return reply([
+        {
+          index: 0,
+          receipts: {},
+          sent: {},
+          sessionId: sessionIdFor(key),
+          stage: "sent",
+          turnId,
+        },
+      ]);
+    },
+    sendTurn: (input) => {
+      calls.push(
+        `${name} turn.send ${input.sessionId} ${input.expectedRevision}`,
+      );
+      prompts.push(input.prompt);
+      return reply({
+        delivery: "new",
+        method: "turn.send",
+        receipt: {},
+        turn: {
+          id: turnId,
+          revision: "1",
+          sessionId: input.sessionId,
+          state: "queued",
+        },
+      });
+    },
+    showProjectContext: (id) => {
+      calls.push(`${name} note.show ${id}`);
+      const note = [...notes.values()].find((found) => found.id === id);
+      return note === undefined
+        ? refuse("resource_not_found")
+        : reply({ method: "project.context.show", note });
+    },
+    showSession: (id) => {
+      calls.push(`${name} session.show`);
+      if (name === holder && unreachable) return refuse("node_unavailable");
+      return name === holder && id === sourceId
+        ? reply({ method: "session.show", session: sourceNow() })
+        : refuse("resource_not_found");
+    },
+    showTurn: () => {
+      calls.push(`${name} turn.show`);
+      return reply({
+        method: "turn.show",
+        turn: {
+          createdAt: at,
+          id: turnId,
+          input: { text: "Fix the build", type: "text" },
+          responseText: turnText,
+          revision: "1",
+          schemaVersion: 1,
+          sessionId: sourceId,
+          sessionRevision: "2",
+          state: "completed",
+          updatedAt: at,
+        },
+      });
+    },
+    showWorkspace: (id) => {
+      calls.push(`${name} workspace.show ${id}`);
+      return reply({ method: "workspace.show", workspace: { id, projectId } });
+    },
+    startSession: (input) => {
+      calls.push(
+        `${name} session.start ${input.sessionId} ${input.expectedRevision}`,
+      );
+      return reply({
+        delivery: "new",
+        method: "session.start",
+        receipt: {},
+        session: { ...session, id: input.sessionId, revision: "2" },
+      });
+    },
+    waitTurns: () =>
+      reply({ satisfied: true, turns: [{ id: turnId, state: "completed" }] }),
+  });
+  const resolver: CliDependencyResolver = (_profile, remote) =>
+    node(remote?.name ?? "local") as CliDependencies;
+  return {
+    archived,
+    calls,
+    created,
+    creates,
+    notes,
+    planned,
+    prompts,
+    recorded,
+    resolver,
+  };
+};
+
+/** Runs one invocation; `stdin` serves `--summary-stdin`. */
+const move = async (
+  fleet: ReturnType<typeof world>,
+  argv: readonly string[],
+  stdin?: string,
+) => {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const io: CliIo = {
+    stderr: (text) => stderr.push(text),
+    ...(stdin === undefined ? {} : { stdin: () => Effect.succeed(stdin) }),
+    stdout: (text) => stdout.push(text),
+  };
+  const code = await Effect.runPromise(
+    makeCli(fleet.resolver)(argv, "0.0.0", io).pipe(
+      Effect.provide(testEnvironment([])),
+    ),
+  );
+  return { code, stderr: stderr.join(""), stdout: stdout.join("") };
+};
+
+/** The labels the new Session carries, which name where it came from. */
+const movedLabels = Object.fromEntries([
+  ["moved-from-node", "local"],
+  ["moved-from-session", sourceId],
+]);
+
+const MOVE = [
+  "session",
+  "move",
+  sourceId,
+  "--to-node",
+  "worker",
+  "--project",
+  projectId,
+] as const;
+
+/** The writes a move makes: the target gains a Session (and a note), the source gets archived. */
+const writes = (calls: readonly string[]) =>
+  calls.filter((call) =>
+    / (?:run|note\.record|session\.create|session\.archive) /u.test(call),
+  );
+
+/** A printed `maia …` command as the arguments the CLI receives. */
+const argv = (command: string) => command.replace(/^maia /u, "").split(" ");
+
+type Envelope = {
+  readonly error?: { readonly code: string };
+  readonly ok: boolean;
+  readonly result: {
+    readonly command: string;
+    readonly result: Record<string, unknown>;
+  };
+};
+const envelope = (stdout: string) => JSON.parse(stdout) as Envelope;
+
+void test("previews the move with reads alone on --dry-run", async () => {
+  const fleet = world({ turnText: finalText });
+  const { code, stdout } = await move(fleet, ["--json", ...MOVE, "--dry-run"]);
+  assert.equal(code, 0);
+  const { result } = envelope(stdout);
+  assert.equal(result.command, "session.move.preview");
+  assert.deepEqual(result.result.target, {
+    node: "worker",
+    projectId,
+    workspaceId,
+  });
+  assert.deepEqual(result.result.summary, {
+    bytes: new TextEncoder().encode(finalText).byteLength,
+    from: "turn",
+  });
+  assert.deepEqual(result.result.labels, movedLabels);
+  assert.equal(result.result.started, true);
+  assert.deepEqual(writes(fleet.calls), []);
+  assert.equal(fleet.created.size, 0);
+});
+
+void test("pins the source revision a preview printed and refuses a Session that moved on", async () => {
+  const fleet = world({ turnText: finalText });
+  const preview = await move(fleet, ["--json", ...MOVE, "--dry-run"]);
+  assert.deepEqual(envelope(preview.stdout).result.result.source, {
+    node: "local",
+    revision: "7",
+    sessionId: sourceId,
+  });
+  const previewed = fleet.calls.length;
+  const stale = await move(fleet, [
+    "--json",
+    ...MOVE,
+    "--yes",
+    "--expected-revision",
+    "6",
+  ]);
+  assert.equal(stale.code, 75);
+  assert.equal(
+    (JSON.parse(stale.stderr) as { error: { code: string } }).error.code,
+    "storage_conflict",
+  );
+  assert.deepEqual(writes(fleet.calls), []);
+  assert.equal(fleet.calls.slice(previewed).includes("worker plan"), false);
+  const pinned = await move(fleet, [
+    ...MOVE,
+    "--yes",
+    "--expected-revision",
+    "7",
+    "--command-id",
+    "pin-1",
+  ]);
+  assert.equal(pinned.code, 0);
+  assert.deepEqual(writes(fleet.calls), [
+    "worker run pin-1",
+    `local session.archive ${sourceId} pin-1.archive 7 Moved to worker:${movedId}`,
+  ]);
+});
+
+void test("creates the Session on the target and archives the source", async () => {
+  const fleet = world({ turnText: finalText });
+  const { code, stdout } = await move(fleet, ["--json", ...MOVE, "--yes"]);
+  assert.equal(code, 0);
+  const { ok, result } = envelope(stdout);
+  assert.equal(ok, true);
+  assert.deepEqual(result, {
+    command: "session.move",
+    result: {
+      archived: true,
+      source: { node: "local", sessionId: sourceId },
+      started: true,
+      target: { node: "worker", sessionId: movedId },
+    },
+  });
+  const [run, archive] = writes(fleet.calls);
+  const key = /^worker run (\S+)$/u.exec(run ?? "")?.[1];
+  assert.ok(key);
+  assert.equal(
+    archive,
+    `local session.archive ${sourceId} ${key}.archive 7 Moved to worker:${movedId}`,
+  );
+  const [input] = fleet.planned;
+  assert.equal(input?.projectId, projectId);
+  assert.equal(input?.split, "whole");
+  assert.deepEqual(input?.session, {
+    executor: "codex-cli",
+    labels: movedLabels,
+  });
+  assert.equal(input?.text, `${header}${finalText}`);
+  assert.deepEqual(fleet.recorded, []);
+});
+
+void test("moves a Session held by a registered Node to this machine", async () => {
+  const fleet = world({ holder: "worker", turnText: finalText });
+  const { code, stdout } = await move(fleet, [
+    "--json",
+    "session",
+    "move",
+    sourceId,
+    "--to-node",
+    "local",
+    "--workspace",
+    workspaceId,
+    "--yes",
+    "--command-id",
+    "back-1",
+  ]);
+  assert.equal(code, 0);
+  assert.deepEqual(envelope(stdout).result.result.target, {
+    node: "local",
+    sessionId: movedId,
+  });
+  assert.deepEqual(writes(fleet.calls), [
+    "local run back-1",
+    `worker session.archive ${sourceId} back-1.archive 7 Moved to local:${movedId}`,
+  ]);
+  assert.ok(fleet.calls.includes(`local workspace.show ${workspaceId}`));
+});
+
+void test("takes the summary from --summary or standard input before the latest turn", async () => {
+  const option = world({ turnText: finalText });
+  await move(option, [...MOVE, "--summary", "Handover notes", "--yes"]);
+  assert.equal(option.planned[0]?.text.endsWith("\n\nHandover notes"), true);
+  assert.equal(option.calls.includes("local turn.show"), false);
+  const piped = world();
+  const { code } = await move(
+    piped,
+    [...MOVE, "--summary-stdin", "--yes"],
+    "Notes from a pipe\n",
+  );
+  assert.equal(code, 0);
+  assert.equal(piped.planned[0]?.text.endsWith("\n\nNotes from a pipe"), true);
+});
+
+void test("refuses a Session with a turn in flight before any write", async () => {
+  const fleet = world({ busy: true, turnText: finalText });
+  const { code, stderr } = await move(fleet, ["--json", ...MOVE, "--yes"]);
+  assert.equal(code, 70);
+  assert.equal(
+    (JSON.parse(stderr) as { error: { code: string } }).error.code,
+    "session_move_refused",
+  );
+  assert.deepEqual(writes(fleet.calls), []);
+  assert.equal(fleet.calls.includes("worker plan"), false);
+});
+
+void test("stops with nothing written when the source Node is unreachable", async () => {
+  const fleet = world({ turnText: finalText, unreachable: true });
+  const { code, stderr } = await move(fleet, ["--json", ...MOVE, "--yes"]);
+  assert.equal(code, 69);
+  assert.equal(
+    (JSON.parse(stderr) as { error: { code: string } }).error.code,
+    "node_unavailable",
+  );
+  assert.deepEqual(writes(fleet.calls), []);
+  assert.equal(fleet.created.size, 0);
+  assert.equal(fleet.calls.includes("worker plan"), false);
+  assert.equal(fleet.calls.includes("local turn.show"), false);
+});
+
+void test("refuses a source that already moved or ended before any write", async () => {
+  const fleet = world({ archivedSource: true, turnText: finalText });
+  const { code, stderr } = await move(fleet, ["--json", ...MOVE, "--yes"]);
+  assert.equal(code, 70);
+  assert.match(stderr, /is archived; it has already moved or ended/u);
+  assert.deepEqual(writes(fleet.calls), []);
+});
+
+void test("refuses a move with no summary to carry before any write", async () => {
+  const fleet = world();
+  const { code, stderr } = await move(fleet, ["--json", ...MOVE, "--yes"]);
+  assert.equal(code, 70);
+  assert.match(stderr, /no final text to carry over/u);
+  assert.deepEqual(writes(fleet.calls), []);
+  assert.equal(fleet.calls.includes("worker plan"), false);
+});
+
+void test("a retry with the same --command-id reuses the new Session and finishes the archive", async () => {
+  const fleet = world({ archive: "unavailable", turnText: finalText });
+  const retryable = ["--json", ...MOVE, "--yes", "--command-id", "move-1"];
+  const first = await move(fleet, retryable);
+  assert.equal(first.code, 69);
+  const stopped = envelope(first.stdout);
+  assert.equal(stopped.ok, false);
+  assert.deepEqual(stopped.result.result.target, {
+    node: "worker",
+    sessionId: movedId,
+  });
+  assert.equal(stopped.result.result.archived, false);
+  const second = await move(fleet, retryable);
+  assert.equal(second.code, 0);
+  assert.equal(envelope(second.stdout).result.result.archived, true);
+  assert.equal(fleet.created.size, 1);
+  assert.deepEqual(writes(fleet.calls), [
+    "worker run move-1",
+    `local session.archive ${sourceId} move-1.archive 7 Moved to worker:${movedId}`,
+    "worker run move-1",
+    `local session.archive ${sourceId} move-1.archive 7 Moved to worker:${movedId}`,
+  ]);
+});
+
+void test("a retry after the archive committed asks its receipt instead of archiving again", async () => {
+  const fleet = world({ turnText: finalText });
+  fleet.archived.add("move-2.archive");
+  const { code, stdout } = await move(fleet, [
+    "--json",
+    ...MOVE,
+    "--yes",
+    "--command-id",
+    "move-2",
+  ]);
+  assert.equal(code, 0);
+  assert.equal(envelope(stdout).result.result.archived, true);
+  assert.deepEqual(writes(fleet.calls), ["worker run move-2"]);
+});
+
+void test("a retry after an unknown archive that committed finishes the move of a coding Session", async () => {
+  const fleet = world({
+    archive: "unknown",
+    coding: true,
+    committed: true,
+    turnText: finalText,
+  });
+  const retryable = ["--json", ...MOVE, "--yes", "--command-id", "move-5"];
+  const first = await move(fleet, retryable);
+  assert.equal(first.code, 76);
+  assert.equal(envelope(first.stdout).result.result.archived, false);
+  const second = await move(fleet, retryable);
+  assert.equal(second.code, 0);
+  const { result } = envelope(second.stdout).result;
+  assert.equal(result.archived, true);
+  assert.deepEqual(result.target, { node: "worker", sessionId: movedId });
+  assert.equal(fleet.created.size, 1);
+  const archives = writes(fleet.calls).filter((call) =>
+    call.includes("session.archive"),
+  );
+  assert.equal(archives.length, 1);
+  assert.ok(fleet.calls.includes("local receipt.get move-5.archive"));
+});
+
+void test("a retry that pins the revision it archived still finishes", async () => {
+  const fleet = world({
+    archive: "unknown",
+    coding: true,
+    committed: true,
+    turnText: finalText,
+  });
+  const retryable = [
+    "--json",
+    ...MOVE,
+    "--yes",
+    "--expected-revision",
+    "7",
+    "--command-id",
+    "move-8",
+  ];
+  const first = await move(fleet, retryable);
+  assert.equal(first.code, 76);
+  const second = await move(fleet, retryable);
+  assert.equal(second.code, 0);
+  assert.equal(envelope(second.stdout).result.result.archived, true);
+  assert.equal(fleet.created.size, 1);
+});
+
+void test("a retry under another command ID still refuses a coding Session that already moved", async () => {
+  const fleet = world({ coding: true, turnText: finalText });
+  const done = await move(fleet, [...MOVE, "--yes", "--command-id", "move-6"]);
+  assert.equal(done.code, 0);
+  const again = await move(fleet, [
+    "--json",
+    ...MOVE,
+    "--yes",
+    "--command-id",
+    "move-7",
+  ]);
+  assert.equal(again.code, 70);
+  assert.match(again.stderr, /is archived; it has already moved or ended/u);
+  assert.equal(fleet.created.size, 1);
+});
+
+void test("reports an archive whose outcome is unknown with the command to reconcile", async () => {
+  const fleet = world({ archive: "unknown", turnText: finalText });
+  const { code, stdout } = await move(fleet, [
+    "--json",
+    ...MOVE,
+    "--yes",
+    "--command-id",
+    "move-3",
+  ]);
+  assert.equal(code, 76);
+  const { error, result } = envelope(stdout);
+  assert.equal(error?.code, "outcome_unknown");
+  assert.deepEqual(result.result.recovery, { commandId: "move-3.archive" });
+  assert.equal(result.result.archived, false);
+});
+
+void test("says in words where the new Session is and how to finish", async () => {
+  const fleet = world({ archive: "unavailable", turnText: finalText });
+  const { stdout } = await move(fleet, [...MOVE, "--yes"]);
+  assert.match(stdout, new RegExp(`Created ${movedId} on worker`, "u"));
+  assert.match(stdout, /Run the command again with '--command-id [^']+'/u);
+  const named = world({ archive: "unavailable", turnText: finalText });
+  const again = await move(named, [...MOVE, "--yes", "--command-id", "move-4"]);
+  assert.match(again.stdout, /Run the same command again to finish/u);
+  const done = await move(world({ turnText: finalText }), [...MOVE, "--yes"]);
+  assert.match(
+    done.stdout,
+    /Moved .* to .* on worker; the source is archived/u,
+  );
+});
+
+void test("asks for a flag where no person can confirm, and refuses a target it cannot name", async () => {
+  const fleet = world({ turnText: finalText });
+  const silent = await move(fleet, [...MOVE]);
+  assert.equal(silent.code, 64);
+  assert.match(silent.stderr, /--dry-run/u);
+  const own = await move(fleet, [
+    "session",
+    "move",
+    sourceId,
+    "--to-node",
+    "local",
+    "--project",
+    projectId,
+    "--yes",
+  ]);
+  assert.equal(own.code, 64);
+  const unscoped = await move(fleet, [
+    "session",
+    "move",
+    sourceId,
+    "--to-node",
+    "worker",
+    "--yes",
+  ]);
+  assert.equal(unscoped.code, 64);
+  assert.deepEqual(writes(fleet.calls), []);
+  assert.equal(fleet.calls.includes("worker plan"), false);
+});
+
+void test("--no-start stores the seed as one context note and starts nothing", async () => {
+  const fleet = world({ turnText: finalText });
+  const { code, stdout } = await move(fleet, [
+    "--json",
+    ...MOVE,
+    "--no-start",
+    "--yes",
+    "--command-id",
+    "seed-0",
+  ]);
+  assert.equal(code, 0);
+  const { result } = envelope(stdout);
+  assert.equal(result.result.started, false);
+  assert.equal(result.result.seedNoteId, noteId);
+  assert.equal(result.result.archived, true);
+  assert.deepEqual(writes(fleet.calls), [
+    "worker note.record seed-0.seed",
+    "worker session.create seed-0",
+    `local session.archive ${sourceId} seed-0.archive 7 Moved to worker:${movedId}`,
+  ]);
+  assert.equal(
+    fleet.calls.some((call) =>
+      / (?:run|session\.start|turn\.send) /u.test(call),
+    ),
+    false,
+  );
+  assert.equal(fleet.notes.get("seed-0.seed")?.body, `${header}${finalText}`);
+  assert.deepEqual(fleet.recorded, [{ projectId }]);
+  const [input] = fleet.creates;
+  assert.deepEqual(
+    input?.labels,
+    Object.fromEntries([
+      ...Object.entries(movedLabels),
+      ["moved-seed-note", noteId],
+    ]),
+  );
+  assert.equal(input?.executor, "codex-cli");
+  assert.equal(input?.workspaceId, workspaceId);
+});
+
+void test("--no-start with --workspace records the note on that Workspace's Project", async () => {
+  const fleet = world({ turnText: finalText });
+  const { code } = await move(fleet, [
+    "session",
+    "move",
+    sourceId,
+    "--to-node",
+    "worker",
+    "--workspace",
+    workspaceId,
+    "--no-start",
+    "--yes",
+  ]);
+  assert.equal(code, 0);
+  assert.deepEqual(fleet.recorded, [{ projectId }]);
+  assert.equal(fleet.creates[0]?.workspaceId, workspaceId);
+  assert.ok(fleet.calls.includes(`worker workspace.show ${workspaceId}`));
+});
+
+void test("--no-start: a retry with the same --command-id adds no second note or Session", async () => {
+  const fleet = world({ archive: "unavailable", turnText: finalText });
+  const retryable = [
+    "--json",
+    ...MOVE,
+    "--no-start",
+    "--yes",
+    "--command-id",
+    "seed-1",
+  ];
+  const first = await move(fleet, retryable);
+  assert.equal(first.code, 69);
+  const stopped = envelope(first.stdout).result.result;
+  assert.equal(stopped.seedNoteId, noteId);
+  assert.equal(stopped.archived, false);
+  assert.equal(stopped.next, undefined);
+  const second = await move(fleet, retryable);
+  assert.equal(second.code, 0);
+  assert.equal(fleet.notes.size, 1);
+  assert.equal(fleet.created.size, 1);
+  const archive = `local session.archive ${sourceId} seed-1.archive 7 Moved to worker:${movedId}`;
+  assert.deepEqual(writes(fleet.calls), [
+    "worker note.record seed-1.seed",
+    "worker session.create seed-1",
+    archive,
+    "worker note.record seed-1.seed",
+    "worker session.create seed-1",
+    archive,
+  ]);
+});
+
+void test("--no-start prints commands that run against the real command tree and send the seed", async () => {
+  const fleet = world({ turnText: finalText });
+  const { stdout } = await move(fleet, [
+    "--json",
+    ...MOVE,
+    "--no-start",
+    "--yes",
+  ]);
+  const { next } = envelope(stdout).result.result as { next: string[] };
+  const [start, deliver] = next;
+  assert.ok(start && deliver);
+  const started = await move(fleet, argv(start));
+  assert.equal(started.code, 0);
+  assert.ok(fleet.calls.includes(`worker session.start ${movedId} 1`));
+  const [show, extract, send] = deliver.split(" | ");
+  assert.ok(show && send);
+  assert.equal(extract, "jq -r .result.result.note.body");
+  const shown = await move(fleet, argv(show));
+  assert.equal(shown.code, 0);
+  const { body } = envelope(shown.stdout).result.result.note as {
+    body: string;
+  };
+  const sent = await move(
+    fleet,
+    argv(send.replace("<revision>", "3")),
+    `${body}\n`,
+  );
+  assert.equal(sent.code, 0);
+  assert.ok(fleet.calls.includes(`worker turn.send ${movedId} 3`));
+  assert.deepEqual(
+    fleet.prompts.map((prompt) => prompt.trimEnd()),
+    [`${header}${finalText}`],
+  );
+});
+
+void test("--no-start says in words where the seed is and how to send it", async () => {
+  const fleet = world({ turnText: finalText });
+  const { stdout } = await move(fleet, [...MOVE, "--no-start", "--yes"]);
+  assert.match(stdout, /without a first turn; the source is archived/u);
+  assert.match(stdout, new RegExp(`seed note: ${noteId}`, "u"));
+  assert.match(stdout, /maia --node worker session start /u);
+  assert.match(stdout, /session turn send --session .* --prompt-stdin/u);
+});
+
+void test("--no-start refuses a seed longer than a context note holds, before any write", async () => {
+  const limit = 4096;
+  const fits = "x".repeat(limit - header.length);
+  const edge = world();
+  const ok = await move(edge, [
+    ...MOVE,
+    "--no-start",
+    "--yes",
+    "--summary",
+    fits,
+  ]);
+  assert.equal(ok.code, 0);
+  assert.equal(edge.notes.size, 1);
+  const fleet = world();
+  const { code, stderr } = await move(fleet, [
+    ...MOVE,
+    "--no-start",
+    "--yes",
+    "--summary",
+    `${fits}x`,
+  ]);
+  assert.equal(code, 70);
+  assert.match(stderr, /holds 4096/u);
+  assert.deepEqual(writes(fleet.calls), []);
+  assert.equal(fleet.notes.size, 0);
+  const started = await move(world(), [
+    ...MOVE,
+    "--yes",
+    "--summary",
+    `${fits}x`,
+  ]);
+  assert.equal(started.code, 0);
+});

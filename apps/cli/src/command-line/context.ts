@@ -469,9 +469,6 @@ export type CommandEffect = Effect.Effect<
   CliServices
 >;
 
-/** The name `--node` and every Node label give this machine's own Node. */
-export const LOCAL_NODE = "local";
-
 export type CommandContext = {
   /** The dependencies of a registered remote Node by name, in this invocation's scope. */
   readonly bindNode?: (name: string) => CliDependencies;

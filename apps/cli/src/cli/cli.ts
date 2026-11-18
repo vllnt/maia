@@ -202,7 +202,12 @@ const nodeBinder = (
   scope: Scope.Scope | undefined,
 ): Pick<CommandContext, "bindNode"> =>
   typeof source === "function" && scope !== undefined
-    ? { bindNode: (name) => source(profile, { name, scope }) }
+    ? {
+        bindNode: (name) =>
+          name === LOCAL_NODE
+            ? source(profile)
+            : source(profile, { name, scope }),
+      }
     : {};
 
 const commandContext = (

@@ -29,7 +29,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:e2b2802a66ce81f4d58261d5de5616a869709f25b343706e319be3a74241fd46";
+  "sha256:8a67befe004c10474f118eb20e666e041cdf3b80adc0bb55c86711d6e1a1dd49";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -81,6 +81,7 @@ const LEAF_VERBS = new Set([
   "interrupt",
   "list",
   "monitor",
+  "move",
   "observe",
   "open",
   "pause",
@@ -369,6 +370,7 @@ void test("offers --dry-run and --confirm-stdin on every two-phase leaf, --yes o
     "connection update-policy set",
     "node install",
     "node remove",
+    "session move",
     "setup",
   ]);
   const findings = leaves().flatMap((node) => {
