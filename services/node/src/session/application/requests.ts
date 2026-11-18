@@ -866,6 +866,12 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
     );
 });
 
+/** Who resumes, and the digest of the request the receipt answers. */
+type ResumeCommand = {
+  readonly actorId: string;
+  readonly requestDigest: string;
+};
+
 /**
  * A resume that no receipt answers yet waits for the host's headroom. Answers
  * whether the request is new; a replay changes nothing, so it ends no runtime.
@@ -873,10 +879,10 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
 const admitFreshResume = Effect.fn("Session.admitResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  requestDigest: string,
+  { actorId, requestDigest }: ResumeCommand,
 ) {
   const existing = yield* services.database.findCommand({
-    actorId: LOCAL_USER_ACTOR_ID,
+    actorId,
     commandId: request.parameters.commandId,
     method: request.method,
     requestDigest,
@@ -889,9 +895,9 @@ const admitFreshResume = Effect.fn("Session.admitResume")(function* (
 const drainForResume = Effect.fn("Session.drainForResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  requestDigest: string,
+  command: ResumeCommand,
 ) {
-  if (yield* admitFreshResume(services, request, requestDigest))
+  if (yield* admitFreshResume(services, request, command))
     yield* drainStaleRuntime(
       services,
       request.parameters.sessionId,
@@ -902,11 +908,11 @@ const drainForResume = Effect.fn("Session.drainForResume")(function* (
 const commitResume = (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  requestDigest: string,
+  { actorId, requestDigest }: ResumeCommand,
 ) =>
   services.database
     .resumeSession({
-      actorId: LOCAL_USER_ACTOR_ID,
+      actorId,
       parameters: request.parameters,
       requestDigest,
     })
@@ -914,21 +920,23 @@ const commitResume = (
       journalCapacityRefusal(services.database, request.parameters.sessionId),
     );
 
-const resumeSessionRequest = Effect.fn("Session.resume")(function* (
+export const resumeSessionRequest = Effect.fn("Session.resume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
+  actorId: string = LOCAL_USER_ACTOR_ID,
 ) {
   yield* requireHostAuthorityAllowed(
     services,
     request.parameters.sessionId,
-    LOCAL_USER_ACTOR_ID,
+    actorId,
   );
   const requestDigest = sessionLifecycleRequestDigest(
     "session.resume",
     request.parameters,
   );
-  yield* drainForResume(services, request, requestDigest);
-  const result = yield* commitResume(services, request, requestDigest);
+  const command = { actorId, requestDigest };
+  yield* drainForResume(services, request, command);
+  const result = yield* commitResume(services, request, command);
   if (result.delivery === "new")
     yield* scheduleResumedSession(
       activationServices(services),

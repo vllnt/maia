@@ -9,7 +9,10 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
-import { sessionExecutorKindEffectSchema } from "../session/effect-schema.js";
+import {
+  agentIdentifierEffectSchema,
+  sessionExecutorKindEffectSchema,
+} from "../session/effect-schema.js";
 import {
   turnFailureReasonEffectSchema,
   turnInputTextEffectSchema,
@@ -46,21 +49,37 @@ export const routineScheduleEffectSchema = Schema.Struct({
   timezone: timezoneEffectSchema,
 });
 
-/** What each fire creates: one Session of the Project, with this first turn. */
+/**
+ * What each fire does. By default it creates one Session of the Project, with
+ * this first turn. An Agent supplies the whole route, so it excludes the
+ * executor, Connection and model, as `session.create` does; such a fire runs
+ * the Agent's current revision, and its Session records which one. Mode
+ * `continue` sends the prompt to the Agent's home Session and creates none, so
+ * it needs an Agent. That fire runs the Agent revision its home Session already
+ * runs, so a new home Session is how an Agent change takes effect. An absent
+ * mode is `new`.
+ */
 export const routineTemplateEffectSchema = Schema.Struct({
+  agentId: Schema.optional(agentIdentifierEffectSchema),
   connectionId: Schema.optional(id),
   executor: Schema.optional(sessionExecutorKindEffectSchema),
+  mode: Schema.optional(Schema.Literals(["new", "continue"])),
   model: Schema.optional(connectionModelIdEffectSchema),
   projectId: id,
   prompt: turnInputTextEffectSchema,
 }).check(
   Schema.makeFilter(
     (value) =>
-      (value.connectionId !== undefined || value.executor !== undefined) &&
-      (value.model === undefined || value.connectionId !== undefined),
+      value.agentId === undefined
+        ? value.mode !== "continue" &&
+          (value.connectionId !== undefined || value.executor !== undefined) &&
+          (value.model === undefined || value.connectionId !== undefined)
+        : value.connectionId === undefined &&
+          value.executor === undefined &&
+          value.model === undefined,
     {
       expected:
-        "an executor or a Connection for the Session, and a model only with a Connection",
+        "an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, and the continue mode only with an Agent",
     },
   ),
 );

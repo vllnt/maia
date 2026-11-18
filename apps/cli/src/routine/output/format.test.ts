@@ -133,6 +133,38 @@ void test("routine show text lists each fire with its trigger, outcome, reason a
   );
 });
 
+const showText = (item: RoutineShowResult["routine"]): string =>
+  formatRoutineResult({
+    command: "routine.show",
+    result: { fires: [], method: "routine.show", routine: item },
+  });
+
+void test("routine show text names the Agent a routine runs, and only then", () => {
+  const agentId = `agent_${"b".repeat(32)}`;
+  assert.doesNotMatch(showText(routine), /\nagent\t/u);
+  assert.match(
+    showText({
+      ...routine,
+      template: { agentId, projectId: "project_01", prompt: "Triage." },
+    }),
+    new RegExp(`\\nproject\\tproject_01\\nagent\\t${agentId}\\nprompt\\t`, "u"),
+  );
+});
+
+void test("routine show text says a routine continues, and only then", () => {
+  const template = {
+    agentId: `agent_${"b".repeat(32)}`,
+    projectId: "project_01",
+    prompt: "Triage.",
+  };
+  assert.doesNotMatch(showText(routine), /\nmode\t/u);
+  assert.doesNotMatch(showText({ ...routine, template }), /\nmode\t/u);
+  assert.match(
+    showText({ ...routine, template: { ...template, mode: "continue" } }),
+    /\nagent\t\S+\nmode\tcontinue\nprompt\t/u,
+  );
+});
+
 void test("routine resume text ends with the next fire and pause with none", () => {
   const receipt = {
     actorId: "actor_local_user",

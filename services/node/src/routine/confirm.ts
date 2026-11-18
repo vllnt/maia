@@ -157,13 +157,17 @@ const createdCommand = (
   targetType: ROUTINE_AGGREGATE_TYPE,
 });
 
-/** A routine created paused has no next fire until a resume schedules one. */
+/**
+ * A routine created paused has no next fire until a resume schedules one. Its
+ * template omits the mode unless the routine continues, as every later read does.
+ */
 const newRoutine = (
   context: RoutineStoreContext,
   preview: RoutineCreatePreviewResult,
   cron: ReturnType<typeof validateSchedule>,
 ): Routine => {
   const paused = preview.paused === true;
+  const { mode, ...template } = preview.template;
   return routineSchema.parse({
     confirmedBy: context.actorId,
     createdAt: context.now,
@@ -174,7 +178,7 @@ const newRoutine = (
     schedule: preview.schedule,
     schemaVersion: ROUTINE_SCHEMA_VERSION,
     state: paused ? "paused" : "active",
-    template: preview.template,
+    template: mode === "continue" ? { ...template, mode } : template,
     updatedAt: context.now,
   });
 };

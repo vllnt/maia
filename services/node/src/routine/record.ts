@@ -23,12 +23,14 @@ const statement = (database: DatabaseSync, sql: string): StatementSync => {
 const nullable = Schema.NullOr(Schema.String);
 const decodeRoutineRow = Schema.decodeUnknownSync(
   Schema.Struct({
+    agentId: nullable,
     confirmedBy: Schema.String,
     connectionId: nullable,
     createdAt: Schema.String,
     executor: nullable,
     expression: Schema.String,
     id: Schema.String,
+    mode: Schema.String,
     model: nullable,
     name: Schema.String,
     nextFireAt: nullable,
@@ -44,8 +46,8 @@ const decodeRoutineRow = Schema.decodeUnknownSync(
 
 export const ROUTINE_ROW_SELECT = `SELECT sequence, routine_id AS id, name,
   cron_expression AS expression, time_zone AS timezone, project_id AS projectId,
-  connection_id AS connectionId, executor, model, prompt, state,
-  next_fire_at AS nextFireAt, confirmed_by AS confirmedBy, revision,
+  agent_id AS agentId, connection_id AS connectionId, executor, mode, model, prompt,
+  state, next_fire_at AS nextFireAt, confirmed_by AS confirmedBy, revision,
   created_at AS createdAt, updated_at AS updatedAt FROM routines`;
 
 /** A column holds NULL for an absent field, and the protocol omits that field. */
@@ -66,8 +68,11 @@ export const routineFromRow = (row: unknown): Routine => {
     schemaVersion: ROUTINE_SCHEMA_VERSION,
     state: value.state,
     template: {
+      ...present("agentId", value.agentId),
       ...present("connectionId", value.connectionId),
       ...present("executor", value.executor),
+      // The default mode stays unnamed, as an absent mode means new.
+      ...(value.mode === "new" ? {} : { mode: value.mode }),
       ...present("model", value.model),
       projectId: value.projectId,
       prompt: value.prompt,
@@ -99,8 +104,10 @@ const insertValues = (routine: Routine): readonly (bigint | string)[] => [
   routine.schedule.expression,
   routine.schedule.timezone,
   routine.template.projectId,
+  routine.template.agentId ?? "",
   routine.template.connectionId ?? "",
   routine.template.executor ?? "",
+  routine.template.mode ?? "new",
   routine.template.model ?? "",
   routine.template.prompt,
   routine.state,
@@ -118,10 +125,10 @@ export const insertRoutine = (
   database
     .prepare(
       `INSERT INTO routines(routine_id, name, cron_expression, time_zone,
-         project_id, connection_id, executor, model, prompt, state, next_fire_at,
-         confirmed_by, revision, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, ?,
-         NULLIF(?, ''), ?, ?, ?, ?)`,
+         project_id, agent_id, connection_id, executor, mode, model, prompt,
+         state, next_fire_at, confirmed_by, revision, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?,
+         NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, ?)`,
     )
     .run(...insertValues(routine));
 };

@@ -124,7 +124,11 @@ export const agentsListResultEffectSchema = Schema.Struct({
   Schema.makeFilter((value) => uniqueBy(value.items, (item) => item.id)),
 );
 
-/** Without `revision`, the current one; a Routine pins an Agent by reading one. */
+/**
+ * Without `revision`, the current one. A Routine names an Agent: a fire that
+ * creates a Session runs the current revision, and a fire that continues sends
+ * to the home Session, which keeps the revision it started on.
+ */
 export const agentsShowParametersEffectSchema = Schema.Struct({
   agentId,
   revision: Schema.optional(revision),

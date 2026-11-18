@@ -26,7 +26,7 @@ import {
   listAgentRows,
   readAgent,
   readAgentRevision,
-} from "./record.js";
+} from "./record/index.js";
 import { requireProject } from "./references.js";
 
 const resultFromCommand = (

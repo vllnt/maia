@@ -54,7 +54,7 @@ Non-negotiables, in every slice:
 | Bots, triggers | signed outbound webhooks: 14 hook event kinds | no inbound trigger; no approval, inbox or Node-health events |
 | Desktop | Tauri shell with 78 reviewed operations, cockpit, terminal and interaction views; remote Nodes polled over SSH | self-build loop (D1) is PR #304; sidebar (D2) is not yet pushed |
 | Mobile | Expo 57 renderer builds for web; tokens from `@vllnt/ui-core` (T1) | no mobile projection, pairing, push, native build or install |
-| Agents | cron and manual Routines | Routine-runs-agent (A1) and continue-fires (A2) are not yet pushed |
+| Agents | cron and manual Routines; a Routine runs a Project Agent (`template.agentId`, A1) or continues the Agent's home Session (`mode: continue`, A2), both source candidates | no inbound triggers (B5), no once or interval schedules or catch-up (A6), no brief card (A4) |
 
 Almost everything is a **source candidate**: the code is on main and qualification is pending;
 nothing becomes **Implemented** before it passes the release gates. Landed since the 10 November
@@ -107,8 +107,8 @@ parallel and freezes each screen before its client slice.
 | HRB | Hang guards: the lint-policy child has a 30 s limit; a hung Skills CLI ends at the host wall limit | `pnpm check:changed` green; `scripts/quality/lint-policy.test.mjs` and the Skills list integration test pass | — | runtime | On main (#305) |
 | G2 | The gate refuses to start below 8 GB available and shows the number | at 7 GB it refuses with the number; `MAIA_GATE_MIN_AVAILABLE_GB=0` overrides it; `dev:worktree create` branches from origin/main with no group-writable files | G1 | runtime | Planned |
 | D1 | Desktop self-build loop: build identity, ready record, a follower that rebuilds and reloads, rollback to the last ready build | desktop unit and follower tests; the Linux acceptance run on the final head | — | clients | Review (PR #304, CI green) |
-| A1 | A Routine runs a Project agent (`routine create --agent <id>`) | contract test; `routine run` shows the agent's Session | — | agents | Review (landing) |
-| A2 | Standing agent: `mode: continue` fires into one Session | two fires land in one Session; a fire during a turn queues and never runs twice | A1 | agents | Review (landing) |
+| A1 | A Routine runs a Project agent (the template's `agentId` on `routine create`) | contract test; after the next tick `routine show` lists the fire's Session, which records the agent's revision | — | agents | On main (source candidate) |
+| A2 | Standing agent: `mode: continue` fires into one Session | two fires land in one Session; a fire while the previous fire's turn is unsettled is skipped as an overlap, so a turn never runs twice | A1 | agents | On main (source candidate) |
 | D2 | Sidebar: Workspaces, then Projects, then Sessions | `playwright test --project=desktop-chromium e2e/sidebar.spec.ts` 11/11; 0 sidebar renders on j/j/k | D1 | clients | Review (landing) |
 | S1 | `maia session move <session> --to <node>`: preview, seed from a summary, archive the source | with two deterministic Nodes: dry-run writes nothing; happy path; refusal during an active turn; refusal when the source Node is unreachable; idempotent retry | — | runtime | Review (landing) |
 | C1 | CLI parity: every request method has a CLI usage or a written exemption | `node scripts/quality/registry-parity.mjs` fails on a method with neither; dropping one usage proves it | — | clients | Planned |
@@ -277,7 +277,7 @@ Lanes run in parallel; gates run one at a time. After M0, in this order:
 2. **runtime:** land S1; then G2, H1a and H1b (they unblock M1, S6, S7, N4 and A7); B2; N1; ZU1a;
    N2, N3 and N5; IN1 (the inbox unblocks bots, Desktop and phone approvals).
 3. **clients:** land D1 and D2; then C1 (it unblocks B7; with B2, B1); D3 once B2 lands; H6.
-4. **agents:** land A1 and A2; then B5; H5 once H3 is on main; A6 once N4 is; S73a once B2 is.
+4. **agents:** B5; H5 once H3 is on main; A6 once N4 is; S73a once B2 is.
 5. **ui:** D0.4 frames for the next client slices. T2 and S4 wait for the ui-native canary.
 
 ## Decisions and owner questions

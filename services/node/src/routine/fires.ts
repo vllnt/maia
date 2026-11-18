@@ -10,6 +10,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { readAgent } from "../agents/record/index.js";
 import { findActiveHold, heldError } from "../hold/index.js";
 import { nodeAutomationActorId } from "../node-automation/index.js";
 import {
@@ -17,14 +18,24 @@ import {
   makeNodeRuntimeError,
 } from "../runtime/errors/index.js";
 
+import {
+  agentDisabled,
+  homeSessionOf,
+  homeSessionUnavailable,
+  lacksHomeSession,
+} from "./home-session/index.js";
 import { readRoutine, ROUTINE_ROW_SELECT, routineFromRow } from "./record.js";
 import { type DueSlot, dueSlot, parseSchedule } from "./schedule.js";
 
 type FireReason = NonNullable<RoutineFire["reason"]>;
 
-/** A fire the Node claimed and still has to launch. */
+/**
+ * A fire the Node claimed and still has to launch. A fire of a routine that
+ * continues carries the home Session its claim found, which the launch sends to.
+ */
 export type ClaimedFire = {
   readonly fireId: string;
+  readonly homeSessionId?: string;
   readonly routineId: string;
   readonly scheduledAt: string;
   readonly template: RoutineTemplate;
@@ -163,29 +174,80 @@ const connectionDisabled = (
     .get(connectionId) !== undefined;
 
 type Verdict =
-  | { readonly outcome: "failed" | "skipped"; readonly reason: FireReason }
-  | { readonly outcome: "launching" };
+  | { readonly homeSessionId?: string; readonly outcome: "launching" }
+  | { readonly outcome: "failed" | "skipped"; readonly reason: FireReason };
 
-/** A hold or a disabled Connection fails any fire of the routine now. */
-const blocker = (
+/** What the route allows now: the reason a fire fails, or, for a routine that continues, its home Session. */
+export type Judgement = {
+  readonly blocker?: Exclude<FireReason, "overlap">;
+  readonly homeSessionId?: string;
+};
+
+/**
+ * What a fire's Session binds now. An Agent names its Connection in its
+ * current revision, so the template's own route never applies to it. A routine
+ * that continues sends to the Agent's home Session instead.
+ */
+const routeOf = (database: DatabaseSync, template: RoutineTemplate) => {
+  const agent =
+    template.agentId === undefined
+      ? undefined
+      : readAgent(database, template.agentId);
+  return {
+    agent,
+    connectionId:
+      agent === undefined ? template.connectionId : agent.spec.connectionId,
+    homeSessionId:
+      agent === undefined || template.mode !== "continue"
+        ? undefined
+        : homeSessionOf(database, agent),
+  };
+};
+
+/**
+ * A disabled Agent, a missing home Session, a hold or a disabled Connection
+ * fails any fire of the routine now.
+ */
+const judge = (
   database: DatabaseSync,
-  { template }: Routine,
-): "connection_disabled" | "held" | undefined => {
-  const { connectionId, projectId } = template;
+  template: RoutineTemplate,
+): Judgement => {
+  const { agent, connectionId, homeSessionId } = routeOf(database, template);
+  if (agent !== undefined && agent.state !== "active")
+    return { blocker: "agent_disabled" };
+  if (lacksHomeSession(template, homeSessionId))
+    return { blocker: "home_session_unavailable" };
+  const { projectId } = template;
   if (findActiveHold(database, { connectionId, projectId }) !== undefined)
-    return "held";
+    return { blocker: "held" };
   return connectionDisabled(database, connectionId)
-    ? "connection_disabled"
-    : undefined;
+    ? { blocker: "connection_disabled" }
+    : { homeSessionId };
+};
+
+/**
+ * Judges a claimed fire again at launch, as its claim did. A launch can wait
+ * for minutes, so a fire whose Agent a person disables meanwhile, or whose home
+ * Session the Agent stops naming, fails instead of sending its turn there.
+ */
+export const judgeClaimedFire = (
+  database: DatabaseSync,
+  { homeSessionId, template }: ClaimedFire,
+): Judgement => {
+  const judgement = judge(database, template);
+  return judgement.blocker === undefined &&
+    judgement.homeSessionId !== homeSessionId
+    ? { blocker: "home_session_unavailable" }
+    : judgement;
 };
 
 /** Holds and a disabled Connection fail the fire; an unsettled previous fire skips it. */
 const admit = (database: DatabaseSync, routine: Routine): Verdict => {
-  const reason = blocker(database, routine);
-  if (reason !== undefined) return { outcome: "failed", reason };
+  const { blocker, homeSessionId } = judge(database, routine.template);
+  if (blocker !== undefined) return { outcome: "failed", reason: blocker };
   if (previousFireUnsettled(database, routine.id))
     return { outcome: "skipped", reason: "overlap" };
-  return { outcome: "launching" };
+  return { homeSessionId, outcome: "launching" };
 };
 
 /** A slot names its fire, so a repeated claim cannot invent a second one. */
@@ -239,13 +301,43 @@ const claimOne = (
     .prepare("UPDATE routines SET next_fire_at = ? WHERE routine_id = ?")
     .run(due.next, id);
   return verdict.outcome === "launching"
-    ? [{ fireId, routineId: id, scheduledAt: due.slot, template }]
+    ? [
+        {
+          fireId,
+          homeSessionId: verdict.homeSessionId,
+          routineId: id,
+          scheduledAt: due.slot,
+          template,
+        },
+      ]
     : [];
 };
 
 /** A manual run names its fire from the actor's command, so a retried run names the same fire. */
 export const manualFireIdOf = (actorId: string, commandId: string): string =>
   `fire_${createHash("sha256").update(`manual|${actorId}|${commandId}`).digest("hex").slice(0, 32)}`;
+
+/** The refusals of `judge`, as a manual run reports them. */
+const requireOpenRoute = (
+  database: DatabaseSync,
+  template: RoutineTemplate,
+): void => {
+  const { agent, connectionId, homeSessionId } = routeOf(database, template);
+  if (agent !== undefined && agent.state !== "active")
+    throw agentDisabled(agent.id);
+  if (agent !== undefined && lacksHomeSession(template, homeSessionId))
+    throw homeSessionUnavailable(agent.id);
+  const hold = findActiveHold(database, {
+    connectionId,
+    projectId: template.projectId,
+  });
+  if (hold !== undefined) throw heldError(hold);
+  if (connectionDisabled(database, connectionId))
+    throw makeNodeRuntimeError(
+      "connection_disabled",
+      `Connection ${connectionId ?? ""} is disabled; enable it to run the routine.`,
+    );
+};
 
 /**
  * A run needs the revision the caller read. Where a cron fire would fail or
@@ -256,7 +348,6 @@ export const requireRunnable = (
   routine: Routine,
   expectedRevision: string,
 ): void => {
-  const { connectionId, projectId } = routine.template;
   if (routine.revision !== expectedRevision)
     throw makeNodeRuntimeError(
       "storage_conflict",
@@ -267,13 +358,7 @@ export const requireRunnable = (
       "routine_not_active",
       `Routine ${routine.id} is ${routine.state}; only an active routine runs.`,
     );
-  const hold = findActiveHold(database, { connectionId, projectId });
-  if (hold !== undefined) throw heldError(hold);
-  if (connectionDisabled(database, connectionId))
-    throw makeNodeRuntimeError(
-      "connection_disabled",
-      `Connection ${connectionId ?? ""} is disabled; enable it to run the routine.`,
-    );
+  requireOpenRoute(database, routine.template);
   if (previousFireUnsettled(database, routine.id))
     throw makeNodeRuntimeError(
       "routine_busy",
@@ -369,10 +454,10 @@ const claimManual = (
   now: string,
 ): readonly ClaimedFire[] => {
   const routine = readRoutine(database, fire.routineId);
-  const reason =
+  const { blocker: reason, homeSessionId }: Judgement =
     routine.state === "active"
-      ? blocker(database, routine)
-      : "routine_not_active";
+      ? judge(database, routine.template)
+      : { blocker: "routine_not_active" };
   database
     .prepare(
       `UPDATE routine_fires SET claimed_at = ?, outcome = ?,
@@ -385,7 +470,9 @@ const claimManual = (
       now,
       fire.fireId,
     );
-  return reason === undefined ? [{ ...fire, template: routine.template }] : [];
+  return reason === undefined
+    ? [{ ...fire, homeSessionId, template: routine.template }]
+    : [];
 };
 
 /** Claims the oldest manual fires no tick has claimed yet, at most `limit`, each in its savepoint. */
@@ -530,7 +617,9 @@ const decodeFinished = Schema.decodeUnknownSync(
 /**
  * The live Sessions of settled fires with no turn in flight. A Session that
  * holds a turn other than its fire's own belongs to a person now, so it stays.
- * Each carries the Session revision of this read, the stop's compare-and-set.
+ * A routine that continues never appears: its Session is its Agent's home and
+ * outlives every fire. Each carries the Session revision of this read, the
+ * stop's compare-and-set.
  */
 export const finishedFireSessions = (
   database: DatabaseSync,
@@ -545,6 +634,7 @@ export const finishedFireSessions = (
          JOIN routines r ON r.routine_id = f.routine_id
        WHERE s.state IN ('recovering', 'running', 'starting')
          AND f.outcome IN ('failed', 'started')
+         AND r.mode = 'new'
          AND NOT EXISTS (
            SELECT 1 FROM session_turns t WHERE t.session_id = s.session_id
              AND (t.state IN ('dispatching', 'queued', 'running')

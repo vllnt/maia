@@ -22,6 +22,7 @@ import {
 
 type Method =
   | "session.create"
+  | "session.resume"
   | "session.show"
   | "session.start"
   | "session.stop"
@@ -61,6 +62,7 @@ export type RoutineExecute = (
 export type RoutineLauncherInput = {
   readonly attachSession: RoutineDatabaseOperations["attachRoutineFireSession"];
   readonly execute: RoutineExecute;
+  readonly judgeFire: RoutineDatabaseOperations["judgeRoutineFire"];
   readonly pollMilliseconds?: number;
   readonly runningDeadlineMilliseconds?: number;
 };
@@ -149,13 +151,14 @@ const createRequest = (
   fire: ClaimedFire,
   workspaceId: string,
 ): RequestOf<"session.create"> => {
-  const { connectionId, executor, model } = fire.template;
+  const { agentId, connectionId, executor, model } = fire.template;
   return {
     method: "session.create",
     parameters: {
       commandId: `${fire.fireId}.create`,
       expectedRevision: "0",
       workspaceId,
+      ...(agentId === undefined ? {} : { agentId }),
       ...(connectionId === undefined ? {} : { connectionId }),
       ...(executor === undefined ? {} : { executor }),
       ...(model === undefined ? {} : { model }),
@@ -163,16 +166,21 @@ const createRequest = (
   };
 };
 
-/** Polls `session.show` until the Session runs or stops, or the deadline passes. */
-const awaitRunning = (
+const showSession = (
   input: RoutineLauncherInput,
   principal: SessionPrincipal,
 ) =>
   call(input, principal, {
     method: "session.show",
     parameters: { sessionId: principal.sessionId },
-  }).pipe(
-    Effect.map(({ session }) => session),
+  }).pipe(Effect.map(({ session }) => session));
+
+/** Polls `session.show` until the Session runs or stops, or the deadline passes. */
+const awaitRunning = (
+  input: RoutineLauncherInput,
+  principal: SessionPrincipal,
+) =>
+  showSession(input, principal).pipe(
     Effect.repeat({
       schedule: Schedule.spaced(
         Duration.millis(input.pollMilliseconds ?? DEFAULT_POLL_MILLISECONDS),
@@ -267,26 +275,107 @@ const sendPrompt = (
   }).pipe(Effect.map(({ turn }) => turn.id));
 
 /**
- * Starts the fire's Session and sends the template's prompt as its first turn.
- * Each request carries a command ID the fire names, so a repeat of a step the
- * Node already committed replays its receipt instead of doing the work twice.
+ * Judges a continue fire again, as its claim did, and returns the home Session
+ * it may still send to. A launch retries and waits, so the Agent or its home
+ * Session can change after the claim.
+ */
+const judgedHomeSession = (input: RoutineLauncherInput, fire: ClaimedFire) =>
+  input.judgeFire(fire).pipe(
+    Effect.catch(failed),
+    Effect.flatMap(({ blocker, homeSessionId }) =>
+      blocker === undefined && homeSessionId !== undefined
+        ? Effect.succeed(homeSessionId)
+        : Effect.fail(
+            new RoutineLaunchFailure({
+              reason: blocker ?? "home_session_unavailable",
+            }),
+          ),
+    ),
+  );
+
+/**
+ * A home Session takes the turn when it runs, and runs again after a resume
+ * when it stopped. In any other state a person or the runtime holds it, and the
+ * routine neither waits it out nor takes it over.
+ */
+const runningHomeSession = (
+  input: RoutineLauncherInput,
+  principal: SessionPrincipal,
+  { fire, session }: { readonly fire: ClaimedFire; readonly session: Session },
+): Effect.Effect<Session, RoutineLaunchFailure> => {
+  if (session.state === "running") return Effect.succeed(session);
+  if (session.state === "stopped")
+    return call(input, principal, {
+      method: "session.resume",
+      parameters: {
+        commandId: `${fire.fireId}.resume`,
+        expectedRevision: session.revision,
+        sessionId: principal.sessionId,
+      },
+    }).pipe(Effect.andThen(awaitRunning(input, principal)));
+  return Effect.fail(
+    new RoutineLaunchFailure({ reason: "home_session_unavailable" }),
+  );
+};
+
+/**
+ * Sends the template's prompt to the Agent's home Session as the fire's turn.
+ * The routine neither creates nor stops that Session: it outlives every fire.
+ * It judges the fire before it touches the Session and again before the send,
+ * after any wait for a resume.
+ */
+const continueSession = (input: RoutineLauncherInput, fire: ClaimedFire) =>
+  Effect.gen(function* () {
+    const homeSessionId = yield* judgedHomeSession(input, fire);
+    const principal = {
+      projectId: fire.template.projectId,
+      routineId: fire.routineId,
+      sessionId: homeSessionId,
+    };
+    yield* input
+      .attachSession({ fireId: fire.fireId, sessionId: homeSessionId })
+      .pipe(Effect.catch(failed));
+    const running = yield* showSession(input, principal).pipe(
+      Effect.flatMap((session) =>
+        runningHomeSession(input, principal, { fire, session }),
+      ),
+    );
+    yield* judgedHomeSession(input, fire);
+    const turnId = yield* sendPrompt(input, principal, {
+      fire,
+      revision: running.revision,
+    });
+    return { sessionId: homeSessionId, turnId };
+  });
+
+/** Creates and starts the fire's Session, then sends the template's prompt as its first turn. */
+const startNewSession = (input: RoutineLauncherInput, fire: ClaimedFire) =>
+  Effect.gen(function* () {
+    const { principal, session } = yield* createSession(input, fire);
+    yield* input
+      .attachSession({ fireId: fire.fireId, sessionId: session.id })
+      .pipe(Effect.catch(failed));
+    yield* startSession(input, principal, {
+      fire,
+      revision: session.revision,
+    });
+    const running = yield* awaitRunning(input, principal);
+    const turnId = yield* sendPrompt(input, principal, {
+      fire,
+      revision: running.revision,
+    });
+    return { sessionId: session.id, turnId };
+  });
+
+/**
+ * Runs one claimed fire: a new Session by default, or the Agent's home Session
+ * for a routine that continues. Each request carries a command ID the fire
+ * names, so a repeat of a step the Node already committed replays its receipt
+ * instead of doing the work twice.
  */
 export const makeRoutineLauncher =
   (input: RoutineLauncherInput): RoutineLaunch =>
   (fire) =>
-    Effect.gen(function* () {
-      const { principal, session } = yield* createSession(input, fire);
-      yield* input
-        .attachSession({ fireId: fire.fireId, sessionId: session.id })
-        .pipe(Effect.catch(failed));
-      yield* startSession(input, principal, {
-        fire,
-        revision: session.revision,
-      });
-      const running = yield* awaitRunning(input, principal);
-      const turnId = yield* sendPrompt(input, principal, {
-        fire,
-        revision: running.revision,
-      });
-      return { sessionId: session.id, turnId };
-    });
+    fire.template.mode === "continue"
+      ? continueSession(input, fire)
+      : startNewSession(input, fire);

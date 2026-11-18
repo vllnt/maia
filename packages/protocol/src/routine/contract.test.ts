@@ -277,6 +277,87 @@ describe("routine shapes", () => {
     ).toBe(true);
   });
 
+  it("routes a template through an Agent alone or through an executor or Connection", () => {
+    const agent = {
+      agentId: `agent_${"c".repeat(32)}`,
+      projectId: "project_01",
+      prompt: "Triage the open issues.",
+    };
+    const templates = [
+      agent,
+      { ...agent, connectionId: "connection_01" },
+      { ...agent, executor: "codex-cli" },
+      { ...agent, model: "gpt-5" },
+      { ...agent, agentId: "agent_01" },
+      { projectId: "project_01", prompt: "Triage the open issues." },
+    ];
+    expect(
+      accepts(
+        routineCreatePreviewParametersSchema,
+        templates.map((template) => ({ ...create, template })),
+      ),
+    ).toEqual([true, false, false, false, false, false]);
+    expect(
+      routineSchema.safeParse({ ...routine, template: agent }).success,
+    ).toBe(true);
+  });
+
+  it("fails a fire for a disabled Agent with its own reason", () => {
+    const { sessionId: _s, turnId: _t, turnState: _ts, ...bare } = started;
+    expect(
+      routineFireSchema.safeParse({
+        ...bare,
+        outcome: "failed",
+        reason: "agent_disabled",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("continues an Agent's home Session only for an Agent, and treats an absent mode as new", () => {
+    const agent = {
+      agentId: `agent_${"c".repeat(32)}`,
+      projectId: "project_01",
+      prompt: "Triage the open issues.",
+    };
+    const templates = [
+      { ...agent, mode: "continue" },
+      { ...agent, mode: "new" },
+      agent,
+      { ...create.template, mode: "continue" },
+      { ...create.template, mode: "new" },
+      {
+        executor: "codex-cli",
+        mode: "continue",
+        projectId: "project_01",
+        prompt: "x",
+      },
+      { ...agent, mode: "resume" },
+    ];
+    expect(
+      accepts(
+        routineCreatePreviewParametersSchema,
+        templates.map((template) => ({ ...create, template })),
+      ),
+    ).toEqual([true, true, true, false, true, false, false]);
+    expect(
+      routineSchema.safeParse({
+        ...routine,
+        template: { ...agent, mode: "continue" },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("fails a fire whose home Session is unavailable with its own reason", () => {
+    const { sessionId: _s, turnId: _t, turnState: _ts, ...bare } = started;
+    expect(
+      routineFireSchema.safeParse({
+        ...bare,
+        outcome: "failed",
+        reason: "home_session_unavailable",
+      }).success,
+    ).toBe(true);
+  });
+
   it("holds a next fire exactly while a routine is active", () => {
     expect(
       accepts(routineSchema, [

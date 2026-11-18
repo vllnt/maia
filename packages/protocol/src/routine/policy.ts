@@ -11,7 +11,9 @@ export const MAX_ROUTINE_PREVIEW_FIRES = 3;
 
 /** Typed codes a refused create or manual run answers with. */
 export const ROUTINE_ERROR_CODES = [
+  "agent_disabled",
   "connection_disabled",
+  "home_session_unavailable",
   "routine_busy",
   "routine_interval_too_short",
   "routine_limit_reached",
@@ -21,8 +23,10 @@ export const ROUTINE_ERROR_CODES = [
 
 /** The typed reason a fire skipped or failed to start a Session. */
 export const ROUTINE_FIRE_REASONS = [
+  "agent_disabled",
   "connection_disabled",
   "held",
+  "home_session_unavailable",
   "launch_failed",
   "outcome_unknown",
   "overlap",

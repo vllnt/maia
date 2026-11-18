@@ -14,7 +14,7 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import { type AgentsRequest, parseAgentsResult } from "./contract.js";
-import { readAgent } from "./record.js";
+import { readAgent } from "./record/index.js";
 import { requireAgentReferences, requireProject } from "./references.js";
 
 /**

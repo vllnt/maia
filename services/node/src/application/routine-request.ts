@@ -12,6 +12,7 @@ import {
 } from "../runtime/errors/index.js";
 import {
   createSessionRequest,
+  resumeSessionRequest,
   startSessionRequest,
   stopSessionRequest,
 } from "../session/application/index.js";
@@ -27,12 +28,16 @@ import {
   turnRequestServices,
 } from "./feature-handlers.js";
 
-/** The requests a routine's scheduler makes to launch a fire's Session and to stop it. */
+/**
+ * The requests a routine's scheduler makes to launch a fire's Session, to
+ * resume a standing Agent's stopped home Session and to stop a finished one.
+ */
 export type RoutineScheduledRequest = Extract<
   LocalControlRequest,
   {
     readonly method:
       | "session.create"
+      | "session.resume"
       | "session.show"
       | "session.start"
       | "session.stop"
@@ -41,8 +46,9 @@ export type RoutineScheduledRequest = Extract<
   }
 >;
 
-/** A launch names a Workspace and an executor or Connection; roles, definitions and worktrees need a person. */
+/** A launch names a Workspace and an Agent, executor or Connection; roles, definitions and worktrees need a person. */
 const LAUNCH_CREATE_FIELDS: ReadonlySet<string> = new Set([
+  "agentId",
   "commandId",
   "connectionId",
   "executor",
@@ -107,9 +113,12 @@ const dispatch = Effect.fn("LocalControl.dispatchRoutine")(function* (
 > {
   const actorId = routineActorId(principal);
   const sessions = sessionRequestServices(services, yield* RepositoryInspector);
+  const turns = turnRequestServices(services);
   switch (request.method) {
     case "session.create":
       return yield* createSessionRequest(sessions, request, { actorId });
+    case "session.resume":
+      return yield* resumeSessionRequest(sessions, request, actorId);
     case "session.show":
       return yield* services.database.showSession(request.parameters.sessionId);
     case "session.start":
@@ -117,11 +126,7 @@ const dispatch = Effect.fn("LocalControl.dispatchRoutine")(function* (
     case "session.stop":
       return yield* stopSessionRequest(sessions, request, actorId);
     case "turn.send":
-      return yield* sendTurnRequest(
-        turnRequestServices(services),
-        request,
-        actorId,
-      );
+      return yield* sendTurnRequest(turns, request, actorId);
     case "workspace.list":
       return yield* services.database.listWorkspaces(request.parameters);
   }

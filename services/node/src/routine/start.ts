@@ -18,12 +18,16 @@ import {
  */
 export const startRoutineScheduler = Effect.fn("Routine.startScheduler")(
   function* (
-    input: Pick<RoutineLauncherInput, "attachSession" | "execute"> &
+    input: Pick<
+      RoutineLauncherInput,
+      "attachSession" | "execute" | "judgeFire"
+    > &
       Pick<RoutineSchedulerInput, "store" | "tickMilliseconds">,
   ) {
-    const { attachSession, execute, store, tickMilliseconds } = input;
+    const { attachSession, execute, judgeFire, store, tickMilliseconds } =
+      input;
     const scheduler = yield* makeRoutineScheduler({
-      launch: makeRoutineLauncher({ attachSession, execute }),
+      launch: makeRoutineLauncher({ attachSession, execute, judgeFire }),
       stop: makeRoutineStopper({ execute }),
       store,
       ...(tickMilliseconds === undefined ? {} : { tickMilliseconds }),

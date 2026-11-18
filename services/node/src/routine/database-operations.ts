@@ -9,11 +9,14 @@ import type { RoutineRequest, RoutineResult } from "./contract.js";
 import {
   attachFireSession,
   claimDueFires,
+  type ClaimedFire,
   type DueClaims,
   failStaleLaunches,
   type FinishedFireSession,
   finishedFireSessions,
   type FireSettlement,
+  judgeClaimedFire,
+  type Judgement,
   settleFire,
 } from "./fires.js";
 import { executeRoutineStoreRequest } from "./store.js";
@@ -41,6 +44,10 @@ export type RoutineDatabaseOperations = {
   readonly finishedRoutineSessions: (
     limit: number,
   ) => Effect.Effect<readonly FinishedFireSession[], NodeRuntimeError>;
+  /** Judges a claimed fire again now, before each launch attempt. */
+  readonly judgeRoutineFire: (
+    fire: ClaimedFire,
+  ) => Effect.Effect<Judgement, NodeRuntimeError>;
   readonly settleRoutineFire: (
     fireId: string,
     settlement: FireSettlement,
@@ -70,6 +77,8 @@ export const makeRoutineDatabaseOperations = (
     ),
   finishedRoutineSessions: (limit) =>
     wrapStoreRead(() => finishedFireSessions(database, limit)),
+  judgeRoutineFire: (fire) =>
+    wrapStoreRead(() => judgeClaimedFire(database, fire)),
   settleRoutineFire: (fireId, settlement) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
       settleFire(database, { fireId, now, settlement });

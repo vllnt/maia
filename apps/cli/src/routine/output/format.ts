@@ -80,6 +80,10 @@ const formatShow = ({ fires, routine }: RoutineShowResult): string =>
     `schedule\t${scheduleText(routine)}`,
     `next\t${routine.nextFireAt ?? "-"}`,
     `project\t${routine.template.projectId}`,
+    ...(routine.template.agentId === undefined
+      ? []
+      : [`agent\t${routine.template.agentId}`]),
+    ...(routine.template.mode === "continue" ? ["mode\tcontinue"] : []),
     `prompt\t${cell(routine.template.prompt)}`,
     formatRows(fires, fireRow, {
       empty: "No fires yet.",

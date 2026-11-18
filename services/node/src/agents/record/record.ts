@@ -12,8 +12,8 @@ import {
   canonicalJson,
   decodeJsonObject,
   hash,
-} from "../canonical-json/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+} from "../../canonical-json/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 /** Names the content of an Agent, not its state: a disabled revision keeps it. */
 export const agentContentDigest = (

@@ -21,6 +21,7 @@ export {
   endStoppedSessionRuntime,
   executeChildSessionRequest,
   executeSessionRequest,
+  resumeSessionRequest,
   type SessionCreator,
   type SessionRequestServices,
   startSessionRequest,

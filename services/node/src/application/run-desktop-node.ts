@@ -1711,6 +1711,7 @@ const startScheduledSessions = (
         principal,
         request,
       ).pipe(Effect.provideService(RepositoryInspector, resources.inspector)),
+    judgeFire: resources.database.judgeRoutineFire,
     store: resources.database,
   });
 

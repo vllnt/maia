@@ -105,6 +105,8 @@ import {
   runSessionActivityMigration,
 } from "../migrations/v070-v079/index.js";
 import {
+  migrationEightyFiveSql,
+  migrationEightyFourSql,
   migrationEightyOneSql,
   migrationEightySql,
   migrationEightyThreeSql,
@@ -1262,6 +1264,18 @@ const migrations: readonly Migration[] = [
     name: "turn-signal",
     sql: migrationEightyThreeSql,
     version: 83,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyFourSql),
+    name: "routine-agent",
+    sql: migrationEightyFourSql,
+    version: 84,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyFiveSql),
+    name: "routine-continue",
+    sql: migrationEightyFiveSql,
+    version: 85,
   },
 ];
 

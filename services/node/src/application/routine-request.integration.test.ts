@@ -4,17 +4,27 @@ import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
 import type { RoutinePrincipal } from "../routine/index.js";
+import { seedTestAgent } from "../testing/agent.js";
 
 import type { RoutineScheduledRequest } from "./routine-request.js";
-import { sessionPrincipalFixture } from "./testing/session-principal.js";
+import {
+  registerOtherWorkspace,
+  sessionPrincipalFixture,
+} from "./testing/session-principal.js";
 
 const routineId = `routine_${"r".repeat(32)}`;
+const agentId = `agent_${"a".repeat(32)}`;
+const otherProjectAgentId = `agent_${"b".repeat(32)}`;
 const automationActor = `actor_node-automation_routine-scheduler_${routineId}`;
 
 const create = (
   workspaceId: string,
   commandId: string,
-  extra: { readonly title?: string } = {},
+  extra: {
+    readonly agentId?: string;
+    readonly connectionId?: string;
+    readonly title?: string;
+  } = {},
 ): RoutineScheduledRequest => ({
   method: "session.create",
   parameters: { commandId, expectedRevision: "0", workspaceId, ...extra },
@@ -26,6 +36,15 @@ const stop = (
   expectedRevision = "1",
 ): RoutineScheduledRequest => ({
   method: "session.stop",
+  parameters: { commandId, expectedRevision, sessionId },
+});
+
+const resume = (
+  sessionId: string,
+  commandId: string,
+  expectedRevision: string,
+): RoutineScheduledRequest => ({
+  method: "session.resume",
   parameters: { commandId, expectedRevision, sessionId },
 });
 
@@ -52,6 +71,37 @@ const routineFixture = Effect.gen(function* () {
     scope,
   };
 });
+
+/** A running Session the routine created on a Codex Connection, as a launch leaves it. */
+const startedSession = (node: Effect.Success<typeof routineFixture>) =>
+  Effect.gen(function* () {
+    const connectionId = yield* node.connection(1);
+    const created = yield* node.asRoutine(
+      node.scope,
+      create(node.workspaceId, "fire_a.create.codex", { connectionId }),
+    );
+    if (created.method !== "session.create")
+      return yield* Effect.die("Expected a created Session.");
+    const sessionId = created.session.id;
+    const own = { ...node.scope, sessionId };
+    const started = yield* node.asRoutine(own, {
+      method: "session.start",
+      parameters: {
+        commandId: "fire_a.start",
+        expectedRevision: created.session.revision,
+        sessionId,
+      },
+    });
+    if (started.method !== "session.start")
+      return yield* Effect.die("Expected a started Session.");
+    const running = yield* node.asRoutine(own, {
+      method: "session.show",
+      parameters: { sessionId },
+    });
+    if (running.method !== "session.show")
+      return yield* Effect.die("Expected the Session.");
+    return { own, revision: running.session.revision, sessionId };
+  });
 
 describe("routine scheduler requests", () => {
   it.effect("record the routine as the actor, not the operator", () =>
@@ -89,6 +139,64 @@ describe("routine scheduler requests", () => {
     ),
   );
 
+  it.effect("resume its own stopped Session as the routine", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const node = yield* routineFixture;
+        const { own, revision, sessionId } = yield* startedSession(node);
+        const stopped = yield* node.asRoutine(
+          own,
+          stop(sessionId, "fire_a.stop.1", revision),
+        );
+        if (stopped.method !== "session.stop")
+          return yield* Effect.die("Expected a stopped Session.");
+        const resumed = yield* node.asRoutine(
+          own,
+          resume(sessionId, "fire_a.resume", stopped.session.revision),
+        );
+        expect(resumed).toMatchObject({
+          method: "session.resume",
+          session: { id: sessionId },
+        });
+        expect(node.actors("fire_a.resume")).toEqual([automationActor]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "send the same turn into its own Session twice and queue one turn",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const node = yield* routineFixture;
+          const { own, revision, sessionId } = yield* startedSession(node);
+          const send = node.asRoutine(own, {
+            method: "turn.send",
+            parameters: {
+              commandId: "fire_a.send",
+              expectedRevision: revision,
+              input: { text: "Check the queue.", type: "text" },
+              sessionId,
+            },
+          });
+          const first = yield* send;
+          const second = yield* send;
+          expect([first, second]).toMatchObject([
+            { delivery: "new", method: "turn.send" },
+            { delivery: "duplicate", method: "turn.send" },
+          ]);
+          expect(
+            node.raw
+              .prepare(
+                "SELECT COUNT(*) AS count FROM session_turns WHERE session_id = ?",
+              )
+              .all(sessionId),
+          ).toEqual([{ count: 1 }]);
+          expect(node.actors("fire_a.send")).toEqual([automationActor]);
+        }),
+      ),
+  );
+
   it.effect("replay a launch without a second Session", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -99,6 +207,53 @@ describe("routine scheduler requests", () => {
         );
         expect(again).toMatchObject({ session: { id: node.created.id } });
         expect(node.actors("fire_a.create")).toHaveLength(1);
+      }),
+    ),
+  );
+
+  it.effect("create the Session of an Agent of the fire's Project", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const node = yield* routineFixture;
+        yield* node.connection(4);
+        seedTestAgent(node.raw, { agentId, projectId: node.projectId });
+        const launched = yield* node.asRoutine(
+          node.scope,
+          create(node.workspaceId, "fire_c.create", { agentId }),
+        );
+        if (launched.method !== "session.create")
+          return yield* Effect.die("Expected a created Session.");
+        const row = node.raw
+          .prepare(
+            "SELECT agent_id, agent_revision FROM session_agents WHERE session_id = ?",
+          )
+          .get(launched.session.id);
+        expect(Object.values(row ?? {})).toEqual([agentId, 1]);
+      }),
+    ),
+  );
+
+  it.effect("refuse an Agent of another Project", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const node = yield* routineFixture;
+        const { workspace } = yield* node.database.showWorkspace(
+          yield* registerOtherWorkspace(node.database),
+        );
+        seedTestAgent(node.raw, {
+          agentId: otherProjectAgentId,
+          projectId: workspace.projectId,
+        });
+        const failure = yield* Effect.flip(
+          node.asRoutine(
+            node.scope,
+            create(node.workspaceId, "fire_c.other-agent", {
+              agentId: otherProjectAgentId,
+            }),
+          ),
+        );
+        expect(failure.code).toBe("configuration_invalid");
+        expect(node.actors("fire_c.other-agent")).toEqual([]);
       }),
     ),
   );
@@ -128,6 +283,14 @@ describe("routine scheduler requests", () => {
             node.own,
             stop("session_other", "fire_b.other-session"),
           ),
+          node.asRoutine(
+            node.scope,
+            resume(node.created.id, "fire_b.resume-no-session", "1"),
+          ),
+          node.asRoutine(
+            node.own,
+            resume("session_other", "fire_b.resume-other-session", "1"),
+          ),
         ];
         const failures = yield* Effect.forEach(denied, Effect.flip);
         expect(failures.map(({ code }) => code)).toEqual(
@@ -139,6 +302,8 @@ describe("routine scheduler requests", () => {
             "fire_b.title",
             "fire_b.no-session",
             "fire_b.other-session",
+            "fire_b.resume-no-session",
+            "fire_b.resume-other-session",
           ].flatMap(node.actors),
         ).toEqual([]);
       }),

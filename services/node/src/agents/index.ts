@@ -7,7 +7,13 @@ export {
   type AgentsDatabaseOperations,
   makeAgentsDatabaseOperations,
 } from "./database-operations.js";
-export { readAgent, readAgentRevision } from "./record.js";
+export {
+  appendAgentRevision,
+  insertAgent,
+  readAgent,
+  readAgentRevision,
+  sessionHarness,
+} from "./record/index.js";
 export {
   makeSkillsListService,
   type SkillsListService,

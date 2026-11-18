@@ -7,6 +7,11 @@ import { describe, expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
+  disableTestAgent,
+  seedTestAgent,
+  seedTestAgentSession,
+} from "../testing/agent.js";
+import {
   makeSessionTestDatabase,
   seedSessionTestProject,
   sessionTestRecordedAt,
@@ -18,6 +23,7 @@ import {
   type RoutineDatabaseOperations,
 } from "./database-operations.js";
 import type { FinishedFireSession } from "./fires.js";
+import { makeRoutineLauncher } from "./launcher.js";
 import {
   makeRoutineScheduler,
   type RoutineLaunch,
@@ -1311,5 +1317,48 @@ describe("manual routine fire", () => {
         ]);
       }),
     ),
+  );
+});
+
+describe("continue routine launch", () => {
+  const agentId = `agent_${"a".repeat(32)}`;
+
+  it.effect.each([
+    ["disables the Agent", "agent_disabled"],
+    ["archives the home Session", "home_session_unavailable"],
+  ] as const)(
+    "fails a claimed fire at its launch, sending nothing, once a person %s",
+    ([change, reason]) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(START));
+        const database = makeSessionTestDatabase();
+        const operations = makeRoutineDatabaseOperations(
+          database,
+          yield* Semaphore.make(1),
+        );
+        seedTestAgent(database, {
+          agentId,
+          homeSessionId: "session_home",
+          projectId: "project_01",
+        });
+        seedTestAgentSession(database, { agentId, sessionId: "session_home" });
+        yield* createRoutine(operations, { agentId, mode: "continue" });
+        yield* TestClock.adjust("15 minutes");
+        const [fire] = (yield* operations.claimDueRoutineFires(32)).claimed;
+        if (fire === undefined) return yield* Effect.die("claim");
+        expect(fire.homeSessionId).toBe("session_home");
+        if (change === "disables the Agent")
+          disableTestAgent(database, agentId, START);
+        else
+          database
+            .prepare("UPDATE sessions SET archived_at = ? WHERE session_id = ?")
+            .run(START, "session_home");
+        const launch = makeRoutineLauncher({
+          attachSession: operations.attachRoutineFireSession,
+          execute: () => Effect.die("The launch sent a request."),
+          judgeFire: operations.judgeRoutineFire,
+        });
+        expect((yield* Effect.flip(launch(fire))).reason).toBe(reason);
+      }),
   );
 });

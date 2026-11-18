@@ -30,7 +30,7 @@ import {
   appendAgentRevision,
   insertAgent,
   readAgent,
-} from "./record.js";
+} from "./record/index.js";
 import { requireAgentReferences, requireProject } from "./references.js";
 
 /** Exact replay survives proof consumption and expiry, so it binds the request alone. */

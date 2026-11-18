@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import { requireBindableAccount } from "../connection/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
-import { readAgent } from "./record.js";
+import { readAgent } from "./record/index.js";
 
 const invalid = (message: string) =>
   makeNodeRuntimeError("configuration_invalid", message);

@@ -3,15 +3,30 @@ import type { DatabaseSync } from "node:sqlite";
 import { MAX_LIVE_ROUTINES_PER_PROJECT, type Routine } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { appendAgentRevision, readAgent } from "../agents/index.js";
 import { listObservationRecords } from "../events/index.js";
+import {
+  disableTestAgent,
+  seedTestAgent,
+  seedTestAgentSession,
+} from "../testing/agent.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestProject,
 } from "../testing/database.js";
 
 import type { RoutineRequest, RoutineResult } from "./contract.js";
-import { claimDueFires, settleFire } from "./fires.js";
-import type { RoutineStoreContext } from "./preview.js";
+import {
+  claimDueFires,
+  finishedFireSessions,
+  judgeClaimedFire,
+  settleFire,
+} from "./fires.js";
+import {
+  createBinding,
+  digestOf,
+  type RoutineStoreContext,
+} from "./preview.js";
 import { executeRoutineStoreRequest } from "./store.js";
 
 const actorId = "actor_local_user";
@@ -194,7 +209,16 @@ const runReceipts = (database: DatabaseSync) =>
     database,
     "SELECT COUNT(*) AS value FROM command_receipts WHERE method = 'routine.run.confirm'",
   );
-/** An enabled Connection `connection_1` for project routines to name. */
+/** An active hold on `connection_1`. */
+const placeConnectionHold = (database: DatabaseSync, at: string): void => {
+  database.exec(
+    `INSERT INTO holds(hold_id, reason, running, state, revision, created_at, updated_at)
+       VALUES ('hold_${"b".repeat(32)}', 'Freeze', 'keep', 'active', 1, '${at}', '${at}');
+     INSERT INTO hold_targets(hold_id, target_kind, target_id, position)
+       VALUES ('hold_${"b".repeat(32)}', 'connection', 'connection_1', 0);`,
+  );
+};
+
 const insertConnection = (database: DatabaseSync, at: string) =>
   database
     .prepare(
@@ -220,6 +244,12 @@ const viaConnection = {
     prompt: "Go.",
   },
 };
+/** The one fire due at `at`, claimed. */
+const claimFirst = (database: DatabaseSync, at: unknown) => {
+  const [fire] = claimDueFires(database, String(at), 32).claimed;
+  if (fire === undefined) throw new Error("claim");
+  return fire;
+};
 const settledFires = (database: DatabaseSync) =>
   database
     .prepare(
@@ -227,7 +257,50 @@ const settledFires = (database: DatabaseSync) =>
     )
     .all();
 
+/** A turn in a seeded Session; the Session application would hold the foreign keys, so the seed skips them. */
+const seedTurn = (
+  database: DatabaseSync,
+  input: {
+    readonly sessionId: string;
+    readonly state: "completed" | "queued" | "running";
+    readonly turnId: string;
+  },
+): void => {
+  const { sessionId, state, turnId } = input;
+  const at = tick();
+  database.exec("PRAGMA foreign_keys = OFF");
+  database
+    .prepare(
+      `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+         runtime_turn_id, response_text, revision, session_revision, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'Go.', NULLIF(?, ''), NULLIF(?, ''), 1, 1, ?, ?)`,
+    )
+    .run(
+      turnId,
+      sessionId,
+      `command_${turnId}`,
+      state,
+      state === "queued" ? "" : `runtime_${turnId}`,
+      state === "completed" ? "Done." : "",
+      at,
+      at,
+    );
+  database.exec("PRAGMA foreign_keys = ON");
+};
+
+/** Settles a seeded turn the way the runtime does, with its runtime turn and response. */
+const completeTurn = (database: DatabaseSync, turnId: string): void => {
+  database
+    .prepare(
+      "UPDATE session_turns SET state = 'completed', runtime_turn_id = ?, response_text = 'Done.' WHERE turn_id = ?",
+    )
+    .run(`runtime_${turnId}`, turnId);
+};
+
 /** A refused run throws its typed code and retryability. */
+/** One text for a missing Agent and one of another Project, so a refusal never tells them apart. */
+const agentNotFound = (id: string) => `The routine Agent ${id} was not found.`;
+
 const expectRefused = (
   action: () => unknown,
   code: string,
@@ -1156,5 +1229,572 @@ describe("routine store", () => {
       }),
     ]);
     expect(shown.fires[0]).not.toHaveProperty("failureReason");
+  });
+
+  describe("Agent", () => {
+    const agentId = `agent_${"c".repeat(32)}`;
+    const otherAgentId = `agent_${"d".repeat(32)}`;
+    const freeAgentId = `agent_${"e".repeat(32)}`;
+    const viaAgent = (id = agentId) => ({
+      template: { agentId: id, projectId: "project_01", prompt: "Go." },
+    });
+    /** Agents of `project_01`: `agentId` has no Connection, `otherAgentId` runs through `connection_1`. */
+    beforeEach(() => {
+      insertConnection(database, tick());
+      seedTestAgent(database, { agentId, projectId: "project_01" });
+      seedTestAgent(database, {
+        agentId: otherAgentId,
+        connectionId: "connection_1",
+        projectId: "project_01",
+      });
+    });
+
+    it("creates a routine that runs an Agent and stores no other route", () => {
+      const { routine } = create(database, "command_routine_agent", viaAgent());
+      expect(routine.template).toEqual(viaAgent().template);
+      expect(
+        database
+          .prepare(
+            `SELECT agent_id AS agentId FROM routines
+             WHERE connection_id IS NULL AND executor IS NULL AND model IS NULL`,
+          )
+          .all(),
+      ).toEqual([{ agentId }]);
+      expect(
+        run(database, {
+          method: "routine.show",
+          parameters: { routineId: routine.id },
+        }),
+      ).toMatchObject({ routine });
+      expect(
+        claimDueFires(database, String(routine.nextFireAt), 32).claimed,
+      ).toEqual([
+        {
+          fireId: expect.any(String),
+          routineId: routine.id,
+          scheduledAt: routine.nextFireAt,
+          template: viaAgent().template,
+        },
+      ]);
+    });
+
+    it("binds the Agent to the confirmation", () => {
+      const request = confirmRequest(
+        preview(database, "command_routine_agent_bound", viaAgent()),
+      );
+      if (request.method !== "routine.create.confirm") throw new Error("shape");
+      expect(() =>
+        run(database, {
+          ...request,
+          parameters: {
+            ...request.parameters,
+            template: viaAgent(otherAgentId).template,
+          },
+        }),
+      ).toThrow(conflict);
+      expect(
+        run(database, { method: "routine.list", parameters: { limit: 10 } }),
+      ).toMatchObject({ items: [] });
+    });
+
+    it("fails closed for an Agent that is missing, of another Project or disabled", () => {
+      seedSessionTestProject(database, "project_02");
+      const foreignAgentId = `agent_${"f".repeat(32)}`;
+      seedTestAgent(database, {
+        agentId: foreignAgentId,
+        projectId: "project_02",
+      });
+      const absent = `agent_${"0".repeat(32)}`;
+      expect(() =>
+        preview(database, "command_agent_missing", viaAgent(absent)),
+      ).toThrow(
+        expect.objectContaining({
+          code: "resource_not_found",
+          message: agentNotFound(absent),
+        }),
+      );
+      expect(() =>
+        preview(database, "command_agent_foreign", viaAgent(foreignAgentId)),
+      ).toThrow(
+        expect.objectContaining({
+          code: "resource_not_found",
+          message: agentNotFound(foreignAgentId),
+        }),
+      );
+      const previewed = preview(
+        database,
+        "command_agent_disabled_later",
+        viaAgent(),
+      );
+      disableTestAgent(database, agentId, tick());
+      expectRefused(
+        () => preview(database, "command_agent_disabled", viaAgent()),
+        "agent_disabled",
+      );
+      expectRefused(
+        () => run(database, confirmRequest(previewed)),
+        "agent_disabled",
+      );
+      expect(
+        run(database, { method: "routine.list", parameters: { limit: 10 } }),
+      ).toMatchObject({ items: [] });
+    });
+
+    it("refuses an Agent whose harness cannot start a Session yet", () => {
+      const piAgentId = `agent_${"9".repeat(32)}`;
+      seedTestAgent(database, {
+        agentId: piAgentId,
+        harness: "pi",
+        projectId: "project_01",
+      });
+      expectRefused(
+        () => preview(database, "command_agent_pi", viaAgent(piAgentId)),
+        "configuration_invalid",
+      );
+    });
+
+    it("fails a cron fire for a disabled Agent or a hold on the Agent's Connection, and launches the rest", () => {
+      seedTestAgent(database, {
+        agentId: freeAgentId,
+        projectId: "project_01",
+      });
+      const disabled = create(database, "command_agent_cron_off", viaAgent());
+      const held = create(
+        database,
+        "command_agent_cron_held",
+        viaAgent(otherAgentId),
+      );
+      const free = create(
+        database,
+        "command_agent_cron_free",
+        viaAgent(freeAgentId),
+      );
+      disableTestAgent(database, agentId, tick());
+      placeConnectionHold(database, tick());
+      const claims = claimDueFires(
+        database,
+        String(disabled.routine.nextFireAt),
+        32,
+      );
+      expect(claims.claimed.map((fire) => fire.routineId)).toEqual([
+        free.routine.id,
+      ]);
+      expect(settledFires(database)).toEqual([
+        {
+          outcome: "failed",
+          reason: "agent_disabled",
+          routineId: disabled.routine.id,
+        },
+        { outcome: "failed", reason: "held", routineId: held.routine.id },
+        { outcome: "launching", reason: "", routineId: free.routine.id },
+      ]);
+    });
+
+    it("refuses a manual run for a disabled Agent or a hold on the Agent's Connection and records nothing", () => {
+      const off = create(database, "command_agent_run_off", viaAgent()).routine;
+      const held = create(
+        database,
+        "command_agent_run_held",
+        viaAgent(otherAgentId),
+      ).routine;
+      const offPreview = previewRun(
+        database,
+        disabling("command_run_off", off),
+      );
+      disableTestAgent(database, agentId, tick());
+      placeConnectionHold(database, tick());
+      expectRefused(() => confirmRun(database, offPreview), "agent_disabled");
+      expectRefused(
+        () => previewRun(database, disabling("command_run_off_2", off)),
+        "agent_disabled",
+      );
+      expectRefused(
+        () => previewRun(database, disabling("command_run_held", held)),
+        "held",
+      );
+      expect([firesRecorded(database), runReceipts(database)]).toEqual([0, 0]);
+    });
+
+    it("judges a manual fire again at its claim, so an Agent disabled since the run fails it", () => {
+      const { routine } = create(database, "command_agent_claim", viaAgent());
+      runRoutine(database, routine, "command_run_claim");
+      disableTestAgent(database, agentId, tick());
+      expect(claimDueFires(database, tick(), 32)).toEqual({
+        claimed: [],
+        failed: [],
+      });
+      expect(settledFires(database)).toEqual([
+        { outcome: "failed", reason: "agent_disabled", routineId: routine.id },
+      ]);
+    });
+
+    describe("continue", () => {
+      const standingId = `agent_${"1".repeat(32)}`;
+      const homeSessionId = "session_home";
+      const viaHome = (id = standingId) =>
+        ({
+          template: {
+            agentId: id,
+            mode: "continue",
+            projectId: "project_01",
+            prompt: "Go.",
+          },
+        }) as const;
+      const archiveHome = () =>
+        database
+          .prepare("UPDATE sessions SET archived_at = ? WHERE session_id = ?")
+          .run(tick(), homeSessionId);
+      /** `standingId` has a live home Session. */
+      beforeEach(() => {
+        seedTestAgent(database, {
+          agentId: standingId,
+          homeSessionId,
+          projectId: "project_01",
+        });
+        seedTestAgentSession(database, {
+          agentId: standingId,
+          sessionId: homeSessionId,
+        });
+      });
+
+      it("creates a routine that continues the Agent's home Session and claims each fire with that Session", () => {
+        const { routine } = create(
+          database,
+          "command_continue_create",
+          viaHome(),
+        );
+        expect(routine.template).toEqual(viaHome().template);
+        expect(
+          run(database, {
+            method: "routine.show",
+            parameters: { routineId: routine.id },
+          }),
+        ).toMatchObject({ routine });
+        expect(
+          database
+            .prepare("SELECT mode FROM routines WHERE routine_id = ?")
+            .all(routine.id),
+        ).toEqual([{ mode: "continue" }]);
+        expect(
+          claimDueFires(database, String(routine.nextFireAt), 32).claimed,
+        ).toEqual([
+          {
+            fireId: expect.any(String),
+            homeSessionId,
+            routineId: routine.id,
+            scheduledAt: routine.nextFireAt,
+            template: viaHome().template,
+          },
+        ]);
+      });
+
+      it("binds the mode to the confirmation and keeps the digest of a template that names none", () => {
+        const request = confirmRequest(
+          preview(database, "command_continue_bound", viaHome()),
+        );
+        if (request.method !== "routine.create.confirm")
+          throw new Error("shape");
+        expect(() =>
+          run(database, {
+            ...request,
+            parameters: {
+              ...request.parameters,
+              template: {
+                agentId: standingId,
+                projectId: "project_01",
+                prompt: "Go.",
+              },
+            },
+          }),
+        ).toThrow(conflict);
+        expect(
+          run(database, { method: "routine.list", parameters: { limit: 10 } }),
+        ).toMatchObject({ items: [] });
+        const parameters = {
+          commandId: "command_digest",
+          name: "Morning digest",
+          schedule,
+        };
+        const continuing = digestOf(
+          createBinding(
+            actorId,
+            { ...parameters, template: viaHome().template },
+            "routine_digest",
+          ),
+        );
+        const unnamed = digestOf(
+          createBinding(
+            actorId,
+            { ...parameters, template: viaAgent(standingId).template },
+            "routine_digest",
+          ),
+        );
+        expect(unnamed).toBe(
+          digestOf({
+            actorId,
+            commandId: "command_digest",
+            method: "routine.create.confirm",
+            name: "Morning digest",
+            paused: false,
+            routineId: "routine_digest",
+            schedule,
+            template: viaAgent(standingId).template,
+          }),
+        );
+        expect(continuing).not.toBe(unnamed);
+      });
+
+      it("fails closed for a home Session that is missing, archived, failed or another Agent's", () => {
+        const homelessId = `agent_${"2".repeat(32)}`;
+        const archivedId = `agent_${"3".repeat(32)}`;
+        const failedId = `agent_${"4".repeat(32)}`;
+        const borrowerId = `agent_${"5".repeat(32)}`;
+        const projectId = "project_01";
+        seedTestAgent(database, { agentId: homelessId, projectId });
+        seedTestAgent(database, {
+          agentId: archivedId,
+          homeSessionId: "session_archived",
+          projectId,
+        });
+        seedTestAgentSession(database, {
+          agentId: archivedId,
+          archivedAt: tick(),
+          sessionId: "session_archived",
+        });
+        seedTestAgent(database, {
+          agentId: failedId,
+          homeSessionId: "session_failed",
+          projectId,
+        });
+        seedTestAgentSession(database, {
+          agentId: failedId,
+          sessionId: "session_failed",
+          state: "failed",
+        });
+        seedTestAgent(database, {
+          agentId: borrowerId,
+          homeSessionId,
+          projectId,
+        });
+        [homelessId, archivedId, failedId, borrowerId].forEach((id) => {
+          expectRefused(
+            () => preview(database, `command_home_${id}`, viaHome(id)),
+            "home_session_unavailable",
+          );
+        });
+        expect(() =>
+          preview(database, "command_home_new", viaAgent(homelessId)),
+        ).not.toThrow();
+        expect(
+          run(database, { method: "routine.list", parameters: { limit: 10 } }),
+        ).toMatchObject({ items: [] });
+      });
+
+      it("fails a cron fire and refuses a manual run once the home Session is archived, and records nothing for the run", () => {
+        const cron = create(
+          database,
+          "command_continue_cron",
+          viaHome(),
+        ).routine;
+        const manual = create(
+          database,
+          "command_continue_manual",
+          viaHome(),
+        ).routine;
+        const planned = previewRun(
+          database,
+          disabling("command_continue_run_1", manual),
+        );
+        archiveHome();
+        expectRefused(
+          () => confirmRun(database, planned),
+          "home_session_unavailable",
+        );
+        expectRefused(
+          () =>
+            previewRun(database, disabling("command_continue_run_2", manual)),
+          "home_session_unavailable",
+        );
+        expect([firesRecorded(database), runReceipts(database)]).toEqual([
+          0, 0,
+        ]);
+        expect(
+          claimDueFires(database, String(cron.nextFireAt), 32).claimed,
+        ).toEqual([]);
+        expect(settledFires(database)).toEqual([
+          {
+            outcome: "failed",
+            reason: "home_session_unavailable",
+            routineId: cron.id,
+          },
+          {
+            outcome: "failed",
+            reason: "home_session_unavailable",
+            routineId: manual.id,
+          },
+        ]);
+      });
+
+      it("judges a manual fire again at its claim, so a home Session archived since the run fails it", () => {
+        const { routine } = create(
+          database,
+          "command_continue_claim",
+          viaHome(),
+        );
+        runRoutine(database, routine, "command_run_continue_claim");
+        archiveHome();
+        expect(claimDueFires(database, tick(), 32)).toEqual({
+          claimed: [],
+          failed: [],
+        });
+        expect(settledFires(database)).toEqual([
+          {
+            outcome: "failed",
+            reason: "home_session_unavailable",
+            routineId: routine.id,
+          },
+        ]);
+      });
+
+      it("judges a claimed fire again at launch, so an Agent that points elsewhere or is disabled since the claim fails it", () => {
+        const { routine } = create(
+          database,
+          "command_continue_rejudge",
+          viaHome(),
+        );
+        const fire = claimFirst(database, routine.nextFireAt);
+        expect(judgeClaimedFire(database, fire)).toEqual({ homeSessionId });
+        seedTestAgentSession(database, {
+          agentId: standingId,
+          sessionId: "session_next",
+        });
+        const current = readAgent(database, standingId);
+        appendAgentRevision(database, {
+          ...current,
+          revision: "2",
+          spec: { ...current.spec, homeSessionId: "session_next" },
+          updatedAt: tick(),
+        });
+        expect(judgeClaimedFire(database, fire)).toEqual({
+          blocker: "home_session_unavailable",
+        });
+        disableTestAgent(database, standingId, tick());
+        expect(judgeClaimedFire(database, fire)).toEqual({
+          blocker: "agent_disabled",
+        });
+      });
+
+      it("skips a fire while the previous fire's turn in the home Session is unsettled, and launches once it settles", () => {
+        const { routine } = create(
+          database,
+          "command_continue_overlap",
+          viaHome(),
+        );
+        const fire = claimFirst(database, routine.nextFireAt);
+        seedTurn(database, {
+          sessionId: homeSessionId,
+          state: "running",
+          turnId: "turn_overlap",
+        });
+        settleFire(database, {
+          fireId: fire.fireId,
+          now: tick(),
+          settlement: {
+            outcome: "started",
+            sessionId: homeSessionId,
+            turnId: "turn_overlap",
+          },
+        });
+        expect(
+          claimDueFires(database, String(nextFireAt(database)), 32).claimed,
+        ).toEqual([]);
+        expect(settledFires(database)).toEqual([
+          { outcome: "started", reason: "", routineId: routine.id },
+          { outcome: "skipped", reason: "overlap", routineId: routine.id },
+        ]);
+        completeTurn(database, "turn_overlap");
+        expect(claimFirst(database, nextFireAt(database))).toMatchObject({
+          homeSessionId,
+          routineId: routine.id,
+        });
+      });
+
+      it("starts a fire while a person's turn runs in the home Session, and launches the next fire once its own turn settles", () => {
+        const { routine } = create(
+          database,
+          "command_continue_person",
+          viaHome(),
+        );
+        seedTurn(database, {
+          sessionId: homeSessionId,
+          state: "running",
+          turnId: "turn_person",
+        });
+        const fire = claimFirst(database, routine.nextFireAt);
+        expect(fire).toMatchObject({ homeSessionId, routineId: routine.id });
+        seedTurn(database, {
+          sessionId: homeSessionId,
+          state: "queued",
+          turnId: "turn_queued",
+        });
+        settleFire(database, {
+          fireId: fire.fireId,
+          now: tick(),
+          settlement: {
+            outcome: "started",
+            sessionId: homeSessionId,
+            turnId: "turn_queued",
+          },
+        });
+        completeTurn(database, "turn_queued");
+        expect(claimFirst(database, nextFireAt(database))).toMatchObject({
+          homeSessionId,
+          routineId: routine.id,
+        });
+      });
+
+      it("never offers a continue routine's home Session to stop, and still offers a new Session's", () => {
+        const fresh = create(
+          database,
+          "command_finished_new",
+          viaAgent(),
+        ).routine;
+        const standing = create(
+          database,
+          "command_finished_continue",
+          viaHome(),
+        ).routine;
+        const fires = claimDueFires(
+          database,
+          String(fresh.nextFireAt),
+          32,
+        ).claimed;
+        const fireOf = (routineId: string) => {
+          const fire = fires.find((claimed) => claimed.routineId === routineId);
+          if (fire === undefined) throw new Error("fire");
+          return fire;
+        };
+        const finish = (fireId: string, sessionId: string, turnId: string) => {
+          seedTurn(database, { sessionId, state: "completed", turnId });
+          settleFire(database, {
+            fireId,
+            now: tick(),
+            settlement: { outcome: "started", sessionId, turnId },
+          });
+        };
+        seedTestAgentSession(database, { agentId, sessionId: "session_fresh" });
+        finish(fireOf(fresh.id).fireId, "session_fresh", "turn_fresh");
+        finish(fireOf(standing.id).fireId, homeSessionId, "turn_standing");
+        expect(finishedFireSessions(database, 32)).toEqual([
+          {
+            fireId: fireOf(fresh.id).fireId,
+            projectId: "project_01",
+            revision: "1",
+            routineId: fresh.id,
+            sessionId: "session_fresh",
+          },
+        ]);
+      });
+    });
   });
 });

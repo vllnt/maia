@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { AgentRecord } from "@maiaos/protocol";
 
-import { readAgent } from "../../../agents/index.js";
+import { readAgent, sessionHarness } from "../../../agents/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 import {
@@ -54,12 +54,8 @@ export const agentExecutor = (
   agent: AgentRecord,
   recordedAt: string,
 ): SessionExecutor => {
-  const { connectionId, effort, harness, model } = agent.spec;
-  if (harness !== "claude-code" && harness !== "codex-cli")
-    throw makeNodeRuntimeError(
-      "configuration_invalid",
-      `A ${harness} Agent cannot start a Session yet: use a claude-code or codex-cli Agent.`,
-    );
+  const harness = sessionHarness(agent);
+  const { connectionId, effort, model } = agent.spec;
   if (connectionId === undefined)
     return withEffort(
       selectExecutorConnection(database, {

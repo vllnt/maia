@@ -11,6 +11,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { readAgent, sessionHarness } from "../agents/record/index.js";
 import { findStoredConnection, servedExecutor } from "../connection/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
@@ -20,6 +21,12 @@ import {
   type RoutineRequest,
   type RoutineResult,
 } from "./contract.js";
+import {
+  agentDisabled,
+  homeSessionOf,
+  homeSessionUnavailable,
+  lacksHomeSession,
+} from "./home-session/index.js";
 import { nextSlots, validateSchedule } from "./schedule.js";
 
 export type RoutineStoreContext = {
@@ -82,8 +89,10 @@ export const createBinding = (
     routineId,
     schedule: { expression: schedule.expression, timezone: schedule.timezone },
     template: {
+      agentId: template.agentId,
       connectionId: template.connectionId,
       executor: template.executor,
+      mode: template.mode,
       model: template.model,
       projectId: template.projectId,
       prompt: template.prompt,
@@ -110,9 +119,13 @@ const missing = (what: string) =>
   );
 
 /**
- * A routine names an existing Project, and a Connection that can serve its
- * template as a Session would bind it: a mistyped identifier, or a template
- * no fire could ever launch, fails closed.
+ * A routine names an existing Project and either one of its active Agents or a
+ * Connection that can serve its template as a Session would bind it: a
+ * mistyped identifier, an Agent of another Project, an Agent whose harness
+ * cannot start a Session yet, or a template no fire
+ * could ever launch, fails closed. A routine that continues its Agent's home
+ * Session also needs that Session now. An Agent's own Connection is its
+ * revision's to name, so a fire checks it, not the create.
  */
 export const requireTemplateTargets = (
   database: DatabaseSync,
@@ -124,6 +137,20 @@ export const requireTemplateTargets = (
       .get(template.projectId) === undefined
   )
     throw missing(`Project ${template.projectId}`);
+  if (template.agentId !== undefined) {
+    if (
+      database
+        .prepare("SELECT 1 FROM agents WHERE agent_id = ? AND project_id = ?")
+        .get(template.agentId, template.projectId) === undefined
+    )
+      throw missing(`Agent ${template.agentId}`);
+    const agent = readAgent(database, template.agentId);
+    if (agent.state !== "active") throw agentDisabled(agent.id);
+    sessionHarness(agent);
+    if (lacksHomeSession(template, homeSessionOf(database, agent)))
+      throw homeSessionUnavailable(agent.id);
+    return;
+  }
   if (template.connectionId === undefined) return;
   const stored = findStoredConnection(database, template.connectionId);
   if (stored === undefined)
