@@ -223,6 +223,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  * @typedef {Readonly<{
  *   classification: string;
  *   method: string;
+ *   reason: string | false;
  *   sdkOperation: string | false;
  *   usage: string | false;
  * }>} InventoryRow
@@ -542,8 +543,9 @@ export const joinTreeUsages = (inventory, leaves) =>
   });
 
 /**
- * `[classification, method, sdkOperation?]` rows; the command tree holds
- * every usage.
+ * `[classification, method, sdkOperation?, reason?]` rows; the command tree
+ * holds every usage. A row without a command ends with the reason it has
+ * none; classification 4 has no SDK operation, so its reason follows the method.
  * @param {string} source
  * @returns {ReadonlyArray<InventoryRow>}
  */
@@ -554,16 +556,19 @@ export const parseCliInventory = (source) => {
     );
   if (block === null) return [];
   const pattern =
-    /\[\s*([0-4])\s*,\s*"([a-z][a-z0-9.-]*)"(?:\s*,\s*"([A-Za-z][A-Za-z0-9]*)")?\s*,?\s*\]/gu;
+    /\[\s*([0-4])\s*,\s*"([a-z][a-z0-9.-]*)"((?:\s*,\s*"[^"\r\n]*")*)\s*,?\s*\]/gu;
   return [...(block[1] ?? "").matchAll(pattern)].flatMap((match) => {
     const classification = CLASSIFICATIONS[Number(match[1])];
     const method = match[2];
     if (classification === undefined || method === undefined) return [];
+    const labels = quotedMatches(match[3] ?? "", /"([^"\r\n]*)"/gu);
+    const protocolOnly = match[1] === "4";
     /** @type {InventoryRow} */
     const row = {
       classification,
       method,
-      sdkOperation: match[3] ?? false,
+      reason: (protocolOnly ? labels[0] : labels[1]) ?? false,
+      sdkOperation: (protocolOnly ? undefined : labels[0]) ?? false,
       usage: false,
     };
     return [row];
@@ -1267,10 +1272,46 @@ const inspectStreamInventory = (sources) =>
       : [`CLI stream inventory names unknown operation ${row.operationId}`]),
   ]);
 
+/** @param {InventoryRow} row */
+const hasExemptionReason = (row) =>
+  row.reason !== false && row.reason.trim() !== "";
+
+/**
+ * Every request method has a CLI usage or a written exemption, the reason
+ * the CLI inventory ends its row with. A method with neither is a finding;
+ * so is an exemption beside a usage (stale) or on a method the protocol
+ * does not list.
+ * @param {ReadonlyArray<string>} protocolMethods
+ * @param {ReadonlyArray<InventoryRow>} inventory
+ * @returns {ReadonlyArray<string>}
+ */
+export const inspectCliCoverage = (protocolMethods, inventory) => [
+  ...inventory
+    .filter(
+      (row) => hasExemptionReason(row) && !protocolMethods.includes(row.method),
+    )
+    .map(
+      (row) => `CLI parity: the exemption names unknown method ${row.method}`,
+    ),
+  ...protocolMethods.flatMap((method) => {
+    const rows = inventory.filter((row) => row.method === method);
+    const hasUsage = rows.some((row) => row.usage !== false);
+    const exempt = rows.some(hasExemptionReason);
+    if (hasUsage && exempt)
+      return [
+        `CLI parity: the exemption for ${method} is stale, it has a usage`,
+      ];
+    return hasUsage || exempt
+      ? []
+      : [`CLI parity: ${method} has neither a usage nor an exemption`];
+  }),
+];
+
 /** @param {CatalogSources} sources */
 const inspectCatalogPairs = (sources) => [
   ...inspectMethodPairs(sources),
   ...inspectUsagePairs(sources),
+  ...inspectCliCoverage(sources.protocolMethods, sources.inventory),
   ...inspectStreamInventory(sources),
   ...inspectVoiceToolBindings(sources),
   ...inspectFeatureRegistry(sources),

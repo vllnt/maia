@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,11 +17,13 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
+  inspectCliCoverage,
   inspectRegistryParity,
   inspectSnapshotContent,
   inspectTreeFragment,
   joinTreeUsages,
   legacyUsage,
+  listTreeSourcePaths,
   MAXIMUM_FLAG_BYTES,
   MAXIMUM_SCAN_FILE_BYTES,
   MAXIMUM_SOURCE_BYTES,
@@ -401,12 +404,36 @@ void test("flags command tree leaf rows the parser would skip", () => {
   assert.deepEqual(inspectTreeFragment("tree.ts", TREE_FRAGMENT_FIXTURE), []);
 });
 
+void test("reads the reason that ends an inventory row without a command", () => {
+  assert.deepEqual(
+    parseCliInventory(`const inventoryRows = [
+  [0, "node.status", "status"],
+  [3, "turn.interrupt", "interruptTurn", "SDK-only: a reason"],
+  [
+    4,
+    "terminal.controller.renew",
+    "Unavailable: a reason, with punctuation",
+  ],
+] as const satisfies readonly InventoryRow[];
+`).map((row) => [row.method, row.sdkOperation, row.reason]),
+    [
+      ["node.status", "status", false],
+      ["turn.interrupt", "interruptTurn", "SDK-only: a reason"],
+      [
+        "terminal.controller.renew",
+        false,
+        "Unavailable: a reason, with punctuation",
+      ],
+    ],
+  );
+});
+
 void test("joins classified inventory rows to their tree usages", () => {
   const inventory = parseCliInventory(`const inventoryRows = [
   [0, "node.status", "status"],
   [1, "node.remote.install.confirm", "confirmRemoteNodeInstall"],
-  [3, "turn.interrupt", "interruptTurn"],
-  [4, "terminal.controller.renew"],
+  [3, "turn.interrupt", "interruptTurn", "SDK-only: a reason"],
+  [4, "terminal.controller.renew", "Unavailable: a reason"],
 ] as const satisfies readonly InventoryRow[];
 `);
   assert.deepEqual(
@@ -423,6 +450,120 @@ void test("joins classified inventory rows to their tree usages", () => {
     joinTreeUsages(inventory, leaves).map((row) => row.usage),
     ["maia status", "maia node install <host> [--yes]", false, false],
   );
+});
+
+const readSource = (/** @type {string} */ path) =>
+  readFileSync(join(repositoryRoot, path), "utf8");
+
+/** The parsed sources of the C1 check: request methods, inventory, tree leaves. */
+const currentCliCoverage = () => ({
+  inventory: parseCliInventory(
+    readSource("apps/cli/src/testing/node-operation-registry.ts"),
+  ),
+  leaves: listTreeSourcePaths(repositoryRoot).flatMap((path) =>
+    parseTreeLeaves(readSource(path)),
+  ),
+  protocolMethods: parseProtocolMethods(
+    readSource("packages/protocol/src/local-node/node-api/methods.ts"),
+  ),
+});
+
+/**
+ * @typedef {import("./registry-parity.mjs").InventoryRow} InventoryRow
+ * @typedef {import("./registry-parity.mjs").TreeLeafRow} TreeLeafRow
+ */
+
+/**
+ * @param {Readonly<{
+ *   inventory: ReadonlyArray<InventoryRow>;
+ *   leaves: ReadonlyArray<TreeLeafRow>;
+ *   protocolMethods: ReadonlyArray<string>;
+ * }>} sources
+ */
+const coverageFindings = ({ inventory, leaves, protocolMethods }) =>
+  inspectCliCoverage(protocolMethods, joinTreeUsages(inventory, leaves));
+
+void test("covers every request method with exactly one of a usage or an exemption", () => {
+  const current = currentCliCoverage();
+  assert.equal(current.protocolMethods.length > 0, true);
+  assert.deepEqual(coverageFindings(current), []);
+  const joined = joinTreeUsages(current.inventory, current.leaves);
+  const used = new Set(
+    joined.filter((row) => row.usage !== false).map((row) => row.method),
+  );
+  const exempt = new Set(
+    joined.filter((row) => row.reason !== false).map((row) => row.method),
+  );
+  assert.deepEqual(
+    current.protocolMethods.filter(
+      (method) => used.has(method) === exempt.has(method),
+    ),
+    [],
+  );
+});
+
+void test("names a request method that loses its only usage", () => {
+  const current = currentCliCoverage();
+  const leaves = current.leaves.filter(
+    (leaf) => !leaf.operations.includes("hold.list"),
+  );
+  assert.equal(leaves.length, current.leaves.length - 1);
+  assert.deepEqual(coverageFindings({ ...current, leaves }), [
+    "CLI parity: hold.list has neither a usage nor an exemption",
+  ]);
+});
+
+void test("names a request method that loses its exemption", () => {
+  const current = currentCliCoverage();
+  ["", "  "].forEach((reason) => {
+    const inventory = current.inventory.map((row) =>
+      row.method === "node.shutdown" ? { ...row, reason } : row,
+    );
+    assert.deepEqual(coverageFindings({ ...current, inventory }), [
+      "CLI parity: node.shutdown has neither a usage nor an exemption",
+    ]);
+  });
+  const inventory = current.inventory.map((row) =>
+    row.method === "node.shutdown"
+      ? { ...row, reason: /** @type {const} */ (false) }
+      : row,
+  );
+  assert.deepEqual(coverageFindings({ ...current, inventory }), [
+    "CLI parity: node.shutdown has neither a usage nor an exemption",
+  ]);
+});
+
+void test("reports an exemption beside a usage as stale", () => {
+  const current = currentCliCoverage();
+  const leaves = [
+    ...current.leaves,
+    {
+      availability: /** @type {const} */ ("source_implemented_candidate"),
+      family: "node",
+      operations: ["node.shutdown"],
+      usage: "maia node shutdown",
+    },
+  ];
+  assert.deepEqual(coverageFindings({ ...current, leaves }), [
+    "CLI parity: the exemption for node.shutdown is stale, it has a usage",
+  ]);
+});
+
+void test("reports an exemption on a method the protocol does not list", () => {
+  const current = currentCliCoverage();
+  const inventory = [
+    ...current.inventory,
+    {
+      classification: "unavailable_protocol_only",
+      method: "node.gone",
+      reason: "Unavailable: a method that was removed",
+      sdkOperation: /** @type {const} */ (false),
+      usage: /** @type {const} */ (false),
+    },
+  ];
+  assert.deepEqual(coverageFindings({ ...current, inventory }), [
+    "CLI parity: the exemption names unknown method node.gone",
+  ]);
 });
 
 void test("joins stream inventory rows to their tree usages", () => {

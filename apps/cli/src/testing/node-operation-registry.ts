@@ -45,18 +45,28 @@ export type CliNodeOperationInventoryEntry =
  * Every protocol method once: 0 and 1 are CLI-callable (implemented and
  * release-disabled candidate, matching the leaf's availability in the
  * command tree), 2 and 3 have an SDK operation but no command, 4 has a
- * protocol entry alone.
+ * protocol entry alone. A row with no command ends with the reason it has
+ * none: `scripts/quality/registry-parity.mjs` fails on a method with neither a
+ * command usage nor a reason, and on a reason beside a command usage.
  */
 type SdkInventoryRow = readonly [
-  classification: 0 | 1 | 2 | 3,
+  classification: 0 | 1,
   method: LocalNodeProtocolMethod,
   sdkOperation: LocalNodeSdkOperation,
+];
+type SdkExemptInventoryRow = readonly [
+  classification: 2 | 3,
+  method: LocalNodeProtocolMethod,
+  sdkOperation: LocalNodeSdkOperation,
+  reason: string,
 ];
 type ProtocolOnlyInventoryRow = readonly [
   classification: 4,
   method: LocalNodeProtocolMethod,
+  reason: string,
 ];
-type InventoryRow = ProtocolOnlyInventoryRow | SdkInventoryRow;
+type InventoryRow =
+  ProtocolOnlyInventoryRow | SdkExemptInventoryRow | SdkInventoryRow;
 
 const inventoryRows = [
   [0, "node.status", "status"],
@@ -158,7 +168,12 @@ const inventoryRows = [
   [1, "node.remote.register.confirm", "confirmRemoteNodeRegister"],
   [1, "node.remote.remove.preview", "previewRemoteNodeRemove"],
   [1, "node.remote.remove.confirm", "confirmRemoteNodeRemove"],
-  [2, "node.shutdown", "shutdown"],
+  [
+    2,
+    "node.shutdown",
+    "shutdown",
+    "Lifecycle: the operator or Desktop stops the Node, the CLI never owns the Node lifecycle",
+  ],
   [0, "project.register", "registerProject"],
   [1, "project.create.preview", "previewProjectCreate"],
   [1, "project.create.confirm", "confirmProjectCreate"],
@@ -193,13 +208,48 @@ const inventoryRows = [
   [1, "run.ledger.task.show", "showRunLedgerTask"],
   [1, "run.ledger.task.dispatch", "dispatchRunLedgerTask"],
   [1, "run.ledger.task.settle", "settleRunLedgerTask"],
-  [3, "integration.plan.pi-rpc", "planPiRpcIntegration"],
-  [3, "integration.apply.pi-rpc", "applyPiRpcIntegration"],
-  [3, "integration.status.pi-rpc", "statusPiRpcIntegration"],
-  [3, "integration.remove.pi-rpc", "removePiRpcIntegration"],
-  [3, "harness.installed.list", "listInstalledHarnesses"],
-  [3, "runtime.probe", "probeRuntime"],
-  [3, "session.spawn", "spawnSession"],
+  [
+    3,
+    "integration.plan.pi-rpc",
+    "planPiRpcIntegration",
+    "SDK-only and release-disabled: Pi RPC integration planning has no command",
+  ],
+  [
+    3,
+    "integration.apply.pi-rpc",
+    "applyPiRpcIntegration",
+    "SDK-only and release-disabled: applying a Pi RPC integration has no command",
+  ],
+  [
+    3,
+    "integration.status.pi-rpc",
+    "statusPiRpcIntegration",
+    "SDK-only and release-disabled: Pi RPC integration status has no command",
+  ],
+  [
+    3,
+    "integration.remove.pi-rpc",
+    "removePiRpcIntegration",
+    "SDK-only and release-disabled: removing a Pi RPC integration has no command",
+  ],
+  [
+    3,
+    "harness.installed.list",
+    "listInstalledHarnesses",
+    "SDK-only and release-disabled: agents detect is the command that lists installed harnesses",
+  ],
+  [
+    3,
+    "runtime.probe",
+    "probeRuntime",
+    "SDK-only and release-disabled: probing one harness runtime has no command",
+  ],
+  [
+    3,
+    "session.spawn",
+    "spawnSession",
+    "SDK-only and release-disabled: session create is the command that opens a Session",
+  ],
   [1, "session.archive", "archiveSession"],
   [0, "session.create", "createSession"],
   [1, "session.diff", "diffSession"],
@@ -225,35 +275,102 @@ const inventoryRows = [
   [1, "terminal.controller.request.show", "showTerminalControllerRequest"],
   [1, "terminal.controller.acquire", "acquireTerminalController"],
   [1, "terminal.controller.release", "releaseTerminalController"],
-  [4, "terminal.controller.renew"],
+  [
+    4,
+    "terminal.controller.renew",
+    "Unavailable: the Node rejects live Terminal controller renewal until it is release-enabled",
+  ],
   [1, "terminal.events.list", "listTerminalEvents"],
   [1, "terminal.input.write", "writeTerminalInput"],
   [1, "terminal.list", "listTerminals"],
-  [4, "terminal.mutation.reconcile"],
-  [4, "terminal.observer.attach"],
-  [4, "terminal.observer.check"],
-  [4, "terminal.observer.detach"],
-  [4, "terminal.observer.resync"],
+  [
+    4,
+    "terminal.mutation.reconcile",
+    "Unavailable: the Node rejects live Terminal mutation reconciliation until it is release-enabled",
+  ],
+  [
+    4,
+    "terminal.observer.attach",
+    "Unavailable: the Node rejects live Terminal observer attach until it is release-enabled",
+  ],
+  [
+    4,
+    "terminal.observer.check",
+    "Unavailable: the Node rejects live Terminal observer checks until they are release-enabled",
+  ],
+  [
+    4,
+    "terminal.observer.detach",
+    "Unavailable: the Node rejects live Terminal observer detach until it is release-enabled",
+  ],
+  [
+    4,
+    "terminal.observer.resync",
+    "Unavailable: the Node rejects live Terminal observer resync until it is release-enabled",
+  ],
   [1, "terminal.read", "readTerminal"],
   [1, "terminal.session.resize", "resizeTerminal"],
   [1, "terminal.show", "showTerminal"],
   [1, "terminal.session.signal", "signalTerminal"],
   [1, "terminal.session.close", "closeTerminal"],
-  [4, "terminal.session.delete"],
-  [4, "terminal.session.restart"],
+  [
+    4,
+    "terminal.session.delete",
+    "Unavailable: the Node rejects live Terminal session deletion until it is release-enabled",
+  ],
+  [
+    4,
+    "terminal.session.restart",
+    "Unavailable: the Node rejects live Terminal session restart until it is release-enabled",
+  ],
   [1, "turn.cancel", "cancelTurn"],
   [1, "turn.interrupt", "interruptTurn"],
   [1, "turn.queue.list", "listTurnQueue"],
   [1, "turn.send", "sendTurn"],
   [1, "turn.show", "showTurn"],
   [1, "turn.wait", "waitTurns"],
-  [3, "voice.orchestrator.context.show", "showVoiceOrchestratorContext"],
-  [3, "voice.orchestrator.tool.call", "callVoiceOrchestratorTool"],
-  [3, "voice.managed-turn.preview", "previewVoiceManagedTurn"],
-  [3, "voice.managed-turn.confirm", "confirmVoiceManagedTurn"],
-  [3, "voice.pi.relay", "relayVoiceToPi"],
-  [3, "voice.pi.relay.preview", "previewVoiceToPi"],
-  [3, "voice.pi.relay.reconcile", "reconcileVoiceToPi"],
+  [
+    3,
+    "voice.orchestrator.context.show",
+    "showVoiceOrchestratorContext",
+    "Desktop voice only: the Desktop voice client reads the orchestrator context (projections.cli is false)",
+  ],
+  [
+    3,
+    "voice.orchestrator.tool.call",
+    "callVoiceOrchestratorTool",
+    "Voice only: the voice tool and Desktop call it (projections.cli is false)",
+  ],
+  [
+    3,
+    "voice.managed-turn.preview",
+    "previewVoiceManagedTurn",
+    "Desktop voice only: the Desktop voice client previews a managed turn (projections.cli is false)",
+  ],
+  [
+    3,
+    "voice.managed-turn.confirm",
+    "confirmVoiceManagedTurn",
+    "Desktop voice only: the Desktop voice client confirms a managed turn (projections.cli is false)",
+  ],
+  [
+    3,
+    "voice.pi.relay",
+    "relayVoiceToPi",
+    "Desktop voice only: relays a voice turn to the Pi agent (projections.cli is false)",
+  ],
+  [
+    3,
+    "voice.pi.relay.preview",
+    "previewVoiceToPi",
+    "Desktop voice only: previews a voice relay to the Pi agent (projections.cli is false)",
+  ],
+  [
+    3,
+    "voice.pi.relay.reconcile",
+    "reconcileVoiceToPi",
+    "Desktop voice only: reconciles a voice relay to the Pi agent (projections.cli is false)",
+  ],
   [1, "workspace.context.show", "showWorkspaceContext"],
   [0, "workspace.list", "listWorkspaces"],
   [1, "workspace.membership.attach", "attachWorkspaceMembership"],
@@ -300,7 +417,7 @@ const sdkInventoryIsExhaustive: Exclude<
 export const CLI_NODE_OPERATION_INVENTORY: readonly CliNodeOperationInventoryEntry[] =
   protocolInventoryIsExhaustive && sdkInventoryIsExhaustive
     ? inventoryRows.map((row): CliNodeOperationInventoryEntry =>
-        row.length === 2
+        row[0] === 4
           ? { classification: classifications[row[0]], method: row[1] }
           : {
               classification: classifications[row[0]],
