@@ -449,9 +449,10 @@ void test("tags canary versions only", () => {
 });
 
 void test("publishes through OIDC with no stored credential", () => {
+  // The denylist secret (GEN) holds terms to refuse, no authority to publish.
   assert.doesNotMatch(
     source,
-    /secrets\.|NPM_TOKEN|NODE_AUTH_TOKEN|registry-url|--provenance(?!=false)/u,
+    /secrets\.(?!MAIA_GEN_DENYLIST\b)|NPM_TOKEN|NODE_AUTH_TOKEN|registry-url|--provenance(?!=false)/u,
   );
   const publish = workflowJob("publish");
   assert.equal(publish["runs-on"], "ubuntu-latest");
@@ -743,7 +744,10 @@ void test("writes the references after the lifecycle and ships them as a separat
 
 void test("notifies nobody and holds no extra authority for the references", () => {
   const uncommented = source.replaceAll(/^\s*#.*$/gmu, "");
-  assert.doesNotMatch(uncommented, /repository_dispatch|DISPATCH|secrets\./u);
+  assert.doesNotMatch(
+    uncommented,
+    /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b)/u,
+  );
   assert.equal(workflowJob("build").permissions, undefined);
   assert.deepEqual(workflowJob("release").permissions, { contents: "write" });
 });

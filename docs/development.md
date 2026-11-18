@@ -180,6 +180,11 @@ directory that predates the hand-over (for example a bare clone's leftover
   Any other directory counts, another worktree's `node_modules/.bin` and a
   `GIT_EXEC_PATH` override included, since each can hold another runner. The stamp is a trusted local cache: anyone who can
   write the Git directory can forge one, and CI runs the gate again.
+- **Genericity:** after the signatures, pre-push runs the
+  [genericity check](#genericity-check) on the tracked files and the commits
+  since `origin/main`. A machine without terms prints an `unverified` note
+  and the push goes on, since CI fails closed; with terms, a match stops the
+  push. It takes under a second, and the gate stamp does not skip it.
 - **Output** is one line on success, with the time of any step over a second,
   and each problem with its fix on failure.
 
@@ -203,6 +208,58 @@ tests from reporting. The trailer counts in any paragraph of a commit message
 that holds nothing but `Key: value` lines, so the squash message GitHub writes
 from the branch's commits keeps it
 ([D-130](https://maia-os.vllnt.com/en/docs/decisions#d-130), [D-131](https://maia-os.vllnt.com/en/docs/decisions#d-131)).
+
+## Genericity check
+
+Maia code stays free of identifiers that belong to one deployment: private
+hosts, organizations, people and the like. `node scripts/quality/genericity.mjs`
+fails on them. The terms are not in the repository. The GitHub Actions secret
+`MAIA_GEN_DENYLIST` holds them, one per line; blank lines and lines that start
+with `#` do not count, and matching ignores case. No log line, error message or
+written file holds a term: a finding names a file and a line (`path:line`), a
+commit (`commit <sha>: line N`) or pull request text
+(`pull request title: line N`). A file whose name holds a term prints its place in
+the scanned list instead of its name. The npm scopes (`@scope/`) that the
+tracked `package.json` files name are public; the scan blanks them before it
+matches.
+
+| Where it runs                                          | What it scans                                                                                                         |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `genericity.yml`, each pull request and push to `main` | Every tracked file; the commit messages of the pull request, or of the push; the pull request's title and description |
+| `publish.yml`, before it plans a release               | Every tracked file at the release commit, and that commit's message                                                   |
+| pre-push                                               | Every tracked file and the commits since `origin/main`                                                                |
+
+| Exit code | Meaning                                                                                   |
+| --------- | ----------------------------------------------------------------------------------------- |
+| `0`       | Scanned, no match.                                                                        |
+| `1`       | A match, or the self-test below did not detect the planted fixture.                       |
+| `2`       | Unverified: no terms (the secret is missing or empty), or a scan input could not be read. |
+
+An unverified scan never passes. CI and the publish workflow fail on exit 2,
+so both stay red until the owner sets the secret; a pull request from a fork
+has no secret and stays unverified. `--warn-unverified` turns exit 2 into a
+warning with exit 0, and only pre-push uses it.
+
+To run it on your machine, keep a denylist file outside the repository (same
+format) and point `MAIA_GEN_DENYLIST_FILE` at it. `MAIA_GEN_DENYLIST` works too.
+
+```bash
+MAIA_GEN_DENYLIST_FILE=<path to your denylist> node scripts/quality/genericity.mjs
+MAIA_GEN_DENYLIST_FILE=<path to your denylist> node scripts/quality/genericity.mjs --commits origin/main..HEAD
+```
+
+The flags: `--commits <range>` also scans the commit messages of a Git range;
+`--event <path>` also scans the title and description in a pull request event
+payload; `--paths <files...>` scans only the files you list; `--self-test` is
+below.
+
+**Canary term.** The self-test proves the secret can fail the scan.
+`scripts/quality/genericity-fixtures/planted.txt` holds one fake identifier, and
+the secret must contain that same line: copy it from the fixture. `--self-test`
+exits 0 only when the terms detect the fixture. Write the canary term nowhere
+else, in a commit message or a pull request included: once the secret holds it,
+the scan counts it as a match anywhere but in the fixture, which the
+whole-repository scan skips.
 
 ## From change to main
 
@@ -773,8 +830,10 @@ variable `HOSTED_RUNNERS_BLOCKED` is `true`, the macOS job is skipped, never
 passed, and the scope job warns that macOS did not run; publishing still
 needs the macOS build. The metrics job compares
 each push with the last passing push's snapshot and fails on an exact metric
-past its policy ([benchmarks](./benchmarks.md)). Publishing is a separate
-workflow; see [release](https://maia-os.vllnt.com/en/docs/release).
+past its policy ([benchmarks](./benchmarks.md)). The genericity check runs in a
+workflow of its own, so its failure leaves these jobs as they are; see the
+[genericity check](#genericity-check). Publishing is a separate workflow; see
+[release](https://maia-os.vllnt.com/en/docs/release).
 
 ## Agent gates (planned)
 

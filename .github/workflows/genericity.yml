@@ -1,0 +1,71 @@
+name: Genericity
+
+on:
+  # An edit of the title or description runs the scan again: a squash merge
+  # writes them into the commit on main.
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+  push:
+    branches:
+      - main
+
+# A new push to a pull request cancels that pull request's older run. A push
+# to main gets a group of its own, as in ci.yml.
+concurrency:
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: genericity-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+
+permissions:
+  contents: read
+
+# A job of its own, so a missing or tripped denylist turns this workflow red
+# and leaves ci.yml, and the metrics a green pull request run feeds, as they
+# are. The terms come from the MAIA_GEN_DENYLIST secret, one per line, and
+# never reach the log: a finding names a file and a line. A missing or empty
+# secret fails the job as unverified (exit 2), since a pass would claim a scan
+# that did not happen. The secret reaches the steps that scan, not the
+# checkout. A pull request from a fork has no secret and stays unverified.
+jobs:
+  genericity:
+    name: Deployment-specific identifiers
+    runs-on: linux-2vcpu
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # The planted fixture holds the canary term. This step fails when the
+      # secret lacks it, so a secret that matches nothing never reads as a pass.
+      - name: Check that the denylist detects the planted fixture
+        env:
+          MAIA_GEN_DENYLIST: ${{ secrets.MAIA_GEN_DENYLIST }}
+        run: node scripts/quality/genericity.mjs --self-test
+      - name: Scan the files, commits, title and description of the pull request
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MAIA_GEN_DENYLIST: ${{ secrets.MAIA_GEN_DENYLIST }}
+        run: node scripts/quality/genericity.mjs --commits "$BASE_SHA..$HEAD_SHA" --event "$GITHUB_EVENT_PATH"
+      # A new branch has an all-zero before; the scan then reads the pushed
+      # commit alone.
+      - name: Scan the files and commits of the push
+        if: ${{ github.event_name == 'push' }}
+        env:
+          AFTER_SHA: ${{ github.event.after }}
+          BEFORE_SHA: ${{ github.event.before }}
+          MAIA_GEN_DENYLIST: ${{ secrets.MAIA_GEN_DENYLIST }}
+        run: |
+          case "$BEFORE_SHA" in
+            *[!0]*) range="$BEFORE_SHA..$AFTER_SHA" ;;
+            *) range="$AFTER_SHA^!" ;;
+          esac
+          node scripts/quality/genericity.mjs --commits "$range"

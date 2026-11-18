@@ -7,6 +7,7 @@ import { gitFixtureLocalEnvironmentVariables } from "../lib/git-fixture-environm
 import { runRepositoryGit } from "../lib/process.mjs";
 import { defaultBase } from "../quality/check-changed.mjs";
 import { coveringStamp, treeState } from "../quality/gate-stamp.mjs";
+import { runGenericity } from "../quality/genericity.mjs";
 import {
   changeGrowth,
   describeGrowth,
@@ -19,7 +20,9 @@ import { runHook, timeStep } from "./hook.mjs";
  * Before a push, stops at once when a pushed commit has no signature (the
  * repository refuses them, D-135). A ref whose new commits this clone cannot
  * establish, or that number over 10,000, gets a "not checked" note and
- * GitHub enforces it. Then it runs the fast gate
+ * GitHub enforces it. Then it runs the genericity scan (a match stops the
+ * push; a machine without terms gets a note, since CI fails closed) and the
+ * fast gate
  * (`pnpm check:changed`): format, the lint, documentation and growth
  * policies, and, for the packages the change can affect, lint, typecheck,
  * build and test through the Turborepo cache. CI runs the same checks, so a
@@ -404,23 +407,78 @@ const growthStep = (root, base) =>
   });
 
 /**
- * The hook's decisions apart from its inputs: signatures first, and a
- * refusal returns before the (slow) gate runs. A pushed tree this machine
- * already passed the gate on skips it, unless a ref or a commit range of the
- * push went unchecked. `base` is the change's base ref. A push of branch
- * deletions alone needs nothing: the hook trusts neither a remote's name or
- * URL nor a remote-tracking ref to say CI judged the commits.
- * @param {Readonly<{
+ * The genericity scan of the tracked files and the commits since `base`.
+ * @param {string} root @param {string} base
+ * @param {Readonly<NodeJS.ProcessEnv>} environment
+ */
+export const genericityStep = (root, base, environment) =>
+  timeStep("Genericity", () => {
+    const { lines, status } = runGenericity(
+      { commits: `${base}..HEAD` },
+      { environment, root },
+    );
+    return Promise.resolve(
+      status === "failed"
+        ? {
+            fix: "remove the term at each place named above (a commit message needs git commit --amend or a rebase); the log never prints a term, so look it up in your denylist; push again",
+            problems: lines,
+          }
+        : { notes: status === "unverified" ? lines : [], problems: [] },
+    );
+  });
+
+/**
+ * @typedef {Readonly<{
  *   base: string;
  *   gate: (since: string | undefined) => Promise<import("./hook.mjs").StepResult>;
+ *   genericity?: (base: string) => Promise<import("./hook.mjs").StepResult>;
  *   input: string | Error;
  *   remote: string | undefined;
  *   root: string;
- * }>} context
+ * }>} PushContext
+ */
+
+/**
+ * The outcome once no step refused: a tree this machine already passed the
+ * gate on skips it, unless a ref or a commit range of the push went unchecked
+ * (a note on the first step, the signatures).
+ * @param {PushContext} context
+ * @param {ReadonlyArray<RefUpdate> | undefined} updates
+ * @param {ReadonlyArray<import("./hook.mjs").StepResult>} steps
+ * @returns {Promise<import("./hook.mjs").HookOutcome>}
+ */
+const gatedOutcome = async ({ base, gate, root }, updates, steps) => {
+  const since = updates === undefined ? undefined : pushedSince(updates, root);
+  const stamps =
+    updates === undefined || (steps[0]?.notes ?? []).length > 0
+      ? undefined
+      : passedStamps(updates, { base: since ?? base, root });
+  if (stamps !== undefined) {
+    return {
+      steps: [...steps, await growthStep(root, base)],
+      summary: `signatures passed; ${describeStamps(stamps)}`,
+    };
+  }
+  return {
+    steps: [...steps, await gate(since)],
+    summary:
+      since === undefined
+        ? "signatures and fast gate passed"
+        : `signatures and fast gate passed for the changes since ${since.slice(0, 8)}`,
+  };
+};
+
+/**
+ * The hook's decisions apart from its inputs: signatures first, then the
+ * cheap genericity scan, and a refusal returns before the (slow) gate runs.
+ * `base` is the change's base ref. A push of branch deletions alone needs
+ * nothing: the hook trusts neither a remote's name or URL nor a
+ * remote-tracking ref to say CI judged the commits.
+ * @param {PushContext} context
  * @returns {Promise<import("./hook.mjs").HookOutcome>}
  */
 export const prePushOutcome = async (context) => {
-  const { base, gate, input, remote, root } = context;
+  const { base, genericity, input, remote, root } = context;
   if (!gateNeeded(input)) {
     return { steps: [], summary: "nothing to check (deletions only)" };
   }
@@ -429,24 +487,14 @@ export const prePushOutcome = async (context) => {
   if (signatures.problems.length > 0) {
     return { steps: [signatures], summary: "unsigned commits" };
   }
-  const since = updates === undefined ? undefined : pushedSince(updates, root);
-  const stamps =
-    updates === undefined || (signatures.notes ?? []).length > 0
-      ? undefined
-      : passedStamps(updates, { base: since ?? base, root });
-  if (stamps !== undefined) {
+  const scans = genericity === undefined ? [] : [await genericity(base)];
+  if (scans.some(({ problems }) => problems.length > 0)) {
     return {
-      steps: [signatures, await growthStep(root, base)],
-      summary: `signatures passed; ${describeStamps(stamps)}`,
+      steps: [signatures, ...scans],
+      summary: "deployment-specific identifiers",
     };
   }
-  return {
-    steps: [signatures, await gate(since)],
-    summary:
-      since === undefined
-        ? "signatures and fast gate passed"
-        : `signatures and fast gate passed for the changes since ${since.slice(0, 8)}`,
-  };
+  return gatedOutcome(context, updates, [signatures, ...scans]);
 };
 
 /** Git passes the remote's name (or URL) first. @type {import("./run.mjs").HookRunner} */
@@ -455,6 +503,7 @@ export const runPrePush = ([remote]) =>
     prePushOutcome({
       base: defaultBase(repositoryRoot),
       gate: fastGateStep,
+      genericity: (base) => genericityStep(repositoryRoot, base, process.env),
       input: readStandardInput(),
       remote,
       root: repositoryRoot,

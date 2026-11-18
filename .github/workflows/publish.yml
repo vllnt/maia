@@ -79,6 +79,14 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
+      # npm publishing cannot be undone, so a missing or empty denylist stops
+      # the release here (exit 2, unverified) instead of passing it. The scan
+      # covers the release commit's files and message; the pull request that
+      # merged it ran the same scan on its own commits, title and description.
+      - name: Refuse a release that holds deployment-specific identifiers
+        env:
+          MAIA_GEN_DENYLIST: ${{ secrets.MAIA_GEN_DENYLIST }}
+        run: node scripts/quality/genericity.mjs --commits "$RELEASE_SHA^!"
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - id: plan

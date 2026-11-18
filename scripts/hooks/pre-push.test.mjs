@@ -21,6 +21,7 @@ import {
   checkSignatures,
   describeStamps,
   gateNeeded,
+  genericityStep,
   parseRefUpdates,
   passedStamps,
   prePushOutcome,
@@ -461,6 +462,121 @@ void test("gates commits a remote-tracking ref already holds: a name is no proof
     "origin/main",
   );
   assert.equal(both.gateCalls.length, 1, "two refs, one gate");
+});
+
+/**
+ * The hook's decisions with a genericity step that returns `result`; it
+ * records the bases it receives.
+ * @param {string} root
+ * @param {Readonly<{ base: string; input: string | Error; notes?: ReadonlyArray<string>; problems: ReadonlyArray<string> }>} push
+ */
+const decideScanned = async (root, { base, input, notes, problems }) => {
+  /** @type {Array<string>} */
+  const bases = [];
+  /** @type {Array<string | undefined>} */
+  const gateCalls = [];
+  const outcome = await prePushOutcome({
+    base,
+    gate: (since) => {
+      gateCalls.push(since);
+      return Promise.resolve({ name: "gate", problems: [], seconds: 0 });
+    },
+    genericity: (scanned) => {
+      bases.push(scanned);
+      return Promise.resolve({
+        name: "Genericity",
+        notes,
+        problems,
+        seconds: 0,
+      });
+    },
+    input,
+    remote: "origin",
+    root,
+  });
+  return { bases, gateCalls, outcome };
+};
+
+void test("stops a push that holds a denylisted term before the gate runs", async (context) => {
+  const { initial, root, second } = stampedFollowUp(context);
+  const { bases, gateCalls, outcome } = await decideScanned(root, {
+    base: initial,
+    input: update(second, zero),
+    problems: ["a.txt:1"],
+  });
+  assert.deepEqual(bases, [initial]);
+  assert.deepEqual(gateCalls, [], "the gate never runs");
+  assert.deepEqual(
+    outcome.steps.map(({ name, problems }) => [name, problems.length]),
+    [
+      ["Commit signatures", 0],
+      ["Genericity", 1],
+    ],
+  );
+  assert.equal(outcome.summary, "deployment-specific identifiers");
+});
+
+const unverifiedNote = ["GEN unverified: no terms"];
+
+void test("scans a stamped tree too, and the stamp still skips the gate", async (context) => {
+  const { initial, root, second } = stampedFollowUp(context);
+  const trailer = signedCommit(root, second);
+  const { gateCalls, outcome } = await decideScanned(root, {
+    base: initial,
+    input: update(trailer, second),
+    notes: unverifiedNote,
+    problems: [],
+  });
+  assert.deepEqual(gateCalls, []);
+  assert.deepEqual(
+    outcome.steps.map(({ name }) => name),
+    ["Commit signatures", "Genericity", "Growth budget"],
+  );
+});
+
+void test("keeps the note of an unverified scan and goes on to the gate", async (context) => {
+  const { initial, root, second } = stampedFollowUp(context);
+  const change = signedCommit(root, second, { files: { changed: "changed" } });
+  const { gateCalls, outcome } = await decideScanned(root, {
+    base: initial,
+    input: update(change, second),
+    notes: unverifiedNote,
+    problems: [],
+  });
+  assert.deepEqual(gateCalls, [second]);
+  assert.deepEqual(
+    outcome.steps.map(({ name, notes }) => [name, notes?.length]),
+    [
+      ["Commit signatures", 0],
+      ["Genericity", 1],
+      ["gate", undefined],
+    ],
+  );
+});
+
+void test("does not scan a push the signature check refused", async (context) => {
+  const { legacy, root, unsignedChange } = signedRepository(context);
+  const { bases } = await decideScanned(root, {
+    base: "main",
+    input: update(unsignedChange, legacy),
+    problems: [],
+  });
+  assert.deepEqual(bases, []);
+});
+
+void test("scans the files and the new commits, and fails only on a match", async (context) => {
+  const { initial, root } = pushRepository(context);
+  const step = (/** @type {string} */ denylist) =>
+    genericityStep(root, initial, { ["MAIA_GEN_DENYLIST"]: denylist });
+  const unset = await step("");
+  assert.deepEqual(unset.problems, []);
+  assert.match(unset.notes?.[0] ?? "", /^GEN unverified: /u);
+  const clean = await step("node-zeta-private");
+  assert.deepEqual([clean.problems, clean.notes], [[], []]);
+  const found = await step("FIRST");
+  assert.ok(found.problems.length > 1);
+  assert.ok(found.problems.every((line) => !/first/iu.test(line)));
+  assert.match(found.fix ?? "", /the log never prints a term/u);
 });
 
 const start = Date.parse("2026-10-23T10:00:00Z");
