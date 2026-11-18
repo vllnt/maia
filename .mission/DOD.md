@@ -1,0 +1,123 @@
+# Goal v2 definition-of-done ledger
+
+One row per DoD item of the Goal v2 cutover, with the brief's numbering and IDs. Proof for each
+tick also goes on the [cutover tracking issue](https://github.com/vllnt/maia/issues/315). Slice
+details live in [`ROADMAP.md`](../ROADMAP.md); this ledger records whether each item is proven.
+
+## Rules
+
+- **No self-ticks.** The builder never ticks its own item. Before a tick, an independent reviewer
+  sub-agent or CI reruns the check on the candidate revision. **Rerun by** names who did it
+  (`CI <run id>`, `reviewer <agent id>` or `lead`); a row without it is not ticked.
+- **Proof** is the `origin/main` commit SHA plus the CI run id. A proof from the separate private
+  verification process is marked **B**; a proof from test Nodes (two local Nodes plus the Linux
+  runner) is marked **A**. Phase 1 items need both.
+- **One item per row.** A PR names the DoD IDs it serves; work that maps to no ID is out of scope
+  and goes on the tracking issue instead.
+- **States:** `open`, `in progress` (a PR is open), `ticked` (proof and rerun recorded).
+
+## Stop words
+
+- **DONE:** every item in every phase is ticked with rerun proof.
+- **BUDGET:** the owner-set cap is reached. No numeric cap is set yet: the default is no new spend
+  (CP1 stays on hold), work continues, and usage is reported on the tracking issue.
+- **BLOCKED:** no authorized path is left; the report names the gate and who decides it.
+- A phase exit is a checkpoint, not a stop. Each phase exit needs one measured DX improvement and
+  no DX regression against the baseline below. The Phase 1 exit also needs DX-IMPROVE-1, DX-SHIP-1
+  and DX-GATE-1.
+
+## DX baseline (18 November 2026, origin/main 7ec0d099)
+
+<!-- prettier-ignore -->
+| Metric | Baseline | Command | Window |
+|---|---|---|---|
+| 1. Merge to canary installed on Nodes | Not measurable yet: CP1 blocks npm canaries (the last is 0.1.0-canary.64, 5 November) and no local-canary install path is documented. DX-BASE documents that path and records the first number | `npm view @maiaos/cli dist-tags` | — |
+| 2. PR CI wall time | median 9.9 min, p90 41.2 min (11 successful PR runs) | `gh run list --workflow ci.yml --event pull_request --created 2026-11-11..2026-11-18 --json conclusion,createdAt,updatedAt` (created to last update, successful runs) | 11 to 18 November |
+| 3. Local loop time | recorded with the first PR of this ledger (`pnpm check:changed` on a docs and tooling change set) | `time pnpm check:changed` | per change set |
+| 4. Flaky tests | 0 CI reruns that turned green; 0 quarantined tests recorded | `gh run list --workflow ci.yml --created 2026-11-11..2026-11-18 --json attempt` (runs with attempt > 1) | 11 to 18 November |
+| 5. Failed or rolled-back updates | 0 recorded; no update record is collected from Nodes yet, so this is unverified | DX-BASE adds the collector | 11 to 18 November |
+
+## Standing DX track
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| DX-1 | DX-BASE | a dated baseline report lists the five metrics, their commands, the flake and update windows and the commit SHA; metric 1 uses the documented local-canary install while CP1 is blocked | 5 of 5 metrics with a number, command and SHA | a report missing a metric, command or SHA fails its check | — | open | | |
+| DX-2 | DX-LEAN | a lean-dev check in PR CI: capped test workers, Turbo concurrency 2, ESLint `--cache`, incremental `tsc`, no idle dev servers, affected-only CI, shared pnpm store, documented heap cap | 0 missing defaults; each exception has a reason next to the setting | removing one default fails the check naming it | — | open | | |
+| DX-3 | DX-GATE | a report check compares a phase-exit report with the baseline and the last accepted report | 0 unaccepted regressions | a planted regression fails; a missing report fails closed; an owner-accepted exception passes and is named on the tracking issue | DX-BASE | open | | |
+| DX-4 | DX-IMPROVE | before and after numbers for one metric, with commands and SHA, rerun by someone other than the builder | at least 1 metric improved at each phase exit | a phase exit without it is refused | DX-BASE, DX-GATE | open | | |
+| DX-5 | DX-SHIP | an update to a recorded canary on test Nodes keeps Sessions running; until ZU1a to ZU1e are ticked, the install path used is recorded and zero downtime is not claimed | 0 dropped Sessions per canary | a dropped Session fails the check and adds 1 to metric 5 | ZU1a, ZU1b, ZU1c, ZU1d, ZU1e | open | | |
+| DX-4.1 | DX-IMPROVE-1 | PR CI timing over the last 10 successful PR runs, created to last update, plus each required job's duration, from `gh run list` and `gh run view` | p90 at most 15 min and median at most 8 min; no single required job over 10 min | the slowest job is named in the Phase 1 exit report, with a fix PR | DX-BASE | open | | |
+| DX-5.1 | DX-SHIP-1 | a merge-to-canary timer and a failed-update counter, recorded per canary release | metric 1 and metric 5 each have a number for every canary release, never "not measurable" | a canary release without both numbers fails the report check | DX-BASE | open | | |
+| DX-3.1 | DX-GATE-1 | local loop time (`pnpm check:changed` on the changed packages) recorded per change set, then reported at each phase exit | no regression against the recorded baseline at each phase exit | a phase-exit report whose loop time regressed, or that has no loop time, is refused | DX-BASE, DX-GATE | open | | |
+
+## Phase 0
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| P0-1 | G2 | contract test of the gate's memory floor plus Linux-runner CI; `dev:worktree create` branches from origin/main | refuses below 8 GB; 0 group-writable files in a new worktree | at 7 GB it refuses and shows the number; `MAIA_GATE_MIN_AVAILABLE_GB=0` overrides | — | open | | |
+| P0-2 | C1 | `node scripts/quality/registry-parity.mjs` in PR CI | 100% of request methods have a CLI usage or a written exemption | dropping one usage fails naming the method | — | open | | |
+| P0-3 | DOC | the README-count script in PR CI; the decision log has D-206 to D-227 with real status; stale links point at `ROADMAP.md` | 0 count mismatches; 22 of 22 decisions with status | a README count that differs from the registry fails | — | open | | |
+
+## Phase 1
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| P1-1 | H1a | registry contract tests; the harness-literal lint; the test-only executor runs a full turn through the CLI | lint at 0; 3 registered executors | a harness-name literal outside `harness/<name>/` and the registry fails the lint | D-229 | open | | |
+| P1-2 | H1b | contract tests with the test executor, which has no native steer or fork | 2 of 2 fallbacks taken and shown | an undeclared capability call fails naming the executor and capability | H1a | open | | |
+| P1-3 | H2 | the Claude Code and Codex suites; the harness-literal lint | lint at 0 | a permission mode the harness does not enforce is not offered | H1a | open | | |
+| P1-4 | H3 | replay CI and the fixture scan | every registered executor, the test executor included, runs every scenario | an unredacted fixture fails the scan; a missing capability takes the declared fallback | H1b | open | | |
+| P1-5 | H7 | the add-a-harness check script in PR CI | 0 missing registration points | a missing point fails for any registered executor | H2, H3 | open | | |
+| P1-6 | H6-CLI | CLI contract tests for list, show, two-connection selection and an allowed switch, on two test Nodes | 2 of 2 connections listed and selectable | a refused switch names the missing capability | H1a | open | | |
+| P1-7 | N1 | CLI tests with one reachable and one unreachable local Node | stale after the 12 s fleet ask deadline | the unreachable Node shows `unknown`; a frozen reading is shown stale | — | open | | |
+| P1-8 | MEM | forced low-memory fixture plus an event in the monitoring stream | 0 protected turns killed; thresholds are numeric settings | new Sessions or turns are refused naming the threshold | — | open | | |
+| P1-9 | N2 | Linux-runner CI through a non-loopback listener | 0 non-loopback listeners by default | turning reach on without confirmation is refused; a request without credentials is refused | D-230 | open | | |
+| P1-10 | N3 | contract tests: pair, use, revoke | a code works once and expires; 0 credentials in output or logs | an expired or revoked token is refused before any mutation | N2 | open | | |
+| P1-11 | N4 | contract test of `session create --node` with a placement preview | 0 automatic placements | a Node without the executor logged in refuses with the reason | N1, H6-CLI | open | | |
+| P1-12 | N5 | contract tests on test Nodes A and B | a dropped Node shows `unknown` within 12 s of the missed ask; 0 events applied twice | a gap is visible; an approval hook payload carries an id and kind, not text | N1, N3, D-228 | open | | |
+| P1-13 | S6 | H3 steer scenario on Claude Code and Codex plus a contract test | 0 source turns continue after a confirmed fallback | a steer on an idle Session refuses; the fallback asks for confirmation | H1b, D-224 | open | | |
+| P1-14 | S7 | contract test of `session.fork` | history equal up to the fork point; 0 changes to the source | a fork at a turn the Session lacks is refused | H1b | open | | |
+| P1-15 | S8 | contract test of attachments on `turn.send` | 0 bytes uploaded for a refused file | an oversize or disallowed file is refused before upload | H1a | open | | |
+| P1-16 | QCAN | contract test with a deterministic dispatch race | 0 cancelled messages start; 0 run twice | a cancel that loses the race is reported as already dispatched | — | open | | |
+| P1-17 | S1-SAFE | the S1 cases plus the new cases on two deterministic test Nodes | 0 Sessions in two places; 0 duplicates on retry | a dirty worktree refuses or carries as declared; a failure between create and archive leaves the source intact | S1 | open | | |
+| P1-18 | D8-RT | contract tests | 0 writes outside the worktree; 1 of 1 dirty files kept after handoff | a changed setup script does not run until confirmed | S7 | open | | |
+| P1-19 | A7 | contract test on two test Nodes: a Claude Code parent spawns a Codex child | 1 child result returns; 0 children running after the parent's cancel | a child with a wider permission mode than its parent is refused | H1a, N4 | open | | |
+| P1-20 | CAP | contract test of depth, fan-out and concurrency caps across Nodes | defaults depth 3, fan-out 8 | the next child past a cap is refused naming it; raising a cap needs confirmation | A7 | open | | |
+| P1-21 | D-SPAWN | contract test on two test Nodes with a dropped destination | 0 children assumed cancelled without a reply | grants wider than the parent's or the destination's are refused; a partition leaves a visible orphan | A7, D-236 | open | | |
+| P1-22 | X2a | CLI and MCP contract tests: the test executor plus one declared command on Claude Code and one on Codex | 0 undeclared commands run | an undeclared command is refused by name; a bot's mutating command returns a preview | H1a, A7, D-235 | open | | |
+| P1-23 | X2b | contract test: a Claude Code parent spawns a Codex child with a goal | 0 lines marked done by the child alone; 1 stored goal after restart | a budget hit stops the child; a disagreeing native goal command is not authority | H1a, A7, D-235 | open | | |
+| P1-24 | B2 | registry test in PR CI | 100% of request methods with a feature entry; current projections unchanged | a method with no feature entry fails | — | open | | |
+| P1-25 | B1 | MCP parity check in PR CI | 100% of MCP-exposed operations have a tool and a call | a missing tool or call fails naming the operation | B2, C1 | open | | |
+| P1-26 | B3 | contract test with a bot token | 0 tools outside the bot's role | a mutation tool returns a preview, not a receipt; a revoked token is refused | N3, B1, D-231 | open | | |
+| P1-27 | IN1 | CLI test on two test Nodes | 0 items of another principal shown | an approval on Node B is answered from `maia inbox` with the receipt on B; a settled item leaves the list | N5 | open | | |
+| P1-28 | B4 | contract test: a bot proposes `session archive`, a person confirms | 0 bot confirm grants; the receipt names both | a bot confirm attempt is refused; a wider bot permission mode is refused | B3, IN1 | open | | |
+| P1-29 | B5 | contract test of signed inbound triggers | 1 fire per valid call; 4 of 4 bad calls refused | a replay, a bad signature, an outside caller and a call over the rate cap are refused | A1, D-232 | open | | |
+| P1-30 | B6 | end-to-end test with an MCP client stub against a test Node | 5 of 5 recipe steps pass | the confirmation step returns a preview, not a receipt | B3, B4 | open | | |
+| P1-31 | B7 | CLI qualification log at the recorded commit | 100% of listed leaves have a CLI test and current help | a listed leaf without a test fails | C1 | open | | |
+| P1-32 | AUTH | contract tests, each failing without its fix | 0 cross-principal items; 0 bot confirms accepted | an expired credential, a revoked credential and a bot confirm are refused | N3, IN1, B4, B5 | open | | |
+| P1-33 | PR1 | contract tests on recorded GitHub API fixtures; `connection` create, show and revoke | 1 wake per event; 0 Maia commands open a PR | a comment from an author off the allow list does not wake the Session | D-233 | open | | |
+| P1-34 | A6 | deterministic-clock tests for each schedule kind | catch-up at most the bounded count; 0 duplicate runs | a still-running job is skipped after restart; a changed precheck waits for confirmation | A1, N4 | open | | |
+| P1-35 | SEC | contract test plus a hook-payload assertion | 0 secret values in cards, events, hooks or transcripts | an inbox answer that contains a value is refused | IN1 | open | | |
+| P1-36 | X1 | contract test on two test Nodes | 1 receipt per Node per apply; rollback restores the previous digest | a tampered digest is drift and not used; edits on two Nodes show a conflict | N1, N3, D-234 | open | | |
+| P1-37 | ZU1a | Linux-runner upgrade suite with a live dummy Session | 1 queued message and 1 open approval survive the restart | a restart that drops the Session fails the suite | — | open | | |
+| P1-38 | ZU1b | upgrade suite | idle wait at most 10 minutes; background stop at 30 minutes with a note; 0 turns run twice | a background job stopped by the cap is not restarted twice | ZU1a | open | | |
+| P1-39 | ZU1c | crash-loop test | rollback after 3 crashes in 10 minutes; 0 writes dropped | a write after the backup appears in the recovery report | — | open | | |
+| P1-40 | ZU1d | kill test | at most 3 automatic resumes per Session per hour | a fourth crash does not resume; an intervening write or a Session waiting on a person does not resume | — | open | | |
+| P1-41 | ZU1e | contract test across two protocol versions | 0 writes before an incompatible version is refused | an incompatible version is refused with an update prompt | — | open | | |
+| P1-42 | U1-CLI | CLI tests on a test Node; Linux-runner and macOS proofs | pause stops 1 of 1 next update; 1 receipt per rollback | a rollback without confirmation is refused | N1 | open | | |
+| P1-43 | GEN | the denylist check in CI, pre-push and pre-publish; its terms come from the Actions secret `MAIA_GEN_DENYLIST`, one term per line, matched case-insensitively | 0 matches; the log shows file and line only, never the term | a planted fixture with a fake term from the secret fails; a missing or empty secret fails closed and reports unverified | — | open | | |
+| P1-44 | PROOF-SPLIT | the tracking issue has an A proof and a B proof for every Phase 1 item, or an owner-accepted exemption | 100% of Phase 1 items with both proofs or an exemption | an item with one proof and no exemption blocks the exit | every Phase 1 item | open | | |
+| P1-45 | EXIT | every Phase 0 and Phase 1 item ticked at one recorded commit, with B7, green PR CI, roadmap rows current, both proofs, a Phase 1 DX-IMPROVE, a green DX-GATE, DX-SHIP and a generic multi-Node soak summary | 0 open Phase 0 or Phase 1 items | any open item or a release-blocking gap refuses the exit | every Phase 0 and Phase 1 item | open | | |
+| P1-46 | DRIFT | contract test on a recorded replay set of on-goal, drifting, stalled and waiting Sessions | detected within 5 minutes; at most 5% false alarms on the replay set | an on-goal Session raises no drift item; payloads carry ids and kinds only; a pause without confirmation is refused | N5, IN1, X2b | open | | |
+
+## Phase 2
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| P2-1 | X3 | contract tests: a Linux test Node reads a local test page through the browser tool; a macOS Node reads an app tree or reports the missing permission | 0 calls without a grant succeed | a call without a grant is refused; an unavailable tool reports the reason | P1-45, D-X3 | open | | |
+| P2-2 | RW | contract test of rewind to a checkpoint | the pre-rewind state is a recoverable checkpoint | a rewind without a defined checkpoint is refused | P1-45 | open | | |
+| P2-3 | QED | contract test of edit and reorder of queued messages | 0 originals run after an edit | an edit that loses the race with dispatch is reported | P1-45, QCAN | open | | |
+| P2-4 | EXIT-P2 | the opened Phase 2 items ticked at a recorded commit, with a new DX-IMPROVE, a green DX-GATE and DX-SHIP | 0 dropped Sessions per canary | any open opened item refuses the exit | P2-1, P2-2, P2-3 | open | | |

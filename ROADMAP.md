@@ -119,6 +119,7 @@ No Desktop, mobile or other UI slice is in this goal; H6, U1 and D8 are split in
 (in the goal) and a client half (not in it).
 
 - **Phase 0:** G2, C1, DOC, plus DX-BASE, DX-LEAN, DX-GATE and a Phase 0 DX-IMPROVE.
+  The DoD ledger is [`.mission/DOD.md`](./.mission/DOD.md).
 - **Phase 1, in this order** (parallel lanes may start once their Depends are done):
   1. GEN (lands first and stays red until it is fail-closed and green); H1a, H1b, then H2, H3, H7
      and H6-CLI.
@@ -132,7 +133,8 @@ No Desktop, mobile or other UI slice is in this goal; H6, U1 and D8 are split in
   7. ZU1a to ZU1e and U1-CLI. From then on DX-SHIP is mandatory: every canary reaches Nodes through
      that update path with no dropped Session.
 - **Phase 1 exit:** every Phase 0 and Phase 1 row is a source candidate on origin/main at one
-  recorded commit, with the B7 qualification, a Phase 1 DX-IMPROVE, a green DX-GATE, DX-SHIP, and
+  recorded commit, with the B7 qualification, a Phase 1 DX-IMPROVE, DX-IMPROVE-1, DX-SHIP-1, DX-GATE-1,
+  a green DX-GATE, DX-SHIP, and
   both proofs per item: test Nodes (two local Nodes plus the Linux runner) and a separate private
   verification on real Nodes, reported as a generic summary.
 
@@ -155,7 +157,10 @@ any dropped Session.
 | DX-GATE | A phase exit is refused when a metric regressed against the baseline or the last accepted phase-exit report, unless the owner accepted a named exception | `node scripts/metrics/dx-report.mjs gate <report> --against <baseline>` exits 0 | 0 unaccepted regressions across the 5 metrics | a planted regression exits 1; a missing report exits 1 (fails closed); an owner-accepted exception passes and is named | DX-BASE | none | runtime | Planned |
 | DX-IMPROVE | Each phase leaves at least one measured improvement on one of the five metrics | the lead reruns the before and after commands and posts both numbers with the commit SHA on the tracking issue | at least 1 metric improved per phase exit | DX-GATE refuses a phase-exit report with no improved metric | DX-BASE, DX-GATE | none | runtime | Planned |
 | DX-SHIP | Every canary reaches Nodes through the zero-downtime update path once ZU1a to ZU1e are done | the upgrade suite updates test Nodes to a recorded canary with live Sessions | 0 dropped Sessions per canary; each failed or rolled-back update adds 1 to metric 5 | a Session dropped during the update fails the suite | ZU1a, ZU1b, ZU1c, ZU1d, ZU1e | none | runtime | Planned |
-| GEN | A fail-closed denylist check, its terms in a CI secret kept outside the repository, fails the build on deployment-specific identifiers in source, fixtures, commit messages and PR text; public package scopes already in the repository are allowed | `node scripts/quality/genericity.mjs` in PR CI and in the pre-push and pre-publish scans | 0 matches; the log prints file and line only, 0 matched terms | a planted fixture with a fake term from the secret fails; a missing secret fails closed and reports unverified | — | none | runtime | Blocked (the denylist CI secret is an owner action) |
+| DX-IMPROVE-1 | Phase 1 exit target for PR CI time | PR CI timing of the last 10 successful PR runs, created to last update, plus each required job's duration (`gh run list`, `gh run view`) | p90 at most 15 min and median at most 8 min; no required job over 10 min | the slowest job is named in the Phase 1 exit report, with a fix PR | DX-BASE | none | runtime | Planned |
+| DX-SHIP-1 | A merge-to-canary timer and a failed-update counter, recorded per canary release | the DX report for each canary release | metric 1 and metric 5 have a number for 100% of canary releases | a canary release without both numbers fails the report check | DX-BASE | none | runtime | Planned |
+| DX-GATE-1 | Local loop time (`pnpm check:changed` on the changed packages) recorded per change set and reported at each phase exit | the DX report at each phase exit | 0 regressions against the recorded loop-time baseline | a phase-exit report whose loop time regressed, or that has none, is refused | DX-BASE, DX-GATE | none | runtime | Planned |
+| GEN | A fail-closed denylist check, its terms in the Actions secret `MAIA_GEN_DENYLIST` (one term per line, matched case-insensitively, kept outside the repository), fails the build on deployment-specific identifiers in source, fixtures, commit messages and PR text; public package scopes already in the repository are allowed | `node scripts/quality/genericity.mjs` in PR CI and in the pre-push and pre-publish scans | 0 matches; the log prints file and line only, 0 matched terms | a planted fixture with a fake term from the secret fails; a missing or empty secret fails closed and reports unverified | — | none | runtime | Blocked (the denylist CI secret is an owner action) |
 
 ## M0: land the work in flight
 
