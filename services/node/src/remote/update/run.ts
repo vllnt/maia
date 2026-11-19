@@ -1,9 +1,12 @@
 import { Clock, Effect, type FileSystem, type Scope } from "effect";
 
 import { channelOfVersion, compareVersions } from "../../release/index.js";
-import { RemoteInstallError } from "../install/index.js";
+import { releaseVersionOf } from "../host/index.js";
+import { type CrashRollback, RemoteInstallError } from "../install/index.js";
 
 import {
+  DEFAULT_CRASH_LIMIT,
+  DEFAULT_CRASH_WINDOW_MINUTES,
   DEFAULT_SOAK_MINUTES,
   type UpdaterConfig,
   type UpdaterNode,
@@ -16,6 +19,7 @@ import {
   withAttempt,
   withNode,
   withoutAttempt,
+  withoutWatch,
   writeState,
 } from "./state.js";
 
@@ -46,6 +50,13 @@ export type UpdateOperations<TContext = never> = {
   /** Fails with code `paused` while a pause holds updates on this machine. */
   readonly assertNotPaused: Effect.Effect<void, RemoteInstallError, TContext>;
   /**
+   * The crashes the Node's supervisor recorded since its release last
+   * switched, as epoch seconds on the Node's own clock.
+   */
+  readonly crashes: (
+    node: UpdaterNode,
+  ) => Effect.Effect<readonly number[], RemoteInstallError, TContext>;
+  /**
    * Installs the staged release, which must be `version`, on one Node,
    * draining and rolling back as install does. Gives the process that
    * answered ready.
@@ -68,6 +79,13 @@ export type UpdateOperations<TContext = never> = {
   readonly resolve: (
     channel: string,
   ) => Effect.Effect<string, RemoteInstallError, TContext>;
+  /**
+   * Returns a crashed Node to its last good release, restoring the database
+   * backup its update made and keeping aside what the new release wrote.
+   */
+  readonly rollBackCrashed: (
+    node: UpdaterNode,
+  ) => Effect.Effect<CrashRollback, RemoteInstallError, TContext>;
   /** Downloads and verifies a version; the scope owns the staging directory. */
   readonly stage: (
     version: string,
@@ -87,7 +105,11 @@ type Position = {
   readonly state: UpdaterState;
 };
 
+/** Crashes that count as a loop: `limit` of them within `windowMinutes`. */
+type CrashRule = { readonly limit: number; readonly windowMinutes: number };
+
 type Environment<TContext> = {
+  readonly crash: CrashRule;
   readonly nodes: readonly UpdaterNode[];
   readonly operations: UpdateOperations<TContext>;
   readonly soakMs: number;
@@ -151,8 +173,8 @@ const BEFORE_CHANGES: ReadonlySet<string> = new Set([
  * remedy also keeps its text as the Node's repair record.
  */
 /** The failure with the step that closes its repair. */
-const repairNote = (name: string, error: RemoteInstallError): string =>
-  `${describeError(error)} Once the Node is repaired, run 'maia-node remote update --config <updater.json> --repaired ${name}' to let updates go on.`;
+const repairNote = (name: string, problem: string): string =>
+  `${problem} Once the Node is repaired, run 'maia-node remote update --config <updater.json> --repaired ${name}' to let updates go on.`;
 
 const afterInstallError = (
   attempt: Attempt,
@@ -173,7 +195,7 @@ const afterInstallError = (
   }
   if (BEFORE_CHANGES.has(error.code)) return failed(state);
   if (error.remedy === undefined) return failed(attempted);
-  const text = repairNote(node.name, error);
+  const text = repairNote(node.name, describeError(error));
   return failed(withNode(attempted, key, { repair: { text } }), text);
 };
 
@@ -189,6 +211,7 @@ const afterInstall = (
         instanceId: record.instanceId,
         reachedAt,
         version: record.target,
+        watch: record.target,
       }),
       stateKey(node),
     ),
@@ -328,6 +351,7 @@ const reconcile = (
         ? withNode(cleared, stateKey(node), {
             reachedAt: now,
             version: attempt,
+            watch: attempt,
           })
         : withNode(cleared, stateKey(node), { failed: attempt }),
   };
@@ -383,6 +407,127 @@ const gate = <TContext>(
     );
   });
 
+/** True when `limit` crashes fall within `windowSeconds` of the first of them. */
+export const crashLoop = (
+  crashes: readonly number[],
+  limit: number,
+  windowSeconds: number,
+): boolean => {
+  const times = [...crashes].sort((a, b) => a - b);
+  return times.some((time, index) => {
+    const last = times[index + limit - 1];
+    return last !== undefined && last - time <= windowSeconds;
+  });
+};
+
+/** The release that crashed in a loop, and the rule that found the loop. */
+type Crashed = { readonly rule: CrashRule; readonly version: string };
+
+/** Ends the Node's watch with a failed step that carries `text` and the Node's new record. */
+const endWatch = (
+  position: Position,
+  text: string,
+  record: NodeState,
+): Step => {
+  const key = stateKey(position.node);
+  const state = withNode(withoutWatch(position.state, key), key, record);
+  return stopped({ ...position, state }, "failed", text);
+};
+
+/**
+ * The step after a crash-loop rollback. A Node on its last good release holds
+ * the crashed version. A database restored from its backup also leaves the
+ * newer database aside, so the report stays open as a repair until a person
+ * checks it, and what the new release wrote after the backup always shows in it.
+ */
+const afterCrashRollback = (
+  position: Position,
+  outcome: CrashRollback,
+  { rule, version }: Crashed,
+): Step => {
+  const text = `Rolled back ${version} to ${releaseVersionOf(outcome.to)} after ${String(rule.limit)} crashes in ${String(rule.windowMinutes)} min.${outcome.restore === undefined ? "" : ` ${outcome.restore}`}`;
+  return endWatch(
+    position,
+    text,
+    outcome.restore === undefined
+      ? { failed: version }
+      : {
+          failed: version,
+          repair: { text: repairNote(position.node.name, text) },
+        },
+  );
+};
+
+/**
+ * A rollback that failed leaves the Node in a state the run cannot vouch for:
+ * a repair holds updates until a person checks the Node.
+ */
+const crashRollbackFailed = (
+  position: Position,
+  error: RemoteInstallError,
+): Step => {
+  const text = repairNote(
+    position.node.name,
+    `Rolling back after a crash loop failed: ${describeError(error)}`,
+  );
+  return endWatch(position, text, { repair: { text } });
+};
+
+const checkCrashes = <TContext>(
+  position: Position,
+  crashed: string,
+  { crash, operations }: Environment<TContext>,
+): Effect.Effect<Position | Step, never, TContext> => {
+  const rollBack = (): Effect.Effect<Step, never, TContext> =>
+    operations.rollBackCrashed(position.node).pipe(
+      Effect.map((outcome) =>
+        afterCrashRollback(position, outcome, {
+          rule: crash,
+          version: crashed,
+        }),
+      ),
+      Effect.catchTag("RemoteInstallError", (error) =>
+        Effect.succeed(crashRollbackFailed(position, error)),
+      ),
+    );
+  return operations.crashes(position.node).pipe(
+    Effect.flatMap((times) =>
+      crashLoop(times, crash.limit, crash.windowMinutes * 60)
+        ? rollBack()
+        : Effect.succeed<Position | Step>(position),
+    ),
+    Effect.catchTag("RemoteInstallError", (error) =>
+      Effect.succeed(stopped(position, "failed", describeError(error))),
+    ),
+  );
+};
+
+/**
+ * The step that returns a Node to its last good release when it crashed in a
+ * loop after its update, or the position, with the watch ended once the soak
+ * has run out clean. The watch covers the version the updater installed, and
+ * one rollback ends it, so a release the Node returned to never rolls back
+ * in turn.
+ */
+const watchCrashes = <TContext>(
+  position: Position,
+  installed: string | undefined,
+  environment: Environment<TContext>,
+): Effect.Effect<Position | Step, never, TContext> =>
+  Effect.gen(function* () {
+    const { node, state } = position;
+    const key = stateKey(node);
+    const record = state.nodes[key];
+    if (installed === undefined || record?.watch !== installed) return position;
+    const checked = yield* checkCrashes(position, installed, environment);
+    if ("report" in checked) return checked;
+    const now = yield* Clock.currentTimeMillis;
+    return record.reachedAt !== undefined &&
+      now - record.reachedAt >= environment.soakMs
+      ? { ...position, state: withoutWatch(state, key) }
+      : position;
+  });
+
 const stepNode = <TContext>(
   position: Position,
   environment: Environment<TContext>,
@@ -403,11 +548,13 @@ const stepNode = <TContext>(
         "rolled back earlier; waits for a newer release",
       );
     }
-    const quiet = settle(settled, probed.version, { now, soakMs, target });
+    const watched = yield* watchCrashes(settled, probed.version, environment);
+    if ("report" in watched) return watched;
+    const quiet = settle(watched, probed.version, { now, soakMs, target });
     if (quiet !== undefined) return quiet;
     return (
-      (yield* gate(settled, environment)) ??
-      (yield* installStaged(settled, environment))
+      (yield* gate(watched, environment)) ??
+      (yield* installStaged(watched, environment))
     );
   });
 
@@ -528,6 +675,11 @@ const isPaused = <TContext>(operations: UpdateOperations<TContext>) =>
     ),
   );
 
+const crashRuleOf = (config: UpdaterConfig): CrashRule => ({
+  limit: config.crashLimit ?? DEFAULT_CRASH_LIMIT,
+  windowMinutes: config.crashWindowMinutes ?? DEFAULT_CRASH_WINDOW_MINUTES,
+});
+
 /** Every entry that holds updates before a tick touches anything. */
 const refusals = (nodes: readonly UpdaterNode[], state: UpdaterState) => [
   ...orphanEntries(nodes, state),
@@ -560,6 +712,7 @@ export const runUpdate = <TContext>(input: {
       .resolve(channel)
       .pipe(Effect.tap((version) => requireChannel(version, channel)));
     const environment = {
+      crash: crashRuleOf(config),
       nodes: config.nodes,
       operations,
       soakMs: (config.soakMinutes ?? DEFAULT_SOAK_MINUTES) * MINUTE_MS,

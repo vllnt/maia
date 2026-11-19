@@ -297,10 +297,12 @@ describe("remote update at the command boundary", () => {
     });
     const operations: UpdateOperations = {
       assertNotPaused: Effect.void,
+      crashes: () => Effect.succeed([]),
       install: () => Effect.fail(busy),
       installedVersion: () => Effect.succeed("1.0.0-canary.8"),
       ready: () => Effect.succeed({ instanceId: "instance-1" }),
       resolve: () => Effect.succeed("1.0.0-canary.9"),
+      rollBackCrashed: () => Effect.fail(busy),
       stage: () => Effect.succeed("/staged/maia-node.release.json"),
     };
     const environment = ConfigProvider.layer(
@@ -342,10 +344,12 @@ describe("remote update after a failed rollback", () => {
     });
     const operations: UpdateOperations = {
       assertNotPaused: Effect.void,
+      crashes: () => Effect.succeed([]),
       install: () => Effect.fail(stuck),
       installedVersion: () => Effect.succeed("1.0.0-canary.9"),
       ready: () => Effect.succeed({ instanceId: "instance-1" }),
       resolve: () => Effect.succeed("1.0.0-canary.9"),
+      rollBackCrashed: () => Effect.fail(stuck),
       stage: () => Effect.succeed("/staged/maia-node.release.json"),
     };
     const environment = ConfigProvider.layer(

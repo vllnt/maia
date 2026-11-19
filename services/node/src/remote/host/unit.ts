@@ -43,6 +43,18 @@ const SERVICE_DIRECTIVES = [
   `UnsetEnvironment=${NODE_ENVIRONMENT.join(" ")}`,
 ] as const;
 
+/** The file in the profile directory that holds one epoch second per crash of the Node. */
+export const CRASH_LEDGER = "crashes";
+
+/**
+ * Systemd runs this after every exit of the Node process, clean or not.
+ * `$$` and `%%` are systemd's escapes for `$` and `%`. A crash is any result
+ * but a clean stop, and the supervisor, not the Node, records it, so a release
+ * that fails before it can log still counts.
+ */
+const crashRecorder = (workingDirectory: string): string =>
+  `ExecStopPost=/bin/sh -c '[ "$$SERVICE_RESULT" = success ] || date +%%s >> ${workingDirectory}/${CRASH_LEDGER}'`;
+
 const ENVIRONMENT_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/u;
 const ENVIRONMENT_VALUE_PATTERN = /^[A-Za-z0-9._/:-]{1,1024}$/u;
 const OPTION_PATTERN = /^--?[a-z]+$/u;
@@ -94,6 +106,7 @@ export const renderUnit = (
     `WorkingDirectory=${service.workingDirectory}`,
     `ExecStart=${[service.entryPath, "--desktop", "--profile", profileOf(service)].join(" ")}`,
     ...SERVICE_DIRECTIVES,
+    crashRecorder(service.workingDirectory),
     "",
     "[Install]",
     "WantedBy=default.target",

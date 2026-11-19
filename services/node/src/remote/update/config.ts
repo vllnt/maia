@@ -14,6 +14,8 @@ import { REGISTRY_PATTERN } from "./fetch.js";
 const MAX_CONFIG_BYTES = 64 * 1024;
 const MAX_NODES = 16;
 export const DEFAULT_SOAK_MINUTES = 60;
+export const DEFAULT_CRASH_LIMIT = 3;
+export const DEFAULT_CRASH_WINDOW_MINUTES = 10;
 
 const nodeFields = {
   name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/u)),
@@ -41,6 +43,19 @@ const nodeSchema = Schema.Union([
 export const updaterConfigSchema = Schema.Struct({
   /** The canary channel is the one channel, because Maia ships no other build (D-202). */
   channel: Schema.optionalKey(Schema.Literal("canary")),
+  /** Crashes inside `crashWindowMinutes` that send an updated Node back to its last good release. */
+  crashLimit: Schema.optionalKey(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ maximum: 100, minimum: 2 }),
+    ),
+  ),
+  crashWindowMinutes: Schema.optionalKey(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ maximum: 1440, minimum: 1 }),
+    ),
+  ),
   nodes: Schema.Array(nodeSchema).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(MAX_NODES),

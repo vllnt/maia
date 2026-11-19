@@ -43,6 +43,13 @@ const boundaryAdapters = [
       "The events module owns every read and write of the journal tables; the observation-commit trigger watches the same table for appends.",
   },
   {
+    adapter: "Event journal count after a restore",
+    allows: ["event-journal-reads/eventJournalTable"],
+    files: ["services/node/src/remote/host/written-query.ts"],
+    reason:
+      "The restore script counts the journal rows a rolled-back release wrote, in a database whose unit is stopped. It runs on the host's pinned runtime, outside any Node process, so the events module cannot serve it; the query only reads.",
+  },
+  {
     adapter: "SQLite transaction",
     allows: ["immediate-transaction/immediateTransaction"],
     files: ["services/node/src/storage/transaction/transaction.ts"],

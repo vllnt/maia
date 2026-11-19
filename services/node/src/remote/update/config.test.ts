@@ -54,6 +54,13 @@ describe("updater config", () => {
     });
     expect(typeof config).toBe("object");
     expect(config).toMatchObject({ soakMinutes: 90 });
+    expect(
+      await read({
+        crashLimit: 5,
+        crashWindowMinutes: 30,
+        nodes: [{ local: true, name: "a" }],
+      }),
+    ).toMatchObject({ crashLimit: 5, crashWindowMinutes: 30 });
   });
 
   it.each([
@@ -64,6 +71,14 @@ describe("updater config", () => {
       { nodes: [{ host: "-oProxyCommand=x", name: "x" }] },
     ],
     ["a bad Node name", { nodes: [{ local: true, name: "Bad Name" }] }],
+    [
+      "a crash limit of one, which one restart would trip",
+      { crashLimit: 1, nodes: [{ local: true, name: "a" }] },
+    ],
+    [
+      "a crash window of zero minutes",
+      { crashWindowMinutes: 0, nodes: [{ local: true, name: "a" }] },
+    ],
     [
       "a negative soak",
       { nodes: [{ local: true, name: "a" }], soakMinutes: -1 },

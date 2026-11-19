@@ -33,12 +33,14 @@ import {
   shellQuote,
 } from "./quote.js";
 import {
+  CRASH_LEDGER,
   renderCliLauncher,
   renderLauncher,
   renderReleaseLaunch,
   renderUnit,
   UNSET_NODE_ENVIRONMENT,
 } from "./unit.js";
+import { WRITTEN_QUERY } from "./written-query.js";
 
 /** Exit status of a remote script that refused to continue. */
 export const REMOTE_REFUSAL_EXIT = 65;
@@ -588,6 +590,7 @@ const restartState = (service: ServiceLocation): readonly string[] => [
   `mkdir -p ${shellQuote(`${service.workingDirectory}/state`)} "$root/run"`,
   `chmod 700 ${shellQuote(service.workingDirectory)} "$root/run"`,
   `pending=${shellQuote(`${service.workingDirectory}/.restart-pending`)}`,
+  `ledger=${shellQuote(`${service.workingDirectory}/${CRASH_LEDGER}`)}`,
   'no_link "$pending"',
   "changed=0",
 ];
@@ -611,7 +614,7 @@ const RELOAD_UNITS = `systemctl --user daemon-reload || ${refuse("systemdReloadF
 const START_SERVICE = [
   "holds_lock",
   `systemctl --user is-enabled --quiet "$unit" 2>/dev/null || systemctl --user enable "$unit" 2>&1 || ${refuse("systemdEnableFailed")}`,
-  `if [ "$changed" = 1 ] || [ -e "$pending" ] || ! systemctl --user is-active --quiet "$unit"; then systemctl --user reset-failed "$unit" 2>/dev/null || true; systemctl --user restart "$unit" || ${refuse("systemdRestartFailed")}; rm -f "$pending"; restarted=1; else restarted=0; fi`,
+  `if [ "$changed" = 1 ] || [ -e "$pending" ] || ! systemctl --user is-active --quiet "$unit"; then systemctl --user reset-failed "$unit" 2>/dev/null || true; systemctl --user restart "$unit" || ${refuse("systemdRestartFailed")}; rm -f "$pending" "$ledger"; restarted=1; else restarted=0; fi`,
   `printf 'changed=%s\\nrestarted=%s\\n' "$changed" "$restarted"`,
 ];
 
@@ -812,9 +815,16 @@ const findDatabases = (): readonly string[] => [
   'for candidate in "$wd"/state/maia/state/*/maia.sqlite; do [ -f "$candidate" ] || continue; dir=${candidate%/maia.sqlite}; count=$((count + 1)); done',
 ];
 
-/** A missing or unfinished restore point is `restore=unsafe`: the restore cannot tell whether the update migrated. */
-const requireMarker = (): readonly string[] => [
-  'marker="$wd/' + RESTORE_MARKER + '$nonce"',
+/**
+ * A missing or unfinished restore point is `restore=unsafe`: the restore cannot
+ * tell whether the update migrated. The marker is the one this install made;
+ * a rollback after the install finished (`latest`) takes the one the last
+ * install left, which each install replaces.
+ */
+const requireMarker = (latest: boolean): readonly string[] => [
+  latest
+    ? `marker=""; for candidate in "$wd/${RESTORE_MARKER}"${"?".repeat(32)}; do [ -f "$candidate" ] && marker=$candidate; done`
+    : 'marker="$wd/' + RESTORE_MARKER + '$nonce"',
   `if [ ! -f "$marker" ] || [ -L "$marker" ] || ! grep -qx end "$marker"; then printf 'restore=unsafe\\nreason=no_marker\\n'; exit 0; fi`,
 ];
 
@@ -930,7 +940,7 @@ const pruneRolledBack = (): readonly string[] => [
  * Until the rename, any exit undoes the moves, so the live database never
  * stands without its log or with two names.
  */
-const swapRestoredDatabase = (): readonly string[] => [
+const swapRestoredDatabase = (runtime: string): readonly string[] => [
   `mkdir "$keptdir" || ${refuse("restoreFailed")}`,
   `ln "$dir/maia.sqlite" "$keptdir/maia.sqlite" || ${refuse("restoreFailed")}`,
   'for suffix in -wal -shm; do if [ -e "$dir/maia.sqlite$suffix" ]; then mv "$dir/maia.sqlite$suffix" "$keptdir/" || ' +
@@ -941,6 +951,7 @@ const swapRestoredDatabase = (): readonly string[] => [
   "sync",
   ...pruneRolledBack(),
   `printf 'restore=restored\\nkept=%s\\nstate=%s\\n' "$kept" "\${dir##*/}"`,
+  `(${cleanEnvironment(`${shellQuote(runtime)} -e ${shellQuote(WRITTEN_QUERY)} "$dir/maia.sqlite" "$keptdir/maia.sqlite"`)}) 2>/dev/null || printf 'written=unknown\\n'`,
 ];
 
 /**
@@ -954,6 +965,7 @@ const swapRestoredDatabase = (): readonly string[] => [
 export const renderRestoreStateScript = (
   step: LockedStep & {
     readonly kept: string;
+    readonly latest?: boolean;
     readonly runtime: string;
     readonly service: ServiceLocation;
   },
@@ -963,7 +975,7 @@ export const renderRestoreStateScript = (
     ...unitLocation(step.service),
     `wd=${shellQuote(step.service.workingDirectory)}; kept=${shellQuote(step.kept)}`,
     'no_link "$wd" "$wd/state"',
-    ...requireMarker(),
+    ...requireMarker(step.latest ?? false),
     ...stopUnit(),
     ...findStateDirectory(),
     ...compareVersions(step.runtime),
@@ -971,7 +983,7 @@ export const renderRestoreStateScript = (
     "holds_lock",
     ...undoOnExit(),
     ...prepareRestoreCopy(step.runtime),
-    ...swapRestoredDatabase(),
+    ...swapRestoredDatabase(step.runtime),
   ].join("\n");
 
 /**
@@ -984,6 +996,21 @@ export const renderServiceStateScript = (unitName: string): string =>
     "set -eu",
     `systemctl --user show -p ActiveState -p MainPID -p NRestarts -p UnitFileState ${shellQuote(unitName)}`,
     'printf \'linger=%s\\n\' "$(loginctl show-user "$(id -u)" -p Linger --value 2>/dev/null | head -n 1)"',
+  ].join("\n");
+
+/** The newest crashes the ledger reports; a loop needs far fewer. */
+const MAX_CRASH_LINES = 64;
+
+/**
+ * The crash ledger of the unit's profile: one `crash=<epoch second>` line per
+ * crash its supervisor recorded since the unit last restarted for a switch.
+ * The script skips anything in the file but a number, and a link.
+ */
+export const renderCrashLedgerScript = (workingDirectory: string): string =>
+  [
+    "set -eu",
+    `ledger=${shellQuote(`${workingDirectory}/${CRASH_LEDGER}`)}`,
+    `if [ -f "$ledger" ] && [ ! -L "$ledger" ]; then tail -n ${String(MAX_CRASH_LINES)} "$ledger" | { grep -E '^[0-9]{1,12}$' || true; } | sed 's/^/crash=/'; fi`,
   ].join("\n");
 
 /** Runs the bridge launcher; its standard streams carry the bridge. */

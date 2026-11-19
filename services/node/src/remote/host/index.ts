@@ -73,6 +73,7 @@ export {
   renderActivateScript,
   renderBridgeScript,
   renderCommitScript,
+  renderCrashLedgerScript,
   renderLockScript,
   renderMarkRestorePointScript,
   renderPackageUploadScript,

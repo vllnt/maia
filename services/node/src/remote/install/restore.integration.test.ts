@@ -5,6 +5,7 @@ import {
   readFile,
   readlink,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
@@ -33,6 +34,7 @@ import {
   uploadRelease,
   verifyRelease,
 } from "./install.js";
+import { readCrashes, rollbackAfterCrashes } from "./lifecycle.js";
 import {
   NodeHealth,
   probeHost,
@@ -250,6 +252,142 @@ describe("the database restore inside an automatic rollback", () => {
       expect(drains).toBe(1);
       const after = await current();
       expect(after.endsWith(plan.release.id)).toBe(true);
+    } finally {
+      await removeTestHome(host);
+    }
+  });
+});
+
+/** Adds one journal event of each type to the database, creating the journal table first when it has none. */
+const writeEvents = (path: string, types: readonly string[]) => {
+  const sqlite = new DatabaseSync(path);
+  sqlite.exec(
+    "CREATE TABLE IF NOT EXISTS domain_events (global_sequence INTEGER PRIMARY KEY, event_type TEXT NOT NULL)",
+  );
+  const insert = sqlite.prepare(
+    "INSERT INTO domain_events (event_type) VALUES (?)",
+  );
+  types.forEach((type) => insert.run(type));
+  sqlite.close();
+};
+
+describe("a crash loop after an update that succeeded", () => {
+  it("returns the Node to the last good release, restores its backup and keeps the later writes", async () => {
+    const host = await makeTestHome();
+    try {
+      await installBaseline(host);
+      const installRecord = join(host.home, ".maia", "install.json");
+      const activeNow = async (): Promise<string> =>
+        (
+          JSON.parse(await readFile(installRecord, "utf8")) as {
+            active: string;
+          }
+        ).active;
+      const good = await activeNow();
+      const plan = await runLocal(host, planFor(helperB));
+      const state = join(plan.service.workingDirectory, "state/maia/state/p");
+      const database = join(state, "maia.sqlite");
+      await mkdir(join(state, "migration-backups"), { recursive: true });
+      versionOf(database, 80);
+      writeEvents(database, ["task.created", "task.created"]);
+      let migrated = false;
+      // The new release migrates, with a backup, then writes before it crashes in a loop.
+      const awaitReady = () =>
+        Effect.gen(function* () {
+          const current = yield* Effect.promise(() =>
+            readlink(join(host.home, ".maia", "current")),
+          );
+          if (current.endsWith(plan.release.id) && !migrated) {
+            migrated = true;
+            yield* Effect.promise(() =>
+              copyFile(
+                database,
+                join(
+                  state,
+                  "migration-backups",
+                  `migration-v80-${"a".repeat(32)}.sqlite`,
+                ),
+              ),
+            );
+            versionOf(database, 81);
+            writeEvents(database, ["run.started", "task.created"]);
+          }
+          return {} as ReadyReport;
+        });
+      await runLocal(
+        host,
+        applyWithRollback(ROOT, plan, join(host.home, "never-paused")).pipe(
+          Effect.provideService(NodeHealth, {
+            awaitReady,
+            awaitSessions: () => Effect.void,
+            listSessions: () => Effect.succeed(new Map<string, string>()),
+          }),
+          Effect.provideService(NodeDrain, () => Effect.void),
+        ),
+      );
+      expect(await activeNow()).toContain(plan.release.id);
+      const ledger = join(plan.service.workingDirectory, "crashes");
+      await writeFile(ledger, "1000\nnot a time\n1200\n1300\n");
+
+      const request = { profile: PROFILE, root: ROOT };
+      expect(await runLocal(host, readCrashes(request))).toEqual([
+        1000, 1200, 1300,
+      ]);
+      const outcome = await runLocal(
+        host,
+        rollbackAfterCrashes(request).pipe(
+          Effect.provideService(NodeHealth, {
+            awaitReady: () => Effect.succeed({} as ReadyReport),
+            awaitSessions: () => Effect.void,
+            listSessions: () => Effect.succeed(new Map<string, string>()),
+          }),
+        ),
+      );
+
+      expect(outcome.from).toBe(plan.release.id);
+      expect(outcome.to).toBe(good);
+      expect(await activeNow()).toBe(good);
+      const link = await readlink(join(host.home, ".maia", "current"));
+      expect(link.endsWith(good)).toBe(true);
+      expect(versionOf(database)).toBe(80);
+      expect(outcome.restore).toContain(
+        "2 journal events were written after that backup (run.started:1, task.created:1)",
+      );
+      const entries = await readdir(join(state, "migration-backups"));
+      const folders = entries.filter((name) => name.startsWith("rolled-back-"));
+      expect(folders).toHaveLength(1);
+      const kept = new DatabaseSync(
+        join(state, "migration-backups", folders[0] ?? "", "maia.sqlite"),
+        { readOnly: true },
+      );
+      expect(
+        kept.prepare("SELECT count(*) AS n FROM domain_events").get(),
+      ).toEqual({ n: 4 });
+      kept.close();
+      // The ledger belongs to the release that crashed, so the restart drops it.
+      expect(await runLocal(host, readCrashes(request))).toEqual([]);
+    } finally {
+      await removeTestHome(host);
+    }
+  });
+
+  it("reads the newest 64 whole epoch seconds from the ledger and nothing through a link", async () => {
+    const host = await makeTestHome();
+    try {
+      await installBaseline(host);
+      const ledger = join(host.home, ".maia", "profiles", PROFILE, "crashes");
+      const request = { profile: PROFILE, root: ROOT };
+      expect(await runLocal(host, readCrashes(request))).toEqual([]);
+      const lines = Array.from({ length: 70 }, (_, index) => String(index + 1));
+      await writeFile(ledger, `${lines.join("\n")}\n`);
+      const read = await runLocal(host, readCrashes(request));
+      expect(read).toHaveLength(64);
+      expect(read.at(-1)).toBe(70);
+      await rm(ledger);
+      const target = join(host.home, "elsewhere");
+      await writeFile(target, "1\n2\n3\n");
+      await symlink(target, ledger);
+      expect(await runLocal(host, readCrashes(request))).toEqual([]);
     } finally {
       await removeTestHome(host);
     }

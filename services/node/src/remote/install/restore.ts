@@ -52,6 +52,7 @@ const restoredRemedy = (releases: Releases) =>
   `The database was restored and the unit is stopped. Check which release is active. If ${releases.from} is active, fix the reason above, then run 'maia-node remote rollback'; the database already matches ${releases.to}. If ${releases.to} is already active, do not run 'maia-node remote rollback', because it would switch back to ${releases.from}; start the unit and inspect its logs.`;
 
 const VERSION = /^\d{1,9}$/u;
+const KIND_COUNT = /^[a-z][a-z0-9._-]{0,63}:\d{1,9}$/u;
 
 /**
  * A failure of the rollback itself. After a restore it says so and names the
@@ -115,6 +116,24 @@ export const markRestorePoint = (
     ),
   );
 
+/**
+ * What the new release wrote after the backup, as the host counted it: never
+ * left out. A count Maia cannot read says so and points at the kept database.
+ */
+const writtenNote = (stdout: string): string => {
+  const written = keyValues(stdout).get("written") ?? "";
+  if (!VERSION.test(written)) {
+    return " Maia could not count what was written after that backup; the kept database holds it.";
+  }
+  if (written === "0") return " Nothing was written after that backup.";
+  const kinds = stdout
+    .split("\n")
+    .filter((line) => line.startsWith("type="))
+    .map((line) => line.slice("type=".length))
+    .filter((kind) => KIND_COUNT.test(kind));
+  return ` ${written} journal events were written after that backup${kinds.length === 0 ? "" : ` (${kinds.join(", ")})`}; they stay in the kept database.`;
+};
+
 const restoredNote = (stdout: string): string => {
   const values = keyValues(stdout);
   const backup = values.get("backup") ?? "";
@@ -136,7 +155,7 @@ const restoredNote = (stdout: string): string => {
     others.length === 0
       ? ""
       : ` Newer backups left in place: ${others.join(", ")}.`;
-  return `The database was restored from ${backup}; the database the new release migrated is kept in state/maia/state/${state}/migration-backups/${kept}.${newer}`;
+  return `The database was restored from ${backup}; the database the new release migrated is kept in state/maia/state/${state}/migration-backups/${kept}.${newer}${writtenNote(stdout)}`;
 };
 
 const UNSAFE_MESSAGES: ReadonlyMap<string, string> = new Map([
@@ -219,6 +238,8 @@ const restoreFailure = (
 export const restoreBeforeRollback = (
   target: RestoreTarget,
   nonce: string,
+  /** True for a rollback after the install finished, which uses the restore point the last install left. */
+  latest = false,
 ): Effect.Effect<string | undefined, RemoteInstallError, RemoteCommand> =>
   Clock.currentTimeMillis.pipe(
     Effect.map(keptNameAt),
@@ -227,6 +248,7 @@ export const restoreBeforeRollback = (
         "Restore database",
         renderRestoreStateScript({
           kept,
+          latest,
           nonce,
           root: target.root,
           runtime: `${target.runtimeDirectory}/bin/${RUNTIME_FILE}`,

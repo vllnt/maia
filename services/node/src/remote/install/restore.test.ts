@@ -94,6 +94,30 @@ const valueAt = (path: string): string => {
   return row.value;
 };
 
+/** The domain journal of a database, holding one event of each type, in order. */
+const journalAt = (path: string, version: number, types: readonly string[]) => {
+  const database = new DatabaseSync(path);
+  database.exec(`PRAGMA user_version = ${String(version)}`);
+  database.exec("CREATE TABLE IF NOT EXISTS notes (value TEXT)");
+  database.exec(
+    "CREATE TABLE IF NOT EXISTS domain_events (global_sequence INTEGER PRIMARY KEY, event_type TEXT NOT NULL)",
+  );
+  const insert = database.prepare(
+    "INSERT INTO domain_events (event_type) VALUES (?)",
+  );
+  types.forEach((type) => insert.run(type));
+  database.close();
+};
+
+const eventCount = (path: string): number => {
+  const database = new DatabaseSync(path, { readOnly: true });
+  const row = database
+    .prepare("SELECT count(*) AS n FROM domain_events")
+    .get() as { n: number };
+  database.close();
+  return row.n;
+};
+
 const BACKUP_ONE = `migration-v80-${"a".repeat(32)}.sqlite`;
 const BACKUP_TWO = `migration-v81-${"b".repeat(32)}.sqlite`;
 const BACKUP_THREE = `migration-v82-${"c".repeat(32)}.sqlite`;
@@ -202,6 +226,91 @@ describe("restoring the database on an automatic rollback", () => {
     expect(await linkCount(live(install))).toBe(1);
     expect(await hasRestoreCopy(install)).toBe(false);
     expect(await stopCalls(install)).toBe(1);
+  });
+
+  it("reports what the new release wrote after the backup and keeps it in the kept database", async () => {
+    const install = await setup();
+    databaseAt(live(install), "before");
+    await takeMarker(install);
+    journalAt(join(install.state, "migration-backups", BACKUP_ONE), 80, [
+      "task.created",
+      "task.created",
+    ]);
+    journalAt(live(install), 81, [
+      "task.created",
+      "task.created",
+      "run.started",
+      "task.created",
+      "run.started",
+    ]);
+
+    const note = await restore(install);
+
+    expect(note).toContain(
+      " 3 journal events were written after that backup (run.started:2, task.created:1); they stay in the kept database.",
+    );
+    const [kept] = await keptFolders(install);
+    const evidence = join(
+      install.state,
+      "migration-backups",
+      kept ?? "",
+      "maia.sqlite",
+    );
+    expect(eventCount(evidence)).toBe(5);
+    expect(eventCount(live(install))).toBe(2);
+  });
+
+  it("says nothing was written when the new release wrote no event after the backup", async () => {
+    const install = await setup();
+    databaseAt(live(install), "before");
+    await takeMarker(install);
+    journalAt(join(install.state, "migration-backups", BACKUP_ONE), 80, [
+      "task.created",
+    ]);
+    journalAt(live(install), 81, ["task.created"]);
+
+    expect(await restore(install)).toContain(
+      " Nothing was written after that backup.",
+    );
+  });
+
+  it("says it could not count, and where the writes are, when the journal cannot be read", async () => {
+    const install = await setup();
+    databaseAt(live(install), "before");
+    await takeMarker(install);
+    backupWith(install, { name: BACKUP_ONE, value: "before" });
+    databaseAt(live(install), "migrated", 81);
+
+    const note = await restore(install);
+
+    expect(note).toContain(
+      " Maia could not count what was written after that backup; the kept database holds it.",
+    );
+    expect(note).not.toContain("Nothing was written");
+  });
+
+  it("takes the newest restore point under a later lock when told to, and refuses it otherwise", async () => {
+    const install = await setup();
+    databaseAt(live(install), "before");
+    await takeMarker(install);
+    backupWith(install, { name: BACKUP_ONE, value: "before" });
+    databaseAt(live(install), "migrated", 81);
+    const later = "fedcba9876543210fedcba9876543210";
+    await writeFile(join(install.root, ".install-lock", "owner"), later);
+
+    const refused = await runLocal(
+      home,
+      restoreBeforeRollback(install, later).pipe(Effect.flip),
+    );
+    expect(refused.message).toContain("restore point is missing");
+    expect(valueAt(live(install))).toBe("migrated");
+
+    const note = await runLocal(
+      home,
+      restoreBeforeRollback(install, later, true),
+    );
+    expect(note).toContain(`restored from ${BACKUP_ONE}`);
+    expect(valueAt(live(install))).toBe("before");
   });
 
   it("leaves a database alone that the update did not migrate", async () => {

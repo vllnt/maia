@@ -487,6 +487,10 @@ describe("observation commit writers", () => {
           // stopped, to read user_version and quick_check a backup copy; never
           // writes journal-observed tables.
           "remote/host/script.ts",
+          // Query the restore script runs on the stopped Node: opens the
+          // restored and the kept database without write access to count the
+          // events written after the backup.
+          "remote/host/written-query.ts",
           // Writes integration authorization tables alone; checked below.
           "runtime/process/resource/integration-authorization-manager.ts",
           // Opens a migration backup without write access to verify it.

@@ -6,6 +6,7 @@ import {
   LOCAL_HOST,
   localEnvironment,
   localRemoteCommand,
+  type RemoteCommand,
   sshRemoteCommand,
 } from "../command/index.js";
 import {
@@ -14,6 +15,7 @@ import {
   type InstallPlan,
   parseRootSpec,
   releaseVersionOf,
+  type RootSpec,
 } from "../host/index.js";
 import {
   assertNotPaused,
@@ -21,8 +23,10 @@ import {
   defaultPauseFile,
   installRemoteNode,
   probeHost,
+  readCrashes,
   readReleaseArtifacts,
   RemoteInstallError,
+  rollbackAfterCrashes,
 } from "../install/index.js";
 
 import {
@@ -165,6 +169,20 @@ const readyOn = (
     });
   }).pipe(Effect.provide(channelOf(node, environment)));
 
+/** Runs a crash-loop operation of the install path on one Node, over its own channel. */
+const onNode =
+  <TValue>(
+    operation: (input: {
+      readonly profile: string;
+      readonly root: RootSpec;
+    }) => Effect.Effect<TValue, RemoteInstallError, RemoteCommand>,
+  ) =>
+  (node: UpdaterNode, environment: Readonly<Record<string, string>>) =>
+    Effect.gen(function* () {
+      const root = yield* rootOf(node);
+      return yield* operation({ profile: nodeProfile(node), root });
+    }).pipe(Effect.provide(channelOf(node, environment)));
+
 const stageRelease = (registry: string, version: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -201,14 +219,18 @@ export const liveOperations = (
     const environment = yield* localEnvironment;
     const pauseFile = yield* defaultPauseFile;
     const registry = config.registry ?? NPM_REGISTRY;
+    const crashesOn = onNode(readCrashes);
+    const rollbackOn = onNode(rollbackAfterCrashes);
     return {
       assertNotPaused: assertNotPaused(pauseFile),
+      crashes: (node) => crashesOn(node, environment),
       install: (node, manifest, version) =>
         installOn({ environment, manifest, node, version }),
       installedVersion: (node) => versionOn(node, environment),
       ready: (node, version) => readyOn(node, version, environment),
       resolve: (channel) =>
         resolveChannelVersion(registry, channel).pipe(onlyManualRedirects),
+      rollBackCrashed: (node) => rollbackOn(node, environment),
       stage: (version) =>
         stageRelease(registry, version).pipe(onlyManualRedirects),
     };

@@ -10,6 +10,9 @@ export {
 } from "./install.js";
 export {
   checkNodeReady,
+  type CrashRollback,
+  readCrashes,
+  rollbackAfterCrashes,
   rollbackRemoteNode,
   type RollbackReport,
   uninstallRemoteNode,

@@ -15,7 +15,7 @@ import {
 import { platformLayer } from "../testing/host.js";
 
 import type { UpdaterConfig, UpdaterNode } from "./config.js";
-import { runUpdate, type UpdateOperations } from "./run.js";
+import { crashLoop, runUpdate, type UpdateOperations } from "./run.js";
 import { clearRepair, stateKey } from "./state.js";
 
 const MINUTE = 60_000;
@@ -41,6 +41,8 @@ const failure = (code: RemoteInstallErrorCode, remedy?: string) =>
 
 type Fake = {
   readonly calls: string[];
+  /** The epoch seconds of the crashes the host recorded; a test appends to it. */
+  readonly crashes: number[];
   /** The version each Node reports; an install moves it to the target. */
   readonly installed: Map<string, string | undefined>;
   /** The process each Node answers with; change one to simulate a restart. */
@@ -49,12 +51,16 @@ type Fake = {
 };
 
 type Faults = {
+  readonly crashesFail?: boolean;
   readonly installFails?: Readonly<Record<string, RemoteInstallErrorCode>>;
   /** An install that fails with this remedy, as a rollback that could not run does. */
   readonly installRemedy?: string;
   readonly notReady?: string;
   readonly paused?: boolean;
   readonly probeFails?: string;
+  /** What a rollback that restored the database reports; absent when it left it alone. */
+  readonly restore?: string;
+  readonly rollbackFails?: boolean;
   readonly stageFails?: boolean;
 };
 
@@ -73,6 +79,7 @@ const fake = (
   target = TARGET,
 ): Fake => {
   const calls: string[] = [];
+  const crashes: number[] = [];
   const installed = new Map(Object.entries(versions));
   const instances = new Map(
     Object.keys(versions).map((name) => [name, "instance-100"]),
@@ -81,6 +88,12 @@ const fake = (
     assertNotPaused: faults.paused
       ? Effect.fail(failure("paused"))
       : Effect.void,
+    crashes: (node) => {
+      calls.push(`crashes ${node.name}`);
+      return faults.crashesFail
+        ? Effect.fail(failure("probe_failed"))
+        : Effect.succeed([...crashes]);
+    },
     install: (node, _manifest, version) => {
       calls.push(`install ${node.name} ${version}`);
       calls.push(`state ${savedState()}`);
@@ -107,6 +120,16 @@ const fake = (
       calls.push("resolve");
       return Effect.succeed(target);
     },
+    rollBackCrashed: (node) => {
+      calls.push(`rollback ${node.name}`);
+      if (faults.rollbackFails) return Effect.fail(failure("not_ready"));
+      installed.set(node.name, OLD);
+      return Effect.succeed({
+        from: `${target}-aaaaaaaaaaaa`,
+        ...(faults.restore === undefined ? {} : { restore: faults.restore }),
+        to: `${OLD}-bbbbbbbbbbbb`,
+      });
+    },
     stage: (version) =>
       Effect.suspend(() => {
         calls.push(`stage ${version}`);
@@ -115,7 +138,7 @@ const fake = (
           : Effect.succeed("/staged/maia-node.release.json");
       }),
   };
-  return { calls, installed, instances, operations };
+  return { calls, crashes, installed, instances, operations };
 };
 
 const node = (name: string): UpdaterNode => ({ local: true, name });
@@ -670,6 +693,231 @@ describe("updater run", () => {
       yield* TestClock.adjust(2 * MINUTE);
       const later = yield* tick(operations, ["a", "b"]);
       expect(outcomes(later)).toEqual(["a:current", "b:updated"]);
+    }),
+  );
+});
+
+const crashTick = (
+  operations: UpdateOperations,
+  rule: Pick<UpdaterConfig, "crashLimit" | "crashWindowMinutes"> = {},
+) =>
+  runUpdate({
+    config: { nodes: [node("a")], soakMinutes: 60, ...rule },
+    operations,
+    stateFile: join(directory, "state.json"),
+  }).pipe(Effect.provide(platformLayer));
+
+/** Puts Node a on the target through the updater, which starts its watch, then lets a minute pass. */
+const updatedFake = (faults: Faults = {}) =>
+  Effect.gen(function* () {
+    const subject = fake({ a: OLD }, faults);
+    expect(outcomes(yield* tick(subject.operations, ["a"]))).toEqual([
+      "a:updated",
+    ]);
+    subject.calls.length = 0;
+    yield* TestClock.adjust(MINUTE);
+    return subject;
+  });
+
+describe("crash loop", () => {
+  it.each([
+    ["no crashes", [], false],
+    ["two crashes", [0, 60], false],
+    ["three crashes inside the window", [0, 120, 240], true],
+    ["three crashes exactly the window apart", [0, 300, 600], true],
+    ["three crashes one second past the window", [0, 300, 601], false],
+    ["three crashes spread over the hour", [0, 1800, 3600], false],
+    ["an unsorted ledger", [240, 0, 120], true],
+    ["a loop after old crashes", [0, 5000, 5100, 5200], true],
+  ])("reads %s", (_name, crashes, expected) => {
+    expect(crashLoop(crashes, 3, 600)).toBe(expected);
+  });
+
+  it.effect(
+    "returns a Node to the last good release after three crashes in ten minutes, and holds the crashed one",
+    () =>
+      Effect.gen(function* () {
+        const { calls, crashes, installed, operations } = yield* updatedFake();
+        expect(savedState()).toContain(`"watch":"${TARGET}"`);
+        crashes.push(10, 200, 590);
+        const report = yield* tick(operations, ["a"]);
+        expect(outcomes(report)).toEqual(["a:failed"]);
+        expect(report.nodes[0]?.detail).toContain(
+          `Rolled back ${TARGET} to ${OLD} after 3 crashes in 10 min`,
+        );
+        expect(calls).toEqual([
+          "resolve",
+          "probe a",
+          "crashes a",
+          "rollback a",
+        ]);
+        expect(installed.get("a")).toBe(OLD);
+        expect(savedState()).toContain(`"failed":"${TARGET}"`);
+        expect(savedState()).not.toContain("watch");
+        expect(savedState()).not.toContain("repair");
+      }),
+  );
+
+  it.effect.each([
+    ["two crashes", [0, 60]],
+    ["three crashes spread past the window", [0, 400, 800]],
+  ] as const)("leaves a Node on its release after %s", ([, times]) =>
+    Effect.gen(function* () {
+      const { calls, crashes, installed, operations } = yield* updatedFake();
+      crashes.push(...times);
+      const report = yield* tick(operations, ["a"]);
+      expect(outcomes(report)).toEqual(["a:current"]);
+      expect(calls).toEqual(["resolve", "probe a", "crashes a"]);
+      expect(installed.get("a")).toBe(TARGET);
+      expect(savedState()).toContain(`"watch":"${TARGET}"`);
+    }),
+  );
+
+  it.effect("takes the crash count and window from the configuration", () =>
+    Effect.gen(function* () {
+      const { crashes, operations } = yield* updatedFake();
+      crashes.push(0, 50);
+      expect(outcomes(yield* crashTick(operations))).toEqual(["a:current"]);
+      const report = yield* crashTick(operations, {
+        crashLimit: 2,
+        crashWindowMinutes: 1,
+      });
+      expect(outcomes(report)).toEqual(["a:failed"]);
+      expect(report.nodes[0]?.detail).toContain("after 2 crashes in 1 min");
+    }),
+  );
+
+  it.effect(
+    "never rolls the same Node back twice, even when the ledger still holds the crashes",
+    () =>
+      Effect.gen(function* () {
+        const { calls, crashes, operations } = yield* updatedFake();
+        crashes.push(0, 1, 2);
+        yield* tick(operations, ["a"]);
+        calls.length = 0;
+        const again = yield* tick(operations, ["a"]);
+        expect(outcomes(again)).toEqual(["a:held"]);
+        expect(calls).toEqual(["resolve", "probe a"]);
+      }),
+  );
+
+  it.effect(
+    "stops watching a Node once it has run its soak without a loop",
+    () =>
+      Effect.gen(function* () {
+        const { calls, crashes, operations } = yield* updatedFake();
+        yield* TestClock.adjust(60 * MINUTE);
+        expect(outcomes(yield* tick(operations, ["a"]))).toEqual(["a:current"]);
+        expect(savedState()).not.toContain("watch");
+        crashes.push(0, 1, 2);
+        calls.length = 0;
+        expect(outcomes(yield* tick(operations, ["a"]))).toEqual(["a:current"]);
+        expect(calls).toEqual(["resolve", "probe a"]);
+      }),
+  );
+
+  it.effect(
+    "does not watch a Node the updater did not put on the release",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          writeFile(
+            join(directory, "state.json"),
+            JSON.stringify({
+              nodes: {
+                [KEY_A]: {
+                  instanceId: "instance-100",
+                  reachedAt: 0,
+                  version: TARGET,
+                },
+              },
+            }),
+          ),
+        );
+        const { calls, crashes, operations } = fake({ a: TARGET });
+        crashes.push(0, 1, 2);
+        yield* tick(operations, ["a"]);
+        expect(calls).not.toContain("crashes a");
+        expect(calls).not.toContain("rollback a");
+      }),
+  );
+
+  it.effect(
+    "watches a Node a crashed attempt left on the release, because the update may have been the cause",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          writeFile(
+            join(directory, "state.json"),
+            JSON.stringify({ attempts: { [KEY_A]: TARGET }, nodes: {} }),
+          ),
+        );
+        const { crashes, installed, operations } = fake({ a: TARGET });
+        crashes.push(0, 1, 2);
+        const report = yield* tick(operations, ["a"]);
+        expect(outcomes(report)).toEqual(["a:failed"]);
+        expect(installed.get("a")).toBe(OLD);
+      }),
+  );
+
+  it.effect(
+    "keeps what was written after the backup in the report and holds updates behind a repair",
+    () =>
+      Effect.gen(function* () {
+        const restore =
+          "Restored the database from its backup. 2 journal events were written after that backup (task.created:2); they stay in the kept database.";
+        const { crashes, operations } = yield* updatedFake({ restore });
+        crashes.push(0, 1, 2);
+        const report = yield* tick(operations, ["a"]);
+        expect(outcomes(report)).toEqual(["a:failed"]);
+        expect(report.nodes[0]?.detail).toContain("task.created:2");
+        expect(savedState()).toContain("task.created:2");
+        const held = fake({ a: OLD }, {}, "1.0.0-canary.10");
+        const next = yield* tick(held.operations, ["a"]);
+        expect(outcomes(next)).toEqual(["a:failed"]);
+        expect(next.nodes[0]?.detail).toContain("task.created:2");
+        expect(held.calls).toEqual([]);
+        const closed = yield* clearRepair(
+          join(directory, "state.json"),
+          node("a"),
+        ).pipe(Effect.provide(platformLayer));
+        expect(closed).toContain("task.created:2");
+        expect(outcomes(yield* tick(held.operations, ["a"]))).toEqual([
+          "a:updated",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "opens a repair when the rollback itself fails, and runs no update until it is closed",
+    () =>
+      Effect.gen(function* () {
+        const { crashes, operations } = yield* updatedFake({
+          rollbackFails: true,
+        });
+        crashes.push(0, 1, 2);
+        const report = yield* tick(operations, ["a"]);
+        expect(outcomes(report)).toEqual(["a:failed"]);
+        expect(report.nodes[0]?.detail).toContain(
+          "Rolling back after a crash loop failed",
+        );
+        expect(savedState()).not.toContain("watch");
+        const held = fake({ a: TARGET });
+        const next = yield* tick(held.operations, ["a"]);
+        expect(outcomes(next)).toEqual(["a:failed"]);
+        expect(next.nodes[0]?.detail).toContain("--repaired a");
+        expect(held.calls).toEqual([]);
+      }),
+  );
+
+  it.effect("keeps watching when the crash ledger cannot be read", () =>
+    Effect.gen(function* () {
+      const { calls, operations } = yield* updatedFake({ crashesFail: true });
+      const report = yield* tick(operations, ["a"]);
+      expect(outcomes(report)).toEqual(["a:failed"]);
+      expect(calls).not.toContain("rollback a");
+      expect(savedState()).toContain(`"watch":"${TARGET}"`);
+      expect(savedState()).not.toContain("repair");
     }),
   );
 });

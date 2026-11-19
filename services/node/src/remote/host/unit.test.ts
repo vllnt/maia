@@ -1,8 +1,14 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { MANAGED_HEADER } from "./facts.js";
 import { type ServiceDefinition, serviceDefinition } from "./plan.js";
 import {
+  CRASH_LEDGER,
   isRenderable,
   renderCliLauncher,
   renderLauncher,
@@ -77,6 +83,56 @@ describe("systemd user unit", () => {
     const unsafe = { ...service, ...overrides };
     expect(isRenderable(unsafe)).toBe(false);
     expect(() => renderUnit(unsafe, "x")).toThrow(TypeError);
+  });
+});
+
+describe("crash recorder", () => {
+  const SYSTEMD_ESCAPES = /^ExecStopPost=\/bin\/sh -c '(.*)'$/u;
+
+  /** Runs the unit's recorder as systemd would, with the unit's escapes resolved. */
+  const stopWith = (result: string) => {
+    const home = mkdtempSync(join(tmpdir(), "maia-recorder-"));
+    try {
+      const own = serviceDefinition({
+        home,
+        profile: "dev-s10",
+        releaseId: "0.0.0-0123456789ab",
+        root: join(home, ".maia"),
+        runtimeId: "node-bc17c508ffee",
+      });
+      mkdirSync(own.workingDirectory, { recursive: true });
+      const line = renderUnit(own, "x")
+        .split("\n")
+        .find((candidate) => candidate.startsWith("ExecStopPost="));
+      const body = SYSTEMD_ESCAPES.exec(line ?? "")?.[1] ?? "";
+      execFileSync(
+        "/bin/sh",
+        ["-c", body.replaceAll("$$", "$").replaceAll("%%", "%")],
+        { env: { ["SERVICE_RESULT"]: result } },
+      );
+      try {
+        return readFileSync(join(own.workingDirectory, CRASH_LEDGER), "utf8");
+      } catch {
+        return "";
+      }
+    } finally {
+      rmSync(home, { force: true, recursive: true });
+    }
+  };
+
+  it.each([
+    "exit-code",
+    "signal",
+    "core-dump",
+    "timeout",
+    "watchdog",
+    "start-limit-hit",
+  ])("records the second of an exit with result %s", (result) => {
+    expect(stopWith(result)).toMatch(/^\d{10,}\n$/u);
+  });
+
+  it("records nothing for a clean stop", () => {
+    expect(stopWith("success")).toBe("");
   });
 });
 
