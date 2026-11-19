@@ -513,11 +513,30 @@ it.effect(
           },
         },
       ];
+      const reach = [
+        { method: "node.reach.show", parameters: {} },
+        {
+          method: "node.reach.preview",
+          parameters: { change: {}, commandId: "command_reach" },
+        },
+        {
+          method: "node.reach.confirm",
+          parameters: {
+            change: {},
+            commandId: "command_reach",
+            inputDigest: "a".repeat(64),
+            proof: "p".repeat(43),
+            revision: "0",
+            validUntil: "2026-11-19T10:00:30.000Z",
+          },
+        },
+      ];
+      const refused = [...runRoutine, ...reach];
       expect(
-        yield* Effect.forEach(runRoutine, (request) =>
+        yield* Effect.forEach(refused, (request) =>
           postFor(origin, [bearer, coordinator], request),
         ),
-      ).toEqual(runRoutine.map(() => ({ code: "role_denied", status: 403 })));
+      ).toEqual(refused.map(() => ({ code: "role_denied", status: 403 })));
       expect(reached).toEqual(["connection.show"]);
     }).pipe(Effect.scoped),
 );

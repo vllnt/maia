@@ -226,9 +226,12 @@ an agent asks follows the same protocol:
 
 ## Security and networking
 
-- Bind the Node to loopback by default. Tailnet reachability never replaces
-  Maia authentication or authorization. Never expose the Node through
-  Tailscale Funnel by default.
+- Bind the Node to loopback by default. A person can confirm one explicit,
+  authenticated private-network listener ([D-230](./docs/decisions.md#d-230)):
+  a private IPv4 address and an explicit port, off until confirmed, serving the
+  operator's bearer alone. Tailnet reachability never replaces Maia
+  authentication or authorization. Never bind a wildcard or public address, and
+  never expose the Node through Tailscale Funnel by default.
 - Never commit secrets, tokens, raw voice recordings, personal transcripts,
   runtime databases or generated credentials.
 - Voice keeps no raw audio by default; transcript persistence is opt-in.

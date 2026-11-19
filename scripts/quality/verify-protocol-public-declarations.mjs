@@ -67,16 +67,18 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * The webhooks scope (entry, contract and schemas) and the lifecycle event
  * schemas add two files to the package entry and three to the feature
  * registry (178 and 107).
+ * The reach scope (entry, contract and descriptor) adds three files to both
+ * (181 and 110).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 178,
+      ["."]: 181,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
-      ["./feature-registry"]: 107,
+      ["./feature-registry"]: 110,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

@@ -33,9 +33,10 @@ const NODE_HELP_BUDGET_BYTES = 3008;
  * --settled` and `session archive --summary` reach 73,732 bytes; this review
  * sets 73 KiB. With the webhooks commands (E12) the tree reaches 76,022 bytes;
  * this review sets 75 KiB. `session turn steer` (H1b) reaches 76,944 bytes;
- * this review sets 76 KiB.
+ * this review sets 76 KiB. With the reach commands (N2) the tree reaches
+ * 78,317 bytes; this review sets 77 KiB (D-239).
  */
-const TREE_HELP_BUDGET_BYTES = 76 * 1024;
+const TREE_HELP_BUDGET_BYTES = 77 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

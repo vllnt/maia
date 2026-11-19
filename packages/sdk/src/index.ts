@@ -376,6 +376,16 @@ export {
   type SessionRole,
 } from "./project-guard/index.js";
 export {
+  type ReachClient,
+  type ReachConfirmParameters,
+  reachConfirmParametersSchema,
+  type ReachConfirmResult,
+  type ReachPreviewParameters,
+  reachPreviewParametersSchema,
+  type ReachPreviewResult,
+  type ReachShowResult,
+} from "./reach/index.js";
+export {
   makeRemoteNodeClient,
   type RemoteNodeClient,
   type RemoteNodeExecutor,

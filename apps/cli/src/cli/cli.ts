@@ -488,6 +488,7 @@ const loadRunLedger = () => import("../run-ledger/index.js");
 const loadProjectGuard = () => import("../project-guard/index.js");
 const loadAgents = () => import("../agents/index.js");
 const loadWebhooks = () => import("../webhooks/index.js");
+const loadReach = () => import("../reach/index.js");
 const loadLocalNode = () => import("../local-node/index.js");
 const loadBootstrap = () => import("../team-workspace/index.js");
 
@@ -882,6 +883,14 @@ const makeDefaultCliDependencies = (
         "listWebhooks",
         "previewWebhookChange",
       ],
+    },
+  ),
+  ...lazyDependencies(
+    loadReach,
+    (module, node) => module.makeReachClient(node),
+    {
+      ...binding,
+      names: ["confirmReach", "previewReach", "showReach"],
     },
   ),
   ...lazyDependencies(

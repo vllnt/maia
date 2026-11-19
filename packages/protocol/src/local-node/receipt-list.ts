@@ -50,6 +50,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "interaction.cancel",
   "interaction.create",
   "interaction.respond",
+  "node.reach.confirm",
   "node.remote.install.confirm",
   "node.remote.register.confirm",
   "node.remote.remove.confirm",

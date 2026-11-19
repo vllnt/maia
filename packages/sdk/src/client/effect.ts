@@ -109,6 +109,7 @@ import { makePresentationOperations } from "../presentation/effect.js";
 import { makeProjectGuardOperations } from "../project-guard/effect.js";
 import { makeProjectWorkspaceOperations } from "../project-workspace/effect.js";
 import { makeProviderPoolOperations } from "../provider-pool/effect.js";
+import { makeReachOperations } from "../reach/effect.js";
 import { makeRemoteNodeOperations } from "../remote-node/effect.js";
 import {
   type EffectClient,
@@ -1085,6 +1086,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeAgentsOperations(request),
   ...makeRoutineOperations(request),
   ...makeWebhooksOperations(request),
+  ...makeReachOperations(request),
 });
 
 /** Run records, their mailbox, questions and dispatch settlement. */

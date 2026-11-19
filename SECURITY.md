@@ -26,14 +26,24 @@ In scope today: the local Maia Node, the `maia` CLI and its `maia mcp` server,
 the Desktop app built from source, and Codex CLI and Claude Code executor
 workers. Not yet supported or qualified: remote Node access and enrollment,
 A2A ingress, external MCP ingress, telemetry export, voice tool proposals and
-any deployment beyond loopback. Do not expose a Node outside `127.0.0.1`.
+any deployment beyond loopback and the private-network reach below. Do not
+expose a Node outside `127.0.0.1` except through that reach.
 
 ## Guarantees today
 
-- **Loopback only.** The Node listens on `127.0.0.1`, checks the exact Host,
+- **Loopback by default.** The Node listens on `127.0.0.1`, checks the exact Host,
   rejects browser-origin requests and authenticates a bearer token before
   reading a request body. The token sits in an owner-only (`0600`) file in an
   owner-only (`0700`) profile directory and changes at every restart.
+- **Private-network reach (D-230).** Off until a person previews and confirms
+  one private IPv4 address (10/8, 100.64/10, 172.16/12 or 192.168/16) and an
+  explicit port. That listener checks the exact Host, rejects browser-origin
+  requests and accepts the operator's bearer alone, before it reads a body;
+  Session, coordinator and Invocation credentials fail there. The Node never
+  binds a wildcard or public address. The transport is cleartext HTTP, for an
+  encrypted overlay or a trusted segment only (D-238). An enabled setting
+  persists and re-opens at every restart. A bind that fails to open leaves the
+  Node on loopback.
 - **Credentials.** Model-provider credentials live in `$MAIA_HOME/auth.json`;
   the Node accepts that file only as an owner-only regular file (`0600`, no
   symbolic link, one hard link). Worker-account credentials stay in the vendor

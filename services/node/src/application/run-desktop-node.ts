@@ -5,18 +5,7 @@ import { join } from "node:path";
 import { query as claudeQuery } from "@anthropic-ai/claude-agent-sdk";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import {
-  MAIA_PROTOCOL_VERSION,
-  MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES,
-  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
-  NODE_API_OBSERVATION_PATH,
-  NODE_API_OPERATION_PATH,
-  NODE_API_SCHEMA_VERSION,
-  type NodeApiConnectionDescriptor,
-  nodeApiConnectionDescriptorSchema,
-  type NodeApiReadyRecord,
-  nodeApiReadyRecordSchema,
-} from "@maiaos/protocol";
+import { MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES } from "@maiaos/protocol";
 import {
   Clock,
   DateTime,
@@ -124,6 +113,7 @@ import {
   makeProviderPoolStore,
   type ProviderPoolService,
 } from "../provider/index.js";
+import { makeReach, type ReachService } from "../reach/index.js";
 import { releaseHttpClientLayer } from "../release/index.js";
 import { sshRemoteCommand } from "../remote/command/index.js";
 import { remotePlatformLayer } from "../remote/index.js";
@@ -235,6 +225,10 @@ import {
   journalRefusals,
   untilStopped,
 } from "./lifecycle-events.js";
+import {
+  createConnectionDescriptor,
+  createReadyRecord,
+} from "./node-api-records.js";
 import { configuredStatus, nodeExecutorHost } from "./node-status.js";
 import { executeRoutinePrincipalRequest } from "./routine-request.js";
 import {
@@ -344,6 +338,7 @@ type LocalRuntimeResources = {
   readonly pi: PiManagedRuntimeService;
   readonly portLeases: PortLeaseService;
   readonly providerPools: ProviderPoolService;
+  readonly reach: ReachService;
   readonly remoteNodes: RemoteNodeJobs;
   readonly secret: LocalCredentialResource;
   readonly secrets: SecretStoreService;
@@ -596,44 +591,6 @@ const acquireRuntimeContext = Effect.acquireRelease(
     }),
 );
 
-const nodeApiEndpoint = (origin: string) => ({
-  observationPath: NODE_API_OBSERVATION_PATH,
-  operationPath: NODE_API_OPERATION_PATH,
-  origin,
-  transport: "http-websocket" as const,
-});
-
-const createReadyRecord = (input: NodeApiRuntimeInput): NodeApiReadyRecord =>
-  nodeApiReadyRecordSchema.parse({
-    endpoint: nodeApiEndpoint(input.nodeApi.origin),
-    instanceId: input.context.instanceId,
-    kind: "maia.node-api.ready",
-    lifecycle: "ready",
-    pid: process.pid,
-    profile: input.paths.profile,
-    protocolVersion: MAIA_PROTOCOL_VERSION,
-    schemaVersion: NODE_API_SCHEMA_VERSION,
-    startedAt: input.startedAt,
-  });
-
-const createConnectionDescriptor = (
-  input: NodeApiRuntimeInput,
-): NodeApiConnectionDescriptor =>
-  nodeApiConnectionDescriptorSchema.parse({
-    credentialPath: input.paths.credentialPath,
-    descriptorVersion: NODE_API_CONNECTION_DESCRIPTOR_VERSION,
-    endpoint: nodeApiEndpoint(input.nodeApi.origin),
-    instanceId: input.context.instanceId,
-    kind: "maia.node-api.connection",
-    lifecycle: "ready",
-    lifecycleOwner: "desktop",
-    pid: process.pid,
-    profile: input.paths.profile,
-    protocolVersion: MAIA_PROTOCOL_VERSION,
-    schemaVersion: NODE_API_SCHEMA_VERSION,
-    startedAt: input.startedAt,
-  });
-
 const writeReadiness = (input: NodeApiRuntimeInput) =>
   Effect.try({
     catch: () =>
@@ -722,6 +679,7 @@ type NodeApiResources = {
   readonly pi: PiManagedRuntimeService;
   readonly portLeases: PortLeaseService;
   readonly providerPools: ProviderPoolService;
+  readonly reach: ReachService;
   readonly remoteNodes: RemoteNodeJobs;
   readonly secret: LocalCredentialResource;
   readonly secrets: SecretStoreService;
@@ -739,6 +697,7 @@ const optionalControlServices = (resources: NodeApiResources) => ({
   availability: resources.availability,
   headroom: resources.headroom,
   hostAuthority: resources.input.options.hostAuthority,
+  reach: resources.reach,
   secrets: resources.secrets,
   skillsList: resources.skillsList,
   teamWorkspace: resources.teamWorkspace,
@@ -885,31 +844,45 @@ const coordinatorServices = (
   ...coordinatorAnswers(database, options),
 });
 
+const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
+  function* (input: RuntimeInput, resources: LocalRuntimePrerequisites) {
+    const executorInput = makeNodeRequestExecutorInput({ ...resources, input });
+    const executeRequest = makeLocalNodeRequestExecutor(executorInput);
+    const cursorSigningKey = yield* Effect.acquireRelease(
+      Effect.sync(() => randomBytes(32)),
+      (key) => Effect.sync(() => key.fill(0)),
+    );
+    return {
+      attach: {
+        hub: resources.sessionStreams,
+        sessionExists: resources.database.sessionStreamSessionExists,
+      },
+      cursorSigningKey,
+      database: resources.database,
+      executeRequest,
+      executeSessionRequest: makeSessionRequestExecutor({
+        ...resources,
+        input,
+      }),
+      instanceId: input.context.instanceId,
+      localCredential: resources.secret.token,
+      requestForce: input.context.requestForce,
+      requestStop: input.context.requestStop,
+      ...coordinatorServices(resources.database, input.options),
+    };
+  },
+);
+
 const listenNodeApi = Effect.fn("DesktopNode.listenNodeApi")(function* (
   input: RuntimeInput,
   resources: LocalRuntimePrerequisites,
 ) {
-  const executorInput = makeNodeRequestExecutorInput({ ...resources, input });
-  const executeRequest = makeLocalNodeRequestExecutor(executorInput);
-  const cursorSigningKey = yield* Effect.acquireRelease(
-    Effect.sync(() => randomBytes(32)),
-    (key) => Effect.sync(() => key.fill(0)),
+  const serverInput = yield* makeNodeApiServerInput(input, resources);
+  const nodeApi = yield* resources.nodeApiServer.acquire(serverInput);
+  // The stored reach setting (D-230) opens the private-network listener; a failure leaves loopback serving.
+  yield* resources.reach.start((bind) =>
+    resources.nodeApiServer.acquireReach(serverInput, bind),
   );
-  const nodeApi = yield* resources.nodeApiServer.acquire({
-    attach: {
-      hub: resources.sessionStreams,
-      sessionExists: resources.database.sessionStreamSessionExists,
-    },
-    cursorSigningKey,
-    database: resources.database,
-    executeRequest,
-    executeSessionRequest: makeSessionRequestExecutor({ ...resources, input }),
-    instanceId: input.context.instanceId,
-    localCredential: resources.secret.token,
-    requestForce: input.context.requestForce,
-    requestStop: input.context.requestStop,
-    ...coordinatorServices(resources.database, input.options),
-  });
   // Launches wait for the origin, so no worker starts before the API listens.
   yield* resources.sessionCredentials.publishOrigin(nodeApi.origin);
   return { ...resources, nodeApi } satisfies LocalRuntimeResources & {
@@ -1593,6 +1566,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
   function* (input: RuntimeInput) {
     const base = yield* acquireLocalPrerequisites(input);
     const extensions = yield* acquireLocalExtensions(input, base);
+    const reach = yield* makeReach(base.storage.database);
     return {
       ...base.processResources,
       ...base.runtime,
@@ -1601,6 +1575,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       execution: base.execution,
       headroom: base.headroom,
       portLeases: base.portLeases,
+      reach,
       secrets: base.secrets,
       sessionCredentials: base.sessionCredentials,
       sessionStreams: base.sessionStreams,

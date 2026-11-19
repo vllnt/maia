@@ -56,6 +56,7 @@ const SOURCE_PATHS = {
   sdkProjectWorkspace:
     "packages/sdk/src/project-workspace/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool/provider-pool.ts",
+  sdkReach: "packages/sdk/src/reach/reach.ts",
   sdkRelocation: "packages/sdk/src/execution/relocation.ts",
   sdkRemoteNode: "packages/sdk/src/remote-node/remote-node.ts",
   sdkRoutine: "packages/sdk/src/routine/routine.ts",
@@ -99,6 +100,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/agents/feature.ts",
   "packages/protocol/src/event/feature.ts",
   "packages/protocol/src/webhooks/feature.ts",
+  "packages/protocol/src/reach/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -362,6 +364,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
  *   sdkWebhooks: RequiredSource;
+ *   sdkReach: RequiredSource;
  *   tree: ReadonlyArray<RequiredSource>;
  *   treeFindings: ReadonlyArray<string>;
  *   voicePolicy: RequiredSource;
@@ -1828,6 +1831,7 @@ const loadSdkSources = (read) => ({
   sdkProjectGuard: read(SOURCE_PATHS.sdkProjectGuard),
   sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
   sdkProviderPool: read(SOURCE_PATHS.sdkProviderPool),
+  sdkReach: read(SOURCE_PATHS.sdkReach),
   sdkRelocation: read(SOURCE_PATHS.sdkRelocation),
   sdkRemoteNode: read(SOURCE_PATHS.sdkRemoteNode),
   sdkRoutine: read(SOURCE_PATHS.sdkRoutine),
@@ -1918,7 +1922,8 @@ const sdkSourcesAreComplete = (sources) =>
   sources.sdkVoiceManagedTurn.content !== false &&
   sources.sdkVoiceOrchestrator.content !== false &&
   sources.sdkVoicePiRelay.content !== false &&
-  sources.sdkWebhooks.content !== false;
+  sources.sdkWebhooks.content !== false &&
+  sources.sdkReach.content !== false;
 
 /** @param {RegistrySources} sources */
 const sourcesAreComplete = (sources) =>
@@ -2029,6 +2034,7 @@ const sdkClients = (required) => [
   [required.sdkVoiceOrchestrator, "VoiceOrchestratorClient"],
   [required.sdkVoicePiRelay, "VoicePiRelayClient"],
   [required.sdkWebhooks, "WebhooksClient"],
+  [required.sdkReach, "ReachClient"],
 ];
 
 /** @param {RegistrySources} required */

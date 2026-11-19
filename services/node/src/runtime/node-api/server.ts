@@ -69,6 +69,7 @@ import {
   serveNodeApiObservation,
   type SessionAttachInput,
 } from "./observation/index.js";
+import { isReachBind, type NodeApiReachBind } from "./reach-bind/index.js";
 import {
   localNodeCredentialsMatch,
   localNodeErrorResponse,
@@ -90,6 +91,10 @@ const MAX_OBSERVATIONS = MAX_CONNECTIONS - 2;
 const MAX_NON_CONTROL = MAX_CONNECTIONS - 1;
 const BEARER_PREFIX = "Bearer ";
 const SESSION_PREFIX = `${NODE_API_SESSION_CREDENTIAL_SCHEME} `;
+const REACH_CHANGE_METHODS: ReadonlySet<string> = new Set([
+  "node.reach.confirm",
+  "node.reach.preview",
+]);
 // Preserve a leading BOM for JSON rejection; never replace malformed bytes.
 const bodyDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
@@ -129,6 +134,22 @@ export type NodeApiServerResource = {
 
 export const NODE_API_MAX_CONNECTIONS = MAX_CONNECTIONS;
 
+/**
+ * Where one listener binds. Loopback takes a free port; a reach listener takes
+ * the private-network address and admits the operator's bearer and nothing else.
+ */
+type ListenerBind = {
+  readonly host: string;
+  readonly port: number;
+  readonly reach: boolean;
+};
+
+const LOOPBACK_BIND: ListenerBind = {
+  host: NODE_API_LOOPBACK_HOST,
+  port: 0,
+  reach: false,
+};
+
 type RuntimeServer = {
   readonly httpServer: Server;
   readonly sockets: Set<Socket>;
@@ -152,6 +173,7 @@ type RequestAdmission = {
 
 type RequestContext = {
   readonly admission: RequestAdmission;
+  readonly bind: ListenerBind;
   readonly input: NodeApiServerInput;
   readonly request: IncomingMessage;
   readonly response: ServerResponse;
@@ -180,18 +202,16 @@ const hasNoBrowserAuthority = (request: IncomingMessage): boolean =>
   request.headers.cookie === undefined &&
   request.headers["sec-fetch-site"] === undefined;
 
-const hasExpectedAuthority = (request: IncomingMessage): boolean => {
-  const host = singleHeader(request, "host");
-  if (host === undefined || !/^127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(host)) {
-    return false;
-  }
-  const port = Number(host.slice(host.lastIndexOf(":") + 1));
+/** The socket's local address and the Host both name the listener's address, with the port of the socket that took the request, so each listener refuses the other's authority. */
+const hasExpectedAuthority = (
+  request: IncomingMessage,
+  bind: ListenerBind,
+): boolean => {
+  const { localAddress, localPort } = request.socket;
   return (
-    Number.isSafeInteger(port) &&
-    port >= 1 &&
-    port <= 65_535 &&
-    request.socket.localAddress === NODE_API_LOOPBACK_HOST &&
-    request.socket.localPort === port
+    localAddress === bind.host &&
+    localPort !== undefined &&
+    singleHeader(request, "host") === `${bind.host}:${String(localPort)}`
   );
 };
 
@@ -434,6 +454,7 @@ const parseRequest = Effect.fn("NodeApiServer.parseRequest")(function* (
 
 const validateRequestHeaders = (
   request: IncomingMessage,
+  bind: ListenerBind,
 ): Effect.Effect<void, NodeRuntimeError> => {
   if (!hasSafeHeaders(request)) {
     return Effect.fail(
@@ -443,7 +464,7 @@ const validateRequestHeaders = (
       ),
     );
   }
-  if (!hasExpectedAuthority(request)) {
+  if (!hasExpectedAuthority(request, bind)) {
     return Effect.fail(
       makeNodeRuntimeError(
         "authentication_failed",
@@ -630,10 +651,41 @@ const authenticateBearer = Effect.fn("NodeApiServer.authenticateBearer")(
   },
 );
 
+/**
+ * A private-network request carries the operator's bearer and nothing else: a
+ * Session credential, the coordinator mark and an Invocation attachment serve
+ * processes on the Node's own host, so the reach listener fails each one.
+ */
+const requireOperatorBearerAlone = (request: IncomingMessage) =>
+  request.headersDistinct[NODE_API_PRINCIPAL_HEADER] === undefined &&
+  request.headersDistinct[NODE_API_INVOCATION_CREDENTIAL_HEADER] ===
+    undefined &&
+  singleHeader(request, "authorization")?.startsWith(SESSION_PREFIX) !== true
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "authentication_failed",
+          "A private-network request carries the operator's bearer and nothing else.",
+        ),
+      );
+
+/** Reach changes come from loopback or over SSH: a request that crossed the private network cannot widen or close where the Node listens. */
+const requireNoReachChange = (bind: ListenerBind, method: string) =>
+  bind.reach && REACH_CHANGE_METHODS.has(method)
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          SESSION_ROLE_DENIED_ERROR_CODE,
+          `${method} is not served on the private-network listener; change reach from loopback or over SSH.`,
+        ),
+      )
+    : Effect.void;
+
 const authenticateRequest = Effect.fn("NodeApiServer.authenticate")(function* (
   request: IncomingMessage,
   input: NodeApiServerInput,
+  bind: ListenerBind,
 ) {
+  if (bind.reach) yield* requireOperatorBearerAlone(request);
   const authorization = singleHeader(request, "authorization");
   const coordinator = yield* coordinatorMarked(request);
   if (authorization?.startsWith(SESSION_PREFIX) !== true)
@@ -759,10 +811,12 @@ const executeOperation = Effect.fn("NodeApiServer.executeOperation")(function* (
   const authentication = yield* authenticateRequest(
     context.request,
     context.input,
+    context.bind,
   );
   yield* Effect.gen(function* () {
     const request = yield* parseRequest(context.request);
-    yield* dispatchParsedRequest(context, authentication, request).pipe(
+    yield* requireNoReachChange(context.bind, request.payload.method).pipe(
+      Effect.andThen(dispatchParsedRequest(context, authentication, request)),
       Effect.catch((error) =>
         writeError(context.response, error, request.messageId),
       ),
@@ -777,8 +831,21 @@ const executeOperation = Effect.fn("NodeApiServer.executeOperation")(function* (
   );
 });
 
+/** Marks the logs and spans of a request with the listener that took it and its peer, so traces tell reach callers from local ones. */
+const withOrigin = <TValue, TError, TRequirements>(
+  effect: Effect.Effect<TValue, TError, TRequirements>,
+  bind: ListenerBind,
+  { socket }: IncomingMessage,
+) => {
+  const origin = {
+    listener: bind.reach ? "reach" : "loopback",
+    peer: socket.remoteAddress ?? "unknown",
+  };
+  return effect.pipe(Effect.annotateLogs(origin), Effect.annotateSpans(origin));
+};
+
 const handleRequest = (context: RequestContext) =>
-  validateRequestHeaders(context.request).pipe(
+  validateRequestHeaders(context.request, context.bind).pipe(
     Effect.andThen(executeOperation(context)),
     Effect.catch((error) =>
       context.response.headersSent
@@ -800,6 +867,7 @@ const handleRequest = (context: RequestContext) =>
       }),
     ),
     Effect.withSpan("maia.node.http.request", { root: true }),
+    (effect) => withOrigin(effect, context.bind, context.request),
   );
 
 const requestedWebSocketProtocols = (request: IncomingMessage): string[] =>
@@ -808,9 +876,12 @@ const requestedWebSocketProtocols = (request: IncomingMessage): string[] =>
     .map((value) => value.trim())
     .filter((value) => value.length > 0);
 
-const validateUpgrade = (request: IncomingMessage): boolean =>
+const validateUpgrade = (
+  request: IncomingMessage,
+  bind: ListenerBind,
+): boolean =>
   hasSafeHeaders(request) &&
-  hasExpectedAuthority(request) &&
+  hasExpectedAuthority(request, bind) &&
   hasNoBrowserAuthority(request) &&
   request.method === "GET" &&
   request.url === NODE_API_OBSERVATION_PATH &&
@@ -954,7 +1025,7 @@ class HttpListenerStartup {
         asNodeRuntimeError(
           error,
           "transport_failed",
-          "The Node API loopback listener could not start.",
+          "The Node API listener could not start.",
         ),
       ),
     );
@@ -968,7 +1039,7 @@ class HttpListenerStartup {
         ? Effect.fail(
             makeNodeRuntimeError(
               "transport_failed",
-              "The Node API loopback listener did not expose a TCP port.",
+              "The Node API listener did not expose a TCP port.",
             ),
           )
         : Effect.succeed(address.port),
@@ -977,13 +1048,14 @@ class HttpListenerStartup {
 
   constructor(
     private readonly server: Server,
+    private readonly bind: ListenerBind,
     private readonly resume: PortResume,
   ) {}
 
   register(): Effect.Effect<unknown> {
     this.server.once("error", this.onError);
     this.server.once("listening", this.onListening);
-    this.server.listen({ host: NODE_API_LOOPBACK_HOST, port: 0 });
+    this.server.listen({ host: this.bind.host, port: this.bind.port });
     return Effect.sync(() => {
       this.cleanup();
     });
@@ -997,9 +1069,10 @@ class HttpListenerStartup {
 
 const listenHttpServer = (
   server: Server,
+  bind: ListenerBind,
 ): Effect.Effect<number, NodeRuntimeError> =>
   Effect.callback<number, NodeRuntimeError>((resume) =>
-    new HttpListenerStartup(server, resume).register(),
+    new HttpListenerStartup(server, bind, resume).register(),
   );
 
 const saturatedConnection = (response: ServerResponse) =>
@@ -1012,14 +1085,18 @@ const saturatedConnection = (response: ServerResponse) =>
   );
 
 const makeHttpHandler =
-  (input: NodeApiServerInput, admission: RequestAdmission) =>
+  (
+    input: NodeApiServerInput,
+    admission: RequestAdmission,
+    bind: ListenerBind,
+  ) =>
   (request: IncomingMessage, response: ServerResponse): void => {
     admission.headers.complete(request.socket);
     admission.unarySockets.add(request.socket);
     void admission.run(
       withAdmission(
         admission.connections,
-        handleRequest({ admission, input, request, response }),
+        handleRequest({ admission, bind, input, request, response }),
         saturatedConnection(response),
       ),
     );
@@ -1142,6 +1219,7 @@ const observeWebSocket = (
 
 type UpgradeContext = {
   readonly admission: RequestAdmission;
+  readonly bind: ListenerBind;
   readonly input: NodeApiServerInput;
   readonly runtime: RuntimeServer;
 };
@@ -1151,14 +1229,18 @@ const admitObservation = (context: UpgradeContext, upgrade: UpgradeRequest) =>
     context.admission.connections,
     withAdmission(
       context.admission.observations,
-      upgradeWebSocket(context.runtime.webSocketServer, upgrade).pipe(
-        Effect.flatMap((webSocket) =>
-          observeWebSocket(
-            webSocket,
-            context.input,
-            context.runtime.webSockets,
+      withOrigin(
+        upgradeWebSocket(context.runtime.webSocketServer, upgrade).pipe(
+          Effect.flatMap((webSocket) =>
+            observeWebSocket(
+              webSocket,
+              context.input,
+              context.runtime.webSockets,
+            ),
           ),
         ),
+        context.bind,
+        upgrade.request,
       ),
       rejectNodeApiUpgrade(
         upgrade.socket,
@@ -1185,19 +1267,16 @@ const admitUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) =>
   );
 
 const handleUpgrade =
-  (
-    runtime: RuntimeServer,
-    admission: RequestAdmission,
-    input: NodeApiServerInput,
-  ) =>
+  (context: UpgradeContext) =>
   (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    const { admission, bind } = context;
     admission.headers.complete(request.socket);
     // An upgrade must not bypass the unary limit or write ahead of its response.
     if (admission.unarySockets.has(request.socket)) {
       socket.pause();
       return;
     }
-    if (!validateUpgrade(request)) {
+    if (!validateUpgrade(request, bind)) {
       void admission.run(
         rejectNodeApiUpgrade(
           socket,
@@ -1207,17 +1286,12 @@ const handleUpgrade =
       );
       return;
     }
-    void admission.run(
-      admitUpgrade({ admission, input, runtime }, { head, request, socket }),
-    );
+    void admission.run(admitUpgrade(context, { head, request, socket }));
   };
 
-const installRuntimeHandlers = (
-  runtime: RuntimeServer,
-  admission: RequestAdmission,
-  input: NodeApiServerInput,
-) =>
+const installRuntimeHandlers = (context: UpgradeContext) =>
   Effect.sync(() => {
+    const { admission, runtime } = context;
     runtime.httpServer.on("connection", (socket) => {
       runtime.sockets.add(socket);
       socket.once("close", () => {
@@ -1225,7 +1299,7 @@ const installRuntimeHandlers = (
       });
       void admission.run(admission.headers.guard(socket));
     });
-    runtime.httpServer.on("upgrade", handleUpgrade(runtime, admission, input));
+    runtime.httpServer.on("upgrade", handleUpgrade(context));
     runtime.httpServer.on("dropRequest", admission.dropPipeline);
     return runtime;
   });
@@ -1233,13 +1307,14 @@ const installRuntimeHandlers = (
 const makeHttpServer = (
   input: NodeApiServerInput,
   admission: RequestAdmission,
+  bind: ListenerBind,
 ): Server => {
   const server = createServer(
     {
       maxHeaderSize: MAX_NODE_API_HEADER_BYTES,
       requireHostHeader: true,
     },
-    makeHttpHandler(input, admission),
+    makeHttpHandler(input, admission, bind),
   );
   server.headersTimeout = 5000;
   server.maxConnections = MAX_SOCKETS;
@@ -1280,12 +1355,14 @@ const makeAdmission = Effect.gen(function* () {
   } satisfies RequestAdmission;
 });
 
-const acquire = Effect.fn("NodeApiServer.acquire")(function* (
+/** One listener with its own admission, so a flood on one never takes another's connection slots. */
+const serve = Effect.fn("NodeApiServer.serve")(function* (
   input: NodeApiServerInput,
+  bind: ListenerBind,
 ): Effect.fn.Return<NodeApiServerResource, NodeRuntimeError, Scope.Scope> {
   const admission = yield* makeAdmission;
   const runtime: RuntimeServer = {
-    httpServer: makeHttpServer(input, admission),
+    httpServer: makeHttpServer(input, admission, bind),
     sockets: new Set<Socket>(),
     webSockets: new Set<NodeWS.WebSocket>(),
     webSocketServer: makeWebSocketServer(
@@ -1293,7 +1370,7 @@ const acquire = Effect.fn("NodeApiServer.acquire")(function* (
     ),
   };
   yield* Effect.acquireRelease(
-    installRuntimeHandlers(runtime, admission, input),
+    installRuntimeHandlers({ admission, bind, input, runtime }),
     () =>
       closeRuntime({
         awaitIdle: admission.awaitIdle,
@@ -1302,21 +1379,55 @@ const acquire = Effect.fn("NodeApiServer.acquire")(function* (
         runtime,
       }),
   );
-  const port = yield* listenHttpServer(runtime.httpServer);
-  const origin = `http://${NODE_API_LOOPBACK_HOST}:${String(port)}`;
+  const port = yield* listenHttpServer(runtime.httpServer, bind);
+  return { origin: `http://${bind.host}:${String(port)}` };
+});
+
+const acquire = Effect.fn("NodeApiServer.acquire")(function* (
+  input: NodeApiServerInput,
+) {
+  const server = yield* serve(input, LOOPBACK_BIND);
   yield* Effect.logInfo(
     "maia.node.http_ready",
-    new Map<string, unknown>([["origin", origin]]),
+    new Map<string, unknown>([["origin", server.origin]]),
   );
-  return { origin };
+  return server;
+});
+
+/**
+ * The private-network listener (D-230), a second scoped resource beside the
+ * loopback one. A bind outside the policy fails before any socket opens. Closing
+ * the scope closes the listener and never asks the Node to force-stop.
+ */
+const acquireReach = Effect.fn("NodeApiServer.acquireReach")(function* (
+  input: NodeApiServerInput,
+  reach: NodeApiReachBind,
+) {
+  if (!isReachBind(reach)) {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The Node API reach bind must be a private IPv4 address with a port from 1024 to 65535.",
+      ),
+    );
+  }
+  const server = yield* serve(
+    { ...input, requestForce: Effect.void },
+    { host: reach.address, port: reach.port, reach: true },
+  );
+  yield* Effect.logInfo("maia.node.reach_ready");
+  return server;
 });
 
 export class NodeApiServer extends Context.Service<
   NodeApiServer,
-  { readonly acquire: typeof acquire }
+  {
+    readonly acquire: typeof acquire;
+    readonly acquireReach: typeof acquireReach;
+  }
 >()("@maiaos/node/runtime/NodeApiServer") {
   static readonly layer = Layer.succeed(
     NodeApiServer,
-    NodeApiServer.of({ acquire }),
+    NodeApiServer.of({ acquire, acquireReach }),
   );
 }

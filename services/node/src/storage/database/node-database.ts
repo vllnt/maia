@@ -154,6 +154,10 @@ import {
   type ProviderPoolStore,
 } from "../../provider/index.js";
 import {
+  makeReachDatabaseOperations,
+  type ReachDatabaseOperations,
+} from "../../reach/index.js";
+import {
   makeReferenceStore,
   type ReferenceStore,
 } from "../../reference/index.js";
@@ -384,6 +388,7 @@ export type DatabaseHealth = {
 };
 
 export type NodeDatabaseResource = AgentsDatabaseOperations &
+  ReachDatabaseOperations &
   WebhooksDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
   ConnectionDatabaseOperations &
@@ -2286,6 +2291,7 @@ const makeProjectPolicyOperations = (
   ...makeEmergencyHoldOperations(database, semaphore),
   ...makeRoutineDatabaseOperations(database, semaphore),
   ...makeAgentsDatabaseOperations(database, semaphore),
+  ...makeReachDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
 });
 

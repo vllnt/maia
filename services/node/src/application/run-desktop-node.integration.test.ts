@@ -1,15 +1,20 @@
 import { createHash } from "node:crypto";
+import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
   MAIA_PROTOCOL_VERSION,
+  NODE_API_OPERATION_PATH,
   NODE_API_SCHEMA_VERSION,
   NODE_API_WEBSOCKET_CLOSE_CODES,
   nodeApiConnectionDescriptorSchema,
   type NodeApiObservationFrame,
   nodeApiReadyRecordSchema,
+  type ReachConfirmParameters,
+  type ReachPreviewParameters,
+  type ReachPreviewResult,
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import {
@@ -25,12 +30,19 @@ import {
   Fiber,
   FileSystem,
   Metric,
+  Schedule,
+  type Scope,
   Stream,
 } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { nodeDatabaseInternals } from "../storage/database/index.js";
 import { commitCommand } from "../storage/journal/index.js";
+import {
+  freePort,
+  listenersSince,
+  listeningAddresses,
+} from "../testing/listeners.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
 
@@ -907,5 +919,403 @@ describe.each(["shutdown", "interruption"] as const)(
         ),
       12_000,
     );
+  },
+);
+
+// D-230: the default start listens on loopback alone; a stored reach setting
+// adds one private-network listener that serves the same operations behind the
+// operator's bearer. The tests bind 127.0.0.2, a second loopback-range address,
+// on a port the test owns, and read Linux's socket tables.
+const REACH_ADDRESS = "127.0.0.2";
+type ReachChange = ReachPreviewParameters["change"];
+
+// Stores a setting the way a confirmation does, between two Node starts.
+const storeReach = (
+  runtimeDirectory: string,
+  bind: { readonly address: string; readonly port: number },
+) =>
+  Effect.gen(function* () {
+    const database = yield* Effect.acquireRelease(
+      Effect.sync(
+        () => new DatabaseSync(join(runtimeDirectory, "maia.sqlite")),
+      ),
+      (value) =>
+        Effect.sync(() => {
+          value.close();
+        }),
+    );
+    const stored = JSON.stringify({ bind });
+    commitCommand(
+      database,
+      {
+        actorId: "actor_reach_fixture",
+        aggregateId: "reach",
+        aggregateType: "node",
+        commandId: "command_reach_fixture",
+        eventPayloadJson: stored,
+        eventType: "node.reach.changed",
+        expectedRevision: 0n,
+        method: "node.reach.confirm",
+        requestDigest: createHash("sha256").update(stored).digest("hex"),
+        resultJson: stored,
+        targetId: "reach",
+        targetType: "node",
+      },
+      "2026-09-05T00:00:00.000Z",
+    );
+  }).pipe(Effect.scoped);
+
+// Starts the Node, stops it, stores the setting and starts it again.
+const startWithReach = (
+  root: string,
+  bind: { readonly address: string; readonly port: number },
+) =>
+  Effect.gen(function* () {
+    const first = yield* startFixture(root);
+    yield* Fiber.interrupt(first.owner);
+    yield* storeReach(first.location.runtimeDirectory, bind);
+    return yield* startFixture(root);
+  });
+
+const runReachTest = <TError>(
+  program: (
+    root: string,
+  ) => Effect.Effect<void, TError, FileSystem.FileSystem | Scope.Scope>,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const filesystem = yield* FileSystem.FileSystem;
+      yield* program(
+        yield* filesystem.makeTempDirectoryScoped({ prefix: "m-rc-" }),
+      );
+    }).pipe(
+      Effect.timeout("12 seconds"),
+      Effect.scoped,
+      Effect.provide(NodeFileSystem.layer),
+      Effect.provideService(Metric.MetricRegistry, new Map()),
+    ),
+  );
+
+const STATUS_PAYLOAD = { method: "node.status", parameters: {} };
+
+const reachStatusRequest = (
+  origin: string,
+  bearer?: string,
+  payload: {
+    readonly method: string;
+    readonly parameters: object;
+  } = STATUS_PAYLOAD,
+) =>
+  call((signal) =>
+    fetch(`${origin}${NODE_API_OPERATION_PATH}`, {
+      body: JSON.stringify({
+        kind: "request",
+        messageId: "reach_status",
+        payload,
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      }),
+      headers: [
+        ["content-type", "application/json"],
+        ...(bearer === undefined
+          ? []
+          : [["authorization", `Bearer ${bearer}`] as [string, string]]),
+      ],
+      method: "POST",
+      signal,
+    }),
+  );
+
+// The operator's SDK client for a started Node, and the bearer it sends.
+const operatorOf = ({
+  filesystem,
+  location,
+  ready,
+}: Effect.Success<ReturnType<typeof startFixture>>) =>
+  Effect.gen(function* () {
+    const credential = (yield* filesystem.readFileString(
+      location.credentialPath,
+    )).trim();
+    return {
+      client: createNodeApiClient({ credential, endpoint: ready.endpoint }),
+      credential,
+    };
+  });
+
+describe.skipIf(process.platform !== "linux")(
+  "Node reach on a full start",
+  () => {
+    it("listens on loopback alone by default", async () => {
+      const before = listeningAddresses();
+      await runReachTest((root) =>
+        Effect.gen(function* () {
+          const { ready } = yield* startFixture(root);
+          expect(listenersSince(before)).toEqual([
+            `127.0.0.1:${new URL(ready.endpoint.origin).port}`,
+          ]);
+        }),
+      );
+      expect(listenersSince(before)).toEqual([]);
+    }, 15_000);
+
+    it("serves the operator's bearer on the reach address and refuses a request without credentials", async () => {
+      const before = listeningAddresses();
+      const port = await freePort(REACH_ADDRESS);
+      const origin = `http://${REACH_ADDRESS}:${String(port)}`;
+      await runReachTest((root) =>
+        Effect.gen(function* () {
+          const { filesystem, location, owner, ready } = yield* startWithReach(
+            root,
+            { address: REACH_ADDRESS, port },
+          );
+          expect(listenersSince(before)).toEqual(
+            [
+              `127.0.0.1:${new URL(ready.endpoint.origin).port}`,
+              `${REACH_ADDRESS}:${String(port)}`,
+            ].sort(),
+          );
+          const credential = (yield* filesystem.readFileString(
+            location.credentialPath,
+          )).trim();
+          const admitted = yield* reachStatusRequest(origin, credential);
+          expect(admitted.status).toBe(200);
+          expect(yield* call(() => admitted.json())).toMatchObject({
+            payload: { ok: true, result: { method: "node.status" } },
+          });
+          const anonymous = yield* reachStatusRequest(origin);
+          expect(anonymous.status).toBe(401);
+          expect(yield* call(() => anonymous.json())).toMatchObject({
+            payload: { error: { code: "authentication_failed" }, ok: false },
+          });
+          expect(
+            (yield* reachStatusRequest(origin, `${credential.slice(1)}x`))
+              .status,
+          ).toBe(401);
+          yield* Fiber.interrupt(owner);
+          expect(listenersSince(before)).toEqual([]);
+        }),
+      );
+    }, 15_000);
+
+    // The operator changes the reach through the SDK, and the listener follows
+    // without a restart. The previous listener closes beside the response.
+    it("applies a previewed and confirmed reach without a restart, refuses a forged or stale confirmation, and closes on disable", async () => {
+      const before = listeningAddresses();
+      const port = await freePort(REACH_ADDRESS);
+      const origin = `http://${REACH_ADDRESS}:${String(port)}`;
+      await runReachTest((root) =>
+        Effect.gen(function* () {
+          const node = yield* startFixture(root);
+          const loopback = `127.0.0.1:${new URL(node.ready.endpoint.origin).port}`;
+          const { client, credential } = yield* operatorOf(node);
+          const preview = (change: ReachChange, commandId: string) =>
+            call((signal) =>
+              client.previewReach(
+                { change, commandId },
+                { messageId: `preview_${commandId}`, signal },
+              ),
+            );
+          const confirm = (
+            shown: ReachPreviewResult,
+            overrides: Partial<ReachConfirmParameters> = {},
+          ) =>
+            call((signal) =>
+              client.confirmReach(
+                {
+                  change: shown.change,
+                  commandId: shown.commandId,
+                  inputDigest: shown.inputDigest,
+                  proof: shown.proof,
+                  revision: shown.revision,
+                  validUntil: shown.validUntil,
+                  ...overrides,
+                },
+                { messageId: `confirm_${shown.commandId}`, signal },
+              ),
+            );
+          const show = call((signal) =>
+            client.showReach({ messageId: "show_reach", signal }),
+          );
+          const settlesTo = (expected: readonly string[]) =>
+            Effect.suspend(() => {
+              const now = listenersSince(before);
+              return now.join(",") === expected.join(",")
+                ? Effect.void
+                : Effect.fail(now);
+            }).pipe(
+              Effect.retry({
+                schedule: Schedule.spaced("25 millis"),
+                times: 80,
+              }),
+            );
+          const conflict = {
+            cause: { remoteError: { code: "storage_conflict" } },
+          };
+
+          expect(yield* show).toMatchObject({ revision: "0", state: "off" });
+
+          // A bind outside the policy fails while the input resolves, before storage or any listener.
+          const outside = {
+            cause: { remoteError: { code: "configuration_invalid" } },
+          };
+          expect(
+            yield* preview(
+              { bind: { address: "8.8.8.8", port } },
+              "command_reach_public",
+            ).pipe(Effect.flip),
+          ).toMatchObject(outside);
+          const enable = yield* preview(
+            { bind: { address: REACH_ADDRESS, port } },
+            "command_reach_enable",
+          );
+          // D-238: the preview of a bind names the cleartext transport in data.
+          expect(enable).toMatchObject({
+            revision: "0",
+            transport: "cleartext-http",
+          });
+
+          // A confirmation without a matching preview changes nothing.
+          expect(
+            yield* confirm(enable, { proof: "x".repeat(43) }).pipe(Effect.flip),
+          ).toMatchObject(conflict);
+          expect(listenersSince(before)).toEqual([loopback]);
+
+          expect(
+            yield* confirm(enable, {
+              change: { bind: { address: "0.0.0.0", port } },
+            }).pipe(Effect.flip),
+          ).toMatchObject(outside);
+          expect(yield* show).toMatchObject({ revision: "0", state: "off" });
+
+          const enabled = yield* confirm(enable);
+          expect(enabled).toMatchObject({
+            applied: { state: "listening" },
+            replayed: false,
+            revision: "1",
+          });
+          expect(listenersSince(before)).toEqual(
+            [loopback, `${REACH_ADDRESS}:${String(port)}`].sort(),
+          );
+          expect(yield* show).toMatchObject({
+            bind: { address: REACH_ADDRESS, port },
+            revision: "1",
+            state: "listening",
+          });
+          expect((yield* reachStatusRequest(origin, credential)).status).toBe(
+            200,
+          );
+          expect((yield* reachStatusRequest(origin)).status).toBe(401);
+          expect(yield* confirm(enable)).toMatchObject({
+            applied: { state: "listening" },
+            receiptId: enabled.receiptId,
+            replayed: true,
+          });
+
+          // A request that crossed the private network can read reach, not change it.
+          const overReach = (method: string, parameters: object) =>
+            reachStatusRequest(origin, credential, { method, parameters });
+          const request = { change: {}, commandId: "command_over_reach" };
+          expect((yield* overReach("node.reach.preview", request)).status).toBe(
+            403,
+          );
+          expect(
+            (yield* overReach("node.reach.confirm", {
+              ...request,
+              inputDigest: "a".repeat(64),
+              proof: "p".repeat(43),
+              revision: "2",
+              validUntil: "2026-11-19T10:00:30.000Z",
+            })).status,
+          ).toBe(403);
+          expect(
+            (yield* reachStatusRequest(origin, credential, {
+              method: "node.reach.show",
+              parameters: {},
+            })).status,
+          ).toBe(200);
+
+          // A preview that another confirmation outdated no longer applies.
+          const outdated = yield* preview({}, "command_reach_outdated");
+          const disable = yield* preview({}, "command_reach_disable");
+          expect(disable).not.toHaveProperty("transport");
+          expect(yield* confirm(disable)).toMatchObject({
+            applied: { state: "off" },
+            revision: "2",
+          });
+          expect(yield* confirm(outdated).pipe(Effect.flip)).toMatchObject(
+            conflict,
+          );
+          yield* settlesTo([loopback]);
+          expect(yield* show).toMatchObject({ revision: "2", state: "off" });
+          expect(
+            yield* reachStatusRequest(origin, credential).pipe(Effect.flip),
+          ).toBeInstanceOf(Error);
+        }),
+      );
+    }, 20_000);
+
+    it.each([
+      ["the wildcard", "0.0.0.0"],
+      ["a public address", "8.8.8.8"],
+    ])(
+      "keeps serving on loopback when the stored setting names %s",
+      async (_label, address) => {
+        const before = listeningAddresses();
+        const port = await freePort(REACH_ADDRESS);
+        await runReachTest((root) =>
+          Effect.gen(function* () {
+            const { ready } = yield* startWithReach(root, { address, port });
+            expect(listenersSince(before)).toEqual([
+              `127.0.0.1:${new URL(ready.endpoint.origin).port}`,
+            ]);
+          }),
+        );
+        expect(listenersSince(before)).toEqual([]);
+      },
+      15_000,
+    );
+
+    it("keeps serving on loopback when another process holds the stored port", async () => {
+      const before = listeningAddresses();
+      const port = await freePort(REACH_ADDRESS);
+      await runReachTest((root) =>
+        Effect.gen(function* () {
+          yield* Effect.acquireRelease(
+            Effect.callback<Server>((resume) => {
+              const holder = createServer();
+              holder.listen({ host: REACH_ADDRESS, port }, () => {
+                resume(Effect.succeed(holder));
+              });
+            }),
+            (holder) =>
+              Effect.callback<true>((resume) => {
+                holder.close(() => {
+                  resume(Effect.succeed(true));
+                });
+              }),
+          );
+          const node = yield* startWithReach(root, {
+            address: REACH_ADDRESS,
+            port,
+          });
+          expect(listenersSince(before)).toEqual(
+            [
+              `127.0.0.1:${new URL(node.ready.endpoint.origin).port}`,
+              `${REACH_ADDRESS}:${String(port)}`,
+            ].sort(),
+          );
+          const { client } = yield* operatorOf(node);
+          expect(
+            yield* call((signal) =>
+              client.showReach({ messageId: "show_reach", signal }),
+            ),
+          ).toMatchObject({
+            bind: { address: REACH_ADDRESS, port },
+            code: "transport_failed",
+            state: "failed",
+          });
+        }),
+      );
+      expect(listenersSince(before)).toEqual([]);
+    }, 15_000);
   },
 );

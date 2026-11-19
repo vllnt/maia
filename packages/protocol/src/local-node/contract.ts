@@ -233,6 +233,13 @@ import type {
   ProviderPoolListResult,
 } from "../provider/index.js";
 import type {
+  ReachConfirmParameters,
+  ReachConfirmResult,
+  ReachPreviewParameters,
+  ReachPreviewResult,
+  ReachShowResult,
+} from "../reach/index.js";
+import type {
   ReferenceResolveParameters,
   ReferenceResolveResult,
 } from "../reference/index.js";
@@ -638,6 +645,9 @@ export type LocalNodeRequestPayload =
       "monitor.bootstrap.create",
       Readonly<Record<string, never>>
     >
+  | LocalNodeRequest<"node.reach.confirm", ReachConfirmParameters>
+  | LocalNodeRequest<"node.reach.preview", ReachPreviewParameters>
+  | LocalNodeRequest<"node.reach.show", Readonly<Record<string, never>>>
   | LocalNodeRequest<
       "node.remote.install.confirm",
       RemoteNodeInstallConfirmParameters
@@ -1035,6 +1045,9 @@ export type LocalNodeSuccessResult =
   | ProjectGuardShowResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
+  | ReachConfirmResult
+  | ReachPreviewResult
+  | ReachShowResult
   | ReceiptGetResult
   | ReceiptListResult
   | ReferenceResolveResult

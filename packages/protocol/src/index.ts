@@ -926,6 +926,18 @@ export {
   providerPoolSummarySchema,
 } from "./provider/index.js";
 export {
+  type ReachConfirmParameters,
+  reachConfirmParametersSchema,
+  type ReachConfirmResult,
+  reachConfirmResultSchema,
+  type ReachPreviewParameters,
+  reachPreviewParametersSchema,
+  type ReachPreviewResult,
+  reachPreviewResultSchema,
+  type ReachShowResult,
+  reachShowResultSchema,
+} from "./reach/index.js";
+export {
   MAX_REFERENCE_CANDIDATES,
   MIN_REFERENCE_PREFIX_LENGTH,
   REFERENCE_KINDS,

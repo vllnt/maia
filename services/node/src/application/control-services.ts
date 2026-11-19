@@ -31,6 +31,7 @@ import type {
 } from "../invocation-context/index.js";
 import type { PortLeaseService } from "../port-lease/index.js";
 import type { ProviderPoolService } from "../provider/index.js";
+import type { ReachService } from "../reach/index.js";
 import type { RemoteNodeJobs } from "../remote/registry/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
@@ -89,6 +90,8 @@ export type ControlServices = {
   readonly portLeases?: PortLeaseService;
   readonly profile: string;
   readonly providerPools?: ProviderPoolService;
+  /** The private-network reach of this Node (D-230); absent where the Node composes no listener. */
+  readonly reach?: ReachService;
   /** Remote installs and removals this Node runs; absent where it runs none. */
   readonly remoteNodes?: RemoteNodeJobs;
   readonly runtimeDirectory: string;

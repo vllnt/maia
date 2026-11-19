@@ -1,4 +1,5 @@
 import type { TreeFragment } from "../../command-tree/index.js";
+import { REACH_TREE } from "../../reach/tree/index.js";
 
 const remote = () => import("../index.js");
 const status = () => import("../../status/index.js");
@@ -9,7 +10,10 @@ const nodeStatus = [status, "runNodeStatus"] as const;
 
 /** This Node's status, admin page and first owner, and the remote Nodes it installs or registers over SSH. */
 export const NODE_TREE: TreeFragment = {
-  groups: [["node", "This Node, and remote Nodes over SSH (--node <name>)."]],
+  groups: [
+    ["node", "This Node, and remote Nodes over SSH (--node <name>)."],
+    ...REACH_TREE.groups,
+  ],
   leaves: [
     [
       "status",
@@ -73,5 +77,6 @@ export const NODE_TREE: TreeFragment = {
       "Remove a registered remote Node.",
       { kind: "two-phase", remote: false, run: [remote, "runNodeRemove"] },
     ],
+    ...REACH_TREE.leaves,
   ],
 };

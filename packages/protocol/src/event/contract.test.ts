@@ -251,6 +251,12 @@ describe("event kind registry", () => {
       "internal",
     );
   });
+  it("registers the reach change as an internal node kind", () => {
+    expect(findEventKind("node.reach.changed")).toMatchObject({
+      exposure: "internal",
+      source: "node",
+    });
+  });
   it("registers the update kinds as internal with strict payloads", () => {
     ["update.started", "update.done", "update.rolled_back"].forEach((kind) => {
       expect(findEventKind(kind)).toMatchObject({

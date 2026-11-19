@@ -176,10 +176,21 @@ describe("a worker Session's own credential", () => {
                 sessionId: worker.sessionId,
               },
             },
+            {
+              method: "node.reach.confirm",
+              parameters: {
+                change: {},
+                commandId: "command_reach",
+                inputDigest: "a".repeat(64),
+                proof: "p".repeat(43),
+                revision: "0",
+                validUntil: "2026-11-19T10:00:30.000Z",
+              },
+            },
           ] as const,
           (payload) => errorOf(fixture.asSession(worker.credential, payload)),
         );
-        expect(denied).toEqual(Array.from({ length: 8 }).fill("role_denied"));
+        expect(denied).toEqual(Array.from({ length: 9 }).fill("role_denied"));
         expect(count(fixture, "SELECT COUNT(*) AS count FROM sessions")).toBe(
           1,
         );

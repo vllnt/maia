@@ -29,11 +29,13 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:0c65ee47de7227e5da4e5de984c4732b21b9e6316a4f6b590bc3d00f6dd063b7";
+  "sha256:1f4397585efcd7fc47d4fdb6eb4cd179d92d0d40e36ab3deebf31e28efad176e";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
   "agents.change.preview",
+  "node.reach.confirm",
+  "node.reach.preview",
   "webhooks.change.confirm",
   "webhooks.change.preview",
 ]);

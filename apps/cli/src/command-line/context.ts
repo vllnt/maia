@@ -128,6 +128,7 @@ import type {
   RunExecutionCommandInput,
   SelectWorkspaceInput,
 } from "../project-workspace/index.js";
+import type { ReachCliDependencies } from "../reach/index.js";
 import type {
   RemoteNodeCliDependencies,
   SshLayer,
@@ -182,6 +183,7 @@ export type CliDependencies = Partial<
     PortLeaseCliDependencies &
     ProjectGuardCliDependencies &
     ProjectMetadataCliDependencies &
+    ReachCliDependencies &
     RemoteNodeCliDependencies &
     RoutineCliDependencies &
     RunLedgerCliDependencies &

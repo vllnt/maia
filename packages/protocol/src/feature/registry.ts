@@ -11,6 +11,7 @@ import { RUN_FEATURE } from "../orchestration/index.js";
 import { PORT_LEASE_FEATURE } from "../port-lease/index.js";
 import { PRESENTATION_FEATURE } from "../presentation/index.js";
 import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
+import { REACH_FEATURE } from "../reach/index.js";
 import { REFERENCE_FEATURE } from "../reference/index.js";
 import { REMOTE_NODE_FEATURE } from "../remote-node/index.js";
 import { ROUTINE_FEATURE } from "../routine/index.js";
@@ -75,6 +76,7 @@ type RegisteredFeatures = readonly [
   typeof AGENTS_FEATURE,
   typeof ROUTINE_FEATURE,
   typeof WEBHOOKS_FEATURE,
+  typeof REACH_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -101,6 +103,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   AGENTS_FEATURE,
   ROUTINE_FEATURE,
   WEBHOOKS_FEATURE,
+  REACH_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];
