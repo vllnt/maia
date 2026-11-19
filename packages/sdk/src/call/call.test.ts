@@ -120,6 +120,45 @@ void test("the typed call verifies a command's receipt echoes its command ID and
   );
 });
 
+void test("the typed call accepts the create receipt of the Session a fork made, and no other target", async () => {
+  const fork = { commandId: "command_fork", sessionId: "session_source" };
+  const forked = {
+    delivery: "new",
+    handoff: "Earlier turns.",
+    method: "session.fork",
+    path: "context-handoff",
+    receipt: {
+      ...renamed.receipt,
+      commandId: fork.commandId,
+      method: "session.create",
+    },
+    session,
+    sourceSessionId: fork.sessionId,
+  } as const;
+  assert.deepEqual(
+    await clientFor(forked).call("session.fork", fork, options),
+    forked,
+  );
+  await assert.rejects(
+    clientFor({
+      ...forked,
+      receipt: {
+        ...forked.receipt,
+        target: { id: "session_other", type: "session" },
+      },
+    }).call("session.fork", fork, options),
+    hasCode("outcome_unknown"),
+  );
+  await assert.rejects(
+    clientFor(forked).call(
+      "session.fork",
+      { ...fork, commandId: "command_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the typed call refuses another method's answer and invalid input", async () => {
   await assert.rejects(
     clientFor(renamed).call(
@@ -163,6 +202,7 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     : never = true;
   assert.equal(complete, true);
   assert.deepEqual(LOCAL_NODE_CALL_METHODS, [
+    "session.fork",
     "session.rename",
     "reference.resolve",
     "events.read",

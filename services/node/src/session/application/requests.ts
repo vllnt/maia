@@ -50,6 +50,7 @@ import {
   type SessionActivationServices,
 } from "./activation.js";
 import { archiveSession, codingSessionsUnavailable } from "./archive.js";
+import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "./fork.js";
 import { listSessionsWithAttention, observeSessions } from "./observe.js";
 import { waitSession } from "./wait.js";
 
@@ -61,6 +62,7 @@ type SessionRequest = Extract<
       | "session.create"
       | "session.diff"
       | "session.events.list"
+      | "session.fork"
       | "session.list"
       | "session.observe"
       | "session.rename"
@@ -546,6 +548,71 @@ export const createSessionRequest = Effect.fn("Session.create")(function* (
   });
 });
 
+type ForkBinding = Effect.Success<ReturnType<typeof forkBinding>>;
+
+const forkRefused = (message: string) =>
+  Effect.fail(makeNodeRuntimeError("command_not_implemented", message));
+
+/** A fork needs a non-coding Session (S7 branches a worktree) and an executor with a fork path; a missing path names both. */
+export const forkBinding = Effect.fn("Session.forkBinding")(function* (
+  executors: ExecutorRegistry | undefined,
+  source: Session,
+) {
+  const { containment, executor, worktree } = source;
+  if (executor === undefined || executors === undefined)
+    return yield* forkRefused(
+      "This node forks a Session that has an executor.",
+    );
+  if (worktree !== undefined || containment !== undefined)
+    return yield* forkRefused(
+      "A coding Session cannot be forked yet: its worktree needs a branch, which waits for S7.",
+    );
+  return { executor, path: yield* executors.path(executor.kind, "fork") };
+});
+
+/** The create request a fork sends: the source's account and executor settings, labelled with its origin. */
+const forkCreateRequest = (
+  commandId: string,
+  source: Session,
+  { executor: { kind, ...settings }, path }: ForkBinding,
+) => ({
+  method: "session.create" as const,
+  parameters: {
+    ...settings,
+    commandId,
+    executor: kind,
+    expectedRevision: "0" as const,
+    labels: { ["fork-of"]: source.id, ["fork-path"]: path },
+    workspaceId: source.workspaceId,
+  },
+});
+
+/** A fork creates a Session under a create receipt, so a retry replays it, and returns the handoff for its first turn. */
+const forkSessionRequest = Effect.fn("Session.fork")(function* (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.fork" }>,
+) {
+  const { commandId, sessionId } = request.parameters;
+  const { session: source } = yield* services.database.showSession(sessionId);
+  const binding = yield* forkBinding(services.executors, source);
+  const created = yield* createSessionRequest(
+    services,
+    forkCreateRequest(commandId, source, binding),
+  );
+  const turns = yield* services.database.listCompletedTurns({
+    asOf: created.session.createdAt,
+    limit: FORK_HANDOFF_TURN_LIMIT + 1,
+    sessionId,
+  });
+  return {
+    ...created,
+    handoff: forkHandoff(source.id, turns),
+    method: "session.fork" as const,
+    path: binding.path,
+    sourceSessionId: source.id,
+  };
+});
+
 const requireAvailableProvider = Effect.fn("Session.requireAvailableProvider")(
   function* <T extends { readonly availableCredentialCount: number }>(
     provider: T,
@@ -1023,6 +1090,16 @@ const executeSessionRead = (
   }
 };
 
+const renameSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.rename" }>,
+) =>
+  services.database.renameSession({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest: sessionRenameRequestDigest(request.parameters),
+  });
+
 export const executeSessionRequest = Effect.fn("Session.executeRequest")(
   function* (
     services: SessionRequestServices,
@@ -1037,12 +1114,10 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* archiveSessionRequest(services, request);
       case "session.create":
         return yield* createSessionRequest(services, request);
+      case "session.fork":
+        return yield* forkSessionRequest(services, request);
       case "session.rename":
-        return yield* services.database.renameSession({
-          actorId: LOCAL_USER_ACTOR_ID,
-          parameters: request.parameters,
-          requestDigest: sessionRenameRequestDigest(request.parameters),
-        });
+        return yield* renameSessionRequest(services, request);
       case "session.resume":
         return yield* resumeSessionRequest(services, request);
       case "session.spawn":

@@ -1385,6 +1385,7 @@ const EXACT_TURN_METHODS = [
   "turn.queue.list",
   "turn.send",
   "turn.show",
+  "turn.steer",
   "turn.wait",
 ];
 
@@ -1399,7 +1400,7 @@ const inspectTurnInvariants = (cases) => {
       .join("\n") === EXACT_TURN_METHODS.join("\n")
       ? []
       : [
-          "public Turn inventory must contain cancel, interrupt, queue.list, send, show, and wait",
+          "public Turn inventory must contain cancel, interrupt, queue.list, send, show, steer, and wait",
         ]),
     ...(wrong.length === 0
       ? []

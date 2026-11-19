@@ -12,6 +12,8 @@ import {
   sessionEventSchema,
   sessionEventsListParametersSchema,
   sessionEventsListResultSchema,
+  sessionForkParametersSchema,
+  sessionForkResultSchema,
   sessionInboxCheckResultSchema,
   sessionListParametersSchema,
   sessionListResultSchema,
@@ -1053,6 +1055,61 @@ describe("Session titles", () => {
         { ...renamed, session: session },
       ].map((value) => sessionRenameResultSchema.safeParse(value).success),
     ).toEqual([false, false, false]);
+  });
+});
+
+describe("session.fork contract", () => {
+  const at = "2026-10-03T12:00:00.000Z";
+  const fork = { commandId: "command_fork", sessionId: "session_source" };
+  const forked = {
+    delivery: "new",
+    handoff: "Earlier turns of session_source.",
+    method: "session.fork",
+    path: "context-handoff",
+    receipt: {
+      actorId: "actor_local_user",
+      aggregateRevision: "1",
+      commandId: fork.commandId,
+      createdAt: at,
+      eventCursor: "7",
+      method: "session.create",
+      receiptId: "receipt_fork",
+      schemaVersion: 1,
+      state: "succeeded",
+      target: { id: "session_01", type: "session" },
+      updatedAt: at,
+    },
+    session,
+    sourceSessionId: fork.sessionId,
+  } as const;
+
+  it("accepts a command ID with room for its derived IDs and the new Session's result", () => {
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "session.fork",
+        parameters: fork,
+      }).success,
+    ).toBe(true);
+    expect(sessionForkResultSchema.safeParse(forked).success).toBe(true);
+    expect(localNodeSuccessResultSchema.safeParse(forked).success).toBe(true);
+    expect(
+      [122, 123].map(
+        (length) =>
+          sessionForkParametersSchema.safeParse({
+            ...fork,
+            commandId: "c".repeat(length),
+          }).success,
+      ),
+    ).toEqual([true, false]);
+  });
+
+  it("rejects an unknown field and another path", () => {
+    expect(
+      [
+        sessionForkParametersSchema.safeParse({ ...fork, extra: true }),
+        sessionForkResultSchema.safeParse({ ...forked, path: "native" }),
+      ].map(({ success }) => success),
+    ).toEqual([false, false]);
   });
 });
 

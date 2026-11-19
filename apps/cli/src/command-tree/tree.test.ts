@@ -29,7 +29,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:5068dc4ff84fc0574f5188e3c7f62685355689001b2f13340e6d0f0011e17cd7";
+  "sha256:0c65ee47de7227e5da4e5de984c4732b21b9e6316a4f6b590bc3d00f6dd063b7";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -76,6 +76,7 @@ const LEAF_VERBS = new Set([
   "disable",
   "dispatch",
   "enable",
+  "fork",
   "import",
   "install",
   "interrupt",
@@ -115,6 +116,7 @@ const LEAF_VERBS = new Set([
   "signal",
   "start",
   "status",
+  "steer",
   "stop",
   "test",
   "wait",

@@ -28,7 +28,11 @@ export {
   type TurnFailureReason,
   type TurnFailureState,
 } from "./lifecycle.js";
-export { listManagedPiHistory, showTurn } from "./queries.js";
+export {
+  listCompletedTurns,
+  listManagedPiHistory,
+  showTurn,
+} from "./queries.js";
 export { cancelQueuedTurn, readTurnQueue } from "./queue.js";
 export {
   turnCancelRequestDigest,

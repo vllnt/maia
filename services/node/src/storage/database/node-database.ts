@@ -239,6 +239,7 @@ import {
   failTurn,
   fenceTurnInterruptUnknown,
   interruptTurn,
+  listCompletedTurns,
   listManagedPiHistory,
   markTurnRunning,
   prepareTurnInterrupt,
@@ -578,6 +579,9 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     ) => Effect.Effect<Turn, NodeRuntimeError>;
     /** The event journal, read by cursor. */
     readonly journalReader: JournalReader;
+    readonly listCompletedTurns: (
+      input: Parameters<typeof listCompletedTurns>[1],
+    ) => Effect.Effect<ReturnType<typeof listCompletedTurns>, NodeRuntimeError>;
     readonly listManagedPiHistory: (
       sessionId: string,
     ) => Effect.Effect<readonly ManagedPiHistoryTurn[], NodeRuntimeError>;
@@ -1566,6 +1570,7 @@ type SessionLedgerOperations = Pick<
   | "createSession"
   | "findSessionGrantRefusal"
   | "findSessionHold"
+  | "listCompletedTurns"
   | "listManagedPiHistory"
   | "listSessionEvents"
   | "listSessions"
@@ -1583,6 +1588,8 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => findSessionGrantRefusal(database, sessionId)),
   findSessionHold: (sessionId: string) =>
     wrapSessionRead(() => findSessionHold(database, sessionId)),
+  listCompletedTurns: (input: Parameters<typeof listCompletedTurns>[1]) =>
+    wrapSessionRead(() => listCompletedTurns(database, input)),
   listManagedPiHistory: (sessionId: string) =>
     wrapSessionRead(() => listManagedPiHistory(database, sessionId)),
   listSessionEvents: (input: SessionEventsListParameters) =>

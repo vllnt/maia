@@ -44,7 +44,11 @@ import {
   markTurnRunning,
   reconcileInFlightTurns,
 } from "./lifecycle.js";
-import { listManagedPiHistory, showTurn } from "./queries.js";
+import {
+  listCompletedTurns,
+  listManagedPiHistory,
+  showTurn,
+} from "./queries.js";
 import { cancelQueuedTurn, readTurnQueue } from "./queue.js";
 import { readTurn } from "./record.js";
 import {
@@ -179,6 +183,58 @@ describe("durable session turns", () => {
         responseText: "History response",
       },
     ]);
+  });
+
+  it("lists the newest completed turns oldest first, as of a time, so a retried fork reads the same turns", () => {
+    const complete = (commandId: string, revision: string, at: string) => {
+      const sent = send(database, {
+        commandId,
+        expectedRevision: revision,
+        sessionId,
+      });
+      claimNextQueuedTurn(database, sessionId, at);
+      markTurnRunning(
+        database,
+        { runtimeTurnId: `runtime_${commandId}`, turnId: sent.turn.id },
+        at,
+      );
+      completeTurn(
+        database,
+        { responseText: `Response ${commandId}`, turnId: sent.turn.id },
+        at,
+      );
+    };
+    complete("first", "3", "2026-08-10T08:00:07.000Z");
+    const second = send(database, {
+      commandId: "queued",
+      expectedRevision: "7",
+      sessionId,
+    });
+    const read = (asOf: string, limit = 10) =>
+      listCompletedTurns(database, { asOf, limit, sessionId });
+
+    expect(read("2026-08-10T08:00:20.000Z")).toMatchObject([
+      { inputText: "Prompt for first", responseText: "Response first" },
+    ]);
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:10.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_queued", turnId: second.turn.id },
+      "2026-08-10T08:00:11.000Z",
+    );
+    completeTurn(
+      database,
+      { responseText: "Response queued", turnId: second.turn.id },
+      "2026-08-10T08:00:12.000Z",
+    );
+
+    expect(read("2026-08-10T08:00:09.000Z")).toHaveLength(1);
+    expect(
+      read("2026-08-10T08:00:20.000Z").map(({ inputText }) => inputText),
+    ).toEqual(["Prompt for first", "Prompt for queued"]);
+    expect(
+      read("2026-08-10T08:00:20.000Z", 1).map(({ inputText }) => inputText),
+    ).toEqual(["Prompt for queued"]);
   });
 
   it("names the newest turn with output on the Session, in show and in list", () => {

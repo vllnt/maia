@@ -62,6 +62,7 @@ import {
   turnQueueListResultSchema,
   turnSendResultSchema,
   turnShowResultSchema,
+  turnSteerResultSchema,
   turnWaitResultSchema,
   workspaceExecutionConfigureResultSchema,
   workspaceExecutionShowResultSchema,
@@ -773,7 +774,7 @@ const makeTurnOperations = (
   request: LocalNodeEffectRequester,
 ): Pick<
   LocalNodeEffectClient,
-  "interruptTurn" | "sendTurn" | "showTurn" | "waitTurns"
+  "interruptTurn" | "sendTurn" | "showTurn" | "steerTurn" | "waitTurns"
 > => ({
   interruptTurn: (parameters, options) =>
     request(
@@ -785,6 +786,12 @@ const makeTurnOperations = (
     request({ method: "turn.send", parameters }, turnSendResultSchema, options),
   showTurn: (parameters, options) =>
     request({ method: "turn.show", parameters }, turnShowResultSchema, options),
+  steerTurn: (parameters, options) =>
+    request(
+      { method: "turn.steer", parameters },
+      turnSteerResultSchema,
+      options,
+    ),
   waitTurns: (parameters, options) =>
     request({ method: "turn.wait", parameters }, turnWaitResultSchema, options),
 });

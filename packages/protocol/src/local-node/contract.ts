@@ -304,6 +304,7 @@ import type {
   SessionCreateParameters,
   SessionDiffParameters,
   SessionEventsListParameters,
+  SessionForkParameters,
   SessionInboxAckParameters,
   SessionInboxCheckParameters,
   SessionListParameters,
@@ -363,6 +364,7 @@ import type {
   TurnResult,
   TurnSendParameters,
   TurnShowParameters,
+  TurnSteerParameters,
   TurnWaitParameters,
 } from "../turn/index.js";
 import type {
@@ -749,6 +751,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.create", SessionCreateParameters>
   | LocalNodeRequest<"session.diff", SessionDiffParameters>
   | LocalNodeRequest<"session.events.list", SessionEventsListParameters>
+  | LocalNodeRequest<"session.fork", SessionForkParameters>
   | LocalNodeRequest<"session.history.read", SessionHistoryReadParameters>
   | LocalNodeRequest<"session.inbox.ack", SessionInboxAckParameters>
   | LocalNodeRequest<"session.inbox.check", SessionInboxCheckParameters>
@@ -826,6 +829,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"turn.queue.list", TurnQueueListParameters>
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
+  | LocalNodeRequest<"turn.steer", TurnSteerParameters>
   | LocalNodeRequest<"turn.wait", TurnWaitParameters>
   | LocalNodeRequest<
       "voice.managed-turn.confirm",

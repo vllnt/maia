@@ -7,6 +7,8 @@ export {
   type ExecutorCapabilities,
   type ExecutorRegistration,
   type ExecutorRegistry,
+  type FallbackCapability,
+  type FallbackPath,
   isVendorExecutor,
   makeExecutorRegistry,
   type VendorExecutorKind,

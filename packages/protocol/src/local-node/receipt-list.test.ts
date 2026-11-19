@@ -20,7 +20,7 @@ describe("receipt list method partition", () => {
       [...RECEIPT_LIST_FILTER_METHODS].toSorted(),
     );
     expect(RECEIPT_LIST_FILTER_METHODS).toHaveLength(93);
-    expect(RECEIPT_LIST_NON_FILTER_METHODS).toHaveLength(119);
+    expect(RECEIPT_LIST_NON_FILTER_METHODS).toHaveLength(121);
     expect(
       [
         ...RECEIPT_LIST_FILTER_METHODS,
@@ -54,6 +54,11 @@ describe("receipt list method partition", () => {
       MAIA_FEATURE_OPERATIONS.filter(
         ({ policy }) => policy.receipt === "required" && !policy.ownReceipt,
       ).map(({ method }) => method),
-    ).toEqual(["voice.managed-turn.confirm", "connection.system.confirm"]);
+    ).toEqual([
+      "voice.managed-turn.confirm",
+      "session.fork",
+      "turn.steer",
+      "connection.system.confirm",
+    ]);
   });
 });

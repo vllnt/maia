@@ -844,3 +844,84 @@ void test("turn show --latest is empty for a Session without output and refuses 
     ],
   );
 });
+
+void test("turn steer sends the stdin prompt, and a person sees the path and what became of the source turn", async () => {
+  let steerInput: unknown;
+  const steeredTurn = { ...turn, id: "turn_02", sessionRevision: "6" } as const;
+  const steerResult = {
+    delivery: "new",
+    method: "turn.steer",
+    path: "interrupt-restart",
+    receipt: {
+      actorId: "actor_local_user",
+      aggregateRevision: "1",
+      commandId: "command_steer_01.send",
+      createdAt,
+      eventCursor: "9",
+      method: "turn.send",
+      receiptId: "receipt_turn_02",
+      schemaVersion: 1,
+      state: "succeeded",
+      target: { id: steeredTurn.id, type: "turn" },
+      updatedAt: createdAt,
+    },
+    source: { ...turn, revision: "6", state: "interrupted" },
+    turn: steeredTurn,
+  } as const;
+  const cli = makeTestCli(
+    makeDependencies({
+      steerTurn: (input) => {
+        steerInput = input;
+        return Effect.succeed({ ok: true, value: steerResult });
+      },
+    }),
+  );
+  const argv = [
+    "session",
+    "turn",
+    "steer",
+    turn.id,
+    "--expected-session-revision",
+    "4",
+    "--command-id",
+    "command_steer_01",
+    "--prompt-stdin",
+  ];
+  const text = createIo("Use the other API.");
+  assert.equal(await cli(argv, "0.0.0", text.io), 0);
+  assert.deepEqual(steerInput, {
+    commandId: "command_steer_01",
+    expectedRevision: "4",
+    prompt: "Use the other API.",
+    turnId: turn.id,
+  });
+  assert.match(text.stdout.join(""), /^path: +interrupt-restart$/mu);
+  assert.match(text.stdout.join(""), /^source: +turn_01 interrupted$/mu);
+  const json = createIo("Use the other API.");
+  assert.equal(await cli([...argv, "--json"], "0.0.0", json.io), 0);
+  assert.deepEqual(JSON.parse(json.stdout.join("")).result, {
+    command: "turn.steer",
+    result: {
+      delivery: "new",
+      path: "interrupt-restart",
+      receipt: steerResult.receipt,
+      revision: "1",
+      sessionId: turn.sessionId,
+      sourceState: "interrupted",
+      sourceTurnId: turn.id,
+      state: "queued",
+      turnId: steeredTurn.id,
+    },
+  });
+});
+
+void test("turn steer needs the prompt flag and the revision before it reaches the Node", async () => {
+  const cli = makeTestCli(makeDependencies({ steerTurn: unexpected }));
+  const refused = await Promise.all(
+    [
+      ["steer", turn.id, "--expected-session-revision", "4"],
+      ["steer", turn.id, "--prompt-stdin"],
+    ].map((tail) => cli(["session", "turn", ...tail], "0.0.0", createIo().io)),
+  );
+  assert.deepEqual(refused, [64, 64]);
+});

@@ -3,6 +3,7 @@ import type {
   TurnInterruptResult,
   TurnQueueListResult,
   TurnShowResult,
+  TurnSteerResult,
   TurnTokenUsage,
   TurnWaitResult,
 } from "@maiaos/sdk";
@@ -27,6 +28,16 @@ export type CliTurnMutation = {
     readonly turnId: string;
     /** Present when `turn send --wait` waited for the turn. */
     readonly wait?: TurnWaitResult;
+  };
+};
+
+/** A steer reports how it ran (`path`) and what became of the turn it targeted. */
+export type CliTurnSteer = {
+  readonly command: "turn.steer";
+  readonly result: CliTurnMutation["result"] & {
+    readonly path: TurnSteerResult["path"];
+    readonly sourceState: TurnSteerResult["source"]["state"];
+    readonly sourceTurnId: string;
   };
 };
 
@@ -73,6 +84,15 @@ export const formatTurnMutation = ({ result }: CliTurnMutation): string =>
     ["turn", result.turnId],
     ["state", result.state],
     ["revision", result.revision],
+  ]);
+
+export const formatTurnSteer = ({ result }: CliTurnSteer): string =>
+  fields([
+    ["turn", result.turnId],
+    ["state", result.state],
+    ["revision", result.revision],
+    ["path", result.path],
+    ["source", `${result.sourceTurnId} ${result.sourceState}`],
   ]);
 
 /** A send that waited prints the turn's final state; one that did not, the queued turn. */

@@ -29,21 +29,29 @@ const field = (value: unknown, name: string): unknown =>
     : undefined;
 
 /**
- * A command's receipt echoes the command ID sent and targets the resource
- * the request named (`sessionId` for a `session` target); a command whose
- * receipt names no such target fails closed.
+ * A command's receipt echoes the command ID sent and targets the resource the
+ * request named (`sessionId` for a `session` target), or, when it belongs to
+ * another operation, the resource the result carries. Otherwise it fails closed.
  */
-const receiptMatches = (parameters: unknown, receipt: unknown): boolean => {
+const receiptMatches = (
+  method: string,
+  parameters: unknown,
+  result: unknown,
+): boolean => {
   const commandId = field(parameters, "commandId");
   if (commandId === undefined) return true;
+  const receipt = field(result, "receipt");
   const target = field(receipt, "target");
   const type = field(target, "type");
-  const named =
-    typeof type === "string" ? field(parameters, `${type}Id`) : undefined;
+  if (typeof type !== "string") return false;
+  const expected =
+    field(receipt, "method") === method
+      ? field(parameters, `${type}Id`)
+      : field(field(result, type), "id");
   return (
     field(receipt, "commandId") === commandId &&
-    typeof named === "string" &&
-    field(target, "id") === named
+    typeof expected === "string" &&
+    field(target, "id") === expected
   );
 };
 
@@ -56,7 +64,7 @@ const parseCallResult = <TMethod extends LocalNodeCallMethod>(
   const result = localNodeSuccessResultSchema.parse(value);
   if (
     isCallResult(result, method) &&
-    receiptMatches(parameters, field(result, "receipt"))
+    receiptMatches(method, parameters, result)
   )
     return result;
   throw new MaiaClientError(

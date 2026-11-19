@@ -14,6 +14,8 @@ import {
   turnSendResultEffectSchema,
   turnShowParametersEffectSchema,
   turnShowResultEffectSchema,
+  turnSteerParametersEffectSchema,
+  turnSteerResultEffectSchema,
   turnTokenUsageEffectSchema,
 } from "./effect-schema.js";
 import type { TurnWaitResult } from "./wait-contract.js";
@@ -102,10 +104,23 @@ export const turnShowResultSchema = makeEffectRuntimeSchema(
 );
 export type TurnShowResult = InferRuntimeSchema<typeof turnShowResultSchema>;
 
+export const turnSteerParametersSchema = makeEffectRuntimeSchema(
+  turnSteerParametersEffectSchema,
+);
+export type TurnSteerParameters = InferRuntimeSchema<
+  typeof turnSteerParametersSchema
+>;
+
+export const turnSteerResultSchema = makeEffectRuntimeSchema(
+  turnSteerResultEffectSchema,
+);
+export type TurnSteerResult = InferRuntimeSchema<typeof turnSteerResultSchema>;
+
 export type TurnResult =
   | TurnCancelResult
   | TurnInterruptResult
   | TurnQueueListResult
   | TurnSendResult
   | TurnShowResult
+  | TurnSteerResult
   | TurnWaitResult;

@@ -328,6 +328,7 @@ const inventoryRows = [
   [1, "turn.queue.list", "listTurnQueue"],
   [1, "turn.send", "sendTurn"],
   [1, "turn.show", "showTurn"],
+  [1, "turn.steer", "steerTurn"],
   [1, "turn.wait", "waitTurns"],
   [
     3,
@@ -384,6 +385,7 @@ const inventoryRows = [
   [1, "session.adopt.confirm", "confirmSessionAdopt"],
   [1, "session.history.read", "readSessionHistory"],
   [1, "reference.resolve", "call"],
+  [1, "session.fork", "call"],
   [1, "session.rename", "call"],
   [1, "events.read", "call"],
   [1, "team-workspace.bootstrap.preview", "previewTeamWorkspaceBootstrap"],

@@ -6,6 +6,7 @@ import {
   type TurnInterruptResult,
   type TurnSendResult,
   type TurnShowResult,
+  type TurnSteerResult,
   type TurnTokenUsage,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
@@ -30,6 +31,7 @@ import type {
   CliTurnMutation,
   CliTurnQueue,
   CliTurnShow,
+  CliTurnSteer,
   CliTurnWait,
 } from "./output.js";
 import {
@@ -37,6 +39,7 @@ import {
   formatTurnQueue,
   formatTurnSend,
   formatTurnShow,
+  formatTurnSteer,
   formatTurnWait,
   turnWaitExitCode,
 } from "./output.js";
@@ -44,7 +47,8 @@ import {
 const utf8 = new TextEncoder();
 
 const summarizeTurnMutation = (
-  result: TurnCancelResult | TurnInterruptResult | TurnSendResult,
+  result:
+    TurnCancelResult | TurnInterruptResult | TurnSendResult | TurnSteerResult,
 ) => ({
   delivery: result.delivery,
   receipt: result.receipt,
@@ -100,6 +104,16 @@ const waitFailure = <TError extends { readonly message: string }>(
   message: `Turn ${turnId} was accepted, but waiting for it failed: ${error.message} Follow it with 'maia session turn wait ${turnId}'.`,
 });
 
+const readTurnPrompt = (context: CommandContext) => {
+  if (context.io.stdin === undefined)
+    throw new CliArgumentError("Standard input is unavailable.");
+  return context.io.stdin({
+    label: "turn prompt",
+    maxBytes: MAX_TURN_INPUT_BYTES,
+    maxChunks: 1024,
+  });
+};
+
 const waitForSentTurn = (
   context: CommandContext,
   sent: TurnSendResult,
@@ -137,14 +151,7 @@ export const runTurnSend = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const input = parseTurnSendArguments(tokens);
-    if (context.io.stdin === undefined) {
-      throw new CliArgumentError("Standard input is unavailable.");
-    }
-    const prompt = yield* context.io.stdin({
-      label: "turn prompt",
-      maxBytes: MAX_TURN_INPUT_BYTES,
-      maxChunks: 1024,
-    });
+    const prompt = yield* readTurnPrompt(context);
     const sent = yield* context.dependencies.sendTurn({
       ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
       expectedRevision: input.expectedRevision,
@@ -168,22 +175,27 @@ type TurnMutationArguments = {
   readonly turnId: string;
 };
 
+type RevisionOption =
+  "--expected-session-revision" | "--expected-turn-revision";
+
 /** One turn and the revision the mutation compares; the option names which revision. */
-const parseTurnMutationArguments = (
+const parseTurnMutation = (
   tokens: readonly string[],
-  revisionOption: "--expected-session-revision" | "--expected-turn-revision",
-): TurnMutationArguments => {
+  revisionOption: RevisionOption,
+  allowedFlags: ReadonlySet<string> = new Set(),
+) => {
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", revisionOption]),
+    allowedFlags,
   );
   requirePositionals(parsed.positionals, 1);
-  const turnId = parsed.positionals[0];
+  const [turnId] = parsed.positionals;
   if (turnId === undefined) {
     throw new CliArgumentError("The turn identifier is missing.");
   }
   const commandId = parsed.options.get("--command-id");
-  return {
+  const input: TurnMutationArguments = {
     expectedRevision: readRevisionOption(
       parsed.options.get(revisionOption),
       revisionOption,
@@ -191,7 +203,13 @@ const parseTurnMutationArguments = (
     turnId,
     ...(commandId === undefined ? {} : { commandId }),
   };
+  return { flags: parsed.flags, input };
 };
+
+const parseTurnMutationArguments = (
+  tokens: readonly string[],
+  revisionOption: RevisionOption,
+): TurnMutationArguments => parseTurnMutation(tokens, revisionOption).input;
 
 /** `maia session turn interrupt <turn-id>`: it takes the Session's revision. */
 export const runTurnInterrupt = (
@@ -212,6 +230,43 @@ export const runTurnInterrupt = (
       toText: formatTurnMutation,
     });
   });
+
+/**
+ * `maia session turn steer <turn-id>`: stops the running turn and runs the
+ * prompt from stdin in its place. The result says which path the executor took.
+ */
+export const runTurnSteer = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { flags, input } = parseTurnMutation(
+      tokens,
+      "--expected-session-revision",
+      new Set(["--prompt-stdin"]),
+    );
+    if (!flags.has("--prompt-stdin"))
+      throw new CliArgumentError("Option '--prompt-stdin' is required.");
+    const { steerTurn } = context.dependencies;
+    if (steerTurn === undefined)
+      throw new CliArgumentError("Turn steer is unavailable.");
+    const prompt = yield* readTurnPrompt(context);
+    const result = yield* steerTurn({ ...input, prompt });
+    return writeNodeResult(result, context, {
+      toResult: summarizeTurnSteer,
+      toText: formatTurnSteer,
+    });
+  });
+
+const summarizeTurnSteer = (value: TurnSteerResult): CliTurnSteer => ({
+  command: "turn.steer",
+  result: {
+    ...summarizeTurnMutation(value),
+    path: value.path,
+    sourceState: value.source.state,
+    sourceTurnId: value.source.id,
+  },
+});
 
 /** `maia session turn cancel <turn-id>`: withdraws a queued turn at the turn's own revision. */
 export const runTurnCancel = (

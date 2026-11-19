@@ -17,10 +17,11 @@ import { findNode, treeNodes } from "./tree.js";
  * One budget per help page, so a family grows without a new pin. `session
  * import` takes the `session` node's JSON page to 2,620 bytes; this review
  * sets 2,688 (2.625 KiB). `session move` takes it to 2,831 bytes; this review
- * sets 2,880 (2.8125 KiB).
+ * sets 2,880 (2.8125 KiB). `session fork` (H1b) takes it to 2,995 bytes; this
+ * review sets 3,008 (2.9375 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 2880;
+const NODE_HELP_BUDGET_BYTES = 3008;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -31,9 +32,10 @@ const NODE_HELP_BUDGET_BYTES = 2880;
  * 72,760 bytes with a nightly version; this review sets 72 KiB. `session list
  * --settled` and `session archive --summary` reach 73,732 bytes; this review
  * sets 73 KiB. With the webhooks commands (E12) the tree reaches 76,022 bytes;
- * this review sets 75 KiB.
+ * this review sets 75 KiB. `session turn steer` (H1b) reaches 76,944 bytes;
+ * this review sets 76 KiB.
  */
-const TREE_HELP_BUDGET_BYTES = 75 * 1024;
+const TREE_HELP_BUDGET_BYTES = 76 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

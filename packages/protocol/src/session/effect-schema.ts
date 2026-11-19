@@ -621,6 +621,12 @@ export const sessionStartParametersEffectSchema = Schema.Struct({
   sessionId: protocolIdentifierEffectSchema,
 });
 
+/** The command ID leaves room for the `.start` and `.send` IDs a client derives from it. */
+export const sessionForkParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema.check(Schema.isMaxLength(122)),
+  sessionId: protocolIdentifierEffectSchema,
+});
+
 /** A new title at the Session's current revision. */
 export const sessionRenameParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
@@ -805,6 +811,17 @@ export const sessionCreateResultEffectSchema = Schema.Struct({
   method: Schema.Literal("session.create"),
   receipt: commandReceiptEffectSchema,
   session: sessionEffectSchema,
+});
+
+/** The new Session under its create receipt, and `handoff`, the text of its first turn. */
+export const sessionForkResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  handoff: Schema.String,
+  method: Schema.Literal("session.fork"),
+  path: Schema.Literal("context-handoff"),
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+  sourceSessionId: protocolIdentifierEffectSchema,
 });
 
 const sessionSpawnResultStructEffectSchema = Schema.Struct({
@@ -1021,6 +1038,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     method: Schema.Literal("session.rename"),
     parameters: sessionRenameParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("session.fork"),
+    parameters: sessionForkParametersEffectSchema,
+  }),
 ]);
 
 export const sessionSuccessResultEffectSchema = Schema.Union([
@@ -1040,6 +1061,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionDiffResultEffectSchema,
   sessionArchiveResultEffectSchema,
   sessionRenameResultEffectSchema,
+  sessionForkResultEffectSchema,
 ]);
 
 export {

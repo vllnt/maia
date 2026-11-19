@@ -804,6 +804,7 @@ const makeDefaultCliDependencies = (
       "listTurnQueue",
       "sendTurn",
       "showTurn",
+      "steerTurn",
       "waitTurns",
     ],
   }),

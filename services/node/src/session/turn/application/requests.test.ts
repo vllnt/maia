@@ -2,8 +2,12 @@ import type { TurnSendResult } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { makeExecutorRegistry } from "../../../harness/registry/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { testExecutorRegistry } from "../../../testing/executor-registry.js";
+import {
+  testExecutorRegistry,
+  testRegistration,
+} from "../../../testing/executor-registry.js";
 
 import { executeTurnRequest, sendTurnRequest } from "./requests.js";
 
@@ -336,5 +340,102 @@ describe("turn request application", () => {
     expect(cancelled).toMatchObject({ method: "turn.cancel" });
     expect(listed).toMatchObject({ method: "turn.queue.list", queue: [] });
     expect(seen).toEqual([cancelParameters, result.turn.sessionId]);
+  });
+});
+
+describe("turn.steer request", () => {
+  const steerRequest = {
+    method: "turn.steer",
+    parameters: {
+      commandId: "command_steer_01",
+      expectedRevision: "4",
+      input: { text: "Use the other API.", type: "text" },
+      turnId: result.turn.id,
+    },
+  } as const;
+  const executorSession = (kind: string) =>
+    Effect.succeed({
+      ...sandboxedSession,
+      session: {
+        ...sandboxedSession.session,
+        executor: { connectionId: "connection_01", kind },
+      },
+    });
+  const stoppedRuntime = {
+    activateSession: () => Effect.void,
+    interruptRunningTurn: unexpectedInterrupt,
+    observeSessions: Effect.succeed([]),
+    stopSession: () => Effect.succeed(true),
+    wakeSession: () => Effect.void,
+  };
+
+  /** Steers a queued turn on a Session whose executor declares `capabilities`; returns the failure and the sends. */
+  const steerQueued = (
+    kind = "test-steer",
+    capabilities?: Parameters<typeof testRegistration>[2],
+  ) =>
+    Effect.gen(function* () {
+      const sends: unknown[] = [];
+      const executors = yield* makeExecutorRegistry([
+        testRegistration(kind, stoppedRuntime, capabilities),
+      ]);
+      const failure = yield* executeTurnRequest(
+        {
+          database: makeDatabase({
+            sendTurn: (input) =>
+              Effect.sync(() => {
+                sends.push(input);
+                return result;
+              }),
+            showSession: () => executorSession(kind),
+            showTurn: () =>
+              Effect.succeed({ method: "turn.show", turn: result.turn }),
+          }),
+          executors,
+        },
+        steerRequest,
+      ).pipe(Effect.flip);
+      return { failure, sends };
+    });
+
+  it("refuses a turn that is not running before it sends anything", async () => {
+    const { failure, sends } = await Effect.runPromise(steerQueued());
+    expect(failure).toMatchObject({
+      code: "storage_conflict",
+      message:
+        "The turn is queued, not running: send a turn to the Session instead of steering.",
+    });
+    expect(sends).toEqual([]);
+  });
+
+  it("names the executor and the capability an executor without interrupt lacks", async () => {
+    const { failure, sends } = await Effect.runPromise(
+      steerQueued("test-quiet", { queue: true, turnStart: true }),
+    );
+    expect(failure).toMatchObject({
+      code: "command_not_implemented",
+      message:
+        "The test-quiet executor cannot steer: it declares no steer and no interrupt for the interrupt-restart fallback on this node.",
+    });
+    expect(sends).toEqual([]);
+  });
+
+  it("refuses a Session that has no executor", async () => {
+    const failure = await Effect.runPromise(
+      executeTurnRequest(
+        {
+          database: makeDatabase({
+            showTurn: () =>
+              Effect.succeed({ method: "turn.show", turn: result.turn }),
+          }),
+          executors: testExecutorRegistry({}),
+        },
+        steerRequest,
+      ).pipe(Effect.flip),
+    );
+    expect(failure).toMatchObject({
+      code: "command_not_implemented",
+      message: "This node steers a Session that has an executor.",
+    });
   });
 });

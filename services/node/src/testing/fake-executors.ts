@@ -1,5 +1,5 @@
 import type { Approval } from "@maiaos/protocol";
-import { Deferred, Duration, Effect } from "effect";
+import { Duration, Effect } from "effect";
 
 import type {
   ExecutorTestServices,
@@ -16,16 +16,18 @@ import {
 } from "../harness/conversation/index.js";
 import type { SessionRuntimeAdmission } from "../session/runtime/index.js";
 
-import { echoRegistration } from "./echo-executor.js";
+import {
+  echoRegistration,
+  FAKE_EXECUTOR_HOLD_MARKER,
+  holdRun,
+  quietEchoRegistration,
+} from "./echo-executor.js";
 
 /**
  * Every fake runtime's name; the built `maia-node` executable must never
  * contain it (see `coordinator-mcp.integration.test.ts`).
  */
 export const FAKE_EXECUTOR_RUNTIME_NAME = "maia_test_fake_executor";
-
-/** A prompt that carries this marker runs until someone interrupts its turn. */
-export const FAKE_EXECUTOR_HOLD_MARKER = "[hold until interrupted]";
 
 /**
  * A prompt that carries this marker settles one second after it starts, the
@@ -92,11 +94,7 @@ const promptRun = (
   if (input.message.includes(FAKE_EXECUTOR_QUESTION_MARKER))
     return Effect.succeed(questionRun(session, input));
   return input.message.includes(FAKE_EXECUTOR_HOLD_MARKER)
-    ? Effect.map(Deferred.make<true>(), (interrupted) => ({
-        interrupt: Deferred.succeed(interrupted, true).pipe(Effect.asVoid),
-        requestId: input.requestId,
-        settled: Effect.as(Deferred.await(interrupted), { responseText: "" }),
-      }))
+    ? holdRun(input.requestId)
     : Effect.succeed({
         requestId: input.requestId,
         settled: Effect.succeed({
@@ -187,7 +185,10 @@ export const fakeExecutorRuntimes =
           yield* fakeRuntime({ ...input, kind: "claude-code" }),
         ),
         yield* echoRegistration(admission),
+        yield* quietEchoRegistration(admission),
       ];
     });
 
 export const makeFakeExecutorRuntimes = fakeExecutorRuntimes();
+
+export { FAKE_EXECUTOR_HOLD_MARKER } from "./echo-executor.js";

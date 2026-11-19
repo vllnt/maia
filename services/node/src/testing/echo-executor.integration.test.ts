@@ -5,14 +5,20 @@ import {
   workspaceListResultSchema,
 } from "@maiaos/protocol";
 import { Effect, FileSystem } from "effect";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { expect } from "vitest";
 
 import {
+  interactionCliError,
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
 } from "./built-interaction.js";
-import { ECHO_EXECUTOR_ID } from "./echo-executor.js";
+import {
+  ECHO_EXECUTOR_ID,
+  FAKE_EXECUTOR_HOLD_MARKER,
+  QUIET_ECHO_EXECUTOR_ID,
+} from "./echo-executor.js";
 import {
   grantToProject,
   setUpAsPerson,
@@ -164,4 +170,242 @@ it.live.skipIf(
       });
     }).pipe(Effect.provide(interactionTestPlatform)),
   90_000,
+);
+
+type TurnView = {
+  readonly turn: {
+    readonly id: string;
+    readonly sessionId: string;
+    readonly sessionRevision: string;
+    readonly state: string;
+  };
+};
+
+type SteerView = {
+  readonly delivery: string;
+  readonly path: string;
+  readonly sourceState: string;
+  readonly sourceTurnId: string;
+  readonly state: string;
+  readonly turnId: string;
+};
+
+const showTurn = (root: string, turnId: string, ...flags: string[]) =>
+  Effect.map(
+    cli(root, ["session", "turn", "show", turnId, ...flags]),
+    (shown) => shown as TurnView & { turn: { responseText?: string } },
+  );
+
+/** Polls until the turn runs; returns the Session revision a steer compares. */
+const untilRunning = (root: string, turnId: string) => {
+  const read: Effect.Effect<string, unknown, ChildProcessSpawner> = Effect.gen(
+    function* () {
+      const { turn } = yield* showTurn(root, turnId);
+      if (turn.state === "running") return turn.sessionRevision;
+      yield* Effect.sleep("50 millis");
+      return yield* read;
+    },
+  );
+  return read.pipe(Effect.timeout("20 seconds"));
+};
+
+const steerArgv = (turnId: string, revision: string, commandId: string) => [
+  "session",
+  "turn",
+  "steer",
+  turnId,
+  "--expected-session-revision",
+  revision,
+  "--command-id",
+  commandId,
+  "--prompt-stdin",
+];
+
+const echoSession = (root: string, executor: string, message: string) =>
+  Effect.gen(function* () {
+    const { connectionId, workspaceId } = yield* gatewayWorkspace(root);
+    const created = interactionCliResult(
+      yield* createOnGateway(root, {
+        connectionId,
+        executor,
+        message,
+        workspaceId,
+      }),
+    ) as { readonly items: readonly { readonly turnId: string }[] };
+    return created.items[0]?.turnId ?? "";
+  });
+
+const linuxOrArm = () =>
+  process.platform !== "linux" &&
+  !(process.platform === "darwin" && process.arch === "arm64");
+
+it.live.skipIf(linuxOrArm())(
+  "the built CLI steers a running turn by interrupt-restart, reports the path, and a retry or an idle turn starts nothing new",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-steer-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      const held = yield* echoSession(
+        root,
+        ECHO_EXECUTOR_ID,
+        `${FAKE_EXECUTOR_HOLD_MARKER} draft`,
+      );
+      const revision = yield* untilRunning(root, held);
+
+      const argv = steerArgv(held, revision, "steer-use-postgres");
+      const steered = interactionCliResult(
+        yield* runInteractionTestCli(root, argv, "use postgres"),
+      ) as SteerView;
+      expect(steered).toMatchObject({
+        delivery: "new",
+        path: "interrupt-restart",
+        sourceState: "interrupted",
+        sourceTurnId: held,
+      });
+      expect(steered.turnId).not.toBe(held);
+      expect((yield* showTurn(root, held)).turn.state).toBe("interrupted");
+      const waited = turnWaitResultSchema.parse(
+        yield* cli(root, [
+          "session",
+          "turn",
+          "wait",
+          steered.turnId,
+          "--timeout",
+          "5s",
+        ]),
+      );
+      expect(waited.turns.map(({ state }) => state)).toEqual(["completed"]);
+      const answer = yield* showTurn(root, steered.turnId, "--include-content");
+      expect(answer.turn.responseText).toBe("echo: use postgres");
+
+      const retried = interactionCliResult(
+        yield* runInteractionTestCli(root, argv, "use postgres"),
+      ) as SteerView;
+      expect(retried).toMatchObject({ path: "interrupt-restart" });
+      expect(retried.turnId).toBe(steered.turnId);
+
+      const idle = yield* runInteractionTestCli(
+        root,
+        steerArgv(steered.turnId, revision, "steer-idle"),
+        "again",
+      );
+      expect(interactionCliError(idle)).toBe("storage_conflict");
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
+);
+
+it.live.skipIf(linuxOrArm())(
+  "the built CLI refuses a steer on an executor with no interrupt, names the executor and the capability, and sends nothing",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-steer-quiet-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      const turnId = yield* echoSession(root, QUIET_ECHO_EXECUTOR_ID, "ping");
+      yield* cli(root, ["session", "turn", "wait", turnId, "--timeout", "5s"]);
+      const before = (yield* showTurn(root, turnId)).turn.sessionRevision;
+
+      const refused = yield* runInteractionTestCli(
+        root,
+        steerArgv(turnId, before, "steer-quiet"),
+        "use postgres",
+      );
+      expect(refused.code).not.toBe(0);
+      expect(
+        (JSON.parse(refused.stderr) as { readonly error: unknown }).error,
+      ).toMatchObject({
+        code: "command_not_implemented",
+        message: `The ${QUIET_ECHO_EXECUTOR_ID} executor cannot steer: it declares no steer and no interrupt for the interrupt-restart fallback on this node.`,
+      });
+      expect((yield* showTurn(root, turnId)).turn.sessionRevision).toBe(before);
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
+);
+
+type ForkView = {
+  readonly delivery: string;
+  readonly path: string;
+  readonly sessionId: string;
+  readonly sourceSessionId: string;
+  readonly turnId: string;
+};
+
+it.live.skipIf(linuxOrArm())(
+  "the built CLI forks a Session by context handoff, reports the path, and a retry returns the same Session and turn",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-fork-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      const sourceTurn = yield* echoSession(root, ECHO_EXECUTOR_ID, "ask one");
+      yield* cli(root, [
+        "session",
+        "turn",
+        "wait",
+        sourceTurn,
+        "--timeout",
+        "5s",
+      ]);
+      const sourceId = (yield* showTurn(root, sourceTurn)).turn.sessionId;
+
+      const argv = ["session", "fork", sourceId, "--command-id", "fork-one"];
+      const forked = (yield* cli(root, argv)) as ForkView;
+      expect(forked).toMatchObject({
+        delivery: "new",
+        path: "context-handoff",
+        sourceSessionId: sourceId,
+      });
+      expect(forked.sessionId).not.toBe(sourceId);
+      yield* cli(root, [
+        "session",
+        "turn",
+        "wait",
+        forked.turnId,
+        "--timeout",
+        "5s",
+      ]);
+      const first = yield* showTurn(root, forked.turnId, "--include-content");
+      expect(first.turn.responseText).toContain(
+        `Context handoff from Session ${sourceId}`,
+      );
+      expect(first.turn.responseText).toContain("ask one");
+      expect(first.turn.responseText).toContain("echo: ask one");
+      const shown = (yield* cli(root, [
+        "session",
+        "show",
+        forked.sessionId,
+      ])) as {
+        readonly session: { readonly labels?: Record<string, string> };
+      };
+      expect(shown.session.labels).toMatchObject({
+        ["fork-of"]: sourceId,
+        ["fork-path"]: "context-handoff",
+      });
+
+      const retried = (yield* cli(root, argv)) as ForkView;
+      expect(retried).toMatchObject({
+        delivery: "duplicate",
+        path: "context-handoff",
+        sessionId: forked.sessionId,
+        turnId: forked.turnId,
+      });
+      const listed = (yield* cli(root, ["session", "list", "--all"])) as {
+        readonly items: readonly unknown[];
+      };
+      expect(listed.items).toHaveLength(2);
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
 );

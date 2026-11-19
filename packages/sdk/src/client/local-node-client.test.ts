@@ -1035,3 +1035,87 @@ void test("passes the pruned-history markers through the client", async () => {
   assert.equal(terminal.oldestRetainedCursor, "3");
   assert.equal(shown.eventsPruned, true);
 });
+
+const at = "2026-08-10T08:00:00.000Z";
+const turn = {
+  createdAt: at,
+  id: "turn_01",
+  input: { text: "Inspect the repository.", type: "text" },
+  revision: "1",
+  schemaVersion: 1,
+  sessionId: "session_01",
+  sessionRevision: "4",
+  state: "queued",
+  updatedAt: at,
+} as const;
+const steered = {
+  delivery: "new",
+  method: "turn.steer",
+  path: "interrupt-restart",
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: "1",
+    commandId: "command_steer_01.send",
+    createdAt: at,
+    eventCursor: "9",
+    method: "turn.send",
+    receiptId: "receipt_turn_01",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "turn_01", type: "turn" },
+    updatedAt: at,
+  },
+  source: { ...turn, revision: "6", state: "interrupted" },
+  turn,
+} as const;
+const parameters = {
+  commandId: "command_steer_01",
+  expectedRevision: "4",
+  input: turn.input,
+  turnId: turn.id,
+} as const;
+
+const clientAnswering = (result: unknown, methods: string[] = []) =>
+  createLocalNodeClient({
+    request(envelope) {
+      methods.push((envelope.payload as { readonly method: string }).method);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_turn_steer",
+        payload: { ok: true, result },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+
+void test("steerTurn sends turn.steer and returns the path the Node took", async () => {
+  const methods: string[] = [];
+  const result = await clientAnswering(steered, methods).steerTurn(parameters, {
+    messageId: "request_turn_steer",
+  });
+  assert.deepEqual(methods, ["turn.steer"]);
+  assert.equal(result.path, "interrupt-restart");
+  assert.equal(result.source.state, "interrupted");
+});
+
+void test("steerTurn rejects a result that names no path or a fork path", async () => {
+  const { path: _path, ...unreported } = steered;
+  const hostile = [unreported, { ...steered, path: "context-handoff" }];
+  const outcomes = await Promise.allSettled(
+    hostile.map((result) =>
+      clientAnswering(result).steerTurn(parameters, {
+        messageId: "request_turn_steer_hostile",
+      }),
+    ),
+  );
+  assert.deepEqual(
+    outcomes.map(
+      (outcome) =>
+        outcome.status === "rejected" &&
+        outcome.reason instanceof MaiaClientError &&
+        outcome.reason.code,
+    ),
+    ["invalid_response", "invalid_response"],
+  );
+});

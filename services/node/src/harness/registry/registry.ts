@@ -63,7 +63,28 @@ export type ExecutorRegistration<TRuntime> = {
   readonly runtime?: TRuntime;
 };
 
+/**
+ * What stands in for a capability the adapter lacks, with the capabilities it
+ * needs: `steer` interrupts the running turn and restarts with the input;
+ * `fork` starts a new Session from a handoff of the source's turns.
+ */
+const FALLBACKS = {
+  fork: { needs: ["turnStart"], path: "context-handoff" },
+  steer: { needs: ["interrupt", "turnStart"], path: "interrupt-restart" },
+} as const;
+
+export type FallbackCapability = keyof typeof FALLBACKS;
+export type FallbackPath = (typeof FALLBACKS)[FallbackCapability]["path"];
+
 export type ExecutorRegistry<TRuntime> = {
+  /**
+   * The fallback path an executor takes for `capability`, or a failure that
+   * names both. A native declaration fails until an adapter runs it.
+   */
+  readonly path: <TCapability extends FallbackCapability>(
+    id: string,
+    capability: TCapability,
+  ) => Effect.Effect<(typeof FALLBACKS)[TCapability]["path"], NodeRuntimeError>;
   readonly registrations: readonly ExecutorRegistration<TRuntime>[];
   /** The adapter of an id; fails naming the id when no registration or adapter exists. */
   readonly runtime: (id: string) => Effect.Effect<TRuntime, NodeRuntimeError>;
@@ -76,6 +97,26 @@ const refuse = (id: string, reason: string) =>
       `The ${id} executor ${reason} on this node.`,
     ),
   );
+
+const fallbackPath = <TCapability extends FallbackCapability>(
+  registrations: readonly ExecutorRegistration<unknown>[],
+  id: string,
+  capability: TCapability,
+): Effect.Effect<(typeof FALLBACKS)[TCapability]["path"], NodeRuntimeError> => {
+  const registration = registrations.find((other) => other.id === id);
+  if (registration === undefined) return refuse(id, "is not registered");
+  const { capabilities } = registration;
+  if (capabilities[capability])
+    return refuse(id, `declares ${capability} natively, which no adapter runs`);
+  const fallback = FALLBACKS[capability];
+  const lacking = fallback.needs.find((need) => !capabilities[need]);
+  return lacking === undefined
+    ? Effect.succeed(fallback.path)
+    : refuse(
+        id,
+        `cannot ${capability}: it declares no ${capability} and no ${lacking} for the ${fallback.path} fallback`,
+      );
+};
 
 /** Registers each executor once; an id registered twice is a configuration fault. */
 export const makeExecutorRegistry = <TRuntime>(
@@ -99,5 +140,9 @@ export const makeExecutorRegistry = <TRuntime>(
       ? refuse(id, "has no runtime")
       : Effect.succeed(registration.runtime);
   };
-  return Effect.succeed({ registrations, runtime });
+  return Effect.succeed({
+    path: (id, capability) => fallbackPath(registrations, id, capability),
+    registrations,
+    runtime,
+  });
 };

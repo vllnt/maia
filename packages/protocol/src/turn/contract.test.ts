@@ -17,6 +17,8 @@ import {
   turnSchema,
   turnSendParametersSchema,
   turnSendResultSchema,
+  turnSteerParametersSchema,
+  turnSteerResultSchema,
   turnTokenUsageSchema,
 } from "./contract.js";
 import {
@@ -360,6 +362,88 @@ describe("turn.interrupt protocol", () => {
         receipt: interruptReceipt,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("turn.steer protocol", () => {
+  const steerParameters = {
+    commandId: "command_steer_01",
+    expectedRevision: "4",
+    input: { text: "Use the other API.", type: "text" },
+    turnId: "turn_01",
+  } as const;
+  const sentTurn = {
+    ...queuedTurn,
+    id: "turn_02",
+    input: steerParameters.input,
+    sessionRevision: "5",
+  } as const;
+  const steerResult = {
+    delivery: "new",
+    method: "turn.steer",
+    path: "interrupt-restart",
+    receipt: {
+      actorId: "actor_local_user",
+      aggregateRevision: "1",
+      commandId: "command_steer_01.send",
+      createdAt: "2026-08-10T08:00:00.000Z",
+      eventCursor: "9",
+      method: "turn.send",
+      receiptId: "receipt_turn_02",
+      schemaVersion: 1,
+      state: "succeeded",
+      target: { id: "turn_02", type: "turn" },
+      updatedAt: "2026-08-10T08:00:00.000Z",
+    },
+    source: { ...queuedTurn, revision: "6", state: "interrupted" },
+    turn: sentTurn,
+  } as const;
+
+  it("accepts the steer input and a result that names the path taken", () => {
+    expect(turnSteerParametersSchema.parse(steerParameters)).toEqual(
+      steerParameters,
+    );
+    expect(turnSteerResultSchema.parse(steerResult)).toEqual(steerResult);
+    expect(
+      turnSteerResultSchema.parse({ ...steerResult, path: "native" }).path,
+    ).toBe("native");
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "turn.steer",
+        parameters: steerParameters,
+      }),
+    ).toMatchObject({ method: "turn.steer" });
+    expect(localNodeSuccessResultSchema.parse(steerResult)).toMatchObject({
+      method: "turn.steer",
+      path: "interrupt-restart",
+    });
+  });
+
+  it("rejects a result without a path, a fork path, excess keys and a command id with no room for its steps", () => {
+    const { path: _path, ...unreported } = steerResult;
+    expect(turnSteerResultSchema.safeParse(unreported).success).toBe(false);
+    expect(
+      turnSteerResultSchema.safeParse({
+        ...steerResult,
+        path: "context-handoff",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSteerParametersSchema.safeParse({ ...steerParameters, extra: true })
+        .success,
+    ).toBe(false);
+    expect(
+      turnSteerParametersSchema.safeParse({
+        ...steerParameters,
+        commandId: "c".repeat(119),
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSteerParametersSchema.safeParse({
+        ...steerParameters,
+        commandId: "c".repeat(118),
+      }).success,
+    ).toBe(true);
   });
 });
 

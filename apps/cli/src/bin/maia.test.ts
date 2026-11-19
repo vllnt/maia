@@ -69,7 +69,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // unlimited growth across pull requests, so the pack also keeps a fixed
 // envelope, like the standalone ceiling below. A raise names its decision in
 // the decision log.
-const PACKED_CEILING_BYTES = 512 * 1024;
+// D-240: the steer and fork leaves (P1-2 H1b) need 514 KiB (525,663 bytes measured).
+const PACKED_CEILING_BYTES = 514 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 const UNPACKED_CEILING_BYTES = 1600 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload

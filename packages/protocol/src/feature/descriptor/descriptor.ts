@@ -38,7 +38,7 @@ export type MaiaFeatureRiskPolicy = {
    */
   readonly ownReceipt: boolean;
   readonly receipt: "none" | "reconciles" | "required";
-  readonly receiptMethod?: "turn.send";
+  readonly receiptMethod?: "session.create" | "turn.send";
   readonly releaseQualified: boolean;
   readonly revisionGuard: boolean;
   readonly risk: "consequential" | "destructive" | "read" | "reversible";

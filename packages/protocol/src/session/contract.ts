@@ -11,6 +11,8 @@ import {
   sessionEventsListParametersEffectSchema,
   sessionEventsListResultEffectSchema,
   sessionExecutorKindEffectSchema,
+  sessionForkParametersEffectSchema,
+  sessionForkResultEffectSchema,
   sessionInboxAckParametersEffectSchema,
   sessionInboxAckResultEffectSchema,
   sessionInboxCheckParametersEffectSchema,
@@ -224,6 +226,7 @@ export type SessionResult =
   | SessionCreateResult
   | SessionDiffResult
   | SessionEventsListResult
+  | SessionForkResult
   | SessionInboxAckResult
   | SessionInboxCheckResult
   | SessionListResult
@@ -279,6 +282,22 @@ export const sessionArchiveResultSchema = makeEffectRuntimeSchema(
 
 export type SessionArchiveResult = InferRuntimeSchema<
   typeof sessionArchiveResultSchema
+>;
+
+export const sessionForkParametersSchema = makeEffectRuntimeSchema(
+  sessionForkParametersEffectSchema,
+);
+
+export type SessionForkParameters = InferRuntimeSchema<
+  typeof sessionForkParametersSchema
+>;
+
+export const sessionForkResultSchema = makeEffectRuntimeSchema(
+  sessionForkResultEffectSchema,
+);
+
+export type SessionForkResult = InferRuntimeSchema<
+  typeof sessionForkResultSchema
 >;
 
 export const sessionRenameParametersSchema = makeEffectRuntimeSchema(

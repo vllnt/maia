@@ -2,6 +2,8 @@ import type {
   LocalNodeRequestPayload,
   TurnInterruptResult,
   TurnResult,
+  TurnSendResult,
+  TurnSteerResult,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -40,6 +42,7 @@ type TurnRequest = Extract<
       | "turn.queue.list"
       | "turn.send"
       | "turn.show"
+      | "turn.steer"
       | "turn.wait";
   }
 >;
@@ -447,6 +450,97 @@ const interruptTurnRequest = Effect.fn("Turn.interrupt")(function* (
   });
 });
 
+type SteerRequest = Extract<TurnRequest, { readonly method: "turn.steer" }>;
+type SendRequest = Extract<TurnRequest, { readonly method: "turn.send" }>;
+
+/** How the Session's executor takes a steer; fails naming the executor and the capability it lacks. */
+const steerPath = Effect.fn("Turn.steerPath")(function* (
+  services: TurnRequestServices,
+  sessionId: string,
+) {
+  const { executor } = (yield* services.database.showSession(sessionId))
+    .session;
+  if (executor === undefined || services.executors === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "This node steers a Session that has an executor.",
+      ),
+    );
+  return yield* services.executors.path(executor.kind, "steer");
+});
+
+/**
+ * A steer needs a running turn. A retry finds its turn already interrupted,
+ * so a recorded send of the same command also passes.
+ */
+const requireRunningOrReplayed = Effect.fn("Turn.steerRequireRunning")(
+  function* (
+    database: TurnRequestDatabase,
+    turn: TurnSendResult["turn"],
+    send: SendRequest,
+  ) {
+    if (turn.state === "running") return;
+    const recorded = yield* findPersistedTurnSend(
+      database,
+      send,
+      LOCAL_USER_ACTOR_ID,
+    );
+    if (recorded === undefined)
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "storage_conflict",
+          `The turn is ${turn.state}, not running: send a turn to the Session instead of steering.`,
+        ),
+      );
+  },
+);
+
+/**
+ * Steers a running turn. The executor's declarations pick the path, or the
+ * request fails naming the executor and the capability it lacks. Without a
+ * native steer the Node sends the new input as the next turn, then interrupts
+ * the running one, so the input survives a failed interrupt and no turn runs
+ * twice. A retry with the same command ID replays both steps.
+ */
+const steerTurnRequest = Effect.fn("Turn.steer")(function* (
+  services: TurnRequestServices,
+  request: SteerRequest,
+): Effect.fn.Return<TurnSteerResult, NodeRuntimeError> {
+  const { commandId, expectedRevision, input, turnId } = request.parameters;
+  const { turn } = yield* services.database.showTurn(turnId);
+  const path = yield* steerPath(services, turn.sessionId);
+  const send: SendRequest = {
+    method: "turn.send",
+    parameters: {
+      commandId: `${commandId}.send`,
+      expectedRevision,
+      input,
+      sessionId: turn.sessionId,
+    },
+  };
+  yield* requireRunningOrReplayed(services.database, turn, send);
+  const sent = yield* sendTurnRequest(services, send);
+  const { turn: source } = yield* interruptTurnRequest(services, {
+    method: "turn.interrupt",
+    parameters: {
+      commandId: `${commandId}.interrupt`,
+      expectedRevision: sent.turn.sessionRevision,
+      turnId,
+    },
+  });
+  return { ...sent, method: "turn.steer", path, source };
+});
+
+const showTurnRequest = Effect.fn("Turn.show")(function* (
+  services: TurnRequestServices,
+  request: Extract<TurnRequest, { readonly method: "turn.show" }>,
+) {
+  const result = yield* services.database.showTurn(request.parameters.turnId);
+  yield* requireReadableSession(services, result.turn.sessionId);
+  return result;
+});
+
 export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
   services: TurnRequestServices,
   request: TurnRequest,
@@ -465,13 +559,10 @@ export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
       );
     case "turn.send":
       return yield* sendTurnRequest(services, request, LOCAL_USER_ACTOR_ID);
-    case "turn.show": {
-      const result = yield* services.database.showTurn(
-        request.parameters.turnId,
-      );
-      yield* requireReadableSession(services, result.turn.sessionId);
-      return result;
-    }
+    case "turn.show":
+      return yield* showTurnRequest(services, request);
+    case "turn.steer":
+      return yield* steerTurnRequest(services, request);
     case "turn.wait":
       return yield* waitTurns(services.database, request.parameters);
   }

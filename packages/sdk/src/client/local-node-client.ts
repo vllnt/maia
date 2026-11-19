@@ -122,6 +122,8 @@ import type {
   TurnSendResult,
   TurnShowParameters,
   TurnShowResult,
+  TurnSteerParameters,
+  TurnSteerResult,
   TurnWaitParameters,
   TurnWaitResult,
   WorkspaceExecutionConfigureParameters,
@@ -509,6 +511,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationStatusPiRpcParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationStatusPiRpcResult>;
+    readonly steerTurn: (
+      parameters: TurnSteerParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TurnSteerResult>;
     readonly stopSession: (
       parameters: SessionStopParameters,
       options: LocalNodeRequestOptions,

@@ -7,19 +7,19 @@ import type {
 } from "../harness/conversation/index.js";
 import {
   declareCapabilities,
+  type ExecutorCapabilities,
   makeExecutorRegistry,
 } from "../harness/registry/index.js";
 
-/** A test double declares what it does: run, interrupt and queue turns. */
+const RUN_INTERRUPT_QUEUE = { interrupt: true, queue: true, turnStart: true };
+
+/** A test double declares what it does: run, interrupt and queue turns, unless a test names others. */
 export const testRegistration = (
   id: string,
   runtime: ExecutorRuntimeService,
+  capabilities?: Partial<ExecutorCapabilities>,
 ): ExecutorRegistration => ({
-  capabilities: declareCapabilities({
-    interrupt: true,
-    queue: true,
-    turnStart: true,
-  }),
+  capabilities: declareCapabilities(capabilities ?? RUN_INTERRUPT_QUEUE),
   id,
   runtime,
 });

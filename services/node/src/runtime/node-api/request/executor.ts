@@ -201,6 +201,7 @@ export const mutatingControlMethods = new Set<
   "project.register",
   "session.archive",
   "session.create",
+  "session.fork",
   "session.inbox.ack",
   "session.message.send",
   "session.resume",

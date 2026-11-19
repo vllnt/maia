@@ -1,0 +1,158 @@
+import type {
+  LocalNodeCallResult,
+  ReceiptGetResult,
+  Session,
+  SessionStartResult,
+  TurnSendResult,
+} from "@maiaos/sdk";
+import type * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+
+import {
+  fields,
+  type OutputContext,
+  writeNodeResult,
+} from "../../command-line/emit/index.js";
+import {
+  CliArgumentError,
+  parseOptions,
+  requirePositionals,
+} from "../../command-line/input/index.js";
+import {
+  type CliNodeCall,
+  type CliNodeEffect,
+  commandIdentifier,
+} from "../../local-node/index.js";
+
+type Step = {
+  readonly commandId: string;
+  readonly expectedRevision: string;
+  readonly sessionId: string;
+};
+
+/** What `session fork` asks of the Node; naming it keeps the command out of the command-tree cycle. */
+type ForkDependencies = {
+  readonly awaitSessionRunning?: (input: {
+    readonly deadlineMilliseconds: number;
+    readonly sessionId: string;
+  }) => CliNodeEffect<Session>;
+  readonly call?: CliNodeCall;
+  readonly getReceipt: (commandId: string) => CliNodeEffect<ReceiptGetResult>;
+  readonly sendTurn: (
+    input: Step & { readonly prompt: string },
+  ) => CliNodeEffect<TurnSendResult>;
+  readonly startSession: (input: Step) => CliNodeEffect<SessionStartResult>;
+};
+
+type ForkContext = OutputContext & { readonly dependencies: ForkDependencies };
+type Fork = LocalNodeCallResult<"session.fork">;
+type Wired = Required<ForkDependencies>;
+
+/** What `session fork` reports: the new Session, its path and the turn that carries the handoff. */
+const withTurn = (
+  { delivery, path, session, sourceSessionId }: Fork,
+  turnId: string,
+) =>
+  ({
+    ok: true,
+    value: { delivery, path, sessionId: session.id, sourceSessionId, turnId },
+  }) as const;
+type Forked = ReturnType<typeof withTurn>["value"];
+
+const notRunning = (session: Session, commandId: string) =>
+  ({
+    error: {
+      code: "storage_conflict",
+      message: `The forked Session ${session.id} is ${session.state}, not running: retry with command ID ${commandId} once it runs.`,
+      retryable: session.state === "starting",
+    },
+    ok: false,
+  }) as const;
+
+/** Starts the forked Session and waits until it runs. */
+const startForked = (
+  dependencies: Wired,
+  commandId: string,
+  { session }: Fork,
+): CliNodeEffect<Session> =>
+  Effect.gen(function* () {
+    const started = yield* dependencies.startSession({
+      commandId: `${commandId}.start`,
+      expectedRevision: session.revision,
+      sessionId: session.id,
+    });
+    if (!started.ok) return started;
+    const running = yield* dependencies.awaitSessionRunning({
+      deadlineMilliseconds: 120_000,
+      sessionId: session.id,
+    });
+    if (!running.ok || running.value.state === "running") return running;
+    return notRunning(running.value, commandId);
+  });
+
+/** Sends the handoff as the first turn; a retry that finds the send recorded sends nothing. */
+const handOff = (
+  dependencies: Wired,
+  forked: Fork,
+  send: Omit<Step, "sessionId">,
+): CliNodeEffect<Forked> =>
+  Effect.gen(function* () {
+    const sent = yield* dependencies.getReceipt(send.commandId);
+    if (sent.ok) return withTurn(forked, sent.value.receipt.target.id);
+    if (sent.error.code !== "resource_not_found") return sent;
+    const turn = yield* dependencies.sendTurn({
+      ...send,
+      prompt: forked.handoff,
+      sessionId: forked.session.id,
+    });
+    return turn.ok ? withTurn(forked, turn.value.turn.id) : turn;
+  });
+
+const forkAndHandOff = (
+  dependencies: Wired,
+  commandId: string,
+  sessionId: string,
+): CliNodeEffect<Forked> =>
+  Effect.gen(function* () {
+    const forked = yield* dependencies.call("session.fork", {
+      commandId,
+      sessionId,
+    });
+    if (!forked.ok) return forked;
+    const running = yield* startForked(dependencies, commandId, forked.value);
+    if (!running.ok) return running;
+    return yield* handOff(dependencies, forked.value, {
+      commandId: `${commandId}.send`,
+      expectedRevision: running.value.revision,
+    });
+  });
+
+/** `maia session fork <session-id> [--command-id <id>]`: a new Session whose first turn carries the source's turns. */
+export const runSessionFork = (
+  tokens: readonly string[],
+  context: ForkContext,
+): Effect.Effect<number, CliArgumentError, Crypto.Crypto> => {
+  const parsed = parseOptions(tokens, new Set(["--command-id"]));
+  requirePositionals(parsed.positionals, 1);
+  const { awaitSessionRunning, call } = context.dependencies;
+  if (awaitSessionRunning === undefined || call === undefined)
+    throw new CliArgumentError("Session fork is unavailable.");
+  const dependencies = { ...context.dependencies, awaitSessionRunning, call };
+  return Effect.gen(function* () {
+    const commandId = yield* commandIdentifier(
+      parsed.options.get("--command-id"),
+    );
+    const result = yield* forkAndHandOff(
+      dependencies,
+      commandId,
+      parsed.positionals[0] ?? "",
+    );
+    return writeNodeResult(result, context, {
+      toResult: (value) => ({
+        command: "session.fork" as const,
+        result: value,
+      }),
+      toText: ({ result: forked }) => fields(Object.entries(forked)),
+    });
+  });
+};

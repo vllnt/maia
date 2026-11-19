@@ -13,6 +13,7 @@ import {
   decodeTurnRow,
   readTurn,
   statementWithBigInts,
+  type TurnRow,
   turnSelect,
 } from "./record.js";
 
@@ -37,6 +38,24 @@ const representableHistoryTurn = (
   utf8Bytes(responseText) <= MANAGED_PI_WORKER_MAX_RESPONSE_BYTES
     ? { inputText, responseText }
     : undefined;
+
+/** A Session's newest completed turns, oldest first, as of `asOf`, so a retried fork reads the turns it first read. */
+export const listCompletedTurns = (
+  database: DatabaseSync,
+  input: {
+    readonly asOf: string;
+    readonly limit: number;
+    readonly sessionId: string;
+  },
+): readonly TurnRow[] =>
+  statementWithBigInts(
+    database,
+    `${turnSelect} WHERE session_id = ? AND state = 'completed' AND updated_at <= ?
+      ORDER BY sequence DESC LIMIT ?`,
+  )
+    .all(input.sessionId, input.asOf, input.limit)
+    .map(decodeTurnRow)
+    .toReversed();
 
 export const listManagedPiHistory = (
   database: DatabaseSync,

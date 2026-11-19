@@ -2,6 +2,7 @@ import type { TreeFragment } from "../../command-tree/index.js";
 
 const session = () => import("../index.js");
 const move = () => import("../move/index.js");
+const fork = () => import("../fork/index.js");
 const turn = () => import("../turn/index.js");
 const approval = () => import("../approval/index.js");
 const interaction = () => import("../interaction/index.js");
@@ -66,6 +67,17 @@ export const SESSION_TREE: TreeFragment = {
           "maia --json session wait session_1 --activity idle,waiting_approval,stopped --timeout 10m",
         route: "<session-id>",
         run: [session, "runSessionWait"],
+      },
+    ],
+    [
+      "session fork <session-id> [--command-id <id>]",
+      1,
+      "session.fork",
+      "Fork a Session: a new one whose first turn carries the source's turns.",
+      {
+        example: "maia --json session fork session_1 --command-id fork-1",
+        route: "<session-id>",
+        run: [fork, "runSessionFork"],
       },
     ],
     [
@@ -304,6 +316,18 @@ export const SESSION_TREE: TreeFragment = {
           "maia --json session turn interrupt turn_1 --expected-session-revision 4 --command-id stop-turn-1",
         route: "<turn-id>",
         run: [turn, "runTurnInterrupt"],
+      },
+    ],
+    [
+      "session turn steer <turn-id> --expected-session-revision <revision> --prompt-stdin [--command-id <id>]",
+      1,
+      "turn.steer",
+      "Replace a running turn with the stdin prompt; reports the path taken.",
+      {
+        example:
+          "printf %s 'Use the other API' | maia --json session turn steer turn_1 --expected-session-revision 4 --prompt-stdin --command-id steer-turn-1",
+        route: "<turn-id>",
+        run: [turn, "runTurnSteer"],
       },
     ],
     [

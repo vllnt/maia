@@ -36,6 +36,7 @@ export {
   type SessionEventsListResult,
   sessionEventsListResultSchema,
   sessionExecutorKindSchema,
+  type SessionForkParameters,
   type SessionInboxAckParameters,
   sessionInboxAckParametersSchema,
   type SessionInboxAckResult,

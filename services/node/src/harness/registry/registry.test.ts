@@ -117,7 +117,7 @@ it("a capability is false unless a registration names it, and only the twelve na
 });
 
 it.effect(
-  "the test Node runs the vendors on their production declarations and adds a third executor with no steer and no fork",
+  "the test Node runs the vendors on their production declarations and adds two executors with no steer and no fork",
   () =>
     Effect.gen(function* () {
       const registrations = yield* testNodeRegistrations;
@@ -128,6 +128,7 @@ it.effect(
         "claude-code",
         "codex-cli",
         "test-echo",
+        "test-echo-quiet",
       ]);
       expect(declared("claude-code")).toEqual(
         claudeCodeRegistration(runtime).capabilities,
@@ -140,5 +141,87 @@ it.effect(
         steer: false,
         turnStart: true,
       });
+      expect(declared("test-echo-quiet")).toMatchObject({
+        interrupt: false,
+        steer: false,
+        turnStart: true,
+      });
     }),
+);
+
+const pathRegistry = Effect.gen(function* () {
+  return yield* makeExecutorRegistry([
+    ...(yield* testNodeRegistrations),
+    testRegistration("test-native-steer", runtime, {
+      interrupt: true,
+      steer: true,
+      turnStart: true,
+    }),
+  ]);
+});
+
+it.effect(
+  "an executor without native steer or fork takes the fallback of each and the path names it",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* pathRegistry;
+      expect(yield* registry.path("test-echo", "steer")).toBe(
+        "interrupt-restart",
+      );
+      expect(yield* registry.path("test-echo", "fork")).toBe("context-handoff");
+      expect(yield* registry.path("claude-code", "steer")).toBe(
+        "interrupt-restart",
+      );
+    }),
+);
+
+it.effect(
+  "a capability call the executor cannot take fails naming the executor and the capability",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* pathRegistry;
+      expect(
+        yield* Effect.flip(registry.path("test-echo-quiet", "steer")),
+      ).toMatchObject({
+        code: "command_not_implemented",
+        message:
+          "The test-echo-quiet executor cannot steer: it declares no steer and no interrupt for the interrupt-restart fallback on this node.",
+      });
+      expect(
+        yield* Effect.flip(registry.path("test-missing", "fork")),
+      ).toMatchObject({
+        code: "command_not_implemented",
+        message: "The test-missing executor is not registered on this node.",
+      });
+    }),
+);
+
+it.effect(
+  "an executor with neither fork nor turnStart cannot fork and the failure names both",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* makeExecutorRegistry([
+        testRegistration("test-no-turns", runtime, { interrupt: true }),
+      ]);
+      expect(
+        yield* Effect.flip(registry.path("test-no-turns", "fork")),
+      ).toMatchObject({
+        code: "command_not_implemented",
+        message:
+          "The test-no-turns executor cannot fork: it declares no fork and no turnStart for the context-handoff fallback on this node.",
+      });
+    }),
+);
+
+it.effect("a native declaration no adapter runs fails closed", () =>
+  Effect.gen(function* () {
+    const registry = yield* pathRegistry;
+    expect(
+      yield* Effect.flip(registry.path("test-native-steer", "steer")),
+    ).toMatchObject({
+      code: "command_not_implemented",
+      message:
+        "The test-native-steer executor declares steer natively, which no adapter runs on this node.",
+    });
+  }),
 );

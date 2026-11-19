@@ -154,6 +154,13 @@ export const turnSendParametersEffectSchema = Schema.Struct({
 export const turnShowParametersEffectSchema = Schema.Struct({
   turnId: protocolIdentifierEffectSchema,
 });
+/** A steer names the turn and Session revision, as an interrupt does; its command ID leaves room for the Node's derived `.interrupt` step. */
+export const turnSteerParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema.check(Schema.isMaxLength(118)),
+  expectedRevision: aggregateRevisionEffectSchema,
+  input: turnInputEffectSchema,
+  turnId: protocolIdentifierEffectSchema,
+});
 export const turnInterruptResultEffectSchema = Schema.Struct({
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("turn.interrupt"),
@@ -168,6 +175,15 @@ export const turnSendResultEffectSchema = Schema.Struct({
 });
 export const turnShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("turn.show"),
+  turn: turnEffectSchema,
+});
+/** `source` is the interrupted turn, `turn` the one with the new input and its `receipt`; `path` says how the executor took the steer. */
+export const turnSteerResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("turn.steer"),
+  path: Schema.Literals(["interrupt-restart", "native"]),
+  receipt: commandReceiptEffectSchema,
+  source: turnEffectSchema,
   turn: turnEffectSchema,
 });
 
@@ -294,6 +310,10 @@ export const turnRequestPayloadEffectSchema = Schema.Union([
     parameters: turnShowParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("turn.steer"),
+    parameters: turnSteerParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("turn.wait"),
     parameters: turnWaitParametersEffectSchema,
   }),
@@ -305,5 +325,6 @@ export const turnSuccessResultEffectSchema = Schema.Union([
   turnInterruptResultEffectSchema,
   turnSendResultEffectSchema,
   turnShowResultEffectSchema,
+  turnSteerResultEffectSchema,
   turnWaitResultEffectSchema,
 ]);

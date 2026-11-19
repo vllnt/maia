@@ -122,6 +122,15 @@ type CliCall = {
   readonly environment?: Readonly<Record<string, string>>;
   readonly input?: unknown;
 };
+/** Flags that read their own stdin, so the harness adds no `--input-stdin`. */
+const NAMED_STDIN = ["--api-key-stdin", "--confirm-stdin", "--prompt-stdin"];
+
+/** A prompt goes in as text; every other input goes in as JSON. */
+const stdinBytes = (argv: readonly string[], input: unknown) =>
+  Buffer.from(
+    argv.includes("--prompt-stdin") ? String(input) : JSON.stringify(input),
+  );
+
 const cliProcess = (root: string, call: CliCall) => {
   const { argv, environment, input } = call;
   return ChildProcess.make(
@@ -131,9 +140,7 @@ const cliProcess = (root: string, call: CliCall) => {
       "--profile",
       interactionTestProfile,
       ...argv,
-      ...(input === undefined ||
-      argv.includes("--confirm-stdin") ||
-      argv.includes("--api-key-stdin")
+      ...(input === undefined || NAMED_STDIN.some((flag) => argv.includes(flag))
         ? []
         : ["--input-stdin"]),
       "--json",
@@ -145,9 +152,7 @@ const cliProcess = (root: string, call: CliCall) => {
       forceKillAfter: "1 second",
       stderr: "pipe",
       stdin:
-        input === undefined
-          ? "ignore"
-          : Stream.make(Buffer.from(JSON.stringify(input))),
+        input === undefined ? "ignore" : Stream.make(stdinBytes(argv, input)),
       stdout: "pipe",
     },
   );
