@@ -115,6 +115,21 @@ exit report is `scripts/metrics/dx/reports/2026-11-18-phase-0-exit.json`.
 | P1-45 | EXIT | every Phase 0 and Phase 1 item ticked at one recorded commit, with B7, green PR CI, roadmap rows current, both proofs, a Phase 1 DX-IMPROVE, a green DX-GATE, DX-SHIP and a generic multi-Node soak summary | 0 open Phase 0 or Phase 1 items | any open item or a release-blocking gap refuses the exit | every Phase 0 and Phase 1 item | open | | |
 | P1-46 | DRIFT | contract test on a recorded replay set of on-goal, drifting, stalled and waiting Sessions | detected within 5 minutes; at most 5% false alarms on the replay set | an on-goal Session raises no drift item; payloads carry ids and kinds only; a pause without confirmation is refused | N5, IN1, X2b | open | | |
 
+## Public docs
+
+Slices DOCS-1a to DOCS-1e in [`ROADMAP.md`](../ROADMAP.md). DOCS-1 starts right after the current H2
+slice, before the remaining H2 slices, CFG-1 and CLI-1 (owner, 19 November).
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| DC-1 | DOCS-1a | `docs-contract.mjs` in PR CI, a test per rule | 100% of pages pass; `nav.json` and pages agree both ways | a planted import, raw HTML, absolute link, bad description or denylisted name fails naming file, line and rule | GEN | open | | |
+| DC-2 | DOCS-1b | docs contract check plus repository link check | 0 pages outside the layout; 0 broken links to a moved page | a link to an old path fails naming source and target | DC-1 | open | | |
+| DC-3 | DOCS-1c | changelog check in PR CI plus a release-job render test | 1 heading and 1 release with the same version per canary since DOCS-1 | a malformed heading or an unmatched heading or release fails naming the version | DC-1 | open | | |
+| DC-4 | DOCS-1d | release job builds the docs bundle twice and checks every asset against the index | docs reproducible from a tag; 100% of assets in the index with SHA-256 | a missing asset or byte difference fails before publish | DC-2, DC-3 | open | | |
+| DC-5 | DOCS-1e | the docs site's reusable lint workflow in PR CI | 0 rules checked only locally; 0 components outside the allow-list | a component outside the allow-list fails naming it | DC-1, the docs site | blocked (the docs site) | | |
+| DC-6 | DOCS-1 exit | DC-1 to DC-4 green on one recorded commit and one canary | 100% of pages pass; changelog entry and matching release for every canary since DOCS-1; docs build reproducible from a tag | any of DC-1 to DC-4 red keeps this open | DC-1 to DC-4, CP1 for a real canary | open | | |
+
 ## Settings and CLI surface
 
 Slices CFG-1 and CLI-1 in [`ROADMAP.md`](../ROADMAP.md), after H2. These rows stay open until the
@@ -129,14 +144,53 @@ owner adds them to a phase.
 | SC-4 | CFG-1d | release-build environment-read scan in `publish.yml` | 0 test-switch reads in release artifacts | a planted read fails naming the file | — | open | | |
 | SC-5 | CFG-1e | private-names check plus setting-name lint | 0 setting names with a third-party name | a planted name fails the lint | H2, GEN | open | | |
 | SC-6 | CFG-1f | contract tests through a test proxy with a self-signed CA | 100% of outbound calls honor proxy and CA; 4 of 4 settings documented | missing CA fails naming the CA setting | CFG-1a | open | | |
-| SC-7 | CFG-1g | docs-parity check | 100% of settings documented; 0 undocumented env reads | a new env read without a registry entry fails | CFG-1a | open | | |
+| SC-7 | CFG-1g | docs-parity check regenerating `docs/reference/config.md` from `config-schema.json` | 100% of settings documented; 0 undocumented env reads; the asset (`maia.reference/v1`, SHA-256, in the index) on the first canary after CFG-1g | a new env read without a registry entry fails; a stale page fails naming the key | CFG-1a, DC-4 | open | | |
 | SC-8 | CLI-1a | `cli-grammar.mjs` in PR CI | 0 findings | a second spelling of a concept fails naming both | — | open | | |
 | SC-9 | CLI-1b | contract tests per two-phase leaf | 28 of 28 accept `--dry-run`, `--confirm-stdin`, `--yes` | `--no-input` without confirmation exits 64 naming the flags | — | open | | |
 | SC-10 | CLI-1c | `--json` smoke per leaf | 100% of leaves, named exceptions only | non-JSON output under `--json` fails | — | open | | |
 | SC-11 | CLI-1d | harness-literal lint over the command tree | 0 harness literals in the grammar | an unknown id exits 64 listing registered ids | H2, CLI-1a | open | | |
 | SC-12 | CLI-1e | contract tests per new command | 5 of 5 added and qualified | `maia update` on a busy Node exits 75 per policy | CFG-1f, CFG-1g | open | | |
 | SC-13 | CLI-1f | tree-wide test with stdin closed | 100% of leaves never prompt; 0 undocumented exit codes | a prompting leaf fails naming it | CLI-1b | open | | |
-| SC-14 | CLI-1g | CLI docs-parity check | 100% of usages documented; 0 drift | an unregenerated usage fails | CLI-1a | open | | |
+| SC-14 | CLI-1g | CLI docs-parity check regenerating `docs/reference/cli.md` from `cli-help.json` | 100% of usages documented; 0 drift; the asset (`maia.reference/v1`, SHA-256, in the index) on the first canary after CLI-1g | an unregenerated usage fails naming it | CLI-1a, DC-4 | open | | |
+
+## Experience benchmarks
+
+Slices AX-1a to AX-1g in [`ROADMAP.md`](../ROADMAP.md), after CLI-1. These rows stay open until the
+owner adds them to a phase.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| EX-1 | AX-1a | `pnpm bench:lint` | 28 stories with verifiers | a story without a verifier fails the lint | SC-14 | open | | |
+| EX-2 | AX-1b | Maia adapter contract test | green for every supported verb | an unsupported verb returns `unsupported` | EX-1 | open | | |
+| EX-3 | AX-1c | collector schema test | every run validates against `maia.bench/v1` | a run without a verifier result is invalid | EX-2 | open | | |
+| EX-4 | AX-1d | fault self-tests | 5 of 5 faults prove they fired | a fault with no effect fails naming it | EX-2 | open | | |
+| EX-5 | AX-1e | secret scan over trace JSONL | 0 secret values; prompt text as hashes only | a planted secret fails the scan | EX-3, DC-6 | open | | |
+| EX-6 | AX-1f | rubric scripts on the JSON-scripting and bad-input stories | 2 of 2 rubrics by script | an unparseable output scores 0 and is listed | EX-3 | open | | |
+| EX-7 | AX-1g | nightly canary job with a seeded 15% slowdown | the slowdown fails; a clean canary passes | the seeded slowdown fails naming story and metric | EX-3, EX-4, DC-4 | open | | |
+| EX-8 | AX-1 targets | bench report on two consecutive canaries | the seven first targets in ROADMAP AX-1 hold | any target missed keeps this open | EX-7 | open | | |
+
+## Agent work board
+
+Slices BRD-1a to BRD-1m in [`ROADMAP.md`](../ROADMAP.md), after AX-1. These rows stay open until the
+owner adds them to a phase.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| BR-1 | BRD-1a | protocol contract tests plus a Run ledger migration test | 100% of existing ledger tasks readable; 0 unbounded fields | an oversize message is refused naming the limit | H2, D-243 | open | | |
+| BR-2 | BRD-1b | claim race test, 1,000 iterations on two test Nodes | 1 winner per task, 1,000 of 1,000; expired lease readies in ≤ 1 s | a settle from a lost claim is refused with `claim_lost` | BRD-1a | open | | |
+| BR-3 | BRD-1c | 20-task plan contract tests | dependents ready ≤ 1 s; rerun with same key creates 0 | a cycle or unknown key is refused before any create | BRD-1b | open | | |
+| BR-4 | BRD-1d | label filter and compare-and-set tests | 100% of list, read, wait take the filters | a stale `--if` write is refused | BRD-1a | open | | |
+| BR-5 | BRD-1e | schema contract tests | 100% of data validated; 0 edits to a registered version | invalid data is refused naming the field | BRD-1a | open | | |
+| BR-6 | BRD-1f | reconnect test, 100 reconnects | 0 missed or duplicated events; wait ≤ 1 s | a timed-out wait exits with the documented code and a resume cursor | BRD-1a, N5 | open | | |
+| BR-7 | BRD-1g | hold-to-inbox CLI test on two test Nodes | 1 inbox item per hold; 0 bot unblocks | an unblock without manage rights is refused | BRD-1b, IN1, B4 | open | | |
+| BR-8 | BRD-1h | goal fan-out contract test on two Nodes | 3 of 3 DoD lines tick from task results; 1 drift item on a stalled claim | a claim past CAP is refused naming the cap | BRD-1b, X2b, DRIFT, CAP | open | | |
+| BR-9 | BRD-1i | worker-pool end-to-end test, 8 tasks, 2 Nodes, 2 executors | 8 of 8 settled; 0 run twice; 0 orphan Sessions | a dropped Node releases its task within one lease | BRD-1b, N4, A7 | open | | |
+| BR-10 | BRD-1j | trigger and schedule tests on a deterministic clock | 1 fire per event; 0 duplicates across restart; follow-up ≤ 5 s late | a trigger without read access does not fire | BRD-1f, A6, B5 | open | | |
+| BR-11 | BRD-1k | PR fixture-host contract test | 100% of check failures posted within one poll | a link without the Connection is refused | BRD-1e, PR1 | open | | |
+| BR-12 | BRD-1l | authorization contract tests | 0 reads outside a grant; 100% of planted secrets refused | a revoked grant is refused before any write | BRD-1a, B3, N3, SEC, AUTH | open | | |
+| BR-13 | BRD-1m | CLI tests, MCP parity, per-executor end-to-end | 100% of operations on CLI and MCP; each executor completes 1 task | a missing projection fails parity | BRD-1b, BRD-1f, B1, CLI-1g | open | | |
 
 ## Before a public release
 

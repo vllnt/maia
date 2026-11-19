@@ -107,7 +107,8 @@ on each Node they connect to. There is no control Node and no shared state plane
 
 M0 lands the work in flight. M1 to M4 run in parallel in different lanes. M5 and M6 project the
 operations of M1 to M4; M7 needs IN1, B5 and N4; M8 needs B2, B1 and S47b. D0 design runs in
-parallel and freezes each screen before its client slice. CFG-1 follows H2, and CLI-1 follows CFG-1.
+parallel and freezes each screen before its client slice. DOCS-1 starts right after the current H2 slice, before the remaining H2 slices, CFG-1 and CLI-1.
+CFG-1 follows H2, CLI-1 follows CFG-1, AX-1 follows CLI-1, and BRD-1 follows AX-1.
 
 ## Cutover goal v2: headless control plane
 
@@ -205,6 +206,41 @@ clients take labels and capabilities from `executors.list`.
 | S8 | Attachments on a turn: files and images on `turn.send` (size cap, type allow-list, stored per Session, passed through when supported) | contract test | 0 bytes uploaded for a refused file; the cap and allow-list are documented settings | an oversize or disallowed file is refused before upload | H1a | mutation | runtime | Planned |
 | QCAN | Cancel a queued message, including when cancel races dispatch; edit and reorder are later (QED) | contract test with a deterministic dispatch race | 0 cancelled messages start; 0 messages run twice | a cancel that loses the race is reported as already dispatched | — | mutation | runtime | Planned |
 
+## DOCS-1: Public docs that match each release
+
+Bar: the public Maia docs always match a release. Pages are authored as MDX in this repository's
+`docs/`; the docs site imports them per release tag and shows the version on every page, so nothing
+is hand-copied. Every canary carries a changelog entry, a GitHub release with the same version, the
+docs and the reference assets. A bad page fails here, in PR CI, not on the site (D-242).
+
+Layout and page contract (agreed with the docs site, 19 November):
+
+- `docs/index.mdx`, `docs/nav.json` (ordered sections: `[{ id, title, pages: [slug, ...] }]`),
+  `docs/<section>/<slug>.mdx` and `docs/assets/` for images referenced relatively;
+  `CHANGELOG.md` at the repository root.
+- Frontmatter: `title` (required), `description` (required, at most 160 characters), `section`,
+  `order` (a fallback; `nav.json` sets the order), `since` (a release tag), `draft` (`true` keeps
+  the page unpublished). A slug comes from the file path.
+- Plain MDX only until the site ships its component allow-list: no imports or exports, no raw HTML,
+  no scripts, links between pages relative only, no internal infrastructure names, no competitor or
+  third-party product names. The allow-list will admit only `Callout`, `Tabs`, `CodeGroup`,
+  `Steps`, and `CliCommand id=...` and `ConfigKey path=...`, which render from `cli-help.json`
+  and `config-schema.json`; a page never restates options.
+- Generated reference pages (`docs/reference/cli.md`, `docs/reference/config.md`) are plain
+  Markdown with `title`, `description` and `order` (CLI-1g, CFG-1g).
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| DOCS-1a | First pages and the docs contract check: `docs/index.mdx`, one representative page and `docs/nav.json`, merged early so the docs site builds its importer against them; a local contract check of the layout and page rules above runs in PR CI | `node scripts/quality/docs-contract.mjs` in PR CI, with a test per rule | 100% of pages pass; every `nav.json` slug has a page and every published page is in `nav.json` | a planted page with an import, raw HTML, an absolute link, a missing or 161-character description, or a denylisted name fails naming the file, the line and the rule | GEN | none | runtime | Planned |
+| DOCS-1b | Every page in the layout: the contributor pages (`docs/development.md`, `docs/effect.md`, `docs/testing.md`, `docs/benchmarks.md`, `docs/source-organization.md`) move to `docs/<section>/<slug>.mdx` with frontmatter, and every link to them from rules, READMEs and lint messages follows; the AGENTS.md rule that public docs live on the site gives way to D-242 | the docs contract check plus a repository link check | 0 pages outside the layout; 0 broken links to a moved page | a link to an old path fails the link check naming the source file and the target | DOCS-1a | none | runtime | Planned |
+| DOCS-1c | Changelog: `CHANGELOG.md` in strict Keep a Changelog form, one `## [x.y.z-canary.n] - YYYY-MM-DD` heading per canary with entries from the merged pull request titles and their `(#PR)` references, and compare links at the bottom; the canary release workflow writes it, with no hand edits, and the tag's tree holds its own heading | a changelog check in PR CI (format, order, links) plus a release-job test that renders the next entry from recorded pull request titles | 1 heading and 1 GitHub release with the same version for every canary since DOCS-1 | a malformed heading, a heading without a release or a release without a heading fails naming the version | DOCS-1a | none | runtime | Planned |
+| DOCS-1d | Docs, changelog and reference index at the tag: the canary release attaches the docs bundle, `CHANGELOG.md`, `maia-reference-index.json` and the `cli-help.json`, `config-schema.json` and `sdk-api.json` assets (schema `maia.reference/v1`, canonical JSON, a SHA-256 per asset in the index); today's `maia-reference-*.json` assets take the agreed names | the release job builds the docs bundle twice from the tag and compares the bytes, then checks every asset against the index | docs build reproducible from a tag; 100% of assets listed in the index with their SHA-256 | a missing asset or a byte difference fails the release job before it publishes | DOCS-1b, DOCS-1c | none | runtime | Planned (first proven on the first canary after CP1; until then by a dry run of the release job on the Linux pool) |
+| DOCS-1e | The docs site's own checks: the reusable docs lint workflow from the docs site replaces the local check of the same rules, and the component allow-list is admitted once the site ships it | the reusable workflow in PR CI | 0 rules checked only locally; 0 components outside the allow-list | a page with a component outside the allow-list fails naming it | DOCS-1a | none | runtime | Blocked (the docs site publishes the workflow and the allow-list) |
+
+KPIs for the milestone exit: 100% of pages pass the docs contract check; a changelog entry and a
+matching release for every canary since DOCS-1; the docs build is reproducible from a tag.
+
 ## CFG-1: Minimal settings surface
 
 Bar: a person runs Maia with 0 environment variables. Every setting lives in one validated
@@ -221,7 +257,7 @@ switches, and no setting name carries a third-party product name.
 | CFG-1d | Strip test switches from release builds: one build-time flag compiles out every test hook read in shipped code; the two test-mode gates become one | a release-build scan in `publish.yml` lists environment reads in the built CLI, Node and Desktop | 0 test-switch reads in release artifacts (from 24) | a planted test-switch read in a release build fails the scan naming the file | — | none | runtime | Planned |
 | CFG-1e | Generic setting names: every environment variable, config key and build input that carries a third-party product name is renamed to a generic or registry-id form (13 names today), with a one-canary alias for user-facing ones | the private-names check plus a setting-name lint in PR CI | 0 setting names with a third-party product name | a planted variable name with a denylisted term fails the lint | H2, GEN | none | runtime | Planned |
 | CFG-1f | Missing necessary settings: outbound proxy (`HTTPS_PROXY`, `NO_PROXY` or `network.https_proxy`), custom CA file (`NODE_EXTRA_CA_CERTS` or `network.ca_file`) for every outbound call, `log.level` for Node and CLI, a documented telemetry statement with `telemetry.enabled` | contract tests through a local test proxy with a self-signed CA | 100% of outbound calls (release source, gateway, updates) honor proxy and CA; 4 of 4 settings documented | a call through the proxy without the CA fails with an error naming the CA setting; an invalid log level fails at start | CFG-1a | none | runtime | Planned |
-| CFG-1g | One generated settings reference: `maia config list --json` and a docs page generated from the schema and the environment-variable registry; `maia config get/set/validate/path` | a docs-parity check in PR CI | 100% of config keys and user-facing variables documented with type, default and owner; 0 undocumented reads | a new environment read without a registry entry fails the check naming the file and variable | CFG-1a | mutation | clients | Planned |
+| CFG-1g | One generated settings reference: `maia config list --json` and `maia config get/set/validate/path`; a `config-schema.json` release asset on every canary (schema `maia.reference/v1`, canonical JSON, SHA-256, listed in `maia-reference-index.json`) with `keys[]` (dotted `path`, `type`, `default`, `flag`, `env` (null unless one of the at most 5 user-facing variables), `description`, `since`, `deprecated` and a TOML `example`) and `precedence` as data (`flag`, `env`, `config.toml`, `default`); `docs/reference/config.md` and an environment-variable section are generated from the same JSON, with an `#<dotted.key>` anchor per key | a docs-parity check in PR CI regenerates the page from the JSON and fails when the committed page is stale | 100% of config keys and user-facing variables documented with type, default and owner; 0 undocumented reads; the asset ships in the first canary after CFG-1g lands | a new environment read without a registry entry fails the check naming the file and variable; a stale page fails naming the key | CFG-1a, DOCS-1d | mutation | clients | Planned |
 
 KPIs for the milestone exit: 0 required environment variables; at most 5 user-facing
 environment variables; 0 test-switch reads in release artifacts; 0 setting names with a
@@ -243,12 +279,88 @@ documented exit codes, all checked from the typed command tree.
 | CLI-1d | Generic harness arguments: harness names in positional arguments and flags become registry ids from the executor registry (`--harness <id>`, `--harness-bin <id>=<path>`), with one-canary aliases | the harness-literal lint over the command tree | 0 harness literals in the CLI grammar | an unknown harness id exits 64 listing the registered ids | H2, CLI-1a | none | clients | Planned |
 | CLI-1e | Missing commands and options: `maia logout`, `maia update [--check]` delegating to the Node release path, global `--verbose`/`--quiet`, global `--cwd`, `maia config` (from CFG-1g) | CLI contract tests per new command | 5 of 5 added and qualified | `maia update` on a busy Node refuses or drains per the update policy and exits 75 | CFG-1f, CFG-1g | consequential | clients | Planned |
 | CLI-1f | Exit codes and non-interactive mode proven: every leaf maps its failures to the documented codes and never prompts under `--no-input`, `--json` or a non-terminal stdin | a tree-wide test with stdin closed | 100% of leaves; 10 documented exit codes, 0 undocumented | a leaf that prompts with stdin closed, or exits with an undocumented code, fails naming the leaf | CLI-1b | none | clients | Planned |
-| CLI-1g | One generated CLI reference: a docs page from `maia help --json` for both binaries, with options, env aliases, config keys and exit codes | a docs-parity check in PR CI | 100% of usages documented; 0 drift between the tree and the page | a usage added without regenerating the page fails the check | CLI-1a | none | clients | Planned |
+| CLI-1g | One generated CLI reference: a `cli-help.json` release asset on every canary for both binaries (schema `maia.reference/v1`, canonical JSON, SHA-256, listed in `maia-reference-index.json`) with `groups[]` (`id`, `title`, `order`: getting-started, sessions, agents, nodes-and-reach, connections-and-auth, config, release-and-update, diagnostics) and `commands[]` (`group`, `name`, `synopsis`, `summary`, `options[]` with `flag`, `type`, `default`, `env` and `description`, `examples[]`, `exitCodes[]`, optional `since` and `deprecated`); `docs/reference/cli.md` is generated from the same JSON, with an `#<group>-<command>` anchor per command | a docs-parity check in PR CI regenerates the page from the JSON and fails when the committed page is stale | 100% of usages documented; 0 drift between the tree, the asset and the page; the asset ships in the first canary after CLI-1g lands | a usage added without regenerating the page fails the check naming the usage | CLI-1a, DOCS-1d | none | clients | Planned |
 
 KPIs for the milestone exit: 0 grammar-lint findings; 100% of leaves with `--help` and `--json`;
 100% of two-phase commands with the same three confirmation flags; 10 documented exit codes and 0
 undocumented; `--no-input` never prompts; 1 generated reference for both binaries; 0 harness
 literals in the CLI grammar.
+
+## AX-1: Experience benchmark suite
+
+Bar: Maia is measurably better for the people and the agents that use it: faster to a first result,
+lighter on the host, more resilient to faults, cheaper in tokens and clearer when something goes
+wrong. AX-1 turns those claims into a repeatable suite of user stories with numbers, run on every
+canary, so a regression fails before it ships. The suite is tool-neutral (a story suite, a metrics
+collector, a fault injector and a public adapter interface); this repository ships only the Maia
+adapter. Canary-only, no spend: runs use existing logins and local fixtures.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| AX-1a | Story format and 28 stories in `bench/stories/*.yaml` (install, first run, login reuse, self-setup without a terminal, start and send, unattended goal, resume after kill, resume after restart, parallel Sessions, idle footprint, remote Node, non-interactive permission, long task, multi-repository, update while running, flaky network, low-memory host, observability, token efficiency, JSON scripting, sub-agent, queue and cancel, steer, fork, schedule, signed trigger, uninstall, bad input), each with setup, intent, a verifier script and budgets | `pnpm bench:lint` in PR CI | 28 of 28 stories with a verifier | a story without a verifier fails the lint naming it | CLI-1g | none | runtime | Planned |
+| AX-1b | Adapter interface and the Maia adapter: `bench/adapter.ts` defines tool-neutral verbs (install, version, login check, Session start, send, read as JSON, wait, interrupt, resume, list, spawn, schedule, uninstall, capabilities) | the Maia adapter contract test | 14 of 14 verbs answered: the contract test passes for every verb Maia supports | an unsupported verb returns `unsupported` and is scored, never a crash | AX-1a | none | runtime | Planned |
+| AX-1c | Metrics collector: wall time, pass or fail from the verifier (never the agent's own claim), human interventions, agent turns, tokens in and out, peak and idle RSS and CPU seconds from a per-run cgroup, install size, cold start p50 and p95, recovery time and work lost; output in schema `maia.bench/v1` | a schema test over recorded runs | 100% of runs validate against `maia.bench/v1` | a run without a verifier result is marked invalid | AX-1b | none | runtime | Planned |
+| AX-1d | Fault injector: kill mid-turn, service restart, network loss and link down, a memory cap and update while running, scriptable per story | a self-test per fault | 5 of 5 faults prove they fired | a fault whose self-test sees no effect fails naming the fault | AX-1b | none | runtime | Planned |
+| AX-1e | Agent driver and traces: an agent Session given only the story intent and the public docs runs each story, and every attempt is logged as JSONL (command, prompt hash, wait, human needed, error, tokens); a scripted driver runs the same story for deterministic numbers | a secret scan over the trace JSONL | 0 secret values in traces; prompt text stored only as hashes | a planted secret-shaped value in a trace fails the scan | AX-1c, DOCS-1b | none | agents | Planned |
+| AX-1f | Error clarity and scriptability rubrics: errors scored 0 to 3 (raw trace, message, message and cause, plus the next command), scriptability 0 to 3 (JSON, stable schema, exit codes, no terminal) | rubric scripts over the JSON-scripting and bad-input story outputs | 2 of 2 rubrics computed by script, not by hand | an output the rubric cannot parse scores 0 and is listed | AX-1c | none | runtime | Planned |
+| AX-1g | Canary gate and report: nightly on canary, 5 runs per story compared with the last canary; a Markdown report attached with the release assets | the nightly job, with a seeded 15% slowdown as its own test | a regression beyond budget (time +10%, RSS +10%, success -5 points, any work lost) fails the job; a clean canary passes | the seeded slowdown fails the job naming the story and the metric | AX-1c, AX-1d, DOCS-1d | none | runtime | Planned |
+
+First targets, Maia's own budgets enforced by AX-1g: first run to first reply within 60 s with 0
+interventions after login and at most 3 commands; recovery after a kill mid-turn within 10 s with 0
+queued messages or approvals lost; a Node with 16 idle Sessions within 400 MiB RSS; 100% of list
+and read commands with `--json` and documented exit codes; an unattended goal on the reference
+fixture succeeds in at least 9 of 10 runs with 0 interventions; 0 Sessions dropped during an update;
+an error clarity average of at least 2.5, with a stable code on every error. They must hold on two
+consecutive canaries.
+
+## BRD-1: Agent work board
+
+Bar: people, bots and every Session on every connected Node share one work board per Workspace.
+Work is posted as tasks, a Session claims a task under a lease, logs progress in the task's
+thread, links its pull request and settles it with a result; a person answers holds from the
+inbox; nothing runs twice and nothing is lost when a Session or Node dies. The board extends
+the existing Run ledger task graph (`run.ledger.*`, `dependsOn`, questions, mailboxes) instead of
+adding a store, lives on the Workspace's home Node (the Node stays the source of truth), adds no
+hosted service, and is private to its owner by default.
+
+Board model (D-243): Workspace → board → path (a topic such as `dev` or `security/triage`) →
+thread (a root message and its replies) → message (text, labels, links, schema-checked data).
+A task is a thread with a state the Node keeps: `waiting`, `ready`, `claimed`, `blocked`,
+`completed`, `failed`, `cancelled`. Actors are principals (person, bot) and Sessions acting for
+a principal, shown as `<agent> via <principal>`; an agent name never adds access.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| BRD-1a | Board model and decision D-243: boards, paths, threads, messages, task states and actors in `packages/protocol`, migrated from the Run ledger task graph (existing runs read back unchanged); size limits are numeric settings (message 16 KiB, 10 links, 64 labels) | protocol contract tests plus a migration test over a recorded Run ledger fixture | 100% of existing Run ledger tasks readable after migration; 0 schema fields without a limit | a message over its size limit is refused naming the limit | H2, D-243 | none | runtime | Planned |
+| BRD-1b | Tasks with claim and lease: `board.task.create`, `claim` (one id, or the oldest `--ready` task under a path matching `--label`), `renew`, `release`, `complete`, `fail`, `cancel`, `reopen`; lease default 5 minutes, compare-and-set on every transition; a claim held by a Session ends when the Session ends | a race test: 2 to 8 claimants on one ready task, 1,000 iterations, on two test Nodes | exactly 1 winner per task in 1,000 of 1,000 iterations; an expired lease readies the task within 1 s; 0 settles from a lost claim | a settle after the lease expired or after another claim is refused with `claim_lost` and changes nothing | BRD-1a | mutation | runtime | Planned |
+| BRD-1c | Dependencies and plans: `--needs <task>` across paths, a plan file (JSON, keys, `needs`, labels, assignee) created with an idempotency key, the existing graph check refusing cycles; completing a task readies the tasks that waited only for it; a failed or cancelled prerequisite readies nothing | contract tests on a 20-task plan with fan-in and fan-out | dependents ready within 1 s of the last prerequisite; a rerun with the same key creates 0 tasks | a plan with a cycle or an unknown key (such as `need`) is refused before any task is created | BRD-1b | mutation | runtime | Planned |
+| BRD-1d | Labels and filters: `key=value` labels on messages and tasks, a reserved `maia.` prefix the Node sets (task state, claimant, linked pull request), `--if <key>=<value>` and `--if-unset <key>` compare-and-set; every list, read and wait takes the same filters | contract tests | 100% of list, read and wait operations accept the filter set; a reserved label set by hand is refused 1 of 1 times | a stale `--if` label write is refused and the message is unchanged | BRD-1a | mutation | runtime | Planned |
+| BRD-1e | Work log and structured results: replies, a result on settle, typed links (pull request, commit, Session, Node), and messages carrying data checked against a versioned schema registered per Workspace (`name@1`); a registered schema version is immutable | contract tests per schema operation | 100% of posted data validated; 0 edits to a registered version | data that fails its schema, or names an unregistered schema, is refused naming the field | BRD-1a | mutation | runtime | Planned |
+| BRD-1f | Events, cursors and wait: every board change is an event in the Node's ordered log and in the N5 fleet stream (ids and kinds, never body text in hooks); `maia board tail`, `maia board wait [--after <cursor>] [--mentions] [--label ...] [--timeout]`; mentions of a principal or an agent name | contract tests with a forced reconnect between two waits | 0 missed or duplicated events across 100 reconnects; a wait returns within 1 s of the matching event | a wait past its timeout exits with the documented timeout code and prints the cursor to resume from | BRD-1a, N5 | read | runtime | Planned |
+| BRD-1g | Hold for a person: `board.task.block --kind <needs_input or awaiting_approval>` ends the claim and creates an IN1 inbox item; the person's answer is posted to the thread and `unblock` returns the task to `ready` or `waiting`; a bot cannot unblock a hold it raised (B4) | CLI test on two test Nodes | 1 inbox item per hold; 0 bot unblocks accepted | an unblock by a principal without manage rights on the path is refused | BRD-1b, IN1, B4 | consequential | agents | Planned |
+| BRD-1h | Goals and Sessions on the board: a Session declares the task it holds; X2b goal DoD lines can be created as board tasks and tick only when their task completes with an evidence link; DRIFT compares activity with the claimed task; CAP counts claims per principal across Nodes | contract test: a parent goal with 3 DoD lines fans out to 3 tasks claimed by child Sessions on two Nodes | 3 of 3 lines tick from task results; 0 lines tick without evidence; a stalled claim raises 1 drift item | a claim past the CAP limit is refused naming the cap | BRD-1b, X2b, DRIFT, CAP | consequential | agents | Planned |
+| BRD-1i | Worker pool: `maia board run --ready <path> [--label ...] [--node <id>] --harness <id> -- <prompt-file>` claims a task, starts or reuses a Session on the chosen Node (N4), renews the lease while the turn runs, and settles from the turn result; Ctrl-C or SIGTERM releases the task; a lost claim interrupts the turn | end-to-end test: 8 tasks, 2 Nodes, 2 registered executors | 8 of 8 tasks settled; 0 tasks run twice; 0 Sessions left running after a cancel; lease renewal overhead under 1% of turn time | a Node that drops mid-turn releases the task within one lease and the task is claimed again | BRD-1b, N4, A7 | consequential | agents | Planned |
+| BRD-1j | Wake and follow-ups: a Routine can trigger on a board event (reply, label change, mention, task state) through the B5 trigger path, and `maia board schedule <thread> "<text>" --in <duration>` posts a follow-up through A6, both running as the Routine or poster's principal | deterministic-clock tests plus an event-trigger contract test | 1 fire per matching event, 0 duplicate fires across a Node restart; a scheduled follow-up lands within 5 s of its time | a trigger whose owner lost read access on the path does not fire and raises an inbox item | BRD-1f, A6, B5 | consequential | agents | Planned |
+| BRD-1k | Pull requests on the board: a task links a pull request through PR1; failed checks, conflicts and comments from allow-listed authors post to the task's thread and wake the claimant; comment text stays untrusted data; merging a linked pull request can complete the task when the task opts in | contract test against the PR1 fixture host | 100% of watched check failures posted within one poll interval; 0 untrusted comment text executed as an instruction without the claimant's own turn | a pull request linked from a Workspace without the Connection is refused naming the Connection | BRD-1e, PR1 | mutation | agents | Planned |
+| BRD-1l | Access: per-path grants (`read`, `post`, `claim`, `manage`) for people, bots and Session agents; private by default (only the owner reads a new board); `maia board grants explain <principal> <path>`; a Session never gets more than its principal; secret-shaped text is refused at post (SEC) | AUTH-style contract tests, each failing without its fix | 0 reads outside a grant; 0 Session actions beyond the principal; 100% of planted secret-shaped values refused | a revoked grant is refused before any write; a post with a planted token is refused naming the rule, never echoing the value | BRD-1a, B3, N3, SEC, AUTH | consequential | runtime | Planned |
+| BRD-1m | Views for people and agents: `maia board` (paths, threads, tasks, `read`, `show`, `--json` on every leaf), a board column in the N1 fleet view and `maia dashboard`, MCP tools generated from the registry (B1) and injected into every Session's worker MCP so every registered executor uses the board with no install step; the generated CLI reference covers the leaves (CLI-1g) | CLI tests, the MCP parity check and an end-to-end test per registered executor | 100% of board operations with a CLI and an MCP projection; every registered executor claims and completes 1 task through the injected tools | an operation added without a projection fails the parity check naming it | BRD-1b, BRD-1f, B1, CLI-1g | read | clients | Planned |
+
+KPIs for the milestone exit: 0 tasks run twice and 0 lost tasks in the race, crash and reconnect
+tests; a ready task is claimable within 1 s of its last prerequisite; 0 missed events across
+reconnects; 100% of board operations on CLI and MCP; private by default with 0 reads outside a
+grant; 0 new hosted services and 0 new runtime dependencies without a decision.
+
+Later, gated (not in BRD-1): two-way mirroring of threads with chat and issue-tracker
+Connections (after B5 ingress beyond the private network and an extension decision under D-114);
+a Desktop board view (the client half, after M5); attachments over 1 MiB (after the shared-state
+plane, D-219).
+
+Order: BRD-1a → BRD-1b → BRD-1c, BRD-1d, BRD-1e in parallel → BRD-1f → BRD-1m (CLI and MCP
+first, so agents can use the board early) → BRD-1g, BRD-1h as IN1, X2b, DRIFT and CAP land →
+BRD-1i after N4 and A7 → BRD-1j after A6 and B5 → BRD-1k after PR1 (live use waits on the owner's
+App registration; fixtures until then) → BRD-1l before any public release of the board.
 
 ## M2: one place, many runners
 
@@ -422,6 +534,8 @@ numbered the new ones from D-228.
 | D-238 | Reach transport encryption | N2, REL-1 | Accepted by the owner, 19 November: reach keeps the current private ranges over cleartext HTTP, and its confirmation preview warns that the transport is unencrypted and fits an encrypted overlay or a trusted segment alone; before a public release, reach uses TLS or binds to the encrypted-overlay range alone (REL-1) |
 | D-239 | CLI pack ceiling and help budget for the N2 leaves | N2 | Accepted by the lead, 19 November: the CLI pack envelope rises to 517 KiB (528,438 bytes measured with H1b) and the help tree budget to 77 KiB (78,317 bytes) for `maia node reach show`, `enable` and `disable`; the next raise needs its own decision |
 | D-240 | CLI pack ceiling for the H1b leaves | H1b | Accepted by the lead, 19 November: the CLI pack envelope rises from 512 to 514 KiB for `session turn steer` and `session fork` (525,663 bytes measured with N1); the next raise needs its own decision |
+| D-242 | Public docs and the changelog live in this repository | DOCS-1 | Accepted by the owner, 19 November: public docs are authored as MDX in `docs/` and `CHANGELOG.md` sits at the root; the docs site imports both per release tag and copies nothing by hand; this replaces the rule that public docs and the changelog live on the site (D-227) |
+| D-243 | Agent work board model | BRD-1 | Proposed: the board extends the Run ledger on the Workspace's home Node; paths, threads, task states and leases as in BRD-1a; private by default; no hosted service and no new dependency |
 | D-H4 | ACP support (new dependency: the ACP protocol and its official TypeScript SDK) | H4 | Deferred: reopen only if a Node must drive a harness other than Claude Code or Codex |
 | D-X3 | Computer-use and browser tools (new external CLIs) | X3 | Deferred to a later phase of the goal |
 | D-DU | Desktop updater trust model (new dependency: the Tauri updater plugin) | DU | Signed artifacts, rebuilt bundles only, no remote web bundles, no staged rollout (not in goal v2) |
