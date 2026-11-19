@@ -1,0 +1,79 @@
+---
+title: Install Maia and start a Node
+description: Install the Maia CLI and Node from the canary channel, start a Node on your machine and check that it is ready.
+---
+
+Maia has two programs. The **Node** owns your Sessions, accounts and state. The `maia` command is a client that talks to the Node. This page installs both, starts a Node and checks that it is ready.
+
+Maia is pre-release: it publishes `canary` builds to npm only, and `latest` follows the newest canary. There is no stable release. The CLI and the Node are a source candidate: built and tested, but not release-qualified.
+
+## Before you start
+
+- Node.js 24.22.1.
+- macOS on Apple silicon, or Linux x64. Windows is not supported.
+- pnpm, with its global bin directory on your `PATH`. If pnpm says that directory is not in `PATH`, run `pnpm setup`.
+- A supported coding-agent CLI, if you want the Node to run workers. The Node starts without one.
+
+## 1. On Linux, set the pnpm import method
+
+The Node refuses a process host file that has more than one hard link. On common Linux file systems such as ext4, pnpm's default import method makes a second link, so set the method once, before you install:
+
+```sh
+pnpm config set package-import-method clone-or-copy --global
+```
+
+Skip this step on macOS.
+
+## 2. Install the CLI and the Node
+
+```sh
+pnpm add -g @maiaos/cli@canary
+pnpm add -g @maiaos/node@canary
+maia version    # prints the installed canary version
+```
+
+## 3. Start a Node
+
+```sh
+maia-node --desktop --profile node-a
+```
+
+The Node runs in the foreground and prints its log, so leave this terminal open. Each profile has its own directory for Node state, and `--profile` defaults to `default`.
+
+## 4. Check that it is ready
+
+In a second terminal, pass the same profile to `maia`:
+
+```sh
+maia --profile node-a status
+```
+
+A ready Node names its profile:
+
+```text
+Maia node ready
+  profile: node-a
+```
+
+If the answer is `The local Maia node is unavailable`, the Node from step 3 is not running. Start it and try again.
+
+## 5. Add a worker
+
+```sh
+maia --profile node-a doctor
+```
+
+`maia doctor` checks the installation, the Node and the accounts, and names the next command for each failure. A new Node has no worker account yet, so it reports `Maia doctor failed`. Work through the commands it prints, such as `maia setup` to use a coding-agent CLI already installed on this machine, or `maia login` to pick a worker account from its menu and sign in.
+
+## Troubleshooting
+
+### The Node stops with "native process-host artifact is not qualified"
+
+The Node printed `The Maia native process-host artifact is not qualified.` and exited. A common cause on Linux is a process host with a second hard link, because pnpm installed it before you set the import method (step 1).
+
+Setting the method now is not enough, because pnpm reuses the copy it already has. Remove the Node and install it again into a new, empty store directory:
+
+```sh
+pnpm remove -g @maiaos/node
+pnpm add -g @maiaos/node@canary --store-dir <new-empty-directory>
+```

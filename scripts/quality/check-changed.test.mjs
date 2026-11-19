@@ -38,6 +38,7 @@ void test("documentation changes run the format and policy checks", () => {
       "format (2 changed file(s))",
       "lint policy",
       "documentation policy",
+      "documentation contract",
       "registry parity",
       "growth budget",
     ],
@@ -49,6 +50,21 @@ void test("documentation changes run the format and policy checks", () => {
   ]);
 });
 
+void test("a change under docs/ selects no package and runs the documentation contract", () => {
+  const changedPaths = ["docs/index.mdx", "docs/nav.json"];
+  const scope = scopeForPaths(repositoryRoot, changedPaths);
+  assert.equal(scope.kind, "none");
+  const names = planGate({
+    base: "origin/main",
+    changedPaths,
+    environment,
+    root: repositoryRoot,
+    scope,
+  }).map((step) => step.name);
+  assert.ok(names.includes("documentation contract"));
+  assert.ok(!names.some((name) => name.startsWith("packages")));
+});
+
 void test("package changes add tooling tests and scoped Turborepo tasks", () => {
   const steps = plan({
     kind: "packages",
@@ -56,7 +72,7 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     reason: "cli",
   });
   const packages = steps.at(-2);
-  assert.deepEqual(steps.map(({ name }) => name).slice(4), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(5), [
     "tooling tests",
     "packages: lint, typecheck, build, test",
     "growth budget",
@@ -81,6 +97,7 @@ void test("a change to scripts no package reaches runs the tooling checks and no
       "format (2 changed file(s))",
       "lint policy",
       "documentation policy",
+      "documentation contract",
       "registry parity",
       "tooling lint",
       "tooling typecheck",
@@ -97,7 +114,7 @@ void test("a script a package reaches adds the tooling checks to its packages", 
     reason: "scripts",
     tooling: true,
   });
-  assert.deepEqual(steps.map(({ name }) => name).slice(4), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(5), [
     "tooling lint",
     "tooling typecheck",
     "tooling tests",
@@ -161,7 +178,7 @@ void test("MAIA_GATE_CONCURRENCY caps the Turborepo tasks", () => {
 void test("root changes run every check without package filters", () => {
   const steps = plan({ kind: "all", reason: "turbo.json" });
   assert.deepEqual(steps[0]?.arguments, ["format:check"]);
-  assert.deepEqual(steps.map(({ name }) => name).slice(4), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(5), [
     "tooling lint",
     "tooling typecheck",
     "tooling tests",

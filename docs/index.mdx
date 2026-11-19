@@ -1,0 +1,29 @@
+---
+title: Maia documentation
+description: What Maia is, what works today, and where to start.
+---
+
+Maia is an AI operating system for organizations. It runs the agents, workflows and policy of a company on infrastructure the company controls. People set the intent and the rules, and agents carry them out.
+
+Maia is pre-release. This page says what exists today and where to start.
+
+## The pieces
+
+- **Node**: the one program on a machine that owns your Sessions, accounts, durable state and receipts. It is the single source of truth.
+- **Clients**: the `maia` command, the SDK, an MCP server and the apps. A client asks the Node and keeps no state of its own, so any client can be replaced.
+- **Workers**: the coding agents that do the work. Supported coding-agent CLIs and Maia's own agent run as workers.
+- **Session**: a worker running in a Workspace. A Workspace belongs to a Project, which is a registered repository.
+
+## What works today
+
+The Node, the CLI and the MCP server are a **source candidate**: built and tested, but not release-qualified. Maia publishes `canary` builds to npm only, and there is no stable release.
+
+- **Source candidate**: Sessions, turns and receipts, worker accounts, coding-agent workers in Git worktrees, Project Agent definitions and cron Routines, remote Nodes over SSH, and macOS and Linux process hosts.
+- **Planned**: Workspace Agents, multi-step and event Routines, organizations, enterprise controls, an installer and updates.
+- **Unsupported**: Windows.
+
+## Where to start
+
+1. [Install Maia and start a Node](./getting-started/install.mdx).
+
+The source, the roadmap and the security policy are in [the repository](https://github.com/vllnt/maia).

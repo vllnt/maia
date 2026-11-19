@@ -167,6 +167,11 @@ const policySteps = (root, changedPaths, scope) => [
     name: "documentation policy",
   },
   {
+    arguments: [join(root, "scripts/quality/documentation-contract.mjs")],
+    command: process.execPath,
+    name: "documentation contract",
+  },
+  {
     arguments: [join(root, "scripts/quality/registry-parity.mjs")],
     command: process.execPath,
     name: "registry parity",

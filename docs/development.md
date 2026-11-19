@@ -101,6 +101,21 @@ The check fails a row with no reason, and a row that no longer excuses a
 finding, so the list never goes stale. The colocated test proves each rule on
 temporary repositories.
 
+### Documentation contract
+
+`pnpm check:static` (so CI too) and `pnpm check:changed` run
+`scripts/quality/documentation-contract.mjs`; `pnpm lint:documentation-contract`
+runs it alone. It checks what the external docs site imports from `docs/` at a
+release tag: pages at `docs/index.mdx` and `docs/<section>/<slug>.mdx` with
+frontmatter, plain MDX (no import, export, HTML, JSX or `{` expression outside
+code), relative links that resolve, and `docs/nav.json` agreeing with the pages
+in both directions. A finding names the file, the line and the rule, and the
+comment at the top of the script states the whole contract. The genericity
+check scans `docs/` for deployment-specific and third-party names. Five
+contributor pages (`benchmarks.md`, `development.md`, `effect.md`,
+`source-organization.md` and `testing.md`) stay Markdown until DOCS-1b moves
+them, and the script exempts exactly those by name.
+
 ## Git hooks
 
 `pnpm install` (its `prepare` script), `pnpm dev:setup` and
@@ -818,8 +833,8 @@ outside the packages, every package is selected. A push to main tests every
 package after a change to the tooling alone, so a reach this rule misses still
 meets the package tests there. A documentation-only change runs only the scope, quality
 and growth jobs in CI, and only format, the lint and documentation policies,
-registry parity and the growth budget before a push; those checks run for
-every change. Jobs restore the pnpm store and the
+the documentation contract, registry parity and the growth budget before a
+push; those checks run for every change. Jobs restore the pnpm store and the
 newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. The E2E job installs the Playwright browsers while the client
 builds. The scope, growth and Linux cancel-watcher jobs run on the small
