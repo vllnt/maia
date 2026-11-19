@@ -9,12 +9,20 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 
 import { parse } from "yaml";
 
+import { isolatedGitFixtureEnvironment } from "../lib/git-fixture-environment.mjs";
+import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../lib/process.mjs";
+
+import { checkChangelog, renderChangelog } from "./changelog.mjs";
 import { minimumNpm, publishBudgetMilliseconds } from "./publish-npm.mjs";
 import {
   buildReferenceAssets,
@@ -33,6 +41,8 @@ const requireRecord = (value) => {
   return /** @type {Record<string, unknown>} */ (value);
 };
 
+// The release job reads pull requests to fill the changelog and pushes the tag.
+const releasePermissions = { contents: "write", ["pull-requests"]: "read" };
 const workflow = requireRecord(/** @type {unknown} */ (parse(source)));
 
 /** @param {string} name */
@@ -468,7 +478,7 @@ void test("publishes through OIDC with no stored credential", () => {
       );
     },
   );
-  assert.deepEqual(workflowJob("release").permissions, { contents: "write" });
+  assert.deepEqual(workflowJob("release").permissions, releasePermissions);
   assert.deepEqual(workflow.permissions, { contents: "read" });
 });
 
@@ -538,6 +548,10 @@ echo "$*" >> "$FAKE_LOG"
 store="$FAKE_RELEASE/assets"
 case "$1 $2" in
   "release view") [ -f "$FAKE_RELEASE/exists" ]; exit ;;
+  "api "*)
+    sha=\${2#*/commits/}
+    [ -f "$FAKE_PULLS/\${sha%/pulls}" ] && cat "$FAKE_PULLS/\${sha%/pulls}"
+    exit 0 ;;
   "release download")
     while [ $# -gt 0 ]; do
       case $1 in --pattern) pattern=$2 ;; --dir) directory=$2 ;; esac
@@ -631,8 +645,8 @@ const releaseStepEnvironment = (work) => ({
 const runReleaseStep = (input) => {
   const work = mkdtempSync(join(tmpdir(), "maia-release-step-"));
   try {
-    const step = stepsOf("release").find((found) =>
-      String(found.name).startsWith("Create the tag"),
+    const step = stepsOf("release").find(
+      (found) => found.name === "Create the GitHub pre-release",
     );
     assert.equal(typeof step?.run, "string");
     prepareRelease(work, input.published);
@@ -749,5 +763,290 @@ void test("notifies nobody and holds no extra authority for the references", () 
     /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b)/u,
   );
   assert.equal(workflowJob("build").permissions, undefined);
-  assert.deepEqual(workflowJob("release").permissions, { contents: "write" });
+  assert.deepEqual(workflowJob("release").permissions, releasePermissions);
+});
+
+const CHANGELOG_STEP = "Write the changelog entry and tag the release commit";
+const changelogScript = fileURLToPath(
+  new URL("changelog.mjs", import.meta.url),
+);
+const mainChangelog = readFileSync(`${repositoryRoot}/CHANGELOG.md`, "utf8");
+
+void test("tags the release commit before it creates the release and pushes only that tag", () => {
+  const names = stepsOf("release").map((step) => step.name);
+  const checkout = requireRecord(stepsOf("release")[0]?.with);
+  assert.equal(checkout.ref, "${{ env.RELEASE_SHA }}");
+  assert.equal(checkout["fetch-depth"], 0);
+  assert.equal(checkout["persist-credentials"], true);
+  assert.ok(
+    names.indexOf(CHANGELOG_STEP) <
+      names.indexOf("Create the GitHub pre-release"),
+  );
+  const commands = commandsOf("release").join("\n");
+  assert.deepEqual(commands.match(/git push [^\n]*/gu), [
+    'git push origin "refs/tags/$tag"',
+  ]);
+  assert.doesNotMatch(commands, /--target/u);
+  assert.equal(commands.match(/--verify-tag/gu)?.length, 2);
+});
+
+/** @param {string} cwd @param {string[]} arguments_ */
+const git = (cwd, arguments_) =>
+  runIsolatedGit({ arguments: arguments_, cwd }).trim();
+
+/** @param {string} repo @param {string} tag */
+const changelogAt = (repo, tag) =>
+  runIsolatedGit({ arguments: ["show", `${tag}:CHANGELOG.md`], cwd: repo });
+
+/** @param {string} repo @param {string} sha the committer date, in UTC */
+const commitDate = (repo, sha) =>
+  runIsolatedGit({
+    arguments: [
+      "show",
+      "--no-patch",
+      "--date=format-local:%Y-%m-%d",
+      "--format=%cd",
+      sha,
+    ],
+    cwd: repo,
+    environment: { ["TZ"]: "UTC" },
+  }).trim();
+
+/**
+ * A repository with a bare remote and the fake `gh`, as the release job finds
+ * them.
+ * @param {string} work
+ */
+const releaseRepository = (work) => {
+  const repo = join(work, "repo");
+  mkdirSync(repo);
+  runIsolatedGit({
+    arguments: ["init", "--bare", "--quiet", join(work, "remote.git")],
+    cwd: work,
+  });
+  initializeFixtureRepository(repo);
+  git(repo, ["remote", "add", "origin", join(work, "remote.git")]);
+  writeFiles(join(work, "bin"), {});
+  writeFileSync(join(work, "bin", "gh"), FAKE_GH, { mode: 0o755 });
+  mkdirSync(join(work, "pulls"));
+  return repo;
+};
+
+/**
+ * Commits a change as a squash merge does. With a number, the fake `gh`
+ * reports a pull request for the commit.
+ * @param {string} work
+ * @param {{ files?: Record<string, string>; number?: number; title: string }} change
+ */
+const merge = (work, { files = {}, number, title }) => {
+  const repo = join(work, "repo");
+  writeFiles(repo, { ...files, ["note.txt"]: title });
+  git(repo, ["add", "--all"]);
+  const suffix = number === undefined ? "" : ` (#${String(number)})`;
+  git(repo, ["commit", "--quiet", "--message", `${title}${suffix}`]);
+  const sha = git(repo, ["rev-parse", "HEAD"]);
+  if (number !== undefined) {
+    const pull = JSON.stringify({ number, title });
+    writeFileSync(join(work, "pulls", sha), `${pull}\n`);
+  }
+  return sha;
+};
+
+/**
+ * Runs the changelog step on a detached checkout of `sha`, as the release job
+ * does, then returns to the branch.
+ * @param {string} work @param {string} sha @param {string} version
+ */
+const runChangelogStep = (work, sha, version) => {
+  const repo = join(work, "repo");
+  const branch = git(repo, ["symbolic-ref", "--short", "HEAD"]);
+  const step = stepsOf("release").find(
+    (found) => found.name === CHANGELOG_STEP,
+  );
+  assert.equal(typeof step?.run, "string");
+  const script = String(step?.run).replaceAll(
+    "scripts/release/changelog.mjs",
+    changelogScript,
+  );
+  git(repo, ["checkout", "--quiet", "--detach", sha]);
+  const result = spawnSync("bash", ["-e", "-c", script], {
+    cwd: repo,
+    encoding: "utf8",
+    env: isolatedGitFixtureEnvironment({
+      ["FAKE_LOG"]: join(work, "log"),
+      ["FAKE_PULLS"]: join(work, "pulls"),
+      ["GITHUB_REPOSITORY"]: "vllnt/maia",
+      ["PATH"]: `${join(work, "bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      ["RELEASE_SHA"]: sha,
+      ["RUNNER_TEMP"]: work,
+      ["VERSION"]: version,
+    }),
+  });
+  git(repo, ["checkout", "--quiet", branch]);
+  return result;
+};
+
+/** @param {string} work the `gh api` calls the step made */
+const pullLookups = (work) =>
+  readFileSync(join(work, "log"), "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("api "));
+
+/** @param {(work: string) => void} body */
+const withWork = (body) => {
+  const work = mkdtempSync(join(tmpdir(), "maia-changelog-step-"));
+  try {
+    body(work);
+  } finally {
+    rmSync(work, { force: true, recursive: true });
+  }
+};
+
+const FIRST_PULL = { number: 10, title: "feat(node): add a" };
+const SECOND_PULL = { number: 11, title: "fix(sdk): fix b" };
+const FIRST_PULLS = [FIRST_PULL, SECOND_PULL];
+
+/**
+ * An earlier canary tag from before the changelog, then two merged pull
+ * requests and one direct commit; the step runs for the next canary.
+ * @param {string} work
+ */
+const firstCanary = (work) => {
+  const repo = releaseRepository(work);
+  merge(work, { number: 1, title: "chore: start" });
+  git(repo, ["tag", "v0.1.0-canary.64"]);
+  const files = { ["CHANGELOG.md"]: mainChangelog };
+  merge(work, { files, ...FIRST_PULL });
+  merge(work, { title: "docs: direct commit" });
+  const sha = merge(work, SECOND_PULL);
+  return { repo, result: runChangelogStep(work, sha, "0.1.0-canary.65"), sha };
+};
+
+void test("writes the entry on the commit it releases, tags that commit and pushes the tag alone", () => {
+  withWork((work) => {
+    const { repo, result, sha } = firstCanary(work);
+    assert.equal(result.status, 0, result.stderr);
+    const tag = "v0.1.0-canary.65";
+    assert.equal(git(repo, ["rev-parse", `${tag}^`]), sha);
+    assert.equal(git(repo, ["diff", "--name-only", sha, tag]), "CHANGELOG.md");
+    assert.equal(
+      git(repo, ["log", "-1", "--format=%s", tag]),
+      `chore(release): ${tag}`,
+    );
+    assert.equal(
+      git(join(work, "remote.git"), ["for-each-ref", "--format=%(refname)"]),
+      `refs/tags/${tag}`,
+    );
+    const text = changelogAt(repo, tag);
+    assert.deepEqual(checkChangelog(text, { newest: "0.1.0-canary.65" }), []);
+    assert.equal(
+      text,
+      renderChangelog({
+        changelog: mainChangelog,
+        date: commitDate(repo, sha),
+        previous: "v0.1.0-canary.64",
+        pulls: FIRST_PULLS,
+        version: "0.1.0-canary.65",
+      }),
+    );
+    assert.equal(pullLookups(work).length, 3);
+  });
+});
+
+void test("builds the next entry on the previous tag's changelog and keeps the older entry", () => {
+  withWork((work) => {
+    const { repo } = firstCanary(work);
+    const pull = { number: 12, title: "feat(cli): add c" };
+    const sha = merge(work, pull);
+    const result = runChangelogStep(work, sha, "0.1.0-canary.66");
+    assert.equal(result.status, 0, result.stderr);
+    const text = changelogAt(repo, "v0.1.0-canary.66");
+    assert.deepEqual(checkChangelog(text, { newest: "0.1.0-canary.66" }), []);
+    assert.equal(
+      text,
+      renderChangelog({
+        changelog: changelogAt(repo, "v0.1.0-canary.65"),
+        date: commitDate(repo, sha),
+        previous: "v0.1.0-canary.65",
+        pulls: [pull],
+        version: "0.1.0-canary.66",
+      }),
+    );
+    assert.match(text, /- add a \(#10\)/u);
+  });
+});
+
+void test("a rerun for the same version keeps the tag it made and asks for no pull requests", () => {
+  withWork((work) => {
+    const { repo, sha } = firstCanary(work);
+    const before = git(repo, ["rev-parse", "v0.1.0-canary.65"]);
+    const again = runChangelogStep(work, sha, "0.1.0-canary.65");
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(git(repo, ["rev-parse", "v0.1.0-canary.65"]), before);
+    assert.equal(pullLookups(work).length, 3);
+  });
+});
+
+/**
+ * Three merged commits and no canary tag; `other` is the second.
+ * @param {string} work
+ */
+const untaggedRepository = (work) => {
+  const repo = releaseRepository(work);
+  merge(work, { number: 1, title: "chore: start" });
+  const files = { ["CHANGELOG.md"]: mainChangelog };
+  const other = merge(work, { files, number: 2, title: "feat: a" });
+  const sha = merge(work, { number: 3, title: "fix: b" });
+  return { other, repo, sha };
+};
+
+/**
+ * Runs the step and expects a refusal that names `reason`, with nothing
+ * pushed.
+ * @param {string} work
+ * @param {{ reason: RegExp; sha: string; version: string }} refusal
+ */
+const assertRefused = (work, { reason, sha, version }) => {
+  const result = runChangelogStep(work, sha, version);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, reason);
+  assert.equal(
+    git(join(work, "remote.git"), ["for-each-ref", "--format=%(refname)"]),
+    "",
+  );
+};
+
+void test("refuses a version that is not a canary and a canary with no earlier tag", () => {
+  withWork((work) => {
+    const { sha } = untaggedRepository(work);
+    assertRefused(work, {
+      reason: /canary builds only/u,
+      sha,
+      version: "0.1.0",
+    });
+    assertRefused(work, {
+      reason: /no earlier canary tag/u,
+      sha,
+      version: "0.1.0-canary.2",
+    });
+  });
+});
+
+void test("refuses a rerun whose tag is on another commit or holds no entry for its version", () => {
+  withWork((work) => {
+    const { other, repo, sha } = untaggedRepository(work);
+    git(repo, ["tag", "v0.1.0-canary.2", other]);
+    assertRefused(work, {
+      reason: /Refusing v0\.1\.0-canary\.2: it does not sit/u,
+      sha,
+      version: "0.1.0-canary.2",
+    });
+    const commitTree = ["commit-tree", `${sha}^{tree}`, "-p", sha, "-m", "x"];
+    git(repo, ["tag", "v0.1.0-canary.3", git(repo, commitTree)]);
+    assertRefused(work, {
+      reason: /tagged\.md:\d+:/u,
+      sha,
+      version: "0.1.0-canary.3",
+    });
+  });
 });

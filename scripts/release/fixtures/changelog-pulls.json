@@ -1,0 +1,34 @@
+[
+  {
+    "number": 184,
+    "title": "docs(node): add the zero-impact update recovery contract and spike results (ZU0)"
+  },
+  {
+    "number": 202,
+    "title": "fix(sdk,cli): show why a saturated Session create was refused (E9)"
+  },
+  {
+    "number": 183,
+    "title": "feat(node): fail an install whose Node would not survive a reboot (ZU-C)"
+  },
+  {
+    "number": 201,
+    "title": "feat(session): report Session activity and the latest turn state, and wait on an activity (E5)"
+  },
+  {
+    "number": 185,
+    "title": "feat(node): canary updater with verified npm release fetch (ZU2a)"
+  },
+  {
+    "number": 339,
+    "title": "refactor(protocol): name the executor ids from one leaf scope (H2, slice 2)"
+  },
+  {
+    "number": 340,
+    "title": "docs(roadmap): plan IMG-1 Node image, REC-1 restore and SLEEP-1 idle wake"
+  },
+  {
+    "number": 341,
+    "title": "docs: add the first public pages and the docs contract check (DOCS-1a)"
+  }
+]

@@ -121,6 +121,18 @@ the file, the line and the rule, and the comment at the top of the script
 states the whole contract. The genericity check scans `docs/` for
 deployment-specific and third-party names.
 
+### Changelog
+
+`pnpm check:static` (so CI too) runs `scripts/release/changelog.mjs check`;
+`pnpm lint:changelog` runs it alone. `CHANGELOG.md` is in Keep a Changelog form
+and nobody edits it by hand: on main it holds the title, the preamble and an
+empty `## [Unreleased]`. The canary release job renders the next
+`## [x.y.z-canary.n] - YYYY-MM-DD` heading, with one `- title (#PR)` entry per
+pull request merged since the previous canary tag, into one commit that
+changes only `CHANGELOG.md`, tags that commit `v<version>` and pushes only the
+tag ([D-250](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). Read the headings in the copy at a tag. A finding
+names the file, the line and the rule.
+
 ## Git hooks
 
 `pnpm install` (its `prepare` script), `pnpm dev:setup` and
