@@ -1,0 +1,15 @@
+id: fork
+title: Fork
+intent: Tell a session the codeword marigold, branch it into a second session, and ask the branch for the codeword. Both sessions stay usable.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository whose test fails until one function is fixed
+verifier: verifiers/fork.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 0
+  commands: 6
+tags:
+  - sessions
+  - control

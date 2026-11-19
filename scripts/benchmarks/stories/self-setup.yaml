@@ -1,0 +1,15 @@
+id: self-setup
+title: Self-setup without a terminal
+intent: Get the tool set up and ready for work from a script or an agent, with no terminal and no one to answer prompts.
+setup:
+  - host: no terminal attached and standard input closed
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed and never configured
+verifier: verifiers/self-setup.mjs
+budgets:
+  wallSeconds: 180
+  interventions: 0
+  commands: 6
+tags:
+  - onboarding
+  - agents

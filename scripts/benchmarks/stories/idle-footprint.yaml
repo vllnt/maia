@@ -1,0 +1,14 @@
+id: idle-footprint
+title: Idle footprint
+intent: Keep sixteen agent sessions open and idle on one machine without the tool using much of the machine's memory.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running with sixteen idle sessions
+verifier: verifiers/idle-footprint.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 0
+  rssMiB: 400
+tags:
+  - footprint
+  - scale

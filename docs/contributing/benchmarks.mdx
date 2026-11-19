@@ -489,6 +489,49 @@ for a 1-minute load below 4.
   is below the screen's top, and the three engines save only lines leaving a
   region that starts at the top row.
 
+## Experience benchmark stories
+
+Status: source candidate for AX-1a ([roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md#ax-1-experience-benchmark-suite)).
+`pnpm bench:lint` and the 28 stories exist; nothing runs a story yet, because
+the adapter (AX-1b), the metrics collector (AX-1c) and the fault injector
+(AX-1d) come later, and CI does not run the lint yet.
+
+A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
+in format `maia.bench.story/v1`, with its verifier at
+`scripts/benchmarks/stories/verifiers/<id>.mjs`. They sit with the other
+benchmark scripts so the format, ESLint, type and tooling-test gates already
+cover them.
+
+```sh
+pnpm bench:lint     # one line per finding: <file>: <field>: <problem>; exit 1 on any
+```
+
+| Field      | Content                                                                                                                                |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`       | The file name without `.yaml`; unique.                                                                                                 |
+| `title`    | A short name.                                                                                                                          |
+| `intent`   | The outcome a person or agent wants, naming no tool and no command, so a driver works it out from the public docs.                     |
+| `setup`    | Ordered one-key steps: `fixture`, `host`, `login` or `node`, each a sentence about the state the story starts from.                    |
+| `verifier` | `verifiers/<id>.mjs`, which must exist.                                                                                                |
+| `budgets`  | `wallSeconds` and `interventions` are required; `commands`, `recoverySeconds`, `rssMiB` and `tokens` are optional. Numbers, 0 or more. |
+| `faults`   | Optional: `kill-mid-turn`, `memory-cap`, `network-loss`, `service-restart` or `update-while-running`.                                  |
+| `tags`     | Kebab-case words for grouping.                                                                                                         |
+
+`bench:lint` fails naming the file and field on a missing or absent verifier,
+a missing budget, a duplicate id and an unknown key. Budgets other than the
+roadmap's first targets are first guesses until AX-1c measures a baseline.
+
+A verifier reads the Node's own records through the public CLI with `--json`
+(`MAIA_BENCH_CLI`, `maia` by default), never an agent's claim, and prints one
+JSON line `{ story, result, reason? }`. It exits 0 for a pass, 1 for a failure
+and 3 for `unsupported`: the outcome cannot be judged yet. A story is
+unsupported when the runner reports no fixture (`MAIA_BENCH_FIXTURE`, a folder
+holding a `check.mjs` that exits 0 on success), when a fault of the story did
+not fire (`MAIA_BENCH_FAULTS`, comma-separated) or when Maia has no command for
+the outcome yet (the signed trigger). `scripts/benchmarks/stories/verify.mjs` holds the shared
+checks, and `verifiers.test.mjs` runs every verifier against a fake CLI to prove
+it passes on its outcome, fails without it and never passes with no CLI.
+
 ## Snapshot `maia.metrics/v1`
 
 One measurement run of one revision on one machine, validated with Effect

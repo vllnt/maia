@@ -1,0 +1,224 @@
+import console from "node:console";
+import { readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+import { parse } from "yaml";
+
+import { runCommand } from "../../lib/process.mjs";
+
+/**
+ * The shared half of a story verifier. A verifier reads the Node's records
+ * through the CLI under test (`MAIA_BENCH_CLI`, `maia` by default) with
+ * `--json`, never an agent's own claim. It prints one JSON line and exits 0
+ * for a pass, 1 for a failure and 3 for `unsupported`: the outcome cannot be
+ * judged yet because the runner reports no fixture (`MAIA_BENCH_FIXTURE`, a
+ * folder holding a `check.mjs`) or a fault of the story did not fire
+ * (`MAIA_BENCH_FAULTS`, comma-separated).
+ *
+ * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string }; id: string; latestTurnState?: string; node?: string; state: string }>} Row a row of any list the CLI prints
+ * @typedef {Readonly<{ input?: { text: string }; responseText?: string; tokenUsage?: { totalTokens: number } }>} Turn
+ * @typedef {Readonly<{ outcome: string; triggerKind: string; turnState?: string }>} Fire
+ * @typedef {Readonly<{ activeTurn?: unknown; fires: ReadonlyArray<Fire>; items: ReadonlyArray<Row>; lifecycle: string; name: string; nodes?: ReadonlyArray<{ reachability: string }>; ok: boolean; queue: ReadonlyArray<unknown>; turn: Turn; version: string }>} Reply every field a verifier reads, whichever command gave it
+ * @typedef {Readonly<{ error?: { code: string; message: string }; ok: boolean; result: Reply & { command: string; result?: Reply } }>} Body
+ */
+
+const CODES = { fail: 1, pass: 0, unsupported: 3 };
+const UNHEALTHY = new Set([
+  "failed",
+  "interrupted",
+  "recovering",
+  "stopped",
+  "stopping",
+]);
+
+/** Reads a variable by name, so the root task needs no environment entry. @param {string} name */
+const environment = (name) => process.env[name];
+
+class Outcome extends Error {
+  /** @param {"fail" | "unsupported"} result @param {string} reason */
+  constructor(result, reason) {
+    super(reason);
+    this.result = result;
+  }
+}
+
+/** @type {(reason: string) => never} */
+export const fail = (reason) => {
+  throw new Outcome("fail", reason);
+};
+
+/** @type {(reason: string) => never} */
+export const unsupported = (reason) => {
+  throw new Outcome("unsupported", reason);
+};
+
+/** @type {(condition: unknown, reason: string) => asserts condition} */
+export const expect = (condition, reason) => {
+  if (!condition) fail(reason);
+};
+
+/**
+ * One `--json` call. Without a body the CLI is missing or gave no JSON.
+ * @param {ReadonlyArray<string>} arguments_
+ * @returns {{ body?: Body; missing: boolean; status?: number }}
+ */
+export const run = (arguments_) => {
+  let status;
+  try {
+    const result = runCommand({
+      arguments: ["--json", ...arguments_],
+      command: environment("MAIA_BENCH_CLI") ?? "maia",
+      cwd: process.cwd(),
+      input: "",
+      timeoutMilliseconds: 120_000,
+    });
+    status = result.status;
+    const text = status === 0 ? result.stdout : result.stderr;
+    return {
+      body: /** @type {Body} */ (JSON.parse(text)),
+      missing: false,
+      status,
+    };
+  } catch (error) {
+    const { code } = /** @type {NodeJS.ErrnoException} */ (error);
+    return { missing: code === "ENOENT", status };
+  }
+};
+
+/** The value of a call that must succeed. @param {ReadonlyArray<string>} arguments_ */
+export const read = (...arguments_) => {
+  const { body, missing, status } = run(arguments_);
+  const name = `maia ${arguments_.join(" ")}`;
+  expect(!missing, `${name} is not installed`);
+  expect(status === 0 && body?.ok === true, `${name} did not answer`);
+  return body.result.result ?? body.result;
+};
+
+/** Every Session, and each Node when remote Nodes answer. */
+export const listing = () => read("session", "list", "--all", "--limit", "100");
+
+export const sessions = () => listing().items;
+
+/** @param {Row} session */
+export const isDone = (session) =>
+  session.latestTurnState === "completed" && session.activity === "idle";
+
+/** At least `count` Sessions finished a turn, and none waits for a person. @param {number} count */
+export const doneSessions = (count) => {
+  const all = sessions();
+  const done = all.filter(isDone);
+  expect(
+    done.length >= count,
+    `${String(done.length)} of ${String(count)} sessions done`,
+  );
+  expect(
+    all.every(({ activity }) => activity !== "waiting_approval"),
+    "a session waits for a person",
+  );
+  return done;
+};
+
+export const ready = () => {
+  expect(read("status").lifecycle === "ready", "the Node is not ready");
+};
+
+/** A Session's newest turn, with its text when `content` is true. @param {Row} session @param {boolean} [content] */
+export const latestTurn = ({ id }, content = false) =>
+  read(
+    "session",
+    "turn",
+    "show",
+    "--session",
+    id,
+    "--latest",
+    ...(content ? ["--include-content"] : []),
+  ).turn;
+
+/** The count of a Session's first 32 events with a type. @param {Row} session @param {string} type */
+export const eventCount = ({ id }, type) =>
+  read(
+    "session",
+    "events",
+    "list",
+    "--session",
+    id,
+    "--limit",
+    "32",
+  ).items.filter((event) => event.eventType === type).length;
+
+/** Every run of every Routine. */
+export const fires = () =>
+  read("routine", "list").items.flatMap(
+    (routine) => read("routine", "show", routine.id).fires,
+  );
+
+/** The count of receipts the Node holds for a method. @param {string} method */
+export const receipts = (method) =>
+  read("receipt", "list", "--method", method, "--limit", "32").items.length;
+
+/** The ids of the enabled agent accounts. */
+export const accounts = () =>
+  read("connection", "list")
+    .items.filter((item) => item.state === "enabled")
+    .map((item) => item.connectionId);
+
+/** After a fault: the Node answers, every Session is healthy and finished, and no turn waits. */
+export const settledNode = () => {
+  ready();
+  const all = sessions();
+  expect(all.length > 0, "no session survived");
+  all.forEach((session) => {
+    const { activeTurn, queue } = read("session", "turn", "queue", session.id);
+    expect(!UNHEALTHY.has(session.state), `${session.id} is ${session.state}`);
+    expect(isDone(session), `${session.id} did not finish its turn`);
+    expect(
+      queue.length === 0 && activeTurn === undefined,
+      `${session.id} has a turn waiting`,
+    );
+  });
+};
+
+/** The runner's fixture must pass its own acceptance check. */
+export const fixture = () => {
+  const folder = environment("MAIA_BENCH_FIXTURE");
+  if (folder === undefined) unsupported("the runner reports no fixture");
+  const { status } = runCommand({
+    arguments: [join(folder, "check.mjs")],
+    command: process.execPath,
+    cwd: folder,
+    timeoutMilliseconds: 300_000,
+  });
+  expect(status === 0, "the fixture check fails");
+};
+
+/**
+ * Runs a verifier's checks, prints one JSON line and sets the exit code.
+ * @param {string} url the verifier's `import.meta.url`; its name is the story id
+ * @param {() => void} checks
+ */
+export const verify = (url, checks) => {
+  const file = fileURLToPath(url);
+  const id = basename(file, ".mjs");
+  const { faults = [] } = /** @type {{ faults?: ReadonlyArray<string> }} */ (
+    parse(readFileSync(join(dirname(file), "..", `${id}.yaml`), "utf8"))
+  );
+  const fired = (environment("MAIA_BENCH_FAULTS") ?? "").split(",");
+  /** @type {{ reason?: string; result: "fail" | "pass" | "unsupported" }} */
+  let outcome = { result: "pass" };
+  try {
+    faults.forEach((fault) => {
+      if (!fired.includes(fault))
+        unsupported(`the ${fault} fault did not fire`);
+    });
+    checks();
+  } catch (error) {
+    outcome = {
+      reason: error instanceof Error ? error.message : String(error),
+      result: error instanceof Outcome ? error.result : "fail",
+    };
+  }
+  console.info(JSON.stringify({ ...outcome, story: id }));
+  process.exitCode = CODES[outcome.result];
+};

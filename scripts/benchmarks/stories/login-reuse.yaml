@@ -1,0 +1,13 @@
+id: login-reuse
+title: Login reuse
+intent: Use the coding agent account that is already signed in on this machine, without signing in again.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with no account added yet
+verifier: verifiers/login-reuse.mjs
+budgets:
+  wallSeconds: 90
+  interventions: 0
+  commands: 3
+tags:
+  - onboarding

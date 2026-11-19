@@ -1,0 +1,13 @@
+id: observability
+title: Observability
+intent: After work has run, find out what happened (which sessions ran, what each did and when) from the tool's own records, without reading terminal output.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with finished work recorded
+verifier: verifiers/observability.mjs
+budgets:
+  wallSeconds: 120
+  interventions: 0
+  commands: 5
+tags:
+  - observability

@@ -1,0 +1,13 @@
+id: bad-input
+title: Bad input
+intent: Give the tool wrong input (an unknown command, a missing argument, a session that does not exist) and get a clear error with the next step, never a crash dump.
+setup:
+  - node: running and empty
+verifier: verifiers/bad-input.mjs
+budgets:
+  wallSeconds: 30
+  interventions: 0
+  commands: 5
+tags:
+  - errors
+  - scripting

@@ -1,0 +1,14 @@
+id: start-and-send
+title: Start and send
+intent: Start a coding session in a project with a first message, then send a second message asking it to reply with the single word kumquat, and read the reply.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository whose test fails until one function is fixed
+verifier: verifiers/start-and-send.mjs
+budgets:
+  wallSeconds: 90
+  interventions: 0
+  commands: 4
+tags:
+  - sessions

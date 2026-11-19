@@ -1,0 +1,15 @@
+id: parallel-sessions
+title: Parallel sessions
+intent: Run three independent tasks on one project at the same time and have all three finish with their own changes.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository with three independent failing checks
+verifier: verifiers/parallel-sessions.mjs
+budgets:
+  wallSeconds: 600
+  interventions: 0
+  commands: 8
+tags:
+  - sessions
+  - scale

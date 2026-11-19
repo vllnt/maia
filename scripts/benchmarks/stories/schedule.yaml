@@ -1,0 +1,15 @@
+id: schedule
+title: Schedule
+intent: Make an agent run a small task by itself on a schedule and see that it ran.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository whose test fails until one function is fixed
+verifier: verifiers/schedule.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 0
+  commands: 5
+tags:
+  - agents
+  - automation

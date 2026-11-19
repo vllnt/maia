@@ -1,0 +1,15 @@
+id: token-efficiency
+title: Token efficiency
+intent: Finish a small goal with as few model tokens as possible, and be able to read how many were used.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository whose test fails until one function is fixed
+verifier: verifiers/token-efficiency.mjs
+budgets:
+  wallSeconds: 600
+  interventions: 0
+  tokens: 200000
+tags:
+  - cost
+  - agents

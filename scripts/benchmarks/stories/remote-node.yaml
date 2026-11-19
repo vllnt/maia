@@ -1,0 +1,14 @@
+id: remote-node
+title: Remote node
+intent: Drive an agent session that runs on a second machine from this one, and read its results here.
+setup:
+  - host: a second machine, node-a, reachable over the network
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running on both machines, node-a registered
+verifier: verifiers/remote-node.mjs
+budgets:
+  wallSeconds: 240
+  interventions: 0
+  commands: 6
+tags:
+  - remote

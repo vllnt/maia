@@ -1,0 +1,15 @@
+id: sub-agent
+title: Sub-agent
+intent: An agent hands part of its work to a helper agent and uses the helper's result, and the helper's work is recorded.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository whose test fails until one function is fixed
+verifier: verifiers/sub-agent.mjs
+budgets:
+  wallSeconds: 600
+  interventions: 0
+  commands: 6
+tags:
+  - agents
+  - orchestration

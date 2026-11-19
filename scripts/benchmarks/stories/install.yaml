@@ -1,0 +1,12 @@
+id: install
+title: Install
+intent: Put the tool on a machine that does not have it, using only its public instructions, and confirm it runs.
+setup:
+  - host: a clean machine with a supported runtime and network access
+verifier: verifiers/install.mjs
+budgets:
+  wallSeconds: 120
+  interventions: 0
+  commands: 3
+tags:
+  - onboarding

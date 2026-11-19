@@ -1,0 +1,17 @@
+id: update-while-running
+title: Update while running
+intent: "Upgrade the tool while agents are working: no session is dropped and no work is lost."
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository whose test fails until one function is fixed
+verifier: verifiers/update-while-running.mjs
+budgets:
+  wallSeconds: 600
+  interventions: 0
+  commands: 6
+faults:
+  - update-while-running
+tags:
+  - resilience
+  - updates

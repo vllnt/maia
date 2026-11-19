@@ -1,0 +1,15 @@
+id: first-run
+title: First run to first reply
+intent: Get from a fresh install to the first reply from a coding agent.
+setup:
+  - host: the tool installed on a clean machine
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running and empty
+verifier: verifiers/first-run.mjs
+budgets:
+  wallSeconds: 60
+  interventions: 0
+  commands: 3
+tags:
+  - onboarding
+  - latency

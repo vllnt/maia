@@ -1,0 +1,12 @@
+id: uninstall
+title: Uninstall
+intent: Remove the tool from the machine and leave no command behind.
+setup:
+  - host: the tool installed and its service running
+verifier: verifiers/uninstall.mjs
+budgets:
+  wallSeconds: 60
+  interventions: 0
+  commands: 2
+tags:
+  - onboarding

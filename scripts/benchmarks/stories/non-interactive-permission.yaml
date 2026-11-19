@@ -1,0 +1,15 @@
+id: non-interactive-permission
+title: Non-interactive permission
+intent: An agent needs permission for a gated action while nobody is at the keyboard; the permission is granted from a script and the work carries on.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository whose fix needs a gated action
+verifier: verifiers/non-interactive-permission.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 0
+  commands: 6
+tags:
+  - agents
+  - scripting

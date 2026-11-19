@@ -1,0 +1,15 @@
+id: long-task
+title: Long task
+intent: A task that takes tens of minutes runs to its end without help and without the session dying.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a repository whose goal takes about thirty minutes
+verifier: verifiers/long-task.mjs
+budgets:
+  wallSeconds: 3600
+  interventions: 0
+  commands: 6
+tags:
+  - agents
+  - endurance

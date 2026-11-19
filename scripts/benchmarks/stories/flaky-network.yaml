@@ -1,0 +1,16 @@
+id: flaky-network
+title: Flaky network
+intent: "The network drops for a while in the middle of a task: the work resumes and finishes once the network is back."
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository whose test fails until one function is fixed
+verifier: verifiers/flaky-network.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 0
+  commands: 4
+faults:
+  - network-loss
+tags:
+  - resilience

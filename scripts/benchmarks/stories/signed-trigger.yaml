@@ -1,0 +1,16 @@
+id: signed-trigger
+title: Signed trigger
+intent: Start an agent task from an outside event that proves who sent it; an unsigned or replayed event does nothing.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - host: a caller on the same private network with a shared signing secret
+verifier: verifiers/signed-trigger.mjs
+budgets:
+  wallSeconds: 120
+  interventions: 0
+  commands: 4
+tags:
+  - agents
+  - automation
+  - security

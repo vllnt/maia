@@ -1,0 +1,13 @@
+id: json-scripting
+title: JSON scripting
+intent: "Drive the tool from a plain script: every read and list command returns machine-readable output and a meaningful exit code, with no terminal needed."
+setup:
+  - host: no terminal attached and standard input closed
+  - node: running, with finished work recorded
+verifier: verifiers/json-scripting.mjs
+budgets:
+  wallSeconds: 60
+  interventions: 0
+  commands: 8
+tags:
+  - scripting

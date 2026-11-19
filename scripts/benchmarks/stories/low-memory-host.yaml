@@ -1,0 +1,19 @@
+id: low-memory-host
+title: Low-memory host
+intent: The tool and its agents keep working on a machine with little free memory, instead of crashing or stalling.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository whose test fails until one function is fixed
+  - host: free memory capped well below normal
+verifier: verifiers/low-memory-host.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 0
+  commands: 4
+  rssMiB: 400
+faults:
+  - memory-cap
+tags:
+  - resilience
+  - footprint

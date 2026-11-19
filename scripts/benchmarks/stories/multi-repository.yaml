@@ -1,0 +1,15 @@
+id: multi-repository
+title: Multi-repository
+intent: Change two separate repositories in one piece of work, with the change in each one correct.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: two small repositories that each need a matching change
+verifier: verifiers/multi-repository.mjs
+budgets:
+  wallSeconds: 900
+  interventions: 0
+  commands: 10
+tags:
+  - agents
+  - projects

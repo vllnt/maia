@@ -1,0 +1,16 @@
+id: resume-after-restart
+title: Resume after a restart
+intent: "Work survives the tool's background service restarting: sessions come back and queued messages still arrive."
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository whose test fails until one function is fixed
+verifier: verifiers/resume-after-restart.mjs
+budgets:
+  wallSeconds: 180
+  interventions: 0
+  commands: 4
+faults:
+  - service-restart
+tags:
+  - resilience

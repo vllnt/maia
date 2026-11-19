@@ -1,0 +1,15 @@
+id: steer
+title: Steer
+intent: Change an agent's direction in the middle of a task and have the end result follow the new direction.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a repository with two possible fixes, only the second accepted by its check
+verifier: verifiers/steer.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 0
+  commands: 6
+tags:
+  - sessions
+  - control

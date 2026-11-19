@@ -1,0 +1,15 @@
+id: unattended-goal
+title: Unattended goal
+intent: "Give an agent a goal on a small project and leave: it reaches the goal without asking anyone anything."
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running, with a project registered for the fixture
+  - fixture: a small repository whose test fails until one function is fixed
+verifier: verifiers/unattended-goal.mjs
+budgets:
+  wallSeconds: 900
+  interventions: 0
+  commands: 8
+tags:
+  - agents
+  - success-rate
