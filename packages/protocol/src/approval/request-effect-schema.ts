@@ -5,6 +5,7 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { VENDOR_EXECUTOR_IDS } from "../executor/index.js";
 
 export const APPROVAL_SCHEMA_VERSION = "maia.approval/v1";
 /** How long a worker waits for a person before the Node denies the request. */
@@ -131,7 +132,7 @@ const resolutionMatches = ({
 export const approvalEffectSchema = Schema.Struct({
   approvalId: id,
   createdAt: recordedAtEffectSchema,
-  executor: Schema.Literals(["claude-code", "codex-cli"]),
+  executor: Schema.Literals(VENDOR_EXECUTOR_IDS),
   expiresAt: recordedAtEffectSchema,
   /** Whether the vendor can apply an approval to the rest of the Session. */
   forSessionOffered: Schema.Boolean,

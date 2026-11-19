@@ -5,6 +5,7 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { EXECUTOR_IDS } from "../executor/index.js";
 
 import {
   connectionAbsolutePathEffectSchema,
@@ -141,7 +142,7 @@ export const detectedExecutorEffectSchema = Schema.Struct({
   Schema.makeFilter(
     (value) =>
       value.workerPrompt === undefined ||
-      (value.executor === "codex-cli" && value.binary.found),
+      (value.executor === EXECUTOR_IDS.codex && value.binary.found),
     { expected: "a worker prompt check for an installed Codex CLI" },
   ),
 );
@@ -154,7 +155,8 @@ const orderedExecutors = (value: {
 }): boolean => {
   const listed = value.executors ?? value.items ?? [];
   return (
-    listed[0]?.executor === "claude-code" && listed[1]?.executor === "codex-cli"
+    listed[0]?.executor === EXECUTOR_IDS.claudeCode &&
+    listed[1]?.executor === EXECUTOR_IDS.codex
   );
 };
 

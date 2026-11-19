@@ -8,11 +8,13 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { VENDOR_EXECUTOR_IDS } from "../executor/index.js";
 import {
   agentIdentifierEffectSchema as agentId,
   sessionEffortEffectSchema,
   supportsEffort,
 } from "../session/effect-schema.js";
+import { SESSION_SPAWN_HARNESSES } from "../session/index.js";
 
 export const AGENT_SCHEMA_VERSION = "maia.agent/v1";
 export const AGENT_AGGREGATE_TYPE = "agent";
@@ -27,10 +29,8 @@ const digest = Schema.String.check(Schema.isPattern(/^sha256:[a-f0-9]{64}$/u));
 
 /** Maia agent and Pi run in Maia's own runtime; the others are vendor executors. */
 export const agentHarnessEffectSchema = Schema.Literals([
-  "claude-code",
-  "codex-cli",
-  "maia-agent",
-  "pi",
+  ...VENDOR_EXECUTOR_IDS,
+  ...SESSION_SPAWN_HARNESSES,
 ]);
 
 const instruction = Schema.String.check(
@@ -56,9 +56,7 @@ const validRoute = (route: {
   readonly model?: string;
 }): boolean =>
   (route.model === undefined || route.connectionId !== undefined) &&
-  (route.effort === undefined ||
-    ((route.harness === "claude-code" || route.harness === "codex-cli") &&
-      supportsEffort(route.harness, route.effort)));
+  (route.effort === undefined || supportsEffort(route.harness, route.effort));
 
 /**
  * A person versions where the Agent runs, its instruction and who answers for
@@ -171,7 +169,7 @@ export const agentsDetectResultEffectSchema = Schema.Struct({
         Schema.isMaxLength(MAX_DETECT_FOLDERS),
       ),
       found: Schema.Boolean,
-      id: Schema.Literals(["claude-code", "codex-cli"]),
+      id: Schema.Literals(VENDOR_EXECUTOR_IDS),
       version: Schema.optional(
         Schema.String.check(Schema.isBetweenLength(1, 64)),
       ),

@@ -15,6 +15,7 @@ import {
   sessionActivityEffectSchema,
   sessionStatusEffectSchema,
 } from "../event/effect-schema.js";
+import { EXECUTOR_IDS } from "../executor/index.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 import { turnStateEffectSchema } from "../turn/effect-schema.js";
@@ -166,15 +167,15 @@ export const agentIdentifierEffectSchema = protocolIdentifierEffectSchema.check(
 );
 
 export const sessionEffortEffectSchema = Schema.Literals(
-  SESSION_EFFORT_LEVELS["codex-cli"],
+  SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex],
 );
 export const supportsEffort = (kind: string, effort: string): boolean =>
   sessionEffortLevels(kind).includes(effort);
 
 /** A permission mode either vendor CLI documents; the Node checks it against the Session's executor kind. */
 export const sessionPermissionEffectSchema = Schema.Literals([
-  ...SESSION_PERMISSION_MODES["claude-code"],
-  ...SESSION_PERMISSION_MODES["codex-cli"],
+  ...SESSION_PERMISSION_MODES[EXECUTOR_IDS.claudeCode],
+  ...SESSION_PERMISSION_MODES[EXECUTOR_IDS.codex],
 ]);
 export const supportsPermission = (kind: string, permission: string): boolean =>
   sessionPermissionModes(kind).includes(permission);

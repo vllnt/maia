@@ -71,7 +71,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // the decision log.
 // D-240: the steer and fork leaves (P1-2 H1b) need 514 KiB (525,663 bytes measured).
 // D-239: the reach leaves (P1-9 N2) need 517 KiB (528,438 bytes measured with H1b).
-const PACKED_CEILING_BYTES = 517 * 1024;
+// D-241: the protocol executor-id scope (P1-3 H2) needs 518 KiB (529,557 bytes measured).
+const PACKED_CEILING_BYTES = 518 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 const UNPACKED_CEILING_BYTES = 1600 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload

@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { EXECUTOR_IDS } from "../executor/index.js";
 import {
   inputSchemaFor,
   makeEffectRuntimeSchema,
@@ -206,5 +207,5 @@ export type MaiaConfigDocument = InferRuntimeSchema<
 
 export const DEFAULT_MAIA_CONFIG: MaiaConfigDocument = {
   $schema: MAIA_CONFIG_SCHEMA_ID,
-  runtimes: { default: "pi" },
+  runtimes: { default: EXECUTOR_IDS.pi },
 };

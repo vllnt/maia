@@ -6,6 +6,10 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 import {
+  VENDOR_EXECUTOR_IDS,
+  type VendorExecutorId,
+} from "../executor/index.js";
+import {
   sessionEffectSchema,
   sessionLabelsEffectSchema,
   sessionPermissionEffectSchema,
@@ -47,10 +51,7 @@ const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const digest = Schema.String.check(Schema.isPattern(/^sha256:[a-f0-9]{64}$/u));
 
 export const discoverySourceEffectSchema = Schema.Literals(DISCOVERY_SOURCES);
-export const nativeExecutorEffectSchema = Schema.Literals([
-  "claude-code",
-  "codex-cli",
-]);
+export const nativeExecutorEffectSchema = Schema.Literals(VENDOR_EXECUTOR_IDS);
 /** A Claude session UUID or a Codex thread ID. */
 export const nativeSessionIdEffectSchema = id;
 const sources = Schema.Array(discoverySourceEffectSchema).check(
@@ -299,7 +300,7 @@ const orchestratorHasOwner = (value: {
 
 /** A permission mode needs host authority and a value the executor kind defines. */
 const adoptionPermissionAllowed = (value: {
-  readonly executor: "claude-code" | "codex-cli";
+  readonly executor: VendorExecutorId;
   readonly hostAuthority?: true;
   readonly permission?: string;
 }): boolean =>

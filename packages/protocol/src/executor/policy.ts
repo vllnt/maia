@@ -1,0 +1,21 @@
+/**
+ * The executor ids. This file and the Node's executor registry spell them;
+ * every other module imports one of these names, so the harness-literal lint
+ * (docs/effect.md#harness-literals) stays at zero. The ids sit in a scope of
+ * their own because approval, connection, session and a dozen more scopes
+ * name them, and none of them may import another's private file.
+ */
+export const EXECUTOR_IDS = {
+  claudeCode: "claude-code",
+  codex: "codex-cli",
+  maiaAgent: "maia-agent",
+  pi: "pi",
+} as const;
+
+/** The vendor CLIs Maia launches as executors. */
+export const VENDOR_EXECUTOR_IDS = [
+  EXECUTOR_IDS.claudeCode,
+  EXECUTOR_IDS.codex,
+] as const;
+
+export type VendorExecutorId = (typeof VENDOR_EXECUTOR_IDS)[number];

@@ -65,11 +65,12 @@ void test("admits an adapter folder and the registry", () => {
 
 void test("admits the protocol file that defines the ids and no other protocol file", () => {
   assert.deepEqual(
-    reportsOf(harnessLiteral, "packages/protocol/src/session/policy.ts", text),
+    reportsOf(harnessLiteral, "packages/protocol/src/executor/policy.ts", text),
     [],
   );
   [
-    "packages/protocol/src/session/contract.ts",
+    "packages/protocol/src/executor/index.ts",
+    "packages/protocol/src/session/policy.ts",
     "packages/protocol/src/policy.ts",
     "services/node/src/session/policy.ts",
   ].forEach((path) => {

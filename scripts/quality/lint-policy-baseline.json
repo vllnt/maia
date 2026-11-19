@@ -201,17 +201,6 @@
       "packages/client-core/src/cockpit/launcher.ts": 2,
       "packages/client-core/src/cockpit/onboarding.ts": 2,
       "packages/client-core/src/session-view/conversation.ts": 2,
-      "packages/protocol/src/agents/effect-schema.ts": 8,
-      "packages/protocol/src/approval/request-effect-schema.ts": 2,
-      "packages/protocol/src/configuration/configuration.ts": 1,
-      "packages/protocol/src/connection/request-effect-schema.ts": 4,
-      "packages/protocol/src/connection/system-effect-schema.ts": 3,
-      "packages/protocol/src/discovery/effect-schema.ts": 4,
-      "packages/protocol/src/harness/installed/effect-schema.ts": 4,
-      "packages/protocol/src/integration-authorization/effect-schema.ts": 10,
-      "packages/protocol/src/remote-node/result-effect-schema.ts": 2,
-      "packages/protocol/src/runtime/effect-schema.ts": 1,
-      "packages/protocol/src/session/effect-schema.ts": 3,
       "services/node/src/application/run-desktop-node.ts": 3
     },
     "maia-effect/immediate-transaction": {

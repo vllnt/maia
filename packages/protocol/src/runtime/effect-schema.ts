@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { EXECUTOR_IDS } from "../executor/index.js";
+
 import { RUNTIME_PROBE_SCHEMA_VERSION } from "./version.js";
 
 const executableVersionEffectSchema = Schema.String.check(
@@ -127,7 +129,7 @@ const piRpcProbeBaseFields = {
     Schema.Literal("get_state"),
   ]),
   releaseQualified: Schema.Literal(false),
-  runtime: Schema.Literal("pi"),
+  runtime: Schema.Literal(EXECUTOR_IDS.pi),
   schemaVersion: Schema.Literal(RUNTIME_PROBE_SCHEMA_VERSION),
   transport: Schema.Literal("stdio-jsonl"),
 } as const;

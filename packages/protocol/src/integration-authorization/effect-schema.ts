@@ -5,6 +5,7 @@ import {
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { EXECUTOR_IDS } from "../executor/index.js";
 
 import {
   MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES,
@@ -13,6 +14,9 @@ import {
   MAX_PI_RPC_PACKAGE_CLOSURE_ENTRIES,
 } from "./policy.js";
 import { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";
+
+/** What an authorization covers; Claude Code shares its id with its executor. */
+type IntegrationId = "codex" | "pi-rpc" | typeof EXECUTOR_IDS.claudeCode;
 
 const utf8 = new TextEncoder();
 
@@ -143,9 +147,7 @@ const unsettledPermitCountEffectSchema = Schema.Int.check(
   Schema.isLessThanOrEqualTo(MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS),
 );
 
-const resultIdentityFieldsFor = <
-  const TIntegration extends "claude-code" | "codex" | "pi-rpc",
->(
+const resultIdentityFieldsFor = <const TIntegration extends IntegrationId>(
   integration: TIntegration,
 ) =>
   ({
@@ -156,7 +158,9 @@ const resultIdentityFieldsFor = <
 
 const resultIdentityFields = resultIdentityFieldsFor("codex");
 const piRpcResultIdentityFields = resultIdentityFieldsFor("pi-rpc");
-const claudeCodeResultIdentityFields = resultIdentityFieldsFor("claude-code");
+const claudeCodeResultIdentityFields = resultIdentityFieldsFor(
+  EXECUTOR_IDS.claudeCode,
+);
 
 const authorizationIdentityFields = {
   adapterVersion: revisionEffectSchema,
@@ -355,7 +359,7 @@ export const claudeCodeIntegrationAuthorizationEffectSchema =
   );
 
 const integrationSelectionParametersEffectSchemaFor = <
-  const TIntegration extends "claude-code" | "codex" | "pi-rpc",
+  const TIntegration extends IntegrationId,
 >(
   integration: TIntegration,
 ) => Schema.Struct({ integration: Schema.Literal(integration) });
@@ -375,7 +379,7 @@ export const integrationStatusCodexParametersEffectSchema =
   integrationSelectionParametersEffectSchemaFor("codex");
 
 const integrationRemoveParametersEffectSchemaFor = <
-  const TIntegration extends "claude-code" | "codex" | "pi-rpc",
+  const TIntegration extends IntegrationId,
 >(
   integration: TIntegration,
 ) =>
@@ -400,16 +404,16 @@ export const integrationRemovePiRpcParametersEffectSchema =
   integrationRemoveParametersEffectSchemaFor("pi-rpc");
 
 export const integrationPlanClaudeCodeParametersEffectSchema =
-  integrationSelectionParametersEffectSchemaFor("claude-code");
+  integrationSelectionParametersEffectSchemaFor(EXECUTOR_IDS.claudeCode);
 
 export const integrationApplyClaudeCodeParametersEffectSchema =
   integrationApplyParametersEffectSchema;
 
 export const integrationStatusClaudeCodeParametersEffectSchema =
-  integrationSelectionParametersEffectSchemaFor("claude-code");
+  integrationSelectionParametersEffectSchemaFor(EXECUTOR_IDS.claudeCode);
 
 export const integrationRemoveClaudeCodeParametersEffectSchema =
-  integrationRemoveParametersEffectSchemaFor("claude-code");
+  integrationRemoveParametersEffectSchemaFor(EXECUTOR_IDS.claudeCode);
 
 const integrationPlanBytesEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
@@ -422,7 +426,7 @@ const integrationPlanResultEffectSchemaFor = <
     | "integration.plan.claude-code"
     | "integration.plan.codex"
     | "integration.plan.pi-rpc",
-  const TIntegration extends "claude-code" | "codex" | "pi-rpc",
+  const TIntegration extends IntegrationId,
   const TTarget extends Schema.Constraint,
 >(
   resultIdentity: TResultIdentity,
@@ -468,7 +472,7 @@ export const integrationPlanCodexResultEffectSchema =
 /** The approved `claude` binary: a Maia-owned copy Sessions launch by path. */
 const integrationPlanClaudeCodeTargetEffectSchema = Schema.Struct({
   ...integrationPlanCodexTargetEffectSchema.fields,
-  adapter: Schema.Literal("claude-code"),
+  adapter: Schema.Literal(EXECUTOR_IDS.claudeCode),
   ownerKinds: claudeCodeOwnerKindsEffectSchema,
 });
 
@@ -477,7 +481,7 @@ export const integrationPlanClaudeCodeResultEffectSchema =
     claudeCodeResultIdentityFields,
     "integration.plan.claude-code",
     {
-      integration: "claude-code",
+      integration: EXECUTOR_IDS.claudeCode,
       target: integrationPlanClaudeCodeTargetEffectSchema,
     },
   );

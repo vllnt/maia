@@ -70,13 +70,17 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * The reach scope (entry, contract and descriptor) adds three files to both
  * (181 and 110). Its address policy, which the endpoint schema and the Node
  * share, adds one more to both (182 and 111).
+ * The executor scope (entry and policy) adds two files to the package entry
+ * (184): approval, connection and the other scopes that name an executor id
+ * import it, which the Session scope's entry could not give them without a
+ * cycle.
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 182,
+      ["."]: 184,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./feature-registry"]: 111,

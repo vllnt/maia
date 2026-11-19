@@ -23,7 +23,7 @@ const executorIds = new Set(["claude-code", "codex-cli", "maia-agent", "pi"]);
  * that defines the ids. Add an adapter's folder here when it lands.
  */
 const executorHome =
-  /^(?:services\/node\/src\/harness\/(?:claude|codex|pi-managed|pi-rpc|registry)\/|packages\/protocol\/src\/session\/policy\.ts$)/u;
+  /^(?:services\/node\/src\/harness\/(?:claude|codex|pi-managed|pi-rpc|registry)\/|packages\/protocol\/src\/executor\/policy\.ts$)/u;
 
 /** @param {ts.Node} node */
 const isExecutorLiteral = (node) =>

@@ -150,14 +150,14 @@ executor ([roadmap](../ROADMAP.md) H1a). A string or template literal that is
 exactly `claude-code`, `codex-cli`, `maia-agent` or `pi` fails the lint
 anywhere in application code except the adapter folders
 `services/node/src/harness/{claude,codex,pi-managed,pi-rpc}/`,
-`services/node/src/harness/registry/` and `packages/protocol/src/session/policy.ts`,
+`services/node/src/harness/registry/` and `packages/protocol/src/executor/policy.ts`,
 which defines `EXECUTOR_IDS` once for every module that must name an id. A new
 adapter folder joins that list in the rule (`harness-literal.mjs`). The rule reads syntax: it sees the
 literal in a value or a type, and it misses an id built from parts or held in
-a variable. Tests and test support are out of scope. `packages/protocol` is in
-scope: its literals, like every other one that predates the rule, sit in the
-[baseline](#baseline) and only shrink as the executors move onto the registry
-(H2).
+a variable. Tests and test support are out of scope. Every package is in
+scope: the literals that predate the rule sit in the [baseline](#baseline) and
+only shrink as the executors move onto the registry (H2); `packages/protocol`
+has none left.
 
 ## Boundary adapters
 

@@ -1,22 +1,4 @@
-/**
- * The executor ids. This file and the Node's executor registry spell them;
- * every other module imports one of these names, so the harness-literal lint
- * (docs/effect.md#harness-literals) stays at zero.
- */
-export const EXECUTOR_IDS = {
-  claudeCode: "claude-code",
-  codex: "codex-cli",
-  maiaAgent: "maia-agent",
-  pi: "pi",
-} as const;
-
-/** The vendor CLIs Maia launches as executors. */
-export const VENDOR_EXECUTOR_IDS = [
-  EXECUTOR_IDS.claudeCode,
-  EXECUTOR_IDS.codex,
-] as const;
-
-export type VendorExecutorId = (typeof VENDOR_EXECUTOR_IDS)[number];
+import { EXECUTOR_IDS } from "../executor/index.js";
 
 /** The harnesses `session.spawn` runs through the Pi runtime, not an executor adapter. */
 export const SESSION_SPAWN_HARNESSES = [

@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
+import { EXECUTOR_IDS } from "../../executor/index.js";
+
 import { INSTALLED_HARNESS_LIST_SCHEMA_VERSION } from "./version.js";
+
+/** The harness CLIs the inventory lists; Pi shares its id with the Pi executor. */
+type InventoryHarnessId =
+  "codex" | "cursor" | "grok" | "mistral-vibe" | typeof EXECUTOR_IDS.pi;
 
 const emptyParametersEffectSchema = Schema.Record(Schema.String, Schema.Never);
 
@@ -10,7 +16,7 @@ const installedHarnessItemFields = {
 } as const;
 
 const installedHarnessItemIdentity = <
-  THarnessId extends "codex" | "cursor" | "grok" | "mistral-vibe" | "pi",
+  THarnessId extends InventoryHarnessId,
   TDisplayName extends "Codex" | "Cursor" | "Grok" | "Mistral Vibe" | "Pi",
 >(
   harnessId: THarnessId,
@@ -23,7 +29,7 @@ const installedHarnessItemIdentity = <
   }) as const;
 
 const indeterminateInstalledHarnessItemEffectSchema = <
-  THarnessId extends "codex" | "cursor" | "grok" | "mistral-vibe" | "pi",
+  THarnessId extends InventoryHarnessId,
   TDisplayName extends "Codex" | "Cursor" | "Grok" | "Mistral Vibe" | "Pi",
 >(
   harnessId: THarnessId,
@@ -42,7 +48,7 @@ const indeterminateInstalledHarnessItemEffectSchema = <
   });
 
 const installedHarnessInventoryItemEffectSchema = <
-  THarnessId extends "codex" | "cursor" | "grok" | "mistral-vibe" | "pi",
+  THarnessId extends InventoryHarnessId,
   TDisplayName extends "Codex" | "Cursor" | "Grok" | "Mistral Vibe" | "Pi",
 >(
   harnessId: THarnessId,
@@ -79,7 +85,7 @@ export const installedHarnessListItemsEffectSchema = Schema.Tuple([
   installedHarnessInventoryItemEffectSchema("cursor", "Cursor"),
   installedHarnessInventoryItemEffectSchema("grok", "Grok"),
   installedHarnessInventoryItemEffectSchema("mistral-vibe", "Mistral Vibe"),
-  installedHarnessInventoryItemEffectSchema("pi", "Pi"),
+  installedHarnessInventoryItemEffectSchema(EXECUTOR_IDS.pi, "Pi"),
 ]);
 
 export const installedHarnessListResultEffectSchema = Schema.Struct({

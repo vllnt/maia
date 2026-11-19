@@ -6,6 +6,7 @@ import {
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { VENDOR_EXECUTOR_IDS } from "../executor/index.js";
 
 import {
   MAX_REMOTE_NODE_KEEP_RELEASES,
@@ -39,7 +40,7 @@ const keep = Schema.Int.check(
     minimum: MIN_REMOTE_NODE_KEEP_RELEASES,
   }),
 );
-const executorName = Schema.Literals(["claude-code", "codex-cli"]);
+const executorName = Schema.Literals(VENDOR_EXECUTOR_IDS);
 
 /** A binary pinned on the host: its path and its digest. */
 const pinnedBinary = Schema.Struct({

@@ -5,6 +5,7 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { VENDOR_EXECUTOR_IDS } from "../executor/index.js";
 
 import {
   gatewayApiKeyEffectSchema,
@@ -16,14 +17,11 @@ export const MAX_CONNECTION_PAGE_SIZE = 100;
 export const MAX_CONNECTION_SESSIONS = 64;
 export const MAX_CONNECTION_USAGE_WINDOWS = 8;
 
-export const connectionExecutorEffectSchema = Schema.Literals([
-  "claude-code",
-  "codex-cli",
-]);
+export const connectionExecutorEffectSchema =
+  Schema.Literals(VENDOR_EXECUTOR_IDS);
 /** What a record serves: one vendor executor's account, or an AI gateway any executor can use. */
 const connectionRecordExecutorEffectSchema = Schema.Literals([
-  "claude-code",
-  "codex-cli",
+  ...VENDOR_EXECUTOR_IDS,
   "gateway",
 ]);
 const connectionConfigRootKindEffectSchema = Schema.Literals([
