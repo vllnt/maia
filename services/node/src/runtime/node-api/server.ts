@@ -14,6 +14,7 @@ import {
   type ApprovalRespondResult,
   COORDINATOR_TOOL_OPERATIONS,
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
+  isReachBind,
   localNodeRequestChannel,
   MANAGER_EXISTS_ERROR_CODE,
   MAX_NODE_API_BODY_BYTES,
@@ -69,7 +70,7 @@ import {
   serveNodeApiObservation,
   type SessionAttachInput,
 } from "./observation/index.js";
-import { isReachBind, type NodeApiReachBind } from "./reach-bind/index.js";
+import type { NodeApiReachBind } from "./reach-bind/index.js";
 import {
   localNodeCredentialsMatch,
   localNodeErrorResponse,

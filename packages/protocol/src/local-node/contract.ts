@@ -416,6 +416,7 @@ import {
   nodeApiAuthenticationEffectSchema,
   nodeApiConnectionDescriptorEffectSchema,
   nodeApiEndpointEffectSchema,
+  nodeApiLoopbackEndpointEffectSchema,
   nodeApiObservationCheckpointEffectSchema,
   nodeApiObservationFrameEffectSchema,
   nodeApiObservationRecordEffectSchema,
@@ -1154,6 +1155,11 @@ export const nodeApiEndpointSchema = makeEffectRuntimeSchema(
   nodeApiEndpointEffectSchema,
 );
 export type NodeApiEndpoint = InferRuntimeSchema<typeof nodeApiEndpointSchema>;
+
+/** The endpoint of a Session, which reaches its Node on loopback alone. */
+export const nodeApiLoopbackEndpointSchema = makeEffectRuntimeSchema(
+  nodeApiLoopbackEndpointEffectSchema,
+);
 
 export const nodeApiReadyRecordSchema = makeEffectRuntimeSchema(
   nodeApiReadyRecordEffectSchema,

@@ -2,7 +2,7 @@ import {
   type LocalNodeStatusResult,
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
-  nodeApiEndpointSchema,
+  nodeApiLoopbackEndpointSchema,
 } from "@maiaos/protocol";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -39,7 +39,7 @@ const sessionEndpoint = (origin: string) =>
   Effect.try({
     catch: invalidOrigin,
     try: () =>
-      nodeApiEndpointSchema.parse({
+      nodeApiLoopbackEndpointSchema.parse({
         observationPath: NODE_API_OBSERVATION_PATH,
         operationPath: NODE_API_OPERATION_PATH,
         origin,

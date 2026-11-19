@@ -17,6 +17,7 @@ import {
   MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES,
   type NodeApiConnectionDescriptor,
   nodeApiConnectionDescriptorSchema,
+  nodeApiEndpointSchema,
   type SessionInboxAckParameters,
   type SessionInboxAckResult,
   type SessionInboxCheckParameters,
@@ -788,6 +789,28 @@ const validateDiscoveredNodeApiDescriptor = Effect.fn(
   }
 });
 
+/** The descriptor, with the endpoint the caller named when it names one; no request has gone out yet. */
+const withRequestedOrigin = (
+  descriptor: NodeApiConnectionDescriptor,
+  origin: string | undefined,
+): Effect.Effect<NodeApiConnectionDescriptor, LocalNodeTransportError> =>
+  origin === undefined
+    ? Effect.succeed(descriptor)
+    : Effect.try({
+        catch: () =>
+          makeTransportError(
+            "endpoint_invalid",
+            "The requested Maia Node origin is invalid.",
+          ),
+        try: () => ({
+          ...descriptor,
+          endpoint: nodeApiEndpointSchema.parse({
+            ...descriptor.endpoint,
+            origin,
+          }),
+        }),
+      });
+
 const readDiscoveredNodeApi = Effect.fn("NodeApiDiscovery.read")(function* (
   options: NodeApiDiscoveryOptions,
 ) {
@@ -797,7 +820,10 @@ const readDiscoveredNodeApi = Effect.fn("NodeApiDiscovery.read")(function* (
   );
   yield* validateDiscoveredNodeApiDescriptor(descriptor, location);
   const token = yield* readCredential(descriptor.credentialPath);
-  return { descriptor, token };
+  return {
+    descriptor: yield* withRequestedOrigin(descriptor, options.origin),
+    token,
+  };
 });
 
 /** A client of the discovered endpoint and the status request that proves its identity. */

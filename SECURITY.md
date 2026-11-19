@@ -43,7 +43,11 @@ expose a Node outside `127.0.0.1` except through that reach.
   binds a wildcard or public address. The transport is cleartext HTTP, for an
   encrypted overlay or a trusted segment only (D-238). An enabled setting
   persists and re-opens at every restart. A bind that fails to open leaves the
-  Node on loopback.
+  Node on loopback. A client connects to it only through the SDK's `origin`
+  option, which the CLI reads in test mode alone until pairing (N3). The
+  client sends the operator's bearer before it checks the Node's identity, so
+  a mistyped or reassigned address receives it; only the plain bearer leaves
+  loopback, and a Session, coordinator or Invocation credential never does.
 - **Credentials.** Model-provider credentials live in `$MAIA_HOME/auth.json`;
   the Node accepts that file only as an owner-only regular file (`0600`, no
   symbolic link, one hard link). Worker-account credentials stay in the vendor

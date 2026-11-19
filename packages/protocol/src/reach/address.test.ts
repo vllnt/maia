@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isReachBind } from "./reach-address.js";
+import { isReachBind } from "./address.js";
 
 const bind = (address: string, port = 8443) => isReachBind({ address, port });
 

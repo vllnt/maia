@@ -610,6 +610,7 @@ export {
   nodeApiHttpResponseSchema,
   type NodeApiInvocationAuthentication,
   nodeApiInvocationAuthenticationSchema,
+  nodeApiLoopbackEndpointSchema,
   type NodeApiObservationCheckpoint,
   nodeApiObservationCheckpointSchema,
   type NodeApiObservationFrame,
@@ -926,6 +927,7 @@ export {
   providerPoolSummarySchema,
 } from "./provider/index.js";
 export {
+  isReachBind,
   type ReachConfirmParameters,
   reachConfirmParametersSchema,
   type ReachConfirmResult,

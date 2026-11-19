@@ -218,10 +218,10 @@ export const captureRequest = (request: IncomingMessage): CapturedRequest => ({
     : {}),
 });
 
-export const listen = (server: Server): Promise<number> =>
+export const listen = (server: Server, host = "127.0.0.1"): Promise<number> =>
   new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen({ host: "127.0.0.1", port: 0 }, () => {
+    server.listen({ host, port: 0 }, () => {
       server.off("error", reject);
       resolve((server.address() as AddressInfo).port);
     });
@@ -241,6 +241,7 @@ export const closeServer = (
 
 export const startHttpFixture = async (
   behavior: Behavior,
+  host = "127.0.0.1",
 ): Promise<HttpFixture> => {
   const requests: CapturedRequest[] = [];
   const sockets = new Set<Socket>();
@@ -259,11 +260,11 @@ export const startHttpFixture = async (
       closed.resolve(true);
     });
   });
-  const port = await listen(server);
+  const port = await listen(server, host);
   return {
     close: () => closeServer(server, sockets),
     closed: closed.promise,
-    origin: `http://127.0.0.1:${String(port)}`,
+    origin: `http://${host}:${String(port)}`,
     requests,
     requestsReady: requestReady.promise,
   };

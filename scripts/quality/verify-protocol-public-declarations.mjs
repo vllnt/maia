@@ -68,17 +68,18 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * schemas add two files to the package entry and three to the feature
  * registry (178 and 107).
  * The reach scope (entry, contract and descriptor) adds three files to both
- * (181 and 110).
+ * (181 and 110). Its address policy, which the endpoint schema and the Node
+ * share, adds one more to both (182 and 111).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 181,
+      ["."]: 182,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
-      ["./feature-registry"]: 110,
+      ["./feature-registry"]: 111,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

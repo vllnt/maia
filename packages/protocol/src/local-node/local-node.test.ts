@@ -17,9 +17,11 @@ import {
   nodeApiEndpointSchema,
   nodeApiHttpRequestSchema,
   nodeApiHttpResponseSchema,
+  nodeApiLoopbackEndpointSchema,
   nodeApiObservationFrameSchema,
   nodeApiObservationSubscribeSchema,
   nodeApiOperationExposure,
+  nodeApiReadyRecordSchema,
 } from "./contract.js";
 import {
   LOCAL_NODE_CONTROL_REQUEST_METHODS,
@@ -193,6 +195,77 @@ describe("Node API loopback discovery", () => {
         protocolVersion: MAIA_PROTOCOL_VERSION,
         schemaVersion: NODE_API_SCHEMA_VERSION,
         startedAt: "2026-09-04T00:00:00.000Z",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+const through = (origin: string) => ({ ...endpoint, origin });
+
+describe("Node API reach origin", () => {
+  const instance = {
+    instanceId: "instance_node_api",
+    pid: 123,
+    profile: "default",
+    protocolVersion: MAIA_PROTOCOL_VERSION,
+    schemaVersion: NODE_API_SCHEMA_VERSION,
+    startedAt: "2026-09-04T00:00:00.000Z",
+  } as const;
+  it.each([
+    "http://127.0.0.2:43123",
+    "http://10.1.2.3:8443",
+    "http://100.64.0.7:7788",
+    "http://172.16.0.1:65535",
+    "http://192.168.1.20:1024",
+  ])("lets a client connect to the private origin %s", (origin) => {
+    expect(nodeApiEndpointSchema.parse(through(origin))).toEqual(
+      through(origin),
+    );
+  });
+
+  it.each([
+    ["a public address", "http://8.8.8.8:8443"],
+    ["the wildcard address", "http://0.0.0.0:8443"],
+    ["a link-local address", "http://169.254.1.1:8443"],
+    ["a port below 1024", "http://10.1.2.3:1023"],
+    ["port zero", "http://10.1.2.3:0"],
+    ["a port above 65535", "http://10.1.2.3:65536"],
+    ["an octet above 255", "http://10.1.2.256:8443"],
+    ["an octet with a leading zero", "http://10.01.2.3:8443"],
+    ["a name", "http://node-a.example.com:8443"],
+    ["TLS", "https://10.1.2.3:8443"],
+    ["a path", "http://10.1.2.3:8443/operations"],
+    ["a user", "http://user@10.1.2.3:8443"],
+    ["no port", "http://10.1.2.3"],
+  ])("refuses %s as a reach origin", (_label, origin) => {
+    expect(nodeApiEndpointSchema.safeParse(through(origin)).success).toBe(
+      false,
+    );
+  });
+
+  it("keeps the files a Node writes on loopback", () => {
+    const reach = through("http://127.0.0.2:43123");
+    expect(nodeApiLoopbackEndpointSchema.safeParse(reach).success).toBe(false);
+    expect(nodeApiLoopbackEndpointSchema.safeParse(endpoint).success).toBe(
+      true,
+    );
+    expect(
+      nodeApiReadyRecordSchema.safeParse({
+        ...instance,
+        endpoint: reach,
+        kind: "maia.node-api.ready",
+        lifecycle: "ready",
+      }).success,
+    ).toBe(false);
+    expect(
+      nodeApiConnectionDescriptorSchema.safeParse({
+        ...instance,
+        credentialPath: "/tmp/maia/auth.token",
+        descriptorVersion: NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+        endpoint: reach,
+        kind: "maia.node-api.connection",
+        lifecycle: "ready",
+        lifecycleOwner: "desktop",
       }).success,
     ).toBe(false);
   });

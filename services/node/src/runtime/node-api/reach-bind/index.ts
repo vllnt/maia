@@ -1,1 +1,1 @@
-export { isReachBind, type NodeApiReachBind } from "./reach-address.js";
+export type { NodeApiReachBind } from "./reach-address.js";

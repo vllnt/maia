@@ -44,13 +44,16 @@ void test("a Session connects with its own credential and no profile, descriptor
   }
 });
 
-void test("a Session refuses an origin other than the exact loopback Node origin", async () => {
+void test("a Session refuses an origin other than the exact loopback Node origin, a reach origin included", async () => {
   const credential = randomBytes(32).toString("base64url");
   const errors = await Promise.all(
     [
       "http://localhost:4100",
       "https://127.0.0.1:4100",
       "http://127.0.0.1:4100/api",
+      // A reach origin (D-230) carries the operator's bearer alone.
+      "http://127.0.0.2:4100",
+      "http://10.0.0.5:8443",
       "",
     ].map((origin) => run(connectSessionNodeApiEffect({ credential, origin }))),
   );
@@ -141,5 +144,57 @@ void test("a coordinator marks its operator requests and never carries another a
     assert.equal(http.requests.length, 1);
   } finally {
     await http.close();
+  }
+});
+
+void test("the transport sends a Session credential, a coordinator mark or an attachment to loopback alone, never to a reach origin", async () => {
+  const reach = await startHttpFixture("respond", "127.0.0.2");
+  const endpoint = {
+    observationPath: "/api/v1/observations",
+    operationPath: "/api/v1/operations",
+    origin: reach.origin,
+    transport: "http-websocket",
+  } as const;
+  const credential = randomBytes(32).toString("base64url");
+  try {
+    const clients = [
+      createNodeApiEffectClient({
+        authorizationScheme: "session",
+        credential,
+        endpoint,
+      }),
+      createNodeApiEffectClient({
+        credential,
+        endpoint,
+        principal: "coordinator",
+      }),
+      createNodeApiEffectClient({
+        credential,
+        endpoint,
+        invocationAuthentication: {
+          credential: randomBytes(32).toString("base64url"),
+          scheme: "maia.invocation-attachment/v1",
+        },
+      }),
+    ];
+    const errors = await Promise.all(
+      clients.map((client) =>
+        Effect.runPromise(
+          Effect.flip(client.status({ messageId: "request_reach_refused" })),
+        ),
+      ),
+    );
+    errors.forEach((error) => {
+      assert.ok(error instanceof MaiaClientError);
+      assert.equal(error.code, "transport_failure");
+    });
+    assert.deepEqual(reach.requests, []);
+    const bearer = createNodeApiEffectClient({ credential, endpoint });
+    await Effect.runPromise(
+      Effect.exit(bearer.status({ messageId: "request_reach_bearer" })),
+    );
+    assert.equal(reach.requests.length, 1);
+  } finally {
+    await reach.close();
   }
 });

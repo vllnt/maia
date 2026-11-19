@@ -90,7 +90,11 @@ export const fillCommandIdentifier = (
 const testRuntimeRootMissing = () =>
   new Error("The CLI test runtime root is missing.");
 
-/** Discovery options from the environment: a test runtime root in CLI test mode. */
+/**
+ * Discovery options from the environment: in CLI test mode a test runtime root
+ * and, to prove the suite over a private-network reach listener (D-230), the
+ * Node origin to use. A product client has no such option until pairing (N3).
+ */
 const cliDiscoveryOptions: Effect.Effect<
   NodeApiEffectDiscoveryOptions,
   unknown
@@ -100,9 +104,14 @@ const cliDiscoveryOptions: Effect.Effect<
   const root = yield* Config.option(
     Config.String("MAIA_CLI_TEST_RUNTIME_ROOT"),
   );
-  return Option.isSome(root)
-    ? { runtimeRootOverride: root.value }
-    : yield* Effect.fail(testRuntimeRootMissing());
+  if (Option.isNone(root)) return yield* Effect.fail(testRuntimeRootMissing());
+  const origin = yield* Config.option(
+    Config.String("MAIA_CLI_TEST_NODE_ORIGIN"),
+  );
+  return {
+    runtimeRootOverride: root.value,
+    ...(Option.isSome(origin) ? { origin: origin.value } : {}),
+  };
 });
 
 /** The SDK's discovery of this machine's Node. */

@@ -89,6 +89,7 @@ import {
   reachRequestEffectSchema,
   reachResultEffectSchema,
 } from "../reach/effect-schema.js";
+import { isReachBind } from "../reach/index.js";
 import {
   referenceRequestEffectSchema,
   referenceResultEffectSchema,
@@ -661,16 +662,47 @@ export const nodeApiAuthenticationEffectSchema = Schema.Struct({
   token: localNodeTokenEffectSchema,
 });
 
-export const nodeApiEndpointEffectSchema = Schema.Struct({
+const REACH_ORIGIN = /^http:\/\/((?:\d{1,3}\.){3}\d{1,3}):([1-9]\d{0,4})$/u;
+
+// D-230: an origin on a private IPv4 address and a port from 1024, the bind
+// range the Node's reach listener accepts. A client connects to one; the Node
+// never writes it to a file.
+const reachOriginEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(20, 28),
+  Schema.isPattern(REACH_ORIGIN),
+  Schema.makeFilter(
+    (origin) => {
+      const [, address = "", port = ""] = REACH_ORIGIN.exec(origin) ?? [];
+      return isReachBind({ address, port: Number(port) });
+    },
+    {
+      expected:
+        "an HTTP origin on a private IPv4 address with a port from 1024 to 65535",
+    },
+  ),
+);
+
+const nodeApiEndpointFields = {
   observationPath: Schema.Literal(NODE_API_OBSERVATION_PATH),
   operationPath: Schema.Literal(NODE_API_OPERATION_PATH),
-  origin: loopbackOriginEffectSchema,
   transport: Schema.Literal("http-websocket"),
+};
+
+/** The endpoint a Node writes to its ready record and descriptor: loopback alone. */
+export const nodeApiLoopbackEndpointEffectSchema = Schema.Struct({
+  ...nodeApiEndpointFields,
+  origin: loopbackOriginEffectSchema,
+});
+
+/** The endpoint a client connects to: the Node's loopback origin or a private-network reach origin. */
+export const nodeApiEndpointEffectSchema = Schema.Struct({
+  ...nodeApiEndpointFields,
+  origin: Schema.Union([loopbackOriginEffectSchema, reachOriginEffectSchema]),
 });
 
 export const nodeApiReadyRecordEffectSchema = Schema.Struct({
   ...localNodeInstanceEffectSchema.fields,
-  endpoint: nodeApiEndpointEffectSchema,
+  endpoint: nodeApiLoopbackEndpointEffectSchema,
   kind: Schema.Literal("maia.node-api.ready"),
   lifecycle: Schema.Literal("ready"),
   protocolVersion: protocolVersionEffectSchema,
@@ -681,7 +713,7 @@ export const nodeApiConnectionDescriptorEffectSchema = Schema.Struct({
   ...localNodeInstanceEffectSchema.fields,
   credentialPath: Schema.String.check(Schema.isBetweenLength(1, 4096)),
   descriptorVersion: Schema.Literal(NODE_API_CONNECTION_DESCRIPTOR_VERSION),
-  endpoint: nodeApiEndpointEffectSchema,
+  endpoint: nodeApiLoopbackEndpointEffectSchema,
   kind: Schema.Literal("maia.node-api.connection"),
   lifecycle: Schema.Literal("ready"),
   lifecycleOwner: Schema.Literal("desktop"),

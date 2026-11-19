@@ -14,6 +14,7 @@ import {
   type NodeApiHttpResponse,
   nodeApiHttpResponseSchema,
   nodeApiInvocationAuthenticationSchema,
+  nodeApiLoopbackEndpointSchema,
   type ProtocolError,
   type ProtocolRequestEnvelope,
 } from "@maiaos/protocol";
@@ -136,7 +137,13 @@ const parseOptions = (options: NodeApiEffectTransportOptions) =>
     try: () => ({
       authorizationScheme: options.authorizationScheme ?? "bearer",
       credential: options.credential,
-      endpoint: nodeApiEndpointSchema.parse(options.endpoint),
+      // A reach origin takes the plain operator bearer; every other credential stays on loopback.
+      endpoint: (options.authorizationScheme === "session" ||
+      options.principal !== undefined ||
+      options.invocationAuthentication !== undefined
+        ? nodeApiLoopbackEndpointSchema
+        : nodeApiEndpointSchema
+      ).parse(options.endpoint),
       fetch: options.fetch ?? platformFetch(),
       ...(options.principal === undefined
         ? {}

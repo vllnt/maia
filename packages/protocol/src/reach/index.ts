@@ -1,3 +1,4 @@
+export { isReachBind } from "./address.js";
 export {
   type ReachConfirmParameters,
   reachConfirmParametersSchema,

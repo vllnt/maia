@@ -33,6 +33,7 @@ export {
   nodeApiHttpResponseSchema,
   type NodeApiInvocationAuthentication,
   nodeApiInvocationAuthenticationSchema,
+  nodeApiLoopbackEndpointSchema,
   type NodeApiObservationCheckpoint,
   nodeApiObservationCheckpointSchema,
   type NodeApiObservationFrame,

@@ -43,6 +43,7 @@ import {
   createDiscoveryFixture,
   INSTANCE_ID,
   SOCKET_CLOSE_PROOF_MS,
+  startHttpFixture,
   withDeadline,
 } from "./testing/discovery-fixture.js";
 
@@ -222,6 +223,70 @@ void test("cancels Node API discovery and closes its HTTP request", async () => 
   } finally {
     controller.abort();
     await Promise.allSettled([request]);
+    await cleanup(fixture);
+  }
+});
+
+void test(
+  "discovers a Node over a reach origin with the profile's credential and the same identity check",
+  { skip: process.platform !== "linux" },
+  async () => {
+    const fixture = await createDiscoveryFixture("respond");
+    const reach = await startHttpFixture("respond", "127.0.0.2");
+    try {
+      const connection = await connectNodeApi({
+        origin: reach.origin,
+        runtimeRootOverride: fixture.root,
+      });
+      assert.equal(connection.status.method, "node.status");
+      assert.equal(connection.descriptor.endpoint.origin, reach.origin);
+      assert.deepEqual(reach.requests, [
+        { authorization: `Bearer ${fixture.token}` },
+      ]);
+      assert.deepEqual(fixture.http.requests, []);
+    } finally {
+      await reach.close();
+      await cleanup(fixture);
+    }
+  },
+);
+
+void test("refuses an origin outside the endpoint schema before any request", async () => {
+  const fixture = await createDiscoveryFixture("respond");
+  const reach = await startHttpFixture("respond");
+  try {
+    await Promise.all(
+      [
+        "http://8.8.8.8:8443",
+        "http://0.0.0.0:8443",
+        "http://169.254.1.1:8443",
+        "http://10.0.0.5:1023",
+        "http://node-a.example.com:8443",
+        "https://10.0.0.5:8443",
+        "",
+      ].map((origin) =>
+        assert.rejects(
+          connectNodeApi({ origin, runtimeRootOverride: fixture.root }),
+          (error: unknown) => {
+            assert.ok(error instanceof MaiaClientError);
+            assert.equal(error.code, "transport_failure");
+            assert.equal(
+              error.message,
+              "The Maia Node API could not be discovered.",
+            );
+            assert.equal(
+              Reflect.get(error.cause as object, "reason"),
+              "endpoint_invalid",
+            );
+            return true;
+          },
+        ),
+      ),
+    );
+    assert.deepEqual(fixture.http.requests, []);
+    assert.deepEqual(reach.requests, []);
+  } finally {
+    await reach.close();
     await cleanup(fixture);
   }
 });

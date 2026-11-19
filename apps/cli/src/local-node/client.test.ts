@@ -382,6 +382,22 @@ void test("without a Session credential the CLI discovers the operator's Node", 
   assert.equal(cli.discoveries.length, 1);
 });
 
+void test("the test node origin joins discovery in CLI test mode only", async () => {
+  const origin = "http://127.0.0.2:47001";
+  const testMode = sessionCli([
+    ["MAIA_CLI_TEST_MODE", "1"],
+    ["MAIA_CLI_TEST_RUNTIME_ROOT", "/tmp/maia-test-root"],
+    ["MAIA_CLI_TEST_NODE_ORIGIN", origin],
+  ]);
+  assert.equal(await testMode.run(["--json", "status"]), 0);
+  assert.deepEqual(testMode.discoveries, [
+    { origin, runtimeRootOverride: "/tmp/maia-test-root" },
+  ]);
+  const product = sessionCli([["MAIA_CLI_TEST_NODE_ORIGIN", origin]]);
+  assert.equal(await product.run(["--json", "status"]), 0);
+  assert.deepEqual(product.discoveries, [{}]);
+});
+
 void test("an orphaned Session origin never discovers the operator", async () => {
   const cli = sessionCli([["MAIA_NODE_ORIGIN", "http://127.0.0.1:4100"]]);
   assert.notEqual(await cli.run(["--json", "status"]), 0);
