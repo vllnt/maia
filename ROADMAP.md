@@ -110,7 +110,10 @@ operations of M1 to M4; M7 needs IN1, B5 and N4; M8 needs B2, B1 and S47b. D0 de
 parallel and freezes each screen before its client slice. DOCS-1 starts right after the current H2 slice, before the remaining H2 slices, CFG-1 and CLI-1.
 CFG-1 follows H2, CLI-1 follows CFG-1, AX-1 follows CLI-1, and BRD-1 follows AX-1.
 IMG-1 (released Node image) and REC-1 (snapshot and restore) may run in parallel with Phase 1 once
-ZU1c is done; SLEEP-1 follows A2, A6 and B5. COST-1, POL-1, CAS-1 and ENT-1 stay under Later, gated.
+ZU1c is done; SLEEP-1 follows A2, A6 and B5. PRV-1 follows H7, and may run in parallel with IMG-1
+and REC-1 once H7 is done; ACP-speaking CLIs in PRV-1 also need H4. IMP-1 follows CLI-1b and
+CLI-1c, and may run in parallel with later Phase 1 work. CUT-1 follows the Goal v2 Phase 1 exit
+and IMP-1d. COST-1, POL-1, CAS-1 and ENT-1 stay under Later, gated.
 
 ## Cutover goal v2: headless control plane
 
@@ -415,6 +418,90 @@ an always-on agent computer. It is not in Goal v2; it follows A2, A6 and B5.
 KPIs for the milestone exit: 0 work lost across an idle-stop and wake; 3 of 3 wake kinds resume the
 same Session id; resume within 10 s.
 
+## PRV-1: Additional agent CLI executors
+
+Bar: every additional agent CLI that has a headless or ACP contract, and that this milestone
+lists, is one native adapter folder (`services/node/src/harness/<name>/`) or one ACP registry
+entry, plus the H7 checklist. The UI and policy never branch on an executor id; clients take
+labels and capabilities from `executors.list`. A CLI already listed in the installed-harness
+catalog is not an executor until its adapter lands. D-245 records the owner's 19 November
+request to add these adapters, starting with the first catalogued CLI that is not yet an
+executor, plus the union of other headless CLIs comparable control apps already run, plus
+CLIs they lack that still meet the suite (including local-model CLIs). PRV-1 is not in Goal
+v2. Native adapters follow H7; ACP-speaking CLIs also use H4 (D-245 lifts the earlier
+deferral for that path).
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| PRV-1a | Shared adapter conformance suite: one contract for a native headless JSON or RPC adapter and for an ACP registry entry (binary discovery, login check, permission-mode mapping, turn start, interrupt, resume, and the H3 scenarios or a declared fallback for each miss) | the suite in PR CI against a Maia-owned stub adapter and a Maia-owned ACP stub | 9 of 9 H3 scenarios, or a declared fallback for each miss; 0 UI or policy branches on an executor id | a missing capability without a declared fallback fails naming the executor and the capability | H7 | none | runtime | Planned |
+| PRV-1b | Adapter for the first additional catalogued CLI (owner request, 19 November): register it, detect the current binary names already in the installed-harness catalog, map login and permission modes, and run a Session turn | H3 replay or declared fallbacks on a clean home; the add-a-harness check; `maia executors show` and one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason; a missing registration point fails the H7 check naming the point | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1c | Adapter for the second additional catalogued CLI that is not yet an executor, on the same contract as PRV-1b | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1d | Adapter for the third additional catalogued CLI that is not yet an executor, on the same contract as PRV-1b | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1e | Adapter for the first additional widely used open headless CLI that is not in the installed-harness catalog | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1f | Adapter for the current official headless CLI of the second large model host, with JSON output | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1g | Adapter for the official headless CLI that ships with a hosted-git subscription plan, with JSON output | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1h | Adapter for that host's earlier official headless CLI, still maintained, on the same contract | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1i | Adapter for an official headless CLI with local-model support from a third large model host | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1j | Adapter for a second official headless CLI that comparable control apps already run, with a membership or API sign-in | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1k | Adapter for a third official headless CLI that comparable control apps already run | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1l | Adapter for an open headless CLI that talks to any model provider, including local ones | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1m | Adapter for a second open headless CLI that talks to any model provider | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1n | Adapter for a fourth official headless CLI that comparable control apps already run | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1o | Adapter for a fifth official headless CLI that comparable control apps already run | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1p | Adapter for an open headless CLI that comparable control apps already run on many model providers | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1q | Adapter for a sixth official headless CLI that comparable control apps already run | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+| PRV-1r | Adapter for a third open headless CLI that comparable control apps already run, including against a compatible local or remote chat-completions endpoint | H3 replay or declared fallbacks; the add-a-harness check; one Session turn through the CLI | 9 of 9 H3 scenarios or a declared fallback for each miss; 0 UI or policy branches on the id | a missing binary makes `maia executors show` report unavailable with the reason | PRV-1a, H7 | none | runtime | Planned |
+
+KPIs for the milestone exit: every listed CLI is a registered executor or an ACP registry
+entry; 9 of 9 H3 scenarios, or a declared fallback, for each one; 0 UI or policy branches on
+an executor id; a missing binary reports unavailable with the reason; 0 missing H7
+registration points. Further CLIs that later pass PRV-1a enter through H7 or the ACP
+registry, without a new milestone.
+
+## IMP-1: Import from other apps
+
+Bar: a person can move to Maia from the desktop chat apps and the session-manager app they already
+use, in one documented command, without retyping history. The command accepts an official export
+archive or a copy of a documented local data directory; a dry-run writes nothing and prints a
+report. After a real import, session and message counts and content hashes match the source for
+every importable item; a second import of the same source creates no duplicates; a rollback
+restores the pre-import store digest; secret values are never written in plain text; anything not
+imported is named in the report with a reason. D-246 records the owner's 19 November request.
+IMP-1 is not in Goal v2.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| IMP-1a | Shared importer contract: `maia import` with `--dry-run` and `--json`, a preview of counts, content hashes and skips, an apply that is idempotent on stable source ids, and a rollback that restores the pre-import store digest; planted secret-shaped values are refused or stored only as named references, never in plain text | contract tests on a fixture source: dry-run, apply, re-import, rollback, and a planted secret | 0 bytes written under dry-run; 100% of importable sessions and messages match counts and hashes; 0 duplicates on re-import; 1 rollback restores digest 1; 0 secret values in the store or the report body | a planted secret in the report or store fails naming the field, never the value; a skipped item without a reason fails the report check | CLI-1b, CLI-1c | consequential | runtime | Planned |
+| IMP-1b | Importer for the first desktop chat app, including its bundled coding CLI: sessions and conversations, projects, history, settings, MCP config, and skills or instruction files, from an official export and from the documented local data directory | fixture built from documented layouts (no live account); IMP-1a contract plus a docs-parity page under `docs/` | 100% of importable items in the fixture match counts and hashes; 1 report lists every skip | a live data directory used as the fixture fails the test naming the path class, never a home path | IMP-1a | consequential | runtime | Planned |
+| IMP-1c | Importer for the second desktop chat app, including its bundled coding CLI: the same item classes as IMP-1b, from an official account-export archive and from the documented local data directory | fixture from documented layouts; IMP-1a contract plus the docs page | 100% of importable items in the fixture match counts and hashes; 1 report lists every skip | a skipped official archive or local directory that was present is a failed report row | IMP-1a | consequential | runtime | Planned |
+| IMP-1d | Importer for a session-manager app: threads, projects, history, settings, MCP config, and skill or instruction bindings, from a copied data directory of a stopped instance | fixture from the documented data layout; IMP-1a contract plus the docs page | 100% of importable threads and messages in the fixture match counts and hashes; 1 report lists every skip, including live provider sessions and run records the source does not export | an import against a live locked store is refused naming the reason; a secret file from the data directory in plain text fails naming the field | IMP-1a | consequential | runtime | Planned |
+
+KPIs for the milestone exit: one documented command; 0 writes under dry-run; 100% of importable
+sessions and messages verified by count and hash for all three sources; 0 duplicates on re-import;
+rollback restores digest 1; 0 secret values in the store or the report; 100% of skips named with a
+reason.
+
+## CUT-1: Dogfood cutover
+
+Bar: after the Goal v2 Phase 1 exit, our own development moves from the current external
+session-manager app to Maia headless (CLI first). The first cutover is the repository managers on
+the first private host that already runs them. A written parity checklist has no undeferred gaps; the
+host then runs on Maia for a measured window with no dropped Sessions; a documented rollback returns
+to the previous manager without lost work. D-247 records the owner's 19 November request. CUT-1 is
+not in Goal v2 Phase 1.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| CUT-1a | Parity checklist: every daily operation used on that host with the current session-manager app has a Maia CLI or MCP equivalent, or an owner-deferred gap with a reason; the list lives under `docs/` and is checked in PR CI | a docs-parity check that every listed operation names a Maia command or a deferred reason | 100% of listed operations covered; 0 undeferred gaps | an operation added to the daily list without a command or a deferred reason fails naming it | DX-SHIP, CLI-1g, IMP-1d | none | runtime | Planned |
+| CUT-1b | Cutover of the repository managers on the first private host: they run on Maia headless for a measured window, with Sessions imported where IMP-1d applies | a host runbook under `docs/` plus a written proof of the window (Session counts, drop count, dates) | 14 consecutive days; 0 dropped Sessions | a dropped Session fails the exit naming the day and the Session id, never prompt text | CUT-1a, IMP-1d, DX-SHIP | consequential | runtime | Planned |
+| CUT-1c | Rollback drill: from a pre-cutover snapshot, the host returns to the previous session-manager app within a stated bound, and Maia Sessions remain readable | a drill against a fixture host or a spare volume, following the runbook | 1 successful rollback within 60 min; 0 lost Sessions (counts and hashes match the snapshot) | a drill that overshoots the bound or loses a Session fails naming the step | CUT-1a, REC-1b | consequential | runtime | Planned |
+
+KPIs for the milestone exit: 0 undeferred parity gaps; 14 consecutive days with 0 dropped Sessions
+on the first host; rollback within 60 min with 0 lost Sessions.
+
 ## M2: one place, many runners
 
 Bar: every Session on every connected Node is reachable from one client, and a Node outage never
@@ -591,6 +678,9 @@ numbered the new ones from D-228.
 | D-242 | Public docs and the changelog live in this repository | DOCS-1 | Accepted by the owner, 19 November: public docs are authored as MDX in `docs/` and `CHANGELOG.md` sits at the root; the docs site imports both per release tag and copies nothing by hand; this replaces the rule that public docs and the changelog live on the site (D-227) |
 | D-243 | Agent work board model | BRD-1 | Proposed: the board extends the Run ledger on the Workspace's home Node; paths, threads, task states and leases as in BRD-1a; private by default; no hosted service and no new dependency |
 | D-244 | Retired private planning pages | IMG-1, REC-1, SLEEP-1, COST-1, POL-1, CAS-1, ENT-1 | Accepted by the owner, 19 November: necessary planned work from those pages moves into this roadmap and the DoD ledger, with testable DoD and no third-party product names; the pages are not a source of truth |
+| D-245 | Additional agent CLI executors | PRV-1, H4 | Accepted by the owner, 19 November: adapters for additional headless agent CLIs, starting with the first catalogued CLI that is not yet an executor, plus a shared conformance suite, move into this roadmap and the DoD ledger, with testable DoD and no third-party product names; H4 stays the generic ACP path and is unblocked for CLIs in this milestone that speak it |
+| D-246 | Import from other apps | IMP-1 | Accepted by the owner, 19 November: a one-command import, with dry-run, hash-verified round-trip, idempotent re-import, rollback, no secret values in plain text, and a report of anything not importable, from the desktop chat apps and the session-manager app people already use, moves into this roadmap and the DoD ledger, with testable DoD and no third-party product names |
+| D-247 | Dogfood cutover to Maia headless | CUT-1 | Accepted by the owner, 19 November: after the Goal v2 Phase 1 exit, our own development moves from the current external session-manager app to Maia headless, starting with the repository managers on the first private host that already runs them, with a parity checklist, a measured window with no dropped Sessions, and a rollback path |
 | D-H4 | ACP support (new dependency: the ACP protocol and its official TypeScript SDK) | H4 | Deferred: reopen only if a Node must drive a harness other than Claude Code or Codex |
 | D-X3 | Computer-use and browser tools (new external CLIs) | X3 | Deferred to a later phase of the goal |
 | D-DU | Desktop updater trust model (new dependency: the Tauri updater plugin) | DU | Signed artifacts, rebuilt bundles only, no remote web bundles, no staged rollout (not in goal v2) |
@@ -605,7 +695,7 @@ numbered the new ones from D-228.
 | Q4 | Hosted-runner billing (spend) | CP1, DU, PH4, macOS CI | The owner keeps no new spend (14 and 18 November); the hosted jobs stay blocked until billing returns or a macOS runner exists |
 | Q5 | Apple developer and Google Play accounts (spend, accounts) | PH4b, PH5 | Owner action; recommended: one organization account each |
 
-The lead assigns D-numbers as slices start; the next free number is D-245 (D-241 is reserved for the open H2 CLI pack decision).
+The lead assigns D-numbers as slices start; the next free number is D-248.
 
 ## Later, gated
 

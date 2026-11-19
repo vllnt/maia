@@ -210,6 +210,60 @@ until the owner adds them to a phase.
 | IR-8 | SLEEP-1a | idle-stop contract test with a 2 s setting | 1 stopped-idle Session; 0 in-flight turns cut | a stop during a turn is delayed or refused naming the state | A2 | open | | |
 | IR-9 | SLEEP-1b | wake tests for a message, a due schedule and a signed trigger | 3 of 3 resume 1 Session id; 0 lost messages; within 10 s | a wake while running is a no-op with a receipt | SLEEP-1a, A6, B5 | open | | |
 
+
+## Additional agent CLI executors
+
+Slices PRV-1a to PRV-1r in [`ROADMAP.md`](../ROADMAP.md), after SLEEP-1. These rows stay open
+until the owner adds them to a phase.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| PV-1 | PRV-1a | conformance suite in PR CI on a Maia-owned stub adapter and a Maia-owned ACP stub | 9 of 9 H3 scenarios or a declared fallback; 0 UI or policy branches on an id | a missing capability without a fallback fails naming the executor and the capability | H7 | open | | |
+| PV-2 | PRV-1b | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-3 | PRV-1c | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-4 | PRV-1d | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-5 | PRV-1e | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-6 | PRV-1f | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-7 | PRV-1g | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-8 | PRV-1h | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-9 | PRV-1i | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-10 | PRV-1j | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-11 | PRV-1k | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-12 | PRV-1l | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-13 | PRV-1m | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-14 | PRV-1n | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-15 | PRV-1o | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-16 | PRV-1p | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-17 | PRV-1q | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+| PV-18 | PRV-1r | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
+
+
+## Import from other apps
+
+Slices IMP-1a to IMP-1d in [`ROADMAP.md`](../ROADMAP.md), after PRV-1. These rows stay open
+until the owner adds them to a phase.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| IM-1 | IMP-1a | dry-run, apply, re-import, rollback, and planted-secret contract tests | 0 dry-run writes; 100% counts and hashes; 0 duplicates; rollback restores digest 1; 0 secret values | a planted secret fails naming the field; a skip without a reason fails | CLI-1b, CLI-1c | open | | |
+| IM-2 | IMP-1b | fixture import of the first desktop chat app, plus the docs page | 100% of importable fixture items match counts and hashes; 1 skip report | a live data directory used as the fixture fails naming the path class | IMP-1a | open | | |
+| IM-3 | IMP-1c | fixture import of the second desktop chat app, plus the docs page | 100% of importable fixture items match counts and hashes; 1 skip report | a present archive or local directory omitted from the report fails | IMP-1a | open | | |
+| IM-4 | IMP-1d | fixture import of a session-manager app data directory, plus the docs page | 100% of importable threads and messages match counts and hashes; 1 skip report | a live locked store is refused; a secret in plain text fails naming the field | IMP-1a | open | | |
+
+## Dogfood cutover
+
+Slices CUT-1a to CUT-1c in [`ROADMAP.md`](../ROADMAP.md), after IMP-1. These rows stay open until
+the Goal v2 Phase 1 exit and the owner adds them to a phase.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| CU-1 | CUT-1a | docs-parity check of the daily-operations checklist | 100% of listed operations covered; 0 undeferred gaps | an operation without a command or a deferred reason fails naming it | DX-SHIP, CLI-1g, IMP-1d | open | | |
+| CU-2 | CUT-1b | host runbook plus a written 14-day proof | 14 consecutive days; 0 dropped Sessions | a dropped Session fails naming the day and the Session id | CUT-1a, IMP-1d, DX-SHIP | open | | |
+| CU-3 | CUT-1c | rollback drill on a fixture host or spare volume | 1 rollback within 60 min; 0 lost Sessions by count and hash | a late or lossy drill fails naming the step | CUT-1a, REC-1b | open | | |
+
 ## Before a public release
 
 <!-- prettier-ignore -->
