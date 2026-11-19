@@ -1,9 +1,12 @@
+import type { Approval } from "@maiaos/protocol";
 import { Deferred, Duration, Effect } from "effect";
 
 import type {
   ExecutorTestServices,
   MakeExecutorRuntimes,
 } from "../application/index.js";
+import { claudeCodeRegistration } from "../harness/claude/index.js";
+import { codexCliRegistration } from "../harness/codex/index.js";
 import {
   type ConversationPromptRun,
   type ExecutorKind,
@@ -12,6 +15,8 @@ import {
   type SessionConversation,
 } from "../harness/conversation/index.js";
 import type { SessionRuntimeAdmission } from "../session/runtime/index.js";
+
+import { echoRegistration } from "./echo-executor.js";
 
 /**
  * Every fake runtime's name; the built `maia-node` executable must never
@@ -41,8 +46,11 @@ export const fakeExecutorAnswer = (
   prompt: string,
 ): string => `${kind} answered: ${prompt}`;
 
+/** The vendors that raise approvals. */
+type FakeVendor = Approval["executor"];
+
 type FakeSession = {
-  readonly kind: ExecutorKind;
+  readonly kind: FakeVendor;
   readonly services: ExecutorTestServices;
   readonly sessionId: string;
   readonly workspaceId: string;
@@ -122,7 +130,7 @@ export type FakeLaunchCredentials = Map<
 type FakeRuntimeInput = {
   readonly admission: SessionRuntimeAdmission;
   readonly credentials?: FakeLaunchCredentials;
-  readonly kind: ExecutorKind;
+  readonly kind: FakeVendor;
   readonly services: ExecutorTestServices;
 };
 
@@ -171,9 +179,15 @@ export const fakeExecutorRuntimes =
         services,
         ...(credentials === undefined ? {} : { credentials }),
       };
-      const codex = yield* fakeRuntime({ ...input, kind: "codex-cli" });
-      const claude = yield* fakeRuntime({ ...input, kind: "claude-code" });
-      return (kind) => (kind === "codex-cli" ? codex : claude);
+      return [
+        codexCliRegistration(
+          yield* fakeRuntime({ ...input, kind: "codex-cli" }),
+        ),
+        claudeCodeRegistration(
+          yield* fakeRuntime({ ...input, kind: "claude-code" }),
+        ),
+        yield* echoRegistration(admission),
+      ];
     });
 
 export const makeFakeExecutorRuntimes = fakeExecutorRuntimes();

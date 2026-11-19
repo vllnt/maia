@@ -1,10 +1,12 @@
 /**
  * Gateway Connections. A gateway is a `connections` row that a
  * `connection_gateways` row marks with its base URL; every projection reads
- * the kind from that marker. The v38 CHECK predates gateways and its table
- * cannot be rebuilt while Sessions reference it (D-012), so a gateway row
- * keeps `executor = 'codex-cli'` as an inert placeholder that no projection
- * returns. The API key never reaches this database: it lives in an
+ * the kind from that marker. The v38 CHECK predates gateways and this
+ * migration leaves the table alone, so a gateway row keeps
+ * `executor = 'codex-cli'` as an inert placeholder that no projection
+ * returns. Rebuilding a table that Sessions reference is possible: v86 does it
+ * for `session_executor_bindings` by dropping and recreating the Session
+ * admission triggers in the same transaction. The API key never reaches this database: it lives in an
  * owner-private file under the Connection's Maia-managed root.
  *
  * A Session on a gateway binds the executor it asked for and may fix a

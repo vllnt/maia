@@ -9,10 +9,12 @@ import {
 import type { SessionRuntimeAdmission } from "../../session/runtime/index.js";
 import type { SessionStreamHub } from "../../session/stream/index.js";
 import {
+  type ExecutorRegistration,
   type ExecutorRuntimeService,
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
 } from "../conversation/index.js";
+import { declareCapabilities } from "../registry/index.js";
 import { requireExecutorHost } from "../sandbox-host/index.js";
 
 import {
@@ -115,3 +117,30 @@ export const makeClaudeExecutorRuntime = (
       ...(options.streams === undefined ? {} : { streams: options.streams }),
     },
   );
+
+/**
+ * What the Claude Code adapter implements today. Plan mode is a host-authority
+ * permission value the vendor enforces, not a Session capability.
+ */
+export const claudeCodeRegistration = (
+  runtime: ExecutorRuntimeService,
+): ExecutorRegistration => ({
+  capabilities: declareCapabilities({
+    approvals: true,
+    interrupt: true,
+    policyEnforcement: true,
+    queue: true,
+    resume: true,
+    streaming: true,
+    toolsAndMcp: true,
+    turnStart: true,
+  }),
+  id: "claude-code",
+  runtime,
+});
+
+/** The Claude Code runtime with the registration the Node adds to its registry. */
+export const makeClaudeExecutorRegistration = (
+  ...parameters: Parameters<typeof makeClaudeExecutorRuntime>
+) =>
+  Effect.map(makeClaudeExecutorRuntime(...parameters), claudeCodeRegistration);

@@ -11,6 +11,7 @@ import type {
   ExecutorRuntimeService,
   RuntimeSessionObservation,
 } from "../harness/conversation/index.js";
+import { testExecutorRegistry } from "../testing/executor-registry.js";
 
 import { readSessionPresentation } from "./session-list.js";
 
@@ -234,7 +235,7 @@ it.effect(
         {
           database,
           runtimes: {
-            executors: (kind) => (kind === "claude-code" ? runtime : undefined),
+            executors: testExecutorRegistry({ ["claude-code"]: runtime }),
           },
         },
         parameters,

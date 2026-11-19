@@ -10,7 +10,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import type { ExecutorKind } from "../conversation/index.js";
+import type { VendorExecutorKind } from "../registry/index.js";
 
 export type ExecutorHost = NonNullable<LocalNodeStatusResult["executorHost"]>;
 
@@ -132,7 +132,7 @@ const missingProgram = (who: string, program: "bwrap" | "socat") =>
  */
 export const executorHostRefusal = (
   host: ExecutorHost | undefined,
-  executor: ExecutorKind,
+  executor: VendorExecutorKind,
   access: "read" | "write",
 ): NodeRuntimeError | undefined => {
   if (host === undefined) return undefined;
@@ -161,7 +161,7 @@ export const executorHostRefusal = (
 /** Fails with the refusal, when this host has one for the executor at this access. */
 export const requireExecutorHost = (
   host: Effect.Effect<ExecutorHost | undefined> | undefined,
-  executor: ExecutorKind,
+  executor: VendorExecutorKind,
   access: "read" | "write",
 ): Effect.Effect<void, NodeRuntimeError> =>
   (host ?? Effect.undefined).pipe(

@@ -9,6 +9,10 @@ import {
   readStoredConnection,
   resolveConnectionChoice,
 } from "../../../connection/index.js";
+import {
+  isVendorExecutor,
+  type VendorExecutorKind,
+} from "../../../harness/registry/index.js";
 import { findActiveHold, heldError } from "../../../hold/index.js";
 import {
   makeNodeRuntimeError,
@@ -130,7 +134,7 @@ const pendingSessions = (
       .get(connectionId, pendingSince(recordedAt)),
   ).value;
 
-const vendorCommand = (kind: SessionExecutor["kind"]): string =>
+const vendorCommand = (kind: VendorExecutorKind): string =>
   kind === "codex-cli" ? "codex" : "claude";
 
 /** The earliest moment a limited or exhausted account frees up again. */
@@ -186,7 +190,7 @@ const accountStates = (
 
 /** Waiting clears at least one account: name each one's state and the next step. */
 const saturatedError = (
-  kind: SessionExecutor["kind"],
+  kind: VendorExecutorKind,
   candidates: readonly ExecutorCandidate[],
   now: string,
 ) => {
@@ -204,14 +208,14 @@ const saturatedError = (
 };
 
 /** The step that adds an account: a host-authority Session needs a system-default one, which 'maia login' does not create. */
-const signInStep = (kind: SessionExecutor["kind"], systemDefault: boolean) =>
+const signInStep = (kind: VendorExecutorKind, systemDefault: boolean) =>
   systemDefault
     ? `run 'maia setup' or 'maia connection create --name <name> --executor ${kind} --root system-default' if none exists`
     : `sign one in with 'maia login ${vendorCommand(kind)} --name <name>' if none exists`;
 
 /** No account reaches the Project: name the grant that adds one. */
 const missingGrant = (
-  kind: SessionExecutor["kind"],
+  kind: VendorExecutorKind,
   projectId: string,
   systemDefault: boolean,
 ) =>
@@ -221,7 +225,7 @@ const missingGrant = (
   );
 
 const noCandidate = (
-  kind: SessionExecutor["kind"],
+  kind: VendorExecutorKind,
   candidates: readonly ExecutorCandidate[],
   now: string,
 ) => {
@@ -266,6 +270,15 @@ const unheldConnections = (
   return unheld;
 };
 
+/** An id with no vendor account has none to pick: a gateway account serves it, named with `--connection`. */
+const requireVendor = (kind: string): VendorExecutorKind => {
+  if (isVendorExecutor(kind)) return kind;
+  throw makeNodeRuntimeError(
+    "configuration_invalid",
+    `The ${kind} executor has no vendor account to pick: name a gateway account that serves it with '--connection'.`,
+  );
+};
+
 /**
  * Picks the account a new executor Session of a Project binds to, among the
  * accounts granted to the Project or its Workspace and narrowed by their pool
@@ -281,7 +294,8 @@ export const selectExecutorConnection = (
     readonly systemDefault?: boolean;
   },
 ): SessionExecutor => {
-  const { kind, projectId, recordedAt } = input;
+  const { projectId, recordedAt } = input;
+  const kind = requireVendor(input.kind);
   const systemDefault = input.systemDefault === true;
   const choice = resolveConnectionChoice(database, projectId);
   const candidates = unheldConnections(

@@ -79,18 +79,19 @@ import {
 } from "../execution/index.js";
 import {
   authorizedClaudeExecutable,
-  makeClaudeExecutorRuntime,
+  makeClaudeExecutorRegistration,
   makeExecutableVersionReader,
 } from "../harness/claude/index.js";
 import {
   authorizedCodexExecutable,
   CODEX_WORKER_PROMPT_ARGUMENTS,
   type CodexRuntimeProbeService,
-  makeCodexExecutorRuntime,
+  makeCodexExecutorRegistration,
   makeCodexRuntimeProbeServiceForManager,
 } from "../harness/codex/index.js";
 import type {
-  ExecutorRuntimes,
+  ExecutorRegistration,
+  ExecutorRegistry,
   WorkerApprovals,
 } from "../harness/conversation/index.js";
 import { InstalledHarnessScanner } from "../harness/installed/index.js";
@@ -104,6 +105,7 @@ import {
   makeAuthorizedPiRpcSessionOpener,
   makePiRpcRuntimeService,
 } from "../harness/pi-rpc/index.js";
+import { makeNodeExecutorRegistry } from "../harness/registry/index.js";
 import {
   describeNodeLifecycle,
   type NodeLifecycleEvent,
@@ -282,7 +284,7 @@ export type ExecutorTestServices = {
 export type MakeExecutorRuntimes = (
   admission: SessionRuntimeAdmission,
   services: ExecutorTestServices,
-) => Effect.Effect<ExecutorRuntimes, never, Scope.Scope>;
+) => Effect.Effect<readonly ExecutorRegistration[], never, Scope.Scope>;
 
 /**
  * Module-private key of the test executor runtimes: no caller can forge it,
@@ -332,7 +334,7 @@ type LocalRuntimeResources = {
   readonly database: NodeDatabaseResource;
   readonly discovery?: Omit<DiscoveryServices, "database">;
   readonly execution: ExecutionSelection["Service"];
-  readonly executors: ExecutorRuntimes;
+  readonly executors: ExecutorRegistry;
   readonly headroom: Effect.Effect<void, NodeRuntimeError>;
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
@@ -709,7 +711,7 @@ type NodeApiResources = {
   readonly executionCommand?: ExecutionCommandRunner["Service"];
   readonly executionFileReader?: ExecutionFileReader["Service"];
   readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
-  readonly executors: ExecutorRuntimes;
+  readonly executors: ExecutorRegistry;
   readonly gatewayModels?: GatewayModelsService;
   readonly headroom: Effect.Effect<void, NodeRuntimeError>;
   readonly input: RuntimeInput;
@@ -1375,8 +1377,8 @@ const claudeDependencies = Effect.fn("DesktopNode.claudeDependencies")(
 );
 
 /**
- * One runtime per vendor, each launching the binary a person approved with
- * `maia integration apply <vendor>` and no other.
+ * One registration per vendor, each launching the binary a person approved
+ * with `maia integration apply <vendor>` and no other.
  */
 const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
@@ -1385,7 +1387,7 @@ const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
     const fileSystem = yield* FileSystem.FileSystem.pipe(
       Effect.provide(NodeFileSystem.layer),
     );
-    const codex = yield* makeCodexExecutorRuntime(
+    const codex = yield* makeCodexExecutorRegistration(
       {
         ...executorBase(input, base),
         fileSystem,
@@ -1395,23 +1397,22 @@ const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
       },
       { ...options, streams: base.sessionStreams },
     );
-    const claude = yield* makeClaudeExecutorRuntime(
+    const claude = yield* makeClaudeExecutorRegistration(
       yield* claudeDependencies(input, base, fileSystem),
       { ...options, streams: base.sessionStreams },
     );
-    const executors: ExecutorRuntimes = (kind) =>
-      kind === "codex-cli" ? codex : claude;
-    return executors;
+    return [claude, codex];
   },
 );
 
 const acquireExecutors = (input: RuntimeInput, base: LocalPrerequisites) =>
-  input.options[testExecutorRuntimes] === undefined
+  (input.options[testExecutorRuntimes] === undefined
     ? acquireVendorExecutors(input, base)
     : input.options[testExecutorRuntimes](base.sessionAdmission, {
         approvals: base.storage.database.approvals,
         sessionCredential: base.sessionCredentials.launchEnvironment,
-      });
+      })
+  ).pipe(Effect.flatMap(makeNodeExecutorRegistry));
 
 /** Account probes and sign-ins run the same approved `codex` as Codex workers. */
 const acquireConnectionUsage = Effect.fn("DesktopNode.acquireConnectionUsage")(

@@ -12,7 +12,7 @@ import { Clock, Effect } from "effect";
 
 import type {
   ConversationActivity,
-  ExecutorRuntimes,
+  ExecutorRegistry,
   RuntimeSessionObservation,
   RuntimeTurnObservation,
 } from "../../harness/conversation/index.js";
@@ -45,7 +45,7 @@ export type SessionObserveServices = {
     ReadonlyMap<string, SessionAttentionFacts>,
     NodeRuntimeError
   >;
-  readonly executors?: ExecutorRuntimes;
+  readonly executors?: ExecutorRegistry;
   readonly pi?: PiManagedRuntimeService;
 };
 
@@ -66,8 +66,9 @@ const sources = (
   PiManagedRuntimeService["observeSessions"],
 ])[] => [
   ["pi", services.pi?.observeSessions],
-  ["codex-cli", services.executors?.("codex-cli")?.observeSessions],
-  ["claude-code", services.executors?.("claude-code")?.observeSessions],
+  ...(services.executors?.registrations ?? []).map(
+    ({ id, runtime }) => [id, runtime?.observeSessions] as const,
+  ),
 ];
 
 const collect = (services: SessionObserveServices) =>

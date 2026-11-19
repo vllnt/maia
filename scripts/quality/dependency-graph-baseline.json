@@ -339,7 +339,7 @@
           "type apps/cli/src/terminal/index.ts"
         ],
         "apps/cli/src/command-line/index.ts": [
-          "static apps/cli/src/command-line/context.ts"
+          "type apps/cli/src/command-line/context.ts"
         ],
         "apps/cli/src/command-receipt/command.ts": [
           "static apps/cli/src/command-line/index.ts",
@@ -1603,8 +1603,8 @@
         ],
         "services/node/src/discovery/sessions/scan.ts": [
           "static services/node/src/discovery/sessions/candidates.ts",
-          "static services/node/src/discovery/storage/index.ts",
-          "type services/node/src/discovery/sources/index.ts"
+          "static services/node/src/discovery/sources/index.ts",
+          "static services/node/src/discovery/storage/index.ts"
         ],
         "services/node/src/discovery/sessions/sessions.ts": [
           "static services/node/src/discovery/sessions/candidates.ts",
@@ -1670,8 +1670,7 @@
         ],
         "services/node/src/harness/codex/executor-runtime.ts": [
           "static services/node/src/harness/codex/session.ts",
-          "static services/node/src/harness/conversation/index.ts",
-          "static services/node/src/harness/sandbox-host/index.ts"
+          "static services/node/src/harness/conversation/index.ts"
         ],
         "services/node/src/harness/codex/index.ts": [
           "static services/node/src/harness/codex/executor-runtime.ts",
@@ -1699,8 +1698,7 @@
           "static services/node/src/harness/codex/items.ts",
           "static services/node/src/harness/codex/session-channel.ts",
           "static services/node/src/harness/codex/session-launch.ts",
-          "static services/node/src/harness/conversation/index.ts",
-          "type services/node/src/harness/sandbox-host/index.ts"
+          "static services/node/src/harness/conversation/index.ts"
         ],
         "services/node/src/harness/conversation/executor.ts": [
           "type services/node/src/harness/conversation/scheduler.ts"
@@ -1727,12 +1725,6 @@
           "static services/node/src/harness/pi-managed/session-launch.ts",
           "type services/node/src/harness/pi-managed/service.ts",
           "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/harness/sandbox-host/index.ts": [
-          "static services/node/src/harness/sandbox-host/prerequisites.ts"
-        ],
-        "services/node/src/harness/sandbox-host/prerequisites.ts": [
-          "type services/node/src/harness/conversation/index.ts"
         ],
         "services/node/src/interaction/application.ts": [
           "type services/node/src/interaction/database-operations.ts"
@@ -1935,7 +1927,7 @@
           "type services/node/src/session/storage/activation-record.ts"
         ],
         "services/node/src/session/storage/activation-mutations.ts": [
-          "type services/node/src/session/storage/activation-record.ts"
+          "static services/node/src/session/storage/activation-record.ts"
         ],
         "services/node/src/session/storage/activation-record.ts": [
           "type services/node/src/session/storage/executor/index.ts"

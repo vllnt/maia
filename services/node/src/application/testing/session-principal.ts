@@ -13,7 +13,6 @@ import { Effect, Exit, Scope } from "effect";
 
 import type {
   ActivationPreparation,
-  ExecutorRuntimes,
   ExecutorSessionActivationInput,
 } from "../../harness/conversation/index.js";
 import {
@@ -33,6 +32,7 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
+import { testExecutorRegistry } from "../../testing/executor-registry.js";
 import {
   type ControlServices,
   executeChildSessionCreate,
@@ -164,8 +164,7 @@ const makeFakeExecutors = () => {
         woken.push(sessionId);
       }),
   };
-  const executors: ExecutorRuntimes = (kind) =>
-    kind === "codex-cli" ? runtime : undefined;
+  const executors = testExecutorRegistry({ ["codex-cli"]: runtime });
   return { executors, hooks, launched, stopped, woken };
 };
 

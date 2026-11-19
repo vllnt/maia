@@ -280,7 +280,11 @@ const codexOnPath =
         { admission },
       );
       const fakes = yield* makeFakeExecutorRuntimes(admission, services);
-      return (kind) => (kind === "codex-cli" ? codex : fakes(kind));
+      return fakes.map((registration) =>
+        registration.id === "codex-cli"
+          ? { ...registration, runtime: codex }
+          : registration,
+      );
     });
 
 /** Starts a coding Session on a Node whose PATH is `path`; returns its worker MCP config. */

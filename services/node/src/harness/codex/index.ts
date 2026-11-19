@@ -1,5 +1,7 @@
 export {
   authorizedCodexExecutable,
+  codexCliRegistration,
+  makeCodexExecutorRegistration,
   makeCodexExecutorRuntime,
 } from "./executor-runtime.js";
 export {

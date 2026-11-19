@@ -22,7 +22,7 @@ import type {
   ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
-import type { ExecutorRuntimes } from "../harness/conversation/index.js";
+import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
 import type {
@@ -74,7 +74,7 @@ export type ControlServices = {
   readonly executionCommand?: ExecutionCommandRunner["Service"];
   readonly executionFileReader?: ExecutionFileReader["Service"];
   readonly executionWorktree?: ExecutionWorktreeGitAdapter["Service"];
-  readonly executors?: ExecutorRuntimes;
+  readonly executors?: ExecutorRegistry;
   readonly gatewayModels?: GatewayModelsService;
   readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
   /** The Node's kill switch for host-authority Sessions; absent means disabled. */

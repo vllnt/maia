@@ -14,6 +14,7 @@ import type { ProcessResourceManagerService } from "../runtime/process/resource/
 import { makeSessionLaunchGate } from "../session/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 import type { LiveTerminalRuntimeService } from "../terminal/live/index.js";
+import { testExecutorRegistry } from "../testing/executor-registry.js";
 
 import { executeLocalControlRequest } from "./control-request.js";
 
@@ -991,12 +992,19 @@ const lifecycleServices = (
         },
       },
       executors: {
-        value: () => ({
-          stopSession: () =>
-            Effect.sync(() => {
-              calls.push("runtime.stop");
-              return teardownEnded;
-            }),
+        value: testExecutorRegistry({
+          ["claude-code"]: {
+            activateSession: () => Effect.die("A resume never activates."),
+            interruptRunningTurn: () =>
+              Effect.die("A resume never interrupts."),
+            observeSessions: Effect.succeed([]),
+            stopSession: () =>
+              Effect.sync(() => {
+                calls.push("runtime.stop");
+                return teardownEnded;
+              }),
+            wakeSession: () => Effect.void,
+          },
         }),
       },
       maiaVersion: { value: "0.0.0" },

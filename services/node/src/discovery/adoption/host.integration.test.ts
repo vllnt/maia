@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect, Ref } from "effect";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import type { ExecutorRuntimes } from "../../harness/conversation/index.js";
+import type { ExecutorRegistry } from "../../harness/conversation/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import type { HostAuthoritySetting } from "../../session/host-authority/index.js";
 import {
@@ -13,6 +13,7 @@ import {
   reconcileSessionActivations,
 } from "../../session/index.js";
 import { sessionLifecycleRequestDigest } from "../../session/storage/record/index.js";
+import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
 import {
   adoptionGuardOf,
   type DiscoveryRequest,
@@ -74,9 +75,8 @@ const runtime = () => ({
 });
 
 /** Executors that count launches, so a refusal is provably a launch of none. */
-const countingExecutors =
-  (launches: Ref.Ref<number>): ExecutorRuntimes =>
-  () => ({
+const countingExecutors = (launches: Ref.Ref<number>): ExecutorRegistry =>
+  vendorExecutorRegistry({
     activateSession: () => Ref.update(launches, (count) => count + 1),
     interruptRunningTurn: () => Effect.die("No turn is live."),
     observeSessions: Effect.succeed([]),
@@ -168,7 +168,9 @@ describe("host-authority adoption", () => {
     const refused = await failWith("enabled")(
       hostPreview(first, { permission: "untrusted" }),
     );
-    expect(refused.message).toContain("not one Claude Code defines");
+    expect(refused.message).toContain(
+      "not one the claude-code executor defines",
+    );
   });
 
   it("refuses a session store the host launch would not read", async () => {

@@ -6,7 +6,7 @@ import type { LocalNodeRequestPayload, TurnWaitResult } from "@maiaos/protocol";
 import { Effect, type Scope } from "effect";
 
 import {
-  type ExecutorRuntimes,
+  type ExecutorRegistry,
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
   type SessionConversation,
@@ -27,6 +27,7 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
+import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
 import { executeRunLedgerRequest } from "../application.js";
 import type { RunLedgerRequest, RunLedgerResult } from "../contract.js";
 
@@ -41,7 +42,7 @@ export type Swarm = {
   readonly database: NodeDatabaseResource;
   /** The SQLite file, for a second connection that inspects or sabotages it. */
   readonly databasePath: string;
-  readonly executors: ExecutorRuntimes;
+  readonly executors: ExecutorRegistry;
   /** Sessions whose executor fails to open, so their launch fails. */
   readonly failingSessions: Set<string>;
   /** Every prompt the fake executors received, in order. */
@@ -114,9 +115,7 @@ const makeFakeExecutors = (
         },
         { requestIdFor: (turnId) => `ledger.${turnId}` },
       );
-    const executors: ExecutorRuntimes = (kind) =>
-      kind === "codex-cli" || kind === "claude-code" ? runtime : undefined;
-    return executors;
+    return vendorExecutorRegistry(runtime);
   });
 
 const makePaths = async (): Promise<ResolvedProfilePaths> => {

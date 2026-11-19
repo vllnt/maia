@@ -105,6 +105,22 @@ export const SESSION_EFFORT_LEVELS = {
   ["codex-cli"]: ["low", "medium", "high", "xhigh", "max", "ultra"],
 } as const;
 
+/** The harnesses `session.spawn` runs through the Pi runtime, not an executor adapter. */
+export const SESSION_SPAWN_HARNESSES = ["maia-agent", "pi"] as const;
+
+const levelsOf = (
+  table: Readonly<Record<string, readonly string[]>>,
+  kind: string,
+): readonly string[] => (Object.hasOwn(table, kind) ? (table[kind] ?? []) : []);
+
+/** The effort levels of an executor kind; a registered id without a vendor CLI table defines none. */
+export const sessionEffortLevels = (kind: string): readonly string[] =>
+  levelsOf(SESSION_EFFORT_LEVELS, kind);
+
+/** The permission modes of an executor kind; a registered id without a vendor CLI table defines none. */
+export const sessionPermissionModes = (kind: string): readonly string[] =>
+  levelsOf(SESSION_PERMISSION_MODES, kind);
+
 /**
  * The longest one `session.wait` holds a request, the same bound as a turn
  * wait: one call stays inside the SDK's 5-second request deadline. The caller

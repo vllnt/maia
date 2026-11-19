@@ -20,6 +20,7 @@ import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 import { turnStateEffectSchema } from "../turn/effect-schema.js";
 
 import {
+  sessionExecutorKindEffectSchema,
   sessionObserveParametersEffectSchema,
   sessionObserveResultEffectSchema,
 } from "./observation-effect-schema.js";
@@ -37,6 +38,9 @@ import {
   SESSION_ATTENTION_VALUES,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
+  SESSION_SPAWN_HARNESSES,
+  sessionEffortLevels,
+  sessionPermissionModes,
 } from "./policy.js";
 import { sessionTurnEventEffectSchema } from "./turn-event-effect-schema.js";
 import {
@@ -156,11 +160,6 @@ const sessionBaseFields = {
   workspaceRevision: revisionEffectSchema,
 } as const;
 
-export const sessionExecutorKindEffectSchema = Schema.Literals([
-  "claude-code",
-  "codex-cli",
-]);
-
 /** The Node issues an Agent's identifier when a person previews its creation. */
 export const agentIdentifierEffectSchema = protocolIdentifierEffectSchema.check(
   Schema.isPattern(/^agent_[a-f0-9]{32}$/u),
@@ -169,22 +168,16 @@ export const agentIdentifierEffectSchema = protocolIdentifierEffectSchema.check(
 export const sessionEffortEffectSchema = Schema.Literals(
   SESSION_EFFORT_LEVELS["codex-cli"],
 );
-export const supportsEffort = (
-  kind: keyof typeof SESSION_EFFORT_LEVELS,
-  effort: string,
-): boolean =>
-  (SESSION_EFFORT_LEVELS[kind] as readonly string[]).includes(effort);
+export const supportsEffort = (kind: string, effort: string): boolean =>
+  sessionEffortLevels(kind).includes(effort);
 
 /** A permission mode either vendor CLI documents; the Node checks it against the Session's executor kind. */
 export const sessionPermissionEffectSchema = Schema.Literals([
   ...SESSION_PERMISSION_MODES["claude-code"],
   ...SESSION_PERMISSION_MODES["codex-cli"],
 ]);
-export const supportsPermission = (
-  kind: keyof typeof SESSION_PERMISSION_MODES,
-  permission: string,
-): boolean =>
-  (SESSION_PERMISSION_MODES[kind] as readonly string[]).includes(permission);
+export const supportsPermission = (kind: string, permission: string): boolean =>
+  sessionPermissionModes(kind).includes(permission);
 
 /** A prompt, when a reader may see it, goes with a status that says the Session waits on one, and its kind matches; options belong to a question. */
 const promptMatchesStatus = (value: {
@@ -444,7 +437,7 @@ type HostAuthorityFields = {
   readonly agentId?: string;
   readonly connectionId?: string;
   readonly definitionRef?: unknown;
-  readonly executor?: keyof typeof SESSION_PERMISSION_MODES;
+  readonly executor?: string;
   readonly hostAuthority?: true;
   readonly labels?: Readonly<Record<string, string>>;
   readonly permission?: string;
@@ -535,7 +528,9 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   ),
 );
 
-const sessionSpawnHarnessEffectSchema = Schema.Literals(["maia-agent", "pi"]);
+const sessionSpawnHarnessEffectSchema = Schema.Literals(
+  SESSION_SPAWN_HARNESSES,
+);
 
 export const sessionSpawnParametersEffectSchema = Schema.Struct({
   ...sessionCreateBaseFields,
@@ -1052,6 +1047,7 @@ export {
   agentPermissionResultEffectSchema,
 } from "./agent-permission-effect-schema.js";
 export {
+  sessionExecutorKindEffectSchema,
   sessionObservationEffectSchema,
   sessionObserveResultEffectSchema,
 } from "./observation-effect-schema.js";

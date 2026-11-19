@@ -35,7 +35,7 @@ export type SessionRuntimeActivation = {
     readonly effort?: SessionEffort;
     /** The instruction of the Agent revision the Session started from. */
     readonly instruction?: string;
-    readonly kind: "claude-code" | "codex-cli";
+    readonly kind: string;
     /** The model a gateway Session fixed at creation. */
     readonly model?: string;
   };
@@ -77,7 +77,7 @@ const activationRowSchema = Schema.Struct({
   executorEffort: Schema.NullOr(
     Schema.Literals(SESSION_EFFORT_LEVELS["codex-cli"]),
   ),
-  executorKind: Schema.NullOr(Schema.Literals(["claude-code", "codex-cli"])),
+  executorKind: Schema.NullOr(Schema.String),
   executorModel: Schema.NullOr(Schema.String),
   failureReason: Schema.NullOr(
     Schema.Literals([

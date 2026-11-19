@@ -10,7 +10,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  type ExecutorRuntimes,
+  type ExecutorRegistry,
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
   type SessionConversation,
@@ -31,6 +31,7 @@ import {
 } from "../session/application/index.js";
 import { executeTurnRequest } from "../session/turn/application/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
+import { testExecutorRegistry } from "../testing/executor-registry.js";
 
 import { executeHoldRequest, type HoldRequestServices } from "./application.js";
 import {
@@ -91,8 +92,7 @@ const makeFakeExecutors = Effect.gen(function* () {
       },
       { requestIdFor: (turnId) => `hold.${turnId}` },
     );
-  const executors: ExecutorRuntimes = (kind) =>
-    kind === "codex-cli" ? runtime : undefined;
+  const executors = testExecutorRegistry({ ["codex-cli"]: runtime });
   return { closedAt, executors };
 });
 
@@ -153,12 +153,12 @@ type Base = {
 };
 type Harness = Base & {
   readonly closedAt: ReadonlyMap<string, number>;
-  readonly executors: ExecutorRuntimes;
+  readonly executors: ExecutorRegistry;
 };
 
 const holdServices = (
   database: NodeDatabaseResource,
-  executors?: ExecutorRuntimes,
+  executors?: ExecutorRegistry,
 ): HoldRequestServices => ({
   database,
   endSessionRuntime: (sessionId) =>

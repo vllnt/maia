@@ -18,6 +18,8 @@ import {
   SESSION_EFFORT_LEVELS,
   sessionBaseRefSchema,
   sessionCreateParametersSchema,
+  sessionEffortLevels,
+  sessionExecutorKindSchema,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
 
@@ -178,11 +180,12 @@ const requireSupportedEffort = ({
     throw new CliArgumentError(
       "Option '--effort' needs '--connection' or '--executor'.",
     );
-  const levels: readonly string[] =
-    executor === undefined ? [] : SESSION_EFFORT_LEVELS[executor];
+  const levels = executor === undefined ? [] : sessionEffortLevels(executor);
   if (executor !== undefined && !levels.includes(effort))
     throw new CliArgumentError(
-      `Executor ${executor} supports effort ${levels.join(", ")}.`,
+      levels.length === 0
+        ? `The ${executor} executor declares no effort levels.`
+        : `Executor ${executor} supports effort ${levels.join(", ")}.`,
     );
 };
 
@@ -333,14 +336,15 @@ const readBaseRef = (
   );
 };
 
-/** `--executor` lets the Node pick the account with the most usage left. */
+/** `--executor` names an executor id for the Node to pick an account for; this checks the id format, the Node its registration. */
 const readExecutorKind = (
   value: string | undefined,
 ): CreateSessionInput["executor"] => {
-  if (value === undefined || value === "codex-cli" || value === "claude-code")
-    return value;
+  if (value === undefined) return value;
+  const valid = sessionExecutorKindSchema.safeParse(value);
+  if (valid.success) return valid.data;
   throw new CliArgumentError(
-    "Option '--executor' must be codex-cli or claude-code.",
+    "Option '--executor' must be an executor id: lowercase letters, digits and dashes, starting with a letter, such as codex-cli or claude-code.",
   );
 };
 

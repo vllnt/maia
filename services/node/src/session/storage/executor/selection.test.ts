@@ -204,6 +204,19 @@ describe("account selection under grants and pools", () => {
     expect(() => pick(database)).toThrow(/No codex-cli account is granted/u);
   });
 
+  it("sends an id with no vendor account to a gateway connection, not a vendor login", () => {
+    const { database } = open();
+    expect(() =>
+      selectExecutorConnection(database, {
+        kind: "test-echo",
+        projectId: project.id,
+        recordedAt: now,
+      }),
+    ).toThrow(
+      "The test-echo executor has no vendor account to pick: name a gateway account that serves it with '--connection'.",
+    );
+  });
+
   it("chooses among the granted accounts only", () => {
     const { b, c, database } = open();
     grantTestConnection(database, b, workspace);

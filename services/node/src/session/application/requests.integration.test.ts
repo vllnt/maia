@@ -6,7 +6,6 @@ import type { ConnectionCreateParameters } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { ExecutorRuntimes } from "../../harness/conversation/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
@@ -16,6 +15,7 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
+import { testExecutorRegistry } from "../../testing/executor-registry.js";
 import {
   denyHostTurn,
   requirePermissionForExecutor,
@@ -480,8 +480,7 @@ describe("the operator driving a host-authority Session", () => {
         sendTurnRequest(
           {
             database,
-            executors: (kind) =>
-              kind === "codex-cli" ? quietRuntime : undefined,
+            executors: testExecutorRegistry({ ["codex-cli"]: quietRuntime }),
           },
           {
             method: "turn.send" as const,
@@ -576,8 +575,7 @@ describe("startup recovery of host-authority Sessions", () => {
         stopSession: () => Effect.succeed(true),
         wakeSession: () => Effect.void,
       };
-      const executors: ExecutorRuntimes = (kind) =>
-        kind === "codex-cli" ? runtime : undefined;
+      const executors = testExecutorRegistry({ ["codex-cli"]: runtime });
       await run(
         reconcileSessionActivations({
           ...services(database),
@@ -618,8 +616,7 @@ const recoverReady = async (
     stopSession: () => Effect.succeed(true),
     wakeSession: () => Effect.void,
   };
-  const executors: ExecutorRuntimes = (requested) =>
-    requested === kind ? runtime : undefined;
+  const executors = testExecutorRegistry({ [kind]: runtime });
   await run(
     reconcileSessionActivations({
       ...services(database, hostAuthority),
@@ -747,7 +744,7 @@ describe("host-authority Sessions and the shared headroom gate", () => {
       await run(
         reconcileSessionActivations({
           ...full,
-          executors: (kind) => (kind === "claude-code" ? runtime : undefined),
+          executors: testExecutorRegistry({ ["claude-code"]: runtime }),
           inspector: RepositoryInspector.of({
             ...inspector,
             revalidate: () => Effect.void,

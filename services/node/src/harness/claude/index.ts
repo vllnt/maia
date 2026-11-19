@@ -1,5 +1,7 @@
 export {
   authorizedClaudeExecutable,
+  claudeCodeRegistration,
+  makeClaudeExecutorRegistration,
   makeClaudeExecutorRuntime,
 } from "./executor-runtime.js";
 export { ClaudeItemStream } from "./items.js";

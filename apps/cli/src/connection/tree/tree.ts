@@ -71,7 +71,7 @@ export const CONNECTION_TREE: TreeFragment = {
       { run: [login, "runLoginGateway"] },
     ],
     [
-      "connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..64>] [--command-id <id>]",
+      "connection create --name <name> --executor <executor-id> --root <maia-managed|system-default> [--max-sessions <1..64>] [--command-id <id>]",
       1,
       "connection.create",
       "Create a worker account Connection.",

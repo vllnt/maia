@@ -6,6 +6,7 @@ import type {
   ExecutorRuntimeService,
   RuntimeSessionObservation,
 } from "../../harness/conversation/index.js";
+import { testExecutorRegistry } from "../../testing/executor-registry.js";
 
 import {
   describeRuntime,
@@ -99,8 +100,9 @@ describe("session.observe", () => {
         yield* TestClock.setTime(30_000);
         return yield* observeSessions(
           {
-            executors: (kind) =>
-              kind === "codex-cli" ? executor([live()]) : undefined,
+            executors: testExecutorRegistry({
+              ["codex-cli"]: executor([live()]),
+            }),
           },
           { sessionIds: ["session_parked", "session_codex", "session_parked"] },
         );
@@ -120,10 +122,14 @@ describe("session.observe", () => {
     const result = await Effect.runPromise(
       observeSessions(
         {
-          executors: (kind) =>
-            kind === "codex-cli"
-              ? executor([live({ sessionId: "session_new", startedAt: 5000 })])
-              : executor([live({ sessionId: "session_old", startedAt: 100 })]),
+          executors: testExecutorRegistry({
+            ["claude-code"]: executor([
+              live({ sessionId: "session_old", startedAt: 100 }),
+            ]),
+            ["codex-cli"]: executor([
+              live({ sessionId: "session_new", startedAt: 5000 }),
+            ]),
+          }),
         },
         { stallAfterSeconds: 60 },
       ),
@@ -222,8 +228,9 @@ describe("Session attention", () => {
                   ["session_failed", facts("failed")],
                 ]);
               }),
-            executors: (kind) =>
-              kind === "codex-cli" ? executor([live()]) : undefined,
+            executors: testExecutorRegistry({
+              ["codex-cli"]: executor([live()]),
+            }),
           },
           {
             sessionIds: ["session_codex", "session_failed", "session_done"],
@@ -272,8 +279,9 @@ describe("session.list attention", () => {
                   ["session_quiet", facts("idle")],
                 ]),
               ),
-            executors: (kind) =>
-              kind === "codex-cli" ? executor([live()]) : undefined,
+            executors: testExecutorRegistry({
+              ["codex-cli"]: executor([live()]),
+            }),
             listSessions: (_parameters, context) =>
               Effect.sync(() => {
                 contexts.push(context);

@@ -29,20 +29,22 @@ type Created = {
 const recordingExecutors =
   (starts: (string | undefined)[]): MakeExecutorRuntimes =>
   (admission, services) =>
-    Effect.map(
-      makeFakeExecutorRuntimes(admission, services),
-      (executors) => (kind) => {
-        const runtime = executors(kind);
+    Effect.map(makeFakeExecutorRuntimes(admission, services), (registrations) =>
+      registrations.map((registration) => {
+        const { runtime } = registration;
         return runtime === undefined
-          ? undefined
+          ? registration
           : {
-              ...runtime,
-              activateSession: (input) => {
-                starts.push(input.startDirectory?.path);
-                return runtime.activateSession(input);
+              ...registration,
+              runtime: {
+                ...runtime,
+                activateSession: (input) => {
+                  starts.push(input.startDirectory?.path);
+                  return runtime.activateSession(input);
+                },
               },
             };
-      },
+      }),
     );
 
 const cli = (root: string, argv: readonly string[]) =>

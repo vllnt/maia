@@ -131,11 +131,9 @@ export const readStoredConnection = (
   connectionId: string,
 ): Connection => requireStoredConnection(database, connectionId).connection;
 
-export type ExecutorKind = Exclude<Connection["executor"], "gateway">;
-
 /** What a Session, an Agent or a Routine template asks of an account. */
 export type AccountRequest = {
-  readonly executor?: ExecutorKind;
+  readonly executor?: string;
   readonly model?: string;
 };
 
@@ -151,7 +149,7 @@ const unservable = (message: string) =>
 export const servedExecutor = (
   connection: Connection,
   request: AccountRequest,
-): ExecutorKind => {
+): string => {
   if (connection.executor === "gateway") {
     if (request.executor === undefined)
       throw unservable(
@@ -177,7 +175,7 @@ export const servedExecutor = (
 export const requireBindableAccount = (
   database: DatabaseSync,
   request: AccountRequest & { readonly connectionId: string },
-): ExecutorKind => {
+): string => {
   const connection = readStoredConnection(database, request.connectionId);
   if (connection.state !== "enabled")
     throw makeNodeRuntimeError(
@@ -190,7 +188,7 @@ export const requireBindableAccount = (
 /** Every vendor account of one executor kind, oldest first, with its usage snapshot; never a gateway. */
 export const listStoredExecutorConnections = (
   database: DatabaseSync,
-  executor: Connection["executor"],
+  executor: string,
 ): readonly Connection[] =>
   database
     .prepare(

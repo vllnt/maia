@@ -10,7 +10,7 @@ import { Effect, Option } from "effect";
 import { AgentDefinitionResolver } from "../../agent/index.js";
 import type {
   ExecutorKind,
-  ExecutorRuntimes,
+  ExecutorRegistry,
 } from "../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
@@ -80,7 +80,7 @@ export type SessionRequestServices = {
   readonly adoptionGuard?: SessionActivationServices["adoptionGuard"];
   readonly database: NodeDatabaseResource;
   readonly definitions?: AgentDefinitionResolver["Service"];
-  readonly executors?: ExecutorRuntimes;
+  readonly executors?: ExecutorRegistry;
   readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
   /** The Node's kill switch for host-authority Sessions; absent means disabled. */
   readonly hostAuthority?: HostAuthoritySetting;
@@ -293,14 +293,7 @@ const requireUsableExecutor = Effect.fn("Session.requireUsableExecutor")(
       input.parameters.permission,
     );
     if (executors === undefined) return;
-    const runtime = executors(kind.value);
-    if (runtime === undefined)
-      return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "command_not_implemented",
-          `${kind.value === "codex-cli" ? "Codex" : "Claude Code"} Sessions are not enabled on this node.`,
-        ),
-      );
+    const runtime = yield* executors.runtime(kind.value);
     yield* runtime.requireUsable?.(requiredAccess(input.parameters)) ??
       Effect.void;
   },
@@ -763,12 +756,14 @@ const activationServices = (services: SessionRequestServices) => ({
 const runtimeFor = (
   services: Pick<SessionRequestServices, "executors" | "pi">,
   session: {
-    readonly executor?: { readonly kind: "claude-code" | "codex-cli" };
+    readonly executor?: { readonly kind: string };
   },
 ) =>
   session.executor === undefined
     ? services.pi
-    : services.executors?.(session.executor.kind);
+    : services.executors?.registrations.find(
+        ({ id }) => id === session.executor?.kind,
+      )?.runtime;
 
 /**
  * Ends the live runtime of a Session whose durable stop already committed, as

@@ -108,6 +108,7 @@ import {
   migrationEightyFiveSql,
   migrationEightyFourSql,
   migrationEightyOneSql,
+  migrationEightySixSql,
   migrationEightySql,
   migrationEightyThreeSql,
   migrationEightyTwoSql,
@@ -1276,6 +1277,12 @@ const migrations: readonly Migration[] = [
     name: "routine-continue",
     sql: migrationEightyFiveSql,
     version: 85,
+  },
+  {
+    checksum: migrationChecksum(migrationEightySixSql),
+    name: "executor-binding-id",
+    sql: migrationEightySixSql,
+    version: 86,
   },
 ];
 

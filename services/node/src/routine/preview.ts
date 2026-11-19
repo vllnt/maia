@@ -158,6 +158,20 @@ export const requireTemplateTargets = (
   servedExecutor(stored.connection, template);
 };
 
+/** The executor a template's Connection would run, when the template names one that exists. */
+export const templateExecutor = (
+  database: DatabaseSync,
+  template: RoutineTemplate,
+): string | undefined => {
+  const stored =
+    template.connectionId === undefined
+      ? undefined
+      : findStoredConnection(database, template.connectionId);
+  return stored === undefined
+    ? undefined
+    : servedExecutor(stored.connection, template);
+};
+
 /** Active and paused routines count; a disabled one frees its slot. */
 export const requireLiveCapacity = (
   database: DatabaseSync,

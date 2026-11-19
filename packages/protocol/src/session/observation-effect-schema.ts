@@ -13,6 +13,14 @@ import {
   SESSION_ATTENTION_VALUES,
 } from "./policy.js";
 
+/**
+ * A registered executor id: lowercase kebab text. The Node's executor registry
+ * decides which ids exist and fails an unregistered one closed.
+ */
+export const sessionExecutorKindEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]{0,62}$/u),
+);
+
 const countEffectSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const measuredEffectSchema = Schema.optional(countEffectSchema);
 
@@ -61,7 +69,7 @@ const sessionRuntimeObservationEffectSchema = Schema.Struct({
   activity: sessionActivityEffectSchema,
   health: Schema.Literals(["idle", "stalled", "working"]),
   process: Schema.optional(sessionProcessObservationEffectSchema),
-  runtime: Schema.Literals(["claude-code", "codex-cli", "pi"]),
+  runtime: sessionExecutorKindEffectSchema,
   runtimeThreadId: Schema.String.check(Schema.isBetweenLength(1, 256)),
   startedAt: recordedAtEffectSchema,
   turn: Schema.optional(sessionTurnObservationEffectSchema),

@@ -1,6 +1,6 @@
 import { Effect, Option, Random } from "effect";
 
-import type { ExecutorRuntimes } from "../harness/conversation/index.js";
+import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
@@ -20,7 +20,7 @@ import type { RunLedgerIdentifiers } from "./journal.js";
 
 export type RunLedgerServices = {
   readonly database: NodeDatabaseResource;
-  readonly executors?: ExecutorRuntimes;
+  readonly executors?: ExecutorRegistry;
   readonly pi?: Pick<
     PiManagedRuntimeService,
     "interruptRunningTurn" | "wakeSession"

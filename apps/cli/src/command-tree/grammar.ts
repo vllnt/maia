@@ -188,6 +188,7 @@ export const parseUsage = (usage: string): TreeForm => {
 
 const SAMPLE_VALUES: readonly (readonly [RegExp, string])[] = [
   [/^<command-id>$/u, "cmd-1"],
+  [/^<executor-id>$/u, "codex-cli"],
   [/^<(?:[a-z]+-)*([a-z]+)-id>$/u, "$1_1"],
   [/^<relative-path>$/u, "README.md"],
   [/^<absolute-executable>$/u, "/usr/bin/env"],

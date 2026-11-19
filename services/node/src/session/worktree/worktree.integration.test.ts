@@ -18,6 +18,7 @@ import {
   makeConversationRuntimeService,
 } from "../../harness/conversation/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
 import {
   MAIA_WORKER_SKILL,
   WORKER_SKILL_WORKTREE_PATH,
@@ -890,7 +891,7 @@ describe("coding Session worktrees", () => {
           yield* executeSessionRequest(
             {
               database: fixture.database,
-              executors: () => runtime,
+              executors: vendorExecutorRegistry(runtime),
               inspector: fixture.inspector,
               runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
               worktrees: fixture.service,

@@ -10,6 +10,7 @@ import {
   sessionEventEffectSchema,
   sessionEventsListParametersEffectSchema,
   sessionEventsListResultEffectSchema,
+  sessionExecutorKindEffectSchema,
   sessionInboxAckParametersEffectSchema,
   sessionInboxAckResultEffectSchema,
   sessionInboxCheckParametersEffectSchema,
@@ -64,6 +65,11 @@ export const sessionCreateParametersSchema = makeEffectRuntimeSchema(
 export type SessionCreateParameters = InferRuntimeSchema<
   typeof sessionCreateParametersSchema
 >;
+
+/** An executor id: lowercase kebab text; the Node's registry decides which ids exist. */
+export const sessionExecutorKindSchema = makeEffectRuntimeSchema(
+  sessionExecutorKindEffectSchema,
+);
 
 export const sessionMailboxSchema = makeEffectRuntimeSchema(
   sessionMailboxEffectSchema,

@@ -28,6 +28,7 @@ import {
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../../testing/database.js";
+import { testExecutorRegistry } from "../../testing/executor-registry.js";
 import {
   readDefinitionSnapshot,
   sessionStartRequestDigest,
@@ -567,9 +568,8 @@ it.effect(
       const refusal = yield* executeSessionRequest(
         {
           database,
-          executors: () => {
-            // This Node enables no executor runtime.
-          },
+          // This Node registers no executor.
+          executors: testExecutorRegistry({}),
           inspector,
           runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
         },
@@ -585,7 +585,7 @@ it.effect(
       ).pipe(Effect.flip);
 
       expect(refusal).toMatchObject({
-        message: "Claude Code Sessions are not enabled on this node.",
+        message: "The claude-code executor is not registered on this node.",
       });
       expect(sessionCount(paths.databasePath)).toEqual({ sessions: 0 });
     }).pipe(Effect.scoped),
@@ -625,7 +625,7 @@ it.effect(
       const refusal = yield* executeSessionRequest(
         {
           database,
-          executors: (kind) => (kind === "claude-code" ? claude : undefined),
+          executors: testExecutorRegistry({ ["claude-code"]: claude }),
           inspector,
           runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
         },
@@ -657,20 +657,19 @@ it.effect(
         "Codex is not authorized on this node. Run 'maia integration plan codex' and 'apply'.";
       const services = {
         database,
-        executors: (kind: "claude-code" | "codex-cli") =>
-          kind === "codex-cli"
-            ? {
-                activateSession: () => Effect.die("must not activate"),
-                interruptRunningTurn: () => Effect.die("must not interrupt"),
-                observeSessions: Effect.succeed([]),
-                requireUsable: () =>
-                  Effect.fail(
-                    makeNodeRuntimeError("command_not_implemented", unapproved),
-                  ),
-                stopSession: () => Effect.succeed(true),
-                wakeSession: () => Effect.void,
-              }
-            : undefined,
+        executors: testExecutorRegistry({
+          ["codex-cli"]: {
+            activateSession: () => Effect.die("must not activate"),
+            interruptRunningTurn: () => Effect.die("must not interrupt"),
+            observeSessions: Effect.succeed([]),
+            requireUsable: () =>
+              Effect.fail(
+                makeNodeRuntimeError("command_not_implemented", unapproved),
+              ),
+            stopSession: () => Effect.succeed(true),
+            wakeSession: () => Effect.void,
+          },
+        }),
         inspector,
         runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
       };
@@ -690,7 +689,7 @@ it.effect(
         message: unapproved,
       });
       expect(yield* create("claude-code")).toMatchObject({
-        message: "Claude Code Sessions are not enabled on this node.",
+        message: "The claude-code executor is not registered on this node.",
       });
       const raw = new DatabaseSync(paths.databasePath);
       expect(
@@ -729,7 +728,7 @@ it.effect(
         executeSessionRequest(
           {
             database,
-            executors: (kind) => (kind === "claude-code" ? claude : undefined),
+            executors: testExecutorRegistry({ ["claude-code"]: claude }),
             inspector,
             runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
           },

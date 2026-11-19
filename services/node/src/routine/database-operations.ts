@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { RoutineTemplate } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
@@ -19,7 +20,7 @@ import {
   type Judgement,
   settleFire,
 } from "./fires.js";
-import { executeRoutineStoreRequest } from "./store.js";
+import { executeRoutineStoreRequest, templateExecutor } from "./store.js";
 
 export type RoutineDatabaseOperations = {
   /** Records the Session a launching fire created, before that Session starts. */
@@ -52,7 +53,25 @@ export type RoutineDatabaseOperations = {
     fireId: string,
     settlement: FireSettlement,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** The executor a template's Connection would run, or nothing when the template names no live Connection. */
+  readonly templateExecutor: (
+    template: RoutineTemplate,
+  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
 };
+
+const readOperations = (
+  database: DatabaseSync,
+): Pick<
+  RoutineDatabaseOperations,
+  "finishedRoutineSessions" | "judgeRoutineFire" | "templateExecutor"
+> => ({
+  finishedRoutineSessions: (limit) =>
+    wrapStoreRead(() => finishedFireSessions(database, limit)),
+  judgeRoutineFire: (fire) =>
+    wrapStoreRead(() => judgeClaimedFire(database, fire)),
+  templateExecutor: (template) =>
+    wrapStoreRead(() => templateExecutor(database, template)),
+});
 
 /** Routine writes share the Node's single writer, so the next claim reads each committed pause. */
 export const makeRoutineDatabaseOperations = (
@@ -75,10 +94,7 @@ export const makeRoutineDatabaseOperations = (
     wrapStoreWrite(semaphore, Effect.void, (now) =>
       failStaleLaunches(database, now),
     ),
-  finishedRoutineSessions: (limit) =>
-    wrapStoreRead(() => finishedFireSessions(database, limit)),
-  judgeRoutineFire: (fire) =>
-    wrapStoreRead(() => judgeClaimedFire(database, fire)),
+  ...readOperations(database),
   settleRoutineFire: (fireId, settlement) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
       settleFire(database, { fireId, now, settlement });

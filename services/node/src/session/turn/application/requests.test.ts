@@ -3,6 +3,7 @@ import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { testExecutorRegistry } from "../../../testing/executor-registry.js";
 
 import { executeTurnRequest, sendTurnRequest } from "./requests.js";
 
@@ -219,6 +220,43 @@ describe("turn request application", () => {
     expect(failure).toMatchObject({
       code: "command_not_implemented",
       message: "Legacy Session turns cannot be mutated by this node.",
+    });
+    expect(sendCalls).toBe(0);
+  });
+
+  it("names the executor a persisted Session needs when it is no longer registered", async () => {
+    let sendCalls = 0;
+    const failure = await Effect.runPromise(
+      executeTurnRequest(
+        {
+          database: makeDatabase({
+            readSessionIdentity: readCodexSessionIdentity,
+            sendTurn: () =>
+              Effect.sync(() => {
+                sendCalls += 1;
+                return result;
+              }),
+            showSession: () =>
+              Effect.succeed({
+                ...sandboxedSession,
+                session: {
+                  ...sandboxedSession.session,
+                  executor: {
+                    connectionId: "connection_gone",
+                    kind: "test-gone",
+                  },
+                },
+              }),
+          }),
+          executors: testExecutorRegistry({}),
+        },
+        sendRequest,
+      ).pipe(Effect.flip),
+    );
+
+    expect(failure).toMatchObject({
+      code: "command_not_implemented",
+      message: "The test-gone executor is not registered on this node.",
     });
     expect(sendCalls).toBe(0);
   });

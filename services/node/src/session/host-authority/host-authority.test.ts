@@ -82,9 +82,9 @@ describe("host-authority rules", () => {
   it("admits a host launch for the listed executors only", async () => {
     await Effect.runPromise(requireHostAuthorityExecutor("claude-code"));
     await Effect.runPromise(requireHostAuthorityExecutor("codex-cli"));
-    expect(
-      await code(requireHostAuthorityExecutor("future-cli" as "codex-cli")),
-    ).toBe("command_not_implemented");
+    expect(await code(requireHostAuthorityExecutor("future-cli"))).toBe(
+      "command_not_implemented",
+    );
   });
 
   it("keeps a permission mode with the vendor that owns it", async () => {

@@ -6,7 +6,8 @@ export type {
 export {
   type ExecutorEffort,
   type ExecutorKind,
-  type ExecutorRuntimes,
+  type ExecutorRegistration,
+  type ExecutorRegistry,
   type ExecutorRuntimeService,
   type ExecutorSelection,
   type ExecutorSessionActivationInput,

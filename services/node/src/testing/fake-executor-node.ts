@@ -155,7 +155,7 @@ const projectIdOf = (registered: unknown): string => {
 };
 
 /** Offers an account to a Project the way a person does: preview, then confirm the piped preview. */
-const grantToProject = (root: string, projectId: string, name: string) =>
+export const grantToProject = (root: string, projectId: string, name: string) =>
   Effect.gen(function* () {
     const preview = interactionCliResult(
       yield* runInteractionTestCli(root, [

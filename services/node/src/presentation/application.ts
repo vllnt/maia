@@ -19,7 +19,7 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import type { ExecutorRuntimes } from "../harness/conversation/index.js";
+import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
@@ -46,7 +46,7 @@ type Services = {
     NodeDatabaseResource,
     "executeContainerRequest" | "listSessions"
   >;
-  readonly executors?: ExecutorRuntimes;
+  readonly executors?: ExecutorRegistry;
   readonly pi?: PiManagedRuntimeService;
   readonly profile: string;
   readonly status?: Effect.Effect<

@@ -33,6 +33,9 @@ import {
 } from "./preview.js";
 import { listRoutines, readRoutine } from "./record.js";
 
+/** The store's read of the executor a template names, for the check before a preview. */
+export { templateExecutor } from "./preview.js";
+
 type ShowRequest = Extract<RoutineRequest, { method: "routine.show" }>;
 
 /** A run's receipt targets its fire, so the routine's own revision never moves. */

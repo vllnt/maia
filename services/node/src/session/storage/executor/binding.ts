@@ -1,6 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { type Session, SESSION_EFFORT_LEVELS } from "@maiaos/protocol";
+import {
+  type Session,
+  SESSION_EFFORT_LEVELS,
+  sessionEffortLevels,
+} from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { requireBindableAccount } from "../../../connection/index.js";
@@ -20,7 +24,7 @@ export type ExecutorBindingRequest = {
 const executorSchema = Schema.Struct({
   connectionId: Schema.String,
   effort: Schema.optional(Schema.Literals(SESSION_EFFORT_LEVELS["codex-cli"])),
-  kind: Schema.Literals(["claude-code", "codex-cli"]),
+  kind: Schema.String,
   model: Schema.optional(Schema.String),
 });
 const decodeExecutor = Schema.decodeUnknownSync(executorSchema, {
@@ -58,7 +62,7 @@ export const withEffort = (
   effort: SessionEffort | undefined,
 ): SessionExecutor => {
   if (effort === undefined) return executor;
-  const levels: readonly string[] = SESSION_EFFORT_LEVELS[executor.kind];
+  const levels = sessionEffortLevels(executor.kind);
   if (!levels.includes(effort))
     throw refused(
       `Effort '${effort}' is not supported by ${executor.kind}: use ${levels.join(", ")}.`,

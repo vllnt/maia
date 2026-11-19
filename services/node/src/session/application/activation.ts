@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import { preflightAgentPermissions } from "../../agent/index.js";
 import type {
   ActivationPreparation,
-  ExecutorRuntimes,
+  ExecutorRegistry,
 } from "../../harness/conversation/index.js";
 import type {
   PiManagedRuntimeService,
@@ -58,7 +58,7 @@ export type SessionActivationServices = {
     sessionId: string,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly database: NodeDatabaseResource;
-  readonly executors?: ExecutorRuntimes;
+  readonly executors?: ExecutorRegistry;
   /** The Node's kill switch for host-authority Sessions; absent means disabled. */
   readonly hostAuthority?: HostAuthoritySetting;
   readonly inspector: RepositoryInspector["Service"];
@@ -430,10 +430,9 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
     request: PiActivationRequest,
   ) {
     const executor = activation.executor;
-    const runtime =
-      executor === undefined ? undefined : services.executors?.(executor.kind);
-    if (executor === undefined || runtime === undefined)
+    if (executor === undefined || services.executors === undefined)
       return yield* Effect.fail(executorUnavailable());
+    const runtime = yield* services.executors.runtime(executor.kind);
     const startDirectory = yield* launchStartDirectory(activation);
     return yield* runtime.activateSession({
       access: activation.access,

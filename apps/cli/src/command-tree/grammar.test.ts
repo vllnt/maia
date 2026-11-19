@@ -129,6 +129,10 @@ void test("builds an example from the path and the required arguments", () => {
     "maia session approval answer approval_1 --text 'text'",
   );
   assert.equal(
+    exampleFor(parseUsage("connection create --executor <executor-id>")),
+    "maia connection create --executor codex-cli",
+  );
+  assert.equal(
     exampleFor(parseUsage("hold place --input-stdin")),
     "maia hold place --input-stdin",
   );

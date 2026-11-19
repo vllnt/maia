@@ -428,7 +428,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
   await Effect.runPromise(
     Effect.forEach(
       [
-        ["--executor", "gemini-cli"],
+        ["--executor", "Gemini CLI"],
         ["--executor", "codex-cli", "--model", "gpt-5"],
         [
           "--executor",
@@ -462,6 +462,52 @@ void test("lets the Node pick the account for an executor kind", async () => {
         }),
     ),
   );
+});
+
+void test("passes a well-formed executor id to the Node, which decides whether it is registered", async () => {
+  const capture = createIo();
+  const sent: unknown[] = [];
+  const cli = makeTestCli(
+    makeDependencies({
+      createSession: (input) => {
+        sent.push(input);
+        return Effect.succeed({
+          ok: true,
+          value: {
+            delivery: "new",
+            method: "session.create",
+            receipt,
+            session,
+          },
+        });
+      },
+    }),
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "create",
+        "--workspace",
+        session.workspaceId,
+        "--command-id",
+        receipt.commandId,
+        "--executor",
+        "test-echo",
+        "--json",
+      ],
+      "0.0.0",
+      capture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(sent, [
+    {
+      commandId: receipt.commandId,
+      executor: "test-echo",
+      workspaceId: session.workspaceId,
+    },
+  ]);
 });
 
 /** Creates a Session on the connection a person names. */
@@ -677,6 +723,10 @@ void test("refuses an unsupported or unplaced --effort before transport", async 
     [
       ["--executor", "codex-cli", "--effort", "Medium"],
       /'--effort' must be low, medium, high, xhigh, max or ultra/u,
+    ],
+    [
+      ["--executor", "test-echo", "--effort", "high"],
+      /The test-echo executor declares no effort levels\./u,
     ],
     [["--effort", "high"], /'--effort' needs '--connection' or '--executor'/u],
   ] as const;

@@ -1,13 +1,18 @@
 import type { Session, SessionRole } from "@maiaos/protocol";
 
 import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
+import type {
+  ExecutorRegistration as Registration,
+  ExecutorRegistry as Registry,
+} from "../registry/index.js";
 
 import type {
   ConversationActivation,
   ConversationRuntimeService,
 } from "./scheduler.js";
 
-export type ExecutorKind = "claude-code" | "codex-cli";
+/** A registered executor id; the executor registry decides which ids exist. */
+export type ExecutorKind = NonNullable<Session["executor"]>["kind"];
 
 /** A reasoning effort a Session fixed at creation; the vendor receives it unchanged. */
 export type ExecutorEffort = NonNullable<
@@ -66,10 +71,5 @@ export const injectsWorkerTools = (
 export type ExecutorRuntimeService =
   ConversationRuntimeService<ExecutorSessionActivationInput>;
 
-/**
- * Registry of enabled vendor executor runtimes. Adding a vendor means adding
- * one adapter that opens a SessionConversation and one entry here.
- */
-export type ExecutorRuntimes = (
-  kind: ExecutorKind,
-) => ExecutorRuntimeService | undefined;
+export type ExecutorRegistration = Registration<ExecutorRuntimeService>;
+export type ExecutorRegistry = Registry<ExecutorRuntimeService>;

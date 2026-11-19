@@ -5,8 +5,9 @@ import { it } from "@effect/vitest";
 import { Effect, Exit, Ref } from "effect";
 import { expect } from "vitest";
 
-import type { ExecutorRuntimes } from "../../harness/conversation/index.js";
+import type { ExecutorRegistry } from "../../harness/conversation/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
 import { sessionGrantFixture } from "../../testing/session-grants.js";
 
 import {
@@ -20,9 +21,8 @@ const inspector = RepositoryInspector.of({
 });
 
 /** Executors that count launches: a revoked grant must leave the count alone. */
-const countingExecutors =
-  (launches: Ref.Ref<number>): ExecutorRuntimes =>
-  () => ({
+const countingExecutors = (launches: Ref.Ref<number>): ExecutorRegistry =>
+  vendorExecutorRegistry({
     activateSession: () => Ref.update(launches, (count) => count + 1),
     interruptRunningTurn: () => Effect.die("No turn is live."),
     observeSessions: Effect.succeed([]),

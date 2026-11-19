@@ -5,7 +5,7 @@ import type {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import type { ExecutorRuntimes } from "../../../harness/conversation/index.js";
+import type { ExecutorRegistry } from "../../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../../harness/pi-managed/index.js";
 import {
   fenceUnknownOutcome,
@@ -69,7 +69,7 @@ type TurnInterruptRuntime = {
 
 export type TurnRequestServices = {
   readonly database: TurnRequestDatabase;
-  readonly executors?: ExecutorRuntimes;
+  readonly executors?: ExecutorRegistry;
   readonly pi?: Pick<
     PiManagedRuntimeService,
     "interruptRunningTurn" | "wakeSession"
@@ -97,16 +97,15 @@ const selectExecutorRuntime = Effect.fn("Turn.selectExecutorRuntime")(
   ): Effect.fn.Return<SelectedTurnRuntime, NodeRuntimeError> {
     const { executor } = (yield* services.database.showSession(sessionId))
       .session;
-    const runtime =
-      executor === undefined ? undefined : services.executors?.(executor.kind);
-    if (runtime !== undefined) return runtime;
-    return yield* Effect.fail(
-      turnUnavailable(
-        executor === undefined
-          ? "Legacy Session turns cannot be mutated by this node."
-          : "The Session executor runtime is not enabled by this node.",
-      ),
-    );
+    if (executor === undefined || services.executors === undefined)
+      return yield* Effect.fail(
+        turnUnavailable(
+          executor === undefined
+            ? "Legacy Session turns cannot be mutated by this node."
+            : "The Session executor runtime is not enabled by this node.",
+        ),
+      );
+    return yield* services.executors.runtime(executor.kind);
   },
 );
 

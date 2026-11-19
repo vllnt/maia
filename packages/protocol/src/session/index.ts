@@ -35,6 +35,7 @@ export {
   sessionEventsListParametersSchema,
   type SessionEventsListResult,
   sessionEventsListResultSchema,
+  sessionExecutorKindSchema,
   type SessionInboxAckParameters,
   sessionInboxAckParametersSchema,
   type SessionInboxAckResult,
@@ -121,6 +122,9 @@ export {
   SESSION_ATTENTION_VALUES,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
+  SESSION_SPAWN_HARNESSES,
+  sessionEffortLevels,
+  sessionPermissionModes,
 } from "./policy.js";
 export {
   type SessionResumeParameters,

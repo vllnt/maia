@@ -1,7 +1,7 @@
 import {
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
-  SESSION_PERMISSION_MODES,
   SESSION_ROLE_DENIED_ERROR_CODE,
+  sessionPermissionModes,
 } from "@maiaos/protocol";
 import { Config, Effect } from "effect";
 
@@ -9,8 +9,6 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-
-type ExecutorKind = keyof typeof SESSION_PERMISSION_MODES;
 
 const OPERATOR_ACTOR_ID = "actor_local_user";
 
@@ -131,13 +129,13 @@ export const denyHostTurn = (
  * Creation, start and resume refuse the others rather than run them inside the
  * Maia sandbox while the Session reports `containment: none`.
  */
-const HOST_AUTHORITY_EXECUTORS: ReadonlySet<ExecutorKind> = new Set([
+const HOST_AUTHORITY_EXECUTORS: ReadonlySet<string> = new Set([
   "claude-code",
   "codex-cli",
 ]);
 
 export const requireHostAuthorityExecutor = (
-  kind: ExecutorKind,
+  kind: string,
 ): Effect.Effect<void, NodeRuntimeError> =>
   HOST_AUTHORITY_EXECUTORS.has(kind)
     ? Effect.void
@@ -150,16 +148,15 @@ export const requireHostAuthorityExecutor = (
 
 /** A permission mode belongs to one vendor; the Node never maps one kind's value to the other's. */
 export const requirePermissionForExecutor = (
-  kind: ExecutorKind,
+  kind: string,
   permission?: string,
 ): Effect.Effect<void, NodeRuntimeError> =>
-  permission === undefined ||
-  (SESSION_PERMISSION_MODES[kind] as readonly string[]).includes(permission)
+  permission === undefined || sessionPermissionModes(kind).includes(permission)
     ? Effect.void
     : Effect.fail(
         makeNodeRuntimeError(
           "configuration_invalid",
-          `The permission mode '${permission}' is not one ${kind === "codex-cli" ? "Codex" : "Claude Code"} defines.`,
+          `The permission mode '${permission}' is not one the ${kind} executor defines.`,
         ),
       );
 

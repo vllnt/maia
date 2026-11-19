@@ -30,6 +30,8 @@ import {
   MAX_SESSION_WAIT_MILLISECONDS,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
+  sessionEffortLevels,
+  sessionPermissionModes,
 } from "./policy.js";
 
 const session = {
@@ -192,9 +194,16 @@ describe("Session Agent definition pins", () => {
         connectionId: "connection_gateway",
       }).success,
     ).toBe(true);
+    // The Node decides which executor ids exist; the schema checks the id format.
+    expect(
+      sessionCreateParametersSchema.safeParse({
+        ...parameters,
+        executor: "gemini-cli",
+      }).success,
+    ).toBe(true);
     expect(
       [
-        { executor: "gemini-cli" },
+        { executor: "Gemini CLI" },
         { model: "gpt-5" },
         {
           definitionRef: {
@@ -583,6 +592,12 @@ describe("vendor executor Session binding", () => {
         ...session,
         executor: { ...executor, kind: "cursor" },
       }).success,
+    ).toBe(true);
+    expect(
+      sessionSchema.safeParse({
+        ...session,
+        executor: { ...executor, kind: "Cursor" },
+      }).success,
     ).toBe(false);
     expect(
       sessionSchema.safeParse({
@@ -638,6 +653,20 @@ describe("Session effort", () => {
       ["claude-code"]: ["low", "medium", "high", "xhigh", "max"],
       ["codex-cli"]: ["low", "medium", "high", "xhigh", "max", "ultra"],
     });
+  });
+
+  it("defines no level and no permission mode for an id without a vendor CLI", () => {
+    expect(sessionEffortLevels("codex-cli")).toBe(
+      SESSION_EFFORT_LEVELS["codex-cli"],
+    );
+    expect(sessionPermissionModes("claude-code")).toBe(
+      SESSION_PERMISSION_MODES["claude-code"],
+    );
+    ["test-echo", "toString", "__proto__"].forEach((kind) => {
+      expect(sessionEffortLevels(kind)).toEqual([]);
+      expect(sessionPermissionModes(kind)).toEqual([]);
+    });
+    expect(create({ effort: "low", executor: "test-echo" })).toBe(false);
   });
 
   it("accepts each level of the named executor kind", () => {

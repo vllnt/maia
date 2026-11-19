@@ -86,7 +86,7 @@ describe("Session observation protocol", () => {
     });
     const invalid = [
       withRuntime({ health: "blocked" }),
-      withRuntime({ runtime: "gemini" }),
+      withRuntime({ runtime: "Gemini" }),
       withRuntime({ process: { ...runtime.process, rssBytes: -1 } }),
       withRuntime({ activity: { ...runtime.activity, lastEventKind: "" } }),
       withRuntime({ turn: JSON.parse("null") as unknown }),
