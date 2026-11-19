@@ -129,7 +129,7 @@ export const renderComparisonMarkdown = (rows, { base, head, mode }) => {
           ...changed.map((row) => markdownRow(comparisonCells(row))),
         ]),
     "",
-    `${String(unchanged)} unchanged metric(s). Policy: docs/benchmarks.md.`,
+    `${String(unchanged)} unchanged metric(s). Policy: docs/contributing/benchmarks.mdx.`,
     "",
   ].join("\n");
 };
@@ -152,7 +152,7 @@ export const workflowAnnotations = (rows) =>
         : ` changed by ${formatDelta(row.delta, row.metric)}${row.relative === undefined ? "" : ` (${formatPercent(row.relative)})`}`;
     const command = row.verdict === "fail" ? "error" : "warning";
     return [
-      `::${command} title=Metrics ${row.verdict}::${escapeData(`${row.key}${change}; fix it or accept it with a "Metrics-Accepted: ${row.key} <reason>" commit trailer (docs/benchmarks.md)`)}`,
+      `::${command} title=Metrics ${row.verdict}::${escapeData(`${row.key}${change}; fix it or accept it with a "Metrics-Accepted: ${row.key} <reason>" commit trailer (docs/contributing/benchmarks.mdx)`)}`,
     ];
   });
 

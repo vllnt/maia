@@ -358,7 +358,7 @@ corrupted local build; both are rebuilt per worktree.
 - [UI specification](https://maia-os.vllnt.com/en/docs/clients/ui)
 - [Shared Expo client](../client/README.md) and
   [Desktop platform adapters](../client/src/platform/desktop/README.md)
-- [Development guide](../../docs/development.md)
+- [Development guide](../../docs/contributing/development.mdx)
 
 ## License
 

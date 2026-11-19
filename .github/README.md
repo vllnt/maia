@@ -29,6 +29,6 @@ workflow runs the authoritative quality and package-test commands plus the
 client renderer E2E gate.
 
 Canonical CI, dependency, and local-command details live in the
-[development guide](../docs/development.md), with security and evidence rules
+[development guide](../docs/contributing/development.mdx), with security and evidence rules
 in [AGENTS.md](../AGENTS.md) and documentation routing in
 [documentation index](../AGENTS.md#documentation-map).

@@ -42,7 +42,7 @@ void test("the message names the literal and the registry", () => {
   assert.deepEqual(
     messagesOf(harnessLiteral, outside, 'export const kind = "pi";\n'),
     [
-      'Use the executor registry (services/node/src/harness/registry) instead of the literal "pi"; adapters keep their literals inside harness/<name>/ (docs/effect.md#harness-literals).',
+      'Use the executor registry (services/node/src/harness/registry) instead of the literal "pi"; adapters keep their literals inside harness/<name>/ (docs/contributing/effect.mdx#harness-literals).',
     ],
   );
 });
@@ -141,7 +141,7 @@ void test("a baselined file may keep its literal and may not grow", () => {
       'export const kind = "codex-cli";\nexport const next = "claude-code";\n',
     ),
     [
-      `${outside}: ${ruleId} grew from 1 to 2 occurrences; fix the new ones, because the baseline only shrinks (docs/effect.md#baseline)`,
+      `${outside}: ${ruleId} grew from 1 to 2 occurrences; fix the new ones, because the baseline only shrinks (docs/contributing/effect.mdx#baseline)`,
     ],
   );
   assert.deepEqual(checkFixture("export const kind = 1;\n"), [

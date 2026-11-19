@@ -1,7 +1,7 @@
 /**
  * The executor ids. This file and the Node's executor registry spell them;
  * every other module imports one of these names, so the harness-literal lint
- * (docs/effect.md#harness-literals) stays at zero. The ids sit in a scope of
+ * (docs/contributing/effect.mdx#harness-literals) stays at zero. The ids sit in a scope of
  * their own because approval, connection, session and a dozen more scopes
  * name them, and none of them may import another's private file.
  */

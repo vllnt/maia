@@ -51,7 +51,7 @@ void test("tests are out of scope and messages name the replacement", () => {
   );
   assert.match(
     messagesOf(rawGlobals, applicationFile(), "setTimeout(f, 1);\n")[0] ?? "",
-    /^Replace setTimeout with Effect\.sleep, Effect\.timeout or a Schedule.+\(docs\/effect\.md#timers-and-fetch\)\.$/u,
+    /^Replace setTimeout with Effect\.sleep, Effect\.timeout or a Schedule.+\(docs\/contributing\/effect\.mdx#timers-and-fetch\)\.$/u,
   );
 });
 

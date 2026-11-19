@@ -16,7 +16,12 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import { scopeForPaths } from "./change-scope.mjs";
-import { parseGateArguments, planChange, planGate } from "./check-changed.mjs";
+import {
+  isFormatCheckedPath,
+  parseGateArguments,
+  planChange,
+  planGate,
+} from "./check-changed.mjs";
 
 const environment = { ["MAIA_HOME"]: "/tmp/maia-check-home" };
 
@@ -48,6 +53,12 @@ void test("documentation changes run the format and policy checks", () => {
     "--base",
     "origin/main",
   ]);
+});
+
+void test("the format check covers MDX pages but not the lockfile", () => {
+  assert.equal(isFormatCheckedPath("docs/contributing/effect.mdx"), true);
+  assert.equal(isFormatCheckedPath("docs/nav.json"), true);
+  assert.equal(isFormatCheckedPath("pnpm-lock.yaml"), false);
 });
 
 void test("a change under docs/ selects no package and runs the documentation contract", () => {
@@ -127,7 +138,7 @@ void test("a script a package reaches adds the tooling checks to its packages", 
 void test("a quality script and a Markdown file plan the tooling checks and no package step", () => {
   const changedPaths = [
     "scripts/quality/documentation-policy.mjs",
-    "docs/development.md",
+    "docs/contributing/development.mdx",
   ];
   const scope = scopeForPaths(repositoryRoot, changedPaths);
   assert.equal(scope.kind, "tooling");

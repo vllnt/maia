@@ -3,5 +3,16 @@
     "id": "getting-started",
     "pages": ["getting-started/install"],
     "title": "Getting started"
+  },
+  {
+    "id": "contributing",
+    "pages": [
+      "contributing/development",
+      "contributing/testing",
+      "contributing/effect",
+      "contributing/source-organization",
+      "contributing/benchmarks"
+    ],
+    "title": "Contributing"
   }
 ]

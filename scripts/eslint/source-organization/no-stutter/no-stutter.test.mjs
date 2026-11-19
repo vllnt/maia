@@ -42,7 +42,7 @@ void test("files and tests that repeat their folder get the shorter name", () =>
           count: 1,
           key: path,
           messages: [
-            `Rename ${path} to ${suggestion} in the same folder; the folder already names the scope, and only its main file is <folder>.ts (docs/source-organization.md#naming).`,
+            `Rename ${path} to ${suggestion} in the same folder; the folder already names the scope, and only its main file is <folder>.ts (docs/contributing/source-organization.mdx#naming).`,
           ],
           suppressible: true,
         },

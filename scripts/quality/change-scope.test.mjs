@@ -63,7 +63,10 @@ void test("attributes package paths to their owning package", () => {
 });
 
 void test("documentation outside packages selects no package", () => {
-  assert.equal(classify(["README.md", "docs/development.md"]).kind, "none");
+  assert.equal(
+    classify(["README.md", "docs/contributing/development.mdx"]).kind,
+    "none",
+  );
   assert.equal(classify([]).kind, "none");
 });
 
@@ -120,7 +123,10 @@ const classifyWithReach = (changedPaths, scriptReach) =>
 void test("a script that no package task reaches selects the tooling alone", () => {
   assert.deepEqual(
     classifyWithReach(
-      ["scripts/quality/documentation-policy.mjs", "docs/development.md"],
+      [
+        "scripts/quality/documentation-policy.mjs",
+        "docs/contributing/development.mdx",
+      ],
       () => [],
     ),
     {

@@ -15,7 +15,7 @@ export const sourceOrganizationPolicy = Object.freeze({
     subScopes: "sub-scopes",
     tests: "tests-and-fixtures",
   }),
-  document: "docs/source-organization.md",
+  document: "docs/contributing/source-organization.mdx",
   genericFileNames: Object.freeze([
     "common",
     "constants",

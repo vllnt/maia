@@ -17,6 +17,6 @@ Read a wrapper together with its delegated implementation under
 hook behavior with `pnpm dev:doctor` and `pnpm test:tooling`; run
 `pnpm lint:documentation` to check this navigation README.
 
-The [development guide](../docs/development.md) owns setup and hook behavior,
+The [development guide](../docs/contributing/development.mdx) owns setup and hook behavior,
 while [AGENTS.md](../AGENTS.md) owns non-bypass rules and
 [documentation index](../AGENTS.md#documentation-map) routes canonical documentation.

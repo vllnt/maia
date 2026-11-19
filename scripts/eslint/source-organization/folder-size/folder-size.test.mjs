@@ -52,7 +52,7 @@ void test("one file over the limit fails every implementation file with the fold
       count: limit + 1,
       key: folder,
       messages: [
-        `${folder} holds ${String(limit + 1)} implementation files; split it into sub-scopes of at most ${String(limit)} by responsibility (docs/source-organization.md#sub-scopes).`,
+        `${folder} holds ${String(limit + 1)} implementation files; split it into sub-scopes of at most ${String(limit)} by responsibility (docs/contributing/source-organization.mdx#sub-scopes).`,
       ],
       suppressible: true,
     });

@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
-import { checkDocumentationContract } from "./documentation-contract.mjs";
+import { initializeFixtureRepository } from "../lib/process.mjs";
+
+import {
+  checkDocumentationContract,
+  checkRepositoryLinks,
+} from "./documentation-contract.mjs";
 
 /** File changes: a path and its new text, or `undefined` to remove the file. */
 /** @typedef {ReadonlyArray<readonly [string, string | undefined]>} Changes */
@@ -37,6 +42,7 @@ const describedBy = (length) =>
 
 const allowedBody = [
   "Back to [home](../index.mdx#top), ![logo](../assets/logo.svg) and [out](https://example.com/a?b=1).",
+  "A repository file: [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md).",
   "Jump [below](#below).",
   "",
   "[reference]: ../index.mdx",
@@ -52,7 +58,6 @@ const allowedBody = [
 /** The passing tree, one entry per file under the repository root. @type {Changes} */
 const validTree = [
   ["docs/assets/logo.svg", "<svg></svg>"],
-  ["docs/benchmarks.md", "# Legacy\n"],
   [
     install,
     page(
@@ -72,8 +77,8 @@ const validTree = [
   [navPath, nav("getting-started/install")],
 ];
 
-/** @param {Changes} [changes] */
-const check = (changes = []) => {
+/** @param {Changes} changes @param {(root: string) => ReadonlyArray<string>} run */
+const inTree = (changes, run) => {
   const root = mkdtempSync(join(tmpdir(), "documentation-contract-"));
   try {
     new Map([...validTree, ...changes]).forEach((content, path) => {
@@ -81,11 +86,22 @@ const check = (changes = []) => {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), content);
     });
-    return checkDocumentationContract({ root });
+    return run(root);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
 };
+
+/** @param {Changes} [changes] */
+const check = (changes = []) =>
+  inTree(changes, (root) => checkDocumentationContract({ root }));
+
+/** The repository link check lists files through Git. @param {Changes} [changes] */
+const checkLinks = (changes = []) =>
+  inTree(changes, (root) => {
+    initializeFixtureRepository(root);
+    return checkRepositoryLinks({ root });
+  });
 
 void test("a tree that follows the contract has no finding", () => {
   assert.deepEqual(check(), []);
@@ -95,17 +111,13 @@ void test("a description of 160 characters passes", () => {
   assert.deepEqual(check(only(index, page("Text.", describedBy(160)))), []);
 });
 
-void test("the five legacy contributor pages are exempt by name", () => {
-  const names = [
-    "benchmarks",
-    "development",
-    "effect",
-    "source-organization",
-    "testing",
-  ];
-  assert.deepEqual(
-    check(names.map((name) => [`docs/${name}.md`, "# Legacy\n"])),
-    [],
+void test("a link out of docs names the https form of a repository file", () => {
+  const [message] = check(only(index, page("[a](../README.md)")));
+  assert.ok(
+    message?.endsWith(
+      "link a repository file as https://github.com/vllnt/maia/blob/main/<path>",
+    ),
+    message,
   );
 });
 
@@ -164,8 +176,8 @@ const failures = [
     `${index}:6: [link-broken]`,
   ],
   [
-    "link to a legacy Markdown page",
-    only(index, page("[a](./benchmarks.md)")),
+    "link to a page's .md path",
+    only(index, page("[a](./getting-started/install.md)")),
     `${index}:6: [link-broken]`,
   ],
   [
@@ -245,9 +257,14 @@ const failures = [
     `${index}:1: [layout]`,
   ],
   [
-    "a Markdown page that is not a legacy page",
+    "a Markdown page",
     only("docs/notes.md", "# Notes\n"),
     "docs/notes.md:1: [layout]",
+  ],
+  [
+    "a contributor page that did not move",
+    only("docs/development.md", "# Development\n"),
+    "docs/development.md:1: [layout]",
   ],
   [
     "a page nested deeper than a section",
@@ -259,6 +276,73 @@ const failures = [
 failures.forEach(([name, changes, expected]) => {
   void test(`fails on ${name}`, () => {
     const findings = check(changes);
+    assert.equal(findings.length, 1, findings.join("\n"));
+    assert.ok(findings[0]?.startsWith(`${expected} `), findings[0]);
+  });
+});
+
+void test("links to docs files that exist, other sites and other files pass", () => {
+  const links = [
+    "[a](./docs/getting-started/install.mdx#top) [b](./docs/index.mdx)",
+    "[c](./docs/assets/logo.svg) [d](./docs/) [e](/docs/index.mdx)",
+    "[f](https://example.com/docs/old.md) [g](#top) [h](./ROADMAP.md)",
+    "[i](mailto:team@example.com)",
+    "",
+    "[j]: ./docs/index.mdx",
+  ].join("\n");
+  assert.deepEqual(
+    checkLinks([
+      ["AGENTS.md", links],
+      ["packages/a/README.md", "[a](../../docs/index.mdx)\n"],
+    ]),
+    [],
+  );
+});
+
+void test("links in code and in docs pages are not checked as repository links", () => {
+  const code = ["`[a](./docs/old.md)`", "```md", "[b](./docs/old.md)", "```"];
+  assert.deepEqual(
+    checkLinks([
+      ["README.md", code.join("\n")],
+      // The contract check owns this broken link.
+      [index, page("[a](./missing.mdx)")],
+    ]),
+    [],
+  );
+});
+
+/** A case name, the file changes, and the one finding they cause. @type {ReadonlyArray<readonly [string, Changes, string]>} */
+const linkFailures = [
+  [
+    "a link to a page's old path",
+    only("AGENTS.md", "Read\n\n[effect](./docs/effect.md#baseline)\n"),
+    "AGENTS.md:3: [docs-link] ./docs/effect.md#baseline (docs/effect.md)",
+  ],
+  [
+    "a link from a nested README",
+    only("packages/a/README.md", "[a](../../docs/old.md)\n"),
+    "packages/a/README.md:1: [docs-link] ../../docs/old.md (docs/old.md)",
+  ],
+  [
+    "a root-relative link",
+    only("README.md", "[a](/docs/old.md)\n"),
+    "README.md:1: [docs-link] /docs/old.md (docs/old.md)",
+  ],
+  [
+    "a reference definition",
+    only("README.md", "[a]: ./docs/old.md\n"),
+    "README.md:1: [docs-link] ./docs/old.md (docs/old.md)",
+  ],
+  [
+    "a missing asset",
+    only("README.md", "![a](./docs/assets/missing.png)\n"),
+    "README.md:1: [docs-link] ./docs/assets/missing.png (docs/assets/missing.png)",
+  ],
+];
+
+linkFailures.forEach(([name, changes, expected]) => {
+  void test(`fails on ${name}`, () => {
+    const findings = checkLinks(changes);
     assert.equal(findings.length, 1, findings.join("\n"));
     assert.ok(findings[0]?.startsWith(`${expected} `), findings[0]);
   });

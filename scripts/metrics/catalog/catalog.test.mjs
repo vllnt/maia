@@ -66,9 +66,9 @@ void test("parses suite lists and rejects unknown ones", () => {
   assert.deepEqual(defaultSuites, ["size", "health", "startup"]);
 });
 
-void test("docs/benchmarks.md lists every metric of the catalog", () => {
+void test("docs/contributing/benchmarks.mdx lists every metric of the catalog", () => {
   const documentation = readFileSync(
-    join(repositoryRoot, "docs/benchmarks.md"),
+    join(repositoryRoot, "docs/contributing/benchmarks.mdx"),
     "utf8",
   );
   const missing = metricCatalog

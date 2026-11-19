@@ -72,7 +72,7 @@ void test("tests are out of scope and messages name the service", () => {
   assert.deepEqual(reportsOf(ambientReads, testFile(), "Date.now();\n"), []);
   assert.match(
     messagesOf(ambientReads, applicationFile(), "process.env.X;\n")[0] ?? "",
-    /^Read configuration through Config with a ConfigProvider layer.+\(docs\/effect\.md#ambient-reads\)\.$/u,
+    /^Read configuration through Config with a ConfigProvider layer.+\(docs\/contributing\/effect\.mdx#ambient-reads\)\.$/u,
   );
 });
 

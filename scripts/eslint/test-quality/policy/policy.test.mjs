@@ -17,7 +17,7 @@ void test("every anchor is a heading of the testing policy", () => {
   Object.values(testQualityPolicy.anchors).forEach((anchor) => {
     assert.ok(headings.has(anchor), anchor);
   });
-  assert.equal(testLink("time"), "docs/testing.md#time");
+  assert.equal(testLink("time"), "docs/contributing/testing.mdx#time");
 });
 
 void test("hang guards are named for what they guard", () => {

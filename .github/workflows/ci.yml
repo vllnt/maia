@@ -493,7 +493,7 @@ jobs:
   metrics:
     name: Metrics
     # Pushes to main that change a package: size, health and CLI startup,
-    # compared with the snapshot of the newest passing push (docs/benchmarks.md).
+    # compared with the snapshot of the newest passing push (docs/contributing/benchmarks.mdx).
     # An exact metric past its fail threshold fails the job unless a commit
     # since the baseline accepts it; wall time only trends across runners.
     # Without a baseline the job records a snapshot. About 3 billed minutes.

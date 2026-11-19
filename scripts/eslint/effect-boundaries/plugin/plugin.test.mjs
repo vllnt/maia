@@ -79,7 +79,7 @@ void test("the config is additive: every rule at error, no ignores or overrides"
   assert.equal(effectBoundariesRuleset.ledger.section, "effectBoundaries");
 });
 
-void test("every message says what to use instead and links an anchor of docs/effect.md", () => {
+void test("every message says what to use instead and links an anchor of docs/contributing/effect.mdx", () => {
   effectRules.forEach((rule) => {
     assert.ok(rule.description.length > 0, rule.name);
     Object.entries(rule.messages).forEach(([messageId, message]) => {

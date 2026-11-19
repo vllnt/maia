@@ -54,7 +54,7 @@ void test("an unused allowance fails and says the list only shrinks", () => {
   assert.deepEqual(
     auditFixture([{ allows: ["promise-orchestration/await"], files: [file] }]),
     [
-      `scripts/eslint/effect-boundaries/policy/policy.mjs: ${file} no longer uses promise-orchestration/await; remove that ${adapter} allowance, because the allow-list only shrinks (docs/effect.md#boundary-adapters)`,
+      `scripts/eslint/effect-boundaries/policy/policy.mjs: ${file} no longer uses promise-orchestration/await; remove that ${adapter} allowance, because the allow-list only shrinks (docs/contributing/effect.mdx#boundary-adapters)`,
     ],
   );
 });

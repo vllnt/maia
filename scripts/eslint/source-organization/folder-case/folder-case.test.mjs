@@ -32,13 +32,13 @@ void test("reports every non-kebab folder with a kebab-case suggestion", () =>
         {
           key: "packages/example/src/managedTurn",
           messages: [
-            "Rename folder packages/example/src/managedTurn to kebab-case, for example managed-turn/ (docs/source-organization.md#naming).",
+            "Rename folder packages/example/src/managedTurn to kebab-case, for example managed-turn/ (docs/contributing/source-organization.mdx#naming).",
           ],
         },
         {
           key: "packages/example/src/managedTurn/Voice_Capture",
           messages: [
-            "Rename folder packages/example/src/managedTurn/Voice_Capture to kebab-case, for example voice-capture/ (docs/source-organization.md#naming).",
+            "Rename folder packages/example/src/managedTurn/Voice_Capture to kebab-case, for example voice-capture/ (docs/contributing/source-organization.mdx#naming).",
           ],
         },
       ],

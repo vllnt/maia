@@ -49,7 +49,7 @@ void test("application code is out of scope and messages name the module", () =>
   assert.deepEqual(
     messagesOf(ownedModuleMock, testFile(), 'vi.mock("./a.js");\n'),
     [
-      "Do not replace the owned module ./a.js: run the real code and inject its narrow typed port, an Effect test Layer, real SQLite or a real loopback boundary instead (docs/testing.md#doubles).",
+      "Do not replace the owned module ./a.js: run the real code and inject its narrow typed port, an Effect test Layer, real SQLite or a real loopback boundary instead (docs/contributing/testing.mdx#doubles).",
     ],
   );
 });

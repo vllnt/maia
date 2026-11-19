@@ -1,7 +1,7 @@
 # `@maiaos/client` rules
 
 Follow the root [AGENTS.md](../../AGENTS.md) and the
-[source organization contract](../../docs/source-organization.md). This package
+[source organization contract](../../docs/contributing/source-organization.mdx). This package
 is the universal Expo product renderer: a rebuildable projection of Maia Node,
 never a second authority. Read the [client README](./README.md), the
 [client architecture](https://maia-os.vllnt.com/en/docs/clients/architecture) and the

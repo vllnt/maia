@@ -77,5 +77,8 @@ void test("links the message to the immediate-transactions section", () => {
     applicationFile(),
     `database.exec("BEGIN IMMEDIATE");\n`,
   );
-  assert.match(message ?? "", /docs\/effect\.md#immediate-transactions/u);
+  assert.match(
+    message ?? "",
+    /docs\/contributing\/effect\.mdx#immediate-transactions/u,
+  );
 });

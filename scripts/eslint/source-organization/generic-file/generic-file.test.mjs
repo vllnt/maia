@@ -34,7 +34,7 @@ void test("rejects generic basenames in every form and case", () =>
       assert.equal(violation?.key, file, file);
       assert.match(
         violation.messages[0] ?? "",
-        /^Rename .+ after the responsibility it owns .+\(docs\/source-organization\.md#naming\)\.$/u,
+        /^Rename .+ after the responsibility it owns .+\(docs\/contributing\/source-organization\.mdx#naming\)\.$/u,
       );
     });
   }));

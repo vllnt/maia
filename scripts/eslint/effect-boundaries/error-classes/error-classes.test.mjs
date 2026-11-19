@@ -46,7 +46,7 @@ void test("tests are out of scope and messages name the class and its base", () 
       "class Failure extends TypeError {}\n",
     ),
     [
-      "Declare Failure with Data.TaggedError or Schema.TaggedError instead of extending TypeError, and fail with it through the Effect error channel (docs/effect.md#typed-errors).",
+      "Declare Failure with Data.TaggedError or Schema.TaggedError instead of extending TypeError, and fail with it through the Effect error channel (docs/contributing/effect.mdx#typed-errors).",
     ],
   );
 });

@@ -1,9 +1,12 @@
-# Testing policy
+---
+title: Testing policy
+description: How Maia tests prefer real boundaries over mocks of owned code, with the rules for doubles, time, hermetic runs, fixtures and coverage.
+---
 
 Status: Implemented for the rules marked **lint**; the rest is review
 ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-066)). Tests prefer real boundaries over mocks of
 owned code, because a mock can keep a test green while the real path is
-broken. The [`maia-test` ESLint rules](../scripts/eslint/test-quality/index.mjs)
+broken. The [`maia-test` ESLint rules](https://github.com/vllnt/maia/blob/main/scripts/eslint/test-quality/index.mjs)
 cover tests and `testing/` support in every workspace `src/`.
 
 ## Boundary
@@ -30,7 +33,7 @@ narrow typed port the production code already declares.
   scripted transport, and pass invalid input to the decoder as `unknown`.
   Casting a vendor value passes; `vi.fn()` and Effect values count. OS
   facility aliases are listed in the
-  [policy object](../scripts/eslint/test-quality/policy/policy.mjs). The rule
+  [policy object](https://github.com/vllnt/maia/blob/main/scripts/eslint/test-quality/policy/policy.mjs). The rule
   does not see `as never`; reviewers do.
 
 A fake shared by several test files lives in the owning scope's `testing/`
@@ -92,14 +95,14 @@ fixtures; product assertions never retry.
 
 `pnpm coverage` measures line and branch coverage per package: Node's built-in
 coverage for the `node:test` suites and `@vitest/coverage-v8` for protocol and
-Node. The [metrics](./benchmarks.md) `coverage` suite records it; no floor
+Node. The [metrics](./benchmarks.mdx) `coverage` suite records it; no floor
 gates it yet. A bug fix includes a test that fails without the fix.
 
 ## Baseline
 
 The `testQuality` section of `scripts/quality/lint-policy-baseline.json`
 holds the counts that predate these rules, per `(rule, path)`, and only
-shrinks, like the [Effect baseline](./effect.md#baseline). After a migration,
+shrinks, like the [Effect baseline](./effect.mdx#baseline). After a migration,
 run `node scripts/eslint/test-quality/audit/audit.mjs --prune`. The rules read
 syntax: a stub typed some other way or a sleep behind a helper passes them;
 reviewers still check those.

@@ -248,7 +248,7 @@ const checkLinuxDesktopPlatform = (root) => {
   );
   return check({
     detail: missing.join(", "),
-    fix: "Install the Linux packages listed in docs/development.md#troubleshooting.",
+    fix: "Install the Linux packages listed in docs/contributing/development.mdx#troubleshooting.",
     name: "Linux Desktop system libraries",
     passed: missing.length === 0,
   });

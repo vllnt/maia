@@ -77,7 +77,7 @@ void test("each private file outside the scope counts once and names its entry",
     assert.equal(violation.count, 3);
     assert.equal(
       violation.messages[0],
-      "Import ../session/turn.js through its scope entry ../session/index.js and export what you need from that index.ts; private files stay inside their scope (docs/source-organization.md#import-direction).",
+      "Import ../session/turn.js through its scope entry ../session/index.js and export what you need from that index.ts; private files stay inside their scope (docs/contributing/source-organization.mdx#import-direction).",
     );
     assert.match(
       violation.messages[1] ?? "",
@@ -198,7 +198,7 @@ void test("a protocol public entry never imports an Effect Schema entry", () =>
     assert.equal(scopeIndex?.count, 2);
     assert.equal(
       scopeIndex.messages[0],
-      "A public entry must not import the private Effect entry ../envelope/effect-schema.js; export only transport-neutral contracts from index.ts so that public declarations never reach effect (docs/source-organization.md#private-effect-entries).",
+      "A public entry must not import the private Effect entry ../envelope/effect-schema.js; export only transport-neutral contracts from index.ts so that public declarations never reach effect (docs/contributing/source-organization.mdx#private-effect-entries).",
     );
     assert.equal(
       importsOf(root, `${protocol}/index.ts`, [
@@ -217,7 +217,7 @@ void test("other protocol files stay private, and other workspaces have no Effec
     ]);
     assert.equal(
       privateFile?.messages[0],
-      "Import ../envelope/policy.js through its scope entry ../envelope/index.js, or an Effect value through the scope's private entry ../envelope/effect-schema.js, and export what you need from there; private files stay inside their scope (docs/source-organization.md#private-effect-entries).",
+      "Import ../envelope/policy.js through its scope entry ../envelope/index.js, or an Effect value through the scope's private entry ../envelope/effect-schema.js, and export what you need from there; private files stay inside their scope (docs/contributing/source-organization.mdx#private-effect-entries).",
     );
     const [otherWorkspace] = importsOf(root, `${source}/voice/capture.ts`, [
       "../session/effect-schema.js",

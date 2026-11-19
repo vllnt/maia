@@ -1,7 +1,7 @@
 # `@maiaos/desktop` rules
 
 Follow the root [AGENTS.md](../../AGENTS.md) and the
-[source organization contract](../../docs/source-organization.md). This package
+[source organization contract](../../docs/contributing/source-organization.mdx). This package
 is a thin Tauri v2 host for the exported `@maiaos/client` renderer, not a
 desktop backend or a fork of the product UI. Read the
 [Desktop README](./README.md), the

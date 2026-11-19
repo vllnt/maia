@@ -43,7 +43,7 @@ void test("a test without its implementation names the missing sibling and the s
         count: 1,
         key: file,
         messages: [
-          `${file} has no sibling reader-failures.ts to verify; name it after the file it verifies or merge it into the scope-wide orders.test.ts (docs/source-organization.md#tests-and-fixtures).`,
+          `${file} has no sibling reader-failures.ts to verify; name it after the file it verifies or merge it into the scope-wide orders.test.ts (docs/contributing/source-organization.mdx#tests-and-fixtures).`,
         ],
         suppressible: true,
       },

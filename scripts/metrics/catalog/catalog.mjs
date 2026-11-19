@@ -1,7 +1,7 @@
 /**
  * Every metric Maia tracks: what it measures, its owner, unit and better
  * direction, its noise class, and the change that warns or fails. This
- * catalog is the source of truth; docs/benchmarks.md lists the same IDs and
+ * catalog is the source of truth; docs/contributing/benchmarks.mdx lists the same IDs and
  * a tooling test keeps the two in step.
  *
  * Noise classes: `exact` values repeat for the same source on the same

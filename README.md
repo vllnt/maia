@@ -59,7 +59,7 @@ maia project register <path-to-repository>   # returns a projectId and a workspa
 `pnpm dev:node` runs only in a dev worktree and never touches your real
 `~/.maia`. To drive Maia from Claude Code or Codex, see the
 [coordinator plugin](https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors#coordinator-plugin-and-maia-mcp).
-The [development guide](./docs/development.md) covers the daily loop, local
+The [development guide](./docs/contributing/development.mdx) covers the daily loop, local
 gates, CI and troubleshooting.
 
 ## Repository map
@@ -78,8 +78,8 @@ gates, CI and troubleshooting.
 
 ## Documentation
 
-Documentation and the changelog live on the Maia site; the roadmap lives in
-this repository:
+Documentation is authored as MDX in [`docs/`](./docs/index.mdx) and imported by
+the Maia site per release tag; the roadmap lives in this repository too:
 
 - [Documentation](https://maia-os.vllnt.com/en/docs)
 - [Roadmap](./ROADMAP.md)

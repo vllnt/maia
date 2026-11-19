@@ -32,7 +32,7 @@ void test("every anchor is a heading of the policy document", () => {
   Object.values(effectBoundariesPolicy.anchors).forEach((anchor) => {
     assert.ok(anchors.has(anchor), anchor);
   });
-  assert.equal(effectLink("baseline"), "docs/effect.md#baseline");
+  assert.equal(effectLink("baseline"), "docs/contributing/effect.mdx#baseline");
 });
 
 void test("each adapter names exact files, known capabilities and a reason", () => {

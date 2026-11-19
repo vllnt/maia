@@ -8,7 +8,7 @@ export const testQualityPolicy = Object.freeze({
     doubles: "doubles",
     time: "time",
   }),
-  document: "docs/testing.md",
+  document: "docs/contributing/testing.mdx",
   /**
    * Owned type names that alias an OS or vendor facility and nothing more. A test may
    * fake one through the narrow port the production code declares; the

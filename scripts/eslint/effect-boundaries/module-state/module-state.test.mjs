@@ -41,6 +41,6 @@ void test("tests are out of scope and messages name the binding", () => {
   assert.deepEqual(reportsOf(moduleState, testFile(), "let x = 1;\n"), []);
   assert.match(
     messagesOf(moduleState, applicationFile(), "let sequence = 0;\n")[0] ?? "",
-    /^Move the mutable module binding sequence into a Ref .+\(docs\/effect\.md#module-state\)\.$/u,
+    /^Move the mutable module binding sequence into a Ref .+\(docs\/contributing\/effect\.mdx#module-state\)\.$/u,
   );
 });

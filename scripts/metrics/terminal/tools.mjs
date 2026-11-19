@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 /**
  * Each multiplexer is a JSON file of command templates that one driver runs:
  * othertool1.json and screen.json here, and a person's adapter kept outside the
- * repository. docs/benchmarks.md describes the format.
+ * repository. docs/contributing/benchmarks.mdx describes the format.
  */
 
 /**

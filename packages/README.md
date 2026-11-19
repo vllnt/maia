@@ -24,12 +24,12 @@ pnpm --filter @maiaos/sdk build
 pnpm --filter @maiaos/sdk test
 ```
 
-The [development guide](../docs/development.md) covers setup, worktrees and the
+The [development guide](../docs/contributing/development.mdx) covers setup, worktrees and the
 repository gates.
 
 ## Source organization
 
-The [scope-first source organization contract](../docs/source-organization.md)
+The [scope-first source organization contract](../docs/contributing/source-organization.mdx)
 owns folder boundaries, export-only indexes, colocated tests and ESLint
 enforcement within the existing packages. A source-present implementation is
 not automatically verified or release-qualified.

@@ -123,7 +123,7 @@ slice, before the remaining H2 slices, CFG-1 and CLI-1 (owner, 19 November).
 <!-- prettier-ignore -->
 | # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
 |---|---|---|---|---|---|---|---|---|
-| DC-1 | DOCS-1a | `docs-contract.mjs` in PR CI, a test per rule | 100% of pages pass; `nav.json` and pages agree both ways | a planted import, raw HTML, absolute link, bad description or denylisted name fails naming file, line and rule | GEN | open | | |
+| DC-1 | DOCS-1a | `documentation-contract.mjs` in PR CI, a test per rule | 100% of pages pass; `nav.json` and pages agree both ways | a planted import, raw HTML, absolute link, bad description or denylisted name fails naming file, line and rule | GEN | open | | |
 | DC-2 | DOCS-1b | docs contract check plus repository link check | 0 pages outside the layout; 0 broken links to a moved page | a link to an old path fails naming source and target | DC-1 | open | | |
 | DC-3 | DOCS-1c | changelog check in PR CI plus a release-job render test | 1 heading and 1 release with the same version per canary since DOCS-1 | a malformed heading or an unmatched heading or release fails naming the version | DC-1 | open | | |
 | DC-4 | DOCS-1d | release job builds the docs bundle twice and checks every asset against the index | docs reproducible from a tag; 100% of assets in the index with SHA-256 | a missing asset or byte difference fails before publish | DC-2, DC-3 | open | | |

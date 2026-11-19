@@ -54,7 +54,7 @@ void test("application code is out of scope and messages name the type", () => {
   assert.deepEqual(reportsOf(ownedDoubleCast, applicationFile(), text), []);
   assert.match(
     messagesOf(ownedDoubleCast, testFile(), text)[0] ?? "",
-    /^Do not force a value into the owned type LocalNodeClient with `as unknown as`: build the real implementation .+\(docs\/testing\.md#doubles\)\.$/u,
+    /^Do not force a value into the owned type LocalNodeClient with `as unknown as`: build the real implementation .+\(docs\/contributing\/testing\.mdx#doubles\)\.$/u,
   );
 });
 

@@ -26,7 +26,7 @@ void test("a sixth level is keyed by the first folder past the limit", () =>
           count: 1,
           key: "packages/example/src/a/b/c/d/e/f",
           messages: [
-            "packages/example/src/a/b/c/d/e/f is nested deeper than 5 folder levels below the source root; merge or lift its scopes (docs/source-organization.md#sub-scopes).",
+            "packages/example/src/a/b/c/d/e/f is nested deeper than 5 folder levels below the source root; merge or lift its scopes (docs/contributing/source-organization.mdx#sub-scopes).",
           ],
           suppressible: true,
         },

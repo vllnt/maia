@@ -20,6 +20,6 @@ its required navigation coverage, that each count a document states about a
 registry matches the code, that no link points at the old site roadmap, and
 that every `ROADMAP.md` slice row is a full definition of done.
 
-The [development guide](../docs/development.md) owns contributor commands,
+The [development guide](../docs/contributing/development.mdx) owns contributor commands,
 [repository rules](../AGENTS.md) own engineering gates, and the
 [documentation index](../AGENTS.md#documentation-map) routes to canonical product sources.

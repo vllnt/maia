@@ -11,7 +11,7 @@ pnpm dev:setup    # frozen install, toolchain, Git hooks
 pnpm dev:doctor   # checks the toolchain, hooks and dev isolation
 ```
 
-The [development guide](./docs/development.md) covers the daily loop, local
+The [development guide](./docs/contributing/development.mdx) covers the daily loop, local
 gates and CI.
 
 ## Work in a worktree
@@ -41,17 +41,17 @@ CI runs the full suite.
 
 ## Documentation
 
-Public documentation and the changelog live on the
-[Maia site](https://maia-os.vllnt.com/en/docs), not in this repository. When
-your change needs new or changed user-facing text, put it in the pull request
-body under `## Docs for the site import`, as the Markdown it would be. Put a
-decision that outlives the task under `### Decision`, a subsection of that
-heading. The roadmap is [`ROADMAP.md`](./ROADMAP.md): a pull request that
-changes a slice's status updates it in the same pull request.
-Developer rules stay here: [development](./docs/development.md),
-[testing](./docs/testing.md), [Effect](./docs/effect.md),
-[source organization](./docs/source-organization.md) and
-[benchmarks](./docs/benchmarks.md).
+Public documentation is authored as MDX in [`docs/`](./docs/index.mdx) and
+imported by the [Maia site](https://maia-os.vllnt.com/en/docs) per release tag;
+`CHANGELOG.md` sits at the root (D-242). When your change needs new or changed
+user-facing text, update the page in `docs/` in the same pull request. Put a
+decision that outlives the task under `### Decision` in the pull request body.
+The roadmap is [`ROADMAP.md`](./ROADMAP.md): a pull request that changes a
+slice's status updates it in the same pull request.
+Developer rules are pages under `docs/contributing/`: [development](./docs/contributing/development.mdx),
+[testing](./docs/contributing/testing.mdx), [Effect](./docs/contributing/effect.mdx),
+[source organization](./docs/contributing/source-organization.mdx) and
+[benchmarks](./docs/contributing/benchmarks.mdx).
 
 ## Security
 

@@ -30,7 +30,7 @@ void test("every anchor a rule message links to is a heading of the policy docum
   });
   assert.equal(
     policyLink("subScopes"),
-    "docs/source-organization.md#sub-scopes",
+    "docs/contributing/source-organization.mdx#sub-scopes",
   );
 });
 

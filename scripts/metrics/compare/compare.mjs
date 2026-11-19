@@ -171,7 +171,7 @@ export const reportComparison = (comparison, { environment, root }) => {
   const failing = failingRows(comparison.rows);
   if (failing.length === 0) return 0;
   console.error(
-    `\n${String(failing.length)} metric(s) failed: ${failing.map(({ key }) => key).join(", ")}. Fix them, or accept each with a "Metrics-Accepted: <metric> <reason>" commit trailer (docs/benchmarks.md).`,
+    `\n${String(failing.length)} metric(s) failed: ${failing.map(({ key }) => key).join(", ")}. Fix them, or accept each with a "Metrics-Accepted: <metric> <reason>" commit trailer (docs/contributing/benchmarks.mdx).`,
   );
   return 1;
 };

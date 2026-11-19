@@ -54,7 +54,7 @@ void test("four siblings with a shared prefix, hooks included, form a sub-scope"
     assert.equal(violation.count, 4);
     assert.equal(
       violation.messages[0],
-      `Group the 4 files named terminal-session-* (or use-terminal-session-* for hooks) in ${folder} into a terminal-session/ sub-scope and drop the repeated prefix from their names (docs/source-organization.md#sub-scopes).`,
+      `Group the 4 files named terminal-session-* (or use-terminal-session-* for hooks) in ${folder} into a terminal-session/ sub-scope and drop the repeated prefix from their names (docs/contributing/source-organization.mdx#sub-scopes).`,
     );
     assert.deepEqual(
       violationKeys(prefixCluster, {

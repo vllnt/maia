@@ -48,7 +48,7 @@ Read before changing: the [Node README](./README.md), the
   for limits shared by several modules of one context; no Node-global constants
   or types barrel. Application, storage, adapters and runtime composition are
   sub-boundaries inside a product context. Colocate tests and follow the
-  [source organization contract](../../docs/source-organization.md).
+  [source organization contract](../../docs/contributing/source-organization.mdx).
 
 ## Processes and containment
 

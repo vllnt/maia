@@ -54,7 +54,7 @@ void test("fake timers are fine without Effect, and application code is out of s
   );
   assert.match(
     messagesOf(testSleep, testFile(), "setTimeout(f, 1);\n")[0] ?? "",
-    /^Do not sequence a test with setTimeout: wait on the event itself .+ such as withDeadline \(docs\/testing\.md#time\)\.$/u,
+    /^Do not sequence a test with setTimeout: wait on the event itself .+ such as withDeadline \(docs\/contributing\/testing\.mdx#time\)\.$/u,
   );
 });
 

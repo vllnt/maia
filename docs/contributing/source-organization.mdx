@@ -1,16 +1,19 @@
-# Scope-first source organization
+---
+title: Scope-first source organization
+description: The scope-first layout of source folders, with scopes, export-only indexes, import direction, naming and the ESLint rules that enforce them.
+---
 
 Status: approved plan for R0a
 ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-061)); the
-[roadmap](../ROADMAP.md)
+[roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md)
 owns the delivery order. Implemented: every package was moved into owned scopes
 on 2026-09-29, and the `maia-source` ESLint rules enforce the contract below
 at error severity. The SO6 migrations removed every violation that predated
 the 2026-10-01 rules, so the shrink-only [baseline](#legacy-baseline) is empty.
 Planned: the open SO1a tooling gaps and the behavior work in SO3–SO5 and SO7.
 
-[Repository rules](../AGENTS.md) keep the authority, Effect, dependency and
-verification requirements. The [roadmap](../ROADMAP.md) owns current implementation status.
+[Repository rules](https://github.com/vllnt/maia/blob/main/AGENTS.md) keep the authority, Effect, dependency and
+verification requirements. The [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md) owns current implementation status.
 Do not copy these rules into every folder.
 
 ## Scopes
@@ -147,7 +150,7 @@ files do not count toward folder size, and platform variants of one module count
 once. When four siblings share a prefix, move them into a sub-scope named after
 it and drop the prefix: `node-api-server.ts` becomes `node-api/server.ts`. Split
 an oversized folder by lifecycle, trust or behavior. The thresholds live in one
-[policy object](../scripts/eslint/source-organization/policy/policy.mjs).
+[policy object](https://github.com/vllnt/maia/blob/main/scripts/eslint/source-organization/policy/policy.mjs).
 
 ## Framework and native code
 
@@ -227,8 +230,8 @@ Create these only with the work that needs them. `container.*` and execution
 
 ## ESLint enforcement
 
-The [`maia-source` rules](../scripts/eslint/source-organization/plugin/plugin.mjs)
-are exported through [an export-only entry](../scripts/eslint/source-organization/index.mjs)
+The [`maia-source` rules](https://github.com/vllnt/maia/blob/main/scripts/eslint/source-organization/plugin/plugin.mjs)
+are exported through [an export-only entry](https://github.com/vllnt/maia/blob/main/scripts/eslint/source-organization/index.mjs)
 and composed at error severity in `eslint.config.mjs`
 and `apps/client/eslint.config.mjs`. They cover JavaScript and TypeScript under
 `apps/*/src`, `packages/*/src` and `services/*/src`. Each rule lives in its own
@@ -291,7 +294,7 @@ current count; a tooling test runs the same check. After a migration, run
 removes entries and never adds one (it refuses while a directory is unreadable),
 and commit the smaller file. Since SO6g the `sourceOrganization` section is
 empty: every source-organization violation fails at once. The same ledger
-engine keeps the [Effect-boundary baseline](./effect.md#baseline).
+engine keeps the [Effect-boundary baseline](./effect.mdx#baseline).
 
 ### Dependency graph baseline
 
@@ -534,11 +537,11 @@ schemas.
 
 ## Completed phases
 
-Rows moved verbatim from the [roadmap](../ROADMAP.md) R0a table once done.
+Rows moved verbatim from the [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md) R0a table once done.
 
 | Phase                                    | Deliverable and owner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Entry / exit and product mapping                                                                                                                                                                                                                                                                                                                                                           |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **SO1b — organization rules / Done**     | Quality tooling adds `folder-case`, `generic-file`, `folder-size` (at most 12 files), `prefix-cluster` (fewer than 4 shared prefixes), `no-stutter`, `scope-entry-imports`, `max-depth` (at most 5 levels) and `test-pairing` beside `layout`: one folder per rule with passing and failing fixtures, thresholds in one policy object, and messages that name the fix and a [policy anchor](./source-organization.md#eslint-enforcement) ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-061)).         | Root/client/site configs run every rule at error; a single staged file and an unreadable directory are covered; ESLint and the full-tree scan agree per rule.                                                                                                                                                                                                                              |
+| **SO1b — organization rules / Done**     | Quality tooling adds `folder-case`, `generic-file`, `folder-size` (at most 12 files), `prefix-cluster` (fewer than 4 shared prefixes), `no-stutter`, `scope-entry-imports`, `max-depth` (at most 5 levels) and `test-pairing` beside `layout`: one folder per rule with passing and failing fixtures, thresholds in one policy object, and messages that name the fix and a [policy anchor](./source-organization.mdx#eslint-enforcement) ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-061)).        | Root/client/site configs run every rule at error; a single staged file and an unreadable directory are covered; ESLint and the full-tree scan agree per rule.                                                                                                                                                                                                                              |
 | **SO1c — shrink-only baseline / Done**   | One tracked baseline in `scripts/quality/lint-policy-baseline.json` records each legacy `(rule, path)` with its count. ESLint suppresses recorded counts only; `pnpm lint:policy` prints counts per rule and workspace; `audit.mjs --prune` only lowers entries.                                                                                                                                                                                                                                                  | A new violation fails lint and the tooling test; a stale or too-high entry fails until removed. Recorded 1 Oct 2026: 925 entries, 2403 occurrences.                                                                                                                                                                                                                                        |
 | **SO6a — `packages/agent` / Done**       | Drop the folder prefix from extension files and name worker tests after the files they verify; exports and the bin path unchanged.                                                                                                                                                                                                                                                                                                                                                                                | Baseline 7 -> 0 entries; 66 tests in 16 files before and after; typecheck, build and public declarations unchanged.                                                                                                                                                                                                                                                                        |
 | **SO6b — `packages/client-core` / Done** | Drop the folder prefix from interaction and terminal files, merge portfolio failure tests into the scope test, and collect nested tests; export keys unchanged, two targets renamed.                                                                                                                                                                                                                                                                                                                              | Baseline 7 -> 0 entries; 68 tests before and after (14 -> 13 files); a nested sentinel that the old runner glob missed is collected.                                                                                                                                                                                                                                                       |

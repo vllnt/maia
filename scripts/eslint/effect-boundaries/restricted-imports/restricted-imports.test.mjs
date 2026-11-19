@@ -100,9 +100,9 @@ void test("messages name the module, the Effect replacement and the policy ancho
       'import "node:fs";\nimport { readFile, lstat } from "node:fs/promises";\n',
     ),
     [
-      "Use FileSystem from effect with the NodeFileSystem layer instead of node:fs imports (docs/effect.md#restricted-imports).",
-      "Use FileSystem from effect with the NodeFileSystem layer instead of node:fs/promises readFile (docs/effect.md#restricted-imports).",
-      "Keep the node:fs primitive lstat from node:fs/promises inside an allow-listed secure filesystem adapter; Effect's FileSystem has no no-follow open, lstat, bigint descriptor identity, directory handle, executable check or free-space query (docs/effect.md#boundary-adapters).",
+      "Use FileSystem from effect with the NodeFileSystem layer instead of node:fs imports (docs/contributing/effect.mdx#restricted-imports).",
+      "Use FileSystem from effect with the NodeFileSystem layer instead of node:fs/promises readFile (docs/contributing/effect.mdx#restricted-imports).",
+      "Keep the node:fs primitive lstat from node:fs/promises inside an allow-listed secure filesystem adapter; Effect's FileSystem has no no-follow open, lstat, bigint descriptor identity, directory handle, executable check or free-space query (docs/contributing/effect.mdx#boundary-adapters).",
     ],
   );
 });
@@ -115,7 +115,7 @@ void test("counts the free-space query as a secure filesystem primitive", () => 
       'import { statfs } from "node:fs/promises";\n',
     ),
     [
-      "Keep the node:fs primitive statfs from node:fs/promises inside an allow-listed secure filesystem adapter; Effect's FileSystem has no no-follow open, lstat, bigint descriptor identity, directory handle, executable check or free-space query (docs/effect.md#boundary-adapters).",
+      "Keep the node:fs primitive statfs from node:fs/promises inside an allow-listed secure filesystem adapter; Effect's FileSystem has no no-follow open, lstat, bigint descriptor identity, directory handle, executable check or free-space query (docs/contributing/effect.mdx#boundary-adapters).",
     ],
   );
 });

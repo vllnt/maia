@@ -32,7 +32,7 @@ void test("the config is additive: every rule at error", () => {
   assert.equal(testQualityRuleset.ledger.section, "testQuality");
 });
 
-void test("every message says what to do and links an anchor of docs/testing.md", () => {
+void test("every message says what to do and links an anchor of docs/contributing/testing.mdx", () => {
   const links = Object.keys(testQualityPolicy.anchors).map((anchor) =>
     testLink(/** @type {import("../policy/policy.mjs").TestAnchor} */ (anchor)),
   );

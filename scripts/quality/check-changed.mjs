@@ -45,7 +45,7 @@ import { runStamped } from "./gate-stamp.mjs";
  */
 
 const prettierPattern =
-  /\.(?:cjs|cts|js|json|jsonc|md|mjs|mts|ts|tsx|txt|ya?ml)$/u;
+  /\.(?:cjs|cts|js|json|jsonc|md|mdx|mjs|mts|ts|tsx|txt|ya?ml)$/u;
 const maximumFormatPaths = 400;
 const usage =
   "Usage: pnpm check:changed [--base <ref>] [--since <ref>] [--dry-run]";

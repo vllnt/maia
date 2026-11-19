@@ -4,7 +4,7 @@ import { nearestRank, summarize } from "../statistics/index.mjs";
 
 /**
  * The `maia.dx-report/v1` report: the five ship-velocity metrics of one
- * commit (docs/development.md#track-ship-velocity). An unmeasured metric
+ * commit (docs/contributing/development.mdx#track-ship-velocity). An unmeasured metric
  * says so and why, and is never recorded as 0 or left out.
  *
  * @typedef {"flakyCiReruns" | "localLoop" | "mergeToCanary" | "prCiTime" | "updateFailures"} MetricName

@@ -117,6 +117,6 @@ void test("tests are out of scope and the message links the rule", () => {
   assert.deepEqual(reportsOf(sqlRowAssertion, testFile(), text), []);
   assert.match(
     messagesOf(sqlRowAssertion, applicationFile(), text)[0] ?? "",
-    /\(docs\/effect\.md#sql-row-assertion\)\.$/u,
+    /\(docs\/contributing\/effect\.mdx#sql-row-assertion\)\.$/u,
   );
 });

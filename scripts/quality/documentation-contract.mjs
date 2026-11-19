@@ -7,10 +7,11 @@ import { URL } from "node:url";
 import { parseDocument } from "yaml";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { runRepositoryGit } from "../lib/process.mjs";
 
 /**
- * Documentation contract (DOCS-1a): the rules the external docs site relies on
- * when it imports `docs/` at a release tag. A finding reads
+ * Documentation contract (DOCS-1a, DOCS-1b): the rules the external docs site
+ * relies on when it imports `docs/` at a release tag. A finding reads
  * `file:line: [rule] message`, and any finding exits 1.
  *
  * Layout: `docs/index.mdx`, `docs/nav.json`, pages at
@@ -26,8 +27,19 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  * file or a file in `docs/assets/` by relative path, or to another site over
  * https. A published page cannot link to a draft.
  *
+ * Link a file outside `docs/` (a rule, a script, the roadmap) over https at
+ * its place in the public repository, as
+ * `https://github.com/vllnt/maia/blob/main/<path>`: the docs site imports
+ * `docs/` alone, so a relative path out of it would not resolve there.
+ *
  * nav.json is `[{ id, title, pages: [slug] }]`. Every slug needs a page, every
  * non-draft page needs a slug, and no id or slug repeats.
+ *
+ * Repository links: a Markdown or MDX link in any other file of the
+ * repository that points into `docs/` must reach a file that exists, so
+ * moving or renaming a page fails every link to it, naming the source file and
+ * the target. The check reads the target file, never its anchor, and skips a
+ * link to anything outside `docs/`.
  *
  * `genericity.mjs` scans every tracked file, docs included, so this check owns
  * no denylist of deployment-specific or third-party names.
@@ -39,16 +51,7 @@ const maximumDescription = 160;
 const pagePattern =
   /^docs\/(?:index|[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*)\.mdx$/u;
 const inlineCode = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/gu;
-
-/**
- * Contributor pages that stay Markdown until DOCS-1b moves them: rules and lint
- * messages link to them. Delete a name when its page moves; never add one.
- */
-const legacyPages = new Set(
-  ["benchmarks", "development", "effect", "source-organization", "testing"].map(
-    (name) => `docs/${name}.md`,
-  ),
-);
+const repositoryFileUrl = "https://github.com/vllnt/maia/blob/main";
 
 /** @param {unknown} value @returns {value is string} */
 const isText = (value) => typeof value === "string" && value.trim() !== "";
@@ -243,7 +246,11 @@ const linkProblem = (target, { drafts, files, page, pages }) => {
     ? undefined
     : [
         "link-broken",
-        `${path} (${resolved}) is not a page's .mdx file or a file in docs/assets/`,
+        `${path} (${resolved}) is not a page's .mdx file or a file in docs/assets/${
+          resolved.startsWith("docs/")
+            ? ""
+            : `; link a repository file as ${repositoryFileUrl}/<path>`
+        }`,
       ];
 };
 
@@ -364,8 +371,7 @@ const layoutFindings = (files) => [
       (file) =>
         !pagePattern.test(file) &&
         file !== navFile &&
-        !file.startsWith("docs/assets/") &&
-        !legacyPages.has(file),
+        !file.startsWith("docs/assets/"),
     )
     .map((file) =>
       finding(
@@ -426,8 +432,79 @@ export const checkDocumentationContract = ({ root = repositoryRoot } = {}) => {
   ];
 };
 
+/**
+ * Markdown and MDX files of the repository, tracked or new and not ignored,
+ * but not the docs pages, which `checkDocumentationContract` covers.
+ * @param {string} root
+ */
+const listMarkdownFiles = (root) => {
+  const run = runRepositoryGit({
+    arguments: [
+      "ls-files",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "-z",
+      "--",
+      "*.md",
+      "*.mdx",
+    ],
+    cwd: root,
+  });
+  if (run.status !== 0) throw new Error(`git ls-files failed: ${run.stderr}`);
+  return run.stdout
+    .split("\0")
+    .filter(
+      (file) =>
+        file !== "" &&
+        !pagePattern.test(file) &&
+        existsSync(resolve(root, file)),
+    );
+};
+
+/**
+ * A link target under `docs/`, resolved from the root, or none for a link that
+ * stays on another site, in the same file or outside `docs/`.
+ * @param {string} file @param {string} target
+ */
+const documentationPathOf = (file, target) => {
+  if (target.startsWith("#") || /^[A-Za-z][A-Za-z\d+.-]*:/u.test(target))
+    return;
+  const [path = ""] = target.split(/[#?]/u);
+  const resolved = path.startsWith("/")
+    ? path.slice(1)
+    : posix.join(posix.dirname(file), path);
+  return resolved.startsWith("docs/") ? resolved : undefined;
+};
+
+/**
+ * @param {Readonly<{ root?: string }>} [options]
+ * @returns {ReadonlyArray<string>}
+ */
+export const checkRepositoryLinks = ({ root = repositoryRoot } = {}) =>
+  listMarkdownFiles(root).flatMap((file) =>
+    blankCode(
+      readFileSync(resolve(root, file), "utf8").split(/\r?\n/u),
+      0,
+    ).flatMap((line, index) =>
+      linkTargets(line).flatMap((target) => {
+        const documentationPath = documentationPathOf(file, target);
+        return documentationPath === undefined ||
+          existsSync(resolve(root, documentationPath))
+          ? []
+          : [
+              finding(
+                place(file, index + 1),
+                "docs-link",
+                `${target} (${documentationPath}) does not exist; a docs page is docs/<section>/<slug>.mdx`,
+              ),
+            ];
+      }),
+    ),
+  );
+
 if (isDirectRun(import.meta.url)) {
-  const findings = checkDocumentationContract();
+  const findings = [...checkDocumentationContract(), ...checkRepositoryLinks()];
   findings.forEach((message) => {
     console.error(message);
   });

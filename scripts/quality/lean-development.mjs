@@ -16,7 +16,7 @@ import { workspaceDirectories } from "./package-ownership.mjs";
  * finding: the file, the script and the missing default. A rule relaxes
  * through a row in its own `exceptions` list, which needs a reason; a row
  * without one, or one that excuses nothing, is a finding. `pnpm check:static`
- * runs this file; docs/development.md lists the defaults.
+ * runs this file; docs/contributing/development.mdx lists the defaults.
  *
  * @typedef {Readonly<{ ci: boolean; file: string; gated: boolean; name: string; text: string }>} Unit
  * A package script or a workflow step; `gated` marks what the gate, the tests or CI run.

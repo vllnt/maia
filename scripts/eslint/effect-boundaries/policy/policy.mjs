@@ -230,7 +230,7 @@ export const effectBoundariesPolicy = Object.freeze({
     transactions: "immediate-transactions",
   }),
   boundaryAdapters: Object.freeze(boundaryAdapters),
-  document: "docs/effect.md",
+  document: "docs/contributing/effect.mdx",
 });
 
 /**

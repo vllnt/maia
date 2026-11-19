@@ -78,7 +78,7 @@ void test("messages name the Effect replacement and link the policy", () => {
   );
   assert.match(
     combinator ?? "",
-    /^Replace Promise\.race with Effect\.all, Effect\.race or Effect\.raceAll.+\(docs\/effect\.md#promise-orchestration\)\.$/u,
+    /^Replace Promise\.race with Effect\.all, Effect\.race or Effect\.raceAll.+\(docs\/contributing\/effect\.mdx#promise-orchestration\)\.$/u,
   );
 });
 

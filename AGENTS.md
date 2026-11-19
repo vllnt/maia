@@ -36,9 +36,9 @@ Read the smallest document that owns your change.
 - [Operations](https://maia-os.vllnt.com/en/docs/operations): deployment, identity, backup,
   observability. [Team Workspaces and control Nodes](https://maia-os.vllnt.com/en/docs/team-workspaces-and-control-nodes).
 - [Release](https://maia-os.vllnt.com/en/docs/release): channels, updates, compatibility.
-- [Development](./docs/development.md): setup, worktrees, local gates.
-  [Benchmarks](./docs/benchmarks.md): metrics, comparisons, regression policy.
-- [Source organization](./docs/source-organization.md): folder, export and
+- [Development](./docs/contributing/development.mdx): setup, worktrees, local gates.
+  [Benchmarks](./docs/contributing/benchmarks.mdx): metrics, comparisons, regression policy.
+- [Source organization](./docs/contributing/source-organization.mdx): folder, export and
   test layout.
 - [Security](./SECURITY.md): reporting and security guarantees.
 
@@ -108,7 +108,7 @@ an agent asks follows the same protocol:
   Node or orchestration correctness.
 - Keep packages few and cohesive. Extract a package only when at least two real
   consumers need the boundary.
-- Follow the [source organization contract](./docs/source-organization.md):
+- Follow the [source organization contract](./docs/contributing/source-organization.mdx):
   the [`maia-source` ESLint rules](./scripts/eslint/source-organization/index.mjs)
   name each fix; legacy violations only shrink in the baseline, never suppressed.
 
@@ -157,7 +157,7 @@ an agent asks follows the same protocol:
   clocks and scoped resources, never ad hoc Promise mocks or global state.
 - Use one official Effect implementation per capability. Do not add an Effect
   package before a real vertical slice needs it.
-- The [`maia-effect` rules](./docs/effect.md) enforce this in every workspace
+- The [`maia-effect` rules](./docs/contributing/effect.mdx) enforce this in every workspace
   `src/` and name each replacement; adapters are allow-listed, and legacy gaps
   only shrink in the baseline.
 - Maia Node stays TypeScript/Effect. New Rust work is limited to the terminal
@@ -165,7 +165,7 @@ an agent asks follows the same protocol:
   protocol binding ([D-182](https://maia-os.vllnt.com/en/docs/decisions#d-182)). New crates live under
   `crates/` in the root Cargo workspace; Desktop's existing Tauri crate stays
   in `apps/desktop`. They follow the conventions RN0 freezes in
-  [source organization](./docs/source-organization.md#framework-and-native-code).
+  [source organization](./docs/contributing/source-organization.mdx#framework-and-native-code).
 
 ## One operation contract
 
@@ -227,7 +227,8 @@ an agent asks follows the same protocol:
 ## Security and networking
 
 - Bind the Node to loopback by default. A person can confirm one explicit,
-  authenticated private-network listener ([D-230](./docs/decisions.md#d-230)):
+  authenticated private-network listener
+  ([D-230](./ROADMAP.md#decisions-and-owner-questions)):
   a private IPv4 address and an explicit port, off until confirmed, serving the
   operator's bearer alone. Tailnet reachability never replaces Maia
   authentication or authorization. Never bind a wildcard or public address, and
@@ -241,19 +242,20 @@ an agent asks follows the same protocol:
 ## Quality
 
 - Add tests at the lowest useful boundary and a contract test for every
-  operation, following the [testing policy](./docs/testing.md).
+  operation, following the [testing policy](./docs/contributing/testing.mdx).
 - Use deterministic clocks, IDs, transports and worker layers in tests.
 - Before handoff, verify formatting, types, tests, generated contracts and
   documentation with `pnpm check:changed`, the gate the pre-push hook runs
-  (`pnpm check` for everything; see [development](./docs/development.md)).
+  (`pnpm check` for everything; see [development](./docs/contributing/development.mdx)).
   A change's net source growth stays within the
-  [growth budget](./docs/development.md#growth-budget) or its commit says why.
+  [growth budget](./docs/contributing/development.mdx#growth-budget) or its commit says why.
 - Work in parallel through `pnpm dev:worktree create <name>`: each worktree
   gets its own branch, Maia profile, `MAIA_HOME` and port block.
   `pnpm dev:clean` removes the ones whose work landed.
-- Public documentation and the changelog live on the Maia site, not in this
-  repository; the roadmap lives in [`ROADMAP.md`](./ROADMAP.md) (D-227). When
-  vocabulary, commands, schemas or protocol support change, put the new or
-  changed text in the pull request body under `## Docs for the site import`,
-  and a decision under `### Decision`. A pull request that changes a slice's
-  status updates `ROADMAP.md` in the same pull request.
+- Public documentation is authored as MDX in [`docs/`](./docs/index.mdx) and
+  imported by the docs site per release tag; `CHANGELOG.md` sits at the root
+  (D-242). The [contract](./scripts/quality/documentation-contract.mjs) names
+  the layout. When vocabulary, commands, schemas or protocol support change,
+  update the page in `docs/` in the same pull request, and put a decision under
+  `### Decision` in the pull request body. A pull request that changes a
+  slice's status updates [`ROADMAP.md`](./ROADMAP.md) in the same pull request.

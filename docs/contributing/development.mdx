@@ -1,4 +1,7 @@
-# Development
+---
+title: Development
+description: Set up a checkout, run the local gates, work in parallel worktrees and follow the path from a change to main.
+---
 
 Status: describes the current tooling (`package.json` scripts, `scripts/dev`,
 `scripts/quality` and `.github/workflows/ci.yml`). Commands run from the
@@ -45,7 +48,7 @@ after a later commit (the growth budget still measures the whole change), and
 
 `pnpm dev:desktop:follow` rebuilds the Desktop app in the background when a
 branch changes its source and rolls back a build that does not start (source
-candidate; [self-update while dogfooding](../apps/desktop/README.md#self-update-while-dogfooding)).
+candidate; [self-update while dogfooding](https://github.com/vllnt/maia/blob/main/apps/desktop/README.md#self-update-while-dogfooding)).
 `pnpm dev:desktop:acceptance --root <new directory> [--fake]` proves that loop.
 
 The gate and the root scripts keep memory low on a shared host:
@@ -109,12 +112,14 @@ runs it alone. It checks what the external docs site imports from `docs/` at a
 release tag: pages at `docs/index.mdx` and `docs/<section>/<slug>.mdx` with
 frontmatter, plain MDX (no import, export, HTML, JSX or `{` expression outside
 code), relative links that resolve, and `docs/nav.json` agreeing with the pages
-in both directions. A finding names the file, the line and the rule, and the
-comment at the top of the script states the whole contract. The genericity
-check scans `docs/` for deployment-specific and third-party names. Five
-contributor pages (`benchmarks.md`, `development.md`, `effect.md`,
-`source-organization.md` and `testing.md`) stay Markdown until DOCS-1b moves
-them, and the script exempts exactly those by name.
+in both directions. A page links a file outside `docs/` over https, at its
+place in the public repository (`https://github.com/vllnt/maia/blob/main/<path>`),
+because the site imports `docs/` alone. The same script also fails a Markdown
+or MDX link anywhere else in the repository that points into `docs/` at a file
+that does not exist, so moving a page fails every link to it. A finding names
+the file, the line and the rule, and the comment at the top of the script
+states the whole contract. The genericity check scans `docs/` for
+deployment-specific and third-party names.
 
 ## Git hooks
 
@@ -400,9 +405,9 @@ worktree. It
 keeps a worktree on the base branch, with uncommitted changes, with ignored
 files no build restores (such as `.env`), with a running or starting dev or lab
 Node, with no commits yet (a branch inside `origin/main`'s history that nobody
-committed to), or with work not in `origin/main`, and says why; `pnpm
-dev:worktree remove <name>` removes such a worktree by hand. It never touches
-the main checkout's `node_modules` or the Turborepo cache.
+committed to), or with work not in `origin/main`, and says why;
+`pnpm dev:worktree remove <name>` removes such a worktree by hand. It never
+touches the main checkout's `node_modules` or the Turborepo cache.
 
 Disk stays small without it: worktree dependencies are clones of the shared
 pnpm store (copy-on-write on APFS and Btrfs), and Turborepo prunes its cache
@@ -597,9 +602,9 @@ remove` and `dev:clean` find a Node's files through that record, so they
   process finds it first on `PATH`, so the ssh a lab Node spawns itself (to
   greet a Node it registers) and the one `pnpm dev:lab maia` spawns for `--node` take the same
   configuration, keys and `known_hosts`. Put it first on `PATH` yourself only
-  for a CLI or Node outside the lab (`pnpm maia`, `pnpm dev:node`). `ssh lab-<n>
-<checkout>/.cache/dev/lab/<n>/bridge` runs `maia-node bridge` for Node `<n>`
-  in that Node's own environment (`env -i`). sshd runs in the transient user
+  for a CLI or Node outside the lab (`pnpm maia`, `pnpm dev:node`).
+  `ssh lab-<n> <checkout>/.cache/dev/lab/<n>/bridge` runs `maia-node bridge`
+  for Node `<n>` in that Node's own environment (`env -i`). sshd runs in the transient user
   unit `maia-dev-lab-sshd-<digest>.service`, named after a digest of the lab
   root, since two clones can share a port slot. `up --ssh` and `down` check
   that unit as they check a Node's, its folder `.cache/dev/lab/ssh`, before
@@ -669,7 +674,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
   latency (median and p95 in the snapshot, p99 in the summary), the throughput
   of verified terminal turns, and the peak RSS and CPU time of each Node
   process (not its Codex children) as a `lab` suite
-  [snapshot](./benchmarks.md#suite-lab) in `.artifacts/lab/stress/<run>/`;
+  [snapshot](./benchmarks.mdx#suite-lab) in `.artifacts/lab/stress/<run>/`;
   `--baseline` compares it in stored mode when the workload matches. After
   teardown it compares the processes below the Nodes and the listening ports
   of the run's own processes with the start of the run, by identity (process
@@ -726,7 +731,7 @@ alternating them for wall time, and prints the change, a 95% confidence
 interval and a verdict per metric; it exits 1 when a metric fails its policy.
 Wall time on a loaded machine is noisy, so compare it this way only. The
 catalog, thresholds, CI job and how to accept a regression with a
-`Metrics-Accepted:` commit trailer are in [benchmarks](./benchmarks.md).
+`Metrics-Accepted:` commit trailer are in [benchmarks](./benchmarks.mdx).
 
 ### Track ship velocity
 
@@ -845,7 +850,7 @@ variable `HOSTED_RUNNERS_BLOCKED` is `true`, the macOS job is skipped, never
 passed, and the scope job warns that macOS did not run; publishing still
 needs the macOS build. The metrics job compares
 each push with the last passing push's snapshot and fails on an exact metric
-past its policy ([benchmarks](./benchmarks.md)). The genericity check runs in a
+past its policy ([benchmarks](./benchmarks.mdx)). The genericity check runs in a
 workflow of its own, so its failure leaves these jobs as they are; see the
 [genericity check](#genericity-check). Publishing is a separate workflow; see
 [release](https://maia-os.vllnt.com/en/docs/release).
@@ -883,7 +888,7 @@ becomes an annotation):
 - **Time.** Each check has a hang timeout that fails. M0 records
   `dx.verify.s`, the hook times and CI wall time as trends that warn; a
   blocking timing budget needs a reference machine
-  ([benchmarks](./benchmarks.md)).
+  ([benchmarks](./benchmarks.mdx)).
 - **Tests.** No automatic retries. A flaky test goes into the quarantine
   file with its issue and an expiry; an expired entry fails the gate. A bug
   fix carries a test that fails without it.

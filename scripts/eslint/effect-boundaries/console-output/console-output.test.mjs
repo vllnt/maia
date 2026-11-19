@@ -39,7 +39,7 @@ void test("tests are out of scope and messages name the method", () => {
   );
   assert.match(
     messagesOf(consoleOutput, applicationFile(), "console.warn(1);\n")[0] ?? "",
-    /^Replace console\.warn with Effect\.log.+\(docs\/effect\.md#logging-and-output\)\.$/u,
+    /^Replace console\.warn with Effect\.log.+\(docs\/contributing\/effect\.mdx#logging-and-output\)\.$/u,
   );
 });
 
