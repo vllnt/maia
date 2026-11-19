@@ -7,6 +7,7 @@ import {
 } from "../commands/index.js";
 
 import type { SessionRuntime } from "./attention.js";
+import { executorLabel } from "./creation.js";
 import { sessionStatusLabel } from "./overview.js";
 import type { PortfolioIndex } from "./portfolio-index.js";
 import {
@@ -96,11 +97,6 @@ const portfolioResults = (index: PortfolioIndex): readonly LauncherResult[] => [
   })),
 ];
 
-const EXECUTOR_NAMES: ReadonlyMap<string, string> = new Map([
-  ["claude-code", "Claude Code"],
-  ["codex-cli", "Codex"],
-]);
-
 /** The status the lists show: the Node's attention reason first. */
 const statusOf = (
   index: PortfolioIndex,
@@ -138,10 +134,7 @@ const sessionResults = (
         `Session ${shortId(session.id)}`,
         ...(session.executor === undefined
           ? []
-          : [
-              EXECUTOR_NAMES.get(session.executor.kind) ??
-                session.executor.kind,
-            ]),
+          : [executorLabel(session.executor.kind)]),
         statusOf(index, runtimes, session),
       ].join(" · "),
       kind: "session",

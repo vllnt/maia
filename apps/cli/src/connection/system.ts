@@ -7,6 +7,7 @@ import {
   type ConnectionUpkeepConfirmResult,
   type ConnectionUpkeepPreviewResult,
   type DetectedExecutor,
+  EXECUTOR_IDS,
   type ProtocolError,
 } from "@maiaos/sdk";
 import type * as Crypto from "effect/Crypto";
@@ -417,7 +418,7 @@ export const runSetup = (
 
 const readPolicyChange = (parsed: ParsedOptions) => {
   const [executor, policy] = parsed.positionals;
-  if (executor !== "claude-code" && executor !== "codex-cli")
+  if (executor !== EXECUTOR_IDS.claudeCode && executor !== EXECUTOR_IDS.codex)
     throw new CliArgumentError("The CLI must be claude-code or codex-cli.");
   if (policy !== "off" && policy !== "notify")
     throw new CliArgumentError("The update policy must be off or notify.");

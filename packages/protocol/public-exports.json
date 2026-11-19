@@ -1575,6 +1575,11 @@
     "encodeAgentDefinition": "value",
     "LOCAL_NODE_METHOD_EXPOSURE": "value"
   },
+  "./executor": {
+    "EXECUTOR_IDS": "value",
+    "VENDOR_EXECUTOR_IDS": "value",
+    "VendorExecutorId": "type"
+  },
   "./feature-registry": {
     "isMaiaFeatureNodeHandlerMethod": "value",
     "MAIA_FEATURE_OPERATIONS": "value",

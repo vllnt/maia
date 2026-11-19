@@ -1,5 +1,6 @@
 import type { Session } from "@maiaos/sdk";
 
+import { executorLabel } from "../cockpit/index.js";
 import type {
   SessionViewItem,
   SessionViewTurn,
@@ -128,11 +129,6 @@ export type SessionSummary = {
   readonly turns: number;
 };
 
-const EXECUTOR_LABELS = new Map([
-  ["claude-code", "Claude Code"],
-  ["codex-cli", "Codex"],
-]);
-
 /** The first line of the first prompt, as a title; at most 80 characters. */
 const titleOf = (conversation: readonly ConversationTurn[]) => {
   const first = conversation
@@ -179,7 +175,7 @@ export const projectSessionSummary = (input: {
       ? {}
       : {
           connection: connectionName ?? executor.connectionId,
-          executor: EXECUTOR_LABELS.get(executor.kind) ?? executor.kind,
+          executor: executorLabel(executor.kind),
         }),
     ...(elapsed === undefined ? {} : { elapsed }),
     ...(executor?.model === undefined ? {} : { model: executor.model }),

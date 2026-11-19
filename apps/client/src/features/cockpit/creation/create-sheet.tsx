@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 
-import type {
-  CockpitClient,
-  PortfolioIndex,
+import {
+  type CockpitClient,
+  DEFAULT_EXECUTOR,
+  type PortfolioIndex,
 } from "@maiaos/client-core/cockpit";
 import type { NodeEntry } from "@maiaos/client-core/node-registry";
 import { Text, View } from "@tamagui/core";
@@ -286,7 +287,7 @@ export function CreateSheet({
   );
   const { client, index, node } = target;
   const [fields, setFields] = useState<CreationFields>({
-    executor: "codex-cli",
+    executor: DEFAULT_EXECUTOR,
     ...(initialProjectId === undefined ? {} : { projectId: initialProjectId }),
     text: initialText,
   });

@@ -19,9 +19,6 @@ export const signInLabel: Record<
   ["unchecked"]: { text: "Not checked yet", tone: "neutral" },
 };
 
-export const executorLabel = (executor: DiscoveredRow["executor"]): string =>
-  executor === "claude-code" ? "Claude Code" : "Codex";
-
 export const livenessTone = (row: DiscoveredRow): Tone => {
   if (row.liveness === "live") return "warning";
   return row.liveness === "ended" ? "positive" : "neutral";

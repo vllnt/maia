@@ -19,11 +19,12 @@ const executorIds = new Set(["claude-code", "codex-cli", "maia-agent", "pi"]);
 
 /**
  * Where an executor id may appear: each adapter under
- * `services/node/src/harness/`, the executor registry and the protocol file
- * that defines the ids. Add an adapter's folder here when it lands.
+ * `services/node/src/harness/`, the executor registry, the protocol file
+ * that defines the ids, and the agent package's own reader of the managed Pi
+ * runtime it runs on (`.maia/maia.json` `agent.runtime`). Add an adapter's folder here when it lands.
  */
 const executorHome =
-  /^(?:services\/node\/src\/harness\/(?:claude|codex|pi-managed|pi-rpc|registry)\/|packages\/protocol\/src\/executor\/policy\.ts$)/u;
+  /^(?:services\/node\/src\/harness\/(?:claude|codex|pi-managed|pi-rpc|registry)\/|packages\/protocol\/src\/executor\/policy\.ts$|packages\/agent\/src\/resources\/resources\.ts$)/u;
 
 /** @param {ts.Node} node */
 const isExecutorLiteral = (node) =>

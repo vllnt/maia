@@ -9,6 +9,7 @@ import type {
   SessionStopResult,
 } from "@maiaos/sdk";
 import {
+  EXECUTOR_IDS,
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_OBSERVE_IDS,
@@ -194,12 +195,12 @@ const readEffort = (
   value: string | undefined,
 ): CreateSessionInput["effort"] => {
   if (value === undefined) return;
-  const level = SESSION_EFFORT_LEVELS["codex-cli"].find(
+  const level = SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].find(
     (candidate) => candidate === value,
   );
   if (level !== undefined) return level;
   throw new CliArgumentError(
-    `Option '--effort' must be ${SESSION_EFFORT_LEVELS["codex-cli"].slice(0, -1).join(", ")} or ${SESSION_EFFORT_LEVELS["codex-cli"].at(-1) ?? "ultra"}.`,
+    `Option '--effort' must be ${SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].slice(0, -1).join(", ")} or ${SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].at(-1) ?? "ultra"}.`,
   );
 };
 

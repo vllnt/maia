@@ -3,7 +3,7 @@ import process from "node:process";
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
-import type { Connection } from "@maiaos/sdk";
+import { type Connection, EXECUTOR_IDS } from "@maiaos/sdk";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -17,7 +17,7 @@ type Vendor = {
   readonly variable: string;
 };
 const vendorFor = (executor: Connection["executor"]): Vendor =>
-  executor === "codex-cli"
+  executor === EXECUTOR_IDS.codex
     ? { command: "codex", loginArguments: ["login"], variable: "CODEX_HOME" }
     : {
         command: "claude",
@@ -43,7 +43,7 @@ export const vendorLoginArguments = (
   options: VendorLoginOptions,
 ): readonly string[] => {
   const vendor = vendorFor(connection.executor);
-  return connection.executor === "codex-cli" && options.deviceCode
+  return connection.executor === EXECUTOR_IDS.codex && options.deviceCode
     ? [...vendor.loginArguments, "--device-auth"]
     : vendor.loginArguments;
 };
@@ -111,7 +111,7 @@ export const effectiveLoginOptions = (
 
 /** What the person does when the vendor cannot open a browser for them. */
 export const headlessLoginHint = (executor: Connection["executor"]): string =>
-  executor === "codex-cli"
+  executor === EXECUTOR_IDS.codex
     ? "No browser on this machine: open the link below on any device and enter the code."
     : "No browser on this machine: open the link Claude prints on any device, sign in, then paste the code here.";
 

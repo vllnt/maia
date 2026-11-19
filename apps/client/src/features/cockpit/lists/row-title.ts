@@ -1,13 +1,8 @@
-import type { PortfolioRow } from "@maiaos/client-core/cockpit";
-
-const EXECUTORS: ReadonlyMap<string, string> = new Map([
-  ["claude-code", "Claude Code"],
-  ["codex-cli", "Codex"],
-]);
+import { executorLabel, type PortfolioRow } from "@maiaos/client-core/cockpit";
 
 /** The executor a Session runs, in its product name. */
 export const executorName = (kind?: string): string =>
-  kind === undefined ? "Session" : (EXECUTORS.get(kind) ?? kind);
+  kind === undefined ? "Session" : executorLabel(kind);
 
 /**
  * A row's title: its Project across Projects; inside one Project, where

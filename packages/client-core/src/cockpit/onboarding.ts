@@ -4,6 +4,7 @@ import {
   type DiscoveredSession,
   type DiscoveryGroup,
   type DiscoverySessionsListResult,
+  EXECUTOR_IDS,
   type SessionAdoptConfirmResult,
   type SessionAdoptPreviewResult,
 } from "@maiaos/sdk";
@@ -25,7 +26,11 @@ import {
   mutate,
   read,
 } from "./client.js";
-import { type ExecutorKind, listExecutionWorkspaces } from "./creation.js";
+import {
+  type ExecutorKind,
+  executorLabel,
+  listExecutionWorkspaces,
+} from "./creation.js";
 import type { PortfolioIndex } from "./portfolio-index.js";
 
 /**
@@ -58,8 +63,8 @@ export type VendorAccount = {
 export type CliDetection = { readonly status: "not-on-this-node" };
 
 const VENDORS = [
-  { executor: "claude-code", label: "Claude Code", short: "claude" },
-  { executor: "codex-cli", label: "Codex", short: "codex" },
+  { executor: EXECUTOR_IDS.claudeCode, short: "claude" },
+  { executor: EXECUTOR_IDS.codex, short: "codex" },
 ] as const;
 
 const signInOf = (connections: readonly Connection[]): VendorSignIn => {
@@ -84,7 +89,7 @@ const signInOf = (connections: readonly Connection[]): VendorSignIn => {
 export const projectAccounts = (
   connections: readonly Connection[],
 ): readonly VendorAccount[] =>
-  VENDORS.map(({ executor, label, short }) => {
+  VENDORS.map(({ executor, short }) => {
     const own = connections.filter(
       (connection) => connection.executor === executor,
     );
@@ -96,7 +101,7 @@ export const projectAccounts = (
           connection.configRoot.kind === "system-default" &&
           connection.state === "enabled",
       ),
-      label,
+      label: executorLabel(executor),
       loginCommand: `maia login ${short}`,
       signIn: signInOf(own),
       systemDefaultCommand: `maia connection create --name ${short} --executor ${executor} --root system-default`,

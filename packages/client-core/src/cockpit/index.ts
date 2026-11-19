@@ -68,8 +68,10 @@ export type {
 export {
   acceptsModel,
   connectionsFor,
+  DEFAULT_EXECUTOR,
   detectExecutors,
   EXECUTOR_KINDS,
+  executorLabel,
   executorStatuses,
   listCreationConnections,
   listExecutionWorkspaces,

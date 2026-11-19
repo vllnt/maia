@@ -11,6 +11,8 @@ import {
   type CreationDraft,
   type CreationOutcome,
   detectExecutors,
+  EXECUTOR_KINDS,
+  executorLabel,
   executorStatuses,
   listCreationConnections,
   listExecutionWorkspaces,
@@ -324,3 +326,8 @@ void test("committed requests whose answers were lost replay to the same results
       { discard: true },
     ),
   ));
+
+void test("an executor reads as its product name, and an unnamed kind as itself", () => {
+  assert.deepEqual(EXECUTOR_KINDS.map(executorLabel), ["Codex", "Claude Code"]);
+  assert.equal(executorLabel("pi"), "pi");
+});

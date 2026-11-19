@@ -73,7 +73,8 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * The executor scope (entry and policy) adds two files to the package entry
  * (184): approval, connection and the other scopes that name an executor id
  * import it, which the Session scope's entry could not give them without a
- * cycle.
+ * cycle. Its own export key (`./executor`, entry and policy) lets a client
+ * read the ids without loading the package entry (2).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
@@ -83,6 +84,7 @@ export const maximumGraphFilesByExport =
       ["."]: 184,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
+      ["./executor"]: 2,
       ["./feature-registry"]: 111,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,

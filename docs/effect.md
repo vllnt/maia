@@ -151,7 +151,10 @@ exactly `claude-code`, `codex-cli`, `maia-agent` or `pi` fails the lint
 anywhere in application code except the adapter folders
 `services/node/src/harness/{claude,codex,pi-managed,pi-rpc}/`,
 `services/node/src/harness/registry/` and `packages/protocol/src/executor/policy.ts`,
-which defines `EXECUTOR_IDS` once for every module that must name an id. A new
+which defines `EXECUTOR_IDS` once for every module that must name an id, and
+`packages/agent/src/resources/resources.ts`, where the agent package, which has
+no protocol dependency, checks that `.maia/maia.json` selects the Pi runtime it
+runs on. A new
 adapter folder joins that list in the rule (`harness-literal.mjs`). The rule reads syntax: it sees the
 literal in a value or a type, and it misses an id built from parts or held in
 a variable. Tests and test support are out of scope. Every package is in

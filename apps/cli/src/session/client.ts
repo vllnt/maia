@@ -14,6 +14,7 @@ import type {
   SessionObserveResult,
   SessionResumeResult,
   SessionShowResult,
+  SessionSpawnParameters,
   SessionSpawnResult,
   SessionStartResult,
   SessionStopResult,
@@ -93,7 +94,7 @@ export type CreateSessionInput = {
 
 type SpawnSessionInput = {
   readonly commandId?: string;
-  readonly harness: "maia-agent" | "pi";
+  readonly harness: SessionSpawnParameters["harness"];
   readonly parentSessionId: string;
   readonly workspaceId: string;
 };

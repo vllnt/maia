@@ -1,3 +1,4 @@
+import { EXECUTOR_IDS } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -23,7 +24,8 @@ import {
   formatIntegrationStatus,
 } from "./output.js";
 
-type Vendor = "claude-code" | "codex";
+const CLAUDE_CODE = EXECUTOR_IDS.claudeCode;
+type Vendor = "codex" | typeof CLAUDE_CODE;
 type Dependencies = CommandContext["dependencies"];
 
 const withInput = <TInput, TResult>(
@@ -50,14 +52,14 @@ const claudeCodeOperations = (
 ) => ({
   apply: dependencies.applyClaudeCodeIntegration,
   plan: withInput(dependencies.planClaudeCodeIntegration, {
-    integration: "claude-code",
+    integration: CLAUDE_CODE,
   }),
   remove: withInput(dependencies.removeClaudeCodeIntegration, {
     commandId,
-    integration: "claude-code",
+    integration: CLAUDE_CODE,
   }),
   status: withInput(dependencies.statusClaudeCodeIntegration, {
-    integration: "claude-code",
+    integration: CLAUDE_CODE,
   }),
 });
 
@@ -196,7 +198,7 @@ export const runPlanCodex = integrationLeaf("plan", "codex");
 export const runStatusCodex = integrationLeaf("status", "codex");
 export const runApplyCodex = integrationLeaf("apply", "codex");
 export const runRemoveCodex = integrationLeaf("remove", "codex");
-export const runPlanClaudeCode = integrationLeaf("plan", "claude-code");
-export const runStatusClaudeCode = integrationLeaf("status", "claude-code");
-export const runApplyClaudeCode = integrationLeaf("apply", "claude-code");
-export const runRemoveClaudeCode = integrationLeaf("remove", "claude-code");
+export const runPlanClaudeCode = integrationLeaf("plan", CLAUDE_CODE);
+export const runStatusClaudeCode = integrationLeaf("status", CLAUDE_CODE);
+export const runApplyClaudeCode = integrationLeaf("apply", CLAUDE_CODE);
+export const runRemoveClaudeCode = integrationLeaf("remove", CLAUDE_CODE);

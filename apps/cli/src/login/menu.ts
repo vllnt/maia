@@ -1,5 +1,5 @@
 import type { MaiaAgentProvider } from "@maiaos/agent";
-import type { Connection } from "@maiaos/sdk";
+import { type Connection, EXECUTOR_IDS } from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import {
@@ -149,7 +149,7 @@ const signInAgain = (
           `'${name}' is a gateway; it signs in with its API key, not a vendor login.`,
         );
       const vendor: Vendor =
-        account.executor === "codex-cli" ? "codex" : "claude";
+        account.executor === EXECUTOR_IDS.codex ? "codex" : "claude";
       return signInHere(context, {
         deviceCode: false,
         executor: account.executor,

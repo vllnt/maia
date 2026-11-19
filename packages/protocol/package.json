@@ -38,6 +38,11 @@
       "import": "./dist/agent/definition.js",
       "default": "./dist/agent/definition.js"
     },
+    "./executor": {
+      "types": "./dist/executor/index.d.ts",
+      "import": "./dist/executor/index.js",
+      "default": "./dist/executor/index.js"
+    },
     "./feature-registry": {
       "types": "./dist/feature/index.d.ts",
       "import": "./dist/feature/index.js",

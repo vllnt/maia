@@ -1,4 +1,4 @@
-import type { Connection } from "@maiaos/sdk";
+import { type Connection, EXECUTOR_IDS } from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import {
@@ -120,7 +120,7 @@ const vendorSignIn = (
 
 /** Codex answers usage right away; Claude reports it from its first Session. */
 const freshUsage = (context: CommandContext, connection: Connection) =>
-  connection.executor === "codex-cli"
+  connection.executor === EXECUTOR_IDS.codex
     ? callNode(context.dependencies.showConnectionUsage, (show) =>
         show({ connectionId: connection.connectionId, refresh: true }),
       ).pipe(
@@ -180,7 +180,7 @@ export const signInThroughNode = (
   input: VendorLoginInput,
 ) =>
   Effect.gen(function* () {
-    if (input.executor !== "codex-cli")
+    if (input.executor !== EXECUTOR_IDS.codex)
       return yield* Effect.fail(
         new CliArgumentError(
           "Claude Code signs in from a terminal: run 'maia login claude' in one.",

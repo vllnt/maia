@@ -1,6 +1,7 @@
-import type {
-  CreationOutcome,
-  CreationPreview,
+import {
+  type CreationOutcome,
+  type CreationPreview,
+  executorLabel,
 } from "@maiaos/client-core/cockpit";
 
 type Ran = {
@@ -81,7 +82,7 @@ export const previewTarget = (
 ): readonly string[] => [
   `Project: ${projectName}`,
   `Checkout: ${preview.workspaceName}`,
-  `Agent: ${preview.executor === "claude-code" ? "Claude Code" : "Codex"}`,
+  `Agent: ${executorLabel(preview.executor)}`,
   `Account: ${preview.connection === undefined ? "Auto" : preview.connection.name}`,
   ...(preview.model === undefined ? [] : [`Model: ${preview.model}`]),
   preview.baseRef === undefined

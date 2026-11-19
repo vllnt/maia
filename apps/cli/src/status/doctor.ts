@@ -1,7 +1,8 @@
-import type {
-  ConnectionDetectResult,
-  ConnectionListResult,
-  DetectedExecutor,
+import {
+  type ConnectionDetectResult,
+  type ConnectionListResult,
+  type DetectedExecutor,
+  EXECUTOR_IDS,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -42,9 +43,9 @@ const EXIT_FAILED = 70;
 const vendorWords = (
   executor: DetectedExecutor["executor"],
 ): { readonly integration: string; readonly login: string } =>
-  executor === "codex-cli"
+  executor === EXECUTOR_IDS.codex
     ? { integration: "codex", login: "codex" }
-    : { integration: "claude-code", login: "claude" };
+    : { integration: EXECUTOR_IDS.claudeCode, login: "claude" };
 
 /** The Node's answer, or nothing when it failed: doctor reports, never throws. */
 const answer = <TValue>(effect: CliNodeEffect<TValue> | undefined) =>

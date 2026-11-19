@@ -5,6 +5,8 @@
  * grammar into typed arguments.
  */
 
+import { EXECUTOR_IDS } from "@maiaos/sdk/executor";
+
 export type TreeArgument = {
   readonly choices?: readonly string[];
   readonly max?: number;
@@ -188,7 +190,8 @@ export const parseUsage = (usage: string): TreeForm => {
 
 const SAMPLE_VALUES: readonly (readonly [RegExp, string])[] = [
   [/^<command-id>$/u, "cmd-1"],
-  [/^<executor-id>$/u, "codex-cli"],
+  // The ids' own entry, so the help and version path never loads the SDK.
+  [/^<executor-id>$/u, EXECUTOR_IDS.codex],
   [/^<(?:[a-z]+-)*([a-z]+)-id>$/u, "$1_1"],
   [/^<relative-path>$/u, "README.md"],
   [/^<absolute-executable>$/u, "/usr/bin/env"],

@@ -1,9 +1,10 @@
-import type {
-  RemoteNodeExecutor,
-  RemoteNodeInstallPlan,
-  RemoteNodeInstallPreviewResult,
-  RemoteNodeRecord,
-  RemoteNodeRegisterPreviewResult,
+import {
+  EXECUTOR_IDS,
+  type RemoteNodeExecutor,
+  type RemoteNodeInstallPlan,
+  type RemoteNodeInstallPreviewResult,
+  type RemoteNodeRecord,
+  type RemoteNodeRegisterPreviewResult,
 } from "@maiaos/sdk";
 
 import { cell, formatRows } from "../command-line/index.js";
@@ -27,7 +28,7 @@ const mebibytes = (bytes: number): string =>
   `${(bytes / 1_048_576).toFixed(1)} MiB`;
 
 const executorLine = (executor: RemoteNodeExecutor): string => {
-  const name = executor.executor === "codex-cli" ? "codex " : "claude";
+  const name = executor.executor === EXECUTOR_IDS.codex ? "codex " : "claude";
   if (executor.state === "unavailable")
     return `  ${name}   unavailable: ${executor.reason ?? "unknown"}`;
   const interpreter =

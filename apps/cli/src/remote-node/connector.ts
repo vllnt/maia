@@ -4,6 +4,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import {
   type Connection,
+  EXECUTOR_IDS,
   type LocalNodeStatusResult,
   MaiaClientError,
   type RemoteNodeRecord,
@@ -284,7 +285,7 @@ export const makeRemoteNodeConnector = (input: {
 const vendorCommand = (
   executor: Connection["executor"],
 ): { readonly arguments_: string; readonly variable: string } =>
-  executor === "codex-cli"
+  executor === EXECUTOR_IDS.codex
     ? { arguments_: "login --device-auth", variable: "CODEX_HOME" }
     : { arguments_: "auth login", variable: "CLAUDE_CONFIG_DIR" };
 

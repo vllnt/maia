@@ -1,3 +1,5 @@
+import { EXECUTOR_IDS, type VendorExecutorId } from "@maiaos/sdk";
+
 import {
   CliArgumentError,
   parseOptions,
@@ -5,11 +7,11 @@ import {
 } from "../command-line/index.js";
 
 export type Vendor = "claude" | "codex";
-type VendorExecutor = "claude-code" | "codex-cli";
+type VendorExecutor = VendorExecutorId;
 
 const EXECUTORS: ReadonlyMap<string, VendorExecutor> = new Map([
-  ["claude", "claude-code"],
-  ["codex", "codex-cli"],
+  ["claude", EXECUTOR_IDS.claudeCode],
+  ["codex", EXECUTOR_IDS.codex],
 ]);
 
 export const vendorExecutor = (vendor: string): undefined | VendorExecutor =>

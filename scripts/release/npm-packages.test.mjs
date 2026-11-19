@@ -87,6 +87,7 @@ const packageBinary = (id) => {
 /** @type {ReadonlyArray<FixtureModule>} */
 const protocolModules = [
   { modulePath: "agent/definition", subpath: "agent-definition" },
+  { modulePath: "executor/index", subpath: "executor" },
   { modulePath: "feature/index", subpath: "feature-registry" },
   { modulePath: "local-node/node-profile", subpath: "node-profile" },
   { modulePath: "voice/orchestrator", subpath: "voice-orchestrator" },
@@ -102,6 +103,7 @@ const protocolModules = [
 ];
 /** @type {ReadonlyArray<FixtureModule>} */
 const sdkModules = [
+  { modulePath: "executor/index", subpath: "executor" },
   { modulePath: "node/index", subpath: "node" },
   { modulePath: "node/effect", subpath: "node/effect" },
   { modulePath: "voice/orchestrator-contract", subpath: "voice-orchestrator" },

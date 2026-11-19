@@ -2,6 +2,7 @@ import {
   type Adoption,
   type DiscoveredRow,
   type DiscoveryView,
+  executorLabel,
   isConfirmableAdoption,
   MAX_ADOPTION_BATCH,
   MAX_REGISTRATION_BATCH,
@@ -18,7 +19,6 @@ import { CommandLine } from "./command-line";
 import {
   adoptabilityText,
   adoptionStageText,
-  executorLabel,
   livenessText,
   livenessTone,
   projectCounts,

@@ -1,5 +1,6 @@
 import {
   type DiscoverySessionsListParameters,
+  EXECUTOR_IDS,
   type SessionCreateParameters,
   sessionCreateParametersSchema,
   type SessionHistoryReadParameters,
@@ -107,7 +108,7 @@ export const readNativeTarget = (value: string) => {
     );
   return {
     executor:
-      match[1] === "claude" ? ("claude-code" as const) : ("codex-cli" as const),
+      match[1] === "claude" ? EXECUTOR_IDS.claudeCode : EXECUTOR_IDS.codex,
     nativeId: match[2],
   };
 };

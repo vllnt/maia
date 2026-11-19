@@ -3,6 +3,7 @@ import {
   connectionModelIdSchema,
   createSessions,
   type DetectedExecutor,
+  EXECUTOR_IDS,
   type NewIdentifier,
   orderExecutionWorkspaces,
   planSessionCreation,
@@ -14,6 +15,7 @@ import {
   type SessionCreationRefusal,
   type SessionCreationStage,
   type SessionCreationTemplate,
+  type VendorExecutorId,
   type Workspace,
 } from "@maiaos/sdk";
 import {
@@ -38,7 +40,7 @@ import {
   toCockpitError,
 } from "./client.js";
 
-export type ExecutorKind = "claude-code" | "codex-cli";
+export type ExecutorKind = VendorExecutorId;
 
 /**
  * What a person asked for. `bulk` turns every non-empty line into one
@@ -173,9 +175,21 @@ const randomNewId: Effect.Effect<NewIdentifier> = Effect.map(
 
 /** The executors a Session can run, as the protocol names them. */
 export const EXECUTOR_KINDS: readonly ExecutorKind[] = [
-  "codex-cli",
-  "claude-code",
+  EXECUTOR_IDS.codex,
+  EXECUTOR_IDS.claudeCode,
 ];
+
+/** The executor a new Session starts on. */
+export const DEFAULT_EXECUTOR: ExecutorKind = EXECUTOR_IDS.codex;
+
+const EXECUTOR_LABELS: ReadonlyMap<string, string> = new Map([
+  [EXECUTOR_IDS.claudeCode, "Claude Code"],
+  [EXECUTOR_IDS.codex, "Codex"],
+]);
+
+/** An executor in its product name; a kind with no name shows as itself. */
+export const executorLabel = (kind: string): string =>
+  EXECUTOR_LABELS.get(kind) ?? kind;
 
 /** A gateway serves every executor; a vendor account serves its own. */
 export const connectionsFor = (

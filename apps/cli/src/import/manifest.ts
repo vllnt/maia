@@ -1,6 +1,9 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import type { SessionAdoptPreviewParameters } from "@maiaos/sdk";
-import { sessionAdoptPreviewParametersSchema } from "@maiaos/sdk";
+import type {
+  SessionAdoptPreviewParameters,
+  VendorExecutorId,
+} from "@maiaos/sdk";
+import { EXECUTOR_IDS, sessionAdoptPreviewParametersSchema } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -23,7 +26,7 @@ const ENTRY_KEYS = new Set([
   "workspaceId",
 ]);
 
-type Harness = "claude-code" | "codex-cli";
+type Harness = VendorExecutorId;
 
 /** One manifest entry: the adoption to preview. */
 export type ManifestEntry = {
@@ -86,7 +89,7 @@ const readHarness = (value: Json, where: string): Harness => {
   if (unknown.length > 0)
     throw invalid(`${where} has unknown fields: ${unknown.join(", ")}.`);
   const { harness } = value;
-  if (harness !== "claude-code" && harness !== "codex-cli")
+  if (harness !== EXECUTOR_IDS.claudeCode && harness !== EXECUTOR_IDS.codex)
     throw invalid(`${where}: 'harness' must be claude-code or codex-cli.`);
   return harness;
 };

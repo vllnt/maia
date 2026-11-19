@@ -740,6 +740,7 @@ const protocolEntryPoints = Object.freeze(
   Object.fromEntries([
     [".", mainEntryPoint],
     ["./agent-definition", protocolEntryPoint("agent/definition")],
+    ["./executor", protocolEntryPoint("executor/index")],
     ["./feature-registry", protocolEntryPoint("feature/index")],
     ["./node-profile", protocolEntryPoint("local-node/node-profile")],
     ["./voice-orchestrator", protocolEntryPoint("voice/orchestrator")],
@@ -754,6 +755,7 @@ const protocolEntryPoints = Object.freeze(
 const sdkEntryPoints = Object.freeze(
   Object.fromEntries([
     [".", mainEntryPoint],
+    ["./executor", protocolEntryPoint("executor/index")],
     ["./node", protocolEntryPoint("node/index")],
     ["./node/effect", protocolEntryPoint("node/effect")],
     ["./voice-orchestrator", protocolEntryPoint("voice/orchestrator-contract")],

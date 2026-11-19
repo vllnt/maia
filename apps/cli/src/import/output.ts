@@ -1,10 +1,11 @@
-import type {
-  DiscoveredSession,
-  DiscoveryGroup,
-  DiscoverySessionsListResult,
-  SessionAdoptConfirmResult,
-  SessionAdoptPreviewResult,
-  SessionHistoryReadResult,
+import {
+  type DiscoveredSession,
+  type DiscoveryGroup,
+  type DiscoverySessionsListResult,
+  EXECUTOR_IDS,
+  type SessionAdoptConfirmResult,
+  type SessionAdoptPreviewResult,
+  type SessionHistoryReadResult,
 } from "@maiaos/sdk";
 
 import { cell } from "../command-line/index.js";
@@ -20,7 +21,7 @@ const line = (...cells: readonly string[]) => `${cells.map(cell).join("\t")}\n`;
 const nativeName = (
   session: Pick<DiscoveredSession, "executor" | "nativeId">,
 ) =>
-  `${session.executor === "claude-code" ? "claude" : "codex"}:${session.nativeId}`;
+  `${session.executor === EXECUTOR_IDS.claudeCode ? "claude" : "codex"}:${session.nativeId}`;
 
 const groupLine = (group: DiscoveryGroup) =>
   line(
@@ -170,7 +171,7 @@ const adoptDetail = (
 const importLine = (
   entry: ImportedEntry | ImportPlan["entries"][number],
 ): string => {
-  const name = `${entry.harness === "claude-code" ? "claude" : "codex"}:${entry.nativeId}`;
+  const name = `${entry.harness === EXECUTOR_IDS.claudeCode ? "claude" : "codex"}:${entry.nativeId}`;
   const detail = [
     ...adoptDetail(entry),
     "sessionId" in entry ? entry.sessionId : undefined,

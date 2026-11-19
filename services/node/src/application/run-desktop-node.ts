@@ -360,10 +360,14 @@ type NodeApiRuntimeInput = RuntimeInput & {
   readonly nodeApi: NodeApiServerResource;
 };
 
-type MonitorResourceInput = Pick<
-  LocalRuntimeResources,
-  "database" | "execution" | "inspector" | "manager" | "pi"
->;
+/** The Pi runtime, named by property so no resource key spells a harness id. */
+type PiResource = { readonly pi: PiManagedRuntimeService };
+
+type MonitorResourceInput = PiResource &
+  Pick<
+    LocalRuntimeResources,
+    "database" | "execution" | "inspector" | "manager"
+  >;
 
 type NodeRuntimeServices =
   | InstalledHarnessScanner
@@ -1621,15 +1625,11 @@ const publishReadiness = Effect.fn("DesktopNode.publishReadiness")(function* (
 
 const sessionActivationServices = (
   input: RuntimeInput,
-  resources: Pick<
-    LocalRuntimeResources,
-    | "database"
-    | "discovery"
-    | "executors"
-    | "inspector"
-    | "pi"
-    | "sessionWorktrees"
-  >,
+  resources: PiResource &
+    Pick<
+      LocalRuntimeResources,
+      "database" | "discovery" | "executors" | "inspector" | "sessionWorktrees"
+    >,
 ): SessionActivationServices => ({
   ...adoptionGuardOf(resources.discovery, resources.database),
   database: resources.database,
@@ -1648,17 +1648,17 @@ const sessionActivationServices = (
 const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
   function* (
     input: RuntimeInput,
-    resources: Pick<
-      LocalRuntimeResources,
-      | "database"
-      | "discovery"
-      | "executors"
-      | "inspector"
-      | "pi"
-      | "portLeases"
-      | "sessionCredentials"
-      | "sessionWorktrees"
-    >,
+    resources: PiResource &
+      Pick<
+        LocalRuntimeResources,
+        | "database"
+        | "discovery"
+        | "executors"
+        | "inspector"
+        | "portLeases"
+        | "sessionCredentials"
+        | "sessionWorktrees"
+      >,
   ): Effect.fn.Return<void, NodeRuntimeError, Scope.Scope> {
     yield* waitAtTestReconciliationAdmissionBarrier(input.paths);
     yield* failClosedTestReconciliationIfRequested();

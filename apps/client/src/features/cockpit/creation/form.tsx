@@ -5,6 +5,7 @@ import {
   connectionsFor,
   EXECUTOR_KINDS,
   type ExecutorKind,
+  executorLabel,
   type ExecutorReadiness,
   type ExecutorStatus,
   executorStatuses,
@@ -28,11 +29,6 @@ export type CreationFields = {
   readonly model?: string;
   readonly projectId?: string;
   readonly text: string;
-};
-
-const EXECUTOR_LABELS: Readonly<Record<ExecutorKind, string>> = {
-  ["claude-code"]: "Claude Code",
-  ["codex-cli"]: "Codex",
 };
 
 const counted = (count: number, noun: string) =>
@@ -155,7 +151,7 @@ function ExecutorPicker({
             size="compact"
             variant={fields.executor === kind ? "primary" : "secondary"}
           >
-            {`${EXECUTOR_LABELS[kind]} · ${statusLabel(statuses?.find((status) => status.kind === kind))}`}
+            {`${executorLabel(kind)} · ${statusLabel(statuses?.find((status) => status.kind === kind))}`}
           </Button>
         ))}
       </View>

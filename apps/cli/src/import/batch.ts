@@ -6,6 +6,7 @@ import {
   type SessionAdoptPreviewOutcome,
   type SessionAdoptPreviewParameters,
   type SessionAdoptPreviewResult,
+  VENDOR_EXECUTOR_IDS,
 } from "@maiaos/sdk";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -27,7 +28,7 @@ import {
 
 const MAX_REASON_CHARACTERS = 300;
 
-const harness = Schema.Literals(["claude-code", "codex-cli"]);
+const harness = Schema.Literals(VENDOR_EXECUTOR_IDS);
 const nativeId = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_.:-]{1,200}$/u),
 );
