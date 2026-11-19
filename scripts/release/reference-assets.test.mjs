@@ -195,16 +195,25 @@ void test("a renamed or missing field fails instead of vanishing from the refere
   );
 });
 
-/** A repository with the built protocol and CLI of a release, as small files. @param {string} [version] */
+/** The built agent of a release, which owns the config schema. @param {string} root */
+const writeAgentBuild = (root) => {
+  mkdirSync(join(root, "packages/agent/dist"), { recursive: true });
+  writeFileSync(
+    join(root, "packages/agent/dist/index.js"),
+    'export const maiaConfigJsonSchema = () => ({ type: "object" });\n',
+  );
+};
+
+/** A repository with the built protocol, agent and CLI of a release, as small files. @param {string} [version] */
 const buildFixture = (version = "0.1.0-canary.7") => {
   const root = mkdtempSync(join(tmpdir(), "maia-reference-"));
   initializeFixtureRepository(root);
   writeFileSync(join(root, "package.json"), '{"type":"module"}\n');
   mkdirSync(join(root, "packages/protocol/dist/feature"), { recursive: true });
+  writeAgentBuild(root);
   writeFileSync(
     join(root, "packages/protocol/dist/index.js"),
-    'export const maiaConfigJsonSchema = () => ({ type: "object" });\n' +
-      'export const operationParametersJsonSchemas = () => ({ "a.first": { type: "object" } });\n',
+    'export const operationParametersJsonSchemas = () => ({ "a.first": { type: "object" } });\n',
   );
   writeFileSync(
     join(root, "packages/protocol/dist/feature/index.js"),
@@ -239,7 +248,7 @@ const filesOf = (directory) =>
     .sort()
     .map((name) => [name, readFileSync(join(directory, name), "utf8")]);
 
-void test("reads the three references from the built protocol and CLI", async () => {
+void test("reads the three references from the built protocol, agent and CLI", async () => {
   const { root } = buildFixture();
   try {
     const sources = await readReferenceSources({
@@ -259,13 +268,10 @@ void test("reads the three references from the built protocol and CLI", async ()
   }
 });
 
-void test("refuses a built protocol that lacks an export", async () => {
+void test("refuses a built agent that lacks the config schema export", async () => {
   const { root } = buildFixture();
   try {
-    writeFileSync(
-      join(root, "packages/protocol/dist/index.js"),
-      "export {};\n",
-    );
+    writeFileSync(join(root, "packages/agent/dist/index.js"), "export {};\n");
     await assert.rejects(
       readReferenceSources({ cli: join(root, "cli.mjs"), root }),
       /does not export maiaConfigJsonSchema/u,

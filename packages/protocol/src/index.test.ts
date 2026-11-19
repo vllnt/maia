@@ -33,9 +33,7 @@ import {
   LOCAL_NODE_TOKEN_LENGTH,
   localNodeResponseEnvelopeSchema,
   localNodeTokenSchema,
-  MAIA_CONFIG_SCHEMA_ID,
   MAIA_PROTOCOL_VERSION,
-  maiaConfigDocumentSchema,
   MAX_LOCAL_NODE_FRAME_BYTES,
   MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES,
   MAX_RECEIPT_LIST_PAGE_SIZE,
@@ -154,85 +152,6 @@ test("validates success and structured error response envelopes", () => {
         ok: false,
       },
     }),
-  );
-});
-
-test("preserves strict Effect Schema configuration boundaries", () => {
-  const valid = {
-    $schema: MAIA_CONFIG_SCHEMA_ID,
-    connections: {
-      primary: { endpoint: "https://api.example.test/v1" },
-    },
-    runtimes: {
-      profiles: {
-        local: { adapter: "codex-app-server" },
-      },
-    },
-  } as const;
-
-  assert.deepEqual(maiaConfigDocumentSchema.parse(valid), valid);
-  assert.equal(maiaConfigDocumentSchema.safeParse(valid).success, true);
-  assert.equal(
-    maiaConfigDocumentSchema.parse({
-      ...valid,
-      connections: {
-        primary: { endpoint: " https://api.example.test/v1 " },
-      },
-    }).connections?.primary?.endpoint,
-    "https://api.example.test/v1",
-  );
-  assert.equal(
-    maiaConfigDocumentSchema.safeParse({
-      ...valid,
-      connections: {
-        ["invalid key"]: { endpoint: "https://api.example.test" },
-      },
-    }).success,
-    false,
-  );
-  const invalidKeyFailure = maiaConfigDocumentSchema.safeParse({
-    ...valid,
-    connections: {
-      ["also invalid"]: { endpoint: "https://api.example.test/also" },
-      ["invalid key"]: { endpoint: "https://api.example.test/invalid" },
-    },
-  });
-  assert.equal(invalidKeyFailure.success, false);
-  if (!invalidKeyFailure.success) {
-    assert.match(String(invalidKeyFailure.error), /\["invalid key"\]/u);
-    assert.match(String(invalidKeyFailure.error), /\["also invalid"\]/u);
-  }
-  const hostileConnections = JSON.parse(
-    '{"__proto__":{"endpoint":"https://api.example.test"}}',
-  ) as unknown;
-  assert.equal(
-    maiaConfigDocumentSchema.safeParse({
-      ...valid,
-      connections: hostileConnections,
-    }).success,
-    false,
-  );
-  assert.equal(
-    maiaConfigDocumentSchema.safeParse({
-      ...valid,
-      runtimes: {
-        profiles: {
-          ["invalid key"]: { adapter: "codex-app-server" },
-        },
-      },
-    }).success,
-    false,
-  );
-  assert.equal(
-    maiaConfigDocumentSchema.safeParse({
-      ...valid,
-      connections: { primary: { endpoint: "not a URL" } },
-    }).success,
-    false,
-  );
-  assert.equal(
-    maiaConfigDocumentSchema.safeParse({ ...valid, unexpected: true }).success,
-    false,
   );
 });
 

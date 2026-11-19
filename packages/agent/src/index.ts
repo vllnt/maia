@@ -9,16 +9,18 @@ export {
   parseMaiaAuthFile,
 } from "./auth/index.js";
 export {
+  type MaiaConfig,
+  MaiaConfigError,
+  maiaConfigJsonSchema,
+  parseMaiaConfig,
+} from "./config/index.js";
+export {
   type DestructiveCommandInput,
   type DestructiveOperation,
   type GuardDecision,
   inspectDestructiveCommand,
 } from "./extensions/safety/index.js";
-export {
-  parseMaiaUserToml,
-  resolveMaiaAuthPath,
-  resolveMaiaHome,
-} from "./home/index.js";
+export { resolveMaiaAuthPath, resolveMaiaHome } from "./home/index.js";
 export {
   listMaiaAgentProviders,
   loginMaiaAgentProvider,

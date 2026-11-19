@@ -1,33 +1,41 @@
 import assert from "node:assert/strict";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
-import { parseMaiaUserToml } from "./maia-home.js";
+import {
+  resolveMaiaAgentDirectory,
+  resolveMaiaAuthPath,
+  resolveMaiaConfigPath,
+  resolveMaiaHome,
+} from "./maia-home.js";
 
-void test("parses the bounded Maia user config.toml", () => {
-  const parsed = parseMaiaUserToml(`
-schema_version = 1
-
-[runtime]
-profile = "default"
-
-[agent]
-model = "openai-codex/gpt-5.6-luna"
-thinking = "low"
-`);
-  assert.deepEqual(parsed, {
-    agent: { model: "openai-codex/gpt-5.6-luna", thinking: "low" },
-    runtime: { profile: "default" },
-    schemaVersion: 1,
-  });
+void test("the Maia home is MAIA_HOME, else ~/.maia, and holds the files", () => {
+  const environment = Object.fromEntries([["MAIA_HOME", "/srv/maia"]]);
+  assert.equal(resolveMaiaHome(environment), resolve("/srv/maia"));
+  assert.equal(resolveMaiaHome({}), join(homedir(), ".maia"));
+  assert.equal(
+    resolveMaiaConfigPath(environment),
+    join(resolve("/srv/maia"), "config.toml"),
+  );
+  assert.equal(
+    resolveMaiaAuthPath(environment),
+    join(resolve("/srv/maia"), "auth.json"),
+  );
 });
 
-void test("rejects unknown tables and missing schema_version", () => {
-  assert.throws(
-    () => parseMaiaUserToml(`[unknown]\nkey = "x"\n`),
-    /Unknown Maia config.toml table/u,
+void test("the agent directory is inside the Maia home unless MAIA_AGENT_HOME moves it", () => {
+  assert.equal(
+    resolveMaiaAgentDirectory(Object.fromEntries([["MAIA_HOME", "/srv/maia"]])),
+    join(resolve("/srv/maia"), "agent"),
   );
-  assert.throws(
-    () => parseMaiaUserToml(`[agent]\nmodel = "x"\n`),
-    /schema_version/u,
+  assert.equal(
+    resolveMaiaAgentDirectory(
+      Object.fromEntries([
+        ["MAIA_AGENT_HOME", "/srv/agent"],
+        ["MAIA_HOME", "/srv/maia"],
+      ]),
+    ),
+    resolve("/srv/agent"),
   );
 });

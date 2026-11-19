@@ -6,7 +6,7 @@ Follow the root [AGENTS.md](../../AGENTS.md) and these narrower rules. Read the
 public schema.
 
 - Organize source by protocol concept (`envelope`, `capability`, `local-node`,
-  `configuration`), never by declaration kind. Do not add `common`,
+  `session`), never by declaration kind. Do not add `common`,
   `constants`, `helpers`, `types`, `shared`, or `utils` catch-all modules.
 - A wire tag, compatibility version, identifier grammar, frame bound, or other
   public policy value stays beside the runtime schema that enforces it.

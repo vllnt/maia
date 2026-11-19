@@ -9,8 +9,8 @@ import {
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 
+import { parseMaiaConfig } from "../config/index.js";
 import {
-  parseMaiaUserToml,
   resolveMaiaAgentDirectory,
   resolveMaiaAuthPath,
   resolveMaiaConfigPath,
@@ -389,16 +389,17 @@ const runRuntime = async (
   }
 };
 
+/** The model `config.toml` names. No file means no model; an invalid file fails the start. */
 const configuredAgentModel = (
   environment: NodeJS.ProcessEnv,
 ): string | undefined => {
+  const file = resolveMaiaConfigPath(environment);
   try {
-    const parsed = parseMaiaUserToml(
-      readFileSync(resolveMaiaConfigPath(environment), "utf8"),
-    );
-    return parsed.agent.model;
-  } catch {
-    return undefined;
+    return parseMaiaConfig({ file, text: readFileSync(file, "utf8") }).agent
+      .model;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
   }
 };
 

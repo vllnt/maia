@@ -81,21 +81,6 @@ export {
   receiptListResultSchema,
 } from "./command-receipt/index.js";
 export {
-  configIdentifierSchema,
-  configIncludePathSchema,
-  configProfileNameSchema,
-  DEFAULT_MAIA_CONFIG,
-  MAIA_CONFIG_SCHEMA_ID,
-  MAIA_CONFIG_VERSION,
-  type MaiaConfigDocument,
-  maiaConfigDocumentSchema,
-  maiaConfigJsonSchema,
-  type MaiaConfigVersion,
-  maiaConfigVersionSchema,
-  type SecretReference,
-  secretReferenceSchema,
-} from "./configuration/index.js";
-export {
   type Connection,
   CONNECTION_SCHEMA_VERSION,
   type ConnectionCapacitySetParameters,

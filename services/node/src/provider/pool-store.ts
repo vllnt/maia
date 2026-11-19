@@ -7,7 +7,7 @@ import {
   type MaiaAuthFile,
   type MaiaOAuthCredential,
   parseMaiaAuthFile,
-  parseMaiaUserToml,
+  parseMaiaConfig,
   resolveMaiaHome,
 } from "@maiaos/agent";
 import { Effect } from "effect";
@@ -96,10 +96,10 @@ const readAuthFile = async (directory: string): Promise<string | undefined> => {
 const readConfiguredModel = async (
   directory: string,
 ): Promise<string | undefined> => {
+  const file = join(directory, "config.toml");
   try {
-    return parseMaiaUserToml(
-      await readFile(join(directory, "config.toml"), "utf8"),
-    ).agent.model;
+    return parseMaiaConfig({ file, text: await readFile(file, "utf8") }).agent
+      .model;
   } catch (error) {
     if (isMissing(error)) return;
     throw error;

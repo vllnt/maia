@@ -765,12 +765,13 @@ numbered the new ones from D-228.
 | D-219, D-222 | Shared-state plane (a database service) and web client with phone notifications, both proposed | later only | Keep proposed; no milestone depends on them; D-PH5 supersedes D-222 in part |
 | D-224 | Agent memory and confirmation rules (proposed) | S6 | Accepted in part: the interrupt-needs-confirmation rule S6 reuses; memory stays under Later |
 | D-226 | `@vllnt/ui-native` atoms inside the Tamagui client | T2 | Accepted 9 November; the `apps/client/AGENTS.md` amendment lands with the first swap |
+| D-251 | The unwired `maia.config/v1alpha1` document is deleted | CFG-1a | Accepted by the lead, 19 November: nothing read the document, so it is deleted and wires nothing; `@maiaos/agent` owns the one Effect Schema for `config.toml`, and the Node and the agent parse through it; the JSON Schema the release publishes comes from that schema |
 | Q1 | Canary publish route (npm trusted publishing needs hosted runners) | CP1 | Partly settled by #306: Linux jobs on the Linux pool; the macOS build, npm publish and `latest` stay hosted |
 | Q2 | macOS runner disk | DU, PH4 | Free about 25 GB |
 | Q4 | Hosted-runner billing (spend) | CP1, DU, PH4, macOS CI | The owner keeps no new spend (14 and 18 November); the hosted jobs stay blocked until billing returns or a macOS runner exists |
 | Q5 | Apple developer and Google Play accounts (spend, accounts) | PH4b, PH5 | Owner action; recommended: one organization account each |
 
-The lead assigns D-numbers as slices start; the next free number is D-250.
+The lead assigns D-numbers as slices start; the next free number is D-252.
 
 ## Later, gated
 

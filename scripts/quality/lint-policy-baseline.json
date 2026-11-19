@@ -49,7 +49,6 @@
       "packages/agent/src/extensions/goal/extension.ts": 5,
       "packages/agent/src/extensions/process/manager.ts": 3,
       "packages/agent/src/extensions/tasks/extension.ts": 3,
-      "packages/agent/src/home/maia-home.ts": 1,
       "packages/agent/src/login/provider-login.ts": 2,
       "packages/agent/src/managed-worker/operation-channel.ts": 1,
       "packages/agent/src/managed-worker/protocol.ts": 1,

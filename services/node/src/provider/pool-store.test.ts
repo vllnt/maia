@@ -148,6 +148,29 @@ describe("provider pool store from Maia auth.json", () => {
     expect(failure.message).not.toContain("private-access");
   });
 
+  it.each([
+    "[agent]\nextra = true\n",
+    '[agent]\nthinking = "max"\n',
+    "[agent]\nmodel = 5\n",
+    "[bogus]\n",
+  ])(
+    "fails generically for a config.toml the schema refuses: %j",
+    async (config) => {
+      const target = await fixture();
+      await writeFile(join(target.userRoot, "config.toml"), config, {
+        mode: 0o644,
+      });
+      const failure = await Effect.runPromise(
+        makeProviderPoolStore(target.userRoot).list.pipe(Effect.flip),
+      );
+      expect(failure).toMatchObject({
+        code: "configuration_invalid",
+        message: "The Maia provider pool store is unavailable.",
+      });
+      expect(failure.message).not.toContain(target.root);
+    },
+  );
+
   it("rejects symlinks and multiply-linked regular files", async () => {
     const target = await fixture();
     const outside = join(target.root, "outside.json");

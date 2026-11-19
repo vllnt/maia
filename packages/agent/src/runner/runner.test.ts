@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import {
@@ -125,4 +128,42 @@ void test("rejects login extra arguments", async () => {
   });
   assert.equal(code, 2);
   assert.match(stderr.join(""), /maia agent login/);
+});
+
+const startWithConfig = async (text?: string) => {
+  const home = mkdtempSync(join(tmpdir(), "maia-agent-config-"));
+  try {
+    if (text !== undefined) writeFileSync(join(home, "config.toml"), text);
+    const stderr: string[] = [];
+    const stdout: string[] = [];
+    const code = await runMaiaAgent(["--help"], {
+      env: Object.fromEntries([["MAIA_HOME", home]]),
+      io: {
+        stderr: (chunk) => stderr.push(chunk),
+        stdout: (chunk) => stdout.push(chunk),
+      },
+    });
+    return { code, home, stderr: stderr.join(""), stdout: stdout.join("") };
+  } finally {
+    rmSync(home, { force: true, recursive: true });
+  }
+};
+
+void test("starts without a config.toml", async () => {
+  const { code, stdout } = await startWithConfig();
+  assert.equal(code, 0);
+  assert.match(stdout, /^Usage: maia agent/u);
+});
+
+void test("an invalid config.toml fails the start, naming the key and the line", async () => {
+  const { code, home, stderr } = await startWithConfig(
+    '[agent]\nmodel = "vendor/model"\nthinking = "max"\n',
+  );
+  assert.equal(code, 2);
+  assert.ok(
+    stderr.startsWith(
+      `maia agent: ${join(home, "config.toml")}:3: agent.thinking: Expected "off"`,
+    ),
+    stderr,
+  );
 });

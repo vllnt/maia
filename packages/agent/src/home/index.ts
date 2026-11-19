@@ -1,5 +1,4 @@
 export {
-  parseMaiaUserToml,
   resolveMaiaAgentDirectory,
   resolveMaiaAuthPath,
   resolveMaiaConfigPath,

@@ -24,6 +24,7 @@ export const REFERENCE_INDEX_NAME = "maia-reference-index.json";
 /** One short-lived `maia help --json` child, bounded in time and output. */
 const HELP_TIMEOUT_MILLISECONDS = 60_000;
 const HELP_OUTPUT_LIMIT_BYTES = 8 * 1024 * 1024;
+const AGENT_ENTRY = "packages/agent/dist/index.js";
 
 /** @type {ReadonlyArray<Readonly<{ kind: string; name: string; source: keyof ReferenceSources }>>} */
 const REFERENCE_KINDS = Object.freeze([
@@ -173,14 +174,14 @@ const callExport = (callable) => {
 };
 
 /**
- * The three references, read from the built protocol and CLI.
+ * The three references, read from the built protocol, agent and CLI.
  * @param {Readonly<{ cli: string; root: string }>} options
  * @returns {Promise<ReferenceSources>}
  */
 export const readReferenceSources = async ({ cli, root }) => {
   const protocol = "packages/protocol/dist/index.js";
   const configSchema = callExport(
-    await exportOf(root, protocol, "maiaConfigJsonSchema"),
+    await exportOf(root, AGENT_ENTRY, "maiaConfigJsonSchema"),
   );
   const parameters = callExport(
     await exportOf(root, protocol, "operationParametersJsonSchemas"),
