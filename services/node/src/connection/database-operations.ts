@@ -23,6 +23,7 @@ import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import { type ConnectionLimitInput, recordConnectionLimit } from "./limit.js";
 import { replayConnectionMutation } from "./mutations.js";
 import {
+  listStoredExecutorConnections,
   readSystemSetupState,
   requireStoredConnection,
   type SystemSetupState,
@@ -52,6 +53,10 @@ export type ConnectionDatabaseOperations = {
     actorId: string,
     request: ConnectionRequest,
   ) => Effect.Effect<ConnectionResult, NodeRuntimeError>;
+  /** Every vendor account of one executor, oldest first, with its usage snapshot; never a gateway. */
+  readonly listExecutorConnections: (
+    executor: string,
+  ) => Effect.Effect<readonly Connection[], NodeRuntimeError>;
   readonly readConnection: (
     connectionId: string,
   ) => Effect.Effect<Connection, NodeRuntimeError>;
@@ -168,8 +173,15 @@ const observationOperations = (
   input: StoreInput,
 ): Pick<
   ConnectionDatabaseOperations,
-  "readConnection" | "recordConnectionLimit" | "recordConnectionUsage"
+  | "listExecutorConnections"
+  | "readConnection"
+  | "recordConnectionLimit"
+  | "recordConnectionUsage"
 > => ({
+  listExecutorConnections: (executor) =>
+    wrapStoreWrite(input.semaphore, Effect.void, () =>
+      listStoredExecutorConnections(input.database, executor),
+    ),
   readConnection: (connectionId) =>
     wrapStoreWrite(
       input.semaphore,

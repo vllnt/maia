@@ -20,6 +20,7 @@ export {
   runConnectionUsageShow,
   type VendorLogin,
 } from "./commands.js";
+export { runExecutorsList, runExecutorsShow } from "./executors/index.js";
 export { runVendorLogin } from "./login.js";
 export {
   describeConnection,

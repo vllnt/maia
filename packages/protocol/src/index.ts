@@ -97,6 +97,8 @@ export {
   connectionDetectResultSchema,
   type ConnectionExecutor,
   connectionExecutorSchema,
+  type ConnectionExecutorsListResult,
+  type ConnectionExecutorsShowResult,
   type ConnectionGatewayCreateParameters,
   connectionGatewayCreateParametersSchema,
   type ConnectionGatewayCreateResult,
@@ -189,6 +191,7 @@ export {
   MAX_CONNECTION_POOL_MEMBERS,
   MAX_CONNECTION_SESSIONS,
   MAX_CONNECTION_USAGE_WINDOWS,
+  MAX_EXECUTOR_CONNECTIONS,
   MAX_GATEWAY_BASE_URL_LENGTH,
 } from "./connection/index.js";
 export {
@@ -367,7 +370,9 @@ export {
   workspaceExecutionShowResultSchema,
 } from "./execution/index.js";
 export {
+  EXECUTOR_CAPABILITIES,
   EXECUTOR_IDS,
+  type ExecutorCapability,
   VENDOR_EXECUTOR_IDS,
   type VendorExecutorId,
 } from "./executor/index.js";
@@ -1254,6 +1259,7 @@ export {
   sessionStopParametersSchema,
   type SessionStopResult,
   sessionStopResultSchema,
+  sessionSwitchConfirmParametersSchema,
   type SessionWaitParameters,
   sessionWaitParametersSchema,
   type SessionWaitResult,

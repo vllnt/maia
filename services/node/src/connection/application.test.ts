@@ -13,14 +13,17 @@ import { DatabaseSync } from "node:sqlite";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect, Redacted, Semaphore } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import type { ExecutorRuntimeService } from "../harness/conversation/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../storage/schema/index.js";
+import { testExecutorRegistry } from "../testing/executor-registry.js";
 import { type FakeGateway, startFakeGateway } from "../testing/fake-gateway.js";
 import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 
@@ -288,6 +291,143 @@ describe("connection.models.list", () => {
     });
     await expect(list(services, "connection_2")).rejects.toMatchObject({
       code: "configuration_invalid",
+    });
+  });
+});
+
+const idleRuntime: ExecutorRuntimeService = {
+  activateSession: () => Effect.void,
+  interruptRunningTurn: () => Effect.die("An executors read never interrupts."),
+  observeSessions: Effect.succeed([]),
+  stopSession: () => Effect.succeed(true),
+  wakeSession: () => Effect.void,
+};
+const executors = testExecutorRegistry({
+  [EXECUTOR_IDS.claudeCode]: idleRuntime,
+  [EXECUTOR_IDS.codex]: idleRuntime,
+});
+
+const createAccount = (
+  name: string,
+  executor: typeof EXECUTOR_IDS.claudeCode | typeof EXECUTOR_IDS.codex,
+): ConnectionRequest => ({
+  method: "connection.create",
+  parameters: {
+    commandId: `command_${name}`,
+    configRootKind: "maia-managed",
+    executor,
+    name,
+  },
+});
+
+/** Two accounts of one executor and one of another, beside a gateway. A probe read the first and met no login on the second. */
+const makeExecutorsServices = async () => {
+  const services = await makeServices();
+  await run(services, createAccount("team-a", EXECUTOR_IDS.codex));
+  await run(services, createAccount("team-b", EXECUTOR_IDS.codex));
+  await run(services, createAccount("team-c", EXECUTOR_IDS.claudeCode));
+  await run(services, createGateway("https://gateway.example.com"));
+  const checkedAt = "2026-11-01T10:00:00.000Z";
+  await Effect.runPromise(
+    services.database.recordConnectionUsage("connection_1", {
+      checkedAt,
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session",
+          usedPercent: 42,
+          windowMinutes: 300,
+        },
+      ],
+    }),
+  );
+  await Effect.runPromise(
+    services.database.recordConnectionUsage("connection_2", {
+      checkedAt,
+      unavailable: { reason: "signed_out" },
+      windows: [],
+    }),
+  );
+  return { ...services, executors };
+};
+
+describe("connection.executors.list", () => {
+  it("lists each executor's capabilities and both of its accounts with login state and usage", async () => {
+    const services = await makeExecutorsServices();
+    const listed = await run(services, {
+      method: "connection.executors.list",
+      parameters: {},
+    });
+    if (listed.method !== "connection.executors.list")
+      throw new Error("A list result was expected.");
+    expect(listed.executors.map(({ executor }) => executor)).toEqual([
+      EXECUTOR_IDS.claudeCode,
+      EXECUTOR_IDS.codex,
+    ]);
+    const [claude, codex] = listed.executors;
+    expect(codex?.capabilities).toEqual([
+      "interrupt",
+      "policyEnforcement",
+      "queue",
+      "turnStart",
+    ]);
+    expect(codex?.connections.map(({ connection }) => connection.name)).toEqual(
+      ["team-a", "team-b"],
+    );
+    expect(codex?.connections.map(({ login }) => login)).toEqual([
+      "signed-in",
+      "signed-out",
+    ]);
+    expect(codex?.connections[0]?.connection.usage?.windows).toEqual([
+      { id: "five_hour", kind: "session", usedPercent: 42, windowMinutes: 300 },
+    ]);
+    expect(codex?.connections.map(({ models }) => models)).toEqual([[], []]);
+    expect(claude?.connections.map(({ login }) => login)).toEqual(["unknown"]);
+    expect(JSON.stringify(listed)).not.toContain("gateway.example.com");
+  });
+
+  it("refuses on a Node with no executor registry", async () => {
+    const { executors: _registry, ...withoutRegistry } =
+      await makeExecutorsServices();
+    await expect(
+      run(withoutRegistry, {
+        method: "connection.executors.list",
+        parameters: {},
+      }),
+    ).rejects.toMatchObject({ code: "command_not_implemented" });
+  });
+});
+
+describe("connection.executors.show", () => {
+  it("shows one executor with the same entry the list reports", async () => {
+    const services = await makeExecutorsServices();
+    const listed = await run(services, {
+      method: "connection.executors.list",
+      parameters: {},
+    });
+    const shown = await run(services, {
+      method: "connection.executors.show",
+      parameters: { executor: EXECUTOR_IDS.codex },
+    });
+    if (
+      listed.method !== "connection.executors.list" ||
+      shown.method !== "connection.executors.show"
+    )
+      throw new Error("A list and a show result were expected.");
+    expect(shown.executor).toEqual(listed.executors[1]);
+    expect(shown.executor.connections).toHaveLength(2);
+  });
+
+  it("names an executor the registry does not hold", async () => {
+    const services = await makeExecutorsServices();
+    await expect(
+      run(services, {
+        method: "connection.executors.show",
+        parameters: { executor: "unknown-executor" },
+      }),
+    ).rejects.toMatchObject({
+      code: "resource_not_found",
+      message: "The unknown-executor executor is not registered on this node.",
     });
   });
 });

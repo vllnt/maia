@@ -3,6 +3,7 @@ import type { TreeFragment } from "../../command-tree/index.js";
 const session = () => import("../index.js");
 const move = () => import("../move/index.js");
 const fork = () => import("../fork/index.js");
+const switchSession = () => import("../switch/index.js");
 const turn = () => import("../turn/index.js");
 const approval = () => import("../approval/index.js");
 const interaction = () => import("../interaction/index.js");
@@ -78,6 +79,19 @@ export const SESSION_TREE: TreeFragment = {
         example: "maia --json session fork session_1 --command-id fork-1",
         route: "<session-id>",
         run: [fork, "runSessionFork"],
+      },
+    ],
+    [
+      "session switch (<session-id> [--executor <executor-id>] [--connection <connection-id>] [--model <id>] [--command-id <id>] [--dry-run] | --confirm-stdin)",
+      1,
+      ["session.switch.preview", "session.switch.confirm"],
+      "Switch a Session to another executor, account or model after a preview.",
+      {
+        example:
+          "maia --json session switch session_1 --connection connection_2 --dry-run",
+        kind: "two-phase",
+        route: "<session-id>",
+        run: [switchSession, "runSessionSwitch"],
       },
     ],
     [

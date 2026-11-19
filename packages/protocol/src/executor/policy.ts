@@ -19,3 +19,25 @@ export const VENDOR_EXECUTOR_IDS = [
 ] as const;
 
 export type VendorExecutorId = (typeof VENDOR_EXECUTOR_IDS)[number];
+
+/**
+ * What an executor can declare: the Node's registry holds one boolean per name
+ * (services/node/src/harness/registry), and a refused request names the one
+ * the executor lacks.
+ */
+export const EXECUTOR_CAPABILITIES = [
+  "approvals",
+  "contextHandoff",
+  "fork",
+  "interrupt",
+  "planMode",
+  "policyEnforcement",
+  "queue",
+  "resume",
+  "steer",
+  "streaming",
+  "toolsAndMcp",
+  "turnStart",
+] as const;
+
+export type ExecutorCapability = (typeof EXECUTOR_CAPABILITIES)[number];

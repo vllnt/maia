@@ -31,6 +31,10 @@ import {
   sessionSpawnResultEffectSchema,
   sessionStartParametersEffectSchema,
   sessionStartResultEffectSchema,
+  sessionSwitchConfirmParametersEffectSchema,
+  sessionSwitchConfirmResultEffectSchema,
+  sessionSwitchPreviewParametersEffectSchema,
+  sessionSwitchPreviewResultEffectSchema,
   sessionWaitParametersEffectSchema,
   sessionWaitResultEffectSchema,
 } from "./effect-schema.js";
@@ -238,6 +242,8 @@ export type SessionResult =
   | SessionSpawnResult
   | SessionStartResult
   | SessionStopResult
+  | SessionSwitchConfirmResult
+  | SessionSwitchPreviewResult
   | SessionWaitResult;
 
 export const sessionBaseRefSchema = makeEffectRuntimeSchema(
@@ -298,6 +304,31 @@ export const sessionForkResultSchema = makeEffectRuntimeSchema(
 
 export type SessionForkResult = InferRuntimeSchema<
   typeof sessionForkResultSchema
+>;
+
+export const sessionSwitchPreviewParametersSchema = makeEffectRuntimeSchema(
+  sessionSwitchPreviewParametersEffectSchema,
+);
+export type SessionSwitchPreviewParameters = InferRuntimeSchema<
+  typeof sessionSwitchPreviewParametersSchema
+>;
+export const sessionSwitchPreviewResultSchema = makeEffectRuntimeSchema(
+  sessionSwitchPreviewResultEffectSchema,
+);
+export type SessionSwitchPreviewResult = InferRuntimeSchema<
+  typeof sessionSwitchPreviewResultSchema
+>;
+export const sessionSwitchConfirmParametersSchema = makeEffectRuntimeSchema(
+  sessionSwitchConfirmParametersEffectSchema,
+);
+export type SessionSwitchConfirmParameters = InferRuntimeSchema<
+  typeof sessionSwitchConfirmParametersSchema
+>;
+export const sessionSwitchConfirmResultSchema = makeEffectRuntimeSchema(
+  sessionSwitchConfirmResultEffectSchema,
+);
+export type SessionSwitchConfirmResult = InferRuntimeSchema<
+  typeof sessionSwitchConfirmResultSchema
 >;
 
 export const sessionRenameParametersSchema = makeEffectRuntimeSchema(

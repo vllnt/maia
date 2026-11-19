@@ -16,6 +16,11 @@ import {
 import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import type { ConnectionDatabaseOperations } from "./database-operations.js";
 import {
+  type ExecutorsReportServices,
+  listExecutors,
+  showExecutor,
+} from "./executors.js";
+import {
   type GatewayModelsService,
   readGatewayAccess,
 } from "./gateway/index.js";
@@ -34,6 +39,8 @@ type Services = {
   /** Vendor probes and sign-in; absent where the Node launches no vendor. */
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: ConnectionDatabaseOperations;
+  /** The registered executors the executors reads report; absent where the Node registers none. */
+  readonly executors?: ExecutorsReportServices["executors"];
   /** Gateway model lists; absent where the Node reaches no gateway. */
   readonly gatewayModels?: GatewayModelsService;
   readonly profile: string;
@@ -317,6 +324,14 @@ const executeSystemRequest = (
   );
 };
 
+const executorsReport = ({
+  database,
+  executors,
+}: Services): ExecutorsReportServices => ({
+  ...(executors === undefined ? {} : { executors }),
+  listExecutorConnections: database.listExecutorConnections,
+});
+
 const dispatch = (
   services: Services,
   actorId: string,
@@ -326,6 +341,10 @@ const dispatch = (
     return executeSystemRequest(services, actorId, request);
   if (request.method === "connection.gateway.create")
     return createGateway(services, actorId, request);
+  if (request.method === "connection.executors.list")
+    return listExecutors(executorsReport(services));
+  if (request.method === "connection.executors.show")
+    return showExecutor(executorsReport(services), request.parameters);
   if (request.method === "connection.models.list")
     return listModels(services, request);
   if (request.method === "connection.login.start")

@@ -1,0 +1,470 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { EXECUTOR_IDS } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+
+import type { CliDependencies } from "../../index.js";
+import { makeTestCli } from "../../testing/cli.js";
+import { FIRST_ACCOUNT, SECOND_ACCOUNT } from "../../testing/executors.js";
+import {
+  absentNodeConnector,
+  exactReference,
+  NO_REMOTE_NODES,
+  type ScriptedAnswer,
+  scriptedCall,
+  scriptedDependencies,
+} from "../../testing/scripted-node.js";
+
+const at = "2026-11-19T10:00:00.000Z";
+const DIGEST = "d".repeat(64);
+const PROOF = "p".repeat(43);
+const VALID_UNTIL = "2026-11-19T10:00:30.000Z";
+const HANDOFF = "Earlier turns of session_src.\n\nUser:\nask one\n";
+const NOT_FOUND = {
+  code: "resource_not_found",
+  message: "No receipt.",
+  retryable: false,
+} as const;
+
+const receiptOf = (method: string, commandId: string, target: string) =>
+  ({
+    actorId: "actor_local_user",
+    aggregateRevision: "1",
+    commandId,
+    createdAt: at,
+    eventCursor: "9",
+    method,
+    receiptId: `receipt_${commandId}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: target, type: method === "turn.send" ? "turn" : "session" },
+    updatedAt: at,
+  }) as const;
+
+const successor = {
+  createdAt: at,
+  id: "session_switched",
+  projectId: "project_1",
+  revision: "1",
+  schemaVersion: 4,
+  state: "idle",
+  updatedAt: at,
+  workspaceId: "workspace_1",
+  workspaceRevision: "1",
+} as const;
+const turn = {
+  createdAt: at,
+  id: "turn_1",
+  input: { text: HANDOFF, type: "text" },
+  revision: "1",
+  schemaVersion: 1,
+  sessionId: successor.id,
+  sessionRevision: "3",
+  state: "queued",
+  updatedAt: at,
+} as const;
+
+const field = (value: unknown, name: string): unknown =>
+  Reflect.get(new Object(value), name);
+
+/** The preview a Node answers for `parameters`: the Session at revision 4 and the target echoed. */
+const previewOf = (parameters: unknown) => ({
+  commandId: field(parameters, "commandId"),
+  expectedRevision: "4",
+  inputDigest: DIGEST,
+  method: "session.switch.preview",
+  path: "context-handoff",
+  proof: PROOF,
+  sessionId: field(parameters, "sessionId"),
+  target: field(parameters, "target"),
+  validUntil: VALID_UNTIL,
+});
+
+const text = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : undefined;
+
+/** The successor a Node creates for a target: its binding is the target's account, executor and model. */
+const switchedTo = (parameters: unknown, delivery: "duplicate" | "new") => {
+  const target = field(parameters, "target");
+  const model = text(field(target, "model"));
+  return {
+    delivery,
+    handoff: HANDOFF,
+    method: "session.switch.confirm",
+    path: "context-handoff",
+    receipt: receiptOf(
+      "session.create",
+      String(field(parameters, "commandId")),
+      successor.id,
+    ),
+    session: {
+      ...successor,
+      executor: {
+        connectionId: text(field(target, "connectionId")) ?? FIRST_ACCOUNT,
+        kind: text(field(target, "executor")) ?? EXECUTOR_IDS.codex,
+        ...(model === undefined ? {} : { model }),
+      },
+    },
+    sourceSessionId: field(parameters, "sessionId"),
+  };
+};
+
+const REFUSAL = {
+  error: {
+    code: "command_not_implemented",
+    message: `The ${EXECUTOR_IDS.claudeCode} executor cannot fork: it declares no fork and no turnStart for the context-handoff fallback on this node.`,
+    retryable: false,
+  },
+  ok: false,
+} as const;
+
+type Script = {
+  readonly delivery?: "duplicate" | "new";
+  readonly input?: string;
+  readonly prompt?: string;
+  readonly receipt?: "none" | "sent";
+  readonly refuse?: "confirm" | "preview";
+  readonly state?: "failed" | "running";
+};
+
+const run = async (argv: readonly string[], script: Script = {}) => {
+  const log: (readonly [string, unknown])[] = [];
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const overrides: Partial<CliDependencies> = {
+    ...NO_REMOTE_NODES,
+    awaitSessionRunning: (input) =>
+      Effect.sync(() => {
+        log.push(["await", input.sessionId]);
+        return {
+          ok: true as const,
+          value: {
+            ...successor,
+            revision: "3",
+            state: script.state ?? "running",
+          },
+        };
+      }),
+    call: scriptedCall((payload): ScriptedAnswer => {
+      const exact = exactReference(payload);
+      if (exact !== undefined) return exact;
+      const method = String(field(payload, "method"));
+      const parameters = field(payload, "parameters");
+      log.push([method, parameters]);
+      if (script.refuse === "preview" && method.endsWith("preview"))
+        return REFUSAL;
+      if (script.refuse === "confirm" && method.endsWith("confirm"))
+        return REFUSAL;
+      return {
+        ok: true,
+        result: method.endsWith("preview")
+          ? previewOf(parameters)
+          : switchedTo(parameters, script.delivery ?? "new"),
+      };
+    }),
+    getReceipt: (commandId) =>
+      Effect.sync(() => {
+        log.push(["receipt", commandId]);
+        return script.receipt === "sent"
+          ? {
+              ok: true as const,
+              value: {
+                method: "receipt.get" as const,
+                receipt: receiptOf("turn.send", commandId, turn.id),
+                result: {},
+              },
+            }
+          : { error: NOT_FOUND, ok: false as const };
+      }),
+    sendTurn: (input) =>
+      Effect.sync(() => {
+        log.push(["send", input]);
+        return {
+          ok: true as const,
+          value: {
+            delivery: "new" as const,
+            method: "turn.send" as const,
+            receipt: receiptOf("turn.send", input.commandId ?? "", turn.id),
+            turn,
+          },
+        };
+      }),
+    startSession: (input) =>
+      Effect.sync(() => {
+        log.push(["start", input]);
+        return {
+          ok: true as const,
+          value: {
+            delivery: "new" as const,
+            method: "session.start" as const,
+            receipt: receiptOf(
+              "session.start",
+              input.commandId ?? "",
+              successor.id,
+            ),
+            session: {
+              ...successor,
+              revision: "2",
+              state: "starting" as const,
+            },
+          },
+        };
+      }),
+  };
+  const code = await makeTestCli(
+    scriptedDependencies(absentNodeConnector, overrides),
+  )(argv, "0.0.0", {
+    ...(script.prompt === undefined
+      ? {}
+      : { interactive: true, prompt: () => Effect.succeed(script.prompt) }),
+    stderr: (text) => stderr.push(text),
+    stdin: () => Effect.succeed(script.input ?? ""),
+    stdout: (text) => stdout.push(text),
+  });
+  return { code, log, stderr: stderr.join(""), stdout: stdout.join("") };
+};
+
+const SWITCH = ["session", "switch", "session_src", "--command-id", "switch_1"];
+const methods = (log: readonly (readonly [string, unknown])[]) =>
+  log.map(([step]) => step);
+
+/** The preview a person pipes to `--confirm-stdin`: the `--json --dry-run` output for one target. */
+const previewedFor = async (...target: readonly string[]) => {
+  const { stdout } = await run(["--json", ...SWITCH, ...target, "--dry-run"]);
+  return stdout;
+};
+
+void test("session switch --dry-run previews the target, sends nothing else and keeps the proof out of text", async () => {
+  const json = await run([
+    "--json",
+    ...SWITCH,
+    "--connection",
+    SECOND_ACCOUNT,
+    "--dry-run",
+  ]);
+  assert.equal(json.code, 0);
+  assert.deepEqual(json.log, [
+    [
+      "session.switch.preview",
+      {
+        commandId: "switch_1",
+        sessionId: "session_src",
+        target: { connectionId: SECOND_ACCOUNT },
+      },
+    ],
+  ]);
+  assert.deepEqual(JSON.parse(json.stdout).result, {
+    command: "session.switch.preview",
+    result: previewOf({
+      commandId: "switch_1",
+      sessionId: "session_src",
+      target: { connectionId: SECOND_ACCOUNT },
+    }),
+  });
+  const text = await run([
+    ...SWITCH,
+    "--connection",
+    SECOND_ACCOUNT,
+    "--dry-run",
+  ]);
+  assert.match(
+    text.stdout,
+    new RegExp(`^Connection: +${SECOND_ACCOUNT}$`, "mu"),
+  );
+  assert.match(text.stdout, /^Revision: +4$/mu);
+  assert.equal(text.stdout.includes(PROOF), false);
+  assert.deepEqual(methods(text.log), ["session.switch.preview"]);
+});
+
+void test("a piped preview confirms each of two accounts of one executor, with the successor's create receipt", async () => {
+  const accounts = [FIRST_ACCOUNT, SECOND_ACCOUNT];
+  const confirmed = await Promise.all(
+    accounts.map(async (connectionId) =>
+      run(["--json", "session", "switch", "--confirm-stdin"], {
+        input: await previewedFor("--connection", connectionId),
+      }),
+    ),
+  );
+  assert.deepEqual(
+    confirmed.map(({ code, log }) => [code, log[0]]),
+    accounts.map((connectionId) => [
+      0,
+      [
+        "session.switch.confirm",
+        {
+          commandId: "switch_1",
+          expectedRevision: "4",
+          inputDigest: DIGEST,
+          proof: PROOF,
+          sessionId: "session_src",
+          target: { connectionId },
+          validUntil: VALID_UNTIL,
+        },
+      ],
+    ]),
+  );
+  assert.deepEqual(
+    confirmed.map(({ stdout }): unknown => JSON.parse(stdout).result),
+    accounts.map((connectionId) => ({
+      command: "session.switch.confirm",
+      result: {
+        connectionId,
+        delivery: "new",
+        executor: EXECUTOR_IDS.codex,
+        path: "context-handoff",
+        receiptId: "receipt_switch_1",
+        sessionId: successor.id,
+        sourceSessionId: "session_src",
+        turnId: turn.id,
+      },
+    })),
+  );
+});
+
+void test("an allowed switch of executor and model starts the successor and sends the handoff as its first turn", async () => {
+  const target = ["--executor", EXECUTOR_IDS.claudeCode, "--model", "model-b"];
+  const confirmed = await run(["session", "switch", "--confirm-stdin"], {
+    input: await previewedFor(...target),
+  });
+  assert.equal(confirmed.code, 0);
+  assert.deepEqual(confirmed.log, [
+    [
+      "session.switch.confirm",
+      {
+        commandId: "switch_1",
+        expectedRevision: "4",
+        inputDigest: DIGEST,
+        proof: PROOF,
+        sessionId: "session_src",
+        target: { executor: EXECUTOR_IDS.claudeCode, model: "model-b" },
+        validUntil: VALID_UNTIL,
+      },
+    ],
+    [
+      "start",
+      {
+        commandId: "switch_1.start",
+        expectedRevision: "1",
+        sessionId: successor.id,
+      },
+    ],
+    ["await", successor.id],
+    ["receipt", "switch_1.send"],
+    [
+      "send",
+      {
+        commandId: "switch_1.send",
+        expectedRevision: "3",
+        prompt: HANDOFF,
+        sessionId: successor.id,
+      },
+    ],
+  ]);
+  [
+    ["Session", successor.id],
+    ["Source", "session_src"],
+    ["Executor", EXECUTOR_IDS.claudeCode],
+    ["Connection", FIRST_ACCOUNT],
+    ["Model", "model-b"],
+    ["Path", "context-handoff"],
+    ["Turn", turn.id],
+    ["Delivery", "new"],
+    ["Receipt", "receipt_switch_1"],
+  ].forEach(([label = "", value = ""]) => {
+    assert.match(confirmed.stdout, new RegExp(`^${label}: +${value}$`, "mu"));
+  });
+});
+
+void test("a person at a terminal sees the preview and confirms with y; any other answer changes nothing", async () => {
+  const yes = await run([...SWITCH, "--model", "model-b"], { prompt: "y" });
+  assert.equal(yes.code, 0);
+  assert.match(yes.stderr, /^Model: +model-b$/mu);
+  assert.deepEqual(methods(yes.log), [
+    "session.switch.preview",
+    "session.switch.confirm",
+    "start",
+    "await",
+    "receipt",
+    "send",
+  ]);
+  const no = await run([...SWITCH, "--model", "model-b"], { prompt: "n" });
+  assert.equal(no.code, 1);
+  assert.deepEqual(methods(no.log), ["session.switch.preview"]);
+  assert.match(no.stderr, /Cancelled; nothing changed\./u);
+});
+
+void test("a refused switch names the executor and the capability it lacks, and starts nothing", async () => {
+  const target = ["--executor", EXECUTOR_IDS.claudeCode];
+  const atPreview = await run([...SWITCH, ...target, "--dry-run"], {
+    refuse: "preview",
+  });
+  const atConfirm = await run(["session", "switch", "--confirm-stdin"], {
+    input: await previewedFor(...target),
+    refuse: "confirm",
+  });
+  [atPreview, atConfirm].forEach(({ code, log, stderr }) => {
+    assert.equal(code, 64);
+    assert.match(
+      stderr,
+      new RegExp(`The ${EXECUTOR_IDS.claudeCode} executor cannot fork`, "u"),
+    );
+    assert.match(stderr, /turnStart/u);
+    assert.deepEqual(
+      methods(log).filter((step) => !step.startsWith("session.switch.")),
+      [],
+    );
+  });
+});
+
+void test("a retry confirms the same preview, gets the recorded successor and sends the handoff once", async () => {
+  const retry = await run(["--json", "session", "switch", "--confirm-stdin"], {
+    delivery: "duplicate",
+    input: await previewedFor("--connection", SECOND_ACCOUNT),
+    receipt: "sent",
+  });
+  assert.equal(retry.code, 0);
+  assert.deepEqual(methods(retry.log), [
+    "session.switch.confirm",
+    "start",
+    "await",
+    "receipt",
+  ]);
+  assert.equal(JSON.parse(retry.stdout).result.result.delivery, "duplicate");
+});
+
+void test("a successor that does not run keeps its handoff unsent and names the command ID to retry", async () => {
+  const failed = await run(["session", "switch", "--confirm-stdin"], {
+    input: await previewedFor("--model", "model-b"),
+    state: "failed",
+  });
+  assert.equal(failed.code, 70);
+  assert.match(failed.stderr, /session_switched is failed, not running/u);
+  assert.match(failed.stderr, /command ID switch_1/u);
+  assert.equal(methods(failed.log).includes("send"), false);
+});
+
+void test("session switch refuses bad input before any request", async () => {
+  const piped = await previewedFor("--model", "model-b");
+  const runs = await Promise.all([
+    run(["session", "switch", "session_src", "--dry-run"]),
+    run(["session", "switch", "--model", "model-b", "--dry-run"]),
+    run([...SWITCH, "--executor", "Not_An_Id", "--dry-run"]),
+    run([...SWITCH, "--model", "model-b"]),
+    run([...SWITCH, "--model", "model-b", "--dry-run", "--confirm-stdin"]),
+    run(["session", "switch", "session_src", "--confirm-stdin"], {
+      input: piped,
+    }),
+    run(["session", "switch", "--model", "model-b", "--confirm-stdin"], {
+      input: piped,
+    }),
+    run(["session", "switch", "--confirm-stdin"], { input: "{}" }),
+  ]);
+  assert.deepEqual(
+    runs.map(({ code, log }) => [code, log]),
+    runs.map(() => [64, []]),
+  );
+  assert.match(runs[0]?.stderr ?? "", /Name what to switch to/u);
+  assert.match(runs[3]?.stderr ?? "", /--confirm-stdin/u);
+  assert.match(runs[5]?.stderr ?? "", /give '--confirm-stdin' alone/u);
+});

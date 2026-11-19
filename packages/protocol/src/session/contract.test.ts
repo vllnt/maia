@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { EXECUTOR_IDS } from "../executor/index.js";
+import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
@@ -22,6 +24,10 @@ import {
   sessionRenameResultSchema,
   sessionSchema,
   sessionStartParametersSchema,
+  sessionSwitchConfirmParametersSchema,
+  sessionSwitchConfirmResultSchema,
+  sessionSwitchPreviewParametersSchema,
+  sessionSwitchPreviewResultSchema,
   sessionWaitParametersSchema,
   sessionWaitResultSchema,
 } from "./contract.js";
@@ -1110,6 +1116,147 @@ describe("session.fork contract", () => {
         sessionForkResultSchema.safeParse({ ...forked, path: "native" }),
       ].map(({ success }) => success),
     ).toEqual([false, false]);
+  });
+});
+
+const policyOf = (method: string) =>
+  MAIA_FEATURE_OPERATIONS.find((operation) => operation.method === method)
+    ?.policy;
+
+describe("session.switch contract", () => {
+  const at = "2026-10-03T12:00:00.000Z";
+  const target = {
+    connectionId: "connection_02",
+    executor: EXECUTOR_IDS.codex,
+  };
+  const preview = {
+    commandId: "command_switch",
+    sessionId: "session_source",
+    target,
+  } as const;
+  const confirmation = {
+    ...preview,
+    expectedRevision: "3",
+    inputDigest: "a".repeat(64),
+    proof: "B".repeat(43),
+    validUntil: at,
+  } as const;
+  const switched = {
+    delivery: "new",
+    handoff: "Earlier turns of session_source.",
+    method: "session.switch.confirm",
+    path: "context-handoff",
+    receipt: {
+      actorId: "actor_local_user",
+      aggregateRevision: "1",
+      commandId: preview.commandId,
+      createdAt: at,
+      eventCursor: "7",
+      method: "session.create",
+      receiptId: "receipt_switch",
+      schemaVersion: 1,
+      state: "succeeded",
+      target: { id: "session_01", type: "session" },
+      updatedAt: at,
+    },
+    session,
+    sourceSessionId: preview.sessionId,
+  } as const;
+
+  it("accepts an executor, a connection or a model as the target, and needs one", () => {
+    [
+      target,
+      { executor: EXECUTOR_IDS.claudeCode },
+      { connectionId: "connection_02" },
+      { connectionId: "connection_02", model: "model-a" },
+    ].forEach((valid) => {
+      expect(
+        sessionSwitchPreviewParametersSchema.safeParse({
+          ...preview,
+          target: valid,
+        }).success,
+      ).toBe(true);
+    });
+    [{}, { extra: true }].forEach((invalid) => {
+      expect(
+        sessionSwitchPreviewParametersSchema.safeParse({
+          ...preview,
+          target: invalid,
+        }).success,
+      ).toBe(false);
+    });
+  });
+
+  it("makes the confirmation the preview plus its digest, proof, expiry and revision", () => {
+    expect(
+      sessionSwitchConfirmParametersSchema.safeParse(confirmation).success,
+    ).toBe(true);
+    expect(
+      sessionSwitchPreviewResultSchema.safeParse({
+        ...confirmation,
+        method: "session.switch.preview",
+        path: "context-handoff",
+      }).success,
+    ).toBe(true);
+    const { inputDigest: _digest, ...unbound } = confirmation;
+    [
+      unbound,
+      { ...confirmation, proof: "short" },
+      { ...confirmation, inputDigest: "z".repeat(64) },
+      { ...confirmation, extra: true },
+    ].forEach((invalid) => {
+      expect(
+        sessionSwitchConfirmParametersSchema.safeParse(invalid).success,
+      ).toBe(false);
+    });
+  });
+
+  it("returns the successor Session under a create receipt, and no other path", () => {
+    expect(sessionSwitchConfirmResultSchema.safeParse(switched).success).toBe(
+      true,
+    );
+    expect(localNodeSuccessResultSchema.safeParse(switched).success).toBe(true);
+    expect(
+      sessionSwitchConfirmResultSchema.safeParse({
+        ...switched,
+        path: "native",
+      }).success,
+    ).toBe(false);
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "session.switch.confirm",
+        parameters: confirmation,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("keeps a command ID within the room its derived IDs need", () => {
+    expect(
+      [122, 123].map(
+        (length) =>
+          sessionSwitchPreviewParametersSchema.safeParse({
+            ...preview,
+            commandId: "c".repeat(length),
+          }).success,
+      ),
+    ).toEqual([true, false]);
+  });
+
+  it("describes the preview as reversible and the confirmation as consequential with a create receipt", () => {
+    expect(policyOf("session.switch.preview")).toMatchObject({
+      confirmation: "none",
+      receipt: "none",
+      revisionGuard: true,
+      risk: "reversible",
+    });
+    expect(policyOf("session.switch.confirm")).toMatchObject({
+      confirmation: "trusted-client-required",
+      ownReceipt: false,
+      receipt: "required",
+      receiptMethod: "session.create",
+      revisionGuard: true,
+      risk: "consequential",
+    });
   });
 });
 

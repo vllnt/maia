@@ -30,8 +30,8 @@ type Step = {
   readonly sessionId: string;
 };
 
-/** What `session fork` asks of the Node; naming it keeps the command out of the command-tree cycle. */
-type ForkDependencies = {
+/** What `session fork` and `session switch` ask of the Node; naming it keeps the commands out of the command-tree cycle. */
+export type ForkDependencies = {
   readonly awaitSessionRunning?: (input: {
     readonly deadlineMilliseconds: number;
     readonly sessionId: string;
@@ -44,11 +44,26 @@ type ForkDependencies = {
   readonly startSession: (input: Step) => CliNodeEffect<SessionStartResult>;
 };
 
-type ForkContext = OutputContext & { readonly dependencies: ForkDependencies };
-type Fork = LocalNodeCallResult<"session.fork">;
+export type ForkContext = OutputContext & {
+  readonly dependencies: ForkDependencies;
+};
+type Fork =
+  | LocalNodeCallResult<"session.fork">
+  | LocalNodeCallResult<"session.switch.confirm">;
 type Wired = Required<ForkDependencies>;
 
-/** What `session fork` reports: the new Session, its path and the turn that carries the handoff. */
+/** The dependencies a successor Session needs, or the usage error that names the unavailable command. */
+export const wireSuccessor = (
+  dependencies: ForkDependencies,
+  command: string,
+): Wired => {
+  const { awaitSessionRunning, call } = dependencies;
+  if (awaitSessionRunning === undefined || call === undefined)
+    throw new CliArgumentError(`${command} is unavailable.`);
+  return { ...dependencies, awaitSessionRunning, call };
+};
+
+/** What `session fork` and `session switch` report: the new Session, its path and the turn that carries the handoff. */
 const withTurn = (
   { delivery, path, session, sourceSessionId }: Fork,
   turnId: string,
@@ -57,19 +72,19 @@ const withTurn = (
     ok: true,
     value: { delivery, path, sessionId: session.id, sourceSessionId, turnId },
   }) as const;
-type Forked = ReturnType<typeof withTurn>["value"];
+export type Forked = ReturnType<typeof withTurn>["value"];
 
 const notRunning = (session: Session, commandId: string) =>
   ({
     error: {
       code: "storage_conflict",
-      message: `The forked Session ${session.id} is ${session.state}, not running: retry with command ID ${commandId} once it runs.`,
+      message: `The new Session ${session.id} is ${session.state}, not running: retry with command ID ${commandId} once it runs.`,
       retryable: session.state === "starting",
     },
     ok: false,
   }) as const;
 
-/** Starts the forked Session and waits until it runs. */
+/** Starts the new Session and waits until it runs. */
 const startForked = (
   dependencies: Wired,
   commandId: string,
@@ -108,6 +123,21 @@ const handOff = (
     return turn.ok ? withTurn(forked, turn.value.turn.id) : turn;
   });
 
+/** Starts the new Session and sends the handoff as its first turn; the command ID derives the IDs of both steps, so a retry repeats neither. */
+export const startAndHandOff = (
+  dependencies: Wired,
+  commandId: string,
+  forked: Fork,
+): CliNodeEffect<Forked> =>
+  Effect.gen(function* () {
+    const running = yield* startForked(dependencies, commandId, forked);
+    if (!running.ok) return running;
+    return yield* handOff(dependencies, forked, {
+      commandId: `${commandId}.send`,
+      expectedRevision: running.value.revision,
+    });
+  });
+
 const forkAndHandOff = (
   dependencies: Wired,
   commandId: string,
@@ -119,12 +149,7 @@ const forkAndHandOff = (
       sessionId,
     });
     if (!forked.ok) return forked;
-    const running = yield* startForked(dependencies, commandId, forked.value);
-    if (!running.ok) return running;
-    return yield* handOff(dependencies, forked.value, {
-      commandId: `${commandId}.send`,
-      expectedRevision: running.value.revision,
-    });
+    return yield* startAndHandOff(dependencies, commandId, forked.value);
   });
 
 /** `maia session fork <session-id> [--command-id <id>]`: a new Session whose first turn carries the source's turns. */
@@ -134,10 +159,7 @@ export const runSessionFork = (
 ): Effect.Effect<number, CliArgumentError, Crypto.Crypto> => {
   const parsed = parseOptions(tokens, new Set(["--command-id"]));
   requirePositionals(parsed.positionals, 1);
-  const { awaitSessionRunning, call } = context.dependencies;
-  if (awaitSessionRunning === undefined || call === undefined)
-    throw new CliArgumentError("Session fork is unavailable.");
-  const dependencies = { ...context.dependencies, awaitSessionRunning, call };
+  const dependencies = wireSuccessor(context.dependencies, "Session fork");
   return Effect.gen(function* () {
     const commandId = yield* commandIdentifier(
       parsed.options.get("--command-id"),

@@ -8,7 +8,11 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
-import { testExecutorRegistry } from "../../testing/executor-registry.js";
+import { makeExecutorRegistry } from "../../harness/registry/index.js";
+import {
+  testExecutorRegistry,
+  testRegistration,
+} from "../../testing/executor-registry.js";
 
 import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "./fork.js";
 import { forkBinding } from "./requests.js";
@@ -160,6 +164,82 @@ describe("fork binding", () => {
         ).toMatchObject({
           message: "The test-echo executor is not registered on this node.",
         });
+      }),
+  );
+
+  effectIt.effect(
+    "lays a switch target over the Session's binding and takes the fork path of the successor's executor",
+    () =>
+      Effect.gen(function* () {
+        const bound = yield* forkBinding(registry, source(), {
+          connectionId: "connection_b",
+        });
+
+        expect(bound.executor).toEqual({
+          connectionId: "connection_b",
+          kind: "test-echo",
+        });
+        expect(bound.path).toBe("context-handoff");
+      }),
+  );
+
+  effectIt.effect(
+    "refuses a switch to an executor that cannot start a turn, naming the executor and the capability",
+    () =>
+      Effect.gen(function* () {
+        const mixed = yield* makeExecutorRegistry([
+          testRegistration("test-echo", runtime),
+          testRegistration("test-bare", runtime, {}),
+        ]);
+
+        const refused = yield* Effect.flip(
+          forkBinding(mixed, source(), { executor: "test-bare" }),
+        );
+
+        expect(refused.code).toBe("command_not_implemented");
+        expect(refused.message).toContain("The test-bare executor");
+        expect(refused.message).toContain("cannot fork");
+        expect(refused.message).toContain("turnStart");
+      }),
+  );
+
+  effectIt.effect(
+    "refuses a switch that leaves the Session where it runs",
+    () =>
+      Effect.gen(function* () {
+        const refused = yield* Effect.flip(
+          forkBinding(registry, source(), { connectionId: "connection_a" }),
+        );
+
+        expect(refused).toMatchObject({
+          code: "storage_conflict",
+          message:
+            "The Session already runs on that executor, connection and model.",
+        });
+      }),
+  );
+
+  effectIt.effect(
+    "refuses to switch a coding Session as it refuses to fork one",
+    () =>
+      Effect.gen(function* () {
+        const worktree = {
+          baseRef: "main",
+          baseRevision: "a".repeat(40),
+          branch: "maia/workspace_a",
+          setup: "none",
+          state: "active",
+        };
+
+        const refused = yield* Effect.flip(
+          forkBinding(registry, source({ worktree }), {
+            connectionId: "connection_b",
+          }),
+        );
+
+        expect(refused.message).toContain(
+          "A coding Session cannot be forked yet",
+        );
       }),
   );
 });

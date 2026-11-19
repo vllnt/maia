@@ -15,6 +15,14 @@ export {
   connectionDetectResultSchema,
   type ConnectionExecutor,
   connectionExecutorSchema,
+  type ConnectionExecutorsListParameters,
+  connectionExecutorsListParametersSchema,
+  type ConnectionExecutorsListResult,
+  connectionExecutorsListResultSchema,
+  type ConnectionExecutorsShowParameters,
+  connectionExecutorsShowParametersSchema,
+  type ConnectionExecutorsShowResult,
+  connectionExecutorsShowResultSchema,
   type ConnectionGatewayCreateParameters,
   connectionGatewayCreateParametersSchema,
   type ConnectionGatewayCreateResult,
@@ -107,6 +115,7 @@ export {
   MAX_CONNECTION_POOL_MEMBERS,
   MAX_CONNECTION_SESSIONS,
   MAX_CONNECTION_USAGE_WINDOWS,
+  MAX_EXECUTOR_CONNECTIONS,
   MAX_GATEWAY_BASE_URL_LENGTH,
 } from "./contract.js";
 export { CONNECTION_FEATURE } from "./feature.js";

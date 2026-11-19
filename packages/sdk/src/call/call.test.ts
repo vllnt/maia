@@ -159,6 +159,62 @@ void test("the typed call accepts the create receipt of the Session a fork made,
   );
 });
 
+void test("the typed call returns a switch preview, which names its command and carries no receipt", async () => {
+  const previewed = {
+    commandId: "command_switch",
+    expectedRevision: "3",
+    inputDigest: "a".repeat(64),
+    method: "session.switch.preview",
+    path: "context-handoff",
+    proof: "B".repeat(43),
+    sessionId: "session_source",
+    target: { connectionId: "connection_02" },
+    validUntil: at,
+  } as const;
+  const { method: _method, path: _path, ...confirmation } = previewed;
+  assert.deepEqual(
+    await clientFor(previewed).call(
+      "session.switch.preview",
+      {
+        commandId: previewed.commandId,
+        sessionId: previewed.sessionId,
+        target: previewed.target,
+      },
+      options,
+    ),
+    previewed,
+  );
+  const switched = {
+    delivery: "new",
+    handoff: "Earlier turns.",
+    method: "session.switch.confirm",
+    path: "context-handoff",
+    receipt: {
+      ...renamed.receipt,
+      commandId: confirmation.commandId,
+      method: "session.create",
+    },
+    session,
+    sourceSessionId: confirmation.sessionId,
+  } as const;
+  assert.deepEqual(
+    await clientFor(switched).call(
+      "session.switch.confirm",
+      confirmation,
+      options,
+    ),
+    switched,
+  );
+  await assert.rejects(
+    clientFor(switched).call(
+      "session.switch.confirm",
+      { ...confirmation, commandId: "command_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the typed call refuses another method's answer and invalid input", async () => {
   await assert.rejects(
     clientFor(renamed).call(
@@ -203,7 +259,11 @@ void test("the call-bound operations are the descriptors that bind the typed cal
   assert.equal(complete, true);
   assert.deepEqual(LOCAL_NODE_CALL_METHODS, [
     "session.fork",
+    "session.switch.preview",
+    "session.switch.confirm",
     "session.rename",
+    "connection.executors.list",
+    "connection.executors.show",
     "reference.resolve",
     "events.read",
   ]);

@@ -1,4 +1,5 @@
 import {
+  type ExecutorCapability,
   sessionPermissionModes,
   VENDOR_EXECUTOR_IDS,
   type VendorExecutorId,
@@ -13,6 +14,8 @@ import {
 /**
  * What an executor can do. Each name states the behavior the adapter
  * implements, so a caller reads a declaration instead of guessing from the id.
+ * The protocol's `EXECUTOR_CAPABILITIES` lists the same names, so a read and a
+ * refusal name what the registry declares.
  *
  * - `turnStart`: accepts a prompt and settles its turn.
  * - `interrupt`: stops a running turn when asked.
@@ -40,10 +43,10 @@ const UNDECLARED = {
   streaming: false,
   toolsAndMcp: false,
   turnStart: false,
-} as const;
+} as const satisfies Record<ExecutorCapability, false>;
 
 export type ExecutorCapabilities = Readonly<
-  Record<keyof typeof UNDECLARED, boolean>
+  Record<ExecutorCapability, boolean>
 >;
 
 /** All twelve capabilities, false unless the registration names them, so no adapter claims one by omission. */

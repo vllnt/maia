@@ -55,16 +55,21 @@ const receiptMatches = (
   );
 };
 
-/** The Node answered this operation, and a command's receipt matches the request. */
+type CallRequest<TMethod extends LocalNodeCallMethod> = {
+  readonly idempotency: "command-id" | "none" | "scope-and-tool-call-id";
+  readonly method: TMethod;
+  readonly parameters: unknown;
+};
+
+/** The Node answered this operation, and a command's receipt matches the request. A preview names its command and carries no receipt, so a command-ID operation checks one. */
 const parseCallResult = <TMethod extends LocalNodeCallMethod>(
-  method: TMethod,
-  parameters: unknown,
+  { idempotency, method, parameters }: CallRequest<TMethod>,
   value: unknown,
 ): LocalNodeCallResult<TMethod> => {
   const result = localNodeSuccessResultSchema.parse(value);
   if (
     isCallResult(result, method) &&
-    receiptMatches(method, parameters, result)
+    (idempotency !== "command-id" || receiptMatches(method, parameters, result))
   )
     return result;
   throw new MaiaClientError(
@@ -101,7 +106,10 @@ export const makeCallOperation = <TError>(
     if (idempotency === undefined) return Effect.fail(invalidCall(method));
     const effect = request(
       payload.data,
-      { parse: (value) => parseCallResult(method, parameters, value) },
+      {
+        parse: (value) =>
+          parseCallResult({ idempotency, method, parameters }, value),
+      },
       options,
     );
     return idempotency === "command-id"

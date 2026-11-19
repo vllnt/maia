@@ -419,7 +419,6 @@
         "apps/cli/src/connection/commands.ts": [
           "static apps/cli/src/command-line/index.ts",
           "static apps/cli/src/connection/input.ts",
-          "static apps/cli/src/connection/output/index.ts",
           "static apps/cli/src/connection/resolve.ts",
           "static apps/cli/src/connection/signin.ts"
         ],
@@ -427,18 +426,11 @@
           "static apps/cli/src/connection/access/index.ts",
           "static apps/cli/src/connection/client.ts",
           "static apps/cli/src/connection/commands.ts",
-          "static apps/cli/src/connection/output/index.ts",
           "static apps/cli/src/connection/resolve.ts",
           "static apps/cli/src/connection/system.ts"
         ],
         "apps/cli/src/connection/input.ts": [
           "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/connection/output/format.ts": [
-          "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/connection/output/index.ts": [
-          "static apps/cli/src/connection/output/format.ts"
         ],
         "apps/cli/src/connection/resolve.ts": [
           "type apps/cli/src/command-line/index.ts"
@@ -446,7 +438,6 @@
         "apps/cli/src/connection/signin.ts": [
           "static apps/cli/src/command-line/index.ts",
           "static apps/cli/src/connection/input.ts",
-          "static apps/cli/src/connection/output/index.ts",
           "static apps/cli/src/connection/resolve.ts"
         ],
         "apps/cli/src/connection/system.ts": [
@@ -577,7 +568,6 @@
           "static apps/cli/src/login/failure.ts",
           "static apps/cli/src/login/gateway.ts",
           "static apps/cli/src/login/menu.ts",
-          "static apps/cli/src/login/output/index.ts",
           "static apps/cli/src/login/vendor-account.ts",
           "static apps/cli/src/login/vendor-input.ts"
         ],
@@ -598,15 +588,8 @@
           "static apps/cli/src/connection/index.ts",
           "static apps/cli/src/login/agent-provider.ts",
           "static apps/cli/src/login/failure.ts",
-          "static apps/cli/src/login/output/index.ts",
           "static apps/cli/src/login/vendor-account.ts",
           "static apps/cli/src/login/vendor-input.ts"
-        ],
-        "apps/cli/src/login/output/format.ts": [
-          "static apps/cli/src/connection/output/index.ts"
-        ],
-        "apps/cli/src/login/output/index.ts": [
-          "static apps/cli/src/login/output/format.ts"
         ],
         "apps/cli/src/login/vendor-account.ts": [
           "static apps/cli/src/command-line/index.ts",

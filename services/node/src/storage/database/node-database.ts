@@ -233,6 +233,10 @@ import {
   type SessionStreamDatabaseOperations,
 } from "../../session/stream/index.js";
 import {
+  makeSwitchProofs,
+  type SwitchProofs,
+} from "../../session/switch-proof/index.js";
+import {
   acknowledgeTurnInterrupt,
   cancelQueuedTurn,
   claimNextQueuedTurn,
@@ -387,6 +391,9 @@ export type DatabaseHealth = {
   readonly schemaVersion: number;
 };
 
+/** The proofs of Session switch previews; the Node makes one set, so each Node verifies its own. */
+type SwitchProofOperations = { readonly switchProofs: SwitchProofs };
+
 export type NodeDatabaseResource = AgentsDatabaseOperations &
   ReachDatabaseOperations &
   WebhooksDatabaseOperations &
@@ -407,6 +414,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   AgentPermissionDatabaseOperations &
   SessionMailboxDatabaseOperations &
   SessionStreamDatabaseOperations &
+  SwitchProofOperations &
   TeamWorkspaceDatabaseOperations &
   VoicePiRelayDatabaseOperations & {
     readonly acknowledgeLiveTerminalCreate: (input: {
@@ -2280,6 +2288,7 @@ const makeSessionStorageOperations = (
     caps.maximumActiveSessions,
   ),
   ...makeSessionStreamDatabaseOperations(database, semaphore),
+  switchProofs: makeSwitchProofs(),
 });
 
 /** Guards, holds, routines and Agent definitions: what a Project allows and schedules. */

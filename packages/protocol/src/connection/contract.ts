@@ -20,6 +20,13 @@ import {
   MAX_CONNECTION_POOL_MEMBERS as maximumPoolMembers,
 } from "./access-effect-schema.js";
 import {
+  connectionExecutorsListParametersEffectSchema,
+  connectionExecutorsListResultEffectSchema,
+  connectionExecutorsShowParametersEffectSchema,
+  connectionExecutorsShowResultEffectSchema,
+  MAX_EXECUTOR_CONNECTIONS as maximumExecutorConnections,
+} from "./executors-effect-schema.js";
+import {
   connectionModelDisplayNameEffectSchema,
   connectionModelIdEffectSchema,
   MAX_CONNECTION_MODELS as maximumModels,
@@ -289,6 +296,31 @@ export type ConnectionUpkeepConfirmResult = InferRuntimeSchema<
   typeof connectionUpkeepConfirmResultSchema
 >;
 
+export const connectionExecutorsListParametersSchema = makeEffectRuntimeSchema(
+  connectionExecutorsListParametersEffectSchema,
+);
+export type ConnectionExecutorsListParameters = InferRuntimeSchema<
+  typeof connectionExecutorsListParametersSchema
+>;
+export const connectionExecutorsListResultSchema = makeEffectRuntimeSchema(
+  connectionExecutorsListResultEffectSchema,
+);
+export type ConnectionExecutorsListResult = InferRuntimeSchema<
+  typeof connectionExecutorsListResultSchema
+>;
+export const connectionExecutorsShowParametersSchema = makeEffectRuntimeSchema(
+  connectionExecutorsShowParametersEffectSchema,
+);
+export type ConnectionExecutorsShowParameters = InferRuntimeSchema<
+  typeof connectionExecutorsShowParametersSchema
+>;
+export const connectionExecutorsShowResultSchema = makeEffectRuntimeSchema(
+  connectionExecutorsShowResultEffectSchema,
+);
+export type ConnectionExecutorsShowResult = InferRuntimeSchema<
+  typeof connectionExecutorsShowResultSchema
+>;
+
 export const connectionScopeSchema = makeEffectRuntimeSchema(
   connectionScopeEffectSchema,
 );
@@ -381,4 +413,5 @@ export const MAX_CONNECTION_PAGE_SIZE: number = maximumPageSize;
 export const MAX_CONNECTION_SESSIONS: number = maximumSessions;
 export const MAX_CONNECTION_USAGE_WINDOWS: number = maximumUsageWindows;
 export const MAX_CONNECTION_MODELS: number = maximumModels;
+export const MAX_EXECUTOR_CONNECTIONS: number = maximumExecutorConnections;
 export const MAX_GATEWAY_BASE_URL_LENGTH: number = maximumBaseUrlLength;

@@ -1,5 +1,7 @@
 export {
+  EXECUTOR_CAPABILITIES,
   EXECUTOR_IDS,
+  type ExecutorCapability,
   VENDOR_EXECUTOR_IDS,
   type VendorExecutorId,
 } from "./policy.js";

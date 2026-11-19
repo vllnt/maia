@@ -12,7 +12,7 @@ import type {
   ConnectionUsageShowResult,
 } from "@maiaos/sdk";
 
-import { formatRows, withNextPage } from "../../command-line/index.js";
+import { formatRows, withNextPage } from "../../command-line/emit/index.js";
 
 export type ConnectionResult =
   | ConnectionCapacitySetResult

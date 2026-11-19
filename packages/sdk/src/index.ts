@@ -1056,6 +1056,7 @@ export {
   sessionStartResultSchema,
   sessionStopParametersSchema,
   sessionStopResultSchema,
+  sessionSwitchConfirmParametersSchema,
   sessionWaitParametersSchema,
   sessionWaitResultSchema,
   terminalChunkSchema,

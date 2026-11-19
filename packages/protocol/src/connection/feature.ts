@@ -42,7 +42,7 @@ const CONFIRM = {
   risk: "consequential",
 } as const satisfies MaiaFeatureRiskPolicy;
 
-/** Executor Connection reads, account usage limits and system setup. */
+/** Executor Connection reads, account usage limits, per-executor connection reports and system setup. */
 export const CONNECTION_FEATURE_OPERATIONS = [
   {
     method: "connection.detect",
@@ -345,6 +345,22 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     primitives: ["confirmation", "receipt"],
     projections: CLI_ONLY,
     sdk: { client: "local-node", operation: "confirmConnectionPool" },
+  },
+  {
+    method: "connection.executors.list",
+    nodeHandler: "connection",
+    policy: READ,
+    primitives: ["read"],
+    projections: CLI_ONLY,
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "connection.executors.show",
+    nodeHandler: "connection",
+    policy: READ,
+    primitives: ["read"],
+    projections: CLI_ONLY,
+    sdk: { client: "local-node", operation: "call" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

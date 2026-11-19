@@ -36,7 +36,7 @@ const decodeRequest = (request: ConnectionRequest): ConnectionRequest => {
   );
 };
 
-/** Requests the application answers from a gateway, a vendor CLI or the integration authorization. */
+/** Requests the application answers from a gateway, a vendor CLI, the integration authorization or the executor registry. */
 const readsVendor = (
   request: ConnectionRequest,
 ): request is Extract<
@@ -44,6 +44,8 @@ const readsVendor = (
   {
     readonly method:
       | "connection.detect"
+      | "connection.executors.list"
+      | "connection.executors.show"
       | "connection.models.list"
       | "connection.system.confirm"
       | "connection.system.preview"
@@ -54,6 +56,7 @@ const readsVendor = (
 > =>
   request.method === "connection.models.list" ||
   request.method === "connection.detect" ||
+  request.method.startsWith("connection.executors.") ||
   request.method.startsWith("connection.system.") ||
   request.method.startsWith("connection.upkeep.");
 

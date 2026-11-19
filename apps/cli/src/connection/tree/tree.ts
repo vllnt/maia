@@ -10,6 +10,7 @@ const loginRunner = [login, "runLogin"] as const;
 /** Sign-in, worker accounts, vendor executables and model-provider pools. */
 export const CONNECTION_TREE: TreeFragment = {
   groups: [
+    ["executors", "Executors and the accounts they run on."],
     ["connection", "Worker account Connections."],
     ["connection login", "Sign-ins the Node starts."],
     ["connection usage", "A Connection's usage."],
@@ -36,6 +37,26 @@ export const CONNECTION_TREE: TreeFragment = {
         example: "maia setup --max-sessions 4",
         kind: "two-phase",
         run: [connection, "runSetup"],
+      },
+    ],
+    [
+      "executors list",
+      1,
+      "connection.executors.list",
+      "List executors with each account's sign-in state, usage and models.",
+      {
+        example: "maia --json executors list",
+        run: [connection, "runExecutorsList"],
+      },
+    ],
+    [
+      "executors show <executor-id>",
+      1,
+      "connection.executors.show",
+      "Show an executor's capabilities and its accounts.",
+      {
+        example: "maia --json executors show <executor-id>",
+        run: [connection, "runExecutorsShow"],
       },
     ],
     [

@@ -89,7 +89,10 @@ export const TREE_SECTIONS = [
       "webhooks",
     ],
   ],
-  ["Accounts and Nodes", ["connection", "integration", "provider", "node"]],
+  [
+    "Accounts and Nodes",
+    ["connection", "executors", "integration", "provider", "node"],
+  ],
   ["Safety and audit", ["hold", "receipt", "events", "context"]],
   [
     "Clients and local",

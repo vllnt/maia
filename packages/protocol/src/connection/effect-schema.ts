@@ -4,6 +4,10 @@ import {
   connectionAccessRequestEffectSchema,
   connectionAccessResultEffectSchema,
 } from "./access-effect-schema.js";
+import {
+  connectionExecutorsRequestEffectSchema,
+  connectionExecutorsResultEffectSchema,
+} from "./executors-effect-schema.js";
 import { connectionRequestEffectSchema as vendorAccountRequests } from "./request-effect-schema.js";
 import { connectionResultEffectSchema as vendorAccountResults } from "./result-effect-schema.js";
 import {
@@ -16,9 +20,11 @@ export const connectionRequestEffectSchema = Schema.Union([
   ...vendorAccountRequests.members,
   ...connectionSystemRequestEffectSchema.members,
   ...connectionAccessRequestEffectSchema.members,
+  ...connectionExecutorsRequestEffectSchema.members,
 ]);
 export const connectionResultEffectSchema = Schema.Union([
   ...vendorAccountResults.members,
   ...connectionSystemResultEffectSchema.members,
   ...connectionAccessResultEffectSchema.members,
+  ...connectionExecutorsResultEffectSchema.members,
 ]);

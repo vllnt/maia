@@ -208,6 +208,7 @@ export const mutatingControlMethods = new Set<
   "session.spawn",
   "session.start",
   "session.stop",
+  "session.switch.confirm",
   "terminal.create",
   "turn.send",
   "workspace.repository.attach",

@@ -33,7 +33,11 @@ type LocalNodeCallEntry = {
  */
 export const LOCAL_NODE_CALL_ENTRIES = [
   ["session.fork", "command-id"],
+  ["session.switch.preview", "none"],
+  ["session.switch.confirm", "command-id"],
   ["session.rename", "command-id"],
+  ["connection.executors.list", "none"],
+  ["connection.executors.show", "none"],
   ["reference.resolve", "none"],
   ["events.read", "none"],
 ] as const satisfies readonly LocalNodeCallEntry[];

@@ -2,6 +2,7 @@ export {
   type CliConnectionResult,
   type ConnectionResult,
   describeConnection,
+  describeUsage,
   formatConnectionResult,
   isConnectionResult,
   redactConnection,

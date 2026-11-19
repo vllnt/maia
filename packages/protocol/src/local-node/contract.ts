@@ -30,6 +30,10 @@ import type {
   ConnectionCreateResult,
   ConnectionDetectParameters,
   ConnectionDetectResult,
+  ConnectionExecutorsListParameters,
+  ConnectionExecutorsListResult,
+  ConnectionExecutorsShowParameters,
+  ConnectionExecutorsShowResult,
   ConnectionGatewayCreateParameters,
   ConnectionGatewayCreateResult,
   ConnectionGrantListParameters,
@@ -324,6 +328,8 @@ import type {
   SessionSpawnParameters,
   SessionStartParameters,
   SessionStopParameters,
+  SessionSwitchConfirmParameters,
+  SessionSwitchPreviewParameters,
   SessionWaitParameters,
 } from "../session/index.js";
 import type {
@@ -463,6 +469,14 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>
   | LocalNodeRequest<"connection.create", ConnectionCreateParameters>
   | LocalNodeRequest<"connection.detect", ConnectionDetectParameters>
+  | LocalNodeRequest<
+      "connection.executors.list",
+      ConnectionExecutorsListParameters
+    >
+  | LocalNodeRequest<
+      "connection.executors.show",
+      ConnectionExecutorsShowParameters
+    >
   | LocalNodeRequest<
       "connection.gateway.create",
       ConnectionGatewayCreateParameters
@@ -775,6 +789,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.spawn", SessionSpawnParameters>
   | LocalNodeRequest<"session.start", SessionStartParameters>
   | LocalNodeRequest<"session.stop", SessionStopParameters>
+  | LocalNodeRequest<"session.switch.confirm", SessionSwitchConfirmParameters>
+  | LocalNodeRequest<"session.switch.preview", SessionSwitchPreviewParameters>
   | LocalNodeRequest<"session.wait", SessionWaitParameters>
   | LocalNodeRequest<
       "team-workspace.bootstrap.apply",
@@ -983,6 +999,8 @@ export type LocalNodeSuccessResult =
   | ConnectionCapacitySetResult
   | ConnectionCreateResult
   | ConnectionDetectResult
+  | ConnectionExecutorsListResult
+  | ConnectionExecutorsShowResult
   | ConnectionGatewayCreateResult
   | ConnectionGrantListResult
   | ConnectionGrantSetConfirmResult
