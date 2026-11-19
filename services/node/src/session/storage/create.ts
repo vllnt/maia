@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   type AgentRecord,
+  EXECUTOR_IDS,
   SESSION_SCHEMA_VERSION,
   type SessionCreateParameters,
   sessionCreateParametersSchema,
@@ -237,7 +238,7 @@ export const makeSession = ({
     ...newWorktreeProjection(worktree),
   }),
   ...(executor === undefined
-    ? { profile: "pi-rpc", runtime: "pi" }
+    ? { profile: "pi-rpc", runtime: EXECUTOR_IDS.pi }
     : { profile: "codex", runtime: "codex" }),
 });
 

@@ -2,6 +2,7 @@ import { delimiter, isAbsolute, join } from "node:path";
 
 import {
   EXECUTOR_HOST_ERROR_CODES,
+  EXECUTOR_IDS,
   type LocalNodeStatusResult,
 } from "@maiaos/protocol";
 import { Effect, FileSystem } from "effect";
@@ -136,7 +137,7 @@ export const executorHostRefusal = (
   access: "read" | "write",
 ): NodeRuntimeError | undefined => {
   if (host === undefined) return undefined;
-  if (executor === "codex-cli") {
+  if (executor === EXECUTOR_IDS.codex) {
     if (host.bubblewrap === "missing")
       return missingProgram("Codex Sessions", "bwrap");
     return host.userNamespaces === "restricted"

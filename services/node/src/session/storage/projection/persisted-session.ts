@@ -1,4 +1,5 @@
 import {
+  EXECUTOR_IDS,
   type Session,
   SESSION_SCHEMA_VERSION,
   sessionSchema,
@@ -34,7 +35,7 @@ const persistedCodexSessionSchema = Schema.Struct({
 const persistedPiSessionSchema = Schema.Struct({
   ...persistedSessionBaseFields,
   profile: Schema.Literal("pi-rpc"),
-  runtime: Schema.Literal("pi"),
+  runtime: Schema.Literal(EXECUTOR_IDS.pi),
   schemaVersion: Schema.Literal(3),
 });
 
@@ -48,7 +49,7 @@ const decodePersistedSession = Schema.decodeUnknownSync(
 
 export type PersistedSessionIdentity =
   | { readonly profile: "codex"; readonly runtime: "codex" }
-  | { readonly profile: "pi-rpc"; readonly runtime: "pi" };
+  | { readonly profile: "pi-rpc"; readonly runtime: typeof EXECUTOR_IDS.pi };
 
 export type StoredSession = Session & PersistedSessionIdentity;
 
@@ -134,8 +135,8 @@ export const requirePersistedSessionIdentity = (input: {
   if (input.runtime === "codex" && input.profile === "codex") {
     return { profile: "codex", runtime: "codex" };
   }
-  if (input.runtime === "pi" && input.profile === "pi-rpc") {
-    return { profile: "pi-rpc", runtime: "pi" };
+  if (input.runtime === EXECUTOR_IDS.pi && input.profile === "pi-rpc") {
+    return { profile: "pi-rpc", runtime: EXECUTOR_IDS.pi };
   }
   throw makeNodeRuntimeError(
     "storage_corrupt",

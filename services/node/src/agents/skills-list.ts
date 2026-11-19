@@ -1,5 +1,6 @@
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
+import { EXECUTOR_IDS, type VendorExecutorId } from "@maiaos/protocol";
 import type { Scope } from "effect";
 import {
   Crypto,
@@ -26,7 +27,7 @@ import {
   SKILLS_LISTING_INHERITED_KEYS,
 } from "../runtime/process/resource/index.js";
 
-export type SkillsHarness = "claude-code" | "codex-cli";
+export type SkillsHarness = VendorExecutorId;
 export type SkillsReason =
   "failed" | "invalid_output" | "output_too_large" | "timeout" | "unsupported";
 
@@ -79,8 +80,8 @@ const MAX_FOLDERS = 8;
 const MAX_PATH_LENGTH = 512;
 
 const AGENT_HARNESS: ReadonlyMap<string, SkillsHarness> = new Map([
-  ["Claude Code", "claude-code"],
-  ["Codex", "codex-cli"],
+  ["Claude Code", EXECUTOR_IDS.claudeCode],
+  ["Codex", EXECUTOR_IDS.codex],
 ]);
 
 const AGENT_HARNESS_NAMES = [...AGENT_HARNESS.values()];

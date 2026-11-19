@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { SESSION_EFFORT_LEVELS } from "@maiaos/protocol";
+import { EXECUTOR_IDS, SESSION_EFFORT_LEVELS } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
@@ -51,7 +51,7 @@ export type SessionRuntimeActivation = {
     readonly rootDevice: bigint;
     readonly rootInode: bigint;
   };
-  readonly runtime: "codex" | "pi";
+  readonly runtime: "codex" | typeof EXECUTOR_IDS.pi;
   readonly runtimeSessionId?: string;
   readonly runtimeThreadId?: string;
   readonly sessionId: string;
@@ -75,7 +75,7 @@ const activationRowSchema = Schema.Struct({
   executableVersion: Schema.NullOr(Schema.String),
   executorConnectionId: Schema.NullOr(Schema.String),
   executorEffort: Schema.NullOr(
-    Schema.Literals(SESSION_EFFORT_LEVELS["codex-cli"]),
+    Schema.Literals(SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex]),
   ),
   executorKind: Schema.NullOr(Schema.String),
   executorModel: Schema.NullOr(Schema.String),
@@ -97,7 +97,7 @@ const activationRowSchema = Schema.Struct({
   providerPoolId: Schema.NullOr(Schema.String),
   rootDevice: Schema.BigIntFromString,
   rootInode: Schema.BigIntFromString,
-  runtime: Schema.Literals(["codex", "pi"]),
+  runtime: Schema.Literals(["codex", EXECUTOR_IDS.pi]),
   runtimeSessionId: Schema.NullOr(Schema.String),
   runtimeThreadId: Schema.NullOr(Schema.String),
   sessionId: Schema.String,
@@ -129,7 +129,7 @@ const activationRowSchema = Schema.Struct({
         (value.runtime === "codex" &&
           value.profile === "codex" &&
           providerMissing) ||
-        (value.runtime === "pi" &&
+        (value.runtime === EXECUTOR_IDS.pi &&
           value.profile === "pi-rpc" &&
           (providerComplete ||
             ((value.status === "failed" || value.status === "stopped") &&

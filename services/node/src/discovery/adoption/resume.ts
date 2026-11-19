@@ -1,3 +1,4 @@
+import { EXECUTOR_IDS, type VendorExecutorId } from "@maiaos/protocol";
 import { Clock, Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -25,9 +26,12 @@ const next =
 const requireClaudeRecords = Effect.fn("Discovery.requireClaudeRecords")(
   function* (
     services: DiscoveryServices,
-    executor: "claude-code" | "codex-cli",
+    executor: VendorExecutorId,
   ): Effect.fn.Return<void, NodeRuntimeError> {
-    if (executor === "claude-code" && !(yield* claudeRecordsReadable(services)))
+    if (
+      executor === EXECUTOR_IDS.claudeCode &&
+      !(yield* claudeRecordsReadable(services))
+    )
       return yield* Effect.fail(
         refused(
           `Maia cannot read Claude Code's session records, so it cannot rule out another client. ${next}`,

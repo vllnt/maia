@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 import type { ConnectionExecutor, DetectedExecutor } from "@maiaos/protocol";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import {
   Duration,
   Effect,
@@ -397,7 +398,7 @@ const detectWith = (context: Context) =>
     executor: ConnectionExecutor,
     options: DetectOptions = {},
   ) {
-    const vendor = executor === "claude-code" ? CLAUDE : CODEX;
+    const vendor = executor === EXECUTOR_IDS.claudeCode ? CLAUDE : CODEX;
     const onPath = yield* onNodePath(context, vendor.command);
     const found = Option.isSome(onPath)
       ? onPath

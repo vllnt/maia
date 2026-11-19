@@ -5,6 +5,7 @@ import type {
   TurnSendResult,
   TurnSteerResult,
 } from "@maiaos/protocol";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import type { ExecutorRegistry } from "../../../harness/conversation/index.js";
@@ -120,7 +121,7 @@ const selectTurnRuntime = Effect.fn("Turn.selectRuntime")(function* (
   if (readSessionIdentity === undefined)
     return yield* Effect.fail(runtimeSelectionUnavailable());
   const identity = yield* readSessionIdentity(sessionId);
-  if (identity.runtime === "pi" && identity.profile === "pi-rpc") {
+  if (identity.runtime === EXECUTOR_IDS.pi && identity.profile === "pi-rpc") {
     const pi = services.pi;
     if (pi !== undefined) return pi;
     return yield* Effect.fail(managedPiUnavailable());

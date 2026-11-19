@@ -15,6 +15,7 @@ import {
   connectionSchema,
   type ConnectionStateSetParameters,
   connectionStateSetResultSchema,
+  EXECUTOR_IDS,
 } from "@maiaos/protocol";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
@@ -149,7 +150,7 @@ const insertGateway = (
       "storage_corrupt",
       "A gateway record needs its base URL.",
     );
-  insertConnection(context, { ...connection, executor: "codex-cli" });
+  insertConnection(context, { ...connection, executor: EXECUTOR_IDS.codex });
   context.database
     .prepare(
       `INSERT INTO connection_gateways(connection_id, base_url, created_at)
@@ -185,7 +186,11 @@ const gatewayRecord = (
 };
 /** Gateway names share the Maia-managed placeholder row's uniqueness. */
 const gatewayUniqueness = (name: string) =>
-  ({ configRootKind: "maia-managed", executor: "codex-cli", name }) as const;
+  ({
+    configRootKind: "maia-managed",
+    executor: EXECUTOR_IDS.codex,
+    name,
+  }) as const;
 const prepareGatewayCreation = (
   context: ConnectionStoreContext,
   input: ConnectionGatewayCreateParameters,

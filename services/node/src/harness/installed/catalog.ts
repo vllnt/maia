@@ -1,5 +1,7 @@
+import { EXECUTOR_IDS } from "@maiaos/protocol";
+
 export type InstalledHarnessId =
-  "codex" | "cursor" | "grok" | "mistral-vibe" | "pi";
+  "codex" | "cursor" | "grok" | "mistral-vibe" | typeof EXECUTOR_IDS.pi;
 
 export type InstalledHarnessDisplayName =
   "Codex" | "Cursor" | "Grok" | "Mistral Vibe" | "Pi";
@@ -40,8 +42,8 @@ export const installedHarnessCatalog = [
   },
   {
     displayName: "Pi",
-    executableNames: ["pi"],
-    id: "pi",
+    executableNames: [EXECUTOR_IDS.pi],
+    id: EXECUTOR_IDS.pi,
     versionArguments: ["--version"],
   },
 ] as const satisfies readonly InstalledHarnessCatalogEntry[];

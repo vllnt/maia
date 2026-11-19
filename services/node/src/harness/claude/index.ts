@@ -10,3 +10,4 @@ export {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
 } from "./session.js";
+export { claudeHostPermission } from "./session-launch.js";

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { CommandReceipt } from "@maiaos/protocol";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 
 import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
@@ -231,7 +232,7 @@ const inspectClaudeCodeSnapshot = Effect.fn(
     return yield* Effect.fail(integrationUnavailable("Claude Code"));
   return yield* inspectDarwinVouchedTarget(
     yield* snapshotClaudeCodeExecutable(source),
-    "claude-code",
+    EXECUTOR_IDS.claudeCode,
   );
 });
 
@@ -260,31 +261,32 @@ export const codexIntegrationApplication: VendorIntegrationApplication<"codex"> 
         : revocationUnavailable(),
   });
 
-export const claudeCodeIntegrationApplication: VendorIntegrationApplication<"claude-code"> =
-  Object.freeze({
-    database: (database: NodeDatabaseResource) => ({
-      apply: database.applyClaudeCodeIntegrationAuthorization,
-      beginRevocation: database.beginClaudeCodeIntegrationRevocation,
-      createPlan: database.createClaudeCodeIntegrationPlan,
-      readPlan: database.readClaudeCodeIntegrationPlan,
-      settleRevocation: database.settleClaudeCodeIntegrationRevocation,
-      show: database.showClaudeCodeIntegrationAuthorization,
-    }),
-    integration: "claude-code",
-    label: "Claude Code",
-    policy: claudeCodeIntegrationRuntimePolicy,
-    resolveTarget: inspectClaudeCodeSnapshot,
-    revokeTrees: (
-      manager: ProcessResourceManagerService,
-      authorizationRevision: string,
-    ) =>
-      hasIntegrationAuthorizationRevocation(manager)
-        ? manager[processResourceManagerRevokeIntegrationAuthorization]({
-            authorizationRevision,
-            integration: "claude-code",
-          })
-        : revocationUnavailable(),
-  });
+export const claudeCodeIntegrationApplication: VendorIntegrationApplication<
+  typeof EXECUTOR_IDS.claudeCode
+> = Object.freeze({
+  database: (database: NodeDatabaseResource) => ({
+    apply: database.applyClaudeCodeIntegrationAuthorization,
+    beginRevocation: database.beginClaudeCodeIntegrationRevocation,
+    createPlan: database.createClaudeCodeIntegrationPlan,
+    readPlan: database.readClaudeCodeIntegrationPlan,
+    settleRevocation: database.settleClaudeCodeIntegrationRevocation,
+    show: database.showClaudeCodeIntegrationAuthorization,
+  }),
+  integration: EXECUTOR_IDS.claudeCode,
+  label: "Claude Code",
+  policy: claudeCodeIntegrationRuntimePolicy,
+  resolveTarget: inspectClaudeCodeSnapshot,
+  revokeTrees: (
+    manager: ProcessResourceManagerService,
+    authorizationRevision: string,
+  ) =>
+    hasIntegrationAuthorizationRevocation(manager)
+      ? manager[processResourceManagerRevokeIntegrationAuthorization]({
+          authorizationRevision,
+          integration: EXECUTOR_IDS.claudeCode,
+        })
+      : revocationUnavailable(),
+});
 
 const targetFromIdentity = (
   identity: DarwinVouchedTargetIdentity,

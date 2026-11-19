@@ -1,6 +1,7 @@
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 export const CODEX_INTEGRATION = "codex";
 
-export const CLAUDE_CODE_INTEGRATION = "claude-code";
+export const CLAUDE_CODE_INTEGRATION = EXECUTOR_IDS.claudeCode;
 
 export const CODEX_OWNER_KINDS = ["codex-probe", "codex-session"] as const;
 
@@ -211,8 +212,9 @@ export type IntegrationPlanRecord<TIntegration extends VendorIntegration> = {
 
 export type CodexIntegrationPlanRecord = IntegrationPlanRecord<"codex">;
 
-export type ClaudeCodeIntegrationPlanRecord =
-  IntegrationPlanRecord<"claude-code">;
+export type ClaudeCodeIntegrationPlanRecord = IntegrationPlanRecord<
+  typeof EXECUTOR_IDS.claudeCode
+>;
 
 export type CodexPolicyRevisionSnapshot = {
   readonly adapterVersion: string;

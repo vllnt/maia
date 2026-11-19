@@ -9,9 +9,11 @@ import {
   type ConnectionUpkeepRefreshResult,
   connectionUpkeepRefreshResultSchema,
 } from "@maiaos/protocol";
+import { VENDOR_EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect, Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { VENDOR_FACTS } from "../../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -28,15 +30,10 @@ export type UpkeepServices = Pick<
   "availability" | "database"
 >;
 
-const LABELS = {
-  ["claude-code"]: "Claude Code",
-  ["codex-cli"]: "Codex",
-} as const satisfies Record<ConnectionExecutor, string>;
-
 const notApproved = (executor: ConnectionExecutor) =>
   makeNodeRuntimeError(
     "resource_not_found",
-    `The ${LABELS[executor]} CLI is not approved yet, so it has no update policy; run 'maia setup' first.`,
+    `The ${VENDOR_FACTS[executor].label} CLI is not approved yet, so it has no update policy; run 'maia setup' first.`,
   );
 
 /** One CLI's refresh outcome: its last known version, and whether the registry answered this time. */
@@ -70,10 +67,9 @@ export const refreshUpkeep = (
     ),
     Effect.flatMap(({ answered, known }) =>
       parsed(connectionUpkeepRefreshResultSchema, {
-        executors: [
-          refreshItem("claude-code", answered, known),
-          refreshItem("codex-cli", answered, known),
-        ],
+        executors: VENDOR_EXECUTOR_IDS.map((executor) =>
+          refreshItem(executor, answered, known),
+        ),
         method: "connection.upkeep.refresh",
       }),
     ),

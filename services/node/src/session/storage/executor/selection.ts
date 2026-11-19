@@ -9,6 +9,7 @@ import {
   readStoredConnection,
   resolveConnectionChoice,
 } from "../../../connection/index.js";
+import { VENDOR_FACTS } from "../../../harness/registry/index.js";
 import {
   isVendorExecutor,
   type VendorExecutorKind,
@@ -134,9 +135,6 @@ const pendingSessions = (
       .get(connectionId, pendingSince(recordedAt)),
   ).value;
 
-const vendorCommand = (kind: VendorExecutorKind): string =>
-  kind === "codex-cli" ? "codex" : "claude";
-
 /** The earliest moment a limited or exhausted account frees up again. */
 const firstRelease = (
   candidates: readonly ExecutorCandidate[],
@@ -199,7 +197,7 @@ const saturatedError = (
   );
   const release = firstRelease(candidates, now);
   const full = reasons.includes("full")
-    ? ` Stop a finished Session, add an account with 'maia login ${vendorCommand(kind)} --name <name>', or raise a cap with 'maia connection capacity set'.`
+    ? ` Stop a finished Session, add an account with 'maia login ${VENDOR_FACTS[kind].command} --name <name>', or raise a cap with 'maia connection capacity set'.`
     : "";
   return makeSaturatedError(
     "account",
@@ -211,7 +209,7 @@ const saturatedError = (
 const signInStep = (kind: VendorExecutorKind, systemDefault: boolean) =>
   systemDefault
     ? `run 'maia setup' or 'maia connection create --name <name> --executor ${kind} --root system-default' if none exists`
-    : `sign one in with 'maia login ${vendorCommand(kind)} --name <name>' if none exists`;
+    : `sign one in with 'maia login ${VENDOR_FACTS[kind].command} --name <name>' if none exists`;
 
 /** No account reaches the Project: name the grant that adds one. */
 const missingGrant = (
@@ -229,7 +227,7 @@ const noCandidate = (
   candidates: readonly ExecutorCandidate[],
   now: string,
 ) => {
-  const vendor = vendorCommand(kind);
+  const vendor = VENDOR_FACTS[kind].command;
   const reasons = candidates.map((candidate) =>
     executorExclusion(candidate, now),
   );

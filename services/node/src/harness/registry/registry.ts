@@ -1,3 +1,8 @@
+import {
+  sessionPermissionModes,
+  VENDOR_EXECUTOR_IDS,
+  type VendorExecutorId,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import {
@@ -47,10 +52,12 @@ export const declareCapabilities = (
 ): ExecutorCapabilities => ({ ...UNDECLARED, ...declared });
 
 /** The vendor CLIs Maia launches; any other id has no vendor host prerequisites and no vendor login. */
-export type VendorExecutorKind = "claude-code" | "codex-cli";
+export type VendorExecutorKind = VendorExecutorId;
+
+const VENDORS: readonly string[] = VENDOR_EXECUTOR_IDS;
 
 export const isVendorExecutor = (id: string): id is VendorExecutorKind =>
-  id === "claude-code" || id === "codex-cli";
+  VENDORS.includes(id);
 
 /**
  * One registered executor id. `runtime` is the adapter the Node opens Sessions
@@ -98,6 +105,16 @@ const refuse = (id: string, reason: string) =>
     ),
   );
 
+const configurationFault = (message: string) =>
+  Effect.fail(makeNodeRuntimeError("configuration_invalid", message));
+
+/** The protocol defines permission modes for the id, so the adapter must enforce Maia's policy. */
+const offersUnenforcedModes = ({
+  capabilities,
+  id,
+}: ExecutorRegistration<unknown>): boolean =>
+  sessionPermissionModes(id).length > 0 && !capabilities.policyEnforcement;
+
 const fallbackPath = <TCapability extends FallbackCapability>(
   registrations: readonly ExecutorRegistration<unknown>[],
   id: string,
@@ -122,16 +139,18 @@ const fallbackPath = <TCapability extends FallbackCapability>(
 export const makeExecutorRegistry = <TRuntime>(
   registrations: readonly ExecutorRegistration<TRuntime>[],
 ): Effect.Effect<ExecutorRegistry<TRuntime>, NodeRuntimeError> => {
+  const unenforced = registrations.find(offersUnenforcedModes);
+  if (unenforced !== undefined)
+    return configurationFault(
+      `The ${unenforced.id} executor offers permission modes without enforcing policy.`,
+    );
   const duplicate = registrations.find(
     ({ id }, index) =>
       registrations.findIndex((other) => other.id === id) !== index,
   );
   if (duplicate !== undefined)
-    return Effect.fail(
-      makeNodeRuntimeError(
-        "configuration_invalid",
-        `The ${duplicate.id} executor is registered twice.`,
-      ),
+    return configurationFault(
+      `The ${duplicate.id} executor is registered twice.`,
     );
   const runtime = (id: string) => {
     const registration = registrations.find((other) => other.id === id);

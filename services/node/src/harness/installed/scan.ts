@@ -1,3 +1,4 @@
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import type { Scope } from "effect";
 import {
   Clock,
@@ -666,7 +667,7 @@ const makeNativeFilesystemAdmission = Effect.fn(
 
 const makeAuthorizationResolver = (input: {
   readonly admission: NativeFilesystemAdmission;
-  readonly harnessId: "codex" | "pi";
+  readonly harnessId: "codex" | typeof EXECUTOR_IDS.pi;
   readonly lookup?: InstalledHarnessLookup;
   readonly pathValue: string;
   readonly platform: NodeJS.Platform;
@@ -698,7 +699,7 @@ const makeScannerService = (
   config: ScannerRuntimeConfig,
   admission: NativeFilesystemAdmission,
 ): InstalledHarnessScannerService => {
-  const resolver = (harnessId: "codex" | "pi") =>
+  const resolver = (harnessId: "codex" | typeof EXECUTOR_IDS.pi) =>
     makeAuthorizationResolver({
       admission,
       harnessId,
@@ -708,7 +709,7 @@ const makeScannerService = (
     });
   return InstalledHarnessScanner.of({
     resolveCodexForAuthorization: resolver("codex"),
-    resolvePiForAuthorization: resolver("pi"),
+    resolvePiForAuthorization: resolver(EXECUTOR_IDS.pi),
     scan: Effect.fn("InstalledHarnessScanner.scan")(() =>
       scanInstalledHarnesses({
         ...config,

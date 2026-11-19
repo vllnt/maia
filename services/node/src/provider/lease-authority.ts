@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
 
 import {
@@ -263,7 +264,7 @@ const requirePiSession = (database: DatabaseSync, sessionId: string): void => {
   const session = database
     .prepare("SELECT runtime FROM sessions WHERE session_id = ?")
     .get(sessionId) as undefined | { readonly runtime: string };
-  if (session?.runtime !== "pi") throw unavailable();
+  if (session?.runtime !== EXECUTOR_IDS.pi) throw unavailable();
 };
 
 const findOperation = (

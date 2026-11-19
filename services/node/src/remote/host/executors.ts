@@ -1,4 +1,8 @@
-import { REMOTE_NODE_REAL_PATH_PATTERN } from "@maiaos/protocol";
+import {
+  EXECUTOR_IDS,
+  REMOTE_NODE_REAL_PATH_PATTERN,
+  type VendorExecutorId,
+} from "@maiaos/protocol";
 
 import {
   PRIVATE_GROUP_SHELL_FUNCTION,
@@ -14,7 +18,7 @@ import { isPlainAbsolutePath, shellQuote } from "./quote.js";
  * directories, the Maia runtime and the system directories, never the
  * user's login PATH.
  */
-export type ExecutorName = "claude-code" | "codex-cli";
+export type ExecutorName = VendorExecutorId;
 
 export type ExecutableOverrides = {
   readonly claude?: string;
@@ -24,8 +28,8 @@ export type ExecutableOverrides = {
 type CommandName = "claude" | "codex";
 
 const COMMANDS: readonly (readonly [ExecutorName, CommandName])[] = [
-  ["codex-cli", "codex"],
-  ["claude-code", "claude"],
+  [EXECUTOR_IDS.codex, "codex"],
+  [EXECUTOR_IDS.claudeCode, "claude"],
 ];
 
 /** Directories every unit PATH ends with; the order mirrors Linux defaults. */

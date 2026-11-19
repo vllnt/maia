@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type { CommandReceipt } from "@maiaos/protocol";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
@@ -99,7 +100,9 @@ type VendorIntegrationOperations<TIntegration extends VendorIntegration> = {
   readonly show: () => Effect.Effect<ShownAuthorization, NodeRuntimeError>;
 };
 
-type ClaudeCodeOperations = VendorIntegrationOperations<"claude-code">;
+type ClaudeCodeOperations = VendorIntegrationOperations<
+  typeof EXECUTOR_IDS.claudeCode
+>;
 
 export type ClaudeCodeIntegrationDatabaseOperations = {
   readonly applyClaudeCodeIntegrationAuthorization: ClaudeCodeOperations["apply"];
@@ -416,7 +419,7 @@ export const makeIntegrationAuthorizationOperations = (
   });
   const claudeCode = makeVendorIntegrationOperations({
     database,
-    integration: "claude-code",
+    integration: EXECUTOR_IDS.claudeCode,
     semaphore,
   });
   return {

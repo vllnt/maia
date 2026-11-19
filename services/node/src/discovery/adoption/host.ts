@@ -1,6 +1,8 @@
 import {
   ADOPTION_REFUSED_ERROR_CODE,
+  EXECUTOR_IDS,
   type SessionCreateParameters,
+  type VendorExecutorId,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -69,11 +71,11 @@ export const requireResumeLaunchRoot = (
     "claudeConfigRoot" | "hostClaudeConfigRoot"
   >,
   adoption: {
-    readonly executor: "claude-code" | "codex-cli";
+    readonly executor: VendorExecutorId;
     readonly hostAuthority: boolean;
   },
 ) =>
-  adoption.hostAuthority && adoption.executor === "claude-code"
+  adoption.hostAuthority && adoption.executor === EXECUTOR_IDS.claudeCode
     ? requireLaunchRoot(services)
     : Effect.void;
 
@@ -82,8 +84,8 @@ export const requireResumeLaunchRoot = (
  * Claude's session records. Codex host Sessions start new threads; the shared executor list
  * admits Codex for creation, so adoption names its own limit.
  */
-const requireClaudeAdoption = (executor: "claude-code" | "codex-cli") =>
-  executor === "claude-code"
+const requireClaudeAdoption = (executor: VendorExecutorId) =>
+  executor === EXECUTOR_IDS.claudeCode
     ? Effect.void
     : Effect.fail(
         refused(
@@ -99,7 +101,7 @@ const requireClaudeAdoption = (executor: "claude-code" | "codex-cli") =>
  */
 export const admitHostAdoption = (
   services: HostAdoptionServices,
-  adoption: HostAdoption & { readonly executor: "claude-code" | "codex-cli" },
+  adoption: HostAdoption & { readonly executor: VendorExecutorId },
 ): Effect.Effect<void, NodeRuntimeError> =>
   adoption.hostAuthority === true
     ? requireHostAuthorityEnabled(services.hostAuthority).pipe(

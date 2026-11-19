@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  EXECUTOR_IDS,
   SESSION_SCHEMA_VERSION,
   sessionSchema,
   type SessionSpawnParameters,
@@ -83,7 +84,7 @@ const requirePiHarness = (
   harness: SessionSpawnParameters["harness"],
   piDetected: boolean,
 ): void => {
-  if (harness !== "pi") return;
+  if (harness !== EXECUTOR_IDS.pi) return;
   if (piDetected) return;
   throw makeNodeRuntimeError(
     "resource_not_found",
@@ -192,7 +193,7 @@ const makeChildSession = (
     workspaceRevision: parent.workspaceRevision,
   }),
   profile: "pi-rpc",
-  runtime: "pi",
+  runtime: EXECUTOR_IDS.pi,
 });
 
 type SpawnCommitInput = SpawnSessionInput & {

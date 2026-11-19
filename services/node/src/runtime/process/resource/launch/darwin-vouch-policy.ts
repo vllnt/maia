@@ -11,6 +11,7 @@ import {
 import { type FileHandle, lstat, open } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect, type Scope } from "effect";
 
 import {
@@ -37,18 +38,18 @@ const POSIX_EXECUTABLE = 0o100;
 const POSIX_PERMISSIONS = 0o7777;
 
 export type DarwinVouchedAdapter =
-  | "claude-code"
   | "codex"
   | "git"
   | "pi-rpc"
   | "security"
   | "skills"
   | "systemd-creds"
-  | "terminal";
+  | "terminal"
+  | typeof EXECUTOR_IDS.claudeCode;
 
 /** The policy vouches a harness CLI at whatever size its vendor ships (D-145). */
 const harnessAdapters: ReadonlySet<DarwinVouchedAdapter> = new Set([
-  "claude-code",
+  EXECUTOR_IDS.claudeCode,
   "codex",
 ]);
 
@@ -63,7 +64,7 @@ const authorizationOwnerKinds = (
   adapter: DarwinVouchedAdapter,
 ): readonly ProcessOwnerKind[] => {
   switch (adapter) {
-    case "claude-code":
+    case EXECUTOR_IDS.claudeCode:
       return ["claude-code-session"];
     case "codex":
       return ["codex-probe", "codex-session"];
@@ -250,7 +251,7 @@ const ownerMatchesExpectation = (
       return ownerKind === "secret-store";
     case "terminal":
       return ownerKind === "interactive-terminal";
-    case "claude-code":
+    case EXECUTOR_IDS.claudeCode:
     case "codex":
     case "pi-rpc":
     case "skills":
@@ -275,7 +276,7 @@ const tierMatchesExpectation = (
       return request.selectedTier === "hard_containment";
     case "terminal":
       return request.selectedTier === "local_user_interactive_terminal";
-    case "claude-code":
+    case EXECUTOR_IDS.claudeCode:
     case "codex":
       // Hard containment (Linux cgroup v2) is strictly stronger than the
       // macOS cooperative tier that vouches these vendor adapters.

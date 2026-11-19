@@ -1,5 +1,7 @@
 import type { ConnectionExecutor, DetectedExecutor } from "@maiaos/protocol";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 
+import { VENDOR_FACTS } from "../../harness/registry/index.js";
 import type {
   UpdatePolicyState,
   VendorIntegration,
@@ -21,12 +23,6 @@ export type UpkeepFacts = {
   /** The active authorization's policy; absent while the CLI has no approval. */
   readonly state?: UpdatePolicyState;
 };
-
-/** The vendor's own command that installs its newest build; Maia never runs it. */
-const UPDATE_COMMAND = {
-  ["claude-code"]: "claude update",
-  ["codex-cli"]: "codex update",
-} as const satisfies Record<ConnectionExecutor, string>;
 
 /**
  * The whole SemVer 2.0.0 grammar: no leading zeros in a number or a numeric
@@ -95,7 +91,8 @@ export const isNewer = (candidate: string, installed: string): boolean => {
 
 export const integrationOf = (
   executor: ConnectionExecutor,
-): VendorIntegration => (executor === "codex-cli" ? "codex" : "claude-code");
+): VendorIntegration =>
+  executor === EXECUTOR_IDS.codex ? "codex" : EXECUTOR_IDS.claudeCode;
 
 const installedVersion = ({ binary }: UpkeepFacts): string | undefined =>
   binary.found ? binary.version : undefined;
@@ -126,7 +123,10 @@ const proposalOf = (facts: UpkeepFacts): Upkeep["proposal"] => {
     newest !== undefined &&
     installed !== undefined &&
     isNewer(newest.version, installed)
-    ? { command: UPDATE_COMMAND[facts.executor], kind: "update-available" }
+    ? {
+        command: VENDOR_FACTS[facts.executor].updateCommand,
+        kind: "update-available",
+      }
     : undefined;
 };
 

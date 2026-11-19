@@ -3,6 +3,7 @@ import type {
   SessionHistoryReadParameters,
   SessionHistoryReadResult,
 } from "@maiaos/protocol";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import {
@@ -96,7 +97,7 @@ export const readSessionHistory = Effect.fn("Discovery.readHistory")(function* (
   );
   const page = { limit: parameters.limit, offset: parameters.offset ?? 0 };
   const read =
-    executor === "claude-code"
+    executor === EXECUTOR_IDS.claudeCode
       ? yield* claudePage(services, nativeId, page)
       : yield* codexPage(services, nativeId, page);
   return {

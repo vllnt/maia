@@ -1,3 +1,4 @@
+import type { VendorExecutorId } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -13,7 +14,7 @@ export type MaiaKnowledge = {
 
 /** One native session's identity across stores: (executor, native ID). */
 export const nativeKey = (
-  executor: "claude-code" | "codex-cli",
+  executor: VendorExecutorId,
   nativeId: string,
 ): string => `${executor}\u0000${nativeId}`;
 
@@ -55,7 +56,7 @@ export type AdoptionTarget = {
 
 /** The native session behind an executor Session, and its account root kind. */
 export type SessionNativeIdentity = {
-  readonly executor: "claude-code" | "codex-cli";
+  readonly executor: VendorExecutorId;
   readonly nativeId?: string;
   readonly systemDefault: boolean;
 };
@@ -93,7 +94,7 @@ export type DiscoveryDatabaseOperations = {
   readonly readSessionAdoption: (sessionId: string) => Effect.Effect<
     | undefined
     | {
-        readonly executor: "claude-code" | "codex-cli";
+        readonly executor: VendorExecutorId;
         readonly hostAuthority: boolean;
         readonly nativeId: string;
       },
@@ -103,7 +104,7 @@ export type DiscoveryDatabaseOperations = {
     sessionId: string,
   ) => Effect.Effect<SessionNativeIdentity | undefined, NodeRuntimeError>;
   readonly readSystemDefaultConnection: (
-    executor: "claude-code" | "codex-cli",
+    executor: VendorExecutorId,
   ) => Effect.Effect<SystemDefaultConnection | undefined, NodeRuntimeError>;
   readonly reissueDiscoveryPreview: (
     input: Omit<PreviewInput, "expiresAt" | "previewJson"> & {

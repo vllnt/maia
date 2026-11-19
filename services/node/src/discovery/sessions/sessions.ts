@@ -2,6 +2,7 @@ import {
   DEFAULT_DISCOVERY_WINDOW_DAYS,
   type DiscoverySessionsListParameters,
   type DiscoverySessionsListResult,
+  EXECUTOR_IDS,
 } from "@maiaos/protocol";
 import { Clock, Effect } from "effect";
 
@@ -50,6 +51,8 @@ const windowOf = (
   keyOf: listingKey(executor),
   since,
 });
+const claudeWindow = (scope: Scope) => windowOf(scope, EXECUTOR_IDS.claudeCode);
+const codexWindow = (scope: Scope) => windowOf(scope, EXECUTOR_IDS.codex);
 
 const sourceError = (source: Source, error: NodeRuntimeError): SourceError => ({
   code:
@@ -76,7 +79,7 @@ const readClaude = Effect.fn("Discovery.readClaude")(function* (
   services: DiscoveryServices,
   scope: Scope,
 ) {
-  const listed = yield* services.claude.list(windowOf(scope, "claude-code"));
+  const listed = yield* services.claude.list(claudeWindow(scope));
   const claudeScope = { ...scope, sources: ["claude"] as const };
   return {
     candidates: listed.sessions.flatMap((session) => {
@@ -137,7 +140,7 @@ const collectVendors = Effect.fn("Discovery.collectVendors")(function* (
         ? Effect.result(readClaude(services, scope))
         : Effect.undefined,
       scope.sources.includes("codex")
-        ? Effect.result(services.codex.list(windowOf(scope, "codex-cli")))
+        ? Effect.result(services.codex.list(codexWindow(scope)))
         : Effect.undefined,
     ],
     { concurrency: 2 },

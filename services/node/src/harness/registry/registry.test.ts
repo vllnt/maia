@@ -1,12 +1,19 @@
 import { it } from "@effect/vitest";
+import { sessionPermissionModes } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
 import { testRegistration } from "../../testing/executor-registry.js";
 import { fakeExecutorRuntimes } from "../../testing/fake-executors.js";
-import { claudeCodeRegistration } from "../claude/index.js";
-import { codexCliRegistration } from "../codex/index.js";
+import {
+  claudeCodeRegistration,
+  claudeHostPermission,
+} from "../claude/index.js";
+import {
+  codexCliRegistration,
+  codexHostApprovalPolicy,
+} from "../codex/index.js";
 import type {
   ExecutorRegistration,
   ExecutorRuntimeService,
@@ -175,6 +182,31 @@ it.effect(
     }),
 );
 
+const registrationsOffering = (
+  registrations: readonly ExecutorRegistration[],
+) => registrations.filter(({ id }) => sessionPermissionModes(id).length > 0);
+
+it.effect(
+  "an executor that offers permission modes without enforcing policy is a configuration fault",
+  () =>
+    Effect.gen(function* () {
+      const refusal = yield* Effect.flip(
+        makeExecutorRegistry([
+          {
+            capabilities: declareCapabilities({ turnStart: true }),
+            id: "claude-code",
+            runtime,
+          },
+        ]),
+      );
+      expect(refusal).toMatchObject({
+        code: "configuration_invalid",
+        message:
+          "The claude-code executor offers permission modes without enforcing policy.",
+      });
+    }),
+);
+
 it.effect(
   "a capability call the executor cannot take fails naming the executor and the capability",
   () =>
@@ -192,6 +224,36 @@ it.effect(
       ).toMatchObject({
         code: "command_not_implemented",
         message: "The test-missing executor is not registered on this node.",
+      });
+    }),
+);
+
+it.effect(
+  "every registration that offers permission modes declares policy enforcement and its adapter passes each mode through",
+  () =>
+    Effect.gen(function* () {
+      const registrations: readonly ExecutorRegistration[] = [
+        ...spawnHarnessRegistrations,
+        ...(yield* testNodeRegistrations),
+      ];
+      yield* makeExecutorRegistry(registrations);
+      expect(
+        registrationsOffering(registrations)
+          .map(({ id }) => id)
+          .toSorted(),
+      ).toEqual(["claude-code", "codex-cli"]);
+      const enforces = {
+        ["claude-code"]: claudeHostPermission,
+        ["codex-cli"]: (mode: string) =>
+          codexHostApprovalPolicy({ hostAuthority: { permission: mode } }),
+      };
+      Object.entries(enforces).forEach(([id, enforce]) => {
+        sessionPermissionModes(id).forEach((mode) => {
+          expect(enforce(mode), `${id} ${mode}`).toBe(mode);
+        });
+        expect(enforce("on-failure"), `${id} on-failure`).not.toBe(
+          "on-failure",
+        );
       });
     }),
 );

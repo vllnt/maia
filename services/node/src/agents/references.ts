@@ -4,6 +4,7 @@ import type { AgentSpec } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { requireBindableAccount } from "../connection/index.js";
+import { isVendorExecutor } from "../harness/registry/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import { readAgent } from "./record/index.js";
@@ -32,7 +33,7 @@ export const requireProject = (
 const requireRoute = (database: DatabaseSync, route: AgentSpec): void => {
   const { connectionId, harness, model } = route;
   if (connectionId === undefined) return;
-  if (harness !== "claude-code" && harness !== "codex-cli")
+  if (!isVendorExecutor(harness))
     throw invalid(
       "Maia agent and Pi choose their provider through the Node; remove the Connection.",
     );

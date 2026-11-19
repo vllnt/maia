@@ -20,6 +20,7 @@ export {
 } from "./session-channel.js";
 export {
   CODEX_WORKER_PROMPT_ARGUMENTS,
+  codexHostApprovalPolicy,
   codexSessionEnvironment,
 } from "./session-launch.js";
 export { requireSupportedCodexVersion } from "./session-protocol.js";

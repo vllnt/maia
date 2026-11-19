@@ -4,6 +4,7 @@ import type {
   DiscoverySessionsListParameters,
   DiscoverySessionsListResult,
 } from "@maiaos/protocol";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 
 import type {
   ClaudeLiveSessions,
@@ -117,7 +118,7 @@ export const claudeCandidate = (
       ? {}
       : { createdAt: session.createdAt }),
     cwd: session.cwd,
-    executor: "claude-code",
+    executor: EXECUTOR_IDS.claudeCode,
     lastActivity: session.lastModified,
     ...claudeLiveness(session, scope),
     nativeId: session.sessionId,
@@ -141,7 +142,7 @@ export const codexCandidate = (
     : {}),
   createdAt: thread.createdAt,
   cwd: thread.cwd,
-  executor: "codex-cli",
+  executor: EXECUTOR_IDS.codex,
   lastActivity: thread.updatedAt,
   ...(thread.active
     ? { liveness: "live" as const, livenessEvidence: "vendor-active" as const }

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { EXECUTOR_IDS, VENDOR_EXECUTOR_IDS } from "@maiaos/protocol";
 import {
   type Connection,
   CONNECTION_SCHEMA_VERSION,
@@ -17,7 +18,7 @@ const connectionRowSchema = Schema.Struct({
   configRootPath: Schema.NullOr(Schema.String),
   connectionId: Schema.String,
   createdAt: Schema.String,
-  executor: Schema.Literals(["claude-code", "codex-cli"]),
+  executor: Schema.Literals(VENDOR_EXECUTOR_IDS),
   gatewayBaseUrl: Schema.NullOr(Schema.String),
   limitedUntil: Schema.NullOr(Schema.String),
   maxConcurrentSessions: Schema.Number,
@@ -206,7 +207,7 @@ export type SystemSetupState = {
 };
 
 const defaultNames = (executor: Connection["executor"]): readonly string[] =>
-  executor === "claude-code"
+  executor === EXECUTOR_IDS.claudeCode
     ? ["claude", "claude-system"]
     : ["codex", "codex-system"];
 

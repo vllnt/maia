@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  EXECUTOR_IDS,
   type Session,
   type SessionResumeResult,
   sessionResumeResultSchema,
@@ -286,7 +287,7 @@ const requireResumableActivation = (
   const activation = readSessionActivation(database, session.id);
   if (activation === undefined)
     throw conflict("The session has no runtime to resume.");
-  if (session.runtime === "pi" && activation.provider === undefined)
+  if (session.runtime === EXECUTOR_IDS.pi && activation.provider === undefined)
     throw makeNodeRuntimeError(
       "command_not_implemented",
       "Resuming a Pi Session needs its recorded provider selection.",

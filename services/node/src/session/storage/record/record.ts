@@ -2,6 +2,7 @@ import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
   type ApprovalPrompt,
+  EXECUTOR_IDS,
   protocolErrorCodeSchema,
   SESSION_PERMISSION_MODES,
   type SessionStatus,
@@ -241,8 +242,8 @@ export const observedFields = (
 /** The stored permission mode, or a corrupt-storage failure for a value no vendor defines. */
 const storedPermission = (value: string) => {
   const mode = [
-    ...SESSION_PERMISSION_MODES["claude-code"],
-    ...SESSION_PERMISSION_MODES["codex-cli"],
+    ...SESSION_PERMISSION_MODES[EXECUTOR_IDS.claudeCode],
+    ...SESSION_PERMISSION_MODES[EXECUTOR_IDS.codex],
   ].find((candidate) => candidate === value);
   if (mode === undefined)
     throw makeNodeRuntimeError(

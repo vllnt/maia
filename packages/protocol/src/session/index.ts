@@ -98,6 +98,7 @@ export {
   DEFAULT_SESSION_SETTLED_IDLE_SECONDS,
   DEFAULT_SESSION_STALL_AFTER_SECONDS,
   EXECUTOR_HOST_ERROR_CODES,
+  EXECUTOR_IDS,
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
   MANAGER_EXISTS_ERROR_CODE,
   MAX_SESSION_ARCHIVE_SUMMARY_BYTES,
@@ -126,6 +127,8 @@ export {
   SESSION_SPAWN_HARNESSES,
   sessionEffortLevels,
   sessionPermissionModes,
+  VENDOR_EXECUTOR_IDS,
+  type VendorExecutorId,
 } from "./policy.js";
 export {
   type SessionResumeParameters,

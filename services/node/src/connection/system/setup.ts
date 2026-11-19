@@ -12,6 +12,7 @@ import {
   type ConnectionSystemPreviewParameters,
   type ConnectionSystemPreviewResult,
   type DetectedExecutor,
+  EXECUTOR_IDS,
   integrationApplyClaudeCodeResultSchema,
   integrationApplyCodexResultSchema,
   integrationPlanClaudeCodeResultSchema,
@@ -110,19 +111,19 @@ const activeSha256 = (status: {
 
 /** The integration status request of an executor, as `maia integration status <vendor>` sends it. */
 const statusRequest = (executor: ConnectionExecutor) =>
-  executor === "codex-cli"
+  executor === EXECUTOR_IDS.codex
     ? ({
         method: "integration.status.codex",
         parameters: { integration: "codex" },
       } as const)
     : ({
         method: "integration.status.claude-code",
-        parameters: { integration: "claude-code" },
+        parameters: { integration: EXECUTOR_IDS.claudeCode },
       } as const);
 
 /** The active authorization's executable digest, read through the vendor's status schema. */
 const activeOf = (executor: ConnectionExecutor, value: unknown) =>
-  executor === "codex-cli"
+  executor === EXECUTOR_IDS.codex
     ? Effect.map(
         parsed(integrationStatusCodexResultSchema, value),
         activeSha256,
@@ -202,8 +203,8 @@ const detectOne = (
 const detectBoth = (services: SystemSetupServices, options: DetectOptions) =>
   Effect.all(
     [
-      detectOne(services, "claude-code", options),
-      detectOne(services, "codex-cli", options),
+      detectOne(services, EXECUTOR_IDS.claudeCode, options),
+      detectOne(services, EXECUTOR_IDS.codex, options),
     ],
     { concurrency: 2 },
   );
@@ -254,7 +255,7 @@ export const detectSystemConnections = (
  * neither would reach the endpoint yet.
  */
 const endpointSkip = (item: DetectedExecutor): SkipReason | undefined => {
-  if (item.executor === "claude-code") return "settings-endpoint";
+  if (item.executor === EXECUTOR_IDS.claudeCode) return "settings-endpoint";
   return item.endpoint?.credential === "env-key"
     ? "env-key-endpoint"
     : undefined;
@@ -427,7 +428,7 @@ const approveClaudeCode = Effect.fn("Connection.approveSystemClaudeCode")(
       yield* services.integration(
         {
           method: "integration.plan.claude-code",
-          parameters: { integration: "claude-code" },
+          parameters: { integration: EXECUTOR_IDS.claudeCode },
         },
         commandIds.plan,
       ),
@@ -457,7 +458,7 @@ const approve = (
     apply: derivedCommandId(commandId, executor, "approve"),
     plan: derivedCommandId(commandId, executor, "plan"),
   };
-  return executor === "codex-cli"
+  return executor === EXECUTOR_IDS.codex
     ? approveCodex(services, commandIds)
     : approveClaudeCode(services, commandIds);
 };

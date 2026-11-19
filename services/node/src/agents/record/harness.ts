@@ -1,5 +1,10 @@
-import type { AgentRecord } from "@maiaos/protocol";
+import {
+  type AgentRecord,
+  VENDOR_EXECUTOR_IDS,
+  type VendorExecutorId,
+} from "@maiaos/protocol";
 
+import { isVendorExecutor } from "../../harness/registry/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 /**
@@ -7,13 +12,11 @@ import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
  * (`maia-agent`, `pi`) cannot start a Session yet, so a Session create and a
  * routine create refuse them alike.
  */
-export const sessionHarness = (
-  agent: AgentRecord,
-): "claude-code" | "codex-cli" => {
+export const sessionHarness = (agent: AgentRecord): VendorExecutorId => {
   const { harness } = agent.spec;
-  if (harness === "claude-code" || harness === "codex-cli") return harness;
+  if (isVendorExecutor(harness)) return harness;
   throw makeNodeRuntimeError(
     "configuration_invalid",
-    `A ${harness} Agent cannot start a Session yet: use a claude-code or codex-cli Agent.`,
+    `A ${harness} Agent cannot start a Session yet: use a ${VENDOR_EXECUTOR_IDS.join(" or ")} Agent.`,
   );
 };

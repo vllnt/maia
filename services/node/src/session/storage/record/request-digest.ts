@@ -7,6 +7,7 @@ import type {
   SessionSpawnParameters,
   SessionStartParameters,
 } from "@maiaos/protocol";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 
 const effortDigestPart = (
   parameters: SessionCreateParameters,
@@ -33,7 +34,7 @@ const selectionDigestPart = (
       ...effortDigestPart(parameters),
     ];
   return parameters.executor === undefined
-    ? "pi"
+    ? EXECUTOR_IDS.pi
     : ["executor-kind", parameters.executor, ...effortDigestPart(parameters)];
 };
 

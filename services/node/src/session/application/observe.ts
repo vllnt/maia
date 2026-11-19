@@ -1,5 +1,6 @@
 import {
   DEFAULT_SESSION_STALL_AFTER_SECONDS,
+  EXECUTOR_IDS,
   type Session,
   type SessionAttention,
   type SessionListParameters,
@@ -65,7 +66,7 @@ const sources = (
   ObservedRuntime,
   PiManagedRuntimeService["observeSessions"],
 ])[] => [
-  ["pi", services.pi?.observeSessions],
+  [EXECUTOR_IDS.pi, services.pi?.observeSessions],
   ...(services.executors?.registrations ?? []).map(
     ({ id, runtime }) => [id, runtime?.observeSessions] as const,
   ),

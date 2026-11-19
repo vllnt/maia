@@ -1153,6 +1153,7 @@ export {
   DEFAULT_SESSION_SETTLED_IDLE_SECONDS,
   DEFAULT_SESSION_STALL_AFTER_SECONDS,
   EXECUTOR_HOST_ERROR_CODES,
+  EXECUTOR_IDS,
   type FailureDetail,
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
   LEGACY_SESSION_SCHEMA_VERSION,
@@ -1268,6 +1269,8 @@ export {
   sessionWaitResultSchema,
   type SessionWorktree,
   sessionWorktreeSchema,
+  VENDOR_EXECUTOR_IDS,
+  type VendorExecutorId,
 } from "./session/index.js";
 export {
   type ApprovalGrants,

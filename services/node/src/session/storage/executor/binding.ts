@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  EXECUTOR_IDS,
   type Session,
   SESSION_EFFORT_LEVELS,
   sessionEffortLevels,
@@ -23,7 +24,9 @@ export type ExecutorBindingRequest = {
 
 const executorSchema = Schema.Struct({
   connectionId: Schema.String,
-  effort: Schema.optional(Schema.Literals(SESSION_EFFORT_LEVELS["codex-cli"])),
+  effort: Schema.optional(
+    Schema.Literals(SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex]),
+  ),
   kind: Schema.String,
   model: Schema.optional(Schema.String),
 });

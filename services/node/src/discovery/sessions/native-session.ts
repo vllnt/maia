@@ -1,6 +1,7 @@
 import {
   ADOPTION_REFUSED_ERROR_CODE,
   type DiscoveredSession,
+  EXECUTOR_IDS,
 } from "@maiaos/protocol";
 import { Effect, type FileSystem } from "effect";
 
@@ -101,7 +102,7 @@ export const readNativeSession = Effect.fn("Discovery.readNativeSession")(
     lookup: NativeLookup,
   ): Effect.fn.Return<NativeSession | undefined, NodeRuntimeError> {
     const candidate =
-      lookup.executor === "claude-code"
+      lookup.executor === EXECUTOR_IDS.claudeCode
         ? yield* claudeSession(services, lookup.nativeId, lookup.now)
         : yield* codexSession(services, lookup.nativeId, lookup.now);
     if (candidate === undefined) return undefined;

@@ -18,12 +18,12 @@ import {
 const executorIds = new Set(["claude-code", "codex-cli", "maia-agent", "pi"]);
 
 /**
- * The folders that may name an executor: each adapter under
- * `services/node/src/harness/` and the executor registry. Add an adapter's
- * folder here when it lands.
+ * Where an executor id may appear: each adapter under
+ * `services/node/src/harness/`, the executor registry and the protocol file
+ * that defines the ids. Add an adapter's folder here when it lands.
  */
 const executorHome =
-  /^services\/node\/src\/harness\/(?:claude|codex|pi-managed|pi-rpc|registry)\//u;
+  /^(?:services\/node\/src\/harness\/(?:claude|codex|pi-managed|pi-rpc|registry)\/|packages\/protocol\/src\/session\/policy\.ts$)/u;
 
 /** @param {ts.Node} node */
 const isExecutorLiteral = (node) =>
@@ -45,7 +45,7 @@ export const harnessLiteral = syntaxRule({
   applies: (source) =>
     isApplicationSource(source) && !executorHome.test(fileKey(source)),
   description:
-    "The executor registry names every executor. The rule reads syntax: it sees a string or template literal, in a value or a type, whose text is exactly `claude-code`, `codex-cli`, `maia-agent` or `pi`. It misses an id built from parts or held in a variable. The adapter folders and the registry, tests and test support are out of scope.",
+    "The executor registry names every executor. The rule reads syntax: it sees a string or template literal, in a value or a type, whose text is exactly `claude-code`, `codex-cli`, `maia-agent` or `pi`. It misses an id built from parts or held in a variable. The adapter folders, the registry, the protocol file that defines the ids, tests and test support are out of scope.",
   inspect,
   messages: {
     harnessLiteral: `Use the executor registry (services/node/src/harness/registry) instead of the literal "{{value}}"; adapters keep their literals inside harness/<name>/ (${effectLink("harness")}).`,

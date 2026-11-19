@@ -1,3 +1,5 @@
+import { EXECUTOR_IDS } from "@maiaos/protocol";
+
 import type {
   ProcessLaunchAuthorization,
   ProcessOwnerKind,
@@ -35,7 +37,7 @@ export const vendorLaunchAuthorization = (
   integration: VendorIntegration,
 ): undefined | VendorLaunchAuthorization => {
   switch (integration) {
-    case "claude-code":
+    case EXECUTOR_IDS.claudeCode:
       return authorization?.claudeCode;
     case "codex":
       return authorization?.codex;
@@ -48,7 +50,7 @@ export const vendorLaunchAuthorizationGrant = (
 ): ProcessLaunchAuthorization => {
   const frozen = Object.freeze(authorization);
   switch (integration) {
-    case "claude-code":
+    case EXECUTOR_IDS.claudeCode:
       return Object.freeze({ claudeCode: frozen });
     case "codex":
       return Object.freeze({ codex: frozen });

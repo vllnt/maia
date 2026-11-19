@@ -1,16 +1,14 @@
 import type { ConnectionExecutor } from "@maiaos/protocol";
+import { VENDOR_EXECUTOR_IDS } from "@maiaos/protocol";
 import { DateTime, Effect, Option, Ref, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
+import { VENDOR_FACTS } from "../../harness/registry/index.js";
 import { publicBytesFetcher } from "../../release/index.js";
 
 /** npm names the build a vendor publishes there; it stands in for the vendor's own channel. */
 const REGISTRY = "https://registry.npmjs.org";
-const PACKAGES = {
-  ["claude-code"]: "@anthropic-ai%2Fclaude-code",
-  ["codex-cli"]: "@openai%2Fcodex",
-} as const satisfies Record<ConnectionExecutor, string>;
 const MAX_BYTES = 64 * 1024;
 const DEADLINE = "10 seconds";
 
@@ -52,7 +50,7 @@ const latestVersion = (
 ) =>
   fetchBytes(
     HttpClientRequest.get(
-      `${REGISTRY}/-/package/${PACKAGES[executor]}/dist-tags`,
+      `${REGISTRY}/-/package/${VENDOR_FACTS[executor].npmPackage}/dist-tags`,
       { acceptJson: true },
     ),
     MAX_BYTES,
@@ -82,10 +80,9 @@ export const makeUpdateAvailability = Effect.fn(
           }),
         }),
       );
-    const answers = yield* Effect.all(
-      [asked("claude-code"), asked("codex-cli")],
-      { concurrency: 2 },
-    );
+    const answers = yield* Effect.all(VENDOR_EXECUTOR_IDS.map(asked), {
+      concurrency: 2,
+    });
     const answered: Availability = Object.assign({}, ...answers);
     yield* Ref.update(cache, (earlier) => ({ ...earlier, ...answered }));
     return answered;

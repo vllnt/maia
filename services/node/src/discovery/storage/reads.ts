@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { EXECUTOR_IDS, type VendorExecutorId } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import {
@@ -16,7 +17,10 @@ const decodeRows = <TValue, TEncoded>(
 ): readonly TValue[] =>
   rows.map((row) => Schema.decodeUnknownSync(schema)(row));
 
-const executorSchema = Schema.Literals(["claude-code", "codex-cli"]);
+const executorSchema = Schema.Literals([
+  EXECUTOR_IDS.claudeCode,
+  EXECUTOR_IDS.codex,
+]);
 
 const ownedSchema = Schema.Struct({
   executor: executorSchema,
@@ -122,7 +126,7 @@ export const readTarget = (
 
 export const readConnection = (
   database: DatabaseSync,
-  executor: "claude-code" | "codex-cli",
+  executor: VendorExecutorId,
 ): SystemDefaultConnection | undefined => {
   const row = database
     .prepare(

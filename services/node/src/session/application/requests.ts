@@ -4,7 +4,7 @@ import type {
   Session,
   SessionResult,
 } from "@maiaos/protocol";
-import { MANAGER_EXISTS_ERROR_CODE } from "@maiaos/protocol";
+import { EXECUTOR_IDS, MANAGER_EXISTS_ERROR_CODE } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
 
 import { AgentDefinitionResolver } from "../../agent/index.js";
@@ -13,6 +13,7 @@ import type {
   ExecutorRegistry,
 } from "../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
+import { isVendorExecutor } from "../../harness/registry/index.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import type { ProviderPoolService } from "../../provider/index.js";
 import {
@@ -237,7 +238,7 @@ const agentExecutorKind = (
   agent: Option.Option<AgentRecord>,
 ): Option.Option<ExecutorKind> =>
   Option.flatMap(agent, ({ spec }) =>
-    spec.harness === "claude-code" || spec.harness === "codex-cli"
+    isVendorExecutor(spec.harness)
       ? Option.some<ExecutorKind>(spec.harness)
       : Option.none<ExecutorKind>(),
   );
@@ -260,7 +261,9 @@ const requestedExecutorKind = (
   return services.database.readConnection(parameters.connectionId).pipe(
     Effect.map(({ executor }) =>
       Option.some<ExecutorKind>(
-        executor === "claude-code" ? "claude-code" : "codex-cli",
+        executor === EXECUTOR_IDS.claudeCode
+          ? EXECUTOR_IDS.claudeCode
+          : EXECUTOR_IDS.codex,
       ),
     ),
     // Creation itself reports a missing Connection.
@@ -680,7 +683,8 @@ const requireCurrentSessionIdentity = Effect.fn(
   "Session.requireCurrentIdentity",
 )(function* (database: SessionRequestServices["database"], sessionId: string) {
   const identity = yield* database.readSessionIdentity(sessionId);
-  if (identity.runtime === "pi" && identity.profile === "pi-rpc") return;
+  if (identity.runtime === EXECUTOR_IDS.pi && identity.profile === "pi-rpc")
+    return;
   return yield* Effect.fail(
     makeNodeRuntimeError(
       "command_not_implemented",
@@ -821,7 +825,7 @@ const activationServices = (services: SessionRequestServices) => ({
 
 /** The runtime service hosting a Session, when this node runs one for it. */
 const runtimeFor = (
-  services: Pick<SessionRequestServices, "executors" | "pi">,
+  services: Pick<SessionRequestServices, "executors" | typeof EXECUTOR_IDS.pi>,
   session: {
     readonly executor?: { readonly kind: string };
   },
@@ -841,7 +845,10 @@ const runtimeFor = (
  */
 export const endStoppedSessionRuntime = Effect.fn("Session.endStoppedRuntime")(
   function* (
-    services: Pick<SessionRequestServices, "database" | "executors" | "pi">,
+    services: Pick<
+      SessionRequestServices,
+      "database" | "executors" | typeof EXECUTOR_IDS.pi
+    >,
     sessionId: string,
   ) {
     const { session } = yield* services.database.showSession(sessionId);

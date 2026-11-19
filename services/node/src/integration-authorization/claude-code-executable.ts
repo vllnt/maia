@@ -14,6 +14,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import { parseHarnessSearchPath } from "../harness/installed/index.js";
@@ -279,7 +280,7 @@ export const snapshotClaudeCodeExecutable = Effect.fn(
   });
   const sha256 = yield* storageStep(() => digestFile(resolved));
   const integrations = join(source.stateDirectory, "integrations");
-  const vendorDirectory = join(integrations, "claude-code");
+  const vendorDirectory = join(integrations, EXECUTOR_IDS.claudeCode);
   const directory = join(vendorDirectory, sha256);
   yield* Effect.forEach(
     [integrations, vendorDirectory, directory],

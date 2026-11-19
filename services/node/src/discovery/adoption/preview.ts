@@ -5,8 +5,10 @@ import {
   type SessionAdoptPreviewResult,
   sessionAdoptPreviewResultSchema,
 } from "@maiaos/protocol";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 
+import { VENDOR_FACTS } from "../../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -60,9 +62,6 @@ type Binding = HostAdoption &
     | "workspaceId"
   >;
 
-const connectionName = (executor: NativeExecutor) =>
-  executor === "claude-code" ? "claude" : "codex";
-
 const requireConnection = Effect.fn("Discovery.requireAdoptionConnection")(
   function* (services: DiscoveryServices, executor: NativeExecutor) {
     const connection =
@@ -70,7 +69,7 @@ const requireConnection = Effect.fn("Discovery.requireAdoptionConnection")(
     if (connection === undefined)
       return yield* Effect.fail(
         refused(
-          `Adoption needs a system-default ${executor} Connection, the account the session already uses. Create it: maia connection create --name ${connectionName(executor)} --executor ${executor} --root system-default`,
+          `Adoption needs a system-default ${executor} Connection, the account the session already uses. Create it: maia connection create --name ${VENDOR_FACTS[executor].command} --executor ${executor} --root system-default`,
         ),
       );
     if (!connection.enabled)
@@ -151,7 +150,7 @@ const placement = Effect.fn("Discovery.adoptionPlacement")(function* (
     );
   const origin =
     location.directory === target.checkoutPath ? "original" : "relocated";
-  if (origin === "relocated" && parameters.executor === "claude-code")
+  if (origin === "relocated" && parameters.executor === EXECUTOR_IDS.claudeCode)
     return yield* Effect.fail(
       refused(
         `Claude Code resumes a session from its own directory, and this one ran outside the Workspace checkout ${target.checkoutPath}.`,

@@ -1,3 +1,29 @@
+/**
+ * The executor ids. This file and the Node's executor registry spell them;
+ * every other module imports one of these names, so the harness-literal lint
+ * (docs/effect.md#harness-literals) stays at zero.
+ */
+export const EXECUTOR_IDS = {
+  claudeCode: "claude-code",
+  codex: "codex-cli",
+  maiaAgent: "maia-agent",
+  pi: "pi",
+} as const;
+
+/** The vendor CLIs Maia launches as executors. */
+export const VENDOR_EXECUTOR_IDS = [
+  EXECUTOR_IDS.claudeCode,
+  EXECUTOR_IDS.codex,
+] as const;
+
+export type VendorExecutorId = (typeof VENDOR_EXECUTOR_IDS)[number];
+
+/** The harnesses `session.spawn` runs through the Pi runtime, not an executor adapter. */
+export const SESSION_SPAWN_HARNESSES = [
+  EXECUTOR_IDS.maiaAgent,
+  EXECUTOR_IDS.pi,
+] as const;
+
 export const MAX_SESSION_MAILBOX_DELIVERIES = 256;
 export const MAX_SESSION_MESSAGE_BODY_BYTES = 4096;
 export const MAX_SESSION_MESSAGE_SUBJECT_BYTES = 128;
@@ -83,14 +109,14 @@ export const MANAGER_EXISTS_ERROR_CODE = "manager_exists" as const;
  * app-server rejects `on-failure` (observed), so the list omits it.
  */
 export const SESSION_PERMISSION_MODES = {
-  ["claude-code"]: [
+  [EXECUTOR_IDS.claudeCode]: [
     "default",
     "acceptEdits",
     "plan",
     "dontAsk",
     "bypassPermissions",
   ],
-  ["codex-cli"]: ["untrusted", "on-request", "never"],
+  [EXECUTOR_IDS.codex]: ["untrusted", "on-request", "never"],
 } as const;
 
 /**
@@ -101,12 +127,9 @@ export const SESSION_PERMISSION_MODES = {
  * another's.
  */
 export const SESSION_EFFORT_LEVELS = {
-  ["claude-code"]: ["low", "medium", "high", "xhigh", "max"],
-  ["codex-cli"]: ["low", "medium", "high", "xhigh", "max", "ultra"],
+  [EXECUTOR_IDS.claudeCode]: ["low", "medium", "high", "xhigh", "max"],
+  [EXECUTOR_IDS.codex]: ["low", "medium", "high", "xhigh", "max", "ultra"],
 } as const;
-
-/** The harnesses `session.spawn` runs through the Pi runtime, not an executor adapter. */
-export const SESSION_SPAWN_HARNESSES = ["maia-agent", "pi"] as const;
 
 const levelsOf = (
   table: Readonly<Record<string, readonly string[]>>,

@@ -6,6 +6,7 @@ import {
   type ConnectionLoginStartResult,
   type ConnectionUsage,
   connectionUsageSchema,
+  EXECUTOR_IDS,
 } from "@maiaos/protocol";
 import { DateTime, Effect, Exit, Scope } from "effect";
 
@@ -179,7 +180,7 @@ const refresh = (
 ): Effect.Effect<ConnectionUsage> =>
   nowIso.pipe(
     Effect.flatMap((checkedAt) =>
-      connection.executor === "codex-cli"
+      connection.executor === EXECUTOR_IDS.codex
         ? probeCodex(dependencies, connection, checkedAt)
         : Effect.succeed(storedClaudeUsage(connection, checkedAt)),
     ),
@@ -222,7 +223,7 @@ export const makeConnectionUsageService = (
 ): ConnectionUsageService => ({
   refresh: (connection) => refresh(dependencies, connection),
   startLogin: (connection, flow) =>
-    connection.executor === "codex-cli"
+    connection.executor === EXECUTOR_IDS.codex
       ? startCodexLogin(dependencies, connection, flow)
       : Effect.fail(
           makeNodeRuntimeError(

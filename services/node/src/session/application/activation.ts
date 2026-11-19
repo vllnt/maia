@@ -1,4 +1,5 @@
 import {
+  EXECUTOR_IDS,
   type FailureDetail,
   HOLD_ADMISSION_ERROR_CODE,
   type SessionRole,
@@ -461,7 +462,7 @@ const notActivatable: FailureDetail = {
 
 /** Pi Sessions and bound vendor executor Sessions are the activatable runtimes. */
 const isActivatable = (activation: SessionRuntimeActivation): boolean =>
-  activation.runtime === "pi" || activation.executor !== undefined;
+  activation.runtime === EXECUTOR_IDS.pi || activation.executor !== undefined;
 
 const activateValidatedSession = Effect.fn("Session.activateValidatedSession")(
   function* (
@@ -481,7 +482,7 @@ const activateValidatedSession = Effect.fn("Session.activateValidatedSession")(
       activation.status === "launching"
         ? ({ kind: "start" } as const)
         : yield* resumeRequest(activation, attempt);
-    return activation.runtime === "pi"
+    return activation.runtime === EXECUTOR_IDS.pi
       ? yield* activatePiSession(services, activation, request)
       : yield* activateExecutorSession(services, activation, request);
   },

@@ -1,4 +1,5 @@
 import type { AgentsDetectResult } from "@maiaos/protocol";
+import { VENDOR_EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
@@ -32,10 +33,7 @@ export type AgentsDetectServices = {
 type Scope = AgentsDetectResult["scopes"]["user"];
 
 /** Each harness's id is also the executor the vendor CLI service detects. */
-const HARNESSES = [
-  "claude-code",
-  "codex-cli",
-] as const satisfies readonly SkillsHarness[];
+const HARNESSES = VENDOR_EXECUTOR_IDS satisfies readonly SkillsHarness[];
 
 const denied = () =>
   makeNodeRuntimeError(

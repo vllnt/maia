@@ -1,3 +1,4 @@
+import type { EXECUTOR_IDS } from "@maiaos/protocol";
 import type { Effect, Scope, Stream } from "effect";
 
 import type { NodeRuntimeError } from "../../../errors/index.js";
@@ -305,7 +306,8 @@ export type ProcessStreamLimits = {
 };
 
 export type ProcessVouchTargetExpectation = {
-  readonly adapter: "claude-code" | "codex" | "git" | "terminal";
+  readonly adapter:
+    "codex" | "git" | "terminal" | typeof EXECUTOR_IDS.claudeCode;
   readonly adapterVersion: string;
   readonly executablePath: string;
   readonly ownerKinds: readonly ProcessOwnerKind[];

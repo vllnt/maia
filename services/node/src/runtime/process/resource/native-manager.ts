@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import {
   Clock,
   Effect,
@@ -442,7 +443,7 @@ const lifecycleSelection = (
   launchAuthorization?: ProcessLaunchAuthorization,
 ): LifecycleAuthorizationSelection => ({
   claudeCode: vendorAuthorizationForRequest(
-    "claude-code",
+    EXECUTOR_IDS.claudeCode,
     request,
     launchAuthorization,
   ),
