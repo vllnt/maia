@@ -34,8 +34,14 @@ export type NodeAnswer<TValue> = {
   readonly result: CliNodeResult<TValue>;
 };
 
-/** Where a Node's next page starts, or why it gave none. */
-export type ListedNode = PagedNode<ProtocolError>;
+/**
+ * Where a Node's next page starts, or why it gave none. A Node that did not
+ * answer is `unknown`, never assumed healthy; one that answered with a
+ * refusal is `reachable`.
+ */
+export type ListedNode = PagedNode<ProtocolError> & {
+  readonly reachability: "reachable" | "unknown";
+};
 
 /** The ID a request targets and its kind. */
 export type HeldId = { readonly id: string; readonly kind: RouteKind };
@@ -239,8 +245,8 @@ export const mergeLists = <TItem extends object>(
     readonly items: readonly TItem[];
     readonly nextCursor?: string;
   }>[],
-) =>
-  combinePages(
+) => {
+  const { items, nodes } = combinePages(
     answers.map(({ node, result }) => ({
       node,
       page: result.ok
@@ -248,6 +254,15 @@ export const mergeLists = <TItem extends object>(
         : Result.fail(result.error),
     })),
   );
+  return {
+    items,
+    nodes: nodes.map((paged): ListedNode => ({
+      ...paged,
+      reachability:
+        paged.error?.code === "node_unavailable" ? "unknown" : "reachable",
+    })),
+  };
+};
 
 /** A merged list's first failed Node's error, which fails the whole read. */
 export const failureOf = (nodes: readonly ListedNode[]) =>

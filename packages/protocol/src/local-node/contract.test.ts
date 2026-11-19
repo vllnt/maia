@@ -428,6 +428,33 @@ describe("local-node process-resource status", () => {
     expect(accepts({ ...executorHost, path: "/usr/bin/bwrap" })).toBe(false);
   });
 
+  it("carries the host reading with its time, and the release version, and refuses an invented value", () => {
+    const host = {
+      diskFreePercent: 61.5,
+      loadPerCpu: 0.25,
+      memoryAvailablePercent: 40,
+      observedAt: "2026-11-18T12:00:00.000Z",
+    };
+    const accepts = (value: object) =>
+      localNodeStatusResultSchema.safeParse({ ...status, ...value }).success;
+
+    expect(
+      localNodeStatusResultSchema.parse({ ...status, host, version: "0.1.0" }),
+    ).toEqual({ ...status, host, version: "0.1.0" });
+    expect(localNodeStatusResultSchema.parse(status)).toEqual(status);
+    expect(accepts({ host: { ...host, diskFreePercent: 101 } })).toBe(false);
+    expect(accepts({ host: { ...host, memoryAvailablePercent: -1 } })).toBe(
+      false,
+    );
+    expect(accepts({ host: { ...host, loadPerCpu: -0.1 } })).toBe(false);
+    expect(accepts({ host: { ...host, observedAt: "now" } })).toBe(false);
+    expect(accepts({ host: { diskFreePercent: 1, loadPerCpu: 0 } })).toBe(
+      false,
+    );
+    expect(accepts({ host: { ...host, path: "/var/lib/maia" } })).toBe(false);
+    expect(accepts({ version: "" })).toBe(false);
+  });
+
   it("reports the approval kill switch as on or off, and nothing else", () => {
     const reported = (value: unknown) =>
       localNodeStatusResultSchema.safeParse({

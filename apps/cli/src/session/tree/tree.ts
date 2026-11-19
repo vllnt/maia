@@ -35,12 +35,12 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--label <key=value>...] [--attention] [--settled [--idle-for <duration>]] [--limit <1..100>] [--after <cursor>]",
+      "session list (--project <project-id> | --all | --all-nodes) [--state <state>[,<state>...]] [--label <key=value>...] [--attention] [--settled [--idle-for <duration>]] [--limit <1..100>] [--after <cursor>]",
       0,
       "session.list",
       "List Sessions of a Project, or all of them.",
       {
-        example: "maia --json session list --all --attention",
+        example: "maia --json session list --all-nodes --attention",
         route: "--project",
         run: [session, "runSessionList"],
       },

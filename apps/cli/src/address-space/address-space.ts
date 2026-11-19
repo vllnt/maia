@@ -255,9 +255,9 @@ export const routeLeaf = (
 /** After merged rows: each Node's next page, and each Node that failed, labeled with its Node. */
 export const nodeLines = (nodes: readonly ListedNode[]): string =>
   nodes
-    .map(({ error, nextCursor, node }) => {
+    .map(({ error, nextCursor, node, reachability }) => {
       if (error !== undefined)
-        return `error: ${node}: ${cell(error.message)}\n`;
+        return `${reachability === "unknown" ? "unknown" : "error"}: ${node}: ${cell(error.message)}\n`;
       return nextCursor === undefined
         ? ""
         : `next: --node ${node} --after ${nextCursor}\n`;

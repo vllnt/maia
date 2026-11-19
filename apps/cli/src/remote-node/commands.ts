@@ -13,6 +13,7 @@ import {
   type RemoteNodeRemoveConfirmParameters,
   remoteNodeRemoveConfirmParametersSchema,
 } from "@maiaos/sdk";
+import * as Clock from "effect/Clock";
 import type * as Crypto from "effect/Crypto";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
@@ -22,6 +23,7 @@ import * as Schedule from "effect/Schedule";
 import {
   askToConfirm,
   CliArgumentError,
+  type CliDependencies,
   type CommandContext,
   type CommandEffect,
   confirmParameters,
@@ -45,6 +47,7 @@ import {
 } from "../local-node/index.js";
 
 import { withReachability } from "./reachability.js";
+import { ACTIVE_SESSIONS_QUERY, readingOf, unknownReading } from "./reading.js";
 import {
   installedText,
   listText,
@@ -477,7 +480,42 @@ export const runNodeRegister = (
     context,
   );
 
-/** `maia node list`: the remote Nodes this machine registered, with reachability. */
+/** This machine's own reading: its status and its active Sessions, `unknown` when its Node does not answer. */
+const localReading = ({
+  listSessions,
+  readStatus,
+}: Pick<CliDependencies, "listSessions" | "readStatus">) =>
+  Effect.gen(function* () {
+    const status = yield* readStatus();
+    const sessions = yield* listSessions(ACTIVE_SESSIONS_QUERY);
+    return readingOf({
+      ...(sessions.ok ? { activeSessions: sessions.value.items.length } : {}),
+      now: yield* Clock.currentTimeMillis,
+      status,
+    });
+  }).pipe(
+    Effect.catch(() =>
+      Effect.succeed(unknownReading("this machine's Node did not answer")),
+    ),
+  );
+
+/** This machine's Node and every registered Node, each read now and at the same time. */
+const observeFleet = (context: CommandContext, includeRemoved: boolean) =>
+  Effect.gen(function* () {
+    const listed = yield* required(
+      operation(context.dependencies.listRemoteNodes)({ includeRemoved }),
+    );
+    const [nodes, reading] = yield* Effect.all(
+      [
+        withReachability(listed.nodes, context.dependencies.sshLayer),
+        localReading(context.dependencies),
+      ],
+      { concurrency: 2 },
+    );
+    return { local: { name: LOCAL_NODE, reading }, nodes };
+  });
+
+/** `maia node list`: this machine's Node and the remote Nodes it registered, each with what this CLI observed now (D-228, N1). */
 export const runNodeList = (
   tokens: readonly string[],
   context: CommandContext,
@@ -490,19 +528,11 @@ export const runNodeList = (
         new Set(["--all"]),
       );
       requirePositionals(positionals, 0);
-      const listed = yield* required(
-        operation(context.dependencies.listRemoteNodes)({
-          includeRemoved: flags.has("--all"),
-        }),
-      );
-      const nodes = yield* withReachability(
-        listed.nodes,
-        context.dependencies.sshLayer,
-      );
+      const result = yield* observeFleet(context, flags.has("--all"));
       write(
         context,
-        { command: "node.remote.list", result: { nodes } },
-        listText(nodes),
+        { command: "node.remote.list", result },
+        listText(result.nodes, result.local),
       );
       return 0;
     }),

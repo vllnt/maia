@@ -1,15 +1,24 @@
 import type { RemoteNodeRecord } from "@maiaos/sdk";
+import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
 import * as Clock from "effect/Clock";
+import type * as Crypto from "effect/Crypto";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+
+import { newCliIdentifier } from "../local-node/index.js";
 
 import {
   openRemoteBridge,
   type RemoteBridge,
   type SshLayer,
 } from "./connector.js";
-
-const CHECK_DEADLINE = Duration.seconds(12);
+import {
+  ACTIVE_SESSIONS_QUERY,
+  type NodeReading,
+  READING_DEADLINE,
+  readingOf,
+  unknownReading,
+} from "./reading.js";
 
 /**
  * What this CLI observes at this moment, never a recorded health: `reachable`
@@ -55,41 +64,80 @@ const greeted = (
         state: "stale",
       };
 
+/** What this CLI observed of a Node: how it reaches it, and the reading it answered with. */
+type Observed = {
+  readonly reachability: Reachability;
+  readonly reading: NodeReading;
+};
+
+/** A Node that gave no reading is unknown, whatever the reason. */
+const withoutReading = (
+  reachability: Exclude<Reachability, { readonly state: "reachable" }>,
+): Observed => ({
+  reachability,
+  reading: unknownReading(reachability.reason),
+});
+
+/** The Sessions the Node runs now; none when it does not say, which a row shows as `-`. */
+const activeSessionsOf = (client: LocalNodeEffectClient) =>
+  newCliIdentifier("request").pipe(
+    Effect.flatMap((messageId) =>
+      client.listSessions(ACTIVE_SESSIONS_QUERY, { messageId }),
+    ),
+    Effect.map(({ items }) => items.length),
+    Effect.catch(() => Effect.undefined),
+  );
+
+/** What a Node greeted with, how long it took, and the Sessions it runs now. */
+const observeBridge = (node: RemoteNodeRecord, ssh?: SshLayer) =>
+  Effect.gen(function* () {
+    const started = yield* Clock.currentTimeMillis;
+    const bridge = yield* Effect.flatMap(Effect.scope, (scope) =>
+      openRemoteBridge(node, scope, ssh),
+    );
+    const finished = yield* Clock.currentTimeMillis;
+    const activeSessions = yield* activeSessionsOf(bridge.client);
+    return {
+      reachability: greeted(node, bridge, finished - started),
+      reading: readingOf({
+        activeSessions,
+        now: yield* Clock.currentTimeMillis,
+        status: bridge.status,
+      }),
+    };
+  });
+
 const checkReachability = (
   node: RemoteNodeRecord,
   ssh?: SshLayer,
-): Effect.Effect<Reachability> =>
+): Effect.Effect<Observed, never, Crypto.Crypto> =>
   node.state === "ready"
-    ? Effect.gen(function* () {
-        const started = yield* Clock.currentTimeMillis;
-        const bridge = yield* Effect.flatMap(Effect.scope, (scope) =>
-          openRemoteBridge(node, scope, ssh),
-        );
-        const finished = yield* Clock.currentTimeMillis;
-        return greeted(node, bridge, finished - started);
-      }).pipe(
+    ? observeBridge(node, ssh).pipe(
         Effect.scoped,
         Effect.timeoutOrElse({
-          duration: CHECK_DEADLINE,
+          duration: READING_DEADLINE,
           orElse: () =>
-            Effect.succeed<Reachability>({
-              reason: `no answer within ${Duration.format(CHECK_DEADLINE)}`,
-              state: "unknown",
-            }),
+            Effect.succeed(
+              withoutReading({
+                reason: `no answer within ${Duration.format(READING_DEADLINE)}`,
+                state: "unknown",
+              }),
+            ),
         }),
         Effect.catch((error) =>
-          Effect.succeed<Reachability>({
-            reason: error.message,
-            state: "unreachable",
-          }),
+          Effect.succeed(
+            withoutReading({ reason: error.message, state: "unreachable" }),
+          ),
         ),
       )
-    : Effect.succeed({ reason: `it is ${node.state}`, state: "not_checked" });
+    : Effect.succeed(
+        withoutReading({ reason: `it is ${node.state}`, state: "not_checked" }),
+      );
 
 /**
- * Each Node with whether this machine reaches it now, four checks at a time
- * and in registry order. A host that fails or stays silent gets a verdict of
- * its own and never fails the others.
+ * Each Node with whether this machine reaches it now and the reading it
+ * answered with, four checks at a time and in registry order. A host that
+ * fails or stays silent gets a verdict of its own and never fails the others.
  */
 export const withReachability = (
   nodes: readonly RemoteNodeRecord[],
@@ -98,9 +146,9 @@ export const withReachability = (
   Effect.forEach(
     nodes,
     (node) =>
-      Effect.map(checkReachability(node, ssh), (reachability) => ({
+      Effect.map(checkReachability(node, ssh), (observed) => ({
         ...node,
-        reachability,
+        ...observed,
       })),
     { concurrency: 4 },
   );

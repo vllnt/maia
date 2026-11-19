@@ -19,7 +19,7 @@ import { NODE_STATUS } from "./node-status.js";
 /** What a host does when `ssh` reaches it: greet as a Node, report no Node, refuse, or stay silent. */
 export type FakeHost =
   | {
-      /** The Node's answer to a request frame; without one, it answers `node.status` alone. */
+      /** The Node's answer to a request frame; without one, it answers `node.status` and `session.list`. */
       readonly answer?: (frame: BridgeRequestFrame) => unknown;
       /** What a subscribe answers; each call is one subscribe, in the order the host receives them. */
       readonly attach?: (subscribe: {
@@ -95,17 +95,21 @@ const unavailableFrame = (
     type: "unavailable",
   });
 
-/** The answer of a Node with no script: `node.status` alone. */
+/** The answer of a Node with no script: `node.status`, and no Sessions. */
 const statusAnswer = (
   host: Extract<FakeHost, { kind: "ready" }>,
   { envelope: { payload } }: BridgeRequestFrame,
-): unknown =>
-  typeof payload === "object" &&
-  payload !== null &&
-  "method" in payload &&
-  payload.method === "node.status"
-    ? { ok: true, result: host.status ?? NODE_STATUS }
+): unknown => {
+  const method =
+    typeof payload === "object" && payload !== null && "method" in payload
+      ? payload.method
+      : undefined;
+  if (method === "node.status")
+    return { ok: true, result: host.status ?? NODE_STATUS };
+  return method === "session.list"
+    ? { ok: true, result: { items: [], method: "session.list" } }
     : undefined;
+};
 
 /** The Node's response frame to a request, when it answers one. */
 const replyTo = (

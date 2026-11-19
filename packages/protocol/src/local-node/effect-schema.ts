@@ -445,6 +445,23 @@ const localNodeExecutorHostEffectSchema = Schema.Struct({
   userNamespaces: Schema.Literals(["allowed", "no_nesting", "restricted"]),
 });
 
+const hostPercentEffectSchema = Schema.Number.check(
+  Schema.isBetween({ maximum: 100, minimum: 0 }),
+);
+
+/**
+ * What the Node's host read when it answered (D-228 fleet view): CPU load per
+ * core, the percent of memory available and of the state disk free, and when
+ * the Node read them. A host that cannot read one of them sends no `host`,
+ * never a zero.
+ */
+const localNodeHostEffectSchema = Schema.Struct({
+  diskFreePercent: hostPercentEffectSchema,
+  loadPerCpu: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
+  memoryAvailablePercent: hostPercentEffectSchema,
+  observedAt: localNodeTimestampEffectSchema,
+});
+
 /** Event journal retention: absent when the storage is unavailable, so it never reports invented zeros. */
 const localNodeEventRetentionEffectSchema = Schema.Struct({
   /** Present once an end-of-run checkpoint ran: true when a reader still held the log. */
@@ -472,6 +489,7 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
   executorHost: Schema.optional(localNodeExecutorHostEffectSchema),
   /** Whether approval grants take effect: `off` is the Node's kill switch (D-199). */
   headlessApprovals: Schema.optional(Schema.Literals(["off", "on"])),
+  host: Schema.optional(localNodeHostEffectSchema),
   /** Whether the Node's owner allows host-authority Sessions (D-198); a Node without the mode sends none. */
   hostAuthority: Schema.optional(Schema.Literals(["disabled", "enabled"])),
   method: Schema.Literal("node.status"),
@@ -489,6 +507,8 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
       Schema.isLessThanOrEqualTo(65_535),
     ),
   }),
+  /** The Node's release version; a Node that predates the field sends none. */
+  version: Schema.optional(Schema.String.check(Schema.isBetweenLength(1, 64))),
 });
 
 export const localNodeShutdownResultEffectSchema = Schema.Struct({

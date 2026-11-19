@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 import { fakeSsh } from "../testing/fake-ssh.js";
 import { FORGED, leaksForged } from "../testing/fixtures/index.js";
+import { NODE_STATUS } from "../testing/node-status.js";
 import { registeredNode } from "../testing/remote-node.js";
 import {
   type ScriptedAnswer,
@@ -18,6 +19,7 @@ import {
 
 import { nameFromHost, nodeRuntimeOf } from "./commands.js";
 import { remoteSignInScript } from "./connector.js";
+import { unknownReading } from "./reading.js";
 import { listText } from "./text.js";
 
 const at = "2026-10-02T12:00:00.000Z";
@@ -580,6 +582,7 @@ const fleet = () => {
         },
       ],
     ],
+    ["session.list", [{ items: [], method: "session.list" }]],
   ]);
   return {
     run: (argv: readonly string[]) =>
@@ -632,7 +635,7 @@ void test("node list --json reports each Node's health and load beside a host th
 void test("node list text lines up health, load and the reason a host failed", async () => {
   const result = await fleet().run(["node", "list"]);
   assert.equal(result.code, 0);
-  const [header, up, down] = result.stdout
+  const [header, , up, down] = result.stdout
     .trimEnd()
     .split("\n")
     .map((line) => line.split(/ {2,}/u));
@@ -643,6 +646,12 @@ void test("node list text lines up health, load and the reason a host failed", a
     "VERSION",
     "HEALTH",
     "TREES",
+    "READING",
+    "SESSIONS",
+    "LOAD/CPU",
+    "MEM FREE",
+    "DISK FREE",
+    "OBSERVED",
     "REACHABLE",
   ]);
   assert.deepEqual(up?.slice(0, 6), [
@@ -653,10 +662,10 @@ void test("node list text lines up health, load and the reason a host failed", a
     "ready healthy",
     "0/128",
   ]);
-  assert.match(up?.[6] ?? "", /^reachable pid 4242 \d+ ms$/u);
+  assert.match(up?.[12] ?? "", /^reachable pid 4242 \d+ ms$/u);
   assert.deepEqual(down?.slice(4, 6), ["-", "-"]);
   assert.match(
-    down?.[6] ?? "",
+    down?.[12] ?? "",
     /^unreachable: .*The host refused the connection\./u,
   );
   assert.equal(
@@ -665,31 +674,137 @@ void test("node list text lines up health, load and the reason a host failed", a
   );
 });
 
-void test("node list text never calls a host ready that did not answer, and shows an unknown version as -", () => {
-  const rows = listText([
-    {
-      ...registeredNode("quiet", { maiaVersion: "0.0.0" }),
-      reachability: { reason: "no answer within 12s", state: "unknown" },
-    },
-    {
-      ...registeredNode("old"),
-      reachability: { reason: "it answers as another release", state: "stale" },
-    },
-    {
-      ...registeredNode("new", { state: "installing" }),
-      reachability: { reason: "it is installing", state: "not_checked" },
-    },
-  ])
+/** The `node list` JSON result: this machine's reading and each registered Node's. */
+type Reading = {
+  readonly activeSessions?: number;
+  readonly reason?: string;
+  readonly state: string;
+};
+type ListedReadings = {
+  readonly local: { readonly name: string; readonly reading: Reading };
+  readonly nodes: readonly {
+    readonly name: string;
+    readonly reading: Reading;
+  }[];
+};
+
+void test("node list shows a Node that did not answer as unknown beside a live one, never healthy", async () => {
+  const json = await fleet().run(["--json", "node", "list"]);
+  const { local, nodes } = (
+    JSON.parse(json.stdout) as {
+      readonly result: { readonly result: ListedReadings };
+    }
+  ).result.result;
+  assert.equal(local.name, "local");
+  assert.equal(local.reading.state, "live");
+  assert.deepEqual(
+    nodes.map(({ name, reading }) => [name, reading.state]),
+    [
+      ["up", "live"],
+      ["down", "unknown"],
+    ],
+  );
+  assert.equal(nodes[0]?.reading.activeSessions, 0);
+  assert.match(
+    nodes[1]?.reading.reason ?? "",
+    /The host refused the connection\./u,
+  );
+  const text = await fleet().run(["node", "list"]);
+  const rows = text.stdout
     .trimEnd()
     .split("\n")
     .slice(1)
     .map((line) => line.split(/ {2,}/u));
   assert.deepEqual(
-    rows.map(([name, , state, version]) => [name, state, version]),
+    rows.map((row) => [row[0], row[2], row[6], row[7]]),
     [
-      ["quiet", "unreachable", "-"],
-      ["old", "stale", "0.1.0-nightly.20261023.1"],
-      ["new", "installing", "0.1.0-nightly.20261023.1"],
+      ["local", "ready", "live", "0"],
+      ["up", "ready", "live", "0"],
+      ["down", "unreachable", "unknown", "-"],
+    ],
+  );
+});
+
+void test("node list shows a frozen host reading as stale beside the time the Node took it", async () => {
+  const frozen = "2026-10-01T00:00:00.000Z";
+  const ssh = fakeSsh([
+    [
+      "ubuntu@frozen",
+      {
+        kind: "ready",
+        status: {
+          ...NODE_STATUS,
+          host: {
+            diskFreePercent: 41,
+            loadPerCpu: 0.37,
+            memoryAvailablePercent: 62,
+            observedAt: frozen,
+          },
+        },
+        version: "0.1.0-nightly.20261023.1",
+      },
+    ],
+  ]);
+  const node = scriptedNode([
+    [
+      "node.remote.list",
+      [{ method: "node.remote.list", nodes: [registeredNode("frozen")] }],
+    ],
+  ]);
+  const result = await runCliWith({ sshLayer: ssh.layer })(
+    ["node", "list"],
+    node,
+  );
+  const frozenRow = result.stdout
+    .trimEnd()
+    .split("\n")
+    .map((line) => line.split(/ {2,}/u))[2];
+  assert.deepEqual(frozenRow?.slice(6, 12), [
+    "stale",
+    "0",
+    "0.37",
+    "62%",
+    "41%",
+    frozen,
+  ]);
+});
+
+void test("node list text never calls a host ready that did not answer, and shows an unknown version as -", () => {
+  const silent = unknownReading("no answer within 12s");
+  const rows = listText(
+    [
+      {
+        ...registeredNode("quiet", { maiaVersion: "0.0.0" }),
+        reachability: { reason: "no answer within 12s", state: "unknown" },
+        reading: silent,
+      },
+      {
+        ...registeredNode("old"),
+        reachability: {
+          reason: "it answers as another release",
+          state: "stale",
+        },
+        reading: silent,
+      },
+      {
+        ...registeredNode("new", { state: "installing" }),
+        reachability: { reason: "it is installing", state: "not_checked" },
+        reading: silent,
+      },
+    ],
+    { name: "local", reading: silent },
+  )
+    .trimEnd()
+    .split("\n")
+    .slice(1)
+    .map((line) => line.split(/ {2,}/u));
+  assert.deepEqual(
+    rows.map((row) => [row[0], row[2], row[3], row[6]]),
+    [
+      ["local", "unreachable", "-", "unknown"],
+      ["quiet", "unreachable", "-", "unknown"],
+      ["old", "stale", "0.1.0-nightly.20261023.1", "unknown"],
+      ["new", "installing", "0.1.0-nightly.20261023.1", "unknown"],
     ],
   );
 });

@@ -15,6 +15,7 @@ import { join } from "node:path";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
 import {
+  localNodeStatusResultSchema,
   nodeApiConnectionDescriptorSchema,
   nodeApiReadyRecordSchema,
 } from "@maiaos/protocol";
@@ -574,6 +575,50 @@ it("reports the host-authority switch, off when none is given", async () => {
 
   expect(reported).toEqual(["disabled", "enabled", "disabled"]);
 });
+
+/** A status as a Node builds it, with or without the state directory and release version it knows. */
+const statusOf = (known: boolean) =>
+  createStatus(
+    {
+      context: {
+        actor: { getSnapshot: () => ({ value: "ready" }) },
+        instanceId: "instance_status_test",
+      },
+      ...(known ? { options: { version: "0.9.0" } } : {}),
+      paths: {
+        profile: "default",
+        ...(known ? { stateDirectory: tmpdir() } : {}),
+      },
+      startedAt: "2026-11-18T00:00:00.000Z",
+    },
+    () => ({
+      integrity: "ok",
+      journalMode: "wal",
+      schemaTag: "maia.node-storage/v3",
+      schemaVersion: 3,
+    }),
+    { health: Effect.succeed(unavailableProcessResourceManagerHealth) },
+  )();
+
+effectIt.effect(
+  "reads the host's load, memory and disk with their time, and the release version, when the Node knows its state directory",
+  () =>
+    Effect.gen(function* () {
+      const known = yield* statusOf(true);
+      const unknown = yield* statusOf(false);
+
+      expect(localNodeStatusResultSchema.safeParse(known).success).toBe(true);
+      expect(known.version).toBe("0.9.0");
+      expect(known.host?.observedAt).toBe("1970-01-01T00:00:00.000Z");
+      expect(Object.keys(known.host ?? {}).toSorted()).toEqual([
+        "diskFreePercent",
+        "loadPerCpu",
+        "memoryAvailablePercent",
+        "observedAt",
+      ]);
+      expect("host" in unknown || "version" in unknown).toBe(false);
+    }),
+);
 
 const readHostAuthority = (entries: readonly (readonly [string, string])[]) =>
   Effect.runPromise(

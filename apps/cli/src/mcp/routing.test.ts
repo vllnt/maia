@@ -275,7 +275,10 @@ void test("a list without an ID merges every Node's rows, labeled; a failed Node
         { node: "alpha", row: "a1" },
       ],
       method: "project.list",
-      nodes: [{ node: "local" }, { node: "alpha" }],
+      nodes: [
+        { node: "local", reachability: "reachable" },
+        { node: "alpha", reachability: "reachable" },
+      ],
     },
   });
   const { fleet: partial } = fleet({
@@ -288,7 +291,7 @@ void test("a list without an ID merges every Node's rows, labeled; a failed Node
     items: [{ node: "local", row: "l1" }],
     method: "session.list",
     nodes: [
-      { node: "local" },
+      { node: "local", reachability: "reachable" },
       {
         error: {
           code: "node_unavailable",
@@ -296,6 +299,7 @@ void test("a list without an ID merges every Node's rows, labeled; a failed Node
           retryable: true,
         },
         node: "alpha",
+        reachability: "unknown",
       },
     ],
   });
@@ -334,11 +338,12 @@ void test("a merged observation keeps each Node's observedAt and stallAfterSecon
     ],
     method: "session.observe",
     nodes: [
-      { node: "local", ...local.observed },
-      { node: "alpha", ...alpha.observed },
+      { node: "local", reachability: "reachable", ...local.observed },
+      { node: "alpha", reachability: "reachable", ...alpha.observed },
       {
         error: failed("node_unavailable", "beta is down.").error,
         node: "beta",
+        reachability: "unknown",
       },
     ],
   });
@@ -481,7 +486,7 @@ void test("a Node silent for 12 seconds refuses a routed call before it is sent 
             items: [{ node: "local", row: "l1" }],
             method: "project.list",
             nodes: [
-              { node: "local" },
+              { node: "local", reachability: "reachable" },
               {
                 error: {
                   code: "node_unavailable",
@@ -489,6 +494,7 @@ void test("a Node silent for 12 seconds refuses a routed call before it is sent 
                   retryable: true,
                 },
                 node: "alpha",
+                reachability: "unknown",
               },
             ],
           },

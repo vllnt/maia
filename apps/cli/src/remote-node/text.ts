@@ -9,6 +9,7 @@ import type {
 import { cell, formatRows } from "../command-line/index.js";
 
 import type { Reachability } from "./reachability.js";
+import type { NodeReading } from "./reading.js";
 
 type Blocker = Extract<
   RemoteNodeInstallPreviewResult,
@@ -144,8 +145,30 @@ const LIST_HEADERS = [
   "VERSION",
   "HEALTH",
   "TREES",
+  "READING",
+  "SESSIONS",
+  "LOAD/CPU",
+  "MEM FREE",
+  "DISK FREE",
+  "OBSERVED",
   "REACHABLE",
 ];
+
+const percent = (value: number | undefined): string =>
+  value === undefined ? "-" : `${value.toFixed(0)}%`;
+
+/** What a Node measured of itself; `unknown` and dashes for a Node that gave no reading. */
+const readingCells = (reading: NodeReading): readonly string[] =>
+  reading.state === "unknown"
+    ? ["unknown", "-", "-", "-", "-", "-"]
+    : [
+        reading.state,
+        String(reading.activeSessions ?? "-"),
+        reading.loadPerCpu?.toFixed(2) ?? "-",
+        percent(reading.memoryAvailablePercent),
+        percent(reading.diskFreePercent),
+        reading.observedAt,
+      ];
 
 /** What this CLI sees now: a ready host that did not answer is not ready. */
 const observedState = ({
@@ -156,9 +179,13 @@ const observedState = ({
   return reachability.state === "stale" ? "stale" : "unreachable";
 };
 
-const listRow = (
-  node: RemoteNodeRecord & { readonly reachability: Reachability },
-): string =>
+/** A registered Node with what this CLI observed of it. */
+export type ListedRemoteNode = RemoteNodeRecord & {
+  readonly reachability: Reachability;
+  readonly reading: NodeReading;
+};
+
+const listRow = (node: ListedRemoteNode): string =>
   [
     node.name,
     node.host,
@@ -166,18 +193,41 @@ const listRow = (
     // `0.0.0` is the placeholder of a build with no release version.
     node.maiaVersion === "0.0.0" ? "-" : (node.maiaVersion ?? "-"),
     ...loadCells(node.reachability),
+    ...readingCells(node.reading),
     reachabilityText(node.reachability),
   ]
     .map(cell)
     .join("\t");
 
+/** This machine's Node, which `node list` reads through its own connection. */
+export type LocalListing = {
+  readonly name: string;
+  readonly reading: NodeReading;
+};
+
+const localRow = ({ name, reading }: LocalListing): string =>
+  [
+    name,
+    "-",
+    reading.state === "unknown" ? "unreachable" : "ready",
+    reading.state === "unknown" ? "-" : (reading.version ?? "-"),
+    reading.state === "unknown" ? "-" : reading.lifecycle,
+    "-",
+    ...readingCells(reading),
+    reading.state === "unknown" ? `unknown: ${reading.reason}` : "this machine",
+  ]
+    .map(cell)
+    .join("\t");
+
+const NO_REMOTE_NODES =
+  "No remote Nodes. Add one with: maia node install <host> --release <file> [--node-runtime <file>]\n";
+
+/** This machine's row first, then a row for each remote Node; a hint when the registry holds none. */
 export const listText = (
-  nodes: readonly (RemoteNodeRecord & {
-    readonly reachability: Reachability;
-  })[],
+  nodes: readonly ListedRemoteNode[],
+  local: LocalListing,
 ): string =>
-  formatRows(nodes, listRow, {
-    empty:
-      "No remote Nodes. Add one with: maia node install <host> --release <file> [--node-runtime <file>]",
+  `${formatRows([localRow(local), ...nodes.map(listRow)], (row) => row, {
+    empty: "",
     headers: LIST_HEADERS,
-  });
+  })}${nodes.length === 0 ? NO_REMOTE_NODES : ""}`;

@@ -29,7 +29,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:ee91a1818ab200e976dd3349008846fe26669f50576b3c64beec853d27788795";
+  "sha256:5068dc4ff84fc0574f5188e3c7f62685355689001b2f13340e6d0f0011e17cd7";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -138,6 +138,7 @@ const ROOT_LEAVES: ReadonlySet<string> = new Set([
 /** The scope flags a list leaf may take; no other. */
 const SCOPE_FLAGS = new Set([
   "--all",
+  "--all-nodes",
   "--connection",
   "--container",
   "--instance",

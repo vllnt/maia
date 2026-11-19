@@ -510,7 +510,19 @@ const readSettled = ({
   };
 };
 
-/** One Project with `--project`, or the whole Node with `--all`, filtered. */
+/** A list names one Project with `--project`, or every Project with `--all` or its alias `--all-nodes`. */
+const requireOneScope = (
+  projectId: string | undefined,
+  flags: ReadonlySet<string>,
+) => {
+  const everyProject = flags.has("--all") || flags.has("--all-nodes");
+  if ((projectId === undefined) === !everyProject)
+    throw new CliArgumentError(
+      "Use one of '--project', '--all' or '--all-nodes'.",
+    );
+};
+
+/** One Project with `--project`, or the whole Node with `--all` (or `--all-nodes`), filtered. */
 const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
   requireOneLabelPerOption(tokens);
   const parsed = parseOptionsWith(tokens, {
@@ -522,13 +534,12 @@ const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
       "--project",
       "--state",
     ]),
-    allowedFlags: new Set(["--all", "--attention", "--settled"]),
+    allowedFlags: new Set(["--all", "--all-nodes", "--attention", "--settled"]),
     repeatable: LABEL_OPTION,
   });
   requirePositionals(parsed.positionals, 0);
   const projectId = parsed.options.get("--project");
-  if ((projectId === undefined) === !parsed.flags.has("--all"))
-    throw new CliArgumentError("Use one of '--project' or '--all'.");
+  requireOneScope(projectId, parsed.flags);
   const states = parsed.options.get("--state")?.split(",");
   return {
     afterCursor: readCursor(parsed.options.get("--after")),
@@ -551,9 +562,9 @@ const writeSessionList = (
   }));
 
 /**
- * `maia session list`: one Node's Sessions as before, or, with `--all`,
- * without `--node` and with remote Nodes, every Node's, each labeled with
- * its Node. A Project's Sessions are on the Node its route chose.
+ * `maia session list`: one Node's Sessions as before, or, with `--all` or
+ * `--all-nodes`, without `--node` and with remote Nodes, every Node's, each
+ * labeled with its Node and marked `unknown` when it did not answer. A Project's Sessions are on the Node its route chose.
  */
 export const runSessionList = (
   tokens: readonly string[],

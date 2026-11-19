@@ -912,7 +912,7 @@ void test("a settled list ends each row with its reason, after the status", () =
     result: {
       items: [{ ...settled, node: "local" }],
       method: "session.list",
-      nodes: [{ node: "local" }],
+      nodes: [{ node: "local", reachability: "reachable" }],
     },
   });
   assert.match(merged, /LAST ACTIVE +SETTLED\n/u);

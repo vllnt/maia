@@ -832,8 +832,12 @@ void test("a list without --node merges every Node and labels each row, in JSON 
         ],
         method: "routine.list",
         nodes: [
-          { node: "local" },
-          { nextCursor: "cursor_alpha", node: "alpha" },
+          { node: "local", reachability: "reachable" },
+          {
+            nextCursor: "cursor_alpha",
+            node: "alpha",
+            reachability: "reachable",
+          },
         ],
       },
     },
@@ -846,12 +850,17 @@ void test("a list without --node merges every Node and labels each row, in JSON 
   assert.match(text.stdout, /\nnext: --node alpha --after cursor_alpha\n$/u);
 });
 
-void test("a Node that fails during a merged list shows as its own labeled error, and the exit is its failure's", async () => {
+void test("a Node that does not answer a merged list shows as unknown with its error, and the exit is its failure's", async () => {
   const { resolver } = fleet({
     alpha: { reach: "down" },
     local: { held: [sessionId] },
   });
-  const json = await run(resolver, ["--json", "session", "list", "--all"]);
+  const json = await run(resolver, [
+    "--json",
+    "session",
+    "list",
+    "--all-nodes",
+  ]);
   assert.equal(json.code, 69);
   assert.deepEqual(JSON.parse(json.stdout), {
     error: {
@@ -866,7 +875,7 @@ void test("a Node that fails during a merged list shows as its own labeled error
         items: [{ ...session, node: "local" }],
         method: "session.list",
         nodes: [
-          { node: "local" },
+          { node: "local", reachability: "reachable" },
           {
             error: {
               code: "node_unavailable",
@@ -874,6 +883,7 @@ void test("a Node that fails during a merged list shows as its own labeled error
               retryable: true,
             },
             node: "alpha",
+            reachability: "unknown",
           },
         ],
       },
@@ -882,9 +892,33 @@ void test("a Node that fails during a merged list shows as its own labeled error
   const text = await run(resolver, ["session", "list", "--all"]);
   assert.equal(text.code, 69);
   assert.match(text.stdout, /^NODE {3}SESSION /u);
-  assert.match(text.stdout, /\nerror: alpha: Node alpha is unreachable\.\n$/u);
+  assert.match(
+    text.stdout,
+    /\nunknown: alpha: Node alpha is unreachable\.\n$/u,
+  );
   assert.equal(text.stderr, "");
 });
+
+void test("a Node silent for 12 seconds shows as unknown in a merged list, and the others still list", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { resolver } = fleet({
+        alpha: { reach: "silent" },
+        local: { held: [sessionId] },
+      });
+      const fiber = yield* Effect.forkChild(
+        invoke(resolver, ["session", "list", "--all-nodes"]),
+      );
+      yield* TestClock.adjust("12 seconds");
+      const output = yield* Fiber.join(fiber);
+      assert.equal(output.code, 69);
+      assert.match(output.stdout, /\nlocal {2}session_b+ /u);
+      assert.match(
+        output.stdout,
+        /\nunknown: alpha: Node alpha did not answer within 12s\.\n$/u,
+      );
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));
 
 void test("--node narrows a list to that Node's own result, unlabeled", async () => {
   const { calls, resolver } = fleet({
@@ -1150,7 +1184,10 @@ void test("project list merges every Node and labels each row, in JSON and text"
           { id: projectId, name: "app", node: "alpha", revision: "1" },
         ],
         method: "project.list",
-        nodes: [{ node: "local" }, { nextCursor: "7", node: "alpha" }],
+        nodes: [
+          { node: "local", reachability: "reachable" },
+          { nextCursor: "7", node: "alpha", reachability: "reachable" },
+        ],
       },
     },
   });
@@ -1663,7 +1700,7 @@ void test("approval list merges every Node, pending before resolved, and names a
     text.stdout,
     new RegExp(`^alpha\\t${approvalId}\\tcommand\\tpending`, "mu"),
   );
-  assert.match(text.stdout, /^error: beta: Node beta is unreachable\.$/mu);
+  assert.match(text.stdout, /^unknown: beta: Node beta is unreachable\.$/mu);
 });
 
 void test("approval list --session reads the Session's Node alone", async () => {
