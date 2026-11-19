@@ -152,6 +152,43 @@ owner adds them to a phase.
 | SC-12 | CLI-1e | contract tests per new command | 5 of 5 added and qualified | `maia update` on a busy Node exits 75 per policy | CFG-1f, CFG-1g | open | | |
 | SC-13 | CLI-1f | tree-wide test with stdin closed | 100% of leaves never prompt; 0 undocumented exit codes | a prompting leaf fails naming it | CLI-1b | open | | |
 | SC-14 | CLI-1g | CLI docs-parity check regenerating `docs/reference/cli.md` from `cli-help.json` | 100% of usages documented; 0 drift; the asset (`maia.reference/v1`, SHA-256, in the index) on the first canary after CLI-1g | an unregenerated usage fails naming it | CLI-1a, DC-4 | open | | |
+| SC-15 | CLI-1h | tree test of `--help` on every usage | 100% of usages include usage, flags, examples and exit codes | a command or subcommand that lacks help or an example fails naming it | CLI-1g | open | | |
+| SC-16 | CLI-1i | tree test comparing `--help --json` with `cli-help.json` | 100% of usages; 0 drift | a mismatch fails naming the usage and the field | CLI-1c, CLI-1g | open | | |
+| SC-17 | CLI-1j | contract test of `maia help agents` and `--json`, plus a CI drift check | 1 guide; 0 drift; `--json` validates against `maia.reference/v1` | a planted missing command or stale flag fails naming it | CLI-1g, CLI-1h, CLI-1i | open | | |
+
+## Goal commands
+
+Slices GOAL-1a to GOAL-1k in [`ROADMAP.md`](../ROADMAP.md), after CLI-1. These rows stay open until
+the owner adds them to a phase. This ledger extends X2b; it does not replace P1-23.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| GL-1 | GOAL-1a | CLI contract tests per leaf plus a UI parity check | 5 of 5 verbs on CLI and app UI; 100% of those leaves accept `--json` | a verb on one surface only fails naming it | X2b, CLI-1b, CLI-1c, D-248 | open | | |
+| GL-2 | GOAL-1b | contract test on a running Session: mid-turn update, failed apply, log inspection | 1 Session id unchanged; 0 history dropped; 1 goal-change event; 1 failed apply restores the previous digest | a separate clear, a restart, a dropped history item, no goal after failure, or two events for one update fails | GOAL-1a, X2b | open | | |
+| GL-3 | GOAL-1c | CLI contract tests for `--dry-run`, confirmation and `--yes` | 1 preview with 0 writes; 1 apply after `--yes`; 0 applies under `--no-input` without confirmation | `--no-input` without confirmation exits 64; a dry-run write fails | GOAL-1a, CLI-1b | open | | |
+| GL-4 | GOAL-1d | contract test: three applies, history, rollback to version 1, refused missing version | 3 versions listed; rollback restores version-1 digest; 1 Session id unchanged | a missing version is refused; a restarting rollback fails | GOAL-1b | open | | |
+| GL-5 | GOAL-1e | contract tests for default editor, `-f`, stdin, section append and replace, and a long-goal fixture | 5 of 5 input paths; 1 append and 1 replace; a fixture of at least 100 KiB applies | a missing section name is refused; a rejected or unattached long goal fails | GOAL-1b | open | | |
+| GL-6 | GOAL-1f | contract test: manager update without propagate, with propagate to two children, and one child-only update | 0 children changed without the option; 2 of 2 with it; 3 events when propagated; 0 restarts | a propagate without confirmation is refused; a failed child rolls back and is named | GOAL-1b, A7 | open | | |
+| GL-7 | GOAL-1g | contract test: `new --template` for each built-in, plus flags and prompts | 6 of 6 templates render all 7 sections; 1 flag-filled and 1 prompted set | a missing variable under `--no-input` exits 64; a built-in missing a section fails naming it | GOAL-1a | open | | |
+| GL-8 | GOAL-1h | contract tests for list, show, save, edit, and a two-Node sync | 4 of 4 commands; 2 of 2 folders sync; 0 new hosted services | a save into the saved-goals folder fails naming the path class; a silent overwrite fails | GOAL-1g, N1 | open | | |
+| GL-9 | GOAL-1i | contract tests: lint on a complete template, lint missing each of three sections, and a rebase | 0 findings on a complete fixture; 3 of 3 missing sections named; 1 rebase keeps the Session id | an apply of a lint failure without override is refused; a rebase that needs a manual clear fails | GOAL-1c, GOAL-1g, GOAL-1h | open | | |
+| GL-10 | GOAL-1j | CLI and UI parity tests for save, list, show, rename and delete, plus search, tags, last-used, versioning and two-Node sync | 5 of 5 commands on CLI and app UI; 1 search and 1 tag filter; last-used set on use; 2 of 2 folders sync | a save into the templates folder fails naming the path class; a delete without confirmation is refused | GOAL-1a, N1 | open | | |
+| GL-11 | GOAL-1k | contract tests: use with editor, `--yes`, `--set`, replacing an active goal, and a failed apply | 1 preview then 1 apply; 0 editor opens under `--set`; 1 Session id unchanged; 1 failed apply restores the previous digest | `--no-input` without confirmation or `--set` exits 64; a manual clear or unknown `--set` key is refused | GOAL-1b, GOAL-1c, GOAL-1j | open | | |
+
+## Skills CLI
+
+Slices SKL-1a to SKL-1e in [`ROADMAP.md`](../ROADMAP.md), after GOAL-1. These rows stay open until
+the owner adds them to a phase. This ledger extends X1 (P1-36); it does not replace it.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| SK-1 | SKL-1a | contract tests against a stub of the open skills CLI, plus a one-backend source check | 5 of 5 commands; 100% of install, update and list calls go through the open skills CLI; 1 outdated report | a path that bypasses the open skills CLI fails naming it; a missing backend is refused | CLI-1b, CLI-1c, D-249 | open | | |
+| SK-2 | SKL-1b | `maia skills install maia` on a clean fixture plus a CI drift check | 1 command install; 0 drift; 4 of 4 topics covered | a planted flag missing from the skill fails naming the command | SKL-1a, CLI-1g, CFG-1g, GOAL-1a | open | | |
+| SK-3 | SKL-1c | contract tests for `off`, `notify` and `auto` at global and per-skill scope | 3 of 3 modes; 1 per-skill override wins | `off` still updating fails; `notify` that writes an update fails; an unknown mode is refused | SKL-1a | open | | |
+| SK-4 | SKL-1d | contract test on two test Nodes: sync on, one override, and a conflict | 1 receipt per Node per sync; 1 override kept local; 0 silent overwrites | sync off writes 0 remote changes; a conflict is not silently overwritten | SKL-1a, X1, N1 | open | | |
+| SK-5 | SKL-1e | CLI and UI parity tests for every skills operation | 100% of skills operations on CLI and app UI | an operation on one surface only fails naming it | SKL-1a, SKL-1c, SKL-1d | open | | |
 
 ## Experience benchmarks
 
@@ -165,8 +202,8 @@ owner adds them to a phase.
 | EX-2 | AX-1b | Maia adapter contract test | green for every supported verb | an unsupported verb returns `unsupported` | EX-1 | open | | |
 | EX-3 | AX-1c | collector schema test | every run validates against `maia.bench/v1` | a run without a verifier result is invalid | EX-2 | open | | |
 | EX-4 | AX-1d | fault self-tests | 5 of 5 faults prove they fired | a fault with no effect fails naming it | EX-2 | open | | |
-| EX-5 | AX-1e | secret scan over trace JSONL | 0 secret values; prompt text as hashes only | a planted secret fails the scan | EX-3, DC-6 | open | | |
-| EX-6 | AX-1f | rubric scripts on the JSON-scripting and bad-input stories | 2 of 2 rubrics by script | an unparseable output scores 0 and is listed | EX-3 | open | | |
+| EX-5 | AX-1e | secret scan over trace JSONL; the driver is given `maia help agents` with the public docs | 0 secret values; prompt text as hashes only | a planted secret fails the scan | EX-3, DC-6, SC-17 | open | | |
+| EX-6 | AX-1f | rubric scripts on the JSON-scripting and bad-input stories, plus a parse of `--help --json` and `maia help agents --json` against `cli-help.json` | 2 of 2 rubrics by script; 0 drift against the help asset | an unparseable output scores 0 and is listed; a help-json mismatch is listed | EX-3, SC-16, SC-17 | open | | |
 | EX-7 | AX-1g | nightly canary job with a seeded 15% slowdown | the slowdown fails; a clean canary passes | the seeded slowdown fails naming story and metric | EX-3, EX-4, DC-4 | open | | |
 | EX-8 | AX-1 targets | bench report on two consecutive canaries | the seven first targets in ROADMAP AX-1 hold | any target missed keeps this open | EX-7 | open | | |
 
