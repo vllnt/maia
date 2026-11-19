@@ -109,6 +109,8 @@ M0 lands the work in flight. M1 to M4 run in parallel in different lanes. M5 and
 operations of M1 to M4; M7 needs IN1, B5 and N4; M8 needs B2, B1 and S47b. D0 design runs in
 parallel and freezes each screen before its client slice. DOCS-1 starts right after the current H2 slice, before the remaining H2 slices, CFG-1 and CLI-1.
 CFG-1 follows H2, CLI-1 follows CFG-1, AX-1 follows CLI-1, and BRD-1 follows AX-1.
+IMG-1 (released Node image) and REC-1 (snapshot and restore) may run in parallel with Phase 1 once
+ZU1c is done; SLEEP-1 follows A2, A6 and B5. COST-1, POL-1, CAS-1 and ENT-1 stay under Later, gated.
 
 ## Cutover goal v2: headless control plane
 
@@ -362,6 +364,57 @@ first, so agents can use the board early) → BRD-1g, BRD-1h as IN1, X2b, DRIFT 
 BRD-1i after N4 and A7 → BRD-1j after A6 and B5 → BRD-1k after PR1 (live use waits on the owner's
 App registration; fixtures until then) → BRD-1l before any public release of the board.
 
+## IMG-1: Released Node image
+
+Bar: a person or a host can run a released Node from one published image, with a health check, no
+secrets in the image, and a documented one-command start. Every canary that ships an image publishes
+its digest. IMG-1 is not in Goal v2; it may run in parallel with Phase 1. D-244 records that this
+work (with REC-1, SLEEP-1 and the Later tracks below) comes from retired private planning pages,
+which are no longer a source of truth.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| IMG-1a | A container build file at the repository root builds the Node runtime; a CI job on the Linux runner builds it for each canary tag and records the digest | the image-build job in PR CI, plus a job on the canary tag | 1 reproducible image per canary; the digest is in the release assets | a build that needs a secret or a file outside the build context fails naming the path | — | none | runtime | Planned |
+| IMG-1b | The image exposes an HTTP health check (liveness and readiness) that reports process health without Session content; a contained start serves it | a contract test that starts the image and probes the health path | 1 ready response after start within 30 s; 0 content fields in the body | a body that includes a Session id, path or prompt fails the test naming the field | IMG-1a | none | runtime | Planned |
+| IMG-1c | Documented self-host start: one documented command runs the image with a persistent volume, a published health port and no required environment variables beyond the Maia home path; the page lives under `docs/` and is generated or checked in DOCS-1 | a docs-parity smoke: the documented command starts, the health check is ready, and `maia-node --version` matches the tag | 1 command; 0 undocumented flags; version equals the tag | a missing volume or a wrong tag fails the smoke naming the gap | IMG-1b, DOCS-1a | none | runtime | Planned |
+| IMG-1d | Image hygiene: a release-build scan of the image filesystem and history | the scan in `publish.yml` | 0 secret files, 0 credential environment values, 0 build tools not on the allow-list | a planted credential file fails the scan naming the path, never printing the value | IMG-1a, CFG-1d | none | runtime | Planned |
+
+KPIs for the milestone exit: 1 published digest per canary; health ready within 30 s; 0 secrets in
+the image; the documented start command works on a clean Linux host.
+
+## REC-1: Snapshot and restore
+
+Bar: a person can take a verified snapshot of a Node's store and restore it onto the same or a fresh
+Node, with a digest that must match. Update-time rollback (ZU1c) keeps its own path; this milestone
+is the on-demand command self-hosters and a managed host both use. REC-1 is not in Goal v2; it may
+run in parallel with Phase 1 once ZU1c is done.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| REC-1a | `maia node snapshot create` writes an atomic snapshot of the store to a named path, with a content digest and a schema version; a restore preview lists the digest, version and Session count and writes nothing | contract test on a Node with 2 Sessions and 1 open approval | 1 digest; the preview writes 0 bytes into the store | a snapshot taken during a write is refused or retried until consistent; a truncated file fails the preview naming the digest | ZU1c | none | runtime | Planned |
+| REC-1b | `maia node snapshot restore` applies a snapshot onto an empty or compatible Node after confirmation; live Sessions are refused; the restored digest matches | contract test: snapshot, restore onto a fresh Node, compare digest and Session list | 1 matching digest; 2 of 2 Sessions and 1 open approval present; 0 turns replayed | a digest mismatch, a newer schema or a live Session refuses the restore naming the reason | REC-1a | consequential | runtime | Planned |
+| REC-1c | A restore drill: the documented command sequence runs in CI on the Linux runner against a fixture snapshot, and a host can rerun it on a spare volume | the CI drill job plus a documented host runbook under `docs/` | 1 green drill per canary; restore completes within 15 min on the fixture | a failed drill fails the job naming the step; a runbook step that is not a command fails the docs check | REC-1b, DOCS-1a | consequential | runtime | Planned |
+
+KPIs for the milestone exit: 1 matching digest after restore; 0 live restores without confirmation;
+1 green drill per canary.
+
+## SLEEP-1: Idle stop and wake
+
+Bar: a Session or standing agent can stop when idle, keep its files and state, and start again on a
+message or a schedule, without losing work. This is the Node-side contract a managed host uses for
+an always-on agent computer. It is not in Goal v2; it follows A2, A6 and B5.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| SLEEP-1a | Idle stop: after a numeric idle setting, the Node stops the process, keeps the workspace volume and records a stopped-idle state; an in-flight turn is not stopped | contract test with a 2 s idle setting | 1 stopped-idle Session; 0 in-flight turns cut; workspace bytes unchanged | a stop during a turn is delayed until settle or refused naming the state | A2 | consequential | runtime | Planned |
+| SLEEP-1b | Wake on a person or bot message, and on a due schedule or inbound trigger: the same Session id resumes, state reloads, and the wake is receipted | contract tests for a turn.send wake, an A6 due fire and a signed B5 trigger | 3 of 3 wake kinds resume 1 Session id; 0 lost queued messages; resume within 10 s of the wake | a wake while already running is a no-op with a receipt; a bad trigger is refused | SLEEP-1a, A6, B5 | consequential | runtime | Planned |
+
+KPIs for the milestone exit: 0 work lost across an idle-stop and wake; 3 of 3 wake kinds resume the
+same Session id; resume within 10 s.
+
 ## M2: one place, many runners
 
 Bar: every Session on every connected Node is reachable from one client, and a Node outage never
@@ -537,6 +590,7 @@ numbered the new ones from D-228.
 | D-241 | CLI pack ceiling for the executor scope | H2 | Accepted by the lead, 19 November: the CLI pack envelope rises from 517 to 518 KiB for the H2 executor ids: the protocol executor-id scope (529,557 bytes measured with N2) and the client imports of the ids that follow it (+316 bytes measured); the next raise needs its own decision |
 | D-242 | Public docs and the changelog live in this repository | DOCS-1 | Accepted by the owner, 19 November: public docs are authored as MDX in `docs/` and `CHANGELOG.md` sits at the root; the docs site imports both per release tag and copies nothing by hand; this replaces the rule that public docs and the changelog live on the site (D-227) |
 | D-243 | Agent work board model | BRD-1 | Proposed: the board extends the Run ledger on the Workspace's home Node; paths, threads, task states and leases as in BRD-1a; private by default; no hosted service and no new dependency |
+| D-244 | Retired private planning pages | IMG-1, REC-1, SLEEP-1, COST-1, POL-1, CAS-1, ENT-1 | Accepted by the owner, 19 November: necessary planned work from those pages moves into this roadmap and the DoD ledger, with testable DoD and no third-party product names; the pages are not a source of truth |
 | D-H4 | ACP support (new dependency: the ACP protocol and its official TypeScript SDK) | H4 | Deferred: reopen only if a Node must drive a harness other than Claude Code or Codex |
 | D-X3 | Computer-use and browser tools (new external CLIs) | X3 | Deferred to a later phase of the goal |
 | D-DU | Desktop updater trust model (new dependency: the Tauri updater plugin) | DU | Signed artifacts, rebuilt bundles only, no remote web bundles, no staged rollout (not in goal v2) |
@@ -551,7 +605,7 @@ numbered the new ones from D-228.
 | Q4 | Hosted-runner billing (spend) | CP1, DU, PH4, macOS CI | The owner keeps no new spend (14 and 18 November); the hosted jobs stay blocked until billing returns or a macOS runner exists |
 | Q5 | Apple developer and Google Play accounts (spend, accounts) | PH4b, PH5 | Owner action; recommended: one organization account each |
 
-The lead assigns D-numbers as slices start; the next free number is D-237.
+The lead assigns D-numbers as slices start; the next free number is D-245 (D-241 is reserved for the open H2 CLI pack decision).
 
 ## Later, gated
 
@@ -567,6 +621,50 @@ Each track starts only when its gate is met and then needs its own slices and ch
 - **Agent memory (D-224):** after A2 and a person-approval flow.
 - **Move from an unreachable Node:** after S1 and a fencing epoch per Session. **Automatic
   placement of new Sessions:** after N4 is in daily use.
+
+### COST-1: Usage and cost ledger (after H6-CLI)
+
+Bar: every turn records usage in named units, a person can read usage per Session and per agent, and
+an optional cap stops new work when reached.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| COST-1a | Per-turn usage journal (named units only, never prompt text) and `maia usage show` for a Session, an agent and a window | contract test on 2 Sessions | 100% of settled turns have a usage row; 1 CLI view per scope | a row with prompt text or a secret-shaped value fails the test naming the field, never the value | H6-CLI | none | runtime | Planned |
+| COST-1b | Optional cap: a numeric setting stops new turns when the window total reaches it; in-flight turns finish | contract test with a cap of 1 unit | 1 refusal after the cap; 0 in-flight turns cut | raising the cap without confirmation is refused | COST-1a | consequential | runtime | Planned |
+
+### POL-1: Policy dry-run and explain (after CAP)
+
+Bar: every grant decision can be explained, and a dry-run mode reports whether a call would be
+denied, without doing the call.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| POL-1a | Every deny and allow names the rule, the principal, the resource and the revision; `maia policy explain` prints that record | contract test on 3 calls (allow, deny, cap) | 3 of 3 explanations name rule and revision | a deny without a named rule fails the test | CAP | none | runtime | Planned |
+| POL-1b | `--dry-run` on policy-checked commands reports would-deny or would-allow and writes nothing | contract test | 0 mutations under dry-run; 1 would-deny on a planted wider grant | a dry-run that writes a receipt fails | POL-1a | none | runtime | Planned |
+
+### CAS-1: Config-as-code plan and apply (after CFG-1g and X1)
+
+Bar: a `.maia` document can be planned, applied and rolled back, and drift against the last applied
+digest is visible. Skills sync (X1) stays the skills source; this is the general document path.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| CAS-1a | `maia config plan` against a digest-pinned document lists every change and writes nothing; `apply` after confirmation writes a receipt; `rollback` restores the previous digest | contract test with a two-revision document | 1 preview with 0 writes; 1 receipt per apply; rollback restores digest 1 | a tampered digest is refused; a second apply of the same digest is a no-op | CFG-1g, X1 | consequential | runtime | Planned |
+| CAS-1b | Drift: a local edit or a failed apply appears in the fleet view as drift, never as a silent overwrite | contract test on 2 Nodes | 1 drift event within 12 s; 0 silent overwrites | an unapplied edit that disappears fails the test | CAS-1a, N1 | none | runtime | Planned |
+
+### ENT-1: Typed records (after the shared-state plane, D-219)
+
+Bar: a Workspace can store typed records with a schema, revision and owner, and changes emit events.
+Domain objects already in the Node are not this generic store.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| ENT-1a | Schema register, create, update, show and list for one record type, with revision checks and owner | contract test | 1 successful update per revision; 0 lost fields | a stale revision is refused; an unknown field is refused naming it | D-219 | consequential | runtime | Planned |
+| ENT-1b | Every mutation emits an event with id and type only; a watch cursor replays without duplicates | contract test | 1 event per mutation; 0 duplicates on replay | a payload with record content fails the test naming the field | ENT-1a, N5 | none | runtime | Planned |
 
 ## Not now
 

@@ -192,6 +192,24 @@ owner adds them to a phase.
 | BR-12 | BRD-1l | authorization contract tests | 0 reads outside a grant; 100% of planted secrets refused | a revoked grant is refused before any write | BRD-1a, B3, N3, SEC, AUTH | open | | |
 | BR-13 | BRD-1m | CLI tests, MCP parity, per-executor end-to-end | 100% of operations on CLI and MCP; each executor completes 1 task | a missing projection fails parity | BRD-1b, BRD-1f, B1, CLI-1g | open | | |
 
+## Image, restore and idle wake
+
+Slices IMG-1, REC-1 and SLEEP-1 in [`ROADMAP.md`](../ROADMAP.md), after BRD-1. These rows stay open
+until the owner adds them to a phase.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| IR-1 | IMG-1a | image-build job in PR CI and on the canary tag | 1 image digest per canary in the release assets | a build that needs a secret or a file outside the context fails naming the path | — | open | | |
+| IR-2 | IMG-1b | contract test: start the image and probe health | ready within 30 s; 0 content fields | a body with a Session id or prompt fails naming the field | IMG-1a | open | | |
+| IR-3 | IMG-1c | docs-parity smoke of the documented start command | 1 command; version equals the tag | a missing volume or a wrong tag fails naming the gap | IMG-1b, DOCS-1a | open | | |
+| IR-4 | IMG-1d | release image filesystem and history scan | 0 secrets, 0 credential values | a planted credential file fails naming the path, never the value | IMG-1a, CFG-1d | open | | |
+| IR-5 | REC-1a | snapshot create and restore-preview contract test | 1 digest; preview writes 0 bytes | a truncated file fails the preview naming the digest | ZU1c | open | | |
+| IR-6 | REC-1b | snapshot, restore onto a fresh Node, compare | 1 matching digest; 2 Sessions and 1 approval restored; 0 turns replayed | a digest mismatch or a live Session refuses naming the reason | REC-1a | open | | |
+| IR-7 | REC-1c | CI restore drill on the Linux runner | 1 green drill per canary; within 15 min on the fixture | a failed step fails the job naming it | REC-1b, DOCS-1a | open | | |
+| IR-8 | SLEEP-1a | idle-stop contract test with a 2 s setting | 1 stopped-idle Session; 0 in-flight turns cut | a stop during a turn is delayed or refused naming the state | A2 | open | | |
+| IR-9 | SLEEP-1b | wake tests for a message, a due schedule and a signed trigger | 3 of 3 resume 1 Session id; 0 lost messages; within 10 s | a wake while running is a no-op with a receipt | SLEEP-1a, A6, B5 | open | | |
+
 ## Before a public release
 
 <!-- prettier-ignore -->
@@ -208,3 +226,20 @@ owner adds them to a phase.
 | P2-2 | RW | contract test of rewind to a checkpoint | the pre-rewind state is a recoverable checkpoint | a rewind without a defined checkpoint is refused | P1-45 | open | | |
 | P2-3 | QED | contract test of edit and reorder of queued messages | 0 originals run after an edit | an edit that loses the race with dispatch is reported | P1-45, QCAN | open | | |
 | P2-4 | EXIT-P2 | the opened Phase 2 items ticked at a recorded commit, with a new DX-IMPROVE, a green DX-GATE and DX-SHIP | 0 dropped Sessions per canary | any open opened item refuses the exit | P2-1, P2-2, P2-3 | open | | |
+
+## Later ledgers
+
+Slices COST-1, POL-1, CAS-1 and ENT-1 in [`ROADMAP.md`](../ROADMAP.md), under Later, gated. These
+rows stay open until their gates are met and the owner adds them to a phase.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| LT-1 | COST-1a | usage journal and CLI view contract test | 100% of settled turns have a row; 1 view per scope | a row with prompt text fails naming the field | H6-CLI | open | | |
+| LT-2 | COST-1b | cap contract test (cap of 1 unit) | 1 refusal after the cap; 0 in-flight turns cut | raising the cap without confirmation is refused | COST-1a | open | | |
+| LT-3 | POL-1a | explain contract test on allow, deny and cap | 3 of 3 name rule and revision | a deny without a named rule fails | CAP | open | | |
+| LT-4 | POL-1b | dry-run contract test | 0 mutations; 1 would-deny on a wider grant | a dry-run that writes a receipt fails | POL-1a | open | | |
+| LT-5 | CAS-1a | plan, apply and rollback contract test | 1 preview with 0 writes; rollback restores digest 1 | a tampered digest is refused | CFG-1g, X1 | open | | |
+| LT-6 | CAS-1b | drift contract test on 2 Nodes | 1 drift event within 12 s; 0 silent overwrites | an unapplied edit that disappears fails | CAS-1a, N1 | open | | |
+| LT-7 | ENT-1a | record create, update, show and list | 1 update per revision; 0 lost fields | a stale revision is refused | D-219 | open | | |
+| LT-8 | ENT-1b | event and cursor replay test | 1 event per mutation; 0 duplicates | a payload with record content fails naming the field | ENT-1a, N5 | open | | |
