@@ -70,7 +70,7 @@ exit report is `scripts/metrics/dx/reports/2026-11-18-phase-0-exit.json`.
 |---|---|---|---|---|---|---|---|---|
 | P1-1 | H1a | registry contract tests; the harness-literal lint; the test-only executor runs a full turn through the CLI | lint at 0; 3 registered executors | a harness-name literal outside `harness/<name>/` and the registry fails the lint | D-229 | ticked | `5eae5d25` (#328), CI 44427016530 (A; every job green except Metrics, whose +2,291 B `@maiaos/node` pack growth from the registry and v086 #329 accepts); 3 registered executors (claude-code, codex-cli, test-echo); the harness-literal lint passes with 0 new findings, baseline 268 → 245 (0 entries is H2) | CI 44427016530; lead, rerun on `5eae5d25` (registry, v086 and host-authority tests 17/17, lint-policy and registry-parity exit 0) |
 | P1-2 | H1b | contract tests with the test executor, which has no native steer or fork | 2 of 2 fallbacks taken and shown | an undeclared capability call fails naming the executor and capability | H1a | ticked | `62292624` (#331), CI 44470539739 (A); 2 of 2 fallbacks taken and shown (steer `interrupt-restart`, fork `context-handoff`); a steer on an executor without interrupt fails naming the executor and the capability; D-240 raises the CLI pack envelope to 514 KiB | CI 44470539739; lead, rerun on `62292624` (CLI fork, turn and tree tests 37/37; Node registry, fork, turn and built-CLI echo-executor tests 32/32) |
-| P1-3 | H2 | the Claude Code and Codex suites; the harness-literal lint | lint at 0 | a permission mode the harness does not enforce is not offered | H1a | open | | |
+| P1-3 | H2 | the Claude Code and Codex suites; the harness-literal lint | lint at 0 | a permission mode the harness does not enforce is not offered | H1a | ticked | `25e87402` (#339, protocol executor scope), `983079ad` (#343, clients and Node name the protocol ids), CI 44576746504 (A); the harness-literal lint has 0 findings and no baseline entry; permission modes come from the protocol executor policy, so a mode the harness does not enforce is not offered | CI 44576746504; lead, rerun on `fc75a2aa` (Claude Code, Codex and registry harness suites 332 passed, 4 skipped; ESLint on the harness, executor and command-tree sources exit 0; 0 harness-literal baseline entries) |
 | P1-4 | H3 | replay CI and the fixture scan | every registered executor, the test executor included, runs every scenario | an unredacted fixture fails the scan; a missing capability takes the declared fallback | H1b | open | | |
 | P1-5 | H7 | the add-a-harness check script in PR CI | 0 missing registration points | a missing point fails for any registered executor | H2, H3 | open | | |
 | P1-6 | H6-CLI | CLI contract tests for list, show, two-connection selection and an allowed switch, on two test Nodes | 2 of 2 connections listed and selectable | a refused switch names the missing capability | H1a | open | | |
@@ -123,8 +123,8 @@ slice, before the remaining H2 slices, CFG-1 and CLI-1 (owner, 19 November).
 <!-- prettier-ignore -->
 | # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
 |---|---|---|---|---|---|---|---|---|
-| DC-1 | DOCS-1a | `documentation-contract.mjs` in PR CI, a test per rule | 100% of pages pass; `nav.json` and pages agree both ways | a planted import, raw HTML, absolute link, bad description or denylisted name fails naming file, line and rule | GEN | open | | |
-| DC-2 | DOCS-1b | docs contract check plus repository link check | 0 pages outside the layout; 0 broken links to a moved page | a link to an old path fails naming source and target | DC-1 | open | | |
+| DC-1 | DOCS-1a | `documentation-contract.mjs` in PR CI, a test per rule | 100% of pages pass; `nav.json` and pages agree both ways | a planted import, raw HTML, absolute link, bad description or denylisted name fails naming file, line and rule | GEN | ticked | `e66fc8f4` (#341), CI 44561070077; `documentation-contract.mjs` runs in `check:static` and `lint`, with a test per rule | CI 44561070077; lead, rerun on `fc75a2aa` (contract exits 0 on `docs/`; contract tests 42/42, one failing case per rule) |
+| DC-2 | DOCS-1b | docs contract check plus repository link check | 0 pages outside the layout; 0 broken links to a moved page | a link to an old path fails naming source and target | DC-1 | ticked | `b03ed18f` (#345), CI 44589264507; every page sits in `index.mdx`, `<section>/<slug>.mdx` or `assets/`; the repository link check fails a link to a moved page, naming the source line and the target | CI 44589264507; lead, rerun on `fc75a2aa` (contract and link check exit 0; contract tests 42/42, including 7 link-check tests) |
 | DC-3 | DOCS-1c | changelog check in PR CI plus a release-job render test | 1 heading and 1 release with the same version per canary since DOCS-1 | a malformed heading or an unmatched heading or release fails naming the version | DC-1 | open | | |
 | DC-4 | DOCS-1d | release job builds the docs bundle twice and checks every asset against the index | docs reproducible from a tag; 100% of assets in the index with SHA-256 | a missing asset or byte difference fails before publish | DC-2, DC-3 | open | | |
 | DC-5 | DOCS-1e | the docs site's reusable lint workflow in PR CI | 0 rules checked only locally; 0 components outside the allow-list | a component outside the allow-list fails naming it | DC-1, the docs site | blocked (the docs site) | | |
@@ -138,7 +138,7 @@ owner adds them to a phase.
 <!-- prettier-ignore -->
 | # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
 |---|---|---|---|---|---|---|---|---|
-| SC-1 | CFG-1a | config schema tests | 100% of keys typed with default and range; 1 schema source | an unknown or invalid key fails at start naming `table.key` and the line | — | open | | |
+| SC-1 | CFG-1a | config schema tests | 100% of keys typed with default and range; 1 schema source | an unknown or invalid key fails at start naming `table.key` and the line | — | ticked | `fc75a2aa` (#346), CI 44600726651; `maiaConfigSchema` in `@maiaos/agent` is the one source for `config.toml`; every key is typed with a range and a default (`agent.model` and `agent.thinking` default to unset, so the agent chooses); an unknown or invalid key fails at start as `file:line: table.key: expected ...` | CI 44600726651; lead, rerun on `fc75a2aa` (agent suite 120/120) |
 | SC-2 | CFG-1b | contract tests per moved key and alias | at most 5 user-facing env vars; 0 required | env alias used for one canary with one warning, then ignored | CFG-1a | open | | |
 | SC-3 | CFG-1c | Desktop and CLI profile contract tests | 1 profile setting across clients | removed variable warns and the shared profile is used | CFG-1a | open | | |
 | SC-4 | CFG-1d | release-build environment-read scan in `publish.yml` | 0 test-switch reads in release artifacts | a planted read fails naming the file | — | open | | |
@@ -247,7 +247,6 @@ until the owner adds them to a phase.
 | IR-8 | SLEEP-1a | idle-stop contract test with a 2 s setting | 1 stopped-idle Session; 0 in-flight turns cut | a stop during a turn is delayed or refused naming the state | A2 | open | | |
 | IR-9 | SLEEP-1b | wake tests for a message, a due schedule and a signed trigger | 3 of 3 resume 1 Session id; 0 lost messages; within 10 s | a wake while running is a no-op with a receipt | SLEEP-1a, A6, B5 | open | | |
 
-
 ## Additional agent CLI executors
 
 Slices PRV-1a to PRV-1r in [`ROADMAP.md`](../ROADMAP.md), after SLEEP-1. These rows stay open
@@ -274,7 +273,6 @@ until the owner adds them to a phase.
 | PV-16 | PRV-1p | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
 | PV-17 | PRV-1q | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
 | PV-18 | PRV-1r | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
-
 
 ## Import from other apps
 
