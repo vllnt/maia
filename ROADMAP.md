@@ -107,7 +107,7 @@ on each Node they connect to. There is no control Node and no shared state plane
 
 M0 lands the work in flight. M1 to M4 run in parallel in different lanes. M5 and M6 project the
 operations of M1 to M4; M7 needs IN1, B5 and N4; M8 needs B2, B1 and S47b. D0 design runs in
-parallel and freezes each screen before its client slice.
+parallel and freezes each screen before its client slice. CFG-1 follows H2, and CLI-1 follows CFG-1.
 
 ## Cutover goal v2: headless control plane
 
@@ -204,6 +204,51 @@ clients take labels and capabilities from `executors.list`.
 | S7 | Fork a Session: `session.fork` at a turn, native or by context handoff, with a new worktree from the checkpoint | contract test | the fork's history equals the source's up to the fork turn; 0 changes to the source tree and history | a fork at a turn the Session does not have is refused | H1b | consequential | runtime | Planned |
 | S8 | Attachments on a turn: files and images on `turn.send` (size cap, type allow-list, stored per Session, passed through when supported) | contract test | 0 bytes uploaded for a refused file; the cap and allow-list are documented settings | an oversize or disallowed file is refused before upload | H1a | mutation | runtime | Planned |
 | QCAN | Cancel a queued message, including when cancel races dispatch; edit and reorder are later (QED) | contract test with a deterministic dispatch race | 0 cancelled messages start; 0 messages run twice | a cancel that loses the race is reported as already dispatched | — | mutation | runtime | Planned |
+
+## CFG-1: Minimal settings surface
+
+Bar: a person runs Maia with 0 environment variables. Every setting lives in one validated
+`config.toml` with one generated reference; environment variables are reserved for the Maia home,
+non-interactive automation and the standard network variables. Release builds read no test
+switches, and no setting name carries a third-party product name.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| CFG-1a | One config schema: `config.toml` gains `[node]`, `[network]`, `[log]` and `[telemetry]` tables, validated by one Effect Schema that also generates the JSON Schema; the unwired `maia.config/v1alpha1` document is either wired as the validator or deleted (decision) | config schema tests in `pnpm --filter @maiaos/agent test` and `pnpm --filter @maiaos/node test` | 100% of keys typed with a default and a range; 1 schema source | an unknown key, a wrong type or an out-of-range value fails at start with an error naming `table.key`, the expected type and the file line | — | none | runtime | Planned |
+| CFG-1b | Node policy moves from environment variables to `[node]` (port range, secret store, host authority, headless approvals, 4 headroom thresholds, 2 Session caps, compile cache); each old variable stays a deprecated alias for one canary and logs one warning | contract tests that set each key in the file and each alias in the environment | user-facing environment variables at most 5 (from 20); 0 required | a key set in both the file and the environment uses the environment value for one canary and logs the deprecation once; after that canary the alias is ignored and a test proves it | CFG-1a | none | runtime | Planned |
+| CFG-1c | Merge and derive: the Desktop profile variable folds into the shared profile setting; the agent directory derives from the Maia home; the voice credential is read from the login store only; the Node-executable override moves to dev scripts | contract tests for Desktop and CLI on one profile | 1 profile setting across CLI, Desktop and Node | a Desktop start with the removed variable set warns and uses the shared profile | CFG-1a | none | clients | Planned |
+| CFG-1d | Strip test switches from release builds: one build-time flag compiles out every test hook read in shipped code; the two test-mode gates become one | a release-build scan in `publish.yml` lists environment reads in the built CLI, Node and Desktop | 0 test-switch reads in release artifacts (from 24) | a planted test-switch read in a release build fails the scan naming the file | — | none | runtime | Planned |
+| CFG-1e | Generic setting names: every environment variable, config key and build input that carries a third-party product name is renamed to a generic or registry-id form (13 names today), with a one-canary alias for user-facing ones | the private-names check plus a setting-name lint in PR CI | 0 setting names with a third-party product name | a planted variable name with a denylisted term fails the lint | H2, GEN | none | runtime | Planned |
+| CFG-1f | Missing necessary settings: outbound proxy (`HTTPS_PROXY`, `NO_PROXY` or `network.https_proxy`), custom CA file (`NODE_EXTRA_CA_CERTS` or `network.ca_file`) for every outbound call, `log.level` for Node and CLI, a documented telemetry statement with `telemetry.enabled` | contract tests through a local test proxy with a self-signed CA | 100% of outbound calls (release source, gateway, updates) honor proxy and CA; 4 of 4 settings documented | a call through the proxy without the CA fails with an error naming the CA setting; an invalid log level fails at start | CFG-1a | none | runtime | Planned |
+| CFG-1g | One generated settings reference: `maia config list --json` and a docs page generated from the schema and the environment-variable registry; `maia config get/set/validate/path` | a docs-parity check in PR CI | 100% of config keys and user-facing variables documented with type, default and owner; 0 undocumented reads | a new environment read without a registry entry fails the check naming the file and variable | CFG-1a | mutation | clients | Planned |
+
+KPIs for the milestone exit: 0 required environment variables; at most 5 user-facing
+environment variables; 0 test-switch reads in release artifacts; 0 setting names with a
+third-party product name; 100% of settings in one generated reference; every config error names
+the key and the file line.
+
+## CLI-1: Coherent CLI surface
+
+Bar: every `maia` and `maia-node` command follows one grammar: the same global options, the same
+confirmation flags, the same names for the same concepts, machine output on every command, and
+documented exit codes, all checked from the typed command tree.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| CLI-1a | Grammar lint over the typed command tree: one name per concept (harness, owner, Node target, reasoning level, inline text), `-stdin` suffix for stdin inputs, no multi-letter short flags, flag names lowercase kebab-case | `node scripts/quality/cli-grammar.mjs` in PR CI over `treeUsages()` | 0 findings (today: 5 concept clusters with 2 to 5 spellings, 1 multi-letter short flag) | a planted usage with a second spelling of a concept fails naming both spellings | — | none | clients | Planned |
+| CLI-1b | One confirmation contract: `--dry-run`, `--confirm-stdin` and `--yes` on every two-phase command in both binaries; `maia-node --confirm` becomes `--confirm-digest` with a one-canary alias | CLI contract tests for every two-phase leaf | 28 of 28 two-phase usages accept all three (today 5 accept `--yes`) | `--no-input` without `--yes` or `--confirm-stdin` exits 64 naming the flags | — | none | clients | Planned |
+| CLI-1c | Machine output everywhere: every leaf accepts `--json` (streams emit one JSON event per line), `maia agent` accepts `--json` in print mode | a tree test that runs `--help --json` and a `--json` smoke per leaf | 100% of leaves accept `--json` except shell-script output, which is listed by name | a leaf that prints non-JSON under `--json` fails the smoke | — | none | clients | Planned |
+| CLI-1d | Generic harness arguments: harness names in positional arguments and flags become registry ids from the executor registry (`--harness <id>`, `--harness-bin <id>=<path>`), with one-canary aliases | the harness-literal lint over the command tree | 0 harness literals in the CLI grammar | an unknown harness id exits 64 listing the registered ids | H2, CLI-1a | none | clients | Planned |
+| CLI-1e | Missing commands and options: `maia logout`, `maia update [--check]` delegating to the Node release path, global `--verbose`/`--quiet`, global `--cwd`, `maia config` (from CFG-1g) | CLI contract tests per new command | 5 of 5 added and qualified | `maia update` on a busy Node refuses or drains per the update policy and exits 75 | CFG-1f, CFG-1g | consequential | clients | Planned |
+| CLI-1f | Exit codes and non-interactive mode proven: every leaf maps its failures to the documented codes and never prompts under `--no-input`, `--json` or a non-terminal stdin | a tree-wide test with stdin closed | 100% of leaves; 10 documented exit codes, 0 undocumented | a leaf that prompts with stdin closed, or exits with an undocumented code, fails naming the leaf | CLI-1b | none | clients | Planned |
+| CLI-1g | One generated CLI reference: a docs page from `maia help --json` for both binaries, with options, env aliases, config keys and exit codes | a docs-parity check in PR CI | 100% of usages documented; 0 drift between the tree and the page | a usage added without regenerating the page fails the check | CLI-1a | none | clients | Planned |
+
+KPIs for the milestone exit: 0 grammar-lint findings; 100% of leaves with `--help` and `--json`;
+100% of two-phase commands with the same three confirmation flags; 10 documented exit codes and 0
+undocumented; `--no-input` never prompts; 1 generated reference for both binaries; 0 harness
+literals in the CLI grammar.
 
 ## M2: one place, many runners
 

@@ -115,6 +115,29 @@ exit report is `scripts/metrics/dx/reports/2026-11-18-phase-0-exit.json`.
 | P1-45 | EXIT | every Phase 0 and Phase 1 item ticked at one recorded commit, with B7, green PR CI, roadmap rows current, both proofs, a Phase 1 DX-IMPROVE, a green DX-GATE, DX-SHIP and a generic multi-Node soak summary | 0 open Phase 0 or Phase 1 items | any open item or a release-blocking gap refuses the exit | every Phase 0 and Phase 1 item | open | | |
 | P1-46 | DRIFT | contract test on a recorded replay set of on-goal, drifting, stalled and waiting Sessions | detected within 5 minutes; at most 5% false alarms on the replay set | an on-goal Session raises no drift item; payloads carry ids and kinds only; a pause without confirmation is refused | N5, IN1, X2b | open | | |
 
+## Settings and CLI surface
+
+Slices CFG-1 and CLI-1 in [`ROADMAP.md`](../ROADMAP.md), after H2. These rows stay open until the
+owner adds them to a phase.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| SC-1 | CFG-1a | config schema tests | 100% of keys typed with default and range; 1 schema source | an unknown or invalid key fails at start naming `table.key` and the line | — | open | | |
+| SC-2 | CFG-1b | contract tests per moved key and alias | at most 5 user-facing env vars; 0 required | env alias used for one canary with one warning, then ignored | CFG-1a | open | | |
+| SC-3 | CFG-1c | Desktop and CLI profile contract tests | 1 profile setting across clients | removed variable warns and the shared profile is used | CFG-1a | open | | |
+| SC-4 | CFG-1d | release-build environment-read scan in `publish.yml` | 0 test-switch reads in release artifacts | a planted read fails naming the file | — | open | | |
+| SC-5 | CFG-1e | private-names check plus setting-name lint | 0 setting names with a third-party name | a planted name fails the lint | H2, GEN | open | | |
+| SC-6 | CFG-1f | contract tests through a test proxy with a self-signed CA | 100% of outbound calls honor proxy and CA; 4 of 4 settings documented | missing CA fails naming the CA setting | CFG-1a | open | | |
+| SC-7 | CFG-1g | docs-parity check | 100% of settings documented; 0 undocumented env reads | a new env read without a registry entry fails | CFG-1a | open | | |
+| SC-8 | CLI-1a | `cli-grammar.mjs` in PR CI | 0 findings | a second spelling of a concept fails naming both | — | open | | |
+| SC-9 | CLI-1b | contract tests per two-phase leaf | 28 of 28 accept `--dry-run`, `--confirm-stdin`, `--yes` | `--no-input` without confirmation exits 64 naming the flags | — | open | | |
+| SC-10 | CLI-1c | `--json` smoke per leaf | 100% of leaves, named exceptions only | non-JSON output under `--json` fails | — | open | | |
+| SC-11 | CLI-1d | harness-literal lint over the command tree | 0 harness literals in the grammar | an unknown id exits 64 listing registered ids | H2, CLI-1a | open | | |
+| SC-12 | CLI-1e | contract tests per new command | 5 of 5 added and qualified | `maia update` on a busy Node exits 75 per policy | CFG-1f, CFG-1g | open | | |
+| SC-13 | CLI-1f | tree-wide test with stdin closed | 100% of leaves never prompt; 0 undocumented exit codes | a prompting leaf fails naming it | CLI-1b | open | | |
+| SC-14 | CLI-1g | CLI docs-parity check | 100% of usages documented; 0 drift | an unregenerated usage fails | CLI-1a | open | | |
+
 ## Before a public release
 
 <!-- prettier-ignore -->
