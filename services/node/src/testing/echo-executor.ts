@@ -1,16 +1,34 @@
+import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
 
 import {
   type ConversationPromptRun,
+  type ConversationRuntimeApplication,
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
+  type SessionConversation,
+  type WorkerApprovals,
 } from "../harness/conversation/index.js";
 import type { SessionRuntimeAdmission } from "../session/runtime/index.js";
+import type {
+  SessionItemSink,
+  SessionStreamHub,
+} from "../session/stream/index.js";
 
 import { testRegistration } from "./executor-registry.js";
 
 /** A prompt that carries this marker runs until someone interrupts its turn. */
 export const FAKE_EXECUTOR_HOLD_MARKER = "[hold until interrupted]";
+
+/**
+ * A prompt that carries this marker raises a question and waits for its
+ * answer, the way a vendor turn waits on an approval; its response is the
+ * answer.
+ */
+export const FAKE_EXECUTOR_QUESTION_MARKER = "[ask a question]";
+
+/** A prompt that carries this marker reports one tool call before it settles. */
+export const FAKE_EXECUTOR_TOOL_MARKER = "[call a tool]";
 
 /** A turn that settles with no text once its interrupt runs. */
 export const holdRun = (
@@ -33,50 +51,159 @@ export const ECHO_EXECUTOR_ID = "test-echo";
 /** The same executor without `interrupt`, so a steer has no fallback to take. */
 export const QUIET_ECHO_EXECUTOR_ID = "test-echo-quiet";
 
-const echoRun = (input: {
+/** What the Node gives the echo executor beside the admission; each is optional. */
+export type EchoServices = {
+  readonly approvals?: WorkerApprovals;
+  readonly streams?: Pick<SessionStreamHub, "openIngest">;
+};
+
+type EchoSession = {
+  readonly approvals?: WorkerApprovals;
+  readonly id: string;
+  readonly items?: SessionItemSink;
+  readonly sessionId: string;
+  readonly workspaceId: string;
+};
+
+type EchoTurn = {
   readonly message: string;
   readonly requestId: string;
-}) =>
-  input.message.includes(FAKE_EXECUTOR_HOLD_MARKER)
-    ? holdRun(input.requestId)
-    : Effect.succeed({
-        interrupt: Effect.void,
-        requestId: input.requestId,
-        settled: Effect.succeed({ responseText: `echo: ${input.message}` }),
-      });
+  readonly turnId: string;
+};
+
+const settledWith = (requestId: string, responseText: string) => ({
+  interrupt: Effect.void,
+  requestId,
+  settled: Effect.succeed({ responseText }),
+});
+
+/** The approval stands in for a vendor's, so it names the first vendor, as the vendor doubles do. */
+const questionRun = (
+  session: EchoSession,
+  approvals: WorkerApprovals,
+  input: EchoTurn,
+): ConversationPromptRun => ({
+  interrupt: Effect.void,
+  requestId: input.requestId,
+  settled: approvals
+    .ask(
+      {
+        executor: EXECUTOR_IDS.claudeCode,
+        forSessionOffered: false,
+        kind: "question",
+        reason: "The echo executor needs a decision.",
+        sessionId: session.sessionId,
+        summary: "Which database?",
+        turnId: input.turnId,
+        workspaceId: session.workspaceId,
+      },
+      session.items,
+    )
+    .pipe(
+      Effect.map((outcome) => ({
+        responseText: `${session.id} was told: ${outcome.decision === "answer" ? outcome.answer : outcome.decision}`,
+      })),
+    ),
+});
+
+const toolItem = { kind: "tool_call", name: "echo_tool" } as const;
+
+const toolRun = (
+  items: SessionItemSink | undefined,
+  input: EchoTurn,
+): ConversationPromptRun => ({
+  interrupt: Effect.void,
+  requestId: input.requestId,
+  settled: Effect.sync(() => {
+    const key = `${input.turnId}.tool`;
+    items?.itemStarted({ item: toolItem, key });
+    items?.itemCompleted({
+      item: { ...toolItem, arguments: "{}", output: "ok" },
+      key,
+      status: "completed",
+    });
+  }).pipe(Effect.as({ responseText: `echo: ${input.message}` })),
+});
+
+const echoRun = (
+  session: EchoSession,
+  input: EchoTurn,
+): Effect.Effect<ConversationPromptRun> => {
+  if (input.message.includes(FAKE_EXECUTOR_HOLD_MARKER))
+    return holdRun(input.requestId);
+  if (
+    session.approvals !== undefined &&
+    input.message.includes(FAKE_EXECUTOR_QUESTION_MARKER)
+  )
+    return Effect.succeed(questionRun(session, session.approvals, input));
+  return Effect.succeed(
+    input.message.includes(FAKE_EXECUTOR_TOOL_MARKER)
+      ? toolRun(session.items, input)
+      : settledWith(input.requestId, `echo: ${input.message}`),
+  );
+};
+
+const echoConversation = (session: EchoSession): SessionConversation => ({
+  binding: {
+    runtimeSessionId: `echo_thread_${session.sessionId}`,
+    runtimeThreadId: `echo_thread_${session.sessionId}`,
+  },
+  failure: Effect.never,
+  prompt: (input) => echoRun(session, input),
+});
+
+const echoApplication = (
+  id: string,
+  services: EchoServices,
+): ConversationRuntimeApplication<ExecutorSessionActivationInput> => ({
+  executableVersion: "0.0.0-echo",
+  openConversation: ({ activation, items }) =>
+    Effect.succeed(
+      echoConversation({
+        ...(services.approvals === undefined
+          ? {}
+          : { approvals: services.approvals }),
+        id,
+        ...(items === undefined ? {} : { items }),
+        sessionId: activation.sessionId,
+        workspaceId: activation.workspaceId,
+      }),
+    ),
+  runtimeName: "maia_test_echo_executor",
+});
 
 const echoExecutor = (
   admission: SessionRuntimeAdmission,
-  id: string,
-  interrupt: boolean,
+  executor: { readonly id: string; readonly interrupt: boolean },
+  services: EchoServices,
 ) =>
   Effect.map(
     makeConversationRuntimeService<ExecutorSessionActivationInput>(
+      echoApplication(executor.id, services),
       {
-        executableVersion: "0.0.0-echo",
-        openConversation: ({ activation }) =>
-          Effect.succeed({
-            binding: {
-              runtimeSessionId: `echo_thread_${activation.sessionId}`,
-              runtimeThreadId: `echo_thread_${activation.sessionId}`,
-            },
-            failure: Effect.never,
-            prompt: echoRun,
-          }),
-        runtimeName: "maia_test_echo_executor",
+        admission,
+        requestIdFor: (turnId) => `${executor.id}.${turnId}`,
+        ...(services.streams === undefined
+          ? {}
+          : { streams: services.streams }),
       },
-      { admission, requestIdFor: (turnId) => `${id}.${turnId}` },
     ),
     (runtime) =>
-      testRegistration(id, runtime, {
-        interrupt,
+      testRegistration(executor.id, runtime, {
+        approvals: services.approvals !== undefined,
+        interrupt: executor.interrupt,
         queue: true,
+        resume: true,
+        streaming: services.streams !== undefined,
         turnStart: true,
       }),
   );
 
-export const echoRegistration = (admission: SessionRuntimeAdmission) =>
-  echoExecutor(admission, ECHO_EXECUTOR_ID, true);
+export const echoRegistration = (
+  admission: SessionRuntimeAdmission,
+  services: EchoServices = {},
+) =>
+  echoExecutor(admission, { id: ECHO_EXECUTOR_ID, interrupt: true }, services);
 
 export const quietEchoRegistration = (admission: SessionRuntimeAdmission) =>
-  echoExecutor(admission, QUIET_ECHO_EXECUTOR_ID, false);
+  echoExecutor(admission, { id: QUIET_ECHO_EXECUTOR_ID, interrupt: false }, {});

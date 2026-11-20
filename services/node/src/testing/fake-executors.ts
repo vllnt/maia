@@ -18,7 +18,9 @@ import type { SessionRuntimeAdmission } from "../session/runtime/index.js";
 
 import {
   echoRegistration,
+  type EchoServices,
   FAKE_EXECUTOR_HOLD_MARKER,
+  FAKE_EXECUTOR_QUESTION_MARKER,
   holdRun,
   quietEchoRegistration,
 } from "./echo-executor.js";
@@ -34,13 +36,6 @@ export const FAKE_EXECUTOR_RUNTIME_NAME = "maia_test_fake_executor";
  * way a vendor turn ends later from the vendor's own output.
  */
 export const FAKE_EXECUTOR_SLOW_MARKER = "[settle after a second]";
-
-/**
- * A prompt that carries this marker raises a question and waits for its
- * answer, the way a vendor turn waits on an approval; its response is the
- * answer.
- */
-export const FAKE_EXECUTOR_QUESTION_MARKER = "[ask a question]";
 
 /** The text a fake executor answers a prompt with. */
 export const fakeExecutorAnswer = (
@@ -166,10 +161,14 @@ const fakeRuntime = ({
  * each conversation answers at once, holds a marked prompt until an
  * interrupt, or raises a question and answers with the reply. With
  * `credentials`, the runtime stores each orchestrator's launch credential
- * for the test to hand to a CLI. Pass these runtimes to `runDesktopNodeWithExecutors`.
+ * for the test to hand to a CLI. With `streams`, the echo executor reports its
+ * items to them. Pass these runtimes to `runDesktopNodeWithExecutors`.
  */
 export const fakeExecutorRuntimes =
-  (credentials?: FakeLaunchCredentials): MakeExecutorRuntimes =>
+  (
+    credentials?: FakeLaunchCredentials,
+    streams?: EchoServices["streams"],
+  ): MakeExecutorRuntimes =>
   (admission, services) =>
     Effect.gen(function* () {
       const input = {
@@ -184,11 +183,17 @@ export const fakeExecutorRuntimes =
         claudeCodeRegistration(
           yield* fakeRuntime({ ...input, kind: "claude-code" }),
         ),
-        yield* echoRegistration(admission),
+        yield* echoRegistration(admission, {
+          approvals: services.approvals,
+          ...(streams === undefined ? {} : { streams }),
+        }),
         yield* quietEchoRegistration(admission),
       ];
     });
 
 export const makeFakeExecutorRuntimes = fakeExecutorRuntimes();
 
-export { FAKE_EXECUTOR_HOLD_MARKER } from "./echo-executor.js";
+export {
+  FAKE_EXECUTOR_HOLD_MARKER,
+  FAKE_EXECUTOR_QUESTION_MARKER,
+} from "./echo-executor.js";

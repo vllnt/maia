@@ -1,0 +1,193 @@
+import console from "node:console";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import process from "node:process";
+import { fileURLToPath, URL } from "node:url";
+
+import { isDirectRun } from "../../../scripts/dev/environment.mjs";
+import { findSecrets } from "../../../scripts/hooks/staged-guard.mjs";
+
+/**
+ * Fails when a harness replay fixture holds a value a recording must not keep
+ * (H3): a path, home directory, hostname, token, email or scenario prompt. A
+ * finding names the file, the line and the kind, never the value. The same
+ * patterns drive the recorder's redaction, so what the scan rejects is what
+ * redaction removes. Exit 0: every fixture is clean. Exit 1: a finding, or no
+ * fixture at all, because a scan of nothing proves nothing.
+ *
+ * Usage: node services/node/scripts/harness-fixture-scan.mjs [directory]
+ */
+
+/** Every scenario prompt starts with this marker and ends at the next quote or escape, so an unredacted one is findable and redacts whole. */
+export const PROMPT_MARKER = "maia-replay-prompt:";
+
+/** The neutral hostname a recording runs under, and the one name a fixture keeps. */
+export const NEUTRAL_HOSTNAME = "node-a";
+
+/**
+ * @typedef {Readonly<{ kind: string; pattern: RegExp; placeholder: string }>} FixturePattern
+ * @typedef {Readonly<{ file: string; kind: string; line: number }>} FixtureFinding
+ */
+
+const filesystemRoots =
+  "home|Users|root|tmp|var|private|opt|usr|etc|mnt|srv|nix|Volumes|proc|run|dev|workspace|work|app";
+const privateAddress = String.raw`10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2}`;
+
+/**
+ * Applied in this order: a prompt first, so nothing inside it survives; a home
+ * directory before the paths under it.
+ * @type {ReadonlyArray<FixturePattern>}
+ */
+export const FIXTURE_PATTERNS = [
+  {
+    kind: "prompt",
+    pattern: new RegExp(String.raw`${PROMPT_MARKER}[^"\\]*`, "gu"),
+    placeholder: "<prompt>",
+  },
+  {
+    kind: "home",
+    pattern: new RegExp(
+      String.raw`(?:/(?:home|Users)/[^/\s"\\]+|/root\b|~/|[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"]+)`,
+      "gu",
+    ),
+    placeholder: "<home>",
+  },
+  {
+    kind: "path",
+    pattern: new RegExp(
+      String.raw`(?<![\w:/.<>~$-])/(?:${filesystemRoots})(?:/[\w.@+-]+)+`,
+      "gu",
+    ),
+    placeholder: "<path>",
+  },
+  {
+    kind: "hostname",
+    pattern: new RegExp(
+      String.raw`\b(?:[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:local|lan|internal|localdomain|home\.arpa|ts\.net)|ip-\d{1,3}(?:-\d{1,3}){3}|${privateAddress})\b`,
+      "giu",
+    ),
+    placeholder: NEUTRAL_HOSTNAME,
+  },
+  {
+    kind: "email",
+    pattern: /\b[\w.+-]+@(?!example\.com\b)[\w-]+(?:\.[\w-]+)+\b/gu,
+    placeholder: "<email>",
+  },
+  {
+    kind: "token",
+    pattern: new RegExp(
+      [
+        String.raw`\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}`,
+        String.raw`\bgh[pousr]_[A-Za-z0-9]{20,}`,
+        String.raw`\bxox[abposr]-[A-Za-z0-9-]{10,}`,
+        String.raw`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`,
+        String.raw`\bBearer\s+[A-Za-z0-9._~+/=-]{12,}`,
+        String.raw`(?:api[_-]?key|token|secret|password)"?\s*[:=]\s*"?[A-Za-z0-9._~+/=-]{12,}`,
+      ].join("|"),
+      "giu",
+    ),
+    placeholder: "<token>",
+  },
+];
+
+/**
+ * A recording host's own name as a whole word, so a short user name does not
+ * match inside another word.
+ * @param {string} name
+ */
+export const namePattern = (name) =>
+  new RegExp(
+    String.raw`(?<![\w-])${name.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`)}(?![\w-])`,
+    "gu",
+  );
+
+/**
+ * The kinds of unredacted value a line holds. `names` are values that a
+ * recording host alone knows, such as its own hostname and user name.
+ * @param {string} text
+ * @param {ReadonlyArray<string>} [names]
+ * @returns {ReadonlyArray<string>}
+ */
+export const findingKinds = (text, names = []) => {
+  const kinds = FIXTURE_PATTERNS.filter(
+    ({ pattern }) => text.search(pattern) !== -1,
+  ).map(({ kind }) => kind);
+  const named = names.some(
+    (name) => name !== "" && text.search(namePattern(name)) !== -1,
+  );
+  const secret = findSecrets([{ line: 1, path: "", text }]).length > 0;
+  return [
+    ...new Set([
+      ...kinds,
+      ...(named ? ["name"] : []),
+      ...(secret ? ["token"] : []),
+    ]),
+  ];
+};
+
+/**
+ * @param {string} file
+ * @param {string} text
+ * @param {ReadonlyArray<string>} [names]
+ * @returns {ReadonlyArray<FixtureFinding>}
+ */
+export const scanFixtureText = (file, text, names) =>
+  text.split("\n").flatMap((line, index) =>
+    findingKinds(line, names).map((kind) => ({
+      file,
+      kind,
+      line: index + 1,
+    })),
+  );
+
+/**
+ * Every `.jsonl` file under a directory, sorted.
+ * @param {string} directory
+ * @returns {ReadonlyArray<string>}
+ */
+export const fixtureFiles = (directory) =>
+  readdirSync(directory, { recursive: true })
+    .map(String)
+    .filter((name) => name.endsWith(".jsonl"))
+    .toSorted()
+    .map((name) => join(directory, name));
+
+/**
+ * The findings of every fixture under a directory; an empty directory is one finding.
+ * @param {string} directory
+ * @param {ReadonlyArray<string>} [names]
+ * @returns {ReadonlyArray<FixtureFinding>}
+ */
+export const scanFixtures = (directory, names) => {
+  const files = fixtureFiles(directory);
+  if (files.length === 0)
+    return [{ file: directory, kind: "no-fixtures", line: 0 }];
+  return files.flatMap((file) =>
+    scanFixtureText(file, readFileSync(file, "utf8"), names),
+  );
+};
+
+/** @param {ReadonlyArray<FixtureFinding>} findings @param {string} root */
+export const describeFindings = (findings, root) =>
+  findings
+    .map(
+      ({ file, kind, line }) =>
+        `${relative(root, file)}:${String(line)}: unredacted ${kind}`,
+    )
+    .join("\n");
+
+if (isDirectRun(import.meta.url)) {
+  const directory = resolve(
+    process.argv[2] ??
+      fileURLToPath(new URL("../src/harness/replay/fixtures", import.meta.url)),
+  );
+  const findings = scanFixtures(directory);
+  if (findings.length > 0) {
+    console.error(describeFindings(findings, directory));
+    process.exitCode = 1;
+  } else {
+    console.info(
+      `Harness fixtures are redacted: ${String(fixtureFiles(directory).length)} files scanned.`,
+    );
+  }
+}

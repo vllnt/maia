@@ -12,6 +12,14 @@
 
 `sandbox-host/` reads, without running anything, what a Linux host gives the vendors' own sandboxes (`bwrap` and `socat` on the Node's PATH, the userns sysctl and Ubuntu's bwrap AppArmor profiles). Session creation refuses an executor whose sandbox the host cannot run, and `node status` reports the same facts.
 
+`replay/` is the replay-fixture kit (H3): nine scenarios (simple, multi-turn, queued turn, interrupt, steer, resume, tool call, approval, fork) that every registered executor takes from committed fixtures, so CI never runs a vendor process. A fixture is a JSONL golden trace at the Session runtime port, the narrowest boundary where a replay still drives the real scheduler, registry and adapter: a header line (`maia.harness-replay/v1`, executor, scenario, host `node-a`, declared capabilities), then each step the driver took and each thing the adapter reported to the ledger, the stream and the approvals. A replay runs the scenario through `registry.runtime(id)` and diffs the redacted lines against the committed file. A scenario whose capability the executor does not declare takes the registry's declared fallback (steer by interrupt-restart, fork by context handoff) or fails naming the executor and the capability. `scripts/harness-fixture-scan.mjs` fails, naming file and line, on any path, home folder, hostname, token-shaped value, email or prompt text in a fixture. The recorder runs a scenario in a temporary clean `HOME` under the neutral hostname and writes redacted fixtures; the scan then checks them. Run it from the repository root:
+
+```bash
+node services/node/scripts/record-harness-fixtures.mjs <executor-id>
+```
+
+It records `test-echo` with no argument and refuses an executor that has no recording adapter on this node. The vendor executors (`claude-code`, `codex-cli`) and the spawn harnesses (`maia-agent`, `pi`) are listed by the suite as known gaps until a recording adapter and its fixtures land together.
+
 `installed/` provides the filesystem-only inventory and executable resolution for those operations.
 
 Historical database migrations and compatibility decoders remain so preserved runtime identities, events, receipts, and rows stay readable and fail closed for current mutation.
