@@ -133,7 +133,7 @@ const cases = [
       "create",
       "--name",
       "codex-acme",
-      "--executor",
+      "--harness",
       "codex-cli",
       "--root",
       "maia-managed",
@@ -240,6 +240,40 @@ cases.forEach((entry) => {
     ));
 });
 
+void test("connection create still reads --executor as the deprecated spelling of --harness", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture(creation);
+      assert.equal(
+        yield* output.run([
+          "--json",
+          "connection",
+          "create",
+          "--name",
+          "codex-acme",
+          "--executor",
+          "codex-cli",
+          "--root",
+          "maia-managed",
+          "--command-id",
+          "command_create",
+        ]),
+        0,
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), [
+        {
+          method: creation.method,
+          parameters: {
+            commandId: "command_create",
+            configRootKind: "maia-managed",
+            executor: "codex-cli",
+            name: "codex-acme",
+          },
+        },
+      ]);
+    }),
+  ));
+
 void test("vendor environment sets or unsets exactly the account variable", () =>
   withFakeVendors(
     { claudeConfigDirectory: "/x", codexHome: "/Users/example/.codex" },
@@ -298,18 +332,18 @@ const invalid = [
     "create",
     "--name",
     "Bad Name",
-    "--executor",
+    "--harness",
     "codex-cli",
     "--root",
     "maia-managed",
   ],
-  ["create", "--name", "a", "--executor", "cursor", "--root", "maia-managed"],
-  ["create", "--name", "a", "--executor", "codex-cli", "--root", "/tmp/x"],
+  ["create", "--name", "a", "--harness", "cursor", "--root", "maia-managed"],
+  ["create", "--name", "a", "--harness", "codex-cli", "--root", "/tmp/x"],
   [
     "create",
     "--name",
     "a",
-    "--executor",
+    "--harness",
     "codex-cli",
     "--root",
     "maia-managed",

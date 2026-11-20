@@ -1,4 +1,5 @@
 export type { CliVersionResult } from "./commands.js";
+export { currentOptionSpellings } from "./deprecated.js";
 export {
   exampleFor,
   parseUsage,

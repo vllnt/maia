@@ -390,7 +390,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
         session.workspaceId,
         "--command-id",
         receipt.commandId,
-        "--executor",
+        "--harness",
         "codex-cli",
         "--json",
       ],
@@ -413,7 +413,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
         session.workspaceId,
         "--command-id",
         receipt.commandId,
-        "--executor",
+        "--harness",
         "codex-cli",
       ],
       "0.0.0",
@@ -428,10 +428,10 @@ void test("lets the Node pick the account for an executor kind", async () => {
   await Effect.runPromise(
     Effect.forEach(
       [
-        ["--executor", "Gemini CLI"],
-        ["--executor", "codex-cli", "--model", "gpt-5"],
+        ["--harness", "Gemini CLI"],
+        ["--harness", "codex-cli", "--model", "gpt-5"],
         [
-          "--executor",
+          "--harness",
           "codex-cli",
           ...[
             ["--agent-definition", definitionRef.key],
@@ -492,7 +492,7 @@ void test("passes a well-formed executor id to the Node, which decides whether i
         session.workspaceId,
         "--command-id",
         receipt.commandId,
-        "--executor",
+        "--harness",
         "test-echo",
         "--json",
       ],
@@ -639,7 +639,7 @@ void test("binds a gateway connection with the executor and model it serves", as
         receipt.commandId,
         "--connection",
         executor.connectionId,
-        "--executor",
+        "--harness",
         executor.kind,
         "--model",
         executor.model,
@@ -693,7 +693,7 @@ void test("passes --effort with its executor to Session creation", async () => {
         session.workspaceId,
         "--command-id",
         receipt.commandId,
-        "--executor",
+        "--harness",
         "codex-cli",
         "--effort",
         "ultra",
@@ -713,22 +713,22 @@ void test("passes --effort with its executor to Session creation", async () => {
 void test("refuses an unsupported or unplaced --effort before transport", async () => {
   const refusals = [
     [
-      ["--executor", "claude-code", "--effort", "ultra"],
+      ["--harness", "claude-code", "--effort", "ultra"],
       /claude-code supports effort low, medium, high, xhigh, max/u,
     ],
     [
-      ["--executor", "codex-cli", "--effort", "turbo"],
+      ["--harness", "codex-cli", "--effort", "turbo"],
       /'--effort' must be low, medium, high, xhigh, max or ultra/u,
     ],
     [
-      ["--executor", "codex-cli", "--effort", "Medium"],
+      ["--harness", "codex-cli", "--effort", "Medium"],
       /'--effort' must be low, medium, high, xhigh, max or ultra/u,
     ],
     [
-      ["--executor", "test-echo", "--effort", "high"],
+      ["--harness", "test-echo", "--effort", "high"],
       /The test-echo executor declares no effort levels\./u,
     ],
-    [["--effort", "high"], /'--effort' needs '--connection' or '--executor'/u],
+    [["--effort", "high"], /'--effort' needs '--connection' or '--harness'/u],
   ] as const;
   const results = await Promise.all(
     refusals.map(async ([options]) => {
@@ -819,7 +819,7 @@ void test("treats --name as the title and refuses both", async () => {
   const create = ["session", "create", "--workspace", session.workspaceId];
   assert.equal(
     await cli(
-      [...create, "--executor", "codex-cli", "--name", "Fix build", "--json"],
+      [...create, "--harness", "codex-cli", "--name", "Fix build", "--json"],
       "0.0.0",
       createIo().io,
     ),
@@ -858,7 +858,7 @@ void test("session create --label sends the labels and refuses a malformed or re
     await cli(
       [
         ...create,
-        "--executor",
+        "--harness",
         "codex-cli",
         "--label",
         "owner=ci-bot",
@@ -923,7 +923,7 @@ void test("refuses --agent beside a selection the Agent definition already fixes
   const agentId = `agent_${"a".repeat(32)}`;
   const withAgent = [
     ["--connection", "connection_codex_2"],
-    ["--executor", "codex-cli"],
+    ["--harness", "codex-cli"],
     ["--model", "gpt-5"],
     ["--effort", "high"],
     ["--agent-definition", definitionRef.key],

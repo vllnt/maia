@@ -109,16 +109,16 @@ const runTasks = async (argv: readonly string[], run: Run = {}) => {
   return { code, err: errors.join(""), out: out.join(""), planned, ran };
 };
 
-void test("--message creates one Session in the named Workspace and sends the text as its first turn", async () => {
+void test("--text creates one Session in the named Workspace and sends the text as its first turn", async () => {
   const result = await runTasks([
     "--json",
     "session",
     "create",
     "--workspace",
     "workspace_01",
-    "--executor",
+    "--harness",
     "codex-cli",
-    "--message",
+    "--text",
     "Fix the flaky test.",
   ]);
   assert.equal(result.code, 0);
@@ -150,7 +150,30 @@ void test("--message creates one Session in the named Workspace and sends the te
   });
 });
 
-void test("--label with --message gives the Session its labels", async () => {
+void test("--executor and --message still read as the deprecated spellings of --harness and --text", async () => {
+  const result = await runTasks([
+    "--json",
+    "session",
+    "create",
+    "--workspace",
+    "workspace_01",
+    "--executor",
+    "codex-cli",
+    "--message",
+    "Fix the flaky test.",
+  ]);
+  assert.equal(result.code, 0, result.err);
+  assert.deepEqual(result.planned, [
+    {
+      session: { executor: "codex-cli" },
+      split: "whole",
+      text: "Fix the flaky test.",
+      workspaceId: "workspace_01",
+    },
+  ]);
+});
+
+void test("--label with --text gives the Session its labels", async () => {
   const result = await runTasks([
     "--json",
     "session",
@@ -161,7 +184,7 @@ void test("--label with --message gives the Session its labels", async () => {
     "owner=ci-bot",
     "--label",
     "lane=e1",
-    "--message",
+    "--text",
     "Fix the flaky test.",
   ]);
   assert.equal(result.code, 0);
@@ -170,7 +193,7 @@ void test("--label with --message gives the Session its labels", async () => {
   });
 });
 
-void test("--message sends the Agent definition and the effort to session.create", async () => {
+void test("--text sends the Agent definition and the effort to session.create", async () => {
   const agentId = `agent_${"a".repeat(32)}`;
   const fromAgent = await runTasks([
     "--json",
@@ -180,7 +203,7 @@ void test("--message sends the Agent definition and the effort to session.create
     "workspace_01",
     "--agent",
     agentId,
-    "--message",
+    "--text",
     "Say hello.",
   ]);
   assert.equal(fromAgent.code, 0);
@@ -194,11 +217,11 @@ void test("--message sends the Agent definition and the effort to session.create
     "create",
     "--workspace",
     "workspace_01",
-    "--executor",
+    "--harness",
     "codex-cli",
     "--effort",
     "high",
-    "--message",
+    "--text",
     "Say hello.",
   ]);
   assert.equal(withEffort.code, 0);
@@ -208,11 +231,11 @@ void test("--message sends the Agent definition and the effort to session.create
   );
 });
 
-void test("--message, --from-file and --prompt-stdin keep --host-authority, --permission and --cwd", async () => {
+void test("--text, --from-file and --prompt-stdin keep --host-authority, --permission and --cwd", async () => {
   const flags = [
     "--workspace",
     "workspace_01",
-    "--executor",
+    "--harness",
     "claude-code",
     "--host-authority",
     "--permission",
@@ -221,7 +244,7 @@ void test("--message, --from-file and --prompt-stdin keep --host-authority, --pe
     "/work/checkout",
   ];
   const sources = [
-    await runTasks(["--json", "session", "create", ...flags, "--message", "x"]),
+    await runTasks(["--json", "session", "create", ...flags, "--text", "x"]),
     await runTasks(
       ["--json", "session", "create", ...flags, "--prompt-stdin"],
       { stdin: "x" },
@@ -246,15 +269,15 @@ void test("--message, --from-file and --prompt-stdin keep --host-authority, --pe
   );
 });
 
-void test("--command-id with --message names the one Session's create, start and send", async () => {
+void test("--command-id with --text names the one Session's create, start and send", async () => {
   const argv = [
     "session",
     "create",
     "--workspace",
     "workspace_01",
-    "--executor",
+    "--harness",
     "codex-cli",
-    "--message",
+    "--text",
     "Fix it.",
     "--command-id",
     "create-1",
@@ -272,7 +295,7 @@ void test("--command-id with --message names the one Session's create, start and
     "create",
     "--workspace",
     "workspace_01",
-    "--message",
+    "--text",
     "Fix it.",
     "--command-id",
     "c".repeat(123),
@@ -292,7 +315,7 @@ void test("the session create help example runs", async () => {
     "--json",
     "session",
     "create",
-    "--executor",
+    "--harness",
   ]);
   assert.equal(result.code, 0);
   assert.equal(result.planned[0]?.text, "Fix the build");
@@ -349,14 +372,7 @@ void test("--prompt-stdin reads the task from standard input", async () => {
 
 void test("a refused line sends nothing and is a usage error", async () => {
   const result = await runTasks(
-    [
-      "session",
-      "create",
-      "--workspace",
-      "workspace_01",
-      "--message",
-      "too long",
-    ],
+    ["session", "create", "--workspace", "workspace_01", "--text", "too long"],
     { refusals: [{ line: 1, reason: "too_long" }] },
   );
   assert.equal(result.code, 64);
@@ -397,7 +413,7 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
       "create",
       "--workspace",
       "workspace_01",
-      "--message",
+      "--text",
       "go",
     ],
     { outcomes: () => [lost] },
@@ -439,7 +455,7 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
     ],
   );
   const text = await runTasks(
-    ["session", "create", "--workspace", "workspace_01", "--message", "go"],
+    ["session", "create", "--workspace", "workspace_01", "--text", "go"],
     { outcomes: () => [lost] },
   );
   assert.equal(
@@ -447,7 +463,7 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
     "stage:   unknown\nsession: session_0\ncommand: command_send_0\nerror:   turn.send:outcome_unknown\n",
   );
   const refused = await runTasks(
-    ["session", "create", "--workspace", "workspace_01", "--message", "go"],
+    ["session", "create", "--workspace", "workspace_01", "--text", "go"],
     {
       outcomes: () => [
         {
@@ -499,7 +515,7 @@ void test("a refusal prints the reason the Node gave, and --json carries it", as
     "create",
     "--workspace",
     "workspace_01",
-    "--message",
+    "--text",
     "go",
   ];
   const plain = await runTasks(argv, run);
@@ -534,14 +550,7 @@ const refusedWithControls = (index: number): SessionCreationOutcome => ({
 
 void test("a batch prints a refusal's reason on one line, whatever control characters it holds", async () => {
   const lines = await runTasks(
-    [
-      "session",
-      "create",
-      "--workspace",
-      "workspace_01",
-      "--message",
-      "one\ntwo",
-    ],
+    ["session", "create", "--workspace", "workspace_01", "--text", "one\ntwo"],
     { outcomes: () => [refusedWithControls(0), sent(1)] },
   );
   assert.ok(
@@ -578,7 +587,7 @@ void test("a Session that failed to start reports why, and the batch is not ok",
     "create",
     "--workspace",
     "workspace_01",
-    "--message",
+    "--text",
     "go",
   ];
   const json = await runTasks(["--json", ...argv], {
@@ -613,14 +622,14 @@ void test("a Session that failed to start reports why, and the batch is not ok",
 void test("task options are exclusive and need a target before any request", async () => {
   const invalid = await Promise.all(
     [
-      ["session", "create", "--message", "go"],
-      ["session", "create", "--workspace", "workspace_01", "--message", "  "],
+      ["session", "create", "--text", "go"],
+      ["session", "create", "--workspace", "workspace_01", "--text", "  "],
       [
         "session",
         "create",
         "--workspace",
         "workspace_01",
-        "--message",
+        "--text",
         "",
         "--from-file",
         "tasks.txt",
@@ -630,7 +639,7 @@ void test("task options are exclusive and need a target before any request", asy
         "create",
         "--workspace",
         "workspace_01",
-        "--message",
+        "--text",
         "a",
         "--prompt-stdin",
       ],
@@ -641,7 +650,7 @@ void test("task options are exclusive and need a target before any request", asy
         "workspace_01",
         "--workspace",
         "w",
-        "--message",
+        "--text",
         "a",
       ],
       [

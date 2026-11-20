@@ -154,7 +154,7 @@ export const servedExecutor = (
   if (connection.executor === "gateway") {
     if (request.executor === undefined)
       throw unservable(
-        "A gateway connection serves any executor: name one with 'executor' (--executor).",
+        "A gateway connection serves any executor: name one with 'executor' (--harness).",
       );
     return request.executor;
   }

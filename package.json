@@ -17,7 +17,7 @@
     "check:changed": "node scripts/quality/check-changed.mjs",
     "check:growth": "node scripts/quality/growth.mjs",
     "check:quality": "pnpm check:static && node scripts/quality/change-scope.mjs turbo run lint typecheck build",
-    "check:static": "pnpm format:check && pnpm lint:policy && pnpm lint:documentation && pnpm lint:documentation-contract && pnpm lint:changelog && pnpm bench:lint && node scripts/quality/registry-parity.mjs && node scripts/quality/lean-development.mjs && eslint scripts --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content && pnpm typecheck:tooling",
+    "check:static": "pnpm format:check && pnpm lint:policy && pnpm lint:documentation && pnpm lint:documentation-contract && pnpm lint:changelog && pnpm bench:lint && node scripts/quality/registry-parity.mjs && node scripts/quality/cli-grammar.mjs && node scripts/quality/lean-development.mjs && eslint scripts --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content && pnpm typecheck:tooling",
     "check:desktop": "pnpm --filter @maiaos/desktop check:native",
     "coverage": "node scripts/metrics/collect/collect.mjs --build --suite coverage",
     "dev:clean": "node scripts/dev/clean.mjs",

@@ -25,13 +25,13 @@ export const SESSION_TREE: TreeFragment = {
   ],
   leaves: [
     [
-      "session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <executor-id>] [--model <id>] | --executor <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--message <text> | --prompt-stdin | --from-file <path>]",
+      "session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--harness <executor-id>] [--model <id>] | --harness <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--text <text> | --prompt-stdin | --from-file <path>]",
       0,
       "session.create",
       "Create a Session, optionally starting it with a first message.",
       {
         example:
-          "maia --json session create --executor codex-cli --message 'Fix the build' --command-id create-1",
+          "maia --json session create --harness codex-cli --text 'Fix the build' --command-id create-1",
         route: ["--project", "--workspace"],
         run: [session, "runSessionCreate"],
       },
@@ -82,7 +82,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session switch (<session-id> [--executor <executor-id>] [--connection <connection-id>] [--model <id>] [--command-id <id>] [--dry-run] | --confirm-stdin)",
+      "session switch (<session-id> [--harness <executor-id>] [--connection <connection-id>] [--model <id>] [--command-id <id>] [--dry-run] | --confirm-stdin)",
       1,
       ["session.switch.preview", "session.switch.confirm"],
       "Switch a Session to another executor, account or model after a preview.",

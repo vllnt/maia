@@ -31,7 +31,7 @@ From a source checkout, `pnpm dev:cli` installs `maia` for that checkout and
 maia status                                    # the Node reports ready
 maia --json project list
 maia --json project register . --name app --command-id project-1
-maia --json session create --project <project-id> --executor codex-cli --base HEAD --message 'Fix the build' --command-id create-1
+maia --json session create --project <project-id> --harness codex-cli --base HEAD --text 'Fix the build' --command-id create-1
 ```
 
 `--json` prints one bounded JSON result for scripts and LLMs. A mutation takes

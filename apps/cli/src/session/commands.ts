@@ -74,7 +74,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--connection",
   "--cwd",
   "--effort",
-  "--executor",
+  "--harness",
   "--label",
   "--model",
   "--name",
@@ -145,7 +145,7 @@ const readSessionCreateOptions = (
   if (workspaceId === undefined)
     throw new CliArgumentError(
       parsed.options.has("--project")
-        ? "Option '--project' needs '--message', '--prompt-stdin' or '--from-file'; name a Workspace with '--workspace' otherwise."
+        ? "Option '--project' needs '--text', '--prompt-stdin' or '--from-file'; name a Workspace with '--workspace' otherwise."
         : "Option '--workspace' is required.",
     );
   const input = readSessionSelection(parsed, workspaceId);
@@ -154,14 +154,14 @@ const readSessionCreateOptions = (
   return { ...input, ...definition };
 };
 
-/** A gateway connection takes `--executor` and `--model`; otherwise one selection. */
+/** A gateway connection takes `--harness` and `--model`; otherwise one selection. */
 const requireOneSelection = (input: CreateSessionInput): void => {
   if (
     input.definitionRef !== undefined &&
     (input.connectionId !== undefined || input.executor !== undefined)
   )
     throw new CliArgumentError(
-      "Use one of '--connection', '--executor' or '--agent-definition'.",
+      "Use one of '--connection', '--harness' or '--agent-definition'.",
     );
   if (input.model !== undefined && input.connectionId === undefined)
     throw new CliArgumentError(
@@ -179,7 +179,7 @@ const requireSupportedEffort = ({
   if (effort === undefined) return;
   if (connectionId === undefined && executor === undefined)
     throw new CliArgumentError(
-      "Option '--effort' needs '--connection' or '--executor'.",
+      "Option '--effort' needs '--connection' or '--harness'.",
     );
   const levels = executor === undefined ? [] : sessionEffortLevels(executor);
   if (executor !== undefined && !levels.includes(effort))
@@ -211,7 +211,7 @@ const AGENT_FIXED_OPTIONS = [
   "--agent-definition-version",
   "--connection",
   "--effort",
-  "--executor",
+  "--harness",
   "--model",
 ] as const;
 
@@ -236,7 +236,7 @@ const readSessionSelection = (
   const agent = readAgentId(options);
   const commandId = options.get("--command-id");
   const connectionId = options.get("--connection");
-  const executor = readExecutorKind(options.get("--executor"));
+  const executor = readExecutorKind(options.get("--harness"));
   const effort = readEffort(options.get("--effort"));
   const cwd = options.get("--cwd");
   const model = options.get("--model");
@@ -302,14 +302,14 @@ const readHostAuthority = ({
     throw new CliArgumentError(
       "Option '--host-authority' runs in an existing '--cwd', not a Maia worktree; drop '--base'.",
     );
-  if (!options.has("--connection") && !options.has("--executor"))
+  if (!options.has("--connection") && !options.has("--harness"))
     throw new CliArgumentError(
-      "Option '--host-authority' needs '--connection' or '--executor'.",
+      "Option '--host-authority' needs '--connection' or '--harness'.",
     );
   return {
     hostAuthority: true,
     ...readPermission(permission, (value) =>
-      validPermission(value, readExecutorKind(options.get("--executor"))),
+      validPermission(value, readExecutorKind(options.get("--harness"))),
     ),
   };
 };
@@ -329,7 +329,7 @@ const readBaseRef = (
     selection.executor === undefined
   )
     throw new CliArgumentError(
-      "Option '--base' needs '--agent', '--connection' or '--executor'.",
+      "Option '--base' needs '--agent', '--connection' or '--harness'.",
     );
   if (sessionBaseRefSchema.safeParse(value).success) return value;
   throw new CliArgumentError(
@@ -337,7 +337,7 @@ const readBaseRef = (
   );
 };
 
-/** `--executor` names an executor id for the Node to pick an account for; this checks the id format, the Node its registration. */
+/** `--harness` names an executor id for the Node to pick an account for; this checks the id format, the Node its registration. */
 const readExecutorKind = (
   value: string | undefined,
 ): CreateSessionInput["executor"] => {
@@ -345,7 +345,7 @@ const readExecutorKind = (
   const valid = sessionExecutorKindSchema.safeParse(value);
   if (valid.success) return valid.data;
   throw new CliArgumentError(
-    "Option '--executor' must be an executor id: lowercase letters, digits and dashes, starting with a letter, such as codex-cli or claude-code.",
+    "Option '--harness' must be an executor id: lowercase letters, digits and dashes, starting with a letter, such as codex-cli or claude-code.",
   );
 };
 
@@ -380,14 +380,14 @@ const readDefinitionSelection = (
 const TASK_OPTIONS = new Set([
   ...SESSION_CREATE_OPTIONS,
   "--from-file",
-  "--message",
+  "--text",
   "--project",
   "--workspace",
 ]);
 
 const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
   const file = parsed.options.get("--from-file");
-  const message = parsed.options.get("--message");
+  const message = parsed.options.get("--text");
   const stdin = parsed.flags.has("--prompt-stdin");
   if (
     [file, message, stdin ? "" : undefined].filter(
@@ -395,7 +395,7 @@ const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
     ).length > 1
   )
     throw new CliArgumentError(
-      "Use one of '--message', '--prompt-stdin' or '--from-file'.",
+      "Use one of '--text', '--prompt-stdin' or '--from-file'.",
     );
   if (
     file !== undefined &&
@@ -415,7 +415,7 @@ const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
 
 /**
  * The Workspace a task batch names, if any, or a Project. A command ID names
- * one Session, so it needs one task: `--message` or `--prompt-stdin`.
+ * one Session, so it needs one task: `--text` or `--prompt-stdin`.
  */
 const readTaskWorkspace = (
   parsed: ParsedOptions,
@@ -433,13 +433,13 @@ const readTaskWorkspace = (
     );
   if (parsed.options.has("--command-id") && source.kind === "file")
     throw new CliArgumentError(
-      "Option '--command-id' names one Session; use it with '--message' or '--prompt-stdin'.",
+      "Option '--command-id' names one Session; use it with '--text' or '--prompt-stdin'.",
     );
   return named;
 };
 
 /**
- * `--message`, `--prompt-stdin` and `--from-file` create, start and send a
+ * `--text`, `--prompt-stdin` and `--from-file` create, start and send a
  * first turn to each Session, in the named Workspace or the Project's default.
  */
 const readSessionTasks = (

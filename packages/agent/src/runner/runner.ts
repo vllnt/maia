@@ -67,7 +67,7 @@ const defaultIo: AgentIo = {
 };
 
 const usage =
-  "Usage: maia agent [--continue] [-e|--extension <path>] [-ne|--no-extensions] [--model <provider/model>] [--thinking <level>] [--print|--json-events] [--no-session] [--verbose] [extension flags] [--] [prompt]\n       maia agent login";
+  "Usage: maia agent [--continue] [-e|--extension <path>] [--no-extensions] [--model <provider/model>] [--effort <level>] [--print|--json-events] [--no-session] [--verbose] [extension flags] [--] [prompt]\n       maia agent login";
 const LOGIN_USAGE = "Usage: maia agent login";
 
 const readOptionValue = (
@@ -105,7 +105,7 @@ const initialParseState: AgentParseState = {
 const parseThinkingLevel = (value: string): MaiaAgentThinkingLevel => {
   if (THINKING_LEVELS.has(value)) return value as MaiaAgentThinkingLevel;
   throw new Error(
-    "Option '--thinking' must be off, minimal, low, medium, high, or xhigh.",
+    "Option '--effort' must be off, minimal, low, medium, high, or xhigh.",
   );
 };
 
@@ -148,7 +148,14 @@ const extensionFlagUpdate = (
   };
 };
 
-const VALUE_OPTIONS = new Set(["--extension", "-e", "--model", "--thinking"]);
+/** `--thinking` and `-ne` are the deprecated spellings of `--effort` and `--no-extensions`; each stays for one canary. */
+const VALUE_OPTIONS = new Set([
+  "--effort",
+  "--extension",
+  "-e",
+  "--model",
+  "--thinking",
+]);
 const KNOWN_LONG_FLAGS = new Set([
   "--continue",
   "--help",
@@ -360,7 +367,7 @@ const formatAgentHelp = (
           )
           .join("\n")}\n`
       : "";
-  return `${usage}\n\nPi-compatible extension surface:\n  -e, --extension <path>   Load an explicit extension\n  -ne, --no-extensions    Skip discovered extensions\n  --<extension-flag>       Pass a registered extension flag\n${extensionFlags}`;
+  return `${usage}\n\nPi-compatible extension surface:\n  -e, --extension <path>   Load an explicit extension\n  --no-extensions          Skip discovered extensions\n  --<extension-flag>       Pass a registered extension flag\n${extensionFlags}`;
 };
 
 const runRuntime = async (

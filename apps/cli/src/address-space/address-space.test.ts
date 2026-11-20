@@ -1346,9 +1346,9 @@ void test("session create --project starts its Sessions on the Node that holds t
     "create",
     "--project",
     projectId,
-    "--executor",
+    "--harness",
     "codex-cli",
-    "--message",
+    "--text",
     "Fix the build",
   ]);
   assert.equal(output.code, 0);
@@ -1498,9 +1498,9 @@ void test("session create --workspace starts its Sessions on the Node that holds
     "create",
     "--workspace",
     workspaceId,
-    "--executor",
+    "--harness",
     "codex-cli",
-    "--message",
+    "--text",
     "Fix the build",
   ]);
   assert.equal(output.code, 0);

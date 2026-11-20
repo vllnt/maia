@@ -156,7 +156,7 @@ Every tool has a CLI command; always pass `--json`. A result is
 `result.result.session.revision` where the tool returns `session.revision`.
 Prompts go on stdin:
 
-- `maia --json session create --workspace <workspace-id> --executor <codex-cli|claude-code> --command-id <id>`
+- `maia --json session create --workspace <workspace-id> --harness <codex-cli|claude-code> --command-id <id>`
 - `maia --json session start <session-id> --expected-revision <revision> --command-id <id>`
 - `maia --json session show <session-id>`
 - `printf '%s' "$PROMPT" | maia --json session turn send --session <session-id> --prompt-stdin --expected-revision <revision> --command-id <id>`

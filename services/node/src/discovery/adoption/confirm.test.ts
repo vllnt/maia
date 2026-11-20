@@ -184,7 +184,7 @@ describe("session adoption", () => {
     const refused = await fail(preview("claude-code", ended));
     expect(refused.code).toBe("adoption_refused");
     expect(refused.message).toContain(
-      "maia connection create --name claude --executor claude-code --root system-default",
+      "maia connection create --name claude --harness claude-code --root system-default",
     );
   });
 

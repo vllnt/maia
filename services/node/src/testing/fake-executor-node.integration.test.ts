@@ -76,7 +76,7 @@ const runTaskBatch = (root: string) =>
         `${root}/tasks.txt`,
         "--project",
         projectId,
-        "--executor",
+        "--harness",
         "codex-cli",
       ]),
     );
@@ -86,9 +86,9 @@ const runTaskBatch = (root: string) =>
         "create",
         "--workspace",
         workspaceId,
-        "--executor",
+        "--harness",
         "claude-code",
-        "--message",
+        "--text",
         "Summarize the README.",
       ]),
     );
@@ -150,7 +150,7 @@ it.live.skipIf(
         "create",
         "--workspace",
         workspaceId,
-        "--executor",
+        "--harness",
         "claude-code",
       ])) as {
         readonly receipt: { readonly aggregateRevision: string };
@@ -202,9 +202,9 @@ it.live.skipIf(
           "create",
           "--workspace",
           workspaceId,
-          "--executor",
+          "--harness",
           "codex-cli",
-          "--message",
+          "--text",
           `${FAKE_EXECUTOR_SLOW_MARKER} Review package three.`,
         ]),
       );
@@ -303,7 +303,7 @@ const workerMcpConfig = (root: string, path: string) =>
       "create",
       "--workspace",
       workspaceId,
-      "--executor",
+      "--harness",
       "codex-cli",
       "--base",
       "main",

@@ -87,7 +87,7 @@ const runCreate = async (extra: readonly string[], json = true) => {
 
 void test("session create --host-authority sends the opt-in and the permission mode, and prints containment none", async () => {
   const created = await runCreate([
-    "--executor",
+    "--harness",
     "claude-code",
     "--host-authority",
     "--permission",
@@ -112,7 +112,7 @@ void test("session create --host-authority sends the opt-in and the permission m
   ]);
   assert.match(created.stdout, /"containment": ?"none"/u);
   const text = await runCreate(
-    ["--executor", "claude-code", "--host-authority"],
+    ["--harness", "claude-code", "--host-authority"],
     false,
   );
   assert.equal(text.code, 0);
@@ -120,7 +120,7 @@ void test("session create --host-authority sends the opt-in and the permission m
 });
 
 void test("session create stays sandboxed without the flag and sends neither field", async () => {
-  const created = await runCreate(["--executor", "claude-code"]);
+  const created = await runCreate(["--harness", "claude-code"]);
   assert.equal(created.code, 0);
   assert.deepEqual(created.requests, [
     {
@@ -137,10 +137,10 @@ void test("session create stays sandboxed without the flag and sends neither fie
 
 void test("session create refuses unsafe host-authority combinations before the Node", async () => {
   const refusals = [
-    ["--executor", "claude-code", "--permission", "plan"],
-    ["--executor", "claude-code", "--host-authority", "--base", "main"],
+    ["--harness", "claude-code", "--permission", "plan"],
+    ["--harness", "claude-code", "--host-authority", "--base", "main"],
     ["--host-authority"],
-    ["--executor", "codex-cli", "--host-authority", "--permission", "plan"],
+    ["--harness", "codex-cli", "--host-authority", "--permission", "plan"],
   ];
   await Promise.all(
     refusals.map(async (extra) => {

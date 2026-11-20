@@ -322,8 +322,29 @@ void test("a piped preview confirms each of two accounts of one executor, with t
   );
 });
 
+void test("session switch still reads --executor as the deprecated spelling of --harness", async () => {
+  const json = await run([
+    "--json",
+    ...SWITCH,
+    "--executor",
+    EXECUTOR_IDS.claudeCode,
+    "--dry-run",
+  ]);
+  assert.equal(json.code, 0);
+  assert.deepEqual(json.log, [
+    [
+      "session.switch.preview",
+      {
+        commandId: "switch_1",
+        sessionId: "session_src",
+        target: { executor: EXECUTOR_IDS.claudeCode },
+      },
+    ],
+  ]);
+});
+
 void test("an allowed switch of executor and model starts the successor and sends the handoff as its first turn", async () => {
-  const target = ["--executor", EXECUTOR_IDS.claudeCode, "--model", "model-b"];
+  const target = ["--harness", EXECUTOR_IDS.claudeCode, "--model", "model-b"];
   const confirmed = await run(["session", "switch", "--confirm-stdin"], {
     input: await previewedFor(...target),
   });
@@ -395,7 +416,7 @@ void test("a person at a terminal sees the preview and confirms with y; any othe
 });
 
 void test("a refused switch names the executor and the capability it lacks, and starts nothing", async () => {
-  const target = ["--executor", EXECUTOR_IDS.claudeCode];
+  const target = ["--harness", EXECUTOR_IDS.claudeCode];
   const atPreview = await run([...SWITCH, ...target, "--dry-run"], {
     refuse: "preview",
   });
@@ -449,7 +470,7 @@ void test("session switch refuses bad input before any request", async () => {
   const runs = await Promise.all([
     run(["session", "switch", "session_src", "--dry-run"]),
     run(["session", "switch", "--model", "model-b", "--dry-run"]),
-    run([...SWITCH, "--executor", "Not_An_Id", "--dry-run"]),
+    run([...SWITCH, "--harness", "Not_An_Id", "--dry-run"]),
     run([...SWITCH, "--model", "model-b"]),
     run([...SWITCH, "--model", "model-b", "--dry-run", "--confirm-stdin"]),
     run(["session", "switch", "session_src", "--confirm-stdin"], {

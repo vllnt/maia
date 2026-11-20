@@ -264,7 +264,7 @@ void test("parses compact commands through injected project operations", async (
   await cli(["project", "register", "/code/maia"], "0.0.0", registerText.io);
   assert.equal(
     registerText.stdout.join(""),
-    "project:    project_01\nworkspace:  workspace_01\nrepository: repository_01\nnext: maia session create --project project_01 --base <branch> --executor codex-cli --message '<task>'\n",
+    "project:    project_01\nworkspace:  workspace_01\nrepository: repository_01\nnext: maia session create --project project_01 --base <branch> --harness codex-cli --text '<task>'\n",
   );
   const showText = createIo();
   await cli(["project", "show", project.id], "0.0.0", showText.io);

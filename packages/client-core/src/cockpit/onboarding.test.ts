@@ -333,7 +333,7 @@ void test("accounts come from the Node's Connection records alone", () =>
       );
       assert.equal(
         accounts[1]?.systemDefaultCommand,
-        "maia connection create --name codex --executor codex-cli --root system-default",
+        "maia connection create --name codex --harness codex-cli --root system-default",
       );
       const unchecked = yield* accountsOf([connection("codex-cli")]);
       assert.deepEqual(
@@ -505,7 +505,7 @@ void test("adoption previews each choice and confirms one sheet at a time with r
             "refused",
             undefined,
             "Adoption needs a system-default codex-cli Connection.",
-            "maia connection create --name codex --executor codex-cli --root system-default",
+            "maia connection create --name codex --harness codex-cli --root system-default",
           ],
         ],
       );

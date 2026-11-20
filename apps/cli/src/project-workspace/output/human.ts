@@ -251,7 +251,7 @@ export const formatProjectResult = (result: CliProjectResult): string => {
         ["project", result.result.projectId],
         ["workspace", result.result.workspaceId],
         ["repository", result.result.repositoryId],
-      ])}next: maia session create --project ${result.result.projectId} --base <branch> --executor codex-cli --message '<task>'\n`;
+      ])}next: maia session create --project ${result.result.projectId} --base <branch> --harness codex-cli --text '<task>'\n`;
     case "project.list":
       return formatProjectList(result.result);
     case "project.show":

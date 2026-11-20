@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   CLI_NODE_OPERATION_INVENTORY,
@@ -29,7 +31,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:3a4c1d1051f229c9f5866b3f472fe127301706e931c3378b9ff8fc4fe0ed9fdf";
+  "sha256:48911a278b7d8c05fc82b4bc217200d484baaae182a54b006f831df9b0f1e4a2";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -512,4 +514,28 @@ void test("the dispatcher's reference check agrees with the resolver's placehold
         ),
     );
   assert.deepEqual(disagreeing, []);
+});
+
+const GRAMMAR_LINT_PATH = fileURLToPath(
+  new URL("../../../../scripts/quality/cli-grammar.mjs", import.meta.url),
+);
+
+const runGrammarLint = (...arguments_: readonly string[]) =>
+  spawnSync(process.execPath, [GRAMMAR_LINT_PATH, ...arguments_], {
+    encoding: "utf8",
+    env: { ["PATH"]: process.env.PATH ?? "" },
+    maxBuffer: 1_048_576,
+    timeout: 20_000,
+  });
+
+void test("the grammar lint reads exactly the usages of the tree and finds none to fix", () => {
+  const read = runGrammarLint("--usages");
+  assert.equal(read.status, 0, read.stderr);
+  assert.deepEqual(
+    read.stdout.trimEnd().split("\n").toSorted(),
+    treeUsages().toSorted(),
+  );
+  const linted = runGrammarLint();
+  assert.equal(linted.status, 0, linted.stderr);
+  assert.equal(linted.stderr, "");
 });

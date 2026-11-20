@@ -152,7 +152,7 @@ void test("session create --base makes a coding Session in its own worktree", as
     "create",
     "--workspace",
     "workspace_main",
-    "--executor",
+    "--harness",
     "codex-cli",
     "--base",
     "release/1.2",
@@ -206,9 +206,9 @@ void test("session create --base refuses a reading Session and unsafe refs befor
   const refused = await Promise.all(
     [
       ["--base", "main"],
-      ["--executor", "codex-cli", "--base", "../main"],
-      ["--executor", "codex-cli", "--base", "--upload-pack=x"],
-      ["--executor", "codex-cli", "--base", "main~1"],
+      ["--harness", "codex-cli", "--base", "../main"],
+      ["--harness", "codex-cli", "--base", "--upload-pack=x"],
+      ["--harness", "codex-cli", "--base", "main~1"],
     ].map((options) =>
       runCoding([
         "session",

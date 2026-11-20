@@ -90,9 +90,9 @@ const createOnGateway = (
     input.workspaceId,
     "--connection",
     input.connectionId,
-    "--executor",
+    "--harness",
     input.executor,
-    ...(input.message === undefined ? [] : ["--message", input.message]),
+    ...(input.message === undefined ? [] : ["--text", input.message]),
   ]);
 
 it.live.skipIf(

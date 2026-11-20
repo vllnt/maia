@@ -41,11 +41,11 @@ void test("reads choices, repeats, literal values and the -- separator", () => {
     { name: "<turn-id>", repeated: true, required: true, type: "id" },
   );
   assert.deepEqual(
-    parseUsage("connection create --executor <codex-cli|claude-code>").args,
+    parseUsage("connection create --harness <codex-cli|claude-code>").args,
     [
       {
         choices: ["codex-cli", "claude-code"],
-        name: "--executor",
+        name: "--harness",
         required: true,
         type: "choice",
         value: "<codex-cli|claude-code>",
@@ -129,8 +129,8 @@ void test("builds an example from the path and the required arguments", () => {
     "maia session approval answer approval_1 --text 'text'",
   );
   assert.equal(
-    exampleFor(parseUsage("connection create --executor <executor-id>")),
-    "maia connection create --executor codex-cli",
+    exampleFor(parseUsage("connection create --harness <executor-id>")),
+    "maia connection create --harness codex-cli",
   );
   assert.equal(
     exampleFor(parseUsage("hold place --input-stdin")),

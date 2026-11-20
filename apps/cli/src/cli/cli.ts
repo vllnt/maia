@@ -21,6 +21,7 @@ import {
 import {
   createHelpTree,
   createNodeHelp,
+  currentOptionSpellings,
   findNode,
   formatNodeHelp,
   formatRootHelp,
@@ -318,7 +319,10 @@ const findLeaf = (
   const { consumed, node } = findNode(tokens);
   if (node.forms.length === 0)
     throw new CliArgumentError(unknownPathMessage(tokens));
-  return { leaf: node, rest: tokens.slice(consumed) };
+  return {
+    leaf: node,
+    rest: currentOptionSpellings(node.path, tokens.slice(consumed)),
+  };
 };
 
 /**

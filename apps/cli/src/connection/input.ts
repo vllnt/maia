@@ -29,7 +29,7 @@ export const readConnectionCreate = (tokens: readonly string[]) => {
     tokens,
     new Set([
       "--command-id",
-      "--executor",
+      "--harness",
       "--max-sessions",
       "--name",
       "--root",
@@ -39,7 +39,7 @@ export const readConnectionCreate = (tokens: readonly string[]) => {
   return {
     commandId: parsed.options.get("--command-id"),
     configRootKind: requireOption(parsed.options, "--root"),
-    executor: requireOption(parsed.options, "--executor"),
+    executor: requireOption(parsed.options, "--harness"),
     name: requireOption(parsed.options, "--name"),
     ...readSessionLimit(parsed.options.get("--max-sessions")),
   };

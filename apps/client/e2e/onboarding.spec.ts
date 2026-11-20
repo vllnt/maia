@@ -66,7 +66,7 @@ const expectAccounts = async (work: Locator) => {
   await expect(accounts.getByText("No account")).toBeVisible();
   await expect(
     accounts.getByText(
-      "maia connection create --name codex --executor codex-cli --root system-default",
+      "maia connection create --name codex --harness codex-cli --root system-default",
       { exact: true },
     ),
   ).toBeVisible();
@@ -123,7 +123,7 @@ const adoptWithSheets = async (page: Page, bring: Locator) => {
     bring
       .getByRole("group", { name: `Adoption ${CODEX}` })
       .getByText(
-        "maia connection create --name codex --executor codex-cli --root system-default",
+        "maia connection create --name codex --harness codex-cli --root system-default",
         { exact: true },
       ),
   ).toBeVisible();

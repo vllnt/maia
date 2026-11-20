@@ -208,7 +208,7 @@ const saturatedError = (
 /** The step that adds an account: a host-authority Session needs a system-default one, which 'maia login' does not create. */
 const signInStep = (kind: VendorExecutorKind, systemDefault: boolean) =>
   systemDefault
-    ? `run 'maia setup' or 'maia connection create --name <name> --executor ${kind} --root system-default' if none exists`
+    ? `run 'maia setup' or 'maia connection create --name <name> --harness ${kind} --root system-default' if none exists`
     : `sign one in with 'maia login ${VENDOR_FACTS[kind].command} --name <name>' if none exists`;
 
 /** No account reaches the Project: name the grant that adds one. */

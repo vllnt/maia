@@ -646,7 +646,7 @@ describe("gateway Connection Session bindings", () => {
         }),
       ).rejects.toMatchObject({
         code: "configuration_invalid",
-        message: expect.stringContaining("--executor"),
+        message: expect.stringContaining("--harness"),
       });
       const input = {
         commandId: "command_gw_claude",

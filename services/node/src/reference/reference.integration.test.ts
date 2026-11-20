@@ -97,7 +97,7 @@ it.live.skipIf(
       const titled = yield* cli(root, inside, [
         "session",
         "create",
-        "--executor",
+        "--harness",
         "codex-cli",
         "--title",
         "Fix the build",
@@ -111,9 +111,9 @@ it.live.skipIf(
       const tasked = yield* cli(root, inside, [
         "session",
         "create",
-        "--executor",
+        "--harness",
         "codex-cli",
-        "--message",
+        "--text",
         "Review the docs\nthen report",
       ]);
       expect(tasked.code).toBe(0);

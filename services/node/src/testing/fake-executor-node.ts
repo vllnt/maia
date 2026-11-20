@@ -186,7 +186,7 @@ const connectionCreate = (
   "create",
   "--name",
   name,
-  "--executor",
+  "--harness",
   executor,
   "--root",
   "maia-managed",

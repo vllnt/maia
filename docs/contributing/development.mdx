@@ -121,6 +121,30 @@ the file, the line and the rule, and the comment at the top of the script
 states the whole contract. The genericity check scans `docs/` for
 deployment-specific and third-party names.
 
+### CLI grammar
+
+`pnpm check:static` (so CI too) and `pnpm check:changed` run
+`node scripts/quality/cli-grammar.mjs`. It reads the usage of every `maia`
+command from the command tree's feature fragments, as source, so it runs
+before any build, and prints one line per finding, naming the file, the line,
+the rule and the fix. The CLI's `tree.test.ts` proves that the usages it reads
+are the ones `treeUsages()` returns.
+
+| Rule               | What the check requires                                                                                                                                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `concept-spelling` | One name per concept: `--harness`, `--owner`, `--node`, `--effort` and `--text`. A second spelling fails and names both. A usage that lists the other spelling beside the canonical one documents an alias and passes. |
+| `stdin-suffix`     | An option that reads standard input ends in `-stdin`, as in `--prompt-stdin`.                                                                                                                                          |
+| `short-flag`       | A short option is one letter.                                                                                                                                                                                          |
+| `flag-case`        | A long option is lowercase kebab-case.                                                                                                                                                                                 |
+
+The `CONCEPTS` list in the script names each canonical option and the
+spellings it must not have; add a second spelling found in review there. The
+check covers the `maia` binary, not the `maia-node` usages, which are not in
+the typed tree. A renamed option keeps working for one canary:
+`apps/cli/src/command-tree/deprecated.ts` reads it as its replacement for the
+command that took it, and the entry goes with the next canary. A usage never
+lists the old spelling.
+
 ### Changelog
 
 `pnpm check:static` (so CI too) runs `scripts/release/changelog.mjs check`;

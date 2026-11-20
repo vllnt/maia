@@ -49,14 +49,14 @@ type Switched = Forked & {
 };
 
 const SWITCH_OPTIONS: OptionSpec = {
-  allowed: new Set(["--command-id", "--connection", "--executor", "--model"]),
+  allowed: new Set(["--command-id", "--connection", "--harness", "--model"]),
   allowedFlags: new Set(TWO_PHASE_FLAGS),
   repeatable: new Set(),
 };
 
-/** What `--executor`, `--connection` and `--model` name, at least one. */
+/** What `--harness`, `--connection` and `--model` name, at least one. */
 const readTarget = (options: ReadonlyMap<string, string>): Target => {
-  const executor = options.get("--executor");
+  const executor = options.get("--harness");
   const connectionId = options.get("--connection");
   const model = options.get("--model");
   if (
@@ -65,7 +65,7 @@ const readTarget = (options: ReadonlyMap<string, string>): Target => {
     model === undefined
   )
     throw new CliArgumentError(
-      "Name what to switch to: '--executor', '--connection' or '--model'.",
+      "Name what to switch to: '--harness', '--connection' or '--model'.",
     );
   return {
     ...(connectionId === undefined ? {} : { connectionId }),
@@ -176,7 +176,7 @@ const confirmed: NodeResultPresenter<
 };
 
 /**
- * `maia session switch <session-id> [--executor <id>] [--connection <id>]
+ * `maia session switch <session-id> [--harness <id>] [--connection <id>]
  * [--model <id>]`: a preview, then a confirmation that moves the Session to
  * a new Session on the executor, account or model named, carrying its turns
  * over. The source Session keeps its binding and its history.

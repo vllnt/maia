@@ -10,7 +10,16 @@ import {
   runMaiaAgent,
 } from "./runner.js";
 
-void test("parses standalone Pi short and no-extension flags", () => {
+void test("reads --effort as the reasoning level, and --thinking as its deprecated spelling", () => {
+  assert.equal(parseAgentOptions(["--effort", "low"]).thinkingLevel, "low");
+  assert.equal(parseAgentOptions(["--thinking", "low"]).thinkingLevel, "low");
+  assert.throws(
+    () => parseAgentOptions(["--effort", "max"]),
+    /Option '--effort' must be off, minimal, low, medium, high, or xhigh\./u,
+  );
+});
+
+void test("parses --no-extensions, and -ne as its deprecated spelling, with the other short flags", () => {
   assert.equal(parseAgentOptions(["-ne"]).noExtensions, true);
   assert.equal(parseAgentOptions(["--no-extensions"]).noExtensions, true);
   assert.equal(parseAgentOptions(["-h"]).help, true);

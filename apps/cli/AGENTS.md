@@ -27,6 +27,11 @@ the [CLI README](./README.md) and the
   scope-first, noun then verb, with no aliases for retired paths. Human `help`
   is a section index; JSON `help` describes the whole tree without typed
   arguments, which each command's `--help --json` adds. Do not add `--agent`, `--fields` or `--include`.
+- One name per concept, `-stdin` for a stdin input, one-letter short flags and
+  lowercase kebab-case long flags: `scripts/quality/cli-grammar.mjs` fails a
+  second spelling, so name a new option with the spelling its concept already
+  has. A renamed option stays readable for one canary in
+  `src/command-tree/deprecated.ts`.
 - The release entry is a standalone tree-shaken executable under the hard
   ceiling `STANDALONE_CEILING_BYTES` in `src/bin/maia.test.ts`, with an
   external map, metafile, notices, and digest-bound SBOM. Each raise names its

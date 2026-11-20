@@ -104,7 +104,7 @@ export const projectAccounts = (
       label: executorLabel(executor),
       loginCommand: `maia login ${short}`,
       signIn: signInOf(own),
-      systemDefaultCommand: `maia connection create --name ${short} --executor ${executor} --root system-default`,
+      systemDefaultCommand: `maia connection create --name ${short} --harness ${executor} --root system-default`,
     };
   });
 

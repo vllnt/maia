@@ -768,12 +768,13 @@ numbered the new ones from D-228.
 | D-250 | Changelog written at the canary tag | DOCS-1c | Accepted by the lead, 19 November: main is protected, so the canary release job renders the new heading into `CHANGELOG.md` on top of the main commit it publishes, makes one commit with only that change, tags that commit `v<version>` and pushes only the tag; the GitHub release is created on the tag. The next canary takes the previous tag's `CHANGELOG.md` as its base. `CHANGELOG.md` on main holds the title, the Keep a Changelog preamble and an empty `## [Unreleased]`, so it never holds a release heading |
 | D-251 | The unwired `maia.config/v1alpha1` document is deleted | CFG-1a | Accepted by the lead, 19 November: nothing read the document, so it is deleted and wires nothing; `@maiaos/agent` owns the one Effect Schema for `config.toml`, and the Node and the agent parse through it; the JSON Schema the release publishes comes from that schema |
 | D-252 | CLI pack and help budgets for the executors and Session switch leaves | H6-CLI | Accepted by the lead, 19 November: the CLI pack envelope rises from 518 to 522 KiB (534,318 bytes measured) and the unpacked ceiling from 1600 to 1603 KiB (1,640,556 bytes measured) for `executors list`, `executors show` and `session switch`; the node help page budget rises to 3,200 bytes and the tree help budget to 78 KiB; the next raise needs its own decision |
+| D-253 | One spelling per CLI concept, with one-canary aliases | CLI-1a | Accepted by the lead, 19 November: `--harness` (ids from the executor registry, as CLI-1d specifies), `--owner`, `--node`, `--effort` and `--text` are the only spellings of their concepts; `--executor`, `--message`, `--thinking` and `-ne` keep working for one canary through one deprecated-spelling table rewritten before parsing; the CLI pack envelope rises from 522 to 523 KiB (534,766 bytes measured) and the unpacked ceiling from 1603 to 1604 KiB (1,641,743 bytes); the next raise needs its own decision |
 | Q1 | Canary publish route (npm trusted publishing needs hosted runners) | CP1 | Partly settled by #306: Linux jobs on the Linux pool; the macOS build, npm publish and `latest` stay hosted |
 | Q2 | macOS runner disk | DU, PH4 | Free about 25 GB |
 | Q4 | Hosted-runner billing (spend) | CP1, DU, PH4, macOS CI | The owner keeps no new spend (14 and 18 November); the hosted jobs stay blocked until billing returns or a macOS runner exists |
 | Q5 | Apple developer and Google Play accounts (spend, accounts) | PH4b, PH5 | Owner action; recommended: one organization account each |
 
-The lead assigns D-numbers as slices start; the next free number is D-253.
+The lead assigns D-numbers as slices start; the next free number is D-254.
 
 ## Later, gated
 

@@ -69,7 +69,7 @@ const requireConnection = Effect.fn("Discovery.requireAdoptionConnection")(
     if (connection === undefined)
       return yield* Effect.fail(
         refused(
-          `Adoption needs a system-default ${executor} Connection, the account the session already uses. Create it: maia connection create --name ${VENDOR_FACTS[executor].command} --executor ${executor} --root system-default`,
+          `Adoption needs a system-default ${executor} Connection, the account the session already uses. Create it: maia connection create --name ${VENDOR_FACTS[executor].command} --harness ${executor} --root system-default`,
         ),
       );
     if (!connection.enabled)

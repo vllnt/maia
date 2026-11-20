@@ -608,11 +608,11 @@ void test("a missing or ambiguous Workspace default falls back to the Project wh
     },
   };
   const fromAmbiguous = await run(
-    ["session", "create", "--executor", "codex-cli", "--message", "go"],
+    ["session", "create", "--harness", "codex-cli", "--text", "go"],
     { call: answers(ambiguous), ...create },
   );
   const fromMissing = await run(
-    ["session", "create", "--executor", "codex-cli", "--message", "go"],
+    ["session", "create", "--harness", "codex-cli", "--text", "go"],
     {
       call: answers(notFound("No registered Workspace contains this folder.")),
       ...create,
