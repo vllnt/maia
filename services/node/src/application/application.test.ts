@@ -1,18 +1,32 @@
+import { randomBytes } from "node:crypto";
+
 import { it } from "@effect/vitest";
-import { ConfigProvider, Deferred, Effect, Fiber, Layer, Ref } from "effect";
+import {
+  ConfigProvider,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Ref,
+  Semaphore,
+} from "effect";
 import { describe, expect } from "vitest";
 
 import { defaultHeadroomConfig } from "../configuration/index.js";
+import { makeJournalReader } from "../events/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
   HostCapacity,
   type HostCapacityFacts,
+  makeHeadroom,
   requireHostHeadroom,
 } from "../session/admission/index.js";
 import {
   reconcileSessionActivations,
   sessionStartRequestDigest,
 } from "../session/index.js";
+import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeWebhooksDatabaseOperations } from "../webhooks/index.js";
 
 import {
   sessionPrincipalFixture,
@@ -397,5 +411,88 @@ describe("Session headroom at the control boundary", () => {
         ),
       ).toMatchObject({ delivery: "new", method: "session.start" });
     }).pipe(Effect.scoped),
+  );
+});
+
+const memoryCrossing = (change: {
+  readonly availablePercent: number;
+  readonly level: string;
+  readonly previousLevel: string;
+  readonly thresholdPercent: number;
+}) => ({ kind: "node.memory.changed", payload: change });
+
+/**
+ * The guard on a forced memory reading, journaling through the Node's own
+ * operation and read back through the public event reader.
+ */
+describe("memory pressure events in the monitoring stream", () => {
+  it.effect(
+    "journals one public event per crossing, and refuses new work between",
+    () =>
+      Effect.gen(function* () {
+        const database = makeSessionTestDatabase();
+        const operations = makeWebhooksDatabaseOperations(
+          database,
+          yield* Semaphore.make(1),
+        );
+        const memory = yield* Ref.make(60);
+        const { memory: turn, session } = yield* makeHeadroom(
+          defaultHeadroomConfig,
+          Layer.succeed(HostCapacity, {
+            read: Ref.get(memory).pipe(
+              Effect.map((memoryAvailablePercent) => ({
+                diskFreePercent: 50,
+                loadPerCpu: 0.1,
+                memoryAvailablePercent,
+              })),
+            ),
+          }),
+          operations.recordMemoryChanged,
+        );
+        const reader = makeJournalReader({
+          database,
+          key: Effect.succeed(randomBytes(32)),
+        });
+        const streamed = Effect.gen(function* () {
+          const page = yield* reader.read({ kinds: ["node.memory.changed"] });
+          if (page.status !== "ok") throw new Error("The read must be a page.");
+          return page.events.map(({ kind, payload }) => ({ kind, payload }));
+        });
+
+        yield* Effect.all([session, turn]);
+        expect(yield* streamed).toEqual([]);
+
+        yield* Ref.set(memory, 15);
+        yield* Effect.all([session, turn, session]);
+        yield* Ref.set(memory, 6);
+        expect(yield* Effect.flip(session)).toMatchObject({
+          code: "saturated",
+        });
+        expect(yield* Effect.flip(turn)).toMatchObject({ code: "saturated" });
+        yield* Effect.flip(turn);
+        yield* Ref.set(memory, 70);
+        yield* Effect.all([session, turn]);
+
+        expect(yield* streamed).toEqual([
+          memoryCrossing({
+            availablePercent: 15,
+            level: "warn",
+            previousLevel: "ok",
+            thresholdPercent: 20,
+          }),
+          memoryCrossing({
+            availablePercent: 6,
+            level: "refuse",
+            previousLevel: "warn",
+            thresholdPercent: 10,
+          }),
+          memoryCrossing({
+            availablePercent: 70,
+            level: "ok",
+            previousLevel: "refuse",
+            thresholdPercent: 10,
+          }),
+        ]);
+      }),
   );
 });

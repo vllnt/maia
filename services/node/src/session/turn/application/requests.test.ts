@@ -102,6 +102,12 @@ const sendRequest = {
   },
 } as const;
 
+const memoryRefusal = makeNodeRuntimeError(
+  "saturated",
+  "Host memory headroom refused: measured 8 % available; required >= 10 % available (MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT).",
+  true,
+);
+
 describe("turn request application", () => {
   it("replays an accepted command before runtime selection or wakeup", async () => {
     let sendCalls = 0;
@@ -130,6 +136,7 @@ describe("turn request application", () => {
                 return result;
               }),
           }),
+          memoryHeadroom: Effect.die("A replay consulted the memory check."),
           pi: {
             interruptRunningTurn: unexpectedInterrupt,
             wakeSession: () =>
@@ -145,6 +152,55 @@ describe("turn request application", () => {
     expect(recovered).toEqual({ ...result, delivery: "duplicate" });
     expect(sendCalls).toBe(0);
     expect(wakeCalls).toBe(0);
+  });
+
+  it("refuses a new turn under memory pressure before it persists or wakes anything", async () => {
+    let sendCalls = 0;
+    let wakeCalls = 0;
+    const failure = await Effect.runPromise(
+      executeTurnRequest(
+        {
+          database: makeDatabase({
+            sendTurn: () =>
+              Effect.sync(() => {
+                sendCalls += 1;
+                return result;
+              }),
+          }),
+          memoryHeadroom: Effect.fail(memoryRefusal),
+          pi: {
+            interruptRunningTurn: unexpectedInterrupt,
+            wakeSession: () =>
+              Effect.sync(() => {
+                wakeCalls += 1;
+              }),
+          },
+        },
+        sendRequest,
+      ).pipe(Effect.flip),
+    );
+
+    expect(failure).toBe(memoryRefusal);
+    expect(sendCalls).toBe(0);
+    expect(wakeCalls).toBe(0);
+  });
+
+  it("queues a turn when the memory check passes", async () => {
+    await expect(
+      Effect.runPromise(
+        executeTurnRequest(
+          {
+            database: makeDatabase({ sendTurn: () => Effect.succeed(result) }),
+            memoryHeadroom: Effect.void,
+            pi: {
+              interruptRunningTurn: unexpectedInterrupt,
+              wakeSession: () => Effect.void,
+            },
+          },
+          sendRequest,
+        ),
+      ),
+    ).resolves.toBe(result);
   });
 
   it("returns the durable Pi result when best-effort wakeup fails", async () => {
@@ -406,6 +462,39 @@ describe("turn.steer request", () => {
       message:
         "The turn is queued, not running: send a turn to the Session instead of steering.",
     });
+    expect(sends).toEqual([]);
+  });
+
+  it("leaves the running turn alone when the new input is refused for memory", async () => {
+    const sends: unknown[] = [];
+    const executors = await Effect.runPromise(
+      makeExecutorRegistry([testRegistration("test-steer", stoppedRuntime)]),
+    );
+    const failure = await Effect.runPromise(
+      executeTurnRequest(
+        {
+          database: makeDatabase({
+            readSessionIdentity: readCodexSessionIdentity,
+            sendTurn: (input) =>
+              Effect.sync(() => {
+                sends.push(input);
+                return result;
+              }),
+            showSession: () => executorSession("test-steer"),
+            showTurn: () =>
+              Effect.succeed({
+                method: "turn.show",
+                turn: { ...result.turn, state: "running" },
+              }),
+          }),
+          executors,
+          memoryHeadroom: Effect.fail(memoryRefusal),
+        },
+        steerRequest,
+      ).pipe(Effect.flip),
+    );
+    // An interrupt would fail on the unexpected-interrupt stubs with another code.
+    expect(failure).toBe(memoryRefusal);
     expect(sends).toEqual([]);
   });
 

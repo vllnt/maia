@@ -3,6 +3,7 @@ import type { RuntimeSchema } from "../runtime-schema/index.js";
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
 import {
   admissionRefusedSchema,
+  nodeMemoryChangedSchema,
   nodeStartedSchema,
   nodeStoppingSchema,
 } from "./lifecycle/index.js";
@@ -204,7 +205,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "interrupt.settled",
     ],
   ],
-  ["node", ["started", "stopping", "reach.changed"]],
+  ["node", ["started", "stopping", "reach.changed", "memory.changed"]],
   // Registered ahead of their producer (ZU2a, D-196) with strict payloads.
   ["update", ["started", "done", "rolled_back"]],
   ["voice", ["pi.relay.acknowledged"]],
@@ -234,6 +235,13 @@ const OWN_PAYLOADS: ReadonlyMap<
     {
       maxPayloadBytes: LIFECYCLE_PAYLOAD_BYTES,
       payloadSchema: admissionRefusedSchema,
+    },
+  ],
+  [
+    "node.memory.changed",
+    {
+      maxPayloadBytes: LIFECYCLE_PAYLOAD_BYTES,
+      payloadSchema: nodeMemoryChangedSchema,
     },
   ],
   [
@@ -287,6 +295,7 @@ const OWN_PAYLOADS: ReadonlyMap<
 /** Kinds a reader and a webhook both see: IDs, class codes and time. */
 const PUBLIC_KINDS: ReadonlySet<string> = new Set([
   "admission.refused",
+  "node.memory.changed",
   "node.started",
   "node.stopping",
   "session.activity.changed",

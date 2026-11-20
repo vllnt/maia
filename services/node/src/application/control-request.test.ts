@@ -9,7 +9,10 @@ import { describe, expect, it } from "vitest";
 
 import type { InstalledHarnessInventoryObservation } from "../harness/installed/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
 import { makeSessionLaunchGate } from "../session/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
@@ -316,6 +319,7 @@ const noPersistedCommand: NodeDatabaseResource["findCommand"] = () =>
 const makeTurnServices = (
   runtime: "codex" | "pi",
   managedPiAvailable = true,
+  memoryHeadroom?: Effect.Effect<void, NodeRuntimeError>,
 ): Parameters<typeof executeLocalControlRequest>[0] => {
   const runtimeService = {
     activateSession: () => candidateFailure("session.start"),
@@ -347,6 +351,7 @@ const makeTurnServices = (
     get monitor(): never {
       return inaccessible();
     },
+    ...(memoryHeadroom === undefined ? {} : { memoryHeadroom }),
     ...(runtime === "pi" && managedPiAvailable ? { pi: runtimeService } : {}),
     profile: "default",
     runtimeDirectory: "/test-only",
@@ -614,6 +619,37 @@ describe("local control Turn routing", () => {
       });
     },
   );
+
+  describe("under memory pressure", () => {
+    const pressure = Effect.fail(
+      makeNodeRuntimeError("saturated", "memory below threshold", true),
+    );
+    const failureOf = (request: (typeof requests)[number]) =>
+      Effect.runPromise(
+        executeLocalControlRequest(
+          makeTurnServices("pi", true, pressure),
+          request,
+          "correlation_test",
+        ).pipe(
+          Effect.provideService(RepositoryInspector, inspector),
+          Effect.flip,
+        ),
+      );
+
+    it("refuses a new turn.send before the database or the runtime sees it", async () => {
+      expect(await failureOf(requests[1])).toMatchObject({
+        code: "saturated",
+        retryable: true,
+      });
+    });
+
+    it("leaves turn.interrupt to its own path: a running turn stays stoppable", async () => {
+      expect(await failureOf(requests[0])).toMatchObject({
+        code: "storage_conflict",
+        message: "turn.interrupt",
+      });
+    });
+  });
 
   it("routes ordinary Pi turn.show after runtime discrimination", async () => {
     const result = await Effect.runPromise(

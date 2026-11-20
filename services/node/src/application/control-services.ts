@@ -85,6 +85,8 @@ export type ControlServices = {
   readonly invocationAttachmentContext?: InvocationAttachmentContextResolver;
   readonly maiaVersion: string;
   readonly manager?: ProcessResourceManagerService;
+  /** The host check a new turn passes; it refuses for memory alone. */
+  readonly memoryHeadroom?: Effect.Effect<void, NodeRuntimeError>;
   readonly monitor: AdminMonitorService;
   readonly pi?: PiManagedRuntimeService;
   readonly portLeases?: PortLeaseService;

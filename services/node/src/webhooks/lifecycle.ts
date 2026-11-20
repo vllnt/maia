@@ -68,6 +68,33 @@ export const appendUpdateDone = (
   return true;
 };
 
+/** A change of host memory level; the registry's payload schema checks the values. */
+export type MemoryChange = {
+  readonly availablePercent: number;
+  readonly level: string;
+  readonly previousLevel: string;
+  readonly thresholdPercent: number;
+};
+
+/**
+ * Appends `node.memory.changed`, in the caller's transaction. It has its own
+ * subject: on the Node's, a crash after one would hide an unclean shutdown
+ * that `node.started` reports from the last event.
+ */
+export const appendMemoryChanged = (
+  database: DatabaseSync,
+  input: MemoryChange & { readonly recordedAt: string },
+): void => {
+  const { recordedAt, ...payload } = input;
+  appendDerivedEvent(database, {
+    aggregateId: "memory",
+    aggregateType: "node",
+    kind: "node.memory.changed",
+    payloadJson: JSON.stringify(payload),
+    recordedAt,
+  });
+};
+
 /** Appends `admission.refused`, in the caller's transaction. */
 export const appendAdmissionRefused = (
   database: DatabaseSync,

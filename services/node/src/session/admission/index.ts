@@ -1,3 +1,4 @@
 export { requireHostHeadroom } from "./gate.js";
-export { makeSessionHeadroom } from "./headroom.js";
+export { makeHeadroom, makeSessionHeadroom } from "./headroom.js";
 export { HostCapacity, type HostCapacityFacts } from "./host.js";
+export type { MemoryCrossing, MemoryLevel } from "./memory-pressure.js";

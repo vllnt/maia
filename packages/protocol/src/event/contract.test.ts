@@ -301,6 +301,7 @@ describe("event kind registry", () => {
       "session.status.changed",
       "node.started",
       "node.stopping",
+      "node.memory.changed",
     ]);
   });
   it("finds a registered kind and nothing else", () => {

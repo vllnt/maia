@@ -55,7 +55,72 @@ describe("host headroom admission", () => {
       }),
     );
   });
+  (
+    [
+      ["cpu", { ...threshold, loadPerCpu: 2 }, "MAIA_NODE_MAX_LOAD_PER_CPU"],
+      [
+        "memory",
+        { ...threshold, memoryAvailablePercent: 1 },
+        "MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT",
+      ],
+      [
+        "disk",
+        { ...threshold, diskFreePercent: 1 },
+        "MAIA_NODE_MIN_DISK_FREE_PERCENT",
+      ],
+    ] as const
+  ).forEach(([resource, facts, setting]) => {
+    it.effect(`names the setting that holds the ${resource} threshold`, () =>
+      Effect.gen(function* () {
+        expect((yield* Effect.flip(check(facts))).message).toContain(
+          `(${setting}).`,
+        );
+      }),
+    );
+  });
   it.effect("passes at every exact threshold", () => check(threshold));
+  it.effect("checks only the listed resources", () =>
+    Effect.gen(function* () {
+      const memoryOnly = (facts: HostCapacityFacts) =>
+        requireHostHeadroom(defaultHeadroomConfig, {
+          resources: ["memory"],
+        }).pipe(
+          Effect.provide(
+            Layer.succeed(HostCapacity, { read: Effect.succeed(facts) }),
+          ),
+        );
+      yield* memoryOnly({ ...threshold, diskFreePercent: 0, loadPerCpu: 9 });
+      expect(
+        (yield* Effect.flip(
+          memoryOnly({ ...threshold, memoryAvailablePercent: 9 }),
+        )).message,
+      ).toContain("Host memory headroom refused");
+    }),
+  );
+  it.effect("reports the memory reading before any threshold refuses", () =>
+    Effect.gen(function* () {
+      const seen: number[] = [];
+      const error = yield* requireHostHeadroom(defaultHeadroomConfig, {
+        onMemory: (percent) =>
+          Effect.sync(() => {
+            seen.push(percent);
+          }),
+      }).pipe(
+        Effect.provide(
+          Layer.succeed(HostCapacity, {
+            read: Effect.succeed({
+              ...threshold,
+              loadPerCpu: 5,
+              memoryAvailablePercent: 7,
+            }),
+          }),
+        ),
+        Effect.flip,
+      );
+      expect(error.message).toContain("Host cpu headroom refused");
+      expect(seen).toEqual([7]);
+    }),
+  );
   it.effect("applies configured thresholds", () =>
     Effect.gen(function* () {
       const error = yield* requireHostHeadroom({

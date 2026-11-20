@@ -8,6 +8,7 @@ import { makeSessionTestDatabase } from "../testing/database.js";
 import { makeRefusalLimiter } from "./database-operations.js";
 import {
   appendAdmissionRefused,
+  appendMemoryChanged,
   appendNodeStarted,
   appendNodeStopping,
   appendUpdateDone,
@@ -51,6 +52,37 @@ describe("node lifecycle events", () => {
       kind: "node.started",
       payload: { previousShutdown: "unclean" },
     });
+  });
+
+  it("journals a memory crossing on its own subject, so an unclean shutdown still shows", () => {
+    const crossing = {
+      availablePercent: 8.5,
+      level: "refuse",
+      previousLevel: "warn",
+      thresholdPercent: 10,
+    };
+    appendNodeStarted(database, at);
+    appendMemoryChanged(database, { ...crossing, recordedAt: at });
+    appendNodeStarted(database, at);
+    expect(eventsOf(database, "node", "memory")).toEqual([
+      { kind: "node.memory.changed", payload: crossing },
+    ]);
+    expect(eventsOf(database, "node", "node")[1]).toEqual({
+      kind: "node.started",
+      payload: { previousShutdown: "unclean" },
+    });
+  });
+
+  it("rejects a memory crossing whose payload breaks the registered schema", () => {
+    expect(() => {
+      appendMemoryChanged(database, {
+        availablePercent: 8,
+        level: "critical",
+        previousLevel: "warn",
+        recordedAt: at,
+        thresholdPercent: 10,
+      });
+    }).toThrow();
   });
 
   it("journals update.done once per update ID", () => {

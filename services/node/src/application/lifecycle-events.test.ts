@@ -5,8 +5,13 @@ import {
   makeInvocationAttachmentContextResolver,
   showAuthenticatedClientContext,
 } from "../invocation-context/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
-import { untilStopped, webhookAuthorizer } from "./lifecycle-events.js";
+import {
+  journalHeadrooms,
+  untilStopped,
+  webhookAuthorizer,
+} from "./lifecycle-events.js";
 
 const client = (
   overrides: Partial<{
@@ -122,5 +127,41 @@ describe("untilStopped", () => {
       Effect.ignore(Effect.fail("terminal").pipe(untilStopped(database))),
     );
     expect(reasons).toEqual(["stop"]);
+  });
+});
+
+const journaling = () => {
+  const scopes: string[] = [];
+  const database = {
+    recordAdmissionRefused: (input: { readonly scope: string }) =>
+      Effect.sync(() => {
+        scopes.push(input.scope);
+      }),
+  };
+  return { database, scopes };
+};
+
+describe("journalHeadrooms", () => {
+  const refusal = makeNodeRuntimeError("saturated", "below threshold", true);
+
+  it("journals a refused Session and a refused turn under their own scopes", async () => {
+    const { database, scopes } = journaling();
+    const { headroom, memoryHeadroom } = journalHeadrooms(
+      { memory: Effect.fail(refusal), session: Effect.fail(refusal) },
+      database,
+    );
+    expect(await Effect.runPromise(Effect.flip(headroom))).toBe(refusal);
+    expect(await Effect.runPromise(Effect.flip(memoryHeadroom))).toBe(refusal);
+    expect(scopes).toEqual(["session.headroom", "turn.headroom"]);
+  });
+
+  it("journals nothing for an admitted command", async () => {
+    const { database, scopes } = journaling();
+    const { headroom, memoryHeadroom } = journalHeadrooms(
+      { memory: Effect.void, session: Effect.void },
+      database,
+    );
+    await Effect.runPromise(Effect.all([headroom, memoryHeadroom]));
+    expect(scopes).toEqual([]);
   });
 });

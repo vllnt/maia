@@ -24,6 +24,29 @@ describe("lifecycle event kinds", () => {
       }),
     ).toBe(true);
   });
+  it("registers the memory crossing as a public kind with a strict payload", () => {
+    expect(findEventKind("node.memory.changed")).toMatchObject({
+      exposure: "public",
+      maxPayloadBytes: 256,
+      source: "node",
+    });
+    const crossing = {
+      availablePercent: 9.5,
+      level: "refuse",
+      previousLevel: "warn",
+      thresholdPercent: 10,
+    };
+    expect(payloadOf("node.memory.changed", crossing)).toBe(true);
+    [
+      { ...crossing, level: "critical" },
+      { ...crossing, availablePercent: 101 },
+      { ...crossing, availablePercent: Number.NaN },
+      { ...crossing, host: "vps" },
+      { level: "refuse" },
+    ].forEach((payload) => {
+      expect(payloadOf("node.memory.changed", payload)).toBe(false);
+    });
+  });
   it("rejects lifecycle payloads with unknown fields or free text", () => {
     expect(payloadOf("node.started", { previousShutdown: "crashed" })).toBe(
       false,

@@ -222,7 +222,7 @@ import {
 } from "./control-request.js";
 import {
   announceReady,
-  journalRefusals,
+  journalHeadrooms,
   untilStopped,
 } from "./lifecycle-events.js";
 import {
@@ -333,6 +333,7 @@ type LocalRuntimeResources = {
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
   readonly manager: ProcessResourceManager["Service"];
+  readonly memoryHeadroom: Effect.Effect<void, NodeRuntimeError>;
   readonly monitor: AdminMonitorService;
   readonly nodeApi: NodeApiServerResource;
   readonly pi: PiManagedRuntimeService;
@@ -679,6 +680,7 @@ type NodeApiResources = {
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
   readonly manager: ProcessResourceManager["Service"];
+  readonly memoryHeadroom: Effect.Effect<void, NodeRuntimeError>;
   readonly monitor: AdminMonitorService;
   readonly pi: PiManagedRuntimeService;
   readonly portLeases: PortLeaseService;
@@ -701,6 +703,7 @@ const optionalControlServices = (resources: NodeApiResources) => ({
   availability: resources.availability,
   headroom: resources.headroom,
   hostAuthority: resources.input.options.hostAuthority,
+  memoryHeadroom: resources.memoryHeadroom,
   reach: resources.reach,
   secrets: resources.secrets,
   skillsList: resources.skillsList,
@@ -1019,12 +1022,12 @@ const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
 const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
   function* (input: RuntimeInput, database: NodeDatabaseResource) {
     // The fake-executor test Node starts no real process, so host load must not refuse it.
-    const headroom = journalRefusals(
+    const headrooms = journalHeadrooms(
       yield* makeSessionHeadroom(
         input.paths.stateDirectory,
         input.options[testExecutorRuntimes] === undefined ? "live" : "idle",
+        database.recordMemoryChanged,
       ),
-      "session.headroom",
       database,
     );
     const portLeases = yield* acquirePortLeases(input, database);
@@ -1044,7 +1047,7 @@ const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
     yield* Effect.forkScoped(
       portLeases.runReconciliation(sessionAdmission.activeSessions),
     );
-    return { headroom, portLeases, sessionAdmission, sessionCredentials };
+    return { ...headrooms, portLeases, sessionAdmission, sessionCredentials };
   },
 );
 
@@ -1100,22 +1103,18 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
       runtime.inspector,
     );
     const sessionStreams = yield* acquireSessionStreams(input, storage);
-    const { headroom, portLeases, sessionAdmission, sessionCredentials } =
-      yield* acquireSessionEndings(input, storage.database);
+    const endings = yield* acquireSessionEndings(input, storage.database);
     const processResources = yield* acquireAuthorizedProcessResources(
       input,
       baseManager,
     );
     const secrets = yield* selectSecrets(input, processResources.manager);
     return {
+      ...endings,
       execution,
-      headroom,
-      portLeases,
       processResources,
       runtime,
       secrets,
-      sessionAdmission,
-      sessionCredentials,
       sessionStreams,
       storage,
     };
@@ -1578,6 +1577,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       ...extensions,
       execution: base.execution,
       headroom: base.headroom,
+      memoryHeadroom: base.memoryHeadroom,
       portLeases: base.portLeases,
       reach,
       secrets: base.secrets,

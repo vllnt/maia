@@ -171,6 +171,9 @@ export const turnRequestServices = (
   ...(services.executors === undefined
     ? {}
     : { executors: services.executors }),
+  ...(services.memoryHeadroom === undefined
+    ? {}
+    : { memoryHeadroom: services.memoryHeadroom }),
   ...(services.pi === undefined ? {} : { pi: services.pi }),
 });
 

@@ -7,13 +7,17 @@ export const defaultHeadroomConfig = {
   maximumLoadPerCpu: 1,
   minimumDiskFreePercent: 10,
   minimumMemoryAvailablePercent: 10,
+  warnMemoryAvailablePercent: 20,
 } as const;
 
 export type HeadroomConfig = {
   readonly enabled: boolean;
   readonly maximumLoadPerCpu: number;
   readonly minimumDiskFreePercent: number;
+  /** Below this the Node refuses new work. */
   readonly minimumMemoryAvailablePercent: number;
+  /** Below this the Node reports a warning and keeps admitting; at or under the refuse threshold the warning never shows. */
+  readonly warnMemoryAvailablePercent: number;
 };
 
 const threshold = (name: string, fallback: number, maximum: number) =>
@@ -37,17 +41,19 @@ const threshold = (name: string, fallback: number, maximum: number) =>
     ),
   );
 
+const readEnabled = Config.Boolean("MAIA_NODE_HEADROOM_ENABLED").pipe(
+  Config.withDefault(true),
+  Effect.mapError(() =>
+    makeNodeRuntimeError(
+      "configuration_invalid",
+      "MAIA_NODE_HEADROOM_ENABLED must be a boolean.",
+    ),
+  ),
+);
+
 export const readHeadroomConfig = Effect.gen(function* () {
   return {
-    enabled: yield* Config.Boolean("MAIA_NODE_HEADROOM_ENABLED").pipe(
-      Config.withDefault(true),
-      Effect.mapError(() =>
-        makeNodeRuntimeError(
-          "configuration_invalid",
-          "MAIA_NODE_HEADROOM_ENABLED must be a boolean.",
-        ),
-      ),
-    ),
+    enabled: yield* readEnabled,
     maximumLoadPerCpu: yield* threshold(
       "MAIA_NODE_MAX_LOAD_PER_CPU",
       1,
@@ -61,6 +67,11 @@ export const readHeadroomConfig = Effect.gen(function* () {
     minimumMemoryAvailablePercent: yield* threshold(
       "MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT",
       10,
+      100,
+    ),
+    warnMemoryAvailablePercent: yield* threshold(
+      "MAIA_NODE_WARN_MEMORY_AVAILABLE_PERCENT",
+      20,
       100,
     ),
   } satisfies HeadroomConfig;

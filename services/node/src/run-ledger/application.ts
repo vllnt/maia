@@ -21,6 +21,8 @@ import type { RunLedgerIdentifiers } from "./journal.js";
 export type RunLedgerServices = {
   readonly database: NodeDatabaseResource;
   readonly executors?: ExecutorRegistry;
+  /** Refuses a new dispatch when the host lacks memory. */
+  readonly memoryHeadroom?: Effect.Effect<void, NodeRuntimeError>;
   readonly pi?: Pick<
     PiManagedRuntimeService,
     "interruptRunningTurn" | "wakeSession"
@@ -87,9 +89,13 @@ const dispatchRuntime = Effect.fn("RunLedger.dispatchRuntime")(function* (
   const recorded = yield* services.database.findCommand(
     runLedgerCommandIdentity(actorId, request),
   );
-  return recorded === undefined
-    ? yield* selected
-    : yield* Effect.option(selected).pipe(Effect.map(Option.getOrUndefined));
+  if (recorded !== undefined)
+    return yield* Effect.option(selected).pipe(
+      Effect.map(Option.getOrUndefined),
+    );
+  const runtime = yield* selected;
+  yield* services.memoryHeadroom ?? Effect.void;
+  return runtime;
 });
 
 /**

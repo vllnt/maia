@@ -8,6 +8,12 @@ import {
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
+
+import { executeRunLedgerRequest } from "./application.js";
 import type { RunLedgerResult } from "./contract.js";
 import {
   createConnection,
@@ -190,6 +196,53 @@ describe("Run ledger creation and the ready set", () => {
 });
 
 describe("Run ledger dispatch", () => {
+  it("refuses a new dispatch under memory pressure and still replays a recorded one", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { connectionId, workspaceId } = yield* setUp(swarm);
+        const sessionId = yield* startExecutorSession(swarm, {
+          connectionId,
+          workspaceId,
+        });
+        const run = yield* createRun(swarm, { workspaceId });
+        const task = yield* taskByKey(swarm, run.run.id, "a");
+        const request = {
+          method: "run.ledger.task.dispatch",
+          parameters: {
+            commandId: unique("command_dispatch"),
+            expectedSessionRevision: yield* sessionRevision(swarm, sessionId),
+            expectedTaskRevision: task.revision,
+            runId: run.run.id,
+            sessionId,
+            taskId: task.id,
+          },
+        } as const;
+        const under = (memoryHeadroom: Effect.Effect<void, NodeRuntimeError>) =>
+          executeRunLedgerRequest(
+            {
+              database: swarm.database,
+              executors: swarm.executors,
+              memoryHeadroom,
+              profile: "default",
+            },
+            request,
+          );
+        const pressure = Effect.fail(
+          makeNodeRuntimeError("saturated", "memory below threshold", true),
+        );
+        const refused = yield* Effect.flip(under(pressure));
+        const untouched = yield* taskByKey(swarm, run.run.id, "a");
+        const accepted = yield* under(Effect.void);
+        const replayed = yield* under(pressure);
+        return { accepted, refused, replayed, untouched };
+      }),
+    );
+    expect(outcome.refused).toMatchObject({ code: "saturated" });
+    expect(outcome.untouched.state).not.toBe("active");
+    expect(outcome.accepted).toMatchObject({ delivery: "new" });
+    expect(outcome.replayed).toMatchObject({ delivery: "duplicate" });
+  });
+
   it("queues the brief as a turn in one transaction and replays a retried command", async () => {
     const outcome = await withSwarm((swarm) =>
       Effect.gen(function* () {

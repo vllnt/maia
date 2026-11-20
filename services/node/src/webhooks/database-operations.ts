@@ -12,9 +12,11 @@ import type { WebhooksRequest, WebhooksResult } from "./contract.js";
 import { fenceOf, type IngestStore, isHookActive } from "./engine/index.js";
 import {
   appendAdmissionRefused,
+  appendMemoryChanged,
   appendNodeStarted,
   appendNodeStopping,
   appendUpdateDone,
+  type MemoryChange,
 } from "./lifecycle.js";
 import { executeWebhooksStoreRequest } from "./store.js";
 
@@ -24,6 +26,7 @@ const REFUSAL_WINDOW_MILLISECONDS = 60_000;
 type LifecycleOperations = Pick<
   WebhooksDatabaseOperations,
   | "recordAdmissionRefused"
+  | "recordMemoryChanged"
   | "recordNodeStarted"
   | "recordNodeStopping"
   | "recordUpdateDone"
@@ -40,6 +43,10 @@ export type WebhooksDatabaseOperations = {
     readonly scope: string;
     readonly sessionId?: string;
   }) => Effect.Effect<void, NodeRuntimeError>;
+  /** Journals `node.memory.changed`; the caller reports each level change once. */
+  readonly recordMemoryChanged: (
+    input: MemoryChange,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** Journals `node.started` with how the previous run ended. */
   readonly recordNodeStarted: Effect.Effect<void, NodeRuntimeError>;
   readonly recordNodeStopping: (
@@ -76,16 +83,18 @@ export const makeRefusalLimiter = () => {
   };
 };
 
+const makeAtLock =
+  (database: DatabaseSync, semaphore: Semaphore.Semaphore) =>
+  <TValue>(body: (database: DatabaseSync, recordedAt: string) => TValue) =>
+    wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
+      inImmediateTransaction(database, () => body(database, sampleNow())),
+    );
+
 const makeLifecycleOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): LifecycleOperations => {
-  const atLock = <TValue>(
-    body: (database: DatabaseSync, recordedAt: string) => TValue,
-  ) =>
-    wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
-      inImmediateTransaction(database, () => body(database, sampleNow())),
-    );
+  const atLock = makeAtLock(database, semaphore);
   const limit = makeRefusalLimiter();
   return {
     recordAdmissionRefused: (input) =>
@@ -93,6 +102,10 @@ const makeLifecycleOperations = (
         const verdict = limit(input.scope, recordedAt);
         if (verdict === undefined) return;
         appendAdmissionRefused(db, { ...input, ...verdict, recordedAt });
+      }),
+    recordMemoryChanged: (input) =>
+      atLock((db, recordedAt) => {
+        appendMemoryChanged(db, { ...input, recordedAt });
       }),
     recordNodeStarted: atLock(appendNodeStarted),
     recordNodeStopping: (reason) =>

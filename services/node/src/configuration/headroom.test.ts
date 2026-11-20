@@ -23,12 +23,14 @@ describe("host headroom configuration", () => {
           ["MAIA_NODE_MAX_LOAD_PER_CPU"]: "0.75",
           ["MAIA_NODE_MIN_DISK_FREE_PERCENT"]: "15",
           ["MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT"]: "20",
+          ["MAIA_NODE_WARN_MEMORY_AVAILABLE_PERCENT"]: "35",
         }),
       ).toEqual({
         enabled: false,
         maximumLoadPerCpu: 0.75,
         minimumDiskFreePercent: 15,
         minimumMemoryAvailablePercent: 20,
+        warnMemoryAvailablePercent: 35,
       });
     }),
   );
@@ -36,6 +38,7 @@ describe("host headroom configuration", () => {
     "MAIA_NODE_MAX_LOAD_PER_CPU",
     "MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT",
     "MAIA_NODE_MIN_DISK_FREE_PERCENT",
+    "MAIA_NODE_WARN_MEMORY_AVAILABLE_PERCENT",
   ].forEach((name) => {
     ["-1", "NaN", "Infinity", "bad"].forEach((value) => {
       it.effect(`rejects invalid ${name}=${value}`, () =>
@@ -51,6 +54,7 @@ describe("host headroom configuration", () => {
   [
     "MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT",
     "MAIA_NODE_MIN_DISK_FREE_PERCENT",
+    "MAIA_NODE_WARN_MEMORY_AVAILABLE_PERCENT",
   ].forEach((name) => {
     it.effect(`rejects ${name} above 100`, () =>
       Effect.gen(function* () {

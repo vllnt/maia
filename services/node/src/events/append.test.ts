@@ -44,6 +44,10 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     "admission.refused",
     '{"reasonClass":"saturated","scope":"session.capacity"}',
   ],
+  [
+    "node.memory.changed",
+    '{"availablePercent":8,"level":"refuse","previousLevel":"warn","thresholdPercent":10}',
+  ],
   ["node.started", '{"previousShutdown":"clean"}'],
   ["node.stopping", '{"reason":"stop"}'],
   ["session.status.changed", '{"from":null,"to":"idle"}'],

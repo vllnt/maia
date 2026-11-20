@@ -18,6 +18,23 @@ export const nodeStoppingEffectSchema = Schema.Struct({
   reason: Schema.Literals(["stop"]),
 });
 
+const memoryLevel = Schema.Literals(["ok", "warn", "refuse"]);
+const percent = Schema.Number.check(
+  Schema.isBetween({ maximum: 100, minimum: 0 }),
+);
+
+/**
+ * `node.memory.changed`: the host's available memory crossed a threshold, in
+ * either direction. One event per level change; `thresholdPercent` is the
+ * threshold between the two levels (the refuse one when either is `refuse`).
+ */
+export const nodeMemoryChangedEffectSchema = Schema.Struct({
+  availablePercent: percent,
+  level: memoryLevel,
+  previousLevel: memoryLevel,
+  thresholdPercent: percent,
+});
+
 /** `admission.refused`: an admission limit refuses a command. */
 export const admissionRefusedEffectSchema = Schema.Struct({
   /** Refusals of the same scope that the one-per-minute limit merged into the previous row. */

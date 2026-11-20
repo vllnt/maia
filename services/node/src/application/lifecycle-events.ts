@@ -33,6 +33,7 @@ export const announceReady = (
   );
 
 type StoppingJournal = Pick<NodeDatabaseResource, "recordNodeStopping">;
+type RefusalJournal = Pick<NodeDatabaseResource, "recordAdmissionRefused">;
 
 /** Journals `node.stopping`, then logs the drain; a journal failure logs a warning. */
 export const announceStopping = (database: StoppingJournal) =>
@@ -51,7 +52,7 @@ export const untilStopped =
 export const journalRefusals = (
   check: Effect.Effect<void, NodeRuntimeError>,
   scope: string,
-  database: NodeDatabaseResource,
+  database: RefusalJournal,
 ): Effect.Effect<void, NodeRuntimeError> =>
   check.pipe(
     Effect.tapError((error) =>
@@ -62,6 +63,18 @@ export const journalRefusals = (
         : Effect.void,
     ),
   );
+
+/** The host checks a new Session and a new turn pass, each refusal journaled under its own scope. */
+export const journalHeadrooms = (
+  checks: {
+    readonly memory: Effect.Effect<void, NodeRuntimeError>;
+    readonly session: Effect.Effect<void, NodeRuntimeError>;
+  },
+  database: RefusalJournal,
+) => ({
+  headroom: journalRefusals(checks.session, "session.headroom", database),
+  memoryHeadroom: journalRefusals(checks.memory, "turn.headroom", database),
+});
 
 type ClientContext = {
   readonly actorId: string;

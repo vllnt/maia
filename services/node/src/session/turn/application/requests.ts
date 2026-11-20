@@ -74,6 +74,8 @@ type TurnInterruptRuntime = {
 export type TurnRequestServices = {
   readonly database: TurnRequestDatabase;
   readonly executors?: ExecutorRegistry;
+  /** Refuses a new turn when the host lacks memory; replays and interrupts never pass it. */
+  readonly memoryHeadroom?: Effect.Effect<void, NodeRuntimeError>;
   readonly pi?: Pick<
     PiManagedRuntimeService,
     "interruptRunningTurn" | "wakeSession"
@@ -233,6 +235,7 @@ export const sendTurnRequest = Effect.fn("Turn.send")(function* (
     services,
     request.parameters.sessionId,
   );
+  yield* services.memoryHeadroom ?? Effect.void;
   const result = yield* persistOrReplayTurn(
     services.database,
     request,
