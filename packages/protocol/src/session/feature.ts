@@ -534,7 +534,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Cancel one queued turn at its own revision (turn_queue_list). A turn that already left the queue fails as turn_not_queued; interrupt a running turn instead.",
+          "Cancel one queued turn at its own revision (turn_queue_list). A turn that left the queue first is reported as outcome already_dispatched and keeps running; interrupt it instead.",
         destructive: true,
         readOnly: false,
       },

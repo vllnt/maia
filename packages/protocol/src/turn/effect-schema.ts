@@ -249,6 +249,14 @@ export const turnCancelParametersEffectSchema = Schema.Struct({
 export const turnCancelResultEffectSchema = Schema.Struct({
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("turn.cancel"),
+  /**
+   * `cancelled`: the turn sat in the queue and now ends failed as
+   * `turn_rejected`. `already_dispatched`: the turn left the queue first
+   * (dispatching, running or past it), so the cancel changed nothing and `turn`
+   * shows where the turn stands. Both carry a receipt, and a replay returns the
+   * same one.
+   */
+  outcome: Schema.Literals(["cancelled", "already_dispatched"]),
   receipt: commandReceiptEffectSchema,
   turn: turnEffectSchema,
 });

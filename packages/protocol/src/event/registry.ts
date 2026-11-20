@@ -195,6 +195,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "completed",
       "failed",
       "cancelled",
+      "cancel.lost",
       "interrupted",
       "interrupt.prepared",
       "interrupt.dispatching",

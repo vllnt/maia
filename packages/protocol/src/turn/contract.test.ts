@@ -594,6 +594,7 @@ describe("turn.cancel", () => {
       turnCancelResultSchema.safeParse({
         delivery: "new",
         method: "turn.cancel",
+        outcome: "cancelled",
         receipt: { ...receipt, method: "turn.cancel" },
         turn: {
           ...turn,
@@ -603,6 +604,31 @@ describe("turn.cancel", () => {
         },
       }).success,
     ).toBe(true);
+  });
+
+  it("names whether the cancel won or lost the dispatch race", () => {
+    const lost = {
+      delivery: "new",
+      method: "turn.cancel",
+      outcome: "already_dispatched",
+      receipt: { ...receipt, method: "turn.cancel" },
+      turn: { ...turn, id: "turn_02", state: "running" },
+    } as const;
+    expect(turnCancelResultSchema.safeParse(lost).success).toBe(true);
+    expect(
+      turnCancelResultSchema.safeParse({
+        delivery: lost.delivery,
+        method: lost.method,
+        receipt: lost.receipt,
+        turn: lost.turn,
+      }).success,
+    ).toBe(false);
+    expect(
+      ["dispatched", "CANCELLED", "", undefined].map(
+        (outcome) =>
+          turnCancelResultSchema.safeParse({ ...lost, outcome }).success,
+      ),
+    ).toEqual([false, false, false, false]);
   });
 });
 

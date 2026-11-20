@@ -297,6 +297,7 @@ describe("turn request application", () => {
           return {
             delivery: "new",
             method: "turn.cancel",
+            outcome: "cancelled",
             receipt: { ...result.receipt, method: "turn.cancel" },
             turn: {
               ...result.turn,

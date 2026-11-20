@@ -853,6 +853,7 @@ void test("routes turn queue listing and cancel through the neutral client", asy
       {
         delivery: "new",
         method: "turn.cancel",
+        outcome: "cancelled",
         receipt: receiptFor("turn.cancel"),
         turn: {
           ...queuedTurn,
@@ -907,6 +908,7 @@ void test("routes turn queue listing and cancel through the neutral client", asy
     { commandId: "command_turn_02", expectedRevision: "1", turnId: "turn_02" },
     { messageId: "request_turn_cancel" },
   );
+  assert.equal(cancelled.outcome, "cancelled");
   assert.equal(cancelled.turn.state, "failed");
   assert.deepEqual(
     sent.map(({ method }) => method),

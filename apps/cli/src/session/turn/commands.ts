@@ -268,7 +268,12 @@ const summarizeTurnSteer = (value: TurnSteerResult): CliTurnSteer => ({
   },
 });
 
-/** `maia session turn cancel <turn-id>`: withdraws a queued turn at the turn's own revision. */
+/**
+ * `maia session turn cancel <turn-id>`: withdraws a queued turn at the turn's
+ * own revision. When a turn started first, the outcome reads
+ * `already_dispatched` and the turn keeps running; the exit code stays 0
+ * because the Node answered.
+ */
 export const runTurnCancel = (
   tokens: readonly string[],
   context: CommandContext,
@@ -285,7 +290,7 @@ export const runTurnCancel = (
     return writeNodeResult(result, context, {
       toResult: (value) => ({
         command: "turn.cancel" as const,
-        result: summarizeTurnMutation(value),
+        result: { ...summarizeTurnMutation(value), outcome: value.outcome },
       }),
       toText: formatTurnMutation,
     });

@@ -21,8 +21,9 @@ import {
 import type { TurnWaitResult } from "./wait-contract.js";
 
 /**
- * Typed refusals a client branches on: the cancelled turn already left the
- * queue, and the Session holds its limit of pending turns.
+ * Typed refusals a client branches on: a cancel of a turn that already ended
+ * failed (a cancel that lost to a dispatch is the `already_dispatched`
+ * outcome, not a refusal), and the Session holds its limit of pending turns.
  */
 export const TURN_ERROR_CODES = ["turn_not_queued", "turn_queue_full"] as const;
 export type TurnErrorCode = (typeof TURN_ERROR_CODES)[number];

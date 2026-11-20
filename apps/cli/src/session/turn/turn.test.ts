@@ -265,6 +265,7 @@ const runningTurn = {
 const cancelled: TurnCancelResult = {
   delivery: "new",
   method: "turn.cancel",
+  outcome: "cancelled",
   receipt: receipt("turn.cancel", "cancel-2"),
   turn: {
     ...runningTurn,
@@ -338,14 +339,17 @@ void test("turn cancel and queue call their own Node operations", async () => {
   assert.deepEqual(listResult, { ok: true, value: queue });
 });
 
-const runQueueCli = async (argv: readonly string[]) => {
+const runQueueCli = async (
+  argv: readonly string[],
+  cancelAnswer: TurnCancelResult = cancelled,
+) => {
   const calls: unknown[] = [];
   const output: string[] = [];
   const dependencies = scriptedDependencies(absentNodeConnector, {
     cancelTurn: (input) =>
       Effect.sync(() => {
         calls.push(["cancel", input]);
-        return { ok: true as const, value: cancelled };
+        return { ok: true as const, value: cancelAnswer };
       }),
     listTurnQueue: (sessionId) =>
       Effect.sync(() => {
@@ -404,7 +408,42 @@ void test("turn cancel maps the turn's own revision and prints the ended turn", 
       { commandId: "cancel-2", expectedRevision: "1", turnId: "turn_2" },
     ],
   ]);
-  assert.equal(run.output, "turn:     turn_2\nstate:    failed\nrevision: 3\n");
+  assert.equal(
+    run.output,
+    "turn:     turn_2\noutcome:  cancelled\nstate:    failed\nrevision: 3\n",
+  );
+});
+
+void test("turn cancel names a turn that started first as already dispatched and still running", async () => {
+  const argv = [
+    "session",
+    "turn",
+    "cancel",
+    "turn_2",
+    "--expected-turn-revision",
+    "1",
+    "--command-id",
+    "cancel-2",
+  ];
+  const lost: TurnCancelResult = {
+    ...cancelled,
+    outcome: "already_dispatched",
+    turn: { ...runningTurn, id: "turn_2" },
+  };
+  const text = await runQueueCli(argv, lost);
+  assert.equal(text.code, 0);
+  assert.equal(
+    text.output,
+    "turn:     turn_2\noutcome:  already_dispatched\nstate:    running\nrevision: 3\n",
+  );
+  const json = await runQueueCli(["--json", ...argv], lost);
+  assert.deepEqual(
+    [
+      JSON.parse(json.output).result.result.outcome,
+      JSON.parse(json.output).result.result.state,
+    ],
+    ["already_dispatched", "running"],
+  );
 });
 
 void test("turn queue and cancel reject bad arguments before any request", async () => {

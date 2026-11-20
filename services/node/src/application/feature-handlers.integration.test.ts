@@ -7,7 +7,7 @@ import {
 } from "@maiaos/protocol";
 import type { MaiaClientError } from "@maiaos/sdk";
 import { createNodeApiClient } from "@maiaos/sdk/node";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { expect } from "vitest";
 
 import { NodeApiServer } from "../runtime/node-api/index.js";
@@ -95,31 +95,35 @@ const seedReadySession = (fixture: Fixture) =>
     return session.id;
   });
 
-/** Sends turns through the database path `turn.send` uses; the first runs. */
+/** Sends turns through the database path `turn.send` uses and leaves them queued. */
+const seedQueuedTurns = (fixture: Fixture, sessionId: string, count: number) =>
+  Effect.forEach(
+    Array.from({ length: count }, (_, index) => index),
+    (index) => {
+      const parameters = {
+        commandId: `command_queue_send_${String(index)}`,
+        expectedRevision: String(3 + index),
+        input: { text: `Prompt ${String(index)}`, type: "text" as const },
+        sessionId,
+      };
+      return fixture.database
+        .sendTurn({
+          actorId,
+          parameters,
+          requestDigest: turnSendRequestDigest(parameters),
+        })
+        .pipe(Effect.map(({ turn }) => turn.id));
+    },
+  );
+
+/** The same turns with the first one running. */
 const seedRunningTurnWithQueue = (
   fixture: Fixture,
   sessionId: string,
   count: number,
 ) =>
   Effect.gen(function* () {
-    const ids = yield* Effect.forEach(
-      Array.from({ length: count }, (_, index) => index),
-      (index) => {
-        const parameters = {
-          commandId: `command_queue_send_${String(index)}`,
-          expectedRevision: String(3 + index),
-          input: { text: `Prompt ${String(index)}`, type: "text" as const },
-          sessionId,
-        };
-        return fixture.database
-          .sendTurn({
-            actorId,
-            parameters,
-            requestDigest: turnSendRequestDigest(parameters),
-          })
-          .pipe(Effect.map(({ turn }) => turn.id));
-      },
-    );
+    const ids = yield* seedQueuedTurns(fixture, sessionId, count);
     yield* fixture.database.claimNextQueuedTurn(sessionId);
     yield* fixture.database.markTurnRunning({
       runtimeTurnId: "runtime_turn_queue",
@@ -172,6 +176,7 @@ it.effect(
       );
       expect(cancelled).toMatchObject({
         delivery: "new",
+        outcome: "cancelled",
         turn: { id: first, state: "failed" },
       });
       expect((yield* queued()).queue.map(({ id }) => id)).toEqual([
@@ -203,7 +208,7 @@ it.effect(
       );
       expect(rebound.remoteError).toMatchObject({ code: "storage_conflict" });
 
-      const started = yield* refusal(() =>
+      const started = yield* Effect.promise(() =>
         client.cancelTurn(
           {
             commandId: "command_queue_running",
@@ -213,7 +218,11 @@ it.effect(
           options(),
         ),
       );
-      expect(started.remoteError).toMatchObject({ code: "turn_not_queued" });
+      expect(started).toMatchObject({
+        delivery: "new",
+        outcome: "already_dispatched",
+        turn: { id: running, state: "running" },
+      });
 
       expect((yield* queued()).queue.map(({ id }) => id)).toEqual([
         second,
@@ -222,7 +231,122 @@ it.effect(
       const receipts = yield* Effect.promise(() =>
         client.listReceipts({ limit: 10, method: "turn.cancel" }, options()),
       );
-      expect(receipts.items).toHaveLength(1);
+      expect(receipts.items).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  HANG_GUARD_MS,
+);
+
+it.effect(
+  "answers a cancel that waits behind a dispatch as already dispatched, and never starts the turn twice",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const client = yield* serveClient(fixture);
+      const sessionId = yield* seedReadySession(fixture);
+      const [first = "", second = ""] = yield* seedQueuedTurns(
+        fixture,
+        sessionId,
+        2,
+      );
+      // The dispatch barrier: the claim takes the Node's write permit, tells the
+      // test, and holds it until the test lets go. The cancel goes out meanwhile.
+      const claiming = yield* Deferred.make<true>();
+      const letGo = yield* Deferred.make<true>();
+      const dispatch = yield* Effect.forkChild(
+        fixture.database.claimNextQueuedTurn(
+          sessionId,
+          Deferred.succeed(claiming, true).pipe(
+            Effect.andThen(Deferred.await(letGo)),
+            Effect.as(false),
+          ),
+        ),
+      );
+      yield* Deferred.await(claiming);
+      const cancel = yield* Effect.forkChild(
+        Effect.promise(() =>
+          client.cancelTurn(
+            {
+              commandId: "command_race_cancel",
+              expectedRevision: "1",
+              turnId: first,
+            },
+            options(),
+          ),
+        ),
+      );
+      yield* Deferred.succeed(letGo, true);
+
+      expect((yield* Fiber.join(dispatch))?.id).toBe(first);
+      const lost = yield* Fiber.join(cancel);
+      expect(lost).toMatchObject({
+        delivery: "new",
+        outcome: "already_dispatched",
+        turn: { id: first, state: "dispatching" },
+      });
+      const replayed = yield* Effect.promise(() =>
+        client.cancelTurn(
+          {
+            commandId: "command_race_cancel",
+            expectedRevision: "1",
+            turnId: first,
+          },
+          options(),
+        ),
+      );
+      expect(replayed.delivery).toBe("duplicate");
+      expect(replayed.receipt.receiptId).toBe(lost.receipt.receiptId);
+      const listed = yield* Effect.promise(() =>
+        client.listTurnQueue({ sessionId }, options()),
+      );
+      expect(listed.activeTurn).toMatchObject({
+        id: first,
+        state: "dispatching",
+      });
+      expect(listed.queue.map(({ id }) => id)).toEqual([second]);
+    }).pipe(Effect.scoped),
+  HANG_GUARD_MS,
+);
+
+it.effect(
+  "never starts a turn whose cancel won, starts the next one, and refuses an unknown turn",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const client = yield* serveClient(fixture);
+      const sessionId = yield* seedReadySession(fixture);
+      const [first = "", second = ""] = yield* seedQueuedTurns(
+        fixture,
+        sessionId,
+        2,
+      );
+      const won = yield* Effect.promise(() =>
+        client.cancelTurn(
+          {
+            commandId: "command_race_won",
+            expectedRevision: "1",
+            turnId: first,
+          },
+          options(),
+        ),
+      );
+      expect(won).toMatchObject({
+        outcome: "cancelled",
+        turn: { id: first, state: "failed" },
+      });
+      const dispatched = yield* fixture.database.claimNextQueuedTurn(sessionId);
+      expect(dispatched?.id).toBe(second);
+
+      const unknown = yield* refusal(() =>
+        client.cancelTurn(
+          {
+            commandId: "command_race_unknown",
+            expectedRevision: "1",
+            turnId: "turn_unknown",
+          },
+          options(),
+        ),
+      );
+      expect(unknown.remoteError).toMatchObject({ code: "resource_not_found" });
     }).pipe(Effect.scoped),
   HANG_GUARD_MS,
 );

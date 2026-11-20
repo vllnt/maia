@@ -1,5 +1,6 @@
 import type {
   FailureDetail,
+  TurnCancelResult,
   TurnInterruptResult,
   TurnQueueListResult,
   TurnShowResult,
@@ -21,6 +22,8 @@ export type CliTurnMutation = {
   readonly command: "turn.cancel" | "turn.interrupt" | "turn.send";
   readonly result: {
     readonly delivery: TurnInterruptResult["delivery"];
+    /** Present on a cancel: `already_dispatched` means the turn left the queue first and keeps going. */
+    readonly outcome?: TurnCancelResult["outcome"];
     readonly receipt: TurnInterruptResult["receipt"];
     readonly revision: string;
     readonly sessionId: string;
@@ -82,6 +85,7 @@ export type CliTurnQueue = {
 export const formatTurnMutation = ({ result }: CliTurnMutation): string =>
   fields([
     ["turn", result.turnId],
+    ["outcome", result.outcome],
     ["state", result.state],
     ["revision", result.revision],
   ]);

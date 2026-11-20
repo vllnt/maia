@@ -1265,6 +1265,7 @@ describe("turn queue and cancel storage", () => {
   const cancel = (
     turn: { id: string; revision: string },
     commandId: string,
+    connection: DatabaseSync = database,
   ) => {
     const parameters = {
       commandId,
@@ -1272,7 +1273,7 @@ describe("turn queue and cancel storage", () => {
       turnId: turn.id,
     } as const;
     return cancelQueuedTurn(
-      database,
+      connection,
       {
         actorId,
         parameters,
@@ -1281,6 +1282,39 @@ describe("turn queue and cancel storage", () => {
       "2026-08-10T08:00:07.000Z",
     );
   };
+
+  /**
+   * The dispatch barrier. The returned connection runs `before` once, right
+   * before it opens its first write transaction: the instant a read taken
+   * earlier could go stale. No clock decides the order.
+   */
+  const racing = (before: () => void): DatabaseSync => {
+    let pending = true;
+    return new Proxy(database, {
+      get: (target, property): unknown => {
+        const value: unknown = Reflect.get(target, property, target);
+        if (typeof value !== "function") return value;
+        if (property !== "exec") return value.bind(target);
+        return (sql: string): void => {
+          if (pending && sql === "BEGIN IMMEDIATE") {
+            pending = false;
+            before();
+          }
+          target.exec(sql);
+        };
+      },
+    });
+  };
+
+  const dispatch = () =>
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+
+  const turnEventTypes = () =>
+    listSessionEvents(database, {
+      afterSessionCursor: "3",
+      limit: 8,
+      sessionId,
+    }).items.map(({ eventType }) => eventType);
 
   it("refuses a send past the cap with the typed turn_queue_full and queues nothing", () => {
     Array.from({ length: MAX_SESSION_PENDING_TURNS }, (_, index) =>
@@ -1370,19 +1404,132 @@ describe("turn queue and cancel storage", () => {
     );
   });
 
-  it("refuses to cancel a turn that is dispatching, running or stale", () => {
+  it("reports a turn that already left the queue as already dispatched, with a receipt a replay returns", () => {
     const first = queueTurn("First");
     const second = queueTurn("Second");
     claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
-    expect(() => cancel(first, "command_cancel_dispatching")).toThrow(
-      expect.objectContaining({ code: "turn_not_queued" }),
+    const dispatching = cancel(first, "command_cancel_dispatching");
+    expect(dispatching).toMatchObject({
+      delivery: "new",
+      method: "turn.cancel",
+      outcome: "already_dispatched",
+      turn: { id: first.id, state: "dispatching" },
+    });
+    const replayed = cancel(first, "command_cancel_dispatching");
+    expect(replayed).toMatchObject({
+      delivery: "duplicate",
+      outcome: "already_dispatched",
+    });
+    expect(replayed.receipt.receiptId).toBe(dispatching.receipt.receiptId);
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn_lost", turnId: first.id },
+      "2026-08-10T08:00:06.000Z",
     );
+    // At the turn's current revision, so its state decides the outcome.
+    expect(
+      cancel(
+        { id: first.id, revision: showTurn(database, first.id).turn.revision },
+        "command_cancel_running",
+      ),
+    ).toMatchObject({
+      outcome: "already_dispatched",
+      turn: { state: "running" },
+    });
+    completeTurn(
+      database,
+      { responseText: "Done", turnId: first.id },
+      "2026-08-10T08:00:08.000Z",
+    );
+    expect(cancel(first, "command_cancel_completed")).toMatchObject({
+      outcome: "already_dispatched",
+      turn: { state: "completed" },
+    });
+    expect(
+      readTurnQueue(database, sessionId).queue.map((entry) => entry.id),
+    ).toEqual([second.id]);
     expect(() =>
       cancel({ id: second.id, revision: "9" }, "command_cancel_stale"),
     ).toThrow(
       expect.objectContaining({ code: "storage_conflict", retryable: true }),
     );
     expect(showTurn(database, second.id).turn.state).toBe("queued");
+  });
+
+  it("refuses an unknown turn and a command id reused for another turn", () => {
+    expect(() =>
+      cancel({ id: "turn_missing", revision: "1" }, "command_cancel_unknown"),
+    ).toThrow(expect.objectContaining({ code: "resource_not_found" }));
+    const bound = queueTurn("Bound");
+    const other = queueTurn("Other");
+    cancel(bound, "command_cancel_reused");
+    expect(() => cancel(other, "command_cancel_reused")).toThrow(
+      expect.objectContaining({ code: "storage_conflict" }),
+    );
+    expect(showTurn(database, other.id).turn.state).toBe("queued");
+  });
+
+  it("replays a receipt written before the outcome existed as a cancel that won", () => {
+    const waiting = queueTurn("Withdrawn");
+    cancel(waiting, "command_cancel_legacy");
+    database
+      .prepare(
+        "UPDATE command_receipts SET result_json = ? WHERE command_id = ?",
+      )
+      .run(JSON.stringify({ turnId: waiting.id }), "command_cancel_legacy");
+    expect(cancel(waiting, "command_cancel_legacy")).toMatchObject({
+      delivery: "duplicate",
+      outcome: "cancelled",
+    });
+  });
+
+  describe("racing a dispatch", () => {
+    it("loses to a dispatch that commits first: already dispatched, the turn starts once", () => {
+      const waiting = queueTurn("Racing");
+      const lost = cancel(
+        waiting,
+        "command_cancel_race_lost",
+        racing(dispatch),
+      );
+      expect(lost).toMatchObject({
+        delivery: "new",
+        outcome: "already_dispatched",
+        turn: { id: waiting.id, state: "dispatching" },
+      });
+      expect(turnEventTypes()).toEqual(["turn.queued", "turn.dispatching"]);
+      expect(dispatch()).toBeUndefined();
+    });
+
+    it("wins against a dispatch that read the queue first: the cancelled turn never starts", () => {
+      const waiting = queueTurn("Racing");
+      expect(() =>
+        claimNextQueuedTurn(
+          racing(() => cancel(waiting, "command_cancel_race_won")),
+          sessionId,
+          "2026-08-10T08:00:05.000Z",
+        ),
+      ).toThrow(
+        expect.objectContaining({ code: "storage_conflict", retryable: true }),
+      );
+      expect(showTurn(database, waiting.id).turn).toMatchObject({
+        failureReason: "turn_rejected",
+        state: "failed",
+      });
+      expect(turnEventTypes()).toEqual(["turn.queued", "turn.failed"]);
+      expect(dispatch()).toBeUndefined();
+    });
+
+    it("lets a cancel that won replay as won once the dispatcher moves on to the next turn", () => {
+      const first = queueTurn("Withdrawn");
+      const second = queueTurn("Next");
+      cancel(first, "command_cancel_race_replay");
+      expect(dispatch()?.id).toBe(second.id);
+      expect(cancel(first, "command_cancel_race_replay")).toMatchObject({
+        delivery: "duplicate",
+        outcome: "cancelled",
+        turn: { id: first.id, state: "failed" },
+      });
+    });
   });
 
   it("keeps queued turns queued, in send order, when restart reconciliation fails the running turn", () => {

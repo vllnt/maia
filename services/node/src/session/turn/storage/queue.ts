@@ -8,15 +8,17 @@ import {
   type TurnQueueListResult,
   turnQueueListResultSchema,
 } from "@maiaos/protocol";
+import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
-  commitCommandWithMutation,
+  commitCommandInCurrentTransaction,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   readSession,
   sessionRuntimeProfile,
@@ -89,27 +91,42 @@ type CancelTurnInput = {
   readonly requestDigest: string;
 };
 
+type CancelOutcome = TurnCancelResult["outcome"];
+
 /**
- * A cancel compares the turn's own revision, not the Session's: another send
- * or an unrelated turn event never makes a cancel of this turn stale.
+ * What a cancel finds once it holds the write lock. It ends a queued turn at
+ * the revision asked. A turn that left the queue first is already dispatched,
+ * and one that ended failed has nothing left to cancel. The cancel
+ * compares the turn's own revision, not the Session's, so another send or an
+ * unrelated turn event never makes a cancel of this turn stale.
  */
-const requireCancellable = (row: TurnRow, expectedRevision: string): void => {
-  if (row.state !== "queued") {
+const cancelOutcome = (
+  row: TurnRow,
+  expectedRevision: string,
+): CancelOutcome => {
+  if (row.state === "failed")
     throw makeNodeRuntimeError(
       "turn_not_queued",
-      row.state === "dispatching" || row.state === "running"
-        ? `The turn is already ${row.state} and can no longer be cancelled: interrupt it instead.`
-        : `The turn already ended as ${row.state}.`,
+      "The turn already ended as failed.",
     );
-  }
-  if (row.revision.toString() !== expectedRevision) {
+  if (row.state !== "queued") return "already_dispatched";
+  if (row.revision.toString() !== expectedRevision)
     throw makeNodeRuntimeError(
       "storage_conflict",
       `The turn changed before the cancel was accepted: it is now at revision ${row.revision.toString()}; retry at it with the same command id.`,
       true,
     );
-  }
+  return "cancelled";
 };
+
+/** A receipt from before the outcome existed holds none, and records a cancel that won. */
+const storedCancel = Schema.fromJsonString(
+  Schema.Struct({
+    outcome: Schema.optional(
+      Schema.Literals(["cancelled", "already_dispatched"]),
+    ),
+  }),
+);
 
 const cancelResult = (
   database: DatabaseSync,
@@ -119,6 +136,9 @@ const cancelResult = (
   turnCancelResultSchema.parse({
     delivery: persisted.duplicate ? "duplicate" : "new",
     method: "turn.cancel",
+    outcome:
+      Schema.decodeUnknownSync(storedCancel)(persisted.resultJson).outcome ??
+      "cancelled",
     receipt: commandReceiptFromPersisted(commandId, persisted),
     turn: readTurn(database, persisted.targetId),
   });
@@ -126,73 +146,81 @@ const cancelResult = (
 const cancelCommand = (
   database: DatabaseSync,
   input: CancelTurnInput,
-  row: TurnRow,
-): PersistedCommand => ({
+  decision: { readonly outcome: CancelOutcome; readonly row: TurnRow },
+): Omit<PersistedCommand, "expectedRevision"> => ({
   actorId: input.actorId,
   aggregateId: input.parameters.commandId,
   aggregateType: "turn-cancel",
   commandId: input.parameters.commandId,
   eventPayloadJson: JSON.stringify({
-    ...sessionRuntimeProfile(readSession(database, row.sessionId)),
-    turnId: row.id,
+    ...sessionRuntimeProfile(readSession(database, decision.row.sessionId)),
+    turnId: decision.row.id,
   }),
-  eventType: "turn.cancelled",
-  expectedRevision: 0n,
+  eventType:
+    decision.outcome === "cancelled" ? "turn.cancelled" : "turn.cancel.lost",
   method: "turn.cancel",
   requestDigest: input.requestDigest,
-  resultJson: JSON.stringify({ turnId: row.id }),
-  targetId: row.id,
+  resultJson: JSON.stringify({
+    outcome: decision.outcome,
+    turnId: decision.row.id,
+  }),
+  targetId: decision.row.id,
   targetType: "turn",
 });
 
-/** Ends the queued turn as an interrupt of a queued turn always did. */
-const withdrawQueuedTurn =
-  (
-    database: DatabaseSync,
-    parameters: TurnCancelParameters,
-    recordedAt: string,
-  ) =>
-  (): void => {
-    const row = readTurnRow(database, parameters.turnId);
-    requireCancellable(row, parameters.expectedRevision);
+/**
+ * Decides and records one cancel inside the open write transaction. The read
+ * that finds the turn queued and the write that ends it share the lock, so a
+ * dispatch cannot land between them. The same command id replays its receipt
+ * before anything changes.
+ */
+const settleCancel = (
+  database: DatabaseSync,
+  input: CancelTurnInput,
+  recordedAt: string,
+): PersistedCommandResult => {
+  const { actorId, parameters, requestDigest } = input;
+  const existing = findPersistedCommand(database, {
+    actorId,
+    commandId: parameters.commandId,
+    method: "turn.cancel",
+    requestDigest,
+  });
+  if (existing !== undefined) return existing;
+  const row = readTurnRow(database, parameters.turnId);
+  const outcome = cancelOutcome(row, parameters.expectedRevision);
+  if (outcome === "cancelled")
+    // A cancelled turn ends the way a queued turn always ended: rejected.
     failTurnInOpenTransaction(database, {
       reason: "turn_rejected",
       recordedAt,
       row,
       state: "failed",
     });
-  };
+  return commitCommandInCurrentTransaction(
+    database,
+    cancelCommand(database, input, { outcome, row }),
+    recordedAt,
+  );
+};
 
 /**
- * Withdraws one queued turn before it dispatches. The turn ends failed with
- * `turn_rejected`, as an interrupt of a queued turn does. A turn that began
- * dispatching belongs to the executor: cancelling it fails `turn_not_queued`.
+ * Cancels one queued turn, or reports that a dispatch got there first. The
+ * dispatcher moves a turn out of `queued` with a compare-and-set on its state
+ * and revision under the same write lock, so one of the two wins. A cancelled
+ * turn never starts, and a turn that started is never cancelled: the outcome is
+ * `already_dispatched`, the receipt stays on record and nothing changes. A
+ * turn that ended failed gets the refusal `turn_not_queued`.
  */
 export const cancelQueuedTurn = (
   database: DatabaseSync,
   input: CancelTurnInput,
   recordedAt: string,
-): TurnCancelResult => {
-  const { actorId, parameters, requestDigest } = input;
-  const { commandId, expectedRevision, turnId } = parameters;
-  const existing = findPersistedCommand(database, {
-    actorId,
-    commandId,
-    method: "turn.cancel",
-    requestDigest,
-  });
-  if (existing !== undefined)
-    return cancelResult(database, commandId, existing);
-  const row = readTurnRow(database, turnId);
-  requireCancellable(row, expectedRevision);
-  return cancelResult(
+): TurnCancelResult =>
+  cancelResult(
     database,
-    commandId,
-    commitCommandWithMutation({
-      database,
-      input: cancelCommand(database, input, row),
-      mutate: withdrawQueuedTurn(database, parameters, recordedAt),
-      recordedAt,
-    }),
+    input.parameters.commandId,
+    inImmediateTransaction(database, () =>
+      settleCancel(database, input, recordedAt),
+    ),
   );
-};
