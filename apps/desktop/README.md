@@ -6,7 +6,7 @@ workers) on the same Maia Node state that the CLI uses.
 
 > **Status:** source candidate, macOS first and Linux second. It is not
 > signed or release-qualified. An unsigned local `.app` can be built for
-> dogfooding, and Desktop can start and supervise its own Maia Node.
+> dogfooding, and a development build can start and supervise its own Maia Node.
 
 Desktop is a projection: it renders Node state and submits operations through
 `@maiaos/sdk` and a narrow native bridge; it never owns Projects, Sessions,
@@ -17,9 +17,10 @@ results and answer questions.
 
 You need the repository prerequisites and a Node: either a running one
 (`pnpm dev:node` in a dev worktree; see the
-[quick start](../../README.md#quick-start)) or a `maia-node` Desktop may start
-(see [Node lifecycle](#node-lifecycle)). A dev worktree's Node uses the
-worktree's own profile, so pass it: `MAIA_DESKTOP_PROFILE=<profile>`.
+[quick start](../../README.md#quick-start)) or, in a development build, a
+`maia-node` Desktop may start (see [Node lifecycle](#node-lifecycle)). A dev worktree's Node uses the
+worktree's own profile, so pass it as the shared profile setting the CLI reads:
+`MAIA_PROFILE=<profile>`.
 
 ```sh
 pnpm dev:setup
@@ -28,14 +29,11 @@ pnpm dev:desktop
 ```
 
 `pnpm dev:desktop` starts Expo and Tauri on a loopback port derived from the
-worktree path (`-- --port <port>` overrides it). To enable voice, pass a Vercel
-AI Gateway key to the Desktop process only:
-
-```sh
-AI_GATEWAY_API_KEY='<private Gateway key>' pnpm dev:desktop
-```
-
-Without the key, text works and microphone startup fails closed.
+worktree path (`-- --port <port>` overrides it). To enable voice, store the
+gateway key in the login store with `maia login` (in a dev worktree,
+`pnpm maia login`, which signs in to that worktree's Maia home). Desktop reads
+the key from `auth.json` in the Maia home and from nowhere else. Without the key,
+text works and microphone startup fails closed.
 
 ## Commands
 
@@ -182,9 +180,10 @@ seconds with a "Start Maia" action that runs the sequence again.
 
 At launch, and on `node_lifecycle_start`, Desktop uses the profile's ready
 Node if its descriptor and an authenticated `node.status` agree (`owner:
-"external"`; Desktop never stops it). Otherwise, if
-`MAIA_DESKTOP_NODE_EXECUTABLE` names an absolute executable owned by you (or
-root) and writable by nobody else, Desktop runs it as
+"external"`; Desktop never stops it). Otherwise, in a development build only
+(`pnpm dev:desktop`), if `MAIA_DESKTOP_NODE_EXECUTABLE` names an absolute
+executable owned by you (or root) and writable by nobody else, Desktop runs it
+as
 `<executable> --desktop --profile <profile>`, waits up to 60 seconds for its
 readiness record, checks that the descriptor and `node.status` report the same
 process and instance, and supervises it (`owner: "desktop"`). On quit it sends
@@ -192,7 +191,8 @@ SIGTERM, then SIGKILL after 10 seconds. A failed start is reported as
 `failed` with a reason (`spawn_failed`, `exited_before_ready`,
 `readiness_invalid`, `readiness_timeout`, `identity_mismatch`,
 `exited_after_ready`) and is not retried within 5 seconds. Without a Node or
-an executable the state is `unavailable` (`node_not_running`). Desktop never
+an executable, which is always the case in a release build, the state is
+`unavailable` (`node_not_running`). Desktop never
 installs a LaunchAgent or service; that is the CLI's job (RL3).
 
 Desktop holds a private stdin pipe for each Node it starts and sets
@@ -210,9 +210,14 @@ unless the parent explicitly sets the flag. A renderer-only crash does not
 close the native host's pipe. The crash deadline requires a responsive Node
 event loop; it is not a guarantee against a frozen Node or operating system.
 
-- `MAIA_DESKTOP_PROFILE` selects a named profile (default `default`). A
-  descriptor is accepted only from its own profile's runtime directory.
-- `MAIA_DESKTOP_NODE_EXECUTABLE` is trusted: Desktop runs it as you, with
+- `MAIA_PROFILE` selects a named profile (default `default`), the one profile
+  setting the CLI reads, with the same names and an empty value meaning the
+  default. A descriptor is accepted only from its own profile's runtime
+  directory. Desktop no longer reads `MAIA_DESKTOP_PROFILE`: while it is set,
+  Desktop warns once at launch and uses `MAIA_PROFILE`.
+- `MAIA_DESKTOP_NODE_EXECUTABLE` is a development setting. `pnpm dev:desktop`
+  enables the `dev-node-executable` Cargo feature that makes Desktop read it,
+  and release builds read nothing. It is trusted: Desktop runs it as you, with
   your environment, so point it only at a Node you built or installed. It must
   work without your shell's `PATH`. For a
   repository build, point it at a private wrapper such as
@@ -229,11 +234,10 @@ The app is written to
 `apps/desktop/src-tauri/target/release/bundle/macos/Maia.app`. It is unsigned
 (ad hoc), has no updater and is for your own Mac only; Gatekeeper may ask you
 to open it from Finder's context menu the first time. Apps opened from Finder
-do not inherit your shell environment, so either start a Node first
-(`maia-node --desktop`) or set the variables for GUI apps before opening it:
+do not inherit your shell environment, and a release build starts no Node, so
+start a Node first (`maia-node --desktop`) and then open it:
 
 ```sh
-launchctl setenv MAIA_DESKTOP_NODE_EXECUTABLE "$HOME/.local/bin/maia-node"
 open apps/desktop/src-tauri/target/release/bundle/macos/Maia.app
 ```
 

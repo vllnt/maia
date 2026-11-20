@@ -8,6 +8,7 @@ import {
   desktopDevelopmentConfiguration,
   parseDesktopDevelopmentArguments,
   parseDesktopDevelopmentPort,
+  tauriDevelopmentArguments,
   worktreeDesktopDevelopmentPort,
 } from "./development.mjs";
 
@@ -72,4 +73,18 @@ void test("removes one validated port option before forwarding Tauri arguments",
       parseDesktopDevelopmentArguments(["--port", "24680", "--port", "24681"]),
     /at most one/u,
   );
+});
+
+void test("development alone enables the Node-executable feature, ahead of the config", () => {
+  const configuration = desktopDevelopmentConfiguration(24_680);
+  assert.deepEqual(tauriDevelopmentArguments(configuration, ["--verbose"]), [
+    "exec",
+    "tauri",
+    "dev",
+    "--features",
+    "dev-node-executable",
+    "--config",
+    JSON.stringify(configuration),
+    "--verbose",
+  ]);
 });

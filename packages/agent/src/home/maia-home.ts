@@ -10,9 +10,7 @@ export const resolveMaiaAuthPath = (environment: NodeJS.ProcessEnv): string =>
 export const resolveMaiaConfigPath = (environment: NodeJS.ProcessEnv): string =>
   join(resolveMaiaHome(environment), "config.toml");
 
+/** The agent directory is always `agent` inside the Maia home; no variable moves it. */
 export const resolveMaiaAgentDirectory = (
   environment: NodeJS.ProcessEnv,
-): string =>
-  resolve(
-    environment.MAIA_AGENT_HOME ?? join(resolveMaiaHome(environment), "agent"),
-  );
+): string => join(resolveMaiaHome(environment), "agent");

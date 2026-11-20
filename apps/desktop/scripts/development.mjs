@@ -82,6 +82,30 @@ export const parseDesktopDevelopmentArguments = (arguments_) => {
   };
 };
 
+/**
+ * The one build that may start a Node: `pnpm dev:desktop` enables the Cargo
+ * feature that makes Desktop honor MAIA_DESKTOP_NODE_EXECUTABLE. The release
+ * builds (`build:native`, `build:app`) never enable it, so a shipped Desktop
+ * reads no Node-executable override. The feature precedes `--config` so its
+ * values end there, and every forwarded argument keeps its meaning.
+ */
+export const DEV_NODE_EXECUTABLE_FEATURE = "dev-node-executable";
+
+/**
+ * @param {Readonly<Record<string, unknown>>} configuration
+ * @param {ReadonlyArray<string>} tauriArguments
+ */
+export const tauriDevelopmentArguments = (configuration, tauriArguments) => [
+  "exec",
+  "tauri",
+  "dev",
+  "--features",
+  DEV_NODE_EXECUTABLE_FEATURE,
+  "--config",
+  JSON.stringify(configuration),
+  ...tauriArguments,
+];
+
 const run = () => {
   const developmentArguments = parseDesktopDevelopmentArguments(
     process.argv.slice(2),
@@ -92,14 +116,10 @@ const run = () => {
   console.info(`Maia Desktop development URL: ${configuration.build.devUrl}`);
   const result = spawnSync(
     process.platform === "win32" ? "pnpm.cmd" : "pnpm",
-    [
-      "exec",
-      "tauri",
-      "dev",
-      "--config",
-      JSON.stringify(configuration),
-      ...developmentArguments.tauriArguments,
-    ],
+    tauriDevelopmentArguments(
+      configuration,
+      developmentArguments.tauriArguments,
+    ),
     {
       cwd: desktopRoot,
       env: process.env,

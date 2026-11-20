@@ -13,6 +13,9 @@ crate-type = ["lib", "cdylib", "staticlib"]
 [features]
 # Tauri CLI enables this for builds; development embeds Info.plist instead.
 custom-protocol = ["tauri/custom-protocol"]
+# Only `pnpm dev:desktop` enables this: Desktop may then start the maia-node
+# that MAIA_DESKTOP_NODE_EXECUTABLE names. Release builds read no such override.
+dev-node-executable = []
 
 [build-dependencies]
 tauri-build = { version = "=2.6.3", features = [] }

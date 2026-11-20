@@ -6,7 +6,6 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::{
-    env,
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, Stdio},
@@ -20,9 +19,9 @@ use std::{
 use tauri::{State, WebviewWindow};
 
 use crate::node_bridge::{
-    probe_ready_node, valid_profile_name, validate_window, BridgeError, DesktopNodeProfile,
-    ReadyNode,
+    probe_ready_node, validate_window, BridgeError, DesktopNodeProfile, ReadyNode,
 };
+use crate::profile_setting::valid_profile_name;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
 const STOP_GRACE: Duration = Duration::from_secs(10);
@@ -114,12 +113,9 @@ pub struct NodeLifecycle {
 }
 
 impl NodeLifecycle {
-    /// `MAIA_DESKTOP_NODE_EXECUTABLE` names the absolute `maia-node` to start.
+    /// Starts a Node only from a development build; see `development_executable`.
     pub fn new(profile: &DesktopNodeProfile) -> Self {
-        Self::with_executable(
-            profile,
-            env::var_os("MAIA_DESKTOP_NODE_EXECUTABLE").map(PathBuf::from),
-        )
+        Self::with_executable(profile, development_executable())
     }
 
     fn with_executable(profile: &DesktopNodeProfile, executable: Option<PathBuf>) -> Self {
@@ -300,6 +296,20 @@ impl NodeLifecycle {
             .take();
         drop(child);
     }
+}
+
+/// A development build (`pnpm dev:desktop` enables `dev-node-executable`) starts
+/// the absolute `maia-node` that `MAIA_DESKTOP_NODE_EXECUTABLE` names. Every
+/// other build reads no override: it uses the profile's ready Node or reports
+/// `node_not_running`.
+#[cfg(feature = "dev-node-executable")]
+fn development_executable() -> Option<PathBuf> {
+    std::env::var_os("MAIA_DESKTOP_NODE_EXECUTABLE").map(PathBuf::from)
+}
+
+#[cfg(not(feature = "dev-node-executable"))]
+fn development_executable() -> Option<PathBuf> {
+    None
 }
 
 impl Drop for NodeLifecycle {
@@ -496,6 +506,7 @@ fn stop_child(child: &mut Child, _grace: Duration) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::env;
     use std::os::unix::fs::PermissionsExt;
 
     struct Script {
@@ -862,7 +873,7 @@ mod tests {
         );
         let lifecycle = NodeLifecycle::with_executable(
             &DesktopNodeProfile {
-                name: Some(env::var("MAIA_DESKTOP_PROFILE").expect("isolated profile")),
+                name: Some(env::var("MAIA_PROFILE").expect("isolated profile")),
                 descriptor_path: Some(descriptor_path.clone()),
             },
             Some(executable),
@@ -880,7 +891,7 @@ mod tests {
         assert_eq!(tauri::async_runtime::block_on(lifecycle.status()), state);
         let attached = NodeLifecycle::with_executable(
             &DesktopNodeProfile {
-                name: Some(env::var("MAIA_DESKTOP_PROFILE").unwrap()),
+                name: Some(env::var("MAIA_PROFILE").unwrap()),
                 descriptor_path: Some(descriptor_path.clone()),
             },
             None,

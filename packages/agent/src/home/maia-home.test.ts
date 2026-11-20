@@ -24,10 +24,15 @@ void test("the Maia home is MAIA_HOME, else ~/.maia, and holds the files", () =>
   );
 });
 
-void test("the agent directory is inside the Maia home unless MAIA_AGENT_HOME moves it", () => {
+void test("the agent directory derives from the Maia home and no variable moves it", () => {
   assert.equal(
     resolveMaiaAgentDirectory(Object.fromEntries([["MAIA_HOME", "/srv/maia"]])),
     join(resolve("/srv/maia"), "agent"),
+  );
+  assert.equal(
+    resolveMaiaAgentDirectory({}),
+    join(homedir(), ".maia", "agent"),
+    "the derived path is the default of every earlier release",
   );
   assert.equal(
     resolveMaiaAgentDirectory(
@@ -36,6 +41,7 @@ void test("the agent directory is inside the Maia home unless MAIA_AGENT_HOME mo
         ["MAIA_HOME", "/srv/maia"],
       ]),
     ),
-    resolve("/srv/agent"),
+    join(resolve("/srv/maia"), "agent"),
+    "the removed MAIA_AGENT_HOME is ignored",
   );
 });

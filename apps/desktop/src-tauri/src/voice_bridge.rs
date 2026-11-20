@@ -11,12 +11,8 @@ use std::{
 };
 use tauri::{State, WebviewWindow};
 
-#[cfg(unix)]
-use std::os::unix::ffi::OsStringExt;
-
 use crate::renderer_origin::is_trusted_renderer_window;
 
-const GATEWAY_CREDENTIAL_ENV: &str = "AI_GATEWAY_API_KEY";
 const GATEWAY_ENDPOINT: &str = "https://ai-gateway.vercel.sh/v1/realtime/client-secrets";
 const GATEWAY_MODEL: &str = "openai/gpt-realtime-2";
 const GATEWAY_REALTIME_URL: &str =
@@ -250,6 +246,8 @@ async fn mint_realtime_token(
     parse_gateway_response(&bytes, unix_time_seconds())
 }
 
+/// The voice credential comes from the login store, `auth.json` in the Maia
+/// home, and nowhere else: no environment variable supplies it.
 fn read_gateway_credential_from_auth_file() -> Result<Vec<u8>, VoiceBridgeError> {
     let mut path = env::var_os("MAIA_HOME")
         .map(std::path::PathBuf::from)
@@ -274,10 +272,7 @@ fn read_gateway_credential_from_auth_file() -> Result<Vec<u8>, VoiceBridgeError>
 fn read_gateway_credential() -> Result<SecretBytes, VoiceBridgeError> {
     #[cfg(unix)]
     {
-        let bytes = env::var_os(GATEWAY_CREDENTIAL_ENV)
-            .map(|value| value.into_vec())
-            .or_else(|| read_gateway_credential_from_auth_file().ok())
-            .ok_or_else(credential_unavailable)?;
+        let bytes = read_gateway_credential_from_auth_file()?;
         validate_gateway_credential(&bytes)?;
         Ok(SecretBytes(bytes))
     }
@@ -344,7 +339,7 @@ fn unix_time_seconds() -> u64 {
 fn credential_unavailable() -> VoiceBridgeError {
     VoiceBridgeError::new(
         VoiceBridgeErrorReason::CredentialUnavailable,
-        "AI_GATEWAY_API_KEY is unavailable or invalid in the Desktop process.",
+        "The voice credential is unavailable or invalid in the login store.",
     )
 }
 

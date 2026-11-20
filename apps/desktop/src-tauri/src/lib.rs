@@ -7,6 +7,7 @@ mod node_methods;
 mod node_remote;
 mod observation_bridge;
 mod os_microphone;
+mod profile_setting;
 mod renderer_origin;
 mod session_attach;
 mod voice_bridge;

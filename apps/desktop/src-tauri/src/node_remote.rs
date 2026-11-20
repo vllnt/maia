@@ -21,9 +21,10 @@ use std::{
 };
 
 use crate::node_bridge::{
-    correlated_response_ok, outcome_unknown, read_local_node, remaining, valid_profile_name,
-    ActiveRequest, AdmittedRequest, BridgeError, BridgeErrorReason,
+    correlated_response_ok, outcome_unknown, read_local_node, remaining, ActiveRequest,
+    AdmittedRequest, BridgeError, BridgeErrorReason,
 };
+use crate::profile_setting::valid_profile_name;
 
 /// The system ssh, never one found on a renderer-influenced `PATH`.
 const SSH_PROGRAM: &str = "/usr/bin/ssh";

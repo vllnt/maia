@@ -792,6 +792,60 @@ void test("MAIA_PROFILE, MAIA_NODE and MAIA_NO_INPUT stand in for their flags; a
   );
 });
 
+/**
+ * The table Desktop's `MAIA_PROFILE` test runs too
+ * (`apps/desktop/src-tauri/src/profile_setting.rs`): a setting and the profile
+ * both clients serve for it, `NO_PROFILE` when neither serves one. An unbound
+ * CLI profile means the SDK's `default`.
+ */
+void test("MAIA_PROFILE is the one profile setting the CLI and Desktop serve alike", async () => {
+  const NO_PROFILE = "(none)";
+  const cases: readonly (readonly [string | undefined, string])[] = [
+    [undefined, "default"],
+    ["", "default"],
+    ["work", "work"],
+    ["work.dev_1-a", "work.dev_1-a"],
+    ["bad/name", NO_PROFILE],
+    ["-work", NO_PROFILE],
+    ["../work", NO_PROFILE],
+    ["a".repeat(64), "a".repeat(64)],
+    ["a".repeat(65), NO_PROFILE],
+  ];
+  const served = await Promise.all(
+    cases.map(async ([setting]) => {
+      const bindings: (string | undefined)[] = [];
+      const cli = makeCli((profile, remote) => {
+        bindings.push(profile);
+        return scriptedDependencies(absentNodeConnector)(profile, remote);
+      });
+      const io = createIo();
+      const code = await Effect.runPromise(
+        cli(["status", "--json"], "0.0.0", io.io).pipe(
+          Effect.provide(
+            testEnvironment(
+              setting === undefined ? [] : [["MAIA_PROFILE", setting]],
+            ),
+          ),
+        ),
+      );
+      if (code === 64) {
+        assert.match(
+          io.stderr.join(""),
+          /Option '--profile' (?:is invalid|requires a value)\./u,
+        );
+        assert.deepEqual(bindings, []);
+        return NO_PROFILE;
+      }
+      assert.equal(bindings.length, 1);
+      return bindings[0] ?? "default";
+    }),
+  );
+  assert.deepEqual(
+    served,
+    cases.map(([, profile]) => profile),
+  );
+});
+
 void test("reads durations as 30s, 10m or 1h within a range", () => {
   assert.equal(readDuration("30s", "--timeout", { max: 3600, min: 1 }), 30);
   assert.equal(readDuration("10m", "--timeout", { max: 3600, min: 1 }), 600);

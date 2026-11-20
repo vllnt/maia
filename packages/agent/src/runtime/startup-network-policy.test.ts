@@ -44,7 +44,7 @@ let startupCode = 0;
 if (process.env.TEST_AGENT_PATH === "runner") {
   const { runMaiaAgent } = await import(${JSON.stringify(runnerEntry)});
   startupCode = await runMaiaAgent(["--version"], {
-    env: { MAIA_AGENT_HOME: root, MAIA_HOME: root },
+    env: { MAIA_HOME: root },
     io: { stderr: () => {}, stdout: () => {} },
   });
 } else if (process.env.TEST_AGENT_PATH === "session") {
@@ -126,7 +126,6 @@ const runFixture = (
       ["HOME"]: root,
       ["LANG"]: "C",
       ["LC_ALL"]: "C",
-      ["MAIA_AGENT_HOME"]: root,
       ["MAIA_HOME"]: root,
       ["PATH"]: "",
       ["TEST_AGENT_PATH"]: agentPath,

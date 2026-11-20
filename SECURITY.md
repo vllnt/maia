@@ -93,8 +93,8 @@ expose a Node outside `127.0.0.1` except through that reach.
   `auth.json` is plain JSON protected by file mode; on macOS the Pi RPC
   worker path writes a per-Session copy of a leased OAuth credential that is
   not removed afterwards; `maia agent login` writes `auth.json` without Maia's
-  key checks; Desktop voice reads `AI_GATEWAY_API_KEY` from its environment or
-  `auth.json` without the Node's file checks.
+  key checks; Desktop voice reads the gateway key from `auth.json` (and from no
+  environment variable) without the Node's file checks.
 - Claude's file tools run in the Claude process, outside its sandbox: a link
   swapped in between the guard's check and the write can escape the
   worktree. Claude's Bash reads are a deny list, so `/tmp`, `/opt` and `/srv`

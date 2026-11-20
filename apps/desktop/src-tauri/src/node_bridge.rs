@@ -26,6 +26,7 @@ use crate::native_confirmation::{
 };
 use crate::node_methods::{desktop_method_risk, requires_native_confirmation, DesktopRisk};
 use crate::node_remote::{resolve_remote, NodeTarget, RemoteNodes, RemoteTarget};
+use crate::profile_setting::{choose_profile, valid_profile_name};
 use crate::renderer_origin::is_trusted_renderer_window;
 
 #[cfg(test)]
@@ -367,22 +368,23 @@ impl RequestRegistry {
 /// The local Node profile this Desktop process serves, chosen once at launch.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DesktopNodeProfile {
-    /// The validated profile name, or `None` when `MAIA_DESKTOP_PROFILE` is invalid.
+    /// The validated profile name, or `None` when `MAIA_PROFILE` is invalid.
     pub(crate) name: Option<String>,
     pub(crate) descriptor_path: Option<PathBuf>,
 }
 
 impl DesktopNodeProfile {
-    /// `MAIA_DESKTOP_PROFILE` selects a named profile; the default is `default`.
+    /// `MAIA_PROFILE`, the setting the CLI reads, selects a named profile; the
+    /// default is `default`. A still-set `MAIA_DESKTOP_PROFILE` is ignored with
+    /// one warning.
     pub fn resolve() -> Self {
-        let name = match env::var("MAIA_DESKTOP_PROFILE") {
-            Ok(value) => valid_profile_name(&value).then_some(value),
-            Err(env::VarError::NotPresent) => Some(DEFAULT_PROFILE.to_owned()),
-            Err(env::VarError::NotUnicode(_)) => None,
-        };
-        let descriptor_path = name.as_deref().and_then(descriptor_path_for_profile);
+        let choice = choose_profile(|name| env::var_os(name));
+        if let Some(warning) = choice.warning {
+            eprintln!("{warning}");
+        }
+        let descriptor_path = choice.name.as_deref().and_then(descriptor_path_for_profile);
         Self {
-            name,
+            name: choice.name,
             descriptor_path,
         }
     }
@@ -1563,21 +1565,6 @@ pub(crate) fn remaining(deadline: Instant, dispatched: bool) -> Result<Duration,
         })
 }
 
-const DEFAULT_PROFILE: &str = "default";
-const MAX_PROFILE_BYTES: usize = 64;
-
-/// The Node's profile name grammar.
-pub(crate) fn valid_profile_name(value: &str) -> bool {
-    value.len() <= MAX_PROFILE_BYTES
-        && value
-            .bytes()
-            .next()
-            .is_some_and(|byte| byte.is_ascii_alphanumeric())
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-}
-
 /// The Node's private runtime directory name for a profile of this user.
 #[cfg(unix)]
 fn profile_directory_name(profile: &str) -> String {
@@ -1846,6 +1833,7 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::profile_setting::DEFAULT_PROFILE;
     use serde_json::json;
     use std::{
         io::{Read, Write},

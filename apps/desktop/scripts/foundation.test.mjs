@@ -384,6 +384,49 @@ void test("starts only the configured maia-node and never installs a service", (
   assert.doesNotMatch(lifecycle, /launchctl|LaunchAgent|systemctl/u);
 });
 
+void test("only development builds read the Node-executable override", () => {
+  const lifecycle = readTauriSource("src/node_lifecycle.rs");
+  const production = lifecycle.slice(
+    0,
+    lifecycle.indexOf("#[cfg(all(test, unix))]\nmod tests {"),
+  );
+  assert.equal(
+    [...production.matchAll(/MAIA_DESKTOP_NODE_EXECUTABLE"\)/gu)].length,
+    1,
+  );
+  assert.match(
+    production,
+    /#\[cfg\(feature = "dev-node-executable"\)\]\s*fn development_executable\(\) -> Option<PathBuf> \{\s*std::env::var_os\("MAIA_DESKTOP_NODE_EXECUTABLE"\)/u,
+  );
+  assert.match(
+    production,
+    /#\[cfg\(not\(feature = "dev-node-executable"\)\)\]\s*fn development_executable\(\) -> Option<PathBuf> \{\s*None\s*\}/u,
+  );
+  const cargo = readFileSync(resolve(tauriRoot, "Cargo.toml"), "utf8");
+  assert.match(cargo, /^dev-node-executable = \[\]$/mu);
+  assert.doesNotMatch(cargo, /^default = /mu);
+  const scripts = objectValue(
+    readJsonObject(resolve(desktopRoot, "package.json")).scripts,
+  );
+  Object.entries(scripts)
+    .filter(([name]) => name !== "dev")
+    .forEach(([, command]) => {
+      assert.doesNotMatch(stringValue(command), /dev-node-executable/u);
+    });
+});
+
+void test("Desktop reads the voice credential from the login store only", () => {
+  const voice = readTauriSource("src/voice_bridge.rs");
+  const production = voice.slice(0, voice.indexOf("#[cfg(test)]"));
+  assert.deepEqual(
+    [...production.matchAll(/env::var_os\("([A-Z_]+)"\)/gu)].map(
+      (match) => match[1],
+    ),
+    ["MAIA_HOME", "HOME"],
+  );
+  assert.doesNotMatch(production, /API_KEY/u);
+});
+
 void test("routes every reviewed renderer operation through authenticated Node API HTTP", () => {
   const bridge = readRepositorySource(
     "apps/desktop/src-tauri/src/node_bridge.rs",
