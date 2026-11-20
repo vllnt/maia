@@ -108,6 +108,7 @@ import {
   migrationEightyFiveSql,
   migrationEightyFourSql,
   migrationEightyOneSql,
+  migrationEightySevenSql,
   migrationEightySixSql,
   migrationEightySql,
   migrationEightyThreeSql,
@@ -1283,6 +1284,12 @@ const migrations: readonly Migration[] = [
     name: "executor-binding-id",
     sql: migrationEightySixSql,
     version: 86,
+  },
+  {
+    checksum: migrationChecksum(migrationEightySevenSql),
+    name: "agent-work-board",
+    sql: migrationEightySevenSql,
+    version: 87,
   },
 ];
 
