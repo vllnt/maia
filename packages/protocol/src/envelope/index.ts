@@ -9,6 +9,8 @@ export {
   protocolErrorSchema,
   type ProtocolIdentifier,
   protocolIdentifierSchema,
+  type ProtocolIncompatibility,
+  protocolIncompatibility,
   type ProtocolMessageKind,
   protocolMessageKindSchema,
   type ProtocolRequestEnvelope,
@@ -21,4 +23,6 @@ export {
   hasControlCharacter,
   isControlCharacter,
   MAIA_PROTOCOL_VERSION,
+  MAIA_SUPPORTED_PROTOCOL_VERSIONS,
+  PROTOCOL_INCOMPATIBLE_ERROR_CODE,
 } from "./policy.js";

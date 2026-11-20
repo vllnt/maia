@@ -8,6 +8,8 @@ import {
   MAX_BRIDGE_STREAMS,
   type NodeApiEndpoint,
   nodeApiHttpRequestSchema,
+  PROTOCOL_INCOMPATIBLE_ERROR_CODE,
+  protocolIncompatibility,
   sessionAttachSubscribeSchema,
 } from "@maiaos/protocol";
 import { MaiaClientError, type MaiaTransport } from "@maiaos/sdk";
@@ -191,20 +193,39 @@ const responseFrame = (
         ),
       );
 
+/** A request outside the protocol window gets the update prompt here, as it would from the Node. */
+const refuseIncompatible = (envelope: Record<string, unknown>) => {
+  const incompatible = protocolIncompatibility(envelope);
+  return incompatible === undefined
+    ? Effect.void
+    : Effect.fail(
+        new MaiaClientError("remote_error", incompatible.message, {
+          remoteError: {
+            code: PROTOCOL_INCOMPATIBLE_ERROR_CODE,
+            message: incompatible.message,
+            retryable: false,
+          },
+        }),
+      );
+};
+
 /** The bridge validates each request too, so nothing malformed reaches the Node. */
 const forward = (
   transport: MaiaTransport,
   messageId: string,
   envelope: Record<string, unknown>,
 ): Effect.Effect<BridgeServerFrame> =>
-  Effect.try({
-    catch: () =>
-      new MaiaClientError(
-        "invalid_request",
-        "The bridged request failed runtime validation.",
-      ),
-    try: () => nodeApiHttpRequestSchema.parse(envelope),
-  }).pipe(
+  refuseIncompatible(envelope).pipe(
+    Effect.andThen(
+      Effect.try({
+        catch: () =>
+          new MaiaClientError(
+            "invalid_request",
+            "The bridged request failed runtime validation.",
+          ),
+        try: () => nodeApiHttpRequestSchema.parse(envelope),
+      }),
+    ),
     Effect.flatMap((request) =>
       Effect.tryPromise({
         catch: (error) => error,

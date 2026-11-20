@@ -10,6 +10,8 @@ import {
   type LocalNodeStatusResult,
   type LocalNodeSuccessResult,
   MAIA_PROTOCOL_VERSION,
+  PROTOCOL_INCOMPATIBLE_ERROR_CODE,
+  type ProtocolIncompatibility,
 } from "@maiaos/protocol";
 import { Effect, Option, Semaphore } from "effect";
 
@@ -82,11 +84,14 @@ type AuthenticatedRequestContext = {
   readonly request: LocalNodeRequestEnvelope;
 };
 
-const responseMetadata = (correlationId?: string) => ({
+const responseMetadata = (
+  correlationId?: string,
+  protocolVersion: string = MAIA_PROTOCOL_VERSION,
+) => ({
   ...(correlationId === undefined ? {} : { correlationId }),
   kind: "response" as const,
   messageId: `response_${randomUUID().replaceAll("-", "")}`,
-  protocolVersion: MAIA_PROTOCOL_VERSION,
+  protocolVersion,
 });
 
 export const localNodeErrorResponse = (
@@ -100,6 +105,25 @@ export const localNodeErrorResponse = (
       ok: false,
     },
   });
+
+/**
+ * The refusal of a request on a protocol version this Node does not serve. It
+ * speaks the version the client claimed, so a client on another build can read
+ * the reason, and it answers the client's own message ID.
+ */
+export const protocolIncompatibleResponse = ({
+  claimed,
+  message,
+  messageId,
+}: ProtocolIncompatibility) => ({
+  ...responseMetadata(messageId, claimed),
+  payload: {
+    error: toProtocolError(
+      makeNodeRuntimeError(PROTOCOL_INCOMPATIBLE_ERROR_CODE, message),
+    ),
+    ok: false as const,
+  },
+});
 
 export const localNodeCredentialsMatch = (
   expected: string,

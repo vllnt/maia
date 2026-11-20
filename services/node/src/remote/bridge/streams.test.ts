@@ -683,4 +683,28 @@ describe("bridge streams", () => {
         yield* until(() => bridge.sockets.size === 4);
       }),
   );
+
+  it.effect(
+    "refuses a request outside the protocol window with the update prompt and forwards nothing",
+    () =>
+      Effect.gen(function* () {
+        const bridge = yield* start;
+        const { envelope } = requestFrame("r1");
+        yield* bridge.send({
+          ...requestFrame("r1"),
+          envelope: { ...envelope, protocolVersion: "maia.protocol/v2" },
+        });
+        expect(yield* bridge.next).toMatchObject({
+          code: "remote_error",
+          messageId: "r1",
+          remoteError: { code: "protocol_incompatible", retryable: false },
+          type: "failure",
+        });
+        // The Node transport never saw the request: no write could happen.
+        expect(bridge.held.size).toBe(0);
+        // A request on the supported version still reaches it.
+        yield* bridge.send(requestFrame("r2"));
+        yield* until(() => bridge.held.has("r2"));
+      }),
+  );
 });

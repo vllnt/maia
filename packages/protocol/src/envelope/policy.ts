@@ -1,5 +1,20 @@
 export const MAIA_PROTOCOL_VERSION = "maia.protocol/v1alpha1" as const;
 
+/**
+ * Every protocol version this build serves, oldest first, ending with the
+ * current one. A peer on a listed version interoperates; the Node answers a
+ * request on any other with `PROTOCOL_INCOMPATIBLE_ERROR_CODE` before a
+ * handler runs. The window is this constant, never a setting. Add the next
+ * version here when the protocol changes, and drop one once no client speaks it.
+ */
+export const MAIA_SUPPORTED_PROTOCOL_VERSIONS = [
+  MAIA_PROTOCOL_VERSION,
+] as const;
+
+/** The refusal for a request on a protocol version the Node does not serve. */
+export const PROTOCOL_INCOMPATIBLE_ERROR_CODE =
+  "protocol_incompatible" as const;
+
 export const PROTOCOL_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u;
 
 export const PROTOCOL_ERROR_CODE_PATTERN =

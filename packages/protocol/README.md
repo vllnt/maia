@@ -50,6 +50,12 @@ carry the `maia.protocol/v1alpha1` identifier, and additions to it are listed
 in the [compatibility
 policy](https://maia-os.vllnt.com/en/docs/reference/contracts#version-and-compatibility-policy).
 
+A client states its version in `protocolVersion` on every request. The Node
+serves the versions in `MAIA_SUPPORTED_PROTOCOL_VERSIONS` and refuses any other
+with `protocol_incompatible` (HTTP 426) and a message that names both sides,
+before a handler runs or a row is written. A version bump adds an entry and
+keeps the old one until the release that stops serving it.
+
 ## Links
 
 - [Normative contracts](https://maia-os.vllnt.com/en/docs/reference/contracts)

@@ -1,13 +1,13 @@
 import * as Schema from "effect/Schema";
 
 import {
-  MAIA_PROTOCOL_VERSION,
+  MAIA_SUPPORTED_PROTOCOL_VERSIONS,
   PROTOCOL_ERROR_CODE_PATTERN,
   PROTOCOL_IDENTIFIER_PATTERN,
 } from "./policy.js";
 
-export const protocolVersionEffectSchema = Schema.Literal(
-  MAIA_PROTOCOL_VERSION,
+export const protocolVersionEffectSchema = Schema.Literals(
+  MAIA_SUPPORTED_PROTOCOL_VERSIONS,
 );
 
 export const protocolIdentifierEffectSchema = Schema.String.check(

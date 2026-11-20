@@ -6,9 +6,12 @@ import {
   createProtocolEnvelopeSchema,
   createSuccessEnvelopeSchema,
   MAIA_PROTOCOL_VERSION,
+  MAIA_SUPPORTED_PROTOCOL_VERSIONS,
+  PROTOCOL_INCOMPATIBLE_ERROR_CODE,
   protocolErrorCodeSchema,
   protocolErrorSchema,
   protocolIdentifierSchema,
+  protocolIncompatibility,
   protocolMessageKindSchema,
   protocolRequestEnvelopeSchema,
   protocolSuccessEnvelopeSchema,
@@ -29,6 +32,74 @@ describe("protocol envelope primitives", () => {
     expect(protocolVersionSchema.safeParse("maia.protocol/v1").success).toBe(
       false,
     );
+  });
+
+  it("serves a window of versions that ends with the current one", () => {
+    expect(MAIA_SUPPORTED_PROTOCOL_VERSIONS.at(-1)).toBe(MAIA_PROTOCOL_VERSION);
+    MAIA_SUPPORTED_PROTOCOL_VERSIONS.forEach((version) => {
+      expect(protocolVersionSchema.parse(version)).toBe(version);
+      expect(protocolIncompatibility({ protocolVersion: version })).toBe(
+        undefined,
+      );
+    });
+    expect(PROTOCOL_INCOMPATIBLE_ERROR_CODE).toBe("protocol_incompatible");
+    expect(
+      protocolErrorCodeSchema.parse(PROTOCOL_INCOMPATIBLE_ERROR_CODE),
+    ).toBe(PROTOCOL_INCOMPATIBLE_ERROR_CODE);
+  });
+
+  it("refuses a version outside the window and names both sides", () => {
+    const window = ["maia.protocol/v1alpha1", "maia.protocol/v1alpha2"];
+    window.forEach((version) => {
+      expect(
+        protocolIncompatibility({ protocolVersion: version }, window),
+      ).toBeUndefined();
+    });
+    ["maia.protocol/v1", "maia.protocol/v2"].forEach((claimed) => {
+      const refusal = protocolIncompatibility(
+        { protocolVersion: claimed },
+        window,
+      );
+      expect(refusal?.claimed).toBe(claimed);
+      expect(refusal?.message).toContain(claimed);
+      expect(refusal?.message).toContain(window.join(", "));
+      expect(refusal?.message).toMatch(/update/iu);
+    });
+  });
+
+  it("carries the refused request's message ID only when it is well formed", () => {
+    const claimed = "maia.protocol/v2";
+    expect(
+      protocolIncompatibility({
+        messageId: "request_01",
+        protocolVersion: claimed,
+      })?.messageId,
+    ).toBe("request_01");
+    ["bad id", 7, undefined].forEach((messageId) => {
+      expect(
+        protocolIncompatibility({ messageId, protocolVersion: claimed }),
+      ).toEqual({
+        claimed,
+        message: expect.stringContaining(claimed) as unknown,
+      });
+    });
+  });
+
+  it("leaves a body without a well-formed version claim to the schema", () => {
+    [
+      undefined,
+      JSON.parse("null") as unknown,
+      "maia.protocol/v2",
+      {},
+      { protocolVersion: 2 },
+      { protocolVersion: JSON.parse("null") as unknown },
+      { protocolVersion: "" },
+      { protocolVersion: "other.protocol/v2" },
+      { protocolVersion: "maia.protocol/v2\nforged: line" },
+      { protocolVersion: `maia.protocol/${"v".repeat(40)}` },
+    ].forEach((body) => {
+      expect(protocolIncompatibility(body)).toBeUndefined();
+    });
   });
 
   it("bounds identifiers by pattern and length", () => {

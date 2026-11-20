@@ -126,8 +126,11 @@ const remoteKind = (
   return classified("refused", remote.retryable, remote.code);
 };
 
-/** Node codes whose audited message is safe to show: no paths or host details. */
-const SHOWN_MESSAGE_CODES = new Set(["saturated"]);
+/**
+ * Node codes whose audited message is safe to show: no paths or host details.
+ * `protocol_incompatible` is the update prompt and names protocol versions, nothing else.
+ */
+const SHOWN_MESSAGE_CODES = new Set(["protocol_incompatible", "saturated"]);
 
 const fromRemote = (
   remote: NonNullable<MaiaClientError["remoteError"]>,

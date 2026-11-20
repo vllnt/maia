@@ -8,6 +8,7 @@ export {
   type LocalNodeRequestExecutor,
   makeLocalNodeRequestExecutor,
   type NodeRequestExecutorInput,
+  protocolIncompatibleResponse,
 } from "./executor.js";
 export {
   makeSessionCredentialRequestExecutor,

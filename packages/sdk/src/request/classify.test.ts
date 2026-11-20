@@ -15,7 +15,7 @@ const remote = (code: string, retryable = false) =>
 const native = (reason: string) =>
   new MaiaClientError("cancelled", "Declined.", { cause: { reason } });
 
-void test("shows the reason of a saturated refusal, and of no other code", () => {
+void test("shows the reason of a saturated or incompatible-protocol refusal, and of no other code", () => {
   const reason =
     "Host cpu headroom refused: measured 0.85 load/CPU; required <= 0.01 load/CPU.";
   const answered = (code: string, synthetic?: true) =>
@@ -27,6 +27,7 @@ void test("shows the reason of a saturated refusal, and of no other code", () =>
       { mutation: true },
     );
   assert.equal(answered("saturated").message, reason);
+  assert.equal(answered("protocol_incompatible").message, reason);
   assert.equal(answered("storage_conflict").message, undefined);
   assert.equal(answered("worktree_failed").message, undefined);
   // A refusal the SDK or its bridge built is not the Node's answer.

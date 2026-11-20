@@ -25,6 +25,7 @@ import { makeTestCli, runTestCli, testEnvironment } from "../testing/cli.js";
 import { CLI_NODE_OPERATION_INVENTORY } from "../testing/node-operation-registry.js";
 import {
   absentNodeConnector,
+  exactReference,
   NO_REMOTE_NODES,
   scriptedConnection,
   scriptedConnector,
@@ -883,4 +884,66 @@ void test("--node with a name no registered Node has is a usage error that names
       },
     ),
   );
+});
+
+const PROTOCOL_PROMPT =
+  "This client speaks protocol maia.protocol/v2 but this Node serves maia.protocol/v1alpha1. Update Maia on whichever side is older, the client or the Node, then retry.";
+const PROTOCOL_REFUSAL = {
+  error: {
+    code: "protocol_incompatible",
+    message: PROTOCOL_PROMPT,
+    retryable: false,
+  },
+  ok: false,
+} as const;
+
+[
+  { argv: ["events", "read"], kind: "read", method: "events.read" },
+  {
+    argv: [
+      "session",
+      "rename",
+      "session_1",
+      "--title",
+      "Fix the build",
+      "--expected-revision",
+      "2",
+      "--command-id",
+      "command_rename",
+    ],
+    kind: "mutation",
+    method: "session.rename",
+  },
+].forEach(({ argv, kind, method }) => {
+  void test(`a Node that refuses the protocol version gives the update prompt for a ${kind}, never a generic error`, async () => {
+    const requested: string[] = [];
+    const run = async (extra: readonly string[]) => {
+      const capture = createIo();
+      const code = await makeTestCli(
+        makeCliDependencies(
+          scriptedConnector(
+            scriptedConnection(
+              scriptedTransport((payload) => {
+                const exact = exactReference(payload);
+                if (exact !== undefined) return exact;
+                requested.push((payload as { readonly method: string }).method);
+                return PROTOCOL_REFUSAL;
+              }),
+            ),
+          ),
+        ),
+      )([...extra, ...argv], "0.0.0", capture.io);
+      return { code, io: capture };
+    };
+    const person = await run([]);
+    assert.equal(person.code, 69);
+    assert.equal(person.io.stdout.join(""), "");
+    assert.equal(person.io.stderr.join(""), `maia: ${PROTOCOL_PROMPT}\n`);
+    const agent = await run(["--json"]);
+    assert.equal(agent.code, 69);
+    assert.equal(agent.io.stdout.join(""), "");
+    assert.deepEqual(JSON.parse(agent.io.stderr.join("")), PROTOCOL_REFUSAL);
+    // One request of the operation per run: a refusal before any handler is final, so the CLI never resends.
+    assert.equal(requested.filter((name) => name === method).length, 2);
+  });
 });

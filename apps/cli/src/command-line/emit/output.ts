@@ -201,12 +201,15 @@ const USAGE_ERROR_CODES: ReadonlySet<string> = new Set([
 
 /**
  * The Node, or the platform or containment a command needs, is unavailable:
- * a Terminal the Node recorded as unavailable is one.
+ * a Terminal the Node recorded as unavailable is one, and so is a Node that
+ * does not serve this client's protocol version (`protocol_incompatible`: its
+ * message is the update prompt).
  */
 const UNAVAILABLE_ERROR_CODES: ReadonlySet<string> = new Set([
   "node_context_unavailable",
   "node_unavailable",
   "platform_unsupported",
+  "protocol_incompatible",
   "terminal_containment_unsupported",
 ]);
 

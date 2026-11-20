@@ -34,6 +34,8 @@ import {
   NODE_API_WEBSOCKET_CLOSE_CODES,
   NODE_API_WEBSOCKET_PROTOCOL,
   nodeApiHttpRequestSchema,
+  PROTOCOL_INCOMPATIBLE_ERROR_CODE,
+  protocolIncompatibility,
   SESSION_GUARD_ERROR_CODES,
   SESSION_ROLE_DENIED_ERROR_CODE,
   TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
@@ -76,6 +78,7 @@ import {
   localNodeErrorResponse,
   type LocalNodeRequestExecutor,
   makeCoordinatorApprovalRequestExecutor,
+  protocolIncompatibleResponse,
   type SessionCredentialRequestExecutor,
 } from "./request/index.js";
 import { makeNodeApiWorkers } from "./workers.js";
@@ -362,6 +365,7 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   [ALREADY_ADOPTED_ERROR_CODE, 409],
   [HOST_AUTHORITY_DISABLED_ERROR_CODE, 403],
   [MANAGER_EXISTS_ERROR_CODE, 409],
+  [PROTOCOL_INCOMPATIBLE_ERROR_CODE, 426],
   [SESSION_GUARD_ERROR_CODES.maxDepth, 429],
   [SESSION_GUARD_ERROR_CODES.maxLeasesPerSession, 429],
   [SESSION_GUARD_ERROR_CODES.maxLiveChildren, 429],
@@ -423,7 +427,14 @@ const writeError = (
     statusCode(error.code),
   );
 
-const parseRequest = Effect.fn("NodeApiServer.parseRequest")(function* (
+const invalidFrame = (error: unknown) =>
+  asNodeRuntimeError(
+    error,
+    "frame_invalid",
+    "The Node API request does not match the protocol schema.",
+  );
+
+const readJsonRequest = Effect.fn("NodeApiServer.readRequest")(function* (
   request: IncomingMessage,
 ) {
   const bytes = yield* readBody(request).pipe(
@@ -440,16 +451,17 @@ const parseRequest = Effect.fn("NodeApiServer.parseRequest")(function* (
     }),
   );
   return yield* Effect.try({
-    catch: (error) =>
-      asNodeRuntimeError(
-        error,
-        "frame_invalid",
-        "The Node API request does not match the protocol schema.",
-      ),
-    try: () =>
-      nodeApiHttpRequestSchema.parse(
-        JSON.parse(bodyDecoder.decode(bytes)) as unknown,
-      ),
+    catch: invalidFrame,
+    try: () => JSON.parse(bodyDecoder.decode(bytes)) as unknown,
+  });
+});
+
+const parseRequest = Effect.fn("NodeApiServer.parseRequest")(function* (
+  body: unknown,
+) {
+  return yield* Effect.try({
+    catch: invalidFrame,
+    try: () => nodeApiHttpRequestSchema.parse(body),
   });
 });
 
@@ -805,6 +817,27 @@ const dispatchParsedRequest = (
       );
 };
 
+/** Reads the request body; a client outside the protocol window gets the update prompt before any handler runs. */
+const executeRequestBody = Effect.fn("NodeApiServer.executeRequestBody")(
+  function* (context: RequestContext, authentication: RequestAuthentication) {
+    const body = yield* readJsonRequest(context.request);
+    const incompatible = protocolIncompatibility(body);
+    if (incompatible !== undefined)
+      return yield* writeJson(
+        context.response,
+        protocolIncompatibleResponse(incompatible),
+        statusCode(PROTOCOL_INCOMPATIBLE_ERROR_CODE),
+      );
+    const request = yield* parseRequest(body);
+    yield* requireNoReachChange(context.bind, request.payload.method).pipe(
+      Effect.andThen(dispatchParsedRequest(context, authentication, request)),
+      Effect.catch((error) =>
+        writeError(context.response, error, request.messageId),
+      ),
+    );
+  },
+);
+
 const executeOperation = Effect.fn("NodeApiServer.executeOperation")(function* (
   context: RequestContext,
 ) {
@@ -814,15 +847,7 @@ const executeOperation = Effect.fn("NodeApiServer.executeOperation")(function* (
     context.input,
     context.bind,
   );
-  yield* Effect.gen(function* () {
-    const request = yield* parseRequest(context.request);
-    yield* requireNoReachChange(context.bind, request.payload.method).pipe(
-      Effect.andThen(dispatchParsedRequest(context, authentication, request)),
-      Effect.catch((error) =>
-        writeError(context.response, error, request.messageId),
-      ),
-    );
-  }).pipe(
+  yield* executeRequestBody(context, authentication).pipe(
     Effect.ensuring(
       Effect.sync(() => {
         if (authentication.kind !== "coordinator")
