@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -20,7 +20,8 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
 
 /**
  * Publishes the verified tarballs of one release to npm through trusted
- * publishing (OIDC, no stored token), dependencies first, on the channel's
+ * publishing (OIDC, no stored token) on a GitHub-hosted runner, or with the
+ * token MAIA_NPM_PUBLISH_TOKEN gives on a self-hosted one, dependencies first, on the channel's
  * dist-tag, then waits once, for all packages at the same time, until the
  * registry serves the same bytes with the channel tag on them: npm can take up
  * to twenty minutes to serve a version it accepted. One budget from the
@@ -552,23 +553,59 @@ export const latestRelease = async (latest) => {
 };
 
 /**
- * npm configured from a private directory that holds no credential, so OIDC
- * is the way in and no stray `.npmrc` around the working directory applies.
- * @returns {NpmContext}
+ * The environment variable that hands the release scripts an npm token on a
+ * self-hosted runner, where npm trusted publishing (OIDC) is not offered. Its
+ * name is not one npm reads, so the token reaches npm through the private user
+ * config below alone, never through an ambient credential.
  */
-const oidcContext = () => {
+export const publishTokenVariable = "MAIA_NPM_PUBLISH_TOKEN";
+
+/**
+ * The private user config for one publish: the registry, no provenance, and
+ * the token when the caller passes one (OIDC otherwise). It refuses a token
+ * with whitespace in it, so the token cannot add config lines.
+ * @param {string} [token]
+ */
+export const publishUserConfig = (token) => {
+  const base = `registry=${registry}\nprovenance=false\n`;
+  if (token === undefined || token === "") return base;
+  if (/\s/u.test(token)) {
+    throw new Error(
+      `${publishTokenVariable} must be one token without whitespace.`,
+    );
+  }
+  return `${base}//${new URL(registry).host}/:_authToken=${token}\n`;
+};
+
+/** Refuses an npm credential in this process's environment. */
+const refuseAmbientCredentials = () => {
   const found = ambientCredentials(process.env);
   if (found.length > 0) {
     throw new Error(
       `npm credentials in the environment are forbidden: ${found.join(", ")}.`,
     );
   }
+};
+
+/**
+ * npm configured from a private directory, so no stray `.npmrc` around the
+ * working directory applies. It holds no credential unless
+ * MAIA_NPM_PUBLISH_TOKEN gives one (a self-hosted runner); OIDC is the way
+ * in otherwise.
+ * @returns {NpmContext}
+ */
+const publishContext = () => {
+  refuseAmbientCredentials();
+  const token = process.env[publishTokenVariable];
   const cwd = mkdtempSync(join(tmpdir(), "maia-publish-"));
+  // A self-hosted runner keeps its temporary directory between jobs, so the
+  // config, and any token in it, goes when the script exits.
+  process.once("exit", () => {
+    rmSync(cwd, { force: true, recursive: true });
+  });
   const userConfig = join(cwd, "user.npmrc");
   const globalConfig = join(cwd, "global.npmrc");
-  writeFileSync(userConfig, `registry=${registry}\nprovenance=false\n`, {
-    mode: 0o600,
-  });
+  writeFileSync(userConfig, publishUserConfig(token), { mode: 0o600 });
   writeFileSync(globalConfig, "", { mode: 0o600 });
   const context = {
     cwd,
@@ -578,7 +615,7 @@ const oidcContext = () => {
     },
   };
   const npmVersion = npm(context, ["--version"]).stdout;
-  if (!movesTagsOverOidc(npmVersion)) {
+  if ((token === undefined || token === "") && !movesTagsOverOidc(npmVersion)) {
     throw new Error(
       `npm ${npmVersion.trim()} cannot move dist-tags over OIDC; install npm ${minimumNpm.join(".")} or later.`,
     );
@@ -589,7 +626,7 @@ const oidcContext = () => {
 /** @param {string} version */
 const latestCommand = async (version) => {
   latestPackages(version); // refuses a version that is not a canary before npm runs
-  const context = oidcContext();
+  const context = publishContext();
   await withSystemClock((clock) =>
     latestRelease({
       clock,
@@ -610,7 +647,7 @@ const publishCommand = async (directory, version) => {
     packages: verifyNpmTarballs({ directory, version }),
     version,
   });
-  const context = oidcContext();
+  const context = publishContext();
   await withSystemClock((clock) =>
     publishRelease(
       {

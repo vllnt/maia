@@ -134,6 +134,7 @@ void test("builds once, tests the tarballs, then publishes those bytes", () => {
   assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), [
     "plan",
     "linux-host",
+    "darwin-host",
     "build",
     "test-linux",
     "publish",
@@ -182,8 +183,62 @@ void test("compiles the Linux process host from the release commit on the Linux 
   );
 });
 
-void test("embeds that process host in the macOS build, pinned to the release commit", () => {
-  assert.deepEqual(workflowJob("build").needs, ["plan", "linux-host"]);
+void test("compiles the macOS process host only on a configured self-hosted macOS runner", () => {
+  const job = workflowJob("darwin-host");
+  assert.equal(job["runs-on"], "${{ vars.MAIA_MACOS_RUNNER }}");
+  assert.equal(job.needs, "plan");
+  assert.equal(
+    job.if,
+    "needs.plan.outputs.publish == 'true' && vars.MAIA_MACOS_RUNNER != ''",
+  );
+  const compile = stepRunning("darwin-host", /build-process-host\.mjs/u);
+  assert.match(
+    String(compile.run),
+    /^node services\/node\/scripts\/build-process-host\.mjs --output services\/node\/dist\/bin\/maia-process-host-darwin-arm64$/u,
+  );
+  assert.deepEqual(compile.env, {
+    ["MAIA_SOURCE_REVISION"]: "${{ env.RELEASE_SHA }}",
+  });
+  const upload = requireRecord(
+    stepUsing("darwin-host", "upload-artifact").with,
+  );
+  assert.equal(upload.name, "darwin-process-host");
+  assert.equal(upload["if-no-files-found"], "error");
+  assert.equal(
+    upload.path,
+    "services/node/dist/bin/maia-process-host-darwin-arm64\nservices/node/dist/bin/maia-process-host-darwin-arm64.build.json\n",
+  );
+});
+
+void test("builds the tarballs on the Linux pool, with the macOS host only when it was built", () => {
+  const job = workflowJob("build");
+  assert.equal(job["runs-on"], "linux-4vcpu");
+  // A skipped macOS job leaves a package with the linux-x64 host alone; a
+  // failed one stops the build.
+  assert.equal(
+    job.if,
+    "!cancelled() && needs.plan.outputs.publish == 'true' && needs.linux-host.result == 'success' && (needs.darwin-host.result == 'success' || needs.darwin-host.result == 'skipped')",
+  );
+  const darwin = stepsOf("build").find(
+    ({ with: inputs }) =>
+      requireRecord(inputs ?? {}).name === "darwin-process-host",
+  );
+  assert.ok(darwin);
+  assert.equal(darwin.if, "needs.darwin-host.result == 'success'");
+  assert.deepEqual(darwin.with, {
+    name: "darwin-process-host",
+    path: ".artifacts/darwin-process-host",
+  });
+  const notice = stepRunning("build", /linux-x64 only/u);
+  assert.equal(notice.if, "needs.darwin-host.result != 'success'");
+});
+
+void test("embeds the process hosts in the build, pinned to the release commit", () => {
+  assert.deepEqual(workflowJob("build").needs, [
+    "plan",
+    "linux-host",
+    "darwin-host",
+  ]);
   const download = stepUsing("build", "download-artifact");
   assert.deepEqual(download.with, {
     name: "linux-process-host",
@@ -192,6 +247,8 @@ void test("embeds that process host in the macOS build, pinned to the release co
   const compile = stepRunning("build", /pnpm --filter @maiaos\/node\.\.\./u);
   assert.ok(stepPosition("build", download) < stepPosition("build", compile));
   assert.deepEqual(compile.env, {
+    ["MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST"]:
+      "${{ needs.darwin-host.result == 'success' && format('{0}/.artifacts/darwin-process-host/maia-process-host-darwin-arm64', github.workspace) || '' }}",
     ["MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST"]:
       "${{ github.workspace }}/.artifacts/linux-process-host/maia-process-host-linux-x64",
     ["MAIA_RELEASE_VERSION"]: "${{ needs.plan.outputs.version }}",
@@ -221,31 +278,35 @@ void test("tests the packed tarballs on Linux before anything publishes", () => 
 });
 
 void test("runs the Linux lifecycle in a delegated cgroup so the Node reports hard containment", () => {
-  const run = commandsOf("test-linux").find((command) =>
-    command.includes("installed-lifecycle.mjs"),
-  );
-  assert.match(String(run), /systemd-run [^]*-p Delegate=yes/u);
-  assert.match(String(run), /--uid=\$\(id -u\)/u);
+  ["build", "test-linux"].forEach((name) => {
+    const run = commandsOf(name).find((command) =>
+      command.includes("installed-lifecycle.mjs"),
+    );
+    assert.match(String(run), /systemd-run [^]*-p Delegate=yes/u, name);
+    assert.match(String(run), /--uid=\$\(id -u\)/u, name);
+  });
 });
 
 void test("starts the installed Node with a Node.js that only the runner can write", () => {
   // A runner image may keep the tool cache world-writable, and the Node refuses
-  // a runtime that group or others can write. The test-linux job starts it,
-  // and a step env of RUNNER_TOOL_CACHE does not move setup-node off it.
-  const steps = stepsOf("test-linux");
-  const setup = steps.indexOf(stepUsing("test-linux", "setup-node"));
-  const copy = steps.findIndex(
-    ({ run }) => typeof run === "string" && run.includes("cp -R"),
-  );
-  const lifecycle = steps.findIndex(
-    ({ run }) =>
-      typeof run === "string" && run.includes("installed-lifecycle.mjs"),
-  );
-  assert.ok(setup >= 0 && copy > setup && lifecycle > copy);
-  const run = String(steps[copy]?.run);
-  assert.ok(run.includes("umask 022"));
-  assert.ok(run.indexOf("umask 022") < run.indexOf("cp -R"));
-  assert.match(run, /\$RUNNER_TEMP\/node\/bin" >> "\$GITHUB_PATH"/u);
+  // a runtime that group or others can write. The build and test-linux jobs
+  // start it, and a step env of RUNNER_TOOL_CACHE does not move setup-node off it.
+  ["build", "test-linux"].forEach((job) => {
+    const steps = stepsOf(job);
+    const setup = steps.indexOf(stepUsing(job, "setup-node"));
+    const copy = steps.findIndex(
+      ({ run }) => typeof run === "string" && run.includes("cp -R"),
+    );
+    const lifecycle = steps.findIndex(
+      ({ run }) =>
+        typeof run === "string" && run.includes("installed-lifecycle.mjs"),
+    );
+    assert.ok(setup >= 0 && copy > setup && lifecycle > copy);
+    const run = String(steps[copy]?.run);
+    assert.ok(run.includes("umask 022"));
+    assert.ok(run.indexOf("umask 022") < run.indexOf("cp -R"));
+    assert.match(run, /\$RUNNER_TEMP\/node\/bin" >> "\$GITHUB_PATH"/u);
+  });
 });
 
 void test("hands the compiled helper to the build under the path it was compiled at", () => {
@@ -294,12 +355,12 @@ void test("covers the tarballs and the install lockfile by one digest list, afte
     stepIndex("build", /installed-lifecycle\.mjs [^\n]*--lifecycle/u) <
       stepIndex(
         "build",
-        /shasum -a 256 -- \*\.tgz maia-install\.json > SHA256SUMS/u,
+        /sha256sum -- \*\.tgz maia-install\.json > SHA256SUMS/u,
       ),
   );
   assert.doesNotMatch(
     commandsOf("build").join("\n"),
-    /shasum -a 256 -- \*\.tgz > SHA256SUMS/u,
+    /sha(?:256sum|sum -a 256) -- \*\.tgz > SHA256SUMS/u,
   );
 });
 
@@ -350,15 +411,16 @@ const holds = (condition, context) => {
 
 /**
  * Which mutating jobs run for a run of `ref`, with the plan's own verdict.
- * @param {Readonly<{ dryRun?: boolean; ref: string }>} run
+ * @param {Readonly<{ dryRun?: boolean; moveLatest?: string; ref: string }>} run
  */
-const mutatingJobsRunning = ({ dryRun, ref }) => {
+const mutatingJobsRunning = ({ dryRun, moveLatest, ref }) => {
   const context = {
     ["github.ref"]: ref,
     ["inputs.dry-run"]: dryRun,
     ["needs.plan.outputs.release"]: String(
       mayPublish({ dryRun: dryRun === true, ref }),
     ),
+    ["vars.MAIA_MOVE_LATEST"]: moveLatest,
   };
   const publish = holds(workflowJob("publish").if, context);
   const release = publish && holds(workflowJob("release").if, context);
@@ -369,23 +431,46 @@ const mutatingJobsRunning = ({ dryRun, ref }) => {
   };
 };
 
-void test("publishes and moves latest only for a real run of main", () => {
-  const main = "refs/heads/main";
-  const branch = "refs/heads/feat/my-change";
-  const everything = { latest: true, publish: true, release: true };
-  const nothing = { latest: false, publish: false, release: false };
+const everything = { latest: true, publish: true, release: true };
+const canary = { latest: false, publish: true, release: true };
+const nothing = { latest: false, publish: false, release: false };
+const move = "true";
+const mainRef = "refs/heads/main";
+const branchRef = "refs/heads/feat/my-change";
+/** The runs the mutating-job rule covers, with the jobs each one runs. */
+const mutatingRuns = /** @type {const} */ ([
+  ["a green push to main", { ref: mainRef }, canary],
+  ["a dispatch from main", { dryRun: false, ref: mainRef }, canary],
   [
-    ["a green push to main", { ref: main }, everything],
-    ["a dispatch from main", { dryRun: false, ref: main }, everything],
-    ["a dry run from main", { dryRun: true, ref: main }, nothing],
-    ["a dispatch from a branch", { dryRun: false, ref: branch }, nothing],
-    ["a dry run from a branch", { dryRun: true, ref: branch }, nothing],
-  ].forEach(([name, run, expected]) => {
-    assert.deepEqual(
-      mutatingJobsRunning(/** @type {{ ref: string }} */ (run)),
-      expected,
-      String(name),
-    );
+    "a push to main that moves latest",
+    { moveLatest: move, ref: mainRef },
+    everything,
+  ],
+  [
+    "a push to main with latest held",
+    { moveLatest: "false", ref: mainRef },
+    canary,
+  ],
+  [
+    "a dry run from main",
+    { dryRun: true, moveLatest: move, ref: mainRef },
+    nothing,
+  ],
+  [
+    "a dispatch from a branch",
+    { dryRun: false, moveLatest: move, ref: branchRef },
+    nothing,
+  ],
+  [
+    "a dry run from a branch",
+    { dryRun: true, moveLatest: move, ref: branchRef },
+    nothing,
+  ],
+]);
+
+void test("publishes for a real run of main, and moves latest when MAIA_MOVE_LATEST is true", () => {
+  mutatingRuns.forEach(([name, run, expected]) => {
+    assert.deepEqual(mutatingJobsRunning(run), expected, name);
   });
 });
 
@@ -402,6 +487,7 @@ void test("every mutating job repeats the whole rule, even when the jobs before 
       ["github.ref"]: ref,
       ["inputs.dry-run"]: dryRun,
       ["needs.plan.outputs.release"]: "true",
+      ["vars.MAIA_MOVE_LATEST"]: "true",
     };
     ["publish", "release", "latest"].forEach((name) => {
       assert.equal(
@@ -413,16 +499,13 @@ void test("every mutating job repeats the whole rule, even when the jobs before 
   });
 });
 
-void test("moves latest to every canary that publishes, only after the release is recorded", () => {
+void test("moves latest to a canary only after the release is recorded", () => {
   const job = workflowJob("latest");
   assert.deepEqual(job.needs, ["plan", "release"]);
   assert.deepEqual(workflowJob("release").needs, ["plan", "verify"]);
   assert.deepEqual(workflowJob("verify").needs, ["plan", "publish"]);
-  assert.equal(job["runs-on"], "ubuntu-latest");
-  assert.deepEqual(job.permissions, {
-    contents: "read",
-    ["id-token"]: "write",
-  });
+  assert.equal(job["runs-on"], "linux-2vcpu");
+  assert.deepEqual(job.permissions, { contents: "read" });
   assert.deepEqual(commandsOf("latest"), [
     `npm install --global npm@${minimumNpm.join(".")}`,
     'node scripts/release/publish-npm.mjs latest --version "$VERSION"',
@@ -433,20 +516,16 @@ void test("moves latest to every canary that publishes, only after the release i
   );
 });
 
-void test("runs on hosted runners only the jobs that need npm OIDC or macOS", () => {
-  // npm trusted publishing needs a GitHub-hosted runner, and the pool
-  // has no macOS; every other job runs on the Linux pool.
+void test("runs every job on a self-hosted runner", () => {
+  // The Linux pool runs every job; the macOS host job runs on the self-hosted
+  // macOS runner MAIA_MACOS_RUNNER names, when it names one.
   assert.deepEqual(
     Object.keys(requireRecord(workflow.jobs))
       .filter(
         (name) => !String(workflowJob(name)["runs-on"]).startsWith("linux-"),
       )
       .map((name) => [name, workflowJob(name)["runs-on"]]),
-    [
-      ["build", "macos-15"],
-      ["publish", "ubuntu-latest"],
-      ["latest", "ubuntu-latest"],
-    ],
+    [["darwin-host", "${{ vars.MAIA_MACOS_RUNNER }}"]],
   );
   assert.equal(workflowJob("release")["runs-on"], "linux-2vcpu");
 });
@@ -458,26 +537,48 @@ void test("tags canary versions only", () => {
   assert.match(command, /--prerelease/u);
 });
 
-void test("publishes through OIDC with no stored credential", () => {
+void test("hands the npm token to the registry writes only, never as an ambient credential", () => {
   // The denylist secret (GEN) holds terms to refuse, no authority to publish.
+  // The publish token reaches npm through publish-npm.mjs's private config
+  // alone, in the two steps that write to the registry.
   assert.doesNotMatch(
     source,
-    /secrets\.(?!MAIA_GEN_DENYLIST\b)|NPM_TOKEN|NODE_AUTH_TOKEN|registry-url|--provenance(?!=false)/u,
+    /secrets\.(?!MAIA_GEN_DENYLIST\b|MAIA_NPM_PUBLISH_TOKEN\b)|NPM_TOKEN|NODE_AUTH_TOKEN|registry-url|--provenance(?!=false)/u,
   );
+  const tokenSteps = Object.keys(requireRecord(workflow.jobs)).flatMap((name) =>
+    stepsOf(name)
+      .filter((step) => JSON.stringify(step).includes("MAIA_NPM_PUBLISH_TOKEN"))
+      .map((step) => [name, step.run, step.env]),
+  );
+  assert.deepEqual(
+    tokenSteps,
+    ["publish", "latest"].map((name) => [
+      name,
+      `node scripts/release/publish-npm.mjs ${name === "publish" ? 'publish --directory "$ARTIFACTS"' : "latest"} --version "$VERSION"`,
+      { ["MAIA_NPM_PUBLISH_TOKEN"]: "${{ secrets.MAIA_NPM_PUBLISH_TOKEN }}" },
+    ]),
+  );
+});
+
+void test("holds no OIDC token in any job, since npm offers OIDC to hosted runners alone", () => {
   const publish = workflowJob("publish");
-  assert.equal(publish["runs-on"], "ubuntu-latest");
-  assert.deepEqual(publish.permissions, {
-    contents: "read",
-    ["id-token"]: "write",
+  assert.equal(publish["runs-on"], "linux-2vcpu");
+  assert.deepEqual(publish.permissions, { contents: "read" });
+  [
+    "plan",
+    "linux-host",
+    "darwin-host",
+    "build",
+    "test-linux",
+    "verify",
+    "release",
+    "latest",
+  ].forEach((name) => {
+    assert.doesNotMatch(
+      JSON.stringify(workflowJob(name).permissions ?? {}),
+      /id-token/u,
+    );
   });
-  ["plan", "linux-host", "build", "test-linux", "verify", "release"].forEach(
-    (name) => {
-      assert.doesNotMatch(
-        JSON.stringify(workflowJob(name).permissions ?? {}),
-        /id-token/u,
-      );
-    },
-  );
   assert.deepEqual(workflowJob("release").permissions, releasePermissions);
   assert.deepEqual(workflow.permissions, { contents: "read" });
 });
@@ -514,6 +615,7 @@ void test("checks out the planned commit in every job that runs code", () => {
   [
     "plan",
     "linux-host",
+    "darwin-host",
     "build",
     "test-linux",
     "publish",
@@ -760,7 +862,7 @@ void test("notifies nobody and holds no extra authority for the references", () 
   const uncommented = source.replaceAll(/^\s*#.*$/gmu, "");
   assert.doesNotMatch(
     uncommented,
-    /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b)/u,
+    /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b|MAIA_NPM_PUBLISH_TOKEN\b)/u,
   );
   assert.equal(workflowJob("build").permissions, undefined);
   assert.deepEqual(workflowJob("release").permissions, releasePermissions);

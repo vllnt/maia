@@ -10,7 +10,7 @@ Maia is pre-release: it publishes `canary` builds to npm only, and `latest` foll
 ## Before you start
 
 - Node.js 24.22.1.
-- macOS on Apple silicon, or Linux x64. Windows is not supported.
+- macOS on Apple silicon, or Linux x64. Windows is not supported. A canary built without a macOS runner carries the Linux process host alone, so it does not run on macOS.
 - pnpm, with its global bin directory on your `PATH`. If pnpm says that directory is not in `PATH`, run `pnpm setup`.
 - A supported coding-agent CLI, if you want the Node to run workers. The Node starts without one.
 

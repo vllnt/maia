@@ -18,11 +18,11 @@ import { serializeNativeProcessHosts } from "../dist/runtime/process/resource/na
 import {
   buildLinuxProcessHost,
   linuxProcessHostTarget,
-  placePrebuiltLinuxProcessHost,
 } from "./build-linux-process-host.mjs";
 import { buildDarwinProcessHost } from "./build-process-host.mjs";
 import { buildWindowsProcessHost } from "./build-windows-process-host.mjs";
 import { planNativeProcessHosts } from "./native-host-plan.mjs";
+import { placePrebuiltProcessHost } from "./prebuilt-process-host.mjs";
 
 const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
 const repositoryRoot = resolve(packageDirectory, "../..");
@@ -55,6 +55,12 @@ const localNativeTarget = () => {
  */
 const prebuiltLinuxProcessHost =
   process.env.MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST;
+/**
+ * A darwin-arm64 helper compiled on a macOS runner. A release built without
+ * one ships the linux-x64 host alone; the variable is then unset or empty.
+ */
+const prebuiltDarwinProcessHost =
+  process.env.MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST;
 const missingNpmReleaseEvidence = [
   "npm-node-package-closure",
   "npm-node-tarball-integrity",
@@ -101,7 +107,7 @@ const buildNativeProcessHost = async ({ prebuiltPath, target }) => {
   const metadata =
     prebuiltPath === undefined
       ? await build(artifactPath)
-      : await placePrebuiltLinuxProcessHost(prebuiltPath, artifactPath);
+      : await placePrebuiltProcessHost(prebuiltPath, artifactPath, target);
   return {
     artifact: {
       artifactPath,
@@ -120,6 +126,7 @@ const buildNativeProcessHost = async ({ prebuiltPath, target }) => {
 const nativeHosts = await Promise.all(
   planNativeProcessHosts({
     localTarget: localNativeTarget(),
+    prebuiltDarwinProcessHost,
     prebuiltLinuxProcessHost,
   }).map(buildNativeProcessHost),
 );

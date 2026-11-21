@@ -47,17 +47,26 @@ export const RELEASE_PACKAGES = Object.freeze([
 ]);
 
 /**
- * The process hosts the Node tarball carries, each executable:
- * `publishConfig.executableFiles` lists them, and verify refuses a tarball
- * that lacks one or packs it without the executable bit.
+ * Every process host the Node tarball may carry, each executable:
+ * `publishConfig.executableFiles` lists them all, and pnpm packs the ones the
+ * build placed and skips the rest. linux-x64 ships in every release;
+ * darwin-arm64 ships when a macOS runner built it. Verify refuses a tarball
+ * that lacks the first, packs a host without the executable bit, or carries
+ * hosts its release manifest does not list.
  */
-export const NODE_PROCESS_HOST_FILES = Object.freeze([
-  "dist/bin/maia-process-host-darwin-arm64",
-  "dist/bin/maia-process-host-linux-x64",
-]);
-const nodeProcessHostTargets = NODE_PROCESS_HOST_FILES.map(
-  (file) => `./${file}`,
+const nodeProcessHostTargets = Object.freeze(["darwin-arm64", "linux-x64"]);
+/** @param {string} target */
+const nodeProcessHostFile = (target) => `dist/bin/maia-process-host-${target}`;
+export const NODE_PROCESS_HOST_FILES = Object.freeze(
+  nodeProcessHostTargets.map(nodeProcessHostFile),
 );
+const requiredNodeProcessHostFiles = Object.freeze([
+  nodeProcessHostFile("linux-x64"),
+]);
+/** The release manifest the Node build writes beside its bundle. */
+const nodeReleaseManifestFile = "dist/bin/maia-node.release.json";
+const processHostArchivePath =
+  /^package\/dist\/bin\/maia-process-host-(?<target>[a-z0-9]+-[a-z0-9]+)(?:\.exe)?$/u;
 /** The launcher is the `bin` entry; the package must carry the bundle it loads too. */
 const nodeBundleTarget = `./dist/bin/${nodeBundleFiles.main}`;
 
@@ -898,11 +907,85 @@ const assertPackedArchive = ({
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
   assertPackedArchivePaths(entries, expectedId, tarballName);
   assertPackedDocumentation(entries, tarballName);
-  const targets = requiredPackedTargets(manifest, expectedId);
+  const targets = requiredPackedTargets(manifest, expectedId, byPath);
   const binTargets = executablePackedTargets(manifest, expectedId);
   targets.forEach((target) => {
     assertPackedTarget({ binTargets, byPath, tarballName, target });
   });
+  if (expectedId === "@maiaos/node") {
+    assertPackedProcessHosts({ byPath, entries, tarballName });
+  }
+};
+
+/**
+ * The targets of the process hosts an archive carries, sorted.
+ * @param {readonly TarEntry[]} entries
+ * @returns {string[]}
+ */
+const packedProcessHostTargets = (entries) =>
+  entries
+    .map(({ path }) => processHostArchivePath.exec(path)?.groups?.target)
+    .filter((target) => target !== undefined)
+    .toSorted();
+
+/**
+ * The targets the Node's release manifest lists, sorted. The manifest records
+ * the helpers the same build embedded in the bundle.
+ * @param {ReadonlyMap<string, TarEntry>} byPath @param {string} tarballName
+ * @returns {string[]}
+ */
+const releasedProcessHostTargets = (byPath, tarballName) => {
+  const label = `${tarballName} ${nodeReleaseManifestFile}`;
+  const entry = byPath.get(`package/${nodeReleaseManifestFile}`);
+  if (entry?.body === undefined || entry.size > maximumManifestBytes) {
+    throw new RangeError(`${label} is absent or exceeds its bounds.`);
+  }
+  const released = requireObject(
+    /** @type {unknown} */ (JSON.parse(entry.body.toString("utf8"))),
+    label,
+  );
+  if (!Array.isArray(released.nativeArtifacts)) {
+    throw new TypeError(`${label} lists no native artifacts.`);
+  }
+  return released.nativeArtifacts
+    .map((artifact) =>
+      requireString(
+        requireObject(artifact, label).targetTriple,
+        `${label} native target`,
+      ),
+    )
+    .toSorted();
+};
+
+/**
+ * The process hosts in the archive must be the ones its release manifest
+ * lists: no host ships unlisted and no listed host is missing.
+ * @param {{ byPath: ReadonlyMap<string, TarEntry>; entries: readonly TarEntry[]; tarballName: string }} input
+ */
+const assertPackedProcessHosts = ({ byPath, entries, tarballName }) => {
+  const packed = packedProcessHostTargets(entries);
+  const released = releasedProcessHostTargets(byPath, tarballName);
+  if (!isDeepStrictEqual(packed, released)) {
+    throw new TypeError(
+      `${tarballName} carries process hosts ${packed.join(", ")} but its release manifest lists ${released.join(", ")}.`,
+    );
+  }
+};
+
+/**
+ * The line verify prints for the Node tarball: the hosts it carries and why a
+ * host it may carry is absent.
+ * @param {readonly string[]} hosts
+ */
+export const describeNodeProcessHosts = (hosts) => {
+  const absent = nodeProcessHostTargets.filter(
+    (target) => !hosts.includes(target),
+  );
+  return `@maiaos/node carries process hosts: ${hosts.join(", ")}${
+    absent.length === 0
+      ? ""
+      : ` (${absent.join(", ")} not built: no macOS runner configured)`
+  }`;
 };
 
 /** @param {readonly TarEntry[]} entries @param {string} expectedId @param {string} tarballName */
@@ -966,8 +1049,12 @@ const assertPackedDocumentation = (entries, tarballName) => {
   });
 };
 
-/** @param {JsonObject} manifest @param {string} expectedId */
-const requiredPackedTargets = (manifest, expectedId) => {
+/**
+ * The Node tarball must carry the required hosts, and the checks cover any
+ * other host it packs.
+ * @param {JsonObject} manifest @param {string} expectedId @param {ReadonlyMap<string, TarEntry>} byPath
+ */
+const requiredPackedTargets = (manifest, expectedId, byPath) => {
   const targets = [
     "./package.json",
     "./README.md",
@@ -975,7 +1062,17 @@ const requiredPackedTargets = (manifest, expectedId) => {
     ...declaredPackageTargets(manifest.bin),
   ];
   if (expectedId === "@maiaos/node") {
-    targets.push(...nodeProcessHostTargets, nodeBundleTarget);
+    const hostFiles = new Set([
+      ...requiredNodeProcessHostFiles,
+      ...NODE_PROCESS_HOST_FILES.filter((file) =>
+        byPath.has(`package/${file}`),
+      ),
+    ]);
+    targets.push(
+      ...[...hostFiles].map((file) => `./${file}`),
+      `./${nodeReleaseManifestFile}`,
+      nodeBundleTarget,
+    );
   }
   if (expectedId === "@maiaos/cli") {
     targets.push(
@@ -992,7 +1089,7 @@ const requiredPackedTargets = (manifest, expectedId) => {
 const executablePackedTargets = (manifest, expectedId) => {
   const binTargets = new Set(declaredPackageTargets(manifest.bin));
   if (expectedId === "@maiaos/node") {
-    nodeProcessHostTargets.forEach((target) => binTargets.add(target));
+    NODE_PROCESS_HOST_FILES.forEach((file) => binTargets.add(`./${file}`));
   }
   return binTargets;
 };
@@ -1025,7 +1122,15 @@ const verifyNpmTarball = ({ absoluteDirectory, id, observed, version }) => {
     version,
   });
   assertPackedArchive({ entries, expectedId: id, manifest, tarballName: file });
-  return Object.freeze({ archive, file, id, version });
+  return Object.freeze({
+    archive,
+    file,
+    id,
+    ...(id === "@maiaos/node"
+      ? { processHosts: packedProcessHostTargets(entries) }
+      : {}),
+    version,
+  });
 };
 
 /**
@@ -1072,6 +1177,10 @@ const runVerify = (directory, version) => {
     throw new Error("verify requires --directory and --version.");
   }
   const packages = verifyNpmTarballs({ directory, version });
+  const node = packages.find(({ id }) => id === "@maiaos/node");
+  process.stderr.write(
+    `${describeNodeProcessHosts(node?.processHosts ?? [])}\n`,
+  );
   console.log(JSON.stringify({ packages, version }));
 };
 

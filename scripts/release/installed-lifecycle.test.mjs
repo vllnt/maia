@@ -22,6 +22,7 @@ import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
   assertInstalledAgent,
+  assertInstalledProcessHost,
   assertInstalledVersions,
   assertInstalledWorker,
   emitInstallProject,
@@ -603,6 +604,26 @@ void test("refuses a platform with no process host", () => {
       /no process host/u,
     );
   });
+});
+
+void test("refuses a machine the installed Node carries no process host for, before it starts", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-installed-host-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const paths = installedReleasePaths(root);
+  const binaries = dirname(paths.node);
+  mkdirSync(binaries, { recursive: true });
+  writeFileSync(join(binaries, "maia-process-host-linux-x64"), "helper\n");
+  // A release built without a macOS runner: the Linux lifecycle runs, macOS
+  // names the missing host.
+  assertInstalledProcessHost(paths, linuxX64);
+  assert.throws(() => {
+    assertInstalledProcessHost(paths, darwinArm64);
+  }, /carries no process host for darwin-arm64.*ships the linux-x64 host only/u);
+  writeFileSync(join(binaries, "maia-process-host-darwin-arm64"), "helper\n");
+  assertInstalledProcessHost(paths, darwinArm64);
+  assertInstalledProcessHost(paths, linuxX64);
 });
 
 void test("accepts a ready status whose mode is the platform's", () => {

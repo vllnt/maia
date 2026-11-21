@@ -24,6 +24,7 @@ import { NODE_PACKAGE_EXECUTABLE_FILES } from "../t0/schema.mjs";
 import {
   ambientCredentials,
   assertPublicMarkdown,
+  describeNodeProcessHosts,
   expectedPackedEntryPoints,
   inspectNpmTarball,
   NODE_PROCESS_HOST_FILES,
@@ -241,6 +242,17 @@ const writeCommonFixtureFiles = (packageDirectory, id) => {
   return distributionDirectory;
 };
 
+/**
+ * The release manifest the Node build writes beside its bundle, as far as
+ * verify reads it: the process hosts the build embedded.
+ * @param {string} binaryDirectory @param {readonly string[]} targets
+ */
+const writeNodeReleaseManifest = (binaryDirectory, targets) => {
+  writeJson(join(binaryDirectory, "maia-node.release.json"), {
+    nativeArtifacts: targets.map((targetTriple) => ({ targetTriple })),
+  });
+};
+
 /** @param {string} distributionDirectory */
 const writeNodeFixtureFiles = (distributionDirectory) => {
   const binaryDirectory = join(distributionDirectory, "bin");
@@ -254,6 +266,7 @@ const writeNodeFixtureFiles = (distributionDirectory) => {
     writeFileSync(helper, "helper\n", "utf8");
     chmodSync(helper, 0o755);
   });
+  writeNodeReleaseManifest(binaryDirectory, processHostTargets);
 };
 
 /** @param {string} distributionDirectory */
@@ -803,17 +816,177 @@ processHostTargets.forEach((target) => {
       new RegExp(`maia-process-host-${target} is not mode 755`, "u"),
     );
   });
+});
 
-  void test(`rejects a Node archive without the ${target} process host`, () => {
-    assertNodeArchiveRejected(
-      target,
-      (helper) => {
-        rmSync(helper);
-      },
-      new RegExp(
-        `missing required file package/dist/bin/maia-process-host-${target}`,
-        "u",
+void test("rejects a Node archive without the linux-x64 process host", () => {
+  assertNodeArchiveRejected(
+    "linux-x64",
+    (helper) => {
+      rmSync(helper);
+    },
+    /missing required file package\/dist\/bin\/maia-process-host-linux-x64/u,
+  );
+});
+
+/** The Node package as a release carries it: these hosts packed and listed, no others. @param {readonly string[]} targets */
+const carryingOnly = (targets) => (/** @type {string} */ packageDirectory) => {
+  const binaryDirectory = join(packageDirectory, "dist/bin");
+  processHostTargets
+    .filter((target) => !targets.includes(target))
+    .forEach((target) => {
+      rmSync(join(binaryDirectory, `maia-process-host-${target}`));
+    });
+  writeNodeReleaseManifest(binaryDirectory, targets);
+};
+
+/** @param {string} id */
+const linuxOnlyNode = (id) =>
+  id === nodePackage ? carryingOnly(["linux-x64"]) : undefined;
+
+/** @param {string} directory */
+const verifiedNode = (directory) => {
+  const node = verifyNpmTarballs({ directory, version: canaryVersion }).find(
+    ({ id }) => id === nodePackage,
+  );
+  assert.ok(node);
+  return node;
+};
+
+/** @param {(packageDirectory: string) => void} configure @param {RegExp} message */
+const assertNodeConfigurationRejected = (configure, message) => {
+  withTemporary((directory) => {
+    makeCanaryTarballs(directory, (id) =>
+      id === nodePackage ? configure : undefined,
+    );
+    assert.throws(
+      () => verifyNpmTarballs({ directory, version: canaryVersion }),
+      message,
+    );
+  });
+};
+
+void test("accepts a Node archive with both process hosts and records them", () => {
+  withTemporary((directory) => {
+    makeCanaryTarballs(directory);
+    const { processHosts } = /** @type {{ processHosts?: string[] }} */ (
+      verifiedNode(directory)
+    );
+    assert.deepEqual(processHosts, ["darwin-arm64", "linux-x64"]);
+    assert.equal(
+      describeNodeProcessHosts(processHosts ?? []),
+      "@maiaos/node carries process hosts: darwin-arm64, linux-x64",
+    );
+  });
+});
+
+void test("accepts a Node archive with the linux-x64 process host alone and says why", () => {
+  withTemporary((directory) => {
+    makeCanaryTarballs(directory, linuxOnlyNode);
+    const { processHosts } = /** @type {{ processHosts?: string[] }} */ (
+      verifiedNode(directory)
+    );
+    assert.deepEqual(processHosts, ["linux-x64"]);
+    assert.equal(
+      describeNodeProcessHosts(processHosts ?? []),
+      "@maiaos/node carries process hosts: linux-x64 (darwin-arm64 not built: no macOS runner configured)",
+    );
+  });
+});
+
+void test("rejects a Node archive without the darwin-arm64 process host when its release manifest lists it", () => {
+  assertNodeConfigurationRejected((packageDirectory) => {
+    rmSync(join(packageDirectory, "dist/bin/maia-process-host-darwin-arm64"));
+  }, /carries process hosts linux-x64 but its release manifest lists darwin-arm64, linux-x64/u);
+});
+
+void test("rejects a Node archive that carries a process host its release manifest does not list", () => {
+  assertNodeConfigurationRejected((packageDirectory) => {
+    writeNodeReleaseManifest(join(packageDirectory, "dist/bin"), ["linux-x64"]);
+  }, /carries process hosts darwin-arm64, linux-x64 but its release manifest lists linux-x64/u);
+});
+
+void test("rejects a Node archive without its release manifest", () => {
+  assertNodeConfigurationRejected((packageDirectory) => {
+    rmSync(join(packageDirectory, "dist/bin/maia-node.release.json"));
+  }, /missing required file package\/dist\/bin\/maia-node\.release\.json/u);
+});
+
+/** @param {string} directory */
+const runVerifyCli = (directory) =>
+  spawnSync(
+    process.execPath,
+    [
+      join(repositoryRoot, "scripts/release/npm-packages.mjs"),
+      "verify",
+      "--directory",
+      directory,
+      "--version",
+      canaryVersion,
+    ],
+    { encoding: "utf8" },
+  );
+
+void test("prints the process hosts the Node archive carries and keeps the result on stdout", () => {
+  withTemporary((directory) => {
+    makeCanaryTarballs(directory, linuxOnlyNode);
+    const result = runVerifyCli(directory);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      result.stderr,
+      "@maiaos/node carries process hosts: linux-x64 (darwin-arm64 not built: no macOS runner configured)\n",
+    );
+    const verified =
+      /** @type {{ packages: Array<{ id: string; processHosts?: string[] }> }} */ (
+        JSON.parse(result.stdout)
+      );
+    assert.deepEqual(
+      verified.packages.find(({ id }) => id === nodePackage)?.processHosts,
+      ["linux-x64"],
+    );
+  });
+});
+
+/**
+ * Packs a Node package whose build placed the linux-x64 host alone, under the
+ * real `publishConfig`, and returns the mode of every packed file by path.
+ * @param {string} root
+ */
+const packNodeWithLinuxHost = (root) => {
+  const source = join(root, "node");
+  const output = join(root, "packed");
+  mkdirSync(join(source, "dist/bin"), { recursive: true });
+  const helper = join(source, "dist/bin/maia-process-host-linux-x64");
+  writeFileSync(helper, "helper\n");
+  chmodSync(helper, 0o700);
+  writeJson(join(source, "package.json"), {
+    files: ["dist/bin"],
+    name: "@maiaos/node",
+    packageManager: "pnpm@11.20.0",
+    publishConfig: readJson(join(repositoryRoot, "services/node/package.json"))
+      .publishConfig,
+    version: "1.0.0",
+  });
+  const result = spawnSync("pnpm", ["pack", "--pack-destination", output], {
+    cwd: source,
+    encoding: "utf8",
+    env: Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([name]) => !/^p?npm_config_/iu.test(name),
       ),
+    ),
+  });
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+  const { entries } = inspectNpmTarball(join(output, "maiaos-node-1.0.0.tgz"));
+  return Object.fromEntries(entries.map(({ mode, path }) => [path, mode]));
+};
+
+void test("packs the Node package with the hosts the build placed, though it lists both", () => {
+  withTemporary((root) => {
+    const modes = packNodeWithLinuxHost(root);
+    assert.equal(modes["package/dist/bin/maia-process-host-linux-x64"], 0o755);
+    assert.equal(
+      "package/dist/bin/maia-process-host-darwin-arm64" in modes,
+      false,
     );
   });
 });

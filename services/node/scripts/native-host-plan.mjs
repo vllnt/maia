@@ -9,23 +9,29 @@
 /**
  * The process hosts one build bundles, sorted by target: the host this machine
  * compiles, unless a prebuilt host covers its target, and the prebuilt
- * linux-x64 host when the caller supplies one. A `prebuiltPath` marks a host
- * to place, not to compile.
+ * darwin-arm64 and linux-x64 hosts when the caller supplies them. A
+ * `prebuiltPath` marks a host to place, not to compile. An empty path is no
+ * path: a workflow sets the variable to an empty string when no job built the
+ * host.
  * @param {Readonly<{
  *   localTarget: NativeTarget | undefined,
+ *   prebuiltDarwinProcessHost?: string | undefined,
  *   prebuiltLinuxProcessHost: string | undefined,
  * }>} input
  * @returns {ReadonlyArray<NativeHostBuild>}
  */
 export const planNativeProcessHosts = ({
   localTarget,
+  prebuiltDarwinProcessHost,
   prebuiltLinuxProcessHost,
 }) => {
-  /** @type {ReadonlyArray<NativeHostBuild>} */
-  const prebuilt =
-    prebuiltLinuxProcessHost === undefined
-      ? []
-      : [{ prebuiltPath: prebuiltLinuxProcessHost, target: "linux-x64" }];
+  const offered = /** @type {ReadonlyArray<NativeHostBuild>} */ ([
+    { prebuiltPath: prebuiltDarwinProcessHost, target: "darwin-arm64" },
+    { prebuiltPath: prebuiltLinuxProcessHost, target: "linux-x64" },
+  ]);
+  const prebuilt = offered.filter(
+    ({ prebuiltPath }) => prebuiltPath !== undefined && prebuiltPath !== "",
+  );
   /** @type {ReadonlyArray<NativeHostBuild>} */
   const local =
     localTarget === undefined ||

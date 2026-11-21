@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
-import { RELEASE_PACKAGES } from "./npm-packages.mjs";
+import { ambientCredentials, RELEASE_PACKAGES } from "./npm-packages.mjs";
 import {
   awaitServed,
   latestPackages,
@@ -15,6 +15,8 @@ import {
   publishOutcome,
   publishSteps,
   publishTagProblem,
+  publishTokenVariable,
+  publishUserConfig,
   registryReadMilliseconds,
   rerunTagProblem,
   settleStep,
@@ -84,6 +86,25 @@ void test("moves latest forward from nothing, another channel or an older canary
   ["0.1.0-canary.7", "0.1.0-canary.10", "0.2.0-canary.1"].forEach((current) => {
     assert.equal(movesLatestForward(current, canary), false, current);
   });
+});
+
+void test("writes a token into the private config only when one is given", () => {
+  const base = "registry=https://registry.npmjs.org/\nprovenance=false\n";
+  assert.equal(publishUserConfig(), base);
+  assert.equal(publishUserConfig(""), base);
+  assert.equal(
+    publishUserConfig("npm_example"),
+    `${base}//registry.npmjs.org/:_authToken=npm_example\n`,
+  );
+  assert.throws(
+    () => publishUserConfig("npm_a\nregistry=x"),
+    /without whitespace/u,
+  );
+});
+
+void test("takes the token from a variable npm itself never reads", () => {
+  assert.equal(publishTokenVariable, "MAIA_NPM_PUBLISH_TOKEN");
+  assert.deepEqual(ambientCredentials({ [publishTokenVariable]: "x" }), []);
 });
 
 void test("needs npm 11.21.0 or later to move dist-tags over OIDC", () => {

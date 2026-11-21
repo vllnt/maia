@@ -1,7 +1,10 @@
 # This filename is the npm trusted-publisher identity of every @maiaos
-# package. It publishes canary builds only (D-202): the release scripts refuse
-# every other version, and every canary that publishes also becomes latest in
-# the last job, once it has installed from npm and has its tag and release.
+# package; on a self-hosted runner the publish job authenticates with the
+# repository secret MAIA_NPM_PUBLISH_TOKEN instead. It publishes canary builds
+# only (D-202): the release scripts refuse every other version. A canary
+# becomes latest in the last job only while the repository variable
+# MAIA_MOVE_LATEST is "true", once it has installed from npm and has its tag
+# and release. Every job runs on a self-hosted runner.
 # Only a real run of main publishes, and only main's tip: a dispatch from any
 # other branch, and a dry run, build and test and publish nothing, so canary
 # and latest always name source that main holds.
@@ -132,13 +135,56 @@ jobs:
             services/node/dist/bin/maia-process-host-linux-x64.build.json
           retention-days: 14
 
+  darwin-host:
+    name: Build the macOS process host
+    needs: plan
+    # The darwin-arm64 process host needs a real Apple silicon machine. The
+    # repository variable MAIA_MACOS_RUNNER names the label of a self-hosted
+    # one; while it is empty this job is skipped and the Node package carries
+    # the linux-x64 process host only.
+    if: needs.plan.outputs.publish == 'true' && vars.MAIA_MACOS_RUNNER != ''
+    runs-on: ${{ vars.MAIA_MACOS_RUNNER }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RELEASE_SHA }}
+          set-safe-directory: false
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # The build step pins the same revision; a helper from another commit
+      # fails there.
+      - name: Compile the helper
+        env:
+          MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
+        run: node services/node/scripts/build-process-host.mjs --output services/node/dist/bin/maia-process-host-darwin-arm64
+      - name: Upload the helper
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          if-no-files-found: error
+          name: darwin-process-host
+          path: |
+            services/node/dist/bin/maia-process-host-darwin-arm64
+            services/node/dist/bin/maia-process-host-darwin-arm64.build.json
+          retention-days: 14
+
   build:
     name: Build and test the tarballs
-    needs: [plan, linux-host]
-    if: needs.plan.outputs.publish == 'true'
-    # The Node package carries the darwin-arm64 process host built here, and
-    # the linux-x64 one built above.
-    runs-on: macos-15
+    needs: [plan, linux-host, darwin-host]
+    # A skipped darwin job leaves a linux-x64-only Node package; a failed one
+    # stops the release.
+    if: >-
+      !cancelled() && needs.plan.outputs.publish == 'true' &&
+      needs.linux-host.result == 'success' &&
+      (needs.darwin-host.result == 'success' || needs.darwin-host.result == 'skipped')
+    # The Node package carries the linux-x64 process host built above, and
+    # the darwin-arm64 one when the macOS job ran.
+    runs-on: linux-4vcpu
     timeout-minutes: 30
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
@@ -168,6 +214,24 @@ jobs:
         with:
           name: linux-process-host
           path: .artifacts/linux-process-host
+      - name: Download the macOS process host
+        if: needs.darwin-host.result == 'success'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: darwin-process-host
+          path: .artifacts/darwin-process-host
+      - name: Say that the Node package carries the Linux process host only
+        if: needs.darwin-host.result != 'success'
+        run: |
+          echo "::notice title=Process hosts::@maiaos/node carries linux-x64 only: MAIA_MACOS_RUNNER names no self-hosted macOS runner, so darwin-arm64 was not built."
+          echo "**Process hosts: linux-x64 only.** No self-hosted macOS runner is configured (MAIA_MACOS_RUNNER), so darwin-arm64 was not built." >> "$GITHUB_STEP_SUMMARY"
+      # The lifecycle below starts the installed Node with this runtime, and
+      # the Node refuses a runtime that group or others can write.
+      - name: Give the Node.js runtime private permissions
+        run: |
+          umask 022
+          cp -R "$(dirname "$(dirname "$(command -v node)")")" "$RUNNER_TEMP/node"
+          echo "$RUNNER_TEMP/node/bin" >> "$GITHUB_PATH"
       # The build runs on the untouched workspace, and the bundles embed the
       # release version from MAIA_RELEASE_VERSION; only then do the manifests
       # change, since pnpm refuses to run scripts once they leave the lockfile.
@@ -175,6 +239,7 @@ jobs:
       # commit produced.
       - name: Build the public packages
         env:
+          MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST: ${{ needs.darwin-host.result == 'success' && format('{0}/.artifacts/darwin-process-host/maia-process-host-darwin-arm64', github.workspace) || '' }}
           MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST: ${{ github.workspace }}/.artifacts/linux-process-host/maia-process-host-linux-x64
           MAIA_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
@@ -190,11 +255,21 @@ jobs:
           done
           node scripts/release/npm-packages.mjs verify --directory "$ARTIFACTS" --version "$VERSION"
       # The lifecycle leaves the lockfile of the tree it tested in the same
-      # directory; the digests then cover the tarballs and that lockfile.
+      # directory; the digests then cover the tarballs and that lockfile. The
+      # Node reports hard containment only inside a delegated cgroup v2
+      # subtree (#99), which a system unit owned by this user supplies; sudo
+      # resets PATH, so the unit gets this job's values explicitly.
       - name: Install the tarballs and run the Node lifecycle
-        run: node scripts/release/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle
+        run: |
+          sudo systemd-run --quiet --wait --collect --pipe \
+            "--uid=$(id -u)" "--gid=$(id -g)" \
+            -p Delegate=yes -p DelegateSubgroup=node -p RuntimeMaxSec=600 \
+            "--working-directory=$PWD" \
+            "--setenv=PATH=$PATH" "--setenv=HOME=$HOME" --setenv=CI=true \
+            "--setenv=VERSION=$VERSION" "--setenv=ARTIFACTS=$ARTIFACTS" \
+            "$(command -v node)" scripts/release/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle
       - name: Record the digests of the tarballs and the install lockfile
-        run: (cd "$ARTIFACTS" && shasum -a 256 -- *.tgz maia-install.json > SHA256SUMS)
+        run: (cd "$ARTIFACTS" && sha256sum -- *.tgz maia-install.json > SHA256SUMS)
       # The references are a separate artifact, so the tarballs' digest list and
       # every check of it stay as they are. Their own digests are in the index.
       - name: Write the machine-readable references
@@ -228,9 +303,9 @@ jobs:
   test-linux:
     name: Test the tarballs on Linux
     needs: [plan, build]
-    # The build above ran the lifecycle on macOS; the same bytes must run on
-    # Linux, where the Node reports hard containment. No id-token here: the
-    # install runs the packages' third-party code.
+    # The same bytes the build tested must run again on a fresh runner, from
+    # the uploaded artifact, where the Node reports hard containment. No
+    # id-token here: the install runs the packages' third-party code.
     runs-on: linux-4vcpu
     timeout-minutes: 15
     env:
@@ -295,13 +370,15 @@ jobs:
     # of main) rather than trust the jobs before it; the plan says the same
     # (mayPublish).
     if: inputs.dry-run != true && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'
-    # npm trusted publishing (OIDC) accepts GitHub-hosted runners only. This
-    # job runs no third-party code: the release scripts use Node built-ins.
-    runs-on: ubuntu-latest
+    # npm trusted publishing (OIDC) accepts GitHub-hosted runners only, so on
+    # this self-hosted runner the repository secret MAIA_NPM_PUBLISH_TOKEN
+    # reaches npm through the script's private config, never as an ambient
+    # npm credential. This job runs no third-party code: the release scripts
+    # use Node built-ins.
+    runs-on: linux-2vcpu
     timeout-minutes: 55
     permissions:
       contents: read
-      id-token: write
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
       VERSION: ${{ needs.plan.outputs.version }}
@@ -319,7 +396,7 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Install npm with OIDC dist-tag support
+      - name: Install npm with dist-tag support
         timeout-minutes: 3
         run: npm install --global npm@11.21.0
       - name: Download the tarballs
@@ -334,6 +411,8 @@ jobs:
         run: sha256sum --check --strict SHA256SUMS
       - name: Publish on the channel tag
         timeout-minutes: 40
+        env:
+          MAIA_NPM_PUBLISH_TOKEN: ${{ secrets.MAIA_NPM_PUBLISH_TOKEN }}
         run: node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
 
   verify:
@@ -472,13 +551,14 @@ jobs:
     name: Move latest to the canary
     needs: [plan, release]
     # latest follows the canary tag: it names the canary of main that just
-    # installed from npm and got its tag and release.
-    if: inputs.dry-run != true && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # installed from npm and got its tag and release. It moves only while the
+    # repository variable MAIA_MOVE_LATEST is "true"; otherwise latest stays
+    # where it is and the canary tag alone names the new release.
+    if: inputs.dry-run != true && github.ref == 'refs/heads/main' && vars.MAIA_MOVE_LATEST == 'true'
+    runs-on: linux-2vcpu
     timeout-minutes: 30
     permissions:
       contents: read
-      id-token: write
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
@@ -493,7 +573,9 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Install npm with OIDC dist-tag support
+      - name: Install npm with dist-tag support
         run: npm install --global npm@11.21.0
       - name: Move latest
+        env:
+          MAIA_NPM_PUBLISH_TOKEN: ${{ secrets.MAIA_NPM_PUBLISH_TOKEN }}
         run: node scripts/release/publish-npm.mjs latest --version "$VERSION"

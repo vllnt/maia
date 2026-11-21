@@ -73,17 +73,16 @@ const gatedJobs = {
   ["test-node"]: "node",
 };
 
-/** The repository variable that skips the hosted macOS job while hosted runners cannot start. */
-const hostedRunnersBlocked = "vars.HOSTED_RUNNERS_BLOCKED";
+/** The repository variable naming the self-hosted macOS runner; empty skips the macOS job. */
+const macosRunner = "vars.MAIA_MACOS_RUNNER";
 
 /** A gated job's condition: it runs unless scope says its output did not change. */
 const gatedCondition = (
   /** @type {string} */ name,
   /** @type {string} */ output,
 ) => {
-  const hosted =
-    name === "native-host-macos" ? `${hostedRunnersBlocked} != 'true' && ` : "";
-  return `\${{ !cancelled() && ${hosted}(needs.scope.result != 'success' || needs.scope.outputs.${output} != 'false') }}`;
+  const macos = name === "native-host-macos" ? `${macosRunner} != '' && ` : "";
+  return `\${{ !cancelled() && ${macos}(needs.scope.result != 'success' || needs.scope.outputs.${output} != 'false') }}`;
 };
 
 /** @param {unknown} value @returns {Record<string, unknown>} */
@@ -307,21 +306,23 @@ void test("a pull request run cancels at its first failed gate and a push never 
       "${{ failure() && github.event_name == 'pull_request' }}",
       name,
     );
-    // A Linux gate's watcher runs on the small pool lane. The macOS gate's
-    // stays hosted: while billing blocks hosted runners, that gate fails without
-    // starting, and a pool watcher would cancel every Linux job of the run.
-    assert.equal(
-      job["runs-on"],
-      gate === "native-host-macos" ? "ubuntu-latest" : "linux-2vcpu",
-      name,
-    );
+    // Every watcher runs on the small pool lane. With no macOS runner named,
+    // GitHub skips the macOS gate rather than fail it, so its watcher never
+    // starts.
+    assert.equal(job["runs-on"], "linux-2vcpu", name);
   });
 });
 
-void test("only the macOS gate's watcher runs on a hosted Linux runner", () => {
+void test("runs every job on a self-hosted runner", () => {
   assert.deepEqual(
-    jobNames.filter((name) => workflowJob(name)["runs-on"] === "ubuntu-latest"),
-    ["cancel-after-native-host-macos"],
+    jobNames.filter(
+      (name) => !String(workflowJob(name)["runs-on"]).startsWith("linux-"),
+    ),
+    ["native-host-macos"],
+  );
+  assert.equal(
+    workflowJob("native-host-macos")["runs-on"],
+    `\${{ ${macosRunner} }}`,
   );
 });
 
@@ -751,36 +752,41 @@ void test("fails the Linux process host job on a kernel below 6.12 before its ch
   assert.equal(exitFor("7.0.0-42-generic"), 0);
 });
 
-void test("skips only the macOS job while hosted runners are blocked, and says so", () => {
+void test("skips only the macOS job while no macOS runner is named, and says so", () => {
   const users = Object.entries(requireRecord(workflow.jobs)).flatMap(
-    ([name, job]) =>
-      JSON.stringify(job).includes(hostedRunnersBlocked) ? [name] : [],
+    ([name, job]) => (JSON.stringify(job).includes(macosRunner) ? [name] : []),
   );
   assert.deepEqual(users.sort(), ["native-host-macos", "scope"]);
   const notice = workflowStep(
     workflowJob("scope"),
-    "Say that macOS does not run while hosted runners are blocked",
+    "Say that macOS does not run without a macOS runner",
   );
   assert.equal(
     notice.if,
-    `\${{ always() && ${hostedRunnersBlocked} == 'true' && steps.scope.outputs.node != 'false' }}`,
+    `\${{ always() && ${macosRunner} == '' && steps.scope.outputs.node != 'false' }}`,
   );
-  const message = "macOS not run: hosted runners blocked (Q4)";
   const run = String(notice.run);
-  assert.ok(run.includes("::warning ") && run.includes(`::${message}"`), run);
-  assert.ok(run.includes("GITHUB_STEP_SUMMARY"), run);
-  const publish = readFileSync(
-    `${repositoryRoot}/.github/workflows/publish.yml`,
-    "utf8",
+  assert.ok(
+    run.includes("::warning ") && run.includes("::macOS not run: "),
+    run,
   );
-  assert.ok(!publish.includes("HOSTED_RUNNERS_BLOCKED"));
+  assert.ok(run.includes("GITHUB_STEP_SUMMARY"), run);
+  ["ci.yml", "publish.yml"].forEach((file) => {
+    assert.ok(
+      !readFileSync(
+        `${repositoryRoot}/.github/workflows/${file}`,
+        "utf8",
+      ).includes("HOSTED_RUNNERS_BLOCKED"),
+      file,
+    );
+  });
 });
 
 void test("checks both native process hosts on their own operating systems", () => {
   const linux = workflowJob("native-host-linux");
   const macos = workflowJob("native-host-macos");
   assert.equal(linux["runs-on"], "linux-4vcpu-hwe");
-  assert.equal(macos["runs-on"], "macos-15");
+  assert.equal(macos["runs-on"], `\${{ ${macosRunner} }}`);
   assert.match(
     /** @type {string} */ (
       workflowStep(

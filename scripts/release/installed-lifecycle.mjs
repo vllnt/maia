@@ -1061,10 +1061,29 @@ const verifyServing = (paths) => {
   }
 };
 
+/**
+ * Refuses a machine the installed Node has no process host for, before the
+ * Node starts: a release built without a macOS runner carries the linux-x64
+ * host alone, so its Node cannot run on macOS and would fail with no cause
+ * named.
+ * @param {InstalledPaths} paths
+ * @param {Readonly<{ architecture: string; platform: string }>} [runtime] This machine's by default.
+ */
+export const assertInstalledProcessHost = (paths, runtime) => {
+  const platform = runtime?.platform ?? process.platform;
+  const target = `${platform}-${runtime?.architecture ?? process.arch}`;
+  if (!existsSync(join(dirname(paths.node), `maia-process-host-${target}`))) {
+    throw new Error(
+      `The installed @maiaos/node carries no process host for ${target}, so its Node cannot run on this machine. A release built without a macOS runner ships the linux-x64 host only.`,
+    );
+  }
+};
+
 /** @param {string} root */
 const verifyInstalledLifecycle = async (root) => {
   const paths = installedReleasePaths(root);
   assertInstalledPaths(paths);
+  assertInstalledProcessHost(paths);
   const running = startInstalledNode(paths);
   try {
     await withinDeadline(running.ready, "maia-node readiness");

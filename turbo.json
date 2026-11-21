@@ -93,6 +93,7 @@
     "@maiaos/node#build": {
       "dependsOn": ["^build"],
       "env": [
+        "MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST",
         "MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST",
         "MAIA_RELEASE_VERSION",
         "MAIA_SOURCE_REVISION"
