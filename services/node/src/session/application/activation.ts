@@ -34,6 +34,8 @@ import {
 import { RESUME_ATTEMPTS, sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionRuntimeActivation } from "../storage/index.js";
 
+import { planAutoResume, resumeSessionsCut } from "./resume.js";
+
 export type SessionActivationRuntime = {
   readonly maiaVersion: string;
   readonly runtimeDirectory: string;
@@ -858,8 +860,10 @@ export const reconcileSessionActivations = Effect.fn(
 )(function* (
   services: SessionActivationServices,
 ): Effect.fn.Return<void, NodeRuntimeError> {
+  const resume = yield* planAutoResume();
   yield* failUncertainTurns(services.database);
   yield* failUncertainLaunches(services.database);
+  yield* resumeSessionsCut(services.database, resume);
   yield* scheduleRecoverableActivations(services);
   yield* scheduleQueuedActivations(services);
 });

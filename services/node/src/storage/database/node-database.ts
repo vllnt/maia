@@ -192,6 +192,12 @@ import type {
 } from "../../runtime/process/resource/integration-authorization/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
 import {
+  AUTO_RESUME_ACTOR_ID,
+  type AutoResumeOperation,
+  queueResumesAfterStop,
+  type ResumeSender,
+} from "../../session/resume/index.js";
+import {
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
   completeSessionActivation,
@@ -271,6 +277,7 @@ import {
   type TurnInterruptParameters,
   type TurnInterruptResult,
   type TurnInterruptRuntimeSettlement,
+  turnSendRequestDigest,
 } from "../../session/turn/storage/index.js";
 import {
   makeSessionCredentialDatabaseOperations,
@@ -755,6 +762,12 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly parameters: LiveTerminalControllerRequestParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<LiveTerminalControllerRequestResult, NodeRuntimeError>;
+    /**
+     * Queues a resume note behind each Session whose turn a stop cut at or
+     * after `since`, within `limit` automatic resumes per Session in a rolling
+     * hour.
+     */
+    readonly resumeCutSessions: AutoResumeOperation;
     /** The Run ledger over executor Sessions (S19). */
     readonly runLedger: RunLedgerStore;
     readonly sendTurn: (input: {
@@ -1304,6 +1317,7 @@ type SessionTurnLifecycleOperations = Pick<
   | "prepareTurnInterrupt"
   | "readTurnInterrupt"
   | "reconcileInFlightTurns"
+  | "resumeCutSessions"
   | "settleRuntimeTurnInterrupt"
   | "settleTurnInterrupt"
   | "setTurnSignal"
@@ -1357,6 +1371,44 @@ const makeTurnDispatchOperations = (
       (recordedAt) =>
         reconcileInFlightTurns(database, recordedAt) +
         reconcileInFlightTurnInterrupts(database, recordedAt),
+    ),
+});
+
+/** An automatic resume is a turn the Node sends as itself. */
+const sendResumeAsNode =
+  (database: DatabaseSync, recordedAt: string): ResumeSender =>
+  ({ commandId, expectedRevision, sessionId, text }) => {
+    const parameters = {
+      commandId,
+      expectedRevision,
+      input: { text, type: "text" as const },
+      sessionId,
+    };
+    return sendTurn(
+      database,
+      {
+        actorId: AUTO_RESUME_ACTOR_ID,
+        parameters,
+        requestDigest: turnSendRequestDigest(parameters),
+      },
+      recordedAt,
+    ).turn.id;
+  };
+
+const makeTurnResumeOperation = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionTurnLifecycleOperations, "resumeCutSessions"> => ({
+  resumeCutSessions: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The automatic resumes could not be persisted.",
+      (recordedAt) =>
+        queueResumesAfterStop(
+          database,
+          { ...input, recordedAt },
+          sendResumeAsNode(database, recordedAt),
+        ),
     ),
 });
 
@@ -1574,6 +1626,7 @@ const makeSessionTurnLifecycleOperations = (
   semaphore: Semaphore.Semaphore,
 ): SessionTurnLifecycleOperations => ({
   ...makeTurnDispatchOperations(database, semaphore),
+  ...makeTurnResumeOperation(database, semaphore),
   ...makeTurnSignalOperations(database, semaphore),
   ...makeTurnCompletionOperations(database, semaphore),
   ...makeTurnInterruptOperations(database, semaphore),

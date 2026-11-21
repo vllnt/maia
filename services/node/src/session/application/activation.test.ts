@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { Cause, Deferred, Effect, Fiber, Option } from "effect";
+import { Cause, ConfigProvider, Deferred, Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -757,8 +757,16 @@ describe("session activation application recovery", () => {
       scheduleNewSessionActivation(ordinaryServices, created.session.id),
     );
     const queuedTurnId = await queueTurn(activeDatabase, created.session.id);
-    await Effect.runPromise(reconcileSessionActivations(ordinaryServices));
-    await Effect.runPromise(reconcileSessionActivations(ordinaryServices));
+    // This test is about dispatch authority: a cut turn must stay cut.
+    const reconcile = reconcileSessionActivations(ordinaryServices).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ ["MAIA_NODE_AUTO_RESUME_LIMIT"]: "0" }),
+        ),
+      ),
+    );
+    await Effect.runPromise(reconcile);
+    await Effect.runPromise(reconcile);
 
     expect(activationKinds).toEqual(["start", "resume", "resume"]);
     expect(databaseClaimCalls).toBe(3);

@@ -375,6 +375,61 @@ void test("turn show tells a person why a turn failed", async () => {
   );
 });
 
+void test("turn show reads the note an automatic resume left, only when asked for content", async () => {
+  const note = [
+    "Maia automatic resume 1 of 3 allowed in the last hour.",
+    "",
+    "Maia stopped without warning while your previous turn was running.",
+    "",
+    "Approved actions that may or may not have finished:",
+    "- command: git push origin feature",
+  ].join("\n");
+  const cli = makeTestCli(
+    makeDependencies({
+      showTurn: () =>
+        Effect.succeed({
+          ok: true,
+          value: {
+            method: "turn.show",
+            turn: {
+              ...turn,
+              id: "turn_02",
+              input: { text: note, type: "text" },
+            },
+          },
+        }),
+    }),
+  );
+  const withContent = createIo();
+  const withoutContent = createIo();
+
+  assert.equal(
+    await cli(
+      ["session", "turn", "show", "turn_02", "--include-content"],
+      "0.0.0",
+      withContent.io,
+    ),
+    0,
+  );
+  assert.equal(
+    await cli(
+      ["session", "turn", "show", "turn_02"],
+      "0.0.0",
+      withoutContent.io,
+    ),
+    0,
+  );
+
+  assert.equal(
+    withContent.stdout.join(""),
+    `turn:     turn_02\nstate:    queued\nrevision: 1\nsession:  session_01\ninput:\n${note}\n`,
+  );
+  assert.equal(
+    withoutContent.stdout.join("").includes("automatic resume"),
+    false,
+  );
+});
+
 void test("rejects invalid turn input before SDK I/O", async () => {
   let calls = 0;
   const cli = makeTestCli(
