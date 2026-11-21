@@ -205,30 +205,31 @@ void test("webhooks remove --dry-run names the deliveries it deletes", async () 
   assert.match(output.stdout.join(""), /deletes=3 deliveries/u);
 });
 
-void test("webhooks remove --confirm-stdin confirms the piped preview exactly", async () => {
-  const confirmed = {
+const removed = {
+  actorId: "actor_local_user",
+  commandId: "command_hook",
+  delivery: "new",
+  inputDigest: digest,
+  kind: "remove",
+  method: "webhooks.change.confirm",
+  receipt: {
     actorId: "actor_local_user",
+    aggregateRevision: "2",
     commandId: "command_hook",
-    delivery: "new",
-    inputDigest: digest,
-    kind: "remove",
+    createdAt: at,
+    eventCursor: "3",
     method: "webhooks.change.confirm",
-    receipt: {
-      actorId: "actor_local_user",
-      aggregateRevision: "2",
-      commandId: "command_hook",
-      createdAt: at,
-      eventCursor: "3",
-      method: "webhooks.change.confirm",
-      receiptId: "receipt_01",
-      schemaVersion: 1,
-      state: "succeeded",
-      target: { id: hookId, type: "webhook" },
-      updatedAt: at,
-    },
-    webhook: { ...record, revision: "2", state: "removed" },
-  };
-  const output = answering(confirmed, previewOf(removing));
+    receiptId: "receipt_01",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: hookId, type: "webhook" },
+    updatedAt: at,
+  },
+  webhook: { ...record, revision: "2", state: "removed" },
+};
+
+void test("webhooks remove --confirm-stdin confirms the piped preview exactly", async () => {
+  const output = answering(removed, previewOf(removing));
   assert.equal(await output.run(["webhooks", "remove", "--confirm-stdin"]), 0);
   assert.deepEqual(output.requests, [
     {
@@ -245,6 +246,41 @@ void test("webhooks remove --confirm-stdin confirms the piped preview exactly", 
     output.stdout.join(""),
     `${hookId}\tremoved\t2\treceipt_01\tnew\n`,
   );
+});
+
+void test("webhooks remove --yes previews, then confirms the exact preview", async () => {
+  const output = fixture((payload) => ({
+    ok: true,
+    result:
+      Reflect.get(new Object(payload), "method") === "webhooks.change.preview"
+        ? previewOf(removing)
+        : removed,
+  }));
+  assert.equal(
+    await output.run([
+      "webhooks",
+      "remove",
+      hookId,
+      "--expected-revision",
+      "1",
+      "--command-id",
+      "command_hook",
+      "--yes",
+    ]),
+    0,
+  );
+  assert.deepEqual(
+    output.requests.map((request): unknown =>
+      Reflect.get(new Object(request), "method"),
+    ),
+    ["webhooks.change.preview", "webhooks.change.confirm"],
+  );
+  assert.deepEqual(Reflect.get(new Object(output.requests[1]), "parameters"), {
+    change: removing,
+    commandId: "command_hook",
+    inputDigest: digest,
+    proof,
+  });
 });
 
 void test("--confirm-stdin refuses a preview of another action than its leaf names", async () => {

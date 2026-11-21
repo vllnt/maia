@@ -78,7 +78,8 @@ const PACKED_CEILING_BYTES = 523 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
-const UNPACKED_CEILING_BYTES = 1604 * 1024;
+// D-255: the confirmation flags on every two-phase leaf (CLI-1b) need 1605 KiB (1,642,838 bytes measured).
+const UNPACKED_CEILING_BYTES = 1605 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.

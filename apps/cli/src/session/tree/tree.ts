@@ -82,7 +82,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session switch (<session-id> [--harness <executor-id>] [--connection <connection-id>] [--model <id>] [--command-id <id>] [--dry-run] | --confirm-stdin)",
+      "session switch (<session-id> [--harness <executor-id>] [--connection <connection-id>] [--model <id>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.switch.preview", "session.switch.confirm"],
       "Switch a Session to another executor, account or model after a preview.",
@@ -150,7 +150,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session move <session-id> --to-node <name> [--project <id> | --workspace <id>] [--expected-revision <revision>] [--summary <text> | --summary-stdin] [--no-start] [--command-id <id>] [--dry-run | --yes]",
+      "session move <session-id> --to-node <name> [--project <id> | --workspace <id>] [--expected-revision <revision>] [--summary <text> | --summary-stdin] [--no-start] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       "session.archive",
       "Start a Session on another Node from this one's summary.",
@@ -212,7 +212,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run] | --confirm-stdin)",
+      "session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.adopt.preview", "session.adopt.confirm"],
       "Adopt a Claude or Codex session after a preview.",
@@ -224,7 +224,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session import (--from <file> [--dry-run] | --confirm-stdin)",
+      "session import (--from <file> [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.adopt.preview", "session.adopt.confirm"],
       "Adopt the sessions a file lists after one preview.",
@@ -235,7 +235,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session agent-permission set (--input-stdin --dry-run | --confirm-stdin)",
+      "session agent-permission set (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
       1,
       ["session.agent-permission.preview", "session.agent-permission.confirm"],
       "Grant or change an agent permission after a preview.",

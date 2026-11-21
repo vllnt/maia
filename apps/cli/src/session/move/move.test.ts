@@ -485,6 +485,58 @@ void test("creates the Session on the target and archives the source", async () 
   assert.deepEqual(fleet.recorded, []);
 });
 
+void test("--confirm-stdin applies the piped preview of this very move", async () => {
+  const fleet = world({ turnText: finalText });
+  const preview = await move(fleet, ["--json", ...MOVE, "--dry-run"]);
+  assert.deepEqual(writes(fleet.calls), []);
+  const confirmed = await move(
+    fleet,
+    ["--json", ...MOVE, "--confirm-stdin"],
+    preview.stdout,
+  );
+  assert.equal(confirmed.code, 0, confirmed.stderr);
+  assert.equal(envelope(confirmed.stdout).result.command, "session.move");
+  assert.equal(writes(fleet.calls).length, 2);
+});
+
+void test("--confirm-stdin refuses a preview that is not this move's now, before any write", async () => {
+  const fleet = world({ turnText: finalText });
+  const previewed = await move(fleet, ["--json", ...MOVE, "--dry-run"]);
+  const preview = envelope(previewed.stdout);
+  const changed = JSON.stringify({
+    ...preview,
+    result: {
+      ...preview.result,
+      result: { ...preview.result.result, started: false },
+    },
+  });
+  const refused = await move(
+    fleet,
+    ["--json", ...MOVE, "--confirm-stdin"],
+    changed,
+  );
+  assert.equal(refused.code, 64);
+  assert.match(
+    refused.stderr,
+    /The piped preview is not this move's preview now/u,
+  );
+  const empty = await move(fleet, [...MOVE, "--confirm-stdin"], "{}");
+  assert.equal(empty.code, 64);
+  assert.deepEqual(writes(fleet.calls), []);
+});
+
+void test("--confirm-stdin and --summary-stdin each read standard input, so they refuse each other", async () => {
+  const fleet = world({ turnText: finalText });
+  const both = await move(
+    fleet,
+    [...MOVE, "--confirm-stdin", "--summary-stdin"],
+    "{}",
+  );
+  assert.equal(both.code, 64);
+  assert.match(both.stderr, /each reads standard input/u);
+  assert.deepEqual(writes(fleet.calls), []);
+});
+
 void test("moves a Session held by a registered Node to this machine", async () => {
   const fleet = world({ holder: "worker", turnText: finalText });
   const { code, stdout } = await move(fleet, [

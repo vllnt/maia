@@ -24,6 +24,7 @@ import {
   formatRelease,
   type NodeReleaseResult,
   parseReleaseCommandLine,
+  readPipedConfirmation,
   RELEASE_USAGE,
   type ReleaseCommandLine,
   type ReleaseServices,
@@ -457,33 +458,51 @@ const runStateCheck = (
     ),
   );
 
+/** Where a release command works: the overrides this run carries, if any. */
+const releaseLocation = (options: RunNodeCliOptions) => ({
+  ...(options.releaseHome === undefined ? {} : { home: options.releaseHome }),
+  ...(options.releasePlatform === undefined
+    ? {}
+    : { platform: options.releasePlatform }),
+  ...(options.runtimeRootOverride === undefined
+    ? {}
+    : { runtimeRootOverride: options.runtimeRootOverride }),
+});
+
+/** A string is a usage error from the piped confirmation; anything else a release failure. */
+const reportReleaseFailure = (
+  error: NodeRuntimeError | string,
+  parsed: ReleaseCommandLine,
+  options: RunNodeCliOptions,
+): number =>
+  typeof error === "string"
+    ? reportError({
+        error: argumentError(error),
+        io: options.io,
+        json: parsed.json,
+      })
+    : reportError({
+        error: toProtocolError(error),
+        exitCode: error.retryable ? EXIT_TEMPORARY_FAILURE : EXIT_SOFTWARE,
+        io: options.io,
+        json: parsed.json,
+      });
+
 const runParsedRelease = (
   parsed: ReleaseCommandLine,
   options: RunNodeCliOptions,
 ): Effect.Effect<number> =>
-  runReleaseCommand(parsed, {
-    ...(options.releaseHome === undefined ? {} : { home: options.releaseHome }),
-    ...(options.releasePlatform === undefined
-      ? {}
-      : { platform: options.releasePlatform }),
-    ...(options.runtimeRootOverride === undefined
-      ? {}
-      : { runtimeRootOverride: options.runtimeRootOverride }),
-  }).pipe(
+  readPipedConfirmation(parsed).pipe(
+    Effect.flatMap((confirmed) =>
+      runReleaseCommand(confirmed, releaseLocation(options)),
+    ),
     Effect.provide(options.releaseServices ?? releaseServicesLayer),
     Effect.map((result) => {
       writeSuccess(result, parsed.json, options.io);
       return 0;
     }),
     Effect.catch((error) =>
-      Effect.sync(() =>
-        reportError({
-          error: toProtocolError(error),
-          exitCode: error.retryable ? EXIT_TEMPORARY_FAILURE : EXIT_SOFTWARE,
-          io: options.io,
-          json: parsed.json,
-        }),
-      ),
+      Effect.sync(() => reportReleaseFailure(error, parsed, options)),
     ),
   );
 

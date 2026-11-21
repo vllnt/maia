@@ -7,7 +7,7 @@ export const ROUTINE_TREE: TreeFragment = {
   groups: [["routine", "Cron-scheduled Sessions on exact Projects."]],
   leaves: [
     [
-      "routine create (--input-stdin --dry-run | --confirm-stdin)",
+      "routine create (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
       1,
       ["routine.create.preview", "routine.create.confirm"],
       "Create a routine after a preview.",
@@ -32,7 +32,7 @@ export const ROUTINE_TREE: TreeFragment = {
       { route: "<routine-id>", run: [routine, "runRoutineShow"] },
     ],
     [
-      "routine run <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin]",
+      "routine run <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["routine.run.preview", "routine.run.confirm"],
       "Run a routine now, after a preview.",
@@ -59,7 +59,7 @@ export const ROUTINE_TREE: TreeFragment = {
       { route: "<routine-id>", run: [routine, "runRoutineResume"] },
     ],
     [
-      "routine disable <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin]",
+      "routine disable <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["routine.disable.preview", "routine.disable.confirm"],
       "Disable a routine for good, after a preview.",

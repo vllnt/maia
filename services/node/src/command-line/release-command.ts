@@ -3,8 +3,18 @@ import { userInfo } from "node:os";
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
+import * as NodeStdio from "@effect/platform-node-shared/NodeStdio";
 import { resolveMaiaHome } from "@maiaos/agent";
-import { Config, Effect, type FileSystem, Layer, Option } from "effect";
+import {
+  Config,
+  Effect,
+  type FileSystem,
+  Layer,
+  Option,
+  Schema,
+  Stdio,
+  Stream,
+} from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import {
@@ -40,8 +50,8 @@ const CONFIRMATION_PATTERN = /^([0-9a-f]{32}):([0-9a-f]{64})$/u;
 export const RELEASE_USAGE = [
   "maia-node release status [--json]",
   "maia-node release install <version|nightly|canary> [--json]",
-  "maia-node release use <version|nightly|canary|previous> --profile <name> [--yes | --confirm <digest>] [--json]",
-  "maia-node release update <version|nightly|canary> --profile <name> [--yes | --confirm <id:digest>] [--json]",
+  "maia-node release use <version|nightly|canary|previous> --profile <name> [--dry-run | --confirm-stdin | --confirm-digest <digest> | --yes] [--json]",
+  "maia-node release update <version|nightly|canary> --profile <name> [--dry-run | --confirm-stdin | --confirm-digest <id:digest> | --yes] [--json]",
 ] as const;
 
 export type ReleaseCommandLine =
@@ -55,6 +65,8 @@ export type ReleaseCommandLine =
       readonly command: "release-update";
       readonly confirmation: UpdateConfirmation;
       readonly json: boolean;
+      /** `--confirm-stdin`: `readPipedConfirmation` takes the confirmation from standard input. */
+      readonly piped?: true;
       readonly profile: string;
       readonly request: string;
     }
@@ -62,12 +74,18 @@ export type ReleaseCommandLine =
       readonly command: "release-use";
       readonly confirmation: UseConfirmation;
       readonly json: boolean;
+      /** `--confirm-stdin`: `readPipedConfirmation` takes the confirmation from standard input. */
+      readonly piped?: true;
       readonly profile: string;
       readonly target: string;
     };
 
 export type ReleaseServices =
-  ChildProcessSpawner | FileSystem.FileSystem | FreeSpace | ReleaseSource;
+  | ChildProcessSpawner
+  | FileSystem.FileSystem
+  | FreeSpace
+  | ReleaseSource
+  | Stdio.Stdio;
 
 export type NodeReleaseResult =
   | (UpdateResult & {
@@ -106,12 +124,26 @@ export type NodeReleaseResult =
 
 type UseOptions = {
   confirm?: string;
+  confirmStdin: boolean;
+  dryRun: boolean;
   profile?: string;
   yes: boolean;
 };
 
 const useUsage = `Use '${RELEASE_USAGE[2]}'.`;
 const updateUsage = `Use '${RELEASE_USAGE[3]}'.`;
+
+const FLAG_OPTIONS = new Map<string, "confirmStdin" | "dryRun" | "yes">([
+  ["--confirm-stdin", "confirmStdin"],
+  ["--dry-run", "dryRun"],
+  ["--yes", "yes"],
+]);
+/** `--confirm` is the earlier spelling of `--confirm-digest`; it goes after one canary (CLI-1b). */
+const VALUE_OPTIONS = new Map<string, "confirm" | "profile">([
+  ["--confirm", "confirm"],
+  ["--confirm-digest", "confirm"],
+  ["--profile", "profile"],
+]);
 
 const parseUseOptions = (
   rest: readonly string[],
@@ -120,15 +152,16 @@ const parseUseOptions = (
 ): string | UseOptions => {
   const [flag, value, ...after] = rest;
   if (flag === undefined) return options;
-  if (flag === "--yes") {
-    if (options.yes) return "Option '--yes' may be used only once.";
-    options.yes = true;
+  const toggle = FLAG_OPTIONS.get(flag);
+  if (toggle !== undefined) {
+    if (options[toggle]) return `Option '${flag}' may be used only once.`;
+    options[toggle] = true;
     return parseUseOptions(rest.slice(1), options, usage);
   }
-  if (flag !== "--profile" && flag !== "--confirm") {
+  const key = VALUE_OPTIONS.get(flag);
+  if (key === undefined) {
     return `Unknown release option '${flag.replaceAll(/[\p{C}]/gu, "�")}'. ${usage}`;
   }
-  const key = flag === "--profile" ? "profile" : "confirm";
   if (value === undefined) return `Option '${flag}' requires a value.`;
   if (options[key] !== undefined)
     return `Option '${flag}' may be used only once.`;
@@ -136,14 +169,27 @@ const parseUseOptions = (
   return parseUseOptions(after, options, usage);
 };
 
+/** A switch applies on one confirmation at most; none is a preview, and so is `--dry-run`. */
+const exclusiveConfirmation = (
+  options: UseOptions,
+  digestShape: string,
+): string | undefined =>
+  [
+    options.confirm !== undefined,
+    options.confirmStdin,
+    options.dryRun,
+    options.yes,
+  ].filter(Boolean).length > 1
+    ? `Use one of '--dry-run', '--confirm-stdin', '--confirm-digest ${digestShape}', '--yes'.`
+    : undefined;
+
 const confirmationOf = (options: UseOptions): string | UseConfirmation => {
-  if (options.yes && options.confirm !== undefined) {
-    return "Use either '--yes' or '--confirm <digest>', not both.";
-  }
+  const conflict = exclusiveConfirmation(options, "<digest>");
+  if (conflict !== undefined) return conflict;
   if (options.confirm !== undefined) {
     return DIGEST_PATTERN.test(options.confirm)
       ? { digest: options.confirm, kind: "digest" }
-      : "Option '--confirm' takes the 64-character digest a preview printed.";
+      : "Option '--confirm-digest' takes the 64-character digest a preview printed.";
   }
   return options.yes ? { kind: "yes" } : { kind: "none" };
 };
@@ -151,13 +197,12 @@ const confirmationOf = (options: UseOptions): string | UseConfirmation => {
 const updateConfirmationOf = (
   options: UseOptions,
 ): string | UpdateConfirmation => {
-  if (options.yes && options.confirm !== undefined) {
-    return "Use either '--yes' or '--confirm <id:digest>', not both.";
-  }
+  const conflict = exclusiveConfirmation(options, "<id:digest>");
+  if (conflict !== undefined) return conflict;
   if (options.confirm !== undefined) {
     const [, id, digest] = CONFIRMATION_PATTERN.exec(options.confirm) ?? [];
     return id === undefined || digest === undefined
-      ? "Option '--confirm' takes the <id>:<digest> a preview printed."
+      ? "Option '--confirm-digest' takes the <id>:<digest> a preview printed."
       : { digest, id, kind: "id" };
   }
   return options.yes ? { kind: "yes" } : { kind: "none" };
@@ -175,7 +220,11 @@ const parseSwitch = <TConfirmation extends object>(
   { confirmationFrom, usage }: Verb<TConfirmation>,
 ) => {
   if (target === undefined || !TARGET_PATTERN.test(target)) return usage;
-  const options = parseUseOptions(rest, { yes: false }, usage);
+  const options = parseUseOptions(
+    rest,
+    { confirmStdin: false, dryRun: false, yes: false },
+    usage,
+  );
   if (typeof options === "string") return options;
   const confirmation = confirmationFrom(options);
   if (typeof confirmation === "string") return confirmation;
@@ -183,7 +232,12 @@ const parseSwitch = <TConfirmation extends object>(
     return `Option '--profile <name>' is required: a switch names the stopped profile it checks. ${usage}`;
   }
   return isProfileName(options.profile)
-    ? { confirmation, profile: options.profile, target }
+    ? {
+        confirmation,
+        ...(options.confirmStdin ? { piped: true as const } : {}),
+        profile: options.profile,
+        target,
+      }
     : INVALID_PROFILE_MESSAGE;
 };
 
@@ -216,6 +270,7 @@ const parseUpdate = (
         command: "release-update",
         confirmation: parsed.confirmation,
         json,
+        ...(parsed.piped === undefined ? {} : { piped: true as const }),
         profile: parsed.profile,
         request: parsed.target,
       };
@@ -242,6 +297,102 @@ export const parseReleaseCommandLine = (
   if (subcommand === "use") return parseUse(target, rest, json);
   if (subcommand === "update") return parseUpdate(target, rest, json);
   return `Use one of: ${RELEASE_USAGE.map((line) => `'${line}'`).join(", ")}.`;
+};
+
+/** A preview is a short JSON text; a larger input is not one. */
+const MAX_PREVIEW_CHARACTERS = 65_536;
+
+/** A preview as `--json` prints it, bare or inside the `ok` envelope. */
+const usePreviewShape = Schema.Struct({
+  command: Schema.Literal("release.use"),
+  plan: Schema.Struct({ digest: Schema.String }),
+});
+const updatePreviewShape = Schema.Struct({
+  command: Schema.Literal("release.update"),
+  confirmation: Schema.String,
+  state: Schema.Literal("planned"),
+});
+const decodeUsePreview = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Union([
+      usePreviewShape,
+      Schema.Struct({ ok: Schema.Literal(true), result: usePreviewShape }),
+    ]),
+  ),
+);
+const decodeUpdatePreview = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Union([
+      updatePreviewShape,
+      Schema.Struct({ ok: Schema.Literal(true), result: updatePreviewShape }),
+    ]),
+  ),
+);
+
+const INVALID_PREVIEW =
+  "The piped preview is invalid: pipe the output of the same command with '--json --dry-run'.";
+
+const readStdin = Effect.gen(function* () {
+  const { stdin } = yield* Stdio.Stdio;
+  return yield* stdin.pipe(
+    Stream.decodeText(),
+    Stream.runFoldEffect(
+      () => "",
+      (text, chunk) =>
+        text.length + chunk.length > MAX_PREVIEW_CHARACTERS
+          ? Effect.fail(INVALID_PREVIEW)
+          : Effect.succeed(text + chunk),
+    ),
+    Effect.mapError(() => INVALID_PREVIEW),
+  );
+});
+
+const pipedUse = (text: string): Effect.Effect<UseConfirmation, string> =>
+  decodeUsePreview(text).pipe(
+    Effect.mapError(() => INVALID_PREVIEW),
+    Effect.map((preview) => ("result" in preview ? preview.result : preview)),
+    Effect.flatMap(({ plan }) =>
+      DIGEST_PATTERN.test(plan.digest)
+        ? Effect.succeed({ digest: plan.digest, kind: "digest" as const })
+        : Effect.fail(INVALID_PREVIEW),
+    ),
+  );
+
+const pipedUpdate = (text: string): Effect.Effect<UpdateConfirmation, string> =>
+  decodeUpdatePreview(text).pipe(
+    Effect.mapError(() => INVALID_PREVIEW),
+    Effect.map((preview) => ("result" in preview ? preview.result : preview)),
+    Effect.flatMap(({ confirmation }) => {
+      const [, id, digest] = CONFIRMATION_PATTERN.exec(confirmation) ?? [];
+      return id === undefined || digest === undefined
+        ? Effect.fail(INVALID_PREVIEW)
+        : Effect.succeed({ digest, id, kind: "id" as const });
+    }),
+  );
+
+/**
+ * `--confirm-stdin` confirms with the digest the piped preview printed, and
+ * nothing else; the Node checks it against the plan it makes again now.
+ * Fails with what is wrong with the preview.
+ */
+export const readPipedConfirmation = (
+  command: ReleaseCommandLine,
+): Effect.Effect<ReleaseCommandLine, string, Stdio.Stdio> => {
+  if (command.command === "release-use" && command.piped === true) {
+    const { piped: _piped, ...rest } = command;
+    return readStdin.pipe(
+      Effect.flatMap(pipedUse),
+      Effect.map((confirmation) => ({ ...rest, confirmation })),
+    );
+  }
+  if (command.command === "release-update" && command.piped === true) {
+    const { piped: _piped, ...rest } = command;
+    return readStdin.pipe(
+      Effect.flatMap(pipedUpdate),
+      Effect.map((confirmation) => ({ ...rest, confirmation })),
+    );
+  }
+  return Effect.succeed(command);
 };
 
 const homeOf = (override: string | undefined) =>
@@ -391,6 +542,7 @@ export const releaseServicesLayer: Layer.Layer<ReleaseServices> =
       Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
     ),
     releaseSourceLayer.pipe(Layer.provide(releaseHttpClientLayer)),
+    NodeStdio.layer,
   );
 
 const formatStatus = (
@@ -438,8 +590,8 @@ const formatUse = (
   interpreter  ${plan.interpreter}
   data         ${plan.state.verdict}${schema}
   digest       ${plan.digest}
-Apply it with '--yes', or confirm this exact plan:
-  maia-node release use ${plan.to} --profile ${plan.profile} --confirm ${plan.digest}
+Apply it with '--yes', pipe this preview (with '--json') to '--confirm-stdin', or confirm this exact plan:
+  maia-node release use ${plan.to} --profile ${plan.profile} --confirm-digest ${plan.digest}
 `;
 };
 
@@ -456,8 +608,8 @@ const formatPreview = (
   to           ${result.to}
   data         ${result.plan?.state.verdict ?? "unknown"}
   expires      ${result.expiresAt ?? "unknown"}
-Apply it with '--yes', or confirm this exact preview:
-  maia-node release update ${result.to} --profile ${result.profile} --confirm ${result.confirmation ?? ""}
+Apply it with '--yes', pipe this preview (with '--json') to '--confirm-stdin', or confirm this exact preview:
+  maia-node release update ${result.to} --profile ${result.profile} --confirm-digest ${result.confirmation ?? ""}
 `;
 
 const formatUpdate = (result: UpdateOutcome): string => {

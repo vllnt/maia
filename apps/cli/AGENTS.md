@@ -32,6 +32,13 @@ the [CLI README](./README.md) and the
   second spelling, so name a new option with the spelling its concept already
   has. A renamed option stays readable for one canary in
   `src/command-tree/deprecated.ts`.
+- A two-phase command takes `--dry-run`, `--confirm-stdin` and `--yes`, one at
+  a time. Read them with `readTwoPhaseMode` (or `readInputMode` for an
+  `--input-stdin` leaf), never by hand. `--yes` previews, then confirms with the
+  digest that preview returned, through the same SDK operations; it never
+  skips the Node's checks. `src/command-tree/tree.test.ts` and
+  `src/testing/testing.test.ts` fail a new two-phase usage that lacks a flag or
+  ignores one.
 - The release entry is a standalone tree-shaken executable under the hard
   ceiling `STANDALONE_CEILING_BYTES` in `src/bin/maia.test.ts`, with an
   external map, metafile, notices, and digest-bound SBOM. Each raise names its

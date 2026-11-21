@@ -112,7 +112,7 @@ const confirmOwnAction =
       },
     );
 
-/** `--confirm-stdin` confirms a preview nobody reads in this run, so the warning it carries goes to stderr first. */
+/** `--confirm-stdin` and `--yes` confirm a preview nobody reads in this run, so the warning it carries goes to stderr first. */
 const warnOfPiped =
   ({ io }: OutputContext) =>
   (preview: object) => {
@@ -163,7 +163,7 @@ const runChange = (
       confirm: confirmOwnAction(
         enable,
         confirmReach,
-        mode === "confirm-stdin" ? warnOfPiped(context) : undefined,
+        mode === "prompt" ? undefined : warnOfPiped(context),
       ),
       context,
       mode,

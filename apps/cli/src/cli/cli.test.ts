@@ -789,7 +789,7 @@ void test("MAIA_PROFILE, MAIA_NODE and MAIA_NO_INPUT stand in for their flags; a
   );
   assert.match(
     piped.stderr.join(""),
-    /Preview with '--input-stdin --dry-run', then pipe that preview to '--confirm-stdin'\./u,
+    /Preview with '--input-stdin --dry-run', pipe that preview to '--confirm-stdin', or confirm at once with '--input-stdin --yes'\./u,
   );
 });
 

@@ -192,6 +192,41 @@ void test("node reach enable shows the unencrypted-transport warning before it a
   assert.match(output.stdout.join(""), /Applied: +listening/u);
 });
 
+void test("node reach enable --yes previews, warns on stderr, then confirms the digest and proof that preview returned", async () => {
+  const warnedAtConfirm: boolean[] = [];
+  const output: ReturnType<typeof fixture> = fixture((method) => {
+    if (method === "node.reach.preview")
+      return { ok: true, result: previewOf({ bind }) };
+    warnedAtConfirm.push(UNENCRYPTED.test(output.stderr.join("")));
+    return { ok: true, result: confirmed };
+  });
+  assert.equal(
+    await output.run([
+      "node",
+      "reach",
+      "enable",
+      "100.64.0.7:7788",
+      "--yes",
+      "--command-id",
+      "command_reach",
+    ]),
+    0,
+  );
+  assert.deepEqual(
+    output.requests.map(({ method }) => method),
+    ["node.reach.preview", "node.reach.confirm"],
+  );
+  assert.deepEqual(output.requests[1]?.parameters, {
+    change: { bind },
+    commandId: "command_reach",
+    inputDigest: digest,
+    proof,
+    revision: "0",
+    validUntil,
+  });
+  assert.deepEqual(warnedAtConfirm, [true]);
+});
+
 void test("node reach enable refuses a preview of a bind that names no transport and confirms nothing", async () => {
   const { transport: _omitted, ...unnamed } = previewOf({ bind });
   const output = answering(unnamed, { prompt: "y" });

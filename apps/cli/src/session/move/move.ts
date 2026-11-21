@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import {
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
   MAX_TURN_INPUT_BYTES,
@@ -9,6 +11,7 @@ import {
 import { Data, Effect } from "effect";
 
 import {
+  decodeJsonText,
   exitCodeOf,
   fields,
   labelCells,
@@ -22,9 +25,9 @@ import {
   requirePositionals,
 } from "../../command-line/input/index.js";
 import {
-  canPrompt,
-  requestedTwoPhaseMode,
+  readTwoPhaseMode,
   runTwoPhase,
+  TWO_PHASE_FLAGS,
   type TwoPhaseMode,
 } from "../../command-line/two-phase/index.js";
 import {
@@ -176,7 +179,7 @@ const OPTIONS = new Set([
   "--workspace",
 ]);
 
-const FLAGS = new Set(["--dry-run", "--no-start", "--summary-stdin", "--yes"]);
+const FLAGS = new Set([...TWO_PHASE_FLAGS, "--no-start", "--summary-stdin"]);
 
 /** `session move <session-id> --to-node <name> (--project | --workspace) …`. */
 const readRequest = (
@@ -185,15 +188,15 @@ const readRequest = (
 ): Request => {
   const { flags, options, positionals } = parseOptions(tokens, OPTIONS, FLAGS);
   requirePositionals(positionals, 1);
-  const mode = requestedTwoPhaseMode(flags, true) ?? "prompt";
   const commandId = options.get("--command-id");
   if ((commandId?.length ?? 0) > MAX_COMMAND_ID_LENGTH)
     throw new CliArgumentError(
       `Option '--command-id' takes at most ${String(MAX_COMMAND_ID_LENGTH)} characters; each step adds a suffix.`,
     );
-  if (mode === "prompt" && !canPrompt(context))
+  const mode = readTwoPhaseMode(flags, context);
+  if (mode === "confirm-stdin" && flags.has("--summary-stdin"))
     throw new CliArgumentError(
-      "No person can confirm here: preview with '--dry-run', or confirm at once with '--yes'.",
+      "Use one of '--summary-stdin' or '--confirm-stdin'; each reads standard input.",
     );
   return {
     ...readSummary(options, flags),
@@ -595,6 +598,16 @@ const writePreview =
     return 0;
   };
 
+const STALE_PREVIEW =
+  "The piped preview is not this move's preview now; pipe the output of the same command with '--json --dry-run'.";
+
+/** The move's preview as a pipe reads it back, so both sides compare as JSON. */
+const asPiped = (preview: unknown) =>
+  decodeJsonText(
+    JSON.stringify(preview),
+    () => new CliArgumentError(STALE_PREVIEW),
+  );
+
 /**
  * Reads both Nodes, then previews and, once confirmed, creates the new
  * Session and archives the source. Every read precedes the first write, so a
@@ -606,7 +619,13 @@ const moveSession = (route: Route): MoveEffect => {
     const move = yield* readMove(route);
     const preview = previewOf(move);
     return yield* runTwoPhase({
-      confirm: () => Effect.map(applyMove(move), ok),
+      // A piped preview must match the preview the Nodes give now, or nothing applies.
+      confirm: (confirming) =>
+        Effect.flatMap(asPiped(preview), (current) =>
+          isDeepStrictEqual(confirming, current)
+            ? Effect.map(applyMove(move), ok)
+            : Effect.fail(new CliArgumentError(STALE_PREVIEW)),
+        ),
       context,
       mode: request.mode,
       preview: () => Effect.succeed(ok(preview)),

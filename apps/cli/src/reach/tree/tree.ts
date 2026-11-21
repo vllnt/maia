@@ -12,14 +12,14 @@ export const REACH_TREE = {
       { run: [reach, "runReachShow"] },
     ],
     [
-      "node reach enable (<address:port> [--command-id <id>] [--dry-run] | --confirm-stdin)",
+      "node reach enable (<address:port> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["node.reach.preview", "node.reach.confirm"],
       "Listen on one private IPv4 address after a preview.",
       { kind: "two-phase", run: [reach, "runReachEnable"] },
     ],
     [
-      "node reach disable ([--command-id <id>] [--dry-run] | --confirm-stdin)",
+      "node reach disable ([--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["node.reach.preview", "node.reach.confirm"],
       "Stop listening beyond loopback after a preview.",

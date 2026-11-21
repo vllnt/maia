@@ -395,10 +395,10 @@ export const runSetup = (
     const parsed = parseOptions(
       tokens,
       new Set(["--command-id", "--max-sessions"]),
-      new Set(["--yes", ...TWO_PHASE_FLAGS]),
+      new Set(TWO_PHASE_FLAGS),
     );
     const input = readSetup(parsed);
-    const requested = requestedTwoPhaseMode(parsed.flags, true);
+    const requested = requestedTwoPhaseMode(parsed.flags);
     if (requested === "confirm-stdin")
       return writeConfirmed(
         context,
@@ -407,7 +407,7 @@ export const runSetup = (
     const plan = yield* preview(context, input);
     if (requested === "dry-run") return writeDryRun(context, plan);
     if (!plan.items.some(hasWork)) return settled(context, plan);
-    const mode = requested ?? promptOrRefuse(context, true);
+    const mode = requested ?? promptOrRefuse(context);
     if (!context.json) context.io.stdout(previewText(plan));
     if (mode === "prompt" && !(yield* askToConfirm(context, "Use them?"))) {
       context.io.stderr("Cancelled; nothing changed.\n");
@@ -510,9 +510,9 @@ const readPolicyRequest = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id"]),
-    new Set(["--yes", ...TWO_PHASE_FLAGS]),
+    new Set(TWO_PHASE_FLAGS),
   );
-  const requested = requestedTwoPhaseMode(parsed.flags, true);
+  const requested = requestedTwoPhaseMode(parsed.flags);
   requirePositionals(parsed.positionals, requested === "confirm-stdin" ? 0 : 2);
   return { parsed, requested };
 };
@@ -524,7 +524,7 @@ const approvedByPerson = (
   plan: ConnectionUpkeepPreviewResult,
 ) =>
   Effect.gen(function* () {
-    const mode = requested ?? promptOrRefuse(context, true);
+    const mode = requested ?? promptOrRefuse(context);
     if (!context.json) context.io.stdout(policyText(plan));
     if (mode !== "prompt" || (yield* askToConfirm(context, "Change it?")))
       return true;

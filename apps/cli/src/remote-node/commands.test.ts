@@ -467,6 +467,63 @@ void test("node remove previews the exact revision and purge, then confirms it",
   );
 });
 
+void test("node add and node remove preview, then refuse for nobody without confirming", async () => {
+  const installing = scriptedNode([["node.remote.install.preview", [ready]]]);
+  const removing = scriptedNode([
+    [
+      "node.remote.list",
+      [
+        {
+          method: "node.remote.list",
+          nodes: [{ ...record, revision: "2", state: "ready" }],
+        },
+      ],
+    ],
+    [
+      "node.remote.remove.preview",
+      [
+        {
+          actorId: "actor_local_user",
+          commandId: "command_02",
+          expectedRevision: "2",
+          expiresAt: later,
+          host: "node-a",
+          inputDigest: digest,
+          issuedAt: at,
+          method: "node.remote.remove.preview",
+          name: "node-a",
+          profile: "default",
+          proof,
+          purge: false,
+          root: record.root,
+          unitName: record.unitName,
+        },
+      ],
+    ],
+  ]);
+  const results = await Promise.all([
+    runCli(ADD, installing),
+    runCli(
+      ["node", "remove", "node-a", "--command-id", "command_02"],
+      removing,
+    ),
+  ]);
+  results.forEach((result) => {
+    assert.equal(result.code, 64);
+    assert.match(
+      result.stderr,
+      /preview with '--dry-run', then pipe that preview to '--confirm-stdin', or confirm at once with '--yes'\./u,
+    );
+  });
+  [installing, removing].forEach((node) => {
+    assert.ok(node.calls.length > 0, "the plan is previewed first");
+    assert.deepEqual(
+      node.calls.filter((call) => call.method.endsWith(".confirm")),
+      [],
+    );
+  });
+});
+
 void test("--node names a registered Node for Node-backed commands only", async () => {
   const node = scriptedNode();
   const cases = [
@@ -971,7 +1028,26 @@ void test("node register without --launcher lets the Node find it, shows a perso
   });
 });
 
-void test("node register refuses the name local, --yes and a missing person before greeting any host", async () => {
+void test("node register --yes previews, then confirms with the digest and proof that preview returned", async () => {
+  const node = registering();
+  const result = await runCli([...REGISTER, "--yes", "--json"], node);
+  assert.equal(result.code, 0);
+  assert.deepEqual(
+    node.calls.map((call) => call.method),
+    ["node.remote.register.preview", "node.remote.register.confirm"],
+  );
+  assert.deepEqual(callOf(node, "node.remote.register.confirm"), {
+    commandId: "command_03",
+    host: "lab-1",
+    inputDigest: digest,
+    launcherPath: "/lab/1/bridge",
+    name: "lab-1",
+    planDigest: digest,
+    proof,
+  });
+});
+
+void test("node register refuses the name local and a missing person before greeting any host", async () => {
   const node = registering();
   const local = await runCli(
     [...REGISTER, "--name", "local", "--dry-run"],
@@ -979,11 +1055,12 @@ void test("node register refuses the name local, --yes and a missing person befo
   );
   assert.equal(local.code, 64);
   assert.match(local.stderr, /The name 'local' is this machine's Node/u);
-  const unattended = await runCli([...REGISTER, "--yes"], node);
-  assert.equal(unattended.code, 64);
   const noPerson = await runCli(REGISTER, node);
   assert.equal(noPerson.code, 64);
-  assert.match(noPerson.stderr, /pipe that preview to '--confirm-stdin'\./u);
+  assert.match(
+    noPerson.stderr,
+    /preview with '--dry-run', then pipe that preview to '--confirm-stdin', or confirm at once with '--yes'\./u,
+  );
   assert.deepEqual(node.calls, [], "no host is greeted for nobody");
 });
 

@@ -57,7 +57,7 @@ export const NODE_TREE: TreeFragment = {
       { kind: "two-phase", remote: false, run: [remote, "runNodeInstall"] },
     ],
     [
-      "node register <host> [--launcher <path>] [--name <name>] [--remote-profile <name>] [--command-id <id>] [--dry-run | --confirm-stdin]",
+      "node register <host> [--launcher <path>] [--name <name>] [--remote-profile <name>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["node.remote.register.preview", "node.remote.register.confirm"],
       "Register a Maia Node already running on a host.",

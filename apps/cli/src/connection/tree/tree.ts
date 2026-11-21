@@ -173,7 +173,7 @@ export const CONNECTION_TREE: TreeFragment = {
       { run: [connection, "runConnectionGrantList"] },
     ],
     [
-      "connection grant set <connection> (--project <project-id> | --container <container-id> | --confirm-stdin) [--revoke] [--command-id <id>] [--dry-run]",
+      "connection grant set <connection> (--project <project-id> | --container <container-id> | --confirm-stdin) [--revoke] [--command-id <id>] [--dry-run | --yes]",
       1,
       ["connection.grant.set.preview", "connection.grant.set.confirm"],
       "Grant or revoke a Connection.",
@@ -191,7 +191,7 @@ export const CONNECTION_TREE: TreeFragment = {
       { run: [connection, "runConnectionPoolList"] },
     ],
     [
-      "connection pool set (--project <project-id> | --container <container-id> | --confirm-stdin) --mode <off|rotate|single> [<connection>...] [--command-id <id>] [--dry-run]",
+      "connection pool set (--project <project-id> | --container <container-id> | --confirm-stdin) --mode <off|rotate|single> [<connection>...] [--command-id <id>] [--dry-run | --yes]",
       1,
       ["connection.pool.set.preview", "connection.pool.set.confirm"],
       "Pin, rotate or clear a pool.",

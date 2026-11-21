@@ -15,14 +15,16 @@ import {
 /**
  * How a two-phase leaf confirms: `prompt` asks the person at the terminal;
  * `dry-run` stops after the Node's preview; `confirm-stdin` confirms a
- * preview piped back; `yes` confirms at once where a leaf offers it.
+ * preview piped back; `yes` previews, then confirms with the digest that
+ * preview returned, in one run.
  */
 export type TwoPhaseMode = "confirm-stdin" | "dry-run" | "prompt" | "yes";
 
-/** The flags every two-phase leaf takes. */
+/** The flags every two-phase leaf takes: the one confirmation contract (CLI-1b). */
 export const TWO_PHASE_FLAGS: readonly string[] = [
   "--confirm-stdin",
   "--dry-run",
+  "--yes",
 ];
 
 /** A person can answer a prompt: a terminal, no `--json`, no `--no-input`. */
@@ -34,13 +36,11 @@ export const canPrompt = (context: OutputContext): boolean =>
 /** The confirmation flag a leaf got, if any; two of them are a usage error. */
 export const requestedTwoPhaseMode = (
   flags: ReadonlySet<string>,
-  offersYes = false,
 ): Exclude<TwoPhaseMode, "prompt"> | undefined => {
-  const offered = [...TWO_PHASE_FLAGS, ...(offersYes ? ["--yes"] : [])];
-  const chosen = offered.filter((flag) => flags.has(flag));
+  const chosen = TWO_PHASE_FLAGS.filter((flag) => flags.has(flag));
   if (chosen.length > 1)
     throw new CliArgumentError(
-      `Use one of ${offered.map((flag) => `'${flag}'`).join(", ")}.`,
+      `Use one of ${TWO_PHASE_FLAGS.map((flag) => `'${flag}'`).join(", ")}.`,
     );
   const [flag] = chosen;
   if (flag === "--dry-run") return "dry-run";
@@ -49,13 +49,10 @@ export const requestedTwoPhaseMode = (
 };
 
 /** Without a flag a person at a terminal confirms; anywhere else the leaf names its flags. */
-export const promptOrRefuse = (
-  context: OutputContext,
-  offersYes = false,
-): "prompt" => {
+export const promptOrRefuse = (context: OutputContext): "prompt" => {
   if (canPrompt(context)) return "prompt";
   throw new CliArgumentError(
-    `No person can confirm here: preview with '--dry-run', then pipe that preview to '--confirm-stdin'${offersYes ? ", or confirm at once with '--yes'" : ""}.`,
+    "No person can confirm here: preview with '--dry-run', then pipe that preview to '--confirm-stdin', or confirm at once with '--yes'.",
   );
 };
 
@@ -66,9 +63,7 @@ export const promptOrRefuse = (
 export const readTwoPhaseMode = (
   flags: ReadonlySet<string>,
   context: OutputContext,
-  offersYes = false,
-): TwoPhaseMode =>
-  requestedTwoPhaseMode(flags, offersYes) ?? promptOrRefuse(context, offersYes);
+): TwoPhaseMode => requestedTwoPhaseMode(flags) ?? promptOrRefuse(context);
 
 /** A piped preview's bounds, the largest input a two-phase leaf reads. */
 const PIPED_PREVIEW = {
@@ -369,12 +364,13 @@ const confirmPreview = <TConfirmParameters, TConfirm, TRequirements>(
 
 /**
  * Reads the input-stdin leaf's flags. Its request arrives on standard input,
- * so no person can answer a prompt: `--input-stdin --dry-run` previews and
- * `--confirm-stdin` confirms that preview piped back.
+ * so no person can answer a prompt: `--input-stdin --dry-run` previews,
+ * `--confirm-stdin` confirms that preview piped back, and `--input-stdin
+ * --yes` previews and confirms at once.
  */
 export const readInputMode = (
   tokens: readonly string[],
-): "confirm-stdin" | "dry-run" => {
+): Exclude<TwoPhaseMode, "prompt"> => {
   const parsed = parseOptions(
     tokens,
     new Set(),
@@ -384,19 +380,19 @@ export const readInputMode = (
   const mode = requestedTwoPhaseMode(parsed.flags);
   const input = parsed.flags.has("--input-stdin");
   if (mode === "confirm-stdin" && !input) return mode;
-  if (mode === "dry-run" && input) return mode;
+  if ((mode === "dry-run" || mode === "yes") && input) return mode;
   throw new CliArgumentError(
     mode === "confirm-stdin"
       ? "Use one of '--input-stdin' or '--confirm-stdin'."
-      : "Preview with '--input-stdin --dry-run', then pipe that preview to '--confirm-stdin'.",
+      : "Preview with '--input-stdin --dry-run', pipe that preview to '--confirm-stdin', or confirm at once with '--input-stdin --yes'.",
   );
 };
 
 /**
  * A two-phase leaf whose preview input is JSON on standard input:
- * `--input-stdin --dry-run` previews, and `--confirm-stdin` confirms that
- * preview piped back. Standard input carries the request, so it never
- * prompts.
+ * `--input-stdin --dry-run` previews, `--confirm-stdin` confirms that preview
+ * piped back, and `--input-stdin --yes` does both. Standard input carries the
+ * request, so it never prompts.
  */
 export const runInputTwoPhase = <
   TPreviewParameters,

@@ -34,6 +34,7 @@ import {
   parseOptions,
   promptOrRefuse,
   readPipedPreview,
+  readTwoPhaseMode,
   reportError,
   requestedTwoPhaseMode,
   requirePositionals,
@@ -127,7 +128,7 @@ const optionalBinaries = (options: ReadonlyMap<string, string>) => {
   };
 };
 
-const CONFIRM_FLAGS = new Set(["--yes", ...TWO_PHASE_FLAGS]);
+const CONFIRM_FLAGS = new Set(TWO_PHASE_FLAGS);
 
 /** `local` names this machine's own Node, so no remote Node takes it. */
 const readName = (name: string): string => {
@@ -361,14 +362,14 @@ export const runNodeInstall = (
   guarded(
     Effect.gen(function* () {
       const parsed = parseOptions(tokens, ADD_OPTIONS, CONFIRM_FLAGS);
-      const requested = requestedTwoPhaseMode(parsed.flags, true);
+      const requested = requestedTwoPhaseMode(parsed.flags);
       if (requested === "confirm-stdin")
         return yield* runConfirmedInstall(context);
       const planned = yield* planInstall(context, parsed, requested);
       const { parameters, preview } = planned;
       if (preview.state !== "ready") return EXIT_UNAVAILABLE;
       if (requested === "dry-run") return 0;
-      const mode = requested ?? promptOrRefuse(context, true);
+      const mode = requested ?? promptOrRefuse(context);
       const question = `Install this plan on ${parameters.host} as ${parameters.name}?`;
       if (!(yield* confirmed(context, question, mode)))
         return cancelled(context);
@@ -463,11 +464,9 @@ export const runNodeRegister = (
         REGISTER_OPTIONS,
         new Set(TWO_PHASE_FLAGS),
       );
-      const requested = requestedTwoPhaseMode(parsed.flags);
-      if (requested === "confirm-stdin")
-        return yield* confirmPipedRegister(context);
       // Refuse before reaching the host when no person can confirm.
-      const mode = requested ?? promptOrRefuse(context);
+      const mode = readTwoPhaseMode(parsed.flags, context);
+      if (mode === "confirm-stdin") return yield* confirmPipedRegister(context);
       const { parameters, preview } = yield* planRegister(context, parsed);
       if (mode === "dry-run") return 0;
       const question = `Register the Node on ${parameters.host} as ${parameters.name}?`;
@@ -652,13 +651,13 @@ export const runNodeRemove = (
         new Set(["--command-id"]),
         new Set(["--purge", ...CONFIRM_FLAGS]),
       );
-      const requested = requestedTwoPhaseMode(parsed.flags, true);
+      const requested = requestedTwoPhaseMode(parsed.flags);
       if (requested === "confirm-stdin")
         return yield* confirmPipedRemove(context);
       const { preview, question, removal } = yield* planRemove(context, parsed);
       if (requested === "dry-run")
         return writeRemovePreview(context, { preview, question, removal });
-      const mode = requested ?? promptOrRefuse(context, true);
+      const mode = requested ?? promptOrRefuse(context);
       if (!(yield* confirmed(context, question, mode)))
         return cancelled(context);
       const { inputDigest, proof } = preview;

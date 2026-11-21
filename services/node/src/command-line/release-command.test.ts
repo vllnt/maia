@@ -2,7 +2,7 @@ import type * as NodeOs from "node:os";
 import { join } from "node:path";
 
 import { layer } from "@effect/vitest";
-import { Effect, FileSystem, Layer, Schema } from "effect";
+import { Effect, FileSystem, Layer, Schema, Stdio, Stream } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
 import { FreeSpace, listUpdates } from "../release/index.js";
@@ -78,14 +78,14 @@ describe("parsing release commands", () => {
       },
     ],
     [
-      "a --confirm apply",
+      "a --confirm-digest apply",
       [
         "release",
         "use",
         "previous",
         "--profile",
         "default",
-        "--confirm",
+        "--confirm-digest",
         DIGEST,
       ],
       {
@@ -119,7 +119,45 @@ describe("parsing release commands", () => {
       },
     ],
     [
-      "an update --confirm",
+      "an update --confirm-digest",
+      [
+        "release",
+        "update",
+        NIGHTLY_2,
+        "--profile",
+        "work",
+        "--confirm-digest",
+        `${UPDATE_ID}:${DIGEST}`,
+      ],
+      {
+        command: "release-update",
+        confirmation: { digest: DIGEST, id: UPDATE_ID, kind: "id" },
+        json: false,
+        profile: "work",
+        request: NIGHTLY_2,
+      },
+    ],
+    [
+      "--confirm as the earlier --confirm-digest",
+      [
+        "release",
+        "use",
+        "previous",
+        "--profile",
+        "default",
+        "--confirm",
+        DIGEST,
+      ],
+      {
+        command: "release-use",
+        confirmation: { digest: DIGEST, kind: "digest" },
+        json: false,
+        profile: "default",
+        target: "previous",
+      },
+    ],
+    [
+      "an update --confirm as the earlier --confirm-digest",
       [
         "release",
         "update",
@@ -135,6 +173,52 @@ describe("parsing release commands", () => {
         json: false,
         profile: "work",
         request: NIGHTLY_2,
+      },
+    ],
+    [
+      "a --dry-run preview",
+      ["release", "use", "canary", "--profile", "work", "--dry-run"],
+      {
+        command: "release-use",
+        confirmation: { kind: "none" },
+        json: false,
+        profile: "work",
+        target: "canary",
+      },
+    ],
+    [
+      "an update --dry-run",
+      ["release", "update", "canary", "--profile", "work", "--dry-run"],
+      {
+        command: "release-update",
+        confirmation: { kind: "none" },
+        json: false,
+        profile: "work",
+        request: "canary",
+      },
+    ],
+    [
+      "--confirm-stdin, left for standard input",
+      ["release", "use", "canary", "--profile", "work", "--confirm-stdin"],
+      {
+        command: "release-use",
+        confirmation: { kind: "none" },
+        json: false,
+        piped: true,
+        profile: "work",
+        target: "canary",
+      },
+    ],
+    [
+      "an update --confirm-stdin, left for standard input",
+      ["release", "update", "canary", "--profile", "work", "--confirm-stdin"],
+      {
+        command: "release-update",
+        confirmation: { kind: "none" },
+        json: false,
+        piped: true,
+        profile: "work",
+        request: "canary",
       },
     ],
   ];
@@ -176,7 +260,7 @@ describe("parsing release commands", () => {
       "requires a value",
     ],
     [
-      "--yes and --confirm together",
+      "--yes and --confirm-digest together",
       [
         "release",
         "use",
@@ -184,14 +268,22 @@ describe("parsing release commands", () => {
         "--profile",
         "a",
         "--yes",
-        "--confirm",
+        "--confirm-digest",
         DIGEST,
       ],
-      "not both",
+      "Use one of",
     ],
     [
       "a short digest",
-      ["release", "use", "nightly", "--profile", "a", "--confirm", "abc"],
+      [
+        "release",
+        "use",
+        "nightly",
+        "--profile",
+        "a",
+        "--confirm-digest",
+        "abc",
+      ],
       "64-character",
     ],
     [
@@ -209,6 +301,71 @@ describe("parsing release commands", () => {
       ["release", "use", "nightly", "--profile", "a", "--force"],
       "Unknown release option",
     ],
+    [
+      "--dry-run with --yes",
+      ["release", "use", "nightly", "--profile", "a", "--dry-run", "--yes"],
+      "Use one of '--dry-run', '--confirm-stdin', '--confirm-digest <digest>', '--yes'.",
+    ],
+    [
+      "--confirm-stdin with --yes",
+      [
+        "release",
+        "use",
+        "nightly",
+        "--profile",
+        "a",
+        "--confirm-stdin",
+        "--yes",
+      ],
+      "Use one of",
+    ],
+    [
+      "--confirm-stdin with --confirm-digest",
+      [
+        "release",
+        "use",
+        "nightly",
+        "--profile",
+        "a",
+        "--confirm-stdin",
+        "--confirm-digest",
+        DIGEST,
+      ],
+      "Use one of",
+    ],
+    [
+      "an update --dry-run with --confirm-stdin",
+      [
+        "release",
+        "update",
+        "nightly",
+        "--profile",
+        "a",
+        "--dry-run",
+        "--confirm-stdin",
+      ],
+      "Use one of '--dry-run', '--confirm-stdin', '--confirm-digest <id:digest>', '--yes'.",
+    ],
+    [
+      "a repeated --dry-run",
+      ["release", "use", "nightly", "--profile", "a", "--dry-run", "--dry-run"],
+      "only once",
+    ],
+    [
+      "--confirm and --confirm-digest together",
+      [
+        "release",
+        "use",
+        "nightly",
+        "--profile",
+        "a",
+        "--confirm",
+        DIGEST,
+        "--confirm-digest",
+        DIGEST,
+      ],
+      "only once",
+    ],
     ["--json twice", ["release", "status", "--json", "--json"], "only once"],
     [
       "update with no target",
@@ -218,11 +375,19 @@ describe("parsing release commands", () => {
     ["update with no profile", ["release", "update", "nightly"], "--profile"],
     [
       "update with a bare digest",
-      ["release", "update", "nightly", "--profile", "a", "--confirm", DIGEST],
+      [
+        "release",
+        "update",
+        "nightly",
+        "--profile",
+        "a",
+        "--confirm-digest",
+        DIGEST,
+      ],
       "<id>:<digest>",
     ],
     [
-      "update with --yes and --confirm",
+      "update with --yes and --confirm-digest",
       [
         "release",
         "update",
@@ -230,10 +395,10 @@ describe("parsing release commands", () => {
         "--profile",
         "a",
         "--yes",
-        "--confirm",
+        "--confirm-digest",
         `${UPDATE_ID}:${DIGEST}`,
       ],
-      "not both",
+      "Use one of",
     ],
     [
       "update with an unknown option",
@@ -262,10 +427,37 @@ const roomFor = (bytes: number) =>
     FreeSpace.of({ available: () => Effect.succeed(bytes) }),
   );
 
+/** `release use <target> --confirm-stdin` for the default profile. */
+const confirmUse = (target: string) => [
+  "release",
+  "use",
+  target,
+  "--profile",
+  "default",
+  "--confirm-stdin",
+];
+
+/** `release update nightly --json` for the default profile, with more flags. */
+const updateNightly = (...extra: readonly string[]) => [
+  "release",
+  "update",
+  "nightly",
+  "--profile",
+  "default",
+  "--json",
+  ...extra,
+];
+
+/** What a run reads besides its arguments: the free disk space and a piped standard input. */
+type CliSetup = {
+  readonly space?: Layer.Layer<FreeSpace>;
+  readonly stdin?: string;
+};
+
 const cli = (
   world: ReleaseWorld,
   arguments_: readonly string[],
-  space = roomFor(Number.MAX_SAFE_INTEGER),
+  { space = roomFor(Number.MAX_SAFE_INTEGER), stdin = "" }: CliSetup = {},
 ) =>
   Effect.gen(function* () {
     const stdout: string[] = [];
@@ -282,6 +474,9 @@ const cli = (
         platformLayer,
         space,
         fakeSource(releases, { canary: CANARY_2, nightly: NIGHTLY_2 }),
+        Stdio.layerTest({
+          stdin: Stream.make(new TextEncoder().encode(stdin)),
+        }),
       ),
       runtimeRootOverride: world.runtimeRoot,
       version: "0.1.0-canary.2",
@@ -362,7 +557,9 @@ layer(platformLayer)("maia-node release", (it) => {
         ]);
         expect(preview.exitCode).toBe(0);
         expect(preview.stdout).toContain("Preview, nothing was changed.");
-        const digest = /--confirm ([0-9a-f]{64})/u.exec(preview.stdout)?.[1];
+        const digest = /--confirm-digest ([0-9a-f]{64})/u.exec(
+          preview.stdout,
+        )?.[1];
         expect(digest).toBeDefined();
         expect((yield* cli(world, ["release", "status"])).stdout).toContain(
           "Selected: none.",
@@ -374,7 +571,7 @@ layer(platformLayer)("maia-node release", (it) => {
           NIGHTLY_1,
           "--profile",
           "default",
-          "--confirm",
+          "--confirm-digest",
           digest ?? "",
           "--json",
         ]);
@@ -416,9 +613,10 @@ layer(platformLayer)("maia-node release", (it) => {
         ]);
         expect(preview.exitCode).toBe(0);
         expect(preview.stdout).toContain("nothing is selected yet");
-        const confirmation = /--confirm ([0-9a-f]{32}:[0-9a-f]{64})/u.exec(
-          preview.stdout,
-        )?.[1];
+        const confirmation =
+          /--confirm-digest ([0-9a-f]{32}:[0-9a-f]{64})/u.exec(
+            preview.stdout,
+          )?.[1];
         expect(confirmation).toBeDefined();
         expect((yield* cli(world, ["release", "status"])).stdout).toContain(
           "Selected: none.",
@@ -430,7 +628,7 @@ layer(platformLayer)("maia-node release", (it) => {
           NIGHTLY_2,
           "--profile",
           "default",
-          "--confirm",
+          "--confirm-digest",
           confirmation ?? "",
           "--json",
         ]);
@@ -452,7 +650,7 @@ layer(platformLayer)("maia-node release", (it) => {
           NIGHTLY_2,
           "--profile",
           "default",
-          "--confirm",
+          "--confirm-digest",
           confirmation ?? "",
         ]);
         expect(repeat.exitCode).toBe(0);
@@ -481,6 +679,105 @@ layer(platformLayer)("maia-node release", (it) => {
   );
 
   it.effect(
+    "--dry-run previews and --confirm-stdin applies exactly the preview piped to it",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* releaseWorld();
+        yield* cli(world, ["release", "install", NIGHTLY_1]);
+        const use = (...extra: readonly string[]) => [
+          "release",
+          "use",
+          NIGHTLY_1,
+          "--profile",
+          "default",
+          "--json",
+          ...extra,
+        ];
+
+        const preview = yield* cli(world, use("--dry-run"));
+        expect(preview.exitCode).toBe(0);
+        expect(yield* jsonOf(preview.stdout)).toMatchObject({
+          result: { applied: false, command: "release.use" },
+        });
+        expect((yield* cli(world, ["release", "status"])).stdout).toContain(
+          "Selected: none.",
+        );
+
+        const confirmed = yield* cli(world, use("--confirm-stdin"), {
+          stdin: preview.stdout,
+        });
+        expect(confirmed.exitCode).toBe(0);
+        expect(yield* jsonOf(confirmed.stdout)).toMatchObject({
+          result: { applied: true, command: "release.use" },
+        });
+        expect((yield* cli(world, ["release", "status"])).stdout).toContain(
+          `Selected: ${NIGHTLY_1} for profile default`,
+        );
+      }),
+  );
+
+  it.effect(
+    "--confirm-stdin refuses what is not a preview, or another plan's, and changes nothing",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* releaseWorld();
+        yield* cli(world, ["release", "install", NIGHTLY_1]);
+        yield* cli(world, ["release", "install", NIGHTLY_2]);
+        const other = yield* cli(world, [
+          "release",
+          "use",
+          NIGHTLY_2,
+          "--profile",
+          "default",
+          "--json",
+        ]);
+
+        const refused = yield* Effect.forEach(
+          [
+            "",
+            "{}",
+            "[1",
+            other.stdout.replace("release.use", "release.update"),
+          ],
+          (piped) => cli(world, confirmUse(NIGHTLY_1), { stdin: piped }),
+        );
+        refused.forEach((result) => {
+          expect(result.exitCode).toBe(64);
+          expect(result.stderr).toContain("The piped preview is invalid");
+          expect(result.stdout).toBe("");
+        });
+
+        const mismatched = yield* cli(world, confirmUse(NIGHTLY_1), {
+          stdin: other.stdout,
+        });
+        expect(mismatched.exitCode).not.toBe(0);
+        expect((yield* cli(world, ["release", "status"])).stdout).toContain(
+          "Selected: none.",
+        );
+      }),
+  );
+
+  it.effect(
+    "an update's --confirm-stdin applies the confirmation its piped preview printed",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* releaseWorld();
+        const preview = yield* cli(world, updateNightly("--dry-run"));
+        expect(yield* jsonOf(preview.stdout)).toMatchObject({
+          result: { command: "release.update", state: "planned" },
+        });
+
+        const confirmed = yield* cli(world, updateNightly("--confirm-stdin"), {
+          stdin: preview.stdout,
+        });
+        expect(confirmed.exitCode).toBe(0);
+        expect(yield* jsonOf(confirmed.stdout)).toMatchObject({
+          result: { applied: true, command: "release.update", to: NIGHTLY_2 },
+        });
+      }),
+  );
+
+  it.effect(
     "says so when a repeated confirmation belongs to an update the selection has left",
     () =>
       Effect.gen(function* () {
@@ -505,9 +802,10 @@ layer(platformLayer)("maia-node release", (it) => {
         ]);
         const preview = yield* update();
         const confirmation =
-          /--confirm ([0-9a-f]{32}:[0-9a-f]{64})/u.exec(preview.stdout)?.[1] ??
-          "";
-        yield* update("--confirm", confirmation);
+          /--confirm-digest ([0-9a-f]{32}:[0-9a-f]{64})/u.exec(
+            preview.stdout,
+          )?.[1] ?? "";
+        yield* update("--confirm-digest", confirmation);
         yield* cli(world, [
           "release",
           "use",
@@ -517,7 +815,7 @@ layer(platformLayer)("maia-node release", (it) => {
           "--yes",
         ]);
 
-        const repeat = yield* update("--confirm", confirmation);
+        const repeat = yield* update("--confirm-digest", confirmation);
 
         expect(repeat.exitCode).toBe(0);
         expect(repeat.stdout).toContain("selection has changed since");
@@ -599,7 +897,7 @@ layer(platformLayer)("maia-node release", (it) => {
       const result = yield* cli(
         world,
         ["release", "update", "nightly", "--profile", "default", "--yes"],
-        roomFor(1024),
+        { space: roomFor(1024) },
       );
 
       expect(result.exitCode).toBe(75);

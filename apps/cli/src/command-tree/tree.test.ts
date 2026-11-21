@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { TWO_PHASE_FLAGS } from "../command-line/index.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_STREAM_INVENTORY,
@@ -31,7 +32,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:48911a278b7d8c05fc82b4bc217200d484baaae182a54b006f831df9b0f1e4a2";
+  "sha256:75fc710f66199731e421084e8d91c1ecf664298f3fa82e9a30ea079c339f9cc2";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -178,6 +179,13 @@ const leaves = (): TreeNode[] =>
   treeNodes().filter((node) => node.forms.length > 0);
 
 const pathOf = (node: TreeNode): string => node.path.join(" ");
+
+/** A two-phase leaf previews then confirms: declared so, or a usage names a confirmation flag. */
+const isTwoPhase = (node: TreeNode): boolean =>
+  node.kind === "two-phase" ||
+  node.forms.some((form) =>
+    TWO_PHASE_FLAGS.some((flag) => form.usage.includes(flag)),
+  );
 
 type Availability = "implemented" | "source_implemented_candidate";
 
@@ -373,26 +381,15 @@ void test("takes at most one positional reference, none on a list, scopes as fla
   assert.deepEqual(findings, []);
 });
 
-void test("offers --dry-run and --confirm-stdin on every two-phase leaf, --yes only where allowed", () => {
-  const yesLeaves = new Set([
-    "connection update-policy set",
-    "node install",
-    "node remove",
-    "session move",
-    "setup",
-  ]);
-  const findings = leaves().flatMap((node) => {
-    const usage = node.forms.map((form) => form.usage).join(" ");
-    return [
-      ...(node.kind === "two-phase" &&
-      !(usage.includes("--dry-run") && usage.includes("--confirm-stdin"))
-        ? [`${pathOf(node)}: two-phase without --dry-run and --confirm-stdin`]
-        : []),
-      ...(usage.includes("--yes") && !yesLeaves.has(pathOf(node))
-        ? [`${pathOf(node)}: --yes is not allowed here`]
-        : []),
-    ];
-  });
+void test("offers --dry-run, --confirm-stdin and --yes on every two-phase leaf", () => {
+  const findings = leaves()
+    .filter(isTwoPhase)
+    .flatMap((node) => {
+      const usage = node.forms.map((form) => form.usage).join(" ");
+      return TWO_PHASE_FLAGS.filter((flag) => !usage.includes(flag)).map(
+        (flag) => `${pathOf(node)}: two-phase without ${flag}`,
+      );
+    });
   assert.deepEqual(findings, []);
 });
 

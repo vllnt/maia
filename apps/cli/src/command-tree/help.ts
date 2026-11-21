@@ -34,7 +34,7 @@ export const CLI_CONTRACT = {
   idempotency:
     "A mutation that guards a revision takes the current --expected-revision (or a named --expected-*-revision); --command-id <id> names the mutation, and a retry with the same command ID replays the first result.",
   input:
-    "Prompts appear only when stdin and stderr are terminals and --json and --no-input (MAIA_NO_INPUT=1) are absent; otherwise a command that confirms fails (exit 64) and names its flags. A two-phase command previews with --dry-run and confirms that preview from stdin with --confirm-stdin.",
+    "Prompts appear only when stdin and stderr are terminals and --json and --no-input (MAIA_NO_INPUT=1) are absent; otherwise a command that confirms fails (exit 64) and names its flags. A two-phase command previews with --dry-run, confirms that preview from stdin with --confirm-stdin, or does both in one run with --yes; the Node still checks the confirmation.",
   pagination:
     "Lists take --limit and --after <cursor>; pass the result's nextCursor as --after.",
   precedence:

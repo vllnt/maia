@@ -196,6 +196,51 @@ cases.forEach((entry) => {
     ));
 });
 
+(
+  [
+    ["place", cases[1], cases[2]],
+    ["release", cases[3], cases[4]],
+  ] as const
+).forEach(([name, previewed, confirmed]) => {
+  void test(`hold ${name} --yes previews, then confirms with the digest and proof that preview returned`, () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const output = capture(previewed.input);
+        const calls: unknown[] = [];
+        const answer =
+          (entry: typeof confirmed | typeof previewed) => (input: unknown) =>
+            Effect.sync(() => {
+              calls.push([entry.operation, input]);
+              return { ok: true as const, value: entry.result };
+            });
+        const cli = makeCli({
+          [confirmed.operation]: answer(confirmed),
+          [previewed.operation]: answer(previewed),
+        } as Partial<CliDependencies> as CliDependencies);
+        assert.equal(
+          yield* cli(
+            ["--json", "hold", name, "--input-stdin", "--yes"],
+            "0.0.0",
+            output.io,
+          ),
+          0,
+        );
+        assert.deepEqual(calls, [
+          [previewed.operation, previewed.input],
+          [confirmed.operation, confirmed.input],
+        ]);
+        assert.equal(
+          (
+            JSON.parse(output.stdout.join("")) as {
+              result: { command: string };
+            }
+          ).result.command,
+          confirmed.result.method,
+        );
+      }),
+    ));
+});
+
 void test("hold text output never carries the confirmation proof", () =>
   Effect.runPromise(
     Effect.forEach(

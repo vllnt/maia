@@ -743,6 +743,24 @@ void test("update-policy set asks a person, and a policy already held changes no
   assert.equal(await declined.run(setOff), 1);
   assert.deepEqual(declined.asked, ["Change it? [y/N] "]);
   assert.equal(declined.requests.length, 1);
+  const nobody = fixture({
+    ["connection.upkeep.preview"]: policyPreview("notify", "off"),
+  });
+  assert.equal(await nobody.run(setOff), 64);
+  assert.deepEqual(nobody.requests, [
+    {
+      method: "connection.upkeep.preview",
+      parameters: {
+        commandId: "command_policy",
+        executor: "codex-cli",
+        policy: "off",
+      },
+    },
+  ]);
+  assert.match(
+    nobody.errors.join(""),
+    /preview with '--dry-run', then pipe that preview to '--confirm-stdin', or confirm at once with '--yes'/u,
+  );
   const held = fixture({
     ["connection.upkeep.preview"]: policyPreview("off", "off"),
   });

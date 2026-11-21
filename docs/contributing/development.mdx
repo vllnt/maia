@@ -145,6 +145,29 @@ the typed tree. A renamed option keeps working for one canary:
 command that took it, and the entry goes with the next canary. A usage never
 lists the old spelling.
 
+### Confirmation flags
+
+Every two-phase command, in `maia` and in `maia-node`, takes the same three
+flags and exactly one of them:
+
+| Flag              | What it does                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `--dry-run`       | Previews and writes nothing.                                                               |
+| `--confirm-stdin` | Confirms the preview piped to it, which `--json --dry-run` prints.                         |
+| `--yes`           | Previews, then confirms with the exact digest and proof that preview returned, in one run. |
+
+`--yes` is not a shortcut around the Node: it takes the same public operations
+as the other two, and the Node still checks the confirmation against the
+operation, the input digest, the actor, the revision, the expiry and the
+targets. With none of the three, a command asks a person at a terminal. Where
+nobody can answer (`--no-input`, `--json` or no terminal) it exits 64 and names
+the three flags; `maia-node` never asks and previews. `maia-node` also takes
+`--confirm-digest <digest>`, the digest a preview printed; `--confirm` is read
+as that for one canary. One shared helper, `readTwoPhaseMode` in
+`apps/cli/src/command-line/two-phase/`, reads the flags for `maia`; the CLI's
+`testing.test.ts` derives its table from the command tree, so a new two-phase
+command that skips the contract fails by name.
+
 ### Changelog
 
 `pnpm check:static` (so CI too) runs `scripts/release/changelog.mjs check`;

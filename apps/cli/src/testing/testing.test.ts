@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";
 
 import { makeCliDependencies } from "../cli/index.js";
-import { exitCodeOf } from "../command-line/index.js";
+import { exitCodeOf, TWO_PHASE_FLAGS } from "../command-line/index.js";
 import {
   exampleFor,
   isNodeBacked,
@@ -21,6 +21,7 @@ import { makeCli } from "../index.js";
 import { fakeSsh } from "./fake-ssh.js";
 import { registeredNode } from "./remote-node.js";
 import {
+  exactReference,
   NO_REMOTE_NODES,
   type ScriptedAnswer,
   scriptedConnection,
@@ -34,7 +35,7 @@ const REMOTE_LEAVES = treeNodes().filter(
 );
 const REMOTE_LEAF_COUNT = 187;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, or a cross-field rule. */
-const GATED_LEAVES = { confirmation: 18, input: 6, person: 3, stdin: 7 };
+const GATED_LEAVES = { confirmation: 10, input: 14, person: 3, stdin: 7 };
 const NODE_NAME = "probe-node";
 const HEX = "0123456789abcdef0123456789abcdef";
 /** Examples whose generated placeholders the grammar leaves free but the command checks: an ID's shape, a vendor reference, an owner that equals its Run. */
@@ -330,7 +331,7 @@ const GATES = [
   ["stdin", /standard input/iu],
   ["confirmation", /No person can confirm|Preview with/u],
   ["person", /Only a person can/u],
-  ["input", /Invalid (?:interaction|presentation) input/u],
+  ["input", /Invalid (?:interaction|presentation) input|input is invalid/u],
 ] as const;
 
 void test("a leaf that stops before the Node names the input or confirmation it needs", async () => {
@@ -622,4 +623,139 @@ void test("setup and node list print one ok:true line under --json", async () =>
   assertOneSuccessLine(list, "node list");
   assert.deepEqual(local.local, ["connection.system.preview"]);
   assert.deepEqual(named.remote, ["connection.system.preview"]);
+});
+
+/**
+ * The confirmation contract of every two-phase usage in the tree: it takes
+ * `--dry-run`, `--confirm-stdin` and `--yes` one at a time, `--no-input`
+ * without one fails and names them, and `--yes` counts as a confirmation. The
+ * tree supplies the table, so a new two-phase leaf cannot skip the contract.
+ *
+ * The Node here answers every request with an error, so no run applies a
+ * change. The shared engine test and each family's tests prove that `--yes`
+ * previews, then confirms with the digest the preview returned.
+ */
+const TWO_PHASE_USAGES = treeNodes()
+  .flatMap((node) =>
+    node.forms.map((form) => ({
+      path: node.path.join(" "),
+      usage: form.usage,
+    })),
+  )
+  .filter(({ usage }) => TWO_PHASE_FLAGS.some((flag) => usage.includes(flag)));
+const REFUSAL = /No person can confirm|Preview with/u;
+const ONE_OF = /Use one of '--confirm-stdin', '--dry-run', '--yes'\./u;
+const UNKNOWN_OPTION = /unknown option/iu;
+/** These preview before they refuse, because no change or an unreachable host needs no confirmation; their own tests hold the refusal. */
+const PREVIEWS_FIRST = new Set([
+  "connection update-policy set",
+  "node install",
+  "node remove",
+  "setup",
+]);
+/** The reads a leaf makes to name its target before it reads its confirmation mode. */
+const LOOKUPS = new Set(["node.remote.list", "reference.resolve"]);
+/** Examples whose placeholders the grammar leaves free but the command checks: a Session adopts by a native ID in a Workspace, a grant names a connection ID. */
+const CONFIRM_EXAMPLES = new Map([
+  [
+    "connection grant set",
+    "connection grant set connection_1 --project project_1",
+  ],
+  [
+    "session adopt",
+    "session adopt claude:00000000-0000-4000-8000-000000000001 --workspace workspace_1",
+  ],
+]);
+
+/** The usage's generated example without its confirmation flags: the arguments a person types first. */
+const confirmationArguments = (path: string, usage: string) =>
+  (
+    CONFIRM_EXAMPLES.get(path) ??
+    exampleFor(parseUsage(usage)).replace(/^maia /u, "")
+  )
+    .split(" ")
+    .filter((token) => !TWO_PHASE_FLAGS.includes(token));
+
+const confirmationRun = async (
+  path: string,
+  usage: string,
+  flags: readonly string[],
+) => {
+  const requests: string[] = [];
+  const out = { stderr: "", stdout: "" };
+  const node = scriptedConnector(
+    scriptedConnection(
+      scriptedTransport((payload) => {
+        const method = methodOf(payload);
+        requests.push(method);
+        return (
+          exactReference(payload) ??
+          (method === REGISTRY_LOOKUP
+            ? { ok: true, result: { method, nodes: [] } }
+            : PROTOCOL_ERROR)
+        );
+      }),
+    ),
+  );
+  const code = await Effect.runPromise(
+    makeCli(makeCliDependencies(node))(
+      [...confirmationArguments(path, usage), ...flags, "--no-input"],
+      VERSION,
+      {
+        stderr: (text) => void (out.stderr += text),
+        stdin: () => Effect.succeed("{}"),
+        stdout: (text) => void (out.stdout += text),
+      },
+    ),
+  );
+  return {
+    ...out,
+    code,
+    writes: requests.filter((method) => !LOOKUPS.has(method)),
+  };
+};
+
+void test("every two-phase usage in the tree is covered by the confirmation contract", () => {
+  assert.equal(TWO_PHASE_USAGES.length, 31);
+  assert.equal(new Set(TWO_PHASE_USAGES.map(({ usage }) => usage)).size, 31);
+});
+
+TWO_PHASE_USAGES.forEach(({ path, usage }) => {
+  void test(`${path}: ${TWO_PHASE_FLAGS.join(", ")} take one at a time`, async () => {
+    await Promise.all(
+      [
+        ["--dry-run", "--yes"],
+        ["--confirm-stdin", "--yes"],
+        ["--confirm-stdin", "--dry-run"],
+      ].map(async (pair) => {
+        const seen = await confirmationRun(path, usage, pair);
+        assert.equal(seen.code, 64, `${pair.join(" ")}: ${seen.stderr}`);
+        assert.match(seen.stderr, ONE_OF, pair.join(" "));
+        assert.deepEqual(seen.writes, [], pair.join(" "));
+      }),
+    );
+  });
+
+  void test(`${path}: --no-input without a flag fails and names the flags`, async () => {
+    const seen = await confirmationRun(path, usage, []);
+    assert.equal(seen.stdout, "");
+    if (PREVIEWS_FIRST.has(path)) return;
+    assert.equal(seen.code, 64, seen.stderr);
+    assert.match(seen.stderr, REFUSAL, seen.stderr);
+    TWO_PHASE_FLAGS.forEach((flag) => {
+      assert.ok(seen.stderr.includes(flag), `${flag}: ${seen.stderr}`);
+    });
+    assert.deepEqual(seen.writes, []);
+  });
+
+  void test(`${path}: --yes and --dry-run count as confirmation under --no-input`, async () => {
+    await Promise.all(
+      ["--yes", "--dry-run"].map(async (flag) => {
+        const seen = await confirmationRun(path, usage, [flag]);
+        assert.doesNotMatch(seen.stderr, REFUSAL, `${flag}: ${seen.stderr}`);
+        assert.doesNotMatch(seen.stderr, ONE_OF, flag);
+        assert.doesNotMatch(seen.stderr, UNKNOWN_OPTION, flag);
+      }),
+    );
+  });
 });
