@@ -251,9 +251,21 @@ void test("embeds the process hosts in the build, pinned to the release commit",
       "${{ needs.darwin-host.result == 'success' && format('{0}/.artifacts/darwin-process-host/maia-process-host-darwin-arm64', github.workspace) || '' }}",
     ["MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST"]:
       "${{ github.workspace }}/.artifacts/linux-process-host/maia-process-host-linux-x64",
+    ["MAIA_RELEASE_BUILD"]: "1",
     ["MAIA_RELEASE_VERSION"]: "${{ needs.plan.outputs.version }}",
     ["MAIA_SOURCE_REVISION"]: "${{ env.RELEASE_SHA }}",
   });
+});
+
+void test("builds without test hooks and scans the packed tarballs for them before the lifecycle runs", () => {
+  const scan = /test-switch-scan\.mjs --directory "\$ARTIFACTS"$/u;
+  assert.ok(
+    stepIndex("build", /npm-packages\.mjs verify/u) < stepIndex("build", scan),
+  );
+  assert.ok(
+    stepIndex("build", scan) <
+      stepIndex("build", /installed-lifecycle\.mjs [^\n]*--lifecycle/u),
+  );
 });
 
 void test("tests the packed tarballs on Linux before anything publishes", () => {

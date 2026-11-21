@@ -59,7 +59,7 @@ describe("systemd user unit", () => {
         "LimitCORE=0",
         "KillMode=mixed",
         "Restart=on-failure",
-        "UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT",
+        "UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS",
         "WantedBy=default.target",
       ]),
     );
@@ -152,7 +152,7 @@ describe("release entry script", () => {
     expect(renderReleaseLaunch(service).split("\n")).toEqual([
       "#!/bin/sh",
       `${MANAGED_HEADER}: the entry point of one release.`,
-      "unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT",
+      "unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS",
       "export MAIA_HOME='/home/ubuntu/.maia'",
       "export PATH='/home/ubuntu/.maia/versions/0.0.0-0123456789ab/bin:/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin:/usr/local/bin:/usr/bin:/bin'",
       "export XDG_RUNTIME_DIR='/home/ubuntu/.maia/run'",
@@ -173,7 +173,7 @@ describe("CLI launcher", () => {
     ).toEqual([
       "#!/bin/sh",
       `${MANAGED_HEADER}: the maia CLI of this release.`,
-      "unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT",
+      "unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS",
       `exec '/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin/node' '/home/ubuntu/.maia/versions/0.0.0-0123456789ab/maia.mjs' "$@"`,
       "",
     ]);

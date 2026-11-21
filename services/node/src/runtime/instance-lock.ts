@@ -460,7 +460,7 @@ const waitAtTestPreparedClaimBarrier = async (
   pid: number,
 ): Promise<void> => {
   if (
-    process.env.MAIA_NODE_TEST_MODE !== "1" ||
+    process.env.MAIA_TEST_MODE !== "1" ||
     process.env.MAIA_NODE_TEST_PREPARED_CLAIM_BARRIER !== "1"
   ) {
     return;

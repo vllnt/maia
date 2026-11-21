@@ -167,7 +167,7 @@ const makeGitArguments = (
 ];
 
 const gitTestDriver = (): string | undefined =>
-  process.env.MAIA_NODE_TEST_MODE === "1"
+  process.env.MAIA_TEST_MODE === "1"
     ? process.env.MAIA_NODE_TEST_GIT_DRIVER
     : undefined;
 
@@ -255,14 +255,14 @@ const requireCleanManagedGit = Effect.fn(
 const writeRepositoryCleanupTestBarrier = (
   process_: Pick<ManagedProcess, "treeId">,
 ): Effect.Effect<void, NodeRuntimeError> => {
-  const runtimeRoot = process.env.MAIA_NODE_TEST_RUNTIME_ROOT;
   if (
-    process.env.MAIA_NODE_TEST_MODE !== "1" ||
-    process.env.MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER !== "1" ||
-    runtimeRoot === undefined
+    process.env.MAIA_TEST_MODE !== "1" ||
+    process.env.MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER !== "1"
   ) {
     return Effect.void;
   }
+  const runtimeRoot = process.env.MAIA_NODE_TEST_RUNTIME_ROOT;
+  if (runtimeRoot === undefined) return Effect.void;
   return Effect.tryPromise({
     catch: () =>
       makeNodeRuntimeError(

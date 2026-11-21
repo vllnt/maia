@@ -476,7 +476,7 @@ const planeChildEnvironment = () => redactPlaneEnvironment();
 const maiaChildEnvironment = (runtimeRoot) => ({
   ...planeChildEnvironment(),
   ...Object.fromEntries([
-    ["MAIA_CLI_TEST_MODE", "1"],
+    ["MAIA_TEST_MODE", "1"],
     ["MAIA_CLI_TEST_RUNTIME_ROOT", runtimeRoot],
   ]),
 });

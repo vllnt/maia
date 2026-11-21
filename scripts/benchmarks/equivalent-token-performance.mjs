@@ -1740,7 +1740,7 @@ const childProcessEnvironment = (manifest, side) => {
     ),
   );
   if (side === "maia" && manifest.maia.runtimeRootOverride !== undefined) {
-    environment.MAIA_CLI_TEST_MODE = "1";
+    environment.MAIA_TEST_MODE = "1";
     environment.MAIA_CLI_TEST_RUNTIME_ROOT = manifest.maia.runtimeRootOverride;
   }
   return environment;

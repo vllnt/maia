@@ -83,7 +83,7 @@ const waitForBarrierRelease = async (path: string): Promise<void> => {
 
 const makeTestPhysicalWriteBarrier = (path: string) => {
   if (
-    process.env.MAIA_NODE_TEST_MODE !== "1" ||
+    process.env.MAIA_TEST_MODE !== "1" ||
     process.env.MAIA_NODE_TEST_TELEMETRY_WRITE_BARRIER !== "1"
   ) {
     return;

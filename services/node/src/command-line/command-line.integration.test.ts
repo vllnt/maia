@@ -124,7 +124,7 @@ const startProfile = (root: string, profile: ProfileName) =>
         env: Object.fromEntries([
           ["HOME", root],
           ...Object.entries(builtNodeHeadroomEnvironment),
-          ["MAIA_NODE_TEST_MODE", "1"],
+          ["MAIA_TEST_MODE", "1"],
           ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
           ["PATH", `${dirname(EXACT_NODE)}:/usr/bin:/bin`],
           ["TMPDIR", root],

@@ -449,7 +449,7 @@ const spawnBuiltMcp = (
   Effect.gen(function* () {
     const lines = yield* Queue.unbounded<unknown>();
     const environment = { ...process.env };
-    environment.MAIA_CLI_TEST_MODE = "1";
+    environment.MAIA_TEST_MODE = "1";
     environment.MAIA_CLI_TEST_RUNTIME_ROOT = runtimeRoot;
     const child = spawn(process.execPath, [CLI_BIN_PATH, ...options, "mcp"], {
       env: environment,

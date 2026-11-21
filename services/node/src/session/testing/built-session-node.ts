@@ -567,8 +567,8 @@ const makeNodeEnvironment = (
   ...builtNodeHeadroomEnvironment,
   ["MAIA_NODE_COMPILE_CACHE"]: "0",
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
-  ["MAIA_NODE_TEST_MODE"]: "1",
   ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
+  ["MAIA_TEST_MODE"]: "1",
   ...(options.codexDriver === undefined
     ? {}
     : { ["MAIA_NODE_TEST_CODEX_DRIVER"]: options.codexDriver }),
@@ -701,9 +701,9 @@ const sessionCliEnvironment = (
   node: BuiltSessionNode,
 ): Record<string, string | undefined> => ({
   ...process.env,
-  ["MAIA_CLI_TEST_MODE"]: "1",
   ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
   ["MAIA_NODE_COMPILE_CACHE"]: "0",
+  ["MAIA_TEST_MODE"]: "1",
 });
 
 const waitForSpawnedCli = (

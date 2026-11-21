@@ -31,8 +31,10 @@ type TestTargetConfiguration = {
   readonly codexExecutable?: string;
   readonly codexExecutableSha256?: string;
   readonly codexExecutableVersion?: string;
+  readonly cooperativeFixture?: boolean;
   readonly executionDriver?: string;
   readonly gitDriver?: string;
+  readonly integrationAuthorization?: boolean;
 };
 
 type TestLaunchTarget = {
@@ -382,25 +384,36 @@ const validateTestDrivers = (
 const darwinTestRuntimeSupported = (
   identity: NativeProcessHostReleaseIdentity | undefined,
 ): boolean =>
-  process.env.MAIA_NODE_TEST_MODE === "1" &&
+  process.env.MAIA_TEST_MODE === "1" &&
   process.platform === "darwin" &&
   process.arch === "arm64" &&
   identity?.targetTriple === "darwin-arm64";
 
-const cooperativeLinuxTestFixtureEnabled = (): boolean =>
-  process.env.MAIA_NODE_TEST_MODE === "1" &&
-  process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE === "1" &&
+const cooperativeLinuxTestFixtureEnabled = (
+  configuration: TestTargetConfiguration,
+): boolean =>
+  configuration.cooperativeFixture === true &&
   process.platform === "linux" &&
   (process.arch === "arm64" || process.arch === "x64");
 
-const testTargetConfiguration = (): TestTargetConfiguration => ({
-  codexDriver: process.env.MAIA_NODE_TEST_CODEX_DRIVER,
-  codexExecutable: process.env.MAIA_NODE_TEST_CODEX_EXECUTABLE,
-  codexExecutableSha256: process.env.MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256,
-  codexExecutableVersion: process.env.MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION,
-  executionDriver: process.env.MAIA_NODE_TEST_EXECUTION_DRIVER,
-  gitDriver: process.env.MAIA_NODE_TEST_GIT_DRIVER,
-});
+/** Every test hook of this layer, read behind the test-mode gate a release build folds away. */
+const testTargetConfiguration = (): TestTargetConfiguration =>
+  process.env.MAIA_TEST_MODE === "1"
+    ? {
+        codexDriver: process.env.MAIA_NODE_TEST_CODEX_DRIVER,
+        codexExecutable: process.env.MAIA_NODE_TEST_CODEX_EXECUTABLE,
+        codexExecutableSha256:
+          process.env.MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256,
+        codexExecutableVersion:
+          process.env.MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION,
+        cooperativeFixture:
+          process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE === "1",
+        executionDriver: process.env.MAIA_NODE_TEST_EXECUTION_DRIVER,
+        gitDriver: process.env.MAIA_NODE_TEST_GIT_DRIVER,
+        integrationAuthorization:
+          process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1",
+      }
+    : {};
 
 const makeConfiguredTestLayer = Effect.fn("TestProcessRuntime.configuredLayer")(
   function* (
@@ -562,9 +575,6 @@ export const authorizeCooperativeCodexTestLaunch = Effect.fn(
   return authorization;
 });
 
-const cooperativeTestAuthorizationEnabled = (): boolean =>
-  process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1";
-
 const makeCooperativeLinuxTestLayer = Effect.fn(
   "TestProcessRuntime.cooperativeLinuxLayer",
 )(function* (runtimeRoot: string, configuration: TestTargetConfiguration) {
@@ -574,7 +584,7 @@ const makeCooperativeLinuxTestLayer = Effect.fn(
   );
   const fixture = makeTestProcessResourceManager({
     admitRequest,
-    ...(cooperativeTestAuthorizationEnabled()
+    ...(configuration.integrationAuthorization === true
       ? { authorizeRequest: authorizeCooperativeCodexTestLaunch }
       : {}),
     maximumActiveProcesses: processResourcePolicy.maximumActiveTrees,
@@ -612,7 +622,7 @@ export const makeTestRuntimeProcessResourceLayer = Effect.fn(
   NodeRuntimeError
 > {
   const configuration = testTargetConfiguration();
-  if (cooperativeLinuxTestFixtureEnabled()) {
+  if (cooperativeLinuxTestFixtureEnabled(configuration)) {
     return yield* makeCooperativeLinuxTestLayer(
       input.runtimeRoot,
       configuration,

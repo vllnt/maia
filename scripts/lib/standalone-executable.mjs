@@ -24,6 +24,7 @@ import {
   writeReleaseManifest,
 } from "./native-release-artifacts.mjs";
 import { componentNoticeFiles, readNoticeBodies } from "./notice-files.mjs";
+import { buildDefines } from "./release-build.mjs";
 import { formatPayloadSizes } from "./standalone-payload.mjs";
 
 const bomReferenceField = "bom-ref";
@@ -51,6 +52,7 @@ const exactNodeVersionPattern = /^\d+\.\d+\.\d+$/u;
  *   readonly nativeArtifacts?: ReadonlyArray<import("./native-release-artifacts.mjs").NativeArtifactInput>,
  *   readonly packageDirectory: string,
  *   readonly packageVersionOverride?: string,
+ *   readonly releaseBuild?: boolean,
  *   readonly releaseManifestName?: string,
  *   readonly repositoryRoot: string,
  * }} StandaloneExecutableInput
@@ -266,6 +268,7 @@ const bundleDefines = (input, manifest) => ({
   ...embeddedNodeVersionDefine(input, manifest),
   [input.embeddedVersionIdentifier]: JSON.stringify(manifest.version),
   ...embeddedDefines(input),
+  ...buildDefines(input.releaseBuild === true),
 });
 
 /** @param {StandaloneExecutableInput} input @param {ArtifactPaths} paths @param {import("esbuild").Metafile} metafile */

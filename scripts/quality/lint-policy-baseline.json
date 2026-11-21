@@ -84,7 +84,7 @@
       "services/node/src/execution/worktree-git-adapter.ts": 1,
       "services/node/src/harness/claude/sdk-values.ts": 1,
       "services/node/src/harness/claude/session.ts": 1,
-      "services/node/src/harness/codex/service.ts": 6,
+      "services/node/src/harness/codex/service.ts": 5,
       "services/node/src/harness/codex/transport/transport.ts": 2,
       "services/node/src/harness/pi-managed/jsonl.ts": 1,
       "services/node/src/harness/pi-rpc/authorization/projection.ts": 2,

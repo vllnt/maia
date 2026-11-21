@@ -50,7 +50,7 @@ const environment = (
   Object.fromEntries([
     ["HOME", `${root}/home`],
     ...(owner === "NODE" ? Object.entries(builtNodeHeadroomEnvironment) : []),
-    [`MAIA_${owner}_TEST_MODE`, "1"],
+    ["MAIA_TEST_MODE", "1"],
     [`MAIA_${owner}_TEST_RUNTIME_ROOT`, `${root}/runtime`],
     ["PATH", `${dirname(EXACT_NODE)}:/usr/bin:/bin`],
     ["TMPDIR", `${root}/tmp`],

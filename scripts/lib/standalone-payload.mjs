@@ -7,8 +7,10 @@
  * the base64 text of the payload is the whole file.
  */
 
+import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { brotliDecompressSync } from "node:zlib";
 
 export const payloadSizesSchema = "maia.standalone-payload/v1";
 
@@ -79,4 +81,27 @@ export const readPayloadSizes = (executable, sidecar) => {
   return digest === sizes.sha256 && bytes.byteLength === sizes.fileBytes
     ? sizes
     : "describes another build";
+};
+
+const loaderPayload =
+  /^#!.*\nimport\{brotliDecompressSync as \w\}.*?\.from\("([A-Za-z0-9+/=]+)","base64"\)/u;
+
+/**
+ * The bundle a compressed standalone executable inflates when it starts, as
+ * latin1 text, or an empty text for any other file. A file that opens like
+ * such an executable but holds no payload that inflates throws.
+ * @param {string} text
+ */
+export const inflateStandalonePayload = (text) => {
+  const head = text.slice(0, 400);
+  if (!head.startsWith("#!") || !head.includes("brotliDecompressSync")) {
+    return "";
+  }
+  const encoded = loaderPayload.exec(text)?.[1];
+  if (encoded === undefined) {
+    throw new TypeError("The compressed executable has an unreadable payload.");
+  }
+  return brotliDecompressSync(Buffer.from(encoded, "base64")).toString(
+    "latin1",
+  );
 };

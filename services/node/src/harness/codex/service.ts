@@ -26,11 +26,6 @@ const TEST_CODEX_CONTAINMENT_PREFIX_ARGUMENTS = [
   "shell_snapshot",
 ] as const;
 
-const testCodexExecutable = (): string | undefined =>
-  process.env.MAIA_NODE_TEST_MODE === "1"
-    ? process.env.MAIA_NODE_TEST_CODEX_EXECUTABLE
-    : undefined;
-
 type RuntimeProbeInput = {
   readonly commandId: string;
   readonly maiaVersion: string;
@@ -67,11 +62,11 @@ const testCodexCommand = (
 });
 
 const resolveCodexCommand = (workingDirectory: string): CodexCommand => {
-  const driver = process.env.MAIA_NODE_TEST_CODEX_DRIVER;
-  const executable = testCodexExecutable();
-  if (process.env.MAIA_NODE_TEST_MODE !== "1") {
+  if (process.env.MAIA_TEST_MODE !== "1") {
     return defaultCodexCommand(workingDirectory);
   }
+  const driver = process.env.MAIA_NODE_TEST_CODEX_DRIVER;
+  const executable = process.env.MAIA_NODE_TEST_CODEX_EXECUTABLE;
   if (driver !== undefined && executable !== undefined) {
     throw makeNodeRuntimeError(
       "internal_error",
@@ -101,7 +96,7 @@ const codexProbeOptions = (
   executable: command.executable,
   prefixArguments: command.prefixArguments,
   testAllowUnsupportedPlatform:
-    process.env.MAIA_NODE_TEST_MODE === "1" &&
+    process.env.MAIA_TEST_MODE === "1" &&
     process.env.MAIA_NODE_TEST_CODEX_DRIVER !== undefined,
   version: input.maiaVersion,
   workingDirectory: input.workingDirectory,

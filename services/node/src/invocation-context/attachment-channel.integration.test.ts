@@ -239,8 +239,8 @@ describeDarwin("built SDK/CLI attached Session context", () => {
             ],
             {
               environment: {
-                ["MAIA_CLI_TEST_MODE"]: "1",
                 ["MAIA_CLI_TEST_RUNTIME_ROOT"]: root,
+                ["MAIA_TEST_MODE"]: "1",
               },
               owner: processOwner,
             },

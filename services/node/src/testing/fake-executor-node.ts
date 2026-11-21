@@ -83,7 +83,7 @@ const processHostOptions: Effect.Effect<
 const withTestMode = (variables: readonly (readonly [string, string])[]) =>
   Effect.acquireRelease(
     Effect.sync(() => {
-      const all = [["MAIA_NODE_TEST_MODE", "1"], ...variables] as const;
+      const all = [["MAIA_TEST_MODE", "1"], ...variables] as const;
       const previous = all.map(([name]) => [name, process.env[name]] as const);
       all.forEach(([name, value]) => {
         process.env[name] = value;

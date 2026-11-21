@@ -29,7 +29,7 @@ const withTestRuntime = <TValue, TError>(
         return yield* program.pipe(
           Effect.provide(
             testEnvironment([
-              ["MAIA_CLI_TEST_MODE", "1"],
+              ["MAIA_TEST_MODE", "1"],
               ["MAIA_CLI_TEST_RUNTIME_ROOT", runtimeRoot],
             ]),
           ),

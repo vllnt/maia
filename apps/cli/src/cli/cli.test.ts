@@ -541,8 +541,8 @@ void test("built turn interruption reports unavailable for an empty runtime root
               encoding: "utf8",
               env: {
                 ...process.env,
-                ["MAIA_CLI_TEST_MODE"]: "1",
                 ["MAIA_CLI_TEST_RUNTIME_ROOT"]: runtimeRoot,
+                ["MAIA_TEST_MODE"]: "1",
               },
               maxBuffer: PROCESS_MAX_BUFFER_BYTES,
               timeout: PROCESS_TIMEOUT_MS,

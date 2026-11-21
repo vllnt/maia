@@ -497,7 +497,7 @@ const waitAtTestStartupBarrier = Effect.fn(
   "DesktopNode.waitAtTestStartupBarrier",
 )(function* (paths: ResolvedProfilePaths) {
   if (
-    process.env.MAIA_NODE_TEST_MODE !== "1" ||
+    process.env.MAIA_TEST_MODE !== "1" ||
     process.env.MAIA_NODE_TEST_STARTUP_BARRIER !== "1"
   ) {
     return;
@@ -511,7 +511,7 @@ const waitAtTestDatabaseAcquisitionBarrier = Effect.fn(
   "DesktopNode.waitAtTestDatabaseAcquisitionBarrier",
 )(function* (paths: ResolvedProfilePaths) {
   if (
-    process.env.MAIA_NODE_TEST_MODE !== "1" ||
+    process.env.MAIA_TEST_MODE !== "1" ||
     process.env.MAIA_NODE_TEST_DATABASE_ACQUISITION_BARRIER !== "1"
   ) {
     return;
@@ -526,7 +526,7 @@ const waitAtTestReconciliationAdmissionBarrier = Effect.fn(
   "DesktopNode.waitAtTestReconciliationAdmissionBarrier",
 )(function* (paths: ResolvedProfilePaths) {
   if (
-    process.env.MAIA_NODE_TEST_MODE !== "1" ||
+    process.env.MAIA_TEST_MODE !== "1" ||
     process.env.MAIA_NODE_TEST_RECONCILE_BARRIER !== "1"
   ) {
     return;
@@ -541,7 +541,7 @@ const failClosedTestReconciliationIfRequested = Effect.fn(
   "DesktopNode.failClosedTestReconciliation",
 )(function* () {
   if (
-    process.env.MAIA_NODE_TEST_MODE !== "1" ||
+    process.env.MAIA_TEST_MODE !== "1" ||
     process.env.MAIA_NODE_TEST_RECONCILE_FAILURE !== "1"
   ) {
     return;
@@ -920,7 +920,7 @@ const vendorIntegrationsSupported = (input: RuntimeInput): boolean => {
 const codexAuthorizationEnabled = (input: RuntimeInput): boolean =>
   (input.options.runtimeRootOverride === undefined &&
     vendorIntegrationsSupported(input)) ||
-  (process.env.MAIA_NODE_TEST_MODE === "1" &&
+  (process.env.MAIA_TEST_MODE === "1" &&
     process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1");
 
 const acquireAuthorizedProcessResources = Effect.fn(
@@ -1913,7 +1913,7 @@ const captureInstalledHarnessStartup = () =>
   });
 
 const executionCommandTestEnabled = (): boolean =>
-  process.env.MAIA_NODE_TEST_MODE === "1" &&
+  process.env.MAIA_TEST_MODE === "1" &&
   process.env.MAIA_NODE_TEST_EXECUTION_COMMAND === "1";
 
 export const runDesktopNode = (

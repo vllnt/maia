@@ -163,8 +163,8 @@ const spawnNode = (
     ["MAIA_HOME"]: root,
     ["MAIA_NODE_COMPILE_CACHE"]: "0",
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
-    ["MAIA_NODE_TEST_MODE"]: "1",
     ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
+    ["MAIA_TEST_MODE"]: "1",
     ...(options.databaseAcquisitionBarrier === true
       ? { ["MAIA_NODE_TEST_DATABASE_ACQUISITION_BARRIER"]: "1" }
       : {}),
@@ -472,8 +472,8 @@ const readStatusThroughBuiltCli = (node: RunningNode): ProcessOutput => {
       encoding: "utf8",
       env: {
         ...process.env,
-        ["MAIA_CLI_TEST_MODE"]: "1",
         ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
+        ["MAIA_TEST_MODE"]: "1",
       },
       maxBuffer: PROCESS_MAX_OUTPUT_BYTES,
       timeout: PROCESS_DEADLINE_MS,
@@ -496,8 +496,8 @@ const runBuiltCli = (
     encoding: "utf8",
     env: {
       ...process.env,
-      ["MAIA_CLI_TEST_MODE"]: "1",
       ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
+      ["MAIA_TEST_MODE"]: "1",
     },
     maxBuffer: PROCESS_MAX_OUTPUT_BYTES,
     timeout: PROCESS_DEADLINE_MS,

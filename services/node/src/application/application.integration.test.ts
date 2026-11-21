@@ -50,15 +50,15 @@ const acquireTestEnvironment = Effect.acquireRelease(
   Effect.sync(() => {
     const previous = {
       fixture: process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE,
-      mode: process.env.MAIA_NODE_TEST_MODE,
+      mode: process.env.MAIA_TEST_MODE,
     };
-    process.env.MAIA_NODE_TEST_MODE = "1";
+    process.env.MAIA_TEST_MODE = "1";
     process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
     return previous;
   }),
   (previous) =>
     Effect.sync(() => {
-      restoreEnvironment("MAIA_NODE_TEST_MODE", previous.mode);
+      restoreEnvironment("MAIA_TEST_MODE", previous.mode);
       restoreEnvironment(
         "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
         previous.fixture,

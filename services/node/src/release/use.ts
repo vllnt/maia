@@ -155,12 +155,13 @@ const childEnvironment = (runtimeRootOverride: string | undefined) =>
         onNone: () => ({}),
         onSome: (home) => ({ ["HOME"]: home }),
       }),
-      ...(runtimeRootOverride === undefined
-        ? {}
-        : {
-            ["MAIA_NODE_TEST_MODE"]: "1",
+      ...(typeof MAIA_RELEASE_BUILD === "undefined" &&
+      runtimeRootOverride !== undefined
+        ? {
             ["MAIA_NODE_TEST_RUNTIME_ROOT"]: runtimeRootOverride,
-          }),
+            ["MAIA_TEST_MODE"]: "1",
+          }
+        : {}),
     })),
   );
 

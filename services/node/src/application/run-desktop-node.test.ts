@@ -142,10 +142,10 @@ skipWindows(
       profile: "default",
       runtimeRootOverride: root,
     });
-    const previousMode = process.env.MAIA_NODE_TEST_MODE;
+    const previousMode = process.env.MAIA_TEST_MODE;
     const previousFixture =
       process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE;
-    process.env.MAIA_NODE_TEST_MODE = "1";
+    process.env.MAIA_TEST_MODE = "1";
     process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
     const readyWritten = Deferred.makeUnsafe<true>();
     let stdout = "";
@@ -196,7 +196,7 @@ skipWindows(
       ).rejects.toBeDefined();
     } finally {
       await Effect.runPromise(Fiber.interrupt(fiber));
-      restoreEnvironment("MAIA_NODE_TEST_MODE", previousMode);
+      restoreEnvironment("MAIA_TEST_MODE", previousMode);
       restoreEnvironment(
         "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
         previousFixture,
@@ -214,11 +214,11 @@ skipWindows(
       profile: "default",
       runtimeRootOverride: root,
     });
-    const previousMode = process.env.MAIA_NODE_TEST_MODE;
+    const previousMode = process.env.MAIA_TEST_MODE;
     const previousFixture =
       process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE;
     const previousBarrier = process.env.MAIA_NODE_TEST_RECONCILE_BARRIER;
-    process.env.MAIA_NODE_TEST_MODE = "1";
+    process.env.MAIA_TEST_MODE = "1";
     process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
     process.env.MAIA_NODE_TEST_RECONCILE_BARRIER = "1";
     let stdout = "";
@@ -260,7 +260,7 @@ skipWindows(
       expect(stdout).toBe("");
     } finally {
       await Effect.runPromise(Fiber.interrupt(fiber));
-      restoreEnvironment("MAIA_NODE_TEST_MODE", previousMode);
+      restoreEnvironment("MAIA_TEST_MODE", previousMode);
       restoreEnvironment(
         "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
         previousFixture,
@@ -337,11 +337,11 @@ skipWindows(
       profile: "default",
       runtimeRootOverride: root,
     });
-    const previousMode = process.env.MAIA_NODE_TEST_MODE;
+    const previousMode = process.env.MAIA_TEST_MODE;
     const previousFixture =
       process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE;
     const previousFailure = process.env.MAIA_NODE_TEST_RECONCILE_FAILURE;
-    process.env.MAIA_NODE_TEST_MODE = "1";
+    process.env.MAIA_TEST_MODE = "1";
     process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
     process.env.MAIA_NODE_TEST_RECONCILE_FAILURE = "1";
     let stdout = "";
@@ -373,7 +373,7 @@ skipWindows(
       await expectNoListener(location.endpointAddress);
       await expectNoListener(location.controlEndpointAddress);
     } finally {
-      restoreEnvironment("MAIA_NODE_TEST_MODE", previousMode);
+      restoreEnvironment("MAIA_TEST_MODE", previousMode);
       restoreEnvironment(
         "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
         previousFixture,
@@ -392,10 +392,10 @@ skipWindows(
       profile: "default",
       runtimeRootOverride: root,
     });
-    const previousMode = process.env.MAIA_NODE_TEST_MODE;
+    const previousMode = process.env.MAIA_TEST_MODE;
     const previousFixture =
       process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE;
-    process.env.MAIA_NODE_TEST_MODE = "1";
+    process.env.MAIA_TEST_MODE = "1";
     process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
     let stdout = "";
     let lockHeldDuringCheck = false;
@@ -443,7 +443,7 @@ skipWindows(
       await expectMissing(location.lockPath);
       await expectNoListener(location.endpointAddress);
     } finally {
-      restoreEnvironment("MAIA_NODE_TEST_MODE", previousMode);
+      restoreEnvironment("MAIA_TEST_MODE", previousMode);
       restoreEnvironment(
         "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
         previousFixture,

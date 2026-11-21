@@ -77,7 +77,7 @@ const waitForReady = (child: ChildProcess): Promise<NodeApiReadyRecord> =>
 
 const testEnvironment = (root: string, node: boolean): NodeJS.ProcessEnv => {
   const environment = { ...process.env };
-  environment[`${node ? "MAIA_NODE" : "MAIA_CLI"}_TEST_MODE`] = "1";
+  environment.MAIA_TEST_MODE = "1";
   environment[`${node ? "MAIA_NODE" : "MAIA_CLI"}_TEST_RUNTIME_ROOT`] = root;
   if (node) {
     Object.assign(environment, builtNodeHeadroomEnvironment);

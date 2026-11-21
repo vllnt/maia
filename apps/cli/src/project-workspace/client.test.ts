@@ -147,7 +147,7 @@ void test("rejects invalid mutation input before local-node discovery", () =>
       assert.equal(attachment.error.code, "invalid_argument");
       assert.equal(membership.ok, false);
       assert.equal(membership.error.code, "invalid_argument");
-    }).pipe(Effect.provide(testEnvironment([["MAIA_CLI_TEST_MODE", "1"]]))),
+    }).pipe(Effect.provide(testEnvironment([["MAIA_TEST_MODE", "1"]]))),
   ));
 
 void test("rejects malformed execution input before node discovery", () =>

@@ -26,7 +26,7 @@ void test("rejects invalid session creation before local-node discovery", () =>
 
       assert.equal(result.ok, false);
       assert.equal(result.error.code, "invalid_argument");
-    }).pipe(Effect.provide(testEnvironment([["MAIA_CLI_TEST_MODE", "1"]]))),
+    }).pipe(Effect.provide(testEnvironment([["MAIA_TEST_MODE", "1"]]))),
   ));
 
 const scriptedNode = (results: readonly SessionWaitResult[]) => {

@@ -46,7 +46,7 @@ const io = {
 };
 
 const runtimeRootOverride =
-  process.env.MAIA_NODE_TEST_MODE === "1"
+  process.env.MAIA_TEST_MODE === "1"
     ? process.env.MAIA_NODE_TEST_RUNTIME_ROOT
     : undefined;
 

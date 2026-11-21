@@ -1,13 +1,18 @@
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
+import {
+  foldLibraryGates,
+  releaseBuildFromEnvironment,
+} from "../../../scripts/lib/release-build.mjs";
 import {
   buildStandaloneExecutable,
   npmPackageVersionOverrideFromEnvironment,
 } from "../../../scripts/lib/standalone-executable.mjs";
 
 const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
+const releaseBuild = releaseBuildFromEnvironment(process.env);
 
 /**
  * The source commit `maia version --json` reports: a release build sets
@@ -37,5 +42,9 @@ await buildStandaloneExecutable({
   legacyArtifacts: ["maia.js", "maia.js.map"],
   packageDirectory,
   packageVersionOverride: npmPackageVersionOverrideFromEnvironment(process.env),
+  releaseBuild,
   repositoryRoot: resolve(packageDirectory, "../.."),
 });
+
+// The package also ships the library entry the `tsc` build wrote.
+if (releaseBuild) await foldLibraryGates(join(packageDirectory, "dist"));

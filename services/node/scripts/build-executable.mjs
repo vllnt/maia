@@ -4,6 +4,7 @@ import { basename, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
+import { releaseBuildFromEnvironment } from "../../../scripts/lib/release-build.mjs";
 import {
   buildStandaloneExecutable,
   npmPackageVersionOverrideFromEnvironment,
@@ -167,6 +168,7 @@ await buildStandaloneExecutable({
   nativeArtifacts: nativeHosts.map(({ artifact }) => artifact),
   packageDirectory,
   packageVersionOverride,
+  releaseBuild: releaseBuildFromEnvironment(process.env),
   releaseManifestName: "maia-node.release.json",
   repositoryRoot,
 });

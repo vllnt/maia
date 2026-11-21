@@ -37,7 +37,7 @@ Required shape:
 - `show.orcaRepoSelector` equals `id:<projects[0].orcaRepoId>`.
 - `maia.profile` is `default`. Optional absolute
   `maia.runtimeRootOverride` is passed only to Maia children as
-  `MAIA_CLI_TEST_MODE=1` and `MAIA_CLI_TEST_RUNTIME_ROOT`.
+  `MAIA_TEST_MODE=1` and `MAIA_CLI_TEST_RUNTIME_ROOT`.
 - `orca.environment` is `null` or a saved throwaway environment selector.
   It is never a pairing code.
 

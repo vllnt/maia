@@ -236,11 +236,12 @@ jobs:
       # release version from MAIA_RELEASE_VERSION; only then do the manifests
       # change, since pnpm refuses to run scripts once they leave the lockfile.
       # MAIA_SOURCE_REVISION makes the build refuse a Linux helper that another
-      # commit produced.
+      # commit produced. MAIA_RELEASE_BUILD compiles every test hook out.
       - name: Build the public packages
         env:
           MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST: ${{ needs.darwin-host.result == 'success' && format('{0}/.artifacts/darwin-process-host/maia-process-host-darwin-arm64', github.workspace) || '' }}
           MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST: ${{ github.workspace }}/.artifacts/linux-process-host/maia-process-host-linux-x64
+          MAIA_RELEASE_BUILD: "1"
           MAIA_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
         run: pnpm --filter @maiaos/node... --filter @maiaos/client-core... --filter @maiaos/cli... build
@@ -254,6 +255,11 @@ jobs:
             pnpm --dir "$DIRECTORY" pack --pack-destination "$ARTIFACTS"
           done
           node scripts/release/npm-packages.mjs verify --directory "$ARTIFACTS" --version "$VERSION"
+      # The Desktop app is not built here, so the scan covers the packed CLI
+      # and Node; its native test hooks are test-only code that never compiles
+      # into the shipped binary.
+      - name: Check that no test switch reaches the tarballs
+        run: node scripts/release/test-switch-scan.mjs --directory "$ARTIFACTS"
       # The lifecycle leaves the lockfile of the tree it tested in the same
       # directory; the digests then cover the tarballs and that lockfile. The
       # Node reports hard containment only inside a delegated cgroup v2

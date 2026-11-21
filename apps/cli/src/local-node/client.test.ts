@@ -385,7 +385,7 @@ void test("without a Session credential the CLI discovers the operator's Node", 
 void test("the test node origin joins discovery in CLI test mode only", async () => {
   const origin = "http://127.0.0.2:47001";
   const testMode = sessionCli([
-    ["MAIA_CLI_TEST_MODE", "1"],
+    ["MAIA_TEST_MODE", "1"],
     ["MAIA_CLI_TEST_RUNTIME_ROOT", "/tmp/maia-test-root"],
     ["MAIA_CLI_TEST_NODE_ORIGIN", origin],
   ]);

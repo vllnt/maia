@@ -128,7 +128,7 @@ const startNode = (root: string) =>
           ["HOME", root],
           ...Object.entries(builtNodeHeadroomEnvironment),
           ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
-          ["MAIA_NODE_TEST_MODE", "1"],
+          ["MAIA_TEST_MODE", "1"],
           ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
           ["PATH", `${dirname(EXACT_NODE)}:/usr/bin:/bin`],
           ["TMPDIR", root],

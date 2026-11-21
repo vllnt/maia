@@ -7,5 +7,9 @@
     "rootDir": "../../..",
     "types": ["node"]
   },
-  "include": ["**/*.mjs", "../../../scripts/lib/*.mjs"]
+  "include": [
+    "**/*.mjs",
+    "../../../scripts/lib/*.mjs",
+    "../src/local-node/build.d.ts"
+  ]
 }

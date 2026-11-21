@@ -32,7 +32,7 @@
     "MAIA_NODE_BUNDLE_BYTES",
     "MAIA_NODE_COMPILE_CACHE",
     "MAIA_NODE_BUNDLE_SHA256",
-    "MAIA_CLI_TEST_MODE",
+    "MAIA_TEST_MODE",
     "MAIA_CLI_TEST_RUNTIME_ROOT",
     "MAIA_NODE_QUALIFY_CODEX",
     "MAIA_NODE_RUN_PORT_LEASE_BENCHMARK",
@@ -58,7 +58,6 @@
     "MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER",
     "MAIA_NODE_TEST_STARTUP_BARRIER",
     "MAIA_NODE_TEST_TELEMETRY_WRITE_BARRIER",
-    "MAIA_NODE_TEST_MODE",
     "MAIA_NODE_TEST_RUNTIME_ROOT",
     "MAIA_NODE_TEST_SENTINEL_SECRET",
     "MAIA_OBSERVATION_BENCHMARK",
@@ -82,7 +81,7 @@
     },
     "@maiaos/cli#build": {
       "dependsOn": ["^build"],
-      "env": ["MAIA_RELEASE_VERSION"],
+      "env": ["MAIA_RELEASE_BUILD", "MAIA_RELEASE_VERSION"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/**",
@@ -95,6 +94,7 @@
       "env": [
         "MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST",
         "MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST",
+        "MAIA_RELEASE_BUILD",
         "MAIA_RELEASE_VERSION",
         "MAIA_SOURCE_REVISION"
       ],
@@ -142,7 +142,7 @@
     },
     "@maiaos/cli#test": {
       "dependsOn": ["build"],
-      "env": ["MAIA_CLI_TEST_*"],
+      "env": ["MAIA_CLI_TEST_*", "MAIA_TEST_MODE"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/fixtures/maia-core-skills/**",
