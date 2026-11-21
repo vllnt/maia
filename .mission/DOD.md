@@ -274,6 +274,28 @@ until the owner adds them to a phase.
 | PV-17 | PRV-1q | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
 | PV-18 | PRV-1r | H3 or fallbacks, add-a-harness check, one Session turn | 9 of 9 or a declared fallback; 0 UI or policy branches on the id | a missing binary reports unavailable with the reason | PRV-1a, H7 | open | | |
 
+## Provider accounts and agent CLI lifecycle
+
+Slices PVL-1a to PVL-1l in [`ROADMAP.md`](../ROADMAP.md) (D-264), proposed as the first headless
+track of Phase 2. These rows stay open until the owner adds them to a phase; PVL-1a and PVL-1b may
+start in parallel with the Phase 1 tail once their Depends are done.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| PL-1 | PVL-1a | provider-plugin conformance suite on a Maia-owned stub provider; harness-literal lint | 7 of 7 declared steps pass; 0 branches on a provider id | a manifest missing a step or an integrity check is refused at load naming the step | H7 | open | | |
+| PL-2 | PVL-1b | Node, SDK and CLI contract tests for account add, list, show and remove, with a planted-secret scan | 3 of 3 accounts listed; 0 secret values in output, events, hooks, receipts or logs | removing an account a running Session uses is refused naming the Session | SEC, N3, PVL-1a | open | | |
+| PL-3 | PVL-1c | end-to-end connect on two test Nodes by API key and by device-code login, then one Session turn | 2 of 2 methods within 120 s; 0 credential values in transcript, logs or events | an expired or denied code leaves 0 partial accounts | PVL-1a, PVL-1b | open | | |
+| PL-4 | PVL-1d | two concurrent Sessions on two accounts of one provider, each reading the other's profile | 0 cross-account reads; 0 shared profile paths | the cross-account read is refused by the sandbox naming the account | PVL-1b, D8-RT | open | | |
+| PL-5 | PVL-1e | deterministic-clock routing test with a limit signal on one account | failover on the next turn; 0 turns lost or run twice; 0 mid-turn switches | all accounts limited queues the turn with the earliest reset; a pinned Session is never moved | PVL-1b, PVL-1d, QCAN | open | | |
+| PL-6 | PVL-1f | `maia runtime plan` and `apply` on two test Nodes with a two-revision document; config schema tests | 1 preview with 0 writes; 1 receipt per Node per apply | an unknown runtime id fails at start naming `runtimes.key`; a tampered digest is refused | CFG-1a, X1, PVL-1a | open | | |
+| PL-7 | PVL-1g | clean Linux runner container: pair, then `maia executors list --json` and `maia runtime status --json` | 2 of 2 runtimes healthy within 10 min; 0 executors listed before health passes | a failed install names the runtime and reason, retries at most 3 times, other runtimes stay usable | PVL-1f, N3 | open | | |
+| PL-8 | PVL-1h | upgrade suite with a stub registry (6-day, 8-day and failing 8-day versions) and a live dummy Session | 0 installs younger than 7 days; rollback within 60 s; 0 dropped Sessions | a failed probe rolls back and blocks the version on that Node until a person clears it | PVL-1g, ZU1a, ZU1c | open | | |
+| PL-9 | PVL-1i | 4 planted drifts on two test Nodes with a test clock; hook-payload assertion | 4 of 4 within 1 probe interval; 1 event per drift; 0 silent repairs | with repair off a drift is reported and left; payloads carry id and kind only | PVL-1g, N5 | open | | |
+| PL-10 | PVL-1j | `maia provider import --dry-run` then `import` on a fixture home with 2 valid and 1 broken profile | 2 of 2 imported with 0 re-logins; 1 skip entry; 0 writes on dry-run | an unreadable credential is skipped, never copied in plain text | PVL-1b, PVL-1d | open | | |
+| PL-11 | PVL-1k | a second stub provider shipped only as a plugin: account add, apply, one turn on each of two Nodes; diff over `services/node/src` | 0 Node source files changed; 1 turn per Node within 15 min | a plugin failing PVL-1a conformance is refused and installed nowhere | PVL-1a, PVL-1c, PVL-1g | open | | |
+| PL-12 | PVL-1l | `registry-parity.mjs`, an MCP contract test with a bot principal, `documentation-contract.mjs` on the new page | 100% of new operations with SDK and CLI; 0 bot confirmations accepted | a new operation without a CLI usage or exemption fails naming it | PVL-1b, PVL-1e, PVL-1f, PVL-1i, B3, C1 | open | | |
+
 ## Import from other apps
 
 Slices IMP-1a to IMP-1d in [`ROADMAP.md`](../ROADMAP.md), after PRV-1. These rows stay open
