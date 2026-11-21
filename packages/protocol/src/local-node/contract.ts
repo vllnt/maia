@@ -194,6 +194,15 @@ import type {
   OrchestrationTaskShowParameters,
 } from "../orchestration/index.js";
 import type {
+  PairingConfirmParameters,
+  PairingConfirmResult,
+  PairingPreviewParameters,
+  PairingPreviewResult,
+  PairingRedeemParameters,
+  PairingRedeemResult,
+  PairingShowResult,
+} from "../pairing/index.js";
+import type {
   PortLeaseAcquireParameters,
   PortLeaseAcquireResult,
   PortLeaseListParameters,
@@ -660,6 +669,10 @@ export type LocalNodeRequestPayload =
       "monitor.bootstrap.create",
       Readonly<Record<string, never>>
     >
+  | LocalNodeRequest<"node.pairing.confirm", PairingConfirmParameters>
+  | LocalNodeRequest<"node.pairing.preview", PairingPreviewParameters>
+  | LocalNodeRequest<"node.pairing.redeem", PairingRedeemParameters>
+  | LocalNodeRequest<"node.pairing.show", Readonly<Record<string, never>>>
   | LocalNodeRequest<"node.reach.confirm", ReachConfirmParameters>
   | LocalNodeRequest<"node.reach.preview", ReachPreviewParameters>
   | LocalNodeRequest<"node.reach.show", Readonly<Record<string, never>>>
@@ -1051,6 +1064,10 @@ export type LocalNodeSuccessResult =
   | LocalNodeStatusResult
   | MonitorBootstrapCreateResult
   | OrchestrationResult
+  | PairingConfirmResult
+  | PairingPreviewResult
+  | PairingRedeemResult
+  | PairingShowResult
   | PortLeaseAcquireResult
   | PortLeaseListResult
   | PortLeaseReleaseResult

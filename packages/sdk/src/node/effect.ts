@@ -36,7 +36,13 @@ export {
   showAttachedCurrentContextEffect,
 } from "./discovery.js";
 export {
+  connectPairedNodeApiEffect,
   connectSessionNodeApiEffect,
+  type PairedNodeApiEffectConnection,
+  type PairedNodeApiEffectOptions,
+  type PairingRedeemEffectOptions,
+  type PairingRedeemSaved,
+  redeemPairingToFileEffect,
   type SessionNodeApiEffectConnection,
   type SessionNodeApiEffectOptions,
 } from "./session.js";

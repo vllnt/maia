@@ -6,6 +6,7 @@ import {
   NODE_API_INVOCATION_CREDENTIAL_HEADER,
   NODE_API_JSON_CONTENT_TYPE,
   NODE_API_OPERATION_PATH,
+  NODE_API_PAIRING_SCHEME,
   NODE_API_PRINCIPAL_HEADER,
   NODE_API_SESSION_CREDENTIAL_SCHEME,
   nodeApiAuthenticationSchema,
@@ -119,11 +120,12 @@ const invalidOptions = () =>
   );
 
 /**
- * A Session credential stands alone: it never carries an Invocation
+ * A Session or pairing credential stands alone: it never carries an Invocation
  * attachment or a coordinator mark, and neither does a coordinator.
  */
 const requireSingleAuthority = (options: NodeApiEffectTransportOptions) =>
-  (options.authorizationScheme === "session" &&
+  (options.authorizationScheme !== undefined &&
+    options.authorizationScheme !== "bearer" &&
     (options.invocationAuthentication !== undefined ||
       options.principal !== undefined)) ||
   (options.principal !== undefined &&
@@ -137,7 +139,7 @@ const parseOptions = (options: NodeApiEffectTransportOptions) =>
     try: () => ({
       authorizationScheme: options.authorizationScheme ?? "bearer",
       credential: options.credential,
-      // A reach origin takes the plain operator bearer; every other credential stays on loopback.
+      // A reach origin takes the plain operator bearer and a pairing credential; every other credential stays on loopback.
       endpoint: (options.authorizationScheme === "session" ||
       options.principal !== undefined ||
       options.invocationAuthentication !== undefined
@@ -388,10 +390,14 @@ const encodeHttpBody = (envelope: ProtocolRequestEnvelope<unknown>) =>
     ),
   );
 
+const AUTHORIZATION_SCHEMES = {
+  bearer: "Bearer",
+  pairing: NODE_API_PAIRING_SCHEME,
+  session: NODE_API_SESSION_CREDENTIAL_SCHEME,
+} as const;
+
 const authorizationValue = (options: ParsedOptions, token: string): string =>
-  options.authorizationScheme === "session"
-    ? `${NODE_API_SESSION_CREDENTIAL_SCHEME} ${token}`
-    : `Bearer ${token}`;
+  `${AUTHORIZATION_SCHEMES[options.authorizationScheme]} ${token}`;
 
 const requestHeaders = (options: ParsedOptions, token: string): Headers => {
   const headers = new Headers([

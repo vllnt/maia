@@ -33,9 +33,9 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 187;
+const REMOTE_LEAF_COUNT = 190;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, or a cross-field rule. */
-const GATED_LEAVES = { confirmation: 10, input: 14, person: 3, stdin: 7 };
+const GATED_LEAVES = { confirmation: 12, input: 14, person: 3, stdin: 7 };
 const NODE_NAME = "probe-node";
 const HEX = "0123456789abcdef0123456789abcdef";
 /** Examples whose generated placeholders the grammar leaves free but the command checks: an ID's shape, a vendor reference, an owner that equals its Run. */
@@ -86,7 +86,7 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 146;
+const REACHING_LEAF_COUNT = 147;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 
@@ -716,8 +716,8 @@ const confirmationRun = async (
 };
 
 void test("every two-phase usage in the tree is covered by the confirmation contract", () => {
-  assert.equal(TWO_PHASE_USAGES.length, 31);
-  assert.equal(new Set(TWO_PHASE_USAGES.map(({ usage }) => usage)).size, 31);
+  assert.equal(TWO_PHASE_USAGES.length, 33);
+  assert.equal(new Set(TWO_PHASE_USAGES.map(({ usage }) => usage)).size, 33);
 });
 
 TWO_PHASE_USAGES.forEach(({ path, usage }) => {

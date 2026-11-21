@@ -168,6 +168,7 @@ import type { DiscoveryClient } from "../discovery/index.js";
 import type { ExecutionRelocationClient } from "../execution/index.js";
 import type { HoldClient } from "../hold/index.js";
 import type { InteractionClient } from "../interaction/index.js";
+import type { PairingClient } from "../pairing/index.js";
 import type { PortLeaseClient } from "../port-lease/index.js";
 import type { PresentationClient } from "../presentation/index.js";
 import type { ProjectGuardClient } from "../project-guard/index.js";
@@ -198,6 +199,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   AgentPermissionClient &
   AgentsClient &
   WebhooksClient &
+  PairingClient &
   ReachClient &
   PresentationClient &
   ConnectionClient &

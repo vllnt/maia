@@ -75,17 +75,19 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * import it, which the Session scope's entry could not give them without a
  * cycle. Its own export key (`./executor`, entry and policy) lets a client
  * read the ids without loading the package entry (2).
+ * The pairing scope (entry, contract and descriptor) adds three files to the
+ * package entry and the feature registry (187 and 114).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 184,
+      ["."]: 187,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 111,
+      ["./feature-registry"]: 114,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

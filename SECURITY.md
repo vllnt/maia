@@ -38,16 +38,37 @@ expose a Node outside `127.0.0.1` except through that reach.
 - **Private-network reach (D-230).** Off until a person previews and confirms
   one private IPv4 address (10/8, 100.64/10, 172.16/12 or 192.168/16) and an
   explicit port. That listener checks the exact Host, rejects browser-origin
-  requests and accepts the operator's bearer alone, before it reads a body;
-  Session, coordinator and Invocation credentials fail there. The Node never
-  binds a wildcard or public address. The transport is cleartext HTTP, for an
-  encrypted overlay or a trusted segment only (D-238). An enabled setting
-  persists and re-opens at every restart. A bind that fails to open leaves the
-  Node on loopback. A client connects to it only through the SDK's `origin`
-  option, which the CLI reads in test mode alone until pairing (N3). The
-  client sends the operator's bearer before it checks the Node's identity, so
-  a mistyped or reassigned address receives it; only the plain bearer leaves
+  requests and accepts the operator's bearer or a pairing secret (below),
+  before it reads a body; Session, coordinator and Invocation credentials fail
+  there. The Node never binds a wildcard or public address. The transport is
+  cleartext HTTP, for an encrypted overlay or a trusted segment only (D-238).
+  An enabled setting persists and re-opens at every restart. A bind that fails
+  to open leaves the Node on loopback. A client connects to it through the
+  SDK's `origin` option: the CLI reads it in test mode, and a paired client
+  names it to `maia node pair redeem`. The client sends its bearer, code or
+  credential before it checks the Node's identity, so a mistyped or reassigned
+  address receives it; only the plain bearer and a pairing secret leave
   loopback, and a Session, coordinator or Invocation credential never does.
+- **Pairing and scoped credentials (N3).** A person on the Node runs
+  `maia node pair --role <operator|reader>`; a preview, an explicit confirmation
+  and a receipt mint one code that expires after 10 minutes and shows once, to
+  that person. The client redeems it one time, from another machine through the
+  reach listener, and receives a credential for one client ID and that role,
+  valid for 90 days. The Node keeps SHA-256 digests of the code and the
+  credential, never the values; no listing, receipt, event, log or error carries
+  either, and `maia node pair redeem` reads the code from standard input and
+  saves the credential to a new file (`0600`, in a directory no other user can
+  write) that it never prints. A used or expired code, an expired credential and
+  a revoked pairing fail with `authentication_failed` and the reason before any
+  request runs. `maia node pair revoke <pairing-id>` revokes one pairing by its
+  exact ID after a preview and confirmation. The reader role holds `node.status`
+  and the registered read operations; the operator role holds every registered
+  operation except pairing and reach changes, which come from loopback or over
+  SSH. A paired credential does not open the observation stream, and an
+  operation outside the protocol registry (such as `node.shutdown`, holds or
+  execution commands) is refused to it until that operation is registered. A
+  credential file is not yet in a keychain: the keychain-backed client store is
+  a follow-up.
 - **Credentials.** Model-provider credentials live in `$MAIA_HOME/auth.json`;
   the Node accepts that file only as an owner-only regular file (`0600`, no
   symbolic link, one hard link). Worker-account credentials stay in the vendor

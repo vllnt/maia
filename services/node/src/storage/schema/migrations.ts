@@ -105,6 +105,7 @@ import {
   runSessionActivityMigration,
 } from "../migrations/v070-v079/index.js";
 import {
+  migrationEightyEightSql,
   migrationEightyFiveSql,
   migrationEightyFourSql,
   migrationEightyOneSql,
@@ -1290,6 +1291,12 @@ const migrations: readonly Migration[] = [
     name: "agent-work-board",
     sql: migrationEightySevenSql,
     version: 87,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyEightSql),
+    name: "node-pairings",
+    sql: migrationEightyEightSql,
+    version: 88,
   },
 ];
 

@@ -104,6 +104,7 @@ import { makeDiscoveryOperations } from "../discovery/effect.js";
 import { makeExecutionRelocationOperations } from "../execution/effect.js";
 import { makeHoldOperations } from "../hold/effect.js";
 import { makeInteractionOperations } from "../interaction/effect.js";
+import { makePairingOperations } from "../pairing/effect.js";
 import { makePortLeaseOperations } from "../port-lease/effect.js";
 import { makePresentationOperations } from "../presentation/effect.js";
 import { makeProjectGuardOperations } from "../project-guard/effect.js";
@@ -1086,6 +1087,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeAgentsOperations(request),
   ...makeRoutineOperations(request),
   ...makeWebhooksOperations(request),
+  ...makePairingOperations(request),
   ...makeReachOperations(request),
 });
 

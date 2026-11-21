@@ -22,6 +22,14 @@ export const NODE_API_WEBSOCKET_PROTOCOL = "maia.node.observations.v1";
 export const NODE_API_SESSION_CREDENTIAL_SCHEME = "Maia-Session";
 export const NODE_API_SESSION_CREDENTIAL_BYTES = 32;
 /**
+ * `Authorization: Maia-Pairing <secret>` authenticates a paired client: with
+ * its one-time code the Node admits `node.pairing.redeem` and nothing else;
+ * with the credential that call returned it admits the registered operations
+ * of the credential's role (N3). Both are 43 characters. Unlike a Session
+ * credential, it also reaches the private-network listener.
+ */
+export const NODE_API_PAIRING_SCHEME = "Maia-Pairing";
+/**
  * `x-maia-principal: coordinator`, beside the operator's bearer, makes the
  * request an external coordinator's (`maia mcp`): the Node admits the
  * coordinator tool operations and refuses the rest, so a coordinator never

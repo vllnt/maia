@@ -28,6 +28,7 @@ import {
   NODE_API_LOOPBACK_HOST,
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
+  NODE_API_PAIRING_SCHEME,
   NODE_API_PRINCIPAL_HEADER,
   NODE_API_SESSION_CREDENTIAL_BYTES,
   NODE_API_SESSION_CREDENTIAL_SCHEME,
@@ -78,6 +79,7 @@ import {
   localNodeErrorResponse,
   type LocalNodeRequestExecutor,
   makeCoordinatorApprovalRequestExecutor,
+  type PairingCredentialRequestExecutor,
   protocolIncompatibleResponse,
   type SessionCredentialRequestExecutor,
 } from "./request/index.js";
@@ -95,7 +97,14 @@ const MAX_OBSERVATIONS = MAX_CONNECTIONS - 2;
 const MAX_NON_CONTROL = MAX_CONNECTIONS - 1;
 const BEARER_PREFIX = "Bearer ";
 const SESSION_PREFIX = `${NODE_API_SESSION_CREDENTIAL_SCHEME} `;
-const REACH_CHANGE_METHODS: ReadonlySet<string> = new Set([
+const PAIRING_PREFIX = `${NODE_API_PAIRING_SCHEME} `;
+// A pairing code or credential is 32 bytes in canonical base64url: 43 characters.
+const PAIRING_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
+// Who sets up access does so from loopback or over SSH, never across the private network.
+const LOOPBACK_ONLY_METHODS: ReadonlySet<string> = new Set([
+  "node.pairing.confirm",
+  "node.pairing.preview",
+  "node.pairing.show",
   "node.reach.confirm",
   "node.reach.preview",
 ]);
@@ -107,6 +116,8 @@ export type NodeApiServerInput = {
   readonly attach?: SessionAttachInput;
   readonly cursorSigningKey: Uint8Array;
   readonly database: NodeApiObservationInput["database"];
+  /** Requests a paired client authenticates with its one-time code or its credential; absent, they fail. */
+  readonly executePairingRequest?: PairingCredentialRequestExecutor;
   readonly executeRequest: LocalNodeRequestExecutor;
   /** Requests a Session authenticates with its own credential; absent, they fail. */
   readonly executeSessionRequest?: SessionCredentialRequestExecutor;
@@ -552,7 +563,8 @@ type RequestAuthentication =
       readonly kind: "operator";
       readonly token: string;
     }
-  | { readonly kind: "coordinator"; readonly token: string };
+  | { readonly kind: "coordinator"; readonly token: string }
+  | { readonly kind: "pairing"; readonly secret: string };
 
 const coordinatorAuthenticationFailed = () =>
   makeNodeRuntimeError(
@@ -638,6 +650,32 @@ const sessionCredential = (
   return Effect.fail(sessionAuthenticationFailed());
 };
 
+const pairingAuthenticationFailed = () =>
+  makeNodeRuntimeError(
+    "authentication_failed",
+    "Node API pairing authentication failed.",
+  );
+
+/**
+ * A pairing secret stands alone: 32 bytes in canonical base64url, and never
+ * beside an Invocation attachment or a coordinator mark. The Node resolves it
+ * against its stored digests after the body parses.
+ */
+const pairingSecret = (
+  request: IncomingMessage,
+  encoded: string,
+): Effect.Effect<string, NodeRuntimeError> => {
+  const stacked =
+    request.headersDistinct[NODE_API_INVOCATION_CREDENTIAL_HEADER] !==
+      undefined ||
+    request.headersDistinct[NODE_API_PRINCIPAL_HEADER] !== undefined;
+  return !stacked &&
+    PAIRING_SECRET_PATTERN.test(encoded) &&
+    Buffer.from(encoded, "base64url").toString("base64url") === encoded
+    ? Effect.succeed(encoded)
+    : Effect.fail(pairingAuthenticationFailed());
+};
+
 /** The operator's bearer, as a person's request or, marked, a coordinator's. */
 const authenticateBearer = Effect.fn("NodeApiServer.authenticateBearer")(
   function* (
@@ -665,9 +703,10 @@ const authenticateBearer = Effect.fn("NodeApiServer.authenticateBearer")(
 );
 
 /**
- * A private-network request carries the operator's bearer and nothing else: a
- * Session credential, the coordinator mark and an Invocation attachment serve
- * processes on the Node's own host, so the reach listener fails each one.
+ * A private-network request carries the operator's bearer or a pairing secret
+ * and nothing else: a Session credential, the coordinator mark and an
+ * Invocation attachment serve processes on the Node's own host, so the reach
+ * listener fails each one.
  */
 const requireOperatorBearerAlone = (request: IncomingMessage) =>
   request.headersDistinct[NODE_API_PRINCIPAL_HEADER] === undefined &&
@@ -678,17 +717,17 @@ const requireOperatorBearerAlone = (request: IncomingMessage) =>
     : Effect.fail(
         makeNodeRuntimeError(
           "authentication_failed",
-          "A private-network request carries the operator's bearer and nothing else.",
+          "A private-network request carries the operator's bearer or a pairing secret and nothing else.",
         ),
       );
 
-/** Reach changes come from loopback or over SSH: a request that crossed the private network cannot widen or close where the Node listens. */
-const requireNoReachChange = (bind: ListenerBind, method: string) =>
-  bind.reach && REACH_CHANGE_METHODS.has(method)
+/** Reach and pairing changes come from loopback or over SSH: a request that crossed the private network cannot widen where the Node listens or mint access to it. */
+const requireLoopbackForAccess = (bind: ListenerBind, method: string) =>
+  bind.reach && LOOPBACK_ONLY_METHODS.has(method)
     ? Effect.fail(
         makeNodeRuntimeError(
           SESSION_ROLE_DENIED_ERROR_CODE,
-          `${method} is not served on the private-network listener; change reach from loopback or over SSH.`,
+          `${method} is not served on the private-network listener; run it from loopback or over SSH.`,
         ),
       )
     : Effect.void;
@@ -700,6 +739,14 @@ const authenticateRequest = Effect.fn("NodeApiServer.authenticate")(function* (
 ) {
   if (bind.reach) yield* requireOperatorBearerAlone(request);
   const authorization = singleHeader(request, "authorization");
+  if (authorization?.startsWith(PAIRING_PREFIX) === true)
+    return {
+      kind: "pairing",
+      secret: yield* pairingSecret(
+        request,
+        authorization.slice(PAIRING_PREFIX.length),
+      ),
+    } satisfies RequestAuthentication;
   const coordinator = yield* coordinatorMarked(request);
   if (authorization?.startsWith(SESSION_PREFIX) !== true)
     return yield* authenticateBearer(request, input, coordinator);
@@ -769,6 +816,12 @@ const executeAuthenticated = (
     );
   if (authentication.kind === "coordinator")
     return executeCoordinator(context, authentication.token, request);
+  if (authentication.kind === "pairing") {
+    const executePairing = context.input.executePairingRequest;
+    return executePairing === undefined
+      ? Effect.fail(pairingAuthenticationFailed())
+      : executePairing(request, authentication.secret);
+  }
   const execute = context.input.executeSessionRequest;
   return execute === undefined
     ? Effect.fail(sessionAuthenticationFailed())
@@ -829,7 +882,7 @@ const executeRequestBody = Effect.fn("NodeApiServer.executeRequestBody")(
         statusCode(PROTOCOL_INCOMPATIBLE_ERROR_CODE),
       );
     const request = yield* parseRequest(body);
-    yield* requireNoReachChange(context.bind, request.payload.method).pipe(
+    yield* requireLoopbackForAccess(context.bind, request.payload.method).pipe(
       Effect.andThen(dispatchParsedRequest(context, authentication, request)),
       Effect.catch((error) =>
         writeError(context.response, error, request.messageId),
@@ -850,8 +903,7 @@ const executeOperation = Effect.fn("NodeApiServer.executeOperation")(function* (
   yield* executeRequestBody(context, authentication).pipe(
     Effect.ensuring(
       Effect.sync(() => {
-        if (authentication.kind !== "coordinator")
-          authentication.credential?.fill(0);
+        if ("credential" in authentication) authentication.credential?.fill(0);
       }),
     ),
   );

@@ -33,17 +33,20 @@ Read before changing: the [Node README](./README.md), the
 - The HTTP/WebSocket Node API binds to `127.0.0.1`. The private-network reach
   listener (D-230) is the one exception: one private IPv4 address and an
   explicit port, opened from a stored setting that a person previews and
-  confirms, accepting the operator's bearer alone over HTTP without TLS (D-238).
+  confirms, accepting the operator's bearer or a pairing secret over HTTP
+  without TLS (D-238).
   Loopback or private reachability never substitutes for authentication,
   authorization or origin and authority validation. Keep discovery descriptors
   and credentials owner-private. Reach prerequisites and where each stands:
   TLS is decided (D-238: cleartext HTTP on the private ranges, TLS before a
   public release); recovery is SSH to the Node plus a bind that fails to open
   leaving loopback serving; negative tests are present; the credential is the
-  operator's bearer for now, and pairing and revocable scoped credentials
-  arrive with N3 (P1-10); the threat model is the reach section of
-  `SECURITY.md`. Reach changes come from loopback or over SSH, never from the
-  private-network listener.
+  operator's bearer or a paired client's scoped, revocable credential (N3,
+  P1-10); the threat model is the reach section of `SECURITY.md`. Reach and
+  pairing changes come from loopback or over SSH, never from the
+  private-network listener. Pairing stores digests of the code and credential
+  alone, binds a credential to one client ID and one role, derives the role
+  gate from the protocol registry and fails closed for an unregistered method.
 - Keep Node-only types in their bounded context. Use a focused `policy.ts` only
   for limits shared by several modules of one context; no Node-global constants
   or types barrel. Application, storage, adapters and runtime composition are

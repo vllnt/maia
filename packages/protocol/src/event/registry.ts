@@ -205,7 +205,16 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "interrupt.settled",
     ],
   ],
-  ["node", ["started", "stopping", "reach.changed", "memory.changed"]],
+  [
+    "node",
+    [
+      "started",
+      "stopping",
+      "pairing.changed",
+      "reach.changed",
+      "memory.changed",
+    ],
+  ],
   // Registered ahead of their producer (ZU2a, D-196) with strict payloads.
   ["update", ["started", "done", "rolled_back"]],
   ["voice", ["pi.relay.acknowledged"]],

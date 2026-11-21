@@ -4,11 +4,17 @@ import test from "node:test";
 
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as PlatformError from "effect/PlatformError";
 
 import { MaiaClientError } from "../index.js";
 
 import { createNodeApiEffectClient } from "./http.js";
-import { connectSessionNodeApiEffect } from "./session.js";
+import {
+  connectPairedNodeApiEffect,
+  connectSessionNodeApiEffect,
+  redeemPairingToFileEffect,
+} from "./session.js";
 import { startHttpFixture } from "./testing/discovery-fixture.js";
 
 /** A deterministic Crypto service: every random byte is 171. */
@@ -196,5 +202,136 @@ void test("the transport sends a Session credential, a coordinator mark or an at
     assert.equal(reach.requests.length, 1);
   } finally {
     await reach.close();
+  }
+});
+
+void test("a paired client sends its credential as Maia-Pairing, to loopback or a reach origin, and never an attachment", async () => {
+  const reach = await startHttpFixture("respond", "127.0.0.2");
+  const credential = randomBytes(32).toString("base64url");
+  try {
+    const connection = await Effect.runPromise(
+      Effect.provideService(
+        connectPairedNodeApiEffect({ credential, origin: reach.origin }),
+        Crypto.Crypto,
+        fixedCrypto,
+      ),
+    );
+    assert.equal(connection.status.method, "node.status");
+    assert.deepEqual(reach.requests, [
+      { authorization: `Maia-Pairing ${credential}` },
+    ]);
+    const attached = createNodeApiEffectClient({
+      authorizationScheme: "pairing",
+      credential,
+      endpoint: fixtureEndpoint(reach.origin),
+      invocationAuthentication: {
+        credential: randomBytes(32).toString("base64url"),
+        scheme: "maia.invocation-attachment/v1",
+      },
+    });
+    const error = await Effect.runPromise(
+      Effect.flip(attached.status({ messageId: "request_pairing_attached" })),
+    );
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(reach.requests.length, 1);
+  } finally {
+    await reach.close();
+  }
+});
+
+const DIRECTORY = { mode: 0o755, type: "Directory" } as FileSystem.File.Info;
+
+/** An in-memory file system: the paths written, in order, and the ones removed. */
+const memoryFiles = (directory = DIRECTORY) => {
+  const written = new Map<string, string>();
+  const removed: string[] = [];
+  const layer = FileSystem.layerNoop({
+    remove: (path) => Effect.sync(() => void removed.push(path)),
+    stat: () => Effect.succeed(directory),
+    writeFileString: (path, data, options) =>
+      options?.flag === "wx" && written.has(path)
+        ? Effect.fail(
+            PlatformError.systemError({
+              _tag: "AlreadyExists",
+              method: "writeFileString",
+              module: "FileSystem",
+            }),
+          )
+        : Effect.sync(() => void written.set(path, data)),
+  });
+  return { layer, removed, written };
+};
+
+const redeemInto = (
+  files: ReturnType<typeof memoryFiles>,
+  origin: string,
+  code = "c".repeat(43),
+) =>
+  Effect.runPromise(
+    Effect.flip(
+      redeemPairingToFileEffect({
+        clientId: "laptop",
+        code,
+        credentialPath: "/home/owner/maia.credential",
+        origin,
+      }),
+    ).pipe(
+      Effect.provide(files.layer),
+      Effect.provideService(Crypto.Crypto, fixedCrypto),
+    ),
+  );
+
+void test("a redemption that fails removes the reserved file and names no code", async () => {
+  const http = await startHttpFixture("respond");
+  const files = memoryFiles();
+  try {
+    const error = await redeemInto(files, http.origin);
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(error.code, "outcome_unknown");
+    assert.equal(error.message.includes("c".repeat(43)), false);
+    assert.deepEqual([...files.written], [["/home/owner/maia.credential", ""]]);
+    assert.deepEqual(files.removed, ["/home/owner/maia.credential"]);
+    assert.deepEqual(http.requests, [
+      { authorization: `Maia-Pairing ${"c".repeat(43)}` },
+    ]);
+  } finally {
+    await http.close();
+  }
+});
+
+void test("a malformed code creates no file and sends no request", async () => {
+  const http = await startHttpFixture("respond");
+  try {
+    const files = memoryFiles();
+    const error = await redeemInto(files, http.origin, "not a code");
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(error.code, "invalid_request");
+    assert.equal(error.message, "The pairing code is not valid.");
+    assert.deepEqual([...files.written], []);
+    assert.deepEqual(http.requests, []);
+  } finally {
+    await http.close();
+  }
+});
+
+void test("a path that cannot hold the credential never sends the code", async () => {
+  const http = await startHttpFixture("respond");
+  try {
+    const shared = memoryFiles({ ...DIRECTORY, mode: 0o777 });
+    const taken = memoryFiles();
+    taken.written.set("/home/owner/maia.credential", "x");
+    const errors = await Promise.all([
+      redeemInto(shared, http.origin),
+      redeemInto(taken, http.origin),
+      redeemInto(memoryFiles(), "http://localhost:1"),
+    ]);
+    errors.forEach((error) => {
+      assert.ok(error instanceof MaiaClientError);
+      assert.equal(error.code, "invalid_request");
+    });
+    assert.deepEqual(http.requests, []);
+    assert.deepEqual(taken.written.get("/home/owner/maia.credential"), "x");
+  } finally {
+    await http.close();
   }
 });

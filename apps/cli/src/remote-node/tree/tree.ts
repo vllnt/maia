@@ -1,4 +1,5 @@
 import type { TreeFragment } from "../../command-tree/index.js";
+import { PAIRING_TREE } from "../../pairing/tree/index.js";
 import { REACH_TREE } from "../../reach/tree/index.js";
 
 const remote = () => import("../index.js");
@@ -12,6 +13,7 @@ const nodeStatus = [status, "runNodeStatus"] as const;
 export const NODE_TREE: TreeFragment = {
   groups: [
     ["node", "This Node, and remote Nodes over SSH (--node <name>)."],
+    ...PAIRING_TREE.groups,
     ...REACH_TREE.groups,
   ],
   leaves: [
@@ -77,6 +79,7 @@ export const NODE_TREE: TreeFragment = {
       "Remove a registered remote Node.",
       { kind: "two-phase", remote: false, run: [remote, "runNodeRemove"] },
     ],
+    ...PAIRING_TREE.leaves,
     ...REACH_TREE.leaves,
   ],
 };

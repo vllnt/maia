@@ -615,6 +615,7 @@ export {
   NODE_API_OBSERVATION_QUEUE_RECORDS,
   NODE_API_OPERATION_PATH,
   NODE_API_OPERATION_REGISTRY,
+  NODE_API_PAIRING_SCHEME,
   NODE_API_PRINCIPAL_HEADER,
   NODE_API_SCHEMA_VERSION,
   NODE_API_SESSION_CREDENTIAL_BYTES,
@@ -785,6 +786,22 @@ export {
   type OrchestrationTaskSummary,
   orchestrationTaskSummarySchema,
 } from "./orchestration/index.js";
+export {
+  type PairingConfirmParameters,
+  pairingConfirmParametersSchema,
+  type PairingConfirmResult,
+  pairingConfirmResultSchema,
+  type PairingPreviewParameters,
+  pairingPreviewParametersSchema,
+  type PairingPreviewResult,
+  pairingPreviewResultSchema,
+  type PairingRedeemParameters,
+  pairingRedeemParametersSchema,
+  type PairingRedeemResult,
+  pairingRedeemResultSchema,
+  type PairingShowResult,
+  pairingShowResultSchema,
+} from "./pairing/index.js";
 export {
   MAX_PORT_LEASE_COUNT,
   MAX_PORT_LEASE_PAGE_SIZE,

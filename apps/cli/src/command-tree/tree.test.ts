@@ -32,18 +32,20 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:75fc710f66199731e421084e8d91c1ecf664298f3fa82e9a30ea079c339f9cc2";
+  "sha256:ec588dc0d546634f10df613975355c1f1c6b0d886d9677e4c0af0e5a2908e8a8";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
   "agents.change.preview",
+  "node.pairing.confirm",
+  "node.pairing.preview",
   "node.reach.confirm",
   "node.reach.preview",
   "webhooks.change.confirm",
   "webhooks.change.preview",
 ]);
-/** Leaves that also hold subcommands: `agent extension` and `login gateway`. */
-const LEAVES_WITH_SUBCOMMANDS = ["agent", "login"] as const;
+/** Leaves that also hold subcommands: `agent extension`, `login gateway` and `node pair list`, `revoke` and `redeem`. */
+const LEAVES_WITH_SUBCOMMANDS = ["agent", "login", "node pair"] as const;
 /** Leaves with more than one usage; every other leaf has one. */
 const LEAVES_WITH_FORMS = ["login", "agent"] as const;
 /** Surfaces the CLI does not offer and its help must not mention. */
@@ -90,6 +92,7 @@ const LEAF_VERBS = new Set([
   "move",
   "observe",
   "open",
+  "pair",
   "pause",
   "place",
   "plan",
@@ -98,6 +101,7 @@ const LEAF_VERBS = new Set([
   "reconcile",
   "redeliver",
   "record",
+  "redeem",
   "register",
   "release",
   "remove",
@@ -110,6 +114,7 @@ const LEAF_VERBS = new Set([
   "respond",
   "resume",
   "revise",
+  "revoke",
   "run",
   "scan",
   "select",

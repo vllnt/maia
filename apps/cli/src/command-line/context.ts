@@ -108,6 +108,7 @@ import type { CliNodeCall, CliNodeEffect } from "../local-node/index.js";
 import type { AgentProviderAccess } from "../login/index.js";
 import type { McpCliDependencies } from "../mcp/index.js";
 import type { makeOrchestrationClient } from "../orchestration/index.js";
+import type { PairingCliDependencies } from "../pairing/index.js";
 import type { PortLeaseCliDependencies } from "../port-lease/index.js";
 import type { PresentationCliDependencies } from "../presentation/index.js";
 import type { ProjectGuardCliDependencies } from "../project-guard/index.js";
@@ -180,6 +181,7 @@ export type CliDependencies = Partial<
     PresentationCliDependencies &
     McpCliDependencies &
     InteractionCliDependencies &
+    PairingCliDependencies &
     PortLeaseCliDependencies &
     ProjectGuardCliDependencies &
     ProjectMetadataCliDependencies &

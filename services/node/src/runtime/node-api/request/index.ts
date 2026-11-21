@@ -11,6 +11,11 @@ export {
   protocolIncompatibleResponse,
 } from "./executor.js";
 export {
+  makePairingCredentialRequestExecutor,
+  type PairingCredentialExecutorInput,
+  type PairingCredentialRequestExecutor,
+} from "./pairing-executor.js";
+export {
   makeSessionCredentialRequestExecutor,
   type SessionControlRequest,
   type SessionCredentialExecutorInput,

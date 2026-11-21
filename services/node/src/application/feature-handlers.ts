@@ -30,6 +30,7 @@ import {
   type InteractionRequest,
 } from "../interaction/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
+import { executePairingRequest } from "../pairing/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
 import { executePresentationRequest } from "../presentation/index.js";
 import {
@@ -359,6 +360,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     services.database.journalReader.read(request.parameters),
   interaction: executeInteractionControlRequest,
   nodeStatus: executeNodeStatusControlRequest,
+  pairing: (services, request, context) =>
+    executePairingRequest(services, request, context.invocationCredential),
   portLease: (services, request, context) =>
     executePortLeaseRequest(services, request, context.invocationCredential),
   presentation: (services, request, context) =>

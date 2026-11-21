@@ -141,6 +141,10 @@ import {
   showOrchestrationTask,
 } from "../../orchestration/index.js";
 import {
+  makePairingDatabaseOperations,
+  type PairingDatabaseOperations,
+} from "../../pairing/index.js";
+import {
   makePortLeaseStore,
   type PortLeaseStore,
 } from "../../port-lease/index.js";
@@ -395,6 +399,7 @@ export type DatabaseHealth = {
 type SwitchProofOperations = { readonly switchProofs: SwitchProofs };
 
 export type NodeDatabaseResource = AgentsDatabaseOperations &
+  PairingDatabaseOperations &
   ReachDatabaseOperations &
   WebhooksDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
@@ -2300,6 +2305,7 @@ const makeProjectPolicyOperations = (
   ...makeEmergencyHoldOperations(database, semaphore),
   ...makeRoutineDatabaseOperations(database, semaphore),
   ...makeAgentsDatabaseOperations(database, semaphore),
+  ...makePairingDatabaseOperations(database, semaphore),
   ...makeReachDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
 });

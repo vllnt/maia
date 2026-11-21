@@ -293,6 +293,19 @@ export {
   watchNodeChanges,
 } from "./node-changes/index.js";
 export {
+  type PairingClient,
+  type PairingConfirmParameters,
+  pairingConfirmParametersSchema,
+  type PairingConfirmResult,
+  type PairingPreviewParameters,
+  pairingPreviewParametersSchema,
+  type PairingPreviewResult,
+  type PairingRedeemParameters,
+  pairingRedeemParametersSchema,
+  type PairingRedeemResult,
+  type PairingShowResult,
+} from "./pairing/index.js";
+export {
   makePortLeaseClient,
   MAX_PORT_LEASE_COUNT,
   MAX_PORT_LEASE_PAGE_SIZE,
