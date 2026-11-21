@@ -303,6 +303,10 @@ jobs:
   test-linux:
     name: Test the tarballs on Linux
     needs: [plan, build]
+    # A skipped job upstream (the macOS host job without a macOS runner)
+    # skips every job whose condition leaves out a status function, so each
+    # job after the build names the results it needs.
+    if: "!cancelled() && needs.build.result == 'success'"
     # The same bytes the build tested must run again on a fresh runner, from
     # the uploaded artifact, where the Node reports hard containment. No
     # id-token here: the install runs the packages' third-party code.
@@ -369,7 +373,7 @@ jobs:
     # Every job that changes npm or GitHub repeats the whole rule (a real run
     # of main) rather than trust the jobs before it; the plan says the same
     # (mayPublish).
-    if: inputs.dry-run != true && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'
+    if: "!cancelled() && needs.build.result == 'success' && needs.test-linux.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'"
     # npm trusted publishing (OIDC) accepts GitHub-hosted runners only, so on
     # this self-hosted runner the repository secret MAIA_NPM_PUBLISH_TOKEN
     # reaches npm through the script's private config, never as an ambient
@@ -418,6 +422,7 @@ jobs:
   verify:
     name: Install the release from npm
     needs: [plan, publish]
+    if: "!cancelled() && needs.publish.result == 'success'"
     # No id-token here: the install runs the packages' third-party code.
     runs-on: linux-4vcpu
     timeout-minutes: 15
@@ -446,7 +451,7 @@ jobs:
   release:
     name: Tag and record the release
     needs: [plan, verify]
-    if: inputs.dry-run != true && github.ref == 'refs/heads/main'
+    if: "!cancelled() && needs.verify.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main'"
     runs-on: linux-2vcpu
     timeout-minutes: 10
     # Reading the pull requests of the release commits fills the changelog.
@@ -554,7 +559,7 @@ jobs:
     # installed from npm and got its tag and release. It moves only while the
     # repository variable MAIA_MOVE_LATEST is "true"; otherwise latest stays
     # where it is and the canary tag alone names the new release.
-    if: inputs.dry-run != true && github.ref == 'refs/heads/main' && vars.MAIA_MOVE_LATEST == 'true'
+    if: "!cancelled() && needs.release.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main' && vars.MAIA_MOVE_LATEST == 'true'"
     runs-on: linux-2vcpu
     timeout-minutes: 30
     permissions:

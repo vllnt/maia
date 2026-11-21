@@ -330,7 +330,8 @@ void test("hands the compiled helper to the build under the path it was compiled
 
 void test("lets nothing skip or ignore the Linux test", () => {
   const job = workflowJob("test-linux");
-  assert.equal(job.if, undefined);
+  // It runs whenever the build passed, also after a skipped macOS host job.
+  assert.equal(job.if, "!cancelled() && needs.build.result == 'success'");
   assert.equal(job["continue-on-error"], undefined);
   stepsOf("test-linux").forEach((step) => {
     assert.equal(step.if, undefined);
@@ -392,20 +393,27 @@ void test("installs the published release before tagging it, and tags it", () =>
 });
 
 /**
- * Whether a job condition holds, for conditions made of `&&` and comparisons
- * of a context value with `true` or a string, which is all the workflow uses.
+ * Whether a job condition holds, for conditions made of `!cancelled()` and
+ * `&&` comparisons of a context value with `true` or a string, which is all
+ * the workflow uses. A run here is never cancelled, and a needed job's result
+ * is `success` unless the context says otherwise.
  * @param {unknown} condition @param {Readonly<Record<string, unknown>>} context
  */
 const holds = (condition, context) => {
   assert.equal(typeof condition, "string", "the job has a condition");
   return String(condition)
     .split(" && ")
+    .filter((comparison) => comparison !== "!cancelled()")
     .every((comparison) => {
       const match = /^(\S+) (==|!=) (true|'[^']*')$/u.exec(comparison);
       assert.ok(match, `${comparison} is a comparison this test evaluates`);
       const [, name = "", operator, literal = ""] = match;
       const expected = literal === "true" ? true : literal.slice(1, -1);
-      return (context[name] === expected) === (operator === "==");
+      const value =
+        name in context || !/^needs\.[\w-]+\.result$/u.test(name)
+          ? context[name]
+          : "success";
+      return (value === expected) === (operator === "==");
     });
 };
 
@@ -494,6 +502,48 @@ void test("every mutating job repeats the whole rule, even when the jobs before 
         holds(workflowJob(name).if, afterEverything),
         runs,
         `${name} for ${ref} with dry-run ${String(dryRun)}`,
+      );
+    });
+  });
+});
+
+const skippedDarwin = {
+  ["github.ref"]: "refs/heads/main",
+  ["inputs.dry-run"]: false,
+  ["needs.darwin-host.result"]: "skipped",
+  ["needs.plan.outputs.release"]: "true",
+};
+
+void test("runs every job after the build when the macOS host job is skipped", () => {
+  // Without a status function, a skipped job upstream skips its dependents;
+  // the 21 November run built the tarballs and then skipped everything after.
+  ["test-linux", "publish", "verify", "release"].forEach((name) => {
+    const condition = String(workflowJob(name).if);
+    assert.ok(condition.startsWith("!cancelled() && needs."), name);
+    assert.ok(holds(condition, skippedDarwin), name);
+  });
+});
+
+void test("runs no job after one it needs failed", () => {
+  ["test-linux", "publish", "verify", "release", "latest"].forEach((name) => {
+    const needs = [workflowJob(name).needs]
+      .flat()
+      .filter((job) => job !== "plan");
+    needs.forEach((job) => {
+      assert.ok(
+        String(workflowJob(name).if).includes(
+          `needs.${String(job)}.result == 'success'`,
+        ),
+        `${name} requires ${String(job)} to succeed`,
+      );
+      assert.equal(
+        holds(workflowJob(name).if, {
+          ...skippedDarwin,
+          [`needs.${String(job)}.result`]: "failure",
+          ["vars.MAIA_MOVE_LATEST"]: "true",
+        }),
+        false,
+        `${name} after a failed ${String(job)}`,
       );
     });
   });
