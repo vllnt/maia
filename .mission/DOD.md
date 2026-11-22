@@ -338,6 +338,48 @@ the Goal v2 Phase 1 exit and the owner adds them to a phase.
 | P2-3 | QED | contract test of edit and reorder of queued messages | 0 originals run after an edit | an edit that loses the race with dispatch is reported | P1-45, QCAN | open | | |
 | P2-4 | EXIT-P2 | the opened Phase 2 items ticked at a recorded commit, with a new DX-IMPROVE, a green DX-GATE and DX-SHIP | 0 dropped Sessions per canary | any open opened item refuses the exit | P2-1, P2-2, P2-3 | open | | |
 
+## The Maia panel (APP-2)
+
+Slices APP-2.0 to APP-2.8 in [`ROADMAP.md`](../ROADMAP.md), the app lane the owner reordered on
+22 November 2026 (D-278): the local panel first, then the cloud panel, desktop and mobile. The
+app lead builds the `clients` rows and the runtime lane the `runtime` rows; a non-author reviewer
+or CI reruns each check before a tick. Each local journey is `apps/panel/e2e/<surface>.spec.ts`
+on the `test-node` browser-test project. A step whose operation the Node lacks must show the
+unavailable state naming its `[APP-1 -> runtime]` issue; the row records how many steps ran
+live. Cloud rows are proven in the private control plane's repository and recorded here.
+
+Dogfood scope (D-278 item 12, 22 November 2026): AP-0 to AP-2, AP-4 and AP-6 to AP-8 run before
+the live dogfood on 24 November; AP-3, AP-5 and AP-9 to AP-22 stay `open` and are deferred until
+after it. The screen task sessions keep their own rows (APP-R R1 to R5, APP-S S1 to S5) in their
+pull requests and map them to AP-6 and AP-7.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| AP-0 | APP-2.0 | non-author review of the D-278 record and these rows, which also checks the record and these rows for vendor, product and infrastructure names | 11 of 11 criteria scored; 3 of 3 gates passed by the chosen option, each with a named check; 0 vendor names | an option that fails a gate is not chosen; a vendor name blocks the review | D-114, D-226, D-230, N3 | in progress | | |
+| AP-1 | APP-2.1 | `pnpm lint:documentation`, `pnpm lint:documentation-contract` and `prettier --check ROADMAP.md .mission/DOD.md`, plus a non-author review of the ledger rows | 100% of APP-2 rows have every ledger field; each check exits 0 | a row with an empty field fails the review | APP-2.0 | in progress | | |
+| AP-2 | APP-2.2a | `pnpm --filter @maiaos/client-core test` and `pnpm --filter @maiaos/web-ui test`, each with an import test that fails on a host, shell, native or server module, a capability test and a version-skew test; `pnpm --filter @maiaos/panel build`; `pnpm install --frozen-lockfile` | 0 host imports in both packages; each command exits 0; 0 third-party runtime packages added to the lockfile | a stale read replacing a newer revision fails a test; a new Node instance without a snapshot reload fails a test; a screen without its operations that does not show the unavailable state fails a test | APP-2.0 | open | | |
+| AP-3 | APP-2.2b | the console's build and unit tests in the private control plane's repository, with `@maiaos/web-ui` at an exact canary version | the build exits 0; 0 copies of a web-ui screen in the console | a console that copies a screen instead of importing it fails the review | APP-2.2a | open | | |
+| AP-4 | APP-2.3r | Node and CLI contract tests in the runtime lane's pull request | a code works 1 time and expires; 100% of requests with a foreign origin or host, or with one factor, refused; 0 non-loopback panel listeners; a revoked session refused on its next request and its open socket closed | a request without both factors is refused before any operation runs | N3 | open | | |
+| AP-5 | APP-2.3s | Node and SDK contract tests in the runtime lane's pull request | a persona change shows in the next turn's context 1 time; 0 memory reads outside the scope | a change without a confirmation is refused | APP-2.0 | open | | |
+| AP-6 | APP-2.3a | `apps/panel/e2e/routines.spec.ts` on `test-node` at 1440x960 and 390x844, with an accessibility scan | journey exits 0; a run shows within 60 s; 0 console errors; 0 accessibility violations | an invalid schedule is refused by the Node and shown | APP-2.2a, APP-2.3r, B5 | open | | |
+| AP-7 | APP-2.3b | `apps/panel/e2e/sessions.spec.ts` and `apps/panel/e2e/agents.spec.ts` on `test-node` at 1440x960 and 390x844, with an accessibility scan | journey exits 0; 0 console errors; 0 accessibility violations | a steer of a finished turn is refused and shown | APP-2.2a, APP-2.3r, APP-2.3s | open | | |
+| AP-8 | APP-2.3c | `apps/panel/e2e/restart.spec.ts` on `test-node` | the session survives; the same routine shows again within 15 s; 1 reload offer; 0 console errors | a panel that keeps a stale record or loses the session fails | APP-2.3a | open | | |
+| AP-9 | APP-2.4r | Node and SDK contract tests in the runtime lane's pull request | a person reads 100% of the mail of agents they own and 0 of others | a read of another person's agent mail is refused | BRD-1a | open | | |
+| AP-10 | APP-2.4a | `apps/panel/e2e/mailbox.spec.ts` on `test-node` | journey exits 0; 0 console errors; each step live or unavailable with its request named | a refused send that is not shown fails | APP-2.3a, APP-2.4r | open | | |
+| AP-11 | APP-2.4b | `apps/panel/e2e/skills.spec.ts` on `test-node` | journey exits 0; 0 console errors; each step live or unavailable with its request named | a drifted skill overwritten without notice fails | APP-2.3a, X1, SKL-1e | open | | |
+| AP-12 | APP-2.4c | `apps/panel/e2e/connectors.spec.ts` on `test-node` | journey exits 0; 0 secret values in the page or its requests | a secret value in the page fails the journey; only its name shows | APP-2.3a, S73b, SEC | open | | |
+| AP-13 | APP-2.4d | `apps/panel/e2e/inbox.spec.ts` on `test-node` | journey exits 0; 0 console errors | an answer to a settled item that is not refused and shown fails | APP-2.3a, IN1 | open | | |
+| AP-14 | APP-2.4e | `apps/panel/e2e/notifications.spec.ts` on `test-node` | 1 notification per new item; 0 content in a notification payload | a payload with item text fails | APP-2.4d | open | | |
+| AP-15 | APP-2.4s | Node and SDK contract tests in the runtime lane's pull request | 100% of pages with raw HTML or an unknown component refused at write | an invalid page is refused naming the component | APP-2.0 | open | | |
+| AP-16 | APP-2.4f | `apps/panel/e2e/pages.spec.ts` on `test-node`, with a page that carries raw HTML and an unknown component | journey exits 0; 0 raw HTML rendered; 0 frames; 0 page network requests | raw HTML that renders fails | APP-2.3a, APP-2.4s | open | | |
+| AP-17 | APP-2.5a | Node and SDK contract tests on a test control plane: pair, relay a request, revoke from each side | a code works 1 time and expires; 0 outbound links on a default install; 0 inbound listeners added; an open link closes on revoke; 0 credential values in output or logs | a revoked or expired link, or one whose key differs, is refused before any request runs | APP-2.0, N3 | open | | |
+| AP-18 | APP-2.5b | the console e2e on 2 test Nodes, in the private control plane's repository | journey exits 0 on 2 of 2 Nodes; 0 credentials in output | a revoked Node that still answers fails | APP-2.2b, APP-2.5a | open | | |
+| AP-19 | APP-2.5c | the console e2e on 2 test Nodes, in the private control plane's repository | journey exits 0 on 2 of 2 Nodes; a run shows within 60 s; 0 credentials in output | a consequential step without its confirmation fails | APP-2.3b, APP-2.5b | open | | |
+| AP-20 | APP-2.6 | `pnpm --filter @maiaos/desktop test:headless` loads the panel build and passes `routines.spec.ts` through the bridge | journey exits 0; 0 dropped Sessions across a shell update | an update that would drop a Session is refused | APP-2.5c, ZU1a | open | | |
+| AP-21 | APP-2.7 | a native mobile bundle export of `@maiaos/client` and its routines journey at 390x844 in the client's mobile browser-test project | the export exits 0; journey exits 0; 0 content in a push payload | a revoked phone is refused | APP-2.6, PH2 | open | | |
+| AP-22 | APP-2.8 | the IMP-1a dry-run and apply tests | 100% of importable items match counts and hashes | an item that cannot be imported is named with a reason | IMP-1a, APP-2.3b | open | | |
+
 ## Later ledgers
 
 Slices COST-1, POL-1, CAS-1 and ENT-1 in [`ROADMAP.md`](../ROADMAP.md), under Later, gated. These
