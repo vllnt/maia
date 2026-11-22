@@ -12,20 +12,14 @@ import { join } from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import {
-  ConfigProvider,
-  type Crypto,
-  Effect,
-  type FileSystem,
-  Layer,
-  Redacted,
-} from "effect";
+import { type Crypto, Effect, type FileSystem, Layer, Redacted } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
 import { faultyFileSystem } from "../testing/faulty-file-system.js";
 import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 
@@ -54,15 +48,12 @@ afterEach(async () => {
   await rm(stateDirectory, { force: true, recursive: true });
 });
 
-/** Supplies `MAIA_SECRET_STORE` through a ConfigProvider instead of the environment. */
-const withMode = (mode?: string) =>
-  Effect.provide(
-    ConfigProvider.layer(
-      ConfigProvider.fromUnknown(
-        mode === undefined ? {} : { ["MAIA_SECRET_STORE"]: mode },
-      ),
-    ),
-  );
+/** Supplies `node.secret_store` as the Node's settings, instead of a config.toml. */
+const withMode = (mode?: "local" | "managed") =>
+  Effect.provideService(CurrentNodeSettings, {
+    ...defaultNodeSettings,
+    ...(mode === undefined ? {} : { secretStore: mode }),
+  });
 
 const accountsDirectory = (): string => join(stateDirectory, "accounts");
 const markerPath = (): string => join(stateDirectory, SECRET_STORE_MARKER_FILE);
@@ -70,7 +61,7 @@ const markerPath = (): string => join(stateDirectory, SECRET_STORE_MARKER_FILE);
 type Platform = Crypto.Crypto | FileSystem.FileSystem;
 
 type Select = (options?: {
-  readonly mode?: string;
+  readonly mode?: "local" | "managed";
   readonly platform?: NodeJS.Platform;
 }) => Effect.Effect<SecretStoreService, NodeRuntimeError, Platform>;
 
@@ -154,13 +145,6 @@ describe("secret store selection", () => {
 
     expect(await run(select())).toBe(local);
     expect(await run(select({ mode: "local" }))).toBe(local);
-    expect(existsSync(markerPath())).toBe(false);
-  });
-
-  it("refuses a mode it does not know", async () => {
-    const error = await refusal(harness().select({ mode: "keychain" }));
-
-    expect(error.code).toBe("configuration_invalid");
     expect(existsSync(markerPath())).toBe(false);
   });
 

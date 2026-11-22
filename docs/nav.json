@@ -1,7 +1,11 @@
 [
   {
     "id": "getting-started",
-    "pages": ["getting-started/install", "getting-started/settings"],
+    "pages": [
+      "getting-started/install",
+      "getting-started/settings",
+      "getting-started/node-settings"
+    ],
     "title": "Getting started"
   },
   {

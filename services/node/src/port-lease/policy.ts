@@ -5,9 +5,6 @@ export type PortLeaseRange = {
   readonly start: number;
 };
 
-/** Read once at Node start, as `<start>-<end>`, for example `41000-41999`. */
-export const PORT_LEASE_RANGE_VARIABLE = "MAIA_PORT_RANGE";
-
 /**
  * Above common development ports (3000, 5173, 8080, 9000) and below the
  * macOS and Windows ephemeral range. Linux hands out ephemeral ports from

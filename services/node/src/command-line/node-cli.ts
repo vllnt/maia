@@ -97,8 +97,6 @@ export type RunNodeCliOptions = {
   readonly io: NodeCliIo;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
   readonly nodeExecutablePath?: string;
-  /** The raw `MAIA_PORT_RANGE` value; the Node validates it at start. */
-  readonly portLeaseRange?: string;
   /** The Maia home `release` commands manage; `MAIA_HOME`, else `~/.maia`. */
   readonly releaseHome?: string;
   /** The `<os>-<arch>` `release install` checks; the running machine when absent. */
@@ -403,9 +401,6 @@ const desktopRuntimeOptions = (
   ...(options.nodeExecutablePath === undefined
     ? {}
     : { nodeExecutablePath: options.nodeExecutablePath }),
-  ...(options.portLeaseRange === undefined
-    ? {}
-    : { portLeaseRange: options.portLeaseRange }),
   ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
   version: options.version,
   ...(options.runtimeRootOverride === undefined

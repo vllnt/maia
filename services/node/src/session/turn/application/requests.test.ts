@@ -102,7 +102,7 @@ const sendRequest = {
 
 const memoryRefusal = makeNodeRuntimeError(
   "saturated",
-  "Host memory headroom refused: measured 8 % available; required >= 10 % available (MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT).",
+  "Host memory headroom refused: measured 8 % available; required >= 10 % available (node.min_memory_available_percent).",
   true,
 );
 

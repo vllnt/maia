@@ -150,37 +150,25 @@ const toolingSteps = (root) => [
   },
 ];
 
+/** A policy check that is one script of `scripts/quality`. @param {string} root @param {string} script @param {string} name @returns {GateStep} */
+const policyScript = (root, script, name) => ({
+  arguments: [join(root, "scripts/quality", script)],
+  command: process.execPath,
+  name,
+});
+
 /**
  * @param {string} root @param {ReadonlyArray<string>} changedPaths @param {ChangeScope} scope
  * @returns {ReadonlyArray<GateStep>}
  */
 const policySteps = (root, changedPaths, scope) => [
   formatStep(root, changedPaths, scope),
-  {
-    arguments: [join(root, "scripts/quality/lint-policy.mjs")],
-    command: process.execPath,
-    name: "lint policy",
-  },
-  {
-    arguments: [join(root, "scripts/quality/documentation-policy.mjs")],
-    command: process.execPath,
-    name: "documentation policy",
-  },
-  {
-    arguments: [join(root, "scripts/quality/documentation-contract.mjs")],
-    command: process.execPath,
-    name: "documentation contract",
-  },
-  {
-    arguments: [join(root, "scripts/quality/registry-parity.mjs")],
-    command: process.execPath,
-    name: "registry parity",
-  },
-  {
-    arguments: [join(root, "scripts/quality/cli-grammar.mjs")],
-    command: process.execPath,
-    name: "cli grammar",
-  },
+  policyScript(root, "lint-policy.mjs", "lint policy"),
+  policyScript(root, "documentation-policy.mjs", "documentation policy"),
+  policyScript(root, "documentation-contract.mjs", "documentation contract"),
+  policyScript(root, "registry-parity.mjs", "registry parity"),
+  policyScript(root, "cli-grammar.mjs", "cli grammar"),
+  policyScript(root, "environment-variables.mjs", "environment variables"),
 ];
 
 /** Last, so a budget overrun never hides a failing check. @param {string} root @param {string} base @returns {GateStep} */

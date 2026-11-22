@@ -2,16 +2,22 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { uncachedNodeHome } from "../testing/built-node-environment.js";
 
 const binary = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),
 );
+const uncachedHome = uncachedNodeHome();
+
+afterAll(uncachedHome.remove);
+
 const invoke = (arguments_: readonly string[]) =>
   Effect.sync(() =>
     spawnSync(process.execPath, [binary, ...arguments_], {
       encoding: "utf8",
-      env: { ...process.env, ["MAIA_NODE_COMPILE_CACHE"]: "0" },
+      env: uncachedHome.environment,
       maxBuffer: 64 * 1024,
       timeout: 8000,
     }),

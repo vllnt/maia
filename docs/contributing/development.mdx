@@ -145,6 +145,36 @@ the typed tree. A renamed option keeps working for one canary:
 command that took it, and the entry goes with the next canary. A usage never
 lists the old spelling.
 
+### Environment variables
+
+`pnpm check:static` (so CI too) and `pnpm check:changed` run
+`node scripts/quality/environment-variables.mjs`. A person runs Maia with no
+environment variable, and at most 5 `MAIA_` variables are ever theirs to set;
+every other setting is a `config.toml` key. The check reads every quoted
+`MAIA_` name in shipped source (the `src` of each app, package and service,
+Desktop's `src-tauri/src` and the Node launcher; not test files, `testing` or
+`fixtures` folders) and compares it with the list in the script. A finding
+names the file, the line and the rule.
+
+| Rule                | What the check requires                                                                                                                                         |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unclassified`      | A shipped source reads no `MAIA_` name that the list lacks. List one as `internal` or `build` only when Maia alone sets it, and as `test` only for a test hook. |
+| `user-facing-limit` | At most 5 names are `user`. Move a sixth into a `config.toml` key or a command option.                                                                          |
+| `listed-twice`      | A name has one kind, and the Node's deprecated aliases are not in the list.                                                                                     |
+| `stale`             | A listed name is read by some shipped source; delete the entry with the last read.                                                                              |
+| `expired-alias`     | A deprecated alias is not listed after its last canary. The check reads the newest `v*-canary.*` tag of the clone and skips itself when the clone has none.     |
+
+The standard network variables and the platform's own (`HOME`, `PATH`,
+`XDG_STATE_HOME`) belong to the platform and are not counted. The aliases of
+the keys that moved into `[node]` are listed once, in `DEPRECATED_VARIABLES`
+of `@maiaos/agent`, and are not counted either; the Node reads that list. Each
+entry records its `lastCanary`, the Node ignores the alias after it, and the
+`expired-alias` finding names an entry to delete once a newer canary is out. A build
+from source has the version `0.0.0` and always honors the aliases, so the dev
+and lab scripts that set `MAIA_PORT_RANGE`, and the built-Node test harness
+that sets `MAIA_NODE_HEADROOM_ENABLED`, keep working, and each Node they start
+writes one deprecation warning to standard error.
+
 ### Confirmation flags
 
 Every two-phase command, in `maia` and in `maia-node`, takes the same three

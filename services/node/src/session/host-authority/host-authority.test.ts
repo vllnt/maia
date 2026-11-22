@@ -6,9 +6,14 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
+  CurrentNodeSettings,
+  defaultNodeSettings,
+} from "../../settings/index.js";
+
+import {
   denyHostSession,
   denyHostTurn,
-  hostAuthoritySetting,
+  hostAuthorityFromSettings,
   isHostAuthoritySession,
   requireHostAuthorityEnabled,
   requireHostAuthorityExecutor,
@@ -28,11 +33,23 @@ const code = async <TValue>(
   return exit.code;
 };
 
+const read = (hostAuthority?: "disabled" | "enabled") =>
+  Effect.runPromise(
+    hostAuthorityFromSettings.pipe(
+      Effect.provideService(CurrentNodeSettings, {
+        ...defaultNodeSettings,
+        ...(hostAuthority === undefined ? {} : { hostAuthority }),
+      }),
+    ),
+  );
+
 describe("host-authority rules", () => {
-  it("turns the mode on only for the exact value enabled", () => {
-    expect(hostAuthoritySetting("enabled")).toBe("enabled");
-    expect(hostAuthoritySetting("true")).toBe("disabled");
-    expect(hostAuthoritySetting()).toBe("disabled");
+  it("reads the mode from node.host_authority, disabled by default", async () => {
+    expect([
+      await read(),
+      await read("enabled"),
+      await read("disabled"),
+    ]).toEqual(["disabled", "enabled", "disabled"]);
   });
 
   it("refuses the mode while the setting is not enabled", async () => {

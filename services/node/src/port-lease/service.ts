@@ -99,7 +99,7 @@ const requireRange = (
     ? Effect.fail(
         makeNodeRuntimeError(
           "configuration_invalid",
-          "The Node's port range (MAIA_PORT_RANGE) is invalid; use <start>-<end> within 1024-65535.",
+          "The Node's port range (node.port_range in config.toml) is invalid; use <start>-<end> within 1024-65535.",
         ),
       )
     : Effect.succeed(range);

@@ -46,6 +46,7 @@ void test("documentation changes run the format and policy checks", () => {
       "documentation contract",
       "registry parity",
       "cli grammar",
+      "environment variables",
       "growth budget",
     ],
   );
@@ -84,7 +85,7 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     reason: "cli",
   });
   const packages = steps.at(-2);
-  assert.deepEqual(steps.map(({ name }) => name).slice(6), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(7), [
     "tooling tests",
     "packages: lint, typecheck, build, test",
     "growth budget",
@@ -112,6 +113,7 @@ void test("a change to scripts no package reaches runs the tooling checks and no
       "documentation contract",
       "registry parity",
       "cli grammar",
+      "environment variables",
       "tooling lint",
       "tooling typecheck",
       "tooling tests",
@@ -127,7 +129,7 @@ void test("a script a package reaches adds the tooling checks to its packages", 
     reason: "scripts",
     tooling: true,
   });
-  assert.deepEqual(steps.map(({ name }) => name).slice(6), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(7), [
     "tooling lint",
     "tooling typecheck",
     "tooling tests",
@@ -191,7 +193,7 @@ void test("MAIA_GATE_CONCURRENCY caps the Turborepo tasks", () => {
 void test("root changes run every check without package filters", () => {
   const steps = plan({ kind: "all", reason: "turbo.json" });
   assert.deepEqual(steps[0]?.arguments, ["format:check"]);
-  assert.deepEqual(steps.map(({ name }) => name).slice(6), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(7), [
     "tooling lint",
     "tooling typecheck",
     "tooling tests",

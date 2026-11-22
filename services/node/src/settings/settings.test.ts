@@ -12,9 +12,13 @@ const start = async (arguments_: readonly string[], config?: string) => {
   const reported: string[] = [];
   const levels: string[] = [];
   const code = await Effect.runPromise(
-    withProcessSettings(arguments_, (message) => {
-      reported.push(message);
-    })(
+    withProcessSettings(
+      arguments_,
+      (message) => {
+        reported.push(message);
+      },
+      "0.1.0-canary.64",
+    )(
       Effect.gen(function* () {
         levels.push(yield* References.MinimumLogLevel);
         return 0;

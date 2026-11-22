@@ -51,8 +51,6 @@ const runtimeRootOverride =
     ? process.env.MAIA_NODE_TEST_RUNTIME_ROOT
     : undefined;
 
-const portLeaseRange = process.env.MAIA_PORT_RANGE;
-
 const modulePath = fileURLToPath(import.meta.url);
 
 /**
@@ -72,7 +70,7 @@ const startDesktopWithProcessHost = (options: RunDesktopNodeOptions) =>
   }).pipe(
     Effect.bindTo("nativeProcessHostIdentity"),
     // Read once per start: changing the setting takes a restart (D-199).
-    Effect.bind("headlessApprovals", () => readHeadlessApprovals()),
+    Effect.bind("headlessApprovals", () => readHeadlessApprovals),
     Effect.flatMap(({ headlessApprovals, nativeProcessHostIdentity }) =>
       runDesktopNode({
         ...options,
@@ -100,7 +98,6 @@ if (process.versions.node === runtime.nodeVersion) {
         startDesktopWithProcessHost(options).pipe(withConfiguredDesktopParent),
     },
     io,
-    ...(portLeaseRange === undefined ? {} : { portLeaseRange }),
     ...(runtimeRootOverride === undefined ? {} : { runtimeRootOverride }),
     version: runtime.version,
   });
@@ -109,6 +106,7 @@ if (process.versions.node === runtime.nodeVersion) {
     withProcessSettings(
       process.argv.slice(2),
       io.stderr,
+      runtime.version,
     )(main).pipe(Effect.provide(NodeFileSystem.layer)),
     process,
   );

@@ -21,7 +21,7 @@ import {
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
-import { ConfigProvider, Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -32,10 +32,7 @@ import {
 } from "../runtime/errors/index.js";
 import { unavailableProcessResourceManagerHealth } from "../runtime/process/resource/index.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/native-host/protocol/index.js";
-import {
-  hostAuthorityFromEnvironment,
-  type HostAuthoritySetting,
-} from "../session/host-authority/index.js";
+import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type { DatabaseHealth } from "../storage/database/index.js";
 
 import { createStatus } from "./node-status.js";
@@ -619,20 +616,3 @@ effectIt.effect(
       expect("host" in unknown || "version" in unknown).toBe(false);
     }),
 );
-
-const readHostAuthority = (entries: readonly (readonly [string, string])[]) =>
-  Effect.runPromise(
-    hostAuthorityFromEnvironment.pipe(
-      Effect.provideService(
-        ConfigProvider.ConfigProvider,
-        ConfigProvider.fromEnv({ env: Object.fromEntries(entries) }),
-      ),
-    ),
-  );
-
-it("reads the host-authority switch from MAIA_HOST_AUTHORITY, disabled when unset", async () => {
-  expect([
-    await readHostAuthority([["MAIA_HOST_AUTHORITY", "enabled"]]),
-    await readHostAuthority([]),
-  ]).toEqual(["enabled", "disabled"]);
-});

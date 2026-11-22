@@ -4,11 +4,7 @@ export {
   isApprovalRequest,
 } from "./application.js";
 export { coordinatorAnswers, coordinatorResponder } from "./coordinator.js";
-export {
-  HEADLESS_APPROVALS_VARIABLE,
-  type HeadlessApprovals,
-  readHeadlessApprovals,
-} from "./grant.js";
+export { type HeadlessApprovals, readHeadlessApprovals } from "./grant.js";
 export { closeApproval, openApproval } from "./records.js";
 export { respondToApproval } from "./respond.js";
 export {

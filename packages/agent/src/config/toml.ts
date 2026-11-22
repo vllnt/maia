@@ -36,23 +36,23 @@ const tablePattern = /^\[([A-Za-z0-9_-]+)\]\s*(?:#.*)?$/u;
 const assignmentPattern = /^([A-Za-z0-9_-]+)\s*=\s*(.*)$/u;
 const stringPattern = /^("(?:\\.|[^"\\])*")\s*(?:#.*)?$/u;
 const wordPattern = /^([^\s#]+)\s*(?:#.*)?$/u;
-const integerPattern = /^[+-]?(?:0|[1-9][0-9]{0,14})$/u;
+const numberPattern = /^[+-]?(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,15})?$/u;
 
 const decodeString = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.String),
 );
 
 const UNSUPPORTED_VALUE =
-  'the value must be a "double-quoted string", an integer, true or false';
+  'the value must be a "double-quoted string", a number, true or false';
 
-/** A basic string, an integer or a boolean; `undefined` for any other TOML value. */
+/** A basic string, a decimal number or a boolean; `undefined` for any other TOML value. */
 const readValue = (text: string): unknown => {
   const quoted = stringPattern.exec(text)?.[1];
   if (quoted !== undefined) return Option.getOrUndefined(decodeString(quoted));
   const word = wordPattern.exec(text)?.[1];
   if (word === "true") return true;
   if (word === "false") return false;
-  return word !== undefined && integerPattern.test(word)
+  return word !== undefined && numberPattern.test(word)
     ? Number(word)
     : undefined;
 };
@@ -125,7 +125,8 @@ class TomlReader {
 
 /**
  * Reads the part of TOML that `config.toml` uses: `[table]` headers,
- * `key = value` with a basic string, an integer or a boolean, and comments.
+ * `key = value` with a basic string, an integer or decimal number, or a
+ * boolean, and comments.
  * Anything else is a problem on its line; the reader never throws.
  */
 export const readToml = (text: string): TomlDocument => {

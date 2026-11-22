@@ -8,9 +8,7 @@ export {
 export {
   denyHostSession,
   denyHostTurn,
-  HOST_AUTHORITY_ENVIRONMENT_VARIABLE,
   type HostAuthoritySetting,
-  hostAuthoritySetting,
 } from "./host-authority/index.js";
 export {
   makeSessionLaunchGate,

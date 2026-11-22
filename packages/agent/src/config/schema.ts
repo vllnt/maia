@@ -64,6 +64,149 @@ const caFile = Schema.String.check(Schema.isBetweenLength(1, 4096)).pipe(
   }),
 );
 
+const SESSION_CAP_MAXIMUM = 64;
+
+const sessionCap = (fallback: number, description: string) =>
+  Schema.Int.check(
+    Schema.isBetween({ maximum: SESSION_CAP_MAXIMUM, minimum: 1 }),
+  ).pipe(
+    Schema.annotate({ default: fallback, description }),
+    Schema.withDecodingDefaultTypeKey(Effect.succeed(fallback)),
+  );
+
+const percent = (fallback: number, description: string) =>
+  Schema.Finite.check(Schema.isBetween({ maximum: 100, minimum: 0 })).pipe(
+    Schema.annotate({ default: fallback, description }),
+    Schema.withDecodingDefaultTypeKey(Effect.succeed(fallback)),
+  );
+
+const flag = (fallback: boolean, description: string) =>
+  Schema.Boolean.pipe(
+    Schema.annotate({ default: fallback, description }),
+    Schema.withDecodingDefaultTypeKey(Effect.succeed(fallback)),
+  );
+
+/** The ports a Session may lease: from 1024, to 65535, and at most 4096 of them. */
+const PORT_RANGE_PATTERN = /^[0-9]{4,5}-[0-9]{4,5}$/u;
+const MIN_LEASE_PORT = 1024;
+const MAX_LEASE_PORT = 65_535;
+const MAX_LEASE_PORTS = 4096;
+const DEFAULT_PORT_RANGE = "41000-41999";
+
+/**
+ * The decoder checks the bounds. The published JSON Schema carries the pattern
+ * and the length, not the bounds. The bounds check comes first, because a
+ * filter with no JSON Schema form, placed last, would drop the key's text and
+ * default.
+ */
+const portRange = Schema.String.check(
+  Schema.makeFilter((value: string) => {
+    if (!PORT_RANGE_PATTERN.test(value)) return true;
+    const [start = 0, end = 0] = value.split("-").map(Number);
+    return start >= MIN_LEASE_PORT &&
+      end <= MAX_LEASE_PORT &&
+      start <= end &&
+      end - start < MAX_LEASE_PORTS
+      ? true
+      : `Expected a range of at most ${String(MAX_LEASE_PORTS)} ports from ${String(MIN_LEASE_PORT)} to ${String(MAX_LEASE_PORT)}`;
+  }),
+  Schema.isPattern(PORT_RANGE_PATTERN),
+  Schema.isBetweenLength(9, 11),
+).pipe(
+  Schema.annotate({
+    default: DEFAULT_PORT_RANGE,
+    description:
+      "The ports the Node leases to Sessions, as `<start>-<end>`: from 1024 to 65535, at most 4096 ports.",
+  }),
+  Schema.withDecodingDefaultTypeKey(Effect.succeed(DEFAULT_PORT_RANGE)),
+);
+
+const AUTO_RESUME_LIMIT_MAXIMUM = 100;
+
+const nodeFields = {
+  autoResumeLimit: Schema.Int.check(
+    Schema.isBetween({ maximum: AUTO_RESUME_LIMIT_MAXIMUM, minimum: 0 }),
+  ).pipe(
+    Schema.annotate({
+      default: 3,
+      description:
+        "How many times the Node resumes one Session that a hard stop cut, in a rolling hour, from 0 to 100. 0 turns automatic resumes off.",
+    }),
+    Schema.withDecodingDefaultTypeKey(Effect.succeed(3)),
+  ),
+  compileCache: flag(
+    true,
+    "Whether the Node keeps a compile cache in its state folder to start faster. Read before the Node loads, so a change takes effect at the next start.",
+  ),
+  defaultAccountSessions: sessionCap(
+    2,
+    "How many Sessions one account may run at once by default, from 1 to 64.",
+  ),
+  headlessApprovals: Schema.Literals(["on", "off"]).pipe(
+    Schema.annotate({
+      default: "on",
+      description:
+        "`off` turns every approval grant of a coordinator off for this Node (D-199); `on` lets a Project's grant admit its coordinator's answers.",
+    }),
+    Schema.withDecodingDefaultTypeKey(Effect.succeed("on" as const)),
+  ),
+  headroomEnabled: flag(
+    true,
+    "Whether the Node refuses new work when the host's load, disk or memory is short of the four limits below.",
+  ),
+  hostAuthority: Schema.Literals(["disabled", "enabled"]).pipe(
+    Schema.annotate({
+      default: "disabled",
+      description:
+        "`enabled` allows Sessions that run outside the sandbox with the owner's authority (D-198); `disabled` refuses them.",
+    }),
+    Schema.withDecodingDefaultTypeKey(Effect.succeed("disabled" as const)),
+  ),
+  maxActiveSessions: sessionCap(
+    8,
+    "How many Sessions the Node runs at once, from 1 to 64.",
+  ),
+  maxLoadPerCpu: Schema.Finite.check(
+    Schema.isBetween({ maximum: 1000, minimum: 0 }),
+  ).pipe(
+    Schema.annotate({
+      default: 1,
+      description:
+        "The Node refuses new work above this host load per CPU, from 0 to 1000.",
+    }),
+    Schema.withDecodingDefaultTypeKey(Effect.succeed(1)),
+  ),
+  minDiskFreePercent: percent(
+    10,
+    "The Node refuses new work below this percentage of free disk, from 0 to 100.",
+  ),
+  minMemoryAvailablePercent: percent(
+    10,
+    "The Node refuses new work below this percentage of available memory, from 0 to 100.",
+  ),
+  portRange,
+  secretStore: Schema.optionalKey(
+    Schema.Literals(["local", "managed"]).pipe(
+      Schema.annotate({
+        description:
+          "`managed` asks for the platform's secret store (Keychain on macOS, systemd-creds on Linux) for a profile with no Connection; `local` keeps owner-private files. Unset: the profile keeps its own choice.",
+      }),
+    ),
+  ),
+  warnMemoryAvailablePercent: percent(
+    20,
+    "The Node reports a warning, and keeps admitting, below this percentage of available memory, from 0 to 100.",
+  ),
+};
+
+const nodeTable = Schema.Struct(nodeFields);
+
+/** The `[node]` table as decoded, defaults filled in. */
+export type NodeSettings = typeof nodeTable.Type;
+
+/** The decoded `[node]` table as a type-side validator, for a value that did not come from the file. */
+export const nodeSettingsSchema = Schema.toType(nodeTable);
+
 export const maiaConfigSchema = Schema.Struct({
   agent: Schema.Struct({
     model: Schema.optionalKey(modelName),
@@ -92,6 +235,27 @@ export const maiaConfigSchema = Schema.Struct({
     Schema.encodeKeys({ caFile: "ca_file", httpsProxy: "https_proxy" }),
     Schema.annotateEncoded({
       description: "Settings for the Node's outbound calls.",
+    }),
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
+  node: nodeTable.pipe(
+    Schema.encodeKeys({
+      autoResumeLimit: "auto_resume_limit",
+      compileCache: "compile_cache",
+      defaultAccountSessions: "default_account_sessions",
+      headlessApprovals: "headless_approvals",
+      headroomEnabled: "headroom_enabled",
+      hostAuthority: "host_authority",
+      maxActiveSessions: "max_active_sessions",
+      maxLoadPerCpu: "max_load_per_cpu",
+      minDiskFreePercent: "min_disk_free_percent",
+      minMemoryAvailablePercent: "min_memory_available_percent",
+      portRange: "port_range",
+      secretStore: "secret_store",
+      warnMemoryAvailablePercent: "warn_memory_available_percent",
+    }),
+    Schema.annotateEncoded({
+      description: "Settings for the Node's policy and limits.",
     }),
     Schema.withDecodingDefaultKey(Effect.succeed({})),
   ),

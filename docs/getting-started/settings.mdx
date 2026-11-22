@@ -5,6 +5,8 @@ description: Route the Maia Node's outbound calls through a proxy, trust extra c
 
 Four settings change how the Node and the `maia` command reach the network and how much they log. Each lives in `config.toml` in the Maia home, which is `~/.maia` unless `MAIA_HOME` names another folder. A missing file means every default.
 
+The Node's own limits and policy, such as Session caps and the port range, are on [their own page](./node-settings.mdx).
+
 An invalid file or value stops the Node and the CLI at start with exit code 70. The message names the key and the line, and never prints the value.
 
 | Setting                       | `config.toml` key     | Variable that wins             | Default                  |

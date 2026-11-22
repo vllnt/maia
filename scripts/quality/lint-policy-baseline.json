@@ -66,7 +66,7 @@
       "services/node/src/agent/worker-operation-receiver.ts": 1,
       "services/node/src/application/feature-handlers.ts": 1,
       "services/node/src/application/run-desktop-node.ts": 15,
-      "services/node/src/bin/maia-node.ts": 3,
+      "services/node/src/bin/maia-node.ts": 2,
       "services/node/src/command-receipt/storage/codec.ts": 1,
       "services/node/src/connection/contract.ts": 1,
       "services/node/src/connection/database-operations.ts": 1,

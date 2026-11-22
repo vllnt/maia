@@ -1075,6 +1075,29 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     expect(await waitForExit(restarted.child)).toBe(0);
   }, 45_000);
 
+  it("starts under the [node] table, and a deprecated variable wins with one warning", async () => {
+    const root = await mkdtemp(join(tmpdir(), "m-"));
+    await writeFile(
+      join(root, "config.toml"),
+      '[node]\nheadless_approvals = "off"\nmax_active_sessions = 3\ndefault_account_sessions = 5\n',
+    );
+    const node = await startNode(root, {
+      environment: { ["MAIA_NODE_MAX_ACTIVE_SESSIONS"]: "4" },
+    });
+    const status = await call(node, "node.status");
+    expect(status.payload).toMatchObject({
+      result: {
+        admissionCaps: { defaultAccountSessions: 5, maximumActiveSessions: 4 },
+        headlessApprovals: "off",
+      },
+    });
+    expect(
+      node.stderr().match(/MAIA_NODE_MAX_ACTIVE_SESSIONS is deprecated/gu),
+    ).toHaveLength(1);
+    await call(node, "node.shutdown");
+    expect(await waitForExit(node.child)).toBe(0);
+  });
+
   it("proves readiness, status, shutdown, cleanup, and local observability", async () => {
     const node = await startNode();
     if (process.platform !== "win32") {

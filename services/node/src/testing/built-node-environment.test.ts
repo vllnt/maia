@@ -2,10 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { it } from "@effect/vitest";
-import { ConfigProvider, Effect } from "effect";
+import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { readHeadroomConfig } from "../configuration/index.js";
+import { defaultNodeSettings, resolveNodeSettings } from "../settings/index.js";
 
 import { builtNodeHeadroomEnvironment } from "./built-node-environment.js";
 
@@ -18,8 +18,10 @@ const testSource = /(?:\.test\.ts|(?:^|\/)testing\/[^/]+\.ts)$/u;
 const passesHelper = (text: string) =>
   text.split("builtNodeHeadroomEnvironment").length > 2;
 
-/** Files that match but never start a Node, each with why. */
-const startNoNode: Readonly<Record<string, string>> = {
+/** Files that match but need no headroom variable, each with why. */
+const needsNoHeadroomVariable: Readonly<Record<string, string>> = {
+  ["bin/bin.integration.test.ts"]:
+    "starts the Node on purpose with only HOME and PATH, and admits no Session",
   ["command-line/node-cli.integration.test.ts"]:
     "feeds invalid arguments that exit before the Node starts",
 };
@@ -31,14 +33,12 @@ describe("built Node test environment", () => {
     "turns host headroom admission off in the Node's configuration",
     () =>
       Effect.gen(function* () {
-        const config = yield* readHeadroomConfig.pipe(
-          Effect.provide(
-            ConfigProvider.layer(
-              ConfigProvider.fromUnknown(builtNodeHeadroomEnvironment),
-            ),
-          ),
-        );
-        expect(config.enabled).toBe(false);
+        const { settings } = yield* resolveNodeSettings({
+          environment: builtNodeHeadroomEnvironment,
+          file: defaultNodeSettings,
+          version: "0.0.0",
+        });
+        expect(settings.headroomEnabled).toBe(false);
       }),
   );
 
@@ -59,16 +59,17 @@ describe("built Node test environment", () => {
     expect(
       starters
         .filter(
-          ({ path, text }) => !(path in startNoNode) && !passesHelper(text),
+          ({ path, text }) =>
+            !(path in needsNoHeadroomVariable) && !passesHelper(text),
         )
         .map(({ path }) => path),
-      "Add builtNodeHeadroomEnvironment (testing/built-node-environment.ts) to the environment of each built-Node spawn here, or list the file in startNoNode with the reason it starts no Node.",
+      "Add builtNodeHeadroomEnvironment (testing/built-node-environment.ts) to the environment of each built-Node spawn here, or list the file in needsNoHeadroomVariable with the reason it needs none.",
     ).toEqual([]);
     expect(
-      Object.keys(startNoNode).filter(
+      Object.keys(needsNoHeadroomVariable).filter(
         (path) => !starters.some((starter) => starter.path === path),
       ),
-      "startNoNode lists a file the rule no longer matches; remove it.",
+      "needsNoHeadroomVariable lists a file the rule no longer matches; remove it.",
     ).toEqual([]);
   });
 });

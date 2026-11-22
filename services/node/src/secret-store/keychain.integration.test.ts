@@ -5,7 +5,6 @@ import { join } from "node:path";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
-  ConfigProvider,
   Context,
   type Crypto,
   Deferred,
@@ -27,6 +26,7 @@ import {
   makePosixSourceCandidateLayer,
   ProcessResourceManager,
 } from "../runtime/process/resource/index.js";
+import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
 import { makeTelemetryLayer } from "../telemetry/index.js";
 import {
   execFilePromise,
@@ -640,7 +640,7 @@ describeDarwin("keychain secret store on the real Keychain", () => {
     const local = makeMemorySecretStore();
     try {
       const result = await scoped((manager, keychain) => {
-        const select = (mode?: string) =>
+        const select = (mode?: "local" | "managed") =>
           selectSecretStore({
             accountsDirectory: join(state, "accounts"),
             keychainPath: keychain.path,
@@ -661,11 +661,10 @@ describeDarwin("keychain secret store on the real Keychain", () => {
             Effect.provide([
               NodeFileSystem.layer,
               NodeCrypto.layer,
-              ConfigProvider.layer(
-                ConfigProvider.fromUnknown(
-                  mode === undefined ? {} : { ["MAIA_SECRET_STORE"]: mode },
-                ),
-              ),
+              Layer.succeed(CurrentNodeSettings, {
+                ...defaultNodeSettings,
+                ...(mode === undefined ? {} : { secretStore: mode }),
+              }),
             ]),
           );
         return Effect.gen(function* () {

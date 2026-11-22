@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
-import { ConfigProvider, Duration, Effect, Schema } from "effect";
+import { Duration, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -13,6 +13,10 @@ import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js"
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import {
+  CurrentNodeSettings,
+  defaultNodeSettings,
+} from "../../settings/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
@@ -99,12 +103,11 @@ const startNode = (
     }),
   );
 
-const withLimit = (limit: string) =>
-  Effect.provide(
-    ConfigProvider.layer(
-      ConfigProvider.fromUnknown({ ["MAIA_NODE_AUTO_RESUME_LIMIT"]: limit }),
-    ),
-  );
+const withLimit = (autoResumeLimit: number) =>
+  Effect.provideService(CurrentNodeSettings, {
+    ...defaultNodeSettings,
+    autoResumeLimit,
+  });
 
 const registerWorkspace = (database: NodeDatabaseResource) => {
   const parameters = {
@@ -417,28 +420,10 @@ describe("a Session cut by a hard stop", () => {
         yield* inNode(paths, (database) => workOn(database, sessionId));
 
         yield* minutes(10);
-        yield* startNode(paths).pipe(withLimit("0"));
+        yield* startNode(paths).pipe(withLimit(0));
 
         const rows = yield* readTurns(paths);
         expect(rows.map(({ state }) => state)).toEqual(["outcome-unknown"]);
-      }),
-    ),
-  );
-
-  it.effect("refuses an invalid setting before it changes any turn", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { paths, sessionId } = yield* scene;
-        yield* inNode(paths, (database) => workOn(database, sessionId));
-
-        const error = yield* startNode(paths).pipe(
-          withLimit("lots"),
-          Effect.flip,
-        );
-
-        expect(error).toMatchObject({ code: "configuration_invalid" });
-        const rows = yield* readTurns(paths);
-        expect(rows.map(({ state }) => state)).toEqual(["dispatching"]);
       }),
     ),
   );

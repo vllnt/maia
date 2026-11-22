@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MaiaConfigError, parseMaiaConfig } from "./config.js";
+import {
+  checkNodeSettings,
+  MaiaConfigError,
+  parseMaiaConfig,
+} from "./config.js";
+import type { NodeSettings } from "./schema.js";
 
 const FILE = "/srv/maia/config.toml";
 
@@ -13,6 +18,21 @@ const refused = (text: string): MaiaConfigError => {
     throw error;
   }
   return assert.fail("the config was accepted");
+};
+
+const NODE_DEFAULTS: NodeSettings = {
+  autoResumeLimit: 3,
+  compileCache: true,
+  defaultAccountSessions: 2,
+  headlessApprovals: "on",
+  headroomEnabled: true,
+  hostAuthority: "disabled",
+  maxActiveSessions: 8,
+  maxLoadPerCpu: 1,
+  minDiskFreePercent: 10,
+  minMemoryAvailablePercent: 10,
+  portRange: "41000-41999",
+  warnMemoryAvailablePercent: 20,
 };
 
 const THINKING_EXPECTED =
@@ -37,6 +57,7 @@ thinking = "low"
       agent: { model: "openai-codex/gpt-5.6-luna", thinking: "low" },
       log: { level: "info" },
       network: {},
+      node: NODE_DEFAULTS,
       runtime: { profile: "work" },
       schemaVersion: 1,
       telemetry: { enabled: false },
@@ -46,6 +67,7 @@ thinking = "low"
     agent: {},
     log: { level: "info" },
     network: {},
+    node: NODE_DEFAULTS,
     runtime: { profile: "default" },
     schemaVersion: 1,
     telemetry: { enabled: false },
@@ -146,6 +168,7 @@ void test("the network, log and telemetry tables decode, and each refuses a bad 
         caFile: "/etc/maia/ca.pem",
         httpsProxy: "http://proxy.example.com:3128",
       },
+      node: NODE_DEFAULTS,
       runtime: { profile: "default" },
       schemaVersion: 1,
       telemetry: { enabled: true },
@@ -185,7 +208,7 @@ void test("the network, log and telemetry tables decode, and each refuses a bad 
 void test("a syntax problem fails with its line", () => {
   assert.equal(
     refused("[agent]\nmodel = vendor/model\n").message,
-    `${FILE}:2: agent.model: the value must be a "double-quoted string", an integer, true or false`,
+    `${FILE}:2: agent.model: the value must be a "double-quoted string", a number, true or false`,
   );
 });
 
@@ -215,4 +238,199 @@ void test("an error never quotes the value it refuses", () => {
   const { message } = refused('[runtime]\nprofile = "sk-private value"\n');
   assert.match(message, /runtime\.profile/u);
   assert.doesNotMatch(message, /sk-private/u);
+});
+
+/** One `[node]` key, in the file's spelling, with a value the key accepts and the ones it refuses. */
+const NODE_KEYS: readonly {
+  readonly accepted: readonly [string, unknown];
+  readonly key: string;
+  readonly property: keyof NodeSettings;
+  readonly refused: readonly string[];
+}[] = [
+  {
+    accepted: ["0", 0],
+    key: "auto_resume_limit",
+    property: "autoResumeLimit",
+    refused: ["-1", "101", "2.5", '"3"'],
+  },
+  {
+    accepted: ["false", false],
+    key: "compile_cache",
+    property: "compileCache",
+    refused: ['"no"', "0"],
+  },
+  {
+    accepted: ["64", 64],
+    key: "default_account_sessions",
+    property: "defaultAccountSessions",
+    refused: ["0", "65", "1.5", '"2"'],
+  },
+  {
+    accepted: ['"off"', "off"],
+    key: "headless_approvals",
+    property: "headlessApprovals",
+    refused: ['"yes"', '""', "false"],
+  },
+  {
+    accepted: ["false", false],
+    key: "headroom_enabled",
+    property: "headroomEnabled",
+    refused: ['"false"', "1"],
+  },
+  {
+    accepted: ['"enabled"', "enabled"],
+    key: "host_authority",
+    property: "hostAuthority",
+    refused: ['"on"', "true"],
+  },
+  {
+    accepted: ["1", 1],
+    key: "max_active_sessions",
+    property: "maxActiveSessions",
+    refused: ["0", "65", "-1", "2.5"],
+  },
+  {
+    accepted: ["0.75", 0.75],
+    key: "max_load_per_cpu",
+    property: "maxLoadPerCpu",
+    refused: ["-0.5", "1000.5", '"1"'],
+  },
+  {
+    accepted: ["15", 15],
+    key: "min_disk_free_percent",
+    property: "minDiskFreePercent",
+    refused: ["-1", "100.5", '"10"'],
+  },
+  {
+    accepted: ["20.5", 20.5],
+    key: "min_memory_available_percent",
+    property: "minMemoryAvailablePercent",
+    refused: ["-1", "101", "true"],
+  },
+  {
+    accepted: ['"45000-45999"', "45000-45999"],
+    key: "port_range",
+    property: "portRange",
+    refused: [
+      '"41000"',
+      '"41999-41000"',
+      '"1000-1999"',
+      '"41000-65536"',
+      "41000",
+    ],
+  },
+  {
+    accepted: ['"managed"', "managed"],
+    key: "secret_store",
+    property: "secretStore",
+    refused: ['"keychain"', '""', "true"],
+  },
+  {
+    accepted: ["35", 35],
+    key: "warn_memory_available_percent",
+    property: "warnMemoryAvailablePercent",
+    refused: ["-1", "100.1", '"20"'],
+  },
+];
+
+void test("the node table holds the thirteen keys that were environment variables", () => {
+  assert.deepEqual(
+    NODE_KEYS.map(({ key }) => key),
+    [
+      "auto_resume_limit",
+      "compile_cache",
+      "default_account_sessions",
+      "headless_approvals",
+      "headroom_enabled",
+      "host_authority",
+      "max_active_sessions",
+      "max_load_per_cpu",
+      "min_disk_free_percent",
+      "min_memory_available_percent",
+      "port_range",
+      "secret_store",
+      "warn_memory_available_percent",
+    ],
+  );
+  assert.deepEqual(
+    NODE_KEYS.map(({ property }) => property).toSorted(),
+    [...Object.keys(NODE_DEFAULTS), "secretStore"].toSorted(),
+  );
+});
+
+NODE_KEYS.forEach(({ accepted, key, property, refused: refusedValues }) => {
+  void test(`node.${key} decodes its value and refuses a value out of range, naming the key and the line`, () => {
+    assert.deepEqual(
+      parseMaiaConfig({
+        file: FILE,
+        text: `[node]\n${key} = ${accepted[0].replace(/^(?!["\d.-]|true$|false$)(.*)$/u, '"$1"')}\n`,
+      }).node[property],
+      accepted[1],
+    );
+    refusedValues.forEach((value) => {
+      const error = refused(`[node]\n# a comment\n${key} = ${value}\n`);
+      assert.equal(error.problems.length, 1, `${key} = ${value}`);
+      assert.equal(error.problems[0]?.line, 3);
+      assert.match(
+        error.message,
+        new RegExp(`^${FILE.replaceAll(".", "\\.")}:3: node\\.${key}: `, "u"),
+      );
+    });
+  });
+});
+
+void test("a key of the node table that is left out takes its default, and secret_store stays unset", () => {
+  assert.deepEqual(
+    parseMaiaConfig({ file: FILE, text: "[node]\n" }).node,
+    NODE_DEFAULTS,
+  );
+  assert.deepEqual(
+    parseMaiaConfig({ file: FILE, text: "[node]\nmax_active_sessions = 3\n" })
+      .node,
+    { ...NODE_DEFAULTS, maxActiveSessions: 3 },
+  );
+});
+
+void test("the port range accepts the bounds and refuses a range over 4096 ports", () => {
+  const range = (value: string) =>
+    parseMaiaConfig({ file: FILE, text: `[node]\nport_range = "${value}"\n` })
+      .node.portRange;
+  assert.equal(range("1024-1024"), "1024-1024");
+  assert.equal(range("61440-65535"), "61440-65535");
+  assert.equal(range("41000-45095"), "41000-45095");
+  assert.equal(
+    refused('[node]\nport_range = "41000-45096"\n').message,
+    `${FILE}:2: node.port_range: Expected a range of at most 4096 ports from 1024 to 65535`,
+  );
+});
+
+void test("an unknown node key fails, and an environment variable's spelling is not a key", () => {
+  assert.equal(
+    refused('[node]\nMAIA_PORT_RANGE = "41000-41999"\n').message,
+    `${FILE}:2: node.MAIA_PORT_RANGE: unknown setting`,
+  );
+  assert.equal(
+    refused("[node]\nheadroom = true\n").message,
+    `${FILE}:2: node.headroom: unknown setting`,
+  );
+});
+
+void test("a node value that did not come from the file is checked by the same schema, one problem per key, without the value", () => {
+  assert.deepEqual(checkNodeSettings(NODE_DEFAULTS), {
+    settings: NODE_DEFAULTS,
+  });
+  assert.deepEqual(
+    checkNodeSettings({ ...NODE_DEFAULTS, secretStore: "managed" }).settings,
+    { ...NODE_DEFAULTS, secretStore: "managed" },
+  );
+  const { problems } = checkNodeSettings({
+    ...NODE_DEFAULTS,
+    maxActiveSessions: 99,
+    portRange: "41000",
+  });
+  assert.deepEqual(problems?.map(({ key }) => key).toSorted(), [
+    "maxActiveSessions",
+    "portRange",
+  ]);
+  assert.doesNotMatch(JSON.stringify(problems), /99|41000/u);
 });

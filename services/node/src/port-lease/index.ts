@@ -6,11 +6,7 @@ export {
   type PortLeaseRequest,
 } from "./contract.js";
 export { leasedPortsEnvironment, MAIA_PORTS_VARIABLE } from "./environment.js";
-export {
-  parsePortLeaseRange,
-  PORT_LEASE_RANGE_VARIABLE,
-  type PortLeaseRange,
-} from "./policy.js";
+export { parsePortLeaseRange, type PortLeaseRange } from "./policy.js";
 export {
   makePortLeaseService,
   type PortLeaseService,

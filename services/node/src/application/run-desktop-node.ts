@@ -180,7 +180,7 @@ import {
 } from "../session/application/index.js";
 import {
   guardCoordinatedTarget,
-  hostAuthorityFromEnvironment,
+  hostAuthorityFromSettings,
   type HostAuthoritySetting,
 } from "../session/host-authority/index.js";
 import {
@@ -201,6 +201,7 @@ import {
   makeSessionCredentials,
   type SessionCredentials,
 } from "../session-credential/index.js";
+import { CurrentNodeSettings } from "../settings/index.js";
 import {
   NodeDatabase,
   type NodeDatabaseResource,
@@ -258,13 +259,11 @@ export type RunDesktopNodeOptions = {
   readonly definitions?: AgentDefinitionResolver["Service"];
   /** `off` ends approval grants for this run. */
   readonly headlessApprovals?: "off" | "on";
-  /** Overrides the `MAIA_HOST_AUTHORITY` the Node reads at start; `enabled` allows host-authority Sessions. */
+  /** Overrides `node.host_authority` of `config.toml`; `enabled` allows host-authority Sessions. */
   readonly hostAuthority?: HostAuthoritySetting;
   readonly io: DesktopNodeIo;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
   readonly nodeExecutablePath?: string;
-  /** The raw `MAIA_PORT_RANGE` value; unset means the default range. */
-  readonly portLeaseRange?: string;
   readonly profile?: string;
   readonly runtimeRootOverride?: string;
   readonly version?: string;
@@ -1009,7 +1008,7 @@ const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
   input: RuntimeInput,
   database: NodeDatabaseResource,
 ) {
-  const range = parsePortLeaseRange(input.options.portLeaseRange);
+  const range = parsePortLeaseRange((yield* CurrentNodeSettings).portRange);
   if (range === undefined)
     yield* Effect.logWarning("maia.node.port_lease_range_invalid");
   return yield* makePortLeaseService({
@@ -1904,7 +1903,7 @@ const runDesktopNodeInternal = Effect.fn("DesktopNode.run")(function* (
 ): Effect.fn.Return<void, NodeRuntimeError> {
   const resources = yield* processResourceLayer(options);
   const hostAuthority =
-    options.hostAuthority ?? (yield* hostAuthorityFromEnvironment);
+    options.hostAuthority ?? (yield* hostAuthorityFromSettings);
   const definitions =
     options.definitions ??
     (yield* AgentDefinitionResolver.pipe(

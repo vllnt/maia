@@ -40,6 +40,7 @@ const UNSET_BY_DEFAULT = new Set([
   "agent.thinking",
   "network.ca_file",
   "network.https_proxy",
+  "node.secret_store",
 ]);
 
 const generated = (): Node => maiaConfigJsonSchema();
@@ -54,6 +55,19 @@ void test("every key has a type, a range, and a default unless it is unset by de
       "log.level",
       "network.ca_file",
       "network.https_proxy",
+      "node.auto_resume_limit",
+      "node.compile_cache",
+      "node.default_account_sessions",
+      "node.headless_approvals",
+      "node.headroom_enabled",
+      "node.host_authority",
+      "node.max_active_sessions",
+      "node.max_load_per_cpu",
+      "node.min_disk_free_percent",
+      "node.min_memory_available_percent",
+      "node.port_range",
+      "node.secret_store",
+      "node.warn_memory_available_percent",
       "runtime.profile",
       "schema_version",
       "telemetry.enabled",
@@ -138,6 +152,110 @@ void test("the generated JSON Schema is pinned", () => {
             minLength: 4,
             pattern: "^https?:\\/\\/\\S+$",
             type: "string",
+          },
+        },
+        type: "object",
+      },
+      node: {
+        additionalProperties: false,
+        description: "Settings for the Node's policy and limits.",
+        properties: {
+          ["auto_resume_limit"]: {
+            default: 3,
+            description:
+              "How many times the Node resumes one Session that a hard stop cut, in a rolling hour, from 0 to 100. 0 turns automatic resumes off.",
+            maximum: 100,
+            minimum: 0,
+            type: "integer",
+          },
+          ["compile_cache"]: {
+            default: true,
+            description:
+              "Whether the Node keeps a compile cache in its state folder to start faster. Read before the Node loads, so a change takes effect at the next start.",
+            type: "boolean",
+          },
+          ["default_account_sessions"]: {
+            default: 2,
+            description:
+              "How many Sessions one account may run at once by default, from 1 to 64.",
+            maximum: 64,
+            minimum: 1,
+            type: "integer",
+          },
+          ["headless_approvals"]: {
+            default: "on",
+            description:
+              "`off` turns every approval grant of a coordinator off for this Node (D-199); `on` lets a Project's grant admit its coordinator's answers.",
+            enum: ["on", "off"],
+            type: "string",
+          },
+          ["headroom_enabled"]: {
+            default: true,
+            description:
+              "Whether the Node refuses new work when the host's load, disk or memory is short of the four limits below.",
+            type: "boolean",
+          },
+          ["host_authority"]: {
+            default: "disabled",
+            description:
+              "`enabled` allows Sessions that run outside the sandbox with the owner's authority (D-198); `disabled` refuses them.",
+            enum: ["disabled", "enabled"],
+            type: "string",
+          },
+          ["max_active_sessions"]: {
+            default: 8,
+            description:
+              "How many Sessions the Node runs at once, from 1 to 64.",
+            maximum: 64,
+            minimum: 1,
+            type: "integer",
+          },
+          ["max_load_per_cpu"]: {
+            default: 1,
+            description:
+              "The Node refuses new work above this host load per CPU, from 0 to 1000.",
+            maximum: 1000,
+            minimum: 0,
+            type: "number",
+          },
+          ["min_disk_free_percent"]: {
+            default: 10,
+            description:
+              "The Node refuses new work below this percentage of free disk, from 0 to 100.",
+            maximum: 100,
+            minimum: 0,
+            type: "number",
+          },
+          ["min_memory_available_percent"]: {
+            default: 10,
+            description:
+              "The Node refuses new work below this percentage of available memory, from 0 to 100.",
+            maximum: 100,
+            minimum: 0,
+            type: "number",
+          },
+          ["port_range"]: {
+            default: "41000-41999",
+            description:
+              "The ports the Node leases to Sessions, as `<start>-<end>`: from 1024 to 65535, at most 4096 ports.",
+            maxLength: 11,
+            minLength: 5,
+            pattern: "^[0-9]{4,5}-[0-9]{4,5}$",
+            type: "string",
+          },
+          ["secret_store"]: {
+            description:
+              "`managed` asks for the platform's secret store (Keychain on macOS, systemd-creds on Linux) for a profile with no Connection; `local` keeps owner-private files. Unset: the profile keeps its own choice.",
+            enum: ["local", "managed"],
+            type: "string",
+          },
+          ["warn_memory_available_percent"]: {
+            default: 20,
+            description:
+              "The Node reports a warning, and keeps admitting, below this percentage of available memory, from 0 to 100.",
+            maximum: 100,
+            minimum: 0,
+            type: "number",
           },
         },
         type: "object",
@@ -228,6 +346,33 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
       false,
     ],
     [{ telemetry: { enabled: "yes" } }, false],
+    [
+      {
+        node: {
+          ["compile_cache"]: false,
+          ["headless_approvals"]: "off",
+          ["host_authority"]: "enabled",
+          ["port_range"]: "41000-45095",
+          ["secret_store"]: "managed",
+        },
+      },
+      true,
+    ],
+    [{ node: { ["auto_resume_limit"]: 0 } }, true],
+    [{ node: { ["auto_resume_limit"]: 100 } }, true],
+    [{ node: { ["auto_resume_limit"]: 101 } }, false],
+    [{ node: { ["auto_resume_limit"]: -1 } }, false],
+    [{ node: { ["max_active_sessions"]: 64 } }, true],
+    [{ node: { ["max_active_sessions"]: 65 } }, false],
+    [{ node: { ["max_active_sessions"]: 0 } }, false],
+    [{ node: { ["max_active_sessions"]: 1.5 } }, false],
+    [{ node: { ["min_disk_free_percent"]: 100.5 } }, false],
+    [{ node: { ["headless_approvals"]: "yes" } }, false],
+    [{ node: { ["secret_store"]: "keychain" } }, false],
+    [{ node: { ["port_range"]: "4100-4200" } }, true],
+    [{ node: { ["port_range"]: "41000" } }, false],
+    [{ node: { ["compile_cache"]: "off" } }, false],
+    [{ node: { ["headroom"]: true } }, false],
   ];
   cases.forEach(([input, valid]) => {
     assert.equal(

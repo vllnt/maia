@@ -173,7 +173,7 @@ describe("port lease grants", () => {
           unconfigured.execute(operator, acquire("c_2")),
         );
         expect(failure.code).toBe("configuration_invalid");
-        expect(failure.message).toContain("MAIA_PORT_RANGE");
+        expect(failure.message).toContain("node.port_range");
       }),
   );
 

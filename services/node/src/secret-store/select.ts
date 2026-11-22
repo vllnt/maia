@@ -2,7 +2,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import {
-  Config,
   Crypto,
   Effect,
   FileSystem,
@@ -15,6 +14,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { CurrentNodeSettings } from "../settings/index.js";
 
 import {
   createSecretStoreMarker,
@@ -66,17 +66,10 @@ export type SecretStoreSelection = {
 const invalid = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("configuration_invalid", message);
 
-/** The `MAIA_SECRET_STORE` setting: absent, `local` or `managed`. */
-const requestedMode = Config.option(Config.String("MAIA_SECRET_STORE")).pipe(
-  Effect.mapError(() => invalid("MAIA_SECRET_STORE could not be read.")),
-  Effect.flatMap((setting) => {
-    if (Option.isNone(setting)) return Effect.succeed("default" as const);
-    if (setting.value === "local" || setting.value === "managed")
-      return Effect.succeed(setting.value);
-    return Effect.fail(
-      invalid("MAIA_SECRET_STORE must be 'local' or 'managed'."),
-    );
-  }),
+/** The `node.secret_store` setting of `config.toml`: unset, `local` or `managed`. */
+const requestedMode = Effect.map(
+  CurrentNodeSettings,
+  ({ secretStore }) => secretStore ?? ("default" as const),
 );
 
 const isNotFound = (error: PlatformError.PlatformError): boolean =>
@@ -202,7 +195,7 @@ const chooseManaged = (
  * changed setting never sends secrets back to local files, and an unreadable
  * marker fails closed. A marker on a host without its backend fails the same
  * way. A profile without a marker keeps owner-private files unless
- * `MAIA_SECRET_STORE=managed` asks for the platform's store: the Keychain on
+ * `node.secret_store = "managed"` asks for the platform's store: the Keychain on
  * macOS, systemd-creds on Linux. That works once, on a profile with no
  * Connection, and the marker lands before the first secret.
  */
@@ -220,7 +213,7 @@ export const selectSecretStore = (
       if (mode === "local")
         return yield* Effect.fail(
           invalid(
-            "This profile uses the managed secret store and never goes back to local files. Unset MAIA_SECRET_STORE or set it to 'managed'.",
+            "This profile uses the managed secret store and never goes back to local files. Unset node.secret_store in config.toml or set it to 'managed'.",
           ),
         );
       yield* requireHostFor(marker.value, input.platform);

@@ -6,6 +6,8 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import {
   type MaiaConfig,
   maiaConfigSchema,
+  type NodeSettings,
+  nodeSettingsSchema,
   STRICT_DECODING,
 } from "./schema.js";
 import { type LineProblem, readToml, type TomlDocument } from "./toml.js";
@@ -33,21 +35,29 @@ const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1({
       : SchemaIssue.defaultLeafHook(issue),
 });
 
-const schemaProblems = (
-  document: TomlDocument,
-  issue: SchemaIssue.Issue,
-): readonly LineProblem[] =>
-  formatIssue(issue).issues.map(({ message, path = [] }) => {
+/** Every problem the decoder lists, the first of each key: a value that breaks two checks of one key is one problem. */
+const keyProblems = (issue: SchemaIssue.Issue) => {
+  const seen = new Set<string>();
+  return formatIssue(issue).issues.flatMap(({ message, path = [] }) => {
     const dotted = path
       .map((segment) =>
         String(typeof segment === "object" ? segment.key : segment),
       )
       .join(".");
-    return {
-      line: document.entries.get(dotted)?.line ?? 1,
-      message: `${dotted}: ${message}`,
-    };
+    if (seen.has(dotted)) return [];
+    seen.add(dotted);
+    return [{ dotted, message }];
   });
+};
+
+const schemaProblems = (
+  document: TomlDocument,
+  issue: SchemaIssue.Issue,
+): readonly LineProblem[] =>
+  keyProblems(issue).map(({ dotted, message }) => ({
+    line: document.entries.get(dotted)?.line ?? 1,
+    message: `${dotted}: ${message}`,
+  }));
 
 const fail = (file: string, problems: readonly LineProblem[]) => {
   const sorted = problems.toSorted((left, right) => left.line - right.line);
@@ -84,4 +94,38 @@ export const parseMaiaConfig = (input: {
     return decoded.success;
   }
   throw fail(input.file, problems);
+};
+
+const decodeNodeSettings = Schema.decodeUnknownResult(
+  nodeSettingsSchema,
+  STRICT_DECODING,
+);
+
+export type NodeSettingsCheck =
+  | {
+      readonly problems: readonly {
+        readonly key: keyof NodeSettings;
+        readonly message: string;
+      }[];
+      readonly settings?: undefined;
+    }
+  | { readonly problems?: undefined; readonly settings: NodeSettings };
+
+/**
+ * Checks a `[node]` value that did not come from the file, such as a
+ * deprecated variable's reading, against the same schema. A refusal lists one
+ * entry per key, in the schema's wording, and never the value.
+ */
+export const checkNodeSettings = (candidate: unknown): NodeSettingsCheck => {
+  const decoded = decodeNodeSettings(candidate);
+  return Result.isSuccess(decoded)
+    ? { settings: decoded.success }
+    : {
+        problems: keyProblems(decoded.failure.issue).map(
+          ({ dotted, message }) => ({
+            key: dotted as keyof NodeSettings,
+            message,
+          }),
+        ),
+      };
 };

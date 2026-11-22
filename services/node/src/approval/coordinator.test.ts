@@ -16,6 +16,7 @@ import {
   confirmProjectGuard,
   previewProjectGuard,
 } from "../session-guard/index.js";
+import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
 import { seedSessionTestProject } from "../testing/database.js";
 import {
   insertSession,
@@ -26,7 +27,6 @@ import {
 import { coordinatorResponder } from "./coordinator.js";
 import {
   COORDINATOR_APPROVAL_ACTOR,
-  HEADLESS_APPROVALS_VARIABLE,
   type HeadlessApprovals,
   readHeadlessApprovals,
 } from "./grant.js";
@@ -459,26 +459,23 @@ describe("a coordinator answering an approval (D-199)", () => {
       }),
   );
 
-  it.effect("starts with grants on only for an absent setting or on", () =>
-    Effect.gen(function* () {
-      const modes = yield* Effect.forEach(
-        [undefined, "on", "", " on", "ON", "off", "maybe", "true", "0"],
-        (value) =>
-          readHeadlessApprovals(
-            value === undefined ? {} : { [HEADLESS_APPROVALS_VARIABLE]: value },
+  it.effect(
+    "starts with the mode of node.headless_approvals, on by default",
+    () =>
+      Effect.gen(function* () {
+        const modes = yield* Effect.forEach(["off", "on"] as const, (mode) =>
+          readHeadlessApprovals.pipe(
+            Effect.provideService(CurrentNodeSettings, {
+              ...defaultNodeSettings,
+              headlessApprovals: mode,
+            }),
           ),
-      );
-      expect(modes).toEqual([
-        "on",
-        "on",
-        "off",
-        "off",
-        "off",
-        "off",
-        "off",
-        "off",
-        "off",
-      ]);
-    }),
+        );
+        expect([yield* readHeadlessApprovals, ...modes]).toEqual([
+          "on",
+          "off",
+          "on",
+        ]);
+      }),
   );
 });

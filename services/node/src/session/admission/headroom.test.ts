@@ -1,21 +1,24 @@
 import { it } from "@effect/vitest";
-import { ConfigProvider, Effect, Layer, Ref } from "effect";
+import { Effect, Layer, Ref } from "effect";
 import { describe, expect } from "vitest";
 
 import { defaultHeadroomConfig } from "../../configuration/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  CurrentNodeSettings,
+  defaultNodeSettings,
+} from "../../settings/index.js";
 
 import { makeHeadroom, makeSessionHeadroom } from "./headroom.js";
 import { HostCapacity, type HostCapacityFacts } from "./host.js";
 import type { MemoryCrossing } from "./memory-pressure.js";
 
-const strictest = ConfigProvider.layer(
-  ConfigProvider.fromUnknown({
-    ["MAIA_NODE_MAX_LOAD_PER_CPU"]: "0",
-    ["MAIA_NODE_MIN_DISK_FREE_PERCENT"]: "100",
-    ["MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT"]: "100",
-  }),
-);
+const strictest = Layer.succeed(CurrentNodeSettings, {
+  ...defaultNodeSettings,
+  maxLoadPerCpu: 0,
+  minDiskFreePercent: 100,
+  minMemoryAvailablePercent: 100,
+});
 const ignore = () => Effect.void;
 
 describe("session headroom check", () => {
@@ -31,20 +34,6 @@ describe("session headroom check", () => {
       const failure = yield* Effect.flip(session);
       expect(failure.code).toBe("saturated");
     }).pipe(Effect.provide(strictest)),
-  );
-  it.effect("rejects invalid settings before building the check", () =>
-    Effect.gen(function* () {
-      const failure = yield* Effect.flip(
-        makeSessionHeadroom("/", "live", ignore),
-      );
-      expect(failure.code).toBe("configuration_invalid");
-    }).pipe(
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromUnknown({ ["MAIA_NODE_MAX_LOAD_PER_CPU"]: "bad" }),
-        ),
-      ),
-    ),
   );
 });
 
@@ -100,7 +89,7 @@ describe("memory pressure guard", () => {
             });
             expect(refusal.message).toContain("measured 8 % available");
             expect(refusal.message).toContain(
-              "required >= 10 % available (MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT)",
+              "required >= 10 % available (node.min_memory_available_percent)",
             );
           }),
         );
@@ -136,7 +125,7 @@ describe("memory pressure guard", () => {
       const host = yield* fixture;
       yield* host.setLoad(3);
       expect((yield* Effect.flip(host.checks.session)).message).toContain(
-        "MAIA_NODE_MAX_LOAD_PER_CPU",
+        "node.max_load_per_cpu",
       );
       yield* host.checks.memory;
     }),

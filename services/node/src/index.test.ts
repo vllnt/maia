@@ -5,10 +5,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { NODE_BUNDLE_FILES } from "./bundle/index.js";
 import { type NodeCliIo, runNodeCli } from "./index.js";
+import { uncachedNodeHome } from "./testing/built-node-environment.js";
 
 const NODE_BIN_PATH = fileURLToPath(
   new URL("../dist/bin/maia-node.mjs", import.meta.url),
@@ -43,10 +44,10 @@ const execute = (
 
 // The tests start the built Node with its compile cache off, so none writes to
 // the real state folder.
-const UNCACHED_ENVIRONMENT = {
-  ...process.env,
-  ["MAIA_NODE_COMPILE_CACHE"]: "0",
-};
+const uncachedHome = uncachedNodeHome();
+const UNCACHED_ENVIRONMENT = uncachedHome.environment;
+
+afterAll(uncachedHome.remove);
 
 describe("maia-node CLI", () => {
   it("prints truthful help for the implemented desktop mode", () => {

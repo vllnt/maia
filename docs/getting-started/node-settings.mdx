@@ -1,0 +1,59 @@
+---
+title: Set the Node's limits and policy
+description: Set the Node's Session caps, headroom limits, port range, approvals and secret store in config.toml, and move off the deprecated environment variables.
+---
+
+The `[node]` table of `config.toml` holds the policy and the limits of the Maia Node. The file lives in the Maia home, which is `~/.maia` unless `MAIA_HOME` names another folder. A missing file or key means the default, so a Node that runs with no file and no variable needs nothing set.
+
+The Node reads the table once, at start. An invalid value stops the Node with exit code 70; the message names `node.<key>`, and never prints the value.
+
+```toml
+[node]
+max_active_sessions = 4
+min_disk_free_percent = 15
+port_range = "42000-42499"
+```
+
+| Key                             | Allowed values                                       | Default         | What it does                                                                                                                                                         |
+| ------------------------------- | ---------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto_resume_limit`             | whole number, 0 to 100                               | `3`             | How many times the Node resumes one Session that a hard stop cut, in a rolling hour. `0` turns automatic resumes off.                                                |
+| `max_active_sessions`           | whole number, 1 to 64                                | `8`             | How many Sessions the Node runs at once.                                                                                                                             |
+| `default_account_sessions`      | whole number, 1 to 64                                | `2`             | How many Sessions one account may run at once by default.                                                                                                            |
+| `headroom_enabled`              | `true` or `false`                                    | `true`          | Whether the Node refuses new work when the host is short of the four limits below.                                                                                   |
+| `max_load_per_cpu`              | number, 0 to 1000                                    | `1`             | The Node refuses new work above this host load per CPU.                                                                                                              |
+| `min_disk_free_percent`         | number, 0 to 100                                     | `10`            | The Node refuses new work below this percentage of free disk.                                                                                                        |
+| `min_memory_available_percent`  | number, 0 to 100                                     | `10`            | The Node refuses new work below this percentage of available memory.                                                                                                 |
+| `warn_memory_available_percent` | number, 0 to 100                                     | `20`            | The Node reports a warning, and keeps admitting, below this percentage of available memory.                                                                          |
+| `port_range`                    | `"<start>-<end>"`, 1024 to 65535, at most 4096 ports | `"41000-41999"` | The ports the Node leases to Sessions.                                                                                                                               |
+| `headless_approvals`            | `"on"` or `"off"`                                    | `"on"`          | `"off"` turns every approval grant of a coordinator off for this Node. `"on"` lets a Project's grant admit its coordinator's answers.                                |
+| `host_authority`                | `"disabled"` or `"enabled"`                          | `"disabled"`    | `"enabled"` allows Sessions that run outside the sandbox with the owner's authority. `"disabled"` refuses them.                                                      |
+| `secret_store`                  | `"local"` or `"managed"`                             | unset           | `"managed"` asks for the platform's secret store for a profile that has no Connection; `"local"` keeps owner-private files. Unset: the profile keeps its own choice. |
+| `compile_cache`                 | `true` or `false`                                    | `true`          | Whether the Node keeps a compile cache in its state folder to start faster. A change takes effect at the next start.                                                 |
+
+## Move off the environment variables
+
+Each key was an environment variable before. Each variable still works for one canary, as a deprecated alias:
+
+- While the variable is set, it wins over the key, and the Node writes one warning to standard error that names the variable. A key set in the file and its variable set in the environment is the same case: the environment value is used, and the warning says so.
+- A variable the Node cannot read as its key's type stops the Node at start and names the variable, never its value.
+- Each variable has a last canary, and every one listed here ends at canary 65 of the 0.1.0 line. After it, the Node ignores that variable: it reads the file alone and says nothing. A tooling check fails the build that still lists a variable after its last canary, so the list shrinks with each canary.
+
+| Variable                                  | Key                             | How the Node reads it                                                                                                               |
+| ----------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `MAIA_NODE_AUTO_RESUME_LIMIT`             | `auto_resume_limit`             | A whole number.                                                                                                                     |
+| `MAIA_NODE_MAX_ACTIVE_SESSIONS`           | `max_active_sessions`           | A whole number.                                                                                                                     |
+| `MAIA_NODE_DEFAULT_ACCOUNT_SESSIONS`      | `default_account_sessions`      | A whole number.                                                                                                                     |
+| `MAIA_NODE_HEADROOM_ENABLED`              | `headroom_enabled`              | `true`, `false`, `yes`, `no`, `on`, `off`, `1` or `0`.                                                                              |
+| `MAIA_NODE_MAX_LOAD_PER_CPU`              | `max_load_per_cpu`              | A number.                                                                                                                           |
+| `MAIA_NODE_MIN_DISK_FREE_PERCENT`         | `min_disk_free_percent`         | A number.                                                                                                                           |
+| `MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT`  | `min_memory_available_percent`  | A number.                                                                                                                           |
+| `MAIA_NODE_WARN_MEMORY_AVAILABLE_PERCENT` | `warn_memory_available_percent` | A number.                                                                                                                           |
+| `MAIA_PORT_RANGE`                         | `port_range`                    | Text, as the key.                                                                                                                   |
+| `MAIA_NODE_HEADLESS_APPROVALS`            | `headless_approvals`            | Only `on` keeps grants on; any other value, empty included, turns them off.                                                         |
+| `MAIA_HOST_AUTHORITY`                     | `host_authority`                | Only `enabled` turns it on; any other value, empty included, leaves it disabled.                                                    |
+| `MAIA_SECRET_STORE`                       | `secret_store`                  | Text, as the key.                                                                                                                   |
+| `MAIA_NODE_COMPILE_CACHE`                 | `compile_cache`                 | `0` turns the cache off and any other value turns it on. The launcher reads it before the Node loads, so it writes its own warning. |
+
+The two switches fail closed: a typo never turns a grant on or opens host authority.
+
+The standard network variables stay as they are, and `config.toml` has keys for them too; see [the proxy and certificate settings](./settings.mdx).

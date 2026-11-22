@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { Cause, ConfigProvider, Deferred, Effect, Fiber, Option } from "effect";
+import { Cause, Deferred, Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -19,6 +19,10 @@ import { RepositoryInspector } from "../../project-workspace/repository/index.js
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import {
+  CurrentNodeSettings,
+  defaultNodeSettings,
+} from "../../settings/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
@@ -759,11 +763,10 @@ describe("session activation application recovery", () => {
     const queuedTurnId = await queueTurn(activeDatabase, created.session.id);
     // This test is about dispatch authority: a cut turn must stay cut.
     const reconcile = reconcileSessionActivations(ordinaryServices).pipe(
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromUnknown({ ["MAIA_NODE_AUTO_RESUME_LIMIT"]: "0" }),
-        ),
-      ),
+      Effect.provideService(CurrentNodeSettings, {
+        ...defaultNodeSettings,
+        autoResumeLimit: 0,
+      }),
     );
     await Effect.runPromise(reconcile);
     await Effect.runPromise(reconcile);

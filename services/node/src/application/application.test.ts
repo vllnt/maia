@@ -1,15 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { it } from "@effect/vitest";
-import {
-  ConfigProvider,
-  Deferred,
-  Effect,
-  Fiber,
-  Layer,
-  Ref,
-  Semaphore,
-} from "effect";
+import { Deferred, Effect, Fiber, Layer, Ref, Semaphore } from "effect";
 import { describe, expect } from "vitest";
 
 import { defaultHeadroomConfig } from "../configuration/index.js";
@@ -25,6 +17,7 @@ import {
   reconcileSessionActivations,
   sessionStartRequestDigest,
 } from "../session/index.js";
+import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 import { makeWebhooksDatabaseOperations } from "../webhooks/index.js";
 
@@ -214,11 +207,10 @@ it.effect(
       ).toEqual([]);
     }).pipe(
       Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromUnknown({
-            ["MAIA_NODE_MAX_ACTIVE_SESSIONS"]: "12",
-          }),
-        ),
+        Layer.succeed(CurrentNodeSettings, {
+          ...defaultNodeSettings,
+          maxActiveSessions: 12,
+        }),
       ),
       Effect.scoped,
     ),

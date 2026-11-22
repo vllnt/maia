@@ -57,16 +57,16 @@ describe("host headroom admission", () => {
   });
   (
     [
-      ["cpu", { ...threshold, loadPerCpu: 2 }, "MAIA_NODE_MAX_LOAD_PER_CPU"],
+      ["cpu", { ...threshold, loadPerCpu: 2 }, "node.max_load_per_cpu"],
       [
         "memory",
         { ...threshold, memoryAvailablePercent: 1 },
-        "MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT",
+        "node.min_memory_available_percent",
       ],
       [
         "disk",
         { ...threshold, diskFreePercent: 1 },
-        "MAIA_NODE_MIN_DISK_FREE_PERCENT",
+        "node.min_disk_free_percent",
       ],
     ] as const
   ).forEach(([resource, facts, setting]) => {

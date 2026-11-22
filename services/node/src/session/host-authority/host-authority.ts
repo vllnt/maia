@@ -3,32 +3,21 @@ import {
   SESSION_ROLE_DENIED_ERROR_CODE,
   sessionPermissionModes,
 } from "@maiaos/protocol";
-import { Config, Effect } from "effect";
+import { Effect } from "effect";
 
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import { CurrentNodeSettings } from "../../settings/index.js";
 
 const OPERATOR_ACTOR_ID = "actor_local_user";
 
-/** The Node's kill switch for host-authority Sessions (D-198). */
-export const HOST_AUTHORITY_ENVIRONMENT_VARIABLE = "MAIA_HOST_AUTHORITY";
-
 export type HostAuthoritySetting = "disabled" | "enabled";
 
-/** The exact value `enabled` turns the mode on; anything else, or nothing, leaves it off. */
-export const hostAuthoritySetting = (value?: string): HostAuthoritySetting =>
-  value === "enabled" ? "enabled" : "disabled";
-
-/** The kill switch as the Node's environment sets it, read once at start; unset reads as disabled. */
-export const hostAuthorityFromEnvironment = Config.String(
-  HOST_AUTHORITY_ENVIRONMENT_VARIABLE,
-).pipe(
-  Config.withDefault(""),
-  Effect.orElseSucceed(() => ""),
-  Effect.map(hostAuthoritySetting),
-);
+/** The Node's kill switch for host-authority Sessions (D-198): `node.host_authority` of `config.toml`, read once at start. */
+export const hostAuthorityFromSettings: Effect.Effect<HostAuthoritySetting> =
+  Effect.map(CurrentNodeSettings, (settings) => settings.hostAuthority);
 
 /** Create, start and resume of a host-authority Session refuse while the Node's owner has not enabled the mode. */
 export const requireHostAuthorityEnabled = (
@@ -39,7 +28,7 @@ export const requireHostAuthorityEnabled = (
     : Effect.fail(
         makeNodeRuntimeError(
           HOST_AUTHORITY_DISABLED_ERROR_CODE,
-          `Host-authority Sessions are disabled on this Node. Its owner enables them by starting the Node with ${HOST_AUTHORITY_ENVIRONMENT_VARIABLE}=enabled.`,
+          'Host-authority Sessions are disabled on this Node. Its owner enables them with host_authority = "enabled" under [node] in config.toml and restarts the Node.',
         ),
       );
 

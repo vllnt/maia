@@ -2,10 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { ApprovalRespondParameters } from "@maiaos/protocol";
 import { SESSION_ROLE_DENIED_ERROR_CODE } from "@maiaos/protocol";
-import { Config, ConfigProvider, Effect } from "effect";
+import { Effect } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { sessionProjectGuard } from "../session-guard/index.js";
+import { CurrentNodeSettings } from "../settings/index.js";
 
 import type { ApprovalAuthorization } from "./respond.js";
 
@@ -16,32 +17,14 @@ import type { ApprovalAuthorization } from "./respond.js";
  */
 export const COORDINATOR_APPROVAL_ACTOR = "coordinator:actor_local_user";
 
-/** `off` turns every approval grant off for this Node run (D-199). */
-export const HEADLESS_APPROVALS_VARIABLE = "MAIA_NODE_HEADLESS_APPROVALS";
-
 export type HeadlessApprovals = "off" | "on";
 
 /**
- * The mode a Node starts with. An absent setting or the value `on` turns
- * grants on; any other value, an empty one included, or an unreadable
- * setting turns them off.
+ * The mode a Node starts with: `node.headless_approvals` of `config.toml`,
+ * `on` unless it says `off` (D-199). Changing it takes a restart.
  */
-export const readHeadlessApprovals = (
-  environment?: Readonly<Record<string, string>>,
-): Effect.Effect<HeadlessApprovals> =>
-  Config.String(HEADLESS_APPROVALS_VARIABLE).pipe(
-    Config.withDefault("on"),
-    Effect.map((value): HeadlessApprovals => (value === "on" ? "on" : "off")),
-    Effect.orElseSucceed((): HeadlessApprovals => "off"),
-    Effect.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromEnv({
-          ...(environment === undefined ? {} : { env: environment }),
-          preserveEmptyStrings: true,
-        }),
-      ),
-    ),
-  );
+export const readHeadlessApprovals: Effect.Effect<HeadlessApprovals> =
+  Effect.map(CurrentNodeSettings, (settings) => settings.headlessApprovals);
 
 /** One refusal for every cause, so a probe learns nothing about approvals, Projects or grants. */
 const notGranted = () =>
