@@ -1,0 +1,1 @@
+Install payload: a fixture whose size the collector test counts.

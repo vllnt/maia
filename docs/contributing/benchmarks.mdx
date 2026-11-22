@@ -491,10 +491,10 @@ for a 1-minute load below 4.
 
 ## Experience benchmark stories
 
-Status: source candidate for AX-1a and AX-1b ([roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md#ax-1-experience-benchmark-suite)).
-`pnpm bench:lint`, the 28 stories and the Maia adapter exist; nothing runs a
-story yet, because the metrics collector (AX-1c) and the fault injector
-(AX-1d) come later, and CI does not run the lint yet.
+Status: source candidate for AX-1a to AX-1c ([roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md#ax-1-experience-benchmark-suite)).
+`pnpm bench:lint`, the 28 stories, the Maia adapter and the metrics collector
+exist; nothing runs a story yet, because the fault injector (AX-1d) and the
+drivers (AX-1e) come later, and CI does not run the lint yet.
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
 in format `maia.bench.story/v1`, with its verifier at
@@ -568,6 +568,40 @@ is the contract test. It runs each verb against the verifiers' fake CLI, checks
 the command line and the JSON it reads, and proves that an unsupported verb
 answers `unsupported` without running the CLI, that a failing CLI never makes a
 verb throw and that all 14 verbs answer.
+
+### Collector and runs
+
+`scripts/benchmarks/collector.mjs` turns what a story runner observed into one
+run in schema `maia.bench/v1` and writes it to `<id>.json`. It measures
+nothing live: it reads a per-run cgroup v2 directory and the install tree, and
+takes the verifier's output, the driver's counters and the cold start samples
+as given. `scripts/benchmarks/run-schema.mjs` holds the schema (Effect Schema,
+strict: an unknown field is an error). A run that does not decode is never
+written, and the error names the run: `<run id>: <problem> at ["<field>"]`.
+
+| Field                                        | Source                                                                                                                                              |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`, `id`, `story`, `startedAt`, `tool` | The runner: `maia.bench/v1`, a unique run id that is also the file name, a story id, a UTC time and the tool's name and version.                    |
+| `driver`, `interventions`, `turns`, `tokens` | The runner: `agent` or `scripted`, human interventions, agent turns, and tokens in and out when the harness reports them.                           |
+| `verifier`                                   | The story verifier's exit status and JSON line: `{ result: "pass" }`, or `{ result, reason }` for `fail` and `unsupported`. Never an agent's claim. |
+| `wallSeconds`                                | The runner's start and finish times.                                                                                                                |
+| `peakRssBytes`, `idleRssBytes`, `cpuSeconds` | The cgroup: `memory.peak`, `memory.current` once the run has settled, and `usage_usec` in `cpu.stat`. Memory counts page cache.                     |
+| `installBytes`                               | The bytes of every regular file in the install tree.                                                                                                |
+| `coldStartMs`                                | `p50`, `p95` (nearest rank) and the sample count of the runner's cold start samples; at least one sample.                                           |
+| `fault`                                      | Present only when a fault was injected: the faults of the story, `recoverySeconds` and `workLost`, a count of queued messages or approvals lost.    |
+
+A run without a verifier result is invalid: the collector reads the exit status
+and the one JSON line a verifier prints, requires them to agree and to name the
+story, and gives no result otherwise, which the schema rejects. A story whose
+verifier says `unsupported` is a valid run, recorded as such and never
+dropped; AX-1g decides how to score it. A new field or meaning needs `maia.bench/v2`.
+
+`collector.test.mjs` is the schema test. It decodes every run in
+`scripts/fixtures/bench-runs/runs`, proves the collector writes those runs from
+the fake cgroup directory and install tree beside them, and proves that a run
+without a verifier result and a verifier that disagrees with its exit status
+are errors that name the run, and that a cgroup the collector cannot read fails
+closed.
 
 ## Snapshot `maia.metrics/v1`
 

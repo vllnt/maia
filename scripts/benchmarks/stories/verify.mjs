@@ -24,7 +24,7 @@ import { runCommand } from "../../lib/process.mjs";
  * @typedef {Readonly<{ error?: { code: string; message: string }; ok: boolean; result: Reply & { command: string; result?: Reply } }>} Body
  */
 
-const CODES = { fail: 1, pass: 0, unsupported: 3 };
+export const CODES = { fail: 1, pass: 0, unsupported: 3 };
 const UNHEALTHY = new Set([
   "failed",
   "interrupted",

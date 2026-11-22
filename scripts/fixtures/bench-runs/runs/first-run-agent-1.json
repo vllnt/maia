@@ -1,0 +1,30 @@
+{
+  "coldStartMs": {
+    "p50": 101,
+    "p95": 140,
+    "samples": 10
+  },
+  "cpuSeconds": 42.5,
+  "driver": "agent",
+  "id": "first-run-agent-1",
+  "idleRssBytes": 268435456,
+  "installBytes": 140,
+  "interventions": 0,
+  "peakRssBytes": 314572800,
+  "schema": "maia.bench/v1",
+  "startedAt": "2026-11-21T08:00:00.000Z",
+  "story": "first-run",
+  "tokens": {
+    "input": 18250,
+    "output": 2140
+  },
+  "tool": {
+    "name": "fake-maia",
+    "version": "0.0.0"
+  },
+  "turns": 3,
+  "verifier": {
+    "result": "pass"
+  },
+  "wallSeconds": 42.5
+}

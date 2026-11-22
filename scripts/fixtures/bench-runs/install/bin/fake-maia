@@ -1,0 +1,3 @@
+#!/bin/sh
+# A stand-in for an installed tool; only its size counts.
+exit 0
