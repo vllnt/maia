@@ -1,25 +1,34 @@
-import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runChecked, runRepositoryGit } from "../lib/process.mjs";
 
 /**
  * Machine-readable references of one release, attached to its GitHub release
- * so a consumer that polls releases can find them. Each asset carries the
- * release version and commit and the SHA-256 of its content; the index lists
- * every asset file with its own SHA-256 and size, so a poller reads one file.
+ * so a consumer that polls releases can find them. Each reference asset
+ * carries the release version and commit and the SHA-256 of its content. The
+ * index lists every file of the release (the three references, the docs
+ * bundle and the changelog, which `documentation-bundle.mjs` adds at the tag) with its
+ * own SHA-256 and size, so a poller reads one file.
  * @typedef {Readonly<{ cliHelp: unknown; configSchema: unknown; sdkApi: unknown }>} ReferenceSources
  * @typedef {Readonly<{ method: string; policy: unknown; primitives: unknown; projections: Readonly<{ cli: boolean; coordinator: unknown; desktop: unknown; mobile: unknown; voice: unknown }>; sdk: unknown }>} Operation
  */
 
 export const REFERENCE_SCHEMA = "maia.reference/v1";
 export const REFERENCE_INDEX_NAME = "maia-reference-index.json";
+export const DOCS_BUNDLE_NAME = "docs-bundle.tar";
+export const CHANGELOG_NAME = "CHANGELOG.md";
 
 /** One short-lived `maia help --json` child, bounded in time and output. */
 const HELP_TIMEOUT_MILLISECONDS = 60_000;
@@ -28,13 +37,16 @@ const AGENT_ENTRY = "packages/agent/dist/index.js";
 
 /** @type {ReadonlyArray<Readonly<{ kind: string; name: string; source: keyof ReferenceSources }>>} */
 const REFERENCE_KINDS = Object.freeze([
-  { kind: "cli-help", name: "maia-reference-cli-help.json", source: "cliHelp" },
-  {
-    kind: "config-schema",
-    name: "maia-reference-config-schema.json",
-    source: "configSchema",
-  },
-  { kind: "sdk-api", name: "maia-reference-sdk-api.json", source: "sdkApi" },
+  { kind: "cli-help", name: "cli-help.json", source: "cliHelp" },
+  { kind: "config-schema", name: "config-schema.json", source: "configSchema" },
+  { kind: "sdk-api", name: "sdk-api.json", source: "sdkApi" },
+]);
+
+/** Every file of a release that the index lists; the index is the one it does not. */
+const RELEASE_ASSETS = Object.freeze([
+  ...REFERENCE_KINDS,
+  { kind: "docs-bundle", name: DOCS_BUNDLE_NAME },
+  { kind: "changelog", name: CHANGELOG_NAME },
 ]);
 
 /** @param {string} left @param {string} right */
@@ -55,8 +67,15 @@ const sortedKeys = (value) => {
 const jsonText = (value) =>
   `${JSON.stringify(sortedKeys(value), undefined, 2)}\n`;
 
-/** @param {string} text */
-const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+/** @param {string | Uint8Array} data */
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+
+/** @param {Readonly<{ sha: string; version: string }>} release */
+const requireRelease = ({ sha, version }) => {
+  if (version.length === 0) throw new Error("A release version is required.");
+  if (!/^[0-9a-f]{40}$/u.test(sha))
+    throw new Error("A 40-character lowercase commit SHA is required.");
+};
 
 /**
  * @param {Readonly<{ kind: string; sha: string; version: string }>} release
@@ -73,39 +92,104 @@ const assetText = ({ kind, sha, version }, content) =>
   });
 
 /**
- * The reference files of one release, by file name.
+ * The three reference files of one release, by file name.
  * @param {Readonly<{ sha: string; sources: ReferenceSources; version: string }>} options
  * @returns {ReadonlyMap<string, string>}
  */
 export const buildReferenceAssets = ({ sha, sources, version }) => {
-  if (version.length === 0) throw new Error("A release version is required.");
-  if (!/^[0-9a-f]{40}$/u.test(sha))
-    throw new Error("A 40-character lowercase commit SHA is required.");
-  const assets = REFERENCE_KINDS.map(({ kind, name, source }) => {
-    if (sources[source] === undefined)
-      throw new Error(`The ${kind} reference has no content.`);
-    return {
-      kind,
-      name,
-      text: assetText({ kind, sha, version }, sources[source]),
-    };
-  });
-  const index = {
-    assets: assets.map(({ kind, name, text }) => ({
-      bytes: Buffer.byteLength(text),
-      kind,
-      name,
-      sha256: sha256(text),
-    })),
+  requireRelease({ sha, version });
+  return new Map(
+    REFERENCE_KINDS.map(({ kind, name, source }) => {
+      if (sources[source] === undefined)
+        throw new Error(`The ${kind} reference has no content.`);
+      return /** @type {const} */ ([
+        name,
+        assetText({ kind, sha, version }, sources[source]),
+      ]);
+    }),
+  );
+};
+
+/** @param {string} directory @param {string} name */
+const readAsset = (directory, name) => {
+  const path = join(directory, name);
+  if (!existsSync(path))
+    throw new Error(`The release asset ${name} is missing from ${directory}.`);
+  return readFileSync(path);
+};
+
+/**
+ * Every release file of `directory` with its kind, size and SHA-256. A missing
+ * file fails, naming it.
+ * @param {Readonly<{ directory: string; sha: string; version: string }>} release
+ */
+const indexOf = ({ directory, sha, version }) => {
+  requireRelease({ sha, version });
+  return {
+    assets: RELEASE_ASSETS.map(({ kind, name }) => {
+      const bytes = readAsset(directory, name);
+      return { bytes: bytes.length, kind, name, sha256: sha256(bytes) };
+    }),
     schema: REFERENCE_SCHEMA,
     sha,
     tag: `v${version}`,
     version,
   };
-  return new Map([
-    ...assets.map(({ name, text }) => /** @type {const} */ ([name, text])),
-    [REFERENCE_INDEX_NAME, jsonText(index)],
-  ]);
+};
+
+/** @param {Readonly<{ directory: string; sha: string; version: string }>} release */
+export const buildReferenceIndex = (release) => jsonText(indexOf(release));
+
+/** @param {string} directory @returns {unknown} */
+const readIndex = (directory) => {
+  const text = readAsset(directory, REFERENCE_INDEX_NAME).toString("utf8");
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${REFERENCE_INDEX_NAME} is not JSON.`);
+  }
+};
+
+/**
+ * The first expected asset that the stored index does not list unchanged.
+ * @param {unknown} stored @param {Readonly<{ assets: ReadonlyArray<Readonly<{ name: string }>> }>} expected
+ */
+const unmatchedAsset = (stored, expected) => {
+  const listed = /** @type {{ assets?: unknown } | undefined} */ (stored)
+    ?.assets;
+  return expected.assets.find(
+    (asset) =>
+      !Array.isArray(listed) ||
+      !listed.some((entry) => isDeepStrictEqual(entry, asset)),
+  );
+};
+
+/**
+ * Fails, naming the file, unless `directory` holds every file of the release
+ * and nothing else, and its index lists each one with its current size and
+ * SHA-256.
+ * @param {Readonly<{ directory: string; sha: string; version: string }>} release
+ */
+export const checkReferenceAssets = (release) => {
+  const expected = indexOf(release);
+  const stored = readIndex(release.directory);
+  if (!isDeepStrictEqual(stored, expected)) {
+    const wrong = unmatchedAsset(stored, expected);
+    throw new Error(
+      wrong === undefined
+        ? `${REFERENCE_INDEX_NAME} is not the index of v${release.version}.`
+        : `${wrong.name} differs from its entry in ${REFERENCE_INDEX_NAME}, or the entry is missing.`,
+    );
+  }
+  const unlisted = readdirSync(release.directory).filter(
+    (name) =>
+      name !== REFERENCE_INDEX_NAME &&
+      !RELEASE_ASSETS.some((asset) => asset.name === name),
+  );
+  if (unlisted.length > 0)
+    throw new Error(
+      `${REFERENCE_INDEX_NAME} does not list ${unlisted.join(", ")}.`,
+    );
 };
 
 /**

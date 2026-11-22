@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -20,6 +19,8 @@ import {
 
 import {
   buildReferenceAssets,
+  buildReferenceIndex,
+  checkReferenceAssets,
   readReferenceSources,
   REFERENCE_INDEX_NAME,
   REFERENCE_SCHEMA,
@@ -47,38 +48,91 @@ const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 /** @param {ReadonlyMap<string, string>} files @param {string} name @returns {string} */
 const textOf = (files, name) => files.get(name) ?? "";
 
-/** @param {string} release */
-const indexTextOf = (release) =>
-  buildReferenceAssets({ sha, sources, version: release }).get(
-    REFERENCE_INDEX_NAME,
-  );
+const releaseNames = [
+  "cli-help.json",
+  "config-schema.json",
+  "sdk-api.json",
+  "docs-bundle.tar",
+  "CHANGELOG.md",
+];
 
-void test("the index lists every asset with its size and SHA-256", () => {
-  const files = buildReferenceAssets({ sha, sources, version });
-  const index = /** @type {Index} */ (
-    JSON.parse(textOf(files, REFERENCE_INDEX_NAME))
-  );
-  assert.equal(index.schema, REFERENCE_SCHEMA);
-  assert.deepEqual(
-    [index.version, index.sha, index.tag],
-    [version, sha, `v${version}`],
-  );
-  assert.deepEqual(
-    index.assets.map(({ kind }) => kind),
-    ["cli-help", "config-schema", "sdk-api"],
-  );
-  index.assets.forEach((asset) => {
-    assert.equal(asset.sha256, sha256(textOf(files, asset.name)));
-    assert.equal(asset.bytes, Buffer.byteLength(textOf(files, asset.name)));
+/**
+ * A release directory as the release job has it after `documentation-bundle.mjs
+ * write`: the three references, the docs bundle, the changelog and the index.
+ * @param {string} directory
+ */
+const writeRelease = (directory) => {
+  const files = new Map([
+    ...buildReferenceAssets({ sha, sources, version }),
+    ["CHANGELOG.md", "# Changelog\n"],
+    ["docs-bundle.tar", "bundle"],
+  ]);
+  files.forEach((text, name) => {
+    writeFileSync(join(directory, name), text);
   });
-  assert.equal(files.size, 4);
-  assert.ok(index.assets.every(({ name }) => name !== REFERENCE_INDEX_NAME));
+  writeFileSync(
+    join(directory, REFERENCE_INDEX_NAME),
+    buildReferenceIndex({ directory, sha, version }),
+  );
+};
+
+/** @param {(directory: string) => void} body */
+const withRelease = (body) => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-reference-index-"));
+  try {
+    writeRelease(directory);
+    body(directory);
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+/** @param {string} directory @param {string} [release] */
+const check = (directory, release = version) => {
+  checkReferenceAssets({ directory, sha, version: release });
+};
+
+void test("the index lists every release file with its size and SHA-256", () => {
+  withRelease((directory) => {
+    const index = /** @type {Index} */ (
+      JSON.parse(readFileSync(join(directory, REFERENCE_INDEX_NAME), "utf8"))
+    );
+    assert.equal(index.schema, REFERENCE_SCHEMA);
+    assert.deepEqual(
+      [index.version, index.sha, index.tag],
+      [version, sha, `v${version}`],
+    );
+    assert.deepEqual(
+      index.assets.map(({ kind }) => kind),
+      ["cli-help", "config-schema", "sdk-api", "docs-bundle", "changelog"],
+    );
+    assert.deepEqual(
+      index.assets.map(({ name }) => name),
+      releaseNames,
+    );
+    index.assets.forEach((asset) => {
+      const bytes = readFileSync(join(directory, asset.name));
+      assert.equal(asset.sha256, sha256(bytes.toString("utf8")));
+      assert.equal(asset.bytes, bytes.length);
+    });
+  });
+});
+
+void test("the references take the agreed names, and the index lists none of itself", () => {
+  const files = buildReferenceAssets({ sha, sources, version });
+  assert.deepEqual([...files.keys()], releaseNames.slice(0, 3));
+  withRelease((directory) => {
+    const index = /** @type {Index} */ (
+      JSON.parse(readFileSync(join(directory, REFERENCE_INDEX_NAME), "utf8"))
+    );
+    assert.ok(index.assets.every(({ name }) => name !== REFERENCE_INDEX_NAME));
+  });
 });
 
 void test("each asset carries the version, the commit and the digest of its content", () => {
   const files = buildReferenceAssets({ sha, sources, version });
   const asset = /** @type {Asset} */ (
-    JSON.parse(textOf(files, "maia-reference-config-schema.json"))
+    JSON.parse(textOf(files, "config-schema.json"))
   );
   assert.deepEqual(asset.content, sources.configSchema);
   assert.equal(asset.version, version);
@@ -104,7 +158,21 @@ void test("equal content gives equal bytes whatever its key order", () => {
 });
 
 void test("a different version changes the digests", () => {
-  assert.notEqual(indexTextOf(version), indexTextOf("0.1.0-canary.8"));
+  const other = buildReferenceAssets({
+    sha,
+    sources,
+    version: "0.1.0-canary.8",
+  });
+  const files = buildReferenceAssets({ sha, sources, version });
+  [...files.keys()].forEach((name) => {
+    assert.notEqual(textOf(other, name), textOf(files, name), name);
+  });
+  withRelease((directory) => {
+    assert.notEqual(
+      buildReferenceIndex({ directory, sha, version: "0.1.0-canary.8" }),
+      readFileSync(join(directory, REFERENCE_INDEX_NAME), "utf8"),
+    );
+  });
 });
 
 void test("it refuses a missing version, a malformed commit or an empty source", () => {
@@ -125,6 +193,96 @@ void test("it refuses a missing version, a malformed commit or an empty source",
       }),
     /sdk-api reference has no content/u,
   );
+  withRelease((directory) => {
+    assert.throws(
+      () => buildReferenceIndex({ directory, sha: "abc", version }),
+      /40-character/u,
+    );
+  });
+});
+
+void test("the check passes on a complete release the index describes", () => {
+  withRelease((directory) => {
+    check(directory);
+  });
+});
+
+void test("a missing asset fails the check, naming it", () => {
+  [...releaseNames, REFERENCE_INDEX_NAME].forEach((name) => {
+    withRelease((directory) => {
+      rmSync(join(directory, name));
+      assert.throws(
+        () => {
+          check(directory);
+        },
+        new RegExp(`${name.replace(".", "\\.")} is missing`, "u"),
+        name,
+      );
+    });
+  });
+});
+
+void test("a byte difference fails the check, naming the asset, even at the same size", () => {
+  releaseNames.forEach((name) => {
+    withRelease((directory) => {
+      const path = join(directory, name);
+      const text = readFileSync(path, "utf8");
+      writeFileSync(
+        path,
+        `${text.startsWith("a") ? "b" : "a"}${text.slice(1)}`,
+      );
+      assert.throws(
+        () => {
+          check(directory);
+        },
+        new RegExp(`${name.replace(".", "\\.")} differs from its entry`, "u"),
+        name,
+      );
+    });
+  });
+});
+
+void test("a file the index does not list fails the check", () => {
+  withRelease((directory) => {
+    writeFileSync(join(directory, "stray.json"), "{}");
+    assert.throws(() => {
+      check(directory);
+    }, /does not list stray\.json/u);
+  });
+});
+
+void test("an index that drops an entry, adds one or is not JSON fails the check", () => {
+  withRelease((directory) => {
+    const path = join(directory, REFERENCE_INDEX_NAME);
+    const index = /** @type {Index} */ (JSON.parse(readFileSync(path, "utf8")));
+    const entry = { bytes: 1, kind: "extra", name: "extra.json", sha256: "0" };
+    writeFileSync(
+      path,
+      JSON.stringify({ ...index, assets: index.assets.slice(0, 4) }),
+    );
+    assert.throws(() => {
+      check(directory);
+    }, /CHANGELOG\.md differs from its entry/u);
+    writeFileSync(
+      path,
+      JSON.stringify({ ...index, assets: [...index.assets, entry] }),
+    );
+    assert.throws(() => {
+      check(directory);
+    }, /is not the index of v0\.1\.0-canary\.7/u);
+    writeFileSync(path, "not json");
+    assert.throws(() => {
+      check(directory);
+    }, /is not JSON/u);
+  });
+});
+
+void test("an index of another release fails the check", () => {
+  withRelease((directory) => {
+    assert.throws(() => {
+      check(directory, "0.1.0-canary.8");
+    }, /is not the index of v0\.1\.0-canary\.8/u);
+  });
 });
 
 const policy = { risk: "read" };
@@ -281,7 +439,7 @@ void test("refuses a built agent that lacks the config schema export", async () 
   }
 });
 
-void test("writes four files, and a second run writes the same bytes", async () => {
+void test("writes the three references, and a second run writes the same bytes", async () => {
   const { head, root, version } = buildFixture();
   const out = mkdtempSync(join(tmpdir(), "maia-reference-out-"));
   try {
@@ -295,7 +453,7 @@ void test("writes four files, and a second run writes the same bytes", async () 
     ];
     await write(root, directoryOptions(join(out, "one")));
     await write(root, directoryOptions(join(out, "two")));
-    assert.equal(filesOf(join(out, "one")).length, 4);
+    assert.equal(filesOf(join(out, "one")).length, 3);
     assert.deepEqual(filesOf(join(out, "one")), filesOf(join(out, "two")));
   } finally {
     rmSync(root, { force: true, recursive: true });

@@ -277,7 +277,8 @@ jobs:
       - name: Record the digests of the tarballs and the install lockfile
         run: (cd "$ARTIFACTS" && sha256sum -- *.tgz maia-install.json > SHA256SUMS)
       # The references are a separate artifact, so the tarballs' digest list and
-      # every check of it stay as they are. Their own digests are in the index.
+      # every check of it stay as they are. The release job lists their digests
+      # in the index, once it has added the docs bundle and the changelog.
       - name: Write the machine-readable references
         env:
           REFERENCES: ${{ github.workspace }}/.artifacts/reference
@@ -534,6 +535,19 @@ jobs:
           git commit --quiet --message "chore(release): $tag" --message "The canary release workflow wrote the changelog entry for $tag. Nothing else changed."
           git tag "$tag"
           git push origin "refs/tags/$tag"
+      # The docs bundle and the changelog come from the tag, so they can only
+      # be built here; the index then lists them with the three references the
+      # build wrote. The bundle is built twice and the bytes compared, then
+      # every asset is checked against the index. A missing asset or a byte
+      # difference fails the job here, before the release exists.
+      - name: Build the docs bundle twice and check every asset against the index
+        run: |
+          again="$RUNNER_TEMP/release-assets-again"
+          cp -R "$REFERENCES" "$again"
+          node scripts/release/documentation-bundle.mjs write --directory "$REFERENCES" --sha "$RELEASE_SHA" --version "$VERSION"
+          node scripts/release/documentation-bundle.mjs write --directory "$again" --sha "$RELEASE_SHA" --version "$VERSION"
+          diff -r "$REFERENCES" "$again"
+          node scripts/release/documentation-bundle.mjs check --directory "$REFERENCES" --sha "$RELEASE_SHA" --version "$VERSION"
       - name: Create the GitHub pre-release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -542,7 +556,7 @@ jobs:
             # A published version never changes: an existing asset must match the build, and only a missing one is attached.
             published="$(mktemp -d)"
             missing=""
-            for file in "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/maia-reference-*.json; do
+            for file in "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/*; do
               name="$(basename "$file")"
               if gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$published" > /dev/null 2>&1; then
                 [ "$(sha256sum < "$file")" = "$(sha256sum < "$published/$name")" ] || { echo "Refusing to replace $name of v$VERSION: the published asset differs from this build." >&2; exit 1; }
@@ -553,7 +567,7 @@ jobs:
             [ -z "$missing" ] || gh release upload "v$VERSION" $missing --repo "$GITHUB_REPOSITORY"
             gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --draft=false --prerelease
           else
-            gh release create "v$VERSION" "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/maia-reference-*.json \
+            gh release create "v$VERSION" "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/* \
               --repo "$GITHUB_REPOSITORY" --verify-tag \
               --prerelease --generate-notes --title "v$VERSION"
           fi

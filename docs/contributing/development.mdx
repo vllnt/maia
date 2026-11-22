@@ -190,6 +190,20 @@ changes only `CHANGELOG.md`, tags that commit `v<version>` and pushes only the
 tag ([D-250](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). Read the headings in the copy at a tag. A finding
 names the file, the line and the rule.
 
+### Release assets
+
+Each canary release carries five files and their index
+([D-259](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). The build job
+writes `cli-help.json`, `config-schema.json` and `sdk-api.json` (schema
+`maia.reference/v1`, canonical JSON). After the changelog tag, the release job
+runs `scripts/release/documentation-bundle.mjs write`, which adds
+`docs-bundle.tar` (the `docs/` tree at the tag), `CHANGELOG.md` (the tag's
+copy) and `maia-reference-index.json`, the size and SHA-256 of all five. The
+job runs `write` twice, compares the bytes, then runs `check`. A missing
+asset, a file the index does not list or a byte difference fails the job
+before it creates the release. `check` takes `--directory`, `--sha` and
+`--version`, so it also runs on a downloaded release.
+
 ## Git hooks
 
 `pnpm install` (its `prepare` script), `pnpm dev:setup` and

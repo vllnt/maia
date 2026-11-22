@@ -26,6 +26,8 @@ import { checkChangelog, renderChangelog } from "./changelog.mjs";
 import { minimumNpm, publishBudgetMilliseconds } from "./publish-npm.mjs";
 import {
   buildReferenceAssets,
+  CHANGELOG_NAME,
+  DOCS_BUNDLE_NAME,
   REFERENCE_INDEX_NAME,
 } from "./reference-assets.mjs";
 import { mayPublish } from "./release-plan.mjs";
@@ -744,13 +746,20 @@ const LOCAL_ASSETS = {
   ["maia-install.json"]: "lock",
   ["SHA256SUMS"]: "sums",
 };
-const REFERENCE_ASSETS = Object.fromEntries(
+// The three references the build wrote; the release job adds the rest.
+const BUILT_REFERENCES = Object.fromEntries(
   buildReferenceAssets({
     sha: "0".repeat(40),
     sources: { cliHelp: {}, configSchema: {}, sdkApi: {} },
     version: RELEASE_VERSION,
   }),
 );
+const REFERENCE_ASSETS = {
+  ...BUILT_REFERENCES,
+  [CHANGELOG_NAME]: "changelog",
+  [DOCS_BUNDLE_NAME]: "bundle",
+  [REFERENCE_INDEX_NAME]: "index",
+};
 
 /** @param {string} directory @param {Record<string, string>} files */
 const writeFiles = (directory, files) => {
@@ -1213,4 +1222,135 @@ void test("refuses a rerun whose tag is on another commit or holds no entry for 
       version: "0.1.0-canary.3",
     });
   });
+});
+
+const DOCS_STEP =
+  "Build the docs bundle twice and check every asset against the index";
+const documentationBundleScript = fileURLToPath(
+  new URL("documentation-bundle.mjs", import.meta.url),
+);
+
+void test("builds the docs bundle twice and checks every asset before the release is created", () => {
+  const steps = stepsOf("release");
+  const names = steps.map((step) => step.name);
+  assert.ok(names.indexOf(CHANGELOG_STEP) < names.indexOf(DOCS_STEP));
+  assert.ok(
+    names.indexOf(DOCS_STEP) < names.indexOf("Create the GitHub pre-release"),
+  );
+  const step = steps[names.indexOf(DOCS_STEP)];
+  assert.equal(step?.if, undefined);
+  assert.equal(step?.["continue-on-error"], undefined);
+  const lines = String(step?.run).split("\n");
+  const at = (/** @type {RegExp} */ pattern) =>
+    lines.findIndex((line) => pattern.test(line));
+  const lastWrite = lines.findLastIndex((line) =>
+    line.includes("documentation-bundle.mjs write "),
+  );
+  assert.equal(
+    lines.filter((line) => line.includes("documentation-bundle.mjs write "))
+      .length,
+    2,
+  );
+  assert.ok(at(/documentation-bundle\.mjs write /u) < lastWrite);
+  assert.ok(lastWrite < at(/^diff -r "\$REFERENCES" "\$again"$/u));
+  assert.ok(
+    at(/^diff -r /u) <
+      at(
+        /documentation-bundle\.mjs check .*--sha "\$RELEASE_SHA" --version "\$VERSION"/u,
+      ),
+  );
+});
+
+// A `node` that changes the second bundle by one byte, as a build that is not
+// reproducible would.
+const NODE_SHIM = `#!/bin/sh
+"$REAL_NODE" "$@" || exit
+case "$*" in
+  *release-assets-again*) printf x >> "$RUNNER_TEMP/release-assets-again/${DOCS_BUNDLE_NAME}" ;;
+esac
+`;
+
+/**
+ * A checkout whose tag holds docs and a changelog, and the references the
+ * build wrote, as the release job has them.
+ * @param {string} work
+ */
+const taggedCheckout = (work) => {
+  const repo = join(work, "repo");
+  mkdirSync(repo);
+  initializeFixtureRepository(repo);
+  writeFiles(repo, { [CHANGELOG_NAME]: "tagged changelog\n" });
+  writeFiles(join(repo, "docs"), { ["index.mdx"]: "tagged index\n" });
+  git(repo, ["add", "--all"]);
+  git(repo, ["commit", "--quiet", "--message", "chore(release): tag"]);
+  git(repo, ["tag", `v${RELEASE_VERSION}`]);
+  writeFiles(join(work, "references"), BUILT_REFERENCES);
+  return { references: join(work, "references"), repo };
+};
+
+/** The commands of the docs bundle step, aimed at this checkout's script. */
+const documentationStepScript = () => {
+  const step = stepsOf("release").find((found) => found.name === DOCS_STEP);
+  assert.equal(typeof step?.run, "string");
+  return String(step?.run).replaceAll(
+    "scripts/release/documentation-bundle.mjs",
+    documentationBundleScript,
+  );
+};
+
+/**
+ * Runs the docs bundle step in a checkout whose tag holds docs and a
+ * changelog, with the references the build wrote.
+ * @param {{ drop?: string; shim?: boolean }} input
+ */
+const runDocumentationStep = ({ drop, shim = false }) => {
+  const work = mkdtempSync(join(tmpdir(), "maia-docs-step-"));
+  try {
+    const { references, repo } = taggedCheckout(work);
+    if (drop !== undefined) rmSync(join(references, drop));
+    mkdirSync(join(work, "bin"));
+    if (shim)
+      writeFileSync(join(work, "bin", "node"), NODE_SHIM, { mode: 0o755 });
+    const result = spawnSync("bash", ["-e", "-c", documentationStepScript()], {
+      cwd: repo,
+      encoding: "utf8",
+      env: isolatedGitFixtureEnvironment({
+        ["PATH"]: `${join(work, "bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
+        ["REAL_NODE"]: process.execPath,
+        ["REFERENCES"]: references,
+        ["RELEASE_SHA"]: "0".repeat(40),
+        ["RUNNER_TEMP"]: work,
+        ["VERSION"]: RELEASE_VERSION,
+      }),
+    });
+    return {
+      files: readdirSync(references).sort(),
+      status: result.status,
+      stderr: result.stderr,
+      stdout: result.stdout,
+    };
+  } finally {
+    rmSync(work, { force: true, recursive: true });
+  }
+};
+
+void test("the docs bundle step leaves the five assets and their index beside the references", () => {
+  const result = runDocumentationStep({});
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.files, Object.keys(REFERENCE_ASSETS).sort());
+});
+
+void test("a missing reference asset fails the docs bundle step, naming it", () => {
+  const result = runDocumentationStep({ drop: "sdk-api.json" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /sdk-api\.json is missing/u);
+});
+
+void test("a byte difference between the two bundles fails the docs bundle step", () => {
+  const result = runDocumentationStep({ shim: true });
+  assert.notEqual(result.status, 0);
+  assert.match(
+    `${result.stdout}${result.stderr}`,
+    /docs-bundle\.tar[^\n]* differ/u,
+  );
 });
