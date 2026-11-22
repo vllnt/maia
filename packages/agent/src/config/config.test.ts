@@ -35,14 +35,20 @@ thinking = "low"
     }),
     {
       agent: { model: "openai-codex/gpt-5.6-luna", thinking: "low" },
+      log: { level: "info" },
+      network: {},
       runtime: { profile: "work" },
       schemaVersion: 1,
+      telemetry: { enabled: false },
     },
   );
   const defaults = {
     agent: {},
+    log: { level: "info" },
+    network: {},
     runtime: { profile: "default" },
     schemaVersion: 1,
+    telemetry: { enabled: false },
   };
   assert.deepEqual(parseMaiaConfig({ file: FILE, text: "" }), defaults);
   assert.deepEqual(
@@ -116,6 +122,63 @@ void test("a value out of range fails, naming the key, the range and the line", 
   assert.match(
     refused(`[runtime]\nprofile = "${"p".repeat(65)}"\n`).message,
     /^\/srv\/maia\/config\.toml:2: runtime\.profile: Expected a value with a length between 1 and 64$/u,
+  );
+});
+
+void test("the network, log and telemetry tables decode, and each refuses a bad value naming its key", () => {
+  assert.deepEqual(
+    parseMaiaConfig({
+      file: FILE,
+      text: [
+        "[network]",
+        'https_proxy = "http://proxy.example.com:3128"',
+        'ca_file = "/etc/maia/ca.pem"',
+        "[log]",
+        'level = "debug"',
+        "[telemetry]",
+        "enabled = true",
+      ].join("\n"),
+    }),
+    {
+      agent: {},
+      log: { level: "debug" },
+      network: {
+        caFile: "/etc/maia/ca.pem",
+        httpsProxy: "http://proxy.example.com:3128",
+      },
+      runtime: { profile: "default" },
+      schemaVersion: 1,
+      telemetry: { enabled: true },
+    },
+  );
+  assert.equal(
+    refused('[log]\nlevel = "trace"\n').message,
+    `${FILE}:2: log.level: Expected "error" | "warn" | "info" | "debug"`,
+  );
+  assert.equal(
+    refused("[log]\nlevel = 3\n").message,
+    `${FILE}:2: log.level: Expected "error" | "warn" | "info" | "debug"`,
+  );
+  assert.match(
+    refused('[network]\nhttps_proxy = "proxy.example.com:3128"\n').message,
+    /^\/srv\/maia\/config\.toml:2: network\.https_proxy: Expected a string matching the RegExp /u,
+  );
+  assert.equal(
+    refused('[network]\nca_file = ""\n').message,
+    `${FILE}:2: network.ca_file: Expected a value with a length between 1 and 4096`,
+  );
+  assert.equal(
+    refused('[network]\nhttp_proxy = "http://p.example.com"\n').message,
+    `${FILE}:2: network.http_proxy: unknown setting`,
+  );
+  assert.equal(
+    refused('[telemetry]\nenabled = "yes"\n').message,
+    `${FILE}:2: telemetry.enabled: Expected boolean`,
+  );
+  assert.doesNotMatch(
+    refused('[network]\nhttps_proxy = "user:secret@proxy"\n').message,
+    /secret/u,
+    "a proxy value can carry a credential and is never quoted",
   );
 });
 

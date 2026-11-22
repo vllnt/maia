@@ -29,6 +29,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./config": {
+      "types": "./dist/config/index.d.ts",
+      "import": "./dist/config/index.js"
+    },
     "./managed-worker": "./dist/managed-worker/main.js",
     "./managed-worker/operation-channel": {
       "types": "./dist/managed-worker/operation-channel.d.ts",

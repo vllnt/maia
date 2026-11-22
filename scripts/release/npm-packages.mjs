@@ -780,6 +780,13 @@ const agentEntryPoints = Object.freeze(
         types: "./dist/index.d.ts",
       },
     ],
+    [
+      "./config",
+      {
+        import: "./dist/config/index.js",
+        types: "./dist/config/index.d.ts",
+      },
+    ],
     ["./managed-worker", "./dist/managed-worker/main.js"],
     [
       "./managed-worker/operation-channel",

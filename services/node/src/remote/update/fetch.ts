@@ -5,6 +5,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { publicBytesFetcher } from "../../release/index.js";
+import { withTrustAdvice } from "../../settings/index.js";
 import { RemoteInstallError } from "../install/index.js";
 
 import { unpackArchive } from "./archive.js";
@@ -66,7 +67,11 @@ const fetchJson = <TValue>(
     );
     return yield* decode(body.toString("utf8"));
   }).pipe(
-    Effect.mapError(() => refuse(`Could not read ${what} from the registry.`)),
+    Effect.mapError((cause) =>
+      refuse(
+        withTrustAdvice(`Could not read ${what} from the registry.`, cause),
+      ),
+    ),
   );
 
 const publishedVersion = (
@@ -142,7 +147,11 @@ const download = (url: string, label: string) =>
       MAX_TARBALL_BYTES,
       label,
     );
-  }).pipe(Effect.mapError(() => refuse(`Could not download ${label}.`)));
+  }).pipe(
+    Effect.mapError((cause) =>
+      refuse(withTrustAdvice(`Could not download ${label}.`, cause)),
+    ),
+  );
 
 /**
  * Stages one package at one exact version. It checks the registry signature

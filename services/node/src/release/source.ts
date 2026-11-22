@@ -19,6 +19,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { withTrustAdvice } from "../settings/index.js";
 
 import { quoted, refuse } from "./layout.js";
 
@@ -58,8 +59,11 @@ const decodeRelease = Schema.decodeUnknownEffect(
   Schema.fromJsonString(releaseSchema),
 );
 
-const unreachable = (what: string): NodeRuntimeError =>
-  makeNodeRuntimeError("release_failed", `Could not fetch ${what}.`);
+const unreachable = (what: string, cause?: unknown): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "release_failed",
+    withTrustAdvice(`Could not fetch ${what}.`, cause),
+  );
 
 type Received = {
   readonly bytes: number;
@@ -125,7 +129,9 @@ type Transport = {
 const send =
   (client: HttpClient.HttpClient): Execute =>
   (request, what) =>
-    client.execute(request).pipe(Effect.mapError(() => unreachable(what)));
+    client
+      .execute(request)
+      .pipe(Effect.mapError((cause) => unreachable(what, cause)));
 
 const bytesFetcher =
   (execute: Execute): FetchBytes =>

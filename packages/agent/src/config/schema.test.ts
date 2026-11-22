@@ -35,7 +35,12 @@ const tables = (node: Node): readonly Node[] => [
 ];
 
 /** The keys whose absence means "the agent chooses", so they have no default. */
-const UNSET_BY_DEFAULT = new Set(["agent.model", "agent.thinking"]);
+const UNSET_BY_DEFAULT = new Set([
+  "agent.model",
+  "agent.thinking",
+  "network.ca_file",
+  "network.https_proxy",
+]);
 
 const generated = (): Node => maiaConfigJsonSchema();
 
@@ -43,11 +48,21 @@ void test("every key has a type, a range, and a default unless it is unset by de
   const keys = leaves(generated());
   assert.deepEqual(
     keys.map(([path]) => path),
-    ["agent.model", "agent.thinking", "runtime.profile", "schema_version"],
+    [
+      "agent.model",
+      "agent.thinking",
+      "log.level",
+      "network.ca_file",
+      "network.https_proxy",
+      "runtime.profile",
+      "schema_version",
+      "telemetry.enabled",
+    ],
   );
   keys.forEach(([path, key]) => {
     assert.ok(typeof key.type === "string", `${path} has no type`);
     const hasRange =
+      key.type === "boolean" ||
       key.enum !== undefined ||
       (key.minimum !== undefined && key.maximum !== undefined) ||
       (key.minLength !== undefined && key.maxLength !== undefined);
@@ -91,6 +106,42 @@ void test("the generated JSON Schema is pinned", () => {
         },
         type: "object",
       },
+      log: {
+        additionalProperties: false,
+        description: "Settings for the Node's and CLI's log.",
+        properties: {
+          level: {
+            default: "info",
+            description:
+              "The least severe log record the Node and the CLI write: error, warn, info or debug.",
+            enum: ["error", "warn", "info", "debug"],
+            type: "string",
+          },
+        },
+        type: "object",
+      },
+      network: {
+        additionalProperties: false,
+        description: "Settings for the Node's outbound calls.",
+        properties: {
+          ["ca_file"]: {
+            description:
+              "A PEM file of extra certificate authorities the Node trusts for its HTTPS calls. `NODE_EXTRA_CA_CERTS` wins. Unset: the built-in authorities only.",
+            maxLength: 4096,
+            minLength: 1,
+            type: "string",
+          },
+          ["https_proxy"]: {
+            description:
+              "The proxy the Node's HTTPS calls go through, as `http://host:port`. `HTTPS_PROXY` wins. Unset: no proxy.",
+            maxLength: 2048,
+            minLength: 4,
+            pattern: "^https?:\\/\\/\\S+$",
+            type: "string",
+          },
+        },
+        type: "object",
+      },
       runtime: {
         additionalProperties: false,
         description: "Settings for the runtime profile.",
@@ -112,6 +163,19 @@ void test("the generated JSON Schema is pinned", () => {
         maximum: 1,
         minimum: 1,
         type: "integer",
+      },
+      telemetry: {
+        additionalProperties: false,
+        description: "Settings for off-machine telemetry.",
+        properties: {
+          enabled: {
+            default: false,
+            description:
+              "Whether Maia may send usage or diagnostic data off this machine. Maia has no sender today, so this changes nothing yet.",
+            type: "boolean",
+          },
+        },
+        type: "object",
       },
     },
     type: "object",
@@ -143,6 +207,27 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
     [{ runtime: { profile: "bad name" } }, false],
     [{ runtime: { profile: "p".repeat(65) } }, false],
     [{ runtime: { profile: 5 } }, false],
+    [
+      {
+        log: { level: "debug" },
+        network: {
+          ["ca_file"]: "/ca.pem",
+          ["https_proxy"]: "https://p.example.com",
+        },
+        telemetry: { enabled: true },
+      },
+      true,
+    ],
+    [{ log: { level: "trace" } }, false],
+    [{ network: { ["https_proxy"]: "proxy.example.com:3128" } }, false],
+    [{ network: { ["ca_file"]: "" } }, false],
+    [
+      {
+        network: { ["https_proxy"]: "http://p.example.com", ["no_proxy"]: "x" },
+      },
+      false,
+    ],
+    [{ telemetry: { enabled: "yes" } }, false],
   ];
   cases.forEach(([input, valid]) => {
     assert.equal(

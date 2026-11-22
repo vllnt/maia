@@ -202,6 +202,13 @@ const boundaryAdapters = [
       "Effect's FetchHttpClient takes a fetch but offers no fixed-address lookup, so one connector on node:http and node:https connects to the validated address while the name stays the Host and TLS server name (D-203).",
   },
   {
+    adapter: "Process proxy setting",
+    allows: ["restricted-imports/http"],
+    files: ["services/node/src/settings/network.ts"],
+    reason:
+      "The platform fetch behind every Effect HttpClient of the Node reads its proxy from one process-wide setting, and node:http holds the only API that sets it at run time (setGlobalProxyFromEnv); nothing here serves or sends HTTP.",
+  },
+  {
     adapter: "Native process host",
     allows: ["restricted-imports/childProcess"],
     files: [

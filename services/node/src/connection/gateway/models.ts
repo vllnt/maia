@@ -15,6 +15,7 @@ import {
   type NodeRuntimeError,
   type NodeRuntimeErrorCode,
 } from "../../runtime/errors/index.js";
+import { withTrustAdvice } from "../../settings/index.js";
 
 /** A bounded read: one request, at most 1 MiB, within ten seconds. */
 const MAXIMUM_RESPONSE_BYTES = 1024 * 1024;
@@ -166,7 +167,9 @@ const tooSlow = () =>
 const listWith =
   (client: HttpClient.HttpClient) => (input: GatewayModelsInput) =>
     client.execute(request(input)).pipe(
-      Effect.mapError(() => failure("The gateway could not be reached.")),
+      Effect.mapError((cause) =>
+        failure(withTrustAdvice("The gateway could not be reached.", cause)),
+      ),
       Effect.filterOrElse(
         (response) => response.status >= 200 && response.status < 300,
         (response) => Effect.fail(statusFailure(response.status)),

@@ -15,6 +15,7 @@ import { guardManagedStart } from "../release/index.js";
 import { withConfiguredDesktopParent } from "../runtime/desktop-parent/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { readEmbeddedNativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
+import { withProcessSettings } from "../settings/index.js";
 
 import { runCommand } from "./exit.js";
 
@@ -104,7 +105,13 @@ if (process.versions.node === runtime.nodeVersion) {
     version: runtime.version,
   });
 
-  runCommand(main, process);
+  runCommand(
+    withProcessSettings(
+      process.argv.slice(2),
+      io.stderr,
+    )(main).pipe(Effect.provide(NodeFileSystem.layer)),
+    process,
+  );
 } else {
   io.stderr(
     `Maia Node requires Node ${runtime.nodeVersion}; received ${process.versions.node}.\n`,

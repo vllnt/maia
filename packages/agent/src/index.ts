@@ -13,6 +13,7 @@ export {
   MaiaConfigError,
   maiaConfigJsonSchema,
   parseMaiaConfig,
+  readMaiaConfig,
 } from "./config/index.js";
 export {
   type DestructiveCommandInput,

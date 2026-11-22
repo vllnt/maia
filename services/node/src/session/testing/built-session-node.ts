@@ -372,20 +372,26 @@ let testExecutableBuild:
     }>
   | undefined;
 
+/**
+ * The agent package stays external to the test executables, so the bundler
+ * inlines each export they load from the built package. The CLI reads
+ * config.toml through the config export before a Node-backed command.
+ */
+const AGENT_EXPORT_ALIASES = {
+  ["@maiaos/agent/config"]: join(AGENT_PACKAGE_PATH, "dist/config/index.js"),
+  ["@maiaos/agent/managed-worker/protocol"]: join(
+    AGENT_PACKAGE_PATH,
+    "dist/managed-worker/protocol.js",
+  ),
+};
+
 const buildTestExecutable = async (
   entryPoint: string,
   outfile: string,
   define?: Readonly<Record<string, string>>,
 ): Promise<void> => {
   await build({
-    alias: {
-      ["@maiaos/agent/managed-worker/protocol"]: fileURLToPath(
-        new URL(
-          "../../../../../packages/agent/dist/managed-worker/protocol.js",
-          import.meta.url,
-        ),
-      ),
-    },
+    alias: AGENT_EXPORT_ALIASES,
     banner: {
       js: 'import { createRequire as __maiaCreateRequire } from "node:module"; const require = __maiaCreateRequire(import.meta.url);',
     },

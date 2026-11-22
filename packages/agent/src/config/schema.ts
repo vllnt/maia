@@ -43,12 +43,56 @@ const thinkingLevel = Schema.Literals(THINKING_LEVELS).pipe(
   }),
 );
 
+const LOG_LEVELS = ["error", "warn", "info", "debug"] as const;
+
+const DEFAULT_LOG_LEVEL: (typeof LOG_LEVELS)[number] = "info";
+
+const proxyUrl = Schema.String.check(
+  Schema.isBetweenLength(8, 2048),
+  Schema.isPattern(/^https?:\/\/\S+$/u),
+).pipe(
+  Schema.annotate({
+    description:
+      "The proxy the Node's HTTPS calls go through, as `http://host:port`. `HTTPS_PROXY` wins. Unset: no proxy.",
+  }),
+);
+
+const caFile = Schema.String.check(Schema.isBetweenLength(1, 4096)).pipe(
+  Schema.annotate({
+    description:
+      "A PEM file of extra certificate authorities the Node trusts for its HTTPS calls. `NODE_EXTRA_CA_CERTS` wins. Unset: the built-in authorities only.",
+  }),
+);
+
 export const maiaConfigSchema = Schema.Struct({
   agent: Schema.Struct({
     model: Schema.optionalKey(modelName),
     thinking: Schema.optionalKey(thinkingLevel),
   }).pipe(
     Schema.annotate({ description: "Settings for `maia agent`." }),
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
+  log: Schema.Struct({
+    level: Schema.Literals(LOG_LEVELS).pipe(
+      Schema.annotate({
+        default: DEFAULT_LOG_LEVEL,
+        description:
+          "The least severe log record the Node and the CLI write: error, warn, info or debug.",
+      }),
+      Schema.withDecodingDefaultTypeKey(Effect.succeed(DEFAULT_LOG_LEVEL)),
+    ),
+  }).pipe(
+    Schema.annotate({ description: "Settings for the Node's and CLI's log." }),
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
+  network: Schema.Struct({
+    caFile: Schema.optionalKey(caFile),
+    httpsProxy: Schema.optionalKey(proxyUrl),
+  }).pipe(
+    Schema.encodeKeys({ caFile: "ca_file", httpsProxy: "https_proxy" }),
+    Schema.annotateEncoded({
+      description: "Settings for the Node's outbound calls.",
+    }),
     Schema.withDecodingDefaultKey(Effect.succeed({})),
   ),
   runtime: Schema.Struct({
@@ -74,6 +118,19 @@ export const maiaConfigSchema = Schema.Struct({
       description: "The `config.toml` format version; 1 is the only one.",
     }),
     Schema.withDecodingDefaultTypeKey(Effect.succeed(1)),
+  ),
+  telemetry: Schema.Struct({
+    enabled: Schema.Boolean.pipe(
+      Schema.annotate({
+        default: false,
+        description:
+          "Whether Maia may send usage or diagnostic data off this machine. Maia has no sender today, so this changes nothing yet.",
+      }),
+      Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
+    ),
+  }).pipe(
+    Schema.annotate({ description: "Settings for off-machine telemetry." }),
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
   ),
 }).pipe(Schema.encodeKeys({ schemaVersion: "schema_version" }));
 

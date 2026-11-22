@@ -1,6 +1,7 @@
 import type { ProtocolError } from "@maiaos/sdk";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as References from "effect/References";
 import type * as Scope from "effect/Scope";
 
 import {
@@ -40,6 +41,7 @@ import type {
 import type { SshLayer } from "../remote-node/index.js";
 
 import type { EnvironmentOptions } from "./environment.js";
+import type { ConfiguredLogLevel } from "./log-level.js";
 
 export type {
   CliDependencies,
@@ -70,10 +72,14 @@ export type CliDependencyResolver = (
 
 type CliDependencySource = CliDependencies | CliDependencyResolver;
 
+/** Where a Node-backed command finds its `log.level`; a CLI without one keeps the default level. */
+type LogLevelSource = Effect.Effect<ConfiguredLogLevel>;
+
 type CliInvocation = {
   readonly arguments_: readonly string[];
   readonly dependencies: CliDependencySource;
   readonly io: CliIo;
+  readonly logLevel?: LogLevelSource;
   readonly version: string;
 };
 
@@ -118,6 +124,39 @@ const readEnvironment = (leaf: TreeNode): Effect.Effect<EnvironmentOptions> =>
         (module) => module.environmentOptions,
       )
     : Effect.succeed(NO_ENVIRONMENT);
+
+/**
+ * Runs a Node-backed command at the `log.level` of `config.toml`. An invalid
+ * file ends the run with configuration_invalid (exit 70) before the command
+ * starts. Without a source, the program keeps the default level.
+ */
+const atConfiguredLogLevel = (
+  source: LogLevelSource | undefined,
+  context: ErrorContext,
+  program: Effect.Effect<number, CliArgumentError>,
+): Effect.Effect<number, CliArgumentError> =>
+  source === undefined
+    ? program
+    : source.pipe(
+        Effect.flatMap((configured) =>
+          configured.ok
+            ? Effect.provideService(
+                program,
+                References.MinimumLogLevel,
+                configured.level,
+              )
+            : Effect.sync(() =>
+                reportError(
+                  {
+                    code: "configuration_invalid",
+                    message: configured.message,
+                    retryable: false,
+                  },
+                  context,
+                ),
+              ),
+        ),
+      );
 
 const fromEnvironment = (
   option: "--node" | "--profile",
@@ -437,7 +476,11 @@ const runParsed = (
       Effect.suspend(() =>
         runResolved(leaf, rest, commandContext(input, resolved, scope)),
       );
-    return yield* Effect.scoped(Effect.flatMap(Effect.scope, run));
+    return yield* atConfiguredLogLevel(
+      isNodeBacked(leaf) ? input.logLevel : undefined,
+      { io: input.io, json: parsed.json },
+      Effect.scoped(Effect.flatMap(Effect.scope, run)),
+    );
   });
 };
 
@@ -453,9 +496,13 @@ const executeCli = (input: CliInvocation): Effect.Effect<number> =>
     );
   });
 
-/** The CLI over a dependency binding: one Effect per invocation, failing never. */
+/**
+ * The CLI over a dependency binding: one Effect per invocation, failing never.
+ * A Node-backed command runs at the level `logLevel` finds; without one, the
+ * CLI reads no file and the default level applies.
+ */
 export const makeCli =
-  (dependencies: CliDependencySource) =>
+  (dependencies: CliDependencySource, logLevel?: LogLevelSource) =>
   (
     arguments_: readonly string[],
     version: string,
@@ -465,6 +512,7 @@ export const makeCli =
       arguments_,
       dependencies,
       io,
+      logLevel,
       version,
     });
 
@@ -1015,4 +1063,9 @@ export const makeCliDependencies =
         };
   };
 
-export const runCli = makeCli(makeCliDependencies());
+/** `log.level` of `config.toml`; the module loads with the first Node-backed command, never for `help` or `version`. */
+const loadConfiguredLogLevel: LogLevelSource = Effect.promise(
+  () => import("./log-level.js"),
+).pipe(Effect.flatMap((module) => module.configuredLogLevel));
+
+export const runCli = makeCli(makeCliDependencies(), loadConfiguredLogLevel);

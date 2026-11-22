@@ -1,0 +1,67 @@
+---
+title: Configure the proxy, certificates and log level
+description: Route the Maia Node's outbound calls through a proxy, trust extra certificate authorities, set the log level, and read what Maia sends off your machine.
+---
+
+Four settings change how the Node and the `maia` command reach the network and how much they log. Each lives in `config.toml` in the Maia home, which is `~/.maia` unless `MAIA_HOME` names another folder. A missing file means every default.
+
+An invalid file or value stops the Node and the CLI at start with exit code 70. The message names the key and the line, and never prints the value.
+
+| Setting                       | `config.toml` key     | Variable that wins             | Default                  |
+| ----------------------------- | --------------------- | ------------------------------ | ------------------------ |
+| Outbound proxy                | `network.https_proxy` | `HTTPS_PROXY` or `https_proxy` | No proxy                 |
+| Hosts that skip the proxy     | none                  | `NO_PROXY` or `no_proxy`       | None                     |
+| Extra certificate authorities | `network.ca_file`     | `NODE_EXTRA_CA_CERTS`          | The built-in authorities |
+| Log level                     | `log.level`           | none                           | `info`                   |
+| Telemetry                     | `telemetry.enabled`   | none                           | `false`                  |
+
+```toml
+[network]
+https_proxy = "http://proxy.example.com:3128"
+ca_file = "/etc/ssl/extra-authorities.pem"
+
+[log]
+level = "warn"
+```
+
+## Proxy
+
+`network.https_proxy` is an `http://` or `https://` URL. The variable wins over the key, and `NO_PROXY` has no key: it is a comma-separated list of hosts that connect directly.
+
+A proxy URL can hold a password, and `config.toml` is a plain text file. Keep the file private, or set `HTTPS_PROXY` in the Node's environment instead.
+
+`maia-node` reads the setting once at start, and it covers every outbound call the Node makes through the platform `fetch`:
+
+- the release source, which reads npm dist-tags and GitHub release files for `maia-node release`;
+- update downloads from the npm registry;
+- the version check for supported coding-agent CLIs;
+- the model list of a gateway Connection.
+
+Two things stay outside it:
+
+- Webhook delivery connects straight to the receiver, at the address Maia checked, whatever proxy is set. It trusts the same certificate authorities.
+- The `maia` command makes no calls to the internet of its own. `maia login` and `maia agent` reach model providers through Pi, the agent runtime, and these settings neither configure nor verify that traffic. The Desktop app is not covered either.
+
+## Certificate authorities
+
+`network.ca_file` is a PEM file with one or more certificates. Maia adds them to the built-in authorities, so a private authority and the public ones are all trusted. `NODE_EXTRA_CA_CERTS` does the same job, Node applies it when the process starts, and it wins: when it is set, Maia does not read `network.ca_file`.
+
+A file that cannot be read, or that holds no certificate, fails at start and names `network.ca_file`.
+
+A call that fails because the server's certificate is not signed by a trusted authority, which is what a proxy that inspects TLS causes, says so and names both `network.ca_file` and `NODE_EXTRA_CA_CERTS`.
+
+## Log level
+
+`log.level` is `error`, `warn`, `info` or `debug`: the least severe record that the Node and the CLI write. It has no variable.
+
+`maia-node` applies it to every command except `help` and `version`, which never read the file. The `maia` command applies it to the commands that talk to a Node, and not to `help`, `version` or the local commands.
+
+## Telemetry
+
+This is what the Maia Node, CLI and agent code in this repository does today.
+
+- The Node writes its logs, traces and metrics to private rotating files in the Node's state folder, and its log records to standard error. Nothing sends them anywhere: the code leaves room for a future exporter that you consent to, and none exists.
+- Maia starts the Pi agent runtime with Pi's install telemetry off and its offline and version-check flags set. It builds the managed workers with the OpenTelemetry API replaced by a stand-in, and runs the skills command with `DISABLE_TELEMETRY=1`.
+- `telemetry.enabled` is `false` by default. Because Maia has no sender today, setting it to `true` changes nothing yet. A sender added later must read this key and stay off unless you turn it on.
+
+The Desktop app was not checked, so this statement does not cover it. The calls above that you ask for, such as npm, GitHub, your gateway and your model providers, are not telemetry.

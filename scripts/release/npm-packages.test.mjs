@@ -166,6 +166,7 @@ const packageSubpathExports = (id) => {
   }
   if (id === "@maiaos/agent") {
     entries.push(
+      ["./config", importEntry("config/index")],
       ["./managed-worker", "./dist/managed-worker/main.js"],
       [
         "./managed-worker/operation-channel",
@@ -271,6 +272,7 @@ const writeNodeFixtureFiles = (distributionDirectory) => {
 
 /** @param {string} distributionDirectory */
 const writeAgentFixtureFiles = (distributionDirectory) => {
+  writeFixtureModule(distributionDirectory, "config/index");
   const workerDirectory = join(distributionDirectory, "managed-worker");
   mkdirSync(workerDirectory);
   const worker = join(workerDirectory, "main.js");
