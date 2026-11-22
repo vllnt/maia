@@ -331,22 +331,29 @@ it.effect.each([
     }).pipe(Effect.scoped),
 );
 
-/** Runs `change` on the stored snapshot, then plans again from the same claude. */
+/**
+ * Runs `change` on the stored snapshot, then plans again from the same claude.
+ * The rewrite must land on a new inode, so the test compares the rewritten
+ * file with the one the replan found. That file stays live while the rewrite
+ * creates its own, so the two cannot share a number. The inode from before
+ * `change` proves nothing: a replaced file frees its number, and the
+ * filesystem may hand it out again.
+ */
 const replanAfterChange = (change: (snapshot: string) => Promise<void>) =>
   Effect.gen(function* () {
     const root = yield* temporaryRoot;
     const bytes = machOBytes("1.0.0");
     const { bin } = yield* installClaude(root, bytes);
     const snapshot = yield* snapshotFor(root, bin);
-    const before = yield* Effect.promise(() => lstat(snapshot));
     yield* Effect.promise(() => change(snapshot));
+    const found = yield* Effect.promise(() => lstat(snapshot));
     const replanned = yield* snapshotFor(root, bin);
     const [after, contents] = yield* Effect.promise(() =>
       Promise.all([lstat(snapshot), readFile(snapshot)]),
     );
 
     expect(replanned).toBe(snapshot);
-    expect(after.ino).not.toBe(before.ino);
+    expect(after.ino).not.toBe(found.ino);
     expect(after.mode & 0o777).toBe(0o500);
     expect(contents.equals(bytes)).toBe(true);
   }).pipe(Effect.scoped);
