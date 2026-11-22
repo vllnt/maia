@@ -154,13 +154,30 @@ export const turnSendParametersEffectSchema = Schema.Struct({
 export const turnShowParametersEffectSchema = Schema.Struct({
   turnId: protocolIdentifierEffectSchema,
 });
-/** A steer names the turn and Session revision, as an interrupt does; its command ID leaves room for the Node's derived `.interrupt` step. */
-export const turnSteerParametersEffectSchema = Schema.Struct({
+/**
+ * What a person repeats to confirm a steer: the preview's digest and proof,
+ * bound to the turn, the new input and the Session revision it saw. Its command
+ * ID leaves room for the Node's derived `.send` and `.interrupt` steps.
+ */
+const turnSteerConfirmation = {
   commandId: protocolIdentifierEffectSchema.check(Schema.isMaxLength(118)),
   expectedRevision: aggregateRevisionEffectSchema,
   input: turnInputEffectSchema,
+  inputDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+  proof: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
   turnId: protocolIdentifierEffectSchema,
+  validUntil: recordedAtEffectSchema,
+};
+/** A steer names the turn and Session revision, as an interrupt does. */
+export const turnSteerPreviewParametersEffectSchema = Schema.Struct({
+  commandId: turnSteerConfirmation.commandId,
+  expectedRevision: turnSteerConfirmation.expectedRevision,
+  input: turnInputEffectSchema,
+  turnId: turnSteerConfirmation.turnId,
 });
+export const turnSteerConfirmParametersEffectSchema = Schema.Struct(
+  turnSteerConfirmation,
+);
 export const turnInterruptResultEffectSchema = Schema.Struct({
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("turn.interrupt"),
@@ -177,11 +194,22 @@ export const turnShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("turn.show"),
   turn: turnEffectSchema,
 });
+/** How the executor takes a steer; `interrupt-restart` discards the running turn's in-flight work. */
+const turnSteerPathEffectSchema = Schema.Literals([
+  "interrupt-restart",
+  "native",
+]);
+/** What a steer will do, and the path it takes; the confirmation sends nothing before it. */
+export const turnSteerPreviewResultEffectSchema = Schema.Struct({
+  ...turnSteerConfirmation,
+  method: Schema.Literal("turn.steer.preview"),
+  path: turnSteerPathEffectSchema,
+});
 /** `source` is the interrupted turn, `turn` the one with the new input and its `receipt`; `path` says how the executor took the steer. */
-export const turnSteerResultEffectSchema = Schema.Struct({
+export const turnSteerConfirmResultEffectSchema = Schema.Struct({
   delivery: Schema.Literals(["new", "duplicate"]),
-  method: Schema.Literal("turn.steer"),
-  path: Schema.Literals(["interrupt-restart", "native"]),
+  method: Schema.Literal("turn.steer.confirm"),
+  path: turnSteerPathEffectSchema,
   receipt: commandReceiptEffectSchema,
   source: turnEffectSchema,
   turn: turnEffectSchema,
@@ -318,8 +346,12 @@ export const turnRequestPayloadEffectSchema = Schema.Union([
     parameters: turnShowParametersEffectSchema,
   }),
   Schema.Struct({
-    method: Schema.Literal("turn.steer"),
-    parameters: turnSteerParametersEffectSchema,
+    method: Schema.Literal("turn.steer.confirm"),
+    parameters: turnSteerConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("turn.steer.preview"),
+    parameters: turnSteerPreviewParametersEffectSchema,
   }),
   Schema.Struct({
     method: Schema.Literal("turn.wait"),
@@ -333,6 +365,7 @@ export const turnSuccessResultEffectSchema = Schema.Union([
   turnInterruptResultEffectSchema,
   turnSendResultEffectSchema,
   turnShowResultEffectSchema,
-  turnSteerResultEffectSchema,
+  turnSteerConfirmResultEffectSchema,
+  turnSteerPreviewResultEffectSchema,
   turnWaitResultEffectSchema,
 ]);

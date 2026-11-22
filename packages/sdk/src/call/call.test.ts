@@ -215,6 +215,77 @@ void test("the typed call returns a switch preview, which names its command and 
   );
 });
 
+void test("the typed call returns a steer preview and verifies the receipt of the turn the confirmation sent", async () => {
+  const steerTurn = {
+    createdAt: at,
+    id: "turn_02",
+    input: { text: "Use the other API.", type: "text" },
+    revision: "1",
+    schemaVersion: 1,
+    sessionId: "session_01",
+    sessionRevision: "5",
+    state: "queued",
+    updatedAt: at,
+  } as const;
+  const previewed = {
+    commandId: "command_steer",
+    expectedRevision: "4",
+    input: steerTurn.input,
+    inputDigest: "a".repeat(64),
+    method: "turn.steer.preview",
+    path: "interrupt-restart",
+    proof: "B".repeat(43),
+    turnId: "turn_01",
+    validUntil: at,
+  } as const;
+  const { method: _method, path: _path, ...confirmation } = previewed;
+  const {
+    inputDigest: _digest,
+    proof: _proof,
+    validUntil: _until,
+    ...input
+  } = confirmation;
+  assert.deepEqual(
+    await clientFor(previewed).call("turn.steer.preview", input, options),
+    previewed,
+  );
+  const steered = {
+    delivery: "new",
+    method: "turn.steer.confirm",
+    path: "interrupt-restart",
+    receipt: {
+      ...renamed.receipt,
+      commandId: confirmation.commandId,
+      method: "turn.send",
+      target: { id: steerTurn.id, type: "turn" },
+    },
+    source: { ...steerTurn, id: "turn_01", state: "interrupted" },
+    turn: steerTurn,
+  } as const;
+  assert.deepEqual(
+    await clientFor(steered).call("turn.steer.confirm", confirmation, options),
+    steered,
+  );
+  await assert.rejects(
+    clientFor(steered).call(
+      "turn.steer.confirm",
+      { ...confirmation, commandId: "command_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+  await assert.rejects(
+    clientFor({
+      ...steered,
+      receipt: {
+        ...steered.receipt,
+        target: { id: "turn_other", type: "turn" },
+      },
+    }).call("turn.steer.confirm", confirmation, options),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the typed call refuses another method's answer and invalid input", async () => {
   await assert.rejects(
     clientFor(renamed).call(
@@ -262,6 +333,8 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.switch.preview",
     "session.switch.confirm",
     "session.rename",
+    "turn.steer.preview",
+    "turn.steer.confirm",
     "connection.executors.list",
     "connection.executors.show",
     "reference.resolve",

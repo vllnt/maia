@@ -1,12 +1,14 @@
 import type {
   LocalNodeRequestPayload,
+  Session,
   TurnInterruptResult,
   TurnResult,
   TurnSendResult,
-  TurnSteerResult,
+  TurnSteerConfirmResult,
+  TurnSteerPreviewResult,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 
 import type { ExecutorRegistry } from "../../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../../harness/pi-managed/index.js";
@@ -32,6 +34,12 @@ import {
   LOCAL_USER_ACTOR_ID,
   type TurnQueueDatabase,
 } from "./queue.js";
+import {
+  STEER_PREVIEW_TTL_MS,
+  type SteerBinding,
+  steerDigest,
+  steerProofBinding,
+} from "./steer.js";
 import { waitTurns } from "./wait.js";
 
 type TurnRequest = Extract<
@@ -43,7 +51,8 @@ type TurnRequest = Extract<
       | "turn.queue.list"
       | "turn.send"
       | "turn.show"
-      | "turn.steer"
+      | "turn.steer.confirm"
+      | "turn.steer.preview"
       | "turn.wait";
   }
 >;
@@ -55,6 +64,7 @@ type TurnRequestDatabase = Pick<
   | "fenceTurnInterruptUnknown"
   | "findCommand"
   | "prepareTurnInterrupt"
+  | "previewProofs"
   | "readTurnInterrupt"
   | "sendTurn"
   | "settleTurnInterrupt"
@@ -454,16 +464,28 @@ const interruptTurnRequest = Effect.fn("Turn.interrupt")(function* (
   });
 });
 
-type SteerRequest = Extract<TurnRequest, { readonly method: "turn.steer" }>;
+type SteerPreviewRequest = Extract<
+  TurnRequest,
+  { readonly method: "turn.steer.preview" }
+>;
+type SteerConfirmRequest = Extract<
+  TurnRequest,
+  { readonly method: "turn.steer.confirm" }
+>;
 type SendRequest = Extract<TurnRequest, { readonly method: "turn.send" }>;
+type InterruptRequest = Extract<
+  TurnRequest,
+  { readonly method: "turn.interrupt" }
+>;
+
+const steerConflict = (message: string, retryable: boolean) =>
+  Effect.fail(makeNodeRuntimeError("storage_conflict", message, retryable));
 
 /** How the Session's executor takes a steer; fails naming the executor and the capability it lacks. */
 const steerPath = Effect.fn("Turn.steerPath")(function* (
   services: TurnRequestServices,
-  sessionId: string,
+  { executor }: Session,
 ) {
-  const { executor } = (yield* services.database.showSession(sessionId))
-    .session;
   if (executor === undefined || services.executors === undefined)
     return yield* Effect.fail(
       makeNodeRuntimeError(
@@ -474,66 +496,167 @@ const steerPath = Effect.fn("Turn.steerPath")(function* (
   return yield* services.executors.path(executor.kind, "steer");
 });
 
-/**
- * A steer needs a running turn. A retry finds its turn already interrupted,
- * so a recorded send of the same command also passes.
- */
-const requireRunningOrReplayed = Effect.fn("Turn.steerRequireRunning")(
-  function* (
-    database: TurnRequestDatabase,
-    turn: TurnSendResult["turn"],
-    send: SendRequest,
-  ) {
-    if (turn.state === "running") return;
-    const recorded = yield* findPersistedTurnSend(
-      database,
-      send,
-      LOCAL_USER_ACTOR_ID,
-    );
-    if (recorded === undefined)
-      return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "storage_conflict",
-          `The turn is ${turn.state}, not running: send a turn to the Session instead of steering.`,
-        ),
+/** The turn a steer names, its Session and the path the Session's executor takes. */
+const steerTarget = Effect.fn("Turn.steerTarget")(function* (
+  services: TurnRequestServices,
+  turnId: string,
+) {
+  const { turn } = yield* services.database.showTurn(turnId);
+  const { session } = yield* services.database.showSession(turn.sessionId);
+  return { path: yield* steerPath(services, session), session, turn };
+});
+
+const requireRunning = (turn: TurnSendResult["turn"]) =>
+  turn.state === "running"
+    ? Effect.void
+    : steerConflict(
+        `The turn is ${turn.state}, not running: send a turn to the Session instead of steering.`,
+        false,
       );
+
+/** The new input as the next turn, under the steer's own command ID. */
+const steerSend = (bound: SteerBinding, sessionId: string): SendRequest => ({
+  method: "turn.send",
+  parameters: {
+    commandId: bound.commandId,
+    expectedRevision: bound.expectedRevision,
+    input: bound.input,
+    sessionId,
   },
-);
+});
+
+const steerInterrupt = (
+  bound: SteerBinding,
+  sessionRevision: string,
+): InterruptRequest => ({
+  method: "turn.interrupt",
+  parameters: {
+    commandId: `${bound.commandId}.interrupt`,
+    expectedRevision: sessionRevision,
+    turnId: bound.turnId,
+  },
+});
 
 /**
- * Steers a running turn. The executor's declarations pick the path, or the
- * request fails naming the executor and the capability it lacks. Without a
- * native steer the Node sends the new input as the next turn, then interrupts
- * the running one, so the input survives a failed interrupt and no turn runs
- * twice. A retry with the same command ID replays both steps.
+ * What a steer will do and the path it takes. A turn that is not running, a
+ * stale Session revision or an executor that lacks a capability refuses it.
+ * The Node sends, interrupts and stores nothing: the proof seals the digest
+ * and the expiry, and the Node keeps no preview.
  */
-const steerTurnRequest = Effect.fn("Turn.steer")(function* (
+const steerPreviewRequest = Effect.fn("Turn.steerPreview")(function* (
   services: TurnRequestServices,
-  request: SteerRequest,
-): Effect.fn.Return<TurnSteerResult, NodeRuntimeError> {
-  const { commandId, expectedRevision, input, turnId } = request.parameters;
-  const { turn } = yield* services.database.showTurn(turnId);
-  const path = yield* steerPath(services, turn.sessionId);
-  const send: SendRequest = {
-    method: "turn.send",
-    parameters: {
-      commandId: `${commandId}.send`,
-      expectedRevision,
-      input,
-      sessionId: turn.sessionId,
-    },
+  request: SteerPreviewRequest,
+): Effect.fn.Return<TurnSteerPreviewResult, NodeRuntimeError> {
+  const { parameters } = request;
+  const { path, session, turn } = yield* steerTarget(
+    services,
+    parameters.turnId,
+  );
+  yield* requireRunning(turn);
+  if (session.revision !== parameters.expectedRevision)
+    return yield* steerConflict(
+      `The Session is at revision ${session.revision}, not ${parameters.expectedRevision}: read it again before steering.`,
+      true,
+    );
+  const validUntil = new Date(
+    (yield* Clock.currentTimeMillis) + STEER_PREVIEW_TTL_MS,
+  ).toISOString();
+  const inputDigest = steerDigest(LOCAL_USER_ACTOR_ID, parameters, path);
+  return {
+    ...parameters,
+    inputDigest,
+    method: "turn.steer.preview",
+    path,
+    proof: services.database.previewProofs.seal(
+      steerProofBinding(inputDigest, validUntil),
+    ),
+    validUntil,
   };
-  yield* requireRunningOrReplayed(services.database, turn, send);
+});
+
+/** The confirmation carries what this Node's preview minted for this actor and path, whatever its age. */
+const requireSteerProof = Effect.fn("Turn.requireSteerProof")(function* (
+  services: TurnRequestServices,
+  parameters: SteerConfirmRequest["parameters"],
+  path: string,
+) {
+  const inputDigest = steerDigest(LOCAL_USER_ACTOR_ID, parameters, path);
+  if (
+    parameters.inputDigest !== inputDigest ||
+    !services.database.previewProofs.matches(
+      steerProofBinding(inputDigest, parameters.validUntil),
+      parameters.proof,
+    )
+  )
+    return yield* steerConflict(
+      "The steer confirmation no longer matches its preview.",
+      false,
+    );
+});
+
+/** A new steer needs its preview unexpired and the turn still running; the send then checks the Session revision. */
+const requireOpenSteer = Effect.fn("Turn.requireOpenSteer")(function* (
+  parameters: SteerConfirmRequest["parameters"],
+  turn: TurnSendResult["turn"],
+) {
+  if ((yield* Clock.currentTimeMillis) >= Date.parse(parameters.validUntil))
+    return yield* steerConflict(
+      "The steer confirmation has expired; preview the steer again.",
+      false,
+    );
+  yield* requireRunning(turn);
+});
+
+/**
+ * Whether the send and the interrupt of this confirmation both committed, so
+ * an exact retry replays their receipts and changes nothing.
+ */
+const steerCommitted = Effect.fn("Turn.steerCommitted")(function* (
+  database: TurnRequestDatabase,
+  parameters: SteerConfirmRequest["parameters"],
+  sent: TurnSendResult | undefined,
+) {
+  return (
+    sent !== undefined &&
+    (yield* hasPersistedTurnInterrupt(
+      database,
+      steerInterrupt(parameters, sent.turn.sessionRevision),
+    ))
+  );
+});
+
+/**
+ * Steers a running turn once a person confirmed its preview. The executor's
+ * declarations pick the path, or the request fails naming the executor and the
+ * capability it lacks. Without a native steer the Node sends the new input as
+ * the next turn, then interrupts the running one, so the input survives a
+ * failed interrupt and no turn runs twice. A retry with the same command ID
+ * replays both steps; a half-done steer finishes under its proof alone, and a
+ * retry that committed both needs none.
+ */
+const steerConfirmRequest = Effect.fn("Turn.steerConfirm")(function* (
+  services: TurnRequestServices,
+  request: SteerConfirmRequest,
+): Effect.fn.Return<TurnSteerConfirmResult, NodeRuntimeError> {
+  const { parameters } = request;
+  const target = yield* steerTarget(services, parameters.turnId);
+  const send = steerSend(parameters, target.turn.sessionId);
+  const recorded = yield* findPersistedTurnSend(
+    services.database,
+    send,
+    LOCAL_USER_ACTOR_ID,
+  );
+  if (!(yield* steerCommitted(services.database, parameters, recorded))) {
+    yield* requireSteerProof(services, parameters, target.path);
+    if (recorded === undefined)
+      yield* requireOpenSteer(parameters, target.turn);
+  }
   const sent = yield* sendTurnRequest(services, send);
-  const { turn: source } = yield* interruptTurnRequest(services, {
-    method: "turn.interrupt",
-    parameters: {
-      commandId: `${commandId}.interrupt`,
-      expectedRevision: sent.turn.sessionRevision,
-      turnId,
-    },
-  });
-  return { ...sent, method: "turn.steer", path, source };
+  const { turn: source } = yield* interruptTurnRequest(
+    services,
+    steerInterrupt(parameters, sent.turn.sessionRevision),
+  );
+  return { ...sent, method: "turn.steer.confirm", path: target.path, source };
 });
 
 const showTurnRequest = Effect.fn("Turn.show")(function* (
@@ -565,8 +688,10 @@ export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
       return yield* sendTurnRequest(services, request, LOCAL_USER_ACTOR_ID);
     case "turn.show":
       return yield* showTurnRequest(services, request);
-    case "turn.steer":
-      return yield* steerTurnRequest(services, request);
+    case "turn.steer.confirm":
+      return yield* steerConfirmRequest(services, request);
+    case "turn.steer.preview":
+      return yield* steerPreviewRequest(services, request);
     case "turn.wait":
       return yield* waitTurns(services.database, request.parameters);
   }

@@ -688,7 +688,7 @@ const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
     inputDigest,
     method: "session.switch.preview" as const,
     path: binding.path,
-    proof: services.database.switchProofs.seal(
+    proof: services.database.previewProofs.seal(
       switchProofBinding(inputDigest, validUntil),
     ),
     validUntil,
@@ -712,7 +712,7 @@ const requireSwitchConfirmation = Effect.fn(
   const inputDigest = switchDigest(LOCAL_USER_ACTOR_ID, parameters);
   const minted =
     parameters.inputDigest === inputDigest &&
-    services.database.switchProofs.matches(
+    services.database.previewProofs.matches(
       switchProofBinding(inputDigest, parameters.validUntil),
       parameters.proof,
     );

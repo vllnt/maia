@@ -13,6 +13,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../../storage/database/index.js";
+import { makePreviewProofs } from "../../preview-proof/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
@@ -964,6 +965,7 @@ describe("turn interrupt application", () => {
               runtimeTurnId: "runtime_hidden",
               turn,
             }),
+          previewProofs: makePreviewProofs(),
           readSessionIdentity: () =>
             Effect.succeed({ profile: "pi-rpc", runtime: "pi" } as const),
           readTurnInterrupt: () =>

@@ -17,8 +17,10 @@ import {
   turnSchema,
   turnSendParametersSchema,
   turnSendResultSchema,
-  turnSteerParametersSchema,
-  turnSteerResultSchema,
+  turnSteerConfirmParametersSchema,
+  turnSteerConfirmResultSchema,
+  turnSteerPreviewParametersSchema,
+  turnSteerPreviewResultSchema,
   turnTokenUsageSchema,
 } from "./contract.js";
 import {
@@ -372,15 +374,29 @@ describe("turn.steer protocol", () => {
     input: { text: "Use the other API.", type: "text" },
     turnId: "turn_01",
   } as const;
+  const previewResult = {
+    ...steerParameters,
+    inputDigest: "a".repeat(64),
+    method: "turn.steer.preview",
+    path: "interrupt-restart",
+    proof: "p".repeat(43),
+    validUntil: "2026-08-10T08:00:30.000Z",
+  } as const;
+  const confirmParameters = {
+    ...steerParameters,
+    inputDigest: previewResult.inputDigest,
+    proof: previewResult.proof,
+    validUntil: previewResult.validUntil,
+  } as const;
   const sentTurn = {
     ...queuedTurn,
     id: "turn_02",
     input: steerParameters.input,
     sessionRevision: "5",
   } as const;
-  const steerResult = {
+  const confirmResult = {
     delivery: "new",
-    method: "turn.steer",
+    method: "turn.steer.confirm",
     path: "interrupt-restart",
     receipt: {
       actorId: "actor_local_user",
@@ -399,48 +415,99 @@ describe("turn.steer protocol", () => {
     turn: sentTurn,
   } as const;
 
-  it("accepts the steer input and a result that names the path taken", () => {
-    expect(turnSteerParametersSchema.parse(steerParameters)).toEqual(
+  it("accepts the preview input, a preview that binds it and a confirmation that repeats it", () => {
+    expect(turnSteerPreviewParametersSchema.parse(steerParameters)).toEqual(
       steerParameters,
     );
-    expect(turnSteerResultSchema.parse(steerResult)).toEqual(steerResult);
-    expect(
-      turnSteerResultSchema.parse({ ...steerResult, path: "native" }).path,
-    ).toBe("native");
+    expect(turnSteerPreviewResultSchema.parse(previewResult)).toEqual(
+      previewResult,
+    );
+    expect(turnSteerConfirmParametersSchema.parse(confirmParameters)).toEqual(
+      confirmParameters,
+    );
     expect(
       localNodeRequestPayloadSchema.parse({
-        method: "turn.steer",
+        method: "turn.steer.preview",
         parameters: steerParameters,
       }),
-    ).toMatchObject({ method: "turn.steer" });
-    expect(localNodeSuccessResultSchema.parse(steerResult)).toMatchObject({
-      method: "turn.steer",
+    ).toMatchObject({ method: "turn.steer.preview" });
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "turn.steer.confirm",
+        parameters: confirmParameters,
+      }),
+    ).toMatchObject({ method: "turn.steer.confirm" });
+    expect(localNodeSuccessResultSchema.parse(previewResult)).toMatchObject({
+      method: "turn.steer.preview",
       path: "interrupt-restart",
     });
   });
 
-  it("rejects a result without a path, a fork path, excess keys and a command id with no room for its steps", () => {
-    const { path: _path, ...unreported } = steerResult;
-    expect(turnSteerResultSchema.safeParse(unreported).success).toBe(false);
+  it("accepts a result that names the path taken", () => {
+    expect(turnSteerConfirmResultSchema.parse(confirmResult)).toEqual(
+      confirmResult,
+    );
     expect(
-      turnSteerResultSchema.safeParse({
-        ...steerResult,
+      turnSteerConfirmResultSchema.parse({ ...confirmResult, path: "native" })
+        .path,
+    ).toBe("native");
+    expect(localNodeSuccessResultSchema.parse(confirmResult)).toMatchObject({
+      method: "turn.steer.confirm",
+      path: "interrupt-restart",
+    });
+  });
+
+  it("rejects a result without a path or with a fork path", () => {
+    const { path: _path, ...unreported } = confirmResult;
+    expect(turnSteerConfirmResultSchema.safeParse(unreported).success).toBe(
+      false,
+    );
+    expect(
+      turnSteerConfirmResultSchema.safeParse({
+        ...confirmResult,
         path: "context-handoff",
       }).success,
     ).toBe(false);
     expect(
-      turnSteerParametersSchema.safeParse({ ...steerParameters, extra: true })
-        .success,
+      turnSteerPreviewResultSchema.safeParse({
+        ...previewResult,
+        path: "context-handoff",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects a confirmation with no proof, a malformed digest, excess keys and a command id with no room for its steps", () => {
+    const { proof: _proof, ...unproven } = confirmParameters;
+    expect(turnSteerConfirmParametersSchema.safeParse(unproven).success).toBe(
+      false,
+    );
+    expect(
+      turnSteerConfirmParametersSchema.safeParse({
+        ...confirmParameters,
+        inputDigest: "sha256:abc",
+      }).success,
     ).toBe(false);
     expect(
-      turnSteerParametersSchema.safeParse({
+      turnSteerPreviewParametersSchema.safeParse({
         ...steerParameters,
+        extra: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSteerPreviewParametersSchema.safeParse({
+        ...steerParameters,
+        proof: previewResult.proof,
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSteerConfirmParametersSchema.safeParse({
+        ...confirmParameters,
         commandId: "c".repeat(119),
       }).success,
     ).toBe(false);
     expect(
-      turnSteerParametersSchema.safeParse({
-        ...steerParameters,
+      turnSteerConfirmParametersSchema.safeParse({
+        ...confirmParameters,
         commandId: "c".repeat(118),
       }).success,
     ).toBe(true);

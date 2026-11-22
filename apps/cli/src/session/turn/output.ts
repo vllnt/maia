@@ -1,10 +1,11 @@
 import type {
   FailureDetail,
+  LocalNodeCallResult,
   TurnCancelResult,
   TurnInterruptResult,
   TurnQueueListResult,
+  TurnSendResult,
   TurnShowResult,
-  TurnSteerResult,
   TurnTokenUsage,
   TurnWaitResult,
 } from "@maiaos/sdk";
@@ -17,6 +18,9 @@ import {
   tab,
 } from "../../command-line/index.js";
 import { formatFailure } from "../output/index.js";
+
+type SteerPreview = LocalNodeCallResult<"turn.steer.preview">;
+type SteerConfirmed = LocalNodeCallResult<"turn.steer.confirm">;
 
 export type CliTurnMutation = {
   readonly command: "turn.cancel" | "turn.interrupt" | "turn.send";
@@ -34,12 +38,30 @@ export type CliTurnMutation = {
   };
 };
 
-/** A steer reports how it ran (`path`) and what became of the turn it targeted. */
+export const summarizeTurnMutation = (
+  result:
+    SteerConfirmed | TurnCancelResult | TurnInterruptResult | TurnSendResult,
+): CliTurnMutation["result"] => ({
+  delivery: result.delivery,
+  receipt: result.receipt,
+  revision: result.turn.revision,
+  sessionId: result.turn.sessionId,
+  state: result.turn.state,
+  turnId: result.turn.id,
+});
+
+/** A steer preview shows the path the executor takes and what that path discards; its proof stays in `--json`. */
+export type CliTurnSteerPreview = {
+  readonly command: "turn.steer.preview";
+  readonly result: SteerPreview;
+};
+
+/** A confirmed steer reports how it ran (`path`) and what became of the turn it targeted. */
 export type CliTurnSteer = {
-  readonly command: "turn.steer";
+  readonly command: "turn.steer.confirm";
   readonly result: CliTurnMutation["result"] & {
-    readonly path: TurnSteerResult["path"];
-    readonly sourceState: TurnSteerResult["source"]["state"];
+    readonly path: SteerConfirmed["path"];
+    readonly sourceState: SteerConfirmed["source"]["state"];
     readonly sourceTurnId: string;
   };
 };
@@ -97,6 +119,24 @@ export const formatTurnSteer = ({ result }: CliTurnSteer): string =>
     ["revision", result.revision],
     ["path", result.path],
     ["source", `${result.sourceTurnId} ${result.sourceState}`],
+  ]);
+
+/** What the path costs: the fallback ends the running turn and drops the work it has not finished. */
+const steerEffect = (path: SteerPreview["path"]): string =>
+  path === "interrupt-restart"
+    ? "interrupts the running turn and discards its in-flight work, then runs the new input as the next turn"
+    : "adds the new input to the running turn";
+
+export const formatTurnSteerPreview = ({
+  result,
+}: CliTurnSteerPreview): string =>
+  fields([
+    ["turn", result.turnId],
+    ["path", result.path],
+    ["effect", steerEffect(result.path)],
+    ["command", result.commandId],
+    ["revision", result.expectedRevision],
+    ["valid until", result.validUntil],
   ]);
 
 /** A send that waited prints the turn's final state; one that did not, the queued turn. */

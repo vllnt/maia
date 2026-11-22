@@ -182,6 +182,23 @@ it.effect(
     }),
 );
 
+it.effect.each([
+  ["claude-code", claudeCodeRegistration(runtime)],
+  ["codex-cli", codexCliRegistration(runtime)],
+] as const)(
+  "%s declares interrupt and turn start but no native steer, so its steer takes interrupt-restart",
+  ([id, registration]) =>
+    Effect.gen(function* () {
+      expect(registration.capabilities).toMatchObject({
+        interrupt: true,
+        steer: false,
+        turnStart: true,
+      });
+      const registry = yield* makeExecutorRegistry([registration]);
+      expect(yield* registry.path(id, "steer")).toBe("interrupt-restart");
+    }),
+);
+
 const registrationsOffering = (
   registrations: readonly ExecutorRegistration[],
 ) => registrations.filter(({ id }) => sessionPermissionModes(id).length > 0);

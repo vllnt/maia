@@ -221,6 +221,8 @@ const steerArgv = (turnId: string, revision: string, commandId: string) => [
   "--prompt-stdin",
 ];
 
+const CONFIRM_STEER = ["session", "turn", "steer", "--confirm-stdin"];
+
 const echoSession = (root: string, executor: string, message: string) =>
   Effect.gen(function* () {
     const { connectionId, workspaceId } = yield* gatewayWorkspace(root);
@@ -240,7 +242,7 @@ const linuxOrArm = () =>
   !(process.platform === "darwin" && process.arch === "arm64");
 
 it.live.skipIf(linuxOrArm())(
-  "the built CLI steers a running turn by interrupt-restart, reports the path, and a retry or an idle turn starts nothing new",
+  "the built CLI previews a steer without ending the turn, refuses a changed prompt, and once confirmed ends the source turn for good",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -256,10 +258,43 @@ it.live.skipIf(linuxOrArm())(
         `${FAKE_EXECUTOR_HOLD_MARKER} draft`,
       );
       const revision = yield* untilRunning(root, held);
+      const stillRunning = Effect.gen(function* () {
+        const { turn } = yield* showTurn(root, held);
+        expect([turn.state, turn.sessionRevision]).toEqual([
+          "running",
+          revision,
+        ]);
+      });
 
-      const argv = steerArgv(held, revision, "steer-use-postgres");
+      const unconfirmed = yield* runInteractionTestCli(
+        root,
+        steerArgv(held, revision, "steer-use-postgres"),
+        "use postgres",
+      );
+      expect(unconfirmed.code).toBe(64);
+      expect(unconfirmed.stderr).toContain("--prompt-stdin --dry-run");
+      const preview = interactionCliResult(
+        yield* runInteractionTestCli(
+          root,
+          [...steerArgv(held, revision, "steer-use-postgres"), "--dry-run"],
+          "use postgres",
+        ),
+      ) as { readonly input: unknown; readonly path: string };
+      expect(preview).toMatchObject({
+        method: "turn.steer.preview",
+        path: "interrupt-restart",
+      });
+      yield* stillRunning;
+
+      const changed = yield* runInteractionTestCli(root, CONFIRM_STEER, {
+        ...preview,
+        input: { text: "use mysql", type: "text" },
+      });
+      expect(interactionCliError(changed)).toBe("storage_conflict");
+      yield* stillRunning;
+
       const steered = interactionCliResult(
-        yield* runInteractionTestCli(root, argv, "use postgres"),
+        yield* runInteractionTestCli(root, CONFIRM_STEER, preview),
       ) as SteerView;
       expect(steered).toMatchObject({
         delivery: "new",
@@ -282,16 +317,17 @@ it.live.skipIf(linuxOrArm())(
       expect(waited.turns.map(({ state }) => state)).toEqual(["completed"]);
       const answer = yield* showTurn(root, steered.turnId, "--include-content");
       expect(answer.turn.responseText).toBe("echo: use postgres");
+      expect((yield* showTurn(root, held)).turn.state).toBe("interrupted");
 
       const retried = interactionCliResult(
-        yield* runInteractionTestCli(root, argv, "use postgres"),
+        yield* runInteractionTestCli(root, CONFIRM_STEER, preview),
       ) as SteerView;
       expect(retried).toMatchObject({ path: "interrupt-restart" });
       expect(retried.turnId).toBe(steered.turnId);
 
       const idle = yield* runInteractionTestCli(
         root,
-        steerArgv(steered.turnId, revision, "steer-idle"),
+        [...steerArgv(steered.turnId, revision, "steer-idle"), "--yes"],
         "again",
       );
       expect(interactionCliError(idle)).toBe("storage_conflict");
@@ -316,7 +352,7 @@ it.live.skipIf(linuxOrArm())(
 
       const refused = yield* runInteractionTestCli(
         root,
-        steerArgv(turnId, before, "steer-quiet"),
+        [...steerArgv(turnId, before, "steer-quiet"), "--yes"],
         "use postgres",
       );
       expect(refused.code).not.toBe(0);

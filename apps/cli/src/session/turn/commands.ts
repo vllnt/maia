@@ -1,12 +1,11 @@
 import {
   type FailureDetail,
+  type LocalNodeCallResult,
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_WAIT_IDS,
-  type TurnCancelResult,
-  type TurnInterruptResult,
   type TurnSendResult,
   type TurnShowResult,
-  type TurnSteerResult,
+  turnSteerConfirmParametersSchema,
   type TurnTokenUsage,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
@@ -15,16 +14,27 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  confirmParameters,
+  type ParsedOptions,
   parseOptions,
   readExpectedRevision,
   readRevisionOption,
   readWaitTimeoutSeconds,
   reportError,
+  requestedTwoPhaseMode,
   requirePositionals,
+  runTwoPhase,
+  TWO_PHASE_FLAGS,
+  type TwoPhaseMode,
   writeNodeResult,
   writeSuccess,
 } from "../../command-line/index.js";
-import type { CliNodeEffect } from "../../local-node/index.js";
+import {
+  type CliNodeCall,
+  type CliNodeEffect,
+  type CliNodeResult,
+  commandIdentifier,
+} from "../../local-node/index.js";
 
 import type { WaitTurnsInput } from "./client.js";
 import type {
@@ -32,6 +42,7 @@ import type {
   CliTurnQueue,
   CliTurnShow,
   CliTurnSteer,
+  CliTurnSteerPreview,
   CliTurnWait,
 } from "./output.js";
 import {
@@ -40,23 +51,13 @@ import {
   formatTurnSend,
   formatTurnShow,
   formatTurnSteer,
+  formatTurnSteerPreview,
   formatTurnWait,
+  summarizeTurnMutation,
   turnWaitExitCode,
 } from "./output.js";
 
 const utf8 = new TextEncoder();
-
-const summarizeTurnMutation = (
-  result:
-    TurnCancelResult | TurnInterruptResult | TurnSendResult | TurnSteerResult,
-) => ({
-  delivery: result.delivery,
-  receipt: result.receipt,
-  revision: result.turn.revision,
-  sessionId: result.turn.sessionId,
-  state: result.turn.state,
-  turnId: result.turn.id,
-});
 
 /** `--wait` has no default deadline of its own: it waits up to the longest `turn wait` allows. */
 const SEND_WAIT_MILLISECONDS = 24 * 60 * 60 * 1000;
@@ -104,7 +105,7 @@ const waitFailure = <TError extends { readonly message: string }>(
   message: `Turn ${turnId} was accepted, but waiting for it failed: ${error.message} Follow it with 'maia session turn wait ${turnId}'.`,
 });
 
-const readTurnPrompt = (context: CommandContext) => {
+export const readTurnPrompt = (context: CommandContext) => {
   if (context.io.stdin === undefined)
     throw new CliArgumentError("Standard input is unavailable.");
   return context.io.stdin({
@@ -179,15 +180,13 @@ type RevisionOption =
   "--expected-session-revision" | "--expected-turn-revision";
 
 /** One turn and the revision the mutation compares; the option names which revision. */
-const parseTurnMutation = (
+const parseTurnMutationArguments = (
   tokens: readonly string[],
   revisionOption: RevisionOption,
-  allowedFlags: ReadonlySet<string> = new Set(),
-) => {
+): TurnMutationArguments => {
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", revisionOption]),
-    allowedFlags,
   );
   requirePositionals(parsed.positionals, 1);
   const [turnId] = parsed.positionals;
@@ -195,7 +194,7 @@ const parseTurnMutation = (
     throw new CliArgumentError("The turn identifier is missing.");
   }
   const commandId = parsed.options.get("--command-id");
-  const input: TurnMutationArguments = {
+  return {
     expectedRevision: readRevisionOption(
       parsed.options.get(revisionOption),
       revisionOption,
@@ -203,13 +202,7 @@ const parseTurnMutation = (
     turnId,
     ...(commandId === undefined ? {} : { commandId }),
   };
-  return { flags: parsed.flags, input };
 };
-
-const parseTurnMutationArguments = (
-  tokens: readonly string[],
-  revisionOption: RevisionOption,
-): TurnMutationArguments => parseTurnMutation(tokens, revisionOption).input;
 
 /** `maia session turn interrupt <turn-id>`: it takes the Session's revision. */
 export const runTurnInterrupt = (
@@ -230,43 +223,6 @@ export const runTurnInterrupt = (
       toText: formatTurnMutation,
     });
   });
-
-/**
- * `maia session turn steer <turn-id>`: stops the running turn and runs the
- * prompt from stdin in its place. The result says which path the executor took.
- */
-export const runTurnSteer = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect =>
-  Effect.gen(function* () {
-    const { flags, input } = parseTurnMutation(
-      tokens,
-      "--expected-session-revision",
-      new Set(["--prompt-stdin"]),
-    );
-    if (!flags.has("--prompt-stdin"))
-      throw new CliArgumentError("Option '--prompt-stdin' is required.");
-    const { steerTurn } = context.dependencies;
-    if (steerTurn === undefined)
-      throw new CliArgumentError("Turn steer is unavailable.");
-    const prompt = yield* readTurnPrompt(context);
-    const result = yield* steerTurn({ ...input, prompt });
-    return writeNodeResult(result, context, {
-      toResult: summarizeTurnSteer,
-      toText: formatTurnSteer,
-    });
-  });
-
-const summarizeTurnSteer = (value: TurnSteerResult): CliTurnSteer => ({
-  command: "turn.steer",
-  result: {
-    ...summarizeTurnMutation(value),
-    path: value.path,
-    sourceState: value.source.state,
-    sourceTurnId: value.source.id,
-  },
-});
 
 /**
  * `maia session turn cancel <turn-id>`: withdraws a queued turn at the turn's
@@ -486,3 +442,125 @@ export const runTurnWait = (
     });
     return result.ok ? turnWaitExitCode(result.value) : code;
   });
+
+type Confirmed = LocalNodeCallResult<"turn.steer.confirm">;
+
+/**
+ * The prompt arrives on standard input, so no person can answer a prompt:
+ * `--prompt-stdin --dry-run` previews, `--confirm-stdin` confirms that preview
+ * piped back, and `--prompt-stdin --yes` does both.
+ */
+const readSteerMode = (
+  flags: ReadonlySet<string>,
+): Exclude<TwoPhaseMode, "prompt"> => {
+  const mode = requestedTwoPhaseMode(flags);
+  const prompt = flags.has("--prompt-stdin");
+  if (mode === "confirm-stdin" && prompt)
+    throw new CliArgumentError(
+      "Use one of '--prompt-stdin' or '--confirm-stdin'.",
+    );
+  if (mode === undefined)
+    throw new CliArgumentError(
+      "Preview with '--prompt-stdin --dry-run', pipe that preview to '--confirm-stdin', or confirm at once with '--prompt-stdin --yes'.",
+    );
+  if (mode !== "confirm-stdin" && !prompt)
+    throw new CliArgumentError("Option '--prompt-stdin' is required.");
+  return mode;
+};
+
+/** A piped preview carries its turn, prompt, revision and command ID. */
+const requirePipedAlone = ({ options, positionals }: ParsedOptions): void => {
+  if (positionals.length > 0 || options.size > 0)
+    throw new CliArgumentError(
+      "A piped preview carries its turn, prompt, revision and command ID: give '--confirm-stdin' alone.",
+    );
+};
+
+const summarizeSteer = (value: Confirmed): CliTurnSteer => ({
+  command: "turn.steer.confirm",
+  result: {
+    ...summarizeTurnMutation(value),
+    path: value.path,
+    sourceState: value.source.state,
+    sourceTurnId: value.source.id,
+  },
+});
+
+const previewSteer = (
+  parsed: ParsedOptions,
+  context: CommandContext,
+  call: CliNodeCall,
+) =>
+  Effect.gen(function* () {
+    const commandId = yield* commandIdentifier(
+      parsed.options.get("--command-id"),
+    );
+    const expectedRevision = readRevisionOption(
+      parsed.options.get("--expected-session-revision"),
+      "--expected-session-revision",
+    );
+    const prompt = yield* readTurnPrompt(context);
+    return yield* call("turn.steer.preview", {
+      commandId,
+      expectedRevision,
+      input: { text: prompt, type: "text" },
+      turnId: parsed.positionals[0] ?? "",
+    });
+  });
+
+const writeSteerConfirm = (
+  result: CliNodeResult<Confirmed>,
+  context: CommandContext,
+) =>
+  writeNodeResult(result, context, {
+    toResult: summarizeSteer,
+    toText: formatTurnSteer,
+  });
+
+const writeSteerPreview = (
+  result: CliNodeResult<LocalNodeCallResult<"turn.steer.preview">>,
+  context: CommandContext,
+) =>
+  writeNodeResult(result, context, {
+    toResult: (value): CliTurnSteerPreview => ({
+      command: "turn.steer.preview",
+      result: value,
+    }),
+    toText: formatTurnSteerPreview,
+  });
+
+/**
+ * `maia session turn steer <turn-id> --expected-session-revision <revision>
+ * --prompt-stdin`: a preview, then a confirmation that sends the prompt as the
+ * next turn and ends the running one. The preview names the path the executor
+ * takes; the fallback discards the running turn's in-flight work, so the Node
+ * refuses it until a person has confirmed that preview.
+ */
+export const runTurnSteer = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--expected-session-revision"]),
+    new Set([...TWO_PHASE_FLAGS, "--prompt-stdin"]),
+  );
+  const mode = readSteerMode(parsed.flags);
+  const { call } = context.dependencies;
+  if (call === undefined)
+    throw new CliArgumentError("Turn steer is unavailable.");
+  if (mode === "confirm-stdin") requirePipedAlone(parsed);
+  else requirePositionals(parsed.positionals, 1);
+  return runTwoPhase({
+    confirm: (preview) =>
+      Effect.flatMap(
+        confirmParameters(turnSteerConfirmParametersSchema, preview, ["path"]),
+        (confirmation) => call("turn.steer.confirm", confirmation),
+      ),
+    context,
+    mode,
+    preview: () => previewSteer(parsed, context, call),
+    writeConfirm: (result) => writeSteerConfirm(result, context),
+    writePreview: (result) => writeSteerPreview(result, context),
+  });
+};

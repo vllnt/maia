@@ -192,6 +192,10 @@ import type {
 } from "../../runtime/process/resource/integration-authorization/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
 import {
+  makePreviewProofs,
+  type PreviewProofs,
+} from "../../session/preview-proof/index.js";
+import {
   AUTO_RESUME_ACTOR_ID,
   type AutoResumeOperation,
   queueResumesAfterStop,
@@ -242,10 +246,6 @@ import {
   makeSessionStreamDatabaseOperations,
   type SessionStreamDatabaseOperations,
 } from "../../session/stream/index.js";
-import {
-  makeSwitchProofs,
-  type SwitchProofs,
-} from "../../session/switch-proof/index.js";
 import {
   acknowledgeTurnInterrupt,
   cancelQueuedTurn,
@@ -402,8 +402,8 @@ export type DatabaseHealth = {
   readonly schemaVersion: number;
 };
 
-/** The proofs of Session switch previews; the Node makes one set, so each Node verifies its own. */
-type SwitchProofOperations = { readonly switchProofs: SwitchProofs };
+/** The proofs of the confirmation previews (a Session switch, a turn steer); the Node makes one set, so each Node verifies its own. */
+type PreviewProofOperations = { readonly previewProofs: PreviewProofs };
 
 export type NodeDatabaseResource = AgentsDatabaseOperations &
   PairingDatabaseOperations &
@@ -426,7 +426,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   AgentPermissionDatabaseOperations &
   SessionMailboxDatabaseOperations &
   SessionStreamDatabaseOperations &
-  SwitchProofOperations &
+  PreviewProofOperations &
   TeamWorkspaceDatabaseOperations &
   VoicePiRelayDatabaseOperations & {
     readonly acknowledgeLiveTerminalCreate: (input: {
@@ -2346,7 +2346,7 @@ const makeSessionStorageOperations = (
     caps.maximumActiveSessions,
   ),
   ...makeSessionStreamDatabaseOperations(database, semaphore),
-  switchProofs: makeSwitchProofs(),
+  previewProofs: makePreviewProofs(),
 });
 
 /** Guards, holds, routines and Agent definitions: what a Project allows and schedules. */

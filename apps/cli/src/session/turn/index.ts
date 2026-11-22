@@ -3,7 +3,6 @@ export {
   type InterruptTurnInput,
   makeTurnClient,
   type SendTurnInput,
-  type SteerTurnInput,
   type WaitTurnsInput,
 } from "./client.js";
 export {
@@ -20,5 +19,6 @@ export {
   type CliTurnQueue,
   type CliTurnShow,
   type CliTurnSteer,
+  type CliTurnSteerPreview,
   type CliTurnWait,
 } from "./output.js";

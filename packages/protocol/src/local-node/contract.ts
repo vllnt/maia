@@ -386,7 +386,8 @@ import type {
   TurnResult,
   TurnSendParameters,
   TurnShowParameters,
-  TurnSteerParameters,
+  TurnSteerConfirmParameters,
+  TurnSteerPreviewParameters,
   TurnWaitParameters,
 } from "../turn/index.js";
 import type {
@@ -869,7 +870,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"turn.queue.list", TurnQueueListParameters>
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
-  | LocalNodeRequest<"turn.steer", TurnSteerParameters>
+  | LocalNodeRequest<"turn.steer.confirm", TurnSteerConfirmParameters>
+  | LocalNodeRequest<"turn.steer.preview", TurnSteerPreviewParameters>
   | LocalNodeRequest<"turn.wait", TurnWaitParameters>
   | LocalNodeRequest<
       "voice.managed-turn.confirm",

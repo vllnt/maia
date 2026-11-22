@@ -465,7 +465,30 @@ export const SESSION_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "interruptTurn" },
   },
   {
-    method: "turn.steer",
+    method: "turn.steer.preview",
+    nodeHandler: "turn",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "turn.steer.confirm",
     nodeHandler: "turn",
     policy: {
       confirmation: "trusted-client-required",
@@ -486,7 +509,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       mobile: false,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "steerTurn" },
+    sdk: { client: "local-node", operation: "call" },
   },
   {
     method: "turn.queue.list",

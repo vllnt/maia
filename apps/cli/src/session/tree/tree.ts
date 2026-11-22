@@ -333,13 +333,14 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session turn steer <turn-id> --expected-session-revision <revision> --prompt-stdin [--command-id <id>]",
+      "session turn steer (<turn-id> --expected-session-revision <revision> --prompt-stdin [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
-      "turn.steer",
-      "Replace a running turn with the stdin prompt; reports the path taken.",
+      ["turn.steer.preview", "turn.steer.confirm"],
+      "Replace a running turn with the stdin prompt after a preview.",
       {
         example:
-          "printf %s 'Use the other API' | maia --json session turn steer turn_1 --expected-session-revision 4 --prompt-stdin --command-id steer-turn-1",
+          "printf %s 'Use the other API' | maia --json session turn steer turn_1 --expected-session-revision 4 --prompt-stdin --dry-run",
+        kind: "two-phase",
         route: "<turn-id>",
         run: [turn, "runTurnSteer"],
       },

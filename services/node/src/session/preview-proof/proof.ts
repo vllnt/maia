@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-/** Seals what a Session switch preview binds and checks it again at the confirmation. */
-export type SwitchProofs = {
+/** Seals what a preview binds and checks it again at the confirmation. */
+export type PreviewProofs = {
   readonly matches: (binding: string, proof: string) => boolean;
   readonly seal: (binding: string) => string;
 };
@@ -14,9 +14,9 @@ const sealed = (key: Uint8Array, binding: string): string =>
  * preview, so a restart retires the open ones, and a second set would retire
  * the first's proofs.
  */
-export const makeSwitchProofs = (
+export const makePreviewProofs = (
   key: Uint8Array = randomBytes(32),
-): SwitchProofs => ({
+): PreviewProofs => ({
   matches: (binding, proof) => {
     const expected = sealed(key, binding);
     return (

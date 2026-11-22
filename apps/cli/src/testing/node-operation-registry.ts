@@ -335,7 +335,6 @@ const inventoryRows = [
   [1, "turn.queue.list", "listTurnQueue"],
   [1, "turn.send", "sendTurn"],
   [1, "turn.show", "showTurn"],
-  [1, "turn.steer", "steerTurn"],
   [1, "turn.wait", "waitTurns"],
   [
     3,
@@ -396,6 +395,8 @@ const inventoryRows = [
   [1, "session.switch.preview", "call"],
   [1, "session.switch.confirm", "call"],
   [1, "session.rename", "call"],
+  [1, "turn.steer.preview", "call"],
+  [1, "turn.steer.confirm", "call"],
   [1, "connection.executors.list", "call"],
   [1, "connection.executors.show", "call"],
   [1, "events.read", "call"],

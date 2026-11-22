@@ -11,9 +11,7 @@ import { runWithCliServices, testEnvironment } from "../../testing/cli.js";
 
 import { makeTurnClient } from "./client.js";
 
-const { interruptTurn, sendTurn, steerTurn } = makeTurnClient(
-  makeCliNodeOperations(),
-);
+const { interruptTurn, sendTurn } = makeTurnClient(makeCliNodeOperations());
 
 /** Runs `program` in CLI test mode against a fresh, removed-after runtime root. */
 const withTestRuntime = <TValue, TError>(
@@ -57,20 +55,6 @@ void test("rejects invalid turn interrupt input before local-node discovery", ()
     Effect.gen(function* () {
       const result = yield* interruptTurn({
         expectedRevision: "1",
-        turnId: "turn/invalid",
-      });
-      assert.equal(result.ok, false);
-      assert.equal(result.error.code, "invalid_argument");
-      assert.equal(result.recovery, undefined);
-    }),
-  ));
-
-void test("rejects invalid turn steer input before local-node discovery", () =>
-  withTestRuntime(
-    Effect.gen(function* () {
-      const result = yield* steerTurn({
-        expectedRevision: "1",
-        prompt: "Use the other API.",
         turnId: "turn/invalid",
       });
       assert.equal(result.ok, false);

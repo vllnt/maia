@@ -76,7 +76,6 @@ import type {
   TurnQueueListResult,
   TurnSendResult,
   TurnShowResult,
-  TurnSteerResult,
   TurnWaitResult,
   WorkspaceContextShowResult,
   WorkspaceExecutionConfigureResult,
@@ -152,7 +151,6 @@ import type {
   CancelTurnInput,
   InterruptTurnInput,
   SendTurnInput,
-  SteerTurnInput,
   WaitTurnsInput,
 } from "../session/turn/index.js";
 import type { BootstrapCliDependencies } from "../team-workspace/index.js";
@@ -452,9 +450,6 @@ export type CliDependencies = Partial<
   readonly startSession: (
     input: StartSessionInput,
   ) => CliNodeEffect<SessionStartResult>;
-  readonly steerTurn?: (
-    input: SteerTurnInput,
-  ) => CliNodeEffect<TurnSteerResult>;
   readonly stopSession?: (
     input: StartSessionInput,
   ) => CliNodeEffect<SessionStopResult>;

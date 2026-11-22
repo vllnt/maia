@@ -14,8 +14,10 @@ import {
   turnSendResultEffectSchema,
   turnShowParametersEffectSchema,
   turnShowResultEffectSchema,
-  turnSteerParametersEffectSchema,
-  turnSteerResultEffectSchema,
+  turnSteerConfirmParametersEffectSchema,
+  turnSteerConfirmResultEffectSchema,
+  turnSteerPreviewParametersEffectSchema,
+  turnSteerPreviewResultEffectSchema,
   turnTokenUsageEffectSchema,
 } from "./effect-schema.js";
 import type { TurnWaitResult } from "./wait-contract.js";
@@ -105,17 +107,33 @@ export const turnShowResultSchema = makeEffectRuntimeSchema(
 );
 export type TurnShowResult = InferRuntimeSchema<typeof turnShowResultSchema>;
 
-export const turnSteerParametersSchema = makeEffectRuntimeSchema(
-  turnSteerParametersEffectSchema,
+export const turnSteerPreviewParametersSchema = makeEffectRuntimeSchema(
+  turnSteerPreviewParametersEffectSchema,
 );
-export type TurnSteerParameters = InferRuntimeSchema<
-  typeof turnSteerParametersSchema
+export type TurnSteerPreviewParameters = InferRuntimeSchema<
+  typeof turnSteerPreviewParametersSchema
 >;
 
-export const turnSteerResultSchema = makeEffectRuntimeSchema(
-  turnSteerResultEffectSchema,
+export const turnSteerPreviewResultSchema = makeEffectRuntimeSchema(
+  turnSteerPreviewResultEffectSchema,
 );
-export type TurnSteerResult = InferRuntimeSchema<typeof turnSteerResultSchema>;
+export type TurnSteerPreviewResult = InferRuntimeSchema<
+  typeof turnSteerPreviewResultSchema
+>;
+
+export const turnSteerConfirmParametersSchema = makeEffectRuntimeSchema(
+  turnSteerConfirmParametersEffectSchema,
+);
+export type TurnSteerConfirmParameters = InferRuntimeSchema<
+  typeof turnSteerConfirmParametersSchema
+>;
+
+export const turnSteerConfirmResultSchema = makeEffectRuntimeSchema(
+  turnSteerConfirmResultEffectSchema,
+);
+export type TurnSteerConfirmResult = InferRuntimeSchema<
+  typeof turnSteerConfirmResultSchema
+>;
 
 export type TurnResult =
   | TurnCancelResult
@@ -123,5 +141,6 @@ export type TurnResult =
   | TurnQueueListResult
   | TurnSendResult
   | TurnShowResult
-  | TurnSteerResult
+  | TurnSteerConfirmResult
+  | TurnSteerPreviewResult
   | TurnWaitResult;

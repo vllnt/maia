@@ -4,7 +4,6 @@ import type {
   TurnQueueListResult,
   TurnSendResult,
   TurnShowResult,
-  TurnSteerResult,
   TurnWaitParameters,
   TurnWaitResult,
 } from "@maiaos/sdk";
@@ -15,7 +14,6 @@ import {
   turnQueueListParametersSchema,
   turnSendParametersSchema,
   turnShowParametersSchema,
-  turnSteerParametersSchema,
   turnWaitParametersSchema,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
@@ -42,8 +40,6 @@ export type SendTurnInput = {
   readonly prompt: string;
   readonly sessionId: string;
 };
-
-export type SteerTurnInput = InterruptTurnInput & { readonly prompt: string };
 
 export type WaitTurnsInput = {
   readonly mode: TurnWaitParameters["mode"];
@@ -113,21 +109,6 @@ export const makeTurnClient = (node: CliNodeOperations) => {
     });
   };
 
-  const steerTurn = (input: SteerTurnInput): CliNodeEffect<TurnSteerResult> =>
-    Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
-      node.runValidatedNodeOperation(
-        {
-          commandId,
-          expectedRevision: input.expectedRevision,
-          input: { text: input.prompt, type: "text" },
-          turnId: input.turnId,
-        },
-        turnSteerParametersSchema,
-        (client, parameters, options) => client.steerTurn(parameters, options),
-        { commandId },
-      ),
-    );
-
   const showTurn = (turnId: string): CliNodeEffect<TurnShowResult> =>
     node.runValidatedNodeOperation(
       { turnId },
@@ -164,7 +145,6 @@ export const makeTurnClient = (node: CliNodeOperations) => {
     listTurnQueue,
     sendTurn,
     showTurn,
-    steerTurn,
     waitTurns: waitWithin,
   };
 };
