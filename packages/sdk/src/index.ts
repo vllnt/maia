@@ -325,6 +325,22 @@ export {
   watchNodeChanges,
 } from "./node-changes/index.js";
 export {
+  type NodeUpdateClient,
+  type NodeUpdatePauseParameters,
+  nodeUpdatePauseParametersSchema,
+  type NodeUpdatePauseResult,
+  type NodeUpdateResumeParameters,
+  nodeUpdateResumeParametersSchema,
+  type NodeUpdateResumeResult,
+  type NodeUpdateRollbackConfirmParameters,
+  nodeUpdateRollbackConfirmParametersSchema,
+  type NodeUpdateRollbackConfirmResult,
+  type NodeUpdateRollbackPreviewParameters,
+  nodeUpdateRollbackPreviewParametersSchema,
+  type NodeUpdateRollbackPreviewResult,
+  type NodeUpdateShowResult,
+} from "./node-update/index.js";
+export {
   type PairingClient,
   type PairingConfirmParameters,
   pairingConfirmParametersSchema,

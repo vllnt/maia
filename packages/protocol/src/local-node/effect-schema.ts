@@ -70,6 +70,10 @@ import {
   invocationContextSuccessResultEffectSchema,
 } from "../invocation-context/effect-schema.js";
 import {
+  nodeUpdateRequestEffectSchema,
+  nodeUpdateResultEffectSchema,
+} from "../node-update/effect-schema.js";
+import {
   orchestrationRequestPayloadEffectSchema,
   orchestrationSuccessResultEffectSchema,
 } from "../orchestration/effect-schema.js";
@@ -219,6 +223,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   eventsRequestEffectSchema,
   pairingRequestEffectSchema,
   githubRequestEffectSchema,
+  nodeUpdateRequestEffectSchema,
   reachRequestEffectSchema,
   referenceRequestEffectSchema,
   remoteNodeRequestEffectSchema,
@@ -564,6 +569,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof eventsReadResultEffectSchema,
   typeof pairingResultEffectSchema,
   typeof githubResultEffectSchema,
+  typeof nodeUpdateResultEffectSchema,
   typeof reachResultEffectSchema,
   typeof referenceResultEffectSchema,
   typeof remoteNodeResultEffectSchema,
@@ -608,6 +614,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     eventsReadResultEffectSchema,
     pairingResultEffectSchema,
     githubResultEffectSchema,
+    nodeUpdateResultEffectSchema,
     reachResultEffectSchema,
     referenceResultEffectSchema,
     remoteNodeResultEffectSchema,

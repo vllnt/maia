@@ -221,6 +221,9 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "pairing.changed",
       "reach.changed",
       "memory.changed",
+      "update.paused",
+      "update.resumed",
+      "update.rollback-requested",
     ],
   ],
   // Registered ahead of their producer (ZU2a, D-196) with strict payloads.

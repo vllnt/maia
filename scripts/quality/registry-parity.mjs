@@ -51,6 +51,7 @@ const SOURCE_PATHS = {
   sdkGithub: "packages/sdk/src/github/github.ts",
   sdkHold: "packages/sdk/src/hold/hold.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
+  sdkNodeUpdate: "packages/sdk/src/node-update/node-update.ts",
   sdkPairing: "packages/sdk/src/pairing/pairing.ts",
   sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
   sdkPresentation: "packages/sdk/src/presentation/client.ts",
@@ -105,6 +106,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/reach/feature.ts",
   "packages/protocol/src/pairing/feature.ts",
   "packages/protocol/src/github/feature.ts",
+  "packages/protocol/src/node-update/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -371,6 +373,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkGithub: RequiredSource;
  *   sdkPairing: RequiredSource;
  *   sdkReach: RequiredSource;
+ *   sdkNodeUpdate: RequiredSource;
  *   tree: ReadonlyArray<RequiredSource>;
  *   treeFindings: ReadonlyArray<string>;
  *   voicePolicy: RequiredSource;
@@ -1822,6 +1825,14 @@ export const inspectTreeFragment = (path, source) => {
 };
 
 /** @param {(path: string) => RequiredSource} read */
+const loadFeatureSdkSources = (read) => ({
+  sdkGithub: read(SOURCE_PATHS.sdkGithub),
+  sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
+  sdkPairing: read(SOURCE_PATHS.sdkPairing),
+  sdkReach: read(SOURCE_PATHS.sdkReach),
+});
+
+/** @param {(path: string) => RequiredSource} read */
 const loadSdkSources = (read) => ({
   sdk: read(SOURCE_PATHS.sdk),
   sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
@@ -1831,16 +1842,13 @@ const loadSdkSources = (read) => ({
   sdkConnection: read(SOURCE_PATHS.sdkConnection),
   sdkContainer: read(SOURCE_PATHS.sdkContainer),
   sdkDiscovery: read(SOURCE_PATHS.sdkDiscovery),
-  sdkGithub: read(SOURCE_PATHS.sdkGithub),
   sdkHold: read(SOURCE_PATHS.sdkHold),
   sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
-  sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkPortLease: read(SOURCE_PATHS.sdkPortLease),
   sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
   sdkProjectGuard: read(SOURCE_PATHS.sdkProjectGuard),
   sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
   sdkProviderPool: read(SOURCE_PATHS.sdkProviderPool),
-  sdkReach: read(SOURCE_PATHS.sdkReach),
   sdkRelocation: read(SOURCE_PATHS.sdkRelocation),
   sdkRemoteNode: read(SOURCE_PATHS.sdkRemoteNode),
   sdkRoutine: read(SOURCE_PATHS.sdkRoutine),
@@ -1883,6 +1891,7 @@ const loadTreeSources = (root, read) => {
 const loadRegistrySources = (root) => {
   const read = (/** @type {string} */ path) => readRequiredSource(root, path);
   return {
+    ...loadFeatureSdkSources(read),
     ...loadSdkSources(read),
     contract: read(SOURCE_PATHS.contract),
     desktopBridge: read(SOURCE_PATHS.desktopBridge),
@@ -1934,7 +1943,8 @@ const sdkSourcesAreComplete = (sources) =>
   sources.sdkWebhooks.content !== false &&
   sources.sdkGithub.content !== false &&
   sources.sdkPairing.content !== false &&
-  sources.sdkReach.content !== false;
+  sources.sdkReach.content !== false &&
+  sources.sdkNodeUpdate.content !== false;
 
 /** @param {RegistrySources} sources */
 const sourcesAreComplete = (sources) =>
@@ -2019,6 +2029,17 @@ const finishInspection = (input) => {
  * @param {RegistrySources} required
  * @returns {ReadonlyArray<readonly [RequiredSource, string]>}
  */
+const featureSdkClients = (required) => [
+  [required.sdkGithub, "GithubClient"],
+  [required.sdkPairing, "PairingClient"],
+  [required.sdkReach, "ReachClient"],
+  [required.sdkNodeUpdate, "NodeUpdateClient"],
+];
+
+/**
+ * @param {RegistrySources} required
+ * @returns {ReadonlyArray<readonly [RequiredSource, string]>}
+ */
 const sdkClients = (required) => [
   [required.sdk, "LocalNodeClient"],
   [required.sdkAgentPermission, "AgentPermissionClient"],
@@ -2045,9 +2066,7 @@ const sdkClients = (required) => [
   [required.sdkVoiceOrchestrator, "VoiceOrchestratorClient"],
   [required.sdkVoicePiRelay, "VoicePiRelayClient"],
   [required.sdkWebhooks, "WebhooksClient"],
-  [required.sdkGithub, "GithubClient"],
-  [required.sdkPairing, "PairingClient"],
-  [required.sdkReach, "ReachClient"],
+  ...featureSdkClients(required),
 ];
 
 /** @param {RegistrySources} required */

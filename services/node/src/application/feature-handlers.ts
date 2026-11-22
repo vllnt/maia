@@ -76,6 +76,7 @@ import type {
   LocalControlCommandContext,
   LocalControlRequest,
 } from "./control-services.js";
+import { executeNodeUpdateRequest } from "./node-update-request.js";
 
 /** The requests one registered handler serves, as the registry names them. */
 export type FeatureControlRequest<THandler extends MaiaFeatureNodeHandler> =
@@ -386,6 +387,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   github: executeGithubControlRequest,
   interaction: executeInteractionControlRequest,
   nodeStatus: executeNodeStatusControlRequest,
+  nodeUpdate: (services, request, context) =>
+    executeNodeUpdateRequest(services, request, context.invocationCredential),
   pairing: (services, request, context) =>
     executePairingRequest(services, request, context.invocationCredential),
   portLease: (services, request, context) =>

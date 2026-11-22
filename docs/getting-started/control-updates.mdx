@@ -1,0 +1,48 @@
+---
+title: Pause, resume and roll back updates
+description: Read the updater's state, pause and resume it, and take a Node back to its last good release, from the maia command or an agent's tools.
+---
+
+The updater keeps each Node on the newest release. On the machine where it runs, four commands read and steer it. They are a source candidate: built and tested, but not release-qualified.
+
+## Read the state
+
+```sh
+maia node update show
+```
+
+The answer says whether updates are paused and why, then lists each Node the updater maintains with its version and what it is holding the Node for:
+
+- `installing`: an install is under way.
+- `watching`: the updater counts the Node's crashes on the version it just installed, and rolls the Node back when it crash-loops.
+- `rolled back`: the version a rollback took out. The updater never installs it again.
+- `rollback requested`: a confirmed rollback waits for the next update run.
+- `repair open`: an update or rollback failed and needs a person. An open repair holds every update, and its text prints under the table.
+
+## Pause and resume
+
+```sh
+maia node update pause --reason "release freeze"
+maia node update resume
+```
+
+A pause stops the next update from starting. It does not stop a confirmed rollback, which is the way back. Each change prints a receipt. Repeat a command with the same `--command-id` and the Node returns the same receipt instead of acting twice.
+
+## Roll a Node back
+
+A rollback changes a running Node, so it follows the same three steps as every consequential change: preview, confirm, receipt.
+
+```sh
+maia node update rollback node-a --dry-run
+maia node update rollback node-a
+```
+
+The first command previews and changes nothing. The second shows the preview and asks you to confirm. Use `--yes` to preview and confirm in one run, or pipe `--json --dry-run` output to `--confirm-stdin` to confirm a preview you reviewed. Without a flag and without a terminal, `maia` exits 64 and names the three flags, and nothing changes.
+
+A confirmation holds for 30 seconds and only for the Node and version the preview named. If the Node moved to another version, or the preview expired, the Node refuses it and you preview again.
+
+Confirming does not roll the Node back at once. It records the request, and the next update run carries it out: it restores the database backup the last update made, switches to the previous release and marks the version you left as rolled back. Data written since the update stays in a kept database, and the report lists it.
+
+## Agent tools
+
+An agent reaches the same updater through `maia mcp`: `node_update_show`, `node_update_pause` and `node_update_resume`. There is no rollback tool. A rollback needs a person to confirm it, so it stays on the command line.

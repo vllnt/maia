@@ -19,6 +19,7 @@ import {
   withAttempt,
   withNode,
   withoutAttempt,
+  withoutRollback,
   withoutWatch,
   writeState,
 } from "./state.js";
@@ -462,13 +463,14 @@ const afterCrashRollback = (
  * A rollback that failed leaves the Node in a state the run cannot vouch for:
  * a repair holds updates until a person checks the Node.
  */
-const crashRollbackFailed = (
+const rollbackFailed = (
   position: Position,
   error: RemoteInstallError,
+  when: string,
 ): Step => {
   const text = repairNote(
     position.node.name,
-    `Rolling back after a crash loop failed: ${describeError(error)}`,
+    `Rolling back ${when} failed: ${describeError(error)}`,
   );
   return endWatch(position, text, { repair: { text } });
 };
@@ -487,7 +489,7 @@ const checkCrashes = <TContext>(
         }),
       ),
       Effect.catchTag("RemoteInstallError", (error) =>
-        Effect.succeed(crashRollbackFailed(position, error)),
+        Effect.succeed(rollbackFailed(position, error, "after a crash loop")),
       ),
     );
   return operations.crashes(position.node).pipe(
@@ -558,12 +560,15 @@ const stepNode = <TContext>(
     );
   });
 
+/** The reports of the Nodes the run has passed and the state it has written. */
+type Progress = {
+  readonly reports: readonly NodeReport[];
+  readonly state: UpdaterState;
+};
+
 const walk = <TContext>(
   index: number,
-  progress: {
-    readonly reports: readonly NodeReport[];
-    readonly state: UpdaterState;
-  },
+  progress: Progress,
   environment: Environment<TContext>,
 ): Effect.Effect<
   readonly NodeReport[],
@@ -613,6 +618,7 @@ const orphanKind = (state: UpdaterState, key: string): string | undefined => {
   const node = state.nodes[key];
   if (node?.repair !== undefined) return "an open repair";
   if (node?.failed !== undefined) return "a rolled-back release";
+  if (node?.rollback !== undefined) return "a rollback request";
   return state.attempts?.[key] === undefined
     ? undefined
     : "an install under way";
@@ -667,6 +673,143 @@ const repairsOwed = (
       : [{ detail: repair.text, name: node.name, outcome: "failed" as const }];
   });
 
+/**
+ * The step after a rollback a person asked for. The Node returns to its last
+ * good release and holds the version it left, as after a crash loop. A restore
+ * of the database backup leaves the newer database aside, so the report stays
+ * open as a repair until a person checks it, and always lists what the
+ * release wrote after the backup.
+ */
+const afterRequestedRollback = (
+  position: Position,
+  outcome: CrashRollback,
+  from: string,
+) =>
+  Effect.map(Clock.currentTimeMillis, (reachedAt): Step => {
+    const { node, state } = position;
+    const key = stateKey(node);
+    const text = `Rolled back ${from} to ${releaseVersionOf(outcome.to)} on request.${outcome.restore === undefined ? "" : ` ${outcome.restore}`}`;
+    const record = {
+      reachedAt,
+      version: releaseVersionOf(outcome.to),
+      ...(outcome.restore === undefined
+        ? {}
+        : { repair: { text: repairNote(node.name, text) } }),
+    };
+    const closed = withoutWatch(withoutRollback(state, key), key);
+    return stopped(
+      { ...position, state: withNode(closed, key, record) },
+      outcome.restore === undefined ? "held" : "failed",
+      text,
+    );
+  });
+
+type RollbackEnvironment<TContext> = Pick<
+  Environment<TContext>,
+  "nodes" | "operations" | "stateFile"
+>;
+
+/** A Node that no longer runs the version the person saw has nothing to roll back; the request ends there. */
+const endRequest = ({ node, state }: Position, from: string): Step => ({
+  report: {
+    detail: `no longer runs ${from}; the rollback request has ended`,
+    name: node.name,
+    outcome: "current",
+  },
+  state: withoutRollback(state, stateKey(node)),
+  stop: false,
+});
+
+/** Moves the Node back. A failure ends the request and opens a repair, so the run never retries a rollback it cannot vouch for. */
+const rollBackMarked = <TContext>(
+  position: Position,
+  from: string,
+  operations: UpdateOperations<TContext>,
+) =>
+  operations.rollBackCrashed(position.node).pipe(
+    Effect.flatMap((outcome) =>
+      afterRequestedRollback(position, outcome, from),
+    ),
+    Effect.catchTag("RemoteInstallError", (error) =>
+      Effect.succeed(
+        rollbackFailed(
+          {
+            ...position,
+            state: withoutRollback(position.state, stateKey(position.node)),
+          },
+          error,
+          "on request",
+        ),
+      ),
+    ),
+  );
+
+/**
+ * Carries out the rollback a person confirmed for a Node. The request stays in
+ * the state until the rollback has an outcome. The version gets its
+ * rolled-back mark before the Node moves, so a run that dies midway never
+ * installs it again.
+ */
+const carryOutRollback = <TContext>(
+  position: Position,
+  from: string,
+  { operations, stateFile }: RollbackEnvironment<TContext>,
+) =>
+  Effect.gen(function* () {
+    const { node, state } = position;
+    const probed = yield* probe(node, operations);
+    if ("error" in probed) {
+      return stopped(position, "failed", describeError(probed.error));
+    }
+    if (probed.version !== from) return endRequest(position, from);
+    const marked = {
+      ...position,
+      state: withNode(state, stateKey(node), { failed: from }),
+    };
+    yield* writeState(stateFile, marked.state);
+    return yield* rollBackMarked(marked, from, operations);
+  }).pipe(
+    Effect.catchTag("RemoteInstallError", (error) =>
+      Effect.succeed(stopped(position, "failed", describeError(error))),
+    ),
+  );
+
+/**
+ * Carries out every rollback a person confirmed, in config order, before a
+ * pause or a release comes up: a pause stops updates, not the way back.
+ * Reports the Nodes it moved or ended a request for, and no others.
+ */
+const carryOutRollbacks = <TContext>(
+  index: number,
+  progress: Progress,
+  environment: RollbackEnvironment<TContext>,
+): Effect.Effect<
+  readonly NodeReport[],
+  RemoteInstallError,
+  FileSystem.FileSystem | TContext
+> =>
+  Effect.gen(function* () {
+    const { nodes, stateFile } = environment;
+    const node = nodes[index];
+    if (node === undefined) return progress.reports;
+    const from = progress.state.nodes[stateKey(node)]?.rollback?.from;
+    if (from === undefined) {
+      return yield* carryOutRollbacks(index + 1, progress, environment);
+    }
+    const step = yield* carryOutRollback(
+      { node, previous: nodes[index - 1], state: progress.state },
+      from,
+      environment,
+    );
+    yield* writeState(stateFile, step.state);
+    const reports = [...progress.reports, step.report];
+    return yield* carryOutRollbacks(
+      index + 1,
+      { reports, state: step.state },
+      environment,
+    );
+  });
+
 const isPaused = <TContext>(operations: UpdateOperations<TContext>) =>
   operations.assertNotPaused.pipe(
     Effect.as(false),
@@ -686,6 +829,38 @@ const refusals = (nodes: readonly UpdaterNode[], state: UpdaterState) => [
   ...repairsOwed(nodes, state),
 ];
 
+const endedReport = (
+  nodes: readonly NodeReport[],
+  paused: boolean,
+): UpdateReport => ({ nodes, paused });
+
+type UpdateInput<TContext> = {
+  readonly config: UpdaterConfig;
+  readonly operations: UpdateOperations<TContext>;
+  readonly stateFile: string;
+};
+
+/**
+ * The report of a tick that ends before it looks at a release, or nothing.
+ * An entry that holds updates ends it first, then the rollbacks a person
+ * confirmed, which run even under a pause, then a pause.
+ */
+const endedBeforeRelease = <TContext>(
+  { config, operations, stateFile }: UpdateInput<TContext>,
+  state: UpdaterState,
+) =>
+  Effect.gen(function* () {
+    const refused = refusals(config.nodes, state);
+    if (refused.length > 0) return endedReport(refused, false);
+    const rolledBack = yield* carryOutRollbacks(
+      0,
+      { reports: [], state },
+      { nodes: config.nodes, operations, stateFile },
+    );
+    if (rolledBack.length > 0) return endedReport(rolledBack, false);
+    return (yield* isPaused(operations)) ? endedReport([], true) : undefined;
+  });
+
 /**
  * One updater tick. Nodes go in config order. A Node already on the target
  * gets recorded; a Node behind it waits until the Node before has run the
@@ -693,20 +868,12 @@ const refusals = (nodes: readonly UpdaterNode[], state: UpdaterState) => [
  * verified release. The run stops at the first Node that waits, is busy or
  * fails, so a bad release never reaches the next Node.
  */
-export const runUpdate = <TContext>(input: {
-  readonly config: UpdaterConfig;
-  readonly operations: UpdateOperations<TContext>;
-  readonly stateFile: string;
-}) =>
+export const runUpdate = <TContext>(input: UpdateInput<TContext>) =>
   Effect.gen(function* () {
     const { config, operations, stateFile } = input;
     const state = yield* readState(stateFile);
-    const refused = refusals(config.nodes, state);
-    if (refused.length > 0) {
-      return { nodes: refused, paused: false } satisfies UpdateReport;
-    }
-    const paused = yield* isPaused(operations);
-    if (paused) return { nodes: [], paused } satisfies UpdateReport;
+    const ended = yield* endedBeforeRelease(input, state);
+    if (ended !== undefined) return ended;
     const channel = config.channel ?? "canary";
     const target = yield* operations
       .resolve(channel)
@@ -721,5 +888,5 @@ export const runUpdate = <TContext>(input: {
       target,
     };
     const nodes = yield* walk(0, { reports: [], state }, environment);
-    return { nodes, paused, target } satisfies UpdateReport;
+    return { nodes, paused: false, target } satisfies UpdateReport;
   }).pipe(Effect.scoped);

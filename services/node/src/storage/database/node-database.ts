@@ -131,6 +131,10 @@ import {
   makeInteractionDatabaseOperations,
 } from "../../interaction/index.js";
 import {
+  makeNodeUpdateDatabaseOperations,
+  type NodeUpdateDatabaseOperations,
+} from "../../node-update/index.js";
+import {
   acknowledgeOrchestrationDelivery,
   cancelOrchestrationQuestion,
   checkOrchestrationInbox,
@@ -412,6 +416,7 @@ type PreviewProofOperations = { readonly previewProofs: PreviewProofs };
 export type NodeDatabaseResource = AgentsDatabaseOperations &
   GithubDatabaseOperations &
   PairingDatabaseOperations &
+  NodeUpdateDatabaseOperations &
   ReachDatabaseOperations &
   WebhooksDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
@@ -2366,6 +2371,7 @@ const makeProjectPolicyOperations = (
   ...makeGithubDatabaseOperations({ database, semaphore }),
   ...makePairingDatabaseOperations(database, semaphore),
   ...makeReachDatabaseOperations(database, semaphore),
+  ...makeNodeUpdateDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
 });
 

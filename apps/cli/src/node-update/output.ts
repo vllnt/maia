@@ -1,0 +1,111 @@
+import type {
+  NodeUpdatePauseResult,
+  NodeUpdateResumeResult,
+  NodeUpdateRollbackConfirmResult,
+  NodeUpdateRollbackPreviewResult,
+  NodeUpdateShowResult,
+} from "@maiaos/sdk";
+
+import { cell, fields, formatRows, tab } from "../command-line/emit/index.js";
+
+export type NodeUpdateResult =
+  | NodeUpdatePauseResult
+  | NodeUpdateResumeResult
+  | NodeUpdateRollbackConfirmResult
+  | NodeUpdateRollbackPreviewResult
+  | NodeUpdateShowResult;
+
+/** JSON output is the lossless SDK result; text is one labelled line per field. */
+export type CliNodeUpdateResult = {
+  readonly command: NodeUpdateResult["method"];
+  readonly result: NodeUpdateResult;
+};
+
+type NodeView = NodeUpdateShowResult["nodes"][number];
+
+const NODE_TABLE = {
+  empty: "The updater has no record of a Node yet.",
+  headers: ["NODE", "VERSION", "STATE"],
+} as const;
+
+/** What the updater holds a Node for, one phrase each; `-` for a Node with nothing pending. */
+const stateOf = (node: NodeView): string => {
+  const states = [
+    ...(node.installing === undefined ? [] : [`installing ${node.installing}`]),
+    ...(node.watching === undefined ? [] : [`watching ${node.watching}`]),
+    ...(node.failed === undefined ? [] : [`rolled back ${node.failed}`]),
+    ...(node.rollbackRequested === true ? ["rollback requested"] : []),
+    ...(node.repair === undefined ? [] : ["repair open"]),
+  ];
+  return states.length === 0 ? "-" : states.join(", ");
+};
+
+const nodeRow = (node: NodeView): string =>
+  tab([cell(node.name), cell(node.version ?? "-"), stateOf(node)]);
+
+/** An open repair holds every update, so its text shows in full under the table. */
+const repairLines = (nodes: NodeUpdateShowResult["nodes"]): string =>
+  nodes
+    .flatMap(({ name, repair }) =>
+      repair === undefined ? [] : [`Repair ${name}: ${cell(repair)}\n`],
+    )
+    .join("");
+
+const showText = (result: NodeUpdateShowResult): string =>
+  `${fields([
+    ["Updates", result.paused ? "paused" : "running"],
+    ["Reason", result.reason],
+    ["Revision", result.revision],
+  ])}\n${formatRows(result.nodes, nodeRow, NODE_TABLE)}${repairLines(result.nodes)}`;
+
+const previewText = (preview: NodeUpdateRollbackPreviewResult): string =>
+  fields([
+    [
+      "Change",
+      `roll ${preview.node} back from ${preview.from} to its last good release at the next update run`,
+    ],
+    [
+      "Effect",
+      "restores the database backup its update made; data written since stays in a kept database and is listed in the report",
+    ],
+    ["Command", preview.commandId],
+    ["Revision", preview.revision],
+    ["Valid until", preview.validUntil],
+  ]);
+
+const confirmText = (result: NodeUpdateRollbackConfirmResult): string =>
+  fields([
+    [
+      "Requested",
+      `roll ${result.node} back from ${result.from}; the next update run carries it out, even while updates are paused`,
+    ],
+    ["Receipt", result.receiptId],
+    ["Revision", result.revision],
+  ]);
+
+const stateChangeText = (
+  result: NodeUpdatePauseResult | NodeUpdateResumeResult,
+): string =>
+  fields([
+    ["Updates", result.paused ? "paused" : "running"],
+    ["Reason", "reason" in result ? result.reason : undefined],
+    ["Receipt", result.receiptId],
+    ["Revision", result.revision],
+  ]);
+
+/** Human text never carries the preview proof; `--json` does, for confirmation. */
+export const formatNodeUpdateResult = ({
+  result,
+}: CliNodeUpdateResult): string => {
+  switch (result.method) {
+    case "node.update.show":
+      return showText(result);
+    case "node.update.pause":
+    case "node.update.resume":
+      return stateChangeText(result);
+    case "node.update.rollback.preview":
+      return previewText(result);
+    case "node.update.rollback.confirm":
+      return confirmText(result);
+  }
+};

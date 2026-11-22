@@ -8,6 +8,7 @@ import { EVENT_FEATURE } from "../event/index.js";
 import { GITHUB_FEATURE } from "../github/index.js";
 import { INTERACTION_FEATURE } from "../interaction/index.js";
 import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
+import { NODE_UPDATE_FEATURE } from "../node-update/index.js";
 import { RUN_FEATURE } from "../orchestration/index.js";
 import { PAIRING_FEATURE } from "../pairing/index.js";
 import { PORT_LEASE_FEATURE } from "../port-lease/index.js";
@@ -81,6 +82,7 @@ type RegisteredFeatures = readonly [
   typeof REACH_FEATURE,
   typeof PAIRING_FEATURE,
   typeof GITHUB_FEATURE,
+  typeof NODE_UPDATE_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -110,6 +112,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   REACH_FEATURE,
   PAIRING_FEATURE,
   GITHUB_FEATURE,
+  NODE_UPDATE_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

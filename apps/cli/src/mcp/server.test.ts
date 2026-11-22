@@ -171,7 +171,7 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     const names = tools.map((tool: unknown) =>
       Predicate.hasProperty(tool, "name") ? tool.name : undefined,
     );
-    assert.equal(names.length, 50);
+    assert.equal(names.length, 53);
     assert.ok(names.includes("agents_list"));
     assert.ok(names.includes("agents_show"));
     assert.ok(!names.includes("agents_change_preview"));
@@ -193,6 +193,10 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     assert.ok(names.includes("session_events_list"));
     assert.ok(names.includes("discovery_sessions_list"));
     assert.ok(names.includes("session_history_read"));
+    assert.ok(names.includes("node_update_show"));
+    assert.ok(names.includes("node_update_pause"));
+    assert.ok(names.includes("node_update_resume"));
+    assert.ok(!names.some((name) => String(name).includes("rollback")));
     const contents: unknown[] = Array.isArray(status.content)
       ? status.content
       : [];
@@ -527,7 +531,7 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
           : undefined,
         "maia",
       );
-      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 50);
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 53);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
       assert.equal(code, 0);

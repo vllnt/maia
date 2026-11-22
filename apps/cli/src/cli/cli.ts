@@ -542,6 +542,7 @@ const loadAgents = () => import("../agents/index.js");
 const loadWebhooks = () => import("../webhooks/index.js");
 const loadGithub = () => import("../github/index.js");
 const loadPairing = () => import("../pairing/index.js");
+const loadNodeUpdate = () => import("../node-update/index.js");
 const loadReach = () => import("../reach/index.js");
 const loadLocalNode = () => import("../local-node/index.js");
 const loadBootstrap = () => import("../team-workspace/index.js");
@@ -963,6 +964,20 @@ const makeDefaultCliDependencies = (
         "previewPairing",
         "redeemPairing",
         "showPairings",
+      ],
+    },
+  ),
+  ...lazyDependencies(
+    loadNodeUpdate,
+    (module, node) => module.makeNodeUpdateClient(node),
+    {
+      ...binding,
+      names: [
+        "confirmNodeUpdateRollback",
+        "pauseNodeUpdate",
+        "previewNodeUpdateRollback",
+        "resumeNodeUpdate",
+        "showNodeUpdate",
       ],
     },
   ),

@@ -706,6 +706,26 @@ export {
   machinePrincipalSchema,
 } from "./machine-principal/index.js";
 export {
+  type NodeUpdatePauseParameters,
+  nodeUpdatePauseParametersSchema,
+  type NodeUpdatePauseResult,
+  nodeUpdatePauseResultSchema,
+  type NodeUpdateResumeParameters,
+  nodeUpdateResumeParametersSchema,
+  type NodeUpdateResumeResult,
+  nodeUpdateResumeResultSchema,
+  type NodeUpdateRollbackConfirmParameters,
+  nodeUpdateRollbackConfirmParametersSchema,
+  type NodeUpdateRollbackConfirmResult,
+  nodeUpdateRollbackConfirmResultSchema,
+  type NodeUpdateRollbackPreviewParameters,
+  nodeUpdateRollbackPreviewParametersSchema,
+  type NodeUpdateRollbackPreviewResult,
+  nodeUpdateRollbackPreviewResultSchema,
+  type NodeUpdateShowResult,
+  nodeUpdateShowResultSchema,
+} from "./node-update/index.js";
+export {
   canonicalOrchestrationRunCreateParametersJson,
   canonicalOrchestrationTaskGraphJson,
   DEFAULT_ORCHESTRATION_CHECK_PAGE_SIZE,

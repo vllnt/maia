@@ -4,7 +4,8 @@
     "pages": [
       "getting-started/install",
       "getting-started/settings",
-      "getting-started/node-settings"
+      "getting-started/node-settings",
+      "getting-started/control-updates"
     ],
     "title": "Getting started"
   },

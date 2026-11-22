@@ -21,6 +21,8 @@ import {
   LOCAL_NODE_CALL_METHODS,
   type LocalNodeRequestMethod,
   localNodeRequestPayloadSchema,
+  nodeUpdatePauseParametersSchema,
+  nodeUpdateResumeParametersSchema,
   portLeaseAcquireParametersSchema,
   portLeaseListParametersSchema,
   portLeaseReleaseParametersSchema,
@@ -97,12 +99,21 @@ const validated =
   (node, input) =>
     node.runValidatedNodeOperation(input, schema, run, recoveryOf(input));
 
-/** `node.status` takes no arguments; clients may omit them or send `{}`. */
-const status: CoordinatorCall = (node, input) =>
-  input === undefined ||
-  (Predicate.isObject(input) && Object.keys(input).length === 0)
-    ? node.runNodeClientOperation((client, options) => client.status(options))
-    : invalidNodeInput();
+/** A tool without arguments: clients may omit them or send `{}`. */
+const withoutArguments =
+  (
+    run: (
+      client: LocalNodeEffectClient,
+      options: LocalNodeRequestOptions,
+    ) => Effect.Effect<unknown, unknown>,
+  ): CoordinatorCall =>
+  (node, input) =>
+    input === undefined ||
+    (Predicate.isObject(input) && Object.keys(input).length === 0)
+      ? node.runNodeClientOperation(run)
+      : invalidNodeInput();
+
+const status = withoutArguments((client, options) => client.status(options));
 
 type Payload = ReturnType<typeof localNodeRequestPayloadSchema.parse>;
 
@@ -229,6 +240,22 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     ),
   ],
   ["node.status", status],
+  [
+    "node.update.pause",
+    validated(nodeUpdatePauseParametersSchema, (client, parameters, options) =>
+      client.pauseNodeUpdate(parameters, options),
+    ),
+  ],
+  [
+    "node.update.resume",
+    validated(nodeUpdateResumeParametersSchema, (client, parameters, options) =>
+      client.resumeNodeUpdate(parameters, options),
+    ),
+  ],
+  [
+    "node.update.show",
+    withoutArguments((client, options) => client.showNodeUpdate(options)),
+  ],
   [
     "port.lease.acquire",
     validated(portLeaseAcquireParametersSchema, (client, parameters, options) =>

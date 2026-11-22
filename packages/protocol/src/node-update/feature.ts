@@ -1,0 +1,160 @@
+import {
+  defineMaiaFeature,
+  type MaiaFeatureOperationDescriptor,
+  type MaiaOperationsFeature,
+} from "../feature/descriptor/index.js";
+
+/**
+ * The updater that runs on this Node's machine (U1-CLI, D-266): a person
+ * reads its state, pauses and resumes it, and rolls one Node it maintains
+ * back to its last good release.
+ *
+ * Pause and resume write the flag the updater checks before every run. A
+ * rollback previews, then confirms: the confirmation records the request and
+ * its receipt on the Node, and the updater carries it out on its next run
+ * through the same path as a crash-loop rollback, so the rolled-back version
+ * is never installed again. A coordinator reads the state and pauses or
+ * resumes; confirming a rollback stays with a person, so it has no tool.
+ */
+export const NODE_UPDATE_FEATURE_OPERATIONS = [
+  {
+    method: "node.update.show",
+    nodeHandler: "nodeUpdate",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      cli: true,
+      coordinator: {
+        description:
+          "Show the updater on this Node's machine: whether updates are paused and why, and for each Node it maintains the version it last saw, the version a rollback took out, an install under way, an open repair that holds updates and a rollback that waits for the next run.",
+        destructive: false,
+        readOnly: true,
+      },
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "showNodeUpdate" },
+  },
+  {
+    method: "node.update.pause",
+    nodeHandler: "nodeUpdate",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      cli: true,
+      coordinator: {
+        description:
+          "Pause the updater on this Node's machine: no update starts until node_update_resume. An update already installing finishes or rolls back. Give a reason; it shows in node_update_show. Pausing is a reversible hold; rolling a Node back is a person's decision and has no tool.",
+        destructive: false,
+        readOnly: false,
+      },
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "pauseNodeUpdate" },
+  },
+  {
+    method: "node.update.resume",
+    nodeHandler: "nodeUpdate",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      cli: true,
+      coordinator: {
+        description:
+          "Let the updater on this Node's machine run again; the next run may install the newest release.",
+        destructive: false,
+        readOnly: false,
+      },
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "resumeNodeUpdate" },
+  },
+  {
+    method: "node.update.rollback.preview",
+    nodeHandler: "nodeUpdate",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "previewNodeUpdateRollback" },
+  },
+  {
+    method: "node.update.rollback.confirm",
+    nodeHandler: "nodeUpdate",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "external-uncertain",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmNodeUpdateRollback" },
+  },
+] as const satisfies readonly MaiaFeatureOperationDescriptor[];
+
+export const NODE_UPDATE_FEATURE: MaiaOperationsFeature<
+  "node-update",
+  typeof NODE_UPDATE_FEATURE_OPERATIONS
+> = defineMaiaFeature({
+  contributions: { routines: [], rules: [], schedules: [], skills: [] },
+  id: "node-update",
+  operations: NODE_UPDATE_FEATURE_OPERATIONS,
+  schemaVersion: "maia.feature/node-update/v1",
+});

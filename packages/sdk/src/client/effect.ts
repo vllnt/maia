@@ -104,6 +104,7 @@ import { makeExecutionRelocationOperations } from "../execution/effect.js";
 import { makeGithubOperations } from "../github/effect.js";
 import { makeHoldOperations } from "../hold/effect.js";
 import { makeInteractionOperations } from "../interaction/effect.js";
+import { makeNodeUpdateOperations } from "../node-update/effect.js";
 import { makePairingOperations } from "../pairing/effect.js";
 import { makePortLeaseOperations } from "../port-lease/effect.js";
 import { makePresentationOperations } from "../presentation/effect.js";
@@ -1084,6 +1085,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makePairingOperations(request),
   ...makeGithubOperations(request),
   ...makeReachOperations(request),
+  ...makeNodeUpdateOperations(request),
 });
 
 /** Run records, their mailbox, questions and dispatch settlement. */

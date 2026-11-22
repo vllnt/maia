@@ -81,8 +81,8 @@ const HISTORY: ToolRoute = {
 
 /**
  * Every coordinator tool's route (D-175). Node resources (connections, port
- * leases, vendor discovery, the Node's status, containers) stay on this
- * machine's Node, and so does each family with an ID no route kind covers:
+ * leases, vendor discovery, the Node's status and updater, containers) stay
+ * on this machine's Node, and so does each family with an ID no route kind covers:
  * Agents and Run ledgers, whose show and task tools could not follow a
  * routed list or create. A create goes where the exact Workspace ID it
  * names lives, and stays here without one.
@@ -102,6 +102,9 @@ export const TOOL_ROUTES: ReadonlyMap<CoordinatorToolOperation, ToolRoute> =
     ["container.index.list", LOCAL],
     ["discovery.sessions.list", LOCAL],
     ["node.status", LOCAL],
+    ["node.update.pause", LOCAL],
+    ["node.update.resume", LOCAL],
+    ["node.update.show", LOCAL],
     ["port.lease.acquire", LOCAL],
     ["port.lease.list", LOCAL],
     ["port.lease.release", LOCAL],

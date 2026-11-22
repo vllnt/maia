@@ -1,4 +1,5 @@
 import type { TreeFragment } from "../../command-tree/index.js";
+import { NODE_UPDATE_TREE } from "../../node-update/tree/index.js";
 import { PAIRING_TREE } from "../../pairing/tree/index.js";
 import { REACH_TREE } from "../../reach/tree/index.js";
 
@@ -15,6 +16,7 @@ export const NODE_TREE: TreeFragment = {
     ["node", "This Node, and remote Nodes over SSH (--node <name>)."],
     ...PAIRING_TREE.groups,
     ...REACH_TREE.groups,
+    ...NODE_UPDATE_TREE.groups,
   ],
   leaves: [
     [
@@ -81,5 +83,6 @@ export const NODE_TREE: TreeFragment = {
     ],
     ...PAIRING_TREE.leaves,
     ...REACH_TREE.leaves,
+    ...NODE_UPDATE_TREE.leaves,
   ],
 };

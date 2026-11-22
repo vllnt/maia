@@ -16,12 +16,15 @@ const STATE_MODE = 0o600;
  * restart), plus a version the Node rolled back, which the updater never
  * tries twice. `watch` names the update whose crashes still count. `repair` is a failed install that left the Node possibly down:
  * the target and the failure with its remedy, kept until the Node is ready.
+ * `rollback` is a person's confirmed request to take the Node back from
+ * `from`; the next run carries it out and closes it.
  */
 const nodeStateSchema = Schema.Struct({
   failed: Schema.optionalKey(Schema.String),
   instanceId: Schema.optionalKey(Schema.String),
   reachedAt: Schema.optionalKey(Schema.Number),
   repair: Schema.optionalKey(Schema.Struct({ text: Schema.String })),
+  rollback: Schema.optionalKey(Schema.Struct({ from: Schema.String })),
   version: Schema.optionalKey(Schema.String),
   /** The version an update put there, until its soak ends clean or it rolls back after a crash loop. */
   watch: Schema.optionalKey(Schema.String),
@@ -181,6 +184,15 @@ export const withoutAttempt = (
     Object.entries(state.attempts ?? {}).filter(([key]) => key !== name),
   ),
 });
+
+/** The state without the Node's rollback request. */
+export const withoutRollback = (
+  state: UpdaterState,
+  key: string,
+): UpdaterState => {
+  const { rollback: _closed, ...rest } = state.nodes[key] ?? {};
+  return { ...state, nodes: { ...state.nodes, [key]: rest } };
+};
 
 /** The state once the Node's crashes stop counting: its watch has ended. */
 export const withoutWatch = (

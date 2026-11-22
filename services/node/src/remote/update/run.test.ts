@@ -922,6 +922,170 @@ describe("crash loop", () => {
   );
 });
 
+/** A confirmed rollback request for Node a, as a person's confirmation leaves it in the state file. */
+const seedRequest = (from = TARGET) =>
+  Effect.promise(() =>
+    writeFile(
+      join(directory, "state.json"),
+      JSON.stringify({
+        nodes: { [KEY_A]: { rollback: { from }, version: TARGET } },
+      }),
+    ),
+  );
+
+describe("requested rollback", () => {
+  it.effect(
+    "takes the Node back even while updates are paused, and holds the version it left",
+    () =>
+      Effect.gen(function* () {
+        yield* seedRequest();
+        const { calls, installed, operations } = fake(
+          { a: TARGET },
+          { paused: true },
+        );
+        const report = yield* tick(operations, ["a"]);
+        expect(report.paused).toBe(false);
+        expect(outcomes(report)).toEqual(["a:held"]);
+        expect(report.nodes[0]?.detail).toContain(
+          `Rolled back ${TARGET} to ${OLD} on request.`,
+        );
+        expect(calls).toEqual(["probe a", "rollback a"]);
+        expect(installed.get("a")).toBe(OLD);
+        expect(savedState()).toContain(`"failed":"${TARGET}"`);
+        expect(savedState()).toContain(`"version":"${OLD}"`);
+        expect(savedState()).not.toContain("rollback");
+        expect(savedState()).not.toContain("repair");
+      }),
+  );
+
+  it.effect("marks the version rolled back before the Node moves", () =>
+    Effect.gen(function* () {
+      yield* seedRequest();
+      const subject = fake({ a: TARGET });
+      const operations: UpdateOperations = {
+        ...subject.operations,
+        rollBackCrashed: (target) => {
+          subject.calls.push(`state ${savedState()}`);
+          return subject.operations.rollBackCrashed(target);
+        },
+      };
+      yield* tick(operations, ["a"]);
+      const seen = subject.calls.find((call) => call.startsWith("state "));
+      expect(seen).toContain(`"failed":"${TARGET}"`);
+      expect(seen).toContain('"rollback"');
+    }),
+  );
+
+  it.effect("never installs the rolled-back version again", () =>
+    Effect.gen(function* () {
+      yield* seedRequest();
+      const { calls, installed, operations } = fake({ a: TARGET });
+      yield* tick(operations, ["a"]);
+      calls.length = 0;
+      const again = yield* tick(operations, ["a"]);
+      expect(outcomes(again)).toEqual(["a:held"]);
+      expect(calls).toEqual(["resolve", "probe a"]);
+      expect(installed.get("a")).toBe(OLD);
+    }),
+  );
+
+  it.effect(
+    "closes a request for a version the Node no longer runs, without moving it",
+    () =>
+      Effect.gen(function* () {
+        yield* seedRequest();
+        const { calls, installed, operations } = fake({ a: OLD });
+        const report = yield* tick(operations, ["a"]);
+        expect(outcomes(report)).toEqual(["a:current"]);
+        expect(report.nodes[0]?.detail).toContain(`no longer runs ${TARGET}`);
+        expect(calls).toEqual(["probe a"]);
+        expect(installed.get("a")).toBe(OLD);
+        expect(savedState()).not.toContain("rollback");
+        expect(savedState()).not.toContain("failed");
+      }),
+  );
+
+  it.effect(
+    "keeps what was written after the backup in the report and holds updates behind a repair",
+    () =>
+      Effect.gen(function* () {
+        const restore =
+          "Restored the database from its backup. 2 journal events were written after that backup (task.created:2); they stay in the kept database.";
+        yield* seedRequest();
+        const { operations } = fake({ a: TARGET }, { restore });
+        const report = yield* tick(operations, ["a"]);
+        expect(outcomes(report)).toEqual(["a:failed"]);
+        expect(report.nodes[0]?.detail).toContain("task.created:2");
+        expect(savedState()).toContain("repair");
+        expect(savedState()).not.toContain('"rollback"');
+        const held = fake({ a: OLD }, {}, "1.0.0-canary.10");
+        const next = yield* tick(held.operations, ["a"]);
+        expect(outcomes(next)).toEqual(["a:failed"]);
+        expect(held.calls).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "opens a repair when the rollback itself fails, and does not run it again once the repair is closed",
+    () =>
+      Effect.gen(function* () {
+        yield* seedRequest();
+        const failing = fake({ a: TARGET }, { rollbackFails: true });
+        const report = yield* tick(failing.operations, ["a"]);
+        expect(outcomes(report)).toEqual(["a:failed"]);
+        expect(report.nodes[0]?.detail).toContain(
+          "Rolling back on request failed",
+        );
+        expect(savedState()).toContain("repair");
+        expect(savedState()).not.toContain('"rollback"');
+        const held = fake({ a: TARGET });
+        expect(outcomes(yield* tick(held.operations, ["a"]))).toEqual([
+          "a:failed",
+        ]);
+        expect(held.calls).toEqual([]);
+        yield* clearRepair(join(directory, "state.json"), node("a")).pipe(
+          Effect.provide(platformLayer),
+        );
+        const after = yield* tick(held.operations, ["a"]);
+        expect(outcomes(after)).toEqual(["a:held"]);
+        expect(held.calls).not.toContain("rollback a");
+      }),
+  );
+
+  it.effect("keeps the request when the Node cannot be probed", () =>
+    Effect.gen(function* () {
+      yield* seedRequest();
+      const { calls, operations } = fake({ a: TARGET }, { probeFails: "a" });
+      const report = yield* tick(operations, ["a"]);
+      expect(outcomes(report)).toEqual(["a:failed"]);
+      expect(calls).toEqual(["probe a"]);
+      expect(savedState()).toContain('"rollback"');
+    }),
+  );
+
+  it.effect("moves only the Node the request names", () =>
+    Effect.gen(function* () {
+      yield* seedRequest();
+      const { calls, installed, operations } = fake({ a: TARGET, b: TARGET });
+      const report = yield* tick(operations, ["a", "b"]);
+      expect(outcomes(report)).toEqual(["a:held"]);
+      expect(calls).toEqual(["probe a", "rollback a"]);
+      expect(installed.get("b")).toBe(TARGET);
+    }),
+  );
+
+  it.effect("holds the whole tick behind an unconfigured Node's request", () =>
+    Effect.gen(function* () {
+      yield* seedRequest();
+      const { calls, operations } = fake({ b: OLD });
+      const report = yield* tick(operations, ["b"]);
+      expect(outcomes(report)).toEqual([`${KEY_A}:failed`]);
+      expect(report.nodes[0]?.detail).toContain("a rollback request");
+      expect(calls).toEqual([]);
+    }),
+  );
+});
+
 describe("updater soak identity", () => {
   it.effect("starts the soak over when no instance was recorded", () =>
     Effect.gen(function* () {

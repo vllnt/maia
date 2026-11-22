@@ -1,0 +1,124 @@
+import {
+  type NodeUpdatePauseParameters,
+  nodeUpdatePauseResultSchema,
+  nodeUpdateResumeResultSchema,
+  type NodeUpdateRollbackConfirmParameters,
+  nodeUpdateRollbackConfirmResultSchema,
+  type NodeUpdateRollbackPreviewParameters,
+  nodeUpdateRollbackPreviewResultSchema,
+  nodeUpdateShowResultSchema,
+} from "@maiaos/protocol";
+
+import {
+  type EffectClient,
+  type LocalNodeEffectRequester,
+  verifiedMutation,
+} from "../request/effect.js";
+import { MaiaClientError } from "../request/index.js";
+
+import type { NodeUpdateClient } from "./node-update.js";
+
+const requireMatch = (matches: boolean): void => {
+  if (!matches)
+    throw new MaiaClientError(
+      "invalid_response",
+      "The update response did not match the request.",
+    );
+};
+
+const parsePause = (value: unknown, input: NodeUpdatePauseParameters) => {
+  const result = nodeUpdatePauseResultSchema.parse(value);
+  requireMatch(result.reason === input.reason);
+  return result;
+};
+
+const parsePreview = (
+  value: unknown,
+  input: NodeUpdateRollbackPreviewParameters,
+) => {
+  const result = nodeUpdateRollbackPreviewResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId && result.node === input.node,
+  );
+  return result;
+};
+
+const parseConfirm = (
+  value: unknown,
+  input: NodeUpdateRollbackConfirmParameters,
+) => {
+  const result = nodeUpdateRollbackConfirmResultSchema.parse(value);
+  requireMatch(
+    result.node === input.node &&
+      result.from === input.from &&
+      BigInt(result.revision) === BigInt(input.revision) + 1n,
+  );
+  return result;
+};
+
+type Operations<TError> = EffectClient<
+  NodeUpdateClient,
+  MaiaClientError | TError
+>;
+
+/** The rollback a person previews, then confirms, and the read of what the updater holds. */
+const rollbackOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<
+  Operations<TError>,
+  "confirmNodeUpdateRollback" | "previewNodeUpdateRollback" | "showNodeUpdate"
+> => ({
+  confirmNodeUpdateRollback: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "node.update.rollback.confirm", parameters },
+        { parse: (value) => parseConfirm(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+  previewNodeUpdateRollback: (parameters, options) =>
+    request(
+      { method: "node.update.rollback.preview", parameters },
+      { parse: (value) => parsePreview(value, parameters) },
+      options,
+    ),
+  showNodeUpdate: (options) =>
+    request(
+      { method: "node.update.show", parameters: {} },
+      nodeUpdateShowResultSchema,
+      options,
+    ),
+});
+
+/** The pause and the resume. */
+const pauseOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<Operations<TError>, "pauseNodeUpdate" | "resumeNodeUpdate"> => ({
+  pauseNodeUpdate: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "node.update.pause", parameters },
+        { parse: (value) => parsePause(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+  resumeNodeUpdate: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "node.update.resume", parameters },
+        nodeUpdateResumeResultSchema,
+        options,
+      ),
+      options,
+    ),
+});
+
+/** The updater on the Node's machine; a mutation with an unknown outcome reports `outcome_unknown`. */
+export const makeNodeUpdateOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Operations<TError> => ({
+  ...pauseOperations(request),
+  ...rollbackOperations(request),
+});

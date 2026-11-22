@@ -125,6 +125,72 @@ void test("valid tool arguments reach the matching SDK method", async () => {
   assert.deepEqual(status, { ok: true, value: NODE_STATUS });
 });
 
+void test("the update tools show, pause and resume; a rollback has no tool", async () => {
+  const seen: unknown[] = [];
+  const results = [
+    {
+      method: "node.update.pause",
+      paused: true,
+      reason: "release freeze",
+      receiptId: "receipt_a",
+      replayed: false,
+      revision: "2",
+    },
+    {
+      method: "node.update.resume",
+      paused: false,
+      receiptId: "receipt_b",
+      replayed: false,
+      revision: "3",
+    },
+    { method: "node.update.show", nodes: [], paused: false, revision: "3" },
+  ];
+  const { node } = nodeWith(
+    scriptedTransport((payload) => {
+      const request = payload as {
+        readonly method: string;
+        readonly parameters?: unknown;
+      };
+      seen.push(request);
+      return {
+        ok: true,
+        result: results.find(({ method }) => method === request.method),
+      };
+    }),
+  );
+  const outcomes = await runWithCliServices(
+    Effect.all([
+      call("node.update.show")(node, {}),
+      call("node.update.pause")(node, {
+        commandId: "command_pause_a",
+        reason: "release freeze",
+      }),
+      call("node.update.resume")(node, { commandId: "command_resume_a" }),
+      call("node.update.pause")(node, { reason: "no command id" }),
+      call("node.update.show")(node, { extra: true }),
+    ]),
+  );
+  assert.deepEqual(
+    outcomes.map((outcome) => outcome.ok),
+    [true, true, true, false, false],
+  );
+  assert.deepEqual(seen, [
+    { method: "node.update.show", parameters: {} },
+    {
+      method: "node.update.pause",
+      parameters: { commandId: "command_pause_a", reason: "release freeze" },
+    },
+    {
+      method: "node.update.resume",
+      parameters: { commandId: "command_resume_a" },
+    },
+  ]);
+  assert.deepEqual(
+    [...COORDINATOR_CALLS.keys()].filter((name) => name.includes("rollback")),
+    [],
+  );
+});
+
 void test("an unknown mutation outcome returns the command id to reconcile", async () => {
   const { node } = nodeWith({
     request: () =>

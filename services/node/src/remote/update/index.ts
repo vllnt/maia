@@ -1,5 +1,16 @@
 export { readUpdaterConfig, type UpdaterConfig } from "./config.js";
 export {
+  defaultUpdaterFiles,
+  pauseWith,
+  readOverview,
+  requestRollback,
+  resumeWith,
+  rollbackSource,
+  type UpdaterFiles,
+  type UpdaterNodeView,
+  type UpdaterOverview,
+} from "./control.js";
+export {
   fetchVerifiedRelease,
   NPM_REGISTRY,
   resolveChannelVersion,

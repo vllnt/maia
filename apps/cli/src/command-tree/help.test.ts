@@ -39,8 +39,10 @@ const NODE_HELP_BUDGET_BYTES = 3200;
  * `session switch` (H6-CLI) reach 79,459 bytes; this review sets 78 KiB (D-252).
  * The pairing commands (N3) reach 81,170 bytes with the confirmation flags (D-255); this review sets 80 KiB (D-254).
  * The GitHub commands (PR1) reach 83,472 bytes with a nightly version; this review sets 82 KiB (D-274).
+ * With the updater commands (U1-CLI) the tree reaches 84,731 bytes with a
+ * nightly version; this review sets 83 KiB (D-266).
  */
-const TREE_HELP_BUDGET_BYTES = 82 * 1024;
+const TREE_HELP_BUDGET_BYTES = 83 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

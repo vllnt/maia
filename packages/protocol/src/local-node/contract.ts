@@ -193,6 +193,17 @@ import type {
   InvocationContextShowParameters,
 } from "../invocation-context/index.js";
 import type {
+  NodeUpdatePauseParameters,
+  NodeUpdatePauseResult,
+  NodeUpdateResumeParameters,
+  NodeUpdateResumeResult,
+  NodeUpdateRollbackConfirmParameters,
+  NodeUpdateRollbackConfirmResult,
+  NodeUpdateRollbackPreviewParameters,
+  NodeUpdateRollbackPreviewResult,
+  NodeUpdateShowResult,
+} from "../node-update/index.js";
+import type {
   OrchestrationDispatchSettleTerminalParameters,
   OrchestrationDispatchShowParameters,
   OrchestrationInboxAckParameters,
@@ -727,6 +738,17 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
   | LocalNodeRequest<"node.status", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"node.update.pause", NodeUpdatePauseParameters>
+  | LocalNodeRequest<"node.update.resume", NodeUpdateResumeParameters>
+  | LocalNodeRequest<
+      "node.update.rollback.confirm",
+      NodeUpdateRollbackConfirmParameters
+    >
+  | LocalNodeRequest<
+      "node.update.rollback.preview",
+      NodeUpdateRollbackPreviewParameters
+    >
+  | LocalNodeRequest<"node.update.show", Readonly<Record<string, never>>>
   | LocalNodeRequest<"port.lease.acquire", PortLeaseAcquireParameters>
   | LocalNodeRequest<"port.lease.list", PortLeaseListParameters>
   | LocalNodeRequest<"port.lease.release", PortLeaseReleaseParameters>
@@ -1094,6 +1116,11 @@ export type LocalNodeSuccessResult =
   | LocalNodeShutdownResult
   | LocalNodeStatusResult
   | MonitorBootstrapCreateResult
+  | NodeUpdatePauseResult
+  | NodeUpdateResumeResult
+  | NodeUpdateRollbackConfirmResult
+  | NodeUpdateRollbackPreviewResult
+  | NodeUpdateShowResult
   | OrchestrationResult
   | PairingConfirmResult
   | PairingPreviewResult
