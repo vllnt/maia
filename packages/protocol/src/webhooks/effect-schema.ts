@@ -7,7 +7,10 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 
-import { hookKindEffectSchema } from "./hook-effect-schema.js";
+import {
+  HOOK_EVENT_KINDS,
+  hookKindEffectSchema,
+} from "./hook-effect-schema.js";
 
 export const WEBHOOK_SCHEMA_VERSION = "maia.webhook/v1";
 export const WEBHOOK_AGGREGATE_TYPE = "webhook";
@@ -63,7 +66,7 @@ const webhookFilter = Schema.Struct({ key: filterKey, value: filterValue });
 export const webhookSpecEffectSchema = Schema.Struct({
   allowPrivate: Schema.Boolean,
   events: Schema.Array(hookKindEffectSchema).check(
-    Schema.isBetweenLength(1, 16),
+    Schema.isBetweenLength(1, HOOK_EVENT_KINDS.length),
     Schema.makeFilter((events) => new Set(events).size === events.length),
   ),
   filters: Schema.Array(webhookFilter).check(

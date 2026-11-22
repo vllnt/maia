@@ -84,6 +84,8 @@ const requestApproval = (approvalId: string) => {
     approvalId,
     kind: "tool",
     sessionId: "session_1",
+    status: "pending",
+    turnId: "turn_1",
   });
 };
 
@@ -420,11 +422,15 @@ describe("webhook engine", () => {
       approvalId: "approval_1",
       kind: "tool",
       sessionId: "session_1",
+      status: "pending",
+      turnId: "turn_1",
     });
     sessionEvent("approval.requested", {
       approvalId: "approval_2",
       kind: "tool",
       sessionId: "session_1",
+      status: "pending",
+      turnId: "turn_1",
     });
     await tick();
     expect(kindsQueued()).toEqual(["session.blocked", "session.blocked"]);
@@ -453,6 +459,8 @@ describe("webhook engine", () => {
       approvalId: "approval_1",
       kind: "tool",
       sessionId: "session_1",
+      status: "pending",
+      turnId: "turn_1",
     });
     await tick();
     expect(kindsQueued()).toEqual(["session.blocked"]);
@@ -461,6 +469,8 @@ describe("webhook engine", () => {
       approvalId: "approval_1",
       kind: "tool",
       sessionId: "session_1",
+      status: "pending",
+      turnId: "turn_1",
     });
     await tick();
     expect(kindsQueued()).toEqual([]);

@@ -16,6 +16,11 @@ import {
   updateRolledBackSchema,
   updateStartedSchema,
 } from "./update.js";
+import {
+  approvalRequestedSchema,
+  approvalResolvedSchema,
+  interactionChangedSchema,
+} from "./waiting/index.js";
 
 /** Who may read a kind through the event reads: a `public` kind streams, an `internal` one does not. */
 export type EventExposure = "internal" | "public";
@@ -236,6 +241,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
 const ACTIVITY_PAYLOAD_BYTES = 256;
 const UPDATE_PAYLOAD_BYTES = 512;
 const LIFECYCLE_PAYLOAD_BYTES = 256;
+const WAITING_PAYLOAD_BYTES = 512;
 
 /** The kinds that carry their own payload schema and a cap tighter than the journal's. */
 const OWN_PAYLOADS: ReadonlyMap<
@@ -247,6 +253,41 @@ const OWN_PAYLOADS: ReadonlyMap<
     {
       maxPayloadBytes: LIFECYCLE_PAYLOAD_BYTES,
       payloadSchema: admissionRefusedSchema,
+    },
+  ],
+  [
+    "approval.requested",
+    {
+      maxPayloadBytes: WAITING_PAYLOAD_BYTES,
+      payloadSchema: approvalRequestedSchema,
+    },
+  ],
+  [
+    "approval.resolved",
+    {
+      maxPayloadBytes: WAITING_PAYLOAD_BYTES,
+      payloadSchema: approvalResolvedSchema,
+    },
+  ],
+  [
+    "interaction.answered",
+    {
+      maxPayloadBytes: WAITING_PAYLOAD_BYTES,
+      payloadSchema: interactionChangedSchema,
+    },
+  ],
+  [
+    "interaction.cancelled",
+    {
+      maxPayloadBytes: WAITING_PAYLOAD_BYTES,
+      payloadSchema: interactionChangedSchema,
+    },
+  ],
+  [
+    "interaction.created",
+    {
+      maxPayloadBytes: WAITING_PAYLOAD_BYTES,
+      payloadSchema: interactionChangedSchema,
     },
   ],
   [
@@ -307,6 +348,11 @@ const OWN_PAYLOADS: ReadonlyMap<
 /** Kinds a reader and a webhook both see: IDs, class codes and time. */
 const PUBLIC_KINDS: ReadonlySet<string> = new Set([
   "admission.refused",
+  "approval.requested",
+  "approval.resolved",
+  "interaction.answered",
+  "interaction.cancelled",
+  "interaction.created",
   "node.memory.changed",
   "node.started",
   "node.stopping",

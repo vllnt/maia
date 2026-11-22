@@ -24,6 +24,13 @@ describe("webhook spec", () => {
     expect(webhookSpecSchema.safeParse(spec).success).toBe(true);
   });
 
+  it("accepts a subscription to every hook kind", () => {
+    expect(
+      webhookSpecSchema.safeParse({ ...spec, events: HOOK_EVENT_KINDS })
+        .success,
+    ).toBe(true);
+  });
+
   it("refuses credentials in the URL, other schemes and a secret value", () => {
     [
       { url: "https://user:pass@receiver.example/" },
@@ -142,6 +149,10 @@ describe("hook body", () => {
     sample: false,
     schemaVersion: "maia.hook.v1",
   };
+  const hook = (kind: string, data: Record<string, string>) => ({
+    ...body,
+    event: { ...body.event, data, kind },
+  });
 
   it("accepts the metadata-only projection", () => {
     expect(hookBodySchema.safeParse(body).success).toBe(true);
@@ -194,6 +205,61 @@ describe("hook body", () => {
         context: { ...body.context, labels: { owner: "team\uD800" } },
       }).success,
     ).toBe(false);
+  });
+
+  it("carries an approval, an inbox item and a Node health change as IDs and kinds", () => {
+    [
+      hook("approval.requested", {
+        approvalId: "approval_1",
+        approvalKind: "command",
+      }),
+      hook("approval.resolved", {
+        approvalId: "approval_1",
+        approvalKind: "question",
+        to: "answered",
+      }),
+      hook("inbox.item.created", {
+        itemId: "interaction_1",
+        itemKind: "question",
+      }),
+      hook("inbox.item.settled", {
+        itemId: "interaction_1",
+        itemKind: "question",
+        to: "cancelled",
+      }),
+      hook("node.health.changed", { scope: "memory", to: "warn" }),
+    ].forEach((candidate) => {
+      expect(hookBodySchema.safeParse(candidate).success).toBe(true);
+    });
+  });
+
+  it("refuses an approval hook that carries the approval text or lacks its ID or kind", () => {
+    const approval = {
+      ...body,
+      event: {
+        ...body.event,
+        data: { approvalId: "approval_1", approvalKind: "command" },
+        kind: "approval.requested",
+      },
+    };
+    expect(hookBodySchema.safeParse(approval).success).toBe(true);
+    [
+      {
+        approvalId: "approval_1",
+        approvalKind: "command",
+        summary: "Delete the build directory",
+      },
+      { approvalId: "approval_1", approvalKind: "Delete the build directory" },
+      { approvalId: "approval_1" },
+      { approvalKind: "command" },
+    ].forEach((data) => {
+      expect(
+        hookBodySchema.safeParse({
+          ...approval,
+          event: { ...approval.event, data },
+        }).success,
+      ).toBe(false);
+    });
   });
 
   it("lists the vocabulary with no hook.* kind", () => {

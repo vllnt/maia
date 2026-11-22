@@ -1,4 +1,5 @@
 export {
+  approvalKindEffectSchema,
   approvalPromptEffectSchema,
   approvalRequestEffectSchema,
 } from "./request-effect-schema.js";

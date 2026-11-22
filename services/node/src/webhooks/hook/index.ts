@@ -1,4 +1,5 @@
 export { buildHookBody, type HookContext, matchesSpec } from "./body.js";
+export { projectFleetHookEvent } from "./fleet.js";
 export {
   type HookDraft,
   projectHookEvent,

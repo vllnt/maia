@@ -246,10 +246,44 @@ describe("delivery to a real receiver", () => {
     database.close();
   });
 
-  it("delivers all 14 hook kinds signed, once each", async () => {
+  it("delivers every hook kind signed, once each", async () => {
     const database = openDatabase();
     addHook(database, HOOK_EVENT_KINDS);
     journalEveryKind(database);
+    append(database, ["approval.requested", "approval"], {
+      approvalId: "approval_1",
+      kind: "tool",
+      sessionId: "session_1",
+      status: "pending",
+      turnId: "turn_1",
+    });
+    append(database, ["approval.resolved", "approval"], {
+      actorId: "actor_local_user",
+      approvalId: "approval_1",
+      kind: "tool",
+      sessionId: "session_1",
+      status: "approved",
+      turnId: "turn_1",
+    });
+    const question = {
+      interactionId: "interaction_1",
+      projectId: "project_1",
+      sessionId: "session_1",
+    };
+    append(database, ["interaction.created", "interaction"], {
+      ...question,
+      lifecycleStatus: "pending",
+    });
+    append(database, ["interaction.answered", "interaction"], {
+      ...question,
+      lifecycleStatus: "answered",
+    });
+    append(database, ["node.memory.changed", "node"], {
+      availablePercent: 9,
+      level: "refuse",
+      previousLevel: "warn",
+      thresholdPercent: 10,
+    });
     append(database, ["session.created", "session"], { adoptedFrom: {} });
     append(database, ["session.runtime.failed", "session"], {
       reason: "spawn_failed",

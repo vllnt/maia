@@ -76,9 +76,10 @@ const step = (frame: Frame): ResumeStep => {
   };
 };
 
-const resume = (relay: StreamRelay<Subscribe>) => {
+const resume = (relay: StreamRelay<Subscribe>, after?: string) => {
   let next = 0;
   return resumeStream({
+    ...(after === undefined ? {} : { after }),
     decode,
     nextId: () =>
       Effect.sync(() => {
@@ -137,6 +138,17 @@ void test("resubscribes from the last cursor after a lost relay or a terminal fr
     { messageId: "request_4" },
   ]);
   assert.equal(cancelled.count, 4);
+});
+
+void test("starts its first subscription from a cursor the caller already holds", async () => {
+  const { relay, subscribed } = scriptedRelay([
+    [{ cursor: "c9", id: "a", kind: "frame" }],
+  ]);
+  const collected = await Effect.runPromise(
+    Stream.runCollect(Stream.take(resume(relay, "c8"), 1)),
+  );
+  assert.deepEqual(ids(collected), ["a"]);
+  assert.deepEqual(subscribed, [{ cursor: "c8", messageId: "request_1" }]);
 });
 
 void test("an invalid or foreign frame and the Node's error frame fail the stream", async () => {

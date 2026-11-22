@@ -1,18 +1,21 @@
 import {
   MAIA_PROTOCOL_VERSION,
   MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
-  MAX_NODE_API_OBSERVATION_FRAME_BYTES,
   NODE_API_SCHEMA_VERSION,
   type NodeApiObservationFrame,
   nodeApiObservationFrameSchema,
 } from "@maiaos/protocol";
 import type * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import type { MaiaClientError } from "../request/index.js";
-import { RESNAPSHOT, type ResumeStep, resumeStream } from "../stream/effect.js";
+import {
+  decodeSubscriptionFrame,
+  RESNAPSHOT,
+  type ResumeStep,
+  resumeStream,
+} from "../stream/effect.js";
 import type { StreamRelay } from "../stream/index.js";
 
 import {
@@ -20,11 +23,6 @@ import {
   type NodeChangesSubscribe,
   reduceNodeChanges,
 } from "./change.js";
-
-const utf8 = new TextEncoder();
-const decodeJson = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Unknown),
-);
 
 /** The `observe.events` subscription of one Node instance; the relay adds the credential. */
 export const nodeChangesSubscribe = (
@@ -43,21 +41,6 @@ export const nodeChangesSubscribe = (
   protocolVersion: MAIA_PROTOCOL_VERSION,
   schemaVersion: NODE_API_SCHEMA_VERSION,
 });
-
-/** A bounded frame of this subscription; none for an invalid or foreign one. */
-const decodeFrame = (
-  text: string,
-  messageId: string,
-): Option.Option<NodeApiObservationFrame> => {
-  if (utf8.encode(text).byteLength > MAX_NODE_API_OBSERVATION_FRAME_BYTES)
-    return Option.none();
-  return Option.flatMap(decodeJson(text), (json) => {
-    const frame = nodeApiObservationFrameSchema.safeParse(json);
-    return frame.success && frame.data.correlationId === messageId
-      ? Option.some(frame.data)
-      : Option.none();
-  });
-};
 
 const ACCESS_CHANGED = "The Maia Node observation access changed.";
 
@@ -102,7 +85,8 @@ export const watchNodeChangesStream = (
   },
 ): Stream.Stream<NodeChange, MaiaClientError> =>
   resumeStream({
-    decode: decodeFrame,
+    decode: (text, messageId) =>
+      decodeSubscriptionFrame(nodeApiObservationFrameSchema, text, messageId),
     nextId: options.nextId,
     relay,
     step,

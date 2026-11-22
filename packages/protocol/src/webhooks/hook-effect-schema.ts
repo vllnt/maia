@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { approvalKindEffectSchema } from "../approval/effect-schema.js";
 import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
@@ -11,6 +12,11 @@ export const MAX_HOOK_BODY_BYTES = 8192;
 /** The hook events a webhook can subscribe to, each derived from authoritative Node facts. */
 export const HOOK_EVENT_KINDS = [
   "admission.refused",
+  "approval.requested",
+  "approval.resolved",
+  "inbox.item.created",
+  "inbox.item.settled",
+  "node.health.changed",
   "node.started",
   "node.stopping",
   "session.adopted",
@@ -43,6 +49,7 @@ const label = (maximum: number) =>
 const hookDataEffectSchema = Schema.Struct({
   adoptedFrom: Schema.optional(id),
   approvalId: Schema.optional(id),
+  approvalKind: Schema.optional(approvalKindEffectSchema),
   droppedSinceLast: Schema.optional(
     Schema.Number.check(
       Schema.isInt(),
@@ -50,6 +57,8 @@ const hookDataEffectSchema = Schema.Struct({
     ),
   ),
   failureClass: Schema.optional(classCode),
+  itemId: Schema.optional(id),
+  itemKind: Schema.optional(classCode),
   previousShutdown: Schema.optional(Schema.Literals(["clean", "unclean"])),
   reason: Schema.optional(Schema.Literals(["archived", "stop", "stopped"])),
   reasonClass: Schema.optional(classCode),
@@ -69,6 +78,18 @@ const hookContextEffectSchema = Schema.Struct({
   sessionId: Schema.optional(id),
 });
 
+/** The fields a kind must carry, so a receiver can act on an ID and a kind without reading anything else. */
+const REQUIRED_FIELDS: ReadonlyMap<
+  string,
+  readonly (keyof typeof hookDataEffectSchema.Type)[]
+> = new Map([
+  ["approval.requested", ["approvalId", "approvalKind"]],
+  ["approval.resolved", ["approvalId", "approvalKind", "to"]],
+  ["inbox.item.created", ["itemId", "itemKind"]],
+  ["inbox.item.settled", ["itemId", "itemKind", "to"]],
+  ["node.health.changed", ["scope", "to"]],
+]);
+
 /** The body of one webhook request: IDs, kind, class codes and time, never text a person wrote. */
 export const hookBodyEffectSchema = Schema.Struct({
   context: hookContextEffectSchema,
@@ -82,6 +103,13 @@ export const hookBodyEffectSchema = Schema.Struct({
   sample: Schema.Boolean,
   schemaVersion: Schema.Literal(HOOK_SCHEMA_VERSION),
 }).check(
+  Schema.makeFilter(
+    (body) =>
+      (REQUIRED_FIELDS.get(body.event.kind) ?? []).every(
+        (field) => body.event.data[field] !== undefined,
+      ),
+    { expected: "the ID and kind fields this hook event carries" },
+  ),
   // A sample is the test event alone. The field bounds already keep the body under the cap; this check guards a later widening.
   Schema.makeFilter(
     (body) =>

@@ -45,6 +45,26 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     '{"reasonClass":"saturated","scope":"session.capacity"}',
   ],
   [
+    "approval.requested",
+    '{"approvalId":"approval_1","kind":"tool","sessionId":"session_1","status":"pending","turnId":"turn_1"}',
+  ],
+  [
+    "approval.resolved",
+    '{"actorId":"person_1","approvalId":"approval_1","kind":"tool","sessionId":"session_1","status":"denied","turnId":"turn_1"}',
+  ],
+  [
+    "interaction.answered",
+    '{"interactionId":"interaction_1","lifecycleStatus":"answered","projectId":"project_1","sessionId":"session_1"}',
+  ],
+  [
+    "interaction.cancelled",
+    '{"interactionId":"interaction_1","lifecycleStatus":"cancelled","projectId":"project_1","sessionId":"session_1"}',
+  ],
+  [
+    "interaction.created",
+    '{"interactionId":"interaction_1","lifecycleStatus":"pending","projectId":"project_1","sessionId":"session_1"}',
+  ],
+  [
     "node.memory.changed",
     '{"availablePercent":8,"level":"refuse","previousLevel":"warn","thresholdPercent":10}',
   ],

@@ -14,6 +14,7 @@ import {
   buildHookBody,
   type HookContext,
   matchesSpec,
+  projectFleetHookEvent,
   projectHookEvent,
   SOURCE_KINDS,
 } from "../hook/index.js";
@@ -133,8 +134,12 @@ const deliverable = (
   hook: ActiveHook,
   event: EventEnvelope,
 ) => {
-  const draft = projectHookEvent(event);
-  if (draft === undefined || !hook.spec.events.includes(draft.kind)) return;
+  // One journal event feeds one hook kind per hook: the fleet kinds come first, so an approval a hook asked for by kind is not taken for a blocked Session.
+  const draft = [projectFleetHookEvent(event), projectHookEvent(event)].find(
+    (candidate) =>
+      candidate !== undefined && hook.spec.events.includes(candidate.kind),
+  );
+  if (draft === undefined) return;
   if (predatesHook(database, hook, event)) return;
   return repeatsEnd(database, { draft, event }) ? undefined : draft;
 };

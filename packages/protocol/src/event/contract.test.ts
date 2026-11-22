@@ -303,6 +303,11 @@ describe("event kind registry", () => {
       ),
     ).toEqual([
       "admission.refused",
+      "approval.requested",
+      "approval.resolved",
+      "interaction.created",
+      "interaction.answered",
+      "interaction.cancelled",
       "session.activity.changed",
       "session.status.changed",
       "node.started",

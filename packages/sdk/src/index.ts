@@ -230,6 +230,15 @@ export {
   type SessionHistoryReadResult,
 } from "./discovery/index.js";
 export {
+  FLEET_ASK_DEADLINE_MS,
+  FLEET_EVENT_KINDS,
+  type FleetGapReason,
+  type FleetNode,
+  type FleetStreamItem,
+  type FleetSubscribe,
+  watchFleetEvents,
+} from "./fleet-events/index.js";
+export {
   type ConnectionGithubCreateParameters,
   connectionGithubCreateParametersSchema,
   type ConnectionGithubCreateResult,

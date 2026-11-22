@@ -10,7 +10,7 @@ export type SourceEvent = {
   readonly ts: string;
 };
 
-type HookData = HookBody["event"]["data"];
+export type HookData = HookBody["event"]["data"];
 type HookKind = HookBody["event"]["kind"];
 
 /** A hook event before its context: the kind, its fields and where it belongs. */
@@ -28,18 +28,18 @@ const CLASS_CODE = /^[a-z][a-z0-9_.-]{0,63}$/u;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 const VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/u;
 
-const classOf = (value: unknown): string | undefined =>
+export const classOf = (value: unknown): string | undefined =>
   typeof value === "string" && CLASS_CODE.test(value) ? value : undefined;
-const idOf = (value: unknown): string | undefined =>
+export const idOf = (value: unknown): string | undefined =>
   typeof value === "string" && IDENTIFIER.test(value) ? value : undefined;
 
-type Spec = {
+export type Spec = {
   readonly data: HookData;
   readonly kind: HookKind;
   readonly sessionId?: string;
 };
 
-const draft = (event: SourceEvent, spec: Spec): HookDraft => ({
+export const draft = (event: SourceEvent, spec: Spec): HookDraft => ({
   data: spec.data,
   eventId: event.id,
   kind: spec.kind,
@@ -233,6 +233,11 @@ export const projectHookEvent = (event: SourceEvent): HookDraft | undefined => {
 export const SOURCE_KINDS: readonly string[] = [
   "admission.refused",
   "approval.requested",
+  "approval.resolved",
+  "interaction.answered",
+  "interaction.cancelled",
+  "interaction.created",
+  "node.memory.changed",
   "node.started",
   "node.stopping",
   "session.activity.changed",

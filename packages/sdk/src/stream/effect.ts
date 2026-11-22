@@ -1,15 +1,43 @@
-import type { ProtocolError } from "@maiaos/protocol";
+import {
+  MAX_NODE_API_OBSERVATION_FRAME_BYTES,
+  type ProtocolError,
+  type RuntimeSchema,
+} from "@maiaos/protocol";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { MaiaClientError } from "../request/index.js";
 
 import type { StreamRelay, StreamRelayEvent } from "./stream.js";
+
+const utf8 = new TextEncoder();
+const decodeJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Unknown),
+);
+
+/** A frame of the subscription `messageId`: within the frame bound, valid for `schema` and correlated; none for an invalid or foreign one. */
+export const decodeSubscriptionFrame = <
+  TFrame extends { readonly correlationId: string },
+>(
+  schema: RuntimeSchema<TFrame>,
+  text: string,
+  messageId: string,
+): Option.Option<TFrame> => {
+  if (utf8.encode(text).byteLength > MAX_NODE_API_OBSERVATION_FRAME_BYTES)
+    return Option.none();
+  return Option.flatMap(decodeJson(text), (json) => {
+    const frame = schema.safeParse(json);
+    return frame.success && frame.data.correlationId === messageId
+      ? Option.some(frame.data)
+      : Option.none();
+  });
+};
 
 /** What one frame means to a resumed stream. */
 export type ResumeStep =
@@ -21,6 +49,8 @@ export type ResumeStep =
 export const RESNAPSHOT = { kind: "resnapshot" } as const;
 
 export type Resumable<TSubscribe, TFrame> = {
+  /** Where the first subscription starts, when the caller already holds a cursor. */
+  readonly after?: string;
   /** A frame of this subscription; none for an invalid or foreign one. */
   readonly decode: (text: string, messageId: string) => Option.Option<TFrame>;
   readonly nextId: (prefix: "request") => Effect.Effect<string>;
@@ -230,7 +260,10 @@ export const resumeStream = <TSubscribe, TFrame>(
 ): Stream.Stream<TFrame | typeof RESNAPSHOT, MaiaClientError> =>
   Stream.unwrap(
     Effect.map(
-      Ref.make<Position>({ cursor: Option.none(), resnapshots: 0 }),
+      Ref.make<Position>({
+        cursor: Option.fromNullishOr(input.after),
+        resnapshots: 0,
+      }),
       (position) => {
         const resumed: Stream.Stream<
           TFrame | typeof RESNAPSHOT,

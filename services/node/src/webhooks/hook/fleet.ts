@@ -1,0 +1,102 @@
+import {
+  classOf,
+  draft,
+  type HookData,
+  type HookDraft,
+  idOf,
+  type SourceEvent,
+} from "./project.js";
+
+type ApprovalKind = NonNullable<HookData["approvalKind"]>;
+
+const APPROVAL_KINDS = [
+  "command",
+  "file_change",
+  "question",
+  "tool",
+] as const satisfies readonly ApprovalKind[];
+
+const approvalKindOf = (value: unknown): ApprovalKind | undefined =>
+  APPROVAL_KINDS.find((kind) => kind === value);
+
+const fromApproval = (event: SourceEvent): HookDraft | undefined => {
+  const { approvalId, kind, sessionId, status } = event.payload;
+  const id = idOf(approvalId);
+  const approvalKind = approvalKindOf(kind);
+  if (id === undefined || approvalKind === undefined) return undefined;
+  const session = idOf(sessionId);
+  const sessionField = session === undefined ? {} : { sessionId: session };
+  if (event.kind === "approval.requested")
+    return draft(event, {
+      data: { approvalId: id, approvalKind },
+      kind: "approval.requested",
+      ...sessionField,
+    });
+  const to = classOf(status);
+  return to === undefined
+    ? undefined
+    : draft(event, {
+        data: { approvalId: id, approvalKind, to },
+        kind: "approval.resolved",
+        ...sessionField,
+      });
+};
+
+/** A question that waits for a person is an inbox item; its answer or cancel settles it. */
+const fromInteraction = (event: SourceEvent): HookDraft | undefined => {
+  const { interactionId, lifecycleStatus, sessionId } = event.payload;
+  const itemId = idOf(interactionId);
+  if (itemId === undefined) return undefined;
+  const session = idOf(sessionId);
+  const sessionField = session === undefined ? {} : { sessionId: session };
+  if (event.kind === "interaction.created")
+    return draft(event, {
+      data: { itemId, itemKind: "question" },
+      kind: "inbox.item.created",
+      ...sessionField,
+    });
+  const to = classOf(lifecycleStatus);
+  return to === undefined
+    ? undefined
+    : draft(event, {
+        data: { itemId, itemKind: "question", to },
+        kind: "inbox.item.settled",
+        ...sessionField,
+      });
+};
+
+/** The host's memory level crossed a threshold: the Node's health as a level, never a measurement. */
+const fromMemory = (event: SourceEvent): HookDraft | undefined => {
+  const to = classOf(event.payload.level);
+  return to === undefined
+    ? undefined
+    : draft(event, {
+        data: { scope: "memory", to },
+        kind: "node.health.changed",
+      });
+};
+
+/**
+ * Projects an approval, an interaction or a Node health change onto its hook
+ * event. A journal event feeds one hook kind per webhook, so the engine tries
+ * this projection before `projectHookEvent`, whose `session.blocked` an
+ * approval request also feeds. Fields are IDs and class codes: no summary,
+ * question or answer text crosses.
+ */
+export const projectFleetHookEvent = (
+  event: SourceEvent,
+): HookDraft | undefined => {
+  switch (event.kind) {
+    case "approval.requested":
+    case "approval.resolved":
+      return fromApproval(event);
+    case "interaction.answered":
+    case "interaction.cancelled":
+    case "interaction.created":
+      return fromInteraction(event);
+    case "node.memory.changed":
+      return fromMemory(event);
+    default:
+      return undefined;
+  }
+};
