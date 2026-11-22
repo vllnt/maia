@@ -100,6 +100,7 @@ import type {
   PlanExecutionRelocationInput,
   ReconcileExecutionRelocationInput,
 } from "../execution/index.js";
+import type { GithubCliDependencies } from "../github/index.js";
 import type { HoldCliDependencies } from "../hold/index.js";
 import type { DiscoveryCliDependencies } from "../import/index.js";
 import type { IntegrationCliDependencies } from "../integration/index.js";
@@ -173,6 +174,7 @@ export type CliDependencies = Partial<
     BootstrapCliDependencies &
     ConnectionCliDependencies &
     ContainerCliDependencies &
+    GithubCliDependencies &
     HoldCliDependencies &
     DiscoveryCliDependencies &
     IntegrationCliDependencies &

@@ -164,6 +164,7 @@ import type { ConnectionClient } from "../connection/index.js";
 import type { ContainerClient } from "../container/index.js";
 import type { DiscoveryClient } from "../discovery/index.js";
 import type { ExecutionRelocationClient } from "../execution/index.js";
+import type { GithubClient } from "../github/index.js";
 import type { HoldClient } from "../hold/index.js";
 import type { InteractionClient } from "../interaction/index.js";
 import type { PairingClient } from "../pairing/index.js";
@@ -198,6 +199,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   AgentsClient &
   WebhooksClient &
   PairingClient &
+  GithubClient &
   ReachClient &
   PresentationClient &
   ConnectionClient &

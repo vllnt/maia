@@ -77,17 +77,19 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * read the ids without loading the package entry (2).
  * The pairing scope (entry, contract and descriptor) adds three files to the
  * package entry and the feature registry (187 and 114).
+ * The GitHub scope (entry, contract and descriptor) adds three files to both
+ * (190 and 117).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 187,
+      ["."]: 190,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 114,
+      ["./feature-registry"]: 117,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

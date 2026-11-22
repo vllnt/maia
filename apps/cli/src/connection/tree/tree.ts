@@ -4,6 +4,7 @@ const connection = () => import("../index.js");
 const login = () => import("../../login/index.js");
 const integration = () => import("../../integration/index.js");
 const provider = () => import("../../provider/index.js");
+const github = () => import("../../github/index.js");
 
 const loginRunner = [login, "runLogin"] as const;
 
@@ -18,6 +19,10 @@ export const CONNECTION_TREE: TreeFragment = {
     ["connection capacity", "A Connection's Session limit."],
     ["connection grant", "Grants."],
     ["connection pool", "Pools."],
+    [
+      "connection github",
+      "GitHub App Connections the Node reads pull requests with.",
+    ],
     ["connection update-policy", "Vendor CLI update proposals."],
     ["integration", "Approve vendor executables."],
     ["integration plan", "Plan approving a vendor executable."],
@@ -215,6 +220,27 @@ export const CONNECTION_TREE: TreeFragment = {
       "connection.state.set",
       "Disable a Connection.",
       { kind: "discriminant", run: [connection, "runConnectionDisable"] },
+    ],
+    [
+      "connection github create --name <name> --app-id <1..9007199254740991> --installation-id <1..9007199254740991> --private-key-stdin [--command-id <id>]",
+      1,
+      "connection.github.create",
+      "Add a GitHub App Connection; the App's key comes on stdin.",
+      { run: [github, "runGithubConnectionCreate"] },
+    ],
+    [
+      "connection github show [<github-id>]",
+      1,
+      "connection.github.show",
+      "Show GitHub App Connections.",
+      { run: [github, "runGithubConnectionShow"] },
+    ],
+    [
+      "connection github revoke <github-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "connection.github.revoke",
+      "Revoke a GitHub App Connection.",
+      { run: [github, "runGithubConnectionRevoke"] },
     ],
     [
       "integration plan codex",

@@ -1,0 +1,410 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  LOCAL_NODE_METHOD_EXPOSURE,
+  localNodeRequestPayloadSchema,
+  localNodeSuccessResultSchema,
+  RECEIPT_LIST_FILTER_METHODS,
+} from "../local-node/index.js";
+
+import {
+  connectionGithubCreateParametersSchema as create,
+  connectionGithubCreateResultSchema as createResult,
+  connectionGithubRevokeParametersSchema as revoke,
+  connectionGithubRevokeResultSchema as revokeResult,
+  connectionGithubShowParametersSchema as show,
+  connectionGithubShowResultSchema as showResult,
+  prLinkParametersSchema as linkParameters,
+  prLinkResultSchema as linkResult,
+  prStatusParametersSchema as status,
+  prStatusResultSchema as statusResult,
+  prWatchParametersSchema as watch,
+  prWatchResultSchema as watchResult,
+} from "./index.js";
+
+// The label joins at runtime, so no private-key header sits in source.
+const LABEL = ["PRIVATE", "KEY"].join(" ");
+const PEM = [
+  `-----BEGIN ${LABEL}-----`,
+  "MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA",
+  `-----END ${LABEL}-----`,
+].join("\n");
+const AT = "2026-11-20T10:00:00.000Z";
+
+const connection = {
+  appId: 12_345,
+  connectionId: "connection_gh1",
+  createdAt: AT,
+  installationId: 67_890,
+  name: "example-org",
+  revision: "1",
+  state: "active",
+  updatedAt: AT,
+} as const;
+const link = {
+  allowedAuthors: [],
+  connectionId: "connection_gh1",
+  createdAt: AT,
+  linkId: "prlink_1",
+  number: 12,
+  repository: "example-org/example-repo",
+  revision: "1",
+  sessionId: "session_1",
+  updatedAt: AT,
+  watching: false,
+} as const;
+const receiptOf = (
+  method: string,
+  target: { readonly id: string; readonly type: string },
+  aggregateRevision: string,
+) => ({
+  actorId: "actor_local_user",
+  aggregateRevision,
+  commandId: "command_1",
+  createdAt: AT,
+  eventCursor: "7",
+  method,
+  receiptId: "receipt_1",
+  schemaVersion: 1,
+  state: "succeeded",
+  target,
+  updatedAt: AT,
+});
+
+describe("github contract", () => {
+  it("creates a Connection from the App, its installation and the key, and takes nothing else", () => {
+    const parameters = {
+      appId: 12_345,
+      commandId: "command_1",
+      installationId: 67_890,
+      name: "example-org",
+      privateKey: PEM,
+    };
+    expect(create.safeParse(parameters).success).toBe(true);
+    [
+      { ...parameters, appId: 0 },
+      { ...parameters, appId: 1.5 },
+      { ...parameters, installationId: -1 },
+      { ...parameters, name: "Example Org" },
+      { ...parameters, privateKey: "not a key" },
+      { ...parameters, privateKey: `${PEM}${"A".repeat(5000)}` },
+      { ...parameters, token: "x" },
+    ].forEach((candidate) => {
+      expect(create.safeParse(candidate).success).toBe(false);
+    });
+    expect(
+      create.safeParse({ ...parameters, commandId: undefined }).success,
+    ).toBe(false);
+  });
+
+  it("never carries key material in a Connection or its result", () => {
+    const result = {
+      commandId: "command_1",
+      connection,
+      delivery: "new",
+      keyCustody: "stored",
+      method: "connection.github.create",
+      receipt: receiptOf(
+        "connection.github.create",
+        { id: "connection_gh1", type: "github-connection" },
+        "1",
+      ),
+    };
+    expect(createResult.safeParse(result).success).toBe(true);
+    expect(
+      createResult.safeParse({ ...result, keyCustody: "kept" }).success,
+    ).toBe(true);
+    ["privateKey", "key", "token", "jwt"].forEach((field) => {
+      expect(
+        createResult.safeParse({
+          ...result,
+          connection: { ...connection, [field]: "x" },
+        }).success,
+      ).toBe(false);
+      expect(createResult.safeParse({ ...result, [field]: "x" }).success).toBe(
+        false,
+      );
+    });
+  });
+
+  it("refuses a create result whose receipt names another target or revision", () => {
+    const result = {
+      commandId: "command_1",
+      connection,
+      delivery: "new",
+      keyCustody: "stored",
+      method: "connection.github.create",
+      receipt: receiptOf(
+        "connection.github.create",
+        { id: "connection_gh1", type: "github-connection" },
+        "1",
+      ),
+    };
+    [
+      {
+        ...result,
+        receipt: {
+          ...result.receipt,
+          target: { id: "other", type: "github-connection" },
+        },
+      },
+      { ...result, receipt: { ...result.receipt, aggregateRevision: "2" } },
+      { ...result, receipt: { ...result.receipt, method: "pr.link" } },
+      { ...result, connection: { ...connection, revision: "2" } },
+      { ...result, connection: { ...connection, state: "revoked" } },
+    ].forEach((candidate) => {
+      expect(createResult.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("shows one Connection or every Connection, and lists each once", () => {
+    expect(show.safeParse({}).success).toBe(true);
+    expect(show.safeParse({ connectionId: "connection_gh1" }).success).toBe(
+      true,
+    );
+    expect(show.safeParse({ connectionId: "" }).success).toBe(false);
+    expect(show.safeParse({ all: true }).success).toBe(false);
+    const listing = {
+      connections: [connection],
+      method: "connection.github.show",
+    };
+    expect(showResult.safeParse(listing).success).toBe(true);
+    expect(
+      showResult.safeParse({
+        ...listing,
+        connections: [connection, connection],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("revokes by exact ID at an expected revision and records the revoked state one revision on", () => {
+    expect(
+      revoke.safeParse({
+        commandId: "command_1",
+        connectionId: "connection_gh1",
+        expectedRevision: "1",
+      }).success,
+    ).toBe(true);
+    expect(
+      revoke.safeParse({
+        commandId: "command_1",
+        connectionId: "connection_gh1",
+      }).success,
+    ).toBe(false);
+    const result = {
+      commandId: "command_1",
+      connection: { ...connection, revision: "2", state: "revoked" },
+      delivery: "new",
+      expectedRevision: "1",
+      method: "connection.github.revoke",
+      receipt: receiptOf(
+        "connection.github.revoke",
+        { id: "connection_gh1", type: "github-connection" },
+        "2",
+      ),
+    };
+    expect(revokeResult.safeParse(result).success).toBe(true);
+    expect(
+      revokeResult.safeParse({ ...result, expectedRevision: "2" }).success,
+    ).toBe(false);
+    expect(
+      revokeResult.safeParse({
+        ...result,
+        connection: { ...result.connection, state: "active" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("links a pull request of one repository to one Session and never opens one", () => {
+    const parameters = {
+      commandId: "command_1",
+      connectionId: "connection_gh1",
+      number: 12,
+      repository: "example-org/example-repo",
+      sessionId: "session_1",
+    };
+    expect(linkParameters.safeParse(parameters).success).toBe(true);
+    [
+      { ...parameters, repository: "example-org" },
+      { ...parameters, repository: "example-org/.." },
+      { ...parameters, repository: "example-org/example-repo/extra" },
+      {
+        ...parameters,
+        repository: "https://example.com/example-org/example-repo",
+      },
+      { ...parameters, number: 0 },
+      { ...parameters, number: 1.5 },
+      { ...parameters, title: "Open a pull request" },
+      { ...parameters, base: "main", head: "feature" },
+    ].forEach((candidate) => {
+      expect(linkParameters.safeParse(candidate).success).toBe(false);
+    });
+    const result = {
+      commandId: "command_1",
+      delivery: "new",
+      link,
+      method: "pr.link",
+      receipt: receiptOf("pr.link", { id: "prlink_1", type: "pr-link" }, "1"),
+    };
+    expect(linkResult.safeParse(result).success).toBe(true);
+    expect(
+      linkResult.safeParse({ ...result, link: { ...link, watching: true } })
+        .success,
+    ).toBe(false);
+  });
+
+  it("watches with an exact allow-list of distinct logins and nothing wider", () => {
+    const parameters = {
+      allowedAuthors: ["alice", "review-bot[bot]"],
+      commandId: "command_1",
+      expectedRevision: "1",
+      linkId: "prlink_1",
+      watching: true,
+    };
+    expect(watch.safeParse(parameters).success).toBe(true);
+    expect(
+      watch.safeParse({ ...parameters, allowedAuthors: [], watching: false })
+        .success,
+    ).toBe(true);
+    [
+      { ...parameters, allowedAuthors: ["alice", "Alice"] },
+      { ...parameters, allowedAuthors: ["*"] },
+      { ...parameters, allowedAuthors: ["not a login"] },
+      {
+        ...parameters,
+        allowedAuthors: Array.from(
+          { length: 21 },
+          (_, index) => `user${String(index)}`,
+        ),
+      },
+      { ...parameters, linkId: undefined },
+      { ...parameters, expectedRevision: "0" },
+      { ...parameters, all: true },
+    ].forEach((candidate) => {
+      expect(watch.safeParse(candidate).success).toBe(false);
+    });
+    const result = {
+      commandId: "command_1",
+      delivery: "new",
+      expectedRevision: "1",
+      link: {
+        ...link,
+        allowedAuthors: ["alice"],
+        revision: "2",
+        watching: true,
+      },
+      method: "pr.watch",
+      receipt: receiptOf("pr.watch", { id: "prlink_1", type: "pr-link" }, "2"),
+    };
+    expect(watchResult.safeParse(result).success).toBe(true);
+    expect(
+      watchResult.safeParse({ ...result, expectedRevision: "2" }).success,
+    ).toBe(false);
+  });
+
+  it("reports a Session's links with the last reading, why a poll failed and the wakes by outcome", () => {
+    expect(status.safeParse({ sessionId: "session_1" }).success).toBe(true);
+    expect(status.safeParse({}).success).toBe(false);
+    expect(
+      status.safeParse({ all: true, sessionId: "session_1" }).success,
+    ).toBe(false);
+    const entry = {
+      link,
+      observation: {
+        checks: { failed: 1, passed: 2, pending: 0 },
+        headSha: "a".repeat(40),
+        mergeable: "mergeable",
+        observedAt: AT,
+        state: "open",
+      },
+      wakes: { delivered: 1, skipped: 2 },
+    };
+    const result = {
+      method: "pr.status",
+      sessionId: "session_1",
+      statuses: [entry],
+    };
+    expect(statusResult.safeParse(result).success).toBe(true);
+    expect(
+      statusResult.safeParse({
+        ...result,
+        statuses: [
+          { ...entry, observation: undefined, pollError: "not_found" },
+        ],
+      }).success,
+    ).toBe(true);
+    [
+      { ...result, statuses: [{ ...entry, pollError: "boom" }] },
+      {
+        ...result,
+        statuses: [{ ...entry, wakes: { ...entry.wakes, delivered: -1 } }],
+      },
+      { ...result, sessionId: "session_2" },
+      { ...result, statuses: Array.from({ length: 6 }, () => entry) },
+      {
+        ...result,
+        statuses: [
+          { ...entry, observation: { ...entry.observation, commentText: "x" } },
+        ],
+      },
+    ].forEach((candidate) => {
+      expect(statusResult.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("joins the Node request and result unions, for the operator alone", () => {
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "pr.watch",
+        parameters: {
+          allowedAuthors: ["alice"],
+          commandId: "command_1",
+          expectedRevision: "1",
+          linkId: "prlink_1",
+          watching: true,
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "pr.status",
+        parameters: { sessionId: "session_1" },
+      }).success,
+    ).toBe(true);
+    expect(
+      localNodeSuccessResultSchema.safeParse({
+        connections: [connection],
+        method: "connection.github.show",
+      }).success,
+    ).toBe(true);
+    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.github.create"]).toBe(
+      "human-only",
+    );
+    expect(LOCAL_NODE_METHOD_EXPOSURE["pr.link"]).toBe("human-only");
+    expect(LOCAL_NODE_METHOD_EXPOSURE["pr.watch"]).toBe("human-only");
+    expect(LOCAL_NODE_METHOD_EXPOSURE["pr.status"]).toBe("unsupported");
+    expect(RECEIPT_LIST_FILTER_METHODS).toEqual(
+      expect.arrayContaining([
+        "connection.github.create",
+        "connection.github.revoke",
+        "pr.link",
+        "pr.watch",
+      ]),
+    );
+  });
+
+  it("has no operation that opens, pushes or merges a pull request", () => {
+    const methods = Object.keys(LOCAL_NODE_METHOD_EXPOSURE).filter(
+      (method) =>
+        method.startsWith("pr.") || method.startsWith("connection.github."),
+    );
+    expect(methods.toSorted()).toEqual([
+      "connection.github.create",
+      "connection.github.revoke",
+      "connection.github.show",
+      "pr.link",
+      "pr.status",
+      "pr.watch",
+    ]);
+  });
+});

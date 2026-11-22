@@ -32,7 +32,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:3282adf96f15a886922ff23ebc52eabf3bcf217e7dc791576375f51948afedc9";
+  "sha256:0e6bd168f953626437a1b8f5f52cd60cca9176afd386c4d400619746708c8208";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -87,6 +87,7 @@ const LEAF_VERBS = new Set([
   "import",
   "install",
   "interrupt",
+  "link",
   "list",
   "monitor",
   "move",
@@ -131,6 +132,7 @@ const LEAF_VERBS = new Set([
   "switch",
   "test",
   "wait",
+  "watch",
   "write",
 ]);
 /** Paths off the rule, each with a reason: an AI gateway signs in at `login`. */

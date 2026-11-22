@@ -2,6 +2,7 @@ export { keychainStoreFor } from "./keychain-runner.js";
 export { loginKeychainPath, secretStoreLayer } from "./select.js";
 export {
   gatewayKeyRef,
+  githubKeyRef,
   type SecretCustody,
   type SecretRef,
   SecretStore,

@@ -221,6 +221,7 @@ import {
   executeLocalControlRequest,
   type LocalControlCommandContext,
 } from "./control-request.js";
+import { startGithubWatcher } from "./github-watch.js";
 import {
   announceReady,
   journalHeadrooms,
@@ -1679,8 +1680,8 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
   },
 );
 
-/** Routines fire as themselves, within their Project and Session, once the Node accepts requests. */
-const startScheduledSessions = (
+/** Sessions wake without a person once the Node accepts requests: Routines fire as themselves, and watched pull requests send their events. */
+const startSessionWakes = (
   input: RuntimeInput,
   resources: Omit<NodeApiResources, "input">,
 ) =>
@@ -1694,7 +1695,11 @@ const startScheduledSessions = (
       ).pipe(Effect.provideService(RepositoryInspector, resources.inspector)),
     judgeFire: resources.database.judgeRoutineFire,
     store: resources.database,
-  });
+  }).pipe(
+    Effect.andThen(
+      startGithubWatcher(controlServices({ ...resources, input })),
+    ),
+  );
 
 const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
   input: RuntimeInput,
@@ -1717,7 +1722,7 @@ const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
   const nodeApiInput = { ...input, nodeApi: resources.nodeApi };
   yield* waitAtTestStartupBarrier(input.paths);
   if (yield* Deferred.isDone(input.context.stopped)) return;
-  yield* startScheduledSessions(input, resources);
+  yield* startSessionWakes(input, resources);
   yield* startEventPruner(resources.database);
   yield* publishReadiness(nodeApiInput);
   yield* announceReady(input, resources.database);

@@ -27,7 +27,11 @@ import {
 } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { gatewayKeyRef, type SecretRef } from "../../secret-store/index.js";
+import {
+  gatewayKeyRef,
+  githubKeyRef,
+  type SecretRef,
+} from "../../secret-store/index.js";
 import {
   CONTRACT_CONNECTIONS,
   describeSecretStoreContract,
@@ -230,9 +234,46 @@ const refusingLinks = Layer.effect(
   ),
 );
 describe("file secret store", () => {
-  it("refuses a name other than the gateway key and an id that leaves the accounts directory", async () => {
+  it("keeps a GitHub App key beside a gateway key under the same private root", async () => {
+    const files = await secrets();
+    const appKey = "bnVsbC1rZXktMDEyMzQ1Njc4OQ";
+    const put = (reference: SecretRef, value: string) =>
+      Effect.runPromise(files.put(reference, Redacted.make(value)));
+    const get = (reference: SecretRef) =>
+      Effect.runPromise(files.get(reference).pipe(Effect.map(Redacted.value)));
+
+    expect([
+      await put(githubKeyRef("connection_gw"), appKey),
+      await put(gatewayKeyRef("connection_gw"), KEY),
+      await put(githubKeyRef("connection_gw"), KEY),
+    ]).toEqual(["stored", "stored", "kept"]);
+    expect([
+      await get(githubKeyRef("connection_gw")),
+      await get(gatewayKeyRef("connection_gw")),
+    ]).toEqual([appKey, KEY]);
+    const entries = await readdir(root);
+    expect(entries.toSorted()).toEqual(["gateway-key", "github-app-key"]);
+  });
+
+  it("names the GitHub App key, not a gateway key, when its file is unsafe", async () => {
+    const files = await secrets();
+    await writeFile(
+      join(root, "github-app-key"),
+      "bnVsbC1rZXktMDEyMzQ1Njc4OQ",
+      {
+        mode: 0o644,
+      },
+    );
+    await chmod(join(root, "github-app-key"), 0o644);
+
+    await expect(
+      Effect.runPromise(files.get(githubKeyRef("connection_gw"))),
+    ).rejects.toThrow("GitHub App private key is missing or unsafe");
+  });
+
+  it("refuses a name other than a gateway key or a GitHub App key and an id that leaves the accounts directory", async () => {
     const references: readonly SecretRef[] = [
-      { id: "connection_gw", name: "github-app-key", scope: "connection" },
+      { id: "connection_gw", name: "other-key", scope: "connection" },
       { id: "../escape", name: "gateway-key", scope: "connection" },
     ];
     const files = await secrets();

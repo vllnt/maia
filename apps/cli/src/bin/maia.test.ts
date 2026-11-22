@@ -77,7 +77,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-254: the pairing leaves (P1-10 N3) need 528 KiB (540,273 bytes measured).
 // D-256: the config.toml log level (CFG-1f) needs 529 KiB (540,890 bytes measured with N3).
 // D-267: the two-phase steer (S6) needs 530 KiB (542,205 bytes measured with CFG-1f).
-const PACKED_CEILING_BYTES = 530 * 1024;
+// D-274: the GitHub leaves (P1-33 PR1) need 535 KiB (547,300 bytes measured with S6).
+const PACKED_CEILING_BYTES = 535 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -85,13 +86,15 @@ const PACKED_CEILING_BYTES = 530 * 1024;
 // D-254: the pairing leaves (P1-10 N3) need 1622 KiB (1,660,454 bytes measured).
 // D-256: the config.toml log level (CFG-1f) needs 1624 KiB (1,662,427 bytes measured with N3).
 // D-267: the two-phase steer (S6) needs 1628 KiB (1,666,167 bytes measured with CFG-1f).
-const UNPACKED_CEILING_BYTES = 1628 * 1024;
+// D-274: the GitHub leaves (P1-33 PR1) need 1656 KiB (1,694,944 bytes measured with S6).
+const UNPACKED_CEILING_BYTES = 1656 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
 // D-211: 292,612 bytes today plus the 16 KiB of payload whose cold start was
 // measured, with no cost beyond the noise of the host.
-const STANDALONE_CEILING_BYTES = 302 * 1024;
+// D-274: the GitHub leaves (P1-33 PR1) need 305 KiB (311,676 bytes counted).
+const STANDALONE_CEILING_BYTES = 305 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

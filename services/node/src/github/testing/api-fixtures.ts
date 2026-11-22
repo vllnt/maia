@@ -1,0 +1,82 @@
+/**
+ * GitHub REST payloads as the API documents them for the four reads the Node
+ * makes, trimmed to what a test varies and redacted to neutral names. They are
+ * hand-built from the public API reference, not recorded from a live App.
+ */
+export const REPOSITORY = "example-org/example-repo";
+export const HEAD_SHA = "0123456789abcdef0123456789abcdef01234567";
+export const NEXT_HEAD_SHA = "89abcdef0123456789abcdef0123456789abcdef";
+export const APP_ID = 12_345;
+export const INSTALLATION_ID = 67_890;
+export const PULL_NUMBER = 7;
+/** Dated before every comment and check the fixtures hold, so a test links later. */
+export const LINKED_AT = "2026-11-20T10:00:00.000Z";
+
+/** GitHub reports an unfinished check run's conclusion and a not yet computed mergeability as JSON null. */
+const NOT_YET: unknown = JSON.parse("null");
+
+const user = (login: string) => ({
+  id: 1001,
+  login,
+  ["node_id"]: "U_redacted",
+  type: login.endsWith("[bot]") ? "Bot" : "User",
+});
+
+export const pullPayload = (
+  overrides: {
+    /** GitHub computes mergeability on demand and answers null until it has. */
+    readonly computing?: boolean;
+    readonly headSha?: string;
+    readonly mergeable?: boolean;
+    readonly merged?: boolean;
+    readonly state?: "closed" | "open";
+  } = {},
+) => ({
+  base: { ref: "main", sha: "fedcba9876543210fedcba9876543210fedcba98" },
+  head: { ref: "feature", sha: overrides.headSha ?? HEAD_SHA },
+  id: 5001,
+  mergeable:
+    overrides.computing === true ? NOT_YET : (overrides.mergeable ?? true),
+  ["mergeable_state"]: "clean",
+  merged: overrides.merged ?? false,
+  number: PULL_NUMBER,
+  state: overrides.state ?? "open",
+  title: "Example change",
+  user: user("alice"),
+});
+
+export const checkRunPayload = (input: {
+  /** Leave out for a run that has not finished. */
+  readonly conclusion?: string;
+  readonly id: number;
+  readonly name: string;
+  readonly status?: string;
+}) => ({
+  ["app"]: { id: 15_368, slug: "example-ci" },
+  conclusion: input.conclusion ?? NOT_YET,
+  ["head_sha"]: HEAD_SHA,
+  id: input.id,
+  name: input.name,
+  status: input.status ?? "completed",
+});
+
+export const commentPayload = (input: {
+  readonly author: string;
+  readonly body: string;
+  readonly createdAt: string;
+  readonly id: number;
+}) => ({
+  ["author_association"]: "CONTRIBUTOR",
+  body: input.body,
+  ["created_at"]: input.createdAt,
+  id: input.id,
+  ["updated_at"]: input.createdAt,
+  user: user(input.author),
+});
+
+export const tokenPayload = (token: string, expiresAt: string) => ({
+  ["expires_at"]: expiresAt,
+  permissions: { checks: "read", ["pull_requests"]: "read" },
+  ["repository_selection"]: "selected",
+  token,
+});

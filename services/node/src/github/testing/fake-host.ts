@@ -1,0 +1,220 @@
+import { createVerify, type KeyObject } from "node:crypto";
+
+import { Clock, Effect, Layer, Schema } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import type * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+
+import {
+  APP_ID,
+  type commentPayload,
+  INSTALLATION_ID,
+  pullPayload,
+  tokenPayload,
+} from "./api-fixtures.js";
+
+export type Route =
+  "check-runs" | "issue-comments" | "pull" | "review-comments" | "token";
+
+export type SeenRequest = {
+  /** The Authorization header; empty when the request sent none. */
+  readonly authorization: string;
+  readonly method: string;
+  readonly path: string;
+  readonly query: string;
+};
+
+type CommentFixture = ReturnType<typeof commentPayload>;
+
+/** What the fake host answers with; a test changes it between polls. */
+export type FakeHostState = {
+  checkRuns: readonly unknown[];
+  issueComments: readonly CommentFixture[];
+  /** Fails the transport, as a network outage does. */
+  offline: boolean;
+  /** Answers a route with this instead of its fixture. */
+  override: Partial<Record<Route, () => Response>>;
+  pull: ReturnType<typeof pullPayload>;
+  reviewComments: readonly CommentFixture[];
+  tokenLifetimeSeconds: number;
+};
+
+type Host = {
+  /** Installation tokens issued so far, with their expiry. */
+  readonly issued: Map<string, number>;
+  readonly publicKey: KeyObject;
+  readonly seen: SeenRequest[];
+  readonly state: FakeHostState;
+};
+
+const ROUTES: readonly (readonly [Route, string, RegExp])[] = [
+  [
+    "token",
+    "POST",
+    new RegExp(`^/app/installations/${String(INSTALLATION_ID)}/access_tokens$`),
+  ],
+  ["pull", "GET", /^\/repos\/[^/]+\/[^/]+\/pulls\/\d+$/u],
+  [
+    "check-runs",
+    "GET",
+    /^\/repos\/[^/]+\/[^/]+\/commits\/[0-9a-f]+\/check-runs$/u,
+  ],
+  ["issue-comments", "GET", /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/u],
+  ["review-comments", "GET", /^\/repos\/[^/]+\/[^/]+\/pulls\/\d+\/comments$/u],
+];
+
+const decodeClaims = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      exp: Schema.Number,
+      iat: Schema.Number,
+      iss: Schema.Number,
+    }),
+  ),
+);
+
+/** Valid means the App's key signed it, it names the App, and it lives within GitHub's ten minutes. */
+export const isValidAppJwt = (
+  credential: string,
+  publicKey: KeyObject,
+  nowSeconds: number,
+): boolean => {
+  const [header, payload, signature, ...rest] = credential.split(".");
+  if (
+    header === undefined ||
+    payload === undefined ||
+    signature === undefined ||
+    rest.length > 0
+  )
+    return false;
+  const signed = createVerify("RSA-SHA256")
+    .update(`${header}.${payload}`)
+    .verify(publicKey, Buffer.from(signature, "base64url"));
+  if (!signed) return false;
+  const claims = decodeClaims(Buffer.from(payload, "base64url").toString());
+  return (
+    claims.iss === APP_ID &&
+    claims.iat <= nowSeconds &&
+    claims.exp > nowSeconds &&
+    claims.exp - claims.iat <= 10 * 60
+  );
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    headers: { ["content-type"]: "application/json" },
+    status,
+  });
+
+const issueToken = (host: Host, nowMilliseconds: number) => {
+  const token = `ghs_redacted_${String(host.issued.size + 1)}`;
+  const expires = nowMilliseconds + host.state.tokenLifetimeSeconds * 1000;
+  host.issued.set(token, expires);
+  return json(tokenPayload(token, new Date(expires).toISOString()), 201);
+};
+
+/** GitHub filters comments by their update time against `since`. */
+const commentsSince = (list: readonly CommentFixture[], url: URL) =>
+  json(
+    list.filter(
+      (entry) => entry.updated_at >= (url.searchParams.get("since") ?? ""),
+    ),
+  );
+
+type Call = {
+  readonly credential: string;
+  readonly now: number;
+  readonly route: Route;
+  readonly url: URL;
+};
+
+const answer = (host: Host, { now, route, url }: Call) => {
+  const { state } = host;
+  const forced = state.override[route];
+  if (forced !== undefined) return forced();
+  switch (route) {
+    case "token":
+      return issueToken(host, now);
+    case "pull":
+      return json(state.pull);
+    case "check-runs":
+      return url.pathname.includes(`/commits/${state.pull.head.sha}/`)
+        ? json({ ["check_runs"]: state.checkRuns })
+        : json({ message: "Not Found" }, 404);
+    case "issue-comments":
+      return commentsSince(state.issueComments, url);
+    case "review-comments":
+      return commentsSince(state.reviewComments, url);
+  }
+};
+
+const authorized = (host: Host, { credential, now, route }: Call): boolean => {
+  const bearer = credential.replace(/^Bearer /u, "");
+  return route === "token"
+    ? isValidAppJwt(bearer, host.publicKey, Math.floor(now / 1000))
+    : (host.issued.get(bearer) ?? 0) > now;
+};
+
+const respond = (
+  host: Host,
+  request: HttpClientRequest.HttpClientRequest,
+  now: number,
+) => {
+  const url = new URL(request.url);
+  const credential = request.headers.authorization ?? "";
+  host.seen.push({
+    authorization: credential,
+    method: request.method,
+    path: url.pathname,
+    query: url.search.slice(1),
+  });
+  const route = ROUTES.find(
+    ([, method, pattern]) =>
+      method === request.method && pattern.test(url.pathname),
+  )?.[0];
+  if (route === undefined) return json({ message: "Not Found" }, 404);
+  const call = { credential, now, route, url };
+  return authorized(host, call)
+    ? answer(host, call)
+    : json({ message: "Bad credentials" }, 401);
+};
+
+const makeHost = (publicKey: KeyObject): Host => ({
+  issued: new Map(),
+  publicKey,
+  seen: [],
+  state: {
+    checkRuns: [],
+    issueComments: [],
+    offline: false,
+    override: {},
+    pull: pullPayload(),
+    reviewComments: [],
+    tokenLifetimeSeconds: 3600,
+  },
+});
+
+/**
+ * A GitHub API that answers the Node's four reads and its token request, and
+ * refuses anything else with 404. It verifies the App's JWT with the public
+ * half of the key, and each read's bearer token against the tokens it issued.
+ */
+export const makeFakeGithub = (publicKey: KeyObject) => {
+  const host = makeHost(publicKey);
+  const layer = Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) =>
+      host.state.offline
+        ? Effect.fail(
+            new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({ request }),
+            }),
+          )
+        : Effect.map(Clock.currentTimeMillis, (now) =>
+            HttpClientResponse.fromWeb(request, respond(host, request, now)),
+          ),
+    ),
+  );
+  return { layer, seen: host.seen, state: host.state };
+};

@@ -132,6 +132,20 @@ import type {
   WorkspaceExecutionShowParameters,
 } from "../execution/index.js";
 import type {
+  ConnectionGithubCreateParameters,
+  ConnectionGithubCreateResult,
+  ConnectionGithubRevokeParameters,
+  ConnectionGithubRevokeResult,
+  ConnectionGithubShowParameters,
+  ConnectionGithubShowResult,
+  PrLinkParameters,
+  PrLinkResult,
+  PrStatusParameters,
+  PrStatusResult,
+  PrWatchParameters,
+  PrWatchResult,
+} from "../github/index.js";
+import type {
   InstalledHarnessListParameters,
   InstalledHarnessListResult,
 } from "../harness/installed/index.js";
@@ -491,6 +505,15 @@ export type LocalNodeRequestPayload =
       "connection.gateway.create",
       ConnectionGatewayCreateParameters
     >
+  | LocalNodeRequest<
+      "connection.github.create",
+      ConnectionGithubCreateParameters
+    >
+  | LocalNodeRequest<
+      "connection.github.revoke",
+      ConnectionGithubRevokeParameters
+    >
+  | LocalNodeRequest<"connection.github.show", ConnectionGithubShowParameters>
   | LocalNodeRequest<"connection.grant.list", ConnectionGrantListParameters>
   | LocalNodeRequest<
       "connection.grant.set.confirm",
@@ -708,6 +731,9 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"port.lease.list", PortLeaseListParameters>
   | LocalNodeRequest<"port.lease.release", PortLeaseReleaseParameters>
   | LocalNodeRequest<"port.lease.renew", PortLeaseRenewParameters>
+  | LocalNodeRequest<"pr.link", PrLinkParameters>
+  | LocalNodeRequest<"pr.status", PrStatusParameters>
+  | LocalNodeRequest<"pr.watch", PrWatchParameters>
   | LocalNodeRequest<"presentation.catalog.show", PresentationCatalogParameters>
   | LocalNodeRequest<
       "presentation.project-list.show",
@@ -1017,6 +1043,9 @@ export type LocalNodeSuccessResult =
   | ConnectionExecutorsListResult
   | ConnectionExecutorsShowResult
   | ConnectionGatewayCreateResult
+  | ConnectionGithubCreateResult
+  | ConnectionGithubRevokeResult
+  | ConnectionGithubShowResult
   | ConnectionGrantListResult
   | ConnectionGrantSetConfirmResult
   | ConnectionGrantSetPreviewResult
@@ -1078,11 +1107,14 @@ export type LocalNodeSuccessResult =
   | PresentationDirectoryResult
   | PresentationProjectListResult
   | PresentationSessionListResult
+  | PrLinkResult
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
+  | PrStatusResult
+  | PrWatchResult
   | ReachConfirmResult
   | ReachPreviewResult
   | ReachShowResult

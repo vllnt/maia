@@ -48,6 +48,7 @@ const SOURCE_PATHS = {
   sdkConnection: "packages/sdk/src/connection/connection.ts",
   sdkContainer: "packages/sdk/src/container/container.ts",
   sdkDiscovery: "packages/sdk/src/discovery/discovery.ts",
+  sdkGithub: "packages/sdk/src/github/github.ts",
   sdkHold: "packages/sdk/src/hold/hold.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
   sdkPairing: "packages/sdk/src/pairing/pairing.ts",
@@ -103,6 +104,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/webhooks/feature.ts",
   "packages/protocol/src/reach/feature.ts",
   "packages/protocol/src/pairing/feature.ts",
+  "packages/protocol/src/github/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -366,6 +368,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
  *   sdkWebhooks: RequiredSource;
+ *   sdkGithub: RequiredSource;
  *   sdkPairing: RequiredSource;
  *   sdkReach: RequiredSource;
  *   tree: ReadonlyArray<RequiredSource>;
@@ -1828,6 +1831,7 @@ const loadSdkSources = (read) => ({
   sdkConnection: read(SOURCE_PATHS.sdkConnection),
   sdkContainer: read(SOURCE_PATHS.sdkContainer),
   sdkDiscovery: read(SOURCE_PATHS.sdkDiscovery),
+  sdkGithub: read(SOURCE_PATHS.sdkGithub),
   sdkHold: read(SOURCE_PATHS.sdkHold),
   sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
@@ -1928,6 +1932,7 @@ const sdkSourcesAreComplete = (sources) =>
   sources.sdkVoiceOrchestrator.content !== false &&
   sources.sdkVoicePiRelay.content !== false &&
   sources.sdkWebhooks.content !== false &&
+  sources.sdkGithub.content !== false &&
   sources.sdkPairing.content !== false &&
   sources.sdkReach.content !== false;
 
@@ -2040,6 +2045,7 @@ const sdkClients = (required) => [
   [required.sdkVoiceOrchestrator, "VoiceOrchestratorClient"],
   [required.sdkVoicePiRelay, "VoicePiRelayClient"],
   [required.sdkWebhooks, "WebhooksClient"],
+  [required.sdkGithub, "GithubClient"],
   [required.sdkPairing, "PairingClient"],
   [required.sdkReach, "ReachClient"],
 ];

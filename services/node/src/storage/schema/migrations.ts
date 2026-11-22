@@ -108,6 +108,7 @@ import {
   migrationEightyEightSql,
   migrationEightyFiveSql,
   migrationEightyFourSql,
+  migrationEightyNineSql,
   migrationEightyOneSql,
   migrationEightySevenSql,
   migrationEightySixSql,
@@ -1297,6 +1298,12 @@ const migrations: readonly Migration[] = [
     name: "node-pairings",
     sql: migrationEightyEightSql,
     version: 88,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyNineSql),
+    name: "github-pull-requests",
+    sql: migrationEightyNineSql,
+    version: 89,
   },
 ];
 

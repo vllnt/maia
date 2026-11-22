@@ -54,6 +54,8 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "login.started",
       "grant.changed",
       "pool.changed",
+      "github.created",
+      "github.revoked",
     ],
   ],
   ["container", ["created", "renamed"]],
@@ -125,6 +127,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
     "project",
     ["created", "registered", "renamed", "guard.changed", "context.recorded"],
   ],
+  ["pr", ["linked", "watch.changed"]],
   ["question", ["opened", "answered", "cancelled"]],
   [
     "remote_node",

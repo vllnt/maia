@@ -1,0 +1,425 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import * as Effect from "effect/Effect";
+
+import { type CliIo, makeCli } from "../index.js";
+import {
+  NO_REMOTE_NODES,
+  type ScriptedAnswer,
+  scriptedConnection,
+  scriptedConnector,
+  scriptedDependencies,
+  scriptedTransport,
+} from "../testing/scripted-node.js";
+
+const at = "2026-11-03T12:00:00.000Z";
+const connectionId = `githubconn_${"a".repeat(32)}`;
+const linkId = `prlink_${"b".repeat(32)}`;
+const sessionId = `session_${"c".repeat(32)}`;
+const KEY_BODY = "ZXhhbXBsZS1rZXktYm9keS1ub3QtYS1yZWFsLWtleQ==";
+// The label joins at runtime, so no private-key header sits in source.
+const LABEL = ["PRIVATE", "KEY"].join(" ");
+const KEY = `-----BEGIN ${LABEL}-----\n${KEY_BODY}\n-----END ${LABEL}-----\n`;
+
+const connection = {
+  appId: 12_345,
+  connectionId,
+  createdAt: at,
+  installationId: 67_890,
+  name: "example-app",
+  revision: "1",
+  state: "active",
+  updatedAt: at,
+} as const;
+const link = {
+  allowedAuthors: ["alice"],
+  connectionId,
+  createdAt: at,
+  linkId,
+  number: 7,
+  repository: "example-org/example-repo",
+  revision: "1",
+  sessionId,
+  updatedAt: at,
+  watching: true,
+} as const;
+const receiptOf = (
+  method: string,
+  target: { readonly id: string; readonly type: string },
+  revision: string,
+) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: revision,
+  commandId: "command_gh1",
+  createdAt: at,
+  eventCursor: "3",
+  method,
+  receiptId: "receipt_gh1",
+  schemaVersion: 1,
+  state: "succeeded",
+  target,
+  updatedAt: at,
+});
+const created = (keyCustody: "kept" | "stored") => ({
+  commandId: "command_gh1",
+  connection,
+  delivery: "new",
+  keyCustody,
+  method: "connection.github.create",
+  receipt: receiptOf(
+    "connection.github.create",
+    { id: connectionId, type: "github-connection" },
+    "1",
+  ),
+});
+const createFlags = [
+  "connection",
+  "github",
+  "create",
+  "--name",
+  "example-app",
+  "--app-id",
+  "12345",
+  "--installation-id",
+  "67890",
+  "--private-key-stdin",
+  "--command-id",
+  "command_gh1",
+] as const;
+
+const fixture = (answer: (payload: unknown) => ScriptedAnswer, input = KEY) => {
+  const requests: unknown[] = [];
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const io: CliIo = {
+    stderr: (text) => {
+      stderr.push(text);
+    },
+    stdin: () => Effect.succeed(input),
+    stdout: (text) => {
+      stdout.push(text);
+    },
+  };
+  const cli = makeCli(
+    scriptedDependencies(
+      scriptedConnector(
+        scriptedConnection(scriptedTransport(answer, requests)),
+      ),
+      NO_REMOTE_NODES,
+    ),
+  );
+  return {
+    everything: () => [...stdout, ...stderr].join(""),
+    requests,
+    run: (argv: readonly string[]) => Effect.runPromise(cli(argv, "0.0.0", io)),
+    stderr,
+    stdout,
+  };
+};
+
+const answering = (result: unknown, input = KEY) =>
+  fixture(() => ({ ok: true, result }), input);
+
+void test("connection github create sends the key once and prints none of it", async () => {
+  const output = answering(created("stored"));
+  assert.equal(await output.run(createFlags), 0);
+  assert.deepEqual(output.requests, [
+    {
+      method: "connection.github.create",
+      parameters: {
+        appId: 12_345,
+        commandId: "command_gh1",
+        installationId: 67_890,
+        name: "example-app",
+        privateKey: KEY.trim(),
+      },
+    },
+  ]);
+  assert.equal(
+    output.stdout.join(""),
+    `${connectionId}\tactive\t1\texample-app\tapp=12345\tinstallation=67890\tstored\treceipt_gh1\tnew\n`,
+  );
+  assert.equal(output.everything().includes(KEY_BODY), false);
+  const json = answering(created("stored"));
+  assert.equal(await json.run(["--json", ...createFlags]), 0);
+  assert.equal(json.everything().includes(KEY_BODY), false);
+});
+
+void test("connection github create says when the Node kept the key it already had", async () => {
+  const text = answering(created("kept"));
+  assert.equal(await text.run(createFlags), 0);
+  assert.match(text.stderr.join(""), /keeps that key and ignored the one/u);
+  const json = answering(created("kept"));
+  assert.equal(await json.run(["--json", ...createFlags]), 0);
+  assert.deepEqual(json.stderr, []);
+});
+
+void test("connection github create reads the key only from standard input", async () => {
+  const withoutFlag = answering(created("stored"));
+  assert.notEqual(
+    await withoutFlag.run(
+      createFlags.filter((flag) => flag !== "--private-key-stdin"),
+    ),
+    0,
+  );
+  const asArgument = answering(created("stored"));
+  assert.notEqual(
+    await asArgument.run([...createFlags, "--private-key", KEY_BODY]),
+    0,
+  );
+  assert.deepEqual([...withoutFlag.requests, ...asArgument.requests], []);
+  assert.equal(asArgument.everything().includes(KEY_BODY), false);
+});
+
+void test("connection github create refuses a key that is no PEM block, without echoing it", async () => {
+  const marker = "not-a-key-secret-marker";
+  const output = answering(created("stored"), marker);
+  assert.notEqual(await output.run(createFlags), 0);
+  assert.deepEqual(output.requests, []);
+  assert.match(output.stderr.join(""), /Invalid GitHub Connection/u);
+  assert.equal(output.everything().includes(marker), false);
+});
+
+void test("connection github create names the command id to retry when the key did not store", async () => {
+  const output = fixture(() => ({
+    error: {
+      code: "storage_failed",
+      message: "The key did not store.",
+      retryable: false,
+    },
+    ok: false,
+  }));
+  assert.notEqual(await output.run(createFlags), 0);
+  assert.match(output.stderr.join(""), /--command-id command_gh1/u);
+  assert.equal(output.everything().includes(KEY_BODY), false);
+});
+
+void test("connection github show lists Connections, one by ID when given", async () => {
+  const all = answering({
+    connections: [connection],
+    method: "connection.github.show",
+  });
+  assert.equal(await all.run(["connection", "github", "show"]), 0);
+  assert.deepEqual(all.requests, [
+    { method: "connection.github.show", parameters: {} },
+  ]);
+  assert.match(all.stdout.join(""), /^CONNECTION +STATE +REVISION +NAME/u);
+  const one = answering({
+    connections: [connection],
+    method: "connection.github.show",
+  });
+  assert.equal(
+    await one.run(["connection", "github", "show", connectionId]),
+    0,
+  );
+  assert.deepEqual(one.requests, [
+    { method: "connection.github.show", parameters: { connectionId } },
+  ]);
+});
+
+void test("connection github revoke guards the revision it saw", async () => {
+  const revoked = {
+    commandId: "command_gh1",
+    connection: { ...connection, revision: "2", state: "revoked" },
+    delivery: "new",
+    expectedRevision: "1",
+    method: "connection.github.revoke",
+    receipt: receiptOf(
+      "connection.github.revoke",
+      { id: connectionId, type: "github-connection" },
+      "2",
+    ),
+  };
+  const output = answering(revoked);
+  assert.equal(
+    await output.run([
+      "connection",
+      "github",
+      "revoke",
+      connectionId,
+      "--expected-revision",
+      "1",
+      "--command-id",
+      "command_gh1",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "connection.github.revoke",
+      parameters: {
+        commandId: "command_gh1",
+        connectionId,
+        expectedRevision: "1",
+      },
+    },
+  ]);
+  assert.match(output.stdout.join(""), /revoked\t2\texample-app/u);
+  const unguarded = answering(revoked);
+  assert.notEqual(
+    await unguarded.run(["connection", "github", "revoke", connectionId]),
+    0,
+  );
+  assert.deepEqual(unguarded.requests, []);
+});
+
+const linked = {
+  commandId: "command_gh1",
+  delivery: "new",
+  link: { ...link, allowedAuthors: [], watching: false },
+  method: "pr.link",
+  receipt: receiptOf("pr.link", { id: linkId, type: "pr-link" }, "1"),
+};
+const linkFlags = [
+  "pr",
+  "link",
+  sessionId,
+  "--connection",
+  connectionId,
+  "--repository",
+  "example-org/example-repo",
+  "--number",
+  "7",
+  "--command-id",
+  "command_gh1",
+] as const;
+
+void test("pr link binds a Session to one pull request through a Connection", async () => {
+  const output = answering(linked);
+  assert.equal(await output.run(linkFlags), 0);
+  assert.deepEqual(output.requests, [
+    {
+      method: "pr.link",
+      parameters: {
+        commandId: "command_gh1",
+        connectionId,
+        number: 7,
+        repository: "example-org/example-repo",
+        sessionId,
+      },
+    },
+  ]);
+  assert.match(
+    output.stdout.join(""),
+    new RegExp(
+      `${linkId}\\texample-org/example-repo#7\\t${sessionId}\\tnot-watching\\t1\\tauthors=-`,
+      "u",
+    ),
+  );
+});
+
+void test("pr link refuses a pull number that is not a positive integer", async () => {
+  const output = answering(linked);
+  const flags = linkFlags.map((flag) => (flag === "7" ? "0" : flag));
+  assert.notEqual(await output.run(flags), 0);
+  assert.deepEqual(output.requests, []);
+});
+
+void test("pr status shows what the Node saw and how many events woke the Session", async () => {
+  const output = answering({
+    method: "pr.status",
+    sessionId,
+    statuses: [
+      {
+        link,
+        observation: {
+          checks: { failed: 1, passed: 2, pending: 0 },
+          headSha: "a".repeat(40),
+          mergeable: "mergeable",
+          observedAt: at,
+          state: "open",
+        },
+        wakes: { delivered: 1, skipped: 2 },
+      },
+    ],
+  });
+  assert.equal(await output.run(["pr", "status", sessionId]), 0);
+  assert.deepEqual(output.requests, [
+    { method: "pr.status", parameters: { sessionId } },
+  ]);
+  assert.match(
+    output.stdout.join(""),
+    /open +failed=1,passed=2,pending=0 +mergeable +1 +2 +ok\n$/u,
+  );
+});
+
+const watched = (watching: boolean, allowedAuthors: readonly string[]) => ({
+  commandId: "command_gh1",
+  delivery: "new",
+  expectedRevision: "1",
+  link: { ...link, allowedAuthors, revision: "2", watching },
+  method: "pr.watch",
+  receipt: receiptOf("pr.watch", { id: linkId, type: "pr-link" }, "2"),
+});
+const watchFlags = [
+  "pr",
+  "watch",
+  linkId,
+  "--expected-revision",
+  "1",
+  "--command-id",
+  "command_gh1",
+] as const;
+
+void test("pr watch turns watching on with the authors it names, and off with --off", async () => {
+  const on = answering(watched(true, ["alice", "bob"]));
+  assert.equal(
+    await on.run([...watchFlags, "--author", "alice", "--author", "bob"]),
+    0,
+  );
+  assert.deepEqual(on.requests, [
+    {
+      method: "pr.watch",
+      parameters: {
+        allowedAuthors: ["alice", "bob"],
+        commandId: "command_gh1",
+        expectedRevision: "1",
+        linkId,
+        watching: true,
+      },
+    },
+  ]);
+  const off = answering(watched(false, []));
+  assert.equal(await off.run([...watchFlags, "--off"]), 0);
+  assert.deepEqual(off.requests, [
+    {
+      method: "pr.watch",
+      parameters: {
+        allowedAuthors: [],
+        commandId: "command_gh1",
+        expectedRevision: "1",
+        linkId,
+        watching: false,
+      },
+    },
+  ]);
+});
+
+void test("pr watch with no author names none, so no comment wakes the Session", async () => {
+  const output = answering(watched(true, []));
+  assert.equal(await output.run(watchFlags), 0);
+  assert.deepEqual(output.requests, [
+    {
+      method: "pr.watch",
+      parameters: {
+        allowedAuthors: [],
+        commandId: "command_gh1",
+        expectedRevision: "1",
+        linkId,
+        watching: true,
+      },
+    },
+  ]);
+});
+
+void test("pr watch refuses --off with an author list, and a missing revision", async () => {
+  const both = answering(watched(false, []));
+  assert.notEqual(
+    await both.run([...watchFlags, "--off", "--author", "alice"]),
+    0,
+  );
+  const unguarded = answering(watched(true, []));
+  assert.notEqual(await unguarded.run(["pr", "watch", linkId]), 0);
+  assert.deepEqual([...both.requests, ...unguarded.requests], []);
+});

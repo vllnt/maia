@@ -46,6 +46,10 @@ import {
   executionWorktreeSuccessResultEffectSchema,
 } from "../execution/effect-schema.js";
 import {
+  githubRequestEffectSchema,
+  githubResultEffectSchema,
+} from "../github/effect-schema.js";
+import {
   installedHarnessListResultEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
 } from "../harness/installed/effect-schema.js";
@@ -214,6 +218,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   portLeaseRequestEffectSchema,
   eventsRequestEffectSchema,
   pairingRequestEffectSchema,
+  githubRequestEffectSchema,
   reachRequestEffectSchema,
   referenceRequestEffectSchema,
   remoteNodeRequestEffectSchema,
@@ -558,6 +563,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof portLeaseResultEffectSchema,
   typeof eventsReadResultEffectSchema,
   typeof pairingResultEffectSchema,
+  typeof githubResultEffectSchema,
   typeof reachResultEffectSchema,
   typeof referenceResultEffectSchema,
   typeof remoteNodeResultEffectSchema,
@@ -601,6 +607,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     portLeaseResultEffectSchema,
     eventsReadResultEffectSchema,
     pairingResultEffectSchema,
+    githubResultEffectSchema,
     reachResultEffectSchema,
     referenceResultEffectSchema,
     remoteNodeResultEffectSchema,

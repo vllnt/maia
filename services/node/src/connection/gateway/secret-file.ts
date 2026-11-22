@@ -33,6 +33,28 @@ import {
  * two places it may go.
  */
 export const GATEWAY_KEY_FILE_NAME = "gateway-key";
+/** A GitHub App's private key, kept as base64url PKCS#8 under the same rules. */
+export const GITHUB_APP_KEY_FILE_NAME = "github-app-key";
+type KeyFileName =
+  typeof GATEWAY_KEY_FILE_NAME | typeof GITHUB_APP_KEY_FILE_NAME;
+/** The name of each key file in a refusal, and how its Connection recovers. */
+const KEY_FILES = {
+  [GATEWAY_KEY_FILE_NAME]: {
+    label: "gateway API key",
+    recovery:
+      "disable it with 'maia connection disable' and run 'maia login gateway' with a new name",
+  },
+  [GITHUB_APP_KEY_FILE_NAME]: {
+    label: "GitHub App private key",
+    recovery:
+      "revoke it with 'maia connection github revoke' and create a new Connection",
+  },
+} as const satisfies Record<
+  KeyFileName,
+  { readonly label: string; readonly recovery: string }
+>;
+const isKeyFileName = (name: string): name is KeyFileName =>
+  Object.hasOwn(KEY_FILES, name);
 const MAXIMUM_KEY_FILE_BYTES = 8 * 1024;
 const MAXIMUM_KEY_BYTES = 4096;
 const keyPattern = /^[!-~]{8,4096}$/u;
@@ -41,15 +63,15 @@ const createFlags =
   constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow;
 const readFlags = constants.O_RDONLY | noFollow;
 
-const unsafeKey = (): NodeRuntimeError =>
+const unsafeKey = (name: KeyFileName) => (): NodeRuntimeError =>
   makeNodeRuntimeError(
     "configuration_invalid",
-    "The gateway API key is missing or unsafe, so this gateway connection fails closed: disable it with 'maia connection disable' and run 'maia login gateway' with a new name.",
+    `The ${KEY_FILES[name].label} is missing or unsafe, so this connection fails closed: ${KEY_FILES[name].recovery}.`,
   );
-const storeFailure = (): NodeRuntimeError =>
+const storeFailure = (name: KeyFileName) => (): NodeRuntimeError =>
   makeNodeRuntimeError(
     "storage_failed",
-    "The gateway API key could not be stored; run the same command again to finish.",
+    `The ${KEY_FILES[name].label} could not be stored; run the same command again to finish.`,
   );
 
 const ownedByUser = (metadata: Stats): boolean =>
@@ -77,64 +99,80 @@ const requirePrivateRoot = (root: string, failure: () => NodeRuntimeError) =>
     Effect.filterOrFail(isPrivateDirectory, failure),
   );
 
-const closeHandle = (handle: FileHandle) =>
+const closeHandle = (name: KeyFileName, handle: FileHandle) =>
   Effect.tryPromise({
-    catch: storeFailure,
+    catch: storeFailure(name),
     try: () => handle.close(),
   }).pipe(Effect.ignore);
 
-const promised = <TValue>(try_: () => Promise<TValue>) =>
-  Effect.tryPromise({ catch: storeFailure, try: try_ });
+const promised = <TValue>(name: KeyFileName, try_: () => Promise<TValue>) =>
+  Effect.tryPromise({ catch: storeFailure(name), try: try_ });
 
-const writeKey = (handle: FileHandle, key: Redacted.Redacted) =>
-  promised(() => handle.writeFile(`${Redacted.value(key)}\n`, "utf8")).pipe(
-    Effect.andThen(promised(() => handle.chmod(0o600))),
-    Effect.andThen(promised(() => handle.sync())),
+const writeKey = (
+  name: KeyFileName,
+  handle: FileHandle,
+  key: Redacted.Redacted,
+) =>
+  promised(name, () =>
+    handle.writeFile(`${Redacted.value(key)}\n`, "utf8"),
+  ).pipe(
+    Effect.andThen(promised(name, () => handle.chmod(0o600))),
+    Effect.andThen(promised(name, () => handle.sync())),
   );
 
-const readVerified = (handle: FileHandle, linked: Stats) =>
-  Effect.tryPromise({ catch: unsafeKey, try: () => handle.stat() }).pipe(
+const readVerified = (name: KeyFileName, handle: FileHandle, linked: Stats) =>
+  Effect.tryPromise({ catch: unsafeKey(name), try: () => handle.stat() }).pipe(
     Effect.filterOrFail(
       (opened) => isPrivateKeyFile(opened) && sameFile(opened, linked),
-      unsafeKey,
+      unsafeKey(name),
     ),
     Effect.andThen(
-      Effect.tryPromise({ catch: unsafeKey, try: () => handle.readFile() }),
+      Effect.tryPromise({
+        catch: unsafeKey(name),
+        try: () => handle.readFile(),
+      }),
     ),
   );
 
-const decodeKey = (bytes: Uint8Array) =>
+const decodeKey = (name: KeyFileName, bytes: Uint8Array) =>
   Effect.try({
-    catch: unsafeKey,
+    catch: unsafeKey(name),
     try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
   }).pipe(
     Effect.map((text) => (text.endsWith("\n") ? text.slice(0, -1) : text)),
-    Effect.filterOrFail((text) => keyPattern.test(text), unsafeKey),
+    Effect.filterOrFail((text) => keyPattern.test(text), unsafeKey(name)),
     Effect.map((text) => Redacted.make(text)),
   );
 
 /** Reads the key back with the same checks; anything unexpected fails closed. */
-export const readGatewayKey = Effect.fn("GatewayKey.read")(function* (
+const readKeyFile = Effect.fn("KeyFile.read")(function* (
   root: string,
+  name: KeyFileName,
 ) {
-  yield* requirePrivateRoot(root, unsafeKey);
-  const path = join(root, GATEWAY_KEY_FILE_NAME);
+  yield* requirePrivateRoot(root, unsafeKey(name));
+  const path = join(root, name);
   const linked = yield* Effect.tryPromise({
-    catch: unsafeKey,
+    catch: unsafeKey(name),
     try: () => lstat(path),
-  }).pipe(Effect.filterOrFail(isPrivateKeyFile, unsafeKey));
+  }).pipe(Effect.filterOrFail(isPrivateKeyFile, unsafeKey(name)));
   const bytes = yield* Effect.acquireUseRelease(
-    Effect.tryPromise({ catch: unsafeKey, try: () => open(path, readFlags) }),
-    (handle) => readVerified(handle, linked),
-    closeHandle,
+    Effect.tryPromise({
+      catch: unsafeKey(name),
+      try: () => open(path, readFlags),
+    }),
+    (handle) => readVerified(name, handle, linked),
+    (handle) => closeHandle(name, handle),
   );
-  return yield* decodeKey(bytes);
+  return yield* decodeKey(name, bytes);
 });
 
-const TEMPORARY_PREFIX = `${GATEWAY_KEY_FILE_NAME}.`;
+export const readGatewayKey = (root: string) =>
+  readKeyFile(root, GATEWAY_KEY_FILE_NAME);
+
 const TEMPORARY_SUFFIX = ".tmp";
-const isTemporary = (name: string): boolean =>
-  name.startsWith(TEMPORARY_PREFIX) && name.endsWith(TEMPORARY_SUFFIX);
+const temporaryPrefix = (name: KeyFileName): string => `${name}.`;
+const isTemporary = (name: KeyFileName, entry: string): boolean =>
+  entry.startsWith(temporaryPrefix(name)) && entry.endsWith(TEMPORARY_SUFFIX);
 
 const isAlreadyExists = (error: PlatformError.PlatformError): boolean =>
   error.reason._tag === "AlreadyExists";
@@ -166,12 +204,15 @@ const isStale = (
 const removeStaleTemporaries = (
   fileSystem: FileSystem.FileSystem,
   root: string,
+  name: KeyFileName,
 ) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const names = yield* fileSystem.readDirectory(root);
     yield* Effect.forEach(
-      names.filter(isTemporary).map((name) => join(root, name)),
+      names
+        .filter((entry) => isTemporary(name, entry))
+        .map((entry) => join(root, entry)),
       (path) =>
         isStale(fileSystem, path, now).pipe(
           Effect.flatMap((stale) =>
@@ -180,61 +221,68 @@ const removeStaleTemporaries = (
         ),
       { discard: true },
     );
-  }).pipe(Effect.mapError(storeFailure));
+  }).pipe(Effect.mapError(storeFailure(name)));
 
 /**
  * A concurrent store holds a second link to the key until it removes its
  * temporary file, so a read retries briefly before it fails closed.
  */
-const readSettledKey = (root: string) =>
-  readGatewayKey(root).pipe(
+const readSettledKey = (root: string, name: KeyFileName) =>
+  readKeyFile(root, name).pipe(
     Effect.retry({ schedule: Schedule.spaced("25 millis"), times: 8 }),
   );
 
-const writeTemporary = (path: string, key: Redacted.Redacted) =>
+const writeTemporary = (
+  name: KeyFileName,
+  path: string,
+  key: Redacted.Redacted,
+) =>
   Effect.acquireUseRelease(
-    promised(() => open(path, createFlags, 0o600)),
-    (handle) => writeKey(handle, key),
-    closeHandle,
+    promised(name, () => open(path, createFlags, 0o600)),
+    (handle) => writeKey(name, handle, key),
+    (handle) => closeHandle(name, handle),
   );
 
 /** Makes the new directory entry durable; Windows has no directory handle. */
-const syncDirectory = (root: string) =>
+const syncDirectory = (root: string, name: KeyFileName) =>
   process.platform === "win32"
     ? Effect.void
     : Effect.acquireUseRelease(
-        promised(() => open(root, constants.O_RDONLY | noFollow)),
-        (handle) => promised(() => handle.sync()),
-        closeHandle,
+        promised(name, () => open(root, constants.O_RDONLY | noFollow)),
+        (handle) => promised(name, () => handle.sync()),
+        (handle) => closeHandle(name, handle),
       );
 
 /**
- * Writes the key to a fresh temporary file, syncs it, then links it onto
- * `gateway-key`. The link fails if a key exists, so the first key stays and
- * a reader never sees a partial file. Returns what it did.
+ * Writes the key to a fresh temporary file, syncs it, then links it onto its
+ * name. The link fails if a key exists, so the first key stays and a reader
+ * never sees a partial file. Returns what it did.
  */
-const linkNewKey = Effect.fn("GatewayKey.link")(function* (
+const linkNewKey = Effect.fn("KeyFile.link")(function* (
   root: string,
+  name: KeyFileName,
   key: Redacted.Redacted,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const crypto = yield* Crypto.Crypto;
-  const suffix = yield* crypto.randomUUIDv4.pipe(Effect.mapError(storeFailure));
+  const suffix = yield* crypto.randomUUIDv4.pipe(
+    Effect.mapError(storeFailure(name)),
+  );
   const temporary = join(
     root,
-    `${TEMPORARY_PREFIX}${suffix}${TEMPORARY_SUFFIX}`,
+    `${temporaryPrefix(name)}${suffix}${TEMPORARY_SUFFIX}`,
   );
-  const linked = yield* writeTemporary(temporary, key).pipe(
+  const linked = yield* writeTemporary(name, temporary, key).pipe(
     Effect.andThen(
-      fileSystem.link(temporary, join(root, GATEWAY_KEY_FILE_NAME)).pipe(
+      fileSystem.link(temporary, join(root, name)).pipe(
         Effect.as(true),
         Effect.catchIf(isAlreadyExists, () => Effect.succeed(false)),
-        Effect.mapError(storeFailure),
+        Effect.mapError(storeFailure(name)),
       ),
     ),
     Effect.ensuring(fileSystem.remove(temporary).pipe(Effect.ignore)),
   );
-  yield* syncDirectory(root);
+  yield* syncDirectory(root, name);
   return linked;
 });
 
@@ -242,32 +290,40 @@ const linkNewKey = Effect.fn("GatewayKey.link")(function* (
  * Stores the key unless the Connection already holds a valid one, so a
  * retried creation never replaces the first key. Returns what it did.
  */
-export const storeGatewayKey = Effect.fn("GatewayKey.store")(function* (
+const storeKeyFile = Effect.fn("KeyFile.store")(function* (
   root: string,
+  name: KeyFileName,
   key: Redacted.Redacted,
 ) {
-  yield* requirePrivateRoot(root, storeFailure);
+  yield* requirePrivateRoot(root, storeFailure(name));
   const fileSystem = yield* FileSystem.FileSystem;
-  yield* removeStaleTemporaries(fileSystem, root);
-  const stored = yield* linkNewKey(root, key);
-  yield* readSettledKey(root);
+  yield* removeStaleTemporaries(fileSystem, root, name);
+  const stored = yield* linkNewKey(root, name, key);
+  yield* readSettledKey(root, name);
   return stored ? ("stored" as const) : ("kept" as const);
 });
 
+export const storeGatewayKey = (root: string, key: Redacted.Redacted) =>
+  storeKeyFile(root, GATEWAY_KEY_FILE_NAME, key);
+
 const SAFE_CONNECTION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
 
-const rootOf = (
+/** The directory and file name a ref names, or a refusal of any other ref. */
+const locate = (
   accountsDirectory: string,
   ref: SecretRef,
-): Effect.Effect<string, NodeRuntimeError> =>
+): Effect.Effect<
+  { readonly name: KeyFileName; readonly root: string },
+  NodeRuntimeError
+> =>
   ref.scope === "connection" &&
-  ref.name === GATEWAY_KEY_FILE_NAME &&
+  isKeyFileName(ref.name) &&
   SAFE_CONNECTION_ID.test(ref.id)
-    ? Effect.succeed(join(accountsDirectory, ref.id))
+    ? Effect.succeed({ name: ref.name, root: join(accountsDirectory, ref.id) })
     : Effect.fail(
         makeNodeRuntimeError(
           "storage_failed",
-          "The owner-only file store holds gateway keys only.",
+          "The owner-only file store holds gateway keys and GitHub App keys only.",
         ),
       );
 
@@ -280,19 +336,20 @@ const putKey = (
     ? Effect.fail(
         makeNodeRuntimeError(
           "configuration_invalid",
-          `The gateway API key is over the ${String(MAXIMUM_KEY_BYTES)}-byte limit of the owner-only file store.`,
+          `The key is over the ${String(MAXIMUM_KEY_BYTES)}-byte limit of the owner-only file store.`,
         ),
       )
-    : rootOf(accountsDirectory, ref).pipe(
-        Effect.flatMap((root) => storeGatewayKey(root, value)),
+    : locate(accountsDirectory, ref).pipe(
+        Effect.flatMap(({ name, root }) => storeKeyFile(root, name, value)),
       );
 
 /**
  * This file custody as a `SecretStore`: each Connection's key sits in the
  * Connection's own root under `accountsDirectory`, as it always has. It
- * refuses any name but the gateway key, any id that could leave that
- * directory and any key over the size bound, before it writes. The caller
- * supplies the file system and the random source, and the store keeps them.
+ * refuses any name but a gateway key or a GitHub App key, any id that could
+ * leave that directory and any key over the size bound, before it writes. The
+ * caller supplies the file system and the random source, and the store keeps
+ * them.
  */
 export const makeGatewayFileSecretStore = (
   accountsDirectory: string,
@@ -304,7 +361,9 @@ export const makeGatewayFileSecretStore = (
   Effect.context<Crypto.Crypto | FileSystem.FileSystem>().pipe(
     Effect.map((services): SecretStoreService => ({
       get: (ref) =>
-        rootOf(accountsDirectory, ref).pipe(Effect.flatMap(readGatewayKey)),
+        locate(accountsDirectory, ref).pipe(
+          Effect.flatMap(({ name, root }) => readKeyFile(root, name)),
+        ),
       maximumBytes: MAXIMUM_KEY_BYTES,
       put: (ref, value) =>
         putKey(accountsDirectory, ref, value).pipe(

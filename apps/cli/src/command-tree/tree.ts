@@ -4,6 +4,7 @@ import { AGENTS_TREE } from "../agents/tree/index.js";
 import { CONNECTION_TREE } from "../connection/tree/index.js";
 import { EVENTS_TREE } from "../events/tree/index.js";
 import { EXECUTION_TREE } from "../execution/tree/index.js";
+import { PR_TREE } from "../github/tree/index.js";
 import { SAFETY_TREE } from "../hold/tree/index.js";
 import { RUN_TREE } from "../orchestration/tree/index.js";
 import { PROJECT_TREE } from "../project-workspace/tree/index.js";
@@ -68,13 +69,14 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   SAFETY_TREE,
   AGENTS_TREE,
   WEBHOOKS_TREE,
+  PR_TREE,
   LOCAL_TREE,
 ];
 
 /** Root commands in help order, by section. */
 export const TREE_SECTIONS = [
   ["Start and sign in", ["setup", "login", "status"]],
-  ["Work", ["session", "run", "routine", "import"]],
+  ["Work", ["session", "run", "routine", "pr", "import"]],
   [
     "Resources",
     [

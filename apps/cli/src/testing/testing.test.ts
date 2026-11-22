@@ -33,9 +33,9 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 190;
+const REMOTE_LEAF_COUNT = 196;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, or a cross-field rule. */
-const GATED_LEAVES = { confirmation: 13, input: 14, person: 3, stdin: 6 };
+const GATED_LEAVES = { confirmation: 13, input: 14, person: 3, stdin: 7 };
 const NODE_NAME = "probe-node";
 const HEX = "0123456789abcdef0123456789abcdef";
 /** Examples whose generated placeholders the grammar leaves free but the command checks: an ID's shape, a vendor reference, an owner that equals its Run. */
@@ -86,7 +86,7 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 147;
+const REACHING_LEAF_COUNT = 152;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 

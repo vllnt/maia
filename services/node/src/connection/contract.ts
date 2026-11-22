@@ -5,9 +5,10 @@ import type {
   LocalNodeSuccessResult,
 } from "@maiaos/protocol";
 
-export type ConnectionRequest = Extract<
-  LocalNodeRequestPayload,
-  { readonly method: `connection.${string}` }
+/** GitHub Connections are their own scope (`github/`), whatever their method names start with. */
+export type ConnectionRequest = Exclude<
+  Extract<LocalNodeRequestPayload, { readonly method: `connection.${string}` }>,
+  { readonly method: `connection.github.${string}` }
 >;
 export type ConnectionMutationRequest = Extract<
   ConnectionRequest,
@@ -20,9 +21,9 @@ export type ConnectionMutationRequest = Extract<
       | "connection.state.set";
   }
 >;
-export type ConnectionResult = Extract<
-  LocalNodeSuccessResult,
-  { readonly method: `connection.${string}` }
+export type ConnectionResult = Exclude<
+  Extract<LocalNodeSuccessResult, { readonly method: `connection.${string}` }>,
+  { readonly method: `connection.github.${string}` }
 >;
 export type ConnectionStoreContext = {
   /** Node-private parent of every Maia-managed account config root. */

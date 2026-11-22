@@ -45,3 +45,10 @@ export const gatewayKeyRef = (connectionId: string): SecretRef => ({
   name: "gateway-key",
   scope: "connection",
 });
+
+/** The custody name of a GitHub Connection's App private key. */
+export const githubKeyRef = (connectionId: string): SecretRef => ({
+  id: connectionId,
+  name: "github-app-key",
+  scope: "connection",
+});

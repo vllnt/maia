@@ -116,6 +116,10 @@ import {
   makePlacementDatabaseOperations,
   type PlacementDatabaseOperations,
 } from "../../execution/storage/index.js";
+import {
+  type GithubDatabaseOperations,
+  makeGithubDatabaseOperations,
+} from "../../github/index.js";
 import { recoverPiRpcAuthorizationStorage } from "../../harness/pi-rpc/authorization/index.js";
 import {
   type ActiveHoldMatch,
@@ -406,6 +410,7 @@ export type DatabaseHealth = {
 type PreviewProofOperations = { readonly previewProofs: PreviewProofs };
 
 export type NodeDatabaseResource = AgentsDatabaseOperations &
+  GithubDatabaseOperations &
   PairingDatabaseOperations &
   ReachDatabaseOperations &
   WebhooksDatabaseOperations &
@@ -2358,6 +2363,7 @@ const makeProjectPolicyOperations = (
   ...makeEmergencyHoldOperations(database, semaphore),
   ...makeRoutineDatabaseOperations(database, semaphore),
   ...makeAgentsDatabaseOperations(database, semaphore),
+  ...makeGithubDatabaseOperations({ database, semaphore }),
   ...makePairingDatabaseOperations(database, semaphore),
   ...makeReachDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),

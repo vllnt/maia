@@ -1,0 +1,103 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import { Crypto, Effect, type Semaphore } from "effect";
+
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import { wrapStoreWrite } from "../storage/journal/index.js";
+
+import type {
+  GithubRequest,
+  GithubResult,
+  GithubStoreContext,
+} from "./contract.js";
+import { MAX_WATCHED_LINKS } from "./policy.js";
+import {
+  insertEvents,
+  listEventKeys,
+  listWatchedLinks,
+  type RecordedEvent,
+  type WatchedLink,
+  writeObservation,
+} from "./records.js";
+import { executeGithubStoreRequest } from "./store.js";
+
+export type GithubDatabaseOperations = {
+  /** Operator requests; each runs at the Node's single writer lock. */
+  readonly executeGithubRequest: (
+    actorId: string,
+    request: GithubRequest,
+  ) => Effect.Effect<GithubResult, NodeRuntimeError>;
+  /** The events a link has acted on, by key. */
+  readonly knownPrEvents: (
+    linkId: string,
+  ) => Effect.Effect<ReadonlySet<string>, NodeRuntimeError>;
+  readonly listWatchedPrLinks: Effect.Effect<
+    readonly WatchedLink[],
+    NodeRuntimeError
+  >;
+  readonly recordPrEvents: (
+    linkId: string,
+    events: readonly RecordedEvent[],
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly recordPrObservation: (
+    linkId: string,
+    outcome: Parameters<typeof writeObservation>[2],
+  ) => Effect.Effect<void, NodeRuntimeError>;
+};
+
+export type GithubDatabaseInput = {
+  readonly database: DatabaseSync;
+  /** The unique part of the record id a request may create; tests fix it. */
+  readonly makeId?: Effect.Effect<string>;
+  readonly semaphore: Semaphore.Semaphore;
+};
+
+const newIdSuffix = Effect.gen(function* () {
+  const crypto = yield* Crypto.Crypto;
+  return (yield* Effect.orDie(crypto.randomUUIDv4)).replaceAll("-", "");
+}).pipe(Effect.provide(NodeCrypto.layer));
+
+const writeRequest = (
+  semaphore: Semaphore.Semaphore,
+  context: Omit<GithubStoreContext, "now">,
+  request: GithubRequest,
+) =>
+  wrapStoreWrite(semaphore, Effect.void, (now) =>
+    executeGithubStoreRequest({ ...context, now }, request),
+  );
+
+/**
+ * GitHub storage over the Node's one connection. Operator changes journal a
+ * receipt; the watcher's readings and event marks are the Node's own state
+ * and take the same lock without one.
+ */
+export const makeGithubDatabaseOperations = ({
+  database,
+  makeId = newIdSuffix,
+  semaphore,
+}: GithubDatabaseInput): GithubDatabaseOperations => ({
+  executeGithubRequest: (actorId, request) =>
+    Effect.flatMap(makeId, (suffix) =>
+      writeRequest(
+        semaphore,
+        { actorId, database, newId: (prefix) => `${prefix}_${suffix}` },
+        request,
+      ),
+    ),
+  knownPrEvents: (linkId) =>
+    wrapStoreWrite(semaphore, Effect.void, () =>
+      listEventKeys(database, linkId),
+    ),
+  listWatchedPrLinks: wrapStoreWrite(semaphore, Effect.void, () =>
+    listWatchedLinks(database, MAX_WATCHED_LINKS),
+  ),
+  recordPrEvents: (linkId, events) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) => {
+      insertEvents(database, { events, linkId, now });
+    }),
+  recordPrObservation: (linkId, outcome) =>
+    wrapStoreWrite(semaphore, Effect.void, () => {
+      writeObservation(database, linkId, outcome);
+    }),
+});

@@ -1,5 +1,5 @@
 /** What the Node does on its own, not at a client's request. */
-export type NodeAutomationPurpose = "routine-scheduler";
+export type NodeAutomationPurpose = "pr-watcher" | "routine-scheduler";
 
 /**
  * The actor of work the Node starts itself. It acts for no client and holds

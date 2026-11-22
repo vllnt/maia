@@ -1,0 +1,173 @@
+import {
+  type ConnectionGithubCreateParameters,
+  connectionGithubCreateParametersSchema,
+} from "@maiaos/sdk";
+import type * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+
+import {
+  type OutputContext,
+  writeNodeResult,
+} from "../command-line/emit/index.js";
+import { CliArgumentError, recoverStdin } from "../command-line/input/index.js";
+import type { CliNodeResult } from "../local-node/index.js";
+
+import type { GithubCliDependencies } from "./client.js";
+import {
+  readGithubConnectionCreate,
+  readGithubConnectionRevoke,
+  readGithubConnectionShow,
+  readPrLink,
+  readPrStatus,
+  readPrWatch,
+} from "./input.js";
+import { formatGithubResult, type GithubResult } from "./output/index.js";
+
+/** What the GitHub leaves need of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
+type CommandContext = OutputContext & {
+  readonly dependencies: GithubCliDependencies;
+};
+
+type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+
+const write =
+  (context: CommandContext) =>
+  (result: CliNodeResult<GithubResult>): number =>
+    writeNodeResult(result, context, {
+      toResult: (value) => ({ command: value.method, result: value }),
+      toText: formatGithubResult,
+    });
+
+const unavailable = () => Effect.die(new Error("Missing GitHub client."));
+
+const INVALID_CREATE =
+  "Invalid GitHub Connection: '--name' uses lower-case letters, digits and dashes; '--app-id' and '--installation-id' are positive integers; standard input holds the App's PEM private key, 4096 characters at most.";
+
+const readKey = (context: CommandContext) => {
+  const { stdin } = context.io;
+  return stdin === undefined
+    ? Effect.fail(new CliArgumentError("Standard input is unavailable."))
+    : recoverStdin(
+        stdin({ label: "private key", maxBytes: 8 * 1024, maxChunks: 8 }),
+        () =>
+          new CliArgumentError(
+            "Maia could not read the key from standard input.",
+          ),
+      );
+};
+
+/** The whole request, checked here so a refusal names the rules, never the key. */
+const createParameters = (
+  input: Omit<ConnectionGithubCreateParameters, "privateKey">,
+  privateKey: string,
+) => {
+  const parameters = connectionGithubCreateParametersSchema.safeParse({
+    ...input,
+    privateKey: privateKey.trim(),
+  });
+  return parameters.success
+    ? Effect.succeed(parameters.data)
+    : Effect.fail(new CliArgumentError(INVALID_CREATE));
+};
+
+/**
+ * A key that failed to store names the command id, so running the same
+ * command with it finishes the Connection instead of refusing the name.
+ */
+const withRetryHint = (
+  result: CliNodeResult<GithubResult>,
+  commandId: string,
+): CliNodeResult<GithubResult> =>
+  !result.ok && result.error.code === "storage_failed"
+    ? {
+        ...result,
+        error: {
+          ...result.error,
+          message: `${result.error.message} Retry: the same command with --command-id ${commandId}.`,
+        },
+      }
+    : result;
+
+/**
+ * `maia connection github create`: the App's key comes on standard input,
+ * never as an argument, so it stays out of the shell history and the process
+ * list. The Node keeps it in its secret store and returns none of it.
+ */
+export const runGithubConnectionCreate = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const create = context.dependencies.createGithubConnection;
+    if (create === undefined) return yield* unavailable();
+    const input = yield* readGithubConnectionCreate(tokens);
+    const parameters = yield* createParameters(input, yield* readKey(context));
+    const result = yield* create(parameters);
+    if (
+      result.ok &&
+      result.value.method === "connection.github.create" &&
+      result.value.keyCustody === "kept" &&
+      !context.json
+    )
+      context.io.stderr(
+        "The Connection already had a key; it keeps that key and ignored the one on stdin.\n",
+      );
+    return write(context)(withRetryHint(result, parameters.commandId));
+  });
+
+/** `maia connection github show [<connection-id>]`. */
+export const runGithubConnectionShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const show = context.dependencies.showGithubConnections;
+    if (show === undefined) return yield* unavailable();
+    return write(context)(yield* show(readGithubConnectionShow(tokens)));
+  });
+
+/** `maia connection github revoke <connection-id> --expected-revision <revision>`. */
+export const runGithubConnectionRevoke = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const revoke = context.dependencies.revokeGithubConnection;
+    if (revoke === undefined) return yield* unavailable();
+    return write(context)(
+      yield* revoke(yield* readGithubConnectionRevoke(tokens)),
+    );
+  });
+
+/** `maia pr link <session-id> --connection <id> --repository <owner/name> --number <n>`. */
+export const runPrLink = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const link = context.dependencies.linkPullRequest;
+    if (link === undefined) return yield* unavailable();
+    return write(context)(yield* link(yield* readPrLink(tokens)));
+  });
+
+/** `maia pr status <session-id>`. */
+export const runPrStatus = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const status = context.dependencies.showPullRequestStatus;
+    if (status === undefined) return yield* unavailable();
+    return write(context)(yield* status(readPrStatus(tokens)));
+  });
+
+/** `maia pr watch <link-id> --expected-revision <revision> [--author <login>...] [--off]`. */
+export const runPrWatch = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const watch = context.dependencies.watchPullRequest;
+    if (watch === undefined) return yield* unavailable();
+    return write(context)(yield* watch(yield* readPrWatch(tokens)));
+  });

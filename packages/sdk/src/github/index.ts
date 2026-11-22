@@ -1,0 +1,23 @@
+export { type GithubClient } from "./github.js";
+export {
+  type ConnectionGithubCreateParameters,
+  connectionGithubCreateParametersSchema,
+  type ConnectionGithubCreateResult,
+  type ConnectionGithubRevokeParameters,
+  connectionGithubRevokeParametersSchema,
+  type ConnectionGithubRevokeResult,
+  type ConnectionGithubShowParameters,
+  connectionGithubShowParametersSchema,
+  type ConnectionGithubShowResult,
+  type GithubConnection,
+  type PrLink,
+  type PrLinkParameters,
+  prLinkParametersSchema,
+  type PrLinkResult,
+  type PrStatusParameters,
+  prStatusParametersSchema,
+  type PrStatusResult,
+  type PrWatchParameters,
+  prWatchParametersSchema,
+  type PrWatchResult,
+} from "@maiaos/protocol";

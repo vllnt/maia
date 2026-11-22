@@ -13,6 +13,7 @@ import { Effect } from "effect";
 import { executeAgentsRequest } from "../agents/index.js";
 import { executeApprovalRequest } from "../approval/index.js";
 import {
+  connectionAccountsDirectory,
   type ConnectionRequest,
   executeConnectionRequest,
 } from "../connection/index.js";
@@ -21,6 +22,7 @@ import {
   executeDiscoveryRequest,
   requireAdoptedSessionResumable,
 } from "../discovery/index.js";
+import { executeGithubRequest } from "../github/index.js";
 import {
   executeIntegrationAuthorizationRequest,
   type IntegrationAuthorizationApplication,
@@ -337,6 +339,29 @@ export const executeInteractionControlRequest = (
   context: LocalControlCommandContext,
 ) => executeInteractionRequest(services, request, context.invocationCredential);
 
+/** GitHub Connections keep each App key in its own root beside the accounts' roots. */
+const executeGithubControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"github">,
+  context: LocalControlCommandContext,
+) =>
+  services.stateDirectory === undefined
+    ? unavailable("This Node has no state directory for GitHub App keys.")
+    : executeGithubRequest(
+        {
+          accountsDirectory: connectionAccountsDirectory(
+            services.stateDirectory,
+          ),
+          database: services.database,
+          profile: services.profile,
+          ...(services.secrets === undefined
+            ? {}
+            : { secrets: services.secrets }),
+        },
+        request,
+        context.invocationCredential,
+      );
+
 /** The Node API answers `node.status` before control dispatch, which never reaches this row. */
 const executeNodeStatusControlRequest = () =>
   unavailable("The Node API answers node.status itself.");
@@ -358,6 +383,7 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   discovery: executeDiscoveryControlRequest,
   events: (services, request) =>
     services.database.journalReader.read(request.parameters),
+  github: executeGithubControlRequest,
   interaction: executeInteractionControlRequest,
   nodeStatus: executeNodeStatusControlRequest,
   pairing: (services, request, context) =>
