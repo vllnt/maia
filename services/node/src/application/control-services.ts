@@ -40,6 +40,7 @@ import type {
   HostAuthoritySetting,
   SessionWorktreeService,
 } from "../session/index.js";
+import type { SkillsSyncService } from "../skills-sync/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 import type { TeamWorkspaceBootstrapService } from "../team-workspace/index.js";
 import type { LiveTerminalRuntimeService } from "../terminal/live/index.js";
@@ -102,6 +103,8 @@ export type ControlServices = {
   readonly sessionWorktrees?: SessionWorktreeService;
   /** The pinned `skills` CLI listing; absent in Nodes built without vendors. */
   readonly skillsList?: SkillsListService;
+  /** The digest-pinned skills set of each Workspace (X1); absent where the Node composes no skills folder. */
+  readonly skillsSync?: SkillsSyncService;
   readonly stateDirectory?: string;
   readonly status?: Effect.Effect<LocalNodeStatusResult, NodeRuntimeError>;
   /** First-owner bootstrap; absent where the Node composes no bootstrap authority. */

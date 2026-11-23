@@ -1464,6 +1464,21 @@ export {
   sessionTurnStatusSchema,
 } from "./session-stream/index.js";
 export {
+  SKILLS_SYNC_LIMITS,
+  type SkillsSyncConfirmParameters,
+  skillsSyncConfirmParametersSchema,
+  type SkillsSyncConfirmResult,
+  skillsSyncConfirmResultSchema,
+  type SkillsSyncPreviewParameters,
+  skillsSyncPreviewParametersSchema,
+  type SkillsSyncPreviewResult,
+  skillsSyncPreviewResultSchema,
+  type SkillsSyncShowParameters,
+  skillsSyncShowParametersSchema,
+  type SkillsSyncShowResult,
+  skillsSyncShowResultSchema,
+} from "./skills-sync/index.js";
+export {
   MAX_TEAM_WORKSPACE_BOOTSTRAP_NAME_BYTES,
   TEAM_WORKSPACE_BOOTSTRAP_APPLY_METHOD,
   TEAM_WORKSPACE_BOOTSTRAP_ERROR_CODES,

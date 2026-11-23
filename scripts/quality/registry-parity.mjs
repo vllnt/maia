@@ -66,6 +66,7 @@ const SOURCE_PATHS = {
   sdkRoutine: "packages/sdk/src/routine/routine.ts",
   sdkRunLedger: "packages/sdk/src/run-ledger/run-ledger.ts",
   sdkSessionMailbox: "packages/sdk/src/session/mailbox.ts",
+  sdkSkillsSync: "packages/sdk/src/skills-sync/skills-sync.ts",
   sdkTeamWorkspace: "packages/sdk/src/team-workspace/team-workspace.ts",
   sdkVoiceManagedTurn: "packages/sdk/src/voice/managed-turn.ts",
   sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
@@ -109,6 +110,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/github/feature.ts",
   "packages/protocol/src/goal/feature.ts",
   "packages/protocol/src/node-update/feature.ts",
+  "packages/protocol/src/skills-sync/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -375,6 +377,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkGithub: RequiredSource;
  *   sdkGoal: RequiredSource;
  *   sdkPairing: RequiredSource;
+ *   sdkSkillsSync: RequiredSource;
  *   sdkReach: RequiredSource;
  *   sdkNodeUpdate: RequiredSource;
  *   tree: ReadonlyArray<RequiredSource>;
@@ -1835,6 +1838,7 @@ const loadFeatureSdkSources = (read) => ({
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkReach: read(SOURCE_PATHS.sdkReach),
+  sdkSkillsSync: read(SOURCE_PATHS.sdkSkillsSync),
 });
 
 /** @param {(path: string) => RequiredSource} read */
@@ -1951,6 +1955,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkPairing",
   "sdkReach",
   "sdkNodeUpdate",
+  "sdkSkillsSync",
 ]);
 
 /** @param {RegistrySources} sources */
@@ -2046,6 +2051,7 @@ const featureSdkClients = (required) => [
   [required.sdkPairing, "PairingClient"],
   [required.sdkReach, "ReachClient"],
   [required.sdkNodeUpdate, "NodeUpdateClient"],
+  [required.sdkSkillsSync, "SkillsSyncClient"],
 ];
 
 /**

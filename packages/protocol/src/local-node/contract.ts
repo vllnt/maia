@@ -386,6 +386,14 @@ import type {
   ProjectGuardShowResult,
 } from "../session-guard/index.js";
 import type {
+  SkillsSyncConfirmParameters,
+  SkillsSyncConfirmResult,
+  SkillsSyncPreviewParameters,
+  SkillsSyncPreviewResult,
+  SkillsSyncShowParameters,
+  SkillsSyncShowResult,
+} from "../skills-sync/index.js";
+import type {
   TeamWorkspaceBootstrapApplyParameters,
   TeamWorkspaceBootstrapApplyResult,
   TeamWorkspaceBootstrapPreviewParameters,
@@ -871,6 +879,9 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.switch.confirm", SessionSwitchConfirmParameters>
   | LocalNodeRequest<"session.switch.preview", SessionSwitchPreviewParameters>
   | LocalNodeRequest<"session.wait", SessionWaitParameters>
+  | LocalNodeRequest<"skills.sync.confirm", SkillsSyncConfirmParameters>
+  | LocalNodeRequest<"skills.sync.preview", SkillsSyncPreviewParameters>
+  | LocalNodeRequest<"skills.sync.show", SkillsSyncShowParameters>
   | LocalNodeRequest<
       "team-workspace.bootstrap.apply",
       TeamWorkspaceBootstrapApplyParameters
@@ -1199,6 +1210,9 @@ export type LocalNodeSuccessResult =
   | SessionAdoptPreviewResult
   | SessionHistoryReadResult
   | SessionResult
+  | SkillsSyncConfirmResult
+  | SkillsSyncPreviewResult
+  | SkillsSyncShowResult
   | TeamWorkspaceBootstrapApplyResult
   | TeamWorkspaceBootstrapPreviewResult
   | TerminalResult

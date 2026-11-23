@@ -305,6 +305,10 @@ import {
   type ProjectGuardDatabaseOperations,
 } from "../../session-guard/index.js";
 import {
+  makeSkillsSyncDatabaseOperations,
+  type SkillsSyncDatabaseOperations,
+} from "../../skills-sync/index.js";
+import {
   makeTeamWorkspaceDatabaseOperations,
   type TeamWorkspaceDatabaseOperations,
 } from "../../team-workspace/index.js";
@@ -428,6 +432,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   PairingDatabaseOperations &
   NodeUpdateDatabaseOperations &
   ReachDatabaseOperations &
+  SkillsSyncDatabaseOperations &
   WebhooksDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
   ConnectionDatabaseOperations &
@@ -2414,6 +2419,7 @@ const makeProjectPolicyOperations = (
   ...makePairingDatabaseOperations(database, semaphore),
   ...makeReachDatabaseOperations(database, semaphore),
   ...makeNodeUpdateDatabaseOperations(database, semaphore),
+  ...makeSkillsSyncDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
 });
 

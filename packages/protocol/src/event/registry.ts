@@ -181,6 +181,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "status.changed",
     ],
   ],
+  ["skills", ["sync.changed"]],
   ["team-workspace", ["bootstrapped"]],
   [
     "terminal",

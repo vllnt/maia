@@ -617,6 +617,19 @@ export {
   type SessionViewItem,
   type SessionViewTurn,
 } from "./session-view/index.js";
+export {
+  SKILLS_SYNC_LIMITS,
+  type SkillsSyncClient,
+  type SkillsSyncConfirmParameters,
+  skillsSyncConfirmParametersSchema,
+  type SkillsSyncConfirmResult,
+  type SkillsSyncPreviewParameters,
+  skillsSyncPreviewParametersSchema,
+  type SkillsSyncPreviewResult,
+  type SkillsSyncShowParameters,
+  skillsSyncShowParametersSchema,
+  type SkillsSyncShowResult,
+} from "./skills-sync/index.js";
 export type { StreamRelay, StreamRelayEvent } from "./stream/index.js";
 export {
   makeTeamWorkspaceClient,

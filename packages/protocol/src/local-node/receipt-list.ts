@@ -99,6 +99,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "session.spawn",
   "session.start",
   "session.stop",
+  "skills.sync.confirm",
   "team-workspace.bootstrap.apply",
   "terminal.controller.acquire",
   "terminal.controller.release",

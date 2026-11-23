@@ -129,6 +129,7 @@ import {
 import { makeRoutineOperations } from "../routine/effect.js";
 import { makeRunLedgerOperations } from "../run-ledger/effect.js";
 import { makeSessionMailboxOperations } from "../session/effect.js";
+import { makeSkillsSyncOperations } from "../skills-sync/effect.js";
 import { makeTeamWorkspaceOperations } from "../team-workspace/effect.js";
 import {
   makeVoiceManagedTurnOperations,
@@ -1100,6 +1101,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeGoalOperations(request),
   ...makeReachOperations(request),
   ...makeNodeUpdateOperations(request),
+  ...makeSkillsSyncOperations(request),
 });
 
 /** Run records, their mailbox, questions and dispatch settlement. */

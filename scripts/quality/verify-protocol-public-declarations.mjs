@@ -81,18 +81,19 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * (190 and 117). The node-update scope (entry, contract, schemas and
  * descriptor) adds three more to both, measured (193 and 120). The goal
  * scope (entry, contract and descriptor) adds three more to both (196 and
- * 123); the event registry imports its payload schema.
+ * 123); the event registry imports its payload schema. The skills sync scope
+ * (entry, contract and descriptor) adds three more to both (199 and 126).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 196,
+      ["."]: 199,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 123,
+      ["./feature-registry"]: 126,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

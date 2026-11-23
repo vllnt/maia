@@ -22,6 +22,7 @@ import { ROUTINE_FEATURE } from "../routine/index.js";
 import { RUN_LEDGER_FEATURE } from "../run-ledger/index.js";
 import { SESSION_FEATURE } from "../session/index.js";
 import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
+import { SKILLS_SYNC_FEATURE } from "../skills-sync/index.js";
 import { TEAM_WORKSPACE_FEATURE } from "../team-workspace/index.js";
 import { TERMINAL_FEATURE } from "../terminal/index.js";
 import { VOICE_FEATURE } from "../voice/index.js";
@@ -85,6 +86,7 @@ type RegisteredFeatures = readonly [
   typeof GITHUB_FEATURE,
   typeof GOAL_FEATURE,
   typeof NODE_UPDATE_FEATURE,
+  typeof SKILLS_SYNC_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -116,6 +118,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   GITHUB_FEATURE,
   GOAL_FEATURE,
   NODE_UPDATE_FEATURE,
+  SKILLS_SYNC_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

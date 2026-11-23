@@ -187,6 +187,7 @@ import type {
 import type { RoutineClient } from "../routine/index.js";
 import type { RunLedgerClient } from "../run-ledger/index.js";
 import type { SessionMailboxClient } from "../session/index.js";
+import type { SkillsSyncClient } from "../skills-sync/index.js";
 import type { TeamWorkspaceClient } from "../team-workspace/index.js";
 import type {
   VoiceManagedTurnClient,
@@ -207,6 +208,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   GoalClient &
   ReachClient &
   NodeUpdateClient &
+  SkillsSyncClient &
   PresentationClient &
   ConnectionClient &
   ContainerClient &

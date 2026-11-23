@@ -116,12 +116,8 @@ import {
 } from "../provider/index.js";
 import { makeReach, type ReachService } from "../reach/index.js";
 import { releaseHttpClientLayer } from "../release/index.js";
-import { sshRemoteCommand } from "../remote/command/index.js";
-import { remotePlatformLayer } from "../remote/index.js";
-import {
-  makeRemoteNodeJobs,
-  type RemoteNodeJobs,
-} from "../remote/registry/index.js";
+import { acquireRemoteNodes, remotePlatformLayer } from "../remote/index.js";
+import type { RemoteNodeJobs } from "../remote/registry/index.js";
 import { startRoutineScheduler } from "../routine/index.js";
 import {
   asNodeRuntimeError,
@@ -202,6 +198,10 @@ import {
   type SessionCredentials,
 } from "../session-credential/index.js";
 import { CurrentNodeSettings } from "../settings/index.js";
+import {
+  acquireSkillsSync,
+  type SkillsSyncService,
+} from "../skills-sync/index.js";
 import {
   NodeDatabase,
   type NodeDatabaseResource,
@@ -350,6 +350,7 @@ type LocalRuntimeResources = {
   readonly sessionStreams: SessionStreamHub;
   readonly sessionWorktrees: SessionWorktreeService;
   readonly skillsList: SkillsListService;
+  readonly skillsSync: SkillsSyncService;
   readonly teamWorkspace: TeamWorkspaceBootstrapService;
   readonly terminal: LiveTerminalRuntimeService;
   readonly vendorCli: VendorCliService;
@@ -695,6 +696,7 @@ type NodeApiResources = {
   readonly sessionCredentials: SessionCredentials;
   readonly sessionWorktrees: SessionWorktreeService;
   readonly skillsList: SkillsListService;
+  readonly skillsSync: SkillsSyncService;
   readonly teamWorkspace: TeamWorkspaceBootstrapService;
   readonly terminal: LiveTerminalRuntimeService;
   readonly vendorCli: VendorCliService;
@@ -710,6 +712,7 @@ const optionalControlServices = (resources: NodeApiResources) => ({
   reach: resources.reach,
   secrets: resources.secrets,
   skillsList: resources.skillsList,
+  skillsSync: resources.skillsSync,
   teamWorkspace: resources.teamWorkspace,
   vendorCli: resources.vendorCli,
   ...(resources.discovery === undefined
@@ -1471,19 +1474,6 @@ const acquireDiscovery = Effect.fn("DesktopNode.acquireDiscovery")(function* (
     ...(hostRoot === undefined ? {} : { hostClaudeConfigRoot: hostRoot }),
   } satisfies Omit<DiscoveryServices, "database">;
 });
-/** Remote installs run over the user's ssh; a job a restart cut short ends failed. */
-const acquireRemoteNodes = (base: LocalPrerequisites) =>
-  base.storage.database.remoteNodes.interruptJobs.pipe(
-    Effect.ignore,
-    Effect.andThen(
-      makeRemoteNodeJobs({
-        hostLayer: sshRemoteCommand,
-        platform: remotePlatformLayer,
-        store: base.storage.database.remoteNodes,
-      }),
-    ),
-  );
-
 /**
  * Reads the installed Claude Code and Codex CLIs for `connection.detect` and
  * `maia setup`: their own `--version` and status commands, and Codex's prompt
@@ -1522,8 +1512,12 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     gatewayModels: makeGatewayModelsService().pipe(
       Effect.provide(gatewayHttpClientLayer),
     ),
-    remoteNodes: acquireRemoteNodes(base),
+    remoteNodes: acquireRemoteNodes(base.storage.database.remoteNodes),
     skillsList: acquireSkillsList(input, base),
+    skillsSync: acquireSkillsSync(
+      base.storage.database,
+      input.paths.stateDirectory,
+    ).pipe(Effect.provide(remotePlatformLayer)),
     vendorCli: acquireVendorCli(input, base),
   });
 
