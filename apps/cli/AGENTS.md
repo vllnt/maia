@@ -44,7 +44,13 @@ the [CLI README](./README.md) and the
   external map, metafile, notices, and digest-bound SBOM. Each raise names its
   decision in the [decision log](https://maia-os.vllnt.com/en/docs/decisions) (the latest: D-181,
   D-161, D-160, D-148, D-147, D-142). Preserve its copied-artifact proof and measure both executable and
-  package/install growth.
+  package/install growth. The executable keeps the `@maiaos/agent` entry (the
+  interactive agent and the login providers) and `@earendil-works/pi-tui`
+  external and bundles `@maiaos/agent/config`: a managed install places the
+  executable beside the agent package without its dependencies, and every
+  Node-backed command must still run there
+  (`runs a Node-backed command from a copy with nothing installed beside it`
+  in `src/cli/cli.test.ts` proves it).
 - Use Effect v4 for non-trivial command execution, cancellation, resources,
   timeouts, and typed operational failures. Keep parsing and formatting pure.
   Add XState only when the CLI owns a real interactive lifecycle with multiple

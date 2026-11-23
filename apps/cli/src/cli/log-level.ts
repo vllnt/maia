@@ -1,4 +1,5 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { minimumLogLevel, readMaiaConfig } from "@maiaos/agent/config";
 import * as Effect from "effect/Effect";
 import type { LogLevel } from "effect/LogLevel";
 
@@ -9,21 +10,23 @@ export type ConfiguredLogLevel =
 
 /**
  * `log.level` of `config.toml` in the Maia home, info when the file sets none.
- * The agent package is external to the standalone CLI, so a dynamic import
- * loads it with the first Node-backed command and never for `help` or `version`.
+ * The standalone CLI bundles `@maiaos/agent/config` and keeps the rest of the
+ * agent package external, so the config reader runs with nothing installed
+ * beside the executable (a managed install places the executable beside the
+ * agent package alone, without its dependencies). The first Node-backed command
+ * loads this module and `help` or `version` never do.
  */
 export const configuredLogLevel: Effect.Effect<ConfiguredLogLevel> =
-  Effect.promise(() => import("@maiaos/agent/config")).pipe(
-    Effect.flatMap(({ minimumLogLevel, readMaiaConfig }) =>
-      readMaiaConfig.pipe(
-        Effect.map((config): ConfiguredLogLevel => ({
-          level: minimumLogLevel(config),
-          ok: true,
-        })),
-        Effect.catch((error): Effect.Effect<ConfiguredLogLevel> =>
-          Effect.succeed({ message: error.message, ok: false }),
-        ),
-      ),
-    ),
+  readMaiaConfig.pipe(
+    Effect.match({
+      onFailure: (error): ConfiguredLogLevel => ({
+        message: error.message,
+        ok: false,
+      }),
+      onSuccess: (config): ConfiguredLogLevel => ({
+        level: minimumLogLevel(config),
+        ok: true,
+      }),
+    }),
     Effect.provide(NodeFileSystem.layer),
   );

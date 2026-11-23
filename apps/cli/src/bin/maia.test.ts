@@ -84,7 +84,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-285: the goal leaves (GOAL-1a, GOAL-1b) need 546 KiB (558,231 bytes measured with S1-SAFE).
 // D-284: the panel leaf (APP-2.3r) needs 548 KiB (561,076 bytes measured with GOAL-1a/1b).
 // D-281: the gateway key by environment reference (PVL-1m) needs 549 KiB (562,069 bytes measured with H6-CLI).
-const PACKED_CEILING_BYTES = 549 * 1024;
+// D-290: bundling the config reader (the managed-install fix) needs 556 KiB (568,535 bytes measured with PVL-1m).
+const PACKED_CEILING_BYTES = 556 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -100,7 +101,8 @@ const PACKED_CEILING_BYTES = 549 * 1024;
 // D-284: the panel leaf (APP-2.3r) needs 1706 KiB (1,746,117 bytes measured with GOAL-1a/1b).
 // D-269: the usage readings (P1-6 H6-CLI) need 1707 KiB (1,747,022 bytes measured with APP-2.3r).
 // D-281: the gateway key by environment reference (PVL-1m) needs 1709 KiB (1,749,686 bytes measured with H6-CLI).
-const UNPACKED_CEILING_BYTES = 1709 * 1024;
+// D-290: bundling the config reader (the managed-install fix) needs 1718 KiB (1,758,869 bytes measured with PVL-1m).
+const UNPACKED_CEILING_BYTES = 1718 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -112,7 +114,8 @@ const UNPACKED_CEILING_BYTES = 1709 * 1024;
 // D-271: the staged move and its declarations (P1-17 S1-SAFE) need 308 KiB (314,589 bytes counted with main).
 // D-285: the goal leaves (GOAL-1a, GOAL-1b) need 310 KiB (316,667 bytes counted with S1-SAFE).
 // D-284: the panel leaf (APP-2.3r) needs 311 KiB (317,844 bytes counted with GOAL-1a/1b).
-const STANDALONE_CEILING_BYTES = 311 * 1024;
+// D-290: bundling the config reader (the managed-install fix) needs 317 KiB (324,602 bytes counted with PVL-1m).
+const STANDALONE_CEILING_BYTES = 317 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

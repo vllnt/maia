@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -626,6 +633,53 @@ void test("runs independently of package metadata and dependencies", async () =>
     });
   } finally {
     await rm(stage, { force: true, recursive: true });
+  }
+});
+
+/**
+ * A managed install places the CLI bundle in a version directory that holds
+ * none of its dependencies, so a Node-backed command must find everything it
+ * needs inside the one file. The copy sits alone in a directory of the OS
+ * temporary folder, where no `node_modules` above it can resolve a package.
+ */
+void test("runs a Node-backed command from a copy with nothing installed beside it", async () => {
+  const stage = await mkdtemp(join(tmpdir(), "maia-cli-artifact-"));
+  const profile = await mkdtemp(join(tmpdir(), "maia-cli-profile-"));
+  const home = join(profile, "home");
+  const runtime = join(profile, "runtime");
+  const state = join(profile, "state");
+  try {
+    await copyFile(CLI_BIN_PATH, join(stage, "maia.mjs"));
+    await Promise.all([
+      mkdir(home),
+      mkdir(runtime, { mode: 0o700 }),
+      mkdir(state),
+    ]);
+    const result = spawnSync(
+      process.execPath,
+      [join(stage, "maia.mjs"), "--json", "node", "status"],
+      {
+        cwd: stage,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          ["MAIA_HOME"]: home,
+          ["XDG_RUNTIME_DIR"]: runtime,
+          ["XDG_STATE_HOME"]: state,
+        },
+        maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+        timeout: PROCESS_TIMEOUT_MS,
+      },
+    );
+    assert.equal(result.error, undefined);
+    assert.equal(result.stdout, "");
+    assert.equal(JSON.parse(result.stderr).error.code, "node_unavailable");
+    assert.equal(result.status, 69);
+  } finally {
+    await Promise.all([
+      rm(stage, { force: true, recursive: true }),
+      rm(profile, { force: true, recursive: true }),
+    ]);
   }
 });
 
