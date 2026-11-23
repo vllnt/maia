@@ -389,7 +389,9 @@ void test("bounds every publish step so its setup and the script's budget fit th
   );
   const total = minutes.reduce((sum, value) => sum + value, 0);
   assert.ok(total <= Number(workflowJob("publish")["timeout-minutes"]));
-  const script = minutes.at(-1) ?? 0;
+  const script = Number(
+    stepRunning("publish", /publish-npm\.mjs publish/u)["timeout-minutes"],
+  );
   assert.ok(script * 60_000 >= publishBudgetMilliseconds + 60_000);
 });
 
@@ -583,7 +585,7 @@ void test("moves latest to a canary only after the release is recorded", () => {
   );
 });
 
-void test("runs on a hosted runner only the jobs that write to npm over OIDC", () => {
+void test("runs on a hosted runner only the job that moves latest over OIDC", () => {
   // npm trusted publishing needs a GitHub-hosted runner (D-276); the Linux
   // pool runs every other job, and the macOS host job runs on the self-hosted
   // macOS runner MAIA_MACOS_RUNNER names, when it names one.
@@ -595,11 +597,21 @@ void test("runs on a hosted runner only the jobs that write to npm over OIDC", (
       .map((name) => [name, workflowJob(name)["runs-on"]]),
     [
       ["darwin-host", "${{ vars.MAIA_MACOS_RUNNER }}"],
-      ["publish", "ubuntu-latest"],
       ["latest", "ubuntu-latest"],
     ],
   );
   assert.equal(workflowJob("release")["runs-on"], "linux-2vcpu");
+});
+
+void test("publishes from the self-hosted pool, on the small lane", () => {
+  assert.equal(workflowJob("publish")["runs-on"], "linux-2vcpu");
+});
+
+void test("scopes the publish job to the npm-publish environment and gives it no OIDC token", () => {
+  const publish = workflowJob("publish");
+  assert.equal(publish.environment, "npm-publish");
+  assert.deepEqual(publish.permissions, { contents: "read" });
+  assert.doesNotMatch(JSON.stringify(publish), /id-token/u);
 });
 
 void test("tags canary versions only", () => {
@@ -609,21 +621,93 @@ void test("tags canary versions only", () => {
   assert.match(command, /--prerelease/u);
 });
 
-void test("publishes through OIDC with no stored credential", () => {
+const TOKEN = "${{ secrets.NPM_TOKEN }}";
+const TOKEN_FILE = "${{ runner.temp }}/publish.npmrc";
+const MISSING_TOKEN_CHECK =
+  'if [ -z "$NPM_TOKEN" ]; then echo "::error::NPM_TOKEN missing"; exit 1; fi\n';
+const WRITE_TOKEN_FILE =
+  'umask 077\nprintf \'//registry.npmjs.org/:_authToken=%s\\n\' "$NPM_TOKEN" > "$NPM_CONFIG_USERCONFIG"\n';
+
+/** @param {string} name */
+const stepNamed = (name) => {
+  const step = stepsOf("publish").find((candidate) => candidate.name === name);
+  assert.ok(step, name);
+  return step;
+};
+
+void test("keeps every stored credential out of the workflow except the publish job's npm token", () => {
   // The denylist secret (GEN) holds terms to refuse, no authority to publish.
   assert.doesNotMatch(
     source,
-    /secrets\.(?!MAIA_GEN_DENYLIST\b)|NPM_(?:PUBLISH_)?TOKEN|NODE_AUTH_TOKEN|registry-url|--provenance(?!=false)/u,
+    /secrets\.(?!MAIA_GEN_DENYLIST\b|NPM_TOKEN\b)|NPM_PUBLISH_TOKEN|NODE_AUTH_TOKEN|registry-url|--provenance(?!=false)/u,
   );
-  const publish = workflowJob("publish");
-  assert.equal(publish["runs-on"], "ubuntu-latest");
-  assert.deepEqual(publish.permissions, {
-    contents: "read",
-    ["id-token"]: "write",
-  });
+  // The token is in no job but publish, and in that job in steps, never in the job env.
+  Object.keys(requireRecord(workflow.jobs))
+    .filter((name) => name !== "publish")
+    .forEach((name) => {
+      assert.doesNotMatch(
+        JSON.stringify(workflowJob(name)),
+        /NPM_TOKEN/u,
+        name,
+      );
+    });
+  assert.doesNotMatch(JSON.stringify(workflow.env), /NPM_TOKEN/u);
+  assert.deepEqual(Object.keys(requireRecord(workflowJob("publish").env)), [
+    "ARTIFACTS",
+    "VERSION",
+  ]);
 });
 
-void test("installs nothing and runs no package scripts where the OIDC token is held", () => {
+void test("stops first, and plainly, when the npm token is missing", () => {
+  const [first] = stepsOf("publish");
+  assert.equal(first?.run, MISSING_TOKEN_CHECK);
+  assert.deepEqual(first?.env, { ["NPM_TOKEN"]: TOKEN });
+  assert.equal(
+    stepPosition("publish", stepUsing("publish", "checkout")),
+    1,
+    "nothing runs before the check but the check",
+  );
+});
+
+void test("gives the npm token to two steps through env alone, never the publish script", () => {
+  assert.deepEqual(
+    stepsOf("publish")
+      .filter((step) => requireRecord(step.env ?? {}).NPM_TOKEN !== undefined)
+      .map((step) => [step.name, requireRecord(step.env).NPM_TOKEN]),
+    [
+      ["Stop when the npm token is missing", TOKEN],
+      ["Write the npm token to a private config file", TOKEN],
+    ],
+  );
+  // The script refuses a token in its environment. No run body expands an
+  // expression, turns tracing on or echoes the token.
+  assert.doesNotMatch(
+    commandsOf("publish").join("\n"),
+    /\$\{\{|set -x|\becho\b[^\n]*\$\{?NPM_TOKEN/u,
+  );
+});
+
+void test("writes the npm token to a private file for the publish step, then always deletes it", () => {
+  const write = stepNamed("Write the npm token to a private config file");
+  const publish = stepRunning("publish", /publish-npm\.mjs publish/u);
+  const cleanup = stepNamed("Delete the npm token file");
+  assert.equal(write.run, WRITE_TOKEN_FILE);
+  assert.equal(cleanup.if, "always()");
+  assert.equal(cleanup.run, 'rm -f "$NPM_CONFIG_USERCONFIG"');
+  [write, publish, cleanup].forEach((step) => {
+    assert.equal(
+      requireRecord(step.env).NPM_CONFIG_USERCONFIG,
+      TOKEN_FILE,
+      String(step.name),
+    );
+  });
+  // The file lives from the write to the publish alone, and the cleanup is last.
+  const steps = stepsOf("publish");
+  assert.equal(steps.indexOf(publish), steps.indexOf(write) + 1);
+  assert.equal(steps.at(-1), cleanup);
+});
+
+void test("installs nothing and runs no package scripts where an npm credential is held", () => {
   // No pnpm, and npm installs nothing but npm itself.
   ["publish", "latest"].forEach((name) => {
     assert.doesNotMatch(
@@ -631,9 +715,14 @@ void test("installs nothing and runs no package scripts where the OIDC token is 
       /pnpm|npm (?:ci|install|i)\b(?! --global npm@)|run_install|cache-dependency-path/u,
       name,
     );
-    // No environment: the npm trusted publisher names none, so adding one
-    // breaks the match. The actions are the first-party ones alone.
-    assert.equal(workflowJob(name).environment, undefined, name);
+    // The latest job names no environment: the npm trusted publisher names
+    // none, so adding one breaks the match. The actions are the first-party
+    // ones alone.
+    assert.equal(
+      workflowJob(name).environment,
+      name === "publish" ? "npm-publish" : undefined,
+      name,
+    );
     assert.deepEqual(
       stepsOf(name).flatMap((step) =>
         typeof step.uses === "string" ? [step.uses.split("@")[0]] : [],
@@ -646,20 +735,27 @@ void test("installs nothing and runs no package scripts where the OIDC token is 
       name,
     );
   });
+});
+
+void test("runs the publish steps in order: check, npm, digests, token file, publish, cleanup", () => {
   assert.deepEqual(commandsOf("publish"), [
+    MISSING_TOKEN_CHECK,
     `npm install --global npm@${minimumNpm.join(".")}`,
     "sha256sum --check --strict SHA256SUMS",
+    WRITE_TOKEN_FILE,
     'node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"',
+    'rm -f "$NPM_CONFIG_USERCONFIG"',
   ]);
 });
 
-void test("holds the OIDC token in the npm writes alone", () => {
+void test("holds the OIDC token in the latest move alone", () => {
   [
     "plan",
     "linux-host",
     "darwin-host",
     "build",
     "test-linux",
+    "publish",
     "verify",
     "release",
   ].forEach((name) => {
@@ -673,7 +769,7 @@ void test("holds the OIDC token in the npm writes alone", () => {
   assert.deepEqual(workflow.permissions, { contents: "read" });
 });
 
-void test("uses pnpm everywhere but the OIDC registry write", () => {
+void test("uses pnpm everywhere but the npm registry writes", () => {
   const npmCommand = /(?<![\w-])np[mx](?![\w-])/u;
   Object.keys(requireRecord(workflow.jobs)).forEach((name) => {
     const writes = name === "publish" || name === "latest";
@@ -712,7 +808,7 @@ void test("checks out the planned commit in every job that runs code", () => {
     "verify",
     "latest",
   ].forEach((name) => {
-    const checkout = requireRecord(stepsOf(name)[0]?.with);
+    const checkout = requireRecord(stepUsing(name, "checkout").with);
     assert.equal(checkout.ref, "${{ env.RELEASE_SHA }}");
     assert.equal(checkout["persist-credentials"], false);
   });
@@ -959,7 +1055,7 @@ void test("notifies nobody and holds no extra authority for the references", () 
   const uncommented = source.replaceAll(/^\s*#.*$/gmu, "");
   assert.doesNotMatch(
     uncommented,
-    /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b)/u,
+    /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b|NPM_TOKEN\b)/u,
   );
   assert.equal(workflowJob("build").permissions, undefined);
   assert.deepEqual(workflowJob("release").permissions, releasePermissions);

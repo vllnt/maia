@@ -19,15 +19,17 @@ import {
 import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
 
 /**
- * Publishes the verified tarballs of one release to npm through trusted
- * publishing (OIDC, no stored token) on a GitHub-hosted runner (D-276),
- * dependencies first, on the channel's
- * dist-tag, then waits once, for all packages at the same time, until the
- * registry serves the same bytes with the channel tag on them: npm can take up
- * to twenty minutes to serve a version it accepted. One budget from the
- * script's start bounds every publish, registry read and wait. `publish` never
- * moves `latest`; the separate `latest` command does, once the release has
- * installed from npm and has its tag (D-202). A stable, next or nightly
+ * Publishes the verified tarballs of one release to npm, without provenance,
+ * with the token in the config file `NPM_CONFIG_USERCONFIG` names, from the
+ * self-hosted pool; moving `latest` still goes through trusted publishing
+ * (OIDC, no stored token) on a GitHub-hosted runner (D-276). It publishes
+ * dependencies first, on the channel's dist-tag, then waits once, for all
+ * packages at the same time, until the registry serves the same bytes with the
+ * channel tag on them: npm can take up to twenty minutes to serve a version it
+ * accepted. One budget from the script's start bounds every publish, registry
+ * read and wait. `publish` never moves `latest`; the separate `latest`
+ * command does, once the release has installed from npm and has its tag
+ * (D-202). A stable, next or nightly
  * version never gets here: `publishedChannelOf` refuses it. A rerun skips a
  * version npm already holds with the same bytes once its channel tag names it
  * or a newer release, and fails on different bytes. It waits for a version npm
@@ -552,13 +554,39 @@ export const latestRelease = async (latest) => {
   }, Promise.resolve());
 };
 
+const callerConfigVariable = "NPM_CONFIG_USERCONFIG";
+const registryTokenPrefix = "//registry.npmjs.org/:_authToken=";
+
+/**
+ * The registry token line of a caller's npm config, the one line the private
+ * config takes from it: the caller's file cannot change the registry or turn
+ * provenance on. A config without a token is an error, so a publish
+ * never starts without the credential its caller meant to give.
+ * @param {string} callerConfig
+ */
+export const registryTokenLine = (callerConfig) => {
+  const line = callerConfig
+    .split(/\r?\n/u)
+    .find(
+      (candidate) =>
+        candidate.startsWith(registryTokenPrefix) &&
+        candidate.length > registryTokenPrefix.length,
+    );
+  if (line === undefined) {
+    throw new Error("The npm config in NPM_CONFIG_USERCONFIG holds no token.");
+  }
+  return `${line}\n`;
+};
+
 /**
  * The private user config for one publish: the registry and no provenance.
- * It holds no credential; npm trusted publishing (OIDC) is the way in
- * (D-276).
+ * With no `tokenLine`, it holds no credential and npm trusted publishing
+ * (OIDC) is the way in (D-276); the publish job passes the token line of the
+ * file that holds its environment-scoped token.
+ * @param {string} [tokenLine]
  */
-export const publishUserConfig = () =>
-  `registry=${registry}\nprovenance=false\n`;
+export const publishUserConfig = (tokenLine = "") =>
+  `registry=${registry}\nprovenance=false\n${tokenLine}`;
 
 /** Refuses an npm credential in this process's environment. */
 const refuseAmbientCredentials = () => {
@@ -572,11 +600,18 @@ const refuseAmbientCredentials = () => {
 
 /**
  * npm configured from a private directory, so no stray `.npmrc` around the
- * working directory applies. It holds no credential: OIDC is the way in.
+ * working directory applies. The token reaches npm as a line of the file
+ * `NPM_CONFIG_USERCONFIG` names, never through the environment; without that
+ * file the config holds no credential and OIDC is the way in.
  * @returns {NpmContext}
  */
 const publishContext = () => {
   refuseAmbientCredentials();
+  const callerConfig = process.env[callerConfigVariable];
+  const tokenLine =
+    callerConfig === undefined
+      ? ""
+      : registryTokenLine(readFileSync(callerConfig, "utf8"));
   const cwd = mkdtempSync(join(tmpdir(), "maia-publish-"));
   // The private config goes when the script exits.
   process.once("exit", () => {
@@ -584,7 +619,7 @@ const publishContext = () => {
   });
   const userConfig = join(cwd, "user.npmrc");
   const globalConfig = join(cwd, "global.npmrc");
-  writeFileSync(userConfig, publishUserConfig(), { mode: 0o600 });
+  writeFileSync(userConfig, publishUserConfig(tokenLine), { mode: 0o600 });
   writeFileSync(globalConfig, "", { mode: 0o600 });
   const context = {
     cwd,

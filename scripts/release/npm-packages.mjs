@@ -82,8 +82,8 @@ const ambientCredential =
 
 /**
  * Names of environment variables that hand npm a credential: publishing
- * refuses them so OIDC stays the way in, and an install check drops them so
- * it installs as a user does.
+ * refuses them so a token reaches npm through its private config file or not
+ * at all, and an install check drops them so it installs as a user does.
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  */
 export const ambientCredentials = (environment) =>

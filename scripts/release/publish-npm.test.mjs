@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import process from "node:process";
 import test from "node:test";
+import { fileURLToPath, URL } from "node:url";
 
-import { RELEASE_PACKAGES } from "./npm-packages.mjs";
+import { ambientCredentials, RELEASE_PACKAGES } from "./npm-packages.mjs";
 import {
   awaitServed,
   latestPackages,
@@ -17,6 +29,7 @@ import {
   publishTagProblem,
   publishUserConfig,
   registryReadMilliseconds,
+  registryTokenLine,
   rerunTagProblem,
   settleStep,
   timeAllowed,
@@ -93,6 +106,111 @@ void test("writes no credential into the private config", () => {
     "registry=https://registry.npmjs.org/\nprovenance=false\n",
   );
   assert.doesNotMatch(publishUserConfig(), /_authToken|_auth\b|token/u);
+});
+
+const token = "//registry.npmjs.org/:_authToken=not-a-real-token";
+
+void test("takes the registry token line of a caller's config and nothing else", () => {
+  const callerConfig = `registry=https://other.example/\nprovenance=true\n${token}\n`;
+  assert.equal(registryTokenLine(callerConfig), `${token}\n`);
+  assert.equal(registryTokenLine(`${token}\r\n`), `${token}\n`);
+  assert.equal(
+    publishUserConfig(registryTokenLine(callerConfig)),
+    `registry=https://registry.npmjs.org/\nprovenance=false\n${token}\n`,
+  );
+});
+
+void test("refuses a caller's config without a registry token, and never repeats a secret", () => {
+  [
+    "",
+    "registry=https://registry.npmjs.org/\n",
+    "//registry.npmjs.org/:_authToken=\n",
+  ].forEach((config) => {
+    assert.throws(() => registryTokenLine(config), /holds no token/u, config);
+  });
+  assert.throws(
+    () => registryTokenLine("//other.example/:_authToken=leaky-secret\n"),
+    (error) => error instanceof Error && !error.message.includes("leaky"),
+  );
+});
+
+const scriptPath = fileURLToPath(new URL("publish-npm.mjs", import.meta.url));
+
+/**
+ * A directory with a fake npm that copies the user config it receives to
+ * `record` and reports an old version, so the script stops before it reads the
+ * registry.
+ * @param {string} directory @param {string} record
+ */
+const writeFakeNpm = (directory, record) => {
+  const bin = join(directory, "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "npm"),
+    `#!/bin/sh\ncp "$NPM_CONFIG_USERCONFIG" "${record}"\necho 10.0.0\n`,
+    { mode: 0o755 },
+  );
+  return bin;
+};
+
+/**
+ * The script's environment: no npm credential, the fake npm first on the path
+ * and the caller's config when there is one.
+ * @param {string} directory @param {string} bin @param {string | undefined} callerConfig
+ */
+const scriptEnvironment = (directory, bin, callerConfig) => {
+  const credentials = ambientCredentials(process.env);
+  const inherited = Object.entries(process.env).filter(
+    ([name]) => !credentials.includes(name) && name !== "NPM_CONFIG_USERCONFIG",
+  );
+  const environment = {
+    ...Object.fromEntries(inherited),
+    ["PATH"]: `${bin}:${process.env.PATH ?? ""}`,
+  };
+  if (callerConfig === undefined) return environment;
+  const file = join(directory, "caller.npmrc");
+  writeFileSync(file, callerConfig, { mode: 0o600 });
+  return { ...environment, ["NPM_CONFIG_USERCONFIG"]: file };
+};
+
+/**
+ * Runs `publish-npm.mjs latest` with the fake npm.
+ * @param {Readonly<{ callerConfig?: string }>} options
+ */
+const runWithFakeNpm = ({ callerConfig }) => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-publish-test-"));
+  try {
+    const record = join(directory, "recorded.npmrc");
+    const bin = writeFakeNpm(directory, record);
+    const result = spawnSync(
+      process.execPath,
+      [scriptPath, "latest", "--version", "0.1.0-canary.4"],
+      {
+        encoding: "utf8",
+        env: scriptEnvironment(directory, bin, callerConfig),
+      },
+    );
+    return {
+      recorded: existsSync(record) ? readFileSync(record, "utf8") : undefined,
+      stderr: result.stderr,
+    };
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+void test("gives npm a private config with the caller's token line, and none without a caller's config", () => {
+  const withToken = runWithFakeNpm({
+    callerConfig: `registry=https://other.example/\n${token}\n`,
+  });
+  assert.equal(withToken.recorded, publishUserConfig(`${token}\n`));
+  assert.equal(runWithFakeNpm({}).recorded, publishUserConfig());
+});
+
+void test("stops before npm runs when the caller's config holds no token", () => {
+  const result = runWithFakeNpm({ callerConfig: "provenance=true\n" });
+  assert.equal(result.recorded, undefined);
+  assert.match(result.stderr, /holds no token/u);
 });
 
 void test("needs npm 11.21.0 or later to move dist-tags over OIDC", () => {

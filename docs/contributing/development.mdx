@@ -1109,7 +1109,9 @@ on the self-hosted macOS runner whose label the repository variable
 the variable is empty, the macOS job is skipped, never passed, and the scope
 job warns that macOS did not run. Publishing builds on the Linux pool and
 ships the darwin-arm64 process host only when the same variable names a
-macOS runner; only its two npm writes run on a GitHub-hosted runner, through
+macOS runner; the publish job runs on the self-hosted pool with a token that
+only the `npm-publish` environment holds, and publishes without provenance;
+only the job that moves `latest` runs on a GitHub-hosted runner, through
 trusted publishing with no stored token. The metrics job runs for every
 pull request, merge group and push that selects a package or the tooling, and
 fails on an exact metric past its policy unless a `Metrics-Accepted` trailer

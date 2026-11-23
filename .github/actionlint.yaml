@@ -1,6 +1,6 @@
 self-hosted-runner:
   # The self-hosted runner pool; every workflow job runs on one of these,
-  # except the two Publish jobs that write to npm over OIDC (D-276).
+  # except the Publish job that moves latest over OIDC (D-276).
   labels:
     - linux-2vcpu
     - linux-4vcpu

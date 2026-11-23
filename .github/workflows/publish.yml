@@ -1,8 +1,10 @@
 # This filename is the npm trusted-publisher identity of every @maiaos
-# package: the two jobs that write to npm (publish and latest) authenticate
-# through trusted publishing (OIDC) with no stored token, on a GitHub-hosted
-# runner, since npm offers OIDC to hosted runners alone (D-276). Every other
-# job runs on a self-hosted runner. It publishes canary builds only (D-202):
+# package: the latest job authenticates through trusted publishing (OIDC) with
+# no stored token, on a GitHub-hosted runner, since npm offers OIDC to hosted
+# runners alone (D-276). The publish job runs on the self-hosted pool instead,
+# with a token that only the npm-publish environment holds, and publishes
+# without provenance, which needs OIDC. Every other job runs on a self-hosted
+# runner. It publishes canary builds only (D-202):
 # the release scripts refuse every other version. A canary becomes latest in
 # the last job only while the repository variable MAIA_MOVE_LATEST is "true",
 # once it has installed from npm and has its tag and release.
@@ -385,20 +387,29 @@ jobs:
     # of main) rather than trust the jobs before it; the plan says the same
     # (mayPublish).
     if: "!cancelled() && needs.build.result == 'success' && needs.test-linux.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'"
-    # npm trusted publishing (OIDC) accepts GitHub-hosted runners only, so
-    # this job and latest run on one (D-276). It holds the OIDC token and runs
-    # no third-party code: no install but the pinned npm, no package scripts; it
-    # publishes the tarballs the self-hosted build packed and tested, with
-    # the release scripts, which use Node built-ins.
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
+    # npm trusted publishing (OIDC) does not work on a self-hosted runner, so
+    # this job publishes with a token that only the npm-publish environment
+    # holds (main alone may deploy to it), and without provenance. It runs no
+    # third-party code: no install but the pinned npm, no package scripts; it
+    # publishes the tarballs the self-hosted build packed and tested, with the
+    # release scripts, which use Node built-ins. The token goes into a private
+    # npm config file for the publish step alone, and a step that always runs
+    # deletes the file. The runner is ephemeral and keeps nothing between jobs.
+    runs-on: linux-2vcpu
+    environment: npm-publish
+    timeout-minutes: 60
     permissions:
       contents: read
-      id-token: write
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
+      - name: Stop when the npm token is missing
+        timeout-minutes: 1
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then echo "::error::NPM_TOKEN missing"; exit 1; fi
       - name: Check out the release scripts
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -425,9 +436,28 @@ jobs:
         timeout-minutes: 1
         working-directory: .artifacts/npm
         run: sha256sum --check --strict SHA256SUMS
+      # The file holds the token and is readable by this user alone. The token
+      # is never echoed, and the publish script refuses it in an environment
+      # variable, so it reaches npm through this file only.
+      - name: Write the npm token to a private config file
+        timeout-minutes: 1
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/publish.npmrc
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          umask 077
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$NPM_CONFIG_USERCONFIG"
       - name: Publish on the channel tag
         timeout-minutes: 40
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/publish.npmrc
         run: node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
+      - name: Delete the npm token file
+        if: always()
+        timeout-minutes: 1
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/publish.npmrc
+        run: rm -f "$NPM_CONFIG_USERCONFIG"
 
   verify:
     name: Install the release from npm
