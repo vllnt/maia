@@ -1,10 +1,11 @@
 # This filename is the npm trusted-publisher identity of every @maiaos
-# package; on a self-hosted runner the publish job authenticates with the
-# repository secret MAIA_NPM_PUBLISH_TOKEN instead. It publishes canary builds
-# only (D-202): the release scripts refuse every other version. A canary
-# becomes latest in the last job only while the repository variable
-# MAIA_MOVE_LATEST is "true", once it has installed from npm and has its tag
-# and release. Every job runs on a self-hosted runner.
+# package: the two jobs that write to npm (publish and latest) authenticate
+# through trusted publishing (OIDC) with no stored token, on a GitHub-hosted
+# runner, since npm offers OIDC to hosted runners alone (D-276). Every other
+# job runs on a self-hosted runner. It publishes canary builds only (D-202):
+# the release scripts refuse every other version. A canary becomes latest in
+# the last job only while the repository variable MAIA_MOVE_LATEST is "true",
+# once it has installed from npm and has its tag and release.
 # Only a real run of main publishes, and only main's tip: a dispatch from any
 # other branch, and a dry run, build and test and publish nothing, so canary
 # and latest always name source that main holds.
@@ -381,15 +382,16 @@ jobs:
     # of main) rather than trust the jobs before it; the plan says the same
     # (mayPublish).
     if: "!cancelled() && needs.build.result == 'success' && needs.test-linux.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'"
-    # npm trusted publishing (OIDC) accepts GitHub-hosted runners only, so on
-    # this self-hosted runner the repository secret MAIA_NPM_PUBLISH_TOKEN
-    # reaches npm through the script's private config, never as an ambient
-    # npm credential. This job runs no third-party code: the release scripts
-    # use Node built-ins.
-    runs-on: linux-2vcpu
+    # npm trusted publishing (OIDC) accepts GitHub-hosted runners only, so
+    # this job and latest run on one (D-276). It holds the OIDC token and runs
+    # no third-party code: no install but the pinned npm, no package scripts; it
+    # publishes the tarballs the self-hosted build packed and tested, with
+    # the release scripts, which use Node built-ins.
+    runs-on: ubuntu-latest
     timeout-minutes: 55
     permissions:
       contents: read
+      id-token: write
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
       VERSION: ${{ needs.plan.outputs.version }}
@@ -407,7 +409,7 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Install npm with dist-tag support
+      - name: Install npm with OIDC dist-tag support
         timeout-minutes: 3
         run: npm install --global npm@11.21.0
       - name: Download the tarballs
@@ -422,8 +424,6 @@ jobs:
         run: sha256sum --check --strict SHA256SUMS
       - name: Publish on the channel tag
         timeout-minutes: 40
-        env:
-          MAIA_NPM_PUBLISH_TOKEN: ${{ secrets.MAIA_NPM_PUBLISH_TOKEN }}
         run: node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
 
   verify:
@@ -578,12 +578,15 @@ jobs:
     # latest follows the canary tag: it names the canary of main that just
     # installed from npm and got its tag and release. It moves only while the
     # repository variable MAIA_MOVE_LATEST is "true"; otherwise latest stays
-    # where it is and the canary tag alone names the new release.
+    # where it is and the canary tag alone names the new release. Moving a
+    # dist-tag goes through OIDC too, so this job runs on a GitHub-hosted
+    # runner and runs no third-party code (D-276).
     if: "!cancelled() && needs.release.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main' && vars.MAIA_MOVE_LATEST == 'true'"
-    runs-on: linux-2vcpu
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+      id-token: write
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
@@ -598,9 +601,7 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Install npm with dist-tag support
+      - name: Install npm with OIDC dist-tag support
         run: npm install --global npm@11.21.0
       - name: Move latest
-        env:
-          MAIA_NPM_PUBLISH_TOKEN: ${{ secrets.MAIA_NPM_PUBLISH_TOKEN }}
         run: node scripts/release/publish-npm.mjs latest --version "$VERSION"

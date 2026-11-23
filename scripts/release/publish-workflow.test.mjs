@@ -568,8 +568,11 @@ void test("moves latest to a canary only after the release is recorded", () => {
   assert.deepEqual(job.needs, ["plan", "release"]);
   assert.deepEqual(workflowJob("release").needs, ["plan", "verify"]);
   assert.deepEqual(workflowJob("verify").needs, ["plan", "publish"]);
-  assert.equal(job["runs-on"], "linux-2vcpu");
-  assert.deepEqual(job.permissions, { contents: "read" });
+  assert.equal(job["runs-on"], "ubuntu-latest");
+  assert.deepEqual(job.permissions, {
+    contents: "read",
+    ["id-token"]: "write",
+  });
   assert.deepEqual(commandsOf("latest"), [
     `npm install --global npm@${minimumNpm.join(".")}`,
     'node scripts/release/publish-npm.mjs latest --version "$VERSION"',
@@ -580,8 +583,9 @@ void test("moves latest to a canary only after the release is recorded", () => {
   );
 });
 
-void test("runs every job on a self-hosted runner", () => {
-  // The Linux pool runs every job; the macOS host job runs on the self-hosted
+void test("runs on a hosted runner only the jobs that write to npm over OIDC", () => {
+  // npm trusted publishing needs a GitHub-hosted runner (D-276); the Linux
+  // pool runs every other job, and the macOS host job runs on the self-hosted
   // macOS runner MAIA_MACOS_RUNNER names, when it names one.
   assert.deepEqual(
     Object.keys(requireRecord(workflow.jobs))
@@ -589,7 +593,11 @@ void test("runs every job on a self-hosted runner", () => {
         (name) => !String(workflowJob(name)["runs-on"]).startsWith("linux-"),
       )
       .map((name) => [name, workflowJob(name)["runs-on"]]),
-    [["darwin-host", "${{ vars.MAIA_MACOS_RUNNER }}"]],
+    [
+      ["darwin-host", "${{ vars.MAIA_MACOS_RUNNER }}"],
+      ["publish", "ubuntu-latest"],
+      ["latest", "ubuntu-latest"],
+    ],
   );
   assert.equal(workflowJob("release")["runs-on"], "linux-2vcpu");
 });
@@ -601,33 +609,51 @@ void test("tags canary versions only", () => {
   assert.match(command, /--prerelease/u);
 });
 
-void test("hands the npm token to the registry writes only, never as an ambient credential", () => {
+void test("publishes through OIDC with no stored credential", () => {
   // The denylist secret (GEN) holds terms to refuse, no authority to publish.
-  // The publish token reaches npm through publish-npm.mjs's private config
-  // alone, in the two steps that write to the registry.
   assert.doesNotMatch(
     source,
-    /secrets\.(?!MAIA_GEN_DENYLIST\b|MAIA_NPM_PUBLISH_TOKEN\b)|NPM_TOKEN|NODE_AUTH_TOKEN|registry-url|--provenance(?!=false)/u,
+    /secrets\.(?!MAIA_GEN_DENYLIST\b)|NPM_(?:PUBLISH_)?TOKEN|NODE_AUTH_TOKEN|registry-url|--provenance(?!=false)/u,
   );
-  const tokenSteps = Object.keys(requireRecord(workflow.jobs)).flatMap((name) =>
-    stepsOf(name)
-      .filter((step) => JSON.stringify(step).includes("MAIA_NPM_PUBLISH_TOKEN"))
-      .map((step) => [name, step.run, step.env]),
-  );
-  assert.deepEqual(
-    tokenSteps,
-    ["publish", "latest"].map((name) => [
-      name,
-      `node scripts/release/publish-npm.mjs ${name === "publish" ? 'publish --directory "$ARTIFACTS"' : "latest"} --version "$VERSION"`,
-      { ["MAIA_NPM_PUBLISH_TOKEN"]: "${{ secrets.MAIA_NPM_PUBLISH_TOKEN }}" },
-    ]),
-  );
+  const publish = workflowJob("publish");
+  assert.equal(publish["runs-on"], "ubuntu-latest");
+  assert.deepEqual(publish.permissions, {
+    contents: "read",
+    ["id-token"]: "write",
+  });
 });
 
-void test("holds no OIDC token in any job, since npm offers OIDC to hosted runners alone", () => {
-  const publish = workflowJob("publish");
-  assert.equal(publish["runs-on"], "linux-2vcpu");
-  assert.deepEqual(publish.permissions, { contents: "read" });
+void test("installs nothing and runs no package scripts where the OIDC token is held", () => {
+  // No pnpm, and npm installs nothing but npm itself.
+  ["publish", "latest"].forEach((name) => {
+    assert.doesNotMatch(
+      JSON.stringify(stepsOf(name)),
+      /pnpm|npm (?:ci|install|i)\b(?! --global npm@)|run_install|cache-dependency-path/u,
+      name,
+    );
+    // No environment: the npm trusted publisher names none, so adding one
+    // breaks the match. The actions are the first-party ones alone.
+    assert.equal(workflowJob(name).environment, undefined, name);
+    assert.deepEqual(
+      stepsOf(name).flatMap((step) =>
+        typeof step.uses === "string" ? [step.uses.split("@")[0]] : [],
+      ),
+      [
+        "actions/checkout",
+        "actions/setup-node",
+        ...(name === "publish" ? ["actions/download-artifact"] : []),
+      ],
+      name,
+    );
+  });
+  assert.deepEqual(commandsOf("publish"), [
+    `npm install --global npm@${minimumNpm.join(".")}`,
+    "sha256sum --check --strict SHA256SUMS",
+    'node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"',
+  ]);
+});
+
+void test("holds the OIDC token in the npm writes alone", () => {
   [
     "plan",
     "linux-host",
@@ -636,11 +662,11 @@ void test("holds no OIDC token in any job, since npm offers OIDC to hosted runne
     "test-linux",
     "verify",
     "release",
-    "latest",
   ].forEach((name) => {
     assert.doesNotMatch(
       JSON.stringify(workflowJob(name).permissions ?? {}),
       /id-token/u,
+      name,
     );
   });
   assert.deepEqual(workflowJob("release").permissions, releasePermissions);
@@ -933,7 +959,7 @@ void test("notifies nobody and holds no extra authority for the references", () 
   const uncommented = source.replaceAll(/^\s*#.*$/gmu, "");
   assert.doesNotMatch(
     uncommented,
-    /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b|MAIA_NPM_PUBLISH_TOKEN\b)/u,
+    /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b)/u,
   );
   assert.equal(workflowJob("build").permissions, undefined);
   assert.deepEqual(workflowJob("release").permissions, releasePermissions);
