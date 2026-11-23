@@ -562,6 +562,9 @@ importers:
       '@maiaos/cli':
         specifier: workspace:*
         version: link:../../apps/cli
+      '@maiaos/panel':
+        specifier: workspace:*
+        version: link:../../apps/panel
       '@maiaos/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

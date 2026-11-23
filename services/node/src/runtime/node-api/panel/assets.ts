@@ -95,13 +95,6 @@ export const panelAssetHeaders = (path: string, length: number) =>
       : ([name, value] as const),
   );
 
-const resolvedPanelDirectory = Effect.try(() =>
-  join(
-    dirname(fileURLToPath(import.meta.resolve("@maiaos/panel/package.json"))),
-    "dist",
-  ),
-).pipe(Effect.option, Effect.map(Option.getOrUndefined));
-
 /**
  * A test-mode Node's panel build, when its test names one. A release build
  * (`MAIA_RELEASE_BUILD`) compiles the hook out, like the Node's other test
@@ -121,20 +114,63 @@ const testPanelDirectory =
     : Effect.succeed(Option.none<string>());
 
 /**
- * The build of the `@maiaos/panel` package this Node resolves, or none when
- * the package is not installed beside it. A test-mode Node
- * (`MAIA_TEST_MODE=1`) serves the build in `MAIA_NODE_TEST_PANEL_DIRECTORY`
- * instead, when that names one: the panel's served end-to-end test points the
- * built Node at the panel's own build. Unit tests pass a fixture directory to
- * `makePanelAssets`.
+ * The `panel/` folder beside the executable at `moduleUrl`, when it holds a
+ * page: the Node's build copies the panel there
+ * (`services/node/scripts/bundle-panel.mjs`), because `@maiaos/panel` is
+ * private and never installed with the Node.
  */
-export const installedPanelDirectory = Effect.flatMap(
-  testPanelDirectory,
-  Option.match({
-    onNone: () => resolvedPanelDirectory,
-    onSome: (directory) => Effect.succeed<string | undefined>(directory),
-  }),
-);
+const bundledPanelDirectory = (moduleUrl: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const directory = yield* Effect.try(() =>
+      join(dirname(fileURLToPath(moduleUrl)), "panel"),
+    );
+    return (yield* fileSystem.exists(join(directory, "index.html")))
+      ? directory
+      : undefined;
+  }).pipe(Effect.option, Effect.map(Option.getOrUndefined));
+
+/**
+ * The build of the `@maiaos/panel` package this Node resolves, or none when
+ * the package is not installed beside it. This ambient lookup follows whatever
+ * package the module graph links, so a release build compiles it out, like the
+ * test hooks: a released Node serves the copy its own build placed, or none.
+ */
+const packagePanelDirectory =
+  typeof MAIA_RELEASE_BUILD === "undefined"
+    ? Effect.try(() =>
+        join(
+          dirname(
+            fileURLToPath(import.meta.resolve("@maiaos/panel/package.json")),
+          ),
+          "dist",
+        ),
+      ).pipe(Effect.option)
+    : Effect.succeed(Option.none<string>());
+
+/**
+ * The panel build the Node running from `moduleUrl` serves, first match wins:
+ * a test-mode Node's `MAIA_NODE_TEST_PANEL_DIRECTORY` (the panel's served
+ * end-to-end test points the built Node at the panel's own build), the
+ * `panel/` folder beside the executable, then the build of the
+ * `@maiaos/panel` package a workspace Node links. Unit tests pass a fixture
+ * directory to `makePanelAssets` instead.
+ */
+export const resolvePanelDirectory = (moduleUrl: string) =>
+  Effect.gen(function* () {
+    const test = yield* testPanelDirectory;
+    if (Option.isSome(test)) return test.value;
+    const bundled = yield* bundledPanelDirectory(moduleUrl);
+    if (bundled !== undefined) return bundled;
+    return Option.getOrUndefined(yield* packagePanelDirectory);
+  });
+
+/**
+ * The panel build this Node serves. An installed Node is the bundle in
+ * `dist/bin`, so its copy sits at `dist/bin/panel/`; a workspace Node finds the
+ * package build.
+ */
+export const installedPanelDirectory = resolvePanelDirectory(import.meta.url);
 
 /**
  * Reads the panel build in `directory`, or answers `missing` when there is

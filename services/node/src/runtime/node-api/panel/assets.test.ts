@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
@@ -19,6 +20,7 @@ import {
   PANEL_CONTENT_SECURITY_POLICY,
   panelAssetHeaders,
   panelAssetPath,
+  resolvePanelDirectory,
 } from "./assets.js";
 
 let root: string;
@@ -41,6 +43,71 @@ const read = (directory: string | undefined, path: string) =>
       Effect.provide([NodeFileSystem.layer, NodePath.layer]),
     ),
   );
+
+const resolveFrom = (
+  moduleUrl: string,
+  environment: Record<string, string> = {},
+) =>
+  Effect.runPromise(
+    resolvePanelDirectory(moduleUrl).pipe(
+      Effect.provide([
+        NodeFileSystem.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: environment })),
+      ]),
+    ),
+  );
+
+const executable = (name: string) =>
+  pathToFileURL(join(root, name, "maia-node-main.mjs")).href;
+
+describe("panel build resolution", () => {
+  // The build a workspace Node resolves through its `@maiaos/panel` link.
+  const packageBuild = fileURLToPath(
+    new URL("../../../../../../apps/panel/dist", import.meta.url),
+  );
+
+  it("serves the panel/ folder beside the executable when it holds a page", async () => {
+    mkdirSync(join(root, "bin", "panel"), { recursive: true });
+    writeFileSync(join(root, "bin", "panel", "index.html"), "<!doctype html>");
+    expect(await resolveFrom(executable("bin"))).toBe(
+      join(root, "bin", "panel"),
+    );
+  });
+
+  it("falls back to the package build when no panel/ folder sits beside the executable", async () => {
+    mkdirSync(join(root, "bin"));
+    expect(await resolveFrom(executable("bin"))).toBe(packageBuild);
+  });
+
+  it("ignores a panel/ folder without a page", async () => {
+    mkdirSync(join(root, "bin", "panel"), { recursive: true });
+    writeFileSync(join(root, "bin", "panel", "main.js"), "export {};");
+    expect(await resolveFrom(executable("bin"))).toBe(packageBuild);
+  });
+
+  it("falls back, and does not fail, when the module is not a file", async () => {
+    expect(await resolveFrom("data:text/javascript,export{}")).toBe(
+      packageBuild,
+    );
+  });
+
+  it("serves a test-mode override before the panel/ folder beside the executable", async () => {
+    mkdirSync(join(root, "bin", "panel"), { recursive: true });
+    writeFileSync(join(root, "bin", "panel", "index.html"), "<!doctype html>");
+    const environment = {
+      ["MAIA_NODE_TEST_PANEL_DIRECTORY"]: join(root, "build"),
+      ["MAIA_TEST_MODE"]: "1",
+    };
+    expect(await resolveFrom(executable("bin"), environment)).toBe(
+      join(root, "build"),
+    );
+    expect(
+      await resolveFrom(executable("bin"), {
+        ["MAIA_NODE_TEST_PANEL_DIRECTORY"]: join(root, "build"),
+      }),
+    ).toBe(join(root, "bin", "panel"));
+  });
+});
 
 describe("panel asset paths", () => {
   it("maps /panel/ to index.html and keeps a file path", () => {
@@ -116,9 +183,10 @@ describe("panel asset reads", () => {
 const directoryWith = (environment: Record<string, string>) =>
   Effect.runPromise(
     installedPanelDirectory.pipe(
-      Effect.provide(
+      Effect.provide([
+        NodeFileSystem.layer,
         ConfigProvider.layer(ConfigProvider.fromEnv({ env: environment })),
-      ),
+      ]),
     ),
   );
 

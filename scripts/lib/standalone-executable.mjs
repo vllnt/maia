@@ -37,6 +37,7 @@ const exactNodeVersionPattern = /^\d+\.\d+\.\d+$/u;
 /**
  * @typedef {{
  *   readonly artifactName: string,
+ *   readonly bundledInputs?: ReadonlyArray<string>,
  *   readonly displayName: string,
  *   readonly embeddedNodeVersionIdentifier?: string,
  *   readonly embeddedVersionIdentifier: string,
@@ -368,6 +369,10 @@ const readComponent = (input, packageRoot) => {
 };
 
 /**
+ * The components of the esbuild input graph and of `bundledInputs`, the
+ * absolute source paths another bundler put into the same package (the Node
+ * ships the panel's build). Both go through the same notice and license
+ * checks, so a bundled package without a notice fails the build the same way.
  * @param {StandaloneExecutableInput} input
  * @param {PackageManifest} packageManifest
  * @param {import("esbuild").Metafile} metafile
@@ -375,7 +380,7 @@ const readComponent = (input, packageRoot) => {
  */
 const collectComponents = (input, packageManifest, metafile) => {
   const roots = new Set(
-    Object.keys(metafile.inputs)
+    [...Object.keys(metafile.inputs), ...(input.bundledInputs ?? [])]
       .map((path) => findPackageRoot(input.packageDirectory, path))
       .filter((path) => path !== ""),
   );
@@ -449,7 +454,7 @@ const writeNotices = (options) => {
     [
       `${options.input.displayName} third-party notices`,
       "",
-      "Generated from the exact esbuild input graph. Do not edit by hand.",
+      "Generated from the exact input graph of what this package bundles. Do not edit by hand.",
       ...makeNoticeSections(options.input, thirdParty, noticeBodies),
       ...makeNativeNoticeLines(
         options.nativeArtifacts,

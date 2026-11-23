@@ -1,3 +1,4 @@
+import console from "node:console";
 import { existsSync } from "node:fs";
 import { arch, platform } from "node:os";
 import { basename, resolve } from "node:path";
@@ -22,6 +23,7 @@ import {
 } from "./build-linux-process-host.mjs";
 import { buildDarwinProcessHost } from "./build-process-host.mjs";
 import { buildWindowsProcessHost } from "./build-windows-process-host.mjs";
+import { bundlePanel } from "./bundle-panel.mjs";
 import { planNativeProcessHosts } from "./native-host-plan.mjs";
 import { placePrebuiltProcessHost } from "./prebuilt-process-host.mjs";
 
@@ -124,6 +126,20 @@ const buildNativeProcessHost = async ({ prebuiltPath, target }) => {
     },
   };
 };
+const releaseBuild = releaseBuildFromEnvironment(process.env);
+// The panel is private, so the package carries its build beside the bundle,
+// and the packages that build bundled join the Node's notices and SBOM. A
+// release build without the panel fails here, before the slow native hosts.
+const panelInputs = bundlePanel({
+  outputDirectory: resolve(packageDirectory, "dist/bin"),
+  panelBuild: resolve(repositoryRoot, "apps/panel/dist"),
+  releaseBuild,
+});
+if (panelInputs === undefined) {
+  console.log(
+    "apps/panel/dist is not built: this Node package ships without the local panel and answers 404 on /panel/.",
+  );
+}
 const nativeHosts = await Promise.all(
   planNativeProcessHosts({
     localTarget: localNativeTarget(),
@@ -134,6 +150,7 @@ const nativeHosts = await Promise.all(
 
 await buildStandaloneExecutable({
   artifactName: "maia-node",
+  bundledInputs: panelInputs ?? [],
   commonJsRequireCompatibility: true,
   displayName: "Maia Node",
   embeddedDefineValues: Object.fromEntries([
@@ -168,7 +185,7 @@ await buildStandaloneExecutable({
   nativeArtifacts: nativeHosts.map(({ artifact }) => artifact),
   packageDirectory,
   packageVersionOverride,
-  releaseBuild: releaseBuildFromEnvironment(process.env),
+  releaseBuild,
   releaseManifestName: "maia-node.release.json",
   repositoryRoot,
 });

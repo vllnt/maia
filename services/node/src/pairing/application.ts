@@ -156,7 +156,8 @@ export const pairedClientServices = Effect.fn("Pairing.pairedClientServices")(
     return {
       executePairingRequest: makePairingRequestExecutor(database, delegate),
       panel: {
-        assets: yield* makePanelAssets(yield* installedPanelDirectory).pipe(
+        assets: yield* installedPanelDirectory.pipe(
+          Effect.flatMap(makePanelAssets),
           Effect.provide([NodeFileSystem.layer, NodePath.layer]),
         ),
         sessions: makePanelSessions(database, delegate),

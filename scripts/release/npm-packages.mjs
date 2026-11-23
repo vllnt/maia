@@ -67,8 +67,15 @@ const requiredNodeProcessHostFiles = Object.freeze([
 const nodeReleaseManifestFile = "dist/bin/maia-node.release.json";
 const processHostArchivePath =
   /^package\/dist\/bin\/maia-process-host-(?<target>[a-z0-9]+-[a-z0-9]+)(?:\.exe)?$/u;
-/** The launcher is the `bin` entry; the package must carry the bundle it loads too. */
-const nodeBundleTarget = `./dist/bin/${nodeBundleFiles.main}`;
+/**
+ * The launcher is the `bin` entry; the package must carry the bundle it loads
+ * and the panel page its build copies beside it, which a release cannot do
+ * without: `/panel/` would answer 404.
+ */
+const nodeBundleTargets = [
+  `./dist/bin/${nodeBundleFiles.main}`,
+  "./dist/bin/panel/index.html",
+];
 
 const ambientCredential =
   /^(?:NPM_TOKEN|NODE_AUTH_TOKEN|npm_config_.*(?:auth|authtoken|otp|password|token))$/iu;
@@ -270,6 +277,16 @@ const assertManifestIdentity = (manifest, expectedId, path) => {
   assertPublishSettings(manifest, expectedId);
 };
 
+/**
+ * The private workspace packages a public package's build copies into its
+ * tarball, by the package that ships them: `@maiaos/node` ships the panel
+ * build. They are never published, so the published manifest drops that
+ * development dependency and no other package's; any other field naming one
+ * still fails below, and verify rejects a packed manifest that kept it.
+ * @type {ReadonlyMap<string, ReadonlyArray<string>>}
+ */
+const buildOnlyPackages = new Map([["@maiaos/node", ["@maiaos/panel"]]]);
+
 /** @param {JsonObject} manifest @param {string} version @param {string} expectedId */
 const rewriteMaiaDependencies = (manifest, version, expectedId) => {
   dependencyFields.forEach((field) => {
@@ -280,6 +297,13 @@ const rewriteMaiaDependencies = (manifest, version, expectedId) => {
     );
     Object.keys(dependencies).forEach((dependency) => {
       if (!dependency.startsWith("@maiaos/")) return;
+      if (
+        field === "devDependencies" &&
+        buildOnlyPackages.get(expectedId)?.includes(dependency) === true
+      ) {
+        Reflect.deleteProperty(dependencies, dependency);
+        return;
+      }
       if (!packageIds.has(dependency)) {
         throw new TypeError(
           `${expectedId} references unknown package ${dependency}.`,
@@ -1080,7 +1104,7 @@ const requiredPackedTargets = (manifest, expectedId, byPath) => {
     targets.push(
       ...[...hostFiles].map((file) => `./${file}`),
       `./${nodeReleaseManifestFile}`,
-      nodeBundleTarget,
+      ...nodeBundleTargets,
     );
   }
   if (expectedId === "@maiaos/cli") {

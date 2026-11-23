@@ -63,6 +63,7 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@maiaos/cli": "workspace:*",
+    "@maiaos/panel": "workspace:*",
     "@maiaos/sdk": "workspace:*",
     "@types/node": "catalog:",
     "@typescript/native": "catalog:",

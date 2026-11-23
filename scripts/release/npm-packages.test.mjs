@@ -256,10 +256,20 @@ const writeNodeReleaseManifest = (binaryDirectory, targets) => {
   });
 };
 
+/** The panel build the Node's build copies beside its bundle. @param {string} binaryDirectory */
+const writePanelFixtureFiles = (binaryDirectory) => {
+  const panelDirectory = join(binaryDirectory, "panel");
+  mkdirSync(join(panelDirectory, "assets"), { recursive: true });
+  writeFileSync(join(panelDirectory, "index.html"), "<!doctype html>\n");
+  writeFileSync(join(panelDirectory, "assets/index-abc123.js"), "export {};\n");
+  writeFileSync(join(panelDirectory, "assets/index-abc123.css"), "body{}\n");
+};
+
 /** @param {string} distributionDirectory */
 const writeNodeFixtureFiles = (distributionDirectory) => {
   const binaryDirectory = join(distributionDirectory, "bin");
   mkdirSync(binaryDirectory);
+  writePanelFixtureFiles(binaryDirectory);
   const nodeBinary = join(binaryDirectory, "maia-node.mjs");
   writeFileSync(nodeBinary, "#!/usr/bin/env node\n", "utf8");
   chmodSync(nodeBinary, 0o755);
@@ -537,6 +547,60 @@ void test("prepares the exact Maia package closure at one version", () => {
       });
     });
   });
+});
+
+const panelPackage = "@maiaos/panel";
+
+/** @param {string} root @param {string} field @param {Record<string, string>} dependencies */
+const addNodeDependencies = (root, field, dependencies) => {
+  const nodePath = join(root, "services/node/package.json");
+  writeJson(nodePath, { ...readJson(nodePath), [field]: dependencies });
+};
+
+void test("drops the build-only panel from the published Node manifest and still pins the rest", () => {
+  withTemporary((root) => {
+    createRepositoryFixture(root);
+    addNodeDependencies(root, "devDependencies", {
+      [panelPackage]: "workspace:*",
+      [sdkPackage]: "workspace:*",
+    });
+    prepareNpmPackages({ root, version: canaryVersion });
+    assert.deepEqual(
+      readJson(join(root, "services/node/package.json")).devDependencies,
+      { [sdkPackage]: canaryVersion },
+    );
+  });
+});
+
+void test("drops the panel from the Node's development dependencies alone", () => {
+  withTemporary((root) => {
+    createRepositoryFixture(root);
+    const sdkManifest = join(root, "packages/sdk/package.json");
+    writeJson(sdkManifest, {
+      ...readJson(sdkManifest),
+      devDependencies: { [panelPackage]: "workspace:*" },
+    });
+    assert.throws(
+      () => prepareNpmPackages({ root, version: canaryVersion }),
+      /@maiaos\/sdk references unknown package @maiaos\/panel/u,
+    );
+  });
+});
+
+void test("still fails closed when the Node depends on the panel at run time", () => {
+  ["dependencies", "optionalDependencies", "peerDependencies"].forEach(
+    (field) => {
+      withTemporary((root) => {
+        createRepositoryFixture(root);
+        addNodeDependencies(root, field, { [panelPackage]: "workspace:*" });
+        assert.throws(
+          () => prepareNpmPackages({ root, version: canaryVersion }),
+          /unknown package @maiaos\/panel/u,
+          field,
+        );
+      });
+    },
+  );
 });
 
 void test("prepares a canary version", () => {
@@ -869,6 +933,57 @@ const assertNodeConfigurationRejected = (configure, message) => {
   });
 };
 
+void test("accepts the local panel build inside the Node archive", () => {
+  withTemporary((directory) => {
+    makeCanaryTarballs(directory);
+    const { entries } = inspectNpmTarball(
+      join(directory, `maiaos-node-${canaryVersion}.tgz`),
+    );
+    assert.deepEqual(
+      entries
+        .filter(({ path }) => path.startsWith("package/dist/bin/panel/"))
+        .map(({ path }) => path)
+        .filter((path) => path.includes("."))
+        .toSorted(),
+      [
+        "package/dist/bin/panel/assets/index-abc123.css",
+        "package/dist/bin/panel/assets/index-abc123.js",
+        "package/dist/bin/panel/index.html",
+      ],
+    );
+    assert.equal(verifiedNode(directory).id, nodePackage);
+  });
+});
+
+void test("rejects a Node archive without the local panel page", () => {
+  assertNodeConfigurationRejected((packageDirectory) => {
+    rmSync(join(packageDirectory, "dist/bin/panel"), {
+      force: true,
+      recursive: true,
+    });
+  }, /missing required file package\/dist\/bin\/panel\/index\.html/u);
+});
+
+void test("rejects a packed Node manifest that kept the build-only panel", () => {
+  withTemporary((directory) => {
+    RELEASE_PACKAGES.forEach(({ id }) => {
+      createTarball(directory, id, {
+        manifest: {
+          ...baseManifest(id, canaryVersion),
+          ...(id === nodePackage
+            ? { devDependencies: { [panelPackage]: canaryVersion } }
+            : {}),
+          version: canaryVersion,
+        },
+      });
+    });
+    assert.throws(
+      () => verifyNpmTarballs({ directory, version: canaryVersion }),
+      /references unknown package @maiaos\/panel/u,
+    );
+  });
+});
+
 void test("accepts a Node archive with both process hosts and records them", () => {
   withTemporary((directory) => {
     makeCanaryTarballs(directory);
@@ -950,9 +1065,18 @@ void test("prints the process hosts the Node archive carries and keeps the resul
   });
 });
 
+/** The environment without the npm and pnpm settings the test runner inherits. */
+const environmentWithoutNpmConfig = () =>
+  Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => !/^p?npm_config_/iu.test(name),
+    ),
+  );
+
 /**
- * Packs a Node package whose build placed the linux-x64 host alone, under the
- * real `publishConfig`, and returns the mode of every packed file by path.
+ * Packs a Node package whose build placed the linux-x64 host alone and the
+ * panel build, under the real `files` and `publishConfig`, and returns the
+ * mode of every packed file by path.
  * @param {string} root
  */
 const packNodeWithLinuxHost = (root) => {
@@ -962,29 +1086,28 @@ const packNodeWithLinuxHost = (root) => {
   const helper = join(source, "dist/bin/maia-process-host-linux-x64");
   writeFileSync(helper, "helper\n");
   chmodSync(helper, 0o700);
+  writePanelFixtureFiles(join(source, "dist/bin"));
+  const { files, publishConfig } = readJson(
+    join(repositoryRoot, "services/node/package.json"),
+  );
   writeJson(join(source, "package.json"), {
-    files: ["dist/bin"],
+    files,
     name: "@maiaos/node",
     packageManager: "pnpm@11.20.0",
-    publishConfig: readJson(join(repositoryRoot, "services/node/package.json"))
-      .publishConfig,
+    publishConfig,
     version: "1.0.0",
   });
   const result = spawnSync("pnpm", ["pack", "--pack-destination", output], {
     cwd: source,
     encoding: "utf8",
-    env: Object.fromEntries(
-      Object.entries(process.env).filter(
-        ([name]) => !/^p?npm_config_/iu.test(name),
-      ),
-    ),
+    env: environmentWithoutNpmConfig(),
   });
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
   const { entries } = inspectNpmTarball(join(output, "maiaos-node-1.0.0.tgz"));
   return Object.fromEntries(entries.map(({ mode, path }) => [path, mode]));
 };
 
-void test("packs the Node package with the hosts the build placed, though it lists both", () => {
+void test("packs the Node package with the hosts the build placed, though it lists both, and the panel build", () => {
   withTemporary((root) => {
     const modes = packNodeWithLinuxHost(root);
     assert.equal(modes["package/dist/bin/maia-process-host-linux-x64"], 0o755);
@@ -992,6 +1115,8 @@ void test("packs the Node package with the hosts the build placed, though it lis
       "package/dist/bin/maia-process-host-darwin-arm64" in modes,
       false,
     );
+    assert.equal(modes["package/dist/bin/panel/index.html"], 0o644);
+    assert.equal(modes["package/dist/bin/panel/assets/index-abc123.js"], 0o644);
   });
 });
 

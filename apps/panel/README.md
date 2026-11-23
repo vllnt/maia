@@ -9,9 +9,10 @@ turn; an Agent's persona is edited through a preview, and Chat opens a Session
 of that Agent.
 
 **Status: Source candidate.** The app is private and unpublished. A Node
-serves it at `/panel/` on its loopback listener when the `@maiaos/panel`
-package resolves beside it (#389); `e2e/served.spec.ts` proves the sign-in and
-the screens against that route.
+serves it at `/panel/` on its loopback listener (#389): an installed Node from
+the copy its build places in `dist/bin/panel/`, a workspace Node from the
+`@maiaos/panel` package build. `e2e/served.spec.ts` proves the sign-in and the
+screens against that route.
 
 ## Build
 
@@ -22,6 +23,13 @@ pnpm --filter @maiaos/panel build   # apps/panel/dist
 The build is `index.html` and content-hashed assets, with no inline script, so
 the content policy `default-src 'self'` holds. Every path is relative, so the
 Node can serve the folder under any prefix.
+
+The build also writes `module-inputs.json`, the source files it bundled. The
+Node's build (`services/node/scripts/bundle-panel.mjs`) copies `index.html` and
+`assets/` beside its bundle and reads that list, so the packages the panel
+bundles appear in `maia-node.NOTICES.txt` and `maia-node.cdx.json`; a bundled
+package without a license or notice fails the Node's build. A release build
+also fails when `apps/panel/dist` is missing.
 
 ## Entry points
 

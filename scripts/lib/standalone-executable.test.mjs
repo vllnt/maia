@@ -650,6 +650,63 @@ void test("rejects a bundled component that collides with the root identity", as
   }
 });
 
+/**
+ * A third-party package another bundler put into the package, as the Node's
+ * build ships the panel's. Returns the path of its one source file.
+ * @param {string} root @param {boolean} withNotice
+ */
+const addBundledPackage = (root, withNotice) => {
+  const directory = join(root, "node_modules", "panel-lib");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    join(directory, "package.json"),
+    `${JSON.stringify({ license: "MIT", name: "panel-lib", version: "2.0.0" })}\n`,
+  );
+  writeFileSync(join(directory, "index.js"), "export {};\n");
+  if (withNotice) {
+    writeFileSync(join(directory, "LICENSE"), "Panel library license\n");
+  }
+  return join(directory, "index.js");
+};
+
+void test("puts the packages another bundler put into the package in the notices and the SBOM", async () => {
+  const root = makeProject("1.0.0");
+  try {
+    await buildProject(root, {
+      bundledInputs: [addBundledPackage(root, true)],
+    });
+    const output = join(root, "dist", "bin");
+    assert.match(
+      readFileSync(join(output, "tool-test.NOTICES.txt"), "utf8"),
+      /panel-lib 2\.0\.0[\s\S]*Panel library license/u,
+    );
+    const sbom =
+      /** @type {{ components: Array<{ name: string; properties: Array<{ value: string }>; version: string }> }} */ (
+        JSON.parse(readFileSync(join(output, "tool-test.cdx.json"), "utf8"))
+      );
+    const component = sbom.components.find(({ name }) => name === "panel-lib");
+    assert.equal(component?.version, "2.0.0");
+    assert.equal(
+      component?.properties.some(({ value }) => value === "third-party"),
+      true,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("rejects a package another bundler put into the package without a notice", async () => {
+  const root = makeProject("1.0.0");
+  try {
+    await assert.rejects(
+      buildProject(root, { bundledInputs: [addBundledPackage(root, false)] }),
+      /panel-lib does not ship a license or notice file/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 void test("binds a canary override without relabeling third-party components", async () => {
   const root = makeProject("1.0.0");
   try {
