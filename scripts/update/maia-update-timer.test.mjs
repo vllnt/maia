@@ -29,9 +29,9 @@ const timerDirectives = (text) => {
 const unit = fileURLToPath(new URL("maia-update.timer", import.meta.url));
 const timer = timerDirectives(await readFile(unit, "utf8"));
 
-void test("ticks 5 minutes after the last tick finished, from 2 minutes after boot", () => {
+void test("ticks 15 minutes after the last tick finished, from 2 minutes after boot (D-288)", () => {
   assert.deepEqual(timer.get("OnBootSec"), ["2min"]);
-  assert.deepEqual(timer.get("OnUnitInactiveSec"), ["5min"]);
+  assert.deepEqual(timer.get("OnUnitInactiveSec"), ["15min"]);
 });
 
 void test("spreads each tick by at most 30 seconds", () => {
