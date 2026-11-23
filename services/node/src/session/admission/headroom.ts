@@ -8,14 +8,8 @@ import {
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 
 import { type HeadroomOptions, requireHostHeadroom } from "./gate.js";
-import { HostCapacity, type HostCapacityFacts } from "./host.js";
+import { HostCapacity } from "./host.js";
 import { makeMemoryWatch, type MemoryCrossing } from "./memory-pressure.js";
-
-const idleHost: HostCapacityFacts = {
-  diskFreePercent: 100,
-  loadPerCpu: 0,
-  memoryAvailablePercent: 100,
-};
 
 /**
  * The per-command checks over one host reading. They share one memory watch,
@@ -45,14 +39,14 @@ export const makeHeadroom = Effect.fn("SessionAdmission.headroom")(function* (
 });
 
 /**
- * Reads the headroom settings once and returns the per-command checks. `idle`
- * reports an unloaded host, for a Node that starts no real process.
+ * Reads the headroom settings once and returns the per-command checks over the
+ * host: `live` reads this one, a Layer is the host a test gives the Node.
  */
 export const makeSessionHeadroom = Effect.fn(
   "SessionAdmission.sessionHeadroom",
 )(function* (
   stateDirectory: string,
-  host: "idle" | "live",
+  host: "live" | Layer.Layer<HostCapacity>,
   record: (crossing: MemoryCrossing) => Effect.Effect<void, NodeRuntimeError>,
 ) {
   const capacity =
@@ -60,6 +54,6 @@ export const makeSessionHeadroom = Effect.fn(
       ? HostCapacity.layer(stateDirectory).pipe(
           Layer.provide(NodeFileSystem.layer),
         )
-      : Layer.succeed(HostCapacity, { read: Effect.succeed(idleHost) });
+      : host;
   return yield* makeHeadroom(yield* readHeadroomConfig, capacity, record);
 });

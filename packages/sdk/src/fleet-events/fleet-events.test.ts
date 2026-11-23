@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { findEventKind, MAX_EVENTS_READ_KINDS } from "@maiaos/protocol";
+import {
+  EVENT_KIND_REGISTRY,
+  findEventKind,
+  MAX_EVENTS_READ_KINDS,
+} from "@maiaos/protocol";
 import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -433,4 +437,15 @@ void test("every fleet kind is a public journal kind and fits one filter", () =>
     assert.equal(findEventKind(kind)?.exposure, "public", kind);
   });
   assert.ok(FLEET_EVENT_KINDS.length <= MAX_EVENTS_READ_KINDS);
+});
+
+/** The journal sources the fleet stream covers: Session status and activity, inbox items and Node health. */
+const FLEET_SOURCES = new Set(["approval", "interaction", "node", "session"]);
+
+void test("the fleet stream carries every public kind of its sources: a new one is added to it or left out here", () => {
+  const publicKinds = EVENT_KIND_REGISTRY.filter(
+    ({ exposure, source }) =>
+      exposure === "public" && FLEET_SOURCES.has(source),
+  ).map(({ kind }) => kind);
+  assert.deepEqual([...FLEET_EVENT_KINDS].sort(), publicKinds.sort());
 });

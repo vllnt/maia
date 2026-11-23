@@ -1,9 +1,13 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { Config, Effect } from "effect";
+import { Config, Effect, type Layer } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import { listUpdates, updatesSelectingThisNode } from "../release/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  type HostCapacity,
+  makeSessionHeadroom,
+} from "../session/admission/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 import { makePinnedFetch, startWebhookEngine } from "../webhooks/index.js";
 
@@ -75,6 +79,17 @@ export const journalHeadrooms = (
   headroom: journalRefusals(checks.session, "session.headroom", database),
   memoryHeadroom: journalRefusals(checks.memory, "turn.headroom", database),
 });
+
+/** The checks of `journalHeadrooms` over `host`: the live host, or the host Layer a test gives. */
+export const makeJournaledHeadrooms = (
+  stateDirectory: string,
+  host: "live" | Layer.Layer<HostCapacity>,
+  database: NodeDatabaseResource,
+) =>
+  Effect.map(
+    makeSessionHeadroom(stateDirectory, host, database.recordMemoryChanged),
+    (checks) => journalHeadrooms(checks, database),
+  );
 
 type ClientContext = {
   readonly actorId: string;

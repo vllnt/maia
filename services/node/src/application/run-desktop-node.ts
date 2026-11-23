@@ -173,7 +173,7 @@ import {
   type SecretStoreService,
   systemdCredsStoreFor,
 } from "../secret-store/index.js";
-import { makeSessionHeadroom } from "../session/admission/index.js";
+import type { HostCapacity } from "../session/admission/index.js";
 import {
   reconcileSessionActivations,
   type SessionActivationServices,
@@ -225,7 +225,7 @@ import {
 import { startGithubWatcher } from "./github-watch.js";
 import {
   announceReady,
-  journalHeadrooms,
+  makeJournaledHeadrooms,
   untilStopped,
 } from "./lifecycle-events.js";
 import {
@@ -286,6 +286,7 @@ export type MakeExecutorRuntimes = (
  * so options passed to `runDesktopNode` never reach the test path.
  */
 const testExecutorRuntimes = Symbol("maia.node.test-executor-runtimes");
+const testHostCapacity = Symbol("maia.node.test-host-capacity");
 
 type InternalRunDesktopNodeOptions = RunDesktopNodeOptions & {
   readonly executionCommandSourceCandidateTestAuthority?: unknown;
@@ -295,6 +296,7 @@ type InternalRunDesktopNodeOptions = RunDesktopNodeOptions & {
   };
   /** `runDesktopNodeWithExecutors` sets it; the executable never reaches that entry. */
   readonly [testExecutorRuntimes]?: MakeExecutorRuntimes;
+  readonly [testHostCapacity]?: Layer.Layer<HostCapacity>;
 };
 
 type LifecycleActor = ActorRefFrom<typeof nodeLifecycleMachine>;
@@ -1025,13 +1027,9 @@ const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
  */
 const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
   function* (input: RuntimeInput, database: NodeDatabaseResource) {
-    // The fake-executor test Node starts no real process, so host load must not refuse it.
-    const headrooms = journalHeadrooms(
-      yield* makeSessionHeadroom(
-        input.paths.stateDirectory,
-        input.options[testExecutorRuntimes] === undefined ? "live" : "idle",
-        database.recordMemoryChanged,
-      ),
+    const headrooms = yield* makeJournaledHeadrooms(
+      input.paths.stateDirectory,
+      input.options[testHostCapacity] ?? "live",
       database,
     );
     const portLeases = yield* acquirePortLeases(input, database);
@@ -1953,15 +1951,18 @@ export const runDesktopNodeWithExecutionCommandTestAuthority = (
 
 /**
  * For tests: a whole Node whose Codex CLI and Claude Code Sessions run on the
- * given executor runtimes instead of the approved vendor binaries. The package
- * entry does not export it, so the `maia-node` executable cannot reach it.
+ * given executor runtimes instead of the approved vendor binaries, over the
+ * given host. The package entry does not export it, so the `maia-node`
+ * executable cannot reach it.
  */
 export const runDesktopNodeWithExecutors = (
   options: RunDesktopNodeOptions,
   executorRuntimes: MakeExecutorRuntimes,
+  hostCapacity: Layer.Layer<HostCapacity>,
 ): Effect.Effect<void, NodeRuntimeError> =>
   runDesktopNodeInternal({
     ...options,
     installedHarnessStartup: captureInstalledHarnessStartup(),
     [testExecutorRuntimes]: executorRuntimes,
+    [testHostCapacity]: hostCapacity,
   });

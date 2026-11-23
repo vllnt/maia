@@ -2,12 +2,17 @@ import { it } from "@effect/vitest";
 import { Effect, Layer, Ref } from "effect";
 import { describe, expect } from "vitest";
 
-import { defaultHeadroomConfig } from "../../configuration/index.js";
+import {
+  defaultHeadroomConfig,
+  type HeadroomConfig,
+  readHeadroomConfig,
+} from "../../configuration/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   CurrentNodeSettings,
   defaultNodeSettings,
 } from "../../settings/index.js";
+import { idleHostCapacity } from "../../testing/host-capacity.js";
 
 import { makeHeadroom, makeSessionHeadroom } from "./headroom.js";
 import { HostCapacity, type HostCapacityFacts } from "./host.js";
@@ -24,7 +29,11 @@ const ignore = () => Effect.void;
 describe("session headroom check", () => {
   it.effect("admits on an idle host even at the strictest thresholds", () =>
     Effect.gen(function* () {
-      const { session } = yield* makeSessionHeadroom("/", "idle", ignore);
+      const { session } = yield* makeSessionHeadroom(
+        "/",
+        idleHostCapacity,
+        ignore,
+      );
       yield* session;
     }).pipe(Effect.provide(strictest)),
   );
@@ -44,23 +53,28 @@ const calm: HostCapacityFacts = {
 };
 
 /** A host whose memory reading the test sets, and the crossings the guard recorded. */
-const fixture = Effect.gen(function* () {
-  const facts = yield* Ref.make(calm);
-  const crossings = yield* Ref.make<readonly MemoryCrossing[]>([]);
-  const checks = yield* makeHeadroom(
-    defaultHeadroomConfig,
-    Layer.succeed(HostCapacity, { read: Ref.get(facts) }),
-    (crossing) => Ref.update(crossings, (all) => [...all, crossing]),
-  );
-  return {
-    checks,
-    crossings: Ref.get(crossings),
-    setLoad: (loadPerCpu: number) =>
-      Ref.update(facts, (current) => ({ ...current, loadPerCpu })),
-    setMemory: (memoryAvailablePercent: number) =>
-      Ref.update(facts, (current) => ({ ...current, memoryAvailablePercent })),
-  };
-});
+const fixtureWith = (config: HeadroomConfig) =>
+  Effect.gen(function* () {
+    const facts = yield* Ref.make(calm);
+    const crossings = yield* Ref.make<readonly MemoryCrossing[]>([]);
+    const checks = yield* makeHeadroom(
+      config,
+      Layer.succeed(HostCapacity, { read: Ref.get(facts) }),
+      (crossing) => Ref.update(crossings, (all) => [...all, crossing]),
+    );
+    return {
+      checks,
+      crossings: Ref.get(crossings),
+      setLoad: (loadPerCpu: number) =>
+        Ref.update(facts, (current) => ({ ...current, loadPerCpu })),
+      setMemory: (memoryAvailablePercent: number) =>
+        Ref.update(facts, (current) => ({
+          ...current,
+          memoryAvailablePercent,
+        })),
+    };
+  });
+const fixture = fixtureWith(defaultHeadroomConfig);
 
 describe("memory pressure guard", () => {
   it.effect(
@@ -110,6 +124,69 @@ describe("memory pressure guard", () => {
           previousLevel: "refuse",
           thresholdPercent: 10,
         });
+      }),
+  );
+  it.effect(
+    "refuses and reports level changes at the thresholds of [node], not the defaults",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* readHeadroomConfig.pipe(
+          Effect.provide(
+            Layer.succeed(CurrentNodeSettings, {
+              ...defaultNodeSettings,
+              minMemoryAvailablePercent: 15,
+              warnMemoryAvailablePercent: 30,
+            }),
+          ),
+        );
+        const host = yield* fixtureWith(config);
+        const { memory, session } = host.checks;
+
+        // Healthy under the defaults (20), already a warning under 30.
+        yield* host.setMemory(29);
+        yield* Effect.all([session, memory]);
+        // A warning under the defaults (10), a refusal under 15.
+        yield* host.setMemory(12);
+        yield* Effect.forEach([session, memory], (check) =>
+          Effect.gen(function* () {
+            expect((yield* Effect.flip(check)).message).toContain(
+              "measured 12 % available; required >= 15 % available (node.min_memory_available_percent)",
+            );
+          }),
+        );
+        // On the refuse threshold counts as the healthier level: admitted, still warning.
+        yield* host.setMemory(15);
+        yield* Effect.all([session, memory]);
+        // On the warn threshold: healthy.
+        yield* host.setMemory(30);
+        yield* Effect.all([session, memory]);
+
+        expect(yield* host.crossings).toEqual([
+          {
+            availablePercent: 29,
+            level: "warn",
+            previousLevel: "ok",
+            thresholdPercent: 30,
+          },
+          {
+            availablePercent: 12,
+            level: "refuse",
+            previousLevel: "warn",
+            thresholdPercent: 15,
+          },
+          {
+            availablePercent: 15,
+            level: "warn",
+            previousLevel: "refuse",
+            thresholdPercent: 15,
+          },
+          {
+            availablePercent: 30,
+            level: "ok",
+            previousLevel: "warn",
+            thresholdPercent: 30,
+          },
+        ]);
       }),
   );
   it.effect("admits while warning: the warn level never refuses", () =>

@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Deferred, Effect, Fiber, FileSystem } from "effect";
+import { Deferred, Effect, Fiber, FileSystem, type Layer } from "effect";
 import { constVoid } from "effect/Function";
 
 import {
@@ -10,6 +10,7 @@ import {
   runDesktopNodeWithExecutors,
 } from "../application/index.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/index.js";
+import type { HostCapacity } from "../session/admission/index.js";
 
 import {
   createInteractionTestRepository,
@@ -18,6 +19,7 @@ import {
   runInteractionTestCli,
 } from "./built-interaction.js";
 import { makeFakeExecutorRuntimes } from "./fake-executors.js";
+import { idleHostCapacity } from "./host-capacity.js";
 
 export const nodeBundle = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),
@@ -112,10 +114,29 @@ const readinessIo = (ready: Deferred.Deferred<true>) => {
   };
 };
 
-/** A whole Node in this process whose vendor executors are the fakes, or `executors`. */
+/** Waits for the Node's readiness line; fails if the Node ends first. */
+const untilReady = (
+  ready: Deferred.Deferred<true>,
+  node: Fiber.Fiber<unknown, unknown>,
+) =>
+  Deferred.await(ready).pipe(
+    Effect.raceFirst(
+      Fiber.join(node).pipe(
+        Effect.andThen(Effect.fail(new Error("Node ended before readiness."))),
+      ),
+    ),
+    Effect.timeout("8 seconds"),
+  );
+
+/**
+ * A whole Node in this process whose vendor executors are the fakes, or
+ * `executors`. It starts no real process, so by default it reads an unloaded
+ * host and host load never refuses it; `hostCapacity` gives another host.
+ */
 export const startFakeExecutorNode = (
   root: string,
   executors: MakeExecutorRuntimes = makeFakeExecutorRuntimes,
+  hostCapacity: Layer.Layer<HostCapacity> = idleHostCapacity,
 ) =>
   Effect.gen(function* () {
     const host = yield* processHostOptions;
@@ -129,19 +150,12 @@ export const startFakeExecutorNode = (
       version: "0.0.0-coordinator-test",
     };
     const node = yield* Effect.acquireRelease(
-      Effect.forkChild(runDesktopNodeWithExecutors(options, executors)),
+      Effect.forkChild(
+        runDesktopNodeWithExecutors(options, executors, hostCapacity),
+      ),
       Fiber.interrupt,
     );
-    yield* Deferred.await(ready).pipe(
-      Effect.raceFirst(
-        Fiber.join(node).pipe(
-          Effect.andThen(
-            Effect.fail(new Error("Node ended before readiness.")),
-          ),
-        ),
-      ),
-      Effect.timeout("8 seconds"),
-    );
+    yield* untilReady(ready, node);
   });
 
 const projectIdOf = (registered: unknown): string => {
