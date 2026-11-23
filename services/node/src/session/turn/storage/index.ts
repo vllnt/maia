@@ -45,3 +45,4 @@ export {
   sendTurn,
   turnSendResultFromCommand,
 } from "./send.js";
+export { nativeSteerCommand } from "./steer.js";

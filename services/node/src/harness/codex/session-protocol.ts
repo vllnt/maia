@@ -175,6 +175,9 @@ export const codexHostThreadId = (
 
 export const startedCodexTurn = (result: unknown) =>
   decodeWith(turnSchema)(result)?.turn;
+/** The turn a `turn/steer` response says took the input. */
+export const steeredCodexTurnId = (result: unknown) =>
+  decodeWith(Schema.Struct({ turnId: Schema.String }))(result)?.turnId;
 export const completedCodexTurn = startedCodexTurn;
 export const completedCodexItem = (parameters: unknown) =>
   decodeWith(itemSchema)(parameters)?.item;

@@ -28,7 +28,10 @@ import {
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../../testing/database.js";
-import { testExecutorRegistry } from "../../testing/executor-registry.js";
+import {
+  steerUnsupported,
+  testExecutorRegistry,
+} from "../../testing/executor-registry.js";
 import {
   readDefinitionSnapshot,
   sessionStartRequestDigest,
@@ -618,6 +621,7 @@ it.effect(
               commandId: "command_agent_revise",
             }),
           ),
+        steerRunningTurn: steerUnsupported,
         stopSession: () => Effect.succeed(true),
         wakeSession: () => Effect.void,
       };
@@ -666,6 +670,7 @@ it.effect(
               Effect.fail(
                 makeNodeRuntimeError("command_not_implemented", unapproved),
               ),
+            steerRunningTurn: steerUnsupported,
             stopSession: () => Effect.succeed(true),
             wakeSession: () => Effect.void,
           },
@@ -721,6 +726,7 @@ it.effect(
             ? Effect.void
             : requireExecutorHost(host, "claude-code", access);
         },
+        steerRunningTurn: steerUnsupported,
         stopSession: () => Effect.succeed(true),
         wakeSession: () => Effect.void,
       };

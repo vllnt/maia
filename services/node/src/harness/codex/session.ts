@@ -83,6 +83,7 @@ import {
   requireCodexAccount,
   requireSupportedCodexVersion,
   startedCodexTurn,
+  steeredCodexTurnId,
 } from "./session-protocol.js";
 import { acquireCodexSessionProcess } from "./transport/index.js";
 
@@ -496,29 +497,60 @@ const retryDeadline = (state: TurnState): Effect.Effect<FailureDetail> =>
 type TurnDeferreds = {
   readonly accepted: Deferred.Deferred<string, NodeRuntimeError>;
   readonly settled: Deferred.Deferred<ConversationSettlement, NodeRuntimeError>;
+  /** Steers waiting for Codex's answer, by the ID of their `turn/steer` request. */
+  readonly steers: Map<number, Deferred.Deferred<void, NodeRuntimeError>>;
+};
+
+/** Codex's answer to a `turn/steer`: the running turn took the input, or a rejection. */
+const steerAnswer = (
+  state: TurnState,
+  record: Extract<CodexRpcRecord, { readonly kind: "response" }>,
+): Effect.Effect<void, NodeRuntimeError> => {
+  if (record.error !== undefined)
+    return codexRejection("turn/steer", record.error);
+  return steeredCodexTurnId(record.result) === state.turnId
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "frame_invalid",
+          "Codex did not steer the running turn.",
+        ),
+      );
+};
+
+/** Codex's answer to `turn/start`: the accepted turn's ID, or a rejection. */
+const acceptStart = (
+  state: TurnState,
+  deferreds: TurnDeferreds,
+  record: Extract<CodexRpcRecord, { readonly kind: "response" }>,
+): void => {
+  const accepted = startedCodexTurn(record.result);
+  if (record.error !== undefined || accepted === undefined) {
+    Deferred.doneUnsafe(
+      deferreds.accepted,
+      record.error === undefined
+        ? Effect.fail(
+            makeNodeRuntimeError("frame_invalid", "Codex rejected the turn."),
+          )
+        : codexRejection("turn/start", record.error),
+    );
+    return;
+  }
+  state.turnId = accepted.id;
+  Deferred.doneUnsafe(deferreds.accepted, Effect.succeed(accepted.id));
 };
 
 const turnRouteHandler =
   (state: TurnState, deferreds: TurnDeferreds, startId: number) =>
   (record: CodexRpcRecord): void => {
+    const steer =
+      record.kind === "response" ? deferreds.steers.get(record.id) : undefined;
+    if (record.kind === "response" && steer !== undefined) {
+      Deferred.doneUnsafe(steer, steerAnswer(state, record));
+      return;
+    }
     if (record.kind === "response" && record.id === startId) {
-      const accepted = startedCodexTurn(record.result);
-      if (record.error !== undefined || accepted === undefined) {
-        Deferred.doneUnsafe(
-          deferreds.accepted,
-          record.error === undefined
-            ? Effect.fail(
-                makeNodeRuntimeError(
-                  "frame_invalid",
-                  "Codex rejected the turn.",
-                ),
-              )
-            : codexRejection("turn/start", record.error),
-        );
-        return;
-      }
-      state.turnId = accepted.id;
-      Deferred.doneUnsafe(deferreds.accepted, Effect.succeed(accepted.id));
+      acceptStart(state, deferreds, record);
       return;
     }
     const settlement = observeTurnRecord(state, record);
@@ -694,12 +726,15 @@ export const freshTurnState = (
   usage,
 });
 
+/** A person's message as the one text input a turn or a steer takes. */
+const textInput = (message: string) => [{ text: message, type: "text" }];
+
 /** The Session's effort rides every turn, so a resumed thread keeps it. */
 const turnParameters = (context: PromptContext, input: PromptInput) => ({
   ...(context.activation.executor.effort === undefined
     ? {}
     : { effort: context.activation.executor.effort }),
-  input: [{ text: input.message, type: "text" }],
+  input: textInput(input.message),
   threadId: context.threadId,
 });
 
@@ -709,6 +744,7 @@ const startTurn = (context: PromptContext, input: PromptInput) => {
   const deferreds: TurnDeferreds = {
     accepted: Deferred.makeUnsafe(),
     settled: Deferred.makeUnsafe(),
+    steers: new Map(),
   };
   const startId = context.channel.nextId();
   const handler = reportingSignals(
@@ -834,6 +870,85 @@ const turnSettled = (
     ),
   );
 
+/**
+ * Hands a message to the running turn with `turn/steer` and waits for Codex's
+ * answer. Codex keeps the turn's in-flight work and ends it once, so Maia
+ * sends no interrupt and starts no turn. A rejection fails the steer with
+ * nothing recorded; a turn that ends before Codex answers leaves the outcome
+ * unknown, since Codex may have taken the input first.
+ */
+type SteerAnswer = Deferred.Deferred<void, NodeRuntimeError>;
+
+/**
+ * Codex's answer to one steer, or an unknown outcome once the turn ends
+ * first; an answer that came with the turn's end wins.
+ */
+const awaitSteerAnswer = (
+  answer: SteerAnswer,
+  settled: TurnDeferreds["settled"],
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.raceFirst(
+    Deferred.await(answer),
+    Deferred.await(settled).pipe(
+      Effect.exit,
+      Effect.andThen(
+        Effect.suspend(() =>
+          Deferred.isDoneUnsafe(answer)
+            ? Deferred.await(answer)
+            : Effect.fail(
+                makeNodeRuntimeError(
+                  "outcome_unknown",
+                  "The Codex turn ended before it answered the steer.",
+                ),
+              ),
+        ),
+      ),
+    ),
+  );
+
+/** The `turn/steer` request that names the running turn Codex must still hold. */
+const steerRequest = (
+  context: PromptContext,
+  steer: {
+    readonly id: number;
+    readonly message: string;
+    readonly turnId: string;
+  },
+) => ({
+  id: steer.id,
+  method: "turn/steer",
+  params: {
+    expectedTurnId: steer.turnId,
+    input: textInput(steer.message),
+    threadId: context.threadId,
+  },
+});
+
+const steerTurn = (
+  context: PromptContext,
+  turn: ReturnType<typeof startTurn>,
+  turnId: string,
+) =>
+  Effect.fn("CodexSession.steer")(function* (
+    message: string,
+  ): Effect.fn.Return<void, NodeRuntimeError> {
+    const { settled, steers } = turn.deferreds;
+    if (Deferred.isDoneUnsafe(settled))
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "storage_conflict",
+          "The Codex turn already ended: send a turn to the Session instead of steering.",
+        ),
+      );
+    const id = context.channel.nextId();
+    const answer: SteerAnswer = Deferred.makeUnsafe();
+    steers.set(id, answer);
+    context.channel.send(steerRequest(context, { id, message, turnId }));
+    return yield* awaitSteerAnswer(answer, settled).pipe(
+      Effect.ensuring(Effect.sync(() => steers.delete(id))),
+    );
+  });
+
 const prompt = Effect.fn("CodexSession.prompt")(function* (
   context: PromptContext,
   input: PromptInput,
@@ -853,6 +968,7 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
     interrupt,
     requestId: input.requestId,
     settled: turnSettled(context, turn, interrupt),
+    steer: steerTurn(context, turn, turnId),
   };
 });
 

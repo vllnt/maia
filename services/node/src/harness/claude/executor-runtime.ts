@@ -119,8 +119,10 @@ export const makeClaudeExecutorRuntime = (
   );
 
 /**
- * What the Claude Code adapter implements today. Plan mode is a host-authority
- * permission value the vendor enforces, not a Session capability.
+ * What the Claude Code adapter implements today. Steer is native: the message
+ * joins the running turn, which keeps its in-flight work and settles once with
+ * the steered answer. Plan mode is a host-authority permission value the vendor
+ * enforces, not a Session capability.
  */
 export const claudeCodeRegistration = (
   runtime: ExecutorRuntimeService,
@@ -131,6 +133,7 @@ export const claudeCodeRegistration = (
     policyEnforcement: true,
     queue: true,
     resume: true,
+    steer: true,
     streaming: true,
     toolsAndMcp: true,
     turnStart: true,

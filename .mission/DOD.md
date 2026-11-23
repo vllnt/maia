@@ -411,3 +411,18 @@ rows stay open until their gates are met and the owner adds them to a phase.
 | LT-6 | CAS-1b | drift contract test on 2 Nodes | 1 drift event within 12 s; 0 silent overwrites | an unapplied edit that disappears fails | CAS-1a, N1 | open | | |
 | LT-7 | ENT-1a | record create, update, show and list | 1 update per revision; 0 lost fields | a stale revision is refused | D-219 | open | | |
 | LT-8 | ENT-1b | event and cursor replay test | 1 event per mutation; 0 duplicates | a payload with record content fails naming the field | ENT-1a, N5 | open | | |
+
+## Dogfood row B: native steer (S6n)
+
+Native `turn.steer` for the Claude Code and Codex executors (dogfood row B, 22 November). The
+interrupt-and-restart fallback stays for every executor that declares no native steer.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| DFB-1 | B1 | `harness/registry/registry.test.ts` in `pnpm --filter @maiaos/node test` | exit 0; a steer-declaring adapter takes `native`; a non-declaring one takes `interrupt-restart` | a native declaration without a runtime is a configuration fault | S6 | ticked | head 9306bb96 (PR #401): `harness/registry/registry.test.ts` 17 of 17; native for claude-code and codex-cli, `interrupt-restart` without steer, steer without a runtime fails `configuration_invalid` | verifier aeaf2da1 (not a builder), 23 Nov |
+| DFB-2 | B2 | Claude Code adapter tests (`harness/claude/turns.test.ts`, `session.test.ts`) | exit 0; the steer reaches the running turn; 0 restarts | a steer on a settled or interrupted turn is refused | B1 | ticked | head 9306bb96 (PR #401): `harness/claude/turns.test.ts` + `session.integration.test.ts` 22 of 22; steered answer with `interrupts: 0`; a leftover steer after an interrupt does not settle the next turn | verifier aeaf2da1 (not a builder), 23 Nov |
+| DFB-3 | B3 | Codex adapter tests (`harness/codex/session.test.ts`) | exit 0; `turn/steer` names the running turn; 0 restarts | a Codex refusal fails the steer, and nothing is recorded | B1 | ticked | head 9306bb96 (PR #401): `harness/codex/session.integration.test.ts` 7 of 7; turn methods exactly `turn/start`, `turn/steer` (0 interrupts); a rejection fails the steer | verifier aeaf2da1 (not a builder), 23 Nov |
+| DFB-4 | B4 | `session/turn/application/steer.test.ts` | exit 0; a retry under the same command ID replays; 1 input delivered | a different input under the same command ID is refused | B1 | ticked | head 9306bb96 (PR #401): `session/turn/application/steer.test.ts` + `harness/conversation/scheduler.integration.test.ts` 42 of 42; a retry replays the same receipt with 1 delivery; other input under the ID refused (also on real SQLite); a racing retry fails when the first delivery failed | verifier aeaf2da1 (not a builder), 23 Nov |
+| DFB-5 | B5 | live smoke against the installed CLIs with a throwaway prompt | the steer lands mid-turn on both; 1 result per turn | a steer that starts a second turn fails | B2, B3 | ticked | 22 Nov 21:58Z (Claude, first probe 21:57Z) and about 23:20Z (Codex), on the worker host: Claude Code 2.1.325 stream-json with `--replay-user-messages`: steer sent at 6.4 s during `sleep 8`, echo after the tool result at 14.6 s, 1 result `SECOND`, num_turns 2. Codex 0.169.0 app-server: `turn/steer` at 6.3 s answered with the running turn ID, steered userMessage item in the same turn, command kept, 1 `turn/completed` (same turn) `SECOND` at 16.4 s. No secrets printed; probes in the lead cache, not the repo | lead (not the adapter builders) |
+| DFB-6 | B6 | PR merged to main, CI green, squash, branch deleted | 1 merge | a red required check blocks the merge | B1-B5 | open | | |

@@ -10,7 +10,11 @@ import type {
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Clock, Effect } from "effect";
 
-import type { ExecutorRegistry } from "../../../harness/conversation/index.js";
+import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
+import type {
+  ExecutorRegistry,
+  ExecutorRuntimeService,
+} from "../../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../../harness/pi-managed/index.js";
 import {
   fenceUnknownOutcome,
@@ -18,11 +22,13 @@ import {
   type NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
 import type { NodeDatabaseResource } from "../../../storage/database/index.js";
+import type { PersistedCommandResult } from "../../../storage/journal/index.js";
 import {
   denyHostSession,
   requireOperatorForHostSession,
 } from "../../host-authority/index.js";
 import {
+  nativeSteerCommand,
   type TurnInterruptClaim,
   turnInterruptRequestDigest,
   turnSendRequestDigest,
@@ -61,6 +67,7 @@ type TurnRequestDatabase = Pick<
   NodeDatabaseResource,
   | "acknowledgeTurnInterrupt"
   | "claimPreparedTurnInterrupt"
+  | "commit"
   | "fenceTurnInterruptUnknown"
   | "findCommand"
   | "prepareTurnInterrupt"
@@ -481,8 +488,11 @@ type InterruptRequest = Extract<
 const steerConflict = (message: string, retryable: boolean) =>
   Effect.fail(makeNodeRuntimeError("storage_conflict", message, retryable));
 
-/** How the Session's executor takes a steer; fails naming the executor and the capability it lacks. */
-const steerPath = Effect.fn("Turn.steerPath")(function* (
+/**
+ * How the Session's executor takes a steer, and the effect that reads its
+ * runtime; fails naming the executor and the capability it lacks.
+ */
+const steerExecutor = Effect.fn("Turn.steerExecutor")(function* (
   services: TurnRequestServices,
   { executor }: Session,
 ) {
@@ -493,18 +503,24 @@ const steerPath = Effect.fn("Turn.steerPath")(function* (
         "This node steers a Session that has an executor.",
       ),
     );
-  return yield* services.executors.path(executor.kind, "steer");
+  return {
+    path: yield* services.executors.path(executor.kind, "steer"),
+    runtime: services.executors.runtime(executor.kind),
+  };
 });
 
-/** The turn a steer names, its Session and the path the Session's executor takes. */
+/** The turn a steer names, its Session, the path the Session's executor takes and that executor's runtime. */
 const steerTarget = Effect.fn("Turn.steerTarget")(function* (
   services: TurnRequestServices,
   turnId: string,
 ) {
   const { turn } = yield* services.database.showTurn(turnId);
   const { session } = yield* services.database.showSession(turn.sessionId);
-  return { path: yield* steerPath(services, session), session, turn };
+  const { path, runtime } = yield* steerExecutor(services, session);
+  return { path, runtime, session, turn };
 });
+
+type SteerTarget = Effect.Success<ReturnType<typeof steerTarget>>;
 
 const requireRunning = (turn: TurnSendResult["turn"]) =>
   turn.state === "running"
@@ -512,6 +528,18 @@ const requireRunning = (turn: TurnSendResult["turn"]) =>
     : steerConflict(
         `The turn is ${turn.state}, not running: send a turn to the Session instead of steering.`,
         false,
+      );
+
+/** A steer binds the Session revision its person read, so a Session that moved on needs a new look. */
+const requireSteerRevision = (
+  { revision }: Session,
+  { expectedRevision }: Pick<SteerBinding, "expectedRevision">,
+) =>
+  revision === expectedRevision
+    ? Effect.void
+    : steerConflict(
+        `The Session is at revision ${revision}, not ${expectedRevision}: read it again before steering.`,
+        true,
       );
 
 /** The new input as the next turn, under the steer's own command ID. */
@@ -553,11 +581,7 @@ const steerPreviewRequest = Effect.fn("Turn.steerPreview")(function* (
     parameters.turnId,
   );
   yield* requireRunning(turn);
-  if (session.revision !== parameters.expectedRevision)
-    return yield* steerConflict(
-      `The Session is at revision ${session.revision}, not ${parameters.expectedRevision}: read it again before steering.`,
-      true,
-    );
+  yield* requireSteerRevision(session, parameters);
   const validUntil = new Date(
     (yield* Clock.currentTimeMillis) + STEER_PREVIEW_TTL_MS,
   ).toISOString();
@@ -594,7 +618,7 @@ const requireSteerProof = Effect.fn("Turn.requireSteerProof")(function* (
     );
 });
 
-/** A new steer needs its preview unexpired and the turn still running; the send then checks the Session revision. */
+/** A new steer needs its preview unexpired and the turn still running. The Session revision comes next. */
 const requireOpenSteer = Effect.fn("Turn.requireOpenSteer")(function* (
   parameters: SteerConfirmRequest["parameters"],
   turn: TurnSendResult["turn"],
@@ -626,13 +650,152 @@ const steerCommitted = Effect.fn("Turn.steerCommitted")(function* (
 });
 
 /**
+ * The runtime's ID for the turn while its executor holds the turn live. The
+ * ledger says a turn runs; the executor knows whether it can still take input.
+ * A turn the executor no longer holds, such as one a restart left behind,
+ * takes no steer.
+ */
+const liveRuntimeTurnId = Effect.fn("Turn.liveRuntimeTurnId")(function* (
+  runtime: Pick<ExecutorRuntimeService, "observeSessions">,
+  turn: TurnSendResult["turn"],
+) {
+  const observed = (yield* runtime.observeSessions).find(
+    ({ sessionId }) => sessionId === turn.sessionId,
+  );
+  if (observed?.turn?.turnId !== turn.id)
+    return yield* steerConflict(
+      "The turn is not live in its executor: send a turn to the Session instead of steering.",
+      false,
+    );
+  return observed.turn.runtimeTurnId;
+});
+
+/** What the preview bound for a native steer; the receipt keeps it as the request digest. */
+const nativeSteerDigest = (parameters: SteerBinding): string =>
+  steerDigest(LOCAL_USER_ACTOR_ID, parameters, "native");
+
+type NativeSteerOutcome = {
+  readonly commandId: string;
+  readonly delivery: "duplicate" | "new";
+  readonly persisted: PersistedCommandResult;
+  readonly turn: TurnSendResult["turn"];
+};
+
+/** What a confirmed native steer returns: the one running turn, which took the input and keeps running. */
+const nativeSteerResult = ({
+  commandId,
+  delivery,
+  persisted,
+  turn,
+}: NativeSteerOutcome): Effect.Effect<
+  TurnSteerConfirmResult,
+  NodeRuntimeError
+> =>
+  Effect.try<TurnSteerConfirmResult, NodeRuntimeError>({
+    catch: () =>
+      makeNodeRuntimeError(
+        "storage_corrupt",
+        "The persisted turn-steer receipt is invalid.",
+      ),
+    try: () => ({
+      delivery,
+      method: "turn.steer.confirm",
+      path: "native",
+      receipt: commandReceiptFromPersisted(commandId, persisted),
+      source: turn,
+      turn,
+    }),
+  });
+
+/** Gives the input to the live turn through its executor, which reads `duplicate` for a command ID it already took. */
+const deliverNativeSteer = Effect.fn("Turn.deliverNativeSteer")(function* (
+  { runtime, session, turn }: SteerTarget,
+  { commandId, input }: SteerConfirmRequest["parameters"],
+) {
+  const executor = yield* runtime;
+  const runtimeTurnId = yield* liveRuntimeTurnId(executor, turn);
+  return yield* executor.steerRunningTurn({
+    commandId,
+    message: input.text,
+    runtimeTurnId,
+    sessionId: session.id,
+  });
+});
+
+/**
+ * Delivers a new steer, then commits its receipt. The executor remembers the
+ * command IDs it took for the live turn, so a retry after a failed commit
+ * reaches it again and reads `duplicate`: the input lands once and the retry
+ * records the receipt. A failed delivery commits nothing.
+ */
+const deliverAndRecordNativeSteer = Effect.fn("Turn.recordNativeSteer")(
+  function* (
+    services: TurnRequestServices,
+    parameters: SteerConfirmRequest["parameters"],
+    target: SteerTarget,
+  ): Effect.fn.Return<TurnSteerConfirmResult, NodeRuntimeError> {
+    const { commandId, turnId } = parameters;
+    yield* requireSteerProof(services, parameters, "native");
+    yield* requireOpenSteer(parameters, target.turn);
+    yield* requireSteerRevision(target.session, parameters);
+    const delivered = yield* deliverNativeSteer(target, parameters);
+    const committed = yield* services.database.commit(
+      nativeSteerCommand({
+        actorId: LOCAL_USER_ACTOR_ID,
+        commandId,
+        requestDigest: nativeSteerDigest(parameters),
+        sessionId: target.session.id,
+        turnId,
+      }),
+    );
+    return yield* nativeSteerResult({
+      commandId,
+      delivery:
+        delivered.delivery === "new" && !committed.duplicate
+          ? "new"
+          : "duplicate",
+      persisted: committed,
+      turn: target.turn,
+    });
+  },
+);
+
+/**
+ * Hands the input to the running turn through its executor, which keeps the
+ * turn's in-flight work: the Node sends, interrupts and restarts nothing. A
+ * retry under a command ID that has a receipt replays it and delivers
+ * nothing. The receipt lookup refuses the same ID with other input.
+ */
+const steerNativeRequest = Effect.fn("Turn.steerNative")(function* (
+  services: TurnRequestServices,
+  parameters: SteerConfirmRequest["parameters"],
+  target: SteerTarget,
+): Effect.fn.Return<TurnSteerConfirmResult, NodeRuntimeError> {
+  const recorded = yield* services.database.findCommand({
+    actorId: LOCAL_USER_ACTOR_ID,
+    commandId: parameters.commandId,
+    method: "turn.steer.confirm",
+    requestDigest: nativeSteerDigest(parameters),
+  });
+  if (recorded === undefined)
+    return yield* deliverAndRecordNativeSteer(services, parameters, target);
+  return yield* nativeSteerResult({
+    commandId: parameters.commandId,
+    delivery: "duplicate",
+    persisted: recorded,
+    turn: target.turn,
+  });
+});
+
+/**
  * Steers a running turn once a person confirmed its preview. The executor's
  * declarations pick the path, or the request fails naming the executor and the
- * capability it lacks. Without a native steer the Node sends the new input as
- * the next turn, then interrupts the running one, so the input survives a
- * failed interrupt and no turn runs twice. A retry with the same command ID
- * replays both steps; a half-done steer finishes under its proof alone, and a
- * retry that committed both needs none.
+ * capability it lacks. An executor that declares `steer` takes the input into
+ * the running turn (`native`). Any other sends the new input as the next
+ * turn, then interrupts the running one, so the input survives a failed
+ * interrupt and no turn runs twice. A retry with the same command ID replays
+ * its steps; a half-done steer finishes under its proof alone, and a retry
+ * that committed everything needs none.
  */
 const steerConfirmRequest = Effect.fn("Turn.steerConfirm")(function* (
   services: TurnRequestServices,
@@ -640,6 +803,8 @@ const steerConfirmRequest = Effect.fn("Turn.steerConfirm")(function* (
 ): Effect.fn.Return<TurnSteerConfirmResult, NodeRuntimeError> {
   const { parameters } = request;
   const target = yield* steerTarget(services, parameters.turnId);
+  if (target.path === "native")
+    return yield* steerNativeRequest(services, parameters, target);
   const send = steerSend(parameters, target.turn.sessionId);
   const recorded = yield* findPersistedTurnSend(
     services.database,

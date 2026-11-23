@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect, Schedule, Semaphore } from "effect";
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { Deferred, Effect, Schedule, Semaphore } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeApprovalService } from "../../approval/index.js";
@@ -12,6 +13,12 @@ import {
   openPortLeaseDatabase,
 } from "../../testing/port-lease-database.js";
 
+import {
+  interruptedResult,
+  promptEcho,
+  successResult,
+  toolResultFrame,
+} from "./testing/sdk-frames.js";
 import {
   answeredQuestionInput,
   type ClaudeApprovals,
@@ -414,5 +421,140 @@ describe("Claude host-authority permission prompts", () => {
         tool: "Bash",
       }),
     ).toMatchObject({ behavior: "deny" });
+  });
+});
+
+const REQUEST = "claude.turn.1";
+
+/** A running turn, with a way to read what its prompt queue holds. */
+const steerable = () => {
+  const turns = new ClaudeTurns();
+  const deferred = turns.start({
+    requestId: REQUEST,
+    text: "first",
+    turnId: "turn_1",
+  });
+  if (deferred === undefined) throw new Error("No turn started.");
+  const feed = (...messages: readonly SDKMessage[]) => {
+    messages.forEach((message) => {
+      turns.observe(message);
+    });
+  };
+  const queued = async (count: number) => {
+    const iterator = turns.prompts[Symbol.asyncIterator]();
+    const taken = await Promise.all(
+      Array.from({ length: count }, () => iterator.next()),
+    );
+    return taken.map((turn) =>
+      turn.done === true ? undefined : turn.value.message.content,
+    );
+  };
+  return { deferred, feed, queued, turns };
+};
+
+describe("Claude native steer", () => {
+  it("queues the message into the running turn, which settles once with the steered answer", async () => {
+    const { deferred, feed, queued, turns } = steerable();
+    feed(promptEcho("first"), toolResultFrame);
+    expect(turns.steer(REQUEST, "second")).toBe(true);
+    expect(await queued(2)).toEqual(["first", "second"]);
+    feed(promptEcho("second"));
+    expect(Deferred.isDoneUnsafe(deferred)).toBe(false);
+    feed(successResult("SECOND", 20));
+    expect(await Effect.runPromise(Deferred.await(deferred))).toMatchObject({
+      responseText: "SECOND",
+      tokenUsage: { inputTokens: 20 },
+    });
+    expect(turns.steer(REQUEST, "third")).toBe(false);
+  });
+
+  it("waits for the loop that answers a steer that came after the model finished", async () => {
+    const { deferred, feed, turns } = steerable();
+    feed(promptEcho("first"));
+    expect(turns.steer(REQUEST, "second")).toBe(true);
+    feed(successResult("FIRST", 10));
+    expect(Deferred.isDoneUnsafe(deferred)).toBe(false);
+    feed(promptEcho("second"), successResult("SECOND", 20));
+    expect(await Effect.runPromise(Deferred.await(deferred))).toMatchObject({
+      responseText: "SECOND",
+      tokenUsage: { inputTokens: 20 },
+    });
+  });
+
+  it("owes one echo per steer, in the order Claude takes the messages", async () => {
+    const { deferred, feed, turns } = steerable();
+    expect(turns.steer(REQUEST, "second")).toBe(true);
+    expect(turns.steer(REQUEST, "third")).toBe(true);
+    feed(promptEcho("first"), promptEcho("second"), successResult("MID", 10));
+    expect(Deferred.isDoneUnsafe(deferred)).toBe(false);
+    feed(promptEcho("third"), successResult("LAST", 20));
+    expect(await Effect.runPromise(Deferred.await(deferred))).toMatchObject({
+      responseText: "LAST",
+    });
+  });
+
+  it("settles on the first result when no message was steered, echoed or not", async () => {
+    const [echoed, silent] = [steerable(), steerable()];
+    echoed.feed(promptEcho("first"), successResult("ONE", 10));
+    silent.feed(successResult("TWO", 10));
+    expect(
+      await Promise.all(
+        [echoed, silent].map(({ deferred }) =>
+          Effect.runPromise(Deferred.await(deferred)),
+        ),
+      ),
+    ).toMatchObject([{ responseText: "ONE" }, { responseText: "TWO" }]);
+  });
+
+  it("refuses a steer for a settled turn, another request or an interrupted turn", () => {
+    const { feed, turns } = steerable();
+    expect(turns.steer("claude.turn.other", "second")).toBe(false);
+    expect(turns.markInterrupted(REQUEST)).toBe(true);
+    expect(turns.steer(REQUEST, "second")).toBe(false);
+    feed(successResult("DONE", 10));
+    expect(turns.steer(REQUEST, "third")).toBe(false);
+    expect(new ClaudeTurns().steer(REQUEST, "idle")).toBe(false);
+  });
+
+  it("settles an interrupted turn at once, even with a steer still owed", async () => {
+    const { deferred, feed, turns } = steerable();
+    expect(turns.steer(REQUEST, "second")).toBe(true);
+    expect(turns.markInterrupted(REQUEST)).toBe(true);
+    feed(interruptedResult);
+    expect(Deferred.isDoneUnsafe(deferred)).toBe(true);
+    expect(
+      await Effect.runPromise(Effect.flip(Deferred.await(deferred))),
+    ).toMatchObject({
+      message: "The Claude turn was interrupted.",
+    });
+  });
+
+  it("keeps a steer left by an interrupted turn from settling the next turn", async () => {
+    const { feed, turns } = steerable();
+    feed(promptEcho("first"));
+    expect(turns.steer(REQUEST, "second")).toBe(true);
+    expect(turns.markInterrupted(REQUEST)).toBe(true);
+    feed(interruptedResult);
+    const next = turns.start({
+      requestId: "claude.turn.2",
+      text: "third",
+      turnId: "turn_2",
+    });
+    if (next === undefined) throw new Error("No second turn started.");
+    feed(promptEcho("second"), successResult("SECOND", 10));
+    expect(Deferred.isDoneUnsafe(next)).toBe(false);
+    feed(promptEcho("third"), successResult("THIRD", 20));
+    expect(await Effect.runPromise(Deferred.await(next))).toMatchObject({
+      responseText: "THIRD",
+    });
+  });
+
+  it("records an echo as a user message, never as a tool result", () => {
+    const { turns } = steerable();
+    turns.observe(promptEcho("first"));
+    turns.observe(toolResultFrame);
+    expect(turns.activity.snapshot().lastEventKind).toBe("tool_result");
+    turns.observe(promptEcho("second"));
+    expect(turns.activity.snapshot().lastEventKind).toBe("user:replay");
   });
 });

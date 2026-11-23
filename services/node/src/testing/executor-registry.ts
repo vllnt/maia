@@ -11,8 +11,21 @@ import {
   isVendorExecutor,
   makeExecutorRegistry,
 } from "../harness/registry/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
 
 const RUN_INTERRUPT_QUEUE = { interrupt: true, queue: true, turnStart: true };
+
+/** The steer of a test runtime that has none: the Node interrupts and restarts instead. */
+export const steerUnsupported = (): Effect.Effect<never, NodeRuntimeError> =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "command_not_implemented",
+      "A test runtime has no native steer.",
+    ),
+  );
 
 /**
  * A test double declares what it does: run, interrupt and queue turns, unless

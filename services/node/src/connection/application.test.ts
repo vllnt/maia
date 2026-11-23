@@ -23,7 +23,10 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../storage/schema/index.js";
-import { testExecutorRegistry } from "../testing/executor-registry.js";
+import {
+  steerUnsupported,
+  testExecutorRegistry,
+} from "../testing/executor-registry.js";
 import { type FakeGateway, startFakeGateway } from "../testing/fake-gateway.js";
 import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 
@@ -299,6 +302,7 @@ const idleRuntime: ExecutorRuntimeService = {
   activateSession: () => Effect.void,
   interruptRunningTurn: () => Effect.die("An executors read never interrupts."),
   observeSessions: Effect.succeed([]),
+  steerRunningTurn: steerUnsupported,
   stopSession: () => Effect.succeed(true),
   wakeSession: () => Effect.void,
 };

@@ -7,7 +7,10 @@ import { expect } from "vitest";
 
 import type { ExecutorRegistry } from "../../harness/conversation/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
+import {
+  steerUnsupported,
+  vendorExecutorRegistry,
+} from "../../testing/executor-registry.js";
 import { sessionGrantFixture } from "../../testing/session-grants.js";
 
 import {
@@ -26,6 +29,7 @@ const countingExecutors = (launches: Ref.Ref<number>): ExecutorRegistry =>
     activateSession: () => Ref.update(launches, (count) => count + 1),
     interruptRunningTurn: () => Effect.die("No turn is live."),
     observeSessions: Effect.succeed([]),
+    steerRunningTurn: steerUnsupported,
     stopSession: () => Effect.succeed(false),
     wakeSession: () => Effect.void,
   });

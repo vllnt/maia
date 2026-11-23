@@ -64,6 +64,7 @@ const makeNode = (session: {
     acknowledgeTurnInterrupt: unexpected,
     cancelTurn: unexpected,
     claimPreparedTurnInterrupt: unexpected,
+    commit: unexpected,
     fenceTurnInterruptUnknown: unexpected,
     findCommand: () => Effect.succeed(Option.getOrUndefined(Option.none())),
     prepareTurnInterrupt: unexpected,

@@ -115,7 +115,11 @@ export const makeCodexExecutorRuntime = (
     },
   );
 
-/** What the Codex adapter implements today. */
+/**
+ * What the Codex adapter implements today. `steer` is native: the running
+ * turn takes the new input through `turn/steer` and ends once, with no
+ * interrupt and no restart.
+ */
 export const codexCliRegistration = (
   runtime: ExecutorRuntimeService,
 ): ExecutorRegistration => ({
@@ -125,6 +129,7 @@ export const codexCliRegistration = (
     policyEnforcement: true,
     queue: true,
     resume: true,
+    steer: true,
     streaming: true,
     toolsAndMcp: true,
     turnStart: true,

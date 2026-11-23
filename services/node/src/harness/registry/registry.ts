@@ -86,15 +86,30 @@ const FALLBACKS = {
 export type FallbackCapability = keyof typeof FALLBACKS;
 export type FallbackPath = (typeof FALLBACKS)[FallbackCapability]["path"];
 
+/**
+ * The capabilities an adapter may run natively instead of their fallback: a
+ * steer-declaring adapter takes new input into the running turn. A native
+ * fork has no adapter yet, so its declaration still fails.
+ */
+const NATIVE = { fork: undefined, steer: "native" } as const satisfies Record<
+  FallbackCapability,
+  "native" | undefined
+>;
+
+/** The path an executor takes for `capability`: native where declared and run, else the fallback. */
+export type CapabilityPath<TCapability extends FallbackCapability> =
+  | (typeof FALLBACKS)[TCapability]["path"]
+  | NonNullable<(typeof NATIVE)[TCapability]>;
+
 export type ExecutorRegistry<TRuntime> = {
   /**
-   * The fallback path an executor takes for `capability`, or a failure that
-   * names both. A native declaration fails until an adapter runs it.
+   * The path an executor takes for `capability`, or a failure that names
+   * both: `native` where the adapter declares and runs it, else the fallback.
    */
   readonly path: <TCapability extends FallbackCapability>(
     id: string,
     capability: TCapability,
-  ) => Effect.Effect<(typeof FALLBACKS)[TCapability]["path"], NodeRuntimeError>;
+  ) => Effect.Effect<CapabilityPath<TCapability>, NodeRuntimeError>;
   readonly registrations: readonly ExecutorRegistration<TRuntime>[];
   /** The adapter of an id; fails naming the id when no registration or adapter exists. */
   readonly runtime: (id: string) => Effect.Effect<TRuntime, NodeRuntimeError>;
@@ -122,12 +137,16 @@ const fallbackPath = <TCapability extends FallbackCapability>(
   registrations: readonly ExecutorRegistration<unknown>[],
   id: string,
   capability: TCapability,
-): Effect.Effect<(typeof FALLBACKS)[TCapability]["path"], NodeRuntimeError> => {
+): Effect.Effect<CapabilityPath<TCapability>, NodeRuntimeError> => {
   const registration = registrations.find((other) => other.id === id);
   if (registration === undefined) return refuse(id, "is not registered");
   const { capabilities } = registration;
-  if (capabilities[capability])
-    return refuse(id, `declares ${capability} natively, which no adapter runs`);
+  if (capabilities[capability]) {
+    const native = NATIVE[capability];
+    return native === undefined
+      ? refuse(id, `declares ${capability} natively, which no adapter runs`)
+      : Effect.succeed(native);
+  }
   const fallback = FALLBACKS[capability];
   const lacking = fallback.needs.find((need) => !capabilities[need]);
   return lacking === undefined
@@ -138,23 +157,33 @@ const fallbackPath = <TCapability extends FallbackCapability>(
       );
 };
 
-/** Registers each executor once; an id registered twice is a configuration fault. */
-export const makeExecutorRegistry = <TRuntime>(
-  registrations: readonly ExecutorRegistration<TRuntime>[],
-): Effect.Effect<ExecutorRegistry<TRuntime>, NodeRuntimeError> => {
+/** What makes a set of registrations a configuration fault, or undefined when it holds none. */
+const configurationFaultIn = (
+  registrations: readonly ExecutorRegistration<unknown>[],
+): string | undefined => {
   const unenforced = registrations.find(offersUnenforcedModes);
   if (unenforced !== undefined)
-    return configurationFault(
-      `The ${unenforced.id} executor offers permission modes without enforcing policy.`,
-    );
+    return `The ${unenforced.id} executor offers permission modes without enforcing policy.`;
+  const unrun = registrations.find(
+    ({ capabilities, runtime }) => capabilities.steer && runtime === undefined,
+  );
+  if (unrun !== undefined)
+    return `The ${unrun.id} executor declares steer without a runtime that runs it.`;
   const duplicate = registrations.find(
     ({ id }, index) =>
       registrations.findIndex((other) => other.id === id) !== index,
   );
-  if (duplicate !== undefined)
-    return configurationFault(
-      `The ${duplicate.id} executor is registered twice.`,
-    );
+  return duplicate === undefined
+    ? undefined
+    : `The ${duplicate.id} executor is registered twice.`;
+};
+
+/** Registers each executor once; an id registered twice is a configuration fault. */
+export const makeExecutorRegistry = <TRuntime>(
+  registrations: readonly ExecutorRegistration<TRuntime>[],
+): Effect.Effect<ExecutorRegistry<TRuntime>, NodeRuntimeError> => {
+  const fault = configurationFaultIn(registrations);
+  if (fault !== undefined) return configurationFault(fault);
   const runtime = (id: string) => {
     const registration = registrations.find((other) => other.id === id);
     if (registration === undefined) return refuse(id, "is not registered");

@@ -4,7 +4,10 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
-import { testRegistration } from "../../testing/executor-registry.js";
+import {
+  steerUnsupported,
+  testRegistration,
+} from "../../testing/executor-registry.js";
 import { fakeExecutorRuntimes } from "../../testing/fake-executors.js";
 import {
   claudeCodeRegistration,
@@ -29,6 +32,7 @@ const runtime: ExecutorRuntimeService = {
   activateSession: () => Effect.void,
   interruptRunningTurn: () => Effect.die("A registry test never interrupts."),
   observeSessions: Effect.succeed([]),
+  steerRunningTurn: steerUnsupported,
   stopSession: () => Effect.succeed(true),
   wakeSession: () => Effect.void,
 };
@@ -164,6 +168,14 @@ const pathRegistry = Effect.gen(function* () {
       steer: true,
       turnStart: true,
     }),
+    testRegistration("test-restart-steer", runtime, {
+      interrupt: true,
+      turnStart: true,
+    }),
+    testRegistration("test-native-fork", runtime, {
+      fork: true,
+      turnStart: true,
+    }),
   ]);
 });
 
@@ -176,7 +188,24 @@ it.effect(
         "interrupt-restart",
       );
       expect(yield* registry.path("test-echo", "fork")).toBe("context-handoff");
-      expect(yield* registry.path("claude-code", "steer")).toBe(
+    }),
+);
+
+it.effect(
+  "an executor that declares steer and has a runtime takes the native path",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* pathRegistry;
+      expect(yield* registry.path("test-native-steer", "steer")).toBe("native");
+    }),
+);
+
+it.effect(
+  "an executor that declares interrupt and turn start without steer takes interrupt-restart",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* pathRegistry;
+      expect(yield* registry.path("test-restart-steer", "steer")).toBe(
         "interrupt-restart",
       );
     }),
@@ -186,16 +215,16 @@ it.effect.each([
   ["claude-code", claudeCodeRegistration(runtime)],
   ["codex-cli", codexCliRegistration(runtime)],
 ] as const)(
-  "%s declares interrupt and turn start but no native steer, so its steer takes interrupt-restart",
+  "%s declares steer, interrupt and turn start, and takes the native steer path",
   ([id, registration]) =>
     Effect.gen(function* () {
       expect(registration.capabilities).toMatchObject({
         interrupt: true,
-        steer: false,
+        steer: true,
         turnStart: true,
       });
       const registry = yield* makeExecutorRegistry([registration]);
-      expect(yield* registry.path(id, "steer")).toBe("interrupt-restart");
+      expect(yield* registry.path(id, "steer")).toBe("native");
     }),
 );
 
@@ -292,15 +321,39 @@ it.effect(
     }),
 );
 
-it.effect("a native declaration no adapter runs fails closed", () =>
+it.effect(
+  "a steer declaration without a runtime is a configuration fault",
+  () =>
+    Effect.gen(function* () {
+      const refusal = yield* Effect.flip(
+        makeExecutorRegistry([
+          {
+            capabilities: declareCapabilities({
+              interrupt: true,
+              steer: true,
+              turnStart: true,
+            }),
+            id: "test-unrun-steer",
+          },
+        ]),
+      );
+      expect(refusal).toMatchObject({
+        code: "configuration_invalid",
+        message:
+          "The test-unrun-steer executor declares steer without a runtime that runs it.",
+      });
+    }),
+);
+
+it.effect("a native fork declaration no adapter runs still fails closed", () =>
   Effect.gen(function* () {
     const registry = yield* pathRegistry;
     expect(
-      yield* Effect.flip(registry.path("test-native-steer", "steer")),
+      yield* Effect.flip(registry.path("test-native-fork", "fork")),
     ).toMatchObject({
       code: "command_not_implemented",
       message:
-        "The test-native-steer executor declares steer natively, which no adapter runs on this node.",
+        "The test-native-fork executor declares fork natively, which no adapter runs on this node.",
     });
   }),
 );

@@ -205,7 +205,7 @@ export const turnSteerPreviewResultEffectSchema = Schema.Struct({
   method: Schema.Literal("turn.steer.preview"),
   path: turnSteerPathEffectSchema,
 });
-/** `source` is the interrupted turn, `turn` the one with the new input and its `receipt`; `path` says how the executor took the steer. */
+/** `path` says how the executor took the steer. On `interrupt-restart`, `source` is the interrupted turn and `turn` the one with the new input; on `native` both are the running turn that took it. `receipt` is the steer's own. */
 export const turnSteerConfirmResultEffectSchema = Schema.Struct({
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("turn.steer.confirm"),

@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import {
+  steerUnsupported,
   testExecutorRegistry,
   testRegistration,
 } from "../../testing/executor-registry.js";
@@ -93,6 +94,7 @@ const runtime: ExecutorRuntimeService = {
   activateSession: () => Effect.void,
   interruptRunningTurn: () => Effect.die("A fork test never interrupts."),
   observeSessions: Effect.succeed([]),
+  steerRunningTurn: steerUnsupported,
   stopSession: () => Effect.succeed(true),
   wakeSession: () => Effect.void,
 };

@@ -875,6 +875,24 @@ const interruptTurn = (context: PromptContext, requestId: string) =>
       : Effect.void,
   );
 
+/** Hands a message to the running turn; a turn that is not running refuses it. */
+const steerTurn = (
+  context: PromptContext,
+  requestId: string,
+  message: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.suspend(() =>
+    context.started.turns.steer(requestId, message)
+      ? Effect.void
+      : Effect.fail(
+          makeNodeRuntimeError(
+            "storage_conflict",
+            "The Claude turn is not running.",
+            false,
+          ),
+        ),
+  );
+
 const prompt = Effect.fn("ClaudeSession.prompt")(function* (
   context: PromptContext,
   request: {
@@ -901,6 +919,7 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
         Effect.forkDetach(recordPlanUsage(context.input, context.started)),
       ),
     ),
+    steer: (message) => steerTurn(context, requestId, message),
   };
 });
 

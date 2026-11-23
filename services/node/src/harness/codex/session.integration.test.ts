@@ -6,14 +6,27 @@ import { join } from "node:path";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Turn } from "@maiaos/protocol";
 import { Effect, FileSystem } from "effect";
+import { constVoid } from "effect/Function";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { failureDetailOf } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import type {
+  ConversationPromptRun,
+  ExecutorSessionActivationInput,
+} from "../conversation/index.js";
 
 import { openCodexConversation } from "./session.js";
+import {
+  activation,
+  received,
+  receivedMethods,
+  settledCode,
+  setup,
+  useSessionFixture,
+} from "./testing/session-fixture.js";
 
 const noQueuedTurns: Turn[] = [];
 let root = "";
@@ -157,5 +170,158 @@ describe("Codex start directory", () => {
     expect(messages.map((message) => message.method)).not.toContain(
       "thread/start",
     );
+  });
+});
+
+/**
+ * The shared fake plus `turn/steer`: the fake answers a steer of the running turn,
+ * and the turn then takes the input as a user message and ends with a steered
+ * answer. A text that starts with "reject", or another turn ID, gets an error;
+ * one that starts with "ignore" ends the turn with no answer.
+ */
+const STEER_DRIVER_SOURCE = `
+import "./driver.mjs";
+const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
+let buffer = "";
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  const lines = buffer.split("\\n");
+  buffer = lines.pop() ?? "";
+  for (const line of lines) {
+    const message = JSON.parse(line);
+    if (message.method !== "turn/steer") continue;
+    const [{ text }] = message.params.input;
+    if (text.startsWith("ignore")) {
+      send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "completed" } } });
+      continue;
+    }
+    if (message.params.expectedTurnId !== "turn_native" || text.startsWith("reject")) {
+      send({ id: message.id, error: { code: -32600, message: "no active turn to steer" } });
+      continue;
+    }
+    const user = { content: [{ text, type: "text" }], id: "item_steer", type: "userMessage" };
+    send({ id: message.id, result: { turnId: "turn_native" } });
+    send({ method: "item/started", params: { item: user } });
+    send({ method: "item/completed", params: { item: user } });
+    send({ method: "item/completed", params: { item: { id: "item_2", text: "steered answer", type: "agentMessage" } } });
+    send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "completed" } } });
+  }
+});
+`;
+
+const STEER_DRIVER_FILE = "steer-driver.mjs";
+
+useSessionFixture({ [STEER_DRIVER_FILE]: STEER_DRIVER_SOURCE });
+
+/** Runs `use` on a Session's running turn, on the fake that also takes `turn/steer`, keeping the stream's messages. */
+const withSteerableTurn = <TValue>(
+  mode: string,
+  use: (run: ConversationPromptRun) => Effect.Effect<TValue, unknown>,
+) =>
+  setup(mode, STEER_DRIVER_FILE).then(({ dependencies, harness }) => {
+    const messages: string[] = [];
+    return Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: activation(harness.root),
+          dependencies,
+          items: {
+            itemCompleted: constVoid,
+            itemDelta: constVoid,
+            itemStarted: ({ item }) => {
+              if (item.kind === "message")
+                messages.push(`${item.role}: ${item.text}`);
+            },
+          },
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            conversation
+              .prompt({
+                message: "long work",
+                requestId: "codex.turn.steer",
+                turnId: "turn_steer",
+              })
+              .pipe(Effect.flatMap(use)),
+          ),
+        ),
+      ),
+    ).then((value) => ({ harness, messages, value }));
+  });
+
+const steerRun = (run: ConversationPromptRun, message: string) =>
+  run.steer === undefined
+    ? Effect.die(new Error("The Codex turn must be steerable."))
+    : run.steer(message);
+
+const turnMethods = async (log: string) => {
+  const methods = await receivedMethods(log);
+  return methods.filter((method) => method?.startsWith("turn/"));
+};
+
+describe("Codex native steer", () => {
+  it("hands the message to the running turn: one turn/steer, no interrupt, one settlement", async () => {
+    const { harness, messages, value } = await withSteerableTurn(
+      "interrupt",
+      (run) =>
+        steerRun(run, "also add tests").pipe(Effect.andThen(run.settled)),
+    );
+    expect(value).toEqual({ responseText: "steered answer" });
+    expect(await turnMethods(harness.log)).toEqual([
+      "turn/start",
+      "turn/steer",
+    ]);
+    const sent = await received(harness.log);
+    expect(
+      sent.find((message) => message.method === "turn/steer"),
+    ).toMatchObject({
+      method: "turn/steer",
+      params: {
+        expectedTurnId: "turn_native",
+        input: [{ text: "also add tests", type: "text" }],
+        threadId: "thread_01",
+      },
+    });
+    expect(messages).toEqual(["user: also add tests"]);
+  });
+
+  it("fails the steer when Codex rejects it, and the turn keeps running", async () => {
+    const { harness, value } = await withSteerableTurn("interrupt", (run) =>
+      Effect.flip(steerRun(run, "reject this")).pipe(
+        Effect.flatMap((error) =>
+          (run.interrupt ?? Effect.void).pipe(
+            Effect.andThen(settledCode(run)),
+            Effect.map((turn) => ({ error, turn })),
+          ),
+        ),
+      ),
+    );
+    expect(value.error.code).toBe("frame_invalid");
+    expect(failureDetailOf(value.error).code).toBe("codex_turn_steer_rejected");
+    expect(value.turn).toBe("transport_failed");
+    expect(await turnMethods(harness.log)).toEqual([
+      "turn/start",
+      "turn/steer",
+      "turn/interrupt",
+    ]);
+  });
+
+  it("leaves the outcome unknown when the turn ends before Codex answers", async () => {
+    const { value } = await withSteerableTurn("interrupt", (run) =>
+      Effect.flip(steerRun(run, "ignore this")).pipe(
+        Effect.flatMap((error) =>
+          settledCode(run).pipe(Effect.map((turn) => ({ error, turn }))),
+        ),
+      ),
+    );
+    expect(value.error.code).toBe("outcome_unknown");
+    expect(value.turn).toBe("settled");
+  });
+
+  it("refuses a steer once the turn ended and sends nothing", async () => {
+    const { harness, value } = await withSteerableTurn("happy", (run) =>
+      run.settled.pipe(Effect.andThen(Effect.flip(steerRun(run, "too late")))),
+    );
+    expect(value.code).toBe("storage_conflict");
+    expect(await turnMethods(harness.log)).toEqual(["turn/start"]);
   });
 });

@@ -24,6 +24,11 @@ import {
   type ClaudeRecording,
   loadClaudeRecording as loadFixture,
 } from "./testing/agent-sdk.js";
+import {
+  promptEcho,
+  successResult,
+  toolResultFrame,
+} from "./testing/sdk-frames.js";
 import { ClaudeTurns } from "./turns.js";
 
 // A hang guard: a replay migrates a fresh SQLite database to the latest
@@ -475,6 +480,36 @@ describe("Claude turns with the item stream", () => {
       "error",
       "usage",
       "message",
+    ]);
+  });
+
+  it("shows a steered message once, as a user message, and renders its echo as nothing", async () => {
+    const { viewed } = await streamTurn((items) =>
+      Effect.sync(() => {
+        const turns = new ClaudeTurns(new ClaudeItemStream(items));
+        turns.start({
+          requestId: "claude.turn.1",
+          text: "first",
+          turnId: "turn_1",
+        });
+        expect(turns.steer("claude.turn.1", "second")).toBe(true);
+        [
+          promptEcho("first"),
+          toolResultFrame,
+          promptEcho("second"),
+          successResult("SECOND", 20),
+        ].forEach((message) => {
+          turns.observe(message);
+        });
+        return "completed" as const;
+      }),
+    );
+    expect(sessionStreamOrderingViolations(viewed)).toEqual([]);
+    expect(kinds(viewed)).toEqual(["message", "message", "usage"]);
+    expect(completedItems(viewed).map(({ item }) => item)).toMatchObject([
+      { kind: "message", role: "user", text: "first" },
+      { kind: "message", role: "user", text: "second" },
+      { kind: "usage" },
     ]);
   });
 

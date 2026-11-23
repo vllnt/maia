@@ -32,7 +32,10 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
-import { testExecutorRegistry } from "../../testing/executor-registry.js";
+import {
+  steerUnsupported,
+  testExecutorRegistry,
+} from "../../testing/executor-registry.js";
 import {
   type ControlServices,
   executeChildSessionCreate,
@@ -151,6 +154,7 @@ const makeFakeExecutors = () => {
     activateSession: recordLaunch(launched),
     interruptRunningTurn: () => Effect.die("A child test never interrupts."),
     observeSessions: Effect.succeed([]),
+    steerRunningTurn: steerUnsupported,
     stopSession: (sessionId: string, confirm: Confirm = Effect.succeed(true)) =>
       hooks.afterSelect.pipe(
         Effect.andThen(confirm),

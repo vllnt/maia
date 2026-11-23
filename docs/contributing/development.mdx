@@ -213,7 +213,11 @@ A leaf whose input arrives on standard input never asks a person.
 `maia session turn steer` is one: it takes a turn ID, `--expected-session-revision`
 and `--prompt-stdin` with `--dry-run` or `--yes`, or `--confirm-stdin` alone, and
 exits 64 naming them otherwise. Its preview names the path the executor takes.
-An executor that declares no native steer takes `interrupt-restart`, which
+The Claude Code and Codex executors declare a native steer and take `native`:
+the Node hands the input to the running turn, which keeps its in-flight work and
+settles once, and records the steer's own receipt; a retry under the same
+command ID replays that receipt and delivers nothing. Any other executor takes
+`interrupt-restart`, which
 ends the running turn and discards its in-flight work, so the Node refuses to
 interrupt before the confirmation matches the preview. The prompt is sent
 under the command ID, the interrupt under that ID plus `.interrupt`, and a

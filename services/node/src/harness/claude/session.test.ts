@@ -12,24 +12,15 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-import type {
-  Query,
-  SDKMessage,
-  SDKUserMessage,
-  SpawnedProcess,
-} from "@anthropic-ai/claude-agent-sdk";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import type { Connection, SessionStreamRecord, Turn } from "@maiaos/protocol";
+import type { Connection, SessionStreamRecord } from "@maiaos/protocol";
 import { Effect, FileSystem, Redacted, Semaphore } from "effect";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import { gatewayKeyRef } from "../../secret-store/index.js";
 import {
@@ -62,272 +53,29 @@ import {
 } from "./session-launch.js";
 import { loadClaudeRecording } from "./testing/agent-sdk.js";
 import {
-  DRIVER_SOURCE,
-  GATEWAY_DRIVER_SOURCE,
-  SANDBOX_DRIVER_SOURCE,
-  UNRECOGNISED_DRIVER_SOURCE,
-} from "./testing/driver-sources.js";
+  activation,
+  connection,
+  type Conversation,
+  directory,
+  gatewayDriverPath,
+  mcpBinDirectory,
+  run,
+  sandboxDriverPath,
+  type Script,
+  scriptedQuery,
+  sdkMessage,
+  setup,
+  unrecognisedDriverPath,
+  useSessionFixture,
+} from "./testing/session-fixture.js";
 import { ClaudeTurns } from "./turns.js";
 
-let mcpBinDirectory = "";
-let directory = "";
-let driverPath = "";
-let gatewayDriverPath = "";
-let sandboxDriverPath = "";
-let unrecognisedDriverPath = "";
-
-beforeAll(async () => {
-  mcpBinDirectory = await realpath(
-    await mkdtemp(join(tmpdir(), "maia-mcp-bin-")),
-  );
-  await symlink(
-    fileURLToPath(
-      new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
-    ),
-    join(mcpBinDirectory, "maia"),
-  );
-  directory = await realpath(await mkdtemp(join(tmpdir(), "maia-claude-")));
-  driverPath = join(directory, "claude-driver.mjs");
-  await writeFile(driverPath, DRIVER_SOURCE, { encoding: "utf8", mode: 0o600 });
-  gatewayDriverPath = join(directory, "claude-gateway-driver.mjs");
-  await writeFile(gatewayDriverPath, GATEWAY_DRIVER_SOURCE, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-  sandboxDriverPath = join(directory, "claude-sandbox-driver.mjs");
-  await writeFile(sandboxDriverPath, SANDBOX_DRIVER_SOURCE, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-  unrecognisedDriverPath = join(directory, "claude-unrecognised-driver.mjs");
-  await writeFile(unrecognisedDriverPath, UNRECOGNISED_DRIVER_SOURCE, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-});
-
-afterAll(async () => {
-  await rm(mcpBinDirectory, { force: true, recursive: true });
-  await rm(directory, { force: true, recursive: true });
-});
-
-type Script = {
-  readonly args?: readonly string[];
-  readonly beforeResult?: readonly SDKMessage[];
-  /** The stand-in to launch; the echo driver by default. */
-  readonly driver?: string;
-  /** Like the Agent SDK, reject initialization once the process exits. */
-  readonly exitsAtStart?: boolean;
-  readonly failed?: boolean;
-  readonly subscriptionType?: string;
-};
-
-/**
- * The Agent SDK's initialization for a custom spawner: it rejects when the
- * process exits first, tagged with the SDK's fixed error class.
- */
-const initialization = (spawned: SpawnedProcess, script: Script) => {
-  const answered = Promise.resolve({
-    account:
-      script.subscriptionType === undefined
-        ? {}
-        : { subscriptionType: script.subscriptionType },
-  });
-  if (script.exitsAtStart !== true) return answered;
-  const rejected = new Promise<never>((_, reject) => {
-    spawned.once("exit", (code) => {
-      reject(
-        Object.assign(
-          new Error(`Claude Code process exited with code ${String(code)}`),
-          { errorClass: "process_exited_nonzero", exitCode: code },
-        ),
-      );
-    });
-  });
-  rejected.catch(() => {
-    /* The Session reads the rejection; this copy keeps Node quiet. */
-  });
-  return rejected;
-};
-
-/** SDK messages use snake_case fields, so these fixtures come from entries. */
-const sdkMessage = (entries: readonly (readonly [string, unknown])[]) =>
-  Object.fromEntries(entries) as unknown as SDKMessage;
-
-const result = (text: string, failed: boolean) =>
-  sdkMessage([
-    ["is_error", failed],
-    ["num_turns", 2],
-    ["result", text],
-    ["subtype", failed ? "error_during_execution" : "success"],
-    ["total_cost_usd", 0.01],
-    ["type", "result"],
-    [
-      "usage",
-      Object.fromEntries([
-        ["cache_creation_input_tokens", 0],
-        ["cache_read_input_tokens", 4],
-        ["input_tokens", 10],
-        ["output_tokens", 3],
-      ]),
-    ],
-  ]);
+useSessionFixture();
 
 const rejectedWindow = sdkMessage([
   ["rate_limit_info", { resetsAt: 1_791_046_697, status: "rejected" }],
   ["type", "rate_limit_event"],
 ]);
-
-/**
- * An async iterator of SDK messages built without loop statements. Like the
- * SDK's async generator, `return()` waits for the `next()` in flight.
- */
-const scriptedMessages = (
-  prompt: AsyncIterable<SDKUserMessage>,
-  reply: (text: string) => Promise<readonly SDKMessage[]>,
-) => {
-  const prompts = prompt[Symbol.asyncIterator]();
-  const queued: SDKMessage[] = [];
-  const pull = async (): Promise<IteratorResult<SDKMessage, undefined>> => {
-    const message = queued.shift();
-    if (message !== undefined) return { done: false, value: message };
-    const turn = await prompts.next();
-    if (turn.done === true) return { done: true, value: undefined };
-    queued.push(...(await reply(String(turn.value.message.content))));
-    return pull();
-  };
-  let inFlight: Promise<unknown> = Promise.resolve();
-  const next = () => {
-    const pulled = pull();
-    inFlight = pulled;
-    return pulled;
-  };
-  const iterator = {
-    next,
-    return: () =>
-      inFlight.then(() => ({ done: true as const, value: undefined })),
-    [Symbol.asyncIterator]: () => iterator,
-  };
-  return iterator;
-};
-
-const echoReply =
-  (spawned: SpawnedProcess, script: Script) => async (text: string) => {
-    const lines = createInterface({ input: spawned.stdout });
-    const echoed = new Promise<string>((resolve) => {
-      lines.once("line", resolve);
-    });
-    spawned.stdin.write(`${text}\n`);
-    const { echo } = JSON.parse(await echoed) as { readonly echo: string };
-    lines.close();
-    return [
-      ...(script.beforeResult ?? []),
-      result(`echo: ${echo}`, script.failed === true),
-    ];
-  };
-
-/**
- * Behaves like the Agent SDK: asks for its process synchronously, then turns
- * each prompt into one stdin line and settles it from the echoed stdout line.
- */
-const scriptedQuery =
-  (script: Script): ClaudeQueryFunction =>
-  ({ options, prompt }) => {
-    const spawn = options.spawnClaudeCodeProcess;
-    if (spawn === undefined) throw new Error("Maia must supply the spawner.");
-    const spawned = spawn({
-      args: [
-        ...(script.args ?? ["--strict-mcp-config"]),
-        ...(Object.keys(options.mcpServers ?? {}).length === 0
-          ? []
-          : [
-              "--mcp-config",
-              JSON.stringify({ mcpServers: options.mcpServers }),
-            ]),
-        ...(options.plugins ?? []).flatMap((plugin) => [
-          plugin.skipMcpDiscovery === true
-            ? "--plugin-dir-no-mcp"
-            : "--plugin-dir",
-          plugin.path,
-        ]),
-        // The settings flags, as the Agent SDK writes them.
-        ...(options.sandbox === undefined
-          ? []
-          : ["--settings", JSON.stringify({ sandbox: options.sandbox })]),
-        `--setting-sources=${(options.settingSources ?? []).join(",")}`,
-        ...(options.permissionMode === undefined
-          ? []
-          : ["--permission-mode", options.permissionMode]),
-        // The Agent SDK adds the stdio permission tool when a callback exists.
-        ...(options.canUseTool === undefined
-          ? []
-          : ["--permission-prompt-tool", "stdio"]),
-        ...(options.resume === undefined ? [] : [`--resume=${options.resume}`]),
-        ...(options.sessionId === undefined
-          ? []
-          : [`--session-id=${options.sessionId}`]),
-        ...(options.disallowedTools === undefined
-          ? []
-          : ["--disallowedTools", options.disallowedTools.join(",")]),
-      ],
-      command: options.pathToClaudeCodeExecutable ?? "",
-      cwd: options.cwd,
-      env: Object.fromEntries([
-        ...Object.entries(options.env ?? {}),
-        ["ANTHROPIC_API_KEY", "must-not-reach-claude"],
-        ["CLAUDE_CODE_ENTRYPOINT", "sdk-ts"],
-      ]),
-      signal: new AbortController().signal,
-    });
-    const initialized = initialization(spawned, script);
-    return Object.assign(scriptedMessages(prompt, echoReply(spawned, script)), {
-      close: () => spawned.kill("SIGTERM"),
-      initializationResult: () => initialized,
-      interrupt: () => Promise.resolve(),
-    }) as unknown as Query;
-  };
-
-const connection = (root: string): Connection => ({
-  configRoot: { kind: "maia-managed", path: join(root, "account") },
-  connectionId: "connection_claude",
-  createdAt: "2026-09-29T20:00:00.000Z",
-  executor: "claude-code",
-  limitedUntil: JSON.parse("null") as null,
-  maxConcurrentSessions: 2,
-  name: "claude-work",
-  revision: "1",
-  schemaVersion: "maia.connection/v1",
-  state: "enabled",
-  updatedAt: "2026-09-29T20:00:00.000Z",
-});
-
-const noQueuedTurns: Turn[] = [];
-
-const activation = (
-  root: string,
-  request?: ExecutorSessionActivationInput["request"],
-): ExecutorSessionActivationInput => ({
-  access: "read",
-  activationAttemptId: "launching:attempt",
-  commandId: "command_claude_session",
-  executor: { connectionId: "connection_claude", kind: "claude-code" },
-  nodePrivateRoot: join(root, "state"),
-  onFailed: () => Effect.void,
-  onStarted: () => Effect.void,
-  request: request ?? { kind: "start" },
-  runtimeDirectory: join(root, "0".repeat(16)),
-  sessionId: "session_claude",
-  turns: {
-    beforeDispatch: () => Effect.void,
-    claimNext: () => Effect.sync(() => noQueuedTurns.shift()),
-    onCompleted: () => Effect.void,
-    onFailed: () => Effect.void,
-    onInterrupted: () => Effect.void,
-    onStarted: () => Effect.void,
-  },
-  workingDirectory: directory,
-  workspaceId: "workspace_claude",
-});
 
 /** A `packages` folder under the root, with its identity moved by `skew` to model a swap. */
 const packagesDirectory = async (
@@ -368,63 +116,6 @@ const launchedTemporary = async (
   };
   return launch.env.TMPDIR;
 };
-
-const setup = async (script: Script) => {
-  const root = await mkdtemp(join(directory, "session-"));
-  const log = join(root, "launch.json");
-  // The approved executable: it runs the stand-in with its log, so the
-  // command line holds the SDK's flags alone, as a real launch does.
-  const claude = join(root, "claude");
-  await writeFile(
-    claude,
-    `#!/bin/sh\nunset PWD\nexec '${process.execPath}' '${script.driver ?? driverPath}' '${log}' "$@"\n`,
-    { encoding: "utf8", mode: 0o700 },
-  );
-  const limits: { connectionId: string; limitedUntil: string }[] = [];
-  const dependencies: ClaudeExecutorDependencies = {
-    environment: Object.fromEntries([
-      ["ANTHROPIC_API_KEY", "ambient-key"],
-      ["HOME", "/home/maia"],
-      ["PATH", `${mcpBinDirectory}:/usr/bin:/bin`],
-    ]),
-    maiaVersion: "0.0.0",
-    manager: makeTestProcessResourceManager().manager,
-    query: scriptedQuery(script),
-    readConnection: () => Effect.succeed(connection(root)),
-    recordLimit: (input) =>
-      Effect.sync(() => {
-        limits.push({ ...input });
-      }),
-    resolveExecutable: () => Effect.succeed({ executable: claude }),
-    sessionCredential: () =>
-      Effect.succeed({
-        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-      }),
-  };
-  return { dependencies, limits, log, root };
-};
-
-type Conversation = Effect.Success<ReturnType<typeof openClaudeConversation>>;
-
-const run = <TValue>(input: {
-  readonly request?: ExecutorSessionActivationInput["request"];
-  readonly script: Script;
-  readonly use: (
-    conversation: Conversation,
-  ) => Effect.Effect<TValue, NodeRuntimeError>;
-}) =>
-  setup(input.script).then(async (context) => ({
-    ...context,
-    value: await Effect.runPromise(
-      Effect.scoped(
-        openClaudeConversation({
-          activation: activation(context.root, input.request),
-          dependencies: context.dependencies,
-        }).pipe(Effect.flatMap(input.use)),
-      ),
-    ),
-  }));
 
 /** The error a Session start fails with when the stand-in exits at once. */
 const startFailure = (driver: string) =>
@@ -472,8 +163,10 @@ describe("Claude Code Session conversation", () => {
     );
     expect(value.observed.activity.lastEventKind).toBe("result:success");
     const launch = JSON.parse(await readFile(log, "utf8")) as {
+      readonly argv: readonly string[];
       readonly env: Record<string, string>;
     };
+    expect(launch.argv).toContain("--replay-user-messages");
     expect(launch.env).toMatchObject(
       Object.fromEntries([
         ["CLAUDE_AGENT_SDK_CLIENT_APP", "maia/0.0.0"],

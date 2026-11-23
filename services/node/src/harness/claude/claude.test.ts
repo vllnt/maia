@@ -16,8 +16,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import type {
+  ExecutorRuntimeService,
+  ExecutorSessionActivationInput,
+} from "../conversation/index.js";
 
+import { claudeCodeRegistration } from "./executor-runtime.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
@@ -68,6 +72,9 @@ const hostFlags = (options: Options): readonly string[] => [
     ? ["--allow-dangerously-skip-permissions"]
     : []),
   "--include-partial-messages",
+  ...Object.entries(options.extraArgs ?? {}).flatMap(([name, value]) =>
+    typeof value === "string" ? [`--${name}`, value] : [`--${name}`],
+  ),
   ...(options.sessionId === undefined
     ? []
     : [`--session-id=${options.sessionId}`]),
@@ -320,6 +327,7 @@ describe("Claude Code host-authority Session", () => {
     const { argv, cwd } = await launchHost();
     expect(cwd).toBe(directory);
     expect(argv).toContain("--setting-sources=user,project,local");
+    expect(argv).toContain("--replay-user-messages");
     expect(argv.join(" ")).toContain("--permission-mode acceptEdits");
     expect(
       [
@@ -447,6 +455,7 @@ describe("Claude Code host-authority Session", () => {
       ["--allowedTools", "Bash"],
       ["--permission-mode", "bypassPermissions"],
       ["--setting-sources=user"],
+      ["--replay-user-messages"],
       ["--unknown"],
     ];
     const outcomes = await Promise.all(
@@ -474,5 +483,29 @@ describe("Claude Code host-authority Session", () => {
       "configuration_invalid",
       "configuration_invalid",
     ]);
+  });
+});
+
+describe("Claude Code executor registration", () => {
+  it("declares native steer with the capabilities the adapter already ran", () => {
+    const runtime: ExecutorRuntimeService = {
+      activateSession: () => Effect.void,
+      interruptRunningTurn: () => Effect.die("A registration test never runs."),
+      observeSessions: Effect.succeed([]),
+      steerRunningTurn: () => Effect.die("A registration test never runs."),
+      stopSession: () => Effect.succeed(true),
+      wakeSession: () => Effect.void,
+    };
+    const registration = claudeCodeRegistration(runtime);
+    expect(registration.id).toBe("claude-code");
+    expect(registration.capabilities).toMatchObject({
+      approvals: true,
+      interrupt: true,
+      queue: true,
+      resume: true,
+      steer: true,
+      streaming: true,
+      turnStart: true,
+    });
   });
 });

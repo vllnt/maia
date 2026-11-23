@@ -251,6 +251,12 @@ describe("event kind registry", () => {
       "internal",
     );
   });
+  it("registers the native steer receipt as an internal turn kind", () => {
+    expect(findEventKind("turn.steered")).toMatchObject({
+      exposure: "internal",
+      source: "turn",
+    });
+  });
   it("registers the pairing change as an internal node kind", () => {
     expect(findEventKind("node.pairing.changed")).toMatchObject({
       exposure: "internal",

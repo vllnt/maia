@@ -319,7 +319,6 @@
       "services/node/src/application/control-request.test.ts": 3,
       "services/node/src/harness/application/requests.test.ts": 2,
       "services/node/src/harness/conversation/observation.test.ts": 1,
-      "services/node/src/harness/conversation/scheduler.test.ts": 1,
       "services/node/src/harness/pi-managed/session-launch.test.ts": 1,
       "services/node/src/harness/pi-managed/session-service.test.ts": 8,
       "services/node/src/harness/pi-rpc/session-service.test.ts": 1,

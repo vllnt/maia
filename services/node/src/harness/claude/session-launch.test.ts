@@ -63,6 +63,7 @@ const planned = [
   "stdio",
   "--setting-sources=user,project,local",
   "--include-partial-messages",
+  "--replay-user-messages",
   `--session-id=${SESSION}`,
 ];
 
@@ -109,6 +110,9 @@ describe("Claude host-authority launch", () => {
       sessionId: SESSION,
       settingSources: ["user", "project", "local"],
     });
+    expect(Object.keys(options.extraArgs ?? {})).toEqual([
+      "replay-user-messages",
+    ]);
     expect(
       [
         "allowedTools",
@@ -169,6 +173,7 @@ describe("Claude host-authority launch", () => {
     expect(
       decide([
         "--session-id=" + SESSION,
+        "--replay-user-messages",
         "--include-partial-messages",
         "--setting-sources=user,project,local",
         "--permission-mode",

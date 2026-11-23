@@ -1,7 +1,33 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { authorizedCodexExecutable } from "./executor-runtime.js";
+import { steerUnsupported } from "../../testing/executor-registry.js";
+import type { ExecutorRuntimeService } from "../conversation/index.js";
+
+import {
+  authorizedCodexExecutable,
+  codexCliRegistration,
+} from "./executor-runtime.js";
+
+const runtime: ExecutorRuntimeService = {
+  activateSession: () => Effect.void,
+  interruptRunningTurn: () =>
+    Effect.die("A registration test never interrupts."),
+  observeSessions: Effect.succeed([]),
+  steerRunningTurn: steerUnsupported,
+  stopSession: () => Effect.succeed(true),
+  wakeSession: () => Effect.void,
+};
+
+describe("Codex executor registration", () => {
+  it("declares native steer next to the interrupt and turn start it builds on", () => {
+    expect(codexCliRegistration(runtime).capabilities).toMatchObject({
+      interrupt: true,
+      steer: true,
+      turnStart: true,
+    });
+  });
+});
 
 describe("Codex executor authorization gate", () => {
   it("launches only the actively authorized executable", async () => {

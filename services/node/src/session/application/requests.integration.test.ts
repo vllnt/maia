@@ -16,7 +16,10 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
-import { testExecutorRegistry } from "../../testing/executor-registry.js";
+import {
+  steerUnsupported,
+  testExecutorRegistry,
+} from "../../testing/executor-registry.js";
 import {
   denyHostTurn,
   requirePermissionForExecutor,
@@ -461,6 +464,7 @@ const quietRuntime = {
   activateSession: () => Effect.void,
   interruptRunningTurn: () => Effect.die("unexpected interrupt"),
   observeSessions: Effect.succeed([]),
+  steerRunningTurn: steerUnsupported,
   stopSession: () => Effect.succeed(true),
   wakeSession: () => Effect.void,
 };
@@ -573,6 +577,7 @@ describe("startup recovery of host-authority Sessions", () => {
           }),
         interruptRunningTurn: () => Effect.die("unexpected interrupt"),
         observeSessions: Effect.succeed([]),
+        steerRunningTurn: steerUnsupported,
         stopSession: () => Effect.succeed(true),
         wakeSession: () => Effect.void,
       };
@@ -615,6 +620,7 @@ const recoverReady = async (
       }),
     interruptRunningTurn: () => Effect.die("unexpected interrupt"),
     observeSessions: Effect.succeed([]),
+    steerRunningTurn: steerUnsupported,
     stopSession: () => Effect.succeed(true),
     wakeSession: () => Effect.void,
   };
@@ -804,6 +810,7 @@ describe("host-authority Sessions and the shared headroom gate", () => {
           }),
         interruptRunningTurn: () => Effect.die("unexpected interrupt"),
         observeSessions: Effect.succeed([]),
+        steerRunningTurn: steerUnsupported,
         stopSession: () => Effect.succeed(true),
         wakeSession: () => Effect.void,
       };

@@ -28,6 +28,7 @@ import {
 import {
   activityKind,
   claudeSignal,
+  isPromptReplay,
   rejectedUntil,
   turnOutcome,
 } from "./messages.js";
@@ -172,6 +173,11 @@ const allowedHookOutput = (
       };
 
 type ActiveTurn = {
+  /**
+   * The conversation's count of user messages sent once this turn pushed its
+   * last one: the turn settles once Claude echoed that count.
+   */
+  awaitedEchoes: number;
   readonly deferred: Deferred.Deferred<
     ConversationSettlement,
     NodeRuntimeError
@@ -282,8 +288,10 @@ const hostDecision = (
 /**
  * Turn state for one Claude conversation: one user prompt at a time, each
  * settled by Claude's result message, plus the activity `session observe`
- * reports. Content leaves this object as the settled answer and, when the
- * Node streams the Session, through its item stream; nowhere else.
+ * reports. A steered message joins the running turn, which settles with the
+ * result of the loop that answers it. Content leaves this object as the settled
+ * answer and, when the Node streams the Session, through its item stream;
+ * nowhere else.
  */
 export class ClaudeTurns {
   readonly activity = new ConversationActivityTracker();
@@ -292,6 +300,14 @@ export class ClaudeTurns {
   limitedUntil: string | undefined;
   readonly prompts = new PromptQueue();
   #active: ActiveTurn | undefined;
+  /**
+   * User messages sent and echoed over the whole conversation. Claude keeps a
+   * steered message it had not taken when Maia interrupted a turn and runs it
+   * before the next prompt, so a turn counts the echoes of the conversation,
+   * not its own.
+   */
+  #echoed = 0;
+  #sent = 0;
 
   constructor(
     private readonly items?: ClaudeItemStream,
@@ -484,12 +500,42 @@ export class ClaudeTurns {
     return true;
   }
 
+  /**
+   * Hands one more user message to the running turn, which keeps its in-flight
+   * work. False unless the turn is running and not interrupted.
+   */
+  steer(requestId: string, text: string): boolean {
+    const active = this.#active;
+    if (active?.requestId !== requestId || active.interrupted) return false;
+    active.awaitedEchoes = this.push(text);
+    return true;
+  }
+
+  /** Sends one user message and returns the conversation's count of sent messages. */
+  private push(text: string): number {
+    this.#sent += 1;
+    this.prompts.push(text);
+    this.items?.prompted(text);
+    return this.#sent;
+  }
+
+  /**
+   * Whether Claude still owes the echo of a message the turn sent. Claude
+   * echoes in the order Maia sent; a conversation with no echo at all means
+   * Claude echoes nothing, so the next result settles the turn instead of
+   * leaving it waiting.
+   */
+  private echoOwed(active: ActiveTurn): boolean {
+    return this.#echoed > 0 && this.#echoed < active.awaitedEchoes;
+  }
+
   /** Streams the message's items before a result settles, and so ends, the turn. */
   observe(message: SDKMessage): void {
     this.activity.record(activityKind(message));
     this.items?.observe(message);
     this.noteModelCall(message);
     this.reportSignal(message);
+    if (isPromptReplay(message)) this.#echoed += 1;
     if (message.type === "rate_limit_event") {
       const limitedUntil = rejectedUntil(message);
       if (limitedUntil === undefined) return;
@@ -527,20 +573,29 @@ export class ClaudeTurns {
     >();
     const { requestId, text, turnId } = input;
     this.#active = {
+      awaitedEchoes: this.#sent + 1,
       deferred,
       interrupted: false,
       limited: false,
       requestId,
       turnId,
     };
-    this.prompts.push(text);
-    this.items?.prompted(text);
+    this.push(text);
     return deferred;
   }
 
+  /**
+   * Settles the turn from a result. A result that comes before Claude echoed
+   * every message the turn sent ends a loop that ran before Claude took the
+   * last of them: one before a steer, or one a steer left from an interrupted
+   * turn. The turn waits for the result of the loop that answers it, and the
+   * settlement carries that last result's usage alone. An interrupt settles at
+   * once.
+   */
   private settle(message: Extract<SDKMessage, { type: "result" }>): void {
     const active = this.#active;
     if (active === undefined) return;
+    if (!active.interrupted && this.echoOwed(active)) return;
     this.#active = undefined;
     const outcome = turnOutcome(message, active);
     const tokenUsage = claudeTurnUsage(message, active.lastCall);

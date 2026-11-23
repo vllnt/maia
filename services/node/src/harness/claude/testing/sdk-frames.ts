@@ -1,0 +1,65 @@
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+
+import { sdkNull } from "../sdk-values.js";
+
+/** SDK messages use snake_case fields, so these frames come from entries. */
+const frame = (entries: readonly (readonly [string, unknown])[]): SDKMessage =>
+  Object.fromEntries(entries) as unknown as SDKMessage;
+
+/** Claude's echo of a user message it took into a loop, as the replay flag makes it write. */
+export const promptEcho = (text: string): SDKMessage =>
+  frame([
+    ["isReplay", true],
+    ["message", { content: [{ text, type: "text" }], role: "user" }],
+    ["parent_tool_use_id", sdkNull],
+    ["session_id", "session_fixture"],
+    ["type", "user"],
+    ["uuid", "00000000-0000-4000-8000-000000000000"],
+  ]);
+
+/** A tool's output handed back to the model: a user frame that is no echo. */
+export const toolResultFrame: SDKMessage = frame([
+  [
+    "message",
+    {
+      content: [
+        Object.fromEntries([
+          ["content", "done"],
+          ["tool_use_id", "toolu_1"],
+          ["type", "tool_result"],
+        ]),
+      ],
+      role: "user",
+    },
+  ],
+  ["parent_tool_use_id", sdkNull],
+  ["session_id", "session_fixture"],
+  ["type", "user"],
+  ["uuid", "00000000-0000-4000-8000-000000000001"],
+]);
+
+/** A successful result whose loop read `inputTokens`. */
+export const successResult = (text: string, inputTokens: number): SDKMessage =>
+  frame([
+    ["is_error", false],
+    ["num_turns", 2],
+    ["result", text],
+    ["subtype", "success"],
+    ["total_cost_usd", 0.01],
+    ["type", "result"],
+    [
+      "usage",
+      Object.fromEntries([
+        ["input_tokens", inputTokens],
+        ["output_tokens", 3],
+      ]),
+    ],
+  ]);
+
+/** The error result Claude writes when an interrupt cuts a loop short. */
+export const interruptedResult: SDKMessage = frame([
+  ["is_error", true],
+  ["result", ""],
+  ["subtype", "error_during_execution"],
+  ["type", "result"],
+]);

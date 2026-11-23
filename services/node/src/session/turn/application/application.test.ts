@@ -951,6 +951,8 @@ describe("turn interrupt application", () => {
               phase: "settled" as const,
               reason: "already-settled" as const,
             }),
+          commit: () =>
+            Effect.fail(makeNodeRuntimeError("internal_error", "commit")),
           fenceTurnInterruptUnknown: () =>
             Effect.fail(makeNodeRuntimeError("internal_error", "fence")),
           findCommand: () =>

@@ -243,7 +243,7 @@ const restartSession = (run: Run) =>
     );
   });
 
-/** A steer takes the registry's path: send the new input, then interrupt the running turn. */
+/** A steer sends the new input, then interrupts the running turn: the fallback the replayed test executors take. */
 const steerTurn = (run: Run, step: Of<"steer">) =>
   Effect.gen(function* () {
     const via = yield* run.registry.path(run.executorId, "steer");

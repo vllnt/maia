@@ -6,7 +6,10 @@ import type {
   ExecutorRuntimeService,
   RuntimeSessionObservation,
 } from "../../harness/conversation/index.js";
-import { testExecutorRegistry } from "../../testing/executor-registry.js";
+import {
+  steerUnsupported,
+  testExecutorRegistry,
+} from "../../testing/executor-registry.js";
 
 import {
   describeRuntime,
@@ -89,6 +92,7 @@ const executor = (
   activateSession: () => Effect.void,
   interruptRunningTurn: () => Effect.succeed({ acknowledged: true }),
   observeSessions: Effect.succeed(items),
+  steerRunningTurn: steerUnsupported,
   stopSession: () => Effect.succeed(true),
   wakeSession: () => Effect.void,
 });

@@ -15,6 +15,13 @@ const toolUseNames = (message: Extract<SDKMessage, { type: "assistant" }>) =>
     block.type === "tool_use" ? [block.name] : [],
   );
 
+/**
+ * Claude's echo of a user message Maia sent, which it writes when it takes the
+ * message into a loop; a tool result is no echo.
+ */
+export const isPromptReplay = (message: SDKMessage): boolean =>
+  message.type === "user" && Reflect.get(message, "isReplay") === true;
+
 /** Names an SDK message by type and subtype; content is never included. */
 export const activityKind = (message: SDKMessage): string => {
   const kind = (() => {
@@ -25,7 +32,8 @@ export const activityKind = (message: SDKMessage): string => {
         ? "assistant:text"
         : `assistant:tool_use:${tools.join(",")}`;
     }
-    if (message.type === "user") return "tool_result";
+    if (message.type === "user")
+      return isPromptReplay(message) ? "user:replay" : "tool_result";
     if ("subtype" in message && typeof message.subtype === "string")
       return `${message.type}:${message.subtype}`;
     return message.type;

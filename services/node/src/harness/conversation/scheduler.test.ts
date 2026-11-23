@@ -1,14 +1,6 @@
 import { it as effectIt } from "@effect/vitest";
 import type { SessionStreamRecord, Turn } from "@maiaos/protocol";
-import {
-  Clock,
-  Deferred,
-  Effect,
-  Fiber,
-  Logger,
-  type Scope,
-  Semaphore,
-} from "effect";
+import { Clock, Deferred, Effect, Fiber, Logger, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
@@ -17,10 +9,7 @@ import {
   makeProcessExitError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import {
-  makeSessionRuntimeAdmission,
-  type SessionRuntimeAdmission,
-} from "../../session/runtime/index.js";
+import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
 import {
   makeSessionStreamDatabaseOperations,
   makeSessionStreamHub,
@@ -32,88 +21,15 @@ import {
   type ConversationPromptRun,
   type ConversationSettlement,
   makeConversationRuntimeService,
-  type SessionConversation,
 } from "./scheduler.js";
-
-const turn = {
-  createdAt: "2026-01-01T00:00:00.000Z",
-  id: "turn_executor",
-  input: { text: "review the diff" },
-  revision: "1",
-  schemaVersion: 1,
-  sessionId: "session_executor",
-  sessionRevision: "1",
-  state: "dispatching",
-  updatedAt: "2026-01-01T00:00:00.000Z",
-} as unknown as Turn;
-
-type Harness = {
-  readonly callbacks: string[];
-  readonly done: Deferred.Deferred<true>;
-};
-
-const activation = (
-  harness: Harness,
-  finishOn: string,
-  queued: readonly Turn[] = [turn],
-): ExecutorSessionActivationInput => {
-  const pending = [...queued];
-  const record = (entry: string) =>
-    Effect.sync(() => harness.callbacks.push(entry)).pipe(
-      Effect.andThen(
-        entry.startsWith(finishOn)
-          ? Deferred.succeed(harness.done, true)
-          : Effect.void,
-      ),
-      Effect.asVoid,
-    );
-  return {
-    access: "read",
-    activationAttemptId: "launching:attempt_executor",
-    commandId: "command_executor",
-    executor: { connectionId: "connection_01", kind: "codex-cli" },
-    nodePrivateRoot: "/private/maia",
-    onExhausted: record("activation.exhausted"),
-    onFailed: (reason) => record(`activation.failed:${reason}`),
-    onStarted: (binding) =>
-      record(`activation.started:${binding.runtimeThreadId}`),
-    request: { kind: "start" },
-    runtimeDirectory: "/private/run/maia/0000000000000000",
-    sessionId: "session_executor",
-    turns: {
-      beforeDispatch: () => Effect.void,
-      claimNext: () => Effect.sync(() => pending.shift()),
-      onCompleted: ({ responseText }) =>
-        record(`turn.completed:${responseText}`),
-      onFailed: ({ reason, state }) => record(`turn.failed:${reason}:${state}`),
-      onInterrupted: () => record("turn.interrupted"),
-      onStarted: ({ runtimeTurnId }) => record(`turn.started:${runtimeTurnId}`),
-    },
-    workingDirectory: "/repositories/executor",
-    workspaceId: "workspace_executor",
-  };
-};
-
-const conversation = (
-  prompt: SessionConversation["prompt"],
-): SessionConversation => ({
-  binding: { runtimeSessionId: "thread_01", runtimeThreadId: "thread_01" },
-  failure: Effect.never,
-  prompt,
-});
-
-const service = (
-  open: () => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>,
-  extra: { readonly admission?: SessionRuntimeAdmission } = {},
-) =>
-  makeConversationRuntimeService<ExecutorSessionActivationInput>(
-    {
-      executableVersion: "0.153.4",
-      openConversation: open,
-      runtimeName: "test_executor",
-    },
-    { ...extra, requestIdFor: (turnId) => `executor.${turnId}` },
-  );
+import {
+  activation,
+  conversation,
+  type Harness,
+  harness,
+  service,
+  turn,
+} from "./testing/scheduler-fixture.js";
 
 /** Records the stream's turn reports beside the ledger callbacks, in order. */
 const recordingStreams = (state: Harness) => ({
@@ -138,10 +54,6 @@ const recordingStreams = (state: Harness) => ({
         state.callbacks.push(`stream.turn.started:${turnId}`);
       },
     }),
-});
-
-const harness = Effect.gen(function* () {
-  return { callbacks: [], done: yield* Deferred.make<true>() };
 });
 
 /** The turn callbacks when the first turn completes before or after the Node's stop. */

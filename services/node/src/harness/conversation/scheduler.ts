@@ -100,6 +100,12 @@ export type ConversationPromptRun = {
   readonly interrupt?: Effect.Effect<void, NodeRuntimeError>;
   readonly requestId: string;
   readonly settled: Effect.Effect<ConversationSettlement, NodeRuntimeError>;
+  /**
+   * Native steer: hands `message` to the running turn, which keeps its
+   * in-flight work and settles once with the steered answer. Absent where the
+   * runtime has none; the Node then takes the interrupt-and-restart path.
+   */
+  readonly steer?: (message: string) => Effect.Effect<void, NodeRuntimeError>;
 };
 
 /** The single port every Session runtime adapter implements. */
@@ -159,6 +165,21 @@ export type ConversationRuntimeService<
   readonly observeSessions: Effect.Effect<readonly RuntimeSessionObservation[]>;
   /** Absent where the runtime is always usable once enabled. */
   readonly requireUsable?: ConversationRuntimeApplication<TActivation>["requireUsable"];
+  /**
+   * Hands `message` to the running turn under `commandId`, once: a second
+   * call with the same command ID on the same live turn delivers nothing and
+   * reads `duplicate`. Fails when the turn is not running or the runtime has
+   * no native steer.
+   */
+  readonly steerRunningTurn: (input: {
+    readonly commandId: string;
+    readonly message: string;
+    readonly runtimeTurnId: string;
+    readonly sessionId: string;
+  }) => Effect.Effect<
+    { readonly delivery: "duplicate" | "new" },
+    NodeRuntimeError
+  >;
   readonly stopSession: NonNullable<PiManagedRuntimeService["stopSession"]>;
 };
 
@@ -171,6 +192,9 @@ type ActivationPlan = {
   readonly requestIdFor: (turnId: string) => string;
 };
 
+/** How one native steer delivery ended, which a retry under its command ID waits for. */
+type SteerOutcome = Deferred.Deferred<void, NodeRuntimeError>;
+
 type LiveTurn = {
   readonly activation: ConversationActivation;
   readonly interruptOutcome: Deferred.Deferred<
@@ -181,6 +205,11 @@ type LiveTurn = {
   readonly runtimeTurnId: string;
   settled: boolean;
   readonly startedAt: number;
+  /**
+   * The outcome of each steer this turn took or is taking, by command ID, so
+   * each input lands once and a retry learns what the first delivery did.
+   */
+  readonly steers: Map<string, SteerOutcome>;
   readonly turn: Turn;
 };
 
@@ -226,6 +255,17 @@ const interruptFailure = () =>
   makeNodeRuntimeError(
     "outcome_unknown",
     "The Session turn interrupt outcome is unknown.",
+  );
+const turnNotRunning = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "The turn is not running: send a turn to the Session instead of steering.",
+    false,
+  );
+const noNativeSteer = () =>
+  makeNodeRuntimeError(
+    "command_not_implemented",
+    "The runtime has no native steer for the running turn.",
   );
 
 type TurnFailure = Parameters<ConversationActivation["turns"]["onFailed"]>[0];
@@ -317,6 +357,7 @@ const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
     runtimeTurnId: prompt.requestId,
     settled: false,
     startedAt: yield* Clock.currentTimeMillis,
+    steers: new Map(),
     turn,
   };
   context.state.liveTurns.set(context.activation.sessionId, live);
@@ -913,6 +954,67 @@ const interrupt = Effect.fn("Conversation.interrupt")(function* (
   return { acknowledged: true as const };
 });
 
+const steerOutcomeUnknown = () =>
+  makeNodeRuntimeError(
+    "outcome_unknown",
+    "The steer stopped before the runtime answered; its input may have landed.",
+  );
+
+/**
+ * Records how one delivery ended. A typed failure means the runtime did not
+ * take the input, so the ID is free for a retry; an interruption leaves the
+ * outcome unknown, so the ID stays and no retry delivers twice.
+ */
+const settleSteer = (
+  live: LiveTurn,
+  steer: { readonly commandId: string; readonly outcome: SteerOutcome },
+  exit: Exit.Exit<void, NodeRuntimeError>,
+) =>
+  Effect.suspend(() => {
+    if (Exit.isSuccess(exit)) return Deferred.done(steer.outcome, exit);
+    if (Option.isSome(Exit.findErrorOption(exit))) {
+      live.steers.delete(steer.commandId);
+      return Deferred.done(steer.outcome, exit);
+    }
+    return Deferred.fail(steer.outcome, steerOutcomeUnknown());
+  });
+
+/**
+ * Hands the message to the live turn's native steer, once per command ID. The
+ * scheduler records the delivery before the hand-off, in the same synchronous
+ * step as the check. A retry under the same ID waits for that delivery and
+ * reads `duplicate` when it landed; otherwise it fails as the delivery did,
+ * so nothing records a steer whose input never arrived.
+ */
+const steerLiveTurn = Effect.fn("Conversation.steer")(function* (
+  liveTurns: Map<string, LiveTurn>,
+  input: {
+    readonly commandId: string;
+    readonly message: string;
+    readonly runtimeTurnId: string;
+    readonly sessionId: string;
+  },
+) {
+  const live = liveTurns.get(input.sessionId);
+  if (live?.runtimeTurnId !== input.runtimeTurnId || live.settled)
+    return yield* Effect.fail(turnNotRunning());
+  const { steer } = live.prompt;
+  if (steer === undefined) return yield* Effect.fail(noNativeSteer());
+  const earlier = live.steers.get(input.commandId);
+  if (earlier !== undefined) {
+    yield* Deferred.await(earlier);
+    return { delivery: "duplicate" as const };
+  }
+  const outcome: SteerOutcome = Deferred.makeUnsafe();
+  live.steers.set(input.commandId, outcome);
+  yield* steer(input.message).pipe(
+    Effect.onExit((exit) =>
+      settleSteer(live, { commandId: input.commandId, outcome }, exit),
+    ),
+  );
+  return { delivery: "new" as const };
+});
+
 const observeSession = (
   state: SchedulerState,
   sessionId: string,
@@ -1000,6 +1102,7 @@ const serviceFor = <TActivation extends ConversationActivation>(
   interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
   observeSessions: observeSessions(state),
   requireUsable: application.requireUsable ?? (() => Effect.void),
+  steerRunningTurn: (input) => steerLiveTurn(state.liveTurns, input),
   stopSession: (sessionId, confirm) => stopSession(state, sessionId, confirm),
   wakeSession: (sessionId) => wake(state.wakeups, sessionId),
 });

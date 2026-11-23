@@ -1,27 +1,14 @@
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, realpath, symlink } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
-import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
-import type { Connection, Turn } from "@maiaos/protocol";
+import type { Connection } from "@maiaos/protocol";
 import {
   Deferred,
   Effect,
   Exit,
   Fiber,
   FiberSet,
-  FileSystem,
   Logger,
   Queue,
   Redacted,
@@ -31,7 +18,7 @@ import {
 } from "effect";
 import { constVoid } from "effect/Function";
 import { TestClock } from "effect/testing";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { makeApprovalService } from "../../approval/index.js";
 import {
@@ -39,9 +26,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import { gatewayKeyRef } from "../../secret-store/index.js";
-import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import {
   type FakeGateway,
   startFakeGateway,
@@ -73,10 +58,18 @@ import {
   codexSessionLaunch,
   codexWriteProfileArguments,
 } from "./session-launch.js";
-
-const fileSystem = Effect.runSync(
-  FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
-);
+import {
+  activation,
+  connection,
+  directory,
+  driverPath,
+  type Harness,
+  received,
+  receivedMethods,
+  settledCode,
+  setup,
+  useSessionFixture,
+} from "./testing/session-fixture.js";
 
 // Emulates Codex on a custom model_provider: it reads the -c overrides and
 // sends each turn to base_url/responses with the key from env_key.
@@ -121,56 +114,9 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-let mcpBinDirectory = "";
-let directory = "";
-let driverPath = "";
-let gatewayDriverPath = "";
+const GATEWAY_DRIVER_FILE = "gateway-driver.mjs";
 
-beforeAll(async () => {
-  mcpBinDirectory = await realpath(
-    await mkdtemp(join(tmpdir(), "maia-mcp-bin-")),
-  );
-  await symlink(
-    fileURLToPath(
-      new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
-    ),
-    join(mcpBinDirectory, "maia"),
-  );
-  directory = await realpath(
-    await mkdtemp(join(tmpdir(), "maia-codex-session-")),
-  );
-  driverPath = join(directory, "driver.mjs");
-  await writeFile(driverPath, FAKE_CODEX_APP_SERVER_SOURCE, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-  gatewayDriverPath = join(directory, "gateway-driver.mjs");
-  await writeFile(gatewayDriverPath, GATEWAY_DRIVER_SOURCE, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-});
-
-afterAll(async () => {
-  await rm(mcpBinDirectory, { force: true, recursive: true });
-  await rm(directory, { force: true, recursive: true });
-});
-
-const connection = (root: string): Connection => ({
-  configRoot: { kind: "maia-managed", path: join(root, "account") },
-  connectionId: "connection_01",
-  createdAt: "2026-09-29T20:00:00.000Z",
-  executor: "codex-cli",
-  limitedUntil: JSON.parse("null") as null,
-  maxConcurrentSessions: 2,
-  name: "codex-work",
-  revision: "1",
-  schemaVersion: "maia.connection/v1",
-  state: "enabled",
-  updatedAt: "2026-09-29T20:00:00.000Z",
-});
-
-const noQueuedTurns: Turn[] = [];
+useSessionFixture({ [GATEWAY_DRIVER_FILE]: GATEWAY_DRIVER_SOURCE });
 
 const observe = (
   conversation: Effect.Success<ReturnType<typeof openCodexConversation>>,
@@ -183,10 +129,6 @@ const failureOf = (run: ConversationPromptRun) =>
       Effect.flatMap(() => Effect.die(new Error("The turn settled."))),
     ),
   );
-
-/** Waits until the fake app-server logged a request with this method. */
-const receivedMethods = (log: string) =>
-  received(log).then((messages) => messages.map((message) => message.method));
 
 /** Waits until the fake app-server received `count` turn interrupts. */
 const untilInterrupts = (log: string, count: number) =>
@@ -203,90 +145,6 @@ const untilReceived = (log: string, method: string) =>
   Effect.promise(() =>
     expect.poll(() => receivedMethods(log)).toContain(method),
   );
-
-/** Resolves to the failure code of a settled turn, or "settled" on success. */
-const settledCode = (run: ConversationPromptRun) =>
-  Effect.result(run.settled).pipe(
-    Effect.map((result) =>
-      result._tag === "Failure" ? result.failure.code : "settled",
-    ),
-  );
-
-const activation = (
-  root: string,
-  resume?: ExecutorSessionActivationInput["request"],
-  effort?: "ultra",
-): ExecutorSessionActivationInput => ({
-  access: "read",
-  activationAttemptId: "launching:attempt",
-  commandId: "command_codex_session",
-  executor: {
-    connectionId: "connection_01",
-    kind: "codex-cli",
-    ...(effort === undefined ? {} : { effort }),
-  },
-  nodePrivateRoot: join(root, "state"),
-  onFailed: () => Effect.void,
-  onStarted: () => Effect.void,
-  request: resume ?? { kind: "start" },
-  runtimeDirectory: join(root, "run", "maia", "0".repeat(16)),
-  sessionId: "session_codex",
-  turns: {
-    beforeDispatch: () => Effect.void,
-    claimNext: () => Effect.sync(() => noQueuedTurns.shift()),
-    onCompleted: () => Effect.void,
-    onFailed: () => Effect.void,
-    onInterrupted: () => Effect.void,
-    onStarted: () => Effect.void,
-  },
-  workingDirectory: directory,
-  workspaceId: "workspace_codex",
-});
-
-type Harness = {
-  readonly limits: { connectionId: string; limitedUntil: string }[];
-  readonly log: string;
-  readonly root: string;
-};
-
-const setup = async (mode: string) => {
-  const root = await mkdtemp(join(directory, `${mode}-`));
-  const harness: Harness = { limits: [], log: join(root, "driver.log"), root };
-  const dependencies: CodexExecutorDependencies = {
-    environment: Object.fromEntries([
-      ...Object.entries(process.env),
-      ["CODEX_HOME", "/must/not/leak"],
-      ["PATH", `${mcpBinDirectory}:/usr/bin:/bin`],
-    ]),
-    fileSystem,
-    maiaVersion: "0.0.0",
-    manager: makeTestProcessResourceManager().manager,
-    readConnection: () => Effect.succeed(connection(root)),
-    recordLimit: (input) =>
-      Effect.sync(() => {
-        harness.limits.push({ ...input });
-      }),
-    resolveExecutable: () =>
-      Effect.succeed({
-        executable: process.execPath,
-        prefixArguments: [driverPath, harness.log, mode],
-      }),
-    sessionCredential: () =>
-      Effect.succeed({
-        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-      }),
-  };
-  return { dependencies, harness };
-};
-
-const received = async (log: string) => {
-  const text = await readFile(log, "utf8");
-  return text
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line) as { method?: string; params?: unknown });
-};
 
 const withConversation = <TValue>(
   mode: string,
@@ -927,7 +785,7 @@ const gatewaySetup = async (
       resolveExecutable: () =>
         Effect.succeed({
           executable: process.execPath,
-          prefixArguments: [gatewayDriverPath, harness.log],
+          prefixArguments: [driverPath(GATEWAY_DRIVER_FILE), harness.log],
         }),
       secrets,
     } satisfies CodexExecutorDependencies,

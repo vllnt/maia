@@ -76,6 +76,7 @@ const makeDatabase = (overrides: Partial<TurnDatabase> = {}): TurnDatabase => ({
   acknowledgeTurnInterrupt: unexpectedInterrupt,
   cancelTurn: unexpectedInterrupt,
   claimPreparedTurnInterrupt: unexpectedInterrupt,
+  commit: unexpectedInterrupt,
   fenceTurnInterruptUnknown: unexpectedInterrupt,
   findCommand: noPersistedCommand,
   prepareTurnInterrupt: unexpectedInterrupt,

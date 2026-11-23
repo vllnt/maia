@@ -23,7 +23,10 @@ import {
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../../testing/database.js";
-import { testRegistration } from "../../testing/executor-registry.js";
+import {
+  steerUnsupported,
+  testRegistration,
+} from "../../testing/executor-registry.js";
 
 import { executeSessionRequest } from "./requests.js";
 
@@ -36,6 +39,7 @@ const runtime: ExecutorRuntimeService = {
   activateSession: () => Effect.void,
   interruptRunningTurn: () => Effect.die("A switch never interrupts."),
   observeSessions: Effect.succeed([]),
+  steerRunningTurn: steerUnsupported,
   stopSession: () => Effect.succeed(true),
   wakeSession: () => Effect.void,
 };

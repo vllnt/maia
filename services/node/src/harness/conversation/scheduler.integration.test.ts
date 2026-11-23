@@ -1,7 +1,7 @@
 import { it as effectIt } from "@effect/vitest";
 import type { Turn } from "@maiaos/protocol";
-import { Deferred, Effect, Ref } from "effect";
-import { describe, expect } from "vitest";
+import { Deferred, Effect, Fiber, Ref } from "effect";
+import { describe, expect, it } from "vitest";
 
 import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
 import {
@@ -11,9 +11,16 @@ import {
 
 import type { ExecutorSessionActivationInput } from "./executor.js";
 import {
+  type ConversationPromptRun,
   makeConversationRuntimeService,
   type SessionConversation,
 } from "./scheduler.js";
+import {
+  activation,
+  conversation,
+  harness,
+  service,
+} from "./testing/scheduler-fixture.js";
 
 const queuedTurn = (id: string): Turn => ({
   createdAt: "2026-01-01T00:00:00.000Z",
@@ -295,4 +302,288 @@ describe("the goal block of a turn", () => {
       );
     }),
   );
+});
+
+const steerMessage = "narrow it to the parser";
+
+const steerInput = (
+  commandId: string,
+  runtimeTurnId = "executor.turn_executor",
+) => ({
+  commandId,
+  message: steerMessage,
+  runtimeTurnId,
+  sessionId: "session_executor",
+});
+
+const recordSteer = (delivered: string[]) => (message: string) =>
+  Effect.sync(() => {
+    delivered.push(message);
+  });
+
+/** A runtime whose first turn is live and whose prompt run takes `steer`, when given. */
+const steerableTurn = (steer?: ConversationPromptRun["steer"]) =>
+  Effect.gen(function* () {
+    const state = yield* harness;
+    const runtime = yield* service(() =>
+      Effect.succeed(
+        conversation((input) =>
+          Effect.succeed({
+            requestId: input.requestId,
+            settled: Effect.never,
+            ...(steer === undefined ? {} : { steer }),
+          }),
+        ),
+      ),
+    );
+    yield* runtime.activateSession(activation(state, "turn.started"));
+    yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+    return runtime;
+  });
+
+/** A steer that records its message, then waits for `gate` and ends as `outcome`. */
+const gatedSteer = (
+  delivered: string[],
+  entered: Deferred.Deferred<true>,
+  gate: Deferred.Deferred<Effect.Effect<void, NodeRuntimeError>>,
+) => {
+  const steer = (message: string) =>
+    recordSteer(delivered)(message).pipe(
+      Effect.andThen(Deferred.succeed(entered, true)),
+      Effect.andThen(Deferred.await(gate)),
+      Effect.flatten,
+    );
+  return steer;
+};
+
+/** Starts a steer, then a retry under the same command ID while the first waits, and ends the first as `outcome`. */
+const retryWhileInFlight = (outcome: Effect.Effect<void, NodeRuntimeError>) => {
+  const delivered: string[] = [];
+  return Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<true>();
+        const gate =
+          yield* Deferred.make<Effect.Effect<void, NodeRuntimeError>>();
+        const runtime = yield* steerableTurn(
+          gatedSteer(delivered, entered, gate),
+        );
+        const first = yield* Effect.forkChild(
+          Effect.result(
+            runtime.steerRunningTurn(steerInput("command_steer_1")),
+          ),
+        );
+        yield* Deferred.await(entered).pipe(Effect.timeout("2 seconds"));
+        const retry = yield* Effect.forkChild(
+          Effect.result(
+            runtime.steerRunningTurn(steerInput("command_steer_1")),
+          ),
+        );
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(gate, outcome);
+        const settled = {
+          first: yield* Fiber.join(first),
+          retry: yield* Fiber.join(retry),
+        };
+        const later = yield* Effect.result(
+          Effect.timeout(
+            runtime.steerRunningTurn(steerInput("command_steer_1")),
+            "2 seconds",
+          ),
+        );
+        return { ...settled, delivered, later };
+      }),
+    ),
+  );
+};
+
+describe("native turn steer", () => {
+  it("hands the message to the running turn and reads new", async () => {
+    const delivered: string[] = [];
+    const delivery = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const runtime = yield* steerableTurn(recordSteer(delivered));
+          return yield* runtime.steerRunningTurn(steerInput("command_steer_1"));
+        }),
+      ),
+    );
+    expect(delivery).toEqual({ delivery: "new" });
+    expect(delivered).toEqual([steerMessage]);
+  });
+
+  it("reads duplicate for a repeated command ID without delivering again", async () => {
+    const delivered: string[] = [];
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const runtime = yield* steerableTurn(recordSteer(delivered));
+          const first = yield* runtime.steerRunningTurn(
+            steerInput("command_steer_1"),
+          );
+          const repeated = yield* runtime.steerRunningTurn(
+            steerInput("command_steer_1"),
+          );
+          const other = yield* runtime.steerRunningTurn(
+            steerInput("command_steer_2"),
+          );
+          return { first, other, repeated };
+        }),
+      ),
+    );
+    expect(result).toEqual({
+      first: { delivery: "new" },
+      other: { delivery: "new" },
+      repeated: { delivery: "duplicate" },
+    });
+    expect(delivered).toEqual([steerMessage, steerMessage]);
+  });
+
+  it("reads duplicate for a retry that arrives while the first hand-off is in flight, once it landed", async () => {
+    const result = await retryWhileInFlight(Effect.void);
+    expect(result.first).toMatchObject({ success: { delivery: "new" } });
+    expect(result.retry).toMatchObject({ success: { delivery: "duplicate" } });
+    expect(result.delivered).toEqual([steerMessage]);
+  });
+
+  it("fails a retry that waited on a delivery that failed, and frees the ID", async () => {
+    const refused = makeNodeRuntimeError("frame_invalid", "refused");
+    const result = await retryWhileInFlight(Effect.fail(refused));
+    expect(result.first).toMatchObject({ failure: { code: "frame_invalid" } });
+    expect(result.retry).toMatchObject({ failure: { code: "frame_invalid" } });
+    expect(result.delivered).toEqual([steerMessage, steerMessage]);
+  });
+
+  it("fails when no turn is live or the runtime turn ID is not the live one", async () => {
+    const delivered: string[] = [];
+    const refused = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const idle = yield* service(() => Effect.never);
+          const runtime = yield* steerableTurn(recordSteer(delivered));
+          return {
+            idle: yield* Effect.flip(
+              idle.steerRunningTurn(steerInput("command_steer_1")),
+            ),
+            other: yield* Effect.flip(
+              runtime.steerRunningTurn(
+                steerInput("command_steer_1", "executor.turn_other"),
+              ),
+            ),
+          };
+        }),
+      ),
+    );
+    const failure = {
+      code: "storage_conflict",
+      message:
+        "The turn is not running: send a turn to the Session instead of steering.",
+      retryable: false,
+    };
+    expect(refused.idle).toMatchObject(failure);
+    expect(refused.other).toMatchObject(failure);
+    expect(delivered).toEqual([]);
+  });
+
+  it("fails when the worker is already settling the turn", async () => {
+    const delivered: string[] = [];
+    const refused = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const settling = yield* Deferred.make<true>();
+          const gate = yield* Deferred.make<true>();
+          const base = activation(state, "turn.completed");
+          const runtime = yield* service(() =>
+            Effect.succeed(
+              conversation((input) =>
+                Effect.succeed({
+                  requestId: input.requestId,
+                  settled: Effect.succeed({ responseText: "done" }),
+                  steer: recordSteer(delivered),
+                }),
+              ),
+            ),
+          );
+          yield* runtime.activateSession({
+            ...base,
+            turns: {
+              ...base.turns,
+              onCompleted: (input) =>
+                Deferred.succeed(settling, true).pipe(
+                  Effect.andThen(Deferred.await(gate)),
+                  Effect.andThen(base.turns.onCompleted(input)),
+                ),
+            },
+          });
+          yield* Deferred.await(settling).pipe(Effect.timeout("2 seconds"));
+          const failure = yield* Effect.flip(
+            runtime.steerRunningTurn(steerInput("command_steer_1")),
+          );
+          yield* Deferred.succeed(gate, true);
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          return failure;
+        }),
+      ),
+    );
+    expect(refused.code).toBe("storage_conflict");
+    expect(delivered).toEqual([]);
+  });
+
+  it("fails naming the missing native steer when the runtime has none", async () => {
+    const refused = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const runtime = yield* steerableTurn();
+          return yield* Effect.flip(
+            runtime.steerRunningTurn(steerInput("command_steer_1")),
+          );
+        }),
+      ),
+    );
+    expect(refused.code).toBe("command_not_implemented");
+    expect(refused.message).toContain("no native steer");
+  });
+
+  it("releases the command ID when the hand-off fails, so a retry delivers", async () => {
+    const delivered: string[] = [];
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          let attempts = 0;
+          const runtime = yield* steerableTurn((message) =>
+            Effect.suspend(() => {
+              attempts += 1;
+              return attempts === 1
+                ? Effect.fail(
+                    makeNodeRuntimeError(
+                      "transport_failed",
+                      "The runtime did not take the input.",
+                      true,
+                    ),
+                  )
+                : recordSteer(delivered)(message);
+            }),
+          );
+          const failed = yield* Effect.flip(
+            runtime.steerRunningTurn(steerInput("command_steer_1")),
+          );
+          const retried = yield* runtime.steerRunningTurn(
+            steerInput("command_steer_1"),
+          );
+          const repeated = yield* runtime.steerRunningTurn(
+            steerInput("command_steer_1"),
+          );
+          return { failed, repeated, retried };
+        }),
+      ),
+    );
+    expect(result.failed).toMatchObject({
+      code: "transport_failed",
+      message: "The runtime did not take the input.",
+    });
+    expect(result.retried).toEqual({ delivery: "new" });
+    expect(result.repeated).toEqual({ delivery: "duplicate" });
+    expect(delivered).toEqual([steerMessage]);
+  });
 });

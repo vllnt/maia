@@ -51,6 +51,7 @@ import {
 
 import { toolsFor } from "./policy.js";
 import { PROC_ENVIRON_ALLOW } from "./sandbox/index.js";
+import { sdkNull } from "./sdk-values.js";
 import { ASK_USER_QUESTION_TOOL } from "./turns.js";
 
 const inheritedKeys = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
@@ -338,6 +339,18 @@ export const executorOptions = (
 };
 
 /**
+ * What Maia reads from Claude's stream: partial messages for the item stream,
+ * and Claude's echo of each user message it takes into a loop. The SDK has no
+ * typed option for the echo, so the flag goes through `extraArgs`. Maia counts
+ * the echoes to know that a steered message landed before a result settles
+ * its turn.
+ */
+const streamOptions: Pick<Options, "extraArgs" | "includePartialMessages"> = {
+  extraArgs: { ["replay-user-messages"]: sdkNull },
+  includePartialMessages: true,
+};
+
+/**
  * Maia's Claude worker profiles: no filesystem settings or external MCP. A
  * reading worker gets Read, Grep and Glob; a coding worker also gets the
  * editors and Bash in its sandbox, and the Skill tool for the Skills of
@@ -387,7 +400,7 @@ export const claudeSessionOptions = (
   hooks: Object.fromEntries([
     ["PreToolUse", [{ hooks: [input.guard], timeout: GUARD_TIMEOUT_SECONDS }]],
   ]),
-  includePartialMessages: true,
+  ...streamOptions,
   pathToClaudeCodeExecutable: input.executable,
   permissionMode: "dontAsk",
   ...sandboxFor(input),
@@ -423,6 +436,7 @@ const SDK_FLAGS: FlagGrammar = new Map([
   ["--permission-mode", "next"],
   ["--permission-prompt-tool", "next"],
   ["--plugin-dir-no-mcp", "next"],
+  ["--replay-user-messages", "none"],
   ["--resume", "inline"],
   ["--session-id", "inline"],
   ["--setting-sources", "inline"],
@@ -832,7 +846,7 @@ export const claudeHostOptions = (input: {
     cwd: launchDirectory(input.activation),
     ...executorOptions(input.activation.executor),
     env: input.environment,
-    includePartialMessages: true,
+    ...streamOptions,
     pathToClaudeCodeExecutable: input.executable,
     ...(permission === undefined ? {} : { permissionMode: permission }),
     ...(permission === "bypassPermissions"
@@ -854,6 +868,7 @@ const HOST_FLAGS = new Map<string, "inline" | "next" | "none">([
   ["--output-format", "next"],
   ["--permission-mode", "next"],
   ["--permission-prompt-tool", "next"],
+  ["--replay-user-messages", "none"],
   ["--resume", "inline"],
   ["--session-id", "inline"],
   ["--setting-sources", "inline"],
@@ -879,6 +894,7 @@ const plannedHostFlags = (input: {
     "--verbose",
     "--input-format stream-json",
     "--include-partial-messages",
+    "--replay-user-messages",
     `--setting-sources user,project,local`,
     input.activation.request.kind === "resume"
       ? `--resume ${input.sessionUuid}`
