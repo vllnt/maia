@@ -1,0 +1,38 @@
+/*
+ * The sign-in form of a page without a session. It reads the custom
+ * properties that @maiaos/web-ui/styles.css declares from @vllnt/ui-core, and
+ * declares no color or size of its own.
+ */
+
+/* The page is a single column: the panel's two-column grid is for the shell. */
+.sign-in-page .notice {
+  max-width: 40rem;
+}
+
+.sign-in-form {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  max-width: 32rem;
+  margin-top: var(--space-3);
+}
+
+.sign-in-form label {
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
+}
+
+.sign-in-form input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+}
+
+.sign-in-form input[aria-invalid="true"] {
+  border-color: var(--destructive);
+}

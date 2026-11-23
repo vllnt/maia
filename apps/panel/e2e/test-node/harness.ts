@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
 
+import { PANEL_SESSION_STORAGE_KEY } from "../../src/platform/browser/index.js";
+
 import { relayToNode } from "./relay.js";
 import { seedNode } from "./seed.js";
 import { serveBuild, type Site, type SiteOptions } from "./site.js";
@@ -41,11 +43,8 @@ export const startHarness = async (
   };
 };
 
-/**
- * Relays the page's operations to the test Node, and returns the console
- * errors and uncaught exceptions the page raises, for a test to check.
- */
-export const watchPage = async (page: Page, harness: Harness) => {
+/** Collects the console errors and uncaught exceptions the page raises, for a test to check. */
+export const collectErrors = (page: Page) => {
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
@@ -53,6 +52,26 @@ export const watchPage = async (page: Page, harness: Harness) => {
   page.on("pageerror", (error) => {
     errors.push(error.message);
   });
+  return errors;
+};
+
+/** The value a relay page keeps as its session; the relay drops it and adds the test Node's credential. */
+const RELAY_SESSION = "relay";
+
+/**
+ * Relays the page's operations to the test Node, and returns the console
+ * errors and uncaught exceptions the page raises, for a test to check. The
+ * page starts with a stored session value, so the panel renders its screens
+ * without a sign-in.
+ */
+export const watchPage = async (page: Page, harness: Harness) => {
+  const errors = collectErrors(page);
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [PANEL_SESSION_STORAGE_KEY, RELAY_SESSION] as const,
+  );
   await relayToNode(page, harness.node.transport);
   return errors;
 };

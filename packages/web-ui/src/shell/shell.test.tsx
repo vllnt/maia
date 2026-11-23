@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -36,6 +37,31 @@ describe("the app shell", () => {
       /<button[^>]*aria-expanded="false"[^>]*>Menu<\/button>/u,
     );
     expect(html).toContain('data-open="false"');
+  });
+});
+
+describe("the Sign out control of the header", () => {
+  const withHost = (shell: ReactNode) =>
+    renderToStaticMarkup(
+      <HostProvider
+        value={{
+          ...scriptedReads(answerFrom(FIXTURE_NODE)).host,
+          skewed: false,
+        }}
+      >
+        {shell}
+      </HostProvider>,
+    );
+
+  it("shows in the header when the host gives a sign-out", () => {
+    const html = withHost(<AppShell signOut={() => Promise.resolve()} />);
+    expect(html).toMatch(
+      /<header[^>]*>.*<button type="button">Sign out<\/button><\/header>/u,
+    );
+  });
+
+  it("shows nothing when the host has none to give", () => {
+    expect(withHost(<AppShell />)).not.toContain("Sign out");
   });
 });
 

@@ -1,15 +1,15 @@
+import {
+  NODE_API_PANEL_OPERATION_PATH,
+  NODE_API_PANEL_SESSION_HEADER,
+} from "@maiaos/protocol";
 import { createLocalNodeClient, MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { createNodeApiTransport } from "@maiaos/sdk/node";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { exchange } from "./browser.js";
-import {
-  createBrowserTransport,
-  PANEL_OPERATION_PATH,
-  PANEL_SESSION_HEADER,
-} from "./index.js";
+import { createBrowserTransport } from "./index.js";
 
 const ORIGIN = "http://127.0.0.1:41000";
 const MESSAGE_ID = "request_drift";
@@ -77,8 +77,7 @@ describe("the browser transport", () => {
     );
     const [fromPanel] = panel.requests;
     const [fromNode] = node.requests;
-    expect(PANEL_OPERATION_PATH).toBe("/panel/api/operations");
-    expect(fromPanel?.url.pathname).toBe(PANEL_OPERATION_PATH);
+    expect(fromPanel?.url.pathname).toBe(NODE_API_PANEL_OPERATION_PATH);
     expect(fromNode?.url.pathname).toBe("/api/v1/operations");
     expect(fromPanel?.url.origin).toBe(fromNode?.url.origin);
     expect(fromPanel?.method).toBe("POST");
@@ -89,15 +88,61 @@ describe("the browser transport", () => {
     );
   });
 
-  it("sends the cookie of its own origin and no Authorization of its own", async () => {
+  it("sends the cookie of its own origin, the session value in the Node's header and no Authorization", async () => {
     const { fetch, requests } = recordingFetch();
-    await statusRequest(createBrowserTransport({ fetch, origin: ORIGIN }));
+    await statusRequest(
+      createBrowserTransport({
+        fetch,
+        origin: ORIGIN,
+        session: () => Option.some("one"),
+      }),
+    );
     const [request] = requests;
     expect(request?.init.credentials).toBe("same-origin");
     expect(request?.headers.has("authorization")).toBe(false);
-    expect(request?.headers.get(PANEL_SESSION_HEADER.name)).toBe(
-      PANEL_SESSION_HEADER.value,
-    );
+    expect(request?.headers.get(NODE_API_PANEL_SESSION_HEADER)).toBe("one");
+  });
+
+  it("sends no session header before a sign-in", async () => {
+    const { fetch, requests } = recordingFetch();
+    await statusRequest(createBrowserTransport({ fetch, origin: ORIGIN }));
+    expect(requests[0]?.headers.has(NODE_API_PANEL_SESSION_HEADER)).toBe(false);
+  });
+
+  it("tells the host a 401 ended the session and still hands back the Node's refusal", async () => {
+    const refusal = {
+      correlationId: MESSAGE_ID,
+      kind: "response",
+      messageId: "response_refused",
+      payload: {
+        error: {
+          code: "authentication_failed",
+          message: "Node API panel authentication failed.",
+          retryable: false,
+        },
+        ok: false,
+      },
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    };
+    const ended: string[] = [];
+    const transport = createBrowserTransport({
+      fetch: () => Promise.resolve(Response.json(refusal, { status: 401 })),
+      onSignedOut: () => {
+        ended.push("signed-out");
+      },
+      origin: ORIGIN,
+    });
+    await expect(
+      transport.request({
+        kind: "request",
+        messageId: MESSAGE_ID,
+        payload: { method: "node.status", parameters: {} },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      }),
+    ).resolves.toMatchObject({
+      payload: { error: { code: "authentication_failed" } },
+    });
+    expect(ended).toEqual(["signed-out"]);
   });
 
   describe("for an operation the protocol registry lacks", () => {

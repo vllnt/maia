@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { NODE_API_PANEL_PATH } from "@maiaos/protocol";
-import { Effect, FileSystem, Option, Path } from "effect";
+import { Config, Effect, FileSystem, Option, Path } from "effect";
 
 /** The policy of every panel page and file (#389): its own origin alone, no inline script, no framing. */
 export const PANEL_CONTENT_SECURITY_POLICY =
@@ -95,17 +95,46 @@ export const panelAssetHeaders = (path: string, length: number) =>
       : ([name, value] as const),
   );
 
-/**
- * The build of the `@maiaos/panel` package this Node resolves, or none when
- * the package is not installed beside it. Tests pass a fixture directory to
- * `makePanelAssets` instead.
- */
-export const installedPanelDirectory = Effect.try(() =>
+const resolvedPanelDirectory = Effect.try(() =>
   join(
     dirname(fileURLToPath(import.meta.resolve("@maiaos/panel/package.json"))),
     "dist",
   ),
 ).pipe(Effect.option, Effect.map(Option.getOrUndefined));
+
+/**
+ * A test-mode Node's panel build, when its test names one. A release build
+ * (`MAIA_RELEASE_BUILD`) compiles the hook out, like the Node's other test
+ * hooks, so no environment can point a released Node at another directory.
+ */
+const testPanelDirectory =
+  typeof MAIA_RELEASE_BUILD === "undefined"
+    ? Effect.gen(function* () {
+        const mode = yield* Config.option(Config.String("MAIA_TEST_MODE"));
+        const directory = yield* Config.option(
+          Config.String("MAIA_NODE_TEST_PANEL_DIRECTORY"),
+        );
+        return Option.getOrUndefined(mode) === "1"
+          ? Option.filter(directory, (path) => path !== "")
+          : Option.none<string>();
+      }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+    : Effect.succeed(Option.none<string>());
+
+/**
+ * The build of the `@maiaos/panel` package this Node resolves, or none when
+ * the package is not installed beside it. A test-mode Node
+ * (`MAIA_TEST_MODE=1`) serves the build in `MAIA_NODE_TEST_PANEL_DIRECTORY`
+ * instead, when that names one: the panel's served end-to-end test points the
+ * built Node at the panel's own build. Unit tests pass a fixture directory to
+ * `makePanelAssets`.
+ */
+export const installedPanelDirectory = Effect.flatMap(
+  testPanelDirectory,
+  Option.match({
+    onNone: () => resolvedPanelDirectory,
+    onSome: (directory) => Effect.succeed<string | undefined>(directory),
+  }),
+);
 
 /**
  * Reads the panel build in `directory`, or answers `missing` when there is

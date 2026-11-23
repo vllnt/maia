@@ -34,6 +34,12 @@ import "@maiaos/web-ui/styles.css";
 `references` holds the issue numbers a host tracks each missing Node request
 under. The package holds none.
 
+`AppShell` takes one optional prop, `signOut: () => Promise<void>`. With it the
+header shows a `Sign out` control that runs it once through `useCommand` and
+stays disabled while it runs; without it the header shows none, so a host with
+no sign-out is unchanged. The action ends the host's own session and handles
+its own failures: the package holds no credential and makes no request for it.
+
 A screen reads its host with `useHost()`:
 `{ client, identity, reads, references, request, skewed }`. `client` is the
 SDK's typed `LocalNodeClient` (the Promise client: the Effect client lives in

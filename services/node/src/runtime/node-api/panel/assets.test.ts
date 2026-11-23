@@ -10,10 +10,11 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
-import { Effect } from "effect";
+import { ConfigProvider, Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  installedPanelDirectory,
   makePanelAssets,
   PANEL_CONTENT_SECURITY_POLICY,
   panelAssetHeaders,
@@ -109,5 +110,29 @@ describe("panel asset reads", () => {
     expect(await read(join(root, "build"), "assets")).toEqual({
       kind: "not_found",
     });
+  });
+});
+
+const directoryWith = (environment: Record<string, string>) =>
+  Effect.runPromise(
+    installedPanelDirectory.pipe(
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: environment })),
+      ),
+    ),
+  );
+
+describe("the installed panel directory", () => {
+  it("serves a test's build in test mode alone", async () => {
+    const build = join(root, "build");
+    expect(
+      await directoryWith({
+        ["MAIA_NODE_TEST_PANEL_DIRECTORY"]: build,
+        ["MAIA_TEST_MODE"]: "1",
+      }),
+    ).toBe(build);
+    expect(
+      await directoryWith({ ["MAIA_NODE_TEST_PANEL_DIRECTORY"]: build }),
+    ).not.toBe(build);
   });
 });

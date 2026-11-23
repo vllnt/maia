@@ -1,6 +1,16 @@
 export {
   type BrowserTransportOptions,
   createBrowserTransport,
-  PANEL_OPERATION_PATH,
-  PANEL_SESSION_HEADER,
 } from "./browser.js";
+export {
+  clearSession,
+  codeOfPaste,
+  endSession,
+  PANEL_SESSION_STORAGE_KEY,
+  readSession,
+  redeemCode,
+  type SessionPlatform,
+  type SignIn,
+  type SignInPlatform,
+  startSession,
+} from "./session.js";

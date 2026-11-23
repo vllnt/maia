@@ -1,9 +1,12 @@
-import { nodeApiHttpRequestSchema } from "@maiaos/protocol";
+import {
+  NODE_API_PANEL_OPERATION_PATH,
+  nodeApiHttpRequestSchema,
+} from "@maiaos/protocol";
 import type { MaiaTransport } from "@maiaos/sdk";
 import type { Page, Route } from "@playwright/test";
 
-/** The panel's operation path, matched on any origin the page loads from. PENDING(#389). */
-const OPERATIONS = "**/panel/api/operations";
+/** The panel's operation path, matched on any origin the page loads from. */
+const OPERATIONS = `**${NODE_API_PANEL_OPERATION_PATH}`;
 
 /** The envelope the panel posted, checked against the Node API's request schema. */
 const envelopeOf = (route: Route) =>
@@ -12,8 +15,9 @@ const envelopeOf = (route: Route) =>
 /**
  * Forwards every envelope the panel posts to the test Node through the SDK's
  * Node API transport. The browser's own headers never reach the Node: the
- * transport adds the test Node's credential, which stands in for the browser
- * session the Node does not serve yet (PENDING(#389)).
+ * transport adds the test Node's credential in place of the panel's session,
+ * so a relay spec drives the screens without a sign-in. `served.spec.ts`
+ * proves the sign-in and the session against the Node's own panel route.
  */
 export const relayToNode = async (page: Page, transport: MaiaTransport) => {
   await page.route(OPERATIONS, async (route) => {

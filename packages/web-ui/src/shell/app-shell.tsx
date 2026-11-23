@@ -4,6 +4,7 @@ import { useHost } from "../host/index.js";
 
 import { Navigation } from "./navigation.js";
 import { SCREENS } from "./registry.js";
+import { type SignOut, SignOutControl } from "./sign-out.js";
 import { SkewNotice } from "./skew.js";
 import { type ScreenId, useScreen } from "./use-screen.js";
 
@@ -17,9 +18,10 @@ const Screen = ({ id }: { readonly id: ScreenId }) => {
 /**
  * The panel: the Node's name, the navigation and the screen the address
  * names. A Node that refuses this page's protocol version replaces the screen
- * with the reload notice.
+ * with the reload notice. A host that can sign the page out passes `signOut`,
+ * and the header shows a Sign out control; without it, the header has none.
  */
-export const AppShell = () => {
+export const AppShell = ({ signOut }: { readonly signOut?: SignOut }) => {
   const { identity, skewed } = useHost();
   const { navigate, screen } = useScreen();
   const [open, setOpen] = useState(false);
@@ -43,6 +45,7 @@ export const AppShell = () => {
         >
           Menu
         </button>
+        {signOut === undefined ? null : <SignOutControl signOut={signOut} />}
       </header>
       <Navigation
         current={screen}

@@ -5,9 +5,10 @@ The local web panel of Maia OS: a static single-page build of
 browser on the same origin (D-278, local web panel first). It lists the Node's
 Agents, Routines and Interactions.
 
-**Status: Source candidate.** The app is private and unpublished. The Node
-does not serve it yet: issue #389 tracks the `/panel/` route, the content
-policy and the session.
+**Status: Source candidate.** The app is private and unpublished. A Node
+serves it at `/panel/` on its loopback listener when the `@maiaos/panel`
+package resolves beside it (#389); `e2e/served.spec.ts` proves the sign-in and
+the screens against that route.
 
 ## Build
 
@@ -21,12 +22,14 @@ Node can serve the folder under any prefix.
 
 ## Entry points
 
-| Path                   | Responsibility                                                                                                                    |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `src/bin/main.tsx`     | Mounts `MaiaHost` and `AppShell` with the browser transport and the Node identity of the page's origin                            |
-| `src/platform/browser` | `createBrowserTransport`: a `MaiaTransport` that posts operation envelopes to `/panel/api/operations` in the Node API's HTTP form |
-| `e2e/records.spec.ts`  | The browser proof on a test Node, at 1440x960 and 390x844                                                                         |
-| `e2e/test-node/`       | Test infrastructure: the test Node, the served build, the relay, the seed and the per-area seeds                                  |
+| Path                   | Responsibility                                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `src/bin/main.tsx`     | Starts the session, then mounts `MaiaHost` and `AppShell` with the browser transport behind the sign-in gate          |
+| `src/platform/browser` | `createBrowserTransport` and `startSession`: the `#code=` sign-in and the operation path, in the Node API's HTTP form |
+| `src/sign-in`          | The sign-in state: the "Sign in again" notice with its field for the printed link or code, and the sign-out           |
+| `e2e/served.spec.ts`   | The proof against the Node's own `/panel/` route, signed in with `maia panel open --json`, at 1440x960 and 390x844    |
+| `e2e/records.spec.ts`  | The screens on a test Node through the relay, at 1440x960 and 390x844                                                 |
+| `e2e/test-node/`       | Test infrastructure: the test Node, the served Node, the static site, the relay, the seed and the per-area seeds      |
 
 ## Browser transport
 
@@ -44,19 +47,44 @@ body it builds with the SDK's Node API request for the same envelope, so the
 two cannot drift, and others cover an unknown method, a refusal with a code of
 its own and a body that is no envelope.
 
-`PENDING(#389)`: the path and the session header are two named constants,
-`PANEL_OPERATION_PATH` and `PANEL_SESSION_HEADER` in
-`src/platform/browser/browser.ts`, until the Node serves the path and defines
-the header. The `#code=` redemption, the `POST /panel/session` call and the
-observation WebSocket ticket wait on the same issue, and the lists read again
-on a timer until the ticket exists.
+## Sign-in
+
+`maia panel open` mints a one-time operator pairing code and opens
+`/panel/#code=<code>`. Before its first request the panel removes the fragment
+from the address (`history.replaceState`), then posts the code to
+`POST /panel/session`. The Node sets the HttpOnly, `SameSite=Strict` cookie on
+`/panel/` and returns the session value, which the panel keeps in the origin's
+session storage and sends in the `NODE_API_PANEL_SESSION_HEADER` header beside
+the cookie; neither works alone. The paths and the header name come from
+`@maiaos/protocol`. A reload keeps the session. A refused code, a page with no
+session, or a 401 on any operation (an expired session, or a sign-out with
+`DELETE /panel/session`) shows "Sign in again" with the command to run, never
+a blank page.
+
+A page opened without a code shows that notice with one field, `Sign-in link
+or code`. A person pastes the link `maia panel open` printed, or its bare code,
+and the panel redeems it at `POST /panel/session` like a `#code=` fragment: the
+code goes in the request body, never the address or the history, and the field
+clears. A refused code shows an inline error and keeps the form.
+
+The header's `Sign out` control (passed to `AppShell` as `signOut`) sends
+`DELETE /panel/session` with the cookie and the session header, with the same
+30 second deadline as an operation. The panel then forgets its session value
+and shows "Sign in again", even when the request fails (offline, a 5xx, no
+answer): the Node's cookie lasts until it expires, but the Node needs the
+cookie and the session value together, and the page holds none.
+
+`PENDING(#389)`: the lists read again on a timer. The Node serves the
+observation ticket (`POST /panel/api/observation-ticket`) and socket
+(`/panel/api/observations`); the screens' reads in `@maiaos/web-ui` do not
+subscribe yet.
 
 ## Test
 
 ```sh
 pnpm --filter @maiaos/panel typecheck
 pnpm --filter @maiaos/panel lint
-pnpm --filter @maiaos/panel test                     # the transport unit tests
+pnpm --filter @maiaos/panel test                     # the transport, sign-in and gate unit tests
 pnpm --filter @maiaos/panel build
 pnpm --filter @maiaos/panel exec playwright test --workers=1
 ```
@@ -69,12 +97,27 @@ pnpm --filter @maiaos/panel exec playwright install chromium-headless-shell
 ```
 
 It starts `services/node/dist/bin/maia-node.mjs` in test mode in a fresh
-temporary root, serves `dist` with the #389 content policy, and seeds a
-Project, an Agent and a Routine through the SDK. Playwright's `page.route`
-relays each operation envelope the page posts to `/panel/api/operations` to
-the test Node with the test Node's own credential. **The relay is test infrastructure. It is not shipped
-and it is not the proof of the Node's own `/panel/` route (APP-2.3).** The
-specs check each screen's record or truthful state, keyboard and history
+temporary root, with `XDG_STATE_HOME` and `XDG_RUNTIME_DIR` inside it, and
+seeds a Project, an Agent and a Routine through the SDK.
+
+`e2e/served.spec.ts` points the Node at `dist` (`MAIA_NODE_TEST_PANEL_DIRECTORY`,
+read in test mode alone), runs the built `maia panel open --json` for each
+sign-in and opens the printed page: no relay. It checks the fragment leaves the
+address, each screen through the real Node, a reload, a second use of the same
+code, a sign-out from the header (the Node refuses the ended session from
+outside the page) and a held sign-out request (the one `page.route`, which
+continues the request to the Node unchanged), a page without a code that takes
+the pasted link or code, and a refused paste. It checks that every request
+stays on the Node's `/panel/` path, zero console errors besides the Node's
+expected 401 refusals, and zero axe violations. Screenshots land in
+`apps/panel/.artifacts/app-2-3x/`.
+
+The other specs serve `dist` from a static site with the #389 content policy,
+and Playwright's `page.route` relays each operation envelope the page posts to
+`/panel/api/operations` to the test Node with the test Node's own credential;
+the page starts with a placeholder session value, so it skips the sign-in.
+**The relay is test infrastructure. It is not shipped.** The relay specs
+check each screen's record or truthful state, keyboard and history
 navigation, a forced `unsupported_method` and `protocol_incompatible`, zero
 console errors and zero axe violations. Screenshots land in
 `apps/panel/.artifacts/app-2-2a/`, which git ignores.

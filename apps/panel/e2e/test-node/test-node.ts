@@ -1,9 +1,10 @@
 /**
- * TEST INFRASTRUCTURE. This folder is never shipped and is not the APP-2.3
- * proof. It starts the built Node in test mode, and its relay (`relay.ts`)
- * adds the test Node's own credential to the panel's requests, because the
- * Node serves no browser session yet (PENDING(#389)). The APP-2.3 proof needs
- * the Node's own `/panel/` route.
+ * TEST INFRASTRUCTURE. This folder is never shipped. It starts the built Node
+ * in test mode under a fresh root. In relay mode a static site serves the
+ * panel's build and the relay (`relay.ts`) answers the panel's operation path
+ * with the test Node's own credential; in served mode (`served.ts`) the Node
+ * serves the build at `/panel/` itself and the panel signs in with a pairing
+ * code, as a person does.
  *
  * Nothing here imports from `services/node`; the setup lines for the Node's
  * environment come from its test helpers by copy.
@@ -30,6 +31,10 @@ const STDERR_TAIL = 4000;
 export type TestNode = {
   /** The SDK client of the test Node, for seeding. */
   readonly client: LocalNodeClient;
+  /** The environment the Node runs in; a CLI run against it takes the same. */
+  readonly environment: Readonly<Record<string, string>>;
+  /** The Node's loopback origin, for example `http://127.0.0.1:41000`. */
+  readonly origin: string;
   /** The fresh temporary root that holds the Node's whole state. */
   readonly root: string;
   /** Shuts the Node down with `node.shutdown` and removes the root. */
@@ -43,13 +48,25 @@ type Launched = {
   readonly stderr: () => string;
 };
 
-const environmentOf = (root: string) =>
-  Object.fromEntries([
+/** What a spec asks of the test Node. */
+export type TestNodeOptions = {
+  /** The panel build the Node serves at `/panel/`; without one it serves none. */
+  readonly panelDirectory?: string;
+};
+
+const environmentOf = (
+  root: string,
+  options: TestNodeOptions,
+): Record<string, string> =>
+  Object.fromEntries<string>([
     ["HOME", root],
     ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
     ["MAIA_NODE_HEADROOM_ENABLED", "false"],
     // The test hook that lets a test-mode Linux Node run Git for a Project.
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
+    ...(options.panelDirectory === undefined
+      ? []
+      : [["MAIA_NODE_TEST_PANEL_DIRECTORY", options.panelDirectory] as const]),
     ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
     ["MAIA_TEST_MODE", "1"],
     ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],
@@ -84,7 +101,10 @@ const whenReady = ({ child, stderr }: Launched) =>
   });
 
 /** Starts the Node under the root, in test mode, and waits for its ready line. */
-const launch = async (root: string): Promise<ChildProcess> => {
+const launch = async (
+  root: string,
+  environment: Readonly<Record<string, string>>,
+): Promise<ChildProcess> => {
   await Promise.all(
     ["run", "state"].map((name) =>
       mkdir(join(root, name), { mode: 0o700, recursive: true }),
@@ -93,7 +113,7 @@ const launch = async (root: string): Promise<ChildProcess> => {
   const child = spawn(
     process.execPath,
     [NODE_BIN, "--desktop", "--profile", PROFILE, "--json"],
-    { cwd: root, env: environmentOf(root), stdio: ["ignore", "pipe", "pipe"] },
+    { cwd: root, env: environment, stdio: ["ignore", "pipe", "pipe"] },
   );
   let stderr = "";
   child.stderr.on("data", (chunk: Buffer) => {
@@ -135,27 +155,20 @@ const nodeTransport = (
     endpoint,
   });
 
-/**
- * Starts the built Node in test mode under a fresh root, and connects the SDK
- * to it. Build the Node first: `pnpm --filter @maiaos/node... build`.
- */
-export const startTestNode = async (): Promise<TestNode> => {
-  if (!existsSync(NODE_BIN)) {
-    throw new Error(
-      `The built Node is missing at ${NODE_BIN}. Build it first: pnpm --filter @maiaos/node... build`,
-    );
-  }
-  const root = await mkdtemp("/tmp/m-panel-");
-  const child = await launch(root).catch(async (error: unknown) => {
-    await rm(root, { force: true, recursive: true });
-    throw error;
-  });
+/** Connects the SDK to the started Node; stopping it shuts the Node down and removes the root. */
+const connect = async (
+  root: string,
+  environment: Readonly<Record<string, string>>,
+  child: ChildProcess,
+): Promise<TestNode> => {
   const { client, descriptor } = await connectNodeApi({
     profile: PROFILE,
     runtimeRootOverride: root,
   });
   return {
     client,
+    environment,
+    origin: descriptor.endpoint.origin,
     root,
     stop: async () => {
       await client.shutdown({ messageId: "panel_e2e_shutdown" });
@@ -164,4 +177,27 @@ export const startTestNode = async (): Promise<TestNode> => {
     },
     transport: nodeTransport(descriptor.credentialPath, descriptor.endpoint),
   };
+};
+
+/**
+ * Starts the built Node in test mode under a fresh root, and connects the SDK
+ * to it. Build the Node first: `pnpm --filter @maiaos/node... build`.
+ */
+export const startTestNode = async (
+  options: TestNodeOptions = {},
+): Promise<TestNode> => {
+  if (!existsSync(NODE_BIN)) {
+    throw new Error(
+      `The built Node is missing at ${NODE_BIN}. Build it first: pnpm --filter @maiaos/node... build`,
+    );
+  }
+  const root = await mkdtemp("/tmp/m-panel-");
+  const environment = environmentOf(root, options);
+  const child = await launch(root, environment).catch(
+    async (error: unknown) => {
+      await rm(root, { force: true, recursive: true });
+      throw error;
+    },
+  );
+  return connect(root, environment, child);
 };
