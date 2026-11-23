@@ -22,6 +22,7 @@ import {
   classifyChanges,
   filteredTurboArguments,
   findGreenBase,
+  findTestedTree,
   mainBackstop,
   matchesRootInput,
   mergeGroupBaseVariable,
@@ -31,6 +32,7 @@ import {
   resolveChangeScope,
   runBaseMode,
   runChangeScope,
+  runTestedMode,
   scopeForPaths,
   selectPackages,
 } from "./change-scope.mjs";
@@ -271,7 +273,7 @@ void test("parses options up to the plan or turbo word", () => {
   );
 });
 
-void test("parses named outputs, path plans and the base mode", () => {
+void test("parses named outputs, path plans and the base and tested modes", () => {
   assert.deepEqual(
     parseScopeArguments(["--github-output", "node", "--path", "a/**", "plan"]),
     {
@@ -286,6 +288,10 @@ void test("parses named outputs, path plans and the base mode", () => {
   assert.equal(
     parseScopeArguments(["--github-output", "base", "base"]).mode,
     "base",
+  );
+  assert.equal(
+    parseScopeArguments(["--github-output", "tested", "tested"]).mode,
+    "tested",
   );
 });
 
@@ -303,6 +309,8 @@ void test("rejects incomplete, unknown, unsafe or mixed scope options", () => {
     ["--path", "a/**", "turbo", "run", "test"],
     ["--include", "@maiaos/node", "base"],
     ["--base", "main", "base"],
+    ["--include", "@maiaos/node", "tested"],
+    ["--base", "main", "tested"],
   ]
     .map((arguments_) => () => parseScopeArguments(arguments_))
     .forEach((parse) => {
@@ -311,6 +319,18 @@ void test("rejects incomplete, unknown, unsafe or mixed scope options", () => {
   assert.throws(
     () => parseScopeArguments(["--include", "../x", "plan"]),
     /package name/u,
+  );
+});
+
+void test("the tested mode is not a scope run", () => {
+  assert.throws(
+    () =>
+      runChangeScope({
+        arguments_: ["tested"],
+        environment: {},
+        root: repositoryRoot,
+      }),
+    /Usage/u,
   );
 });
 
@@ -755,6 +775,306 @@ void test("the base mode hands a merge group its base commit without asking GitH
     /Change base: none \(MAIA_MERGE_GROUP_BASE/u,
   );
 });
+
+/** The pull request head whose CI run recorded the tree. */
+const pullRequestHead = "1".repeat(40);
+
+/** A passing pull request run of this CI workflow, from this repository. */
+const pullRequestRun = {
+  ["conclusion"]: "success",
+  ["event"]: "pull_request",
+  ["head_repository"]: { ["full_name"]: "owner/repo" },
+  ["head_sha"]: pullRequestHead,
+  ["html_url"]: "https://run/9",
+  ["id"]: 9,
+  ["path"]: ".github/workflows/ci.yml",
+};
+
+/**
+ * The three GitHub answers for a tree that a pull request run tested; `change`
+ * replaces one of them. @param {string} tree @param {Readonly<Record<string, unknown>>} [change]
+ */
+const testedAnswers = (tree, change = {}) => ({
+  artifacts: { artifacts: [{ expired: false, name: `tested-tree-${tree}` }] },
+  pulls: [{ head: { sha: pullRequestHead } }],
+  runs: { ["workflow_runs"]: [pullRequestRun] },
+  ...change,
+});
+
+/** @param {Readonly<Record<string, unknown>>} change */
+const runWith = (change) => ({
+  runs: { ["workflow_runs"]: [{ ...pullRequestRun, ...change }] },
+});
+
+/** The artifact list of a run. @param {Readonly<Record<string, unknown>>} artifact */
+const recordedAs = (artifact) => ({ artifacts: { artifacts: [artifact] } });
+
+/**
+ * A GitHub that answers the three lookups from fixed bodies, records each
+ * request, and fails the one whose path ends with `failing`.
+ * @param {Readonly<{ artifacts: unknown; pulls: unknown; runs: unknown }>} answers @param {string} [failing]
+ */
+const answerTestedLookups = (answers, failing) => {
+  /** @type {Array<Readonly<{ token: string; url: string }>>} */
+  const requests = [];
+  /** @type {import("./change-scope.mjs").FetchJson} */
+  const fetchJson = (url, token) => {
+    requests.push({ token, url: `${url.pathname}${url.search}` });
+    if (failing !== undefined && url.pathname.endsWith(failing)) {
+      return Promise.reject(new Error("HTTP 502"));
+    }
+    if (url.pathname.endsWith("/pulls")) return Promise.resolve(answers.pulls);
+    return Promise.resolve(
+      url.pathname.endsWith("/artifacts") ? answers.artifacts : answers.runs,
+    );
+  };
+  return { fetchJson, requests };
+};
+
+/** Main after a push: an earlier commit whose run failed, then the squash commit. */
+const createSquashedMain = () => {
+  const root = createWorkspace();
+  const older = git(root, ["rev-parse", "HEAD"]).trim();
+  put(root, "packages/c/index.js", "export {};\n");
+  commitAll(root, "an earlier commit whose run failed");
+  const parent = git(root, ["rev-parse", "HEAD"]).trim();
+  put(root, "packages/a/index.js", "export {};\n");
+  commitAll(root, "the squash of a pull request");
+  return {
+    older,
+    parent,
+    root,
+    sha: git(root, ["rev-parse", "HEAD"]).trim(),
+    tree: git(root, ["rev-parse", "HEAD^{tree}"]).trim(),
+  };
+};
+
+/**
+ * Runs a check on a squashed main, then removes its repository.
+ * @param {(main: Readonly<{ older: string; parent: string; root: string; sha: string; tree: string }>) => Promise<void>} check
+ */
+const onSquashedMain = async (check) => {
+  const main = createSquashedMain();
+  try {
+    await check(main);
+  } finally {
+    rmSync(main.root, { force: true, recursive: true });
+  }
+};
+
+/** A push to main whose change base is `base`. @param {string} base */
+const pushToMain = (base) => ({
+  ...pushEnvironment,
+  [baseVariable]: base,
+  ["GITHUB_REF"]: "refs/heads/main",
+});
+
+/**
+ * The tested decision for a push to main whose change base is the parent.
+ * @param {Readonly<{ parent: string; root: string }>} main
+ * @param {import("./change-scope.mjs").FetchJson} fetchJson
+ * @param {Readonly<Record<string, string>>} [change] replaces environment entries
+ */
+const findOnMain = ({ parent, root }, fetchJson, change = {}) =>
+  findTestedTree({
+    environment: { ...pushToMain(parent), ...change },
+    fetchJson,
+    root,
+  });
+
+/**
+ * Each row must come back untested, for the reason it names.
+ * @param {ReadonlyArray<readonly [string, unknown, RegExp]>} rows
+ * @param {ReadonlyArray<Readonly<{ reason: string; tested: boolean }>>} found
+ */
+const assertDenied = (rows, found) => {
+  found.forEach((result, index) => {
+    assert.equal(result.tested, false, rows[index]?.[0]);
+    assert.match(result.reason, rows[index]?.[2] ?? /^$/u);
+  });
+};
+
+/** The three requests that find the run, in order. @param {string} sha @param {string} tree */
+const testedRequests = (sha, tree) => [
+  {
+    token: "test-token",
+    url: `/repos/owner/repo/commits/${sha}/pulls?per_page=100`,
+  },
+  {
+    token: "test-token",
+    url: `/repos/owner/repo/actions/runs?event=pull_request&head_sha=${pullRequestHead}&per_page=100&status=success`,
+  },
+  {
+    token: "test-token",
+    url: `/repos/owner/repo/actions/runs/9/artifacts?name=tested-tree-${tree}&per_page=10`,
+  },
+];
+
+void test("a push is tested when a passing pull request run of this repository recorded its tree", () =>
+  onSquashedMain(async (main) => {
+    const { fetchJson, requests } = answerTestedLookups(
+      testedAnswers(main.tree),
+    );
+    assert.deepEqual(await findOnMain(main, fetchJson), {
+      reason: "a passing pull request run tested this tree: https://run/9",
+      tested: true,
+    });
+    assert.deepEqual(requests, testedRequests(main.sha, main.tree));
+  }));
+
+void test("a push is not tested unless it is a push to main whose change base is the parent of HEAD", () =>
+  onSquashedMain(async (main) => {
+    /** @type {ReadonlyArray<readonly [string, Readonly<Record<string, string>>, RegExp]>} */
+    const rows = [
+      ["a pull request", { [eventVariable]: "pull_request" }, /only a push/u],
+      ["a merge group", { [eventVariable]: "merge_group" }, /only a push/u],
+      ["another branch", { ["GITHUB_REF"]: "refs/heads/x" }, /only a push/u],
+      ["an older base", { [baseVariable]: main.older }, /not the sole/u],
+      ["no base", { [baseVariable]: "" }, /change base none is not the sole/u],
+    ];
+    // No row reaches GitHub.
+    const found = await Promise.all(
+      rows.map(([, change]) => findOnMain(main, unexpectedRequest, change)),
+    );
+    assertDenied(rows, found);
+    const lookups = answerTestedLookups(testedAnswers(main.tree));
+    const tested = await findOnMain(main, lookups.fetchJson);
+    assert.equal(tested.tested, true);
+  }));
+
+void test("a push that merges two parents is not tested, even with the first parent as its base", async () => {
+  const root = createWorkspace();
+  try {
+    git(root, ["switch", "--quiet", "--create", "feature"]);
+    put(root, "packages/c/index.js", "export {};\n");
+    commitAll(root, "change c");
+    git(root, ["switch", "--quiet", "main"]);
+    put(root, "packages/b/index.js", "export {};\n");
+    commitAll(root, "main moves on");
+    git(root, ["merge", "--quiet", "--no-ff", "--no-edit", "feature"]);
+    const found = await findOnMain(
+      { parent: git(root, ["rev-parse", "HEAD^1"]).trim(), root },
+      unexpectedRequest,
+    );
+    assert.equal(found.tested, false);
+    assert.match(found.reason, /not the sole parent of HEAD/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a push of a change to the tooling alone is not tested: only main tests every package after it", async () => {
+  const root = createScriptWorkspace();
+  try {
+    const parent = git(root, ["rev-parse", "HEAD"]).trim();
+    appendFileSync(join(root, "scripts/quality/policy.mjs"), "// edit\n");
+    commitAll(root, "the squash of a change to the tooling alone");
+    // The pull request run tested the tooling and no package, so its record
+    // of the tree cannot stand in for the push; the lookup is never made.
+    const found = await findOnMain({ parent, root }, unexpectedRequest);
+    assert.equal(found.tested, false);
+    assert.match(found.reason, /a push to main tests every package/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+const noPassingRun = /no passing pull request run/u;
+const noPullRequest = /no pull request is associated/u;
+
+/** @type {ReadonlyArray<readonly [string, (tree: string) => Readonly<Record<string, unknown>>, RegExp]>} */
+const unprovenTrees = [
+  ["no associated pull request", () => ({ pulls: [] }), noPullRequest],
+  ["a body that is no list", () => ({ pulls: {} }), noPullRequest],
+  ["no run", () => ({ runs: {} }), noPassingRun],
+  ["a failed run", () => runWith({ ["conclusion"]: "failure" }), noPassingRun],
+  [
+    "a run from a fork",
+    () => runWith({ ["head_repository"]: { ["full_name"]: "fork/repo" } }),
+    noPassingRun,
+  ],
+  [
+    "a run of another workflow",
+    () => runWith({ ["path"]: ".github/workflows/genericity.yml" }),
+    noPassingRun,
+  ],
+  ["a push run", () => runWith({ ["event"]: "push" }), noPassingRun],
+  [
+    "a run of another head",
+    () => runWith({ ["head_sha"]: "2".repeat(40) }),
+    noPassingRun,
+  ],
+  ["a run without an id", () => runWith({ ["id"]: undefined }), noPassingRun],
+  [
+    "an artifact for another tree",
+    () => recordedAs({ expired: false, name: `tested-tree-${"e".repeat(40)}` }),
+    noPassingRun,
+  ],
+  [
+    "an expired artifact",
+    (tree) => recordedAs({ expired: true, name: `tested-tree-${tree}` }),
+    noPassingRun,
+  ],
+  [
+    "an artifact that does not say it expired",
+    (tree) => recordedAs({ name: `tested-tree-${tree}` }),
+    noPassingRun,
+  ],
+  ["no artifact", () => ({ artifacts: {} }), noPassingRun],
+];
+
+void test("a push is not tested without a live record that a passing pull request run tested its tree", () =>
+  onSquashedMain(async (main) => {
+    const found = await Promise.all(
+      unprovenTrees.map(([, change]) => {
+        const answers = testedAnswers(main.tree, change(main.tree));
+        return findOnMain(main, answerTestedLookups(answers).fetchJson);
+      }),
+    );
+    assertDenied(unprovenTrees, found);
+  }));
+
+void test("a push is not tested when any GitHub lookup fails", () =>
+  onSquashedMain(async (main) => {
+    const answers = testedAnswers(main.tree);
+    const found = await Promise.all(
+      ["/pulls", "/runs", "/artifacts"].map((failing) =>
+        findOnMain(main, answerTestedLookups(answers, failing).fetchJson),
+      ),
+    );
+    found.forEach((result) => {
+      assert.deepEqual(result, {
+        reason: "the lookup failed: HTTP 502",
+        tested: false,
+      });
+    });
+  }));
+
+void test("the tested mode writes whether the tree was tested to the workflow", (context) =>
+  onSquashedMain(async ({ parent, root, tree }) => {
+    const messages = collectInfo(context);
+    const output = outputFile(context);
+    const arguments_ = ["--github-output", "tested", "tested"];
+    const options = parseScopeArguments(arguments_);
+    const environment = { ...pushToMain(parent), ["GITHUB_OUTPUT"]: output };
+    const fetchJson = answerTestedLookups(testedAnswers(tree)).fetchJson;
+    await runTestedMode({ environment, fetchJson, options, root });
+    await runTestedMode({
+      environment: { ...environment, [eventVariable]: "pull_request" },
+      fetchJson: unexpectedRequest,
+      options,
+      root,
+    });
+    assert.equal(readFileSync(output, "utf8"), "tested=true\ntested=false\n");
+    assert.match(
+      messages.join("\n"),
+      /Tested tree: yes \(a passing pull request run tested this tree: https:\/\/run\/9\); the test jobs are skipped/u,
+    );
+    assert.match(
+      messages.join("\n"),
+      /Tested tree: no \(only a push to main can reuse a pull request's tests\); the test jobs run/u,
+    );
+  }));
 
 void test("the turbo mode runs selected packages and skips an empty selection", (context) => {
   const root = createWorkspace();

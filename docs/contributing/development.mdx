@@ -1029,6 +1029,31 @@ cannot affect it. The change is the diff from a base:
   group adds to its base. The checkout holds the last 100 commits, which
   covers a base that is the tip of main; a base outside them runs everything.
 
+A push to main whose tree a pull request run already tested skips the test
+jobs: `test`, `test-node`, `client-e2e` and the two process host jobs. A pull
+request run tests the merge of its head with its base, so when main did not
+move before the squash merge, the new commit's tree is identical to that tested
+tree. The scope job
+(`node scripts/quality/change-scope.mjs --github-output tested tested`) skips
+them only when all of these hold, and logs which case applied:
+
+- The push is to main, the change base is the pushed commit's parent, and the
+  commit has one parent. A base further back leaves commits whose runs failed
+  or were cancelled in scope, and no pull request tested those.
+- The push selects no more than the pull request did. A change to the tooling
+  alone tests every package on main and none on a pull request, so it always
+  runs the tests.
+- GitHub ties the commit to a pull request, and a CI run of this workflow, for
+  that pull request's head commit, passed in this repository (not a fork).
+- That run holds an unexpired `tested-tree-<tree>` artifact for the pushed
+  commit's tree, the record the `quality` job uploads after it passes.
+
+Any other case, and any failed lookup, runs the tests. The `quality`, `growth`
+and `metrics` jobs and the `CI result` job always run on a push: `quality`
+saves the Turborepo cache and records the tested tree, and `growth` and
+`metrics` measure the push itself. A skipped job counts as passed in
+`CI result`.
+
 Everything under `docs/` selects no package, and neither does other Markdown,
 except the Markdown that code reads or ships: Skill files (`SKILL.md`), the
 CLI guidance, plugins, test fixtures and each package's root

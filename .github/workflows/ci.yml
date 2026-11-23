@@ -40,7 +40,8 @@ env:
 # do not wait for the quality job, so a lint failure does not skip them. A
 # failed scope job fails every job below instead of skipping it (they run
 # unless cancelled and begin by requiring the scope), so a skipped check always
-# means the change cannot affect it.
+# means the change cannot affect it. A push to main whose tree a passing pull
+# request run already tested also skips the test jobs (the tested output).
 jobs:
   scope:
     name: Decide which jobs run
@@ -50,15 +51,19 @@ jobs:
     # jobs.
     runs-on: linux-2vcpu
     timeout-minutes: 5
+    # actions: read finds a pull request run and its artifact; pull-requests:
+    # read finds the pull request a pushed commit came from.
     permissions:
       actions: read
       contents: read
+      pull-requests: read
     outputs:
       base: ${{ steps.base.outputs.base }}
       client: ${{ steps.scope.outputs.client }}
       native: ${{ steps.scope.outputs.native }}
       node: ${{ steps.scope.outputs.node }}
       packages: ${{ steps.scope.outputs.packages }}
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
       # Depth 100 reaches a merge group's base commit: the group's commit sits
       # a few commits above it, one per queued pull request. A base the history
@@ -91,6 +96,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           MAIA_MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: node scripts/quality/change-scope.mjs --github-output base base
+      - name: Find whether a pull request run already tested this tree
+        id: tested
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MAIA_CHANGE_BASE: ${{ steps.base.outputs.base }}
+        run: node scripts/quality/change-scope.mjs --github-output tested tested
       - name: Decide which jobs run
         id: scope
         env:
@@ -239,7 +250,7 @@ jobs:
   test:
     name: Package tests (${{ matrix.shard }})
     needs: scope
-    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.packages != 'false') }}
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.packages != 'false' && needs.scope.outputs.tested != 'true')) }}
     runs-on: linux-4vcpu
     timeout-minutes: 10
     # actions: read lets the size check below read main's metrics baseline.
@@ -323,7 +334,7 @@ jobs:
   test-node:
     name: Package tests (${{ matrix.shard }})
     needs: scope
-    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.node != 'false') }}
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
     runs-on: linux-4vcpu
     timeout-minutes: 10
     env:
@@ -371,7 +382,7 @@ jobs:
   client-e2e:
     name: Client renderer E2E
     needs: scope
-    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.client != 'false') }}
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.client != 'false' && needs.scope.outputs.tested != 'true')) }}
     runs-on: linux-4vcpu
     timeout-minutes: 15
     steps:
@@ -418,7 +429,7 @@ jobs:
     # and the lease re-attach test that run on the helper, the adapter code
     # those tests drive, and this file.
     needs: scope
-    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.native != 'false') }}
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.native != 'false' && needs.scope.outputs.tested != 'true')) }}
     # The pool lane whose kernel has Landlock ABI 6 or later (Linux 6.12), so
     # every lifecycle scenario runs, not only the helper's refusal.
     runs-on: linux-4vcpu-hwe
@@ -492,7 +503,7 @@ jobs:
     # MAIA_MACOS_RUNNER names the label of a self-hosted macOS (Apple silicon)
     # runner; while it is empty the job is skipped (never passed) and the
     # scope job says so.
-    if: ${{ !cancelled() && vars.MAIA_MACOS_RUNNER != '' && (needs.scope.result != 'success' || needs.scope.outputs.node != 'false') }}
+    if: ${{ !cancelled() && vars.MAIA_MACOS_RUNNER != '' && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
     runs-on: ${{ vars.MAIA_MACOS_RUNNER }}
     timeout-minutes: 20
     steps:

@@ -77,13 +77,16 @@ const gatedJobs = {
 /** The repository variable naming the self-hosted macOS runner; empty skips the macOS job. */
 const macosRunner = "vars.MAIA_MACOS_RUNNER";
 
-/** A gated job's condition: it runs unless scope says its output did not change. */
+/**
+ * A gated job's condition: it runs unless scope says its output did not
+ * change, or that a pull request run already tested the pushed tree.
+ */
 const gatedCondition = (
   /** @type {string} */ name,
   /** @type {string} */ output,
 ) => {
   const macos = name === "native-host-macos" ? `${macosRunner} != '' && ` : "";
-  return `\${{ !cancelled() && ${macos}(needs.scope.result != 'success' || needs.scope.outputs.${output} != 'false') }}`;
+  return `\${{ !cancelled() && ${macos}(needs.scope.result != 'success' || (needs.scope.outputs.${output} != 'false' && needs.scope.outputs.tested != 'true')) }}`;
 };
 
 /** @param {unknown} value @returns {Record<string, unknown>} */
@@ -198,17 +201,21 @@ const evaluateCondition = (condition, context, cancelled) =>
   );
 
 /**
- * Whether a gate's `if` lets the job start, given the scope job's result and
- * the one output the gate reads.
+ * Whether a gate's `if` lets the job start, given the scope job's result, the
+ * output the gate reads and whether the pushed tree was already tested.
  * @param {string} name
- * @param {{ cancelled?: boolean, event?: string, result: string, value: string }} state
+ * @param {{ cancelled?: boolean, event?: string, result: string, tested?: string, value: string }} state
  */
-const gateRuns = (name, { cancelled = false, event = "push", result, value }) =>
+const gateRuns = (
+  name,
+  { cancelled = false, event = "push", result, tested = "false", value },
+) =>
   evaluateCondition(
     workflowJob(name).if,
     {
       [`needs.scope.outputs.${gatedJobs[name] ?? "packages"}`]: value,
       ["github.event_name"]: event,
+      ["needs.scope.outputs.tested"]: tested,
       ["needs.scope.result"]: result,
     },
     cancelled,
@@ -267,7 +274,14 @@ void test("a pull request's newer push cancels its older run, and no push to mai
 void test("only the scope, test and metrics jobs may read workflow runs and artifacts", () => {
   workflowJobs.forEach((name) => {
     const permissions = workflowJob(name).permissions;
-    if (name === "scope" || name === "test" || name === "metrics") {
+    if (name === "scope") {
+      // It also reads the pull request a pushed commit came from.
+      assert.deepEqual(permissions, {
+        actions: "read",
+        contents: "read",
+        ["pull-requests"]: "read",
+      });
+    } else if (name === "test" || name === "metrics") {
       assert.deepEqual(permissions, { actions: "read", contents: "read" });
     } else {
       assert.equal(permissions, undefined, name);
@@ -839,6 +853,60 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --include @maiaos/client --github-output client plan`,
     `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path .github/workflows/ci.yml --github-output native plan`,
   ]);
+});
+
+void test("the scope job says whether a pushed tree was already tested", () => {
+  const scope = workflowJob("scope");
+  const name = "Find whether a pull request run already tested this tree";
+  const step = workflowStep(scope, name);
+  assert.equal(step.id, "tested");
+  assert.equal(step.run, `${scopeScript} --github-output tested tested`);
+  assert.deepEqual(step.env, {
+    [baseVariable]: "${{ steps.base.outputs.base }}",
+    ["GITHUB_TOKEN"]: "${{ github.token }}",
+  });
+  assert.equal(
+    requireRecord(scope.outputs).tested,
+    "${{ steps.tested.outputs.tested }}",
+  );
+  const names = workflowSteps(scope).map((candidate) => candidate.name);
+  assert.ok(names.indexOf("Find the base commit") < names.indexOf(name));
+});
+
+void test("exactly the test jobs carry the tested-tree condition", () => {
+  const skipped = Object.keys(gatedJobs).toSorted();
+  assert.deepEqual(skipped, [
+    "client-e2e",
+    "native-host-linux",
+    "native-host-macos",
+    "test",
+    "test-node",
+  ]);
+  // The quality, growth, metrics and result jobs still run on a tested tree.
+  [...workflowJobs, "result"].forEach((name) => {
+    assert.equal(
+      String(workflowJob(name).if).includes("needs.scope.outputs.tested"),
+      skipped.includes(name),
+      name,
+    );
+  });
+});
+
+void test("a tested tree skips a test job only when the scope job succeeded", () => {
+  const scoped = { result: "success", value: "true" };
+  Object.keys(gatedJobs).forEach((name) => {
+    assert.equal(gateRuns(name, { ...scoped, tested: "true" }), false, name);
+    assert.equal(gateRuns(name, { ...scoped, tested: "false" }), true, name);
+    assert.equal(
+      gateRuns(name, { result: "failure", tested: "true", value: "" }),
+      true,
+      `${name}: a failed scope job fails the job instead of skipping it`,
+    );
+  });
+  ["quality", "metrics"].forEach((name) => {
+    const state = { ...scoped, tested: "true" };
+    assert.equal(gateRuns(name, state), true, name);
+  });
 });
 
 void test("test shards together run exactly the pnpm test gate", () => {

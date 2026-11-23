@@ -3,10 +3,12 @@ import console from "node:console";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join, matchesGlob, posix } from "node:path";
 import process from "node:process";
+import { URLSearchParams } from "node:url";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { fetchGitHubJson, repositoryApiUrl } from "../lib/github-api.mjs";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
+import { isGreenCiRun } from "../release/release-plan.mjs";
 
 /**
  * Decides which workspace packages a change can affect, so CI and the local
@@ -58,7 +60,7 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 
 /**
  * @typedef {OwnOptions & Readonly<{
- *   mode: "base" | "plan" | "turbo";
+ *   mode: "base" | "plan" | "tested" | "turbo";
  *   turboArguments: ReadonlyArray<string>;
  * }>} ScopeOptions
  */
@@ -88,7 +90,8 @@ const usage = `Usage:
   change-scope.mjs [--base <ref>] [--include <package>]... [--exclude <package>]... turbo <turbo arguments>
   change-scope.mjs [--base <ref>] [--include <package>]... [--exclude <package>]... [--github-output <name>] plan
   change-scope.mjs [--base <ref>] --path <glob>... [--github-output <name>] plan
-  change-scope.mjs [--github-output <name>] base`;
+  change-scope.mjs [--github-output <name>] base
+  change-scope.mjs [--github-output <name>] tested`;
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = (value) =>
@@ -320,25 +323,29 @@ const requireOutputName = (value) => {
 const validateCombination = (options) => {
   const packageFilters = options.include.length + options.exclude.length;
   const pathPlan = options.paths.length > 0;
+  const lookup = options.mode === "base" || options.mode === "tested";
   const invalid =
     (pathPlan && (options.mode !== "plan" || packageFilters > 0)) ||
-    (options.mode === "base" &&
-      (packageFilters > 0 || options.base !== undefined)) ||
+    (lookup && (packageFilters > 0 || options.base !== undefined)) ||
     (options.mode === "turbo" && options.githubOutput !== undefined);
   if (invalid) throw new Error(usage);
   return options;
 };
 
+/** @param {string | undefined} token @returns {token is "base" | "plan" | "tested"} */
+const isLookupWord = (token) =>
+  token === "plan" || token === "base" || token === "tested";
+
 /**
- * Options come first; the first `base`, `plan` or `turbo` word ends them,
- * and every token after `turbo` goes to Turborepo unchanged.
+ * Options come first; the first `base`, `plan`, `tested` or `turbo` word ends
+ * them, and every token after `turbo` goes to Turborepo unchanged.
  * @param {ReadonlyArray<string>} tokens
  * @param {OwnOptions} parsed
  * @returns {ScopeOptions}
  */
 const parseTokens = (tokens, parsed) => {
   const [token, value, ...rest] = tokens;
-  if ((token === "plan" || token === "base") && value === undefined) {
+  if (isLookupWord(token) && value === undefined) {
     return { ...parsed, mode: token, turboArguments: [] };
   }
   if (token === "turbo" && value !== undefined) {
@@ -836,7 +843,7 @@ const runScopedTurbo = (input) => {
 
 /**
  * Writes `<name>=<value>` for a later `if:` in the workflow.
- * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; name?: string; value: string }>} output
+ * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; name?: string | undefined; value: string }>} output
  */
 const writeGithubOutput = ({ environment, name, value }) => {
   const outputPath = environment.GITHUB_OUTPUT;
@@ -913,7 +920,9 @@ export const mainBackstop = (scope, environment) =>
  */
 export const runChangeScope = ({ arguments_, environment, root }) => {
   const options = parseScopeArguments(arguments_);
-  if (options.mode === "base") throw new Error(usage);
+  if (options.mode === "base" || options.mode === "tested") {
+    throw new Error(usage);
+  }
   const changes = changedPathsFor({
     ...(options.base === undefined ? {} : { base: options.base }),
     environment,
@@ -1067,18 +1076,202 @@ export const runBaseMode = async ({
   return 0;
 };
 
+/**
+ * @typedef {Readonly<{ reason: string; tested: boolean }>} TestedTree
+ * @typedef {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson: FetchJson }>} GitHubApi
+ * @typedef {Readonly<{ head: string; tree: string }>} TreeClaim A pull request head and the tree its run must have tested.
+ */
+
+const mainRef = "refs/heads/main";
+/** Other workflows run on the same head; a run of this one vouches for the tree. */
+const ciWorkflowPath = ".github/workflows/ci.yml";
+
+/** @param {unknown} value @returns {ReadonlyArray<unknown>} */
+const listOf = (value) => (Array.isArray(value) ? value : []);
+
+/** @param {GitHubApi} api @param {string} path @param {Readonly<Record<string, string>>} query */
+const readRepository = ({ environment, fetchJson }, path, query) => {
+  const url = repositoryApiUrl(environment, path);
+  url.search = new URLSearchParams(query).toString();
+  return fetchJson(url, environment.GITHUB_TOKEN ?? "");
+};
+
+/** @param {string} reason @returns {TestedTree} */
+const untested = (reason) => ({ reason, tested: false });
+
+/**
+ * The pushed commit and its tree when the change base is its sole parent and
+ * the push selects no more than a pull request does; a base further back
+ * leaves commits that no pull request run tested.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} root
+ * @returns {TestedTree | Readonly<{ sha: string; tree: string }>}
+ */
+const squashCommitOf = (environment, root) => {
+  if (
+    environment.GITHUB_EVENT_NAME !== "push" ||
+    environment.GITHUB_REF !== mainRef
+  ) {
+    return untested("only a push to main can reuse a pull request's tests");
+  }
+  const log = runGit(root, ["show", "-s", "--format=%H %T %P", "HEAD"]);
+  const [sha = "", tree = "", ...parents] = log.stdout.trim().split(" ");
+  const base = environment[baseVariable] ?? "";
+  if (log.status !== 0 || parents.length !== 1 || parents[0] !== base) {
+    return untested(
+      `the change base ${base.slice(0, 12) || "none"} is not the sole parent of HEAD`,
+    );
+  }
+  // The pull request run tested what its scope selected. Where the push
+  // selects more (mainBackstop), that run's record cannot stand in for it.
+  const scope = scopeForChanges(root, changedPathsFor({ environment, root }));
+  const pushed = mainBackstop(scope, environment);
+  return pushed === scope ? { sha, tree } : untested(pushed.reason);
+};
+
+/**
+ * The run, if it passed as a pull request run of this CI workflow and this
+ * repository, and an unexpired artifact records that it tested the tree.
+ * @param {GitHubApi} api @param {unknown} run @param {TreeClaim} claim
+ */
+const runThatTested = async (api, run, { head, tree }) => {
+  if (
+    !isRecord(run) ||
+    typeof run.id !== "number" ||
+    run.path !== ciWorkflowPath ||
+    run.event !== "pull_request"
+  ) {
+    return;
+  }
+  const body = await readRepository(
+    api,
+    `actions/runs/${String(run.id)}/artifacts`,
+    { name: `tested-tree-${tree}`, ["per_page"]: "10" },
+  );
+  const artifacts = listOf(isRecord(body) ? body.artifacts : undefined).flatMap(
+    (artifact) =>
+      isRecord(artifact) && artifact.expired === false
+        ? [String(artifact.name)]
+        : [],
+  );
+  const repository = api.environment.GITHUB_REPOSITORY ?? "";
+  return isGreenCiRun(run, { artifacts, repository, sha: head, tree })
+    ? run
+    : undefined;
+};
+
+/** @param {GitHubApi} api @param {TreeClaim} claim */
+const testingRunOfHead = async (api, claim) => {
+  const body = await readRepository(api, "actions/runs", {
+    event: "pull_request",
+    ["head_sha"]: claim.head,
+    ["per_page"]: "100",
+    status: "success",
+  });
+  const runs = await Promise.all(
+    listOf(isRecord(body) ? body.workflow_runs : undefined).map((run) =>
+      runThatTested(api, run, claim),
+    ),
+  );
+  return runs.find((run) => run !== undefined);
+};
+
+/** The head commits of the pull requests GitHub ties to a commit. @param {unknown} body */
+const pullRequestHeads = (body) =>
+  listOf(body).flatMap((pull) => {
+    const head =
+      isRecord(pull) && isRecord(pull.head) ? pull.head.sha : undefined;
+    return typeof head === "string" && commitPattern.test(head) ? [head] : [];
+  });
+
+/**
+ * @param {GitHubApi} api @param {Readonly<{ sha: string; tree: string }>} commit
+ * @returns {Promise<TestedTree>}
+ */
+const findTestingRun = async (api, { sha, tree }) => {
+  const heads = pullRequestHeads(
+    await readRepository(api, `commits/${sha}/pulls`, { ["per_page"]: "100" }),
+  );
+  const runs = await Promise.all(
+    heads.map((head) => testingRunOfHead(api, { head, tree })),
+  );
+  const run = runs.find((candidate) => candidate !== undefined);
+  if (run !== undefined) {
+    return {
+      reason: `a passing pull request run tested this tree: ${String(run.html_url ?? "")}`,
+      tested: true,
+    };
+  }
+  return untested(
+    heads.length === 0
+      ? "no pull request is associated with the commit"
+      : `no passing pull request run of this repository tested tree ${tree.slice(0, 12)}`,
+  );
+};
+
+/**
+ * Whether a push to main lands a tree that a passing pull request run of this
+ * repository already tested: the change base is the commit's sole parent and
+ * that run uploaded `tested-tree-<this tree>`. Anything short of that, a failed
+ * lookup included, is not tested, so the tests run.
+ * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson: FetchJson; root: string }>} input
+ * @returns {Promise<TestedTree>}
+ */
+export const findTestedTree = async ({ environment, fetchJson, root }) => {
+  try {
+    const commit = squashCommitOf(environment, root);
+    return "sha" in commit
+      ? await findTestingRun({ environment, fetchJson }, commit)
+      : commit;
+  } catch (error) {
+    return untested(
+      `the lookup failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+};
+
+/**
+ * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson?: FetchJson; options: ScopeOptions; root: string }>} input
+ * @returns {Promise<number>} the exit code
+ */
+export const runTestedMode = async ({
+  environment,
+  fetchJson = fetchGitHubJson,
+  options,
+  root,
+}) => {
+  const { reason, tested } = await findTestedTree({
+    environment,
+    fetchJson,
+    root,
+  });
+  console.info(
+    `Tested tree: ${tested ? "yes" : "no"} (${reason}); ${tested ? "the test jobs are skipped" : "the test jobs run"}`,
+  );
+  writeGithubOutput({
+    environment,
+    name: options.githubOutput,
+    value: String(tested),
+  });
+  return 0;
+};
+
+/** @param {ScopeOptions} options @param {ReadonlyArray<string>} arguments_ @returns {Promise<number>} */
+const runCommandLine = async (options, arguments_) => {
+  const environment = process.env;
+  if (options.mode === "base") return runBaseMode({ environment, options });
+  if (options.mode === "tested") {
+    return runTestedMode({ environment, options, root: repositoryRoot });
+  }
+  return runChangeScope({ arguments_, environment, root: repositoryRoot });
+};
+
 if (isDirectRun(import.meta.url)) {
   try {
     const arguments_ = process.argv.slice(2);
-    const options = parseScopeArguments(arguments_);
-    process.exitCode =
-      options.mode === "base"
-        ? await runBaseMode({ environment: process.env, options })
-        : runChangeScope({
-            arguments_,
-            environment: process.env,
-            root: repositoryRoot,
-          });
+    process.exitCode = await runCommandLine(
+      parseScopeArguments(arguments_),
+      arguments_,
+    );
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
