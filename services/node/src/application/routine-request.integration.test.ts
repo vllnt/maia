@@ -3,7 +3,7 @@ import { SESSION_ROLE_DENIED_ERROR_CODE } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import type { RoutinePrincipal } from "../routine/index.js";
+import type { RoutinePrincipal } from "../routine/runner/index.js";
 import { seedTestAgent } from "../testing/agent.js";
 
 import type { RoutineScheduledRequest } from "./routine-request.js";

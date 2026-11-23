@@ -24,14 +24,20 @@ import {
   type RoutineRequest,
   type RoutineResult,
 } from "./contract.js";
-import { manualFireIdOf, recentFires, recordManualFire } from "./fires.js";
-import {
-  type CreateConfirmRequest,
-  parseJsonObject,
-  previewCreate,
-  type RoutineStoreContext,
-} from "./preview.js";
+import { manualFireIdOf, recentFires, recordRequestedFire } from "./fires.js";
+import { type CreateConfirmRequest, previewCreate } from "./preview.js";
+import { parseJsonObject, type RoutineStoreContext } from "./proof.js";
 import { listRoutines, readRoutine } from "./record.js";
+import {
+  commitTriggerCreate,
+  commitTriggerDisable,
+  listTriggers,
+  previewTriggerCreate,
+  type TriggerConfirmRequest,
+  triggerCreateIdentity,
+  triggerDisableIdentity,
+  type TriggerDisableRequest,
+} from "./trigger.js";
 
 /** The store's read of the executor a template names, for the check before a preview. */
 export { templateExecutor } from "./preview.js";
@@ -40,6 +46,23 @@ type ShowRequest = Extract<RoutineRequest, { method: "routine.show" }>;
 
 /** A run's receipt targets its fire, so the routine's own revision never moves. */
 const FIRE_TARGET = "routine_fire";
+
+/** Spends the run's proof, then records its manual fire against the routine's previewed revision. */
+const recordRunFire = (
+  context: RoutineStoreContext,
+  request: RunConfirmRequest,
+) => {
+  const { actorId, database, now } = context;
+  const { commandId, expectedRevision, routineId } = request.parameters;
+  spendConfirmationProof(context, request);
+  return recordRequestedFire(database, {
+    expectedRevision,
+    fireId: manualFireIdOf(actorId, commandId),
+    kind: "manual",
+    now,
+    routine: readRoutine(database, routineId),
+  });
+};
 
 /**
  * One transaction spends the run's preview proof, reads the routine at the
@@ -53,14 +76,7 @@ const commitRun = (
 ): PersistedCommandResult =>
   inImmediateTransaction(context.database, () => {
     const { actorId, database, now } = context;
-    const { commandId, expectedRevision, routineId } = request.parameters;
-    spendConfirmationProof(context, request);
-    const fire = recordManualFire(database, {
-      expectedRevision,
-      fireId: manualFireIdOf(actorId, commandId),
-      now,
-      routine: readRoutine(database, routineId),
-    });
+    const fire = recordRunFire(context, request);
     const event = { fireId: fire.id, routineId: fire.routineId };
     return commitCommandInCurrentTransaction(
       database,
@@ -124,6 +140,30 @@ const run = (
     ) ?? commitRun(context, request),
   );
 
+const confirmTriggerCreate = (
+  context: RoutineStoreContext,
+  request: TriggerConfirmRequest,
+): RoutineResult =>
+  resultFromCommand(
+    request.parameters.commandId,
+    findPersistedCommand(
+      context.database,
+      triggerCreateIdentity(context.actorId, request),
+    ) ?? commitTriggerCreate(context, request),
+  );
+
+const disableTrigger = (
+  context: RoutineStoreContext,
+  request: TriggerDisableRequest,
+): RoutineResult =>
+  resultFromCommand(
+    request.parameters.commandId,
+    findPersistedCommand(
+      context.database,
+      triggerDisableIdentity(context.actorId, request),
+    ) ?? commitTriggerDisable(context, request),
+  );
+
 const showRoutine = (
   context: RoutineStoreContext,
   request: ShowRequest,
@@ -136,6 +176,29 @@ const showRoutine = (
   method: "routine.show",
   routine: readRoutine(context.database, request.parameters.routineId),
 });
+
+type TriggerRequest = Extract<
+  RoutineRequest,
+  { method: `routine.trigger.${string}` }
+>;
+
+const executeTriggerRequest = (
+  context: RoutineStoreContext,
+  request: TriggerRequest,
+): RoutineResult => {
+  switch (request.method) {
+    case "routine.trigger.list":
+      return parseRoutineResult(
+        listTriggers(context.database, request.parameters.routineId),
+      );
+    case "routine.trigger.create.preview":
+      return previewTriggerCreate(context, request);
+    case "routine.trigger.create.confirm":
+      return confirmTriggerCreate(context, request);
+    case "routine.trigger.disable":
+      return disableTrigger(context, request);
+  }
+};
 
 export const executeRoutineStoreRequest = (
   context: RoutineStoreContext,
@@ -160,5 +223,10 @@ export const executeRoutineStoreRequest = (
       return transition(context, request);
     case "routine.run.confirm":
       return run(context, request);
+    case "routine.trigger.list":
+    case "routine.trigger.create.preview":
+    case "routine.trigger.create.confirm":
+    case "routine.trigger.disable":
+      return executeTriggerRequest(context, request);
   }
 };

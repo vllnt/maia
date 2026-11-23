@@ -118,7 +118,8 @@ import { makeReach, type ReachService } from "../reach/index.js";
 import { releaseHttpClientLayer } from "../release/index.js";
 import { acquireRemoteNodes, remotePlatformLayer } from "../remote/index.js";
 import type { RemoteNodeJobs } from "../remote/registry/index.js";
-import { startRoutineScheduler } from "../routine/index.js";
+import { triggerExecutor } from "../routine/index.js";
+import { startRoutineScheduler } from "../routine/runner/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
@@ -830,8 +831,10 @@ const coordinatorServices = (
 
 const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
   function* (input: RuntimeInput, resources: LocalRuntimePrerequisites) {
-    const executorInput = makeNodeRequestExecutorInput({ ...resources, input });
-    const executeRequest = makeLocalNodeRequestExecutor(executorInput);
+    const scope = { ...resources, input };
+    const executeRequest = makeLocalNodeRequestExecutor(
+      makeNodeRequestExecutorInput(scope),
+    );
     const cursorSigningKey = yield* Effect.acquireRelease(
       Effect.sync(() => randomBytes(32)),
       (key) => Effect.sync(() => key.fill(0)),
@@ -844,10 +847,8 @@ const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
       cursorSigningKey,
       database: resources.database,
       executeRequest,
-      executeSessionRequest: makeSessionRequestExecutor({
-        ...resources,
-        input,
-      }),
+      executeSessionRequest: makeSessionRequestExecutor(scope),
+      executeTriggerCall: triggerExecutor(resources),
       instanceId: input.context.instanceId,
       localCredential: resources.secret.token,
       ...(yield* pairedClientServices(resources.database, (request) =>
@@ -1634,7 +1635,7 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
   },
 );
 
-/** Sessions wake without a person once the Node accepts requests: Routines fire as themselves, and watched pull requests send their events. */
+/** Sessions wake without a person once the Node accepts requests: Routines fire as themselves and watched PRs send events. */
 const startSessionWakes = (
   input: RuntimeInput,
   resources: Omit<NodeApiResources, "input">,

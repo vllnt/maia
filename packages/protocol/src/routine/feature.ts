@@ -4,7 +4,7 @@ import {
   type MaiaOperationsFeature,
 } from "../feature/descriptor/index.js";
 
-/** Scheduled Sessions: a cron expression fires one Session from a stored template. */
+/** Scheduled Sessions: a cron expression, a manual run or a signed webhook call fires one Session from a stored template. */
 export const ROUTINE_FEATURE_OPERATIONS = [
   {
     method: "routine.list",
@@ -245,6 +245,98 @@ export const ROUTINE_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmRoutineRun" },
+  },
+  {
+    method: "routine.trigger.list",
+    nodeHandler: "routine",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read", "routine"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "listRoutineTriggers" },
+  },
+  {
+    method: "routine.trigger.create.preview",
+    nodeHandler: "routine",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["preview", "routine"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "previewRoutineTriggerCreate" },
+  },
+  {
+    method: "routine.trigger.create.confirm",
+    nodeHandler: "routine",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt", "routine"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmRoutineTriggerCreate" },
+  },
+  {
+    method: "routine.trigger.disable",
+    nodeHandler: "routine",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt", "routine"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "disableRoutineTrigger" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

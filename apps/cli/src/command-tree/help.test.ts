@@ -45,8 +45,11 @@ const NODE_HELP_BUDGET_BYTES = 3200;
  * this review sets 84 KiB (D-285).
  * With `panel open` (APP-2.3r) the tree reaches 86,327 bytes with a nightly
  * version; this review sets 85 KiB (D-284).
+ * The routine trigger commands (B5) take it past 86 KiB (88,064 bytes) with a
+ * nightly version, together with the Session fork, the turn attachments and the
+ * update state of main; this review sets 87 KiB (D-276).
  */
-const TREE_HELP_BUDGET_BYTES = 85 * 1024;
+const TREE_HELP_BUDGET_BYTES = 87 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

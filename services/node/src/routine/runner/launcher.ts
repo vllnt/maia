@@ -10,10 +10,9 @@ import { Duration, Effect, Schedule } from "effect";
 import {
   failureDetailOf,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
+import type { ClaimedFire, RoutineDatabaseOperations } from "../index.js";
 
-import type { RoutineDatabaseOperations } from "./database-operations.js";
-import type { ClaimedFire } from "./fires.js";
 import {
   type RoutineLaunch,
   RoutineLaunchFailure,

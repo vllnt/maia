@@ -367,29 +367,33 @@ export const requireRunnable = (
     );
 };
 
+/** What asked for a fire outside the schedule: a person's run or a signed call. */
+export type RequestedFireKind = "manual" | "webhook";
+
 /**
- * Records a manual fire of an active routine as launching, inside the
+ * Records a requested fire of an active routine as launching, inside the
  * caller's transaction, under the verdict a cron fire would get now. The
  * scheduler's next tick claims and launches it.
  */
-export const recordManualFire = (
+export const recordRequestedFire = (
   database: DatabaseSync,
   input: {
     readonly expectedRevision: string;
     readonly fireId: string;
+    readonly kind: RequestedFireKind;
     readonly now: string;
     readonly routine: Routine;
   },
 ): RoutineFire => {
-  const { expectedRevision, fireId, now, routine } = input;
+  const { expectedRevision, fireId, kind, now, routine } = input;
   requireRunnable(database, routine, expectedRevision);
   database
     .prepare(
       `INSERT INTO routine_fires(fire_id, routine_id, trigger_kind, scheduled_at,
          outcome, recorded_at, updated_at)
-       VALUES (?, ?, 'manual', ?, 'launching', ?, ?)`,
+       VALUES (?, ?, ?, ?, 'launching', ?, ?)`,
     )
-    .run(fireId, routine.id, now, now, now);
+    .run(fireId, routine.id, kind, now, now, now);
   return fireFromRow(
     statement(database, `${FIRE_SELECT} WHERE f.fire_id = ?`).get(fireId),
   );
@@ -444,11 +448,12 @@ const decodeUnclaimed = Schema.decodeUnknownSync(
 );
 
 /**
- * Claims one manual fire, judged again now as a cron claim is: a routine
- * paused or disabled since the run, a hold or a disabled Connection fails it
- * instead of launching it. The fire is itself the unsettled one, so no overlap.
+ * Claims one requested fire, judged again now as a cron claim is: a routine
+ * paused or disabled since the request, a hold or a disabled Connection fails
+ * it instead of launching it. The fire is itself the unsettled one, so no
+ * overlap.
  */
-const claimManual = (
+const claimRequested = (
   database: DatabaseSync,
   fire: ReturnType<typeof decodeUnclaimed>,
   now: string,
@@ -475,8 +480,8 @@ const claimManual = (
     : [];
 };
 
-/** Claims the oldest manual fires no tick has claimed yet, at most `limit`, each in its savepoint. */
-const claimManualFires = (
+/** Claims the oldest requested fires no tick has claimed yet, at most `limit`, each in its savepoint. */
+const claimRequestedFires = (
   database: DatabaseSync,
   now: string,
   limit: number,
@@ -485,14 +490,14 @@ const claimManualFires = (
     .prepare(
       `SELECT fire_id AS fireId, routine_id AS routineId,
          scheduled_at AS scheduledAt FROM routine_fires
-       WHERE trigger_kind = 'manual' AND claimed_at IS NULL
+       WHERE trigger_kind <> 'cron' AND claimed_at IS NULL
        ORDER BY sequence LIMIT ?`,
     )
     .all(limit)
     .map((row) => decodeUnclaimed(row))
     .map((fire) =>
       claimIsolated(database, fire.routineId, () =>
-        claimManual(database, fire, now),
+        claimRequested(database, fire, now),
       ),
     )
     .reduce(mergeClaims, { claimed: [], failed: [] });
@@ -519,8 +524,8 @@ const claimDueRoutines = (
 
 /**
  * Claims the fires due at `now`, the oldest first, at most `limit` routines,
- * then manual fires with the rest of `limit`. The claim judges a due slot
- * first, so a waiting manual fire makes it skip as an overlap.
+ * then requested fires with the rest of `limit`. The claim judges a due slot
+ * first, so a waiting manual or webhook fire makes it skip as an overlap.
  */
 export const claimDueFires = (
   database: DatabaseSync,
@@ -532,7 +537,7 @@ export const claimDueFires = (
     const due = claimDueRoutines(database, now, limit);
     const claims = mergeClaims(
       due,
-      claimManualFires(database, now, limit - due.claimed.length),
+      claimRequestedFires(database, now, limit - due.claimed.length),
     );
     database.exec("COMMIT");
     return claims;
@@ -689,7 +694,7 @@ const sentFirstTurns = (database: DatabaseSync) =>
  * A launch cannot outlive its process. The first turn's command id is the
  * fire's id plus `.send`, so a launching fire whose own scheduler sent that
  * turn to its attached Session resumes as started with it. Any other launching
- * fire at start is unknown; the count is those. A manual fire no tick claimed
+ * fire at start is unknown; the count is those. A requested fire no tick claimed
  * never launched, so it waits for the next claim.
  */
 export const failStaleLaunches = (

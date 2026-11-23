@@ -21,7 +21,7 @@ import {
 } from "../../port-lease/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
-import type { RoutinePrincipal } from "../../routine/index.js";
+import type { RoutinePrincipal } from "../../routine/runner/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeSessionCredentialRequestExecutor } from "../../runtime/node-api/request/index.js";
 import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/index.js";

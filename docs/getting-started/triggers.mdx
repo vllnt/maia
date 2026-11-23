@@ -1,0 +1,62 @@
+---
+title: Fire a Routine from a signed webhook call
+description: Add a signed inbound trigger to a Routine, sign each call, and know which calls the Node refuses.
+---
+
+A trigger lets a program on your machine or private network fire a Routine with one HTTP call. The call carries a signature that proves the sender holds the trigger's secret. The fired Session runs as the Routine, with the Routine's own authority and no more.
+
+Triggers take calls from loopback and private-network addresses only. A public address is refused, and a header such as `X-Forwarded-For` never changes the address the Node sees.
+
+## Add a trigger
+
+Adding a trigger is a two-phase change. The preview writes nothing:
+
+```sh
+maia routine trigger add <routine-id> --filter action=opened --rate-per-minute 6 --dry-run
+```
+
+The confirmation reads the signing secret from standard input, so the secret never appears in a process list or a shell history. A secret is one line of 32 to 256 printable ASCII characters:
+
+```sh
+printf '%s\n' "$SIGNING_SECRET" | maia routine trigger add <routine-id> --filter action=opened --yes --secret-stdin
+```
+
+The Node keeps the secret in its secret store. No command, receipt, event or log shows it again. To rotate it, disable the trigger and add a new one.
+
+| Setting             | Rule                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| `--filter`          | `path=value`, repeatable up to 8 times. A call fires only when every filter matches. |
+| `--rate-per-minute` | 1 to 60, default 6. Calls over the cap are refused until the minute passes.          |
+| Active triggers     | 8 for each Routine. Disabling a trigger frees its slot.                              |
+
+A filter compares one value of a JSON body with strict equality. `action=opened` matches the string `opened`, `n=42` matches the number 42, and `ok=true` matches the boolean. Write `--filter 'n="42"'` to match the string `42`. A dot reaches into an object, as in `pull.number=42`. A trigger without filters fires on any body.
+
+`maia routine trigger list --routine <routine-id>` shows a Routine's triggers, and `maia routine trigger disable <trigger-id> --expected-revision <n>` closes one for good.
+
+## Sign a call
+
+Post the body to `/api/v1/triggers/<trigger-id>` on the Node's address:
+
+- `Content-Type: application/json`
+- `Maia-Timestamp`: the current time in whole seconds since the Unix epoch.
+- `Maia-Signature`: `v1=` followed by the lowercase hex of HMAC-SHA256, keyed with the secret, over the timestamp, a dot and the exact body bytes.
+- `Idempotency-Key` (optional): up to 128 letters, digits and the characters `.`, `:`, `_` and `-`, naming the event.
+
+The Node verifies the same scheme it uses to sign its own outbound webhooks. The body is at most 64 KiB. Sign the bytes you send, not a re-encoded copy.
+
+## What the Node answers
+
+| Answer | Meaning                                                                                                  |
+| ------ | -------------------------------------------------------------------------------------------------------- |
+| 202    | The call fired the Routine. The body names the fire.                                                     |
+| 200    | A repeat of an event that already fired, or an authentic call that no filter let through. Nothing fires. |
+| 401    | The caller is outside the allowed addresses, or the call is unknown, unsigned, mis-signed or stale.      |
+| 409    | The same signed call arrived twice, or the Routine is not active.                                        |
+| 429    | The trigger is over its rate cap, or the Routine is still busy with its last fire. Retry shortly.        |
+| 413    | The body is over 64 KiB.                                                                                 |
+
+Every refusal of authenticity gives one message, so a caller never learns which check failed. A call with a timestamp more than 5 minutes from the Node's clock is stale.
+
+A refused call writes nothing and fires nothing, so a sender may retry it. The Node remembers each signature and each idempotency key for 24 hours: an exact replay is refused, and a retry with a fresh signature and the same `Idempotency-Key` returns the first outcome without a second fire.
+
+A caller beyond loopback can reach a trigger only after you enable the private-network listener with `maia node reach enable`.

@@ -6,7 +6,8 @@
       "getting-started/settings",
       "getting-started/node-settings",
       "getting-started/control-updates",
-      "getting-started/session-goals"
+      "getting-started/session-goals",
+      "getting-started/triggers"
     ],
     "title": "Getting started"
   },

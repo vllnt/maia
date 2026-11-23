@@ -1798,23 +1798,10 @@
         ],
         "services/node/src/routine/index.ts": [
           "static services/node/src/routine/application.ts",
-          "static services/node/src/routine/database-operations.ts",
-          "static services/node/src/routine/start.ts",
-          "type services/node/src/routine/launcher.ts"
-        ],
-        "services/node/src/routine/launcher.ts": [
-          "static services/node/src/routine/scheduler.ts",
-          "type services/node/src/routine/database-operations.ts"
+          "static services/node/src/routine/database-operations.ts"
         ],
         "services/node/src/routine/preview.ts": [
           "static services/node/src/connection/index.ts"
-        ],
-        "services/node/src/routine/scheduler.ts": [
-          "type services/node/src/routine/database-operations.ts"
-        ],
-        "services/node/src/routine/start.ts": [
-          "static services/node/src/routine/launcher.ts",
-          "static services/node/src/routine/scheduler.ts"
         ],
         "services/node/src/routine/store.ts": [
           "static services/node/src/routine/confirm.ts",

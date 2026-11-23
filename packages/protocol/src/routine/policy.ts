@@ -19,6 +19,7 @@ export const ROUTINE_ERROR_CODES = [
   "routine_limit_reached",
   "routine_not_active",
   "routine_schedule_invalid",
+  "routine_trigger_limit_reached",
 ] as const;
 
 /** The typed reason a fire skipped or failed to start a Session. */
@@ -34,3 +35,48 @@ export const ROUTINE_FIRE_REASONS = [
   "saturated",
   "workspace_unavailable",
 ] as const;
+
+export const ROUTINE_TRIGGER_SCHEMA_VERSION = "maia.routine-trigger/v1";
+/** Active triggers one Routine may hold; a disabled one frees its slot. */
+export const MAX_ACTIVE_ROUTINE_TRIGGERS = 8;
+/** The newest triggers `routine.trigger.list` returns, active or disabled. */
+export const MAX_ROUTINE_TRIGGERS_SHOWN = 32;
+/** Equality conditions a trigger may hold; a call fires when every one matches. */
+export const MAX_ROUTINE_TRIGGER_FILTERS = 8;
+/** Calls per minute a trigger admits unless its creator sets another cap. */
+export const DEFAULT_ROUTINE_TRIGGER_RATE_PER_MINUTE = 6;
+export const MAX_ROUTINE_TRIGGER_RATE_PER_MINUTE = 60;
+/** The largest signed body a trigger call may carry. */
+export const MAX_ROUTINE_TRIGGER_BODY_BYTES = 64 * 1024;
+/** Where a sender posts a signed call: this prefix and the trigger's id. */
+export const ROUTINE_TRIGGER_PATH_PREFIX = "/api/v1/triggers/";
+/**
+ * The headers of a signed call, the scheme the Node's outbound hooks use in
+ * reverse: `Maia-Signature` is `v1=<hex>`, HMAC-SHA256 over the timestamp, a
+ * dot and the exact body bytes; `Idempotency-Key` names the event, so a sender's
+ * retry with a fresh signature fires nothing twice.
+ */
+export const ROUTINE_TRIGGER_HEADERS = {
+  idempotencyKey: "idempotency-key",
+  signature: "maia-signature",
+  timestamp: "maia-timestamp",
+} as const;
+
+export const routineTriggerPath = (triggerId: string): string =>
+  `${ROUTINE_TRIGGER_PATH_PREFIX}${triggerId}`;
+
+/** One inbound call as the transport read it, before any check; an absent header or socket address reads as an empty string. */
+export type RoutineTriggerCall = {
+  readonly body: Uint8Array;
+  readonly idempotencyKey?: string;
+  /** The socket's remote address; the transport never takes it from a header. */
+  readonly peer: string;
+  readonly signature: string;
+  readonly timestamp: string;
+  readonly triggerId: string;
+};
+
+/** What a call answers: it fired, it repeats an event that fired, or no filter let an authentic call through. */
+export type RoutineTriggerCallOutcome =
+  | { readonly fireId: string; readonly outcome: "duplicate" | "fired" }
+  | { readonly outcome: "filtered" };

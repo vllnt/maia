@@ -13,4 +13,4 @@ export {
 } from "./database-operations.js";
 export { startWebhookEngine, type WebhookEngineInput } from "./engine/index.js";
 export { SOURCE_KINDS } from "./hook/index.js";
-export { makePinnedFetch } from "./transport/index.js";
+export { makePinnedFetch, signBody, verifyBody } from "./transport/index.js";

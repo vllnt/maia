@@ -23,6 +23,19 @@ import {
   type RoutineShowResult,
   routineShowResultSchema,
   type RoutineTransitionParameters,
+  type RoutineTriggerCreateConfirmParameters,
+  type RoutineTriggerCreateConfirmResult,
+  routineTriggerCreateConfirmResultSchema,
+  type RoutineTriggerCreatePreviewParameters,
+  type RoutineTriggerCreatePreviewResult,
+  routineTriggerCreatePreviewResultSchema,
+  type RoutineTriggerDisableParameters,
+  type RoutineTriggerDisableResult,
+  routineTriggerDisableResultSchema,
+  type RoutineTriggerFilter,
+  type RoutineTriggerListParameters,
+  type RoutineTriggerListResult,
+  routineTriggerListResultSchema,
 } from "@maiaos/protocol";
 
 import {
@@ -165,6 +178,80 @@ const parseChange =
     return result;
   };
 
+type TriggerCreated = Pick<
+  RoutineTriggerCreatePreviewParameters,
+  "commandId" | "filters" | "ratePerMinute" | "routineId"
+>;
+
+/** Filters compare by value, so the order a client wrote their keys in never matters. */
+const sameFilters = (
+  left: readonly RoutineTriggerFilter[],
+  right: readonly RoutineTriggerFilter[],
+): boolean =>
+  left.length === right.length &&
+  left.every(
+    (filter, index) =>
+      filter.path === right[index]?.path &&
+      filter.equals === right[index]?.equals,
+  );
+
+/** The Node echoes the routine, filters and rate it bound. */
+const triggerMatches = (result: TriggerCreated, input: TriggerCreated) =>
+  result.commandId === input.commandId &&
+  result.routineId === input.routineId &&
+  result.ratePerMinute === input.ratePerMinute &&
+  sameFilters(result.filters, input.filters);
+
+const parseTriggerPreview = (
+  value: unknown,
+  parameters: RoutineTriggerCreatePreviewParameters,
+): RoutineTriggerCreatePreviewResult => {
+  const result = routineTriggerCreatePreviewResultSchema.parse(value);
+  requireMatch(triggerMatches(result, parameters));
+  return result;
+};
+
+const parseTriggerConfirmation = (
+  value: unknown,
+  parameters: RoutineTriggerCreateConfirmParameters,
+): RoutineTriggerCreateConfirmResult => {
+  const result = routineTriggerCreateConfirmResultSchema.parse(value);
+  requireMatch(
+    result.inputDigest === parameters.inputDigest &&
+      result.receipt.commandId === parameters.commandId &&
+      triggerMatches(
+        { ...result.trigger, commandId: result.commandId },
+        parameters,
+      ),
+  );
+  return result;
+};
+
+const parseTriggerList = (
+  value: unknown,
+  parameters: RoutineTriggerListParameters,
+): RoutineTriggerListResult => {
+  const result = routineTriggerListResultSchema.parse(value);
+  requireMatch(
+    result.triggers.every(
+      (trigger) => trigger.routineId === parameters.routineId,
+    ),
+  );
+  return result;
+};
+
+const parseTriggerDisable = (
+  value: unknown,
+  parameters: RoutineTriggerDisableParameters,
+): RoutineTriggerDisableResult => {
+  const result = routineTriggerDisableResultSchema.parse(value);
+  requireMatch(
+    result.trigger.id === parameters.triggerId &&
+      result.receipt.commandId === parameters.commandId,
+  );
+  return result;
+};
+
 /** One request: its payload from the parameters, and the check the answer passes against them. */
 const query =
   <TError, TParameters, TResult>(
@@ -245,16 +332,69 @@ const payloadOf = {
     method: "routine.show",
     parameters,
   }),
+  triggerCreate: (
+    parameters: RoutineTriggerCreateConfirmParameters,
+  ): LocalNodeRequestPayload => ({
+    method: "routine.trigger.create.confirm",
+    parameters,
+  }),
+  triggerCreatePreview: (
+    parameters: RoutineTriggerCreatePreviewParameters,
+  ): LocalNodeRequestPayload => ({
+    method: "routine.trigger.create.preview",
+    parameters,
+  }),
+  triggerDisable: (
+    parameters: RoutineTriggerDisableParameters,
+  ): LocalNodeRequestPayload => ({
+    method: "routine.trigger.disable",
+    parameters,
+  }),
+  triggerList: (
+    parameters: RoutineTriggerListParameters,
+  ): LocalNodeRequestPayload => ({
+    method: "routine.trigger.list",
+    parameters,
+  }),
 };
 
 const parseDisable = parseChange(routineDisableConfirmResultSchema);
 const parsePause = parseChange(routinePauseResultSchema);
 const parseResume = parseChange(routineResumeResultSchema);
 
+/** The inbound trigger operations: a person confirms a trigger and its secret, coordinators read the list. */
+const makeTriggerOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<
+  EffectClient<RoutineClient, MaiaClientError | TError>,
+  | "confirmRoutineTriggerCreate"
+  | "disableRoutineTrigger"
+  | "listRoutineTriggers"
+  | "previewRoutineTriggerCreate"
+> => ({
+  confirmRoutineTriggerCreate: change(
+    request,
+    payloadOf.triggerCreate,
+    parseTriggerConfirmation,
+  ),
+  disableRoutineTrigger: change(
+    request,
+    payloadOf.triggerDisable,
+    parseTriggerDisable,
+  ),
+  listRoutineTriggers: query(request, payloadOf.triggerList, parseTriggerList),
+  previewRoutineTriggerCreate: query(
+    request,
+    payloadOf.triggerCreatePreview,
+    parseTriggerPreview,
+  ),
+});
+
 /** Scheduled Session operations: a person confirms changes; coordinators read. */
 export const makeRoutineOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<RoutineClient, MaiaClientError | TError> => ({
+  ...makeTriggerOperations(request),
   confirmRoutineCreate: change(request, payloadOf.create, parseConfirmation),
   confirmRoutineDisable: change(request, payloadOf.disable, parseDisable),
   confirmRoutineRun: change(request, payloadOf.run, parseRun),

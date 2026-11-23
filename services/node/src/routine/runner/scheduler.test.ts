@@ -5,24 +5,24 @@ import { Duration, Effect, Fiber, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   disableTestAgent,
   seedTestAgent,
   seedTestAgentSession,
-} from "../testing/agent.js";
+} from "../../testing/agent.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestProject,
   sessionTestRecordedAt,
-} from "../testing/database.js";
-
-import type { RoutineRequest } from "./contract.js";
+} from "../../testing/database.js";
 import {
+  type FinishedFireSession,
   makeRoutineDatabaseOperations,
   type RoutineDatabaseOperations,
-} from "./database-operations.js";
-import type { FinishedFireSession } from "./fires.js";
+  type RoutineRequest,
+} from "../index.js";
+
 import { makeRoutineLauncher } from "./launcher.js";
 import {
   makeRoutineScheduler,

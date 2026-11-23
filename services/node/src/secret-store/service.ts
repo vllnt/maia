@@ -10,7 +10,7 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 export type SecretRef = {
   readonly id: string;
   readonly name: string;
-  readonly scope: "connection" | "store";
+  readonly scope: "connection" | "store" | "trigger";
 };
 
 /** `stored` created the secret; `kept` found one and left it unchanged. */
@@ -44,6 +44,13 @@ export const gatewayKeyRef = (connectionId: string): SecretRef => ({
   id: connectionId,
   name: "gateway-key",
   scope: "connection",
+});
+
+/** The custody name of a Routine trigger's signing secret. */
+export const triggerSecretRef = (triggerId: string): SecretRef => ({
+  id: triggerId,
+  name: "signing-secret",
+  scope: "trigger",
 });
 
 /** The custody name of a GitHub Connection's App private key. */

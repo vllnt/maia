@@ -17,6 +17,9 @@ import {
   NODE_API_WEBSOCKET_PROTOCOL,
   type NodeApiObservationFrame,
   nodeApiObservationFrameSchema,
+  ROUTINE_TRIGGER_HEADERS,
+  type RoutineTriggerCall,
+  routineTriggerPath,
 } from "@maiaos/protocol";
 import { createNodeApiClient } from "@maiaos/sdk/node";
 import {
@@ -33,7 +36,13 @@ import {
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
+import { executeTriggerCall } from "../../routine/index.js";
 import { quietObservationCommits } from "../../testing/observation-commits.js";
+import {
+  makeTriggerFixture,
+  signingSecret,
+} from "../../testing/routine-trigger.js";
+import { signBody } from "../../webhooks/index.js";
 import { makeNodeRuntimeError } from "../errors/index.js";
 
 import { localNodeErrorResponse } from "./request/index.js";
@@ -6208,6 +6217,367 @@ describe("Node API server", () => {
         });
       }),
     );
+  });
+});
+
+type TriggerReply = {
+  readonly status: number;
+  readonly text: string;
+};
+
+/** One raw HTTP request, so a header can repeat and a body keeps its exact bytes. */
+const rawRequest = (
+  origin: string,
+  path: string,
+  options: {
+    readonly body?: Buffer;
+    readonly headers?: readonly string[];
+    readonly method?: string;
+  } = {},
+) =>
+  Effect.promise(
+    () =>
+      new Promise<TriggerReply>((resolve, reject) => {
+        const body = options.body ?? Buffer.alloc(0);
+        const request = httpRequest(`${origin}${path}`, {
+          headers: [
+            "host",
+            new URL(origin).host,
+            "content-length",
+            String(body.byteLength),
+            ...(options.headers ?? ["content-type", "application/json"]),
+          ],
+          method: options.method ?? "POST",
+        });
+        request.once("error", reject);
+        request.once("response", (reply) => {
+          let text = "";
+          reply.setEncoding("utf8");
+          reply.on("data", (chunk: string) => {
+            text += chunk;
+          });
+          reply.once("end", () => {
+            resolve({ status: reply.statusCode ?? 0, text });
+          });
+        });
+        request.end(body);
+      }),
+  );
+
+const jsonHeaders = (...extra: readonly string[]) => [
+  "content-type",
+  "application/json",
+  ...extra,
+];
+
+const triggerId = `trigger_${"a".repeat(32)}`;
+
+const errorCodeOf = (reply: TriggerReply): string | undefined => {
+  const envelope = localNodeResponseEnvelopeSchema.parse(
+    JSON.parse(reply.text),
+  );
+  return envelope.payload.ok ? undefined : envelope.payload.error.code;
+};
+
+/** A server whose ingress records every call it receives and answers with one outcome. */
+const recording = (
+  outcome: Effect.Success<ReturnType<typeof executeTriggerCall>>,
+) => {
+  const calls: RoutineTriggerCall[] = [];
+  const serverInput: NodeApiServerInput = {
+    ...input(),
+    executeTriggerCall: (call) =>
+      Effect.sync(() => {
+        calls.push(call);
+        return outcome;
+      }),
+  };
+  return { calls, serverInput };
+};
+
+describe("Node API signed trigger route", () => {
+  it("hands the exact body, the headers and the socket's peer to the ingress and takes no bearer", async () => {
+    const body = Buffer.from('{ "a" :  1 }\n');
+    const fired = {
+      fireId: `fire_${"b".repeat(32)}`,
+      outcome: "fired",
+    } as const;
+    const { calls, serverInput } = recording(fired);
+    await Effect.runPromise(
+      withServer(
+        (origin) =>
+          Effect.gen(function* () {
+            const reply = yield* rawRequest(
+              origin,
+              routineTriggerPath(triggerId),
+              {
+                body,
+                headers: jsonHeaders(
+                  ROUTINE_TRIGGER_HEADERS.signature,
+                  "v1=abc",
+                  ROUTINE_TRIGGER_HEADERS.timestamp,
+                  "1700000000",
+                  ROUTINE_TRIGGER_HEADERS.idempotencyKey,
+                  "event-1",
+                  "x-forwarded-for",
+                  "203.0.113.9",
+                  "forwarded",
+                  "for=203.0.113.9",
+                ),
+              },
+            );
+            expect(reply.status).toBe(202);
+            expect(JSON.parse(reply.text)).toEqual(fired);
+          }),
+        serverInput,
+      ),
+    );
+    expect(calls).toHaveLength(1);
+    const [call] = calls;
+    expect(Buffer.from(call?.body ?? []).equals(body)).toBe(true);
+    // The peer is the socket's address; no header names it.
+    expect(call).toMatchObject({
+      idempotencyKey: "event-1",
+      peer: "127.0.0.1",
+      signature: "v1=abc",
+      timestamp: "1700000000",
+      triggerId,
+    });
+  });
+
+  it.each([
+    { outcome: { fireId: `fire_${"c".repeat(32)}`, outcome: "duplicate" } },
+    { outcome: { outcome: "filtered" } },
+  ] as const)(
+    "answers 200 for a $outcome.outcome call",
+    async ({ outcome }) => {
+      const { serverInput } = recording(outcome);
+      const reply = await Effect.runPromise(
+        withServer(
+          (origin) =>
+            rawRequest(origin, routineTriggerPath(triggerId), {
+              body: Buffer.from("{}"),
+              headers: jsonHeaders(),
+            }),
+          serverInput,
+        ),
+      );
+      expect(reply.status).toBe(200);
+      expect(JSON.parse(reply.text)).toEqual(outcome);
+    },
+  );
+
+  it.each([
+    { code: "authentication_failed", status: 401 },
+    { code: "frame_invalid", status: 400 },
+    { code: "frame_too_large", status: 413 },
+    { code: "routine_busy", status: 429 },
+    { code: "routine_not_active", status: 409 },
+    { code: "saturated", status: 429 },
+    { code: "storage_conflict", status: 409 },
+  ] as const)(
+    "maps a refusal with $code to HTTP $status without echoing the signature",
+    async ({ code, status }) => {
+      const serverInput: NodeApiServerInput = {
+        ...input(),
+        executeTriggerCall: () =>
+          Effect.fail(
+            makeNodeRuntimeError(code, "The trigger call was refused."),
+          ),
+      };
+      const reply = await Effect.runPromise(
+        withServer(
+          (origin) =>
+            rawRequest(origin, routineTriggerPath(triggerId), {
+              body: Buffer.from("{}"),
+              headers: jsonHeaders(
+                ROUTINE_TRIGGER_HEADERS.signature,
+                `v1=${"d".repeat(64)}`,
+              ),
+            }),
+          serverInput,
+        ),
+      );
+      expect(reply.status).toBe(status);
+      expect(errorCodeOf(reply)).toBe(code);
+      expect(reply.text).not.toContain("d".repeat(64));
+    },
+  );
+
+  it("refuses a malformed or browser-origin request before the ingress sees it", async () => {
+    const { calls, serverInput } = recording({ outcome: "filtered" });
+    const path = routineTriggerPath(triggerId);
+    const replies = await Effect.runPromise(
+      withServer(
+        (origin) =>
+          Effect.gen(function* () {
+            const call = (
+              options: Parameters<typeof rawRequest>[2],
+              target = path,
+            ) =>
+              rawRequest(origin, target, {
+                body: Buffer.from("{}"),
+                ...options,
+              });
+            return {
+              browser: yield* call({
+                headers: jsonHeaders("origin", "http://example.com"),
+              }),
+              contentType: yield* call({
+                headers: ["content-type", "text/plain"],
+              }),
+              cookie: yield* call({
+                headers: jsonHeaders("cookie", "session=x"),
+              }),
+              get: yield* call({ headers: jsonHeaders(), method: "GET" }),
+              keyTwice: yield* call({
+                headers: jsonHeaders(
+                  ROUTINE_TRIGGER_HEADERS.idempotencyKey,
+                  "a",
+                  ROUTINE_TRIGGER_HEADERS.idempotencyKey,
+                  "b",
+                ),
+              }),
+              notATrigger: yield* call(
+                { headers: jsonHeaders() },
+                "/api/v1/triggers/not-a-trigger",
+              ),
+              oversized: yield* rawRequest(origin, path, {
+                body: Buffer.alloc(1024 * 1024 + 1, 32),
+                headers: jsonHeaders(),
+              }),
+              wrongHost: yield* call({
+                headers: jsonHeaders("host", "example.com"),
+              }),
+            };
+          }),
+        serverInput,
+      ),
+    );
+    expect(
+      Object.fromEntries(
+        Object.entries(replies).map(([name, reply]) => [name, reply.status]),
+      ),
+    ).toEqual({
+      browser: 401,
+      contentType: 400,
+      cookie: 401,
+      get: 400,
+      keyTwice: 400,
+      notATrigger: 400,
+      oversized: 413,
+      wrongHost: 401,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("serves no signed trigger when the Node wires none", async () => {
+    const reply = await Effect.runPromise(
+      withServer((origin) =>
+        rawRequest(origin, routineTriggerPath(triggerId), {
+          body: Buffer.from("{}"),
+          headers: jsonHeaders(),
+        }),
+      ),
+    );
+    expect(reply.status).toBe(404);
+    expect(errorCodeOf(reply)).toBe("resource_not_found");
+  });
+
+  it("fires one launch for a valid signed call and refuses a replay, a forged signature and a stale timestamp", async () => {
+    const fixture = await Effect.runPromise(
+      makeTriggerFixture({ filters: [{ equals: "opened", path: "action" }] }),
+    );
+    const serverInput: NodeApiServerInput = {
+      ...input(),
+      executeTriggerCall: (call) => executeTriggerCall(fixture.ingress, call),
+    };
+    const path = routineTriggerPath(fixture.trigger.id);
+    const send = (
+      origin: string,
+      body: string,
+      options: { readonly seconds?: number; readonly secret?: string } = {},
+    ) => {
+      const bytes = Buffer.from(body);
+      const seconds = options.seconds ?? Math.floor(Date.now() / 1000);
+      return rawRequest(origin, path, {
+        body: bytes,
+        headers: jsonHeaders(
+          ROUTINE_TRIGGER_HEADERS.signature,
+          signBody(options.secret ?? signingSecret, seconds, bytes),
+          ROUTINE_TRIGGER_HEADERS.timestamp,
+          String(seconds),
+        ),
+      });
+    };
+    const replies = await Effect.runPromise(
+      withServer(
+        (origin) =>
+          Effect.gen(function* () {
+            const now = Math.floor(Date.now() / 1000);
+            const body = '{"action":"opened"}';
+            const first = yield* send(origin, body, { seconds: now });
+            const replay = yield* send(origin, body, { seconds: now });
+            return {
+              filtered: yield* send(origin, '{"action":"closed"}'),
+              first,
+              forged: yield* send(origin, '{"action":"opened","n":2}', {
+                secret: "W".repeat(40),
+              }),
+              replay,
+              stale: yield* send(origin, '{"action":"opened","n":3}', {
+                seconds: now - 3600,
+              }),
+            };
+          }),
+        serverInput,
+      ),
+    );
+    expect(replies.first.status).toBe(202);
+    expect(JSON.parse(replies.first.text)).toMatchObject({ outcome: "fired" });
+    expect(replies.replay.status).toBe(409);
+    expect(errorCodeOf(replies.replay)).toBe("storage_conflict");
+    expect(replies.forged.status).toBe(401);
+    expect(replies.stale.status).toBe(401);
+    expect(replies.filtered.status).toBe(200);
+    expect(JSON.parse(replies.filtered.text)).toEqual({ outcome: "filtered" });
+    expect(
+      fixture.database.prepare("SELECT COUNT(*) AS n FROM routine_fires").get(),
+    ).toEqual({ n: 1 });
+    expect(JSON.stringify(replies)).not.toContain(signingSecret);
+  });
+
+  it("never echoes a weak signing secret in the answer to a rejected operation", async () => {
+    const weak = "weak secret with spaces";
+    const reply = await Effect.runPromise(
+      withServer((origin) =>
+        Effect.promise(() =>
+          post(origin, {
+            body: JSON.stringify({
+              ...requestEnvelope("request_weak_secret"),
+              payload: {
+                method: "routine.trigger.create.confirm",
+                parameters: {
+                  commandId: "command_01",
+                  filters: [],
+                  inputDigest: `sha256:${"a".repeat(64)}`,
+                  proof: "p".repeat(43),
+                  ratePerMinute: 6,
+                  routineId: `routine_${"a".repeat(32)}`,
+                  signingSecret: weak,
+                },
+              },
+            }),
+          }).then(async (response) => ({
+            status: response.status,
+            text: await response.text(),
+          })),
+        ),
+      ),
+    );
+    expect(reply.status).toBe(400);
+    expect(reply.text).not.toContain(weak);
+    expect(reply.text).not.toContain("weak");
   });
 });
 

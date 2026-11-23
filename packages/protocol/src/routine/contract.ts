@@ -24,6 +24,16 @@ import {
   routineShowResultEffectSchema,
   routineTemplateEffectSchema,
   routineTransitionParametersEffectSchema,
+  routineTriggerCreateConfirmParametersEffectSchema,
+  routineTriggerCreateConfirmResultEffectSchema,
+  routineTriggerCreatePreviewParametersEffectSchema,
+  routineTriggerCreatePreviewResultEffectSchema,
+  routineTriggerDisableParametersEffectSchema,
+  routineTriggerDisableResultEffectSchema,
+  routineTriggerEffectSchema,
+  routineTriggerFilterEffectSchema,
+  routineTriggerListParametersEffectSchema,
+  routineTriggerListResultEffectSchema,
 } from "./effect-schema.js";
 
 export const routineSchema = makeEffectRuntimeSchema(routineEffectSchema);
@@ -152,13 +162,82 @@ export type RoutineRunConfirmResult = InferRuntimeSchema<
   typeof routineRunConfirmResultSchema
 >;
 
+export const routineTriggerSchema = makeEffectRuntimeSchema(
+  routineTriggerEffectSchema,
+);
+export type RoutineTrigger = InferRuntimeSchema<typeof routineTriggerSchema>;
+export const routineTriggerFilterSchema = makeEffectRuntimeSchema(
+  routineTriggerFilterEffectSchema,
+);
+export type RoutineTriggerFilter = InferRuntimeSchema<
+  typeof routineTriggerFilterSchema
+>;
+export const routineTriggerListParametersSchema = makeEffectRuntimeSchema(
+  routineTriggerListParametersEffectSchema,
+);
+export type RoutineTriggerListParameters = InferRuntimeSchema<
+  typeof routineTriggerListParametersSchema
+>;
+export const routineTriggerListResultSchema = makeEffectRuntimeSchema(
+  routineTriggerListResultEffectSchema,
+);
+export type RoutineTriggerListResult = InferRuntimeSchema<
+  typeof routineTriggerListResultSchema
+>;
+export const routineTriggerCreatePreviewParametersSchema =
+  makeEffectRuntimeSchema(routineTriggerCreatePreviewParametersEffectSchema);
+export type RoutineTriggerCreatePreviewParameters = InferRuntimeSchema<
+  typeof routineTriggerCreatePreviewParametersSchema
+>;
+export const routineTriggerCreatePreviewResultSchema = makeEffectRuntimeSchema(
+  routineTriggerCreatePreviewResultEffectSchema,
+);
+export type RoutineTriggerCreatePreviewResult = InferRuntimeSchema<
+  typeof routineTriggerCreatePreviewResultSchema
+>;
+export const routineTriggerCreateConfirmParametersSchema =
+  makeEffectRuntimeSchema(routineTriggerCreateConfirmParametersEffectSchema);
+export type RoutineTriggerCreateConfirmParameters = InferRuntimeSchema<
+  typeof routineTriggerCreateConfirmParametersSchema
+>;
+export const routineTriggerCreateConfirmResultSchema = makeEffectRuntimeSchema(
+  routineTriggerCreateConfirmResultEffectSchema,
+);
+export type RoutineTriggerCreateConfirmResult = InferRuntimeSchema<
+  typeof routineTriggerCreateConfirmResultSchema
+>;
+export const routineTriggerDisableParametersSchema = makeEffectRuntimeSchema(
+  routineTriggerDisableParametersEffectSchema,
+);
+export type RoutineTriggerDisableParameters = InferRuntimeSchema<
+  typeof routineTriggerDisableParametersSchema
+>;
+export const routineTriggerDisableResultSchema = makeEffectRuntimeSchema(
+  routineTriggerDisableResultEffectSchema,
+);
+export type RoutineTriggerDisableResult = InferRuntimeSchema<
+  typeof routineTriggerDisableResultSchema
+>;
+
 export {
+  DEFAULT_ROUTINE_TRIGGER_RATE_PER_MINUTE,
+  MAX_ACTIVE_ROUTINE_TRIGGERS,
   MAX_LIVE_ROUTINES_PER_PROJECT,
   MAX_ROUTINE_PAGE_SIZE,
   MAX_ROUTINE_PREVIEW_FIRES,
   MAX_ROUTINE_SHOWN_FIRES,
+  MAX_ROUTINE_TRIGGER_BODY_BYTES,
+  MAX_ROUTINE_TRIGGER_FILTERS,
+  MAX_ROUTINE_TRIGGER_RATE_PER_MINUTE,
+  MAX_ROUTINE_TRIGGERS_SHOWN,
   MIN_ROUTINE_INTERVAL_MINUTES,
   ROUTINE_ERROR_CODES,
   ROUTINE_FIRE_REASONS,
   ROUTINE_SCHEMA_VERSION,
+  ROUTINE_TRIGGER_HEADERS,
+  ROUTINE_TRIGGER_PATH_PREFIX,
+  ROUTINE_TRIGGER_SCHEMA_VERSION,
+  type RoutineTriggerCall,
+  type RoutineTriggerCallOutcome,
+  routineTriggerPath,
 } from "./policy.js";

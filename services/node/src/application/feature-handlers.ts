@@ -417,8 +417,7 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   reference: (services, request) =>
     executeReferenceRequest(services.database.references, request),
   remoteNode: executeRemoteNodeControlRequest,
-  routine: (services, request) =>
-    executeRoutineRequest(services.database, services.executors, request),
+  routine: (services, request) => executeRoutineRequest(services, request),
   run: (services, request) =>
     executeOrchestrationRequest(services.database, request),
   runLedger: (services, request, context) =>

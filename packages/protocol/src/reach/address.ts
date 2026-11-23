@@ -23,7 +23,12 @@ const PRIVATE_RANGES = (
   size: 2 ** (32 - prefix),
 }));
 
-const isPrivateAddress = (address: string): boolean => {
+/**
+ * Whether an address is a canonical dotted-quad in a private range: the
+ * addresses a reach listener binds, and the peers a signed Routine trigger
+ * accepts.
+ */
+export const isPrivateAddress = (address: string): boolean => {
   const octets = DOTTED_QUAD.exec(address)?.slice(1);
   if (octets === undefined || octets.some((octet) => Number(octet) > 255))
     return false;

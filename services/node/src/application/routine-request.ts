@@ -5,7 +5,8 @@ import {
 import { Effect } from "effect";
 
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
-import { routineActorId, type RoutinePrincipal } from "../routine/index.js";
+import { routineActorId } from "../routine/index.js";
+import type { RoutinePrincipal } from "../routine/runner/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,

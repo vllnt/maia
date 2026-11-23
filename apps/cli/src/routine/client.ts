@@ -8,6 +8,10 @@ import {
   routineRunConfirmParametersSchema,
   routineShowParametersSchema,
   routineTransitionParametersSchema,
+  routineTriggerCreateConfirmParametersSchema,
+  routineTriggerCreatePreviewParametersSchema,
+  routineTriggerDisableParametersSchema,
+  routineTriggerListParametersSchema,
 } from "@maiaos/sdk";
 import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
 import type * as Effect from "effect/Effect";
@@ -66,9 +70,21 @@ const OPERATIONS = {
     routineRunConfirmParametersSchema,
     (client) => client.confirmRoutineRun,
   ),
+  confirmRoutineTriggerCreate: change(
+    routineTriggerCreateConfirmParametersSchema,
+    (client) => client.confirmRoutineTriggerCreate,
+  ),
+  disableRoutineTrigger: change(
+    routineTriggerDisableParametersSchema,
+    (client) => client.disableRoutineTrigger,
+  ),
   listRoutines: read(
     routineListParametersSchema,
     (client) => client.listRoutines,
+  ),
+  listRoutineTriggers: read(
+    routineTriggerListParametersSchema,
+    (client) => client.listRoutineTriggers,
   ),
   pauseRoutine: change(
     routineTransitionParametersSchema,
@@ -86,6 +102,10 @@ const OPERATIONS = {
     routineTransitionParametersSchema,
     (client) => client.previewRoutineRun,
   ),
+  previewRoutineTriggerCreate: read(
+    routineTriggerCreatePreviewParametersSchema,
+    (client) => client.previewRoutineTriggerCreate,
+  ),
   resumeRoutine: change(
     routineTransitionParametersSchema,
     (client) => client.resumeRoutine,
@@ -101,11 +121,15 @@ export const makeRoutineCliClient = (node: CliNodeOperations) => ({
   confirmRoutineCreate: OPERATIONS.confirmRoutineCreate(node),
   confirmRoutineDisable: OPERATIONS.confirmRoutineDisable(node),
   confirmRoutineRun: OPERATIONS.confirmRoutineRun(node),
+  confirmRoutineTriggerCreate: OPERATIONS.confirmRoutineTriggerCreate(node),
+  disableRoutineTrigger: OPERATIONS.disableRoutineTrigger(node),
   listRoutines: OPERATIONS.listRoutines(node),
+  listRoutineTriggers: OPERATIONS.listRoutineTriggers(node),
   pauseRoutine: OPERATIONS.pauseRoutine(node),
   previewRoutineCreate: OPERATIONS.previewRoutineCreate(node),
   previewRoutineDisable: OPERATIONS.previewRoutineDisable(node),
   previewRoutineRun: OPERATIONS.previewRoutineRun(node),
+  previewRoutineTriggerCreate: OPERATIONS.previewRoutineTriggerCreate(node),
   resumeRoutine: OPERATIONS.resumeRoutine(node),
   showRoutine: OPERATIONS.showRoutine(node),
 });

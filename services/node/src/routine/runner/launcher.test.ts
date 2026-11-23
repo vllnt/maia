@@ -8,9 +8,9 @@ import { Effect, Fiber, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { ClaimedFire, FinishedFireSession, Judgement } from "../index.js";
 
-import type { ClaimedFire, FinishedFireSession, Judgement } from "./fires.js";
 import {
   makeRoutineLauncher,
   makeRoutineStopper,

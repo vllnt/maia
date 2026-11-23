@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Semaphore } from "effect";
+import { Effect, Redacted, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
@@ -7,7 +7,10 @@ import {
   declareCapabilities,
   makeExecutorRegistry,
 } from "../harness/registry/index.js";
+import { triggerSecretRef } from "../secret-store/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
+import { signingSecret } from "../testing/routine-trigger.js";
 
 import { executeRoutineRequest } from "./application.js";
 import { makeRoutineDatabaseOperations } from "./database-operations.js";
@@ -45,20 +48,23 @@ it.effect(
         },
       ]);
       const preview = (executor: string) =>
-        executeRoutineRequest(operations, executors, {
-          method: "routine.create.preview",
-          parameters: {
-            commandId: `command_routine_${executor}`,
-            name: "Digest",
-            schedule: { expression: "*/15 * * * *", timezone: "UTC" },
-            template: {
-              connectionId: "connection_gateway",
-              executor,
-              projectId: "project_01",
-              prompt: "Go.",
+        executeRoutineRequest(
+          { database: operations, executors },
+          {
+            method: "routine.create.preview",
+            parameters: {
+              commandId: `command_routine_${executor}`,
+              name: "Digest",
+              schedule: { expression: "*/15 * * * *", timezone: "UTC" },
+              template: {
+                connectionId: "connection_gateway",
+                executor,
+                projectId: "project_01",
+                prompt: "Go.",
+              },
             },
           },
-        });
+        );
       expect(yield* Effect.flip(preview("test-missing"))).toMatchObject({
         code: "command_not_implemented",
         message: "The test-missing executor is not registered on this node.",
@@ -66,5 +72,212 @@ it.effect(
       expect((yield* preview("test-known")).method).toBe(
         "routine.create.preview",
       );
+    }),
+);
+
+/** A routine, then the requests that create a trigger on it; the store stays empty until the confirmation. */
+const triggerFixture = Effect.gen(function* () {
+  yield* TestClock.setTime(Date.parse(at));
+  const database = makeSessionTestDatabase();
+  const operations = makeRoutineDatabaseOperations(
+    database,
+    yield* Semaphore.make(1),
+  );
+  const base = {
+    commandId: "command_routine",
+    name: "Digest",
+    schedule: { expression: "*/15 * * * *", timezone: "UTC" },
+    template: {
+      executor: "claude-code",
+      projectId: "project_01",
+      prompt: "Go.",
+    },
+  } as const;
+  const previewed = yield* operations.executeRoutineRequest(
+    "actor_local_user",
+    {
+      method: "routine.create.preview",
+      parameters: base,
+    },
+  );
+  if (previewed.method !== "routine.create.preview") throw new Error("p");
+  const created = yield* operations.executeRoutineRequest("actor_local_user", {
+    method: "routine.create.confirm",
+    parameters: {
+      ...base,
+      inputDigest: previewed.inputDigest,
+      proof: previewed.proof,
+    },
+  });
+  if (created.method !== "routine.create.confirm") throw new Error("c");
+  const intent = {
+    commandId: "command_trigger",
+    filters: [],
+    ratePerMinute: 6,
+    routineId: created.routine.id,
+  };
+  return {
+    confirm: (
+      preview: { inputDigest: string; proof: string },
+      secret: string,
+    ) =>
+      ({
+        method: "routine.trigger.create.confirm",
+        parameters: {
+          ...intent,
+          inputDigest: preview.inputDigest,
+          proof: preview.proof,
+          signingSecret: secret,
+        },
+      }) as const,
+    database,
+    intent,
+    operations,
+  };
+});
+
+const triggerRows = (database: {
+  prepare: (sql: string) => { get: () => unknown };
+}) =>
+  database
+    .prepare(
+      "SELECT (SELECT COUNT(*) FROM routine_triggers) AS triggers, (SELECT COUNT(*) FROM routine_previews) AS previews",
+    )
+    .get();
+
+it.effect(
+  "a Node with no secret store refuses a trigger before any preview or record exists",
+  () =>
+    Effect.gen(function* () {
+      const { confirm, database, intent, operations } = yield* triggerFixture;
+      const before = triggerRows(database);
+      const preview = yield* Effect.flip(
+        executeRoutineRequest(
+          { database: operations },
+          {
+            method: "routine.trigger.create.preview",
+            parameters: intent,
+          },
+        ),
+      );
+      const confirmation = yield* Effect.flip(
+        executeRoutineRequest(
+          { database: operations },
+          confirm(
+            { inputDigest: `sha256:${"a".repeat(64)}`, proof: "p".repeat(43) },
+            signingSecret,
+          ),
+        ),
+      );
+      expect(preview).toMatchObject({ code: "command_not_implemented" });
+      expect(confirmation).toMatchObject({ code: "command_not_implemented" });
+      expect(JSON.stringify([preview, confirmation])).not.toContain(
+        signingSecret,
+      );
+      expect(triggerRows(database)).toEqual(before);
+    }),
+);
+
+it.effect(
+  "a secret over the store's limit is refused before any record exists and is never echoed",
+  () =>
+    Effect.gen(function* () {
+      const { confirm, database, intent, operations } = yield* triggerFixture;
+      const secrets = makeMemorySecretStore();
+      const preview = yield* executeRoutineRequest(
+        { database: operations, secrets },
+        {
+          method: "routine.trigger.create.preview",
+          parameters: intent,
+        },
+      );
+      if (preview.method !== "routine.trigger.create.preview")
+        throw new Error("p");
+      const before = triggerRows(database);
+      const oversized = "s".repeat(secrets.maximumBytes + 1);
+      const error = yield* Effect.flip(
+        executeRoutineRequest(
+          { database: operations, secrets },
+          confirm(preview, oversized),
+        ),
+      );
+      expect(error).toMatchObject({ code: "configuration_invalid" });
+      expect(JSON.stringify(error)).not.toContain(oversized);
+      expect(triggerRows(database)).toEqual(before);
+    }),
+);
+
+it.effect(
+  "a confirmed trigger keeps its secret in the store under the trigger's name, and a retry never replaces it",
+  () =>
+    Effect.gen(function* () {
+      const { confirm, intent, operations } = yield* triggerFixture;
+      const secrets = makeMemorySecretStore();
+      const preview = yield* executeRoutineRequest(
+        { database: operations, secrets },
+        {
+          method: "routine.trigger.create.preview",
+          parameters: intent,
+        },
+      );
+      if (preview.method !== "routine.trigger.create.preview")
+        throw new Error("p");
+      const created = yield* executeRoutineRequest(
+        { database: operations, secrets },
+        confirm(preview, signingSecret),
+      );
+      if (created.method !== "routine.trigger.create.confirm")
+        throw new Error("c");
+      expect(JSON.stringify(created)).not.toContain(signingSecret);
+      const stored = yield* secrets.get(triggerSecretRef(created.trigger.id));
+      expect(Redacted.value(stored)).toBe(signingSecret);
+      const retried = yield* executeRoutineRequest(
+        { database: operations, secrets },
+        confirm(preview, "Y".repeat(40)),
+      );
+      expect(retried).toMatchObject({ delivery: "duplicate" });
+      expect(
+        Redacted.value(
+          yield* secrets.get(triggerSecretRef(created.trigger.id)),
+        ),
+      ).toBe(signingSecret);
+    }),
+);
+
+it.effect(
+  "a retry after a stop between the journal and the secret stores the secret",
+  () =>
+    Effect.gen(function* () {
+      const { confirm, intent, operations } = yield* triggerFixture;
+      const secrets = makeMemorySecretStore();
+      const preview = yield* executeRoutineRequest(
+        { database: operations, secrets },
+        {
+          method: "routine.trigger.create.preview",
+          parameters: intent,
+        },
+      );
+      if (preview.method !== "routine.trigger.create.preview")
+        throw new Error("p");
+      // The first attempt journaled the trigger and stopped before the store held its secret.
+      const journaled = yield* operations.executeRoutineRequest(
+        "actor_local_user",
+        confirm(preview, signingSecret),
+      );
+      if (journaled.method !== "routine.trigger.create.confirm")
+        throw new Error("j");
+      expect(
+        yield* Effect.flip(secrets.get(triggerSecretRef(journaled.trigger.id))),
+      ).toBeDefined();
+      const retried = yield* executeRoutineRequest(
+        { database: operations, secrets },
+        confirm(preview, signingSecret),
+      );
+      expect(retried).toMatchObject({ delivery: "duplicate" });
+      expect(
+        Redacted.value(
+          yield* secrets.get(triggerSecretRef(journaled.trigger.id)),
+        ),
+      ).toBe(signingSecret);
     }),
 );

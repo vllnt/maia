@@ -88,7 +88,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-291: the update state in `node list` (U1-LIST) needs 558 KiB (570,392 bytes measured with S7).
 // D-262: the turn attachment leaves (S8) need 561 KiB (573,763 bytes measured with D-291).
 // D-275: the skills sync protocol scope (X1, slice 1) needs 562 KiB (574,667 bytes measured with S8).
-const PACKED_CEILING_BYTES = 562 * 1024;
+// D-276: the routine trigger leaves (B5) need 567 KiB (580,110 bytes: main's 574,667 plus the +5,434 of this change; the CI size run is the exact check).
+const PACKED_CEILING_BYTES = 567 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -109,7 +110,8 @@ const PACKED_CEILING_BYTES = 562 * 1024;
 // D-291: the update state in `node list` (U1-LIST) needs 1727 KiB (1,767,956 bytes measured with S7).
 // D-262: the turn attachment leaves (S8) need 1737 KiB (1,778,580 bytes measured with D-291).
 // D-275: the skills sync protocol scope (X1, slice 1) needs 1739 KiB (1,779,965 bytes measured with S8).
-const UNPACKED_CEILING_BYTES = 1739 * 1024;
+// D-276: the routine trigger leaves (B5) need 1762 KiB (1,804,005 bytes: main's 1,779,965 plus the +24,040 of this change; the CI size run is the exact check).
+const UNPACKED_CEILING_BYTES = 1762 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -126,7 +128,8 @@ const UNPACKED_CEILING_BYTES = 1739 * 1024;
 // D-291: the update state in `node list` (U1-LIST) stays within 318 KiB (324,861 bytes counted with S7).
 // D-262: the turn attachment leaves (S8) need 319 KiB (326,461 bytes counted with D-291).
 // D-275: the skills sync protocol scope (X1, slice 1) needs 320 KiB (327,276 bytes counted with S8).
-const STANDALONE_CEILING_BYTES = 320 * 1024;
+// D-276: the routine trigger leaves (B5) need 323 KiB (329,815 bytes: main's 327,276 plus the +2,539 of this change; the CI size run is the exact check).
+const STANDALONE_CEILING_BYTES = 323 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

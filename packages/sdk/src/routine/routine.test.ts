@@ -327,3 +327,188 @@ void test("routine SDK validates input before transport", async () => {
   );
   assert.equal(calls, 0);
 });
+
+const triggerId = `trigger_${"f".repeat(32)}`;
+const signingSecret = "s".repeat(40);
+const triggerCreate = {
+  commandId: "command_03",
+  filters: [{ equals: "opened", path: "action" }],
+  ratePerMinute: 6,
+  routineId,
+} as const;
+const trigger = {
+  confirmedBy: "user_01",
+  createdAt: at,
+  filters: triggerCreate.filters,
+  id: triggerId,
+  ratePerMinute: triggerCreate.ratePerMinute,
+  revision: "1",
+  routineId,
+  schemaVersion: "maia.routine-trigger/v1",
+  state: "active",
+  updatedAt: at,
+} as const;
+const triggerReceipt = (
+  method: string,
+  commandId: string,
+  aggregateRevision = "1",
+) =>
+  ({
+    ...receipt(method, commandId),
+    aggregateRevision,
+    target: { id: triggerId, type: "routine_trigger" },
+  }) as const;
+const triggerPreview = {
+  ...triggerCreate,
+  actorId: "user_01",
+  expiresAt: "2026-10-01T00:02:00.000Z",
+  inputDigest: digest,
+  issuedAt: at,
+  method: "routine.trigger.create.preview",
+  proof,
+  triggerId,
+} as const;
+const triggerConfirmInput = {
+  ...triggerCreate,
+  inputDigest: digest,
+  proof,
+  signingSecret,
+};
+const triggerConfirmed = {
+  actorId: "user_01",
+  commandId: triggerCreate.commandId,
+  delivery: "new",
+  inputDigest: digest,
+  method: "routine.trigger.create.confirm",
+  receipt: triggerReceipt(
+    "routine.trigger.create.confirm",
+    triggerCreate.commandId,
+  ),
+  trigger,
+} as const;
+const triggerDisableInput = {
+  commandId: "command_04",
+  expectedRevision: "1",
+  triggerId,
+} as const;
+const triggerDisabled = {
+  delivery: "new",
+  method: "routine.trigger.disable",
+  receipt: triggerReceipt(
+    "routine.trigger.disable",
+    triggerDisableInput.commandId,
+    "2",
+  ),
+  trigger: { ...trigger, revision: "2", state: "disabled" },
+} as const;
+const triggerListing = {
+  method: "routine.trigger.list",
+  triggers: [trigger],
+} as const;
+
+void test("routine SDK maps the four trigger operations losslessly", async () => {
+  const seen: unknown[] = [];
+  const capture = (payload: unknown) => {
+    seen.push(payload);
+  };
+  const results = [
+    await clientFor(triggerListing, capture).listRoutineTriggers(
+      { routineId },
+      options,
+    ),
+    await clientFor(triggerPreview, capture).previewRoutineTriggerCreate(
+      triggerCreate,
+      options,
+    ),
+    await clientFor(triggerConfirmed, capture).confirmRoutineTriggerCreate(
+      triggerConfirmInput,
+      options,
+    ),
+    await clientFor(triggerDisabled, capture).disableRoutineTrigger(
+      triggerDisableInput,
+      options,
+    ),
+  ];
+  assert.deepEqual(
+    results.map((result) => result.method),
+    [
+      "routine.trigger.list",
+      "routine.trigger.create.preview",
+      "routine.trigger.create.confirm",
+      "routine.trigger.disable",
+    ],
+  );
+  assert.deepEqual(seen[2], {
+    method: "routine.trigger.create.confirm",
+    parameters: triggerConfirmInput,
+  });
+  assert.equal(JSON.stringify(results).includes(signingSecret), false);
+});
+
+void test("routine SDK binds each trigger answer to its request and never echoes the secret", async () => {
+  const other = `routine_${"c".repeat(32)}`;
+  await assert.rejects(
+    clientFor({
+      ...triggerListing,
+      triggers: [{ ...trigger, routineId: other }],
+    }).listRoutineTriggers({ routineId }, options),
+    code("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({
+      ...triggerPreview,
+      ratePerMinute: 7,
+    }).previewRoutineTriggerCreate(triggerCreate, options),
+    code("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({
+      ...triggerPreview,
+      filters: [{ equals: "closed", path: "action" }],
+    }).previewRoutineTriggerCreate(triggerCreate, options),
+    code("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({
+      ...triggerConfirmed,
+      inputDigest: `sha256:${"d".repeat(64)}`,
+    }).confirmRoutineTriggerCreate(triggerConfirmInput, options),
+    code("outcome_unknown"),
+  );
+  await assert.rejects(
+    clientFor({
+      ...triggerDisabled,
+      receipt: triggerReceipt("routine.trigger.disable", "command_other", "2"),
+    }).disableRoutineTrigger(triggerDisableInput, options),
+    code("outcome_unknown"),
+  );
+  const failure: unknown = await createLocalNodeClient({
+    request: () => Promise.reject(new Error("connection reset")),
+  })
+    .confirmRoutineTriggerCreate(triggerConfirmInput, options)
+    .catch((error: unknown) => error);
+  assert.ok(failure instanceof MaiaClientError);
+  assert.equal(failure.code, "outcome_unknown");
+  assert.equal(JSON.stringify(failure).includes(signingSecret), false);
+  assert.equal(failure.message.includes(signingSecret), false);
+});
+
+void test("routine SDK refuses a weak or malformed trigger before transport", async () => {
+  let calls = 0;
+  const client = clientFor(triggerConfirmed, () => {
+    calls += 1;
+  });
+  const forged = [
+    { ...triggerConfirmInput, signingSecret: "short" },
+    { ...triggerConfirmInput, signingSecret: `${"s".repeat(31)}\n` },
+    { ...triggerConfirmInput, ratePerMinute: 0 },
+    { ...triggerConfirmInput, ratePerMinute: 61 },
+    { ...triggerConfirmInput, routineId: "routine_x" },
+  ];
+  await Promise.all(
+    forged.map((parameters) =>
+      assert.rejects(client.confirmRoutineTriggerCreate(parameters, options)),
+    ),
+  );
+  assert.equal(calls, 0);
+});

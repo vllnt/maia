@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isReachBind } from "./address.js";
+import { isPrivateAddress, isReachBind } from "./address.js";
 
 const bind = (address: string, port = 8443) => isReachBind({ address, port });
 
@@ -58,5 +58,18 @@ describe("the private-network reach address policy", () => {
     ["no number", Number.NaN, false],
   ])("treats %s", (_label, port, accepted) => {
     expect(bind("10.0.0.1", port)).toBe(accepted);
+  });
+
+  it("judges a peer address by range alone, with no port", () => {
+    expect(
+      [
+        "127.0.0.1",
+        "10.1.2.3",
+        "100.64.0.9",
+        "8.8.8.8",
+        "::1",
+        "::ffff:10.0.0.1",
+      ].map(isPrivateAddress),
+    ).toEqual([true, true, true, false, false, false]);
   });
 });

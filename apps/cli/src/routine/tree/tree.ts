@@ -4,7 +4,10 @@ const routine = () => import("../index.js");
 
 /** Scheduled Sessions: cron-fired, or run on demand, from a stored template. */
 export const ROUTINE_TREE: TreeFragment = {
-  groups: [["routine", "Cron-scheduled Sessions on exact Projects."]],
+  groups: [
+    ["routine", "Cron-scheduled Sessions on exact Projects."],
+    ["routine trigger", "Signed webhook calls that fire a routine."],
+  ],
   leaves: [
     [
       "routine create (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
@@ -70,6 +73,33 @@ export const ROUTINE_TREE: TreeFragment = {
         route: "<routine-id>",
         run: [routine, "runRoutineDisable"],
       },
+    ],
+    [
+      "routine trigger add (<routine-id> [--filter <path=value>...] [--rate-per-minute <1..60>] [--command-id <id>] (--dry-run | --yes --secret-stdin) | --confirm-stdin)",
+      1,
+      ["routine.trigger.create.preview", "routine.trigger.create.confirm"],
+      "Add a signed webhook trigger to a routine, after a preview.",
+      {
+        example:
+          "maia --json routine trigger add <routine-id> --filter action=opened --dry-run",
+        kind: "two-phase",
+        route: "<routine-id>",
+        run: [routine, "runRoutineTriggerAdd"],
+      },
+    ],
+    [
+      "routine trigger list --routine <routine-id>",
+      1,
+      "routine.trigger.list",
+      "List a routine's webhook triggers.",
+      { route: "--routine", run: [routine, "runRoutineTriggerList"] },
+    ],
+    [
+      "routine trigger disable <trigger-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "routine.trigger.disable",
+      "Disable a webhook trigger; it admits no more calls.",
+      { run: [routine, "runRoutineTriggerDisable"] },
     ],
   ],
 };

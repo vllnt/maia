@@ -22,11 +22,8 @@ import {
   judgeClaimedFire,
   settleFire,
 } from "./fires.js";
-import {
-  createBinding,
-  digestOf,
-  type RoutineStoreContext,
-} from "./preview.js";
+import { createBinding } from "./preview.js";
+import { digestOf, type RoutineStoreContext } from "./proof.js";
 import { executeRoutineStoreRequest } from "./store.js";
 
 const actorId = "actor_local_user";

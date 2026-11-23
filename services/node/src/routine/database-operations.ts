@@ -1,6 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { RoutineTemplate } from "@maiaos/protocol";
+import type {
+  RoutineTemplate,
+  RoutineTrigger,
+  RoutineTriggerCallOutcome,
+} from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
@@ -21,6 +25,8 @@ import {
   settleFire,
 } from "./fires.js";
 import { executeRoutineStoreRequest, templateExecutor } from "./store.js";
+import { findTrigger } from "./trigger.js";
+import { type RecordedTriggerCall, recordTriggerCall } from "./trigger-call.js";
 
 export type RoutineDatabaseOperations = {
   /** Records the Session a launching fire created, before that Session starts. */
@@ -49,6 +55,14 @@ export type RoutineDatabaseOperations = {
   readonly judgeRoutineFire: (
     fire: ClaimedFire,
   ) => Effect.Effect<Judgement, NodeRuntimeError>;
+  /** The trigger a signed call names, or nothing; the ingress reads it before it checks the signature. */
+  readonly readRoutineTrigger: (
+    triggerId: string,
+  ) => Effect.Effect<RoutineTrigger | undefined, NodeRuntimeError>;
+  /** Records one authenticated call and its fire in one transaction, or refuses and writes nothing. */
+  readonly recordRoutineTriggerCall: (
+    call: RecordedTriggerCall,
+  ) => Effect.Effect<RoutineTriggerCallOutcome, NodeRuntimeError>;
   readonly settleRoutineFire: (
     fireId: string,
     settlement: FireSettlement,
@@ -63,12 +77,17 @@ const readOperations = (
   database: DatabaseSync,
 ): Pick<
   RoutineDatabaseOperations,
-  "finishedRoutineSessions" | "judgeRoutineFire" | "templateExecutor"
+  | "finishedRoutineSessions"
+  | "judgeRoutineFire"
+  | "readRoutineTrigger"
+  | "templateExecutor"
 > => ({
   finishedRoutineSessions: (limit) =>
     wrapStoreRead(() => finishedFireSessions(database, limit)),
   judgeRoutineFire: (fire) =>
     wrapStoreRead(() => judgeClaimedFire(database, fire)),
+  readRoutineTrigger: (triggerId) =>
+    wrapStoreRead(() => findTrigger(database, triggerId)),
   templateExecutor: (template) =>
     wrapStoreRead(() => templateExecutor(database, template)),
 });
@@ -95,6 +114,10 @@ export const makeRoutineDatabaseOperations = (
       failStaleLaunches(database, now),
     ),
   ...readOperations(database),
+  recordRoutineTriggerCall: (call) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) =>
+      recordTriggerCall({ database, now }, call),
+    ),
   settleRoutineFire: (fireId, settlement) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
       settleFire(database, { fireId, now, settlement });

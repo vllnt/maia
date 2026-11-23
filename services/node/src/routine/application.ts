@@ -1,12 +1,83 @@
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 
 import type { ExecutorRegistry } from "../harness/registry/index.js";
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
+import {
+  type SecretStoreService,
+  triggerSecretRef,
+} from "../secret-store/index.js";
 
 import type { RoutineRequest, RoutineResult } from "./contract.js";
 import type { RoutineDatabaseOperations } from "./database-operations.js";
 
 const OPERATOR_ACTOR_ID = "actor_local_user";
+
+/** The trigger operations that need the Node's secret store: the one that keeps the secret, and the preview that leads to it. */
+const needsSecretStore = (request: RoutineRequest): boolean =>
+  request.method === "routine.trigger.create.preview" ||
+  request.method === "routine.trigger.create.confirm";
+
+/** Checked before any preview or record exists, so a Node that cannot keep a secret never mints a trigger. */
+const requireSecretStore = (
+  secrets: SecretStoreService | undefined,
+  request: RoutineRequest,
+): Effect.Effect<SecretStoreService | undefined, NodeRuntimeError> => {
+  if (!needsSecretStore(request)) return Effect.succeed(secrets);
+  if (secrets === undefined)
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "This Node has no secret store for trigger signing secrets.",
+      ),
+    );
+  return request.method === "routine.trigger.create.confirm" &&
+    Buffer.byteLength(request.parameters.signingSecret) > secrets.maximumBytes
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          `The signing secret is over the ${String(secrets.maximumBytes)}-byte limit of this Node's secret store.`,
+        ),
+      )
+    : Effect.succeed(secrets);
+};
+
+/**
+ * Journals the trigger without its secret, then keeps the secret in the Node's
+ * secret store. The trigger refuses every call until its secret exists, so a
+ * stop between the two fails closed. A retry with the same command id replays
+ * the record and keeps the secret if the first attempt stopped before it. A
+ * secret already kept under the trigger stays: `put` never replaces.
+ */
+const confirmTriggerCreate = (
+  database: RoutineDatabaseOperations,
+  secrets: SecretStoreService,
+  request: Extract<
+    RoutineRequest,
+    { method: "routine.trigger.create.confirm" }
+  >,
+) =>
+  Effect.gen(function* () {
+    const result = yield* database.executeRoutineRequest(
+      OPERATOR_ACTOR_ID,
+      request,
+    );
+    if (result.method === "routine.trigger.create.confirm")
+      yield* secrets.put(
+        triggerSecretRef(result.trigger.id),
+        Redacted.make(request.parameters.signingSecret),
+      );
+    return result;
+  });
+
+/** What a routine request reaches: the routine store, the executors it validates against and the secret store for trigger secrets. */
+export type RoutineServices = {
+  readonly database: RoutineDatabaseOperations;
+  readonly executors?: Pick<ExecutorRegistry<unknown>, "runtime">;
+  readonly secrets?: SecretStoreService;
+};
 
 /**
  * Precondition: the transport authenticated the operator and the role gate
@@ -15,11 +86,11 @@ const OPERATOR_ACTOR_ID = "actor_local_user";
  * did not register fails with the registry's error before anyone confirms it.
  */
 export const executeRoutineRequest = (
-  database: RoutineDatabaseOperations,
-  executors: Pick<ExecutorRegistry<unknown>, "runtime"> | undefined,
+  { database, executors, secrets }: RoutineServices,
   request: RoutineRequest,
 ): Effect.Effect<RoutineResult, NodeRuntimeError> =>
   Effect.gen(function* () {
+    const store = yield* requireSecretStore(secrets, request);
     if (
       executors !== undefined &&
       request.method === "routine.create.preview"
@@ -29,5 +100,8 @@ export const executeRoutineRequest = (
       );
       if (executor !== undefined) yield* executors.runtime(executor);
     }
-    return yield* database.executeRoutineRequest(OPERATOR_ACTOR_ID, request);
+    return store !== undefined &&
+      request.method === "routine.trigger.create.confirm"
+      ? yield* confirmTriggerCreate(database, store, request)
+      : yield* database.executeRoutineRequest(OPERATOR_ACTOR_ID, request);
   });

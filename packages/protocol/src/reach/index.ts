@@ -1,4 +1,4 @@
-export { isReachBind } from "./address.js";
+export { isPrivateAddress, isReachBind } from "./address.js";
 export {
   type ReachConfirmParameters,
   reachConfirmParametersSchema,

@@ -326,6 +326,14 @@ import type {
   RoutineShowParameters,
   RoutineShowResult,
   RoutineTransitionParameters,
+  RoutineTriggerCreateConfirmParameters,
+  RoutineTriggerCreateConfirmResult,
+  RoutineTriggerCreatePreviewParameters,
+  RoutineTriggerCreatePreviewResult,
+  RoutineTriggerDisableParameters,
+  RoutineTriggerDisableResult,
+  RoutineTriggerListParameters,
+  RoutineTriggerListResult,
 } from "../routine/index.js";
 import type {
   RunLedgerCreateParameters,
@@ -820,6 +828,16 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"routine.run.confirm", RoutineRunConfirmParameters>
   | LocalNodeRequest<"routine.run.preview", RoutineTransitionParameters>
   | LocalNodeRequest<"routine.show", RoutineShowParameters>
+  | LocalNodeRequest<
+      "routine.trigger.create.confirm",
+      RoutineTriggerCreateConfirmParameters
+    >
+  | LocalNodeRequest<
+      "routine.trigger.create.preview",
+      RoutineTriggerCreatePreviewParameters
+    >
+  | LocalNodeRequest<"routine.trigger.disable", RoutineTriggerDisableParameters>
+  | LocalNodeRequest<"routine.trigger.list", RoutineTriggerListParameters>
   | LocalNodeRequest<"run.create", OrchestrationRunCreateParameters>
   | LocalNodeRequest<
       "run.dispatch.settle-terminal",
@@ -1198,6 +1216,10 @@ export type LocalNodeSuccessResult =
   | RoutineRunConfirmResult
   | RoutineRunPreviewResult
   | RoutineShowResult
+  | RoutineTriggerCreateConfirmResult
+  | RoutineTriggerCreatePreviewResult
+  | RoutineTriggerDisableResult
+  | RoutineTriggerListResult
   | RunLedgerCreateResult
   | RunLedgerListResult
   | RunLedgerTaskDispatchResult

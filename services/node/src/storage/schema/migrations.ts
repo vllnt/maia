@@ -119,6 +119,7 @@ import {
 import {
   migrationNinetyOneSql,
   migrationNinetySql,
+  migrationNinetyThreeSql,
   migrationNinetyTwoSql,
 } from "../migrations/v090-v099/index.js";
 
@@ -1327,6 +1328,12 @@ const migrations: readonly Migration[] = [
     name: "turn-attachments",
     sql: migrationNinetyTwoSql,
     version: 92,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyThreeSql),
+    name: "routine-triggers",
+    sql: migrationNinetyThreeSql,
+    version: 93,
   },
 ];
 

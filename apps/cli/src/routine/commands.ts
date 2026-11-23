@@ -51,6 +51,7 @@ import {
   formatRoutineResult,
   type RoutineResult,
 } from "./output/index.js";
+import { runTriggerAdd } from "./trigger/index.js";
 
 const write = (
   result: CliNodeResult<RoutineResult>,
@@ -319,3 +320,18 @@ export const runRoutineCreate = (
       }),
     );
   });
+
+/** A piped trigger preview names its routine, so `--confirm-stdin` runs on the Node that holds it. */
+const TRIGGER_INPUT_ROUTE = {
+  idOf: (input: object): unknown => Reflect.get(input, "routineId"),
+  kind: "routine",
+} as const;
+
+/** `maia routine trigger add`: the trigger folder parses and confirms; this layer routes a piped preview. */
+export const runRoutineTriggerAdd = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  runTriggerAdd(tokens, context, (run) =>
+    onInputHolder(context, TRIGGER_INPUT_ROUTE, run),
+  );

@@ -44,6 +44,10 @@ import {
   nodeApiHttpRequestSchema,
   PROTOCOL_INCOMPATIBLE_ERROR_CODE,
   protocolIncompatibility,
+  ROUTINE_TRIGGER_HEADERS,
+  ROUTINE_TRIGGER_PATH_PREFIX,
+  type RoutineTriggerCall,
+  type RoutineTriggerCallOutcome,
   SESSION_GUARD_ERROR_CODES,
   SESSION_ROLE_DENIED_ERROR_CODE,
   TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
@@ -141,6 +145,10 @@ export type NodeApiServerInput = {
   readonly executeRequest: LocalNodeRequestExecutor;
   /** Requests a Session authenticates with its own credential; absent, they fail. */
   readonly executeSessionRequest?: SessionCredentialRequestExecutor;
+  /** Signed calls a Routine's trigger authenticates with its own signature, never a bearer; absent, the trigger route refuses every call. */
+  readonly executeTriggerCall?: (
+    call: RoutineTriggerCall,
+  ) => Effect.Effect<RoutineTriggerCallOutcome, NodeRuntimeError>;
   /**
    * Refuses a Session or turn the coordinator must not drive: one of a
    * host-authority Session. Absent, the coordinator may not change any Session
@@ -392,6 +400,8 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["frame_invalid", 400],
   ["frame_too_large", 413],
   ["resource_not_found", 404],
+  ["routine_busy", 429],
+  ["routine_not_active", 409],
   ["saturated", 429],
   ["storage_conflict", 409],
   ["turn_attachment_refused", 422],
@@ -469,10 +479,8 @@ const invalidFrame = (error: unknown) =>
     "The Node API request does not match the protocol schema.",
   );
 
-const readJsonRequest = Effect.fn("NodeApiServer.readRequest")(function* (
-  request: IncomingMessage,
-) {
-  const bytes = yield* readBody(request).pipe(
+const readRequestBytes = (request: IncomingMessage) =>
+  readBody(request).pipe(
     Effect.timeoutOrElse({
       duration: REQUEST_DEADLINE,
       orElse: () =>
@@ -485,6 +493,11 @@ const readJsonRequest = Effect.fn("NodeApiServer.readRequest")(function* (
         ),
     }),
   );
+
+const readJsonRequest = Effect.fn("NodeApiServer.readRequest")(function* (
+  request: IncomingMessage,
+) {
+  const bytes = yield* readRequestBytes(request);
   return yield* Effect.try({
     catch: invalidFrame,
     try: () => JSON.parse(bodyDecoder.decode(bytes)) as unknown,
@@ -940,6 +953,95 @@ const executeOperation = Effect.fn("NodeApiServer.executeOperation")(function* (
   );
 });
 
+const TRIGGER_ID = /^trigger_[a-f0-9]{32}$/u;
+
+/** The trigger a request path names, if it names one. */
+const triggerRouteId = (url: string | undefined): string | undefined => {
+  const id = url?.startsWith(ROUTINE_TRIGGER_PATH_PREFIX)
+    ? url.slice(ROUTINE_TRIGGER_PATH_PREFIX.length)
+    : undefined;
+  return id !== undefined && TRIGGER_ID.test(id) ? id : undefined;
+};
+
+const refuseTriggerFrame = () =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "frame_invalid",
+      "The trigger call route or headers are invalid.",
+    ),
+  );
+
+const triggerNotServed = () =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "resource_not_found",
+      "This Node serves no signed triggers.",
+    ),
+  );
+
+const triggerAdmissionFull = () =>
+  Effect.fail(
+    makeSaturatedError(
+      "admission",
+      "The Node API ordinary operation limit was reached.",
+    ),
+  );
+
+/** A repeated idempotency key header would turn a deduplicated call into an undeduplicated one, so it refuses. */
+const hasTriggerFrame = (request: IncomingMessage): boolean =>
+  request.method === NODE_API_HTTP_METHOD &&
+  hasJsonContentType(request) &&
+  (request.headersDistinct[ROUTINE_TRIGGER_HEADERS.idempotencyKey]?.length ??
+    0) <= 1;
+
+/** One signed call as the socket and headers carry it; an absent header or address reads as empty, which the ingress refuses. */
+const triggerCallOf = (
+  request: IncomingMessage,
+  triggerId: string,
+  body: Buffer,
+): RoutineTriggerCall => {
+  const idempotencyKey = singleHeader(
+    request,
+    ROUTINE_TRIGGER_HEADERS.idempotencyKey,
+  );
+  return {
+    body,
+    ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+    peer: request.socket.remoteAddress ?? "",
+    signature: singleHeader(request, ROUTINE_TRIGGER_HEADERS.signature) ?? "",
+    timestamp: singleHeader(request, ROUTINE_TRIGGER_HEADERS.timestamp) ?? "",
+    triggerId,
+  };
+};
+
+/**
+ * Serves one signed trigger call. The signature authenticates it, so it takes
+ * no bearer; the peer is the socket's address and the call takes an ordinary
+ * admission slot. A Node that wires no ingress refuses too.
+ */
+const executeTrigger = Effect.fn("NodeApiServer.executeTrigger")(function* (
+  context: RequestContext,
+  triggerId: string,
+) {
+  const { admission, input, request, response } = context;
+  const { executeTriggerCall: execute } = input;
+  if (!hasTriggerFrame(request)) return yield* refuseTriggerFrame();
+  if (execute === undefined) return yield* triggerNotServed();
+  yield* withAdmission(
+    admission.nonControl,
+    Effect.gen(function* () {
+      const body = yield* readRequestBytes(request);
+      const outcome = yield* execute(triggerCallOf(request, triggerId, body));
+      yield* writeJson(
+        response,
+        outcome,
+        outcome.outcome === "fired" ? 202 : 200,
+      );
+    }),
+    triggerAdmissionFull(),
+  );
+});
+
 const panelAuthenticationFailed = () =>
   makeNodeRuntimeError(
     "authentication_failed",
@@ -1145,6 +1247,14 @@ const servePanel = Effect.fn("NodeApiServer.servePanel")(function* (
   yield* route === undefined ? servePanelAsset(context) : route(context);
 });
 
+/** An ordinary operation call, or a signed trigger call when the path names a trigger. */
+const executeRoute = (context: RequestContext) => {
+  const triggerId = triggerRouteId(context.request.url);
+  return triggerId === undefined
+    ? executeOperation(context)
+    : executeTrigger(context, triggerId);
+};
+
 /** Marks the logs and spans of a request with the listener that took it and its peer, so traces tell reach callers from local ones. */
 const withOrigin = <TValue, TError, TRequirements>(
   effect: Effect.Effect<TValue, TError, TRequirements>,
@@ -1162,7 +1272,7 @@ const handleRequest = (context: RequestContext) =>
   (isPanelRequest(context.request, context.bind)
     ? servePanel(context)
     : validateRequestHeaders(context.request, context.bind).pipe(
-        Effect.andThen(executeOperation(context)),
+        Effect.andThen(() => executeRoute(context)),
       )
   ).pipe(
     Effect.catch((error) =>

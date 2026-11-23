@@ -7,4 +7,9 @@ export {
   runRoutineResume,
   runRoutineRun,
   runRoutineShow,
+  runRoutineTriggerAdd,
 } from "./commands.js";
+export {
+  runTriggerDisable as runRoutineTriggerDisable,
+  runTriggerList as runRoutineTriggerList,
+} from "./trigger/index.js";

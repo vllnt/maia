@@ -20,19 +20,21 @@ import { inImmediateTransaction } from "../storage/transaction/index.js";
 import type { RoutineRequest } from "./contract.js";
 import { requireRunnable } from "./fires.js";
 import {
-  consumePreview,
   createBinding,
   type CreateConfirmRequest,
+  requireLiveCapacity,
+  requireTemplateTargets,
+} from "./preview.js";
+import {
+  consumePreview,
   hash,
   issuance,
   readPreview,
   requireFreshProof,
-  requireLiveCapacity,
-  requireTemplateTargets,
   retainPreview,
   routineConflict,
   type RoutineStoreContext,
-} from "./preview.js";
+} from "./proof.js";
 import {
   insertRoutine,
   readRoutine,

@@ -102,7 +102,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 158);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 162);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -159,6 +159,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "routine.create.confirm",
       "routine.disable.confirm",
       "routine.run.confirm",
+      "routine.trigger.create.confirm",
       "webhooks.change.confirm",
       "node.reach.confirm",
       "node.pairing.confirm",

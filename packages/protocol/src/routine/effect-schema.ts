@@ -22,8 +22,12 @@ import {
   MAX_ROUTINE_PAGE_SIZE,
   MAX_ROUTINE_PREVIEW_FIRES,
   MAX_ROUTINE_SHOWN_FIRES,
+  MAX_ROUTINE_TRIGGER_FILTERS,
+  MAX_ROUTINE_TRIGGER_RATE_PER_MINUTE,
+  MAX_ROUTINE_TRIGGERS_SHOWN,
   ROUTINE_FIRE_REASONS,
   ROUTINE_SCHEMA_VERSION,
+  ROUTINE_TRIGGER_SCHEMA_VERSION,
 } from "./policy.js";
 
 const routineIdentifier = id.check(Schema.isPattern(/^routine_[a-f0-9]{32}$/u));
@@ -113,11 +117,11 @@ export const routineEffectSchema = Schema.Struct({
 );
 
 /**
- * One scheduled slot, or one manual run, and its outcome: `launching` while
+ * One scheduled slot, one manual run or one signed webhook call, and its outcome: `launching` while
  * the Node creates the Session, `started` after the first turn lands,
  * `skipped` for an overlap and `failed` with a typed reason. `missed` counts
- * the earlier slots a Node outage folded into this catch-up fire. A manual
- * fire's `scheduledAt` is when the Node recorded the run.
+ * the earlier slots a Node outage folded into this catch-up fire. A manual or
+ * webhook fire's `scheduledAt` is when the Node recorded it.
  */
 export const routineFireEffectSchema = Schema.Struct({
   /**
@@ -135,7 +139,7 @@ export const routineFireEffectSchema = Schema.Struct({
   routineId: routineIdentifier,
   scheduledAt: recordedAtEffectSchema,
   sessionId: Schema.optional(id),
-  triggerKind: Schema.Literals(["cron", "manual"]),
+  triggerKind: Schema.Literals(["cron", "manual", "webhook"]),
   turnId: Schema.optional(id),
   /** The first turn's state when `show` read it. */
   turnState: Schema.optional(
@@ -152,7 +156,7 @@ export const routineFireEffectSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (value) => {
-      if (value.triggerKind === "manual" && value.missed !== undefined)
+      if (value.triggerKind !== "cron" && value.missed !== undefined)
         return false;
       switch (value.outcome) {
         case "launching":
@@ -352,6 +356,136 @@ export const routineRunConfirmResultEffectSchema = Schema.Struct({
   ),
 );
 
+const triggerIdentifier = id.check(Schema.isPattern(/^trigger_[a-f0-9]{32}$/u));
+
+/**
+ * A call fires when the value at `path` in its JSON body equals `equals`:
+ * dot-separated object keys, no array indexes. Every filter of a trigger must
+ * match.
+ */
+export const routineTriggerFilterEffectSchema = Schema.Struct({
+  equals: Schema.Union([
+    Schema.String.check(Schema.isMaxLength(128)),
+    Schema.Int,
+    Schema.Boolean,
+  ]),
+  path: Schema.String.check(
+    Schema.isPattern(/^[A-Za-z0-9_-]{1,32}(?:\.[A-Za-z0-9_-]{1,32}){0,3}$/u),
+  ),
+});
+
+const triggerFilters = Schema.Array(routineTriggerFilterEffectSchema).check(
+  Schema.isMaxLength(MAX_ROUTINE_TRIGGER_FILTERS),
+);
+const triggerRate = Schema.Int.check(
+  Schema.isBetween({
+    maximum: MAX_ROUTINE_TRIGGER_RATE_PER_MINUTE,
+    minimum: 1,
+  }),
+);
+
+/**
+ * A signed ingress for one Routine. The record names no secret: the Node keeps
+ * the signing secret in its secret store and no operation returns it.
+ */
+export const routineTriggerEffectSchema = Schema.Struct({
+  confirmedBy: id,
+  createdAt: recordedAtEffectSchema,
+  filters: triggerFilters,
+  id: triggerIdentifier,
+  ratePerMinute: triggerRate,
+  revision,
+  routineId: routineIdentifier,
+  schemaVersion: Schema.Literal(ROUTINE_TRIGGER_SCHEMA_VERSION),
+  state: Schema.Literals(["active", "disabled"]),
+  updatedAt: recordedAtEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) => Date.parse(value.createdAt) <= Date.parse(value.updatedAt),
+    { expected: "a trigger not updated before it was created" },
+  ),
+);
+
+export const routineTriggerListParametersEffectSchema = Schema.Struct({
+  routineId: routineIdentifier,
+});
+export const routineTriggerListResultEffectSchema = Schema.Struct({
+  method: Schema.Literal("routine.trigger.list"),
+  /** Newest first. */
+  triggers: Schema.Array(routineTriggerEffectSchema).check(
+    Schema.isMaxLength(MAX_ROUTINE_TRIGGERS_SHOWN),
+  ),
+});
+
+const triggerCreate = {
+  commandId: id,
+  filters: triggerFilters,
+  ratePerMinute: triggerRate,
+  routineId: routineIdentifier,
+};
+export const routineTriggerCreatePreviewParametersEffectSchema =
+  Schema.Struct(triggerCreate);
+/** The secret rides the confirmation alone, so no preview or stored preview holds it. */
+export const routineTriggerCreateConfirmParametersEffectSchema = Schema.Struct({
+  ...triggerCreate,
+  ...confirmation,
+  /** One line of 32 to 256 printable ASCII characters. */
+  signingSecret: Schema.String.check(Schema.isPattern(/^[!-~]{32,256}$/u)),
+});
+export const routineTriggerCreatePreviewResultEffectSchema = Schema.Struct({
+  ...triggerCreate,
+  ...issued,
+  method: Schema.Literal("routine.trigger.create.preview"),
+  triggerId: triggerIdentifier,
+}).check(expiresAfterIssue);
+
+const triggerReceiptMatches = (value: {
+  readonly receipt: typeof commandReceiptEffectSchema.Type;
+  readonly trigger: typeof routineTriggerEffectSchema.Type;
+}) =>
+  value.receipt.target.type === "routine_trigger" &&
+  value.receipt.target.id === value.trigger.id &&
+  value.receipt.aggregateRevision === value.trigger.revision;
+
+export const routineTriggerCreateConfirmResultEffectSchema = Schema.Struct({
+  actorId: id,
+  commandId: id,
+  delivery: Schema.Literals(["new", "duplicate"]),
+  inputDigest: digest,
+  method: Schema.Literal("routine.trigger.create.confirm"),
+  receipt: commandReceiptEffectSchema,
+  trigger: routineTriggerEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      triggerReceiptMatches(value) &&
+      value.receipt.method === value.method &&
+      value.trigger.revision === "1" &&
+      value.trigger.state === "active",
+    { expected: "a created trigger matching its receipt" },
+  ),
+);
+
+export const routineTriggerDisableParametersEffectSchema = Schema.Struct({
+  commandId: id,
+  expectedRevision: revision,
+  triggerId: triggerIdentifier,
+});
+export const routineTriggerDisableResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("routine.trigger.disable"),
+  receipt: commandReceiptEffectSchema,
+  trigger: routineTriggerEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      triggerReceiptMatches(value) &&
+      value.receipt.method === value.method &&
+      value.trigger.state === "disabled",
+    { expected: "a disabled trigger matching its receipt" },
+  ),
+);
+
 export const routineRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("routine.list"),
@@ -393,6 +527,22 @@ export const routineRequestEffectSchema = Schema.Union([
     method: Schema.Literal("routine.run.confirm"),
     parameters: routineRunConfirmParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("routine.trigger.list"),
+    parameters: routineTriggerListParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.trigger.create.preview"),
+    parameters: routineTriggerCreatePreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.trigger.create.confirm"),
+    parameters: routineTriggerCreateConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.trigger.disable"),
+    parameters: routineTriggerDisableParametersEffectSchema,
+  }),
 ]);
 export const routineResultEffectSchema = Schema.Union([
   routineListResultEffectSchema,
@@ -405,4 +555,8 @@ export const routineResultEffectSchema = Schema.Union([
   routineDisableConfirmResultEffectSchema,
   routineRunPreviewResultEffectSchema,
   routineRunConfirmResultEffectSchema,
+  routineTriggerListResultEffectSchema,
+  routineTriggerCreatePreviewResultEffectSchema,
+  routineTriggerCreateConfirmResultEffectSchema,
+  routineTriggerDisableResultEffectSchema,
 ]);

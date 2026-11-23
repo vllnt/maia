@@ -1,15 +1,14 @@
 import { Clock, Data, Duration, Effect, FiberSet, Ref, Schedule } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
-
-import type { RoutineDatabaseOperations } from "./database-operations.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type {
   ClaimedFire,
   ClaimFailure,
   DueClaims,
   FinishedFireSession,
   FireSettlement,
-} from "./fires.js";
+  RoutineDatabaseOperations,
+} from "../index.js";
 
 type FailureReason = Extract<FireSettlement, { outcome: "failed" }>["reason"];
 

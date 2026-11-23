@@ -33,7 +33,7 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 205;
+const REMOTE_LEAF_COUNT = 208;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, or a cross-field rule. */
 const GATED_LEAVES = { confirmation: 14, input: 14, person: 3, stdin: 7 };
 const NODE_NAME = "probe-node";
@@ -45,6 +45,15 @@ const EXAMPLES = new Map<string, string>([
   ["routine pause", `routine pause routine_${HEX} --expected-revision 1`],
   ["routine resume", `routine resume routine_${HEX} --expected-revision 1`],
   ["routine show", `routine show routine_${HEX}`],
+  [
+    "routine trigger add",
+    `routine trigger add routine_${HEX} --filter action=opened --dry-run`,
+  ],
+  [
+    "routine trigger disable",
+    `routine trigger disable trigger_${HEX} --expected-revision 1`,
+  ],
+  ["routine trigger list", `routine trigger list --routine routine_${HEX}`],
   [
     "run inbox ack",
     "run inbox ack delivery_1 --run run_1 --owner run --owner-id run_1 --expected-mailbox-revision 1 --coordinator-epoch 1",
@@ -86,7 +95,7 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 160;
+const REACHING_LEAF_COUNT = 163;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 
@@ -716,8 +725,8 @@ const confirmationRun = async (
 };
 
 void test("every two-phase usage in the tree is covered by the confirmation contract", () => {
-  assert.equal(TWO_PHASE_USAGES.length, 37);
-  assert.equal(new Set(TWO_PHASE_USAGES.map(({ usage }) => usage)).size, 37);
+  assert.equal(TWO_PHASE_USAGES.length, 38);
+  assert.equal(new Set(TWO_PHASE_USAGES.map(({ usage }) => usage)).size, 38);
 });
 
 TWO_PHASE_USAGES.forEach(({ path, usage }) => {

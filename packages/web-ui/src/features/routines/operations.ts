@@ -44,7 +44,7 @@ export const routineRunSchema = Schema.Struct({
   routineId: Schema.String,
   scheduledAt: Schema.String,
   sessionId: Schema.optional(Schema.String),
-  triggerKind: Schema.Literals(["cron", "event", "manual"]),
+  triggerKind: Schema.Literals(["cron", "event", "manual", "webhook"]),
   turnId: Schema.optional(Schema.String),
   turnState: Schema.optional(Schema.String),
 });

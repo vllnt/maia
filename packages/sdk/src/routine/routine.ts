@@ -17,6 +17,14 @@ import type {
   RoutineShowParameters,
   RoutineShowResult,
   RoutineTransitionParameters,
+  RoutineTriggerCreateConfirmParameters,
+  RoutineTriggerCreateConfirmResult,
+  RoutineTriggerCreatePreviewParameters,
+  RoutineTriggerCreatePreviewResult,
+  RoutineTriggerDisableParameters,
+  RoutineTriggerDisableResult,
+  RoutineTriggerListParameters,
+  RoutineTriggerListResult,
 } from "@maiaos/protocol";
 
 import { fromPromiseRequester, toPromiseClient } from "../request/effect.js";
@@ -40,10 +48,22 @@ export type RoutineClient = {
     parameters: RoutineRunConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<RoutineRunConfirmResult>;
+  readonly confirmRoutineTriggerCreate: (
+    parameters: RoutineTriggerCreateConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RoutineTriggerCreateConfirmResult>;
+  readonly disableRoutineTrigger: (
+    parameters: RoutineTriggerDisableParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RoutineTriggerDisableResult>;
   readonly listRoutines: (
     parameters: RoutineListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<RoutineListResult>;
+  readonly listRoutineTriggers: (
+    parameters: RoutineTriggerListParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RoutineTriggerListResult>;
   readonly pauseRoutine: (
     parameters: RoutineTransitionParameters,
     options: LocalNodeRequestOptions,
@@ -60,6 +80,10 @@ export type RoutineClient = {
     parameters: RoutineTransitionParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<RoutineRunPreviewResult>;
+  readonly previewRoutineTriggerCreate: (
+    parameters: RoutineTriggerCreatePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RoutineTriggerCreatePreviewResult>;
   readonly resumeRoutine: (
     parameters: RoutineTransitionParameters,
     options: LocalNodeRequestOptions,
@@ -76,6 +100,7 @@ export const makeRoutineClient = (request: LocalNodeRequester): RoutineClient =>
   );
 
 export {
+  DEFAULT_ROUTINE_TRIGGER_RATE_PER_MINUTE,
   MAX_LIVE_ROUTINES_PER_PROJECT,
   MAX_ROUTINE_PAGE_SIZE,
   MAX_ROUTINE_PREVIEW_FIRES,
@@ -114,4 +139,19 @@ export {
   type RoutineTemplate,
   type RoutineTransitionParameters,
   routineTransitionParametersSchema,
+  type RoutineTrigger,
+  type RoutineTriggerCreateConfirmParameters,
+  routineTriggerCreateConfirmParametersSchema,
+  type RoutineTriggerCreateConfirmResult,
+  type RoutineTriggerCreatePreviewParameters,
+  routineTriggerCreatePreviewParametersSchema,
+  type RoutineTriggerCreatePreviewResult,
+  type RoutineTriggerDisableParameters,
+  routineTriggerDisableParametersSchema,
+  type RoutineTriggerDisableResult,
+  type RoutineTriggerFilter,
+  type RoutineTriggerListParameters,
+  routineTriggerListParametersSchema,
+  type RoutineTriggerListResult,
+  routineTriggerPath,
 } from "@maiaos/protocol";
