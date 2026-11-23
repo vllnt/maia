@@ -111,6 +111,7 @@ import type { McpCliDependencies } from "../mcp/index.js";
 import type { NodeUpdateCliDependencies } from "../node-update/index.js";
 import type { makeOrchestrationClient } from "../orchestration/index.js";
 import type { PairingCliDependencies } from "../pairing/index.js";
+import type { PanelCliDependencies } from "../panel/index.js";
 import type { PortLeaseCliDependencies } from "../port-lease/index.js";
 import type { PresentationCliDependencies } from "../presentation/index.js";
 import type { ProjectGuardCliDependencies } from "../project-guard/index.js";
@@ -186,6 +187,7 @@ export type CliDependencies = Partial<
     NodeUpdateCliDependencies &
     InteractionCliDependencies &
     PairingCliDependencies &
+    PanelCliDependencies &
     PortLeaseCliDependencies &
     ProjectGuardCliDependencies &
     ProjectMetadataCliDependencies &

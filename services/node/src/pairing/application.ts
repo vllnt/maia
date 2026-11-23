@@ -1,3 +1,5 @@
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import * as NodePath from "@effect/platform-node-shared/NodePath";
 import type {
   LocalNodeRequestPayload,
   LocalNodeSuccessResult,
@@ -10,11 +12,16 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import {
+  installedPanelDirectory,
+  makePanelAssets,
+} from "../runtime/node-api/panel/index.js";
+import {
   makePairingCredentialRequestExecutor,
   type PairingCredentialExecutorInput,
 } from "../runtime/node-api/request/index.js";
 
 import type { PairingDatabaseOperations } from "./database-operations.js";
+import { digestPairingSecret, panelSessionSecret } from "./store.js";
 
 export type PairingRequestServices = {
   readonly database: PairingDatabaseOperations;
@@ -103,3 +110,57 @@ export const makePairingRequestExecutor = (
     redeem: database.redeemPairing,
     resolve: database.resolvePairingSecret,
   });
+
+const panelSessionInvalid = () =>
+  makeNodeRuntimeError(
+    "authentication_failed",
+    "The panel session is not valid.",
+  );
+
+/**
+ * The local web panel's sessions (#389) in the pairing store: a sign-in
+ * redeems a one-time code, a session is the digest of its two halves, and an
+ * operation runs with the pairing's role through the same gate as a paired
+ * client's credential.
+ */
+export const makePanelSessions = (
+  database: PairingDatabaseOperations,
+  delegate: PairingCredentialExecutorInput["delegate"],
+) => ({
+  end: database.endPanelSession,
+  execute: makePairingCredentialRequestExecutor({
+    delegate,
+    redeem: database.redeemPairing,
+    resolve: database.resolvePairingDigest,
+  }),
+  key: (cookie: string, session: string) =>
+    digestPairingSecret(panelSessionSecret(cookie, session)),
+  resolve: (key: string) =>
+    Effect.flatMap(database.resolvePairingDigest(key), (principal) =>
+      principal.kind === "credential"
+        ? Effect.succeed({ expiresAt: principal.expiresAt })
+        : Effect.fail(panelSessionInvalid()),
+    ),
+  start: database.startPanelSession,
+});
+
+/**
+ * What a paired client and the local web panel reach: the operator's
+ * operations, each behind the gate of the pairing's role.
+ */
+export const pairedClientServices = Effect.fn("Pairing.pairedClientServices")(
+  function* (
+    database: PairingDatabaseOperations,
+    delegate: PairingCredentialExecutorInput["delegate"],
+  ) {
+    return {
+      executePairingRequest: makePairingRequestExecutor(database, delegate),
+      panel: {
+        assets: yield* makePanelAssets(yield* installedPanelDirectory).pipe(
+          Effect.provide([NodeFileSystem.layer, NodePath.layer]),
+        ),
+        sessions: makePanelSessions(database, delegate),
+      },
+    };
+  },
+);

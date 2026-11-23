@@ -1,6 +1,8 @@
 export {
   executePairingRequest,
   makePairingRequestExecutor,
+  makePanelSessions,
+  pairedClientServices,
   type PairingRequestServices,
 } from "./application.js";
 export {

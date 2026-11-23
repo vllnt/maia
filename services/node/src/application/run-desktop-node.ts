@@ -100,7 +100,7 @@ import {
   type NodeLifecycleEvent,
   nodeLifecycleMachine,
 } from "../lifecycle/index.js";
-import { makePairingRequestExecutor } from "../pairing/index.js";
+import { pairedClientServices } from "../pairing/index.js";
 import {
   makePortLeaseService,
   parsePortLeaseRange,
@@ -867,10 +867,6 @@ const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
       },
       cursorSigningKey,
       database: resources.database,
-      executePairingRequest: makePairingRequestExecutor(
-        resources.database,
-        (request) => executeRequest(request, resources.secret.token),
-      ),
       executeRequest,
       executeSessionRequest: makeSessionRequestExecutor({
         ...resources,
@@ -878,6 +874,9 @@ const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
       }),
       instanceId: input.context.instanceId,
       localCredential: resources.secret.token,
+      ...(yield* pairedClientServices(resources.database, (request) =>
+        executeRequest(request, resources.secret.token),
+      )),
       requestForce: input.context.requestForce,
       requestStop: input.context.requestStop,
       ...coordinatorServices(resources.database, input.options),

@@ -1,0 +1,113 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import * as NodePath from "@effect/platform-node-shared/NodePath";
+import { Effect } from "effect";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  makePanelAssets,
+  PANEL_CONTENT_SECURITY_POLICY,
+  panelAssetHeaders,
+  panelAssetPath,
+} from "./assets.js";
+
+let root: string;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "maia-panel-assets-"));
+  mkdirSync(join(root, "build", "assets"), { recursive: true });
+  writeFileSync(join(root, "build", "index.html"), "<!doctype html>");
+  writeFileSync(join(root, "build", "assets", "main-abc123.js"), "export {};");
+  writeFileSync(join(root, "secret.txt"), "outside");
+  symlinkSync(join(root, "secret.txt"), join(root, "build", "leak.txt"));
+});
+afterEach(() => {
+  rmSync(root, { force: true, recursive: true });
+});
+
+const read = (directory: string | undefined, path: string) =>
+  Effect.runPromise(
+    makePanelAssets(directory).pipe(
+      Effect.flatMap((assets) => assets.read(path)),
+      Effect.provide([NodeFileSystem.layer, NodePath.layer]),
+    ),
+  );
+
+describe("panel asset paths", () => {
+  it("maps /panel/ to index.html and keeps a file path", () => {
+    expect(panelAssetPath("/panel/")).toBe("index.html");
+    expect(panelAssetPath("/panel/?x=1")).toBe("index.html");
+    expect(panelAssetPath("/panel/assets/main-abc123.js")).toBe(
+      "assets/main-abc123.js",
+    );
+  });
+
+  it.each([
+    "/panel/../secret.txt",
+    "/panel/assets/../../secret.txt",
+    "/panel/%2e%2e/secret.txt",
+    "/panel/..%2fsecret.txt",
+    "/panel/assets//main.js",
+    "/panel/assets/%5c..%5csecret.txt",
+    "/panel/%00",
+    "/panel/%E0%A4%A",
+    "/panelx/index.html",
+  ])("refuses %s, a path outside the build or malformed", (url) => {
+    expect(panelAssetPath(url)).toBeUndefined();
+  });
+});
+
+describe("panel asset headers", () => {
+  it("never stores index.html and keeps a hashed file immutable", () => {
+    const page = new Map(panelAssetHeaders("index.html", 10));
+    expect(page.get("cache-control")).toBe("no-store");
+    expect(page.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(page.get("content-security-policy")).toBe(
+      PANEL_CONTENT_SECURITY_POLICY,
+    );
+    expect(page.get("x-content-type-options")).toBe("nosniff");
+    expect(page.get("referrer-policy")).toBe("no-referrer");
+    const hashed = new Map(panelAssetHeaders("assets/main-abc123.js", 10));
+    expect(hashed.get("cache-control")).toBe(
+      "public, max-age=31536000, immutable",
+    );
+    expect(hashed.get("content-type")).toBe("text/javascript; charset=utf-8");
+  });
+});
+
+describe("panel asset reads", () => {
+  it("reads a file inside the build", async () => {
+    const found = await read(join(root, "build"), "assets/main-abc123.js");
+    expect(found.kind).toBe("asset");
+    expect(
+      found.kind === "asset" ? Buffer.from(found.body).toString() : "",
+    ).toBe("export {};");
+  });
+
+  it("answers missing without a build and not_found for an absent file", async () => {
+    expect(await read(undefined, "index.html")).toEqual({ kind: "missing" });
+    expect(await read(join(root, "absent"), "index.html")).toEqual({
+      kind: "missing",
+    });
+    expect(await read(join(root, "build"), "absent.js")).toEqual({
+      kind: "not_found",
+    });
+  });
+
+  it("refuses a symbolic link that leaves the build, and a folder", async () => {
+    expect(await read(join(root, "build"), "leak.txt")).toEqual({
+      kind: "not_found",
+    });
+    expect(await read(join(root, "build"), "assets")).toEqual({
+      kind: "not_found",
+    });
+  });
+});

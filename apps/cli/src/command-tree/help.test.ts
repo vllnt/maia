@@ -43,8 +43,10 @@ const NODE_HELP_BUDGET_BYTES = 3200;
  * nightly version; this review sets 83 KiB (D-266).
  * The goal commands (GOAL-1a, GOAL-1b) take it to 85,888 bytes with a nightly version;
  * this review sets 84 KiB (D-285).
+ * With `panel open` (APP-2.3r) the tree reaches 86,327 bytes with a nightly
+ * version; this review sets 85 KiB (D-284).
  */
-const TREE_HELP_BUDGET_BYTES = 84 * 1024;
+const TREE_HELP_BUDGET_BYTES = 85 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

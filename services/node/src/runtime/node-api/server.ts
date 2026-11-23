@@ -29,6 +29,13 @@ import {
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
   NODE_API_PAIRING_SCHEME,
+  NODE_API_PANEL_OBSERVATION_PATH,
+  NODE_API_PANEL_OBSERVATION_TICKET_PATH,
+  NODE_API_PANEL_OPERATION_PATH,
+  NODE_API_PANEL_PATH,
+  NODE_API_PANEL_SESSION_HEADER,
+  NODE_API_PANEL_SESSION_PATH,
+  NODE_API_PANEL_TICKET_PARAMETER,
   NODE_API_PRINCIPAL_HEADER,
   NODE_API_SESSION_CREDENTIAL_BYTES,
   NODE_API_SESSION_CREDENTIAL_SCHEME,
@@ -73,6 +80,19 @@ import {
   serveNodeApiObservation,
   type SessionAttachInput,
 } from "./observation/index.js";
+import {
+  CLEARED_PANEL_COOKIE,
+  isPanelSecret,
+  makePanelTickets,
+  type NodeApiPanelInput,
+  panelAssetHeaders,
+  panelAssetPath,
+  panelCookie,
+  panelResponseHeaders,
+  panelSessionCookie,
+  panelSessionEnded,
+  type PanelTickets,
+} from "./panel/index.js";
 import type { NodeApiReachBind } from "./reach-bind/index.js";
 import {
   localNodeCredentialsMatch,
@@ -131,6 +151,8 @@ export type NodeApiServerInput = {
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly instanceId: string;
   readonly localCredential: string;
+  /** The local web panel (#389), served on the loopback listener alone; absent, `/panel/` answers 404. */
+  readonly panel?: NodeApiPanelInput;
   readonly requestForce: Effect.Effect<void>;
   readonly requestStop: Effect.Effect<void>;
   /** A coordinator's `approval.respond`, admitted by its Project's grant; without it the Node denies the coordinator that call. */
@@ -182,6 +204,7 @@ type RequestAdmission = {
   readonly headers: Effect.Success<typeof makeNodeApiHeaderDeadline>;
   readonly nonControl: Semaphore.Semaphore;
   readonly observations: Semaphore.Semaphore;
+  readonly panelTickets: PanelTickets;
   readonly run: RequestRunner;
   readonly unarySockets: WeakSet<Socket>;
 };
@@ -563,6 +586,7 @@ type RequestAuthentication =
       readonly kind: "operator";
       readonly token: string;
     }
+  | { readonly key: string; readonly kind: "panel" }
   | { readonly kind: "coordinator"; readonly token: string }
   | { readonly kind: "pairing"; readonly secret: string };
 
@@ -822,6 +846,12 @@ const executeAuthenticated = (
       ? Effect.fail(pairingAuthenticationFailed())
       : executePairing(request, authentication.secret);
   }
+  if (authentication.kind === "panel") {
+    const panel = context.input.panel;
+    return panel === undefined
+      ? Effect.fail(panelAuthenticationFailed())
+      : panel.sessions.execute(request, authentication.key);
+  }
   const execute = context.input.executeSessionRequest;
   return execute === undefined
     ? Effect.fail(sessionAuthenticationFailed())
@@ -909,6 +939,211 @@ const executeOperation = Effect.fn("NodeApiServer.executeOperation")(function* (
   );
 });
 
+const panelAuthenticationFailed = () =>
+  makeNodeRuntimeError(
+    "authentication_failed",
+    "Node API panel authentication failed.",
+  );
+
+/** The panel lives on the loopback listener alone; the private-network listener serves no `/panel/` route. */
+const isPanelRequest = (request: IncomingMessage, bind: ListenerBind) =>
+  !bind.reach && request.url?.startsWith(NODE_API_PANEL_PATH) === true;
+
+const hasOwnOrigin = (request: IncomingMessage, bind: ListenerBind) =>
+  singleHeader(request, "origin") ===
+  `http://${bind.host}:${String(request.socket.localPort)}`;
+
+/**
+ * Every panel route keeps the exact host check (DNS rebinding). An API route
+ * also needs the listener's own origin; a page or file admits a navigation,
+ * which sends none, and a same-origin request.
+ */
+const validatePanelHeaders = (
+  request: IncomingMessage,
+  bind: ListenerBind,
+  originRequired: boolean,
+): Effect.Effect<void, NodeRuntimeError> => {
+  if (!hasSafeHeaders(request))
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "frame_too_large",
+        "The Node API request headers exceed their limits.",
+      ),
+    );
+  const origin =
+    request.headersDistinct.origin === undefined && !originRequired
+      ? true
+      : hasOwnOrigin(request, bind);
+  return hasExpectedAuthority(request, bind) && origin
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "authentication_failed",
+          "The panel admits requests from the listener's own origin and host alone.",
+        ),
+      );
+};
+
+const requirePanel = (context: RequestContext) =>
+  context.input.panel === undefined
+    ? Effect.fail(panelAuthenticationFailed())
+    : Effect.succeed(context.input.panel);
+
+/**
+ * Both factors, or nothing: the cookie a browser sends to `/panel/` alone,
+ * and the session value the panel keeps in its origin's storage and sends as
+ * a header. Either alone fails.
+ */
+const panelSessionKey = (context: RequestContext) =>
+  Effect.flatMap(requirePanel(context), (panel) => {
+    const cookie = panelCookie(context.request.headers.cookie);
+    const session = singleHeader(
+      context.request,
+      NODE_API_PANEL_SESSION_HEADER,
+    );
+    return isPanelSecret(cookie) && isPanelSecret(session)
+      ? Effect.succeed(panel.sessions.key(cookie, session))
+      : Effect.fail(panelAuthenticationFailed());
+  });
+
+const requireJsonContentType = (request: IncomingMessage) =>
+  hasJsonContentType(request)
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "frame_invalid",
+          "The panel request must be JSON.",
+        ),
+      );
+
+/** `POST /panel/session`: redeems a one-time code, sets the cookie half and returns the header half. */
+const panelSignIn = Effect.fn("NodeApiServer.panelSignIn")(function* (
+  context: RequestContext,
+) {
+  const panel = yield* requirePanel(context);
+  yield* requireJsonContentType(context.request);
+  const body = yield* readJsonRequest(context.request);
+  const code: unknown =
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, "code")
+      : undefined;
+  if (!isPanelSecret(code))
+    return yield* Effect.fail(panelAuthenticationFailed());
+  const { cookie, ...grant } = yield* panel.sessions.start(code);
+  const setCookie = yield* panelSessionCookie(cookie, grant.expiresAt);
+  context.response.setHeader("set-cookie", setCookie);
+  yield* writeJson(context.response, grant, 200);
+});
+
+/** `DELETE /panel/session`: signs out and revokes the session's pairing. */
+const panelSignOut = Effect.fn("NodeApiServer.panelSignOut")(function* (
+  context: RequestContext,
+) {
+  const key = yield* panelSessionKey(context);
+  const panel = yield* requirePanel(context);
+  yield* panel.sessions.end(key);
+  context.response.setHeader("set-cookie", CLEARED_PANEL_COOKIE);
+  yield* writeJson(context.response, { signedOut: true }, 200);
+});
+
+/** `POST /panel/api/operations`: the operation route's envelope and response, run with the session's role. */
+const panelOperation = Effect.fn("NodeApiServer.panelOperation")(function* (
+  context: RequestContext,
+) {
+  yield* requireJsonContentType(context.request);
+  const key = yield* panelSessionKey(context);
+  yield* executeRequestBody(context, { key, kind: "panel" });
+});
+
+/** `POST /panel/api/observation-ticket`: one ticket for one observation upgrade, within 30 seconds. */
+const panelObservationTicket = Effect.fn("NodeApiServer.panelTicket")(
+  function* (context: RequestContext) {
+    const key = yield* panelSessionKey(context);
+    const panel = yield* requirePanel(context);
+    yield* panel.sessions.resolve(key);
+    const issued = yield* context.admission.panelTickets.issue(key);
+    yield* writeJson(context.response, issued, 200);
+  },
+);
+
+const PANEL_ROUTES: ReadonlyMap<
+  string,
+  (context: RequestContext) => Effect.Effect<void, NodeRuntimeError>
+> = new Map([
+  [`DELETE ${NODE_API_PANEL_SESSION_PATH}`, panelSignOut],
+  [`POST ${NODE_API_PANEL_OBSERVATION_TICKET_PATH}`, panelObservationTicket],
+  [`POST ${NODE_API_PANEL_OPERATION_PATH}`, panelOperation],
+  [`POST ${NODE_API_PANEL_SESSION_PATH}`, panelSignIn],
+]);
+
+const writePanelBody = (
+  response: ServerResponse,
+  status: number,
+  headers: readonly (readonly [string, string])[],
+) =>
+  Effect.fn("NodeApiServer.writePanel")(function* (body: string | Uint8Array) {
+    yield* Effect.sync(() => {
+      response.statusCode = status;
+      response.shouldKeepAlive = false;
+      headers.forEach(([name, value]) => {
+        response.setHeader(name, value);
+      });
+    });
+    yield* writeNodeApiHttpBody(response, body);
+  });
+
+const writePanelText = (
+  response: ServerResponse,
+  status: number,
+  text: string,
+) =>
+  writePanelBody(
+    response,
+    status,
+    panelResponseHeaders("text/plain; charset=utf-8", Buffer.byteLength(text)),
+  )(text);
+
+/** `GET /panel/…`: a file of the build; the Node refuses a path outside it before any read. */
+const servePanelAsset = Effect.fn("NodeApiServer.panelAsset")(function* ({
+  input: { panel },
+  request: { method, url },
+  response,
+}: RequestContext) {
+  if (method !== "GET")
+    return yield* writePanelText(response, 405, "The panel serves GET alone.");
+  const path = panelAssetPath(url ?? "");
+  if (path === undefined)
+    return yield* writePanelText(response, 400, "The panel path is invalid.");
+  const found =
+    panel === undefined
+      ? ({ kind: "missing" } as const)
+      : yield* panel.assets.read(path);
+  if (found.kind === "missing")
+    return yield* writePanelText(
+      response,
+      404,
+      "The Maia panel is not installed on this Node.",
+    );
+  if (found.kind === "not_found")
+    return yield* writePanelText(response, 404, "The panel has no such file.");
+  yield* writePanelBody(
+    response,
+    200,
+    panelAssetHeaders(path, found.body.byteLength),
+  )(found.body);
+});
+
+const servePanel = Effect.fn("NodeApiServer.servePanel")(function* (
+  context: RequestContext,
+) {
+  const { bind, request } = context;
+  const route = PANEL_ROUTES.get(
+    `${request.method ?? ""} ${request.url ?? ""}`,
+  );
+  yield* validatePanelHeaders(request, bind, route !== undefined);
+  yield* route === undefined ? servePanelAsset(context) : route(context);
+});
+
 /** Marks the logs and spans of a request with the listener that took it and its peer, so traces tell reach callers from local ones. */
 const withOrigin = <TValue, TError, TRequirements>(
   effect: Effect.Effect<TValue, TError, TRequirements>,
@@ -923,8 +1158,12 @@ const withOrigin = <TValue, TError, TRequirements>(
 };
 
 const handleRequest = (context: RequestContext) =>
-  validateRequestHeaders(context.request, context.bind).pipe(
-    Effect.andThen(executeOperation(context)),
+  (isPanelRequest(context.request, context.bind)
+    ? servePanel(context)
+    : validateRequestHeaders(context.request, context.bind).pipe(
+        Effect.andThen(executeOperation(context)),
+      )
+  ).pipe(
     Effect.catch((error) =>
       context.response.headersSent
         ? Effect.sync(() => context.response.destroy())
@@ -1300,7 +1539,43 @@ type UpgradeContext = {
   readonly bind: ListenerBind;
   readonly input: NodeApiServerInput;
   readonly runtime: RuntimeServer;
+  /** A panel socket's session: when it ends, the socket closes. */
+  readonly sessionEnded?: Effect.Effect<void>;
 };
+
+/** Closes the socket when its panel session ends, then lets the observation finish on the close. */
+const closeWhenSessionEnds = (
+  observe: Effect.Effect<void>,
+  socket: NodeWS.WebSocket,
+  sessionEnded: Effect.Effect<void> | undefined,
+) =>
+  sessionEnded === undefined
+    ? observe
+    : Effect.raceFirst(
+        observe,
+        sessionEnded.pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              socket.close(
+                NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+                "policy_revoked",
+              );
+            }),
+          ),
+          Effect.andThen(Effect.never),
+        ),
+      );
+
+const observeUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) =>
+  upgradeWebSocket(context.runtime.webSocketServer, upgrade).pipe(
+    Effect.flatMap((webSocket) =>
+      closeWhenSessionEnds(
+        observeWebSocket(webSocket, context.input, context.runtime.webSockets),
+        webSocket,
+        context.sessionEnded,
+      ),
+    ),
+  );
 
 const admitObservation = (context: UpgradeContext, upgrade: UpgradeRequest) =>
   withAdmission(
@@ -1308,15 +1583,7 @@ const admitObservation = (context: UpgradeContext, upgrade: UpgradeRequest) =>
     withAdmission(
       context.admission.observations,
       withOrigin(
-        upgradeWebSocket(context.runtime.webSocketServer, upgrade).pipe(
-          Effect.flatMap((webSocket) =>
-            observeWebSocket(
-              webSocket,
-              context.input,
-              context.runtime.webSockets,
-            ),
-          ),
-        ),
+        observeUpgrade(context, upgrade),
         context.bind,
         upgrade.request,
       ),
@@ -1344,6 +1611,81 @@ const admitUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) =>
     ),
   );
 
+/** The ticket of a panel upgrade: the one query parameter, a 32-byte secret. */
+const panelTicket = (url: string): string | undefined => {
+  const query = url.slice(NODE_API_PANEL_OBSERVATION_PATH.length);
+  if (!query.startsWith("?")) return undefined;
+  const parameters = [...new URLSearchParams(query.slice(1))];
+  const [name, value] = parameters[0] ?? [];
+  return parameters.length === 1 &&
+    name === NODE_API_PANEL_TICKET_PARAMETER &&
+    isPanelSecret(value)
+    ? value
+    : undefined;
+};
+
+const isPanelUpgrade = (request: IncomingMessage, bind: ListenerBind) =>
+  !bind.reach &&
+  request.url?.startsWith(`${NODE_API_PANEL_OBSERVATION_PATH}?`) === true;
+
+/** The upgrade's shape: the host check, the listener's own origin, GET and the observation protocol. */
+const validPanelUpgrade = (request: IncomingMessage, bind: ListenerBind) =>
+  hasSafeHeaders(request) &&
+  hasExpectedAuthority(request, bind) &&
+  hasOwnOrigin(request, bind) &&
+  request.method === "GET" &&
+  requestedWebSocketProtocols(request).includes(NODE_API_WEBSOCKET_PROTOCOL);
+
+/**
+ * Spends the ticket. While the session it names still resolves, the upgrade
+ * serves with the ticket as the subscribe frame's token and closes the
+ * socket when that session ends.
+ */
+const panelTicketContext = (context: UpgradeContext, ticket: string) =>
+  Effect.gen(function* () {
+    const { database, panel } = context.input;
+    const key = yield* context.admission.panelTickets.take(ticket);
+    if (panel === undefined || key === undefined) return Option.none();
+    const live = yield* Effect.option(panel.sessions.resolve(key));
+    return Option.map(live, (): UpgradeContext => ({
+      ...context,
+      input: { ...context.input, localCredential: ticket },
+      sessionEnded: panelSessionEnded(
+        database.observationCommits,
+        panel.sessions,
+        key,
+      ),
+    }));
+  });
+
+/**
+ * A panel's observation upgrade spends its ticket; the subscribe frame then
+ * presents the same ticket as its token, so the operator's bearer never
+ * reaches the browser. The socket closes when the session ends.
+ */
+const admitPanelUpgrade = Effect.fn("NodeApiServer.admitPanelUpgrade")(
+  function* (context: UpgradeContext, upgrade: UpgradeRequest) {
+    const ticket = panelTicket(upgrade.request.url ?? "");
+    if (
+      ticket === undefined ||
+      !validPanelUpgrade(upgrade.request, context.bind)
+    )
+      return yield* rejectNodeApiUpgrade(
+        upgrade.socket,
+        400,
+        "Invalid Node API panel observation upgrade.",
+      );
+    const admitted = yield* panelTicketContext(context, ticket);
+    yield* Option.isSome(admitted)
+      ? admitUpgrade(admitted.value, upgrade)
+      : rejectNodeApiUpgrade(
+          upgrade.socket,
+          401,
+          "The panel observation ticket is not valid.",
+        );
+  },
+);
+
 const handleUpgrade =
   (context: UpgradeContext) =>
   (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
@@ -1352,6 +1694,10 @@ const handleUpgrade =
     // An upgrade must not bypass the unary limit or write ahead of its response.
     if (admission.unarySockets.has(request.socket)) {
       socket.pause();
+      return;
+    }
+    if (isPanelUpgrade(request, bind)) {
+      void admission.run(admitPanelUpgrade(context, { head, request, socket }));
       return;
     }
     if (!validateUpgrade(request, bind)) {
@@ -1429,6 +1775,7 @@ const makeAdmission = Effect.gen(function* () {
     headers: yield* makeNodeApiHeaderDeadline,
     nonControl: yield* Semaphore.make(MAX_NON_CONTROL),
     observations: yield* Semaphore.make(MAX_OBSERVATIONS),
+    panelTickets: makePanelTickets(),
     unarySockets: new WeakSet<Socket>(),
   } satisfies RequestAdmission;
 });

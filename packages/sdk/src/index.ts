@@ -1027,6 +1027,7 @@ export {
   MIN_TERMINAL_CONTROLLER_LEASE_MS,
   MIN_TERMINAL_ROWS,
   monitorBootstrapCreateResultSchema,
+  NODE_API_PANEL_PATH,
   NODE_API_SCHEMA_VERSION,
   nodeApiObservationFrameSchema,
   orchestrationDispatchSettleTerminalParametersSchema,

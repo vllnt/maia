@@ -18,7 +18,7 @@ const closeOutcome = (socket: ServerResponse["socket"]): WriteOutcome =>
 
 // One bounded response uses native finish/close, not a streaming drain loop.
 // Keep error ownership through close, including after interrupted writes.
-const finishResponse = (response: ServerResponse, body: string) =>
+const finishResponse = (response: ServerResponse, body: string | Uint8Array) =>
   response.destroyed
     ? Effect.succeed<WriteOutcome>("peer_closed")
     : Effect.callback<WriteOutcome>((resume) => {
@@ -64,7 +64,7 @@ const recordDuration = (started: bigint) =>
 // Local completion is not peer receipt. After dispatch, failed delivery must not
 // become a new error response or imply that the operation did not execute.
 export const writeNodeApiHttpBody = Effect.fn("NodeApiServer.writeBody")(
-  function* (response: ServerResponse, body: string) {
+  function* (response: ServerResponse, body: string | Uint8Array) {
     const started = yield* Clock.monotonicTimeNanos;
     const outcomes = Metric.frequency("maia_node_http_write_outcomes_total", {
       preregisteredWords: OUTCOMES,

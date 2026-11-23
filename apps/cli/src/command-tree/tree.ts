@@ -8,6 +8,7 @@ import { PR_TREE } from "../github/tree/index.js";
 import { GOAL_TREE } from "../goal/tree/index.js";
 import { SAFETY_TREE } from "../hold/tree/index.js";
 import { RUN_TREE } from "../orchestration/tree/index.js";
+import { PANEL_TREE } from "../panel/tree/index.js";
 import { PROJECT_TREE } from "../project-workspace/tree/index.js";
 import { REFERENCE_TREE } from "../reference/tree/index.js";
 import { NODE_TREE } from "../remote-node/tree/index.js";
@@ -72,6 +73,7 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   WEBHOOKS_TREE,
   PR_TREE,
   GOAL_TREE,
+  PANEL_TREE,
   LOCAL_TREE,
 ];
 
@@ -104,6 +106,7 @@ export const TREE_SECTIONS = [
       "presentation",
       "mcp",
       "dashboard",
+      "panel",
       "agent",
       "help",
       "version",

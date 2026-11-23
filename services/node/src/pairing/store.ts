@@ -27,6 +27,10 @@ const EVENT_TYPE = "node.pairing.changed";
 const PREVIEW_TTL_MS = 30_000;
 const CODE_TTL_MS = 10 * 60_000;
 const CREDENTIAL_TTL_MS = 90 * 24 * 60 * 60_000;
+// A panel session (#389) is a credential split between a cookie and a header,
+// valid for 12 hours: neither half resolves alone.
+const PANEL_SESSION_TTL_MS = 12 * 60 * 60_000;
+const PANEL_SECRET_SEPARATOR = ".";
 
 export type PairingChange = PairingPreviewParameters["change"];
 export type PairingRole = Extract<PairingChange, { kind: "create" }>["role"];
@@ -61,6 +65,7 @@ export type PairingRedeemReceipt = {
 export type PairingPrincipal =
   | {
       readonly clientId: string;
+      readonly expiresAt: string;
       readonly kind: "credential";
       readonly pairingId: string;
       readonly role: PairingRole;
@@ -446,14 +451,22 @@ const markRedeemed = (
     );
 };
 
+/** What a redemption grants: a client's credential for 90 days, or a panel session's split credential for 12 hours. */
+type Grant = { readonly credential: string; readonly lifetimeMs: number };
+
+const clientGrant = (context: PairingRedeemContext): Grant => ({
+  credential: context.mint.secret(),
+  lifetimeMs: CREDENTIAL_TTL_MS,
+});
+
 const commitRedemption = (
   context: PairingRedeemContext,
   identity: Identity,
-  { clientId, pairingId }: PairingRedeemInput,
+  { clientId, grant, pairingId }: PairingRedeemInput & { grant: Grant },
 ): PairingRedeemReceipt => {
   const now = context.sampleNow();
-  const credential = context.mint.secret();
-  const expiresAt = isoAfter(now, CREDENTIAL_TTL_MS);
+  const { credential, lifetimeMs } = grant;
+  const expiresAt = isoAfter(now, lifetimeMs);
   const { role } = requireLivePairing(context.database, pairingId);
   const stored = commitChange(context.database, identity, {
     event: { clientId, kind: "redeemed", pairingId, role },
@@ -491,6 +504,7 @@ export type PairingRedeemInput = {
 export const redeemPairing = (
   context: PairingRedeemContext,
   input: PairingRedeemInput,
+  grant: Grant = clientGrant(context),
 ): PairingRedeemReceipt => {
   const actorId = `pairing:${input.pairingId}`;
   const identity = {
@@ -501,7 +515,7 @@ export const redeemPairing = (
   };
   const prior = findPersistedCommand(context.database, identity);
   return prior === undefined
-    ? commitRedemption(context, identity, input)
+    ? commitRedemption(context, identity, { ...input, grant })
     : redeemReceipt(prior);
 };
 
@@ -536,6 +550,7 @@ const credentialPrincipal = (
     );
   return {
     clientId: row.clientId,
+    expiresAt: row.credentialExpiresAt,
     kind: "credential",
     pairingId: row.pairingId,
     role: row.role,
@@ -551,8 +566,15 @@ export const resolvePairingSecret = (
   database: DatabaseSync,
   secret: string,
   now: string,
+): PairingPrincipal =>
+  resolvePairingDigest(database, digestPairingSecret(secret), now);
+
+/** `resolvePairingSecret` from the digest alone, for a holder that keeps no secret. */
+export const resolvePairingDigest = (
+  database: DatabaseSync,
+  digest: string,
+  now: string,
 ): PairingPrincipal => {
-  const digest = digestPairingSecret(secret);
   const stored = database
     .prepare(
       `SELECT ${COLUMNS}, code_digest = ? AS byCode FROM node_pairings
@@ -562,4 +584,80 @@ export const resolvePairingSecret = (
   if (stored === undefined) throw refusal("The pairing secret is not valid.");
   const { byCode, ...row } = decodeMatch(stored);
   return byCode === 1 ? codePrincipal(row, now) : credentialPrincipal(row, now);
+};
+
+/** A signed-in panel: the cookie half and the header half of its credential, which the Node keeps as one digest. */
+export type PanelSession = {
+  readonly clientId: string;
+  readonly cookie: string;
+  readonly expiresAt: string;
+  readonly pairingId: string;
+  readonly role: PairingRole;
+  readonly session: string;
+};
+
+/** The secret a panel request presents: both halves, in the order the Node minted them. */
+export const panelSessionSecret = (cookie: string, session: string): string =>
+  `${cookie}${PANEL_SECRET_SEPARATOR}${session}`;
+
+/**
+ * Redeems a one-time code for a panel session (#389): one new client ID per
+ * sign-in, and a credential of two halves that lasts 12 hours. The redemption
+ * is the single-use check, as for any client, and its receipt keeps neither
+ * half.
+ */
+export const startPanelSession = (
+  context: PairingRedeemContext,
+  code: string,
+): PanelSession => {
+  const { database, mint, sampleNow } = context;
+  const principal = resolvePairingSecret(database, code, sampleNow());
+  if (principal.kind !== "code")
+    throw refusal("A panel signs in with a one-time pairing code.");
+  const id = mint.id();
+  const halves = { cookie: mint.secret(), session: mint.secret() };
+  const { clientId, expiresAt, pairingId, role } = redeemPairing(
+    context,
+    {
+      clientId: `panel_${id}`,
+      commandId: `command_panel_${id}`,
+      pairingId: principal.pairingId,
+    },
+    {
+      credential: panelSessionSecret(halves.cookie, halves.session),
+      lifetimeMs: PANEL_SESSION_TTL_MS,
+    },
+  );
+  return { ...halves, clientId, expiresAt, pairingId, role };
+};
+
+/**
+ * Signs a panel out: revokes the pairing its session credential names, with a
+ * receipt and an event like a person's revocation. A credential that no longer
+ * resolves fails, so a second sign-out changes nothing.
+ */
+export const endPanelSession = (
+  context: PairingRedeemContext,
+  digest: string,
+): PairingConfirmReceipt => {
+  const principal = resolvePairingDigest(
+    context.database,
+    digest,
+    context.sampleNow(),
+  );
+  if (principal.kind !== "credential")
+    throw refusal("The panel session is not valid.");
+  const { pairingId } = principal;
+  const actorId = `pairing:${pairingId}`;
+  const commandId = `command_panel_${context.mint.id()}`;
+  return revokePairing(
+    { ...context, actorId },
+    {
+      actorId,
+      commandId,
+      method: CONFIRM_METHOD,
+      requestDigest: hash(canonicalJson({ actorId, commandId, pairingId })),
+    },
+    { pairingId, revision: revisionOf(context.database, pairingId) },
+  );
 };

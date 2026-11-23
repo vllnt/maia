@@ -30,6 +30,26 @@ export const NODE_API_SESSION_CREDENTIAL_BYTES = 32;
  */
 export const NODE_API_PAIRING_SCHEME = "Maia-Pairing";
 /**
+ * The local web panel (#389), served on the loopback listener alone and never
+ * on the private-network listener. Its session cookie carries the path
+ * `NODE_API_PANEL_PATH`, so the browser sends it under that prefix and nowhere
+ * else. `POST` the one-time code of an operator pairing to the session path to
+ * sign in, `DELETE` it to sign out. Each operation or ticket request carries
+ * the cookie and the session value in `NODE_API_PANEL_SESSION_HEADER`; neither
+ * works alone. A browser cannot set headers on an upgrade, so the panel's
+ * observation upgrade carries a one-use ticket in its
+ * `NODE_API_PANEL_TICKET_PARAMETER` query parameter, and its subscribe frame
+ * presents the same ticket as its token.
+ */
+export const NODE_API_PANEL_PATH = "/panel/";
+export const NODE_API_PANEL_SESSION_PATH = "/panel/session";
+export const NODE_API_PANEL_OPERATION_PATH = "/panel/api/operations";
+export const NODE_API_PANEL_OBSERVATION_PATH = "/panel/api/observations";
+export const NODE_API_PANEL_OBSERVATION_TICKET_PATH =
+  "/panel/api/observation-ticket";
+export const NODE_API_PANEL_SESSION_HEADER = "x-maia-panel-session";
+export const NODE_API_PANEL_TICKET_PARAMETER = "ticket";
+/**
  * `x-maia-principal: coordinator`, beside the operator's bearer, makes the
  * request an external coordinator's (`maia mcp`): the Node admits the
  * coordinator tool operations and refuses the rest, so a coordinator never

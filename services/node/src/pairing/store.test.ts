@@ -8,12 +8,16 @@ import { makeSessionTestDatabase } from "../testing/database.js";
 import {
   confirmPairing,
   digestPairingSecret,
+  endPanelSession,
   type PairingChange,
   type PairingStoreContext,
+  panelSessionSecret,
   previewPairing,
   redeemPairing,
+  resolvePairingDigest,
   resolvePairingSecret,
   showPairings,
+  startPanelSession,
 } from "./store.js";
 
 const PROOF_KEY = new Uint8Array(32).fill(7);
@@ -166,6 +170,7 @@ describe("pairing store: redeem and use", () => {
     expect(credential).not.toBe(code);
     expect(resolve(credential)).toEqual({
       clientId: "laptop",
+      expiresAt: "2027-02-17T10:00:00.000Z",
       kind: "credential",
       pairingId,
       role: "reader",
@@ -310,5 +315,85 @@ describe("pairing store: secrets stay out of storage", () => {
     expect(text).toContain(digestPairingSecret(credential));
     revoke(pairingId);
     expect(storedText()).not.toContain(credential);
+  });
+});
+
+const signInPanel = () => {
+  const { code, pairingId } = create("command_create_1", {
+    kind: "create",
+    role: "operator",
+  });
+  return { code, pairingId, session: startPanelSession(contextAt(), code) };
+};
+
+const digestOf = (session: { cookie: string; session: string }) =>
+  digestPairingSecret(panelSessionSecret(session.cookie, session.session));
+
+describe("pairing store: panel sessions (#389)", () => {
+  it("redeems a code for two halves that resolve together for 12 hours, never alone", () => {
+    const { pairingId, session } = signInPanel();
+    expect(session).toMatchObject({
+      clientId: expect.stringMatching(/^panel_/u),
+      expiresAt: "2026-11-19T22:00:00.000Z",
+      pairingId,
+      role: "operator",
+    });
+    expect(
+      resolvePairingDigest(database, digestOf(session), NOW),
+    ).toMatchObject({ kind: "credential", pairingId, role: "operator" });
+    [session.cookie, session.session].forEach((half) => {
+      expect(refusal(() => resolve(half)).code).toBe("authentication_failed");
+    });
+    expect(
+      refusal(() =>
+        resolvePairingDigest(
+          database,
+          digestOf(session),
+          "2026-11-19T22:00:00.000Z",
+        ),
+      ).message,
+    ).toContain("expired");
+  });
+
+  it("uses the code once: a second sign-in with it fails", () => {
+    const { code } = signInPanel();
+    expect(
+      refusal(() => startPanelSession(contextAt(), code)).message,
+    ).toContain("used already");
+  });
+
+  it("refuses a code past its 10 minutes", () => {
+    const { code } = create("command_create_1", {
+      kind: "create",
+      role: "operator",
+    });
+    expect(
+      refusal(() => startPanelSession(contextAt(AFTER_CODE), code)).message,
+    ).toContain("expired");
+  });
+
+  it("signs out by revoking the pairing, with a receipt, once", () => {
+    const { pairingId, session } = signInPanel();
+    expect(endPanelSession(contextAt(), digestOf(session))).toMatchObject({
+      pairingId,
+      replayed: false,
+      role: "operator",
+      state: "revoked",
+    });
+    expect(
+      refusal(() => resolvePairingDigest(database, digestOf(session), NOW))
+        .message,
+    ).toContain("revoked");
+    expect(
+      refusal(() => endPanelSession(contextAt(), digestOf(session))).code,
+    ).toBe("authentication_failed");
+  });
+
+  it("keeps the digest of the joined halves and neither half", () => {
+    const { session } = signInPanel();
+    const text = storedText();
+    expect(text).not.toContain(session.cookie);
+    expect(text).not.toContain(session.session);
+    expect(text).toContain(digestOf(session));
   });
 });

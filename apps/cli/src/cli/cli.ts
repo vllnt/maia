@@ -544,6 +544,7 @@ const loadGithub = () => import("../github/index.js");
 const loadGoal = () => import("../goal/index.js");
 const loadPairing = () => import("../pairing/index.js");
 const loadNodeUpdate = () => import("../node-update/index.js");
+const loadPanel = () => import("../panel/index.js");
 const loadReach = () => import("../reach/index.js");
 const loadLocalNode = () => import("../local-node/index.js");
 const loadBootstrap = () => import("../team-workspace/index.js");
@@ -989,6 +990,11 @@ const makeDefaultCliDependencies = (
         "showNodeUpdate",
       ],
     },
+  ),
+  ...lazyDependencies(
+    loadPanel,
+    (module, node) => module.makePanelClient(node),
+    { ...binding, names: ["openBrowser", "panelAddress"] },
   ),
   ...lazyDependencies(
     loadReach,

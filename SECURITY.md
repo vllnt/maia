@@ -69,6 +69,27 @@ expose a Node outside `127.0.0.1` except through that reach.
   execution commands) is refused to it until that operation is registered. A
   credential file is not yet in a keychain: the keychain-backed client store is
   a follow-up.
+- **Local web panel (APP-2.3r, source candidate).** The loopback listener alone
+  serves `/panel/`; the reach listener refuses it. Its files carry a strict
+  content policy (own origin, no inline script, no framing), `nosniff`, no
+  referrer and `no-store` (content-hashed files are immutable), and a path
+  outside the build is refused. `maia panel open` previews and confirms an
+  operator pairing, then hands the browser opener the bare `/panel/` address:
+  a process argument is readable by every local user, so the one-use code
+  never goes there. The command prints the sign-in address,
+  `/panel/#code=<code>`, once to its own standard output (text and `--json`);
+  the code rides in the fragment, which no request carries. A captured or
+  redirected output keeps the code until it is redeemed or expires after 10
+  minutes. The page trades the code once, from its own origin and Host, for
+  two secrets: an HttpOnly,
+  SameSite=Strict cookie scoped to `/panel/` and a value it sends in a header.
+  Every panel request needs both, its own Origin and the exact Host. The Node
+  keeps one SHA-256 digest of the pair in the pairing's row, so the session
+  survives a restart and lasts at most 12 hours. Operations run at
+  `/panel/api/operations` with the operator role's gate; the existing operation
+  path still refuses every browser request. The observation stream opens with
+  a one-use ticket valid for 30 seconds. Signing out or revoking the pairing
+  ends the session and closes its streams. `--node` is not supported yet.
 - **Credentials.** Model-provider credentials live in `$MAIA_HOME/auth.json`;
   the Node accepts that file only as an owner-only regular file (`0600`, no
   symbolic link, one hard link). Worker-account credentials stay in the vendor

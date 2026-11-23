@@ -5,3 +5,4 @@ export {
   runPairRedeem,
   runPairRevoke,
 } from "./commands.js";
+export { formatPairingResult } from "./output.js";

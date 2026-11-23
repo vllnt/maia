@@ -7,13 +7,16 @@ import { wrapStoreWriteAtLock } from "../storage/journal/index.js";
 
 import {
   confirmPairing,
+  endPanelSession,
   type PairingConfirmation,
   type PairingRedeemInput,
   type PairingStoreContext,
   previewPairing,
   redeemPairing,
+  resolvePairingDigest,
   resolvePairingSecret,
   showPairings,
+  startPanelSession,
 } from "./store.js";
 
 /** What mints a pairing's ID and its secrets: 128 and 256 random bits. */
@@ -40,6 +43,21 @@ const makeAtLock = (
       body({ actorId, database, mint, proofKey, sampleNow }),
     );
 };
+
+/** The local web panel's sessions (#389): a sign-in with a one-time code, a session by its digest and a sign-out. */
+const panelOperations = (
+  database: DatabaseSync,
+  atLock: ReturnType<typeof makeAtLock>,
+) => ({
+  endPanelSession: (digest: string) =>
+    atLock("pairing", (context) => endPanelSession(context, digest)),
+  resolvePairingDigest: (digest: string) =>
+    atLock("pairing", (context) =>
+      resolvePairingDigest(database, digest, context.sampleNow()),
+    ),
+  startPanelSession: (code: string) =>
+    atLock("pairing", (context) => startPanelSession(context, code)),
+});
 
 /**
  * Pairing requests share the Node's single writer, so a read sees each committed
@@ -69,6 +87,7 @@ export const makePairingDatabaseOperations = (
     showPairings: wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
       showPairings(database, sampleNow()),
     ),
+    ...panelOperations(database, atLock),
   };
 };
 

@@ -1,4 +1,9 @@
 export {
+  installedPanelDirectory,
+  makePanelAssets,
+  type NodeApiPanelInput,
+} from "./panel/index.js";
+export {
   type CoordinatedTarget,
   NODE_API_MAX_CONNECTIONS,
   NodeApiServer,
