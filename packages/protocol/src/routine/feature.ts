@@ -4,7 +4,7 @@ import {
   type MaiaOperationsFeature,
 } from "../feature/descriptor/index.js";
 
-/** Scheduled Sessions: a cron expression, a manual run or a signed webhook call fires one Session from a stored template. */
+/** Scheduled Sessions: a cron expression, a journaled event kind, a manual run or a signed webhook call fires one Session from a stored template. */
 export const ROUTINE_FEATURE_OPERATIONS = [
   {
     method: "routine.list",
@@ -61,6 +61,34 @@ export const ROUTINE_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "showRoutine" },
+  },
+  {
+    method: "routine.runs",
+    nodeHandler: "routine",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read", "routine"],
+    projections: {
+      cli: true,
+      coordinator: {
+        description:
+          "List the runs of one routine, or of every routine on the Node, newest first: each run's trigger (cron, event, manual), scheduled and recorded time, outcome (started, skipped, failed), typed reason, Session, first turn and the turn's state. Next page: afterCursor set to the result nextCursor.",
+        destructive: false,
+        readOnly: true,
+      },
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "listRoutineRuns" },
   },
   {
     method: "routine.create.preview",

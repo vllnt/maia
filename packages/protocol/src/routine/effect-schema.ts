@@ -10,6 +10,10 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 import {
+  eventIdEffectSchema,
+  eventKindEffectSchema,
+} from "../event/effect-schema.js";
+import {
   agentIdentifierEffectSchema,
   sessionExecutorKindEffectSchema,
 } from "../session/effect-schema.js";
@@ -48,10 +52,23 @@ const timezoneEffectSchema = Schema.String.check(
   Schema.isMaxLength(64),
 );
 
-export const routineScheduleEffectSchema = Schema.Struct({
+/** Fires at the slots of a cron expression in a time zone. */
+export const routineCronScheduleEffectSchema = Schema.Struct({
   expression: cronExpressionEffectSchema,
   timezone: timezoneEffectSchema,
 });
+/**
+ * Fires when the Node journals an event of this kind. The Node checks the kind
+ * against its event registry and refuses a create with an unregistered one.
+ */
+export const routineEventScheduleEffectSchema = Schema.Struct({
+  event: eventKindEffectSchema,
+});
+/** A cron schedule or an event schedule; narrow with `"event" in schedule`. */
+export const routineScheduleEffectSchema = Schema.Union([
+  routineCronScheduleEffectSchema,
+  routineEventScheduleEffectSchema,
+]);
 
 /**
  * What each fire does. By default it creates one Session of the Project, with
@@ -99,7 +116,7 @@ export const routineEffectSchema = Schema.Struct({
   createdAt: recordedAtEffectSchema,
   id: routineIdentifier,
   name: displayNameEffectSchema,
-  /** Present while the schedule is active. */
+  /** Present while a cron schedule is active; an event schedule has none. */
   nextFireAt: Schema.optional(recordedAtEffectSchema),
   revision,
   schedule: routineScheduleEffectSchema,
@@ -110,9 +127,13 @@ export const routineEffectSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (value) =>
-      (value.state === "active") === (value.nextFireAt !== undefined) &&
+      (value.state === "active" && !("event" in value.schedule)) ===
+        (value.nextFireAt !== undefined) &&
       Date.parse(value.createdAt) <= Date.parse(value.updatedAt),
-    { expected: "a next fire exactly while the routine is active" },
+    {
+      expected:
+        "a next fire exactly while a cron routine is active, and none for an event routine",
+    },
   ),
 );
 
@@ -120,10 +141,14 @@ export const routineEffectSchema = Schema.Struct({
  * One scheduled slot, one manual run or one signed webhook call, and its outcome: `launching` while
  * the Node creates the Session, `started` after the first turn lands,
  * `skipped` for an overlap and `failed` with a typed reason. `missed` counts
- * the earlier slots a Node outage folded into this catch-up fire. A manual or
- * webhook fire's `scheduledAt` is when the Node recorded it.
+ * the earlier slots a Node outage folded into this catch-up fire, or, for an
+ * event fire, the earlier matching events it folded in. A manual or webhook
+ * fire's `scheduledAt` is when the Node recorded it; an event fire's is when
+ * the Node journaled the event it consumed.
  */
 export const routineFireEffectSchema = Schema.Struct({
+  /** The newest journal event an event fire consumed; an event fire carries it, no other does. */
+  eventId: Schema.optional(eventIdEffectSchema),
   /**
    * What the runtime reported when the first turn failed, as `turn show`
    * carries it; for a fire with no turn, why its Session failed to start, as
@@ -139,7 +164,7 @@ export const routineFireEffectSchema = Schema.Struct({
   routineId: routineIdentifier,
   scheduledAt: recordedAtEffectSchema,
   sessionId: Schema.optional(id),
-  triggerKind: Schema.Literals(["cron", "manual", "webhook"]),
+  triggerKind: Schema.Literals(["cron", "event", "manual", "webhook"]),
   turnId: Schema.optional(id),
   /** The first turn's state when `show` read it. */
   turnState: Schema.optional(
@@ -156,7 +181,12 @@ export const routineFireEffectSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (value) => {
-      if (value.triggerKind !== "cron" && value.missed !== undefined)
+      if (
+        (value.triggerKind === "manual" || value.triggerKind === "webhook") &&
+        value.missed !== undefined
+      )
+        return false;
+      if ((value.triggerKind === "event") !== (value.eventId !== undefined))
         return false;
       switch (value.outcome) {
         case "launching":
@@ -205,6 +235,23 @@ export const routineShowResultEffectSchema = Schema.Struct({
   routine: routineEffectSchema,
 });
 
+/** Every routine's fires, or one routine's, newest first. */
+export const routineRunsParametersEffectSchema = Schema.Struct({
+  afterCursor: Schema.optional(id),
+  limit: Schema.Int.check(
+    Schema.isBetween({ maximum: MAX_ROUTINE_PAGE_SIZE, minimum: 1 }),
+  ),
+  routineId: Schema.optional(routineIdentifier),
+});
+export const routineRunsResultEffectSchema = Schema.Struct({
+  /** Newest first. */
+  items: Schema.Array(routineFireEffectSchema).check(
+    Schema.isMaxLength(MAX_ROUTINE_PAGE_SIZE),
+  ),
+  method: Schema.Literal("routine.runs"),
+  nextCursor: Schema.optional(id),
+});
+
 const create = {
   commandId: id,
   name: displayNameEffectSchema,
@@ -234,17 +281,28 @@ const expiresAfterIssue = Schema.makeFilter(
   { expected: "a preview that expires after it was issued" },
 );
 
-/** The preview shows the id and the first fires the confirmation binds. */
+/**
+ * The preview shows the id and the first fires the confirmation binds: one to
+ * three for a cron schedule, none for an event schedule.
+ */
 export const routineCreatePreviewResultEffectSchema = Schema.Struct({
   ...create,
   ...issued,
   method: Schema.Literal("routine.create.preview"),
   nextFires: Schema.Array(recordedAtEffectSchema).check(
-    Schema.isMinLength(1),
     Schema.isMaxLength(MAX_ROUTINE_PREVIEW_FIRES),
   ),
   routineId: routineIdentifier,
-}).check(expiresAfterIssue);
+}).check(
+  expiresAfterIssue,
+  Schema.makeFilter(
+    (value) => "event" in value.schedule === (value.nextFires.length === 0),
+    {
+      expected:
+        "one to three next fires for a cron schedule and none for an event schedule",
+    },
+  ),
+);
 
 const receiptMatches = (value: {
   readonly receipt: typeof commandReceiptEffectSchema.Type;
@@ -496,6 +554,10 @@ export const routineRequestEffectSchema = Schema.Union([
     parameters: routineShowParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("routine.runs"),
+    parameters: routineRunsParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("routine.create.preview"),
     parameters: routineCreatePreviewParametersEffectSchema,
   }),
@@ -547,6 +609,7 @@ export const routineRequestEffectSchema = Schema.Union([
 export const routineResultEffectSchema = Schema.Union([
   routineListResultEffectSchema,
   routineShowResultEffectSchema,
+  routineRunsResultEffectSchema,
   routineCreatePreviewResultEffectSchema,
   routineCreateConfirmResultEffectSchema,
   routinePauseResultEffectSchema,

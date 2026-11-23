@@ -24,7 +24,12 @@ import {
   type RoutineRequest,
   type RoutineResult,
 } from "./contract.js";
-import { manualFireIdOf, recentFires, recordRequestedFire } from "./fires.js";
+import {
+  listFires,
+  manualFireIdOf,
+  recentFires,
+  recordRequestedFire,
+} from "./fires.js";
 import { type CreateConfirmRequest, previewCreate } from "./preview.js";
 import { parseJsonObject, type RoutineStoreContext } from "./proof.js";
 import { listRoutines, readRoutine } from "./record.js";
@@ -200,6 +205,25 @@ const executeTriggerRequest = (
   }
 };
 
+type ReadRequest = Extract<
+  RoutineRequest,
+  { method: "routine.list" | "routine.runs" | "routine.show" }
+>;
+
+const executeReadRequest = (
+  context: RoutineStoreContext,
+  request: ReadRequest,
+): RoutineResult => {
+  switch (request.method) {
+    case "routine.list":
+      return parseRoutineResult(listRoutines(context.database, request));
+    case "routine.runs":
+      return parseRoutineResult(listFires(context.database, request));
+    case "routine.show":
+      return parseRoutineResult(showRoutine(context, request));
+  }
+};
+
 export const executeRoutineStoreRequest = (
   context: RoutineStoreContext,
   raw: RoutineRequest,
@@ -207,9 +231,9 @@ export const executeRoutineStoreRequest = (
   const request = parseRoutineRequest(raw);
   switch (request.method) {
     case "routine.list":
-      return parseRoutineResult(listRoutines(context.database, request));
+    case "routine.runs":
     case "routine.show":
-      return parseRoutineResult(showRoutine(context, request));
+      return executeReadRequest(context, request);
     case "routine.create.preview":
       return previewCreate(context, request);
     case "routine.create.confirm":

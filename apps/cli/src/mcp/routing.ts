@@ -115,6 +115,7 @@ export const TOOL_ROUTES: ReadonlyMap<CoordinatorToolOperation, ToolRoute> =
     ["receipt.get", held("command", "commandId")],
     ["reference.resolve", held("project", "projectId")],
     ["routine.list", held("project", "projectId", true)],
+    ["routine.runs", held("routine", "routineId")],
     ["routine.show", held("routine", "routineId")],
     ["run.ledger.create", LOCAL],
     ["run.ledger.list", LOCAL],

@@ -19,6 +19,9 @@ import {
   type RoutineRunConfirmResult,
   routineRunConfirmResultSchema,
   routineRunPreviewResultSchema,
+  type RoutineRunsParameters,
+  type RoutineRunsResult,
+  routineRunsResultSchema,
   type RoutineShowParameters,
   type RoutineShowResult,
   routineShowResultSchema,
@@ -107,6 +110,23 @@ const parseList = (
             routine.state === parameters.state) &&
           (parameters.projectId === undefined ||
             routine.template.projectId === parameters.projectId),
+      ),
+  );
+  return result;
+};
+
+/** A runs page holds at most `limit` fires, each of the routine asked for when one was. */
+const parseRuns = (
+  value: unknown,
+  parameters: RoutineRunsParameters,
+): RoutineRunsResult => {
+  const result = routineRunsResultSchema.parse(value);
+  requireMatch(
+    result.items.length <= parameters.limit &&
+      result.items.every(
+        (fire) =>
+          parameters.routineId === undefined ||
+          fire.routineId === parameters.routineId,
       ),
   );
   return result;
@@ -328,6 +348,10 @@ const payloadOf = {
     method: "routine.run.preview",
     parameters,
   }),
+  runs: (parameters: RoutineRunsParameters): LocalNodeRequestPayload => ({
+    method: "routine.runs",
+    parameters,
+  }),
   show: (parameters: RoutineShowParameters): LocalNodeRequestPayload => ({
     method: "routine.show",
     parameters,
@@ -398,6 +422,7 @@ export const makeRoutineOperations = <TError>(
   confirmRoutineCreate: change(request, payloadOf.create, parseConfirmation),
   confirmRoutineDisable: change(request, payloadOf.disable, parseDisable),
   confirmRoutineRun: change(request, payloadOf.run, parseRun),
+  listRoutineRuns: query(request, payloadOf.runs, parseRuns),
   listRoutines: query(request, payloadOf.list, parseList),
   pauseRoutine: change(request, payloadOf.pause, parsePause),
   previewRoutineCreate: query(request, payloadOf.createPreview, parsePreview),

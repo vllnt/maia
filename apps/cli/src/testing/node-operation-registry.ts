@@ -138,6 +138,7 @@ const inventoryRows = [
   ],
   [1, "routine.list", "listRoutines"],
   [1, "routine.show", "showRoutine"],
+  [1, "routine.runs", "listRoutineRuns"],
   [1, "routine.create.preview", "previewRoutineCreate"],
   [1, "routine.create.confirm", "confirmRoutineCreate"],
   [1, "routine.pause", "pauseRoutine"],

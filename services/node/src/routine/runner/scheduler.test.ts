@@ -1,10 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Semaphore } from "effect";
+import type { RoutineSchedule, RoutineTemplate } from "@maiaos/protocol";
+import { Clock, Duration, Effect, Fiber, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { appendEvent } from "../../events/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   disableTestAgent,
@@ -193,18 +195,32 @@ const DEFAULT_TEMPLATE: Record<string, string> = { executor: "claude-code" };
 const send = (operations: RoutineDatabaseOperations, value: RoutineRequest) =>
   operations.executeRoutineRequest(actorId, value);
 
-const createRoutine = (
-  operations: RoutineDatabaseOperations,
-  template: Record<string, string> = DEFAULT_TEMPLATE,
-  commandId = "command_routine_create",
-) =>
+const QUARTER_HOUR: RoutineSchedule = {
+  expression: "*/15 * * * *",
+  timezone: "UTC",
+};
+
+type RoutineBody = {
+  readonly commandId: string;
+  readonly name: string;
+  readonly schedule: RoutineSchedule;
+  readonly template: RoutineTemplate;
+};
+
+const routineBody = (
+  schedule: RoutineSchedule,
+  template: Record<string, string>,
+  commandId: string,
+): RoutineBody => ({
+  commandId,
+  name: "Quarter hour",
+  schedule,
+  template: { projectId: "project_01", prompt: "Go.", ...template },
+});
+
+/** Creates a routine through its preview and confirmation, as a person does. */
+const createFrom = (operations: RoutineDatabaseOperations, body: RoutineBody) =>
   Effect.gen(function* () {
-    const body = {
-      commandId,
-      name: "Quarter hour",
-      schedule: { expression: "*/15 * * * *", timezone: "UTC" },
-      template: { projectId: "project_01", prompt: "Go.", ...template },
-    };
     const previewed = yield* send(operations, {
       method: "routine.create.preview",
       parameters: body,
@@ -223,6 +239,12 @@ const createRoutine = (
       return yield* Effect.die("confirm");
     return created.routine;
   });
+
+const createRoutine = (
+  operations: RoutineDatabaseOperations,
+  template: Record<string, string> = DEFAULT_TEMPLATE,
+  commandId = "command_routine_create",
+) => createFrom(operations, routineBody(QUARTER_HOUR, template, commandId));
 
 /** Disables through its preview and confirmation, as a person does. */
 const disableRoutine = (
@@ -375,21 +397,70 @@ const flakySettle =
     };
   };
 
+const EVENT_SCHEDULE: RoutineSchedule = { event: "session.status.changed" };
+let statusSequence = 0n;
+
+/** Appends a Session status event to the journal now, on `sessionId`'s subject, and returns its ID. */
+const appendStatusEvent = (database: DatabaseSync, sessionId: string) =>
+  Effect.gen(function* () {
+    const milliseconds = yield* Clock.currentTimeMillis;
+    return appendEvent(database, {
+      aggregateId: sessionId,
+      aggregateSequence: ++statusSequence,
+      aggregateType: "session-status",
+      kind: "session.status.changed",
+      payloadJson: '{"from":null,"to":"idle"}',
+      recordedAt: new Date(milliseconds).toISOString(),
+      version: 1,
+    }).id;
+  });
+
+type EventFireRow = {
+  readonly eventId: string;
+  readonly missed: number;
+  readonly outcome: string;
+};
+
+const eventFires = (database: DatabaseSync): readonly EventFireRow[] =>
+  database
+    .prepare(
+      `SELECT event_id AS eventId, COALESCE(missed, 0) AS missed, outcome
+       FROM routine_fires WHERE trigger_kind = 'event' ORDER BY sequence`,
+    )
+    .all()
+    .map((row) => ({
+      eventId: String(row.eventId),
+      missed: Number(row.missed),
+      outcome: String(row.outcome),
+    }));
+
 type StopMode = "die" | "record";
 
-const setup = (
-  launcher: (
+type SetupConfig = {
+  /** Runs once the journal exists, ahead of the routine's creation, as history does. */
+  readonly before: (database: DatabaseSync) => Effect.Effect<void>;
+  readonly launcher: (
     database: DatabaseSync,
     operations: RoutineDatabaseOperations,
-  ) => Launches,
-  stopMode: StopMode = "record",
-  storeOf: (
+  ) => Launches;
+  readonly schedule: RoutineSchedule;
+  readonly stopMode: StopMode;
+  readonly storeOf: (
     operations: RoutineDatabaseOperations,
-  ) => RoutineDatabaseOperations = (operations) => operations,
-) =>
+  ) => RoutineDatabaseOperations;
+};
+
+const setupWith = ({
+  before,
+  launcher,
+  schedule,
+  stopMode,
+  storeOf,
+}: SetupConfig) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse(START));
     const database = makeSessionTestDatabase();
+    yield* before(database);
     const operations = makeRoutineDatabaseOperations(
       database,
       yield* Semaphore.make(1),
@@ -413,7 +484,10 @@ const setup = (
             }),
       store: storeOf(operations),
     });
-    const routine = yield* createRoutine(operations);
+    const routine = yield* createFrom(
+      operations,
+      routineBody(schedule, DEFAULT_TEMPLATE, "command_routine_create"),
+    );
     const loop = yield* Effect.forkChild(scheduler.run);
     return {
       database,
@@ -427,7 +501,212 @@ const setup = (
     };
   });
 
+/** A Node with a quarter-hour cron routine running. */
+const setup = (
+  launcher: SetupConfig["launcher"],
+  stopMode: StopMode = "record",
+  storeOf: SetupConfig["storeOf"] = (operations) => operations,
+) =>
+  setupWith({
+    before: () => Effect.void,
+    launcher,
+    schedule: QUARTER_HOUR,
+    stopMode,
+    storeOf,
+  });
+
+/** A Node with a routine that fires on each Session status event running. */
+const setupEvents = (
+  launcher: SetupConfig["launcher"],
+  before: SetupConfig["before"] = () => Effect.void,
+) =>
+  setupWith({
+    before,
+    launcher,
+    schedule: EVENT_SCHEDULE,
+    stopMode: "record",
+    storeOf: (operations) => operations,
+  });
+
 describe("routine scheduler", () => {
+  it.effect(
+    "E1: a cron routine created through preview and confirm fires at its slot and starts an agent Session within the minute",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, routine, scheduler } = yield* setup(
+            (db) => recordingLauncher(db, "completed"),
+          );
+          expect(routine.schedule).toEqual(QUARTER_HOUR);
+          yield* TestClock.adjust("14 minutes");
+          yield* TestClock.adjust("59 seconds");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(0);
+          expect(fires(database)).toEqual([]);
+          yield* TestClock.adjust("1 minute");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          expect(fires(database)).toEqual([
+            {
+              outcome: "started",
+              reason: "",
+              scheduledAt: "2026-10-03T10:15:00.000Z",
+              sessionId: "session_fire_1",
+            },
+          ]);
+          const recorded = database
+            .prepare("SELECT recorded_at AS recordedAt FROM routine_fires")
+            .get();
+          expect(
+            Date.parse(String(recorded?.recordedAt)) -
+              Date.parse("2026-10-03T10:15:00.000Z"),
+          ).toBeLessThan(60_000);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect(
+    "E2: an event routine fires once per new event batch, never on earlier events or on its own Sessions",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, scheduler } = yield* setupEvents(
+            (db) => recordingLauncher(db, "completed"),
+            (db) =>
+              appendStatusEvent(db, "session_earlier").pipe(Effect.asVoid),
+          );
+          const pass = TestClock.adjust("10 seconds").pipe(
+            Effect.andThen(scheduler.idle),
+          );
+          yield* TestClock.adjust("1 minute");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(0);
+          expect(eventFires(database)).toEqual([]);
+          const first = yield* appendStatusEvent(database, "session_a");
+          yield* pass;
+          expect(launches.count()).toBe(1);
+          expect(eventFires(database)).toEqual([
+            { eventId: first, missed: 0, outcome: "started" },
+          ]);
+          yield* TestClock.adjust("1 minute");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          yield* appendStatusEvent(database, "session_fire_1");
+          yield* pass;
+          expect(launches.count()).toBe(1);
+          const second = yield* appendStatusEvent(database, "session_b");
+          yield* pass;
+          expect(launches.count()).toBe(2);
+          yield* appendStatusEvent(database, "session_c");
+          yield* appendStatusEvent(database, "session_d");
+          const newest = yield* appendStatusEvent(database, "session_e");
+          yield* pass;
+          expect(launches.count()).toBe(3);
+          expect(eventFires(database)).toEqual([
+            { eventId: first, missed: 0, outcome: "started" },
+            { eventId: second, missed: 0, outcome: "started" },
+            { eventId: newest, missed: 2, outcome: "started" },
+          ]);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect(
+    "E4: a paused cron routine fires nothing, and a resumed one fires again from its next slot",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, operations, routine, scheduler } =
+            yield* setup((db) => recordingLauncher(db, "completed"));
+          yield* TestClock.adjust("16 minutes");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          const paused = yield* send(operations, {
+            method: "routine.pause",
+            parameters: {
+              commandId: "command_routine_pause",
+              expectedRevision: routine.revision,
+              routineId: routine.id,
+            },
+          });
+          if (paused.method !== "routine.pause")
+            return yield* Effect.die("pause");
+          yield* TestClock.adjust("1 hour");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          expect(fires(database)).toHaveLength(1);
+          const resumed = yield* send(operations, {
+            method: "routine.resume",
+            parameters: {
+              commandId: "command_routine_resume",
+              expectedRevision: paused.routine.revision,
+              routineId: routine.id,
+            },
+          });
+          if (resumed.method !== "routine.resume")
+            return yield* Effect.die("resume");
+          yield* TestClock.adjust("16 minutes");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(2);
+          expect(fires(database).map((fire) => fire.scheduledAt)).toEqual([
+            "2026-10-03T10:15:00.000Z",
+            "2026-10-03T11:30:00.000Z",
+          ]);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect(
+    "E4: a paused event routine fires nothing, and a resumed one does not replay what it missed",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, operations, routine, scheduler } =
+            yield* setupEvents((db) => recordingLauncher(db, "completed"));
+          const pass = TestClock.adjust("10 seconds").pipe(
+            Effect.andThen(scheduler.idle),
+          );
+          yield* appendStatusEvent(database, "session_a");
+          yield* pass;
+          expect(launches.count()).toBe(1);
+          const paused = yield* send(operations, {
+            method: "routine.pause",
+            parameters: {
+              commandId: "command_routine_pause",
+              expectedRevision: routine.revision,
+              routineId: routine.id,
+            },
+          });
+          if (paused.method !== "routine.pause")
+            return yield* Effect.die("pause");
+          yield* appendStatusEvent(database, "session_b");
+          yield* pass;
+          expect(launches.count()).toBe(1);
+          const resumed = yield* send(operations, {
+            method: "routine.resume",
+            parameters: {
+              commandId: "command_routine_resume",
+              expectedRevision: paused.routine.revision,
+              routineId: routine.id,
+            },
+          });
+          if (resumed.method !== "routine.resume")
+            return yield* Effect.die("resume");
+          yield* pass;
+          expect(launches.count()).toBe(1);
+          const after = yield* appendStatusEvent(database, "session_c");
+          yield* pass;
+          expect(launches.count()).toBe(2);
+          expect(eventFires(database)).toHaveLength(2);
+          expect(eventFires(database).at(-1)?.eventId).toBe(after);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
   it.effect("fires a 15-minute schedule exactly 4 times in an hour", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -846,6 +1125,38 @@ describe("routine scheduler", () => {
             { outcome: "failed", reason: "outcome_unknown" },
           ]);
           expect(launches.count()).toBe(0);
+          yield* Fiber.interrupt(restarted);
+        }),
+      ),
+  );
+
+  it.effect(
+    "fails an event fire left launching by a crash as outcome unknown at start, and fires again on the next matching event",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, operations, scheduler } =
+            yield* setupEvents((db) => recordingLauncher(db, "completed"));
+          yield* Fiber.interrupt(loop);
+          const lost = yield* appendStatusEvent(database, "session_a");
+          yield* operations.claimDueRoutineFires(32);
+          expect(eventFires(database)).toEqual([
+            { eventId: lost, missed: 0, outcome: "launching" },
+          ]);
+          const restarted = yield* Effect.forkChild(scheduler.run);
+          yield* TestClock.adjust("1 second");
+          expect(fires(database)).toMatchObject([
+            { outcome: "failed", reason: "outcome_unknown" },
+          ]);
+          expect(launches.count()).toBe(0);
+          const next = yield* appendStatusEvent(database, "session_b");
+          yield* TestClock.adjust("10 seconds");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          expect(eventFires(database)).toEqual([
+            { eventId: lost, missed: 0, outcome: "failed" },
+            { eventId: next, missed: 0, outcome: "started" },
+          ]);
           yield* Fiber.interrupt(restarted);
         }),
       ),

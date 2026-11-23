@@ -2,10 +2,10 @@ import type { TreeFragment } from "../../command-tree/index.js";
 
 const routine = () => import("../index.js");
 
-/** Scheduled Sessions: cron-fired, or run on demand, from a stored template. */
+/** Scheduled Sessions: fired by a cron schedule or an event, or run on demand, from a stored template. */
 export const ROUTINE_TREE: TreeFragment = {
   groups: [
-    ["routine", "Cron-scheduled Sessions on exact Projects."],
+    ["routine", "Cron- and event-scheduled Sessions on exact Projects."],
     ["routine trigger", "Signed webhook calls that fire a routine."],
   ],
   leaves: [
@@ -33,6 +33,26 @@ export const ROUTINE_TREE: TreeFragment = {
       "routine.show",
       "Show a routine and its latest fires.",
       { route: "<routine-id>", run: [routine, "runRoutineShow"] },
+    ],
+    [
+      "routine runs [<routine-id>] [--limit <1..100>] [--after <cursor>]",
+      1,
+      "routine.runs",
+      "List the fires of a routine, or of every routine on the Node.",
+      { route: "<routine-id>", run: [routine, "runRoutineRuns"] },
+    ],
+    [
+      "routine import <path>... --project <project-id> [--prompts <dir>] [--connection <connection-id>] [--dry-run | --confirm-stdin | --yes]",
+      1,
+      ["routine.list", "routine.create.preview", "routine.create.confirm"],
+      "Create routines from vllnt.routine/v1 files after a preview.",
+      {
+        example:
+          "maia --json routine import routines --project <project-id> --dry-run",
+        kind: "composite",
+        route: "--project",
+        run: [routine, "runRoutineImport"],
+      },
     ],
     [
       "routine run <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",

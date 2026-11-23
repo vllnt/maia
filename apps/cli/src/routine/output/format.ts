@@ -10,6 +10,7 @@ import type {
   RoutineResumeResult,
   RoutineRunConfirmResult,
   RoutineRunPreviewResult,
+  RoutineRunsResult,
   RoutineShowResult,
 } from "@maiaos/sdk";
 
@@ -27,6 +28,7 @@ export type RoutineResult =
   | RoutineResumeResult
   | RoutineRunConfirmResult
   | RoutineRunPreviewResult
+  | RoutineRunsResult
   | RoutineShowResult;
 
 /** JSON output is the lossless SDK result; text keeps one line per routine or fire. */
@@ -39,8 +41,10 @@ export const isRoutineResult = (result: {
   readonly command: string;
 }): result is CliRoutineResult => result.command.startsWith("routine.");
 
-const scheduleText = (routine: Routine): string =>
-  `${routine.schedule.expression} ${routine.schedule.timezone}`;
+const scheduleText = ({ schedule }: Routine): string =>
+  "event" in schedule
+    ? `on event ${schedule.event}`
+    : `${schedule.expression} ${schedule.timezone}`;
 
 const routineRow = (routine: Routine): string =>
   [
@@ -62,17 +66,37 @@ const causeText = ({ failure, failureReason }: RoutineFire): string => {
     : `${failureReason} (${failure.code}): ${cell(failure.message)}`;
 };
 
-const fireRow = (fire: RoutineFire): string =>
-  [
-    fire.scheduledAt,
-    fire.triggerKind,
-    fire.outcome,
-    fire.reason ?? "-",
-    fire.sessionId ?? "-",
-    fire.turnState ?? "-",
-    String(fire.missed ?? 0),
-    causeText(fire),
-  ].join("\t");
+/** An event fire names the journal event it consumed beside its trigger. */
+const triggerText = ({ eventId, triggerKind }: RoutineFire): string =>
+  eventId === undefined ? triggerKind : `${triggerKind}:${eventId}`;
+
+const fireCells = (fire: RoutineFire): readonly string[] => [
+  fire.scheduledAt,
+  triggerText(fire),
+  fire.outcome,
+  fire.reason ?? "-",
+  fire.sessionId ?? "-",
+  fire.turnState ?? "-",
+  String(fire.missed ?? 0),
+  causeText(fire),
+];
+
+const FIRE_HEADERS = [
+  "SCHEDULED",
+  "TRIGGER",
+  "OUTCOME",
+  "REASON",
+  "SESSION",
+  "TURN",
+  "MISSED",
+  "CAUSE",
+];
+
+const fireRow = (fire: RoutineFire): string => fireCells(fire).join("\t");
+
+/** A fire of any routine on the Node: its routine leads the cells `routine show` gives. */
+const runRow = (fire: RoutineFire): string =>
+  [fire.routineId, ...fireCells(fire)].join("\t");
 
 const formatShow = ({ fires, routine }: RoutineShowResult): string =>
   [
@@ -87,16 +111,7 @@ const formatShow = ({ fires, routine }: RoutineShowResult): string =>
     `prompt\t${cell(routine.template.prompt)}`,
     formatRows(fires, fireRow, {
       empty: "No fires yet.",
-      headers: [
-        "SCHEDULED",
-        "TRIGGER",
-        "OUTCOME",
-        "REASON",
-        "SESSION",
-        "TURN",
-        "MISSED",
-        "CAUSE",
-      ],
+      headers: FIRE_HEADERS,
     }),
   ].join("\n");
 
@@ -146,6 +161,15 @@ const formatRun = ({
 }: RoutineRunConfirmResult): string =>
   `${fire.id}\t${fire.outcome}\t${fire.routineId}\t${receipt.receiptId}\t${delivery}\n`;
 
+const formatRuns = ({ items, nextCursor }: RoutineRunsResult): string =>
+  withNextPage(
+    formatRows(items, runRow, {
+      empty: "No fires yet.",
+      headers: ["ROUTINE", ...FIRE_HEADERS],
+    }),
+    nextCursor,
+  );
+
 /** Human text never carries the preview proof; `--json` does, for confirmation. */
 export const formatRoutineResult = ({ result }: CliRoutineResult): string => {
   switch (result.method) {
@@ -157,6 +181,8 @@ export const formatRoutineResult = ({ result }: CliRoutineResult): string => {
         }),
         result.nextCursor,
       );
+    case "routine.runs":
+      return formatRuns(result);
     case "routine.show":
       return formatShow(result);
     case "routine.create.preview":

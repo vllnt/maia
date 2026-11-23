@@ -15,7 +15,7 @@ import {
   seedSessionTestProject,
 } from "../testing/database.js";
 
-import type { RoutineRequest, RoutineResult } from "./contract.js";
+import type { RoutineRequest } from "./contract.js";
 import {
   claimDueFires,
   finishedFireSessions,
@@ -23,100 +23,26 @@ import {
   settleFire,
 } from "./fires.js";
 import { createBinding } from "./preview.js";
-import { digestOf, type RoutineStoreContext } from "./proof.js";
-import { executeRoutineStoreRequest } from "./store.js";
-
-const actorId = "actor_local_user";
-const template = {
-  executor: "claude-code",
-  projectId: "project_01",
-  prompt: "Summarize yesterday's merged pull requests.",
-} as const;
-const schedule = { expression: "*/15 * * * *", timezone: "UTC" } as const;
-let clock = 0;
-/** One strictly increasing second per call keeps every write ordered. */
-const tick = (): string =>
-  new Date(
-    Date.parse("2026-10-01T09:00:00.000Z") + ++clock * 1000,
-  ).toISOString();
-
-const run = (
-  database: DatabaseSync,
-  request: RoutineRequest,
-  now = tick(),
-): RoutineResult => {
-  const context: RoutineStoreContext = { actorId, database, now };
-  return executeRoutineStoreRequest(context, request);
-};
-
-const preview = (
-  database: DatabaseSync,
-  commandId: string,
-  overrides: {
-    readonly paused?: boolean;
-    readonly schedule?:
-      typeof schedule | { expression: string; timezone: string };
-    readonly template?: Record<string, string> | typeof template;
-  } = {},
-) => {
-  const result = run(database, {
-    method: "routine.create.preview",
-    parameters: {
-      commandId,
-      name: "Morning digest",
-      ...(overrides.paused === undefined ? {} : { paused: overrides.paused }),
-      schedule: overrides.schedule ?? schedule,
-      template: (overrides.template ?? template) as typeof template,
-    },
-  });
-  if (result.method !== "routine.create.preview") throw new Error("preview");
-  return result;
-};
-
-const confirmRequest = (value: ReturnType<typeof preview>): RoutineRequest => ({
-  method: "routine.create.confirm",
-  parameters: {
-    commandId: value.commandId,
-    inputDigest: value.inputDigest,
-    name: value.name,
-    ...(value.paused === undefined ? {} : { paused: value.paused }),
-    proof: value.proof,
-    schedule: value.schedule,
-    template: value.template,
-  },
-});
-
-const create = (
-  database: DatabaseSync,
-  commandId: string,
-  overrides: Parameters<typeof preview>[2] = {},
-) => {
-  const result = run(
-    database,
-    confirmRequest(preview(database, commandId, overrides)),
-  );
-  if (result.method !== "routine.create.confirm") throw new Error("confirm");
-  return result;
-};
-
-const nextFireAt = (database: DatabaseSync): unknown =>
-  database.prepare("SELECT next_fire_at AS value FROM routines").get()?.value;
-
-type TransitionInput = {
-  commandId: string;
-  expectedRevision: string;
-  routineId: string;
-};
-
-const transition = (
-  database: DatabaseSync,
-  method: "routine.pause" | "routine.resume",
-  input: TransitionInput,
-) => {
-  const result = run(database, { method, parameters: input });
-  if (result.method !== method) throw new Error(method);
-  return result;
-};
+import { digestOf } from "./proof.js";
+import {
+  actorId,
+  claimFirst,
+  completeTurn,
+  confirmRequest,
+  conflict,
+  count,
+  create,
+  firesRecorded,
+  nextFireAt,
+  preview,
+  run,
+  schedule,
+  seedTurn,
+  template,
+  tick,
+  transition,
+  type TransitionInput,
+} from "./testing/store-fixture.js";
 
 const previewDisable = (
   database: DatabaseSync,
@@ -163,8 +89,6 @@ const disable = (database: DatabaseSync, input: TransitionInput) => {
   return result;
 };
 
-const conflict = expect.objectContaining({ code: "storage_conflict" });
-
 const previewRun = (
   database: DatabaseSync,
   input: TransitionInput,
@@ -197,10 +121,6 @@ const runRoutine = (
   routine: Routine,
   commandId: string,
 ) => confirmRun(database, previewRun(database, disabling(commandId, routine)));
-const count = (database: DatabaseSync, sql: string): unknown =>
-  database.prepare(sql).get()?.value;
-const firesRecorded = (database: DatabaseSync) =>
-  count(database, "SELECT COUNT(*) AS value FROM routine_fires");
 const runReceipts = (database: DatabaseSync) =>
   count(
     database,
@@ -241,58 +161,12 @@ const viaConnection = {
     prompt: "Go.",
   },
 };
-/** The one fire due at `at`, claimed. */
-const claimFirst = (database: DatabaseSync, at: unknown) => {
-  const [fire] = claimDueFires(database, String(at), 32).claimed;
-  if (fire === undefined) throw new Error("claim");
-  return fire;
-};
 const settledFires = (database: DatabaseSync) =>
   database
     .prepare(
       "SELECT routine_id AS routineId, outcome, COALESCE(reason, '') AS reason FROM routine_fires ORDER BY sequence",
     )
     .all();
-
-/** A turn in a seeded Session; the Session application would hold the foreign keys, so the seed skips them. */
-const seedTurn = (
-  database: DatabaseSync,
-  input: {
-    readonly sessionId: string;
-    readonly state: "completed" | "queued" | "running";
-    readonly turnId: string;
-  },
-): void => {
-  const { sessionId, state, turnId } = input;
-  const at = tick();
-  database.exec("PRAGMA foreign_keys = OFF");
-  database
-    .prepare(
-      `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
-         runtime_turn_id, response_text, revision, session_revision, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'Go.', NULLIF(?, ''), NULLIF(?, ''), 1, 1, ?, ?)`,
-    )
-    .run(
-      turnId,
-      sessionId,
-      `command_${turnId}`,
-      state,
-      state === "queued" ? "" : `runtime_${turnId}`,
-      state === "completed" ? "Done." : "",
-      at,
-      at,
-    );
-  database.exec("PRAGMA foreign_keys = ON");
-};
-
-/** Settles a seeded turn the way the runtime does, with its runtime turn and response. */
-const completeTurn = (database: DatabaseSync, turnId: string): void => {
-  database
-    .prepare(
-      "UPDATE session_turns SET state = 'completed', runtime_turn_id = ?, response_text = 'Done.' WHERE turn_id = ?",
-    )
-    .run(`runtime_${turnId}`, turnId);
-};
 
 /** A refused run throws its typed code and retryability. */
 /** One text for a missing Agent and one of another Project, so a refusal never tells them apart. */

@@ -26,6 +26,12 @@ const Runs = ({ record }: { readonly record: RoutineRecord }) => {
   );
 };
 
+/** A Routine's schedule in words: a cron expression with its time zone, or the kind of event it follows. */
+const scheduleLabel = (schedule: RoutineRecord["routine"]["schedule"]) =>
+  "event" in schedule
+    ? `On event ${schedule.event}`
+    : `${schedule.expression} (${schedule.timezone})`;
+
 const RoutineRow = ({ record }: { readonly record: RoutineRecord }) => {
   const { routine } = record;
   return (
@@ -34,10 +40,7 @@ const RoutineRow = ({ record }: { readonly record: RoutineRecord }) => {
       <Meta
         items={[
           ["State", routine.state],
-          [
-            "Schedule",
-            `${routine.schedule.expression} (${routine.schedule.timezone})`,
-          ],
+          ["Schedule", scheduleLabel(routine.schedule)],
           ["Executor", routine.template.executor],
         ]}
       />

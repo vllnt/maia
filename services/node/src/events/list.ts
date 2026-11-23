@@ -339,3 +339,52 @@ export const readEventJournalSnapshot = (
     oldestAvailableEventCursor: bounds.oldest.toString(),
   };
 };
+
+/**
+ * One journal event of a kind, with the subject it happened to and the Session
+ * its payload names. The payload Session is an empty string when the payload
+ * names none, so an approval or interaction event still shows which Session it
+ * concerns.
+ */
+export type KindEvent = {
+  readonly eventId: string;
+  readonly payloadSessionId: string;
+  readonly recordedAt: string;
+  readonly subjectId: string;
+};
+
+const decodeKindEvent = Schema.decodeUnknownSync(
+  Schema.Struct({
+    eventId: Schema.String,
+    payloadSessionId: Schema.String,
+    recordedAt: Schema.String,
+    subjectId: Schema.String,
+  }),
+);
+
+/**
+ * The events of `kind` the journal holds after position `after`, up to and
+ * including position `upTo`, newest first. A consumer that keeps its own
+ * position reads each event once by moving `after` to `upTo` afterwards.
+ */
+export const listKindEventsBetween = (
+  database: DatabaseSync,
+  range: {
+    readonly after: bigint;
+    readonly kind: string;
+    readonly upTo: bigint;
+  },
+): readonly KindEvent[] =>
+  database
+    .prepare(
+      `SELECT event_id AS eventId, recorded_at AS recordedAt,
+         aggregate_id AS subjectId,
+         CASE WHEN json_type(payload_json, '$.sessionId') = 'text'
+           THEN json_extract(payload_json, '$.sessionId') ELSE '' END
+           AS payloadSessionId
+       FROM domain_events
+       WHERE event_type = ? AND global_sequence > ? AND global_sequence <= ?
+       ORDER BY global_sequence DESC`,
+    )
+    .all(range.kind, range.after, range.upTo)
+    .map((row) => decodeKindEvent(row));

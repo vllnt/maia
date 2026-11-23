@@ -117,6 +117,7 @@ import {
   migrationEightyTwoSql,
 } from "../migrations/v080-v089/index.js";
 import {
+  migrationNinetyFourSql,
   migrationNinetyOneSql,
   migrationNinetySql,
   migrationNinetyThreeSql,
@@ -1334,6 +1335,12 @@ const migrations: readonly Migration[] = [
     name: "routine-triggers",
     sql: migrationNinetyThreeSql,
     version: 93,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyFourSql),
+    name: "routine-event",
+    sql: migrationNinetyFourSql,
+    version: 94,
   },
 ];
 

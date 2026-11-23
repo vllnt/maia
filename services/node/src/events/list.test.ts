@@ -8,7 +8,12 @@ import {
   LATEST_SCHEMA_VERSION,
 } from "../storage/schema/index.js";
 
-import { appendEvent, listAggregateEventsPage } from "./index.js";
+import {
+  appendEvent,
+  journalHead,
+  listAggregateEventsPage,
+  listKindEventsBetween,
+} from "./index.js";
 import { pruneOldest } from "./retention/index.js";
 
 const start = Date.parse("2026-10-31T10:00:00.000Z");
@@ -94,5 +99,137 @@ describe("listAggregateEventsPage hole", () => {
     expect(hole(database, "0")).toBe("4");
     expect(hole(database, "2")).toBe("4");
     expect(hole(database, "3")).toBeUndefined();
+  });
+});
+
+type KindSubject = {
+  readonly kind: "session.activity.changed" | "session.status.changed";
+  readonly sequence: bigint;
+  readonly subject: string;
+};
+
+const appendKind = (database: DatabaseSync, event: KindSubject) =>
+  appendEvent(database, {
+    aggregateId: event.subject,
+    aggregateSequence: event.sequence,
+    aggregateType:
+      event.kind === "session.status.changed"
+        ? "session-status"
+        : "session-activity",
+    kind: event.kind,
+    payloadJson: '{"from":null,"to":"idle"}',
+    recordedAt: at(0),
+    version: 1,
+  });
+
+describe("listKindEventsBetween", () => {
+  it("lists the events of one kind between two positions, newest first, with their subjects", () => {
+    const database = journalWithEvents(0);
+    const status = "session.status.changed";
+    const first = appendKind(database, {
+      kind: status,
+      sequence: 1n,
+      subject: "session_a",
+    });
+    const second = appendKind(database, {
+      kind: status,
+      sequence: 2n,
+      subject: "session_b",
+    });
+    appendKind(database, {
+      kind: "session.activity.changed",
+      sequence: 1n,
+      subject: "session_c",
+    });
+    const third = appendKind(database, {
+      kind: status,
+      sequence: 3n,
+      subject: "session_d",
+    });
+    expect(
+      listKindEventsBetween(database, {
+        after: 0n,
+        kind: status,
+        upTo: journalHead(database),
+      }),
+    ).toEqual([
+      {
+        eventId: third.id,
+        payloadSessionId: "",
+        recordedAt: at(0),
+        subjectId: "session_d",
+      },
+      {
+        eventId: second.id,
+        payloadSessionId: "",
+        recordedAt: at(0),
+        subjectId: "session_b",
+      },
+      {
+        eventId: first.id,
+        payloadSessionId: "",
+        recordedAt: at(0),
+        subjectId: "session_a",
+      },
+    ]);
+    expect(
+      listKindEventsBetween(database, {
+        after: first.sequence,
+        kind: status,
+        upTo: second.sequence,
+      }).map((event) => event.eventId),
+    ).toEqual([second.id]);
+  });
+
+  it("names the Session a payload carries beside the subject it happened to", () => {
+    const database = journalWithEvents(0);
+    const requested = appendEvent(database, {
+      aggregateId: "approval_1",
+      aggregateSequence: 1n,
+      aggregateType: "approval",
+      kind: "approval.requested",
+      payloadJson:
+        '{"approvalId":"approval_1","kind":"command","sessionId":"session_own","status":"pending","turnId":"turn_1"}',
+      recordedAt: at(0),
+      version: 1,
+    });
+    expect(
+      listKindEventsBetween(database, {
+        after: 0n,
+        kind: "approval.requested",
+        upTo: journalHead(database),
+      }),
+    ).toEqual([
+      {
+        eventId: requested.id,
+        payloadSessionId: "session_own",
+        recordedAt: at(0),
+        subjectId: "approval_1",
+      },
+    ]);
+  });
+
+  it("lists nothing once the position has reached the journal's head, or for a kind with no events", () => {
+    const database = journalWithEvents(0);
+    appendKind(database, {
+      kind: "session.status.changed",
+      sequence: 1n,
+      subject: "session_a",
+    });
+    const upTo = journalHead(database);
+    expect(
+      listKindEventsBetween(database, {
+        after: upTo,
+        kind: "session.status.changed",
+        upTo,
+      }),
+    ).toEqual([]);
+    expect(
+      listKindEventsBetween(database, {
+        after: 0n,
+        kind: "session.activity.changed",
+        upTo,
+      }),
+    ).toEqual([]);
   });
 });

@@ -1,5 +1,7 @@
 import {
+  findEventKind,
   MIN_ROUTINE_INTERVAL_MINUTES,
+  type RoutineCronSchedule,
   type RoutineSchedule,
 } from "@maiaos/protocol";
 import { Cron, Result } from "effect";
@@ -10,9 +12,17 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 const MAX_COUNTED_MISSED_SLOTS = 1000;
 const MINUTES_PER_DAY = 1440;
 
-/** The schedule's parsed form; an unknown expression or time zone fails closed. */
-export const parseSchedule = (schedule: RoutineSchedule): Cron.Cron =>
-  Result.getOrThrowWith(
+/**
+ * The cron schedule's parsed form; an unknown expression or time zone fails
+ * closed, and so does an event schedule, which has no slots.
+ */
+export const parseSchedule = (schedule: RoutineSchedule): Cron.Cron => {
+  if ("event" in schedule)
+    throw makeNodeRuntimeError(
+      "routine_schedule_invalid",
+      "An event routine has no cron slots.",
+    );
+  return Result.getOrThrowWith(
     Cron.parse(schedule.expression, schedule.timezone),
     (error) =>
       makeNodeRuntimeError(
@@ -20,6 +30,7 @@ export const parseSchedule = (schedule: RoutineSchedule): Cron.Cron =>
         `The routine schedule is invalid: ${error.message}.`,
       ),
   );
+};
 
 /** `Cron` stores a wildcard field as an empty set. */
 const allowed = (values: ReadonlySet<number>, count: number): number[] =>
@@ -47,7 +58,7 @@ const shortestGapMinutes = (cron: Cron.Cron): number => {
 };
 
 /** Parses the schedule and refuses one that fires faster than the shortest allowed interval. */
-export const validateSchedule = (schedule: RoutineSchedule): Cron.Cron => {
+export const validateSchedule = (schedule: RoutineCronSchedule): Cron.Cron => {
   const cron = parseSchedule(schedule);
   const gap = shortestGapMinutes(cron);
   if (gap < MIN_ROUTINE_INTERVAL_MINUTES)
@@ -81,6 +92,26 @@ export const nextSlots = (
   if (count <= 0) return [];
   const slot = nextSlot(cron, after);
   return [slot, ...nextSlots(cron, slot, count - 1)];
+};
+
+/**
+ * Admits a schedule a person proposes and lists its first `count` slots after
+ * `after`: a cron schedule no faster than the shortest allowed interval gives
+ * its slots; an event schedule needs a kind the registry names and has no slots.
+ */
+export const admitSchedule = (
+  schedule: RoutineSchedule,
+  after: string,
+  count: number,
+): readonly string[] => {
+  if (!("event" in schedule))
+    return nextSlots(validateSchedule(schedule), after, count);
+  if (findEventKind(schedule.event) === undefined)
+    throw makeNodeRuntimeError(
+      "routine_event_unknown",
+      `The event kind ${schedule.event} is not registered.`,
+    );
+  return [];
 };
 
 /** Counts the slots after `from` and before `until`, up to the bound. */

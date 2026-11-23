@@ -27,7 +27,7 @@ import {
   routineConflict,
   type RoutineStoreContext,
 } from "./proof.js";
-import { nextSlots, validateSchedule } from "./schedule.js";
+import { admitSchedule } from "./schedule.js";
 
 export type CreatePreviewRequest = Extract<
   RoutineRequest,
@@ -57,7 +57,10 @@ export const createBinding = (
     name,
     paused: paused === true,
     routineId,
-    schedule: { expression: schedule.expression, timezone: schedule.timezone },
+    schedule:
+      "event" in schedule
+        ? { event: schedule.event }
+        : { expression: schedule.expression, timezone: schedule.timezone },
     template: {
       agentId: template.agentId,
       connectionId: template.connectionId,
@@ -154,7 +157,11 @@ const makeCreatePreview = (
   request: CreatePreviewRequest,
 ): RoutineCreatePreviewResult => {
   const { parameters } = request;
-  const cron = validateSchedule(parameters.schedule);
+  const nextFires = admitSchedule(
+    parameters.schedule,
+    context.now,
+    MAX_ROUTINE_PREVIEW_FIRES,
+  );
   requireTemplateTargets(context.database, parameters.template);
   requireLiveCapacity(context.database, parameters.template.projectId);
   const routineId = routineIdOf(context.actorId, parameters.commandId);
@@ -162,7 +169,7 @@ const makeCreatePreview = (
     ...parameters,
     ...issuance(context, createBinding(context.actorId, parameters, routineId)),
     method: "routine.create.preview",
-    nextFires: nextSlots(cron, context.now, MAX_ROUTINE_PREVIEW_FIRES),
+    nextFires,
     routineId,
   });
   if (value.method !== "routine.create.preview")

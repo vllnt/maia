@@ -11,6 +11,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import {
+  contextOfNode,
   listEach,
   onHolder,
   onInputHolder,
@@ -39,8 +40,10 @@ import type {
   ParameterSchema,
 } from "../local-node/index.js";
 
+import { importRoutines } from "./import.js";
 import {
   readRoutineList,
+  readRoutineRuns,
   readRoutineShow,
   readRoutineTransition,
   readRoutineTransitionInput,
@@ -119,6 +122,22 @@ export const runRoutineShow = (
     run(
       context.dependencies.showRoutine,
       Effect.succeed(readRoutineShow(tokens)),
+      context,
+    ),
+  );
+
+/**
+ * `maia routine runs [<routine-id>]`: one routine's fires, or those of every
+ * routine on the Node, newest first. A routine ID runs on the Node that holds it.
+ */
+export const runRoutineRuns = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.suspend(() =>
+    run(
+      context.dependencies.listRoutineRuns,
+      Effect.succeed(readRoutineRuns(tokens)),
       context,
     ),
   );
@@ -320,6 +339,16 @@ export const runRoutineCreate = (
       }),
     );
   });
+
+/**
+ * `maia routine import <path>...`: the import, binding a file's `host` to the
+ * Node the address space knows by that name.
+ */
+export const runRoutineImport = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  importRoutines(tokens, context, (name) => contextOfNode(context, name));
 
 /** A piped trigger preview names its routine, so `--confirm-stdin` runs on the Node that holds it. */
 const TRIGGER_INPUT_ROUTE = {

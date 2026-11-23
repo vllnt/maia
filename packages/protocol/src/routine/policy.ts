@@ -1,5 +1,5 @@
 export const ROUTINE_SCHEMA_VERSION = "maia.routine/v1";
-/** The shortest gap the Node accepts between two scheduled fires. */
+/** The shortest gap the Node accepts between two fires of a cron schedule; an event schedule has none. */
 export const MIN_ROUTINE_INTERVAL_MINUTES = 15;
 /** Active and paused schedules one Project may hold; disabled ones do not count. */
 export const MAX_LIVE_ROUTINES_PER_PROJECT = 20;
@@ -15,6 +15,7 @@ export const ROUTINE_ERROR_CODES = [
   "connection_disabled",
   "home_session_unavailable",
   "routine_busy",
+  "routine_event_unknown",
   "routine_interval_too_short",
   "routine_limit_reached",
   "routine_not_active",

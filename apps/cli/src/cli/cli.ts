@@ -710,6 +710,7 @@ const makeDefaultCliDependencies = (
       ...binding,
       names: [
         "listRoutines",
+        "listRoutineRuns",
         "showRoutine",
         "previewRoutineCreate",
         "confirmRoutineCreate",

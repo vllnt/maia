@@ -37,11 +37,12 @@ import {
 } from "./proof.js";
 import {
   insertRoutine,
+  moveEventCursorToHead,
   readRoutine,
   ROUTINE_AGGREGATE_TYPE,
   updateRoutineState,
 } from "./record.js";
-import { nextSlot, parseSchedule, validateSchedule } from "./schedule.js";
+import { admitSchedule, nextSlot, parseSchedule } from "./schedule.js";
 
 export type TransitionRequest = Extract<
   RoutineRequest,
@@ -160,13 +161,15 @@ const createdCommand = (
 });
 
 /**
- * A routine created paused has no next fire until a resume schedules one. Its
- * template omits the mode unless the routine continues, as every later read does.
+ * A routine created paused has no next fire until a resume schedules one, and
+ * an event routine never has one: `firstSlot` is the cron schedule's first slot,
+ * absent for an event schedule. Its template omits the mode unless the routine
+ * continues, as every later read does.
  */
 const newRoutine = (
   context: RoutineStoreContext,
   preview: RoutineCreatePreviewResult,
-  cron: ReturnType<typeof validateSchedule>,
+  firstSlot: string | undefined,
 ): Routine => {
   const paused = preview.paused === true;
   const { mode, ...template } = preview.template;
@@ -175,7 +178,7 @@ const newRoutine = (
     createdAt: context.now,
     id: preview.routineId,
     name: preview.name,
-    ...(paused ? {} : { nextFireAt: nextSlot(cron, context.now) }),
+    ...(paused || firstSlot === undefined ? {} : { nextFireAt: firstSlot }),
     revision: "1",
     schedule: preview.schedule,
     schemaVersion: ROUTINE_SCHEMA_VERSION,
@@ -185,24 +188,29 @@ const newRoutine = (
   });
 };
 
-/** One transaction stores the routine, spends the proof and records the receipt and event. */
+/**
+ * One transaction stores the routine, spends the proof and records the receipt
+ * and event. The routine goes in after its own `routine.created` event, so an
+ * event routine starts reading after it.
+ */
 export const commitCreate = (
   context: RoutineStoreContext,
   request: CreateConfirmRequest,
 ): PersistedCommandResult =>
   inImmediateTransaction(context.database, () => {
     const preview = requireCreateProof(context, request);
-    const cron = validateSchedule(preview.schedule);
+    const [firstSlot] = admitSchedule(preview.schedule, context.now, 1);
     requireTemplateTargets(context.database, preview.template);
     requireLiveCapacity(context.database, preview.template.projectId);
-    const routine = newRoutine(context, preview, cron);
-    insertRoutine(context.database, routine);
+    const routine = newRoutine(context, preview, firstSlot);
     consumePreview(context.database, request.parameters.proof);
-    return commitCommandInCurrentTransaction(
+    const committed = commitCommandInCurrentTransaction(
       context.database,
       createdCommand(context, request, routine),
       context.now,
     );
+    insertRoutine(context.database, routine);
+    return committed;
   });
 
 type RoutineState = Routine["state"];
@@ -264,7 +272,10 @@ const requireTransitionable = (
     throw routineConflict(`The routine cannot ${verb} at that revision.`);
 };
 
-/** Pause and disable drop the next fire; resume schedules the next one after now. */
+/**
+ * Pause and disable drop the next fire; resume schedules the next one after
+ * now. An event routine has no next fire to drop or schedule.
+ */
 const transitioned = (
   context: RoutineStoreContext,
   current: Routine,
@@ -275,7 +286,7 @@ const transitioned = (
   requireTransitionable(context, current, request);
   return routineSchema.parse({
     ...rest,
-    ...(to === "active"
+    ...(to === "active" && !("event" in current.schedule)
       ? { nextFireAt: nextSlot(parseSchedule(current.schedule), context.now) }
       : {}),
     revision: advanceSignedSqliteInteger(BigInt(current.revision)).toString(),
@@ -384,7 +395,11 @@ export const spendConfirmationProof = (
   consumePreview(context.database, parameters.proof);
 };
 
-/** Pause, resume and a confirmed disable compare-and-set the revision the caller read. */
+/**
+ * Pause, resume and a confirmed disable compare-and-set the revision the caller
+ * read. A resume moves an event routine to the journal's head, so the events
+ * of its pause never fire it, its own `routine.resumed` event included.
+ */
 export const commitTransition = (
   context: RoutineStoreContext,
   request: TransitionRequest,
@@ -402,9 +417,12 @@ export const commitTransition = (
       routine,
       request.parameters.expectedRevision,
     );
-    return commitCommandInCurrentTransaction(
+    const committed = commitCommandInCurrentTransaction(
       context.database,
       transitionCommand(context, request, routine),
       context.now,
     );
+    if (request.method === "routine.resume")
+      moveEventCursorToHead(context.database, routine.id);
+    return committed;
   });

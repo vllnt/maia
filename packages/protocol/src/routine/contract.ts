@@ -6,11 +6,13 @@ import {
   routineCreateConfirmResultEffectSchema,
   routineCreatePreviewParametersEffectSchema,
   routineCreatePreviewResultEffectSchema,
+  routineCronScheduleEffectSchema,
   routineDisableConfirmParametersEffectSchema,
   routineDisableConfirmResultEffectSchema,
   routineDisablePreviewParametersEffectSchema,
   routineDisablePreviewResultEffectSchema,
   routineEffectSchema,
+  routineEventScheduleEffectSchema,
   routineFireEffectSchema,
   routineListParametersEffectSchema,
   routineListResultEffectSchema,
@@ -19,6 +21,8 @@ import {
   routineRunConfirmParametersEffectSchema,
   routineRunConfirmResultEffectSchema,
   routineRunPreviewResultEffectSchema,
+  routineRunsParametersEffectSchema,
+  routineRunsResultEffectSchema,
   routineScheduleEffectSchema,
   routineShowParametersEffectSchema,
   routineShowResultEffectSchema,
@@ -46,6 +50,18 @@ export const routineScheduleSchema = makeEffectRuntimeSchema(
   routineScheduleEffectSchema,
 );
 export type RoutineSchedule = InferRuntimeSchema<typeof routineScheduleSchema>;
+export const routineCronScheduleSchema = makeEffectRuntimeSchema(
+  routineCronScheduleEffectSchema,
+);
+export type RoutineCronSchedule = InferRuntimeSchema<
+  typeof routineCronScheduleSchema
+>;
+export const routineEventScheduleSchema = makeEffectRuntimeSchema(
+  routineEventScheduleEffectSchema,
+);
+export type RoutineEventSchedule = InferRuntimeSchema<
+  typeof routineEventScheduleSchema
+>;
 export const routineTemplateSchema = makeEffectRuntimeSchema(
   routineTemplateEffectSchema,
 );
@@ -74,6 +90,18 @@ export const routineShowResultSchema = makeEffectRuntimeSchema(
 );
 export type RoutineShowResult = InferRuntimeSchema<
   typeof routineShowResultSchema
+>;
+export const routineRunsParametersSchema = makeEffectRuntimeSchema(
+  routineRunsParametersEffectSchema,
+);
+export type RoutineRunsParameters = InferRuntimeSchema<
+  typeof routineRunsParametersSchema
+>;
+export const routineRunsResultSchema = makeEffectRuntimeSchema(
+  routineRunsResultEffectSchema,
+);
+export type RoutineRunsResult = InferRuntimeSchema<
+  typeof routineRunsResultSchema
 >;
 export const routineCreatePreviewParametersSchema = makeEffectRuntimeSchema(
   routineCreatePreviewParametersEffectSchema,

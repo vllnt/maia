@@ -7,6 +7,7 @@ import {
   CliArgumentError,
   type CliCommandOutput,
   type CliDependencies,
+  type CliServices,
   type CliTable,
   type CommandContext,
   type CommandEffect,
@@ -76,6 +77,18 @@ const readEach = <TValue>(
         (value) => ({ ok: true as const, value }),
       );
     },
+  );
+
+/**
+ * The command bound to the Node a name addresses: this machine's `local` or a
+ * registered remote Node; undefined when no known Node has the name.
+ */
+export const contextOfNode = (
+  context: CommandContext,
+  name: string,
+): Effect.Effect<CommandContext | undefined, never, CliServices> =>
+  Effect.map(addressSpace(context), (space) =>
+    space.ok ? space.value.find(({ node }) => node === name)?.reach : undefined,
   );
 
 const LOCAL_NAMES =

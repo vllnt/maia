@@ -11,21 +11,33 @@ import {
 import { Schema } from "effect";
 
 import { readAgent } from "../agents/record/index.js";
+import {
+  journalHead,
+  type KindEvent,
+  listKindEventsBetween,
+} from "../events/index.js";
 import { findActiveHold, heldError } from "../hold/index.js";
 import { nodeAutomationActorId } from "../node-automation/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { MAX_SIGNED_SQLITE_INTEGER } from "../storage/journal/index.js";
 
+import type { RoutineRequest, RoutineResult } from "./contract.js";
 import {
   agentDisabled,
   homeSessionOf,
   homeSessionUnavailable,
   lacksHomeSession,
 } from "./home-session/index.js";
-import { readRoutine, ROUTINE_ROW_SELECT, routineFromRow } from "./record.js";
-import { type DueSlot, dueSlot, parseSchedule } from "./schedule.js";
+import {
+  readRoutine,
+  ROUTINE_ROW_SELECT,
+  routineFromRow,
+  sequenceOfCursor,
+} from "./record.js";
+import { dueSlot, parseSchedule } from "./schedule.js";
 
 type FireReason = NonNullable<RoutineFire["reason"]>;
 
@@ -61,6 +73,7 @@ const statement = (database: DatabaseSync, sql: string): StatementSync => {
 const nullable = Schema.NullOr(Schema.String);
 const decodeFireRow = Schema.decodeUnknownSync(
   Schema.Struct({
+    eventId: nullable,
     failureCode: nullable,
     failureMessage: nullable,
     failureReason: nullable,
@@ -71,6 +84,7 @@ const decodeFireRow = Schema.decodeUnknownSync(
     recordedAt: Schema.String,
     routineId: Schema.String,
     scheduledAt: Schema.String,
+    sequence: Schema.BigInt,
     sessionId: nullable,
     triggerKind: Schema.String,
     turnId: nullable,
@@ -83,9 +97,9 @@ const decodeFireRow = Schema.decodeUnknownSync(
  * Session's start failure, as `session show` reads it, so a launch that
  * failed says why.
  */
-const FIRE_SELECT = `SELECT f.fire_id AS id, f.missed, f.outcome, f.reason,
-  f.recorded_at AS recordedAt, f.routine_id AS routineId,
-  f.scheduled_at AS scheduledAt, f.session_id AS sessionId,
+const FIRE_SELECT = `SELECT f.fire_id AS id, f.event_id AS eventId, f.missed,
+  f.outcome, f.reason, f.recorded_at AS recordedAt, f.routine_id AS routineId,
+  f.scheduled_at AS scheduledAt, f.sequence, f.session_id AS sessionId,
   f.trigger_kind AS triggerKind, f.turn_id AS turnId,
   t.state AS turnState, t.failure_reason AS failureReason,
   COALESCE(t.failure_code, a.failure_code) AS failureCode,
@@ -113,6 +127,7 @@ const failureOf = (value: {
 const fireFromRow = (row: unknown): RoutineFire => {
   const value = decodeFireRow(row);
   return routineFireSchema.parse({
+    ...present("eventId", value.eventId),
     ...failureOf(value),
     ...present("failureReason", value.failureReason),
     id: value.id,
@@ -141,6 +156,43 @@ export const recentFires = (
   )
     .all(routineId, limit)
     .map(fireFromRow);
+
+type RunsRequest = Extract<RoutineRequest, { method: "routine.runs" }>;
+type RunsResult = Extract<RoutineResult, { method: "routine.runs" }>;
+
+/**
+ * Every routine's fires, or one routine's, newest first. A cursor names the
+ * last fire a page returned, so the next page holds the fires before it. An
+ * unknown routine fails as `routine.show` does.
+ */
+export const listFires = (
+  database: DatabaseSync,
+  request: RunsRequest,
+): RunsResult => {
+  const { afterCursor, limit, routineId } = request.parameters;
+  if (routineId !== undefined) readRoutine(database, routineId);
+  const rows = statement(
+    database,
+    `${FIRE_SELECT} WHERE (? = '' OR f.routine_id = ?) AND f.sequence < ?
+     ORDER BY f.sequence DESC LIMIT ?`,
+  ).all(
+    routineId ?? "",
+    routineId ?? "",
+    afterCursor === undefined
+      ? MAX_SIGNED_SQLITE_INTEGER
+      : sequenceOfCursor(afterCursor),
+    limit + 1,
+  );
+  const visible = rows.slice(0, limit);
+  const last = visible.at(-1);
+  return {
+    items: visible.map(fireFromRow),
+    method: "routine.runs",
+    ...(rows.length > limit && last !== undefined
+      ? { nextCursor: `cursor_${decodeFireRow(last).sequence.toString()}` }
+      : {}),
+  };
+};
 
 const UNSETTLED_TURN_STATES = new Set(["dispatching", "queued", "running"]);
 
@@ -254,34 +306,63 @@ const admit = (database: DatabaseSync, routine: Routine): Verdict => {
 const fireIdOf = (routineId: string, scheduledAt: string): string =>
   `fire_${createHash("sha256").update(`${routineId}|${scheduledAt}`).digest("hex").slice(0, 32)}`;
 
+/** An event names its fire the same way, so one event never fires a routine twice. */
+const eventFireIdOf = (routineId: string, eventId: string): string =>
+  `fire_${createHash("sha256").update(`event|${routineId}|${eventId}`).digest("hex").slice(0, 32)}`;
+
 type NewFire = {
-  readonly due: DueSlot;
+  /** The newest event an event fire consumed. */
+  readonly eventId?: string;
   readonly fireId: string;
+  /** The earlier slots or events this fire folds in. */
+  readonly missed?: number;
   readonly now: string;
   readonly routineId: string;
+  readonly scheduledAt: string;
+  readonly triggerKind: "cron" | "event";
   readonly verdict: Verdict;
 };
 
 /** An empty string and a zero stand for an absent column, which `NULLIF` stores as NULL. */
 const insertFire = (database: DatabaseSync, fire: NewFire): void => {
-  const { due, fireId, now, routineId, verdict } = fire;
+  const {
+    eventId,
+    fireId,
+    missed,
+    now,
+    routineId,
+    scheduledAt,
+    triggerKind,
+    verdict,
+  } = fire;
   database
     .prepare(
-      `INSERT INTO routine_fires(fire_id, routine_id, scheduled_at, missed,
-         outcome, reason, recorded_at, updated_at)
-       VALUES (?, ?, ?, NULLIF(?, 0), ?, NULLIF(?, ''), ?, ?)`,
+      `INSERT INTO routine_fires(fire_id, routine_id, trigger_kind, scheduled_at,
+         missed, event_id, outcome, reason, recorded_at, updated_at)
+       VALUES (?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?)`,
     )
     .run(
       fireId,
       routineId,
-      due.slot,
-      BigInt(due.missed ?? 0),
+      triggerKind,
+      scheduledAt,
+      BigInt(missed ?? 0),
+      eventId ?? "",
       verdict.outcome,
       "reason" in verdict ? verdict.reason : "",
       now,
       now,
     );
 };
+
+/** The fire a verdict launches, or nothing for a failed or skipped one. */
+const launchOf = (
+  verdict: Verdict,
+  fire: Omit<ClaimedFire, "homeSessionId">,
+): readonly ClaimedFire[] =>
+  verdict.outcome === "launching"
+    ? [{ ...fire, homeSessionId: verdict.homeSessionId }]
+    : [];
 
 /**
  * Records the due routine's one fire and moves it to its next slot, inside the
@@ -296,21 +377,24 @@ const claimOne = (
   const due = dueSlot(parseSchedule(schedule), nextFireAt ?? now, now);
   const verdict = admit(database, routine);
   const fireId = fireIdOf(id, due.slot);
-  insertFire(database, { due, fireId, now, routineId: id, verdict });
+  insertFire(database, {
+    fireId,
+    missed: due.missed,
+    now,
+    routineId: id,
+    scheduledAt: due.slot,
+    triggerKind: "cron",
+    verdict,
+  });
   database
     .prepare("UPDATE routines SET next_fire_at = ? WHERE routine_id = ?")
     .run(due.next, id);
-  return verdict.outcome === "launching"
-    ? [
-        {
-          fireId,
-          homeSessionId: verdict.homeSessionId,
-          routineId: id,
-          scheduledAt: due.slot,
-          template,
-        },
-      ]
-    : [];
+  return launchOf(verdict, {
+    fireId,
+    routineId: id,
+    scheduledAt: due.slot,
+    template,
+  });
 };
 
 /** A manual run names its fire from the actor's command, so a retried run names the same fire. */
@@ -490,7 +574,7 @@ const claimRequestedFires = (
     .prepare(
       `SELECT fire_id AS fireId, routine_id AS routineId,
          scheduled_at AS scheduledAt FROM routine_fires
-       WHERE trigger_kind <> 'cron' AND claimed_at IS NULL
+       WHERE trigger_kind IN ('manual', 'webhook') AND claimed_at IS NULL
        ORDER BY sequence LIMIT ?`,
     )
     .all(limit)
@@ -522,10 +606,166 @@ const claimDueRoutines = (
     )
     .reduce(mergeClaims, { claimed: [], failed: [] });
 
+const decodeEventRoutine = Schema.decodeUnknownSync(
+  Schema.Struct({
+    cursor: Schema.BigInt,
+    kind: Schema.String,
+    routineId: Schema.String,
+  }),
+);
+
+type EventRoutine = ReturnType<typeof decodeEventRoutine>;
+
+/** The newest event an event routine reads, and the count of events it reads in all. */
+type EventMatch = {
+  readonly eventId: string;
+  readonly matched: number;
+  readonly recordedAt: string;
+};
+
+/** A Session a routine's own fire created, whose events never fire that routine. */
+const isOwnSession = (
+  database: DatabaseSync,
+  routineId: string,
+  sessionId: string,
+): boolean =>
+  database
+    .prepare(
+      "SELECT 1 FROM routine_fires WHERE routine_id = ? AND session_id = ?",
+    )
+    .get(routineId, sessionId) !== undefined;
+
 /**
- * Claims the fires due at `now`, the oldest first, at most `limit` routines,
- * then requested fires with the rest of `limit`. The claim judges a due slot
- * first, so a waiting manual or webhook fire makes it skip as an overlap.
+ * Whether the event concerns a Session one of the routine's own fires created,
+ * as its subject or as the Session its payload names. An approval, an
+ * interaction or an execution event has another subject and carries the
+ * Session in its payload.
+ */
+const concernsOwnSession = (
+  database: DatabaseSync,
+  routineId: string,
+  event: KindEvent,
+): boolean =>
+  isOwnSession(database, routineId, event.subjectId) ||
+  (event.payloadSessionId !== "" &&
+    isOwnSession(database, routineId, event.payloadSessionId));
+
+/**
+ * The events of the routine's kind after its cursor, up to `head`, newest
+ * first. An event that concerns a Session one of the routine's own fires
+ * created never counts, so a routine cannot start itself.
+ */
+const newestMatch = (
+  database: DatabaseSync,
+  { cursor, kind, routineId }: EventRoutine,
+  head: bigint,
+): EventMatch | undefined => {
+  const matches = listKindEventsBetween(database, {
+    after: cursor,
+    kind,
+    upTo: head,
+  }).filter((event) => !concernsOwnSession(database, routineId, event));
+  const [newest] = matches;
+  return newest === undefined
+    ? undefined
+    : {
+        eventId: newest.eventId,
+        matched: matches.length,
+        recordedAt: newest.recordedAt,
+      };
+};
+
+/** Records the event fire under the verdict a cron fire would get now, which is never an overlap: the caller found the previous fire settled. */
+const recordEventFire = (
+  database: DatabaseSync,
+  routine: Routine,
+  read: { readonly match: EventMatch; readonly now: string },
+): readonly ClaimedFire[] => {
+  const { match, now } = read;
+  const verdict = admit(database, routine);
+  const fireId = eventFireIdOf(routine.id, match.eventId);
+  insertFire(database, {
+    eventId: match.eventId,
+    fireId,
+    ...(match.matched > 1 ? { missed: match.matched - 1 } : {}),
+    now,
+    routineId: routine.id,
+    scheduledAt: match.recordedAt,
+    triggerKind: "event",
+    verdict,
+  });
+  return launchOf(verdict, {
+    fireId,
+    routineId: routine.id,
+    scheduledAt: match.recordedAt,
+    template: routine.template,
+  });
+};
+
+/**
+ * Reads an event routine up to the journal's `head`: one fire for the newest
+ * matching event, which folds the earlier ones in. The cursor moves to `head`
+ * in the same transaction, with or without a match, so no event fires twice
+ * and the next read starts where this one ended. While the previous fire
+ * still launches or its turn still runs, the routine records nothing and keeps
+ * its cursor: the events wait and fold into the next fire once that one ends.
+ */
+const claimEvent = (
+  database: DatabaseSync,
+  target: EventRoutine,
+  read: { readonly head: bigint; readonly now: string },
+): readonly ClaimedFire[] => {
+  const routine = readRoutine(database, target.routineId);
+  if (previousFireUnsettled(database, routine.id)) return [];
+  const match = newestMatch(database, target, read.head);
+  database
+    .prepare("UPDATE routines SET event_cursor = ? WHERE routine_id = ?")
+    .run(read.head, routine.id);
+  return match === undefined
+    ? []
+    : recordEventFire(database, routine, { match, now: read.now });
+};
+
+/**
+ * Claims the active event routines the journal has moved past, oldest first,
+ * each in its savepoint, until `limit` fires wait to launch. A routine left
+ * unread, or one whose previous fire has not settled, keeps its cursor, and a
+ * later tick reads it.
+ */
+const claimEventRoutines = (
+  database: DatabaseSync,
+  now: string,
+  limit: number,
+): DueClaims => {
+  const head = journalHead(database);
+  return statement(
+    database,
+    `SELECT routine_id AS routineId, event_kind AS kind, event_cursor AS cursor
+     FROM routines WHERE state = 'active' AND event_kind IS NOT NULL
+       AND event_cursor < ? ORDER BY sequence`,
+  )
+    .all(head)
+    .map((row) => decodeEventRoutine(row))
+    .reduce<DueClaims>(
+      (claims, target) =>
+        claims.claimed.length >= limit
+          ? claims
+          : mergeClaims(
+              claims,
+              claimIsolated(database, target.routineId, () =>
+                claimEvent(database, target, { head, now }),
+              ),
+            ),
+      { claimed: [], failed: [] },
+    );
+};
+
+/**
+ * Claims the fires due at `now`: the due cron routines, the oldest first, at
+ * most `limit`, then event routines with an event to read, then requested
+ * fires with the rest of `limit`. The claim judges a due slot or an event
+ * first, so a waiting manual or webhook fire makes a due slot skip as an
+ * overlap and makes an event routine wait without recording a fire.
  */
 export const claimDueFires = (
   database: DatabaseSync,
@@ -535,9 +775,13 @@ export const claimDueFires = (
   database.exec("BEGIN IMMEDIATE");
   try {
     const due = claimDueRoutines(database, now, limit);
-    const claims = mergeClaims(
+    const scheduled = mergeClaims(
       due,
-      claimRequestedFires(database, now, limit - due.claimed.length),
+      claimEventRoutines(database, now, limit - due.claimed.length),
+    );
+    const claims = mergeClaims(
+      scheduled,
+      claimRequestedFires(database, now, limit - scheduled.claimed.length),
     );
     database.exec("COMMIT");
     return claims;
@@ -713,7 +957,7 @@ export const failStaleLaunches = (
       .prepare(
         `UPDATE routine_fires SET outcome = 'failed', reason = 'outcome_unknown',
            updated_at = ? WHERE outcome = 'launching'
-           AND (trigger_kind = 'cron' OR claimed_at IS NOT NULL)`,
+           AND (trigger_kind IN ('cron', 'event') OR claimed_at IS NOT NULL)`,
       )
       .run(now).changes,
   );

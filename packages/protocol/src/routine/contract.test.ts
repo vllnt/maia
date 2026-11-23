@@ -11,14 +11,17 @@ import {
 
 import {
   MAX_ROUTINE_SHOWN_FIRES,
+  ROUTINE_ERROR_CODES,
   routineCreateConfirmParametersSchema,
   routineCreateConfirmResultSchema,
   routineCreatePreviewParametersSchema,
   routineCreatePreviewResultSchema,
+  routineCronScheduleSchema,
   routineDisableConfirmParametersSchema,
   routineDisableConfirmResultSchema,
   routineDisablePreviewParametersSchema,
   routineDisablePreviewResultSchema,
+  routineEventScheduleSchema,
   routineFireSchema,
   routineListParametersSchema,
   routineListResultSchema,
@@ -27,6 +30,9 @@ import {
   routineRunConfirmParametersSchema,
   routineRunConfirmResultSchema,
   routineRunPreviewResultSchema,
+  routineRunsParametersSchema,
+  routineRunsResultSchema,
+  routineScheduleSchema,
   routineSchema,
   routineShowResultSchema,
   routineTransitionParametersSchema,
@@ -70,7 +76,10 @@ const routine = {
   template: create.template,
   updatedAt: at,
 } as const;
-const { nextFireAt: _next, ...withoutNext } = routine;
+const { nextFireAt, ...withoutNext } = routine;
+const eventSchedule = { event: "session.status.changed" } as const;
+const eventRoutine = { ...withoutNext, schedule: eventSchedule } as const;
+const eventId = "event_01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const receipt = (method: string, revision = "1") =>
   ({
     actorId: "user_01",
@@ -95,6 +104,11 @@ const started = {
   triggerKind: "cron",
   turnId: "turn_01",
   turnState: "running",
+} as const;
+const eventFire = {
+  ...started,
+  eventId,
+  triggerKind: "event",
 } as const;
 const fireId = `fire_${"e".repeat(32)}`;
 const ran = {
@@ -144,6 +158,11 @@ const disablePreview = {
   name: create.name,
   proof,
   routineId,
+} as const;
+const runs = {
+  items: [eventFire, started],
+  method: "routine.runs",
+  nextCursor: "cursor_01",
 } as const;
 const paused = {
   delivery: "new",
@@ -240,6 +259,71 @@ describe("routine shapes", () => {
       routineCreatePreviewResultSchema.safeParse({ ...preview, paused: true })
         .success,
     ).toBe(true);
+  });
+
+  it("schedules a routine on a cron expression or on a registered-shape event kind", () => {
+    expect(
+      accepts(routineScheduleSchema, [
+        create.schedule,
+        eventSchedule,
+        { event: "node.started" },
+      ]),
+    ).toEqual([true, true, true]);
+    expect(routineCronScheduleSchema.safeParse(create.schedule).success).toBe(
+      true,
+    );
+    expect(routineEventScheduleSchema.safeParse(eventSchedule).success).toBe(
+      true,
+    );
+    expect(accepts(routineCronScheduleSchema, [eventSchedule, {}])).toEqual([
+      false,
+      false,
+    ]);
+    expect(accepts(routineEventScheduleSchema, [create.schedule, {}])).toEqual([
+      false,
+      false,
+    ]);
+    expect(
+      accepts(routineCreatePreviewParametersSchema, [
+        { ...create, schedule: eventSchedule },
+        { ...create, paused: true, schedule: eventSchedule },
+      ]),
+    ).toEqual([true, true]);
+  });
+
+  it("refuses an unknown schedule shape or a malformed event kind", () => {
+    const schedules = [
+      {},
+      { event: "" },
+      { event: "session" },
+      { event: "Session.Status.Changed" },
+      { event: "session.status.changed\n" },
+      { event: "a.b.c.d.e.f" },
+      { event: 1 },
+      { event: "x".repeat(129) },
+      { ...eventSchedule, timezone: "UTC" },
+      { ...eventSchedule, expression: "*/15 * * * *" },
+      { ...eventSchedule, extra: true },
+      { ...create.schedule, event: "session.status.changed" },
+      { cron: "*/15 * * * *", timezone: "UTC" },
+    ];
+    expect(
+      accepts(
+        routineCreatePreviewParametersSchema,
+        schedules.map((schedule) => ({ ...create, schedule })),
+      ),
+    ).toEqual(schedules.map(() => false));
+    expect(
+      accepts(
+        routineCreateConfirmParametersSchema,
+        schedules.map((schedule) => ({
+          ...create,
+          inputDigest: digest,
+          proof,
+          schedule,
+        })),
+      ),
+    ).toEqual(schedules.map(() => false));
   });
 
   it("refuses a malformed schedule or template", () => {
@@ -380,6 +464,46 @@ describe("routine shapes", () => {
     ).toEqual([true, true, true, false, false, false]);
   });
 
+  it("gives an event routine no next fire, in any state", () => {
+    expect(
+      accepts(routineSchema, [
+        eventRoutine,
+        { ...eventRoutine, state: "paused" },
+        { ...eventRoutine, state: "disabled" },
+      ]),
+    ).toEqual([true, true, true]);
+    expect(
+      accepts(routineSchema, [
+        { ...eventRoutine, nextFireAt },
+        { ...eventRoutine, nextFireAt, state: "paused" },
+      ]),
+    ).toEqual([false, false]);
+  });
+
+  it("ties each event fire to the event it consumed", () => {
+    const { sessionId: _s, turnId: _t, turnState: _ts, ...bare } = eventFire;
+    expect(
+      accepts(routineFireSchema, [
+        eventFire,
+        { ...eventFire, missed: 3 },
+        { ...bare, outcome: "skipped", reason: "overlap" },
+        { ...bare, outcome: "failed", reason: "launch_failed" },
+        { ...bare, outcome: "launching" },
+      ]),
+    ).toEqual([true, true, true, true, true]);
+    const { eventId: _e, ...withoutEvent } = eventFire;
+    expect(
+      accepts(routineFireSchema, [
+        withoutEvent,
+        { ...started, eventId },
+        { ...started, eventId, triggerKind: "manual" },
+        { ...eventFire, eventId: "event_01" },
+        { ...eventFire, eventId: "fire_01" },
+        { ...eventFire, missed: 0 },
+      ]),
+    ).toEqual([false, false, false, false, false, false]);
+  });
+
   it("ties each fire outcome to its reason, Session and turn", () => {
     const { sessionId: _s, turnId: _t, turnState: _ts, ...bare } = started;
     expect(
@@ -481,6 +605,25 @@ describe("routine results and receipts", () => {
     ).toEqual([false, false, false, false]);
   });
 
+  it("previews no fires for an event schedule and one to three for a cron schedule", () => {
+    const eventPreview = {
+      ...preview,
+      nextFires: [],
+      schedule: eventSchedule,
+    };
+    expect(
+      routineCreatePreviewResultSchema.safeParse(eventPreview).success,
+    ).toBe(true);
+    expect(
+      accepts(routineCreatePreviewResultSchema, [
+        { ...eventPreview, nextFires: [at] },
+        { ...preview, nextFires: [] },
+        { ...preview, nextFires: [at, at, at] },
+        { ...preview, nextFires: [at, at, at, at] },
+      ]),
+    ).toEqual([false, false, true, false]);
+  });
+
   it("binds a disable preview to its lifetime and to the routine it names", () => {
     expect(
       accepts(routineDisablePreviewResultSchema, [
@@ -564,12 +707,58 @@ describe("routine results and receipts", () => {
   });
 });
 
+describe("routine runs", () => {
+  it("lists the runs of one routine or of every routine, bounded and paged", () => {
+    expect(
+      accepts(routineRunsParametersSchema, [
+        { limit: 20 },
+        { limit: 1, routineId },
+        { afterCursor: "cursor_01", limit: 100, routineId },
+      ]),
+    ).toEqual([true, true, true]);
+    expect(
+      accepts(routineRunsParametersSchema, [
+        {},
+        { limit: 0 },
+        { limit: 101 },
+        { limit: 1.5 },
+        { limit: 20, routineId: "routine_x" },
+        { limit: 20, state: "active" },
+        { limit: 20, projectId: "project_01" },
+      ]),
+    ).toEqual([false, false, false, false, false, false, false]);
+  });
+
+  it("returns fires newest first with their trigger, status, time and Session link", () => {
+    expect(routineRunsResultSchema.safeParse(runs).success).toBe(true);
+    expect(
+      routineRunsResultSchema.safeParse({ items: [], method: "routine.runs" })
+        .success,
+    ).toBe(true);
+    expect(
+      accepts(routineRunsResultSchema, [
+        { ...runs, method: "routine.show" },
+        { ...runs, items: [{ ...started, triggerKind: "scheduled" }] },
+        { ...runs, items: [{ ...eventFire, eventId: undefined }] },
+        {
+          ...runs,
+          items: Array.from({ length: 101 }, () => started),
+        },
+        { ...runs, fires: runs.items },
+      ]),
+    ).toEqual([false, false, false, false, false]);
+  });
+});
+
 describe("routine operations", () => {
   it("reaches the Local Node request and result unions", () => {
     const requests = [
       ["routine.list", { limit: 5 }],
       ["routine.show", { routineId }],
+      ["routine.runs", { limit: 5 }],
+      ["routine.runs", { limit: 5, routineId }],
       ["routine.create.preview", create],
+      ["routine.create.preview", { ...create, schedule: eventSchedule }],
       ["routine.create.confirm", { ...create, inputDigest: digest, proof }],
       ...(["pause", "resume", "disable.preview", "run.preview"] as const).map(
         (verb) =>
@@ -606,6 +795,7 @@ describe("routine operations", () => {
             .success,
       ),
     ).toEqual(requests.map(() => true));
+    expect(localNodeSuccessResultSchema.safeParse(runs).success).toBe(true);
     expect(localNodeSuccessResultSchema.safeParse(preview).success).toBe(true);
     expect(localNodeSuccessResultSchema.safeParse(confirmed).success).toBe(
       true,
@@ -628,6 +818,7 @@ describe("routine operations", () => {
     ).toEqual([
       ["routine.list", "read", false, false, true, true, "unsupported"],
       ["routine.show", "read", false, false, true, true, "unsupported"],
+      ["routine.runs", "read", false, false, true, true, "unsupported"],
       [
         "routine.create.preview",
         "reversible",
@@ -725,8 +916,8 @@ describe("routine operations", () => {
       COORDINATOR_TOOL_OPERATIONS.filter((method) =>
         method.startsWith("routine."),
       ),
-    ).toEqual(["routine.list", "routine.show"]);
-    expect(ROUTINE_FEATURE.operations[2].policy.confirmation).toBe("none");
+    ).toEqual(["routine.list", "routine.show", "routine.runs"]);
+    expect(ROUTINE_FEATURE.operations[3].policy.confirmation).toBe("none");
     expect(
       ROUTINE_FEATURE.operations
         .filter(({ policy }) => policy.confirmation !== "none")
@@ -737,6 +928,14 @@ describe("routine operations", () => {
       "routine.run.confirm",
       "routine.trigger.create.confirm",
     ]);
+  });
+
+  it("names the SDK operation and the unknown-event refusal", () => {
+    expect(
+      ROUTINE_FEATURE.operations.find(({ method }) => method === "routine.runs")
+        ?.sdk,
+    ).toEqual({ client: "local-node", operation: "listRoutineRuns" });
+    expect(ROUTINE_ERROR_CODES).toContain("routine_event_unknown");
   });
 
   it("filters receipts on the mutations only", () => {
@@ -755,6 +954,7 @@ describe("routine operations", () => {
         "routine.disable.preview",
         "routine.list",
         "routine.run.preview",
+        "routine.runs",
         "routine.show",
       ]),
     );

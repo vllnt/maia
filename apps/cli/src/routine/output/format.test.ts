@@ -6,6 +6,7 @@ import type {
   RoutineListResult,
   RoutinePauseResult,
   RoutineResumeResult,
+  RoutineRunsResult,
   RoutineShowResult,
 } from "@maiaos/sdk";
 
@@ -232,4 +233,120 @@ void test("routine disable and run preview text names the routine and its expiry
   assert.equal(text.includes(result.proof), false);
   const run = { ...result, method: "routine.run.preview" } as const;
   assert.equal(formatRoutineResult({ command: run.method, result: run }), text);
+});
+
+const eventId = `event_${"0".repeat(25)}1`;
+const eventRoutine: RoutineListResult["items"][number] = {
+  ...routine,
+  name: "On completion",
+  schedule: { event: "session.completed" },
+};
+const { nextFireAt: _eventNext, ...heldEventRoutine } = eventRoutine;
+
+void test("routine list and show text say an event routine runs on its event kind", () => {
+  const list: RoutineListResult = {
+    items: [heldEventRoutine],
+    method: "routine.list",
+  };
+  assert.match(
+    formatRoutineResult({ command: list.method, result: list }),
+    / +- +on event session\.completed +On completion\n$/u,
+  );
+  assert.match(
+    showText(heldEventRoutine),
+    /\nschedule\ton event session\.completed\n/u,
+  );
+});
+
+const eventFire = {
+  eventId,
+  id: `fire_${"a".repeat(32)}`,
+  outcome: "started",
+  recordedAt: at,
+  routineId,
+  scheduledAt: "2026-10-01T00:30:00.000Z",
+  sessionId: "session_04",
+  triggerKind: "event",
+  turnId: "turn_04",
+  turnState: "completed",
+} as const;
+const cronFire = {
+  id: `fire_${"b".repeat(32)}`,
+  outcome: "skipped",
+  reason: "overlap",
+  recordedAt: at,
+  routineId,
+  scheduledAt: "2026-10-01T00:15:00.000Z",
+  triggerKind: "cron",
+} as const;
+
+void test("routine show text names the event an event fire consumed", () => {
+  const result: RoutineShowResult = {
+    fires: [eventFire],
+    method: "routine.show",
+    routine: heldEventRoutine,
+  };
+  assert.match(
+    formatRoutineResult({ command: result.method, result }),
+    new RegExp(
+      `2026-10-01T00:30:00.000Z +event:${eventId} +started +- +session_04 +completed +0 +-\\n$`,
+      "u",
+    ),
+  );
+});
+
+void test("routine runs text leads each fire with its routine and points at the next page", () => {
+  const result: RoutineRunsResult = {
+    items: [eventFire, cronFire],
+    method: "routine.runs",
+    nextCursor: "cursor_2",
+  };
+  const lines = formatRoutineResult({ command: result.method, result })
+    .split("\n")
+    .map((line) => line.split(/ {2,}/u));
+  assert.deepEqual(lines, [
+    [
+      "ROUTINE",
+      "SCHEDULED",
+      "TRIGGER",
+      "OUTCOME",
+      "REASON",
+      "SESSION",
+      "TURN",
+      "MISSED",
+      "CAUSE",
+    ],
+    [
+      routineId,
+      "2026-10-01T00:30:00.000Z",
+      `event:${eventId}`,
+      "started",
+      "-",
+      "session_04",
+      "completed",
+      "0",
+      "-",
+    ],
+    [
+      routineId,
+      "2026-10-01T00:15:00.000Z",
+      "cron",
+      "skipped",
+      "overlap",
+      "-",
+      "-",
+      "0",
+      "-",
+    ],
+    ["next: --after cursor_2"],
+    [""],
+  ]);
+});
+
+void test("routine runs text says so when nothing fired", () => {
+  const result: RoutineRunsResult = { items: [], method: "routine.runs" };
+  assert.equal(
+    formatRoutineResult({ command: result.method, result }),
+    "No fires yet.\n",
+  );
 });

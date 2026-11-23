@@ -323,6 +323,8 @@ import type {
   RoutineRunConfirmParameters,
   RoutineRunConfirmResult,
   RoutineRunPreviewResult,
+  RoutineRunsParameters,
+  RoutineRunsResult,
   RoutineShowParameters,
   RoutineShowResult,
   RoutineTransitionParameters,
@@ -827,6 +829,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"routine.resume", RoutineTransitionParameters>
   | LocalNodeRequest<"routine.run.confirm", RoutineRunConfirmParameters>
   | LocalNodeRequest<"routine.run.preview", RoutineTransitionParameters>
+  | LocalNodeRequest<"routine.runs", RoutineRunsParameters>
   | LocalNodeRequest<"routine.show", RoutineShowParameters>
   | LocalNodeRequest<
       "routine.trigger.create.confirm",
@@ -1215,6 +1218,7 @@ export type LocalNodeSuccessResult =
   | RoutineResumeResult
   | RoutineRunConfirmResult
   | RoutineRunPreviewResult
+  | RoutineRunsResult
   | RoutineShowResult
   | RoutineTriggerCreateConfirmResult
   | RoutineTriggerCreatePreviewResult

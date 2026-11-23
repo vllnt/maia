@@ -3,6 +3,7 @@
     "id": "getting-started",
     "pages": [
       "getting-started/install",
+      "getting-started/routines",
       "getting-started/settings",
       "getting-started/node-settings",
       "getting-started/control-updates",

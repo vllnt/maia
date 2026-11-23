@@ -4,10 +4,12 @@ import {
   type Routine,
   ROUTINE_SCHEMA_VERSION,
   type RoutineListResult,
+  type RoutineSchedule,
   routineSchema,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { journalHead } from "../events/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import type { RoutineRequest } from "./contract.js";
@@ -27,8 +29,9 @@ const decodeRoutineRow = Schema.decodeUnknownSync(
     confirmedBy: Schema.String,
     connectionId: nullable,
     createdAt: Schema.String,
+    eventKind: nullable,
     executor: nullable,
-    expression: Schema.String,
+    expression: nullable,
     id: Schema.String,
     mode: Schema.String,
     model: nullable,
@@ -39,16 +42,17 @@ const decodeRoutineRow = Schema.decodeUnknownSync(
     revision: Schema.BigInt,
     sequence: Schema.BigInt,
     state: Schema.String,
-    timezone: Schema.String,
+    timezone: nullable,
     updatedAt: Schema.String,
   }),
 );
 
 export const ROUTINE_ROW_SELECT = `SELECT sequence, routine_id AS id, name,
   cron_expression AS expression, time_zone AS timezone, project_id AS projectId,
-  agent_id AS agentId, connection_id AS connectionId, executor, mode, model, prompt,
-  state, next_fire_at AS nextFireAt, confirmed_by AS confirmedBy, revision,
-  created_at AS createdAt, updated_at AS updatedAt FROM routines`;
+  event_kind AS eventKind, agent_id AS agentId, connection_id AS connectionId,
+  executor, mode, model, prompt, state, next_fire_at AS nextFireAt,
+  confirmed_by AS confirmedBy, revision, created_at AS createdAt,
+  updated_at AS updatedAt FROM routines`;
 
 /** A column holds NULL for an absent field, and the protocol omits that field. */
 const present = (key: string, value: null | string) =>
@@ -64,7 +68,10 @@ export const routineFromRow = (row: unknown): Routine => {
     name: value.name,
     ...present("nextFireAt", value.nextFireAt),
     revision: value.revision.toString(),
-    schedule: { expression: value.expression, timezone: value.timezone },
+    schedule:
+      value.eventKind === null
+        ? { expression: value.expression, timezone: value.timezone }
+        : { event: value.eventKind },
     schemaVersion: ROUTINE_SCHEMA_VERSION,
     state: value.state,
     template: {
@@ -97,12 +104,27 @@ export const readRoutine = (
   return routineFromRow(row);
 };
 
+/**
+ * The schedule's columns: cron expression, time zone, event kind and event
+ * cursor. An event routine starts at the journal's head, so the history before
+ * its create never fires it. An empty string and -1 stand for an absent column.
+ */
+const scheduleValues = (
+  database: DatabaseSync,
+  schedule: RoutineSchedule,
+): readonly [string, string, string, bigint] =>
+  "event" in schedule
+    ? ["", "", schedule.event, journalHead(database)]
+    : [schedule.expression, schedule.timezone, "", -1n];
+
 /** Column values in INSERT order; an empty string stands for an absent column that `NULLIF` stores as NULL. */
-const insertValues = (routine: Routine): readonly (bigint | string)[] => [
+const insertValues = (
+  database: DatabaseSync,
+  routine: Routine,
+): readonly (bigint | string)[] => [
   routine.id,
   routine.name,
-  routine.schedule.expression,
-  routine.schedule.timezone,
+  ...scheduleValues(database, routine.schedule),
   routine.template.projectId,
   routine.template.agentId ?? "",
   routine.template.connectionId ?? "",
@@ -125,12 +147,26 @@ export const insertRoutine = (
   database
     .prepare(
       `INSERT INTO routines(routine_id, name, cron_expression, time_zone,
-         project_id, agent_id, connection_id, executor, mode, model, prompt,
-         state, next_fire_at, confirmed_by, revision, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?,
-         NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, ?)`,
+         event_kind, event_cursor, project_id, agent_id, connection_id, executor,
+         mode, model, prompt, state, next_fire_at, confirmed_by, revision,
+         created_at, updated_at)
+       VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, -1),
+         ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?,
+         NULLIF(?, ''), ?, ?, ?, ?)`,
     )
-    .run(...insertValues(routine));
+    .run(...insertValues(database, routine));
+};
+
+/** A resume moves an event routine to the journal's head, so the events of its pause never fire it. */
+export const moveEventCursorToHead = (
+  database: DatabaseSync,
+  routineId: string,
+): void => {
+  database
+    .prepare(
+      "UPDATE routines SET event_cursor = ? WHERE routine_id = ? AND event_kind IS NOT NULL",
+    )
+    .run(journalHead(database), routineId);
 };
 
 /** Compare-and-set from the revision the caller read; a missed row never gets a receipt. */
@@ -162,8 +198,7 @@ export const updateRoutineState = (
 };
 
 /** Cursors name the last row's sequence; a malformed cursor fails closed. */
-const afterSequence = (cursor: string | undefined): bigint => {
-  if (cursor === undefined) return 0n;
+export const sequenceOfCursor = (cursor: string): bigint => {
   const match = /^cursor_([1-9][0-9]{0,18})$/u.exec(cursor);
   if (match?.[1] === undefined)
     throw makeNodeRuntimeError(
@@ -172,6 +207,9 @@ const afterSequence = (cursor: string | undefined): bigint => {
     );
   return BigInt(match[1]);
 };
+
+const afterSequence = (cursor: string | undefined): bigint =>
+  cursor === undefined ? 0n : sequenceOfCursor(cursor);
 
 type ListRequest = Extract<RoutineRequest, { method: "routine.list" }>;
 

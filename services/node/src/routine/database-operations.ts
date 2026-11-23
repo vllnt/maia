@@ -34,7 +34,7 @@ export type RoutineDatabaseOperations = {
     readonly fireId: string;
     readonly sessionId: string;
   }) => Effect.Effect<void, NodeRuntimeError>;
-  /** Claims the fires due now, moving each routine to its next slot; one routine's failure leaves the rest claimed. */
+  /** Claims the fires due now: each due cron routine moves to its next slot, each event routine reads the journal up to its head; one routine's failure leaves the rest claimed. */
   readonly claimDueRoutineFires: (
     limit: number,
   ) => Effect.Effect<DueClaims, NodeRuntimeError>;

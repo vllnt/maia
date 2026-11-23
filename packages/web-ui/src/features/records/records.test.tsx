@@ -82,6 +82,17 @@ describe("the Routines list", () => {
     expect(html).toContain("cron");
   });
 
+  it("shows the event an event Routine follows", () => {
+    const routine = {
+      ...makeRoutine(1),
+      schedule: { event: "interaction.answered" },
+    };
+    const html = inHost(
+      <RoutineList state={available([{ fires: [], routine }])} />,
+    );
+    expect(html).toContain("On event interaction.answered");
+  });
+
   it("shows only the three latest runs", () => {
     const html = inHost(
       <RoutineList

@@ -2,6 +2,8 @@ export {
   eventCursorEffectSchema,
   eventCursorSequenceEffectSchema,
   eventEnvelopeEffectSchema,
+  eventIdEffectSchema,
+  eventKindEffectSchema,
 } from "./envelope-effect-schema.js";
 export {
   eventsReadParametersEffectSchema,

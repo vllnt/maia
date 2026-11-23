@@ -1,0 +1,158 @@
+---
+title: Schedule routines and import routine files
+description: Fire a Session on a cron schedule or when an event happens, read what each routine fired, and import routine files after a preview.
+---
+
+A routine is a stored Session template and a schedule. The Node fires it, and each fire starts one Session of a Project with the template's prompt. The `maia routine` commands create, list, pause, resume, run and disable routines on one Node. Every change previews first and takes an explicit confirmation.
+
+## Schedules
+
+A routine has one of two schedules:
+
+- **Cron**: a five-field cron expression and a time zone, such as `*/15 * * * *` in `UTC`.
+- **Event**: an event kind. The routine fires when the Node journals an event of that kind. The Node refuses a create with a kind it does not register.
+
+Create a routine with `maia routine create --input-stdin`, which reads one JSON document. An event routine names the kind in place of a cron expression:
+
+```json
+{
+  "commandId": "command_digest_01",
+  "name": "digest-after-session",
+  "schedule": { "event": "session.stopped" },
+  "template": {
+    "executor": "claude-code",
+    "projectId": "project_01",
+    "prompt": "Summarize the Sessions of this Project that stopped since your last run."
+  }
+}
+```
+
+`routine list` and `routine show` print an event schedule as `on event session.stopped`. An event routine has no next fire time, so its `NEXT FIRE` cell is `-`.
+
+How an event routine fires:
+
+- It fires only on events journaled after it was created. Events journaled while it is paused are not replayed when it resumes.
+- Each tick of the scheduler, about every 5 seconds, records at most one fire for the newest matching event. Earlier matches fold into that fire, and `MISSED` counts them.
+- While the routine's previous fire is still launching or its first turn still runs, it records nothing. The events that arrive meanwhile fold into the next fire.
+- An event about a Session one of the routine's own fires started never fires it, whether the event's subject or its payload names that Session.
+- The fire carries the event's ID, not its content. The prompt is the template's prompt; a Session that needs the event reads it from the Node's events.
+- Each routine runs one fire at a time, but two event routines whose Sessions trigger each other can chain, one fire after another. Pick event kinds that the routine's own work does not produce.
+
+## Read what a routine fired
+
+```text
+maia routine runs [<routine-id>] [--limit <1..100>] [--after <cursor>]
+```
+
+`routine runs` lists fires, newest first. With a routine ID it lists that routine's fires. Without one it lists the fires of every routine on the addressed Node. A page holds 20 fires unless `--limit` says otherwise, up to 100. When more remain, the last line is `next: --after <cursor>`; pass that cursor to read the next page.
+
+Text output is one line per fire, in padded columns:
+
+| Column      | What it shows                                                                           |
+| ----------- | --------------------------------------------------------------------------------------- |
+| `ROUTINE`   | The routine that fired.                                                                 |
+| `SCHEDULED` | The slot, the run time or the time of the journaled event the fire consumed.            |
+| `TRIGGER`   | `cron`, `manual`, or `event:<event-id>` for the newest journal event an event consumed. |
+| `OUTCOME`   | `launching`, `started`, `skipped` or `failed`.                                          |
+| `REASON`    | Why a fire was skipped or failed, or `-`.                                               |
+| `SESSION`   | The Session the fire started, or `-`.                                                   |
+| `TURN`      | The state of the first turn, or `-`.                                                    |
+| `MISSED`    | How many earlier slots or events this fire folded in.                                   |
+| `CAUSE`     | The failure the runtime reported, or `-`.                                               |
+
+`--json` prints the fires as the Node returned them. A routine ID the Node does not hold exits with code 66 and names `resource_not_found`.
+
+## Import routine files
+
+```text
+maia routine import <path>... --project <project-id> [--prompts <dir>] [--connection <connection-id>] (--dry-run | --yes)
+```
+
+`routine import` creates routines from `vllnt.routine/v1` files. A path is a file, or a folder whose `.json` files are read in name order. One import takes at most 50 files, and a file or prompt file may hold at most 64 KiB.
+
+The import always previews first. `--dry-run` prints the plan and changes nothing. `--yes` previews each routine again and creates it. In a terminal with neither flag, the import shows the plan and asks before it creates anything. `--confirm-stdin` is refused with exit code 64: there is no single preview to take back.
+
+Every file is checked before any routine is created. If one file is refused or conflicts, the import exits with code 1 and creates nothing. Repeating an import is safe. A routine whose name already exists in the Project on the target Node, with the same schedule and prompt, is `unchanged`. One with the same name and a different definition is a `conflict`, and the import stops. A routine the Node disabled does not count as existing.
+
+### The file format
+
+One JSON document describes one routine, and the file name without `.json` is the routine's `id`.
+
+```json
+{
+  "schema": "vllnt.routine/v1",
+  "id": "host-health-digest",
+  "goal": "Summarize the health of this host.",
+  "prompt_file": "host-health-digest.md",
+  "host": "node-a",
+  "schedule": { "times": ["07:30", "19:30"] },
+  "engine": {
+    "cli": "claude",
+    "model": "model-x",
+    "effort": "high",
+    "timeout_s": 900,
+    "key_file": "/path/to/key",
+    "base_url": "https://gateway.example"
+  },
+  "tools": {
+    "collect": [
+      { "name": "uptime", "argv": ["uptime"] },
+      { "name": "memory", "argv": ["free", "-m"] },
+      { "name": "disk", "argv": ["df", "-h"] }
+    ]
+  }
+}
+```
+
+The reader is strict: an unknown key, a wrong `schema` or an `id` that differs from the file name refuses the file as `file_invalid`. The message names the key and never prints a value.
+
+| Key           | Meaning                                                                                                    |
+| ------------- | ---------------------------------------------------------------------------------------------------------- |
+| `goal`        | The first line of the prompt.                                                                              |
+| `prompt_file` | A file name, with no folder, whose body follows the goal.                                                  |
+| `host`        | `any` for normal routing, or the name of a known Node. With `--node`, a different host is `host_mismatch`. |
+| `schedule`    | Exactly one of `times`, `every_minutes` or `event`. An optional `timezone` defaults to `Europe/Paris`.     |
+| `enabled`     | `false` imports the routine paused.                                                                        |
+| `engine.cli`  | `claude` or `codex`, which picks the executor.                                                             |
+| `tools`       | `collect` lists read-only commands. A non-empty `agent` or `mcp` list is refused as `tools_unsupported`.   |
+
+The prompt is the goal, a blank line, the body of the prompt file, and, when `collect` lists commands, a closing block:
+
+```text
+Before you answer, run these read-only commands and use their output:
+- uptime: uptime
+- memory: free -m
+- disk: df -h
+```
+
+The prompt may hold at most 16384 bytes, or the file is refused as `prompt_too_large`. The import looks for the prompt file in `--prompts`, then in the `prompts` folder beside the routine file's folder, then next to the routine file. A prompt file in none of them is `prompt_missing`.
+
+### Schedules the import maps
+
+| File schedule                             | Cron schedule      |
+| ----------------------------------------- | ------------------ |
+| `times` `07:30` and `19:30` (same minute) | `30 7,19 * * *`    |
+| `times` `07:00` and `07:30` (same hour)   | `0,30 7 * * *`     |
+| `every_minutes` 15, any divisor of 60     | `*/15 * * * *`     |
+| `every_minutes` 120, a multiple of 60     | `0 */2 * * *`      |
+| `every_minutes` 1440                      | `0 0 * * *`        |
+| `event` `session.stopped`                 | the event schedule |
+
+A schedule that no single cron expression holds, such as `times` of `07:30` and `19:45`, or `every_minutes` of 90, is refused as `schedule_unsupported`.
+
+### What the import leaves out
+
+The import never reads, sends or prints `key_file` or `base_url`; the Node signs in with its own credentials. `engine.model` is used only with `--connection`. These keys do not map to any routine setting, and the plan lists them as `ignored`: `engine.effort`, `engine.timeout_s`, `gate`, `output`, `owner` and `maia`, plus `engine.model` when `--connection` is absent.
+
+### Read the result
+
+Text output has one line per file with its `FILE`, `ACTION`, `NODE`, `ROUTINE`, `NEXT FIRE` and `NOTE`, then a count line and the credentials line:
+
+```text
+FILE                ACTION  NODE    ROUTINE  NEXT FIRE                 NOTE
+host-health-digest  create  node-a  -        2026-10-01T05:30:00.000Z  collect: 3 commands become agent steps; ignored: engine.model, engine.effort, engine.timeout_s
+1 created, 0 unchanged
+credentials: the Node's own
+```
+
+The action is `create` in a preview, then `created`, `unchanged`, `duplicate` (the Node replayed an earlier receipt), `conflict` or `refused`. With `--json` the output is `{ "command": "routine.import", "result": { "entries": [...], "created": 1, "unchanged": 0 } }`, and each entry carries `file`, `name`, `action`, `node` and, when they apply, `routineId`, `nextFires`, `ignored`, `collect` and `error`. A refused or conflicting import also sets `ok` to `false` and an `error` that names the first file and its code.

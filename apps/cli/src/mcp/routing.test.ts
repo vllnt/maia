@@ -144,7 +144,7 @@ void test("every coordinator tool has a route, and no Routine mutation is one", 
     [...TOOL_ROUTES.keys()].filter((operation) =>
       operation.startsWith("routine."),
     ),
-    ["routine.list", "routine.show"],
+    ["routine.list", "routine.runs", "routine.show"],
   );
 });
 

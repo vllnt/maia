@@ -6,6 +6,7 @@ import {
   routineDisablePreviewParametersSchema,
   routineListParametersSchema,
   routineRunConfirmParametersSchema,
+  routineRunsParametersSchema,
   routineShowParametersSchema,
   routineTransitionParametersSchema,
   routineTriggerCreateConfirmParametersSchema,
@@ -78,6 +79,10 @@ const OPERATIONS = {
     routineTriggerDisableParametersSchema,
     (client) => client.disableRoutineTrigger,
   ),
+  listRoutineRuns: read(
+    routineRunsParametersSchema,
+    (client) => client.listRoutineRuns,
+  ),
   listRoutines: read(
     routineListParametersSchema,
     (client) => client.listRoutines,
@@ -123,6 +128,7 @@ export const makeRoutineCliClient = (node: CliNodeOperations) => ({
   confirmRoutineRun: OPERATIONS.confirmRoutineRun(node),
   confirmRoutineTriggerCreate: OPERATIONS.confirmRoutineTriggerCreate(node),
   disableRoutineTrigger: OPERATIONS.disableRoutineTrigger(node),
+  listRoutineRuns: OPERATIONS.listRoutineRuns(node),
   listRoutines: OPERATIONS.listRoutines(node),
   listRoutineTriggers: OPERATIONS.listRoutineTriggers(node),
   pauseRoutine: OPERATIONS.pauseRoutine(node),

@@ -310,6 +310,117 @@ void test("routine SDK previews and confirms a run, binding each answer to its r
   );
 });
 
+void test("routine SDK lists runs, bound to the routine and page size asked for", async () => {
+  const other = `routine_${"c".repeat(32)}`;
+  const fire = {
+    id: `fire_${"c".repeat(32)}`,
+    outcome: "started",
+    recordedAt: at,
+    routineId,
+    scheduledAt: at,
+    sessionId: "session_01",
+    triggerKind: "cron",
+    turnId: "turn_01",
+    turnState: "running",
+  } as const;
+  const eventFire = {
+    ...fire,
+    eventId: "event_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+    id: `fire_${"d".repeat(32)}`,
+    missed: 2,
+    triggerKind: "event",
+  } as const;
+  const runs = {
+    items: [eventFire, fire],
+    method: "routine.runs",
+    nextCursor: "cursor_01",
+  } as const;
+  const seen: unknown[] = [];
+  const capture = (payload: unknown) => {
+    seen.push(payload);
+  };
+  assert.deepEqual(
+    await clientFor(runs, capture).listRoutineRuns({ limit: 5 }, options),
+    runs,
+  );
+  assert.deepEqual(
+    await clientFor(runs, capture).listRoutineRuns(
+      { afterCursor: "cursor_00", limit: 2, routineId },
+      options,
+    ),
+    runs,
+  );
+  assert.deepEqual(seen, [
+    { method: "routine.runs", parameters: { limit: 5 } },
+    {
+      method: "routine.runs",
+      parameters: { afterCursor: "cursor_00", limit: 2, routineId },
+    },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...runs,
+      items: [fire, { ...eventFire, routineId: other }],
+    }).listRoutineRuns({ limit: 5, routineId }, options),
+    code("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor(runs).listRoutineRuns({ limit: 1 }, options),
+    code("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({
+      ...runs,
+      items: [{ ...eventFire, eventId: undefined }],
+    }).listRoutineRuns({ limit: 5 }, options),
+  );
+  await assert.rejects(
+    clientFor(listing).listRoutineRuns({ limit: 5 }, options),
+  );
+  await assert.rejects(clientFor(runs).listRoutineRuns({ limit: 0 }, options));
+});
+
+void test("routine SDK previews and creates an event routine with no next fire", async () => {
+  const schedule = { event: "session.status.changed" } as const;
+  const eventCreate = { ...create, schedule };
+  const eventPreview = { ...preview, nextFires: [], schedule };
+  const { nextFireAt: _fire, ...eventShape } = routine;
+  const eventRoutine = { ...eventShape, schedule } as const;
+  const eventConfirmed = { ...confirmed, routine: eventRoutine };
+  assert.deepEqual(
+    await clientFor(eventPreview).previewRoutineCreate(eventCreate, options),
+    eventPreview,
+  );
+  assert.deepEqual(
+    await clientFor(eventConfirmed).confirmRoutineCreate(
+      { ...eventCreate, inputDigest: digest, proof },
+      options,
+    ),
+    eventConfirmed,
+  );
+  await assert.rejects(
+    clientFor({
+      ...eventPreview,
+      schedule: { event: "session.activity.changed" },
+    }).previewRoutineCreate(eventCreate, options),
+    code("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({ ...eventPreview, nextFires: [at] }).previewRoutineCreate(
+      eventCreate,
+      options,
+    ),
+  );
+  await assert.rejects(
+    createLocalNodeClient({
+      request: () => Promise.reject(new Error("unreachable")),
+    }).previewRoutineCreate(
+      { ...create, schedule: { event: "Not A Kind" } },
+      options,
+    ),
+  );
+});
+
 void test("routine SDK validates input before transport", async () => {
   let calls = 0;
   const client = clientFor(preview, () => {

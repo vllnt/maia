@@ -48,6 +48,7 @@ const NODE_HELP_BUDGET_BYTES = 3200;
  * The routine trigger commands (B5) take it past 86 KiB (88,064 bytes) with a
  * nightly version, together with the Session fork, the turn attachments and the
  * update state of main; this review sets 87 KiB (D-276).
+ * The routine runs and import commands (DF-E) take it to 88,881 bytes; the 87 KiB budget holds.
  */
 const TREE_HELP_BUDGET_BYTES = 87 * 1024;
 const ESCAPE = "\u001B";

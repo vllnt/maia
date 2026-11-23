@@ -46,6 +46,17 @@ const fire = {
   scheduledAt: "2026-10-01T00:15:00.000Z",
   triggerKind: "cron",
 } as const;
+const eventFire = {
+  eventId: `event_${"0".repeat(25)}1`,
+  id: `fire_${"d".repeat(32)}`,
+  outcome: "started",
+  recordedAt: at,
+  routineId,
+  scheduledAt: "2026-10-01T00:30:00.000Z",
+  sessionId: "session_01",
+  triggerKind: "event",
+  turnId: "turn_01",
+} as const;
 const createInput = {
   commandId: "command_create",
   name: routine.name,
@@ -258,6 +269,18 @@ const cases = [
     operation: "confirmRoutineRun",
     result: ran,
   },
+  {
+    action: ["runs", routineId, "--limit", "5", "--after", "cursor_1"],
+    input: { afterCursor: "cursor_1", limit: 5, routineId },
+    operation: "listRoutineRuns",
+    result: { items: [fire], method: "routine.runs", nextCursor: "cursor_2" },
+  },
+  {
+    action: ["runs"],
+    input: { limit: 20 },
+    operation: "listRoutineRuns",
+    result: { items: [fire, eventFire], method: "routine.runs" },
+  },
 ] as const;
 
 /** Standard input is `input` as JSON; with an `answer`, a person at the terminal gives it to each question. */
@@ -377,6 +400,10 @@ const invalidSyntax = [
   ["create"],
   ["show"],
   ["show", routineId, "extra"],
+  ["runs", routineId, "extra"],
+  ["runs", "--limit", "0"],
+  ["runs", "--limit", "101"],
+  ["runs", "--state", "active"],
   ["list", "extra"],
   ["list", "--state", "all"],
   ["list", "--limit", "101"],
@@ -951,4 +978,115 @@ void test("an unverified routine run confirmation keeps its command ID to retry 
     commandId: transitionInput.commandId,
   });
   assert.equal(node.output.stderr.join("").includes(confirmation.proof), false);
+});
+
+void test("routine runs sends one read over the protocol and prints the fires it returns", async () => {
+  const node = viaNode((requests) =>
+    scriptedTransport(
+      () => ({
+        ok: true,
+        result: { items: [eventFire, fire], method: "routine.runs" },
+      }),
+      requests,
+    ),
+  );
+  assert.equal(
+    await node.run(["routine", "runs", routineId, "--limit", "2"]),
+    0,
+  );
+  assert.deepEqual(node.requests, [
+    { method: "routine.runs", parameters: { limit: 2, routineId } },
+  ]);
+  const lines = node.output.stdout
+    .join("")
+    .split("\n")
+    .map((line) => line.split(/ {2,}/u));
+  assert.deepEqual(lines[1]?.slice(0, 4), [
+    routineId,
+    eventFire.scheduledAt,
+    `event:${eventFire.eventId}`,
+    "started",
+  ]);
+  assert.deepEqual(lines[2]?.slice(0, 4), [
+    routineId,
+    fire.scheduledAt,
+    "cron",
+    "skipped",
+  ]);
+});
+
+void test("routine runs without an ID reads the fires of every routine on the Node", async () => {
+  const node = viaNode((requests) =>
+    scriptedTransport(
+      () => ({ ok: true, result: { items: [], method: "routine.runs" } }),
+      requests,
+    ),
+  );
+  assert.equal(await node.run(["--json", "routine", "runs"]), 0);
+  assert.deepEqual(node.requests, [
+    { method: "routine.runs", parameters: { limit: 20 } },
+  ]);
+  assert.deepEqual(JSON.parse(node.output.stdout.join("")), {
+    ok: true,
+    result: {
+      command: "routine.runs",
+      result: { items: [], method: "routine.runs" },
+    },
+  });
+});
+
+void test("routine runs for a routine the Node does not hold exits 66 and names the code", async () => {
+  const node = viaNode((requests) =>
+    scriptedTransport(
+      () => ({
+        error: {
+          code: "resource_not_found",
+          message: "No such routine.",
+          retryable: false,
+        },
+        ok: false,
+      }),
+      requests,
+    ),
+  );
+  assert.equal(await node.run(["--json", "routine", "runs", routineId]), 66);
+  assert.equal(
+    JSON.parse(node.output.stderr.join("")).error.code,
+    "resource_not_found",
+  );
+});
+
+void test("routine create passes an event schedule through to the Node unchanged", async () => {
+  const eventInput = {
+    ...createInput,
+    schedule: { event: "session.completed" },
+  };
+  const calls: unknown[] = [];
+  const output = capture(eventInput);
+  const cli = makeCli(
+    dependencies("previewRoutineCreate", (input) =>
+      Effect.sync(() => {
+        calls.push(input);
+        return {
+          ok: true,
+          value: {
+            ...eventInput,
+            ...issued,
+            method: "routine.create.preview",
+            nextFires: [],
+            routineId,
+          },
+        };
+      }),
+    ),
+  );
+  const code = await Effect.runPromise(
+    cli(
+      ["--json", "routine", "create", "--input-stdin", "--dry-run"],
+      "0.0.0",
+      output.io,
+    ),
+  );
+  assert.equal(code, 0);
+  assert.deepEqual(calls, [eventInput]);
 });

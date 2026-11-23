@@ -336,6 +336,21 @@ the Goal v2 Phase 1 exit and the owner adds them to a phase.
 | CU-2 | CUT-1b | host runbook plus a written 14-day proof | 14 consecutive days; 0 dropped Sessions | a dropped Session fails naming the day and the Session id | CUT-1a, IMP-1d, DX-SHIP | open | | |
 | CU-3 | CUT-1c | rollback drill on a fixture host or spare volume | 1 rollback within 60 min; 0 lost Sessions by count and hash | a late or lossy drill fails naming the step | CUT-1a, REC-1b | open | | |
 
+## Dogfood row E: routines on the Node
+
+The dogfood plan's row E: a cron or event routine on the Node runs an agent, its runs are visible, it
+can be paused and resumed, and routines import from a portable file.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| DE-1 | E1 | Node test: a cron routine created through preview and confirm fires at its slot and starts an agent Session | test exit 0; fire recorded within 60 s of the slot | a late or missing fire fails naming the slot and the routine | - | in progress | | |
+| DE-2 | E2 | Node test: an event routine fires on a test event, never on earlier events or on its own Sessions | test exit 0; 1 fire per new event batch, 0 self-triggered fires | an extra or missing fire fails naming the event id | E1 | in progress | | |
+| DE-3 | E3 | `routine.runs` through protocol, SDK and `maia --json routine runs` | tests exit 0; each run carries outcome, time and Session id | a run without status, time or Session link fails naming the fire | E1 | in progress | | |
+| DE-4 | E4 | Node test: pause, then resume | test exit 0; 0 fires while paused, 1 or more after resume | a fire while paused fails naming the slot | E1 | in progress | | |
+| DE-5 | E5 | CLI test: `maia routine import` of a portable routine file | test exit 0; `--dry-run` creates 0; re-import = 0 changes; an unknown host is refused | a second create on re-import or an accepted unknown host fails naming the routine | E1 | in progress | | |
+| DE-6 | E6 | contract under Contracts in the dogfood note; PR merged by squash, branch deleted | CI green on the merge commit | a red check or missing contract line blocks the merge | E1-E5 | in progress | | |
+
 ## Before a public release
 
 <!-- prettier-ignore -->

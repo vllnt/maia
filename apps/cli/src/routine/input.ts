@@ -44,6 +44,19 @@ export const readRoutineShow = (tokens: readonly string[]) => {
   return { routineId: parsed.positionals[0] ?? "" };
 };
 
+/** `routine runs [<routine-id>] [--limit] [--after]`: one routine's fires, or every routine's on the Node. */
+export const readRoutineRuns = (tokens: readonly string[]) => {
+  const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
+  const [routineId] = parsed.positionals;
+  if (routineId !== undefined) requirePositionals(parsed.positionals, 1);
+  const afterCursor = parsed.options.get("--after");
+  return {
+    limit: readPageSize(parsed.options.get("--limit")),
+    ...(afterCursor === undefined ? {} : { afterCursor }),
+    ...(routineId === undefined ? {} : { routineId }),
+  };
+};
+
 /** The options of a routine change: the revision the caller read and an optional command ID. */
 export const ROUTINE_TRANSITION_OPTIONS: ReadonlySet<string> = new Set([
   "--command-id",
