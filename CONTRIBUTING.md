@@ -27,7 +27,8 @@ pnpm dev:clean    # removes the worktrees whose work landed
 ## Check your change
 
 ```sh
-pnpm check:changed   # the checks your change can affect; the pre-push gate
+pnpm check:changed --quick   # what the pre-push hook runs: no build, no test
+pnpm check:changed           # the local gate: also lint, typecheck, build, test
 ```
 
 CI runs the full suite.

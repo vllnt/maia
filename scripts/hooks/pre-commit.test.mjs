@@ -132,7 +132,7 @@ void test("skips ESLint, with a note, where workspace dependencies are unbuilt",
   const lint = outcome.steps.at(-1);
   assert.deepEqual(lint?.problems, []);
   assert.deepEqual(lint?.notes, [
-    "skipped 1 file(s) in pkgs/a: build b first (pnpm build); pre-push and CI lint them",
+    "skipped 1 file(s) in pkgs/a: build b first (pnpm build); CI lints them",
   ]);
 });
 

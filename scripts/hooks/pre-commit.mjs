@@ -221,7 +221,7 @@ const lintableEntries = (root, entries) => {
             ...state,
             notes: [
               ...state.notes,
-              `skipped ${String(members.length)} file(s) in ${directory || "."}: build ${unbuilt.join(", ")} first (pnpm build); pre-push and CI lint them`,
+              `skipped ${String(members.length)} file(s) in ${directory || "."}: build ${unbuilt.join(", ")} first (pnpm build); CI lints them`,
             ],
           };
     },

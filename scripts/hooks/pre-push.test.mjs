@@ -27,6 +27,7 @@ import {
   prePushOutcome,
   pushedSince,
   pushesCommits,
+  quickChecksArguments,
   scanPush,
   unlocatedEnvironment,
 } from "./pre-push.mjs";
@@ -815,4 +816,14 @@ void test("runs the gate for a tree without a stamp, with its signatures checked
       ["gate", undefined],
     ],
   );
+});
+
+void test("the hook runs the quick checks, never the gate that builds and tests", () => {
+  assert.deepEqual(quickChecksArguments(), ["check:changed", "--quick"]);
+  assert.deepEqual(quickChecksArguments("abc123"), [
+    "check:changed",
+    "--quick",
+    "--since",
+    "abc123",
+  ]);
 });

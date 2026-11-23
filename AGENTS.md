@@ -244,9 +244,13 @@ an agent asks follows the same protocol:
 - Add tests at the lowest useful boundary and a contract test for every
   operation, following the [testing policy](./docs/contributing/testing.mdx).
 - Use deterministic clocks, IDs, transports and worker layers in tests.
-- Before handoff, verify formatting, types, tests, generated contracts and
-  documentation with `pnpm check:changed`, the gate the pre-push hook runs
-  (`pnpm check` for everything; see [development](./docs/contributing/development.mdx)).
+- Before handoff, run the lint, typecheck and tests of the packages you
+  changed and `pnpm check:changed --quick`, the checks the pre-push hook runs.
+  CI runs every check the change can affect (format, types, tests, generated
+  contracts, documentation) and is the gate a change must pass to merge; never
+  skip a hook to reach it.
+  `pnpm check:changed` runs the affected checks locally and `pnpm check`
+  everything (see [development](./docs/contributing/development.mdx)).
   A change's net source growth stays within the
   [growth budget](./docs/contributing/development.mdx#growth-budget) or its commit says why.
 - Work in parallel through `pnpm dev:worktree create <name>`: each worktree

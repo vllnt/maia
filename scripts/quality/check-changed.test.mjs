@@ -18,6 +18,7 @@ import { repositoryRoot } from "../dev/environment.mjs";
 import { scopeForPaths } from "./change-scope.mjs";
 import {
   isFormatCheckedPath,
+  isHeavyRun,
   parseGateArguments,
   planChange,
   planGate,
@@ -101,6 +102,65 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
       argument.startsWith("--concurrency"),
     ),
   );
+});
+
+const threeFiles = ["README.md", "turbo.json", "scripts/quality/growth.mjs"];
+
+/**
+ * The names of the quick checks, by default for a change to three files.
+ * @param {import("./change-scope.mjs").ChangeScope} scope @param {ReadonlyArray<string>} [changedPaths]
+ */
+const quick = (scope, changedPaths = threeFiles) =>
+  planGate({
+    base: "origin/main",
+    changedPaths,
+    environment,
+    quick: true,
+    root: repositoryRoot,
+    scope,
+  }).map(({ name }) => name);
+
+void test("the quick checks never hand Prettier or ESLint an empty or too narrow file list", () => {
+  /** @type {import("./change-scope.mjs").ChangeScope} */
+  const everything = { kind: "all", reason: "no merge base" };
+  // Git could not list the change, so Prettier checks the whole repository.
+  assert.equal(quick(everything, [])[0], "format");
+  // The lockfile is not formatted, so no format step runs with no file.
+  assert.equal(quick(everything, ["pnpm-lock.yaml"])[0], "lint policy");
+  // A rule change can fail any script, so ESLint reads every script.
+  assert.ok(
+    quick(everything, ["scripts/eslint/test-quality/index.mjs"]).includes(
+      "tooling lint",
+    ),
+  );
+  assert.ok(quick(everything, ["eslint.config.mjs"]).includes("tooling lint"));
+});
+
+void test("the quick checks build no package and run no test", () => {
+  const policies = plan({ kind: "none", reason: "docs" }).map(
+    ({ name }) => name,
+  );
+  // A root change formats its own files here; CI formats the repository.
+  const format = "format (3 changed file(s))";
+  assert.equal(plan({ kind: "all", reason: "turbo.json" })[0]?.name, "format");
+  assert.deepEqual(
+    quick({ kind: "packages", names: ["@maiaos/node"], reason: "node" }),
+    [format, ...policies.slice(1)],
+  );
+  // ESLint reads the changed scripts here; CI lints them all.
+  assert.deepEqual(quick({ kind: "all", reason: "turbo.json" }), [
+    format,
+    ...policies.slice(1, -1),
+    "tooling lint (1 changed file(s))",
+    "tooling typecheck",
+    "growth budget",
+  ]);
+});
+
+void test("only a run that builds or tests takes the host lock and reads the memory floor", () => {
+  assert.equal(isHeavyRun({ dryRun: false }), true);
+  assert.equal(isHeavyRun({ dryRun: false, quick: true }), false);
+  assert.equal(isHeavyRun({ dryRun: true }), false);
 });
 
 void test("a change to scripts no package reaches runs the tooling checks and no package task", () => {
@@ -218,6 +278,11 @@ void test("parses the base, since and dry-run options", () => {
     parseGateArguments(["--dry-run", "--since", "abc123", "--base", "main"]),
     { base: "main", dryRun: true, since: "abc123" },
   );
+  assert.deepEqual(parseGateArguments(["--quick", "--since", "abc123"]), {
+    dryRun: false,
+    quick: true,
+    since: "abc123",
+  });
   [
     ["--base"],
     ["--fast"],
@@ -247,13 +312,17 @@ void test("checks what changed since a commit but measures growth from the base"
   ]);
 });
 
-/** A fake flock(1) that records its environment flag and lock path, then exits 7. */
-const fakeFlock = () => {
+/**
+ * A fake flock(1) that records its environment flag, wait options and lock
+ * path, then exits with `status`.
+ * @param {number} status
+ */
+const fakeFlock = (status) => {
   const directory = mkdtempSync(join(tmpdir(), "maia-gate-lock-"));
   const record = join(directory, "record");
   writeFileSync(
     join(directory, "flock"),
-    `#!/bin/sh\nprintf '%s|%s' "$MAIA_GATE_LOCKED" "$1" > '${record}'\nexit 7\n`,
+    `#!/bin/sh\nprintf '%s|%s %s %s %s|%s' "$MAIA_GATE_LOCKED" "$1" "$2" "$3" "$4" "$5" > '${record}'\nexit ${String(status)}\n`,
   );
   chmodSync(join(directory, "flock"), 0o755);
   return { directory, record };
@@ -261,12 +330,13 @@ const fakeFlock = () => {
 
 /**
  * Runs the gate with the fake flock first on PATH.
- * @param {ReadonlyArray<string>} arguments_ @param {Readonly<NodeJS.ProcessEnv>} [extra]
+ * @param {ReadonlyArray<string>} arguments_ @param {Readonly<NodeJS.ProcessEnv>} [extra] @param {number} [flockStatus]
  */
-const runWithFakeFlock = (arguments_, extra = {}) => {
-  const { directory, record } = fakeFlock();
+const runWithFakeFlock = (arguments_, extra = {}, flockStatus = 7) => {
+  const { directory, record } = fakeFlock(flockStatus);
   try {
     const { MAIA_GATE_LOCKED: _held, ...inherited } = process.env;
+    const path = `${directory}${delimiter}${process.env.PATH ?? ""}`;
     const result = spawnSync(
       process.execPath,
       [
@@ -275,28 +345,38 @@ const runWithFakeFlock = (arguments_, extra = {}) => {
       ],
       {
         cwd: repositoryRoot,
-        env: {
-          ...inherited,
-          ...extra,
-          ["PATH"]: `${directory}${delimiter}${process.env.PATH ?? ""}`,
-          ["TMPDIR"]: directory,
-        },
+        encoding: "utf8",
+        env: { ...inherited, ...extra, ["PATH"]: path, ["TMPDIR"]: directory },
       },
     );
     return {
       directory,
       recorded: existsSync(record) ? readFileSync(record, "utf8") : undefined,
       status: result.status,
+      stderr: result.stderr,
     };
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
 };
 
+/** What the gate asks of flock(1): a bounded wait on the host lock. @param {string} directory */
+const lockRequest = (directory) =>
+  `1|--timeout 900 --conflict-exit-code 75|${join(directory, "maia-gate.lock")}`;
+
 void test("a gate reruns under the host lock and exits with its code", () => {
   const { directory, recorded, status } = runWithFakeFlock(["--since", "HEAD"]);
   assert.equal(status, 7);
-  assert.equal(recorded, `1|${join(directory, "maia-gate.lock")}`);
+  assert.equal(recorded, lockRequest(directory));
+});
+
+void test("a gate that waited 15 minutes for the host lock stops and says a push does not need it", () => {
+  const { status, stderr } = runWithFakeFlock(["--since", "HEAD"], {}, 75);
+  assert.equal(status, 1);
+  assert.match(
+    stderr,
+    /^Another gate held the host lock for 15 minutes, .* pnpm check:changed --quick, and CI runs every check\.\n$/u,
+  );
 });
 
 /** No host reaches this floor, so the real reading falls below it. */
@@ -318,7 +398,7 @@ void test("a gate below the memory floor refuses before its first check", () => 
   );
   assert.equal(result.status, 1);
   assert.match(result.stderr, /MAIA_GATE_MIN_AVAILABLE_GB=0 to override\.\n$/u);
-  assert.doesNotMatch(result.stdout, /Fast gate|PASS|FAIL/u);
+  assert.doesNotMatch(result.stdout, /Gate against|PASS|FAIL/u);
 });
 
 void test("the memory floor is checked under the host lock, not before it", () => {
@@ -327,7 +407,7 @@ void test("the memory floor is checked under the host lock, not before it", () =
     unreachableFloor,
   );
   assert.equal(status, 7);
-  assert.equal(recorded, `1|${join(directory, "maia-gate.lock")}`);
+  assert.equal(recorded, lockRequest(directory));
 });
 
 void test("a dry run takes no host lock", () => {

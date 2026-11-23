@@ -22,16 +22,18 @@ import { runHook, timeStep } from "./hook.mjs";
  * establish, or that number over 10,000, gets a "not checked" note and
  * GitHub enforces it. Then it runs the genericity scan (a match stops the
  * push; a machine without terms gets a note, since CI fails closed) and the
- * fast gate
- * (`pnpm check:changed`): format, the lint, documentation and growth
- * policies, and, for the packages the change can affect, lint, typecheck,
- * build and test through the Turborepo cache. CI runs the same checks, so a
- * push it would fail stops here. A push of branch deletions or of nothing
- * skips both. A push that fast-forwards a branch the remote already has runs
- * the gate on what changed since the remote's commit, which passed it on its
- * own push. A push whose trees this machine already passed the gate on (a
- * stamp from `pnpm check:changed`) skips the gate and checks the growth budget
- * alone. Every destination and every ref, tags included, gets the checks.
+ * quick checks (`pnpm check:changed --quick`): format of the changed files,
+ * the lint, documentation and growth policies, and the tooling lint and
+ * typecheck when a script changed. They build no package, run no test and
+ * take no host lock, so a push takes about a minute and never waits for
+ * another one. CI runs these checks again with every package lint, typecheck,
+ * build and test, and is the gate a change must pass to merge. A push of
+ * branch deletions or of nothing skips both. A push that fast-forwards a
+ * branch the remote already has checks what changed since the remote's
+ * commit. A push whose trees this machine already passed the full local gate
+ * on (a stamp from `pnpm check:changed`) skips the quick checks and checks
+ * the growth budget alone. Every destination and every ref, tags included,
+ * gets the checks.
  */
 
 /** @typedef {import("../quality/gate-stamp.mjs").Stamp} Stamp */
@@ -337,11 +339,21 @@ const signatureStep = (updates, root, remote) =>
     ),
   );
 
+/**
+ * What the hook runs through pnpm: the quick checks, never the local gate,
+ * which builds and tests and waits for the host lock.
+ * @param {string} [since]
+ */
+export const quickChecksArguments = (since) => [
+  "check:changed",
+  "--quick",
+  ...(since === undefined ? [] : ["--since", since]),
+];
+
 /** @param {string | undefined} since */
-const fastGateStep = (since) =>
-  timeStep("Fast gate (pnpm check:changed)", () => {
-    const arguments_ = since === undefined ? [] : ["--since", since];
-    const result = spawnSync("pnpm", ["check:changed", ...arguments_], {
+const quickChecksStep = (since) =>
+  timeStep("Quick checks (pnpm check:changed --quick)", () => {
+    const result = spawnSync("pnpm", quickChecksArguments(since), {
       cwd: repositoryRoot,
       env: unlocatedEnvironment(process.env),
       stdio: ["ignore", "inherit", "inherit"],
@@ -351,7 +363,7 @@ const fastGateStep = (since) =>
       result.status === 0
         ? { problems: [] }
         : {
-            fix: "fix the failing check above, commit, and push again; pnpm check:changed reruns it",
+            fix: "fix the failing check above, commit, and push again; pnpm check:changed --quick reruns it",
             problems: ["a check failed; its output is above"],
           },
     );
@@ -463,8 +475,8 @@ const gatedOutcome = async ({ base, gate, root }, updates, steps) => {
     steps: [...steps, await gate(since)],
     summary:
       since === undefined
-        ? "signatures and fast gate passed"
-        : `signatures and fast gate passed for the changes since ${since.slice(0, 8)}`,
+        ? "signatures and quick checks passed"
+        : `signatures and quick checks passed for the changes since ${since.slice(0, 8)}`,
   };
 };
 
@@ -502,7 +514,7 @@ export const runPrePush = ([remote]) =>
   runHook("pre-push", () =>
     prePushOutcome({
       base: defaultBase(repositoryRoot),
-      gate: fastGateStep,
+      gate: quickChecksStep,
       genericity: (base) => genericityStep(repositoryRoot, base, process.env),
       input: readStandardInput(),
       remote,

@@ -568,7 +568,7 @@ Next:
   cd ${created.path}
   pnpm dev:node            # build and run this worktree's Node
   pnpm maia status         # in another terminal; reaches that Node
-  pnpm check:changed       # fast gate for this branch`);
+  pnpm check:changed       # local gate for this branch, tests included`);
 };
 
 /** @param {ReadonlyArray<string>} arguments_ @param {string} root */

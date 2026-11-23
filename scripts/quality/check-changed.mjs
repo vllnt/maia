@@ -19,9 +19,8 @@ import { assertMemoryFloor } from "./gate-memory.mjs";
 import { runStamped } from "./gate-stamp.mjs";
 
 /**
- * The fast local gate runs the checks that a change since the base can
- * affect; the pre-push hook runs it. Every change runs the format, policy
- * and growth checks. Package changes add the tooling tests and Turborepo
+ * The local gate runs the checks that a change since the base can affect.
+ * Every change runs the format, policy and growth checks. Package changes add the tooling tests and Turborepo
  * lint, typecheck, build and test for the affected packages and their
  * dependents. A change to scripts that no package task reaches runs the
  * tooling lint, typecheck and tests, and no package task; a script a package
@@ -29,11 +28,31 @@ import { runStamped } from "./gate-stamp.mjs";
  * Package tests get a throwaway MAIA_HOME. `pnpm check` stays the full gate,
  * and a push to main tests every package after a change to the tooling
  * alone. A pass on a clean tree leaves a stamp (gate-stamp.mjs) that lets a
- * push of that tree skip the gate. The gate refuses a host with too little
- * available memory before its first check (gate-memory.mjs).
+ * push of that tree skip the hook's checks. The gate refuses a host with too
+ * little available memory before its first check (gate-memory.mjs).
+ *
+ * `--quick` is what the pre-push hook runs: the checks that build no package
+ * and run no test (format of the changed files, the policies, the tooling
+ * lint and typecheck when a script changed, the growth budget). It takes no
+ * host lock, reads no memory floor and writes no stamp, so pushes never queue
+ * behind one another. CI runs every check, the quick ones included, and is
+ * the gate a change must pass to merge.
  */
 
 /** @typedef {import("./change-scope.mjs").ChangeScope} ChangeScope */
+
+/**
+ * The inputs of a plan. `quick` plans the checks that build no package
+ * and run no test.
+ * @typedef {Readonly<{
+ *   base: string;
+ *   changedPaths: ReadonlyArray<string>;
+ *   environment: Readonly<NodeJS.ProcessEnv>;
+ *   quick?: boolean;
+ *   root: string;
+ *   scope: ChangeScope;
+ * }>} GateInput
+ */
 
 /**
  * @typedef {Readonly<{
@@ -48,7 +67,7 @@ const prettierPattern =
   /\.(?:cjs|cts|js|json|jsonc|md|mdx|mjs|mts|ts|tsx|txt|ya?ml)$/u;
 const maximumFormatPaths = 400;
 const usage =
-  "Usage: pnpm check:changed [--base <ref>] [--since <ref>] [--dry-run]";
+  "Usage: pnpm check:changed [--base <ref>] [--since <ref>] [--quick] [--dry-run]";
 
 /** @param {string} root @param {string} name */
 const binary = (root, name) => join(root, "node_modules", ".bin", name);
@@ -57,7 +76,7 @@ const binary = (root, name) => join(root, "node_modules", ".bin", name);
 export const isFormatCheckedPath = (path) =>
   path !== "pnpm-lock.yaml" && prettierPattern.test(path);
 
-/** @typedef {Readonly<{ base?: string; dryRun: boolean; since?: string }>} GateOptions */
+/** @typedef {Readonly<{ base?: string; dryRun: boolean; quick?: boolean; since?: string }>} GateOptions */
 
 /** @type {GateOptions} */
 const defaultGateOptions = { dryRun: false };
@@ -75,6 +94,9 @@ export const parseGateArguments = (arguments_, parsed = defaultGateOptions) => {
   if (option === undefined) return parsed;
   if (option === "--dry-run") {
     return parseGateArguments(arguments_.slice(1), { ...parsed, dryRun: true });
+  }
+  if (option === "--quick") {
+    return parseGateArguments(arguments_.slice(1), { ...parsed, quick: true });
   }
   if (
     (option === "--base" || option === "--since") &&
@@ -95,26 +117,36 @@ export const defaultBase = (root) =>
 /**
  * Prettier over the changed files. A root change (the Prettier version or
  * ignore file, for example) or a path count above the limit checks the whole
- * repository instead.
- * @param {string} root @param {ReadonlyArray<string>} changedPaths @param {ChangeScope} scope
- * @returns {GateStep}
+ * repository instead; the quick checks leave a root change's whole-repository
+ * pass to CI, which formats everything on every run. A change whose files
+ * Git cannot list checks the whole repository in either mode, and a change
+ * with no formatted file has no step: Prettier given no file checks nothing.
+ * @param {GateInput} input
+ * @returns {ReadonlyArray<GateStep>}
  */
-const formatStep = (root, changedPaths, scope) => {
+const formatSteps = ({ changedPaths, quick = false, root, scope }) => {
   const paths = changedPaths.filter(
     (path) => isFormatCheckedPath(path) && existsSync(join(root, path)),
   );
-  return scope.kind === "all" || paths.length > maximumFormatPaths
-    ? { arguments: ["format:check"], command: "pnpm", name: "format" }
-    : {
-        arguments: [
-          "--check",
-          "--ignore-unknown",
-          "--no-error-on-unmatched-pattern",
-          ...paths,
-        ],
-        command: binary(root, "prettier"),
-        name: `format (${String(paths.length)} changed file(s))`,
-      };
+  const everything =
+    scope.kind === "all" && (!quick || changedPaths.length === 0);
+  if (everything || paths.length > maximumFormatPaths) {
+    return [{ arguments: ["format:check"], command: "pnpm", name: "format" }];
+  }
+  return paths.length === 0
+    ? []
+    : [
+        {
+          arguments: [
+            "--check",
+            "--ignore-unknown",
+            "--no-error-on-unmatched-pattern",
+            ...paths,
+          ],
+          command: binary(root, "prettier"),
+          name: `format (${String(paths.length)} changed file(s))`,
+        },
+      ];
 };
 
 /**
@@ -129,13 +161,44 @@ const eslintCache = [
   "content",
 ];
 
-/** @param {string} root @returns {ReadonlyArray<GateStep>} */
-const toolingSteps = (root) => [
-  {
-    arguments: ["scripts", "--max-warnings", "0", ...eslintCache],
-    command: binary(root, "eslint"),
-    name: "tooling lint",
-  },
+const lintedScript = /^scripts\/.+\.(?:[cm]?[jt]sx?)$/u;
+
+/** A change to the ESLint configuration or to a rule can fail any script. @param {string} path */
+const changesLintRules = (path) =>
+  path === "eslint.config.mjs" || path.startsWith("scripts/eslint/");
+
+/**
+ * ESLint over the scripts. The quick checks lint the changed scripts alone,
+ * which a fresh worktree's empty cache does in seconds; CI lints them all.
+ * A change to the rules lints them all here too.
+ * @param {GateInput} input
+ * @returns {ReadonlyArray<GateStep>}
+ */
+const toolingLintSteps = ({ changedPaths, quick = false, root }) => {
+  const options = ["--max-warnings", "0", ...eslintCache];
+  const command = binary(root, "eslint");
+  if (!quick || changedPaths.some((path) => changesLintRules(path))) {
+    return [
+      { arguments: ["scripts", ...options], command, name: "tooling lint" },
+    ];
+  }
+  const paths = changedPaths.filter(
+    (path) => lintedScript.test(path) && existsSync(join(root, path)),
+  );
+  return paths.length === 0
+    ? []
+    : [
+        {
+          arguments: [...paths, "--no-warn-ignored", ...options],
+          command,
+          name: `tooling lint (${String(paths.length)} changed file(s))`,
+        },
+      ];
+};
+
+/** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
+const toolingSteps = (input) => [
+  ...toolingLintSteps(input),
   {
     arguments: [
       "--project",
@@ -145,7 +208,7 @@ const toolingSteps = (root) => [
       "--tsBuildInfoFile",
       "node_modules/.cache/tsc/tooling.tsbuildinfo",
     ],
-    command: binary(root, "tsc"),
+    command: binary(input.root, "tsc"),
     name: "tooling typecheck",
   },
 ];
@@ -157,19 +220,22 @@ const qualityScript = (root, script, name) => ({
   name,
 });
 
-/**
- * @param {string} root @param {ReadonlyArray<string>} changedPaths @param {ChangeScope} scope
- * @returns {ReadonlyArray<GateStep>}
- */
-const policySteps = (root, changedPaths, scope) => [
-  formatStep(root, changedPaths, scope),
-  qualityScript(root, "lint-policy.mjs", "lint policy"),
-  qualityScript(root, "documentation-policy.mjs", "documentation policy"),
-  qualityScript(root, "documentation-contract.mjs", "documentation contract"),
-  qualityScript(root, "registry-parity.mjs", "registry parity"),
-  qualityScript(root, "cli-grammar.mjs", "cli grammar"),
-  qualityScript(root, "environment-variables.mjs", "environment variables"),
-  qualityScript(root, "add-harness.mjs", "add harness"),
+const policyScripts = [
+  ["lint-policy.mjs", "lint policy"],
+  ["documentation-policy.mjs", "documentation policy"],
+  ["documentation-contract.mjs", "documentation contract"],
+  ["registry-parity.mjs", "registry parity"],
+  ["cli-grammar.mjs", "cli grammar"],
+  ["environment-variables.mjs", "environment variables"],
+  ["add-harness.mjs", "add harness"],
+];
+
+/** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
+const policySteps = (input) => [
+  ...formatSteps(input),
+  ...policyScripts.map(([script = "", name = ""]) =>
+    qualityScript(input.root, script, name),
+  ),
 ];
 
 /** Last, so a budget overrun never hides a failing check. @param {string} root @param {string} base @returns {GateStep} */
@@ -210,22 +276,29 @@ const touchesTooling = (scope) =>
   (scope.kind === "packages" && scope.tooling === true);
 
 /**
- * @param {Readonly<{ base: string; changedPaths: ReadonlyArray<string>; environment: Readonly<NodeJS.ProcessEnv>; root: string; scope: ChangeScope }>} input
+ * The steps that run tests or build a package; the quick checks have none.
+ * @param {string} root @param {ChangeScope} scope @param {Readonly<NodeJS.ProcessEnv>} environment
  * @returns {ReadonlyArray<GateStep>}
  */
-export const planGate = ({ base, changedPaths, environment, root, scope }) => [
-  ...policySteps(root, changedPaths, scope),
-  ...(scope.kind === "none"
-    ? []
-    : [
-        ...(touchesTooling(scope) ? toolingSteps(root) : []),
-        { arguments: ["test:tooling"], command: "pnpm", name: "tooling tests" },
-        ...(scope.kind === "tooling"
-          ? []
-          : [packageStep(root, scope, environment)]),
-      ]),
-  growthStep(root, base),
+const testSteps = (root, scope, environment) => [
+  { arguments: ["test:tooling"], command: "pnpm", name: "tooling tests" },
+  ...(scope.kind === "tooling" ? [] : [packageStep(root, scope, environment)]),
 ];
+
+/** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
+export const planGate = (input) => {
+  const { base, environment, quick = false, root, scope } = input;
+  return [
+    ...policySteps(input),
+    ...(scope.kind === "none"
+      ? []
+      : [
+          ...(touchesTooling(scope) ? toolingSteps(input) : []),
+          ...(quick ? [] : testSteps(root, scope, environment)),
+        ]),
+    growthStep(root, base),
+  ];
+};
 
 /** @param {GateStep} step @param {string} root */
 const runStep = (step, root) => {
@@ -280,25 +353,26 @@ const runSteps = (steps, root) => {
   const failed = steps.find((step) => !runStep(step, root));
   if (failed === undefined) return 0;
   console.error(
-    `The fast gate failed at "${failed.name}". Fix it and rerun pnpm check:changed; pnpm check runs the full gate.`,
+    `The gate failed at "${failed.name}". Fix it and rerun pnpm check:changed; pnpm check runs the full gate.`,
   );
   return 1;
 };
 
-/** @typedef {Readonly<{ base: string; root: string; since?: string }>} Change */
+/** @typedef {Readonly<{ base: string; quick?: boolean; root: string; since?: string }>} Change */
 
 /**
  * The checks for what changed since `since`, or since the base without it;
  * the growth budget measures the whole change from the base either way.
  * @param {Change & Readonly<{ environment: Readonly<NodeJS.ProcessEnv> }>} input
  */
-export const planChange = ({ base, environment, root, since }) => {
+export const planChange = ({ base, environment, quick, root, since }) => {
   const from = since ?? base;
   const { paths, scope } = changesSince(root, from);
   const steps = planGate({
     base,
     changedPaths: paths,
     environment,
+    ...(quick === undefined ? {} : { quick }),
     root,
     scope,
   });
@@ -317,7 +391,7 @@ const planSteps = (change, home, pinned) => {
     ...(since === undefined ? {} : { since }),
   });
   console.info(
-    `Fast gate against ${change.since ?? change.base}: ${describeScope(scope)}`,
+    `${change.quick === true ? "Quick checks" : "Gate"} against ${change.since ?? change.base}: ${describeScope(scope)}`,
   );
   return steps;
 };
@@ -332,6 +406,9 @@ export const runGate = ({ dryRun, ...change }) => {
       });
       return 0;
     }
+    if (change.quick === true) {
+      return runSteps(planSteps(change, home), change.root);
+    }
     const { code, stamp } = runStamped({
       from: change.since ?? change.base,
       root: change.root,
@@ -339,7 +416,7 @@ export const runGate = ({ dryRun, ...change }) => {
     });
     if (stamp !== undefined) {
       console.info(
-        `Stamped tree ${stamp.tree.slice(0, 8)}: a push of it skips this gate for 24 hours.`,
+        `Stamped tree ${stamp.tree.slice(0, 8)}: a push of it skips the hook's quick checks for 24 hours.`,
       );
     }
     return code;
@@ -348,15 +425,24 @@ export const runGate = ({ dryRun, ...change }) => {
   }
 };
 
+const lockWaitSeconds = 15 * 60;
+/** flock(1) exits with this when the wait ran out; the gate exits 0 or 1. */
+const lockBusyStatus = 75;
+
 /**
  * One gate at a time on a shared host: the gate runs again under flock(1) on
- * a lock in the temporary directory. The result carries an error where flock
- * is missing, and the gate then runs here.
+ * a lock in the temporary directory, and waits at most 15 minutes for it, so
+ * gates never pile up for hours behind a holder. The result carries an error
+ * where flock is missing, and the gate then runs here.
  */
 const rerunUnderHostLock = () =>
   spawnSync(
     "flock",
     [
+      "--timeout",
+      String(lockWaitSeconds),
+      "--conflict-exit-code",
+      String(lockBusyStatus),
       join(tmpdir(), "maia-gate.lock"),
       process.execPath,
       ...process.argv.slice(1),
@@ -364,17 +450,37 @@ const rerunUnderHostLock = () =>
     { env: { ...process.env, ["MAIA_GATE_LOCKED"]: "1" }, stdio: "inherit" },
   );
 
+/** @param {number | null} status */
+const lockedExitCode = (status) => {
+  if (status !== lockBusyStatus) return status ?? 1;
+  console.error(
+    `Another gate held the host lock for ${String(lockWaitSeconds / 60)} minutes, so this one did not start. Run it again later. A push does not need it: the pre-push hook runs pnpm check:changed --quick, and CI runs every check.`,
+  );
+  return 1;
+};
+
 /**
- * Runs the gate in this process. A real run checks the memory floor first,
+ * Whether a run builds or tests, and so takes the host lock and reads the
+ * memory floor. A dry run and the quick checks do neither: they are light,
+ * and a push must never wait for another gate.
+ * @param {GateOptions} options
+ */
+export const isHeavyRun = (options) =>
+  !options.dryRun && options.quick !== true;
+
+/**
+ * Runs the gate in this process. A heavy run checks the memory floor first,
  * with the lock held: a gate that waited for another one reads the memory
  * that gate freed.
  * @param {GateOptions} options
  */
 const runHere = (options) => {
-  if (!options.dryRun) assertMemoryFloor({ environment: process.env });
+  const quick = options.quick === true;
+  if (isHeavyRun(options)) assertMemoryFloor({ environment: process.env });
   return runGate({
     base: options.base ?? defaultBase(repositoryRoot),
     dryRun: options.dryRun,
+    ...(quick ? { quick } : {}),
     root: repositoryRoot,
     ...(options.since === undefined ? {} : { since: options.since }),
   });
@@ -385,12 +491,12 @@ if (isDirectRun(import.meta.url)) {
     const options = parseGateArguments(process.argv.slice(2));
     // MAIA_GATE_LOCKED=1: the caller already holds the lock.
     const locked =
-      options.dryRun || process.env.MAIA_GATE_LOCKED === "1"
-        ? undefined
-        : rerunUnderHostLock();
+      isHeavyRun(options) && process.env.MAIA_GATE_LOCKED !== "1"
+        ? rerunUnderHostLock()
+        : undefined;
     process.exitCode =
       locked !== undefined && locked.error === undefined
-        ? (locked.status ?? 1)
+        ? lockedExitCode(locked.status)
         : runHere(options);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
