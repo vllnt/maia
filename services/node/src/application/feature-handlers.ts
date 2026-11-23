@@ -1,3 +1,4 @@
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type {
   LocalNodeRequestPayload,
   LocalNodeSuccessResult,
@@ -48,6 +49,7 @@ import {
   executeRemoteNodeRequest,
   type RemoteNodeRequest,
 } from "../remote/registry/index.js";
+import { readHostListing } from "../remote/update/index.js";
 import { executeRoutineRequest } from "../routine/index.js";
 import { executeRunLedgerRequest } from "../run-ledger/index.js";
 import {
@@ -264,6 +266,7 @@ export const executeRemoteNodeControlRequest = (
         : { jobs: services.remoteNodes }),
       profile: services.profile,
       store: services.database.remoteNodes,
+      updates: readHostListing.pipe(Effect.provide(NodeFileSystem.layer)),
     },
     request,
     context.invocationCredential,

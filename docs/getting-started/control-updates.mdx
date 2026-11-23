@@ -19,6 +19,23 @@ The answer says whether updates are paused and why, then lists each Node the upd
 - `rollback requested`: a confirmed rollback waits for the next update run.
 - `repair open`: an update or rollback failed and needs a person. An open repair holds every update, and its text prints under the table.
 
+## See every Node at once
+
+```sh
+maia node list
+```
+
+The fleet table shows this machine's Node and each remote Node, with an `UPDATE` column right after `VERSION`. `VERSION` is the version the Node reported when the command reached it, and the version recorded for it when it did not answer. `UPDATE` uses the words above and adds four of its own:
+
+- `-`: the updater keeps no record of the Node.
+- `idle`: the updater holds nothing for the Node. It does not say the Node runs the newest release, so compare `VERSION` with the release you expect.
+- `paused`: updates are paused. It follows any other words, and `maia node update show` gives the reason.
+- `unknown`: the updater cannot say which record is the Node's, because two records match it or the state file cannot be read. The reason prints under the table, and the list still succeeds.
+
+An open repair prints in full under the table. `--json` carries the whole record for each Node: the version the updater last brought it to, when, whether updates are paused and why, and every field `maia node update show` lists. It sits under `update` on each Node, and under `local.update` for this machine's Node.
+
+The updater's records are matched to a Node by how the Node is reached (transport, install root and profile), never by name, because the updater takes its names from its own config file.
+
 ## Pause and resume
 
 ```sh

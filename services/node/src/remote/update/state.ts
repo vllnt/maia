@@ -137,6 +137,25 @@ export const stateKey = (node: UpdaterNode): string =>
     nodeProfile(node),
   ].join("|");
 
+/** The parts of a Node's key besides its name: its transport, root and profile. */
+export type NodeIdentity = {
+  readonly profile: string;
+  readonly root: string;
+  /** `local`, or `ssh:<destination>` as the config spelled it. */
+  readonly transport: string;
+};
+
+/** The identity a key names, or undefined for a key `stateKey` did not write. */
+export const identityOfKey = (key: string): NodeIdentity | undefined => {
+  const [, transport, root, profile, ...extra] = key.split("|");
+  return transport === undefined ||
+    root === undefined ||
+    profile === undefined ||
+    extra.length > 0
+    ? undefined
+    : { profile, root, transport };
+};
+
 /**
  * Closes the Node's repair record and gives its text. Fails when none is
  * open, so a mistyped name never looks like a repair.

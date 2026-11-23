@@ -7,6 +7,7 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 import { VENDOR_EXECUTOR_IDS } from "../executor/index.js";
+import { nodeUpdateStateEffectSchema } from "../node-update/effect-schema.js";
 
 import {
   MAX_REMOTE_NODE_KEEP_RELEASES,
@@ -138,7 +139,9 @@ const originMatches = (value: {
  * this Node now; `install_failed` and `remove_failed` carry the error;
  * `removed` keeps the record, so the name and its receipts stay readable.
  * Origin `registered` is a running Node registered without an install;
- * without an origin, this Node installed it.
+ * without an origin, this Node installed it. `update` is what the updater on
+ * this machine says about the Node; `node.remote.list` sets it and no other
+ * operation does.
  */
 export const remoteNodeRecordEffectSchema = Schema.Struct({
   createdAt: recordedAtEffectSchema,
@@ -170,6 +173,7 @@ export const remoteNodeRecordEffectSchema = Schema.Struct({
     "remove_failed",
   ]),
   unitName: Schema.optional(unitName),
+  update: Schema.optional(nodeUpdateStateEffectSchema),
   updatedAt: recordedAtEffectSchema,
 }).check(Schema.makeFilter(originMatches));
 
@@ -270,7 +274,15 @@ export const remoteNodeInstallConfirmResultEffectSchema = Schema.Struct({
   method: Schema.Literal("node.remote.install.confirm"),
 }).check(Schema.makeFilter(receiptMatches));
 
+/**
+ * The registered Nodes, and what the updater says about this machine's own
+ * Node, which no registry record describes. A Node that composes no updater
+ * sends no update state at all.
+ */
 export const remoteNodeListResultEffectSchema = Schema.Struct({
+  local: Schema.optional(
+    Schema.Struct({ update: Schema.optional(nodeUpdateStateEffectSchema) }),
+  ),
   method: Schema.Literal("node.remote.list"),
   nodes: Schema.Array(remoteNodeRecordEffectSchema).check(
     Schema.isMaxLength(MAX_REMOTE_NODES),

@@ -511,7 +511,7 @@ const observeFleet = (context: CommandContext, includeRemoved: boolean) =>
       ],
       { concurrency: 2 },
     );
-    return { local: { name: LOCAL_NODE, reading }, nodes };
+    return { local: { name: LOCAL_NODE, reading, ...listed.local }, nodes };
   });
 
 /** `maia node list`: this machine's Node and the remote Nodes it registered, each with what this CLI observed now (D-228, N1). */

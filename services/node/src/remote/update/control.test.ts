@@ -2,13 +2,15 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect, type FileSystem } from "effect";
+import { ConfigProvider, Effect, type FileSystem } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { platformLayer } from "../testing/host.js";
 
 import {
   pauseWith,
+  readHostListing,
+  readListing,
   readOverview,
   requestRollback,
   resumeWith,
@@ -16,6 +18,7 @@ import {
   type UpdaterFiles,
 } from "./control.js";
 import { lockPathOf, withUpdateLock } from "./lock.js";
+import { identityOfKey, stateKey } from "./state.js";
 
 const VERSION = "1.0.0-canary.9";
 const KEY_A = "a|local|~/.maia|default";
@@ -255,5 +258,119 @@ describe("rollback request", () => {
     const failure = await refusal(requestRollback(files, "a", VERSION));
     expect(failure?.code).toBe("blocked");
     expect(await savedState()).toBe(before);
+  });
+});
+
+describe("state key identity", () => {
+  it("reads back the transport, root and profile `stateKey` wrote", () => {
+    expect(
+      identityOfKey(
+        stateKey({
+          host: "ubuntu@node-b",
+          name: "b",
+          profile: "work",
+          root: "/srv/maia",
+        }),
+      ),
+    ).toEqual({
+      profile: "work",
+      root: "/srv/maia",
+      transport: "ssh:ubuntu@node-b",
+    });
+    expect(identityOfKey(stateKey({ local: true, name: "a" }))).toEqual({
+      profile: "default",
+      root: "~/.maia",
+      transport: "local",
+    });
+  });
+
+  it.each(["a", "a|local", "a|local|~/.maia", "a|local|~/.maia|default|more"])(
+    "names no identity for the key %s",
+    (key) => {
+      expect(identityOfKey(key)).toBeUndefined();
+    },
+  );
+});
+
+describe("updater listing", () => {
+  it("keeps every record with the identity its key carries, past the overview's bound", async () => {
+    await seed({
+      attempts: { [KEY_B]: "1.0.0-canary.10" },
+      nodes: {
+        ...Object.fromEntries(
+          Array.from({ length: 70 }, (_, index) => [
+            `node-${String(index).padStart(2, "0")}|local|~/.maia|default`,
+            { version: VERSION },
+          ]),
+        ),
+        [KEY_A]: { version: VERSION },
+        legacy: { version: VERSION },
+      },
+    });
+    const listing = await run(readListing(files));
+    expect(listing.nodes).toHaveLength(73);
+    const named = (name: string) =>
+      listing.nodes.find(({ view }) => view.name === name);
+    expect(named("a")?.identity).toEqual({
+      profile: "default",
+      root: "~/.maia",
+      transport: "local",
+    });
+    expect(named("b")).toEqual({
+      identity: { profile: "default", root: "~/.maia-b", transport: "local" },
+      view: { installing: "1.0.0-canary.10", name: "b" },
+    });
+    expect(named("legacy")).toEqual({
+      view: { name: "legacy", version: VERSION },
+    });
+    const overview = await run(readOverview(files));
+    expect(overview.nodes).toHaveLength(64);
+  });
+
+  it("carries the pause flag with its reason", async () => {
+    await run(pauseWith(files, "demo freeze"));
+    expect(await run(readListing(files))).toEqual({
+      nodes: [],
+      paused: true,
+      reason: "demo freeze",
+    });
+  });
+
+  it("reads this machine's default files under HOME", async () => {
+    const state = join(directory, ".local", "state", "maia");
+    await mkdir(state, { recursive: true });
+    await writeFile(
+      join(state, "update-state.json"),
+      JSON.stringify({ nodes: { [KEY_A]: { version: VERSION } } }),
+    );
+    await writeFile(join(state, "update-paused"), "release freeze");
+    const listing = await run(
+      readHostListing.pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({ env: { ["HOME"]: directory } }),
+          ),
+        ),
+      ),
+    );
+    expect(listing).toMatchObject({
+      nodes: [{ view: { name: "a", version: VERSION } }],
+      paused: true,
+      reason: "release freeze",
+    });
+  });
+
+  it("fails with a reason, and does not stop, on a machine without HOME", async () => {
+    const failure = await refusal(
+      readHostListing.pipe(
+        Effect.provide(
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+        ),
+      ),
+    );
+    expect(failure).toEqual({
+      code: "blocked",
+      message: "HOME is not set, so the updater's files cannot be found.",
+    });
   });
 });

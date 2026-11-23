@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { Connection } from "@maiaos/sdk";
+import type { Connection, RemoteNodeListResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
@@ -617,8 +617,13 @@ void test("text output keeps lines and replaces terminal controls a host printed
 
 const SECRET = "token=sk-live-SECRET123 /home/maia/.ssh/id_ed25519_private";
 
-/** A fleet of two over a fake ssh: `up` greets, ssh refuses `down` and prints why, with a secret beside it. */
-const fleet = () => {
+/**
+ * A fleet of two over a fake ssh: `up` greets, ssh refuses `down` and prints
+ * why, with a secret beside it. `listed` overrides what the Node lists.
+ */
+const fleet = (
+  listed: Partial<Pick<RemoteNodeListResult, "local" | "nodes">> = {},
+) => {
   const ssh = fakeSsh([
     [
       "ubuntu@down",
@@ -636,6 +641,7 @@ const fleet = () => {
         {
           method: "node.remote.list",
           nodes: [registeredNode("up"), registeredNode("down")],
+          ...listed,
         },
       ],
     ],
@@ -701,6 +707,7 @@ void test("node list text lines up health, load and the reason a host failed", a
     "HOST",
     "STATE",
     "VERSION",
+    "UPDATE",
     "HEALTH",
     "TREES",
     "READING",
@@ -711,18 +718,19 @@ void test("node list text lines up health, load and the reason a host failed", a
     "OBSERVED",
     "REACHABLE",
   ]);
-  assert.deepEqual(up?.slice(0, 6), [
+  assert.deepEqual(up?.slice(0, 7), [
     "up",
     "ubuntu@up",
     "ready",
     "0.1.0-nightly.20261023.1",
+    "-",
     "ready healthy",
     "0/128",
   ]);
-  assert.match(up?.[12] ?? "", /^reachable pid 4242 \d+ ms$/u);
-  assert.deepEqual(down?.slice(4, 6), ["-", "-"]);
+  assert.match(up?.[13] ?? "", /^reachable pid 4242 \d+ ms$/u);
+  assert.deepEqual(down?.slice(5, 7), ["-", "-"]);
   assert.match(
-    down?.[12] ?? "",
+    down?.[13] ?? "",
     /^unreachable: .*The host refused the connection\./u,
   );
   assert.equal(
@@ -773,7 +781,7 @@ void test("node list shows a Node that did not answer as unknown beside a live o
     .slice(1)
     .map((line) => line.split(/ {2,}/u));
   assert.deepEqual(
-    rows.map((row) => [row[0], row[2], row[6], row[7]]),
+    rows.map((row) => [row[0], row[2], row[7], row[8]]),
     [
       ["local", "ready", "live", "0"],
       ["up", "ready", "live", "0"],
@@ -816,7 +824,7 @@ void test("node list shows a frozen host reading as stale beside the time the No
     .trimEnd()
     .split("\n")
     .map((line) => line.split(/ {2,}/u))[2];
-  assert.deepEqual(frozenRow?.slice(6, 12), [
+  assert.deepEqual(frozenRow?.slice(7, 13), [
     "stale",
     "0",
     "0.37",
@@ -840,6 +848,7 @@ void test("node list text never calls a host ready that did not answer, and show
         reachability: {
           reason: "it answers as another release",
           state: "stale",
+          version: "0.1.0-nightly.20261024.2",
         },
         reading: silent,
       },
@@ -856,13 +865,178 @@ void test("node list text never calls a host ready that did not answer, and show
     .slice(1)
     .map((line) => line.split(/ {2,}/u));
   assert.deepEqual(
-    rows.map((row) => [row[0], row[2], row[3], row[6]]),
+    rows.map((row) => [row[0], row[2], row[3], row[7]]),
     [
       ["local", "unreachable", "-", "unknown"],
       ["quiet", "unreachable", "-", "unknown"],
-      ["old", "stale", "0.1.0-nightly.20261023.1", "unknown"],
+      ["old", "stale", "0.1.0-nightly.20261024.2", "unknown"],
       ["new", "installing", "0.1.0-nightly.20261023.1", "unknown"],
     ],
+  );
+});
+
+type Listed = Parameters<typeof listText>[0][number];
+type Update = NonNullable<Listed["update"]>;
+
+const SILENT = unknownReading("no answer within 12s");
+const RELEASE = "0.1.0-nightly.20261023.1";
+const NEWER_RELEASE = "0.1.0-nightly.20261024.2";
+
+/** A listed Node that gave no reading, with the update state the Node's list gave it. */
+const silentNode = (
+  name: string,
+  update?: Update,
+  overrides: Partial<Listed> = {},
+): Listed => ({
+  ...registeredNode(name),
+  reachability: { reason: "no answer within 12s", state: "unknown" },
+  reading: SILENT,
+  ...(update === undefined ? {} : { update }),
+  ...overrides,
+});
+
+const recordedUpdate = (
+  name: string,
+  patch: Partial<Extract<Update, { state: "recorded" }>> = {},
+): Update => ({
+  name,
+  paused: false,
+  state: "recorded",
+  version: RELEASE,
+  ...patch,
+});
+
+const LOST = "The updater state file is invalid; repair or remove it.";
+
+/** The reachability of a Node that answered with `version`. */
+const greeted = (version: string): Listed["reachability"] => ({
+  latencyMs: 3,
+  lifecycle: "ready",
+  pid: 1,
+  pressure: "healthy",
+  state: "reachable",
+  trees: { capacity: 128, used: 0 },
+  version,
+});
+
+void test("node list text puts the update state after the version in the words node update show uses", () => {
+  const text = listText(
+    [
+      silentNode("idle", recordedUpdate("idle")),
+      silentNode("held", recordedUpdate("held", { paused: true })),
+      silentNode(
+        "busy",
+        recordedUpdate("busy", {
+          installing: NEWER_RELEASE,
+          watching: RELEASE,
+        }),
+      ),
+      silentNode(
+        "broken",
+        recordedUpdate("broken", {
+          failed: NEWER_RELEASE,
+          repair: "Restore the backup by hand.",
+          rollbackRequested: true,
+        }),
+      ),
+      silentNode("lost", { reason: LOST, state: "unknown" }),
+      silentNode("lost-too", { reason: LOST, state: "unknown" }),
+      silentNode("none"),
+    ],
+    {
+      name: "local",
+      reading: SILENT,
+      update: { reason: LOST, state: "unknown" },
+    },
+  );
+  const [header, ...lines] = text.trimEnd().split("\n");
+  const columns = header?.split(/ {2,}/u) ?? [];
+  assert.equal(columns.indexOf("UPDATE"), columns.indexOf("VERSION") + 1);
+  const rows = lines
+    .slice(0, 8)
+    .map((line) => line.split(/ {2,}/u))
+    .map((row) => [row[0], row[4]]);
+  assert.deepEqual(rows, [
+    ["local", "unknown"],
+    ["idle", "idle"],
+    ["held", "paused"],
+    ["busy", `installing ${NEWER_RELEASE}, watching ${RELEASE}`],
+    ["broken", `rolled back ${NEWER_RELEASE}, rollback requested, repair open`],
+    ["lost", "unknown"],
+    ["lost-too", "unknown"],
+    ["none", "-"],
+  ]);
+  assert.deepEqual(lines.slice(8), [
+    "Repair broken: Restore the backup by hand.",
+    `Update unknown for local, lost, lost-too: ${LOST}`,
+  ]);
+});
+
+void test("node list text shows the version a Node greeted with, and the recorded one only when it did not", () => {
+  const versions = listText(
+    [
+      silentNode("current", undefined, { reachability: greeted(RELEASE) }),
+      silentNode("ahead", undefined, { reachability: greeted(NEWER_RELEASE) }),
+      silentNode("silent"),
+      silentNode("placeholder", undefined, { maiaVersion: "0.0.0" }),
+    ],
+    { name: "local", reading: SILENT },
+  )
+    .trimEnd()
+    .split("\n")
+    .slice(2)
+    .map((line) => line.split(/ {2,}/u))
+    .map((row) => [row[0], row[3]]);
+  assert.deepEqual(versions, [
+    ["current", RELEASE],
+    ["ahead", NEWER_RELEASE],
+    ["silent", RELEASE],
+    ["placeholder", "-"],
+  ]);
+});
+
+/** The property `key` of a parsed JSON value, or nothing when the value has none. */
+const field = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Reflect.get(value, key)
+    : undefined;
+
+void test("node list shows this machine's and each Node's update state, and --json carries the full record", async () => {
+  const local = recordedUpdate("main");
+  const watched = recordedUpdate("up", {
+    reachedAt: "2026-11-22T08:30:00.000Z",
+    watching: RELEASE,
+  });
+  const listed = {
+    local: { update: local },
+    nodes: [
+      { ...registeredNode("up"), update: watched },
+      registeredNode("down"),
+    ],
+  };
+  const text = await fleet(listed).run(["node", "list"]);
+  assert.equal(text.code, 0);
+  assert.deepEqual(
+    text.stdout
+      .trimEnd()
+      .split("\n")
+      .slice(1)
+      .map((line) => line.split(/ {2,}/u))
+      .map((row) => [row[0], row[4]]),
+    [
+      ["local", "idle"],
+      ["up", `watching ${RELEASE}`],
+      ["down", "-"],
+    ],
+  );
+  const json = await fleet(listed).run(["--json", "node", "list"]);
+  const result = field(field(JSON.parse(json.stdout), "result"), "result");
+  assert.deepEqual(field(field(result, "local"), "update"), local);
+  const nodes = field(result, "nodes");
+  assert.ok(Array.isArray(nodes));
+  assert.deepEqual(
+    nodes.map((node) => field(node, "update")),
+    [watched, undefined],
   );
 });
 

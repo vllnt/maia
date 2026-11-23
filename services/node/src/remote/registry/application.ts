@@ -31,16 +31,22 @@ import {
   planDigest,
   planSummary,
 } from "./summary.js";
+import { type UpdaterListing, withUpdateStates } from "./update-state.js";
 
 export type RemoteNodeServices = {
   /** Absent where this Node runs no remote work (tests of other scopes). */
   readonly jobs?: RemoteNodeJobs;
   readonly profile: string;
   readonly store: RemoteNodeStore;
+  /** The updater's records on this machine. Absent where this Node composes no updater, so a list carries no update state. */
+  readonly updates?: Effect.Effect<
+    UpdaterListing,
+    { readonly message: string }
+  >;
 };
 
 /** The operator, the store and the jobs one request runs against. */
-type Context = {
+type Context = Pick<RemoteNodeServices, "profile" | "updates"> & {
   readonly actorId: string;
   readonly jobs: RemoteNodeJobs;
   readonly store: RemoteNodeStore;
@@ -273,6 +279,28 @@ const confirmRemove = Effect.fn("RemoteNode.confirmRemove")(function* (
   return yield* afterJob(context, request, confirmed);
 });
 
+/**
+ * The registered Nodes, each with what the updater on this machine says about
+ * it. An updater state that fails to load gives every Node an explicit unknown
+ * and never fails the list.
+ */
+const listNodes = Effect.fn("RemoteNode.list")(function* (
+  context: Context,
+  includeRemoved: boolean,
+) {
+  const { profile, store, updates } = context;
+  const nodes = yield* store.list(includeRemoved);
+  if (updates === undefined)
+    return { method: "node.remote.list" as const, nodes };
+  const reading = yield* updates.pipe(
+    Effect.catch((error) => Effect.succeed({ unreadable: error.message })),
+  );
+  return {
+    method: "node.remote.list" as const,
+    ...withUpdateStates({ nodes, profile, reading }),
+  };
+});
+
 const execute = (
   context: Context,
   request: RemoteNodeRequest,
@@ -283,9 +311,7 @@ const execute = (
     case "node.remote.install.preview":
       return previewInstall(context, request);
     case "node.remote.list":
-      return context.store
-        .list(request.parameters.includeRemoved ?? false)
-        .pipe(Effect.map((nodes) => ({ method: request.method, nodes })));
+      return listNodes(context, request.parameters.includeRemoved ?? false);
     case "node.remote.register.confirm":
       return confirmRegister(context, request);
     case "node.remote.register.preview":
@@ -313,8 +339,17 @@ export const executeRemoteNodeRequest = Effect.fn("RemoteNode.executeRequest")(
     const client = yield* showAuthenticatedClientContext(services.profile);
     if (client.attachmentUsed || client.principal.kind !== "client")
       return yield* Effect.fail(operatorRequired());
-    const { jobs, store } = services;
+    const { jobs, profile, store, updates } = services;
     if (jobs === undefined) return yield* Effect.fail(unavailable());
-    return yield* execute({ actorId: client.actorId, jobs, store }, request);
+    return yield* execute(
+      {
+        actorId: client.actorId,
+        jobs,
+        profile,
+        store,
+        ...(updates === undefined ? {} : { updates }),
+      },
+      request,
+    );
   },
 );

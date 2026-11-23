@@ -8,6 +8,7 @@ import {
 } from "@maiaos/sdk";
 
 import { cell, formatRows } from "../command-line/index.js";
+import { pendingPhrases, repairLines } from "../node-update/index.js";
 
 import type { Reachability } from "./reachability.js";
 import type { NodeReading } from "./reading.js";
@@ -144,6 +145,7 @@ const LIST_HEADERS = [
   "HOST",
   "STATE",
   "VERSION",
+  "UPDATE",
   "HEALTH",
   "TREES",
   "READING",
@@ -186,13 +188,73 @@ export type ListedRemoteNode = RemoteNodeRecord & {
   readonly reading: NodeReading;
 };
 
+type NodeUpdate = NonNullable<RemoteNodeRecord["update"]>;
+
+/**
+ * What the updater says about a Node, in the words `node update show` uses:
+ * `-` when it holds no record of the Node, `unknown` when it cannot say (the
+ * reason follows the table), `idle` when it holds nothing for the Node.
+ */
+const updateCell = (update: NodeUpdate | undefined): string => {
+  if (update === undefined) return "-";
+  if (update.state === "unknown") return "unknown";
+  const phrases = [
+    ...pendingPhrases(update),
+    ...(update.paused ? ["paused"] : []),
+  ];
+  return phrases.length === 0 ? "idle" : phrases.join(", ");
+};
+
+/**
+ * What a person needs under the table: each open repair in full, and why an
+ * update state is unknown, once for the Nodes that share the reason.
+ */
+const updateNotes = (
+  listed: readonly Pick<RemoteNodeRecord, "name" | "update">[],
+): string => {
+  const unknownFor = listed.reduce(
+    (groups, { name, update }) =>
+      update?.state === "unknown"
+        ? groups.set(update.reason, [
+            ...(groups.get(update.reason) ?? []),
+            name,
+          ])
+        : groups,
+    new Map<string, string[]>(),
+  );
+  const repairs = repairLines(
+    listed.flatMap(({ name, update }) =>
+      update?.state === "recorded" ? [{ ...update, name }] : [],
+    ),
+  );
+  return `${repairs}${[...unknownFor]
+    .map(
+      ([reason, names]) =>
+        `Update unknown for ${names.join(", ")}: ${cell(reason)}\n`,
+    )
+    .join("")}`;
+};
+
+/**
+ * The version a Node reported when it greeted, else the one recorded for it.
+ * `0.0.0` is the placeholder of a build with no release version.
+ */
+const versionCell = ({
+  maiaVersion,
+  reachability,
+}: ListedRemoteNode): string => {
+  const version =
+    "version" in reachability ? reachability.version : maiaVersion;
+  return version === undefined || version === "0.0.0" ? "-" : version;
+};
+
 const listRow = (node: ListedRemoteNode): string =>
   [
     node.name,
     node.host,
     observedState(node),
-    // `0.0.0` is the placeholder of a build with no release version.
-    node.maiaVersion === "0.0.0" ? "-" : (node.maiaVersion ?? "-"),
+    versionCell(node),
+    updateCell(node.update),
     ...loadCells(node.reachability),
     ...readingCells(node.reading),
     reachabilityText(node.reachability),
@@ -204,14 +266,16 @@ const listRow = (node: ListedRemoteNode): string =>
 export type LocalListing = {
   readonly name: string;
   readonly reading: NodeReading;
+  readonly update?: NodeUpdate;
 };
 
-const localRow = ({ name, reading }: LocalListing): string =>
+const localRow = ({ name, reading, update }: LocalListing): string =>
   [
     name,
     "-",
     reading.state === "unknown" ? "unreachable" : "ready",
     reading.state === "unknown" ? "-" : (reading.version ?? "-"),
+    updateCell(update),
     reading.state === "unknown" ? "-" : reading.lifecycle,
     "-",
     ...readingCells(reading),
@@ -231,4 +295,4 @@ export const listText = (
   `${formatRows([localRow(local), ...nodes.map(listRow)], (row) => row, {
     empty: "",
     headers: LIST_HEADERS,
-  })}${nodes.length === 0 ? NO_REMOTE_NODES : ""}`;
+  })}${updateNotes([local, ...nodes])}${nodes.length === 0 ? NO_REMOTE_NODES : ""}`;

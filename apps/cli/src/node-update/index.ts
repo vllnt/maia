@@ -8,3 +8,4 @@ export {
   runNodeUpdateRollback,
   runNodeUpdateShow,
 } from "./commands.js";
+export { pendingPhrases, repairLines } from "./output.js";

@@ -37,7 +37,12 @@ export type Reachability =
       readonly version: string;
     }
   | { readonly reason: string; readonly state: "not_checked" }
-  | { readonly reason: string; readonly state: "stale" }
+  | {
+      readonly reason: string;
+      readonly state: "stale";
+      /** The release the bridge greeted as, which is not the recorded one. */
+      readonly version: string;
+    }
   | { readonly reason: string; readonly state: "unknown" }
   | { readonly reason: string; readonly state: "unreachable" };
 
@@ -62,6 +67,7 @@ const greeted = (
     : {
         reason: `it answers as maia-node ${bridge.version}, recorded ${node.maiaVersion}`,
         state: "stale",
+        version: bridge.version,
       };
 
 /** What this CLI observed of a Node: how it reaches it, and the reading it answered with. */

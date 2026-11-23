@@ -10,6 +10,8 @@ import {
 import { lockPathOf, withUpdateLock } from "./lock.js";
 import {
   defaultStateFile,
+  identityOfKey,
+  type NodeIdentity,
   readState,
   type UpdaterState,
   withNode,
@@ -47,6 +49,19 @@ export type UpdaterNodeView = {
 
 export type UpdaterOverview = {
   readonly nodes: readonly UpdaterNodeView[];
+  readonly paused: boolean;
+  readonly reason?: string;
+};
+
+/** One record of the updater with the identity its state key carries; a key `stateKey` did not write has none. */
+export type UpdaterNodeEntry = {
+  readonly identity?: NodeIdentity;
+  readonly view: UpdaterNodeView;
+};
+
+/** Every record of the updater, which an overview cuts to its bound. */
+export type UpdaterListing = {
+  readonly nodes: readonly UpdaterNodeEntry[];
   readonly paused: boolean;
   readonly reason?: string;
 };
@@ -89,10 +104,18 @@ const viewOf = (state: UpdaterState, key: string): UpdaterNodeView => {
   };
 };
 
-/** The pause flag and, for each Node the updater has a record of (the first 64 by name), what it remembers. */
-export const readOverview = (
+const entryOf = (state: UpdaterState, key: string): UpdaterNodeEntry => {
+  const identity = identityOfKey(key);
+  return {
+    ...(identity === undefined ? {} : { identity }),
+    view: viewOf(state, key),
+  };
+};
+
+/** The pause flag and every Node the updater has a record of, by key. */
+export const readListing = (
   files: UpdaterFiles,
-): Effect.Effect<UpdaterOverview, RemoteInstallError, FileSystem.FileSystem> =>
+): Effect.Effect<UpdaterListing, RemoteInstallError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const [pause, state] = yield* Effect.all([
       readPause(files.pause),
@@ -104,11 +127,37 @@ export const readOverview = (
         ...Object.keys(state.attempts ?? {}),
       ]),
     ].toSorted();
-    return {
-      ...pause,
-      nodes: keys.slice(0, NODE_LIMIT).map((key) => viewOf(state, key)),
-    };
+    return { ...pause, nodes: keys.map((key) => entryOf(state, key)) };
   });
+
+/** The pause flag and, for each Node the updater has a record of (the first 64 by name), what it remembers. */
+export const readOverview = (
+  files: UpdaterFiles,
+): Effect.Effect<UpdaterOverview, RemoteInstallError, FileSystem.FileSystem> =>
+  Effect.map(readListing(files), ({ nodes, ...rest }) => ({
+    ...rest,
+    nodes: nodes.slice(0, NODE_LIMIT).map(({ view }) => view),
+  }));
+
+/**
+ * The updater's records on this machine, read from its default files. A
+ * machine without HOME fails with a reason instead of stopping the caller.
+ */
+export const readHostListing: Effect.Effect<
+  UpdaterListing,
+  RemoteInstallError,
+  FileSystem.FileSystem
+> = defaultUpdaterFiles.pipe(
+  Effect.catchDefect(() =>
+    Effect.fail(
+      new RemoteInstallError({
+        code: "blocked",
+        message: "HOME is not set, so the updater's files cannot be found.",
+      }),
+    ),
+  ),
+  Effect.flatMap(readListing),
+);
 
 export const pauseWith = (
   files: UpdaterFiles,

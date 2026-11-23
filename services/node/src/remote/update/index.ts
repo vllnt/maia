@@ -2,6 +2,7 @@ export { readUpdaterConfig, type UpdaterConfig } from "./config.js";
 export {
   defaultUpdaterFiles,
   pauseWith,
+  readHostListing,
   readOverview,
   requestRollback,
   resumeWith,

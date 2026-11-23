@@ -28,15 +28,17 @@ const NODE_TABLE = {
   headers: ["NODE", "VERSION", "STATE"],
 } as const;
 
-/** What the updater holds a Node for, one phrase each; `-` for a Node with nothing pending. */
+/** What the updater holds a Node for, one phrase each; none for a Node with nothing pending. */
+export const pendingPhrases = (node: NodeView): readonly string[] => [
+  ...(node.installing === undefined ? [] : [`installing ${node.installing}`]),
+  ...(node.watching === undefined ? [] : [`watching ${node.watching}`]),
+  ...(node.failed === undefined ? [] : [`rolled back ${node.failed}`]),
+  ...(node.rollbackRequested === true ? ["rollback requested"] : []),
+  ...(node.repair === undefined ? [] : ["repair open"]),
+];
+
 const stateOf = (node: NodeView): string => {
-  const states = [
-    ...(node.installing === undefined ? [] : [`installing ${node.installing}`]),
-    ...(node.watching === undefined ? [] : [`watching ${node.watching}`]),
-    ...(node.failed === undefined ? [] : [`rolled back ${node.failed}`]),
-    ...(node.rollbackRequested === true ? ["rollback requested"] : []),
-    ...(node.repair === undefined ? [] : ["repair open"]),
-  ];
+  const states = pendingPhrases(node);
   return states.length === 0 ? "-" : states.join(", ");
 };
 
@@ -44,7 +46,9 @@ const nodeRow = (node: NodeView): string =>
   tab([cell(node.name), cell(node.version ?? "-"), stateOf(node)]);
 
 /** An open repair holds every update, so its text shows in full under the table. */
-const repairLines = (nodes: NodeUpdateShowResult["nodes"]): string =>
+export const repairLines = (
+  nodes: readonly Pick<NodeView, "name" | "repair">[],
+): string =>
   nodes
     .flatMap(({ name, repair }) =>
       repair === undefined ? [] : [`Repair ${name}: ${cell(repair)}\n`],

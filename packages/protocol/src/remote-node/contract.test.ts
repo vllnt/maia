@@ -96,6 +96,13 @@ const receipt = (method: string) => ({
   updatedAt: at,
 });
 
+/** A Node list answer that carries `update` on this machine's Node and on one listed Node. */
+const listedWith = (update: unknown) => ({
+  local: { update },
+  method: "node.remote.list",
+  nodes: [{ ...record, update }],
+});
+
 /** Whether a request frame with this `principal` decodes. */
 const markedFrame = (principal: unknown): boolean =>
   bridgeRequestFrameSchema.safeParse({
@@ -328,6 +335,67 @@ describe("remote Node operations", () => {
         parameters: {},
       }).success,
     ).toBe(true);
+  });
+
+  it("carries the updater's state beside each listed Node and this machine's own", () => {
+    const recorded = {
+      installing: "0.1.0-canary.66",
+      name: "node-a",
+      paused: true,
+      pauseReason: "release freeze",
+      reachedAt: at,
+      state: "recorded",
+      version: "0.1.0-canary.65",
+    };
+    const unknown = {
+      reason: "The updater state is invalid.",
+      state: "unknown",
+    };
+    const valid = [recorded, unknown];
+    expect(
+      valid.map(
+        (update) =>
+          remoteNodeListResultSchema.safeParse(listedWith(update)).success,
+      ),
+    ).toEqual([true, true]);
+    expect(
+      valid.map(
+        (update) =>
+          localNodeSuccessResultSchema.safeParse(listedWith(update)).success,
+      ),
+    ).toEqual([true, true]);
+    const invalid = [
+      { ...recorded, extra: true },
+      { ...recorded, paused: undefined },
+      { ...recorded, state: "unknown" },
+      { ...recorded, version: "not a version" },
+      { ...recorded, name: "Bad Name" },
+      { reason: "x", state: "recorded" },
+      { state: "unknown" },
+      { ...unknown, version: "0.1.0-canary.65" },
+    ];
+    expect(
+      invalid.map(
+        (update) =>
+          remoteNodeListResultSchema.safeParse(listedWith(update)).success,
+      ),
+    ).toEqual(invalid.map(() => false));
+  });
+
+  it("lists Nodes from a Node that sends no update state", () => {
+    expect(
+      remoteNodeListResultSchema.safeParse({
+        method: "node.remote.list",
+        nodes: [record],
+      }).success,
+    ).toBe(true);
+    expect(
+      remoteNodeListResultSchema.safeParse({
+        local: { name: "local" },
+        method: "node.remote.list",
+        nodes: [],
+      }).success,
+    ).toBe(false);
   });
 });
 

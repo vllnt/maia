@@ -238,6 +238,51 @@ void test("remote Node SDK rejects an answer for another command, Node or purge"
     ),
   ));
 
+const recordedUpdate = {
+  name: "b",
+  paused: false,
+  reachedAt: later,
+  state: "recorded",
+  version: "0.1.0-canary.65",
+  watching: "0.1.0-canary.65",
+} as const;
+const unknownUpdate = {
+  reason: "The updater state file is invalid; repair or remove it.",
+  state: "unknown",
+} as const;
+
+void test("remote Node SDK lists each Node with its update state and rejects a malformed one", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const result = {
+        local: { update: unknownUpdate },
+        method: "node.remote.list",
+        nodes: [{ ...record, update: recordedUpdate }],
+      };
+      const listed = yield* Effect.promise(() =>
+        clientFor(result).listRemoteNodes({}, options),
+      );
+      assert.deepEqual(listed, result);
+      yield* Effect.forEach(
+        [
+          { ...record, update: { state: "recorded" } },
+          { ...record, update: { ...unknownUpdate, version: "1" } },
+          { ...record, update: { ...recordedUpdate, paused: "no" } },
+        ],
+        (node) =>
+          Effect.promise(() =>
+            assert.rejects(
+              clientFor({
+                method: "node.remote.list",
+                nodes: [node],
+              }).listRemoteNodes({}, options),
+              invalidResponse,
+            ),
+          ),
+      );
+    }),
+  ));
+
 const register = {
   commandId: "command_01",
   host: "lab-1",

@@ -24,7 +24,7 @@ const REPAIR_TEXT_LIMIT = 2048;
  * open repair that holds every update, and whether a rollback waits for the
  * next updater run.
  */
-const updaterNode = Schema.Struct({
+const updaterNodeFields = {
   failed: Schema.optional(version),
   installing: Schema.optional(version),
   name: nodeName,
@@ -35,7 +35,25 @@ const updaterNode = Schema.Struct({
   rollbackRequested: Schema.optional(Schema.Boolean),
   version: Schema.optional(version),
   watching: Schema.optional(version),
-});
+};
+const updaterNode = Schema.Struct(updaterNodeFields);
+
+/**
+ * What the updater on this machine says about one Node of a fleet listing:
+ * its record as `node.update.show` gives it, beside whether updates stay
+ * paused and why, or `unknown` with the reason when no single record fits the
+ * Node or the updater's state fails to load. A Node the updater holds no
+ * record of carries none.
+ */
+export const nodeUpdateStateEffectSchema = Schema.Union([
+  Schema.Struct({
+    ...updaterNodeFields,
+    paused: Schema.Boolean,
+    pauseReason: Schema.optional(reason),
+    state: Schema.Literal("recorded"),
+  }),
+  Schema.Struct({ reason, state: Schema.Literal("unknown") }),
+]);
 
 /** The exact action a confirmation repeats: the rollback of one Node from the version the preview saw. */
 const confirmation = {
