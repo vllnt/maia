@@ -32,7 +32,8 @@ type LocalNodeCallEntry = {
  * rejects a missing one.
  */
 export const LOCAL_NODE_CALL_ENTRIES = [
-  ["session.fork", "command-id"],
+  ["session.fork.preview", "none"],
+  ["session.fork.confirm", "command-id"],
   ["session.switch.preview", "none"],
   ["session.switch.confirm", "command-id"],
   ["session.rename", "command-id"],

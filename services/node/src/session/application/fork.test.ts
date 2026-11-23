@@ -114,6 +114,13 @@ const source = (extra: Record<string, unknown> = {}): Session =>
     workspaceRevision: "1",
     ...extra,
   });
+const worktree = {
+  baseRef: "main",
+  baseRevision: "a".repeat(40),
+  branch: "maia/workspace_a",
+  setup: "none",
+  state: "active",
+};
 const refusal = (executors: typeof registry | undefined, session: Session) =>
   Effect.flip(forkBinding(executors, session));
 
@@ -130,27 +137,25 @@ describe("fork binding", () => {
   );
 
   effectIt.effect(
-    "refuses a coding Session, a host-authority Session and one with no executor",
+    "takes the same path for a coding Session, whose worktree the fork cuts anew",
     () =>
       Effect.gen(function* () {
-        const worktree = {
-          baseRef: "main",
-          baseRevision: "a".repeat(40),
-          branch: "maia/workspace_a",
-          setup: "none",
-          state: "active",
-        };
-        const refused = yield* Effect.forEach(
-          [source({ worktree }), source({ containment: "none" })],
-          (session) => refusal(registry, session),
-        );
-        const coding = expect.objectContaining({
+        const bound = yield* forkBinding(registry, source({ worktree }));
+
+        expect(bound.path).toBe("context-handoff");
+      }),
+  );
+
+  effectIt.effect(
+    "refuses a host-authority Session and one with no executor",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* refusal(registry, source({ containment: "none" })),
+        ).toMatchObject({
           code: "command_not_implemented",
-          message: expect.stringContaining(
-            "A coding Session cannot be forked yet",
-          ),
+          message: "A host-authority Session cannot be forked or switched.",
         });
-        expect(refused).toEqual([coding, coding]);
         expect(
           yield* refusal(registry, source({ executor: undefined })),
         ).toMatchObject({ code: "command_not_implemented" });
@@ -222,26 +227,21 @@ describe("fork binding", () => {
   );
 
   effectIt.effect(
-    "refuses to switch a coding Session as it refuses to fork one",
+    "refuses to switch a coding Session, whose worktree stays with it",
     () =>
       Effect.gen(function* () {
-        const worktree = {
-          baseRef: "main",
-          baseRevision: "a".repeat(40),
-          branch: "maia/workspace_a",
-          setup: "none",
-          state: "active",
-        };
-
         const refused = yield* Effect.flip(
           forkBinding(registry, source({ worktree }), {
             connectionId: "connection_b",
           }),
         );
 
-        expect(refused.message).toContain(
-          "A coding Session cannot be forked yet",
-        );
+        expect(refused).toMatchObject({
+          code: "command_not_implemented",
+          message: expect.stringContaining(
+            "A coding Session cannot be switched",
+          ),
+        });
       }),
   );
 });

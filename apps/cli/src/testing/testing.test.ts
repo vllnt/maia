@@ -716,8 +716,8 @@ const confirmationRun = async (
 };
 
 void test("every two-phase usage in the tree is covered by the confirmation contract", () => {
-  assert.equal(TWO_PHASE_USAGES.length, 36);
-  assert.equal(new Set(TWO_PHASE_USAGES.map(({ usage }) => usage)).size, 36);
+  assert.equal(TWO_PHASE_USAGES.length, 37);
+  assert.equal(new Set(TWO_PHASE_USAGES.map(({ usage }) => usage)).size, 37);
 });
 
 TWO_PHASE_USAGES.forEach(({ path, usage }) => {

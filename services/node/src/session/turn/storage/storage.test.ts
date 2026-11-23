@@ -47,6 +47,7 @@ import {
 import {
   listCompletedTurns,
   listManagedPiHistory,
+  readForkTurn,
   showTurn,
 } from "./queries.js";
 import { cancelQueuedTurn, readTurnQueue } from "./queue.js";
@@ -235,6 +236,67 @@ describe("durable session turns", () => {
     expect(
       read("2026-08-10T08:00:20.000Z", 1).map(({ inputText }) => inputText),
     ).toEqual(["Prompt for queued"]);
+  });
+
+  it("bounds the listed completed turns at a turn and names the turn a fork stops at", () => {
+    const turnIds: string[] = [];
+    ["first", "second", "third"].forEach((commandId, index) => {
+      const at = `2026-08-10T08:00:0${String(index + 5)}.000Z`;
+      const sent = send(database, {
+        commandId,
+        expectedRevision: String(3 + 4 * index),
+        sessionId,
+      });
+      claimNextQueuedTurn(database, sessionId, at);
+      markTurnRunning(
+        database,
+        { runtimeTurnId: `runtime_${commandId}`, turnId: sent.turn.id },
+        at,
+      );
+      completeTurn(
+        database,
+        { responseText: `Response ${commandId}`, turnId: sent.turn.id },
+        at,
+      );
+      turnIds.push(sent.turn.id);
+    });
+    const [first, second, third] = turnIds;
+    const asOf = "2026-08-10T08:00:20.000Z";
+    const through = (throughTurnId?: string) =>
+      listCompletedTurns(database, {
+        asOf,
+        limit: 10,
+        sessionId,
+        ...(throughTurnId === undefined ? {} : { throughTurnId }),
+      }).map(({ inputText }) => inputText);
+
+    expect(through(second)).toEqual(["Prompt for first", "Prompt for second"]);
+    expect(through(third)).toHaveLength(3);
+    expect(through()).toHaveLength(3);
+    expect(through("turn_absent")).toEqual([]);
+    expect(readForkTurn(database, { sessionId })).toEqual({
+      id: third,
+      newest: true,
+    });
+    expect(readForkTurn(database, { sessionId, turnId: first })).toEqual({
+      id: first,
+      newest: false,
+    });
+    expect(
+      readForkTurn(database, { sessionId, turnId: "turn_absent" }),
+    ).toBeUndefined();
+    const queued = send(database, {
+      commandId: "queued_after",
+      expectedRevision: "15",
+      sessionId,
+    });
+    expect(readForkTurn(database, { sessionId })).toEqual({
+      id: third,
+      newest: false,
+    });
+    expect(
+      readForkTurn(database, { sessionId, turnId: queued.turn.id }),
+    ).toBeUndefined();
   });
 
   it("names the newest turn with output on the Session, in show and in list", () => {

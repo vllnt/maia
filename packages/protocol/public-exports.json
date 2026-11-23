@@ -1390,6 +1390,7 @@
     "SessionEventsListResult": "type",
     "sessionEventsListResultSchema": "value",
     "sessionExecutorKindSchema": "value",
+    "sessionForkConfirmParametersSchema": "value",
     "SessionGoal": "type",
     "sessionGoalSchema": "value",
     "SessionGuardErrorCode": "type",

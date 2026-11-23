@@ -11,8 +11,10 @@ import {
   sessionEventsListParametersEffectSchema,
   sessionEventsListResultEffectSchema,
   sessionExecutorKindEffectSchema,
-  sessionForkParametersEffectSchema,
-  sessionForkResultEffectSchema,
+  sessionForkConfirmParametersEffectSchema,
+  sessionForkConfirmResultEffectSchema,
+  sessionForkPreviewParametersEffectSchema,
+  sessionForkPreviewResultEffectSchema,
   sessionInboxAckParametersEffectSchema,
   sessionInboxAckResultEffectSchema,
   sessionInboxCheckParametersEffectSchema,
@@ -230,7 +232,8 @@ export type SessionResult =
   | SessionCreateResult
   | SessionDiffResult
   | SessionEventsListResult
-  | SessionForkResult
+  | SessionForkConfirmResult
+  | SessionForkPreviewResult
   | SessionInboxAckResult
   | SessionInboxCheckResult
   | SessionListResult
@@ -290,20 +293,29 @@ export type SessionArchiveResult = InferRuntimeSchema<
   typeof sessionArchiveResultSchema
 >;
 
-export const sessionForkParametersSchema = makeEffectRuntimeSchema(
-  sessionForkParametersEffectSchema,
+export const sessionForkPreviewParametersSchema = makeEffectRuntimeSchema(
+  sessionForkPreviewParametersEffectSchema,
 );
-
-export type SessionForkParameters = InferRuntimeSchema<
-  typeof sessionForkParametersSchema
+export type SessionForkPreviewParameters = InferRuntimeSchema<
+  typeof sessionForkPreviewParametersSchema
 >;
-
-export const sessionForkResultSchema = makeEffectRuntimeSchema(
-  sessionForkResultEffectSchema,
+export const sessionForkPreviewResultSchema = makeEffectRuntimeSchema(
+  sessionForkPreviewResultEffectSchema,
 );
-
-export type SessionForkResult = InferRuntimeSchema<
-  typeof sessionForkResultSchema
+export type SessionForkPreviewResult = InferRuntimeSchema<
+  typeof sessionForkPreviewResultSchema
+>;
+export const sessionForkConfirmParametersSchema = makeEffectRuntimeSchema(
+  sessionForkConfirmParametersEffectSchema,
+);
+export type SessionForkConfirmParameters = InferRuntimeSchema<
+  typeof sessionForkConfirmParametersSchema
+>;
+export const sessionForkConfirmResultSchema = makeEffectRuntimeSchema(
+  sessionForkConfirmResultEffectSchema,
+);
+export type SessionForkConfirmResult = InferRuntimeSchema<
+  typeof sessionForkConfirmResultSchema
 >;
 
 export const sessionSwitchPreviewParametersSchema = makeEffectRuntimeSchema(

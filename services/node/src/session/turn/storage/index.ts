@@ -31,6 +31,7 @@ export {
 export {
   listCompletedTurns,
   listManagedPiHistory,
+  readForkTurn,
   showTurn,
 } from "./queries.js";
 export { cancelQueuedTurn, readTurnQueue } from "./queue.js";

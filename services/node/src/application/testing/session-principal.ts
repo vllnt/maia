@@ -192,6 +192,7 @@ const makeFakeWorktrees = (workspaceId: string) => {
   const holds = new Map<string, Effect.Effect<void>>();
   const unused = () => Effect.die("A child test never uses this.");
   const service: SessionWorktreeService = {
+    checkpoint: unused,
     create: (parameters, actorId) =>
       (holds.get(parameters.commandId) ?? Effect.yieldNow).pipe(
         Effect.map(() => {

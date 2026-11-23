@@ -8,6 +8,7 @@ import {
   type ManagedPiHistoryTurn,
 } from "@maiaos/agent/managed-worker/protocol";
 import { type TurnShowResult, turnShowResultSchema } from "@maiaos/protocol";
+import { Schema } from "effect";
 
 import {
   decodeTurnRow,
@@ -39,23 +40,75 @@ const representableHistoryTurn = (
     ? { inputText, responseText }
     : undefined;
 
-/** A Session's newest completed turns, oldest first, as of `asOf`, so a retried fork reads the turns it first read. */
+/**
+ * A Session's newest completed turns, oldest first, as of `asOf` and, when
+ * `throughTurnId` names a turn of the Session, no later than it, so a retried
+ * fork reads the turns it first read.
+ */
 export const listCompletedTurns = (
   database: DatabaseSync,
   input: {
     readonly asOf: string;
     readonly limit: number;
     readonly sessionId: string;
+    readonly throughTurnId?: string;
   },
 ): readonly TurnRow[] =>
   statementWithBigInts(
     database,
     `${turnSelect} WHERE session_id = ? AND state = 'completed' AND updated_at <= ?
+      ${
+        input.throughTurnId === undefined
+          ? ""
+          : `AND sequence <= (SELECT sequence FROM session_turns
+              WHERE turn_id = ? AND session_id = ?)`
+      }
       ORDER BY sequence DESC LIMIT ?`,
   )
-    .all(input.sessionId, input.asOf, input.limit)
+    .all(
+      input.sessionId,
+      input.asOf,
+      ...(input.throughTurnId === undefined
+        ? []
+        : [input.throughTurnId, input.sessionId]),
+      input.limit,
+    )
     .map(decodeTurnRow)
     .toReversed();
+
+const forkTurnRowSchema = Schema.Struct({
+  id: Schema.String,
+  newest: Schema.Number,
+});
+const decodeForkTurnRow = Schema.decodeUnknownSync(forkTurnRowSchema);
+
+/**
+ * The completed turn a fork stops at: the one named, else the Session's newest
+ * completed one; none when the Session has no such turn. `newest` says that no
+ * turn of any state follows it.
+ */
+export const readForkTurn = (
+  database: DatabaseSync,
+  input: { readonly sessionId: string; readonly turnId?: string },
+): undefined | { readonly id: string; readonly newest: boolean } => {
+  const row = database
+    .prepare(
+      `SELECT turn.turn_id AS id,
+        NOT EXISTS (SELECT 1 FROM session_turns AS later
+          WHERE later.session_id = turn.session_id AND later.sequence > turn.sequence) AS newest
+      FROM session_turns AS turn
+      WHERE turn.session_id = ? AND turn.state = 'completed'
+        ${input.turnId === undefined ? "" : "AND turn.turn_id = ?"}
+      ORDER BY turn.sequence DESC LIMIT 1`,
+    )
+    .get(
+      input.sessionId,
+      ...(input.turnId === undefined ? [] : [input.turnId]),
+    );
+  if (row === undefined) return undefined;
+  const { id, newest } = decodeForkTurnRow(row);
+  return { id, newest: newest === 1 };
+};
 
 export const listManagedPiHistory = (
   database: DatabaseSync,

@@ -102,7 +102,8 @@ const PACKED_CEILING_BYTES = 556 * 1024;
 // D-269: the usage readings (P1-6 H6-CLI) need 1707 KiB (1,747,022 bytes measured with APP-2.3r).
 // D-281: the gateway key by environment reference (PVL-1m) needs 1709 KiB (1,749,686 bytes measured with H6-CLI).
 // D-290: bundling the config reader (the managed-install fix) needs 1718 KiB (1,758,869 bytes measured with PVL-1m).
-const UNPACKED_CEILING_BYTES = 1718 * 1024;
+// D-270: the two-phase Session fork (P1-14 S7) needs 1720 KiB (1,761,069 bytes measured with D-290).
+const UNPACKED_CEILING_BYTES = 1720 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -115,7 +116,8 @@ const UNPACKED_CEILING_BYTES = 1718 * 1024;
 // D-285: the goal leaves (GOAL-1a, GOAL-1b) need 310 KiB (316,667 bytes counted with S1-SAFE).
 // D-284: the panel leaf (APP-2.3r) needs 311 KiB (317,844 bytes counted with GOAL-1a/1b).
 // D-290: bundling the config reader (the managed-install fix) needs 317 KiB (324,602 bytes counted with PVL-1m).
-const STANDALONE_CEILING_BYTES = 317 * 1024;
+// D-270: the two-phase Session fork (P1-14 S7) needs 318 KiB (324,707 bytes counted with D-290).
+const STANDALONE_CEILING_BYTES = 318 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

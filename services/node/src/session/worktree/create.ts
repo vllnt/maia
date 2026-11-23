@@ -19,6 +19,7 @@ import {
   derivedCommandId,
   gitFor,
   requireLiveWorktree,
+  requireRecord,
   type SessionWorktreeServiceInput,
 } from "./context.js";
 import { readCopySources, writeCopies } from "./copies.js";
@@ -238,5 +239,22 @@ export const createSessionWorktree = Effect.fn("SessionWorktree.create")(
       config,
       workspaceId,
     });
+  },
+);
+
+/**
+ * The commit a fork of a coding Session starts from: its branch tip, read in
+ * the registered repository so the Session's own worktree is never entered.
+ * Uncommitted work is not part of it.
+ */
+export const sessionCheckpoint = Effect.fn("SessionWorktree.checkpoint")(
+  function* (input: SessionWorktreeServiceInput, sessionId: string) {
+    const record = yield* requireRecord(input, sessionId);
+    const source = yield* readVerifiedSource(input, record.sourceWorkspaceId);
+    return yield* resolveBaseRevision(
+      gitFor(input, { workspaceId: record.sourceWorkspaceId }),
+      source.rootPath,
+      `refs/heads/${record.branch}`,
+    );
   },
 );

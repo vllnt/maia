@@ -359,7 +359,8 @@ import type {
   SessionCreateParameters,
   SessionDiffParameters,
   SessionEventsListParameters,
-  SessionForkParameters,
+  SessionForkConfirmParameters,
+  SessionForkPreviewParameters,
   SessionInboxAckParameters,
   SessionInboxCheckParameters,
   SessionListParameters,
@@ -852,7 +853,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.create", SessionCreateParameters>
   | LocalNodeRequest<"session.diff", SessionDiffParameters>
   | LocalNodeRequest<"session.events.list", SessionEventsListParameters>
-  | LocalNodeRequest<"session.fork", SessionForkParameters>
+  | LocalNodeRequest<"session.fork.confirm", SessionForkConfirmParameters>
+  | LocalNodeRequest<"session.fork.preview", SessionForkPreviewParameters>
   | LocalNodeRequest<"session.history.read", SessionHistoryReadParameters>
   | LocalNodeRequest<"session.inbox.ack", SessionInboxAckParameters>
   | LocalNodeRequest<"session.inbox.check", SessionInboxCheckParameters>

@@ -1,0 +1,475 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { it } from "@effect/vitest";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { expect } from "vitest";
+
+import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
+import { makeExecutorRegistry } from "../../harness/registry/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import {
+  nodeDatabaseInternals,
+  type NodeDatabaseResource,
+} from "../../storage/database/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../../storage/schema/index.js";
+import { grantConnectionToProject } from "../../testing/connection-access.js";
+import {
+  seedSessionTestPrimaryCheckout,
+  seedSessionTestWorkspace,
+  sessionTestRecordedAt,
+} from "../../testing/database.js";
+import {
+  steerUnsupported,
+  testRegistration,
+} from "../../testing/executor-registry.js";
+import { sessionStartRequestDigest } from "../storage/record/index.js";
+import { turnSendRequestDigest } from "../turn/storage/index.js";
+
+import { executeSessionRequest } from "./requests.js";
+
+const actorId = "actor_local_user";
+const projectId = "project_01";
+const startedAt = Date.parse("2026-11-19T10:00:00.000Z");
+
+const runtime: ExecutorRuntimeService = {
+  activateSession: () => Effect.void,
+  interruptRunningTurn: () => Effect.die("A fork never interrupts."),
+  observeSessions: Effect.succeed([]),
+  steerRunningTurn: steerUnsupported,
+  stopSession: () => Effect.succeed(true),
+  wakeSession: () => Effect.void,
+};
+const registry = makeExecutorRegistry([
+  testRegistration(EXECUTOR_IDS.codex, runtime),
+]);
+const inspector = RepositoryInspector.of({
+  inspect: () => Effect.die("unexpected inspection"),
+  revalidate: () => Effect.die("unexpected revalidation"),
+});
+
+const openDatabase = (root: string) =>
+  Effect.gen(function* () {
+    const paths = {
+      connectionDescriptorPath: join(root, "connection.json"),
+      credentialPath: join(root, "auth.token"),
+      databasePath: join(root, "maia.sqlite"),
+      endpointAddress: join(root, "node.sock"),
+      lockPath: join(root, "instance.lock"),
+      observabilityPath: join(root, "events.ndjson"),
+      profile: "test",
+      runtimeDirectory: root,
+      stateDirectory: root,
+      transport: "unix" as const,
+    };
+    yield* Effect.sync(() => {
+      const seeded = new DatabaseSync(paths.databasePath);
+      try {
+        configureDatabase(seeded);
+        applyMigrations(seeded, LATEST_SCHEMA_VERSION, sessionTestRecordedAt);
+        seedSessionTestWorkspace(seeded, {
+          projectId,
+          revision: 2n,
+          workspaceId: "workspace_01",
+        });
+        seedSessionTestPrimaryCheckout(seeded, {
+          path: root,
+          workspaceId: "workspace_01",
+        });
+      } finally {
+        seeded.close();
+      }
+    });
+    return yield* Effect.acquireRelease(
+      nodeDatabaseInternals.acquireAtVersion(paths, LATEST_SCHEMA_VERSION),
+      (database) => database.release.pipe(Effect.orDie),
+    );
+  });
+
+/** Runs a turn to completion on a started Session, so a fork can stop at it. */
+const completedTurn = Effect.fn("completedTurn")(function* (
+  database: NodeDatabaseResource,
+  sessionId: string,
+  text: string,
+) {
+  const { session } = yield* database.showSession(sessionId);
+  const parameters = {
+    commandId: `command_turn_${text.replaceAll(" ", "_")}`,
+    expectedRevision: session.revision,
+    input: { text, type: "text" as const },
+    sessionId,
+  };
+  const { turn } = yield* database.sendTurn({
+    actorId,
+    parameters,
+    requestDigest: turnSendRequestDigest(parameters),
+  });
+  yield* database.claimNextQueuedTurn(sessionId);
+  yield* database.markTurnRunning({
+    runtimeTurnId: `runtime_${turn.id}`,
+    turnId: turn.id,
+  });
+  yield* database.completeTurn({
+    responseText: `Answer to ${text}`,
+    turnId: turn.id,
+  });
+  return turn.id;
+});
+
+/** One Node with an account and a started Session that has completed three turns. */
+const fixture = Effect.gen(function* () {
+  yield* TestClock.setTime(startedAt);
+  const root = yield* Effect.acquireRelease(
+    Effect.promise(() => mkdtemp(join(tmpdir(), "maia-fork-"))),
+    (path) => Effect.promise(() => rm(path, { force: true, recursive: true })),
+  );
+  const database = yield* openDatabase(root);
+  const created = yield* database.executeConnectionRequest(actorId, {
+    method: "connection.create",
+    parameters: {
+      commandId: "command_account",
+      configRootKind: "maia-managed",
+      executor: EXECUTOR_IDS.codex,
+      maxConcurrentSessions: 4,
+      name: "team-a",
+    },
+  });
+  if (!("connection" in created))
+    return yield* Effect.die("A connection was expected.");
+  const { connectionId } = created.connection;
+  yield* grantConnectionToProject(database, {
+    actorId,
+    connectionId,
+    projectId,
+  });
+  const services = {
+    adoptionGuard: () => Effect.void,
+    database,
+    executors: yield* registry,
+    inspector,
+    runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
+  };
+  const made = yield* executeSessionRequest(services, {
+    method: "session.create",
+    parameters: {
+      commandId: "command_source",
+      connectionId,
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    },
+  });
+  if (made.method !== "session.create")
+    return yield* Effect.die("A create result was expected.");
+  const sessionId = made.session.id;
+  const start = { commandId: "command_start", expectedRevision: "1" };
+  yield* database.startSession({
+    actorId,
+    parameters: { ...start, sessionId },
+    requestDigest: sessionStartRequestDigest({ ...start, sessionId }),
+  });
+  yield* database.claimQueuedSessionActivation(sessionId);
+  yield* database.completeSessionActivation({
+    executableVersion: "0.147.0",
+    runtimeSessionId: "runtime_session_source",
+    runtimeThreadId: "runtime_thread_source",
+    sessionId,
+  });
+  const turns = [
+    yield* completedTurn(database, sessionId, "ask one"),
+    yield* completedTurn(database, sessionId, "ask two"),
+    yield* completedTurn(database, sessionId, "ask three"),
+  ];
+  const { session } = yield* database.showSession(sessionId);
+  return { services, session, turns };
+});
+
+type Fixture = Effect.Success<typeof fixture>;
+
+const preview = Effect.fn("preview")(function* (
+  { services, session }: Fixture,
+  input: { readonly commandId?: string; readonly turnId?: string } = {},
+) {
+  const result = yield* executeSessionRequest(services, {
+    method: "session.fork.preview",
+    parameters: {
+      commandId: input.commandId ?? "command_fork",
+      sessionId: session.id,
+      ...(input.turnId === undefined ? {} : { turnId: input.turnId }),
+    },
+  });
+  if (result.method !== "session.fork.preview")
+    return yield* Effect.die("A preview was expected.");
+  return result;
+});
+
+type Preview = Effect.Success<ReturnType<typeof preview>>;
+
+const confirmation = (minted: Preview) => ({
+  commandId: minted.commandId,
+  expectedRevision: minted.expectedRevision,
+  inputDigest: minted.inputDigest,
+  proof: minted.proof,
+  sessionId: minted.sessionId,
+  turnId: minted.turnId,
+  validUntil: minted.validUntil,
+});
+
+const confirm = (
+  { services }: Fixture,
+  parameters: ReturnType<typeof confirmation>,
+) =>
+  executeSessionRequest(services, {
+    method: "session.fork.confirm",
+    parameters,
+  });
+
+const confirmed = Effect.fn("confirmed")(function* (
+  context: Fixture,
+  parameters: ReturnType<typeof confirmation>,
+) {
+  const result = yield* confirm(context, parameters);
+  if (result.method !== "session.fork.confirm")
+    return yield* Effect.die("A confirm result was expected.");
+  return result;
+});
+
+const sessionCount = ({ services }: Fixture) =>
+  services.database
+    .listSessions({})
+    .pipe(Effect.map((listed) => listed.items.length));
+
+it.effect(
+  "previews a fork at the newest completed turn by default and persists nothing",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const minted = yield* preview(context);
+
+      expect(minted).toMatchObject({
+        expectedRevision: context.session.revision,
+        method: "session.fork.preview",
+        path: "context-handoff",
+        sessionId: context.session.id,
+        turnId: context.turns[2],
+        validUntil: "2026-11-19T10:00:30.000Z",
+      });
+      expect(minted.checkpoint).toBeUndefined();
+      expect(minted.inputDigest).toMatch(/^[a-f0-9]{64}$/u);
+      expect(minted.proof).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+      expect(yield* sessionCount(context)).toBe(1);
+    }),
+);
+
+it.effect(
+  "forks at an earlier turn with the history up to it and leaves the source untouched",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const before = yield* context.services.database.showSession(
+        context.session.id,
+      );
+
+      const forked = yield* confirmed(
+        context,
+        confirmation(yield* preview(context, { turnId: context.turns[1] })),
+      );
+
+      expect(forked).toMatchObject({
+        delivery: "new",
+        method: "session.fork.confirm",
+        path: "context-handoff",
+        receipt: {
+          actorId,
+          method: "session.create",
+          target: { id: forked.session.id, type: "session" },
+        },
+        sourceSessionId: context.session.id,
+      });
+      expect(forked.session.labels).toEqual({
+        ["fork-of"]: context.session.id,
+        ["fork-path"]: "context-handoff",
+        ["fork-turn"]: context.turns[1],
+      });
+      expect(forked.handoff).toContain("ask one");
+      expect(forked.handoff).toContain("Answer to ask two");
+      expect(forked.handoff).not.toContain("ask three");
+      expect(yield* sessionCount(context)).toBe(2);
+      expect(
+        yield* context.services.database.showSession(context.session.id),
+      ).toEqual(before);
+    }),
+);
+
+it.effect(
+  "replays a confirmed fork after its preview expires and more turns",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const parameters = confirmation(
+        yield* preview(context, { turnId: context.turns[1] }),
+      );
+      const first = yield* confirmed(context, parameters);
+      yield* completedTurn(
+        context.services.database,
+        context.session.id,
+        "ask four",
+      );
+      yield* TestClock.adjust("31 seconds");
+
+      const retried = yield* confirmed(context, parameters);
+
+      expect(retried).toMatchObject({
+        delivery: "duplicate",
+        handoff: first.handoff,
+        receipt: { receiptId: first.receipt.receiptId },
+      });
+      expect(retried.session.id).toBe(first.session.id);
+      expect(yield* sessionCount(context)).toBe(2);
+    }),
+);
+
+it.effect("refuses a fork at a turn the Session lacks, creating nothing", () =>
+  Effect.gen(function* () {
+    const context = yield* fixture;
+    const absent = { turnId: "turn_absent" };
+    const forged = {
+      commandId: "command_fork",
+      expectedRevision: context.session.revision,
+      inputDigest: "0".repeat(64),
+      proof: "A".repeat(43),
+      sessionId: context.session.id,
+      turnId: "turn_absent",
+      validUntil: "2026-11-19T10:00:30.000Z",
+    };
+
+    const refusals = [
+      yield* Effect.flip(preview(context, absent)),
+      yield* Effect.flip(
+        preview({
+          ...context,
+          session: { ...context.session, id: "session_none" },
+        }),
+      ),
+      yield* Effect.flip(confirm(context, forged)),
+    ];
+
+    expect(refusals.map(({ code }) => code)).toEqual([
+      "resource_not_found",
+      "resource_not_found",
+      "storage_conflict",
+    ]);
+    expect(yield* sessionCount(context)).toBe(1);
+  }),
+);
+
+it.effect(
+  "refuses a confirmation that is not what this Node's preview minted",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const minted = confirmation(
+        yield* preview(context, { turnId: context.turns[1] }),
+      );
+      const forged = [
+        { ...minted, proof: "A".repeat(43) },
+        { ...minted, inputDigest: "0".repeat(64) },
+        { ...minted, turnId: context.turns[0] ?? "" },
+        { ...minted, validUntil: "2026-11-19T11:00:00.000Z" },
+        { ...minted, commandId: "command_other" },
+      ];
+      const switchMinted = yield* executeSessionRequest(context.services, {
+        method: "session.switch.preview",
+        parameters: {
+          commandId: "command_fork",
+          sessionId: context.session.id,
+          target: { model: "model-b" },
+        },
+      });
+      if (switchMinted.method !== "session.switch.preview")
+        return yield* Effect.die("A preview was expected.");
+
+      const refused = yield* Effect.forEach(
+        [
+          ...forged,
+          {
+            ...minted,
+            inputDigest: switchMinted.inputDigest,
+            proof: switchMinted.proof,
+            validUntil: switchMinted.validUntil,
+          },
+        ],
+        (parameters) => Effect.flip(confirm(context, parameters)),
+      );
+
+      expect(refused.map(({ code }) => code)).toEqual(
+        Array.from({ length: forged.length + 1 }, () => "storage_conflict"),
+      );
+      expect(yield* sessionCount(context)).toBe(1);
+    }),
+);
+
+it.effect("refuses an expired preview and creates nothing", () =>
+  Effect.gen(function* () {
+    const context = yield* fixture;
+    const parameters = confirmation(yield* preview(context));
+    yield* TestClock.adjust("31 seconds");
+
+    const refused = yield* Effect.flip(confirm(context, parameters));
+
+    expect(refused).toMatchObject({
+      code: "storage_conflict",
+      message:
+        "The fork confirmation no longer matches its preview or has expired.",
+    });
+    expect(yield* sessionCount(context)).toBe(1);
+  }),
+);
+
+it.effect("refuses a confirmation after the Session moved on", () =>
+  Effect.gen(function* () {
+    const context = yield* fixture;
+    const parameters = confirmation(yield* preview(context));
+    yield* completedTurn(
+      context.services.database,
+      context.session.id,
+      "ask four",
+    );
+
+    const refused = yield* Effect.flip(confirm(context, parameters));
+
+    expect(refused).toMatchObject({
+      code: "storage_conflict",
+      message: "The Session changed since the fork preview.",
+      retryable: true,
+    });
+    expect(yield* sessionCount(context)).toBe(1);
+  }),
+);
+
+it.effect("refuses to reuse a command ID for a fork at another turn", () =>
+  Effect.gen(function* () {
+    const context = yield* fixture;
+    yield* confirmed(
+      context,
+      confirmation(yield* preview(context, { turnId: context.turns[0] })),
+    );
+
+    const refused = yield* Effect.flip(
+      confirm(
+        context,
+        confirmation(yield* preview(context, { turnId: context.turns[1] })),
+      ),
+    );
+
+    expect(refused.code).toBe("storage_conflict");
+    expect(yield* sessionCount(context)).toBe(2);
+  }),
+);

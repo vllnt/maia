@@ -1,6 +1,32 @@
+import type { LocalNodeRequestPayload } from "@maiaos/protocol";
 import { MAX_TURN_INPUT_BYTES } from "@maiaos/protocol";
 
+import { canonicalJson, hash } from "../../canonical-json/index.js";
 import { utf8Suffix } from "../stream/index.js";
+
+type ForkConfirmation = Extract<
+  LocalNodeRequestPayload,
+  { readonly method: "session.fork.confirm" }
+>["parameters"];
+
+/** What a preview binds: the operation, the actor, the command, the Session at its revision, the turn and the checkpoint. */
+export const forkDigest = (
+  actorId: string,
+  input: Omit<ForkConfirmation, "inputDigest" | "proof" | "validUntil">,
+): string =>
+  hash(
+    canonicalJson({
+      actorId,
+      ...(input.checkpoint === undefined
+        ? {}
+        : { checkpoint: input.checkpoint }),
+      commandId: input.commandId,
+      expectedRevision: input.expectedRevision,
+      method: "session.fork.confirm",
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+    }),
+  );
 
 export type HandoffTurn = {
   readonly inputText: string;

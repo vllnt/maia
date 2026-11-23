@@ -120,23 +120,43 @@ void test("the typed call verifies a command's receipt echoes its command ID and
   );
 });
 
-void test("the typed call accepts the create receipt of the Session a fork made, and no other target", async () => {
-  const fork = { commandId: "command_fork", sessionId: "session_source" };
+void test("the typed call returns a fork preview and accepts the create receipt of the Session a fork made, and no other target", async () => {
+  const previewed = {
+    checkpoint: "a".repeat(40),
+    commandId: "command_fork",
+    expectedRevision: "3",
+    inputDigest: "a".repeat(64),
+    method: "session.fork.preview",
+    path: "context-handoff",
+    proof: "B".repeat(43),
+    sessionId: "session_source",
+    turnId: "turn_02",
+    validUntil: at,
+  } as const;
+  const { method: _method, path: _path, ...confirmation } = previewed;
+  assert.deepEqual(
+    await clientFor(previewed).call(
+      "session.fork.preview",
+      { commandId: previewed.commandId, sessionId: previewed.sessionId },
+      options,
+    ),
+    previewed,
+  );
   const forked = {
     delivery: "new",
     handoff: "Earlier turns.",
-    method: "session.fork",
+    method: "session.fork.confirm",
     path: "context-handoff",
     receipt: {
       ...renamed.receipt,
-      commandId: fork.commandId,
+      commandId: confirmation.commandId,
       method: "session.create",
     },
     session,
-    sourceSessionId: fork.sessionId,
+    sourceSessionId: confirmation.sessionId,
   } as const;
   assert.deepEqual(
-    await clientFor(forked).call("session.fork", fork, options),
+    await clientFor(forked).call("session.fork.confirm", confirmation, options),
     forked,
   );
   await assert.rejects(
@@ -146,13 +166,13 @@ void test("the typed call accepts the create receipt of the Session a fork made,
         ...forked.receipt,
         target: { id: "session_other", type: "session" },
       },
-    }).call("session.fork", fork, options),
+    }).call("session.fork.confirm", confirmation, options),
     hasCode("outcome_unknown"),
   );
   await assert.rejects(
     clientFor(forked).call(
-      "session.fork",
-      { ...fork, commandId: "command_other" },
+      "session.fork.confirm",
+      { ...confirmation, commandId: "command_other" },
       options,
     ),
     hasCode("outcome_unknown"),
@@ -329,7 +349,8 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     : never = true;
   assert.equal(complete, true);
   assert.deepEqual(LOCAL_NODE_CALL_METHODS, [
-    "session.fork",
+    "session.fork.preview",
+    "session.fork.confirm",
     "session.switch.preview",
     "session.switch.confirm",
     "session.rename",

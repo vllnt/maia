@@ -51,7 +51,7 @@ import {
   type SessionActivationServices,
 } from "./activation.js";
 import { archiveSession, codingSessionsUnavailable } from "./archive.js";
-import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "./fork.js";
+import { FORK_HANDOFF_TURN_LIMIT, forkDigest, forkHandoff } from "./fork.js";
 import { listSessionsWithAttention, observeSessions } from "./observe.js";
 import {
   isSameBinding,
@@ -71,7 +71,8 @@ type SessionRequest = Extract<
       | "session.create"
       | "session.diff"
       | "session.events.list"
-      | "session.fork"
+      | "session.fork.confirm"
+      | "session.fork.preview"
       | "session.list"
       | "session.observe"
       | "session.rename"
@@ -566,29 +567,44 @@ type ForkBinding = Effect.Success<ReturnType<typeof forkBinding>>;
 const forkRefused = (message: string) =>
   Effect.fail(makeNodeRuntimeError("command_not_implemented", message));
 
+/** The executor Session a fork or switch starts from, and the registry that holds its fork paths. */
+const forkSource = (
+  executors: ExecutorRegistry | undefined,
+  source: Session,
+  switching: boolean,
+) => {
+  const { containment, executor, worktree } = source;
+  if (executor === undefined || executors === undefined)
+    return forkRefused("This node forks a Session that has an executor.");
+  if (containment !== undefined)
+    return forkRefused(
+      "A host-authority Session cannot be forked or switched.",
+    );
+  if (switching && worktree !== undefined)
+    return forkRefused(
+      "A coding Session cannot be switched: fork it to continue its work in a new worktree.",
+    );
+  return Effect.succeed({ executor, executors });
+};
+
 /**
- * A fork or switch needs a non-coding Session (S7 branches a worktree) and a
- * successor executor with a fork path; a missing path names both. A switch
- * lays its target over the Session's own binding and refuses one that changes
- * nothing.
+ * A fork or switch needs an executor Session that runs without host authority
+ * and a successor executor with a fork path; a missing path names both. A
+ * switch also needs a Session without a worktree, which stays with its Session.
+ * A switch lays its target over the Session's own binding and refuses one that
+ * changes nothing.
  */
 export const forkBinding = Effect.fn("Session.forkBinding")(function* (
   executors: ExecutorRegistry | undefined,
   source: Session,
   target?: SwitchTarget,
 ) {
-  const { containment, executor, worktree } = source;
-  if (executor === undefined || executors === undefined)
-    return yield* forkRefused(
-      "This node forks a Session that has an executor.",
-    );
-  if (worktree !== undefined || containment !== undefined)
-    return yield* forkRefused(
-      "A coding Session cannot be forked yet: its worktree needs a branch, which waits for S7.",
-    );
+  const from = yield* forkSource(executors, source, target !== undefined);
   const successor =
-    target === undefined ? executor : switchedExecutor(executor, target);
-  if (target !== undefined && isSameBinding(executor, successor))
+    target === undefined
+      ? from.executor
+      : switchedExecutor(from.executor, target);
+  if (target !== undefined && isSameBinding(from.executor, successor))
     return yield* Effect.fail(
       makeNodeRuntimeError(
         "storage_conflict",
@@ -597,41 +613,79 @@ export const forkBinding = Effect.fn("Session.forkBinding")(function* (
     );
   return {
     executor: successor,
-    path: yield* executors.path(successor.kind, "fork"),
+    path: yield* from.executors.path(successor.kind, "fork"),
   };
 });
 
-/** The create request a fork sends: the successor's account and executor settings, labelled with its origin. */
-const forkCreateRequest = (
-  commandId: string,
-  source: Session,
-  { executor: { kind, ...settings }, path }: ForkBinding,
-) => ({
-  method: "session.create" as const,
-  parameters: {
-    ...settings,
-    commandId,
-    executor: kind,
-    expectedRevision: "0" as const,
-    labels: { ["fork-of"]: source.id, ["fork-path"]: path },
-    workspaceId: source.workspaceId,
-  },
-});
+/** Where a fork stops: a completed turn and, for a coding Session, the commit its worktree branches from. */
+type ForkPoint = {
+  readonly checkpoint?: string;
+  readonly turnId: string;
+};
 
-/** The Session a create made, with `handoff`, the text of its first turn: the source's completed turns up to its creation. */
+/**
+ * The create request a fork or switch sends: the successor's account and
+ * executor settings, labelled with its origin. A fork names its turn and
+ * branches a coding Session's new worktree from the checkpoint, in the
+ * repository Workspace.
+ */
+const forkCreateRequest = (
+  source: Session,
+  input: {
+    readonly binding: ForkBinding;
+    readonly commandId: string;
+    readonly fork?: ForkPoint & { readonly workspaceId: string };
+  },
+) => {
+  const { binding, commandId, fork } = input;
+  const { kind, ...settings } = binding.executor;
+  const { path } = binding;
+  return {
+    method: "session.create" as const,
+    parameters: {
+      ...settings,
+      commandId,
+      executor: kind,
+      expectedRevision: "0" as const,
+      labels: {
+        ["fork-of"]: source.id,
+        ["fork-path"]: path,
+        ...(fork === undefined ? {} : { ["fork-turn"]: fork.turnId }),
+      },
+      workspaceId: fork?.workspaceId ?? source.workspaceId,
+      ...(fork?.checkpoint === undefined
+        ? {}
+        : { worktree: { baseRef: fork.checkpoint } }),
+    },
+  };
+};
+
+/** What an earlier attempt of this fork or switch receipted, when one did. */
+const priorCreation = (
+  services: SessionRequestServices,
+  create: ReturnType<typeof forkCreateRequest>,
+) =>
+  receiptedCreation(services, create, {
+    creator: OPERATOR_CREATOR,
+    requestDigest: sessionCreateRequestDigest(create.parameters),
+  });
+
+/** The Session a create made, with `handoff`, the text of its first turn: the source's completed turns up to its creation, or up to the turn a fork stops at. */
 const successorOf = Effect.fn("Session.successor")(function* (
   services: SessionRequestServices,
   source: Session,
   input: {
     readonly binding: ForkBinding;
     readonly created: Effect.Success<ReturnType<typeof createSessionRequest>>;
+    readonly throughTurnId?: string;
   },
 ) {
-  const { binding, created } = input;
+  const { binding, created, throughTurnId } = input;
   const turns = yield* services.database.listCompletedTurns({
     asOf: created.session.createdAt,
     limit: FORK_HANDOFF_TURN_LIMIT + 1,
     sessionId: source.id,
+    ...(throughTurnId === undefined ? {} : { throughTurnId }),
   });
   return {
     ...created,
@@ -641,22 +695,67 @@ const successorOf = Effect.fn("Session.successor")(function* (
   };
 });
 
-/** A fork creates a Session under a create receipt, so a retry replays it, and returns the handoff for its first turn. */
-const forkSessionRequest = Effect.fn("Session.fork")(function* (
+/** The completed turn a fork stops at: the one named, else the newest. */
+const forkTurn = Effect.fn("Session.forkTurn")(function* (
   services: SessionRequestServices,
-  request: Extract<SessionRequest, { readonly method: "session.fork" }>,
+  sessionId: string,
+  turnId: string | undefined,
 ) {
-  const { commandId, sessionId } = request.parameters;
-  const { session: source } = yield* services.database.showSession(sessionId);
-  const binding = yield* forkBinding(services.executors, source);
-  const created = yield* createSessionRequest(
-    services,
-    forkCreateRequest(commandId, source, binding),
+  const turn = yield* services.database.readForkTurn({
+    sessionId,
+    ...(turnId === undefined ? {} : { turnId }),
+  });
+  return (
+    turn ??
+    (yield* Effect.fail(
+      makeNodeRuntimeError(
+        "resource_not_found",
+        turnId === undefined
+          ? "The Session has no completed turn to fork at."
+          : "The Session has no completed turn with that ID.",
+      ),
+    ))
   );
+});
+
+/**
+ * Where a fork stops: its turn and, for a coding Session, the checkpoint. A
+ * worktree holds no state per turn, so a coding Session forks at its newest
+ * turn alone.
+ */
+const forkPoint = Effect.fn("Session.forkPoint")(function* (
+  services: SessionRequestServices,
+  source: Session,
+  turnId: string | undefined,
+): Effect.fn.Return<ForkPoint, NodeRuntimeError> {
+  const turn = yield* forkTurn(services, source.id, turnId);
+  if (source.worktree === undefined) return { turnId: turn.id };
+  if (!turn.newest)
+    return yield* forkRefused(
+      "A coding Session forks at its newest turn: its worktree keeps no earlier checkpoint.",
+    );
+  const worktrees = yield* requireWorktrees(services);
   return {
-    ...(yield* successorOf(services, source, { binding, created })),
-    method: "session.fork" as const,
+    checkpoint: yield* worktrees.checkpoint(source.id),
+    turnId: turn.id,
   };
+});
+
+/** The Workspace a fork's Session lives in: the source's own or, for a coding Session, the repository its worktree branched from. */
+const forkWorkspaceId = Effect.fn("Session.forkWorkspaceId")(function* (
+  services: SessionRequestServices,
+  source: Session,
+) {
+  if (source.worktree === undefined) return source.workspaceId;
+  const record = yield* services.database.sessionWorktrees.read(source.id);
+  if (record === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "storage_corrupt",
+        "The coding Session has no worktree record.",
+      ),
+    );
+  return record.sourceWorkspaceId;
 });
 
 /** The instant a preview minted now stops being confirmable. */
@@ -698,22 +797,28 @@ const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
 const switchConflict = (message: string, retryable: boolean) =>
   Effect.fail(makeNodeRuntimeError("storage_conflict", message, retryable));
 
+type PreviewConfirmation = {
+  readonly expectedRevision: string;
+  readonly inputDigest: string;
+  readonly proof: string;
+  readonly validUntil: string;
+};
+
 /** A new confirmation carries what this Node's preview minted for this actor, within its expiry, for the Session revision it saw. */
-const requireSwitchConfirmation = Effect.fn(
-  "Session.requireSwitchConfirmation",
-)(function* (
+const requireConfirmation = Effect.fn("Session.requireConfirmation")(function* (
   services: SessionRequestServices,
   source: Session,
-  parameters: Extract<
-    SessionRequest,
-    { readonly method: "session.switch.confirm" }
-  >["parameters"],
+  input: {
+    readonly digest: string;
+    readonly operation: "fork" | "switch";
+    readonly parameters: PreviewConfirmation;
+  },
 ) {
-  const inputDigest = switchDigest(LOCAL_USER_ACTOR_ID, parameters);
+  const { digest, operation, parameters } = input;
   const minted =
-    parameters.inputDigest === inputDigest &&
+    parameters.inputDigest === digest &&
     services.database.previewProofs.matches(
-      switchProofBinding(inputDigest, parameters.validUntil),
+      switchProofBinding(digest, parameters.validUntil),
       parameters.proof,
     );
   if (
@@ -721,15 +826,29 @@ const requireSwitchConfirmation = Effect.fn(
     (yield* Clock.currentTimeMillis) >= Date.parse(parameters.validUntil)
   )
     return yield* switchConflict(
-      "The switch confirmation no longer matches its preview or has expired.",
+      `The ${operation} confirmation no longer matches its preview or has expired.`,
       false,
     );
   if (source.revision !== parameters.expectedRevision)
     return yield* switchConflict(
-      "The Session changed since the switch preview.",
+      `The Session changed since the ${operation} preview.`,
       true,
     );
 });
+
+const requireSwitchConfirmation = (
+  services: SessionRequestServices,
+  source: Session,
+  parameters: Extract<
+    SessionRequest,
+    { readonly method: "session.switch.confirm" }
+  >["parameters"],
+) =>
+  requireConfirmation(services, source, {
+    digest: switchDigest(LOCAL_USER_ACTOR_ID, parameters),
+    operation: "switch",
+    parameters,
+  });
 
 /**
  * A switch moves a Session's work to a successor Session on the target, since a
@@ -753,11 +872,11 @@ const switchConfirmRequest = Effect.fn("Session.switchConfirm")(function* (
     source,
     parameters.target,
   );
-  const create = forkCreateRequest(parameters.commandId, source, binding);
-  const prior = yield* receiptedCreation(services, create, {
-    creator: OPERATOR_CREATOR,
-    requestDigest: sessionCreateRequestDigest(create.parameters),
+  const create = forkCreateRequest(source, {
+    binding,
+    commandId: parameters.commandId,
   });
+  const prior = yield* priorCreation(services, create);
   if (prior === undefined)
     yield* requireSwitchConfirmation(services, source, parameters);
   const created = prior ?? (yield* createSessionRequest(services, create));
@@ -767,18 +886,136 @@ const switchConfirmRequest = Effect.fn("Session.switchConfirm")(function* (
   };
 });
 
-const switchSessionRequest = (
+/** What a fork will do, refused here when its turn, checkpoint or executor path is missing; nothing persists until the confirmation. */
+const forkPreviewRequest = Effect.fn("Session.forkPreview")(function* (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.fork.preview" }>,
+) {
+  const { commandId, sessionId, turnId } = request.parameters;
+  const { session: source } = yield* services.database.showSession(sessionId);
+  const binding = yield* forkBinding(services.executors, source);
+  const point = yield* forkPoint(services, source, turnId);
+  const validUntil = yield* switchDeadline;
+  const bound = {
+    ...point,
+    commandId,
+    expectedRevision: source.revision,
+    sessionId,
+  };
+  const inputDigest = forkDigest(LOCAL_USER_ACTOR_ID, bound);
+  return {
+    ...bound,
+    inputDigest,
+    method: "session.fork.preview" as const,
+    path: binding.path,
+    proof: services.database.previewProofs.seal(
+      switchProofBinding(inputDigest, validUntil),
+    ),
+    validUntil,
+  };
+});
+
+type ForkConfirmation = Extract<
+  SessionRequest,
+  { readonly method: "session.fork.confirm" }
+>["parameters"];
+
+/** A new fork confirmation is one this Node minted, for the checkpoint the Session's worktree still holds. */
+const requireForkConfirmation = Effect.fn("Session.requireForkConfirmation")(
+  function* (
+    services: SessionRequestServices,
+    source: Session,
+    parameters: ForkConfirmation,
+  ) {
+    yield* requireConfirmation(services, source, {
+      digest: forkDigest(LOCAL_USER_ACTOR_ID, parameters),
+      operation: "fork",
+      parameters,
+    });
+    const point = yield* forkPoint(services, source, parameters.turnId);
+    if (point.checkpoint !== parameters.checkpoint)
+      return yield* switchConflict(
+        "The Session's worktree changed since the fork preview.",
+        true,
+      );
+  },
+);
+
+/** The create a confirmed fork sends: the fork turn, the checkpoint and the Workspace to branch from. */
+const forkCreation = Effect.fn("Session.forkCreation")(function* (
+  services: SessionRequestServices,
+  source: Session,
+  input: {
+    readonly binding: ForkBinding;
+    readonly parameters: ForkConfirmation;
+  },
+) {
+  const { binding, parameters } = input;
+  return forkCreateRequest(source, {
+    binding,
+    commandId: parameters.commandId,
+    fork: {
+      ...(parameters.checkpoint === undefined
+        ? {}
+        : { checkpoint: parameters.checkpoint }),
+      turnId: parameters.turnId,
+      workspaceId: yield* forkWorkspaceId(services, source),
+    },
+  });
+});
+
+/**
+ * A fork creates a Session under a create receipt, so a retry replays it even
+ * after the preview expires, and returns the handoff for its first turn: the
+ * source's turns up to the fork turn. A coding Session's successor gets its own
+ * worktree, added in the repository, so the source's worktree stays unchanged.
+ */
+const forkConfirmRequest = Effect.fn("Session.forkConfirm")(function* (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.fork.confirm" }>,
+) {
+  const { parameters } = request;
+  const { session: source } = yield* services.database.showSession(
+    parameters.sessionId,
+  );
+  const binding = yield* forkBinding(services.executors, source);
+  const create = yield* forkCreation(services, source, { binding, parameters });
+  const prior = yield* priorCreation(services, create);
+  if (prior === undefined)
+    yield* requireForkConfirmation(services, source, parameters);
+  const created = prior ?? (yield* createSessionRequest(services, create));
+  const successor = yield* successorOf(services, source, {
+    binding,
+    created,
+    throughTurnId: parameters.turnId,
+  });
+  return { ...successor, method: "session.fork.confirm" as const };
+});
+
+const successorSessionRequest = (
   services: SessionRequestServices,
   request: Extract<
     SessionRequest,
     {
-      readonly method: "session.switch.confirm" | "session.switch.preview";
+      readonly method:
+        | "session.fork.confirm"
+        | "session.fork.preview"
+        | "session.switch.confirm"
+        | "session.switch.preview";
     }
   >,
-) =>
-  request.method === "session.switch.preview"
-    ? switchPreviewRequest(services, request)
-    : switchConfirmRequest(services, request);
+) => {
+  switch (request.method) {
+    case "session.fork.confirm":
+      return forkConfirmRequest(services, request);
+    case "session.fork.preview":
+      return forkPreviewRequest(services, request);
+    case "session.switch.confirm":
+      return switchConfirmRequest(services, request);
+    case "session.switch.preview":
+      return switchPreviewRequest(services, request);
+  }
+};
 
 const requireAvailableProvider = Effect.fn("Session.requireAvailableProvider")(
   function* <T extends { readonly availableCredentialCount: number }>(
@@ -1285,8 +1522,11 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* archiveSessionRequest(services, request);
       case "session.create":
         return yield* createSessionRequest(services, request);
-      case "session.fork":
-        return yield* forkSessionRequest(services, request);
+      case "session.fork.confirm":
+      case "session.fork.preview":
+      case "session.switch.confirm":
+      case "session.switch.preview":
+        return yield* successorSessionRequest(services, request);
       case "session.rename":
         return yield* renameSessionRequest(services, request);
       case "session.resume":
@@ -1297,9 +1537,6 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* startSessionRequest(services, request);
       case "session.stop":
         return yield* stopSessionRequest(services, request);
-      case "session.switch.confirm":
-      case "session.switch.preview":
-        return yield* switchSessionRequest(services, request);
     }
   },
 );

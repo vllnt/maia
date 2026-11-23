@@ -62,7 +62,7 @@ export const sessionStartDirectoryEffectSchema = Schema.String.check(
   ),
 );
 
-const gitRevisionEffectSchema = Schema.String.check(
+export const gitRevisionEffectSchema = Schema.String.check(
   Schema.isPattern(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u),
 );
 

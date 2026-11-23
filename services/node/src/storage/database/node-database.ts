@@ -273,6 +273,7 @@ import {
   listManagedPiHistory,
   markTurnRunning,
   prepareTurnInterrupt,
+  readForkTurn,
   readTurnInterrupt,
   readTurnQueue,
   reconcileInFlightTurnInterrupts,
@@ -414,7 +415,7 @@ export type DatabaseHealth = {
   readonly schemaVersion: number;
 };
 
-/** The proofs of the confirmation previews (a Session switch, a turn steer); the Node makes one set, so each Node verifies its own. */
+/** The proofs of the confirmation previews (a Session switch or fork, a turn steer); the Node makes one set, so each Node verifies its own. */
 type PreviewProofOperations = { readonly previewProofs: PreviewProofs };
 
 export type NodeDatabaseResource = AgentsDatabaseOperations &
@@ -702,6 +703,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
         readonly aggregateType: string;
       }[],
     ) => Effect.Effect<EventJournalSnapshot, NodeRuntimeError>;
+    /** The completed turn a fork stops at; none when the Session has no such turn. */
+    readonly readForkTurn: (
+      input: Parameters<typeof readForkTurn>[1],
+    ) => Effect.Effect<ReturnType<typeof readForkTurn>, NodeRuntimeError>;
     readonly readLiveTerminalLaunchContext: (
       workspaceId: string,
     ) => Effect.Effect<LiveTerminalLaunchContext, NodeRuntimeError>;
@@ -1660,6 +1665,7 @@ type SessionLedgerOperations = Pick<
   | "listManagedPiHistory"
   | "listSessionEvents"
   | "listSessions"
+  | "readForkTurn"
   | "readSessionIdentity"
   | "sendSessionMessage"
   | "sendTurn"
@@ -1684,6 +1690,8 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     input: SessionListParameters,
     attention?: SessionListAttentionContext,
   ) => wrapSessionRead(() => listSessions(database, input, attention)),
+  readForkTurn: (input: Parameters<typeof readForkTurn>[1]) =>
+    wrapSessionRead(() => readForkTurn(database, input)),
   readSessionIdentity: (sessionId: string) =>
     wrapSessionRead(() =>
       sessionRuntimeProfile(readSession(database, sessionId)),

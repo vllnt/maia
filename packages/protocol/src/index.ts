@@ -1334,6 +1334,7 @@ export {
   type SessionEventsListResult,
   sessionEventsListResultSchema,
   sessionExecutorKindSchema,
+  sessionForkConfirmParametersSchema,
   type SessionInboxAckParameters,
   sessionInboxAckParametersSchema,
   type SessionInboxAckResult,

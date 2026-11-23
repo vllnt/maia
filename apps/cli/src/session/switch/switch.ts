@@ -31,6 +31,7 @@ import {
 import {
   type ForkContext,
   type Forked,
+  requirePipedAlone,
   startAndHandOff,
   wireSuccessor,
 } from "../fork/index.js";
@@ -40,12 +41,11 @@ type Confirmed = LocalNodeCallResult<"session.switch.confirm">;
 type Target = LocalNodeCallParameters<"session.switch.preview">["target"];
 type Wired = ReturnType<typeof wireSuccessor>;
 
-/** What a switch reports: what a fork reports, the new Session's binding and the receipt of its creation. */
+/** What a switch reports: what a fork reports and the new Session's binding. */
 type Switched = Forked & {
   readonly connectionId?: string;
   readonly executor?: string;
   readonly model?: string;
-  readonly receiptId: string;
 };
 
 const SWITCH_OPTIONS: OptionSpec = {
@@ -74,14 +74,6 @@ const readTarget = (options: ReadonlyMap<string, string>): Target => {
   };
 };
 
-/** A piped preview carries its Session, target and command ID. */
-const requirePipedAlone = ({ options, positionals }: ParsedOptions): void => {
-  if (positionals.length > 0 || options.size > 0)
-    throw new CliArgumentError(
-      "A piped preview carries its Session, target and command ID: give '--confirm-stdin' alone.",
-    );
-};
-
 const previewSwitch = (
   dependencies: Wired,
   { options, positionals }: ParsedOptions,
@@ -101,7 +93,7 @@ const previewSwitch = (
 
 const withBinding = (
   forked: Forked,
-  { receipt, session: { executor } }: Confirmed,
+  { session: { executor } }: Confirmed,
 ): Switched => ({
   ...forked,
   ...(executor?.connectionId === undefined
@@ -109,7 +101,6 @@ const withBinding = (
     : { connectionId: executor.connectionId }),
   ...(executor === undefined ? {} : { executor: executor.kind }),
   ...(executor?.model === undefined ? {} : { model: executor.model }),
-  receiptId: receipt.receiptId,
 });
 
 /** Creates the successor under its receipt, starts it and hands the source's turns over. */
@@ -187,7 +178,8 @@ export const runSessionSwitch = (
 ): Effect.Effect<number, CliArgumentError, Crypto.Crypto> => {
   const parsed = parseOptionsWith(tokens, SWITCH_OPTIONS);
   const mode = readTwoPhaseMode(parsed.flags, context);
-  if (mode === "confirm-stdin") requirePipedAlone(parsed);
+  if (mode === "confirm-stdin")
+    requirePipedAlone(parsed, "Session, target and command ID");
   const dependencies = wireSuccessor(context.dependencies, "Session switch");
   return runTwoPhase({
     confirm: (preview) =>

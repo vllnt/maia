@@ -370,6 +370,7 @@ it.live.skipIf(linuxOrArm())(
 type ForkView = {
   readonly delivery: string;
   readonly path: string;
+  readonly receiptId: string;
   readonly sessionId: string;
   readonly sourceSessionId: string;
   readonly turnId: string;
@@ -397,7 +398,14 @@ it.live.skipIf(linuxOrArm())(
       ]);
       const sourceId = (yield* showTurn(root, sourceTurn)).turn.sessionId;
 
-      const argv = ["session", "fork", sourceId, "--command-id", "fork-one"];
+      const argv = [
+        "session",
+        "fork",
+        sourceId,
+        "--command-id",
+        "fork-one",
+        "--yes",
+      ];
       const forked = (yield* cli(root, argv)) as ForkView;
       expect(forked).toMatchObject({
         delivery: "new",
@@ -429,12 +437,14 @@ it.live.skipIf(linuxOrArm())(
       expect(shown.session.labels).toMatchObject({
         ["fork-of"]: sourceId,
         ["fork-path"]: "context-handoff",
+        ["fork-turn"]: sourceTurn,
       });
 
       const retried = (yield* cli(root, argv)) as ForkView;
       expect(retried).toMatchObject({
         delivery: "duplicate",
         path: "context-handoff",
+        receiptId: forked.receiptId,
         sessionId: forked.sessionId,
         turnId: forked.turnId,
       });

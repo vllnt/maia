@@ -16,6 +16,7 @@ import type { SessionWorktreeServiceInput } from "./context.js";
 import {
   type CodingSessionParameters,
   createSessionWorktree,
+  sessionCheckpoint,
 } from "./create.js";
 import { diffSessionWorktree } from "./diff.js";
 import {
@@ -27,6 +28,13 @@ import { discardUnownedWorktree, pruneAfter, pruneDue } from "./prune.js";
 
 /** The Node-owned lifecycle of coding Session worktrees. */
 export type SessionWorktreeService = {
+  /**
+   * The commit a fork of the coding Session starts from, its branch tip,
+   * read without entering the Session's worktree.
+   */
+  readonly checkpoint: (
+    sessionId: string,
+  ) => Effect.Effect<string, NodeRuntimeError>;
   /**
    * Creates the worktree Workspace a coding Session will run in; its receipts
    * name `actorId`, the operator when absent.
@@ -82,6 +90,7 @@ const runPruning = (input: SessionWorktreeServiceInput): Effect.Effect<never> =>
 export const makeSessionWorktreeService = (
   input: SessionWorktreeServiceInput,
 ): SessionWorktreeService => ({
+  checkpoint: (sessionId) => sessionCheckpoint(input, sessionId),
   create: (parameters, actorId) =>
     createSessionWorktree(input, parameters, actorId),
   diff: (parameters) => diffSessionWorktree(input, parameters),

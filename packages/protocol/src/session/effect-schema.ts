@@ -49,6 +49,7 @@ import {
   SESSION_SCHEMA_VERSION,
 } from "./version.js";
 import {
+  gitRevisionEffectSchema,
   sessionArchiveEffectSchema,
   sessionArchiveParametersEffectSchema,
   sessionArchiveSummaryEffectSchema,
@@ -623,10 +624,39 @@ export const sessionStartParametersEffectSchema = Schema.Struct({
 });
 
 /** The command ID leaves room for the `.start` and `.send` IDs a client derives from it. */
-export const sessionForkParametersEffectSchema = Schema.Struct({
-  commandId: protocolIdentifierEffectSchema.check(Schema.isMaxLength(122)),
+const sessionSuccessorCommandIdEffectSchema =
+  protocolIdentifierEffectSchema.check(Schema.isMaxLength(122));
+
+/** What a preview seals and its confirmation repeats: the input digest, its proof and the instant the proof expires. */
+const sessionPreviewProof = {
+  inputDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+  proof: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  validUntil: recordedAtEffectSchema,
+};
+
+/**
+ * What a person repeats to confirm a fork: the preview's digest and proof,
+ * bound to the Session revision it saw, the turn the fork stops at and, for a
+ * coding Session, the commit its new worktree starts from.
+ */
+const sessionForkConfirmation = {
+  checkpoint: Schema.optional(gitRevisionEffectSchema),
+  commandId: sessionSuccessorCommandIdEffectSchema,
+  expectedRevision: revisionEffectSchema,
+  ...sessionPreviewProof,
   sessionId: protocolIdentifierEffectSchema,
+  turnId: protocolIdentifierEffectSchema,
+};
+
+/** A fork stops at a completed turn of the Session; without `turnId` it takes the newest one. */
+export const sessionForkPreviewParametersEffectSchema = Schema.Struct({
+  commandId: sessionSuccessorCommandIdEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+  turnId: Schema.optional(protocolIdentifierEffectSchema),
 });
+export const sessionForkConfirmParametersEffectSchema = Schema.Struct(
+  sessionForkConfirmation,
+);
 
 /**
  * What a switch moves a Session to: an executor, a connection, a model or any
@@ -649,13 +679,11 @@ const sessionSwitchTargetEffectSchema = Schema.Struct({
 
 /** What a person repeats to confirm a switch: the preview's digest and proof, bound to the Session revision it saw. */
 const sessionSwitchConfirmation = {
-  commandId: protocolIdentifierEffectSchema.check(Schema.isMaxLength(122)),
+  commandId: sessionSuccessorCommandIdEffectSchema,
   expectedRevision: revisionEffectSchema,
-  inputDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
-  proof: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  ...sessionPreviewProof,
   sessionId: protocolIdentifierEffectSchema,
   target: sessionSwitchTargetEffectSchema,
-  validUntil: recordedAtEffectSchema,
 };
 
 export const sessionSwitchPreviewParametersEffectSchema = Schema.Struct({
@@ -853,15 +881,27 @@ export const sessionCreateResultEffectSchema = Schema.Struct({
   session: sessionEffectSchema,
 });
 
+/** What a fork will do: the Session revision and turn it starts from, the commit a coding Session's worktree starts at, and the path that carries the context over. */
+export const sessionForkPreviewResultEffectSchema = Schema.Struct({
+  ...sessionForkConfirmation,
+  method: Schema.Literal("session.fork.preview"),
+  path: Schema.Literal("context-handoff"),
+});
+
 /** The new Session under its create receipt, and `handoff`, the text of its first turn. */
-export const sessionForkResultEffectSchema = Schema.Struct({
+const sessionSuccessorEffectFields = {
   delivery: Schema.Literals(["new", "duplicate"]),
   handoff: Schema.String,
-  method: Schema.Literal("session.fork"),
   path: Schema.Literal("context-handoff"),
   receipt: commandReceiptEffectSchema,
   session: sessionEffectSchema,
   sourceSessionId: protocolIdentifierEffectSchema,
+};
+
+/** The fork's Session: the source keeps its binding, its worktree and its history. */
+export const sessionForkConfirmResultEffectSchema = Schema.Struct({
+  ...sessionSuccessorEffectFields,
+  method: Schema.Literal("session.fork.confirm"),
 });
 
 /** What a switch will do: the Session revision it starts from, and the path that carries the context over. */
@@ -873,7 +913,7 @@ export const sessionSwitchPreviewResultEffectSchema = Schema.Struct({
 
 /** The successor Session, shaped as a fork's result: the source keeps its binding and its history. */
 export const sessionSwitchConfirmResultEffectSchema = Schema.Struct({
-  ...sessionForkResultEffectSchema.fields,
+  ...sessionSuccessorEffectFields,
   method: Schema.Literal("session.switch.confirm"),
 });
 
@@ -1092,8 +1132,12 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionRenameParametersEffectSchema,
   }),
   Schema.Struct({
-    method: Schema.Literal("session.fork"),
-    parameters: sessionForkParametersEffectSchema,
+    method: Schema.Literal("session.fork.preview"),
+    parameters: sessionForkPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.fork.confirm"),
+    parameters: sessionForkConfirmParametersEffectSchema,
   }),
   Schema.Struct({
     method: Schema.Literal("session.switch.preview"),
@@ -1122,7 +1166,8 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionDiffResultEffectSchema,
   sessionArchiveResultEffectSchema,
   sessionRenameResultEffectSchema,
-  sessionForkResultEffectSchema,
+  sessionForkPreviewResultEffectSchema,
+  sessionForkConfirmResultEffectSchema,
   sessionSwitchPreviewResultEffectSchema,
   sessionSwitchConfirmResultEffectSchema,
 ]);

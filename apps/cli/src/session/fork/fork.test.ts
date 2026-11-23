@@ -9,11 +9,17 @@ import {
   absentNodeConnector,
   exactReference,
   NO_REMOTE_NODES,
+  type ScriptedAnswer,
   scriptedCall,
   scriptedDependencies,
 } from "../../testing/scripted-node.js";
 
 const at = "2026-10-03T12:00:00.000Z";
+const DIGEST = "d".repeat(64);
+const PROOF = "p".repeat(43);
+const VALID_UNTIL = "2026-10-03T12:00:30.000Z";
+const CHECKPOINT = "c".repeat(40);
+const BRANCH = "maia/workspace_fork";
 const HANDOFF = "Earlier turns of session_src.\n\nUser:\nask one\n";
 const receiptOf = (method: string, commandId: string, target: string) =>
   ({
@@ -40,15 +46,17 @@ const session = {
   workspaceId: "workspace_1",
   workspaceRevision: "1",
 } as const;
-const forked = (delivery: "duplicate" | "new") => ({
-  delivery,
-  handoff: HANDOFF,
-  method: "session.fork",
-  path: "context-handoff",
-  receipt: receiptOf("session.create", "fork_1", session.id),
-  session,
-  sourceSessionId: "session_src",
-});
+const EXECUTOR = {
+  connectionId: "connection_codex",
+  kind: "codex-cli",
+} as const;
+const worktree = {
+  baseRef: CHECKPOINT,
+  baseRevision: CHECKPOINT,
+  branch: BRANCH,
+  setup: "none",
+  state: "active",
+} as const;
 const turn = {
   createdAt: at,
   id: "turn_1",
@@ -65,10 +73,61 @@ const NOT_FOUND = {
   message: "No receipt.",
   retryable: false,
 } as const;
+const REFUSAL = {
+  error: {
+    code: "resource_not_found",
+    message: "The Session has no completed turn with that ID.",
+    retryable: false,
+  },
+  ok: false,
+} as const;
+
+const field = (value: unknown, name: string): unknown =>
+  Reflect.get(new Object(value), name);
+const text = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : undefined;
+
+/** The preview a Node answers for `parameters`: the Session at revision 4, the turn it stops at and, for a coding Session, the checkpoint. */
+const previewOf = (parameters: unknown, coding: boolean) => ({
+  ...(coding ? { checkpoint: CHECKPOINT } : {}),
+  commandId: field(parameters, "commandId"),
+  expectedRevision: "4",
+  inputDigest: DIGEST,
+  method: "session.fork.preview",
+  path: "context-handoff",
+  proof: PROOF,
+  sessionId: field(parameters, "sessionId"),
+  turnId: text(field(parameters, "turnId")) ?? "turn_newest",
+  validUntil: VALID_UNTIL,
+});
+
+/** The Session a Node creates for a confirmation, with a worktree when the confirmation names a checkpoint. */
+const forkedOf = (parameters: unknown, delivery: "duplicate" | "new") => ({
+  delivery,
+  handoff: HANDOFF,
+  method: "session.fork.confirm",
+  path: "context-handoff",
+  receipt: receiptOf(
+    "session.create",
+    String(field(parameters, "commandId")),
+    session.id,
+  ),
+  session: {
+    ...session,
+    ...(field(parameters, "checkpoint") === undefined
+      ? {}
+      : { executor: EXECUTOR, worktree }),
+  },
+  sourceSessionId: field(parameters, "sessionId"),
+});
 
 type Script = {
-  readonly fork?: unknown;
+  readonly coding?: boolean;
+  readonly delivery?: "duplicate" | "new";
+  readonly input?: string;
+  readonly prompt?: string;
   readonly receipt?: "none" | "sent" | "unavailable";
+  readonly refuse?: "confirm" | "preview";
   readonly state?: "failed" | "running";
 };
 
@@ -90,11 +149,22 @@ const run = async (argv: readonly string[], script: Script = {}) => {
           },
         };
       }),
-    call: scriptedCall((payload) => {
+    call: scriptedCall((payload): ScriptedAnswer => {
       const exact = exactReference(payload);
       if (exact !== undefined) return exact;
-      log.push(["fork", payload]);
-      return { ok: true, result: script.fork ?? forked("new") };
+      const method = String(field(payload, "method"));
+      const parameters = field(payload, "parameters");
+      log.push([method, parameters]);
+      if (script.refuse === "preview" && method.endsWith("preview"))
+        return REFUSAL;
+      if (script.refuse === "confirm" && method.endsWith("confirm"))
+        return REFUSAL;
+      return {
+        ok: true,
+        result: method.endsWith("preview")
+          ? previewOf(parameters, script.coding === true)
+          : forkedOf(parameters, script.delivery ?? "new"),
+      };
     }),
     getReceipt: (commandId) =>
       Effect.sync(() => {
@@ -150,23 +220,76 @@ const run = async (argv: readonly string[], script: Script = {}) => {
   const code = await makeTestCli(
     scriptedDependencies(absentNodeConnector, overrides),
   )(argv, "0.0.0", {
-    stderr: (text) => stderr.push(text),
-    stdout: (text) => stdout.push(text),
+    ...(script.prompt === undefined
+      ? {}
+      : { interactive: true, prompt: () => Effect.succeed(script.prompt) }),
+    stderr: (chunk) => stderr.push(chunk),
+    stdin: () => Effect.succeed(script.input ?? ""),
+    stdout: (chunk) => stdout.push(chunk),
   });
   return { code, log, stderr: stderr.join(""), stdout: stdout.join("") };
 };
 
 const FORK = ["session", "fork", "session_src", "--command-id", "fork_1"];
+const CONFIRM = ["session", "fork", "--confirm-stdin"];
+const methods = (log: readonly (readonly [string, unknown])[]) =>
+  log.map(([step]) => step);
 
-void test("session fork starts the new Session and sends the handoff as its first turn", async () => {
-  const json = await run(["--json", ...FORK]);
+/** The preview a person pipes to `--confirm-stdin`: the `--json --dry-run` output. */
+const previewedFor = async (script: Script = {}, ...extra: string[]) => {
+  const { stdout } = await run(
+    ["--json", ...FORK, ...extra, "--dry-run"],
+    script,
+  );
+  return stdout;
+};
+
+void test("session fork --dry-run previews the turn and checkpoint, sends nothing else and keeps the proof out of text", async () => {
+  const json = await run([
+    "--json",
+    ...FORK,
+    "--turn",
+    "turn_two",
+    "--dry-run",
+  ]);
   assert.equal(json.code, 0);
   assert.deepEqual(json.log, [
     [
-      "fork",
+      "session.fork.preview",
+      { commandId: "fork_1", sessionId: "session_src", turnId: "turn_two" },
+    ],
+  ]);
+  assert.deepEqual(JSON.parse(json.stdout).result, {
+    command: "session.fork.preview",
+    result: previewOf(
+      { commandId: "fork_1", sessionId: "session_src", turnId: "turn_two" },
+      false,
+    ),
+  });
+  const human = await run([...FORK, "--dry-run"], { coding: true });
+  assert.match(human.stdout, /^Turn: +turn_newest$/mu);
+  assert.match(human.stdout, new RegExp(`^Checkpoint: +${CHECKPOINT}$`, "mu"));
+  assert.match(human.stdout, /^Revision: +4$/mu);
+  assert.equal(human.stdout.includes(PROOF), false);
+  assert.deepEqual(methods(human.log), ["session.fork.preview"]);
+});
+
+void test("a piped preview creates the new Session, starts it and sends the handoff as its first turn", async () => {
+  const confirmed = await run(["--json", ...CONFIRM], {
+    input: await previewedFor({}, "--turn", "turn_two"),
+  });
+  assert.equal(confirmed.code, 0);
+  assert.deepEqual(confirmed.log, [
+    [
+      "session.fork.confirm",
       {
-        method: "session.fork",
-        parameters: { commandId: "fork_1", sessionId: "session_src" },
+        commandId: "fork_1",
+        expectedRevision: "4",
+        inputDigest: DIGEST,
+        proof: PROOF,
+        sessionId: "session_src",
+        turnId: "turn_two",
+        validUntil: VALID_UNTIL,
       },
     ],
     [
@@ -189,80 +312,135 @@ void test("session fork starts the new Session and sends the handoff as its firs
       },
     ],
   ]);
-  assert.deepEqual(JSON.parse(json.stdout).result, {
-    command: "session.fork",
+  assert.deepEqual(JSON.parse(confirmed.stdout).result, {
+    command: "session.fork.confirm",
     result: {
       delivery: "new",
       path: "context-handoff",
+      receiptId: "receipt_fork_1",
       sessionId: session.id,
       sourceSessionId: "session_src",
       turnId: turn.id,
     },
   });
-  const human = await run(FORK);
-  assert.equal(
-    human.stdout,
-    `delivery:        new\npath:            context-handoff\nsessionId:       ${session.id}\nsourceSessionId: session_src\nturnId:          ${turn.id}\n`,
-  );
 });
 
-void test("a retry after the handoff was sent returns the same Session and turn without sending again", async () => {
-  const retry = await run(["--json", ...FORK], {
-    fork: forked("duplicate"),
+void test("a coding Session's confirmation carries its checkpoint and reports the new branch", async () => {
+  const confirmed = await run(CONFIRM, {
+    coding: true,
+    input: await previewedFor({ coding: true }),
+  });
+  assert.equal(confirmed.code, 0);
+  assert.equal(field(field(confirmed.log[0], "1"), "checkpoint"), CHECKPOINT);
+  [
+    ["delivery", "new"],
+    ["path", "context-handoff"],
+    ["receiptId", "receipt_fork_1"],
+    ["sessionId", session.id],
+    ["sourceSessionId", "session_src"],
+    ["turnId", turn.id],
+    ["branch", BRANCH],
+  ].forEach(([label = "", value = ""]) => {
+    assert.match(confirmed.stdout, new RegExp(`^${label}: +${value}$`, "mu"));
+  });
+});
+
+void test("a person at a terminal sees the preview and confirms with y; any other answer changes nothing", async () => {
+  const yes = await run(FORK, { prompt: "y" });
+  assert.equal(yes.code, 0);
+  assert.match(yes.stderr, /^Turn: +turn_newest$/mu);
+  assert.deepEqual(methods(yes.log), [
+    "session.fork.preview",
+    "session.fork.confirm",
+    "start",
+    "await",
+    "receipt",
+    "send",
+  ]);
+  const no = await run(FORK, { prompt: "n" });
+  assert.equal(no.code, 1);
+  assert.deepEqual(methods(no.log), ["session.fork.preview"]);
+  assert.match(no.stderr, /Cancelled; nothing changed\./u);
+});
+
+void test("a retry confirms the same preview, gets the recorded Session and sends the handoff once", async () => {
+  const retry = await run(["--json", ...CONFIRM], {
+    delivery: "duplicate",
+    input: await previewedFor(),
     receipt: "sent",
   });
   assert.equal(retry.code, 0);
-  assert.deepEqual(
-    retry.log.map(([step]) => step),
-    ["fork", "start", "await", "receipt"],
-  );
-  assert.deepEqual(JSON.parse(retry.stdout).result.result, {
-    delivery: "duplicate",
-    path: "context-handoff",
-    sessionId: session.id,
-    sourceSessionId: "session_src",
-    turnId: turn.id,
-  });
+  assert.deepEqual(methods(retry.log), [
+    "session.fork.confirm",
+    "start",
+    "await",
+    "receipt",
+  ]);
+  assert.equal(JSON.parse(retry.stdout).result.result.delivery, "duplicate");
+  assert.equal(JSON.parse(retry.stdout).result.result.turnId, turn.id);
 });
 
 void test("a receipt lookup that fails for another reason stops before any send", async () => {
-  const lookup = await run(FORK, { receipt: "unavailable" });
+  const lookup = await run(CONFIRM, {
+    input: await previewedFor(),
+    receipt: "unavailable",
+  });
   assert.equal(lookup.code, 69);
-  assert.equal(
-    lookup.log.some(([step]) => step === "send"),
-    false,
-  );
+  assert.equal(methods(lookup.log).includes("send"), false);
 });
 
 void test("a forked Session that does not run keeps its handoff unsent and names the command ID to retry", async () => {
-  const failed = await run(FORK, { state: "failed" });
+  const failed = await run(CONFIRM, {
+    input: await previewedFor(),
+    state: "failed",
+  });
   assert.equal(failed.code, 70);
   assert.match(failed.stderr, /session_fork is failed, not running/u);
   assert.match(failed.stderr, /command ID fork_1/u);
-  assert.deepEqual(
-    failed.log.map(([step]) => step),
-    ["fork", "start", "await"],
-  );
+  assert.deepEqual(methods(failed.log), [
+    "session.fork.confirm",
+    "start",
+    "await",
+  ]);
 });
 
-void test("session fork needs one Session and reports a refusal without starting anything", async () => {
-  const missing = await run(["session", "fork"]);
-  assert.deepEqual([missing.code, missing.log], [64, []]);
-  const refused = await makeTestCli(
-    scriptedDependencies(absentNodeConnector, {
-      ...NO_REMOTE_NODES,
-      call: scriptedCall((payload) => ({
-        ...(exactReference(payload) ?? {
-          error: {
-            code: "command_not_implemented",
-            message: "A coding Session cannot be forked yet.",
-            retryable: false,
-          },
-          ok: false,
-        }),
-      })),
-      startSession: () => Effect.die(new Error("unexpected start")),
+void test("a refused fork reports the Node's reason and starts nothing", async () => {
+  const atPreview = await run([...FORK, "--turn", "turn_absent", "--dry-run"], {
+    refuse: "preview",
+  });
+  const atConfirm = await run(CONFIRM, {
+    input: await previewedFor(),
+    refuse: "confirm",
+  });
+  [atPreview, atConfirm].forEach(({ code, log, stderr }) => {
+    assert.equal(code, 66);
+    assert.match(stderr, /no completed turn with that ID/u);
+    assert.deepEqual(
+      methods(log).filter((step) => !step.startsWith("session.fork.")),
+      [],
+    );
+  });
+});
+
+void test("session fork refuses bad input before any request", async () => {
+  const piped = await previewedFor();
+  const runs = await Promise.all([
+    run(["session", "fork", "--dry-run"]),
+    run([...FORK]),
+    run([...FORK, "--bogus", "x", "--dry-run"]),
+    run([...FORK, "--dry-run", "--confirm-stdin"]),
+    run(["session", "fork", "session_src", "--confirm-stdin"], {
+      input: piped,
     }),
-  )(FORK, "0.0.0", { stderr: () => 0, stdout: () => 0 });
-  assert.equal(refused, 64);
+    run(["session", "fork", "--turn", "turn_two", "--confirm-stdin"], {
+      input: piped,
+    }),
+    run(CONFIRM, { input: "{}" }),
+  ]);
+  assert.deepEqual(
+    runs.map(({ code, log }) => [code, log]),
+    runs.map(() => [64, []]),
+  );
+  assert.match(runs[1]?.stderr ?? "", /--confirm-stdin/u);
+  assert.match(runs[4]?.stderr ?? "", /give '--confirm-stdin' alone/u);
 });

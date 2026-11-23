@@ -1111,6 +1111,7 @@ export {
   sessionEventsListParametersSchema,
   sessionEventsListResultSchema,
   sessionExecutorKindSchema,
+  sessionForkConfirmParametersSchema,
   sessionInboxAckParametersSchema,
   sessionInboxAckResultSchema,
   sessionInboxCheckParametersSchema,

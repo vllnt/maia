@@ -14,8 +14,10 @@ import {
   sessionEventSchema,
   sessionEventsListParametersSchema,
   sessionEventsListResultSchema,
-  sessionForkParametersSchema,
-  sessionForkResultSchema,
+  sessionForkConfirmParametersSchema,
+  sessionForkConfirmResultSchema,
+  sessionForkPreviewParametersSchema,
+  sessionForkPreviewResultSchema,
   sessionInboxCheckResultSchema,
   sessionListParametersSchema,
   sessionListResultSchema,
@@ -1064,18 +1066,34 @@ describe("Session titles", () => {
   });
 });
 
+const policyOf = (method: string) =>
+  MAIA_FEATURE_OPERATIONS.find((operation) => operation.method === method)
+    ?.policy;
+
 describe("session.fork contract", () => {
   const at = "2026-10-03T12:00:00.000Z";
-  const fork = { commandId: "command_fork", sessionId: "session_source" };
+  const preview = {
+    commandId: "command_fork",
+    sessionId: "session_source",
+    turnId: "turn_02",
+  } as const;
+  const confirmation = {
+    ...preview,
+    checkpoint: "a".repeat(40),
+    expectedRevision: "3",
+    inputDigest: "a".repeat(64),
+    proof: "B".repeat(43),
+    validUntil: at,
+  } as const;
   const forked = {
     delivery: "new",
     handoff: "Earlier turns of session_source.",
-    method: "session.fork",
+    method: "session.fork.confirm",
     path: "context-handoff",
     receipt: {
       actorId: "actor_local_user",
       aggregateRevision: "1",
-      commandId: fork.commandId,
+      commandId: preview.commandId,
       createdAt: at,
       eventCursor: "7",
       method: "session.create",
@@ -1086,42 +1104,101 @@ describe("session.fork contract", () => {
       updatedAt: at,
     },
     session,
-    sourceSessionId: fork.sessionId,
+    sourceSessionId: preview.sessionId,
   } as const;
 
-  it("accepts a command ID with room for its derived IDs and the new Session's result", () => {
+  it("previews a fork at a named turn or at the newest one, and nothing else", () => {
+    const { turnId: _turn, ...newest } = preview;
     expect(
-      localNodeRequestPayloadSchema.safeParse({
-        method: "session.fork",
-        parameters: fork,
+      [preview, newest].map(
+        (value) => sessionForkPreviewParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, true]);
+    expect(
+      [
+        { ...preview, extra: true },
+        { ...preview, turnId: "" },
+        { ...preview, sessionId: undefined },
+      ].map(
+        (value) => sessionForkPreviewParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([false, false, false]);
+  });
+
+  it("makes the confirmation the preview plus its turn, digest, proof, expiry and revision, and the checkpoint a coding Session needs", () => {
+    const { checkpoint: _checkpoint, ...plain } = confirmation;
+    const { turnId: _turn, ...unbound } = confirmation;
+    expect(
+      [confirmation, plain].map(
+        (value) => sessionForkConfirmParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, true]);
+    expect(
+      sessionForkPreviewResultSchema.safeParse({
+        ...confirmation,
+        method: "session.fork.preview",
+        path: "context-handoff",
       }).success,
     ).toBe(true);
-    expect(sessionForkResultSchema.safeParse(forked).success).toBe(true);
+    [
+      unbound,
+      { ...confirmation, proof: "short" },
+      { ...confirmation, inputDigest: "z".repeat(64) },
+      { ...confirmation, checkpoint: "main" },
+      { ...confirmation, extra: true },
+    ].forEach((invalid) => {
+      expect(
+        sessionForkConfirmParametersSchema.safeParse(invalid).success,
+      ).toBe(false);
+    });
+  });
+
+  it("returns the new Session under a create receipt, and no other path", () => {
+    expect(sessionForkConfirmResultSchema.safeParse(forked).success).toBe(true);
     expect(localNodeSuccessResultSchema.safeParse(forked).success).toBe(true);
+    expect(
+      sessionForkConfirmResultSchema.safeParse({ ...forked, path: "native" })
+        .success,
+    ).toBe(false);
+    expect(
+      [
+        { method: "session.fork.preview", parameters: preview },
+        { method: "session.fork.confirm", parameters: confirmation },
+      ].map(
+        (request) => localNodeRequestPayloadSchema.safeParse(request).success,
+      ),
+    ).toEqual([true, true]);
+  });
+
+  it("keeps a command ID within the room its derived IDs need", () => {
     expect(
       [122, 123].map(
         (length) =>
-          sessionForkParametersSchema.safeParse({
-            ...fork,
+          sessionForkPreviewParametersSchema.safeParse({
+            ...preview,
             commandId: "c".repeat(length),
           }).success,
       ),
     ).toEqual([true, false]);
   });
 
-  it("rejects an unknown field and another path", () => {
-    expect(
-      [
-        sessionForkParametersSchema.safeParse({ ...fork, extra: true }),
-        sessionForkResultSchema.safeParse({ ...forked, path: "native" }),
-      ].map(({ success }) => success),
-    ).toEqual([false, false]);
+  it("describes the preview as reversible and the confirmation as consequential with a create receipt", () => {
+    expect(policyOf("session.fork.preview")).toMatchObject({
+      confirmation: "none",
+      receipt: "none",
+      revisionGuard: true,
+      risk: "reversible",
+    });
+    expect(policyOf("session.fork.confirm")).toMatchObject({
+      confirmation: "trusted-client-required",
+      ownReceipt: false,
+      receipt: "required",
+      receiptMethod: "session.create",
+      revisionGuard: true,
+      risk: "consequential",
+    });
   });
 });
-
-const policyOf = (method: string) =>
-  MAIA_FEATURE_OPERATIONS.find((operation) => operation.method === method)
-    ?.policy;
 
 describe("session.switch contract", () => {
   const at = "2026-10-03T12:00:00.000Z";
