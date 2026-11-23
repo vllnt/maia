@@ -535,6 +535,30 @@ describe("forking a coding Session", () => {
     expect(await maiaBranches(fixture)).toHaveLength(1);
   });
 
+  it("refuses the moved branch tip under the old preview's proof, by the digest", async () => {
+    const fixture = await forkable();
+    const minted = confirmation(await previewed(fixture));
+    await commitIn(fixture.rootPath, "later.txt", "later\n");
+    const moved = await branchTip(fixture.rootPath);
+    expect(moved).not.toBe(minted.checkpoint);
+    const trees = await registeredWorktrees(fixture);
+
+    // The tip is current, so the freshness check alone would let it through.
+    const failure = await confirmRefusal(fixture, {
+      ...minted,
+      checkpoint: moved,
+    });
+
+    expect(failure).toMatchObject({
+      code: "storage_conflict",
+      message:
+        "The fork confirmation no longer matches its preview or has expired.",
+      retryable: false,
+    });
+    expect(await registeredWorktrees(fixture)).toEqual(trees);
+    expect(await maiaBranches(fixture)).toHaveLength(1);
+  });
+
   it("refuses a checkpoint the preview did not mint", async () => {
     const fixture = await forkable();
     const minted = confirmation(await previewed(fixture));

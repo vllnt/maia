@@ -124,6 +124,31 @@ const completedTurn = Effect.fn("completedTurn")(function* (
   return turn.id;
 });
 
+/** Starts a created Session and activates it, so it can run turns. */
+const startedSession = Effect.fn("startedSession")(function* (
+  database: NodeDatabaseResource,
+  session: { readonly id: string; readonly revision: string },
+  label: string,
+) {
+  const sessionId = session.id;
+  const start = {
+    commandId: `command_start_${label}`,
+    expectedRevision: session.revision,
+  };
+  yield* database.startSession({
+    actorId,
+    parameters: { ...start, sessionId },
+    requestDigest: sessionStartRequestDigest({ ...start, sessionId }),
+  });
+  yield* database.claimQueuedSessionActivation(sessionId);
+  yield* database.completeSessionActivation({
+    executableVersion: "0.147.0",
+    runtimeSessionId: `runtime_session_${label}`,
+    runtimeThreadId: `runtime_thread_${label}`,
+    sessionId,
+  });
+});
+
 /** One Node with an account and a started Session that has completed three turns. */
 const fixture = Effect.gen(function* () {
   yield* TestClock.setTime(startedAt);
@@ -169,19 +194,7 @@ const fixture = Effect.gen(function* () {
   if (made.method !== "session.create")
     return yield* Effect.die("A create result was expected.");
   const sessionId = made.session.id;
-  const start = { commandId: "command_start", expectedRevision: "1" };
-  yield* database.startSession({
-    actorId,
-    parameters: { ...start, sessionId },
-    requestDigest: sessionStartRequestDigest({ ...start, sessionId }),
-  });
-  yield* database.claimQueuedSessionActivation(sessionId);
-  yield* database.completeSessionActivation({
-    executableVersion: "0.147.0",
-    runtimeSessionId: "runtime_session_source",
-    runtimeThreadId: "runtime_thread_source",
-    sessionId,
-  });
+  yield* startedSession(database, made.session, "source");
   const turns = [
     yield* completedTurn(database, sessionId, "ask one"),
     yield* completedTurn(database, sessionId, "ask two"),
@@ -371,6 +384,38 @@ it.effect("refuses a fork at a turn the Session lacks, creating nothing", () =>
 );
 
 it.effect(
+  "refuses a fork at a completed turn of another Session, creating nothing",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const { database } = context.services;
+      const other = yield* confirmed(
+        context,
+        confirmation(yield* preview(context, { turnId: context.turns[0] })),
+      );
+      yield* startedSession(database, other.session, "other");
+      const foreign = yield* completedTurn(
+        database,
+        other.session.id,
+        "other ask",
+      );
+
+      const refused = yield* Effect.flip(
+        preview(context, {
+          commandId: "command_fork_foreign",
+          turnId: foreign,
+        }),
+      );
+
+      expect(refused).toMatchObject({
+        code: "resource_not_found",
+        message: "The Session has no completed turn with that ID.",
+      });
+      expect(yield* sessionCount(context)).toBe(2);
+    }),
+);
+
+it.effect(
   "refuses a confirmation that is not what this Node's preview minted",
   () =>
     Effect.gen(function* () {
@@ -452,6 +497,37 @@ it.effect("refuses a confirmation after the Session moved on", () =>
     });
     expect(yield* sessionCount(context)).toBe(1);
   }),
+);
+
+it.effect(
+  "refuses the Session's new revision under the old preview's proof, by the digest",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const parameters = confirmation(yield* preview(context));
+      yield* completedTurn(
+        context.services.database,
+        context.session.id,
+        "ask four",
+      );
+      const { session: moved } = yield* context.services.database.showSession(
+        context.session.id,
+      );
+      expect(moved.revision).not.toBe(parameters.expectedRevision);
+
+      // The revision is current, so the compare-and-set alone would let it through.
+      const refused = yield* Effect.flip(
+        confirm(context, { ...parameters, expectedRevision: moved.revision }),
+      );
+
+      expect(refused).toMatchObject({
+        code: "storage_conflict",
+        message:
+          "The fork confirmation no longer matches its preview or has expired.",
+        retryable: false,
+      });
+      expect(yield* sessionCount(context)).toBe(1);
+    }),
 );
 
 it.effect("refuses to reuse a command ID for a fork at another turn", () =>
