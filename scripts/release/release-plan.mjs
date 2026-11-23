@@ -15,9 +15,12 @@ import { publishedChannelOf, resolveRelease } from "./version.mjs";
  * request run whose recorded tested tree is the commit's, since such a run
  * tests the merge with a base that can move. Maia publishes canary builds and
  * no other channel (D-202): `resolveRelease` refuses the rest. A real run of
- * `main` publishes (`mayPublish`), and its tip alone, so a rerun of older
- * source never takes `canary` or `latest` back (`staleSource`); any other run
- * builds and tests and publishes nothing.
+ * `main` publishes (`mayPublish`) a commit that `main` holds, unless the newest
+ * canary already carries it, so a rerun of older source never takes `canary`
+ * or `latest` back (`staleSource`). The commit need not be the tip: `main`
+ * often moves on before CI on a commit finishes, and a rule for the tip alone
+ * would then never publish. Any other run builds and tests and publishes
+ * nothing.
  * @typedef {Readonly<Record<string, unknown>>} JsonObject
  * @typedef {Readonly<{ channel?: "canary"; publish: boolean; reason: string; release?: boolean; version?: string }>} ReleasePlan
  */
@@ -93,14 +96,29 @@ const newestCanaryTag = (root) =>
     .find(isCanaryTag) ?? "";
 
 /**
- * Why `sha` may not publish, or "" when it may. It must be the tip of `main`
- * (`tip`), and the newest canary must not already carry it: a rerun of older
- * source would take `canary` and `latest` back to older code.
- * @param {Readonly<{ root: string; sha: string; tip: string }>} source
+ * Whether `main` holds the compared commit, from a GitHub comparison of that
+ * commit with the tip of `main`: the tip is the same commit or ahead of it.
+ * @param {unknown} value
  */
-export const staleSource = ({ root, sha, tip }) => {
-  if (sha !== tip) {
-    return `${sha} is not the tip of main (${tip}); older source must not take canary and latest back.`;
+export const onMainOf = (value) => {
+  const status = record(value).status;
+  if (typeof status !== "string" || status === "") {
+    throw new TypeError("GitHub did not compare the commit with main.");
+  }
+  return status === "identical" || status === "ahead";
+};
+
+/**
+ * Why `sha` may not publish, or "" when it may. `main` must hold it
+ * (`onMain`: the tip `tip` is it or descends from it), and the newest canary
+ * must not already carry it: a canary of a descendant already holds its
+ * changes, and publishing it again would take `canary` and `latest` back to
+ * older code.
+ * @param {Readonly<{ onMain: boolean; root: string; sha: string; tip: string }>} source
+ */
+export const staleSource = ({ onMain, root, sha, tip }) => {
+  if (!onMain) {
+    return `main (${tip}) does not hold ${sha}; only a commit of main may take canary and latest.`;
   }
   const tag = newestCanaryTag(root);
   if (tag === "") return "";
@@ -117,8 +135,9 @@ export const staleSource = ({ root, sha, tip }) => {
 };
 
 /**
- * `source` is a real run of `main`: its commit and the tip; omitted otherwise.
- * @param {Readonly<{ published: ReadonlyArray<string>; root: string; source?: Readonly<{ sha: string; tip: string }> }>} input
+ * `source` is a real run of `main`: its commit, the tip and whether `main`
+ * holds the commit; omitted otherwise.
+ * @param {Readonly<{ published: ReadonlyArray<string>; root: string; source?: Readonly<{ onMain: boolean; sha: string; tip: string }> }>} input
  * @returns {ReleasePlan}
  */
 export const planRelease = ({ published, root, source }) => {
@@ -258,6 +277,19 @@ const mainTip = async (environment) =>
     ),
   );
 
+/**
+ * Whether `main` (`tip`) holds `sha`, from GitHub, since the tip may be newer
+ * than the history this checkout fetched.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} sha @param {string} tip
+ */
+const mainHolds = async (environment, sha, tip) =>
+  onMainOf(
+    await fetchGitHubJson(
+      repositoryApiUrl(environment, `compare/${sha}...${tip}`),
+      environment.GITHUB_TOKEN ?? "",
+    ),
+  );
+
 /** @param {ReleasePlan} plan @param {string | undefined} outputPath */
 const writePlan = (plan, outputPath) => {
   const lines = [
@@ -298,9 +330,11 @@ const runCli = async () => {
   }
   const environment = process.env;
   await assertGreenCi({ environment, sha });
-  const source = mayPublish({ dryRun, ref })
-    ? { sha, tip: await mainTip(environment) }
-    : undefined;
+  const tip = mayPublish({ dryRun, ref }) ? await mainTip(environment) : "";
+  const source =
+    tip === ""
+      ? undefined
+      : { onMain: await mainHolds(environment, sha, tip), sha, tip };
   writePlan(
     planRelease({
       published: publishedVersions(repositoryRoot),

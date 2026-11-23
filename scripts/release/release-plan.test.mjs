@@ -15,6 +15,7 @@ import {
 import {
   isGreenCiRun,
   mayPublish,
+  onMainOf,
   planRelease,
   staleSource,
   tipOf,
@@ -105,7 +106,7 @@ void test("plans the next canary after every tagged or published one", (context)
     planRelease({
       published: ["0.1.0-canary.4"],
       root,
-      source: { sha: tip, tip },
+      source: { onMain: true, sha: tip, tip },
     }),
     {
       channel: "canary",
@@ -140,7 +141,11 @@ void test("publishes the tip of main when no canary carries it yet", (context) =
   tag("v0.1.0-canary.1");
   const tip = commit("feat: second slice");
   assert.deepEqual(
-    planRelease({ published: [], root, source: { sha: tip, tip } }),
+    planRelease({
+      published: [],
+      root,
+      source: { onMain: true, sha: tip, tip },
+    }),
     {
       channel: "canary",
       publish: true,
@@ -149,24 +154,70 @@ void test("publishes the tip of main when no canary carries it yet", (context) =
       version: "0.1.0-canary.2",
     },
   );
-  assert.equal(staleSource({ root, sha: tip, tip }), "");
+  assert.equal(staleSource({ onMain: true, root, sha: tip, tip }), "");
   assert.notEqual(first, tip);
 });
 
-void test("refuses a rerun of older source, which would take canary and latest back", (context) => {
+void test("publishes a commit of main that main moved past while its CI ran", (context) => {
   const { commit, root, tag } = fixtureRepository(context);
-  const older = commit("feat: first slice");
+  commit("feat: first slice");
   tag("v0.1.0-canary.1");
-  const tip = commit("feat: second slice");
+  const green = commit("feat: second slice");
+  const tip = commit("feat: third slice, its CI still running");
+  assert.deepEqual(
+    planRelease({
+      published: ["0.1.0-canary.1"],
+      root,
+      source: { onMain: true, sha: green, tip },
+    }),
+    {
+      channel: "canary",
+      publish: true,
+      reason: "Publishing 0.1.0-canary.2.",
+      release: true,
+      version: "0.1.0-canary.2",
+    },
+  );
+});
+
+void test("refuses an older commit once a canary of a newer one carries it", (context) => {
+  const { commit, root, tag } = fixtureRepository(context);
+  const older = commit("feat: first slice, its CI finished last");
+  const newer = commit("feat: second slice, published first");
+  tag("v0.1.0-canary.2");
   const plan = planRelease({
-    published: ["0.1.0-canary.1"],
+    published: ["0.1.0-canary.2"],
     root,
-    source: { sha: older, tip },
+    source: { onMain: true, sha: older, tip: newer },
   });
   assert.equal(plan.publish, false);
   assert.equal(plan.release, undefined);
-  assert.match(plan.reason, /is not the tip of main/u);
+  assert.match(plan.reason, /v0\.1\.0-canary\.2 already carries/u);
   assert.equal(plan.version, undefined);
+});
+
+void test("refuses a commit that main does not hold", (context) => {
+  const { commit, git, root } = fixtureRepository(context);
+  const tip = commit("feat: first slice");
+  git(["switch", "--quiet", "--create", "feat/not-merged"]);
+  const branch = commit("feat: only on the branch");
+  const plan = planRelease({
+    published: [],
+    root,
+    source: { onMain: false, sha: branch, tip },
+  });
+  assert.equal(plan.publish, false);
+  assert.match(plan.reason, /does not hold/u);
+});
+
+void test("main holds a commit when the tip is it or ahead of it", () => {
+  assert.equal(onMainOf({ status: "identical" }), true);
+  assert.equal(onMainOf({ status: "ahead" }), true);
+  assert.equal(onMainOf({ status: "behind" }), false);
+  assert.equal(onMainOf({ status: "diverged" }), false);
+  [{}, { status: "" }, undefined].forEach((value) => {
+    assert.throws(() => onMainOf(value), /did not compare/u);
+  });
 });
 
 void test("refuses the tip that the newest canary already carries", (context) => {
@@ -177,7 +228,7 @@ void test("refuses the tip that the newest canary already carries", (context) =>
   const plan = planRelease({
     published: ["0.1.0-canary.2"],
     root,
-    source: { sha: tip, tip },
+    source: { onMain: true, sha: tip, tip },
   });
   assert.equal(plan.publish, false);
   assert.match(plan.reason, /v0\.1\.0-canary\.2 already carries/u);
@@ -190,7 +241,10 @@ void test("refuses a tip that a canary built from a branch already carries", (co
   commit("feat: only on the branch");
   tag("v0.1.0-canary.3");
   git(["switch", "--quiet", "-"]);
-  assert.match(staleSource({ root, sha: tip, tip }), /already carries/u);
+  assert.match(
+    staleSource({ onMain: true, root, sha: tip, tip }),
+    /already carries/u,
+  );
 });
 
 void test("takes the newest canary by its numbers, not by its spelling", (context) => {
@@ -200,11 +254,11 @@ void test("takes the newest canary by its numbers, not by its spelling", (contex
   const second = commit("feat: second slice");
   tag("v0.1.0-canary.10");
   assert.match(
-    staleSource({ root, sha: second, tip: second }),
+    staleSource({ onMain: true, root, sha: second, tip: second }),
     /v0\.1\.0-canary\.10 already carries/u,
   );
   const tip = commit("feat: third slice");
-  assert.equal(staleSource({ root, sha: tip, tip }), "");
+  assert.equal(staleSource({ onMain: true, root, sha: tip, tip }), "");
 });
 
 void test("ignores tags that look like a canary but are not one", (context) => {
@@ -219,14 +273,14 @@ void test("ignores tags that look like a canary but are not one", (context) => {
     "v9.9.9-canary.x1",
   ];
   malformed.forEach(tag);
-  assert.equal(staleSource({ root, sha: tip, tip }), "");
+  assert.equal(staleSource({ onMain: true, root, sha: tip, tip }), "");
   runIsolatedGit({
     arguments: ["tag", "v0.1.0-canary.4", first],
     cwd: root,
   });
-  assert.equal(staleSource({ root, sha: tip, tip }), "");
+  assert.equal(staleSource({ onMain: true, root, sha: tip, tip }), "");
   assert.match(
-    staleSource({ root, sha: first, tip: first }),
+    staleSource({ onMain: true, root, sha: first, tip: first }),
     /v0\.1\.0-canary\.4 already carries/u,
   );
 });
@@ -244,14 +298,14 @@ void test("a higher tag that publishedChannelOf refuses never hides the canary o
   ].forEach((name) => {
     runIsolatedGit({ arguments: ["tag", name, unrelated], cwd: root });
     assert.match(
-      staleSource({ root, sha: tip, tip }),
+      staleSource({ onMain: true, root, sha: tip, tip }),
       /v0\.1\.0-canary\.4 already carries/u,
       name,
     );
   });
   tag("v0.1.0-canary.5");
   assert.match(
-    staleSource({ root, sha: tip, tip }),
+    staleSource({ onMain: true, root, sha: tip, tip }),
     /v0\.1\.0-canary\.5 already carries/u,
   );
 });

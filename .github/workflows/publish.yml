@@ -6,9 +6,12 @@
 # the release scripts refuse every other version. A canary becomes latest in
 # the last job only while the repository variable MAIA_MOVE_LATEST is "true",
 # once it has installed from npm and has its tag and release.
-# Only a real run of main publishes, and only main's tip: a dispatch from any
-# other branch, and a dry run, build and test and publish nothing, so canary
-# and latest always name source that main holds.
+# Only a real run of main publishes, and only a commit main holds that no
+# canary carries yet: main often moves on before CI on a commit finishes, so
+# the green commit need not be the tip, and an older one never takes canary
+# and latest back. A dispatch from any other branch, and a dry run, build and
+# test and publish nothing, so canary and latest always name source that main
+# holds.
 name: Publish
 
 on:
