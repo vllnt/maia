@@ -7,6 +7,7 @@ import type {
   SessionCreationPlan,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 
 import type { LeafRunner } from "../../command-tree/index.js";
 import {
@@ -77,8 +78,14 @@ type Options = {
   readonly coding?: boolean;
   /** The archive that answers `unknown` had committed on the Node. */
   readonly committed?: boolean;
+  /** The coding Session's worktree holds work the archive commits to its branch. */
+  readonly dirty?: boolean;
   /** The Node holding the source Session. */
   readonly holder?: "local" | "worker";
+  /** The process dies at the archive: before it commits, or right after, with its answer gone. */
+  readonly kill?: "after-archive" | "before-archive";
+  /** The new Session fails to start on the target, once. */
+  readonly startFails?: boolean;
   /** The latest turn's final text; without it the Session ran no turn. */
   readonly turnText?: string;
   /** The Node holding the source Session does not answer. */
@@ -104,7 +111,10 @@ const world = ({
   busy = false,
   coding = false,
   committed = false,
+  dirty = false,
   holder = "local",
+  kill,
+  startFails = false,
   turnText,
   unreachable = false,
 }: Options = {}) => {
@@ -117,6 +127,22 @@ const world = ({
   const notes = new Map<string, { body: string; id: string }>();
   const archived = new Set<string>();
   let archiveFailures = archive === undefined ? 0 : 1;
+  let killAt = kill;
+  let startFailures = startFails ? 1 : 0;
+  /** The Sessions that may run a turn, as `<node> <id>`: the source until its archive commits. */
+  const live = new Set<string>(archivedSource ? [] : [`${holder} ${sourceId}`]);
+  let peak = live.size;
+  const goLive = (name: string, sessionId: string) => {
+    live.add(`${name} ${sessionId}`);
+    peak = Math.max(peak, live.size);
+  };
+  const retire = (
+    name: string,
+    input: { commandId?: string; sessionId: string },
+  ) => {
+    archived.add(input.commandId ?? "");
+    live.delete(`${name} ${input.sessionId}`);
+  };
   const session = {
     createdAt: at,
     executor: { connectionId: "connection_01", kind: "codex-cli" },
@@ -162,15 +188,33 @@ const world = ({
       calls.push(
         `${name} session.archive ${input.sessionId} ${input.commandId ?? "-"} ${input.expectedRevision} ${input.summary ?? "-"}`,
       );
+      if (killAt === "before-archive") {
+        killAt = undefined;
+        return Effect.interrupt;
+      }
       if (archiveFailures > 0) {
         archiveFailures -= 1;
-        if (committed) archived.add(input.commandId ?? "");
+        if (committed) retire(name, input);
         return archive === "unknown"
           ? refuse("outcome_unknown", input.commandId)
           : refuse("node_unavailable");
       }
-      archived.add(input.commandId ?? "");
+      retire(name, input);
+      if (killAt === "after-archive") {
+        killAt = undefined;
+        return Effect.interrupt;
+      }
       return reply({
+        ...(coding
+          ? {
+              archive: {
+                branch: worktree("archived").branch,
+                branchRevision: "c".repeat(40),
+                pruneAfter: at,
+                snapshot: dirty ? "committed" : "clean",
+              },
+            }
+          : {}),
         delivery: "new",
         method: "session.archive",
         session: { ...session, revision: "8", state: "stopped" },
@@ -241,18 +285,38 @@ const world = ({
       notes.set(key, note);
       return reply({ delivery: "new", method: "project.context.record", note });
     },
-    runSessions: (plan) => {
+    runSessions: (plan, options) => {
       const key = plan.items[0]?.commands.create ?? "";
+      const sessionId = sessionIdFor(key);
+      if (options?.until === "created") {
+        calls.push(`${name} session.create ${key}`);
+        return reply([
+          { index: 0, receipts: {}, sent: {}, sessionId, stage: "created" },
+        ]);
+      }
       calls.push(`${name} run ${key}`);
+      if (startFailures > 0) {
+        startFailures -= 1;
+        return reply([
+          {
+            error: {
+              _tag: "MaiaError",
+              code: "session_failed",
+              kind: "refused",
+              operationId: "session.show",
+              retryable: true,
+            },
+            index: 0,
+            receipts: {},
+            sent: {},
+            sessionId,
+            stage: "refused",
+          },
+        ]);
+      }
+      goLive(name, sessionId);
       return reply([
-        {
-          index: 0,
-          receipts: {},
-          sent: {},
-          sessionId: sessionIdFor(key),
-          stage: "sent",
-          turnId,
-        },
+        { index: 0, receipts: {}, sent: {}, sessionId, stage: "sent", turnId },
       ]);
     },
     sendTurn: (input) => {
@@ -312,6 +376,7 @@ const world = ({
       calls.push(
         `${name} session.start ${input.sessionId} ${input.expectedRevision}`,
       );
+      goLive(name, input.sessionId);
       return reply({
         delivery: "new",
         method: "session.start",
@@ -329,7 +394,9 @@ const world = ({
     calls,
     created,
     creates,
+    live,
     notes,
+    peak: () => peak,
     planned,
     prompts,
     recorded,
@@ -356,6 +423,25 @@ const move = async (
     ),
   );
   return { code, stderr: stderr.join(""), stdout: stdout.join("") };
+};
+
+/** Runs one invocation the process dies in: it ends interrupted and has printed no outcome. */
+const killed = async (
+  fleet: ReturnType<typeof world>,
+  argv: readonly string[],
+) => {
+  const printed: string[] = [];
+  const io: CliIo = {
+    stderr: (text) => printed.push(text),
+    stdout: (text) => printed.push(text),
+  };
+  const exit = await Effect.runPromiseExit(
+    makeCli(fleet.resolver)(argv, "0.0.0", io).pipe(
+      Effect.provide(testEnvironment([])),
+    ),
+  );
+  assert.equal(Exit.hasInterrupts(exit), true);
+  assert.doesNotMatch(printed.join(""), /Moved|Created|session\.move/u);
 };
 
 /** The labels the new Session carries, which name where it came from. */
@@ -410,6 +496,8 @@ void test("previews the move with reads alone on --dry-run", async () => {
   });
   assert.deepEqual(result.result.labels, movedLabels);
   assert.equal(result.result.started, true);
+  assert.equal(result.result.carries, "summary");
+  assert.equal("worktree" in result.result, false);
   assert.deepEqual(writes(fleet.calls), []);
   assert.equal(fleet.created.size, 0);
 });
@@ -447,8 +535,9 @@ void test("pins the source revision a preview printed and refuses a Session that
   ]);
   assert.equal(pinned.code, 0);
   assert.deepEqual(writes(fleet.calls), [
-    "worker run pin-1",
+    "worker session.create pin-1",
     `local session.archive ${sourceId} pin-1.archive 7 Moved to worker:${movedId}`,
+    "worker run pin-1",
   ]);
 });
 
@@ -462,18 +551,20 @@ void test("creates the Session on the target and archives the source", async () 
     command: "session.move",
     result: {
       archived: true,
+      carries: "summary",
       source: { node: "local", sessionId: sourceId },
       started: true,
       target: { node: "worker", sessionId: movedId },
     },
   });
-  const [run, archive] = writes(fleet.calls);
-  const key = /^worker run (\S+)$/u.exec(run ?? "")?.[1];
+  const [create, archive, run] = writes(fleet.calls);
+  const key = /^worker session\.create (\S+)$/u.exec(create ?? "")?.[1];
   assert.ok(key);
   assert.equal(
     archive,
     `local session.archive ${sourceId} ${key}.archive 7 Moved to worker:${movedId}`,
   );
+  assert.equal(run, `worker run ${key}`);
   const [input] = fleet.planned;
   assert.equal(input?.projectId, projectId);
   assert.equal(input?.split, "whole");
@@ -496,7 +587,7 @@ void test("--confirm-stdin applies the piped preview of this very move", async (
   );
   assert.equal(confirmed.code, 0, confirmed.stderr);
   assert.equal(envelope(confirmed.stdout).result.command, "session.move");
-  assert.equal(writes(fleet.calls).length, 2);
+  assert.equal(writes(fleet.calls).length, 3);
 });
 
 void test("--confirm-stdin refuses a preview that is not this move's now, before any write", async () => {
@@ -558,8 +649,9 @@ void test("moves a Session held by a registered Node to this machine", async () 
     sessionId: movedId,
   });
   assert.deepEqual(writes(fleet.calls), [
-    "local run back-1",
+    "local session.create back-1",
     `worker session.archive ${sourceId} back-1.archive 7 Moved to local:${movedId}`,
+    "local run back-1",
   ]);
   assert.ok(fleet.calls.includes(`local workspace.show ${workspaceId}`));
 });
@@ -638,11 +730,13 @@ void test("a retry with the same --command-id reuses the new Session and finishe
   assert.equal(second.code, 0);
   assert.equal(envelope(second.stdout).result.result.archived, true);
   assert.equal(fleet.created.size, 1);
+  const archiveCall = `local session.archive ${sourceId} move-1.archive 7 Moved to worker:${movedId}`;
   assert.deepEqual(writes(fleet.calls), [
+    "worker session.create move-1",
+    archiveCall,
+    "worker session.create move-1",
+    archiveCall,
     "worker run move-1",
-    `local session.archive ${sourceId} move-1.archive 7 Moved to worker:${movedId}`,
-    "worker run move-1",
-    `local session.archive ${sourceId} move-1.archive 7 Moved to worker:${movedId}`,
   ]);
 });
 
@@ -658,7 +752,10 @@ void test("a retry after the archive committed asks its receipt instead of archi
   ]);
   assert.equal(code, 0);
   assert.equal(envelope(stdout).result.result.archived, true);
-  assert.deepEqual(writes(fleet.calls), ["worker run move-2"]);
+  assert.deepEqual(writes(fleet.calls), [
+    "worker session.create move-2",
+    "worker run move-2",
+  ]);
 });
 
 void test("a retry after an unknown archive that committed finishes the move of a coding Session", async () => {
@@ -745,7 +842,7 @@ void test("says in words where the new Session is and how to finish", async () =
   const fleet = world({ archive: "unavailable", turnText: finalText });
   const { stdout } = await move(fleet, [...MOVE, "--yes"]);
   assert.match(stdout, new RegExp(`Created ${movedId} on worker`, "u"));
-  assert.match(stdout, /Run the command again with '--command-id [^']+'/u);
+  assert.match(stdout, /Run the same command again to finish/u);
   const named = world({ archive: "unavailable", turnText: finalText });
   const again = await move(named, [...MOVE, "--yes", "--command-id", "move-4"]);
   assert.match(again.stdout, /Run the same command again to finish/u);
@@ -951,4 +1048,234 @@ void test("--no-start refuses a seed longer than a context note holds, before an
     `${fits}x`,
   ]);
   assert.equal(started.code, 0);
+});
+
+/** The one `session.create` key a fleet saw, which every step of a move derives its own from. */
+const createKey = (calls: readonly string[]) => [
+  ...new Set(
+    calls.flatMap((call) => {
+      const key = /^worker session\.create (\S+)$/u.exec(call)?.[1];
+      return key === undefined ? [] : [key];
+    }),
+  ),
+];
+
+const archivesOf = (calls: readonly string[]) =>
+  calls.filter((call) => call.includes(" session.archive "));
+
+/** What a move may start or send on the target: nothing before the source's archive commits. */
+const startsOf = (calls: readonly string[]) =>
+  calls.filter((call) => / (?:run|session\.start|turn\.send) /u.test(call));
+
+void test("a failure between the new Session's creation and the source's archive leaves the source intact and the Session running once", async () => {
+  const fleet = world({
+    coding: true,
+    kill: "before-archive",
+    turnText: finalText,
+  });
+  const command = [...MOVE, "--yes"];
+  await killed(fleet, command);
+  assert.equal(fleet.archived.size, 0);
+  assert.deepEqual([...fleet.live], [`local ${sourceId}`]);
+  assert.deepEqual(startsOf(fleet.calls), []);
+  const [key, ...others] = createKey(fleet.calls);
+  assert.ok(key);
+  assert.deepEqual(others, []);
+  const archive = `local session.archive ${sourceId} ${key}.archive 7 Moved to worker:${movedId}`;
+  assert.deepEqual(writes(fleet.calls), [
+    `worker session.create ${key}`,
+    archive,
+  ]);
+  const retry = await move(fleet, ["--json", ...command]);
+  assert.equal(retry.code, 0, retry.stderr);
+  assert.equal(envelope(retry.stdout).result.result.archived, true);
+  assert.deepEqual(writes(fleet.calls), [
+    `worker session.create ${key}`,
+    archive,
+    `worker session.create ${key}`,
+    archive,
+    `worker run ${key}`,
+  ]);
+  assert.equal(fleet.created.size, 1);
+  assert.deepEqual([...fleet.live], [`worker ${movedId}`]);
+  assert.equal(fleet.peak(), 1);
+});
+
+void test("a move killed right after the source's archive committed finishes on a plain retry, archiving once", async () => {
+  const fleet = world({
+    coding: true,
+    kill: "after-archive",
+    turnText: finalText,
+  });
+  const command = [...MOVE, "--yes"];
+  await killed(fleet, command);
+  assert.deepEqual([...fleet.live], []);
+  assert.deepEqual(startsOf(fleet.calls), []);
+  assert.equal(fleet.created.size, 1);
+  const retry = await move(fleet, ["--json", ...command]);
+  assert.equal(retry.code, 0, retry.stderr);
+  const { result } = envelope(retry.stdout).result;
+  assert.equal(result.archived, true);
+  assert.deepEqual(result.target, { node: "worker", sessionId: movedId });
+  assert.equal(archivesOf(fleet.calls).length, 1);
+  assert.equal(fleet.created.size, 1);
+  assert.deepEqual([...fleet.live], [`worker ${movedId}`]);
+  assert.equal(fleet.peak(), 1);
+});
+
+void test("--no-start: a move killed before the archive finishes on a plain retry with one note and one Session", async () => {
+  const fleet = world({ kill: "before-archive", turnText: finalText });
+  const command = [...MOVE, "--no-start", "--yes"];
+  await killed(fleet, command);
+  assert.deepEqual([...fleet.live], [`local ${sourceId}`]);
+  const retry = await move(fleet, ["--json", ...command]);
+  assert.equal(retry.code, 0, retry.stderr);
+  assert.equal(envelope(retry.stdout).result.result.archived, true);
+  assert.equal(fleet.notes.size, 1);
+  assert.equal(fleet.created.size, 1);
+  assert.deepEqual([...fleet.live], []);
+  assert.equal(fleet.peak(), 1);
+});
+
+void test("a start that fails after the archive leaves the new Session waiting, and the same command starts it", async () => {
+  const fleet = world({ coding: true, startFails: true, turnText: finalText });
+  const command = ["--json", ...MOVE, "--yes"];
+  const first = await move(fleet, command);
+  assert.notEqual(first.code, 0);
+  const stopped = envelope(first.stdout);
+  assert.equal(stopped.ok, false);
+  assert.equal(stopped.result.result.archived, true);
+  assert.deepEqual(stopped.result.result.target, {
+    node: "worker",
+    sessionId: movedId,
+  });
+  assert.deepEqual([...fleet.live], []);
+  const second = await move(fleet, command);
+  assert.equal(second.code, 0, second.stderr);
+  assert.equal(archivesOf(fleet.calls).length, 1);
+  assert.equal(fleet.created.size, 1);
+  assert.deepEqual([...fleet.live], [`worker ${movedId}`]);
+  assert.equal(fleet.peak(), 1);
+  const words = await move(
+    world({ coding: true, startFails: true, turnText: finalText }),
+    [...MOVE, "--yes"],
+  );
+  assert.match(
+    words.stdout,
+    new RegExp(
+      `Created ${movedId} on worker and archived the source ${sourceId}, but the new Session did not start: .* Run the same command again to finish`,
+      "u",
+    ),
+  );
+});
+
+void test("a plain retry of a finished move creates nothing new and archives nothing again", async () => {
+  const fleet = world({ coding: true, turnText: finalText });
+  const command = ["--json", ...MOVE, "--yes"];
+  const first = await move(fleet, command);
+  assert.equal(first.code, 0);
+  const second = await move(fleet, command);
+  assert.equal(second.code, 0, second.stderr);
+  assert.deepEqual(
+    envelope(second.stdout).result.result.target,
+    envelope(first.stdout).result.result.target,
+  );
+  assert.equal(fleet.created.size, 1);
+  assert.equal(archivesOf(fleet.calls).length, 1);
+  assert.deepEqual([...fleet.live], [`worker ${movedId}`]);
+  assert.equal(fleet.peak(), 1);
+});
+
+void test("a move's own command ID derives from what it moves, so a plain retry finds its Session and another move gets its own", async () => {
+  const keyOf = async (extra: readonly string[]) => {
+    const fleet = world({ turnText: finalText });
+    await move(fleet, [...MOVE, ...extra, "--yes"]);
+    const keys = createKey(fleet.calls);
+    assert.equal(keys.length, 1);
+    return keys[0] ?? "";
+  };
+  const plain = await keyOf([]);
+  assert.match(plain, /^move-[0-9a-f]{32}$/u);
+  assert.equal(await keyOf([]), plain);
+  assert.notEqual(await keyOf(["--no-start"]), plain);
+  const fleet = world({ turnText: finalText });
+  await move(fleet, [
+    "session",
+    "move",
+    sourceId,
+    "--to-node",
+    "worker",
+    "--workspace",
+    workspaceId,
+    "--yes",
+  ]);
+  assert.notEqual(createKey(fleet.calls)[0], plain);
+});
+
+void test("declares a summary move as the summary alone, with no native history and no code", async () => {
+  const carries =
+    /carries:\s+the summary only; no native history and no code moves with it/u;
+  const fleet = world({ turnText: finalText });
+  const preview = await move(fleet, [...MOVE, "--dry-run"]);
+  assert.match(preview.stdout, carries);
+  const moved = await move(fleet, [...MOVE, "--yes"]);
+  assert.match(moved.stdout, carries);
+  const seeded = await move(world({ turnText: finalText }), [
+    ...MOVE,
+    "--no-start",
+    "--yes",
+  ]);
+  assert.match(seeded.stdout, carries);
+  const json = await move(world({ turnText: finalText }), [
+    "--json",
+    ...MOVE,
+    "--yes",
+  ]);
+  assert.equal(envelope(json.stdout).result.result.carries, "summary");
+});
+
+void test("declares where a coding Session's branch stays, and deletes nothing", async () => {
+  const fleet = world({ coding: true, dirty: true, turnText: finalText });
+  const preview = await move(fleet, ["--json", ...MOVE, "--dry-run"]);
+  const previewed = envelope(preview.stdout).result.result;
+  assert.deepEqual(previewed.worktree, {
+    branch: "maia/session_01",
+    node: "local",
+  });
+  assert.match(
+    (previewed.steps as string[]).join("\n"),
+    /commits any uncommitted work to branch maia\/session_01 on local\. The branch stays there, is not copied to worker and is never deleted/u,
+  );
+  const text = await move(fleet, [...MOVE, "--dry-run"]);
+  assert.match(
+    text.stdout,
+    /branch:\s+maia\/session_01 stays on local, not copied/u,
+  );
+  assert.deepEqual(writes(fleet.calls), []);
+  const applied = await move(fleet, ["--json", ...MOVE, "--yes"]);
+  assert.equal(applied.code, 0, applied.stderr);
+  assert.deepEqual(envelope(applied.stdout).result.result.worktree, {
+    branch: "maia/session_01",
+    branchRevision: "c".repeat(40),
+    node: "local",
+    snapshot: "committed",
+  });
+  const dirty = await move(
+    world({ coding: true, dirty: true, turnText: finalText }),
+    [...MOVE, "--yes"],
+  );
+  assert.match(
+    dirty.stdout,
+    /branch:\s+maia\/session_01 stays on local, uncommitted work committed to it/u,
+  );
+  const clean = await move(world({ coding: true, turnText: finalText }), [
+    ...MOVE,
+    "--yes",
+  ]);
+  assert.match(clean.stdout, /branch:\s+maia\/session_01 stays on local\n/u);
+  assert.doesNotMatch(clean.stdout, /committed to it/u);
+  assert.equal(
+    fleet.calls.some((call) => /delete|prune|remove/u.test(call)),
+    false,
+  );
 });

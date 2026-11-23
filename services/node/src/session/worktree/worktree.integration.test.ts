@@ -164,6 +164,24 @@ const exists = (path: string) =>
     () => false,
   );
 
+/** Commits one new file in a worktree, as a worker would, and returns the commit. */
+const commitFile = async (root: string, name: string) => {
+  await writeFile(join(root, name), `committed ${name}\n`, "utf8");
+  await runGit(root, ["add", name]);
+  await runGit(root, [
+    "-c",
+    "user.name=Maia Test",
+    "-c",
+    "user.email=maia@example.invalid",
+    "commit",
+    "--quiet",
+    "-m",
+    `add ${name}`,
+  ]);
+  const head = await runGit(root, ["rev-parse", "HEAD"]);
+  return head.trim();
+};
+
 /**
  * A repository whose configuration runs a clean filter, as a worker could
  * plant one: it tracks `work.txt`, so Git status there hashes that file.
@@ -553,6 +571,58 @@ describe("coding Session worktrees", () => {
     expect(await readFile(join(root, "late.txt"), "utf8")).toBe(
       "a person kept working\n",
     );
+  });
+
+  it("keeps work the Session committed and never pushed on the kept branch, with the work the archive commits", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    const unpushed = await commitFile(root, "first.txt");
+    await writeFile(join(root, "second.txt"), "left uncommitted\n", "utf8");
+    const archived = await archive(fixture, session.id, session.revision);
+    if (archived.method !== "session.archive") throw new Error("No archive.");
+    const branch = session.worktree?.branch ?? "";
+    expect(archived.archive).toMatchObject({ branch, snapshot: "committed" });
+    expect(archived.archive?.branchRevision).not.toBe(unpushed);
+    const kept = await Promise.all(
+      ["first.txt", "second.txt"].map((file) =>
+        runGit(fixture.repository, ["show", `${branch}:${file}`]),
+      ),
+    );
+    expect(kept).toEqual(["committed first.txt\n", "left uncommitted\n"]);
+    await runGit(fixture.repository, [
+      "merge-base",
+      "--is-ancestor",
+      unpushed,
+      branch,
+    ]);
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(1);
+    expect(await exists(root)).toBe(false);
+    expect(
+      await runGit(fixture.repository, ["rev-parse", "--verify", branch]),
+    ).toBe(`${archived.archive?.branchRevision ?? ""}\n`);
+    expect(await runGit(fixture.repository, ["remote"])).toBe("");
+  });
+
+  it("reports a clean snapshot and keeps the branch at the commit a Session left unpushed", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    const unpushed = await commitFile(root, "only.txt");
+    const archived = await archive(fixture, session.id, session.revision);
+    if (archived.method !== "session.archive") throw new Error("No archive.");
+    expect(archived.archive).toMatchObject({
+      branchRevision: unpushed,
+      snapshot: "clean",
+    });
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(1);
+    expect(
+      await runGit(fixture.repository, [
+        "rev-parse",
+        "--verify",
+        session.worktree?.branch ?? "",
+      ]),
+    ).toBe(`${unpushed}\n`);
   });
 
   it("keeps copied files off the branch and the diff where the base does not ignore them", async () => {

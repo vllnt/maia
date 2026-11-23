@@ -224,6 +224,7 @@ type ItemContext<TError> = {
   readonly outcome: Ref.Ref<Outcome>;
   readonly plan: SessionCreationPlan;
   readonly publish: Effect.Effect<void>;
+  readonly until: RunOptions["until"];
 };
 
 const update = <TError>(
@@ -418,6 +419,7 @@ const runItem = <TError>(
 ) =>
   Effect.gen(function* () {
     const created = yield* createStep(context, item);
+    if (context.until === "created") return;
     yield* startStep(context, item, created);
     const { task } = item;
     if (task === undefined) return;
@@ -443,6 +445,11 @@ type RunOptions = {
   readonly report?: (
     outcomes: readonly SessionCreationOutcome[],
   ) => Effect.Effect<void>;
+  /**
+   * Stops each item once its Session exists: nothing starts and no task is
+   * sent. A later run of the same plan replays the create and goes on.
+   */
+  readonly until?: "created";
 };
 
 const publisher = (
@@ -514,7 +521,7 @@ export const createSessionsWith = <TError>(
       Ref.make(outcome),
     );
     const publish = publisher(outcomes, options.report);
-    const { nextId } = options;
+    const { nextId, until } = options;
     yield* publish;
     yield* Effect.forEach(
       plan.items,
@@ -522,7 +529,7 @@ export const createSessionsWith = <TError>(
         const outcome = outcomes[index];
         return outcome === undefined || starting[index]?.[1] !== true
           ? Effect.void
-          : runItem({ client, nextId, outcome, plan, publish }, item);
+          : runItem({ client, nextId, outcome, plan, publish, until }, item);
       },
       { concurrency: ITEM_CONCURRENCY, discard: true },
     );

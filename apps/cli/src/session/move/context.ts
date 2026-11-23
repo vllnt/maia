@@ -48,6 +48,7 @@ export type MoveDependencies = {
   }) => CliNodeEffect<ProjectContextRecordResult>;
   readonly runSessions?: (
     plan: SessionCreationPlan,
+    options?: { readonly until?: "created" },
   ) => CliNodeEffect<readonly SessionCreationOutcome[]>;
   readonly showSession: (sessionId: string) => CliNodeEffect<SessionShowResult>;
   readonly showTurn: (turnId: string) => CliNodeEffect<TurnShowResult>;

@@ -5,10 +5,11 @@ import {
   MAX_TURN_INPUT_BYTES,
   type ProtocolError,
   type Session,
+  type SessionArchiveResult,
   type SessionCreationOutcome,
   type SessionCreationPlan,
 } from "@maiaos/sdk";
-import { Data, Effect } from "effect";
+import { Crypto, Data, Effect } from "effect";
 
 import {
   decodeJsonText,
@@ -30,10 +31,9 @@ import {
   TWO_PHASE_FLAGS,
   type TwoPhaseMode,
 } from "../../command-line/two-phase/index.js";
-import {
-  type CliMutationRecovery,
-  type CliNodeResult,
-  commandIdentifier,
+import type {
+  CliMutationRecovery,
+  CliNodeResult,
 } from "../../local-node/index.js";
 import { batchError, reportItem, withCommandId } from "../creation/index.js";
 
@@ -59,12 +59,15 @@ type Request = {
 };
 
 /** The Node holding the Session, the Node receiving it, and what the person asked. */
-type Route = {
+type Intent = {
   readonly context: MoveContext;
   readonly request: Request;
   readonly sourceNode: string;
   readonly target: MoveDependencies;
 };
+
+/** An intent with the command ID every step of this move derives its own from. */
+type Route = Intent & { readonly commandId: string };
 
 /** A settled Session, the summary it carries over, and the target Node's plan and Project. */
 type Move = Route & {
@@ -79,8 +82,9 @@ type Source = Pick<Move, "session" | "summary">;
 /** Where a move stands: what the target holds, whether the archive ran, why it stopped. */
 type Done = {
   readonly archived: boolean;
-  readonly commandId: string;
   readonly error?: ProtocolError;
+  /** What the archive kept of a coding Session's work, when its answer is in hand. */
+  readonly kept?: SessionArchiveResult["archive"];
   readonly recovery?: CliMutationRecovery;
   readonly revision?: string;
   readonly seedNoteId?: string;
@@ -95,7 +99,6 @@ class Stopped extends Data.TaggedError("MoveStopped")<{
 
 type Create = (
   move: Move,
-  commandId: string,
 ) => Effect.Effect<Done, CliArgumentError | Stopped, MoveServices>;
 
 const utf8 = new TextEncoder();
@@ -295,13 +298,33 @@ const archiveCommandId = (commandId: string) => `${commandId}.archive`;
 
 /** Whether this is a retry whose own archive step committed: the move is finishing, not repeating. */
 const finishing = (route: Route, sessionId: string) =>
-  route.request.commandId === undefined
-    ? Effect.succeed(false)
-    : archivedBefore(
-        archiveCommandId(route.request.commandId),
-        route,
-        sessionId,
-      );
+  archivedBefore(archiveCommandId(route.commandId), route, sessionId);
+
+const hex = (bytes: Uint8Array) =>
+  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+/**
+ * The person's command ID, else one that every run of this same move
+ * derives: a run the process dies in prints nothing, so a plain retry has to
+ * find the new Session by the ID alone.
+ */
+const moveCommandId = ({ request, sourceNode }: Intent) => {
+  if (request.commandId !== undefined) return Effect.succeed(request.commandId);
+  const { noStart, scope, sessionId, toNode } = request;
+  const identity = JSON.stringify([
+    sourceNode,
+    sessionId,
+    toNode,
+    scope,
+    noStart,
+  ]);
+  return Effect.flatMap(Crypto.Crypto, (crypto) =>
+    Effect.map(
+      Effect.orDie(crypto.digest("SHA-256", utf8.encode(identity))),
+      (digest) => `move-${hex(digest).slice(0, 32)}`,
+    ),
+  );
+};
 
 /**
  * Reads the source Session and its summary, and refuses a Session that has
@@ -394,26 +417,49 @@ const outcomeFailure = (
   };
 };
 
-/** Creates the Session on the target Node and sends it the seed as its first turn. */
-const createStarted = ({ plan, target }: Move, commandId: string) =>
+/**
+ * Creates the Session on the target Node and stops there: it starts, and
+ * gets the seed as its first turn, after the source's archive commits, so the
+ * Session never runs on two Nodes.
+ */
+const createUnstarted = ({ commandId, plan, target }: Move) =>
+  Effect.gen(function* () {
+    if (target.runSessions === undefined)
+      return yield* new CliArgumentError("Session creation is unavailable.");
+    const [outcome] = yield* need(
+      target.runSessions(withCommandId(plan, commandId), { until: "created" }),
+    );
+    const first: Done = { archived: false };
+    if (outcome?.stage === "created" && outcome.sessionId !== undefined)
+      return { ...first, sessionId: outcome.sessionId };
+    return { ...first, ...outcomeFailure(plan, outcome) };
+  });
+
+/**
+ * Starts the new Session and sends it the seed. The same plan and command ID
+ * replay the create, so this reaches the Session `createUnstarted` made.
+ */
+const startSeeded = ({ commandId, plan, target }: Move, done: Done) =>
   Effect.gen(function* () {
     if (target.runSessions === undefined)
       return yield* new CliArgumentError("Session creation is unavailable.");
     const [outcome] = yield* need(
       target.runSessions(withCommandId(plan, commandId)),
     );
-    const first: Done = { archived: false, commandId };
-    if (outcome?.stage === "sent" && outcome.sessionId !== undefined)
-      return { ...first, sessionId: outcome.sessionId };
-    return { ...first, ...outcomeFailure(plan, outcome) };
+    if (outcome?.stage === "sent") return done;
+    const { sessionId = done.sessionId, ...failure } = outcomeFailure(
+      plan,
+      outcome,
+    );
+    return { ...done, ...failure, sessionId };
   });
 
 /**
  * Stores the seed as a Project context note, then creates the Session with
  * no turn and no start. The note's ID rides on the Session as a label.
  */
-const createSeeded = (move: Move, commandId: string) => {
-  const { plan, projectId, session, sourceNode, target } = move;
+const createSeeded = (move: Move) => {
+  const { commandId, plan, projectId, session, sourceNode, target } = move;
   return Effect.gen(function* () {
     const { note } = yield* need(
       target.recordProjectContext({
@@ -422,7 +468,7 @@ const createSeeded = (move: Move, commandId: string) => {
         projectId,
       }),
     );
-    const seeded: Done = { archived: false, commandId, seedNoteId: note.id };
+    const seeded: Done = { archived: false, seedNoteId: note.id };
     return yield* need(
       target.createSession({
         commandId,
@@ -442,20 +488,21 @@ const createSeeded = (move: Move, commandId: string) => {
 };
 
 /**
- * Archives the source once the new Session holds its summary. The Node stops
- * a running Session as part of the archive. A retry asks the receipt first,
- * as the archive's own digest changes with the Session's revision.
+ * Archives the source once the new Session exists. The Node stops a running
+ * Session as part of the archive, and keeps a coding Session's work on its
+ * branch. A retry asks the receipt first, as the archive's own digest
+ * changes with the Session's revision.
  */
 const archiveSource = (move: Move, done: Done, movedId: string) => {
   const { context, request, session } = move;
   const { archiveSession } = context.dependencies;
-  const commandId = archiveCommandId(done.commandId);
+  const commandId = archiveCommandId(move.commandId);
   return Effect.gen(function* () {
     if (yield* archivedBefore(commandId, move, session.id))
       return { ...done, archived: true };
     if (archiveSession === undefined)
       return yield* refuse("Archiving a Session is unavailable.");
-    yield* need(
+    const { archive } = yield* need(
       archiveSession({
         commandId,
         expectedRevision: session.revision,
@@ -463,47 +510,85 @@ const archiveSource = (move: Move, done: Done, movedId: string) => {
         summary: `Moved to ${request.toNode}:${movedId}`,
       }),
     );
-    return { ...done, archived: true };
+    return { ...done, archived: true, kept: archive };
   });
 };
 
-/** Creates the new Session on the target Node, then archives the source. The move deletes and rolls back nothing. */
+/**
+ * Creates the new Session on the target Node, archives the source, then starts
+ * the new Session: at no step do both run. A stop leaves the source as it
+ * was, or archived with the new Session waiting to start; the same command
+ * finishes either. The move deletes and rolls back nothing.
+ */
 const applyMove = (
   move: Move,
 ): Effect.Effect<Done, CliArgumentError, MoveServices> =>
   Effect.gen(function* () {
-    const commandId = yield* commandIdentifier(move.request.commandId);
-    const first: Done = { archived: false, commandId };
-    const create: Create = move.request.noStart ? createSeeded : createStarted;
-    const created = yield* create(move, commandId).pipe(
-      Effect.catchTag("MoveStopped", stopped(first)),
+    const create: Create = move.request.noStart
+      ? createSeeded
+      : createUnstarted;
+    const created = yield* create(move).pipe(
+      Effect.catchTag("MoveStopped", stopped({ archived: false })),
     );
     const { error, sessionId } = created;
     if (error !== undefined || sessionId === undefined) return created;
-    return yield* archiveSource(move, created, sessionId).pipe(
+    const archived = yield* archiveSource(move, created, sessionId).pipe(
       Effect.catchTag("MoveStopped", stopped(created)),
+    );
+    if (archived.error !== undefined || move.request.noStart) return archived;
+    return yield* startSeeded(move, archived).pipe(
+      Effect.catchTag("MoveStopped", stopped(archived)),
     );
   });
 
+/**
+ * What a move carries, in the words a person confirms: the summary and
+ * nothing else, so no native history and no code.
+ */
+const CARRIES = "summary";
+const CARRIES_TEXT =
+  "the summary only; no native history and no code moves with it";
+
+/** A coding Session's work stays on its own Node's branch; the move never copies or deletes it. */
+const worktreeOf = ({ worktree }: Session, node: string) =>
+  worktree === undefined ? undefined : { branch: worktree.branch, node };
+
+/** The steps a move takes, in order, as a person confirms them. */
+const stepsOf = (move: Move, worktree: ReturnType<typeof worktreeOf>) => {
+  const { projectId, request, session, sourceNode } = move;
+  const { noStart, toNode } = request;
+  return [
+    noStart
+      ? `Record the seed as a context note on Project ${projectId} and create a Session on ${toNode} that starts nothing.`
+      : `Create a Session on ${toNode}; it does not start yet.`,
+    `Stop and archive ${session.id} on ${sourceNode} with the summary "Moved to ${toNode}:<new Session>".`,
+    ...(worktree === undefined
+      ? []
+      : [
+          `The archive commits any uncommitted work to branch ${worktree.branch} on ${sourceNode}. The branch stays there, is not copied to ${toNode} and is never deleted; the checkout folder is removed later, only once clean.`,
+        ]),
+    ...(noStart
+      ? []
+      : [`Start the new Session on ${toNode} and send it the summary.`]),
+  ];
+};
+
 const previewOf = (move: Move) => {
   const { plan, projectId, request, session, sourceNode, summary } = move;
-  const { from, noStart, toNode } = request;
+  const worktree = worktreeOf(session, sourceNode);
   return {
+    carries: CARRIES,
     labels: labelsOf(sourceNode, session.id),
     source: {
       node: sourceNode,
       revision: session.revision,
       sessionId: session.id,
     },
-    started: !noStart,
-    steps: [
-      noStart
-        ? `Record the seed as a context note on Project ${projectId} and create a Session on ${toNode} that starts nothing.`
-        : `Create a Session on ${toNode} and send it the summary.`,
-      `Stop and archive ${session.id} on ${sourceNode} with the summary "Moved to ${toNode}:<new Session>".`,
-    ],
-    summary: { bytes: utf8.encode(summary).byteLength, from },
-    target: { node: toNode, projectId, workspaceId: plan.workspaceId },
+    started: !request.noStart,
+    steps: stepsOf(move, worktree),
+    summary: { bytes: utf8.encode(summary).byteLength, from: request.from },
+    target: { node: request.toNode, projectId, workspaceId: plan.workspaceId },
+    ...(worktree === undefined ? {} : { worktree }),
   };
 };
 
@@ -521,15 +606,22 @@ const laterCommands = (node: string, done: Done): string[] | undefined => {
 
 const resultOf = (move: Move, done: Done) => {
   const { request, session, sourceNode } = move;
-  const { archived, recovery, revision, seedNoteId, sessionId } = done;
+  const { archived, kept, recovery, revision, seedNoteId, sessionId } = done;
+  const worktree = worktreeOf(session, sourceNode);
   return {
     archived,
+    carries: CARRIES,
     next: laterCommands(request.toNode, done),
     recovery,
     seedNoteId,
     source: { node: sourceNode, sessionId: session.id },
     started: !request.noStart,
     target: { node: request.toNode, revision, sessionId },
+    worktree: worktree && {
+      ...worktree,
+      branchRevision: kept?.branchRevision,
+      snapshot: kept?.snapshot,
+    },
   };
 };
 
@@ -539,28 +631,53 @@ const formatPreview = ({
   steps,
   summary,
   target,
+  worktree,
 }: ReturnType<typeof previewOf>): string =>
   `${fields([
     ["move", `${source.sessionId} on ${source.node} to ${target.node}`],
+    ["carries", CARRIES_TEXT],
     ["revision", source.revision],
     ["project", target.projectId],
     ["workspace", target.workspaceId],
     ["summary", `${String(summary.bytes)} bytes (${summary.from})`],
     ["labels", labelCells(labels)],
+    [
+      "branch",
+      worktree && `${worktree.branch} stays on ${worktree.node}, not copied`,
+    ],
   ])}${steps.map((step, index) => `${String(index + 1)}. ${step}`).join("\n")}\n`;
 
+/** Where a stopped move stands, in one clause: what the target holds and what the source kept. */
+const stoppedAt = ({
+  archived,
+  source,
+  target,
+}: ReturnType<typeof resultOf>): string => {
+  const { node, sessionId } = target;
+  if (sessionId === undefined)
+    return `No Session was created on ${node}; the source is unchanged`;
+  return archived
+    ? `Created ${sessionId} on ${node} and archived the source ${source.sessionId}, but the new Session did not start`
+    : `Created ${sessionId} on ${node}, but the source ${source.sessionId} is not archived`;
+};
+
 const formatResult = (
-  { next, seedNoteId, source, started, target }: ReturnType<typeof resultOf>,
+  output: ReturnType<typeof resultOf>,
   error?: ProtocolError,
 ): string => {
+  const { next, seedNoteId, source, started, target, worktree } = output;
+  if (error !== undefined) return `${stoppedAt(output)}: ${error.message}\n`;
   const { node, sessionId } = target;
-  if (error !== undefined)
-    return `${
-      sessionId === undefined
-        ? `No Session was created on ${node}; the source is unchanged`
-        : `Created ${sessionId} on ${node}, but the source ${source.sessionId} is not archived`
-    }: ${error.message}\n`;
-  const moved = `Moved ${source.sessionId} on ${source.node} to ${String(sessionId)} on ${node}${started ? "" : " without a first turn"}; the source is archived.\n`;
+  const moved = `Moved ${source.sessionId} on ${source.node} to ${String(sessionId)} on ${node}${started ? "" : " without a first turn"}; the source is archived.\n${fields(
+    [
+      ["carries", CARRIES_TEXT],
+      [
+        "branch",
+        worktree &&
+          `${worktree.branch} stays on ${worktree.node}${worktree.snapshot === "committed" ? ", uncommitted work committed to it" : ""}`,
+      ],
+    ],
+  )}`;
   if (next === undefined) return moved;
   return `${moved}${fields([["seed note", seedNoteId]])}To send it as the first turn, run:\n${next.map((command) => `  ${command}\n`).join("")}The second takes the revision the first prints.\n`;
 };
@@ -568,14 +685,13 @@ const formatResult = (
 const writeOutcome =
   (move: Move) =>
   (response: CliNodeResult<Done>): number => {
-    const { context, request } = move;
+    const { context } = move;
     if (!response.ok) return reportError(response.error, context);
-    const { commandId, error } = response.value;
-    const retry =
-      request.commandId === undefined
-        ? `Run the command again with '--command-id ${commandId}' to finish.`
-        : "Run the same command again to finish.";
-    const failure = error && { ...error, message: `${error.message} ${retry}` };
+    const { error } = response.value;
+    const failure = error && {
+      ...error,
+      message: `${error.message} Run the same command again to finish.`,
+    };
     writeSuccess(
       { command: "session.move", result: resultOf(move, response.value) },
       failure === undefined
@@ -613,9 +729,10 @@ const asPiped = (preview: unknown) =>
  * Session and archives the source. Every read precedes the first write, so a
  * refusal leaves both Nodes as they were.
  */
-const moveSession = (route: Route): MoveEffect => {
-  const { context, request } = route;
+const moveSession = (intent: Intent): MoveEffect => {
+  const { context, request } = intent;
   return Effect.gen(function* () {
+    const route: Route = { ...intent, commandId: yield* moveCommandId(intent) };
     const move = yield* readMove(route);
     const preview = previewOf(move);
     return yield* runTwoPhase({

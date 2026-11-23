@@ -153,7 +153,7 @@ export const SESSION_TREE: TreeFragment = {
       "session move <session-id> --to-node <name> [--project <id> | --workspace <id>] [--expected-revision <revision>] [--summary <text> | --summary-stdin] [--no-start] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       "session.archive",
-      "Start a Session on another Node from this one's summary.",
+      "Start a Session on another Node from a summary, not history or code.",
       {
         example:
           "maia session move session_1 --to-node worker-2 --project project_2 --dry-run",

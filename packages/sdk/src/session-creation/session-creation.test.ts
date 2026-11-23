@@ -22,7 +22,11 @@ import {
   workspaceListResultSchema,
 } from "../index.js";
 
-import { awaitSessionRunningWith } from "./effect.js";
+import {
+  awaitSessionRunningWith,
+  createSessionsWith,
+  fromPromiseClient,
+} from "./effect.js";
 
 const at = "2026-10-02T12:00:00.000Z";
 
@@ -614,5 +618,48 @@ void test("a turn whose answer was lost replays as sent even after its Session s
   assert.deepEqual(
     node.calls.slice(before).filter((call) => call.startsWith("session.show")),
     [],
+  );
+});
+
+void test("until created stops once the Session exists; a later run of the plan starts it and sends the task once", async () => {
+  const node = makeNode();
+  const newId = ids();
+  const nextId = (prefix: "command" | "request") =>
+    Effect.sync(() => newId(prefix));
+  const plan = await planSessionCreation(
+    node.client,
+    {
+      session: {},
+      split: "whole",
+      text: "Review the build.",
+      workspaceId: "workspace_main",
+    },
+    { newId },
+  );
+  const client = fromPromiseClient(node.client);
+  const [created] = await Effect.runPromise(
+    createSessionsWith(client, plan, { nextId, until: "created" }),
+  );
+  assert.equal(created?.stage, "created");
+  assert.equal(created?.sessionId, "session_1");
+  assert.deepEqual(
+    node.calls.filter((call) => /^(?:session\.start|turn\.send)/u.test(call)),
+    [],
+  );
+  const [sent] = await Effect.runPromise(
+    createSessionsWith(client, plan, { nextId }),
+  );
+  assert.equal(sent?.stage, "sent");
+  assert.equal(sent?.sessionId, created?.sessionId);
+  assert.equal(node.turns.length, 1);
+  assert.equal(
+    node.calls.filter((call) => call.startsWith("session.create")).length,
+    2,
+    "the second run replays the create by its command ID",
+  );
+  assert.equal(
+    new Set(node.calls.filter((call) => call.startsWith("session.create")))
+      .size,
+    1,
   );
 });

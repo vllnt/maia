@@ -369,8 +369,9 @@ export const makeSessionClient = (node: CliNodeOperations) => {
 
   const runSessions = (
     plan: SessionCreationPlan,
+    options?: { readonly until?: "created" },
   ): CliNodeEffect<readonly SessionCreationOutcome[]> =>
-    withSdk((sdk, client) => sdk.createSessionsEffect(client, plan));
+    withSdk((sdk, client) => sdk.createSessionsEffect(client, plan, options));
 
   const awaitSessionRunning = (input: {
     readonly deadlineMilliseconds: number;
