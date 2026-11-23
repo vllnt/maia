@@ -404,6 +404,10 @@ warning with exit 0, and only pre-push uses it.
 
 To run it on your machine, keep a denylist file outside the repository (same
 format) and point `MAIA_GEN_DENYLIST_FILE` at it. `MAIA_GEN_DENYLIST` works too.
+Without one the pre-push scan is unverified and only warns, so a term in a
+commit, a ledger row or a pull request description first fails in CI. With
+one, check a description before you open the pull request:
+`node scripts/quality/genericity.mjs --paths <description file>`.
 
 ```bash
 MAIA_GEN_DENYLIST_FILE=<path to your denylist> node scripts/quality/genericity.mjs
@@ -443,6 +447,60 @@ lint, typecheck, build and tests on your machine when you want them before
 CI. CI runs only the jobs the change can affect ([CI](#ci)). Pull requests merge by
 squash, the only method the repository allows
 ([D-131](https://maia-os.vllnt.com/en/docs/decisions#d-131)).
+
+### Guardrail map
+
+Each check and the stages that run it. CI runs every row, so a hook that was
+skipped (`--no-verify`, `MAIA_SKIP_HOOKS=1`) skips nothing that merging
+requires; skipping one is still not allowed. A tooling test
+(`scripts/quality/guardrails.test.mjs`) fails when a hook or the local gate
+gains a check that no CI job runs, or when this table lacks one.
+
+| Check                                                                                                          | pre-commit   | pre-push              | CI job                      |
+| -------------------------------------------------------------------------------------------------------------- | ------------ | --------------------- | --------------------------- |
+| Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth                      |
+| Conventional commit subject                                                                                    | `commit-msg` | -                     | growth (pull request title) |
+| Commit signatures                                                                                              | -            | yes                   | repository ruleset          |
+| Deployment-specific identifiers ([genericity](#genericity-check))                                              | -            | yes                   | genericity workflow         |
+| Format                                                                                                         | staged files | changed files         | quality (whole repository)  |
+| Lint policy                                                                                                    | staged files | yes                   | quality                     |
+| Documentation policy, documentation contract, registry parity, CLI grammar, environment variables, add harness | -            | yes                   | quality                     |
+| Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | quality                     |
+| Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | quality (every script)      |
+| Tooling typecheck                                                                                              | -            | when a script changed | quality                     |
+| Growth budget                                                                                                  | -            | yes                   | growth                      |
+| Lean-development check, changelog, benchmark stories                                                           | -            | -                     | quality                     |
+| Tooling tests                                                                                                  | -            | -                     | test                        |
+| Package lint, typecheck and build                                                                              | staged files | -                     | quality                     |
+| Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs   |
+| CLI size against main                                                                                          | -            | -                     | test (pull requests)        |
+| Size, health and startup metrics                                                                               | -            | -                     | metrics (pushes to main)    |
+| Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                       | -            | -                     | every install; test         |
+
+`pnpm check:changed` runs the pre-push column plus the tooling tests and the
+affected packages' lint, typecheck, build and tests, on demand. The `CI result`
+job is the one check to require on `main` ([CI](#ci)); the genericity workflow
+reports under its own name and is required with it. `pnpm audit` and a licence
+check run nowhere yet: both are planned ([agent gates](#agent-gates-planned)),
+and an audit gate would fail today on advisories that have no accepted
+exception.
+
+### Merge queue (planned)
+
+The workflows already report on merge groups, so the queue is a repository
+setting, not a code change. It is off until these three hold:
+
+1. The ruleset on `main` requires `CI result` and the genericity check, first
+   in evaluate mode (it reports and blocks nothing), then active.
+2. The squash message comes from the pull request: the queue writes the title
+   and the description, not a message given at merge time. The
+   `Growth-Accepted` and `Metrics-Accepted` trailers therefore sit in the last
+   paragraph of the pull request description, and a check reads them there.
+3. A push to `main` does not test again a tree that the merge group's run
+   passed, so the queue adds no third full run for each change.
+
+Then one pull request goes through the queue as a trial, and the queue stays
+on when `main` got the same commit the group's run tested.
 
 ## Parallel worktrees
 
@@ -915,9 +973,8 @@ node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepte
 - **Canary on hold.** No canary has been published since 5 November, so record
   metric 1 against a documented local-canary install of a recorded commit, and
   say so in its `command` and `window`.
-- **Quarantine.** Flaky tests count as reruns only. The quarantine file that
-  the Tests rule of [agent gates](#agent-gates-planned) describes does not
-  exist yet, so quarantined tests are not counted.
+- **Quarantine.** Flaky tests count as reruns only. Tests in the
+  [quarantine file](./testing.mdx#flaky-tests) are not counted yet.
 - **`check <report>`** exits 1 when a metric, its `command`, `window` or `sha`
   is missing, or a number is not recorded.
 - **`gate <report> --against <report>`** exits 1 and names each regressed
@@ -1087,8 +1144,9 @@ becomes an annotation):
   blocking timing budget needs a reference machine
   ([benchmarks](./benchmarks.mdx)).
 - **Tests.** No automatic retries. A flaky test goes into the quarantine
-  file with its issue and an expiry; an expired entry fails the gate. A bug
-  fix carries a test that fails without it.
+  file with its owner, its issue and an expiry; an expired entry fails the
+  gate (implemented: [flaky tests](./testing.mdx#flaky-tests)). A bug fix
+  carries a test that fails without it.
 - **Security in CI.** The pre-commit secret guard and file-size cap already
   rerun in CI over what a pull request, merge group or push adds (see
   [CI](#ci)); `pnpm audit` fails on high and critical advisories
@@ -1098,9 +1156,9 @@ becomes an annotation):
 - **Evidence.** The pull request template asks for the unit ID, the
   commands run and their results, metric deltas and AI disclosure; a check
   reads the body.
-- **Merging.** The maintainers' own sessions commit straight to `main` behind the
-  pre-push gate; worker units land through pull requests with one aggregate
-  required check (D-125). A red main branch is reverted first, bisected, then
+- **Merging.** Every change lands through a pull request with one aggregate
+  required check, `CI result` (D-125, D-289), then through the
+  [merge queue](#merge-queue-planned). A red main branch is reverted first, bisected, then
   re-landed with a regression test.
 
 Approved (D-126): zizmor for workflow files and cargo-deny for the Desktop's
