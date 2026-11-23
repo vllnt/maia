@@ -456,26 +456,25 @@ requires; skipping one is still not allowed. A tooling test
 (`scripts/quality/guardrails.test.mjs`) fails when a hook or the local gate
 gains a check that no CI job runs, or when this table lacks one.
 
-| Check                                                                                                          | pre-commit   | pre-push              | CI job                      |
-| -------------------------------------------------------------------------------------------------------------- | ------------ | --------------------- | --------------------------- |
-| Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth                      |
-| Conventional commit subject                                                                                    | `commit-msg` | -                     | growth (pull request title) |
-| Commit signatures                                                                                              | -            | yes                   | repository ruleset          |
-| Deployment-specific identifiers ([genericity](#genericity-check))                                              | -            | yes                   | genericity workflow         |
-| Format                                                                                                         | staged files | changed files         | quality (whole repository)  |
-| Lint policy                                                                                                    | staged files | yes                   | quality                     |
-| Documentation policy, documentation contract, registry parity, CLI grammar, environment variables, add harness | -            | yes                   | quality                     |
-| Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | quality                     |
-| Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | quality (every script)      |
-| Tooling typecheck                                                                                              | -            | when a script changed | quality                     |
-| Growth budget                                                                                                  | -            | yes                   | growth                      |
-| Lean-development check, changelog, benchmark stories                                                           | -            | -                     | quality                     |
-| Tooling tests                                                                                                  | -            | -                     | test                        |
-| Package lint, typecheck and build                                                                              | staged files | -                     | quality                     |
-| Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs   |
-| CLI size against main                                                                                          | -            | -                     | test (pull requests)        |
-| Size, health and startup metrics                                                                               | -            | -                     | metrics (pushes to main)    |
-| Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                       | -            | -                     | every install; test         |
+| Check                                                                                                          | pre-commit   | pre-push              | CI job                                                                             |
+| -------------------------------------------------------------------------------------------------------------- | ------------ | --------------------- | ---------------------------------------------------------------------------------- |
+| Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth                                                                             |
+| Conventional commit subject                                                                                    | `commit-msg` | -                     | growth (pull request title)                                                        |
+| Commit signatures                                                                                              | -            | yes                   | repository ruleset                                                                 |
+| Deployment-specific identifiers ([genericity](#genericity-check))                                              | -            | yes                   | genericity workflow                                                                |
+| Format                                                                                                         | staged files | changed files         | quality (whole repository)                                                         |
+| Lint policy                                                                                                    | staged files | yes                   | quality                                                                            |
+| Documentation policy, documentation contract, registry parity, CLI grammar, environment variables, add harness | -            | yes                   | quality                                                                            |
+| Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | quality                                                                            |
+| Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | quality (every script)                                                             |
+| Tooling typecheck                                                                                              | -            | when a script changed | quality                                                                            |
+| Growth budget                                                                                                  | -            | yes                   | growth                                                                             |
+| Lean-development check, changelog, benchmark stories                                                           | -            | -                     | quality                                                                            |
+| Tooling tests                                                                                                  | -            | -                     | test                                                                               |
+| Package lint, typecheck and build                                                                              | staged files | -                     | quality                                                                            |
+| Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips a tree a pull request run passed ([CI](#ci)) |
+| Size, health and startup metrics; the CLI size always needs a verdict                                          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
+| Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                       | -            | -                     | every install; test                                                                |
 
 `pnpm check:changed` runs the pre-push column plus the tooling tests and the
 affected packages' lint, typecheck, build and tests, on demand. The `CI result`
@@ -1022,9 +1021,9 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
                                    │
    ┌────────────┬─────────────┬────┴────────┬───────────────┬───────────────┬───────────────┐
  quality:     test: tooling  test: Node    client E2E     Linux process   macOS process   metrics
- format,      + packages     1/2 and 2/2   (client        host (native    host (Node      (push to main,
- policy, lint (tooling or    (Node         changed)       sources, CI)    changed)        tooling or
- typecheck,   any package)   changed)                                                     any package)
+ format,      + packages     1/2 and 2/2   (client        host (native    host (Node      (size, health,
+ policy, lint (tooling or    (Node         changed)       sources, CI)    changed)        startup; tooling
+ typecheck,   any package)   changed)                                                     or any package)
  build (saves
  the Turborepo
  cache)
@@ -1110,9 +1109,15 @@ the variable is empty, the macOS job is skipped, never passed, and the scope
 job warns that macOS did not run. Publishing builds on the Linux pool and
 ships the darwin-arm64 process host only when the same variable names a
 macOS runner; only its two npm writes run on a GitHub-hosted runner, through
-trusted publishing with no stored token. The metrics job compares
-each push with the last passing push's snapshot and fails on an exact metric
-past its policy ([benchmarks](./benchmarks.mdx)). The genericity check runs in a
+trusted publishing with no stored token. The metrics job runs for every
+pull request, merge group and push that selects a package or the tooling, and
+fails on an exact metric past its policy unless a `Metrics-Accepted` trailer
+accepts it, so a pull request fails before the merge instead of main after it.
+A pull request is compared with the base branch's tip, counting the trailers of
+its own commits: with main's newest stored snapshot when nothing a metric reads
+changed since it, otherwise with the base tip built and measured in the job. A
+merge group and a push are compared with their parent commit
+([benchmarks](./benchmarks.mdx)). The genericity check runs in a
 workflow of its own, so its failure leaves these jobs as they are; see the
 [genericity check](#genericity-check). Publishing is a separate workflow; see
 [release](https://maia-os.vllnt.com/en/docs/release).

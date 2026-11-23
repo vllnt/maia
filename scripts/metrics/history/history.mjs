@@ -273,32 +273,31 @@ export const ancestorOf = (root) => (sha) =>
   }).status === 0;
 
 /**
- * What the CLI's size depends on: its package and the workspace packages,
- * the build helpers, the size collectors, and the install and toolchain
- * files.
+ * What no metric of the size, health and startup suites reads: the
+ * documentation and the Markdown at the repository root (a package's own
+ * Markdown ships in its pack, so it counts). The metrics read every package,
+ * the tooling's tests, the manifests and the lockfile, so the rest of the
+ * repository counts as an input, and a new top-level directory with it.
  */
-const cliInputs = [
-  ".node-version",
-  ".npmrc",
-  "apps/cli",
-  "package.json",
-  "packages",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
-  "scripts/lib",
-  "scripts/metrics/collect",
-  "turbo.json",
-];
+const unmeasuredPaths = [":(exclude)docs", ":(exclude,glob)*.md"];
 
 /**
- * Whether the base branch holds the same CLI inputs as at `sha`, so a
+ * Whether the base branch holds the same measured inputs as at `sha`, so a
  * baseline measured there still describes the base branch's tip (the first
  * parent of the pull request's merge commit).
  * @param {string} root @returns {(sha: string) => boolean}
  */
-export const cliInputsUnchanged = (root) => (sha) =>
+export const measuredInputsUnchanged = (root) => (sha) =>
   runRepositoryGit({
-    arguments: ["diff", "--quiet", sha, "HEAD^1", "--", ...cliInputs],
+    arguments: [
+      "diff",
+      "--quiet",
+      sha,
+      "HEAD^1",
+      "--",
+      ".",
+      ...unmeasuredPaths,
+    ],
     cwd: root,
   }).status === 0;
 
@@ -314,22 +313,31 @@ export const isParentCommit = (root) => (sha) =>
   }).stdout.trim() === sha;
 
 /**
+ * Which commits may supply the baseline. A pull request compares with the
+ * base branch's tip, so an older baseline counts when no input of a metric
+ * changed since. A push and a merge group compare with their parent, and
+ * trailers count from the pushed commit alone, so a lagging baseline would
+ * charge it with the growth of the commits between.
+ * @param {string} root @param {Readonly<NodeJS.ProcessEnv>} environment
+ * @returns {(sha: string) => boolean}
+ */
+export const baselineAccepts = (root, environment) => {
+  const isAncestor = ancestorOf(root);
+  const describesBaseTip = measuredInputsUnchanged(root);
+  const isParent = isParentCommit(root);
+  const pullRequest = (environment.GITHUB_BASE_REF ?? "") !== "";
+  return (sha) =>
+    pullRequest ? isAncestor(sha) && describesBaseTip(sha) : isParent(sha);
+};
+
+/**
  * CI step: writes `run-id` and `sha` outputs, empty without a baseline.
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  */
 const runBaselineStep = async (environment) => {
-  const isAncestor = ancestorOf(repositoryRoot);
-  const describesBaseTip = cliInputsUnchanged(repositoryRoot);
-  const isParent = isParentCommit(repositoryRoot);
-  // A pull request compares with the base branch's tip, so an older baseline
-  // counts when no CLI input changed since. A push compares with its parent,
-  // and trailers count from the pushed commit alone, so a lagging baseline
-  // would charge it with the growth of the commits between.
-  const pullRequest = (environment.GITHUB_BASE_REF ?? "") !== "";
   const baseline = await findBaselineArtifact({
     environment,
-    isAncestor: (sha) =>
-      pullRequest ? isAncestor(sha) && describesBaseTip(sha) : isParent(sha),
+    isAncestor: baselineAccepts(repositoryRoot, environment),
   });
   if ("status" in baseline && baseline.status === "error") {
     console.error(

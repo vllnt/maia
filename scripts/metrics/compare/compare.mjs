@@ -70,13 +70,14 @@ export const builtSuites = new Set([
   "terminal",
 ]);
 
-export const usage = `Usage: pnpm metrics:compare [--base <ref> | --snapshot <file>] [--suite <names>|all] [--runs <n>] [--metrics <keys>] [--accepted-since <ref>] [--build] [--keep-worktree]
+export const usage = `Usage: pnpm metrics:compare [--base <ref> | --snapshot <file>] [--suite <names>|all] [--runs <n>] [--metrics <keys>] [--require <keys>] [--accepted-since <ref>] [--build] [--keep-worktree]
 
   --base <ref>       build <ref> in a temporary worktree and measure it here (default: merge base with origin/main)
   --snapshot <file>  compare with a stored snapshot instead (CI); timing trends without a verdict
   --suite            suites to measure (default ${defaultSuites.join(",")}; with --snapshot, the snapshot's)
   --runs <n>         samples per timing metric and side (default 10 for startup, 1 otherwise)
   --metrics <keys>   limit the report and the verdict to these metrics, comma separated: an ID, or an ID with [subject]
+  --require <keys>   fail unless each of these metrics has a verdict; the report keeps every metric
   --accepted-since   count Metrics-Accepted trailers from the commits after <ref> alone (CI: the change's own commits); fails in a shallow checkout
   --build            build this checkout first (--base builds both sides)
   --keep-worktree    keep the base worktree for inspection`;
@@ -96,15 +97,16 @@ const judged = new Set([
  * must carry a verdict (not new, removed, unavailable or not comparable), so
  * a mistyped key or a baseline that cannot judge a metric cannot pass.
  * @param {ReadonlyArray<ComparisonRow>} rows @param {string} selection
+ * @param {string} [option] the option that named them, for the error
  * @returns {ReadonlyArray<ComparisonRow>}
  */
-export const selectRows = (rows, selection) => {
+export const selectRows = (rows, selection, option = "--metrics") => {
   const keys = selection.split(",").map((key) => key.trim());
   const unmatched = keys.filter(
     (key) => !rows.some((row) => row.key === key || row.metric === key),
   );
   if (unmatched.length > 0) {
-    throw new Error(`--metrics matches no metric: ${unmatched.join(", ")}.`);
+    throw new Error(`${option} matches no metric: ${unmatched.join(", ")}.`);
   }
   const selected = rows.filter(
     ({ key, metric }) => keys.includes(key) || keys.includes(metric),
@@ -112,7 +114,7 @@ export const selectRows = (rows, selection) => {
   const unjudged = selected.filter(({ verdict }) => !judged.has(verdict));
   if (unjudged.length > 0) {
     throw new Error(
-      `--metrics needs a verdict for each metric; none for ${unjudged.map(({ key, verdict }) => `${key} (${verdict})`).join(", ")}.`,
+      `${option} needs a verdict for each metric; none for ${unjudged.map(({ key, verdict }) => `${key} (${verdict})`).join(", ")}.`,
     );
   }
   return selected;
@@ -289,6 +291,7 @@ const parseOptions = (arguments_) =>
       help: { type: "boolean" },
       ["keep-worktree"]: { type: "boolean" },
       metrics: { type: "string" },
+      require: { type: "string" },
       runs: { type: "string" },
       snapshot: { type: "string" },
       suite: { type: "string" },
@@ -297,9 +300,10 @@ const parseOptions = (arguments_) =>
   }).values;
 
 /**
- * @param {Readonly<{ ["accepted-since"]?: string; base?: string; build?: boolean; ["keep-worktree"]?: boolean; metrics?: string; runs?: string; snapshot?: string; suite?: string }>} values
- * @returns {Comparison}
+ * @typedef {Readonly<{ ["accepted-since"]?: string; base?: string; build?: boolean; ["keep-worktree"]?: boolean; metrics?: string; require?: string; runs?: string; snapshot?: string; suite?: string }>} Options
  */
+
+/** @param {Options} values @returns {Comparison} */
 const compare = (values) => {
   if (values.base !== undefined && values.snapshot !== undefined) {
     throw new Error("Pass --base or --snapshot, not both.");
@@ -330,15 +334,29 @@ const compare = (values) => {
     : { ...comparison, rows: selectRows(comparison.rows, values.metrics) };
 };
 
+/**
+ * Stores the report first, so a run that `--require` refuses still shows its
+ * rows.
+ * @param {Options} values @returns {number} the exit code
+ */
+const reportAndRequire = (values) => {
+  const comparison = compare(values);
+  const exitCode = reportComparison(comparison, {
+    environment: process.env,
+    root: repositoryRoot,
+  });
+  if (values.require !== undefined) {
+    selectRows(comparison.rows, values.require, "--require");
+  }
+  return exitCode;
+};
+
 if (isDirectRun(import.meta.url)) {
   try {
     const values = parseOptions(process.argv.slice(2));
     if (values.help === true) console.info(usage);
     else {
-      process.exitCode = reportComparison(compare(values), {
-        environment: process.env,
-        root: repositoryRoot,
-      });
+      process.exitCode = reportAndRequire(values);
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

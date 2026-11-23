@@ -10,9 +10,10 @@ import {
 } from "../../lib/process.mjs";
 
 import {
-  cliInputsUnchanged,
+  baselineAccepts,
   findBaselineArtifact,
   isParentCommit,
+  measuredInputsUnchanged,
   mergeSnapshot,
   readSnapshot,
   recordSnapshot,
@@ -322,32 +323,134 @@ const commitPath = (root, path) => {
   return runIsolatedGit({ arguments: ["rev-parse", "HEAD"], cwd: root }).trim();
 };
 
-void test("a baseline describes the base tip while no CLI input changed since", (context) => {
-  const root = mkdtempSync(join(tmpdir(), "maia-metrics-inputs-"));
+/** @param {import("node:test").TestContext} context @param {string} prefix */
+const fixtureRoot = (context, prefix) => {
+  const root = mkdtempSync(join(tmpdir(), prefix));
   context.after(() => {
     rmSync(root, { force: true, recursive: true });
   });
   initializeFixtureRepository(root);
+  return root;
+};
+
+void test("a baseline describes the base tip while no path a metric reads changed since", (context) => {
+  const root = fixtureRoot(context, "maia-metrics-inputs-");
   const baseline = commitPath(root, "apps/cli/a.ts");
   commitPath(root, "docs/b.md");
+  commitPath(root, "ROADMAP.md");
   // HEAD stands for the merge commit; its first parent is the base tip.
   commitPath(root, "apps/client/c.ts");
-  assert.equal(cliInputsUnchanged(root)(baseline), true);
-  commitPath(root, "packages/sdk/d.ts");
-  commitPath(root, "apps/client/e.ts");
-  assert.equal(cliInputsUnchanged(root)(baseline), false);
+  assert.equal(measuredInputsUnchanged(root)(baseline), true);
 });
 
-void test("a collector change makes the CLI inputs differ", (context) => {
-  const root = mkdtempSync(join(tmpdir(), "maia-metrics-collect-"));
-  context.after(() => {
-    rmSync(root, { force: true, recursive: true });
+void test("a change a metric reads makes the baseline stale, whichever package or file", (context) => {
+  [
+    "apps/cli/a.ts",
+    "apps/cli/README.md",
+    "apps/client/c.ts",
+    "services/node/src/d.ts",
+    "packages/sdk/e.ts",
+    "package.json",
+    "pnpm-lock.yaml",
+    "scripts/metrics/collect/size.mjs",
+    "scripts/quality/lint-policy-baseline.json",
+    ".github/workflows/ci.yml",
+    "tools/new-package/f.ts",
+  ].forEach((path) => {
+    const root = fixtureRoot(context, "maia-metrics-stale-");
+    const baseline = commitPath(root, "docs/a.md");
+    commitPath(root, path);
+    commitPath(root, "docs/b.md");
+    assert.equal(measuredInputsUnchanged(root)(baseline), false, path);
   });
-  initializeFixtureRepository(root);
-  const baseline = commitPath(root, "apps/cli/a.ts");
-  commitPath(root, "scripts/metrics/collect/size.mjs");
+});
+
+/** The artifacts of the fixture commits, newest last, each from its own run. @param {ReadonlyArray<string>} commits */
+const baselinesOf = (commits) => ({
+  artifacts: commits.map((headSha, index) =>
+    artifact({
+      createdAt: `2026-10-02T1${String(index)}:00:00Z`,
+      headSha,
+      id: index + 1,
+    }),
+  ),
+});
+
+const pullRequestBranches = {
+  ["GITHUB_BASE_REF"]: "main",
+  ["GITHUB_REF_NAME"]: "7/merge",
+};
+
+/** @param {string} root @param {string} head @param {Readonly<Record<string, string>>} [extra] */
+const lookup = (root, head, extra = pullRequestBranches) => {
+  const variables = { ...environment, ...extra, ["GITHUB_SHA"]: head };
+  return {
+    environment: variables,
+    isAncestor: baselineAccepts(root, variables),
+  };
+};
+
+void test("a pull request takes the newest baseline that still describes the base tip", async (context) => {
+  const root = fixtureRoot(context, "maia-metrics-choice-");
+  const older = commitPath(root, "apps/cli/a.ts");
+  const newer = commitPath(root, "packages/sdk/b.ts");
+  commitPath(root, "docs/c.md");
+  const head = commitPath(root, "apps/client/d.ts");
+  const listing = baselinesOf([older, newer]);
+  const baseline = await findBaselineArtifact({
+    ...lookup(root, head),
+    fetchJson: github(listing),
+  });
+  assert.deepEqual(baseline, { runId: "20", sha: newer });
+});
+
+void test("a pull request whose base tip moved past every baseline has none and measures the base", async (context) => {
+  const root = fixtureRoot(context, "maia-metrics-moved-");
+  const older = commitPath(root, "apps/cli/a.ts");
+  const newer = commitPath(root, "packages/sdk/b.ts");
+  // A change to the client after the newest baseline: the CLI inputs stay
+  // the same, but the client's size metrics would not.
   commitPath(root, "apps/client/c.ts");
-  assert.equal(cliInputsUnchanged(root)(baseline), false);
+  const head = commitPath(root, "docs/d.md");
+  const baseline = await findBaselineArtifact({
+    ...lookup(root, head),
+    fetchJson: github(baselinesOf([older, newer])),
+  });
+  assert.equal("status" in baseline ? baseline.status : "", "none");
+});
+
+void test("a push takes only the baseline of its parent commit", async (context) => {
+  const root = fixtureRoot(context, "maia-metrics-parent-choice-");
+  const grandparent = commitPath(root, "apps/cli/a.ts");
+  const parent = commitPath(root, "docs/b.md");
+  const head = commitPath(root, "apps/client/c.ts");
+  const push = lookup(root, head, { ["GITHUB_REF_NAME"]: "main" });
+  assert.deepEqual(
+    await findBaselineArtifact({
+      ...push,
+      fetchJson: github(baselinesOf([grandparent, parent])),
+    }),
+    { runId: "20", sha: parent },
+  );
+  const lagging = await findBaselineArtifact({
+    ...push,
+    fetchJson: github(baselinesOf([grandparent])),
+  });
+  assert.equal("status" in lagging ? lagging.status : "", "none");
+});
+
+void test("a merge group runs on its queue branch, so no baseline of main stands in and it measures its parent", async (context) => {
+  const root = fixtureRoot(context, "maia-metrics-queue-");
+  const parent = commitPath(root, "docs/a.md");
+  const head = commitPath(root, "apps/client/b.ts");
+  const group = lookup(root, head, {
+    ["GITHUB_REF_NAME"]: "gh-readonly-queue/main/pr-7-abc",
+  });
+  const baseline = await findBaselineArtifact({
+    ...group,
+    fetchJson: github(baselinesOf([parent])),
+  });
+  assert.equal("status" in baseline ? baseline.status : "", "none");
 });
 
 void test("a push counts its parent commit as the baseline and no older one", (context) => {

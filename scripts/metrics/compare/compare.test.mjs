@@ -9,6 +9,7 @@ import {
   comparisonSchemaVersion,
   reportComparison,
   selectRows,
+  usage,
 } from "./compare.mjs";
 
 /** @typedef {import("./compare.mjs").Comparison} Comparison */
@@ -129,6 +130,25 @@ void test("a selected metric without a verdict fails instead of passing", () => 
     /needs a verdict[^]*cli\.standalone\.bytes \(new\)/u,
   );
   assert.equal(selectRows(rows, "package.pack.bytes").length, 1);
+});
+
+void test("a required metric needs a verdict too, and the error names the option", () => {
+  const rows = [
+    {
+      ...row("cli.standalone.bytes", "cli.standalone.bytes"),
+      verdict: /** @type {const} */ ("unavailable"),
+    },
+    row("package.pack.bytes[@maiaos/cli]", "package.pack.bytes"),
+  ];
+  assert.throws(
+    () => selectRows(rows, "cli.standalone.bytes", "--require"),
+    /--require needs a verdict[^]*cli\.standalone\.bytes \(unavailable\)/u,
+  );
+  assert.throws(
+    () => selectRows(rows, "cli.standalone.byte", "--require"),
+    /--require matches no metric/u,
+  );
+  assert.match(usage, /--require <keys>/u);
 });
 
 void test("a snapshot named for a commit holds that commit, clean", () => {

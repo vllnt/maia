@@ -56,7 +56,7 @@ const workflowJobs = [
 const gateJobs = workflowJobs.filter(
   (name) => name !== "scope" && name !== "growth",
 );
-/** Gates whose failure cancels a pull request run; metrics never runs on one. */
+/** Gates whose failure cancels a pull request run; the metrics comparison ends the run, so it needs no watcher. */
 const watchedGates = gateJobs.filter((name) => name !== "metrics");
 /** The job that cancels the run when its gate fails, after that gate ends. */
 const watcherJobs = watchedGates.map((name) => `cancel-after-${name}`);
@@ -271,7 +271,7 @@ void test("a pull request's newer push cancels its older run, and no push to mai
   );
 });
 
-void test("only the scope, test and metrics jobs may read workflow runs and artifacts", () => {
+void test("only the scope and metrics jobs may read workflow runs and artifacts", () => {
   workflowJobs.forEach((name) => {
     const permissions = workflowJob(name).permissions;
     if (name === "scope") {
@@ -281,7 +281,7 @@ void test("only the scope, test and metrics jobs may read workflow runs and arti
         contents: "read",
         ["pull-requests"]: "read",
       });
-    } else if (name === "test" || name === "metrics") {
+    } else if (name === "metrics") {
       assert.deepEqual(permissions, { actions: "read", contents: "read" });
     } else {
       assert.equal(permissions, undefined, name);
@@ -435,14 +435,6 @@ void test("a failed scope job runs every gate, even when it left a false output 
       name,
     );
   });
-  assert.equal(
-    gateRuns("metrics", {
-      event: "pull_request",
-      result: "failure",
-      value: "",
-    }),
-    false,
-  );
 });
 
 void test("every gate begins by failing unless the scope job succeeded", () => {
@@ -1074,12 +1066,35 @@ const uploadAction =
 const downloadAction =
   "actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131";
 
-void test("measures pushes that change a package against the last baseline", () => {
+void test("measures every pull request, merge group and push that changes a package", () => {
   const metrics = workflowJob("metrics");
+  // The same condition as the package tests: a change that runs them is
+  // measured, on whichever event, so a failing metric stops the pull request.
   assert.equal(
     metrics.if,
-    "${{ !cancelled() && github.event_name == 'push' && (needs.scope.result != 'success' || needs.scope.outputs.packages != 'false') }}",
+    "${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.packages != 'false') }}",
   );
+  ["push", "pull_request", "merge_group"].forEach((event) => {
+    assert.equal(
+      gateRuns("metrics", { event, result: "success", value: "true" }),
+      true,
+      event,
+    );
+    assert.equal(
+      gateRuns("metrics", { event, result: "success", value: "false" }),
+      false,
+      `${event}: a change that selects no package is not measured`,
+    );
+    assert.equal(
+      gateRuns("metrics", { event, result: "failure", value: "false" }),
+      true,
+      `${event}: a failed scope job fails the job instead of skipping it`,
+    );
+  });
+});
+
+void test("the metrics job runs on a 4-vCPU lane with the full history, in a fixed step order", () => {
+  const metrics = workflowJob("metrics");
   assert.equal(metrics["runs-on"], "linux-4vcpu");
   const checkout = requireRecord(
     workflowStep(metrics, "Check out source").with,
@@ -1129,52 +1144,116 @@ void test("compares with the downloaded snapshot of the baseline", () => {
   );
   assert.equal(download.name, baselineArtifactName);
   assert.equal(download.path, `${metricsDirectory}/baseline`);
-  const measure = String(workflowStep(metrics, "Measure and compare").run);
-  assert.match(
-    measure,
-    /pnpm metrics:compare --snapshot "\.artifacts\/metrics\/baseline\/\$BASELINE_SHA\.json" --suite size,health,startup --accepted-since HEAD\^/u,
-    "a pushed commit answers for its own trailers alone",
+  assert.deepEqual(workflowStep(metrics, "Measure and compare").env, {
+    ["BASELINE_SHA"]: "${{ steps.baseline.outputs.sha }}",
+  });
+});
+
+/**
+ * The commands the "Measure and compare" step runs, for an event and a
+ * baseline, with `pnpm` replaced by a stub that prints its arguments.
+ * @param {import("node:test").TestContext} context
+ * @param {Readonly<{ baseline: string; event: string }>} input
+ */
+const measureCommands = (context, { baseline, event }) => {
+  const bin = mkdtempSync(`${tmpdir()}/metrics-step-`);
+  context.after(() => {
+    rmSync(bin, { force: true, recursive: true });
+  });
+  writeFileSync(`${bin}/pnpm`, '#!/bin/sh\necho "pnpm $*"\n');
+  chmodSync(`${bin}/pnpm`, 0o755);
+  const result = spawnSync(
+    "bash",
+    [
+      "--noprofile",
+      "--norc",
+      "-eo",
+      "pipefail",
+      "-c",
+      String(workflowStep(workflowJob("metrics"), "Measure and compare").run),
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ["BASELINE_SHA"]: baseline,
+        ["GITHUB_EVENT_NAME"]: event,
+        ["PATH"]: `${bin}:${env.PATH ?? ""}`,
+      },
+    },
   );
-  assert.match(
-    measure,
-    /pnpm metrics:compare --base HEAD\^ --suite size,health,startup --accepted-since HEAD\^/u,
-    "without a baseline the job measures the parent commit",
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.split("\n").filter((line) => line.startsWith("pnpm "));
+};
+
+void test("a pull request counts the trailers of its own commits, a push and a merge group those of the pushed commit", (context) => {
+  const snapshot = `.artifacts/metrics/baseline/${"a".repeat(40)}.json`;
+  const suites = "--suite size,health,startup";
+  // The pull request size check failed when the baseline could not judge the
+  // CLI size; every comparison keeps that rule.
+  const size =
+    "--require cli.standalone.bytes,package.pack.bytes[@maiaos/cli],package.pack.unpacked_bytes[@maiaos/cli],package.pack.files[@maiaos/cli]";
+  // A pull request's merge commit has the base tip as its first parent, so
+  // HEAD^1 leaves out what the base branch already holds.
+  [
+    ["pull_request", "HEAD^1"],
+    ["push", "HEAD^"],
+    ["merge_group", "HEAD^"],
+  ].forEach(([event = "", since = ""]) => {
+    assert.deepEqual(
+      measureCommands(context, { baseline: "a".repeat(40), event }),
+      [
+        `pnpm metrics:compare --snapshot ${snapshot} ${suites} --accepted-since ${since} ${size}`,
+      ],
+      `${event} with a baseline`,
+    );
+    assert.deepEqual(
+      measureCommands(context, { baseline: "", event }),
+      [
+        `pnpm metrics:compare --base ${since} ${suites} --accepted-since ${since} ${size}`,
+      ],
+      `${event} without a baseline measures what it is compared with`,
+    );
+  });
+});
+
+void test("every comparison in the workflow names one suite list", () => {
+  // A maintainer's pre-merge script reads the suites this way and stops
+  // unless it finds a single list.
+  const suites = readFileSync(
+    `${repositoryRoot}/.github/workflows/ci.yml`,
+    "utf8",
+  )
+    .split("\n")
+    .flatMap((line) => {
+      const list = /.*--suite ([a-z,]*) --accepted-since.*/u.exec(line)?.[1];
+      return list === undefined ? [] : [list];
+    });
+  assert.ok(suites.length >= 2, "the snapshot and the base forms");
+  assert.deepEqual([...new Set(suites)], ["size,health,startup"]);
+});
+
+void test("the package tests compare no metric and read no workflow run: the metrics job checks the CLI size", () => {
+  const packageTests = workflowJob("test");
+  assert.equal(packageTests.permissions, undefined);
+  assert.doesNotMatch(
+    JSON.stringify(packageTests),
+    /metrics:compare|metrics-baseline|history\.mjs|download-artifact/u,
   );
 });
 
-void test("a pull request checks the CLI size against main inside the test job", () => {
-  const test = workflowJob("test");
-  const find = workflowStep(test, "Find the CLI size baseline on main");
-  assert.match(String(find.if), /github\.event_name == 'pull_request'/u);
-  const download = requireRecord(
-    workflowStep(test, "Download the CLI size baseline").with,
-  );
-  assert.equal(download.name, baselineArtifactName);
-  const check = workflowStep(test, "Check the CLI size against main");
-  const run = String(check.run);
-  assert.match(
-    run,
-    /--snapshot "\.artifacts\/metrics\/baseline\/\$BASELINE_SHA\.json"/u,
-  );
-  assert.match(
-    run,
-    /--base HEAD\^1/u,
-    "a missing baseline measures the base tip",
-  );
-  assert.equal(
-    run.match(/--accepted-since HEAD\^1/gu)?.length,
-    2,
-    "only the pull request's own trailers count",
-  );
-  assert.match(run, /CLI size baseline: artifact/u);
-  assert.match(run, /CLI size baseline: merge-base measured/u);
-});
-
-void test("keeps a passing snapshot as the next baseline and every report", () => {
+void test("only a push to main keeps its snapshot as the next baseline", () => {
   const metrics = workflowJob("metrics");
   const keep = workflowStep(metrics, "Keep this snapshot as the next baseline");
   assert.equal(keep.uses, uploadAction);
-  assert.equal(keep.if, undefined, "only a passing job keeps its snapshot");
+  // No status function: the step still waits for every step before it to pass.
+  assert.equal(keep.if, "${{ github.event_name == 'push' }}");
+  ["push", "pull_request", "merge_group"].forEach((event) => {
+    assert.equal(
+      evaluateCondition(keep.if, { ["github.event_name"]: event }, false),
+      event === "push",
+      event,
+    );
+  });
   assert.deepEqual(requireRecord(keep.with), {
     ["if-no-files-found"]: "error",
     ["include-hidden-files"]: false,
@@ -1183,6 +1262,10 @@ void test("keeps a passing snapshot as the next baseline and every report", () =
     path: `${metricsDirectory}/\${{ github.sha }}.json`,
     ["retention-days"]: 90,
   });
+});
+
+void test("every run keeps its metrics report, and the root scripts run the collector and the comparison", () => {
+  const metrics = workflowJob("metrics");
   const report = workflowStep(metrics, "Upload the metrics report");
   assert.equal(report.uses, uploadAction);
   assert.equal(report.if, "always()");
