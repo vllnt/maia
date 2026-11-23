@@ -47,8 +47,8 @@ Read the smallest document that owns your change.
 Read the component README, and its `AGENTS.md` rules where present, before
 changing its scope:
 
-- [CLI](./apps/cli/README.md), [client](./apps/client/README.md) and [desktop](./apps/desktop/README.md)
-- [agent](./packages/agent/README.md), [client core](./packages/client-core/README.md), [protocol](./packages/protocol/README.md), and [SDK](./packages/sdk/README.md)
+- [CLI](./apps/cli/README.md), [client](./apps/client/README.md), [desktop](./apps/desktop/README.md) and [panel](./apps/panel/README.md)
+- [agent](./packages/agent/README.md), [client core](./packages/client-core/README.md), [protocol](./packages/protocol/README.md), [SDK](./packages/sdk/README.md), and [web UI](./packages/web-ui/README.md)
 - [node service](./services/node/README.md)
 
 Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),

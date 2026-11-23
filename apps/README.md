@@ -8,11 +8,14 @@ durable control-plane truth.
   Tauri-hosted Desktop renderer and native iOS/Android builds.
 - [`desktop`](./desktop/README.md) — macOS-first Tauri packaging and narrow
   native boundary.
+- [`panel`](./panel/README.md) — the local web panel: a static build of
+  `@maiaos/web-ui` that a Node serves to a browser on its own origin.
 
 Desktop is the first graphical product. Mobile follows from the same
-`apps/client` application. There is no standalone web control application: the
-Expo web export is local Tauri content and a headless test artifact. Expo Go is
-not a product or qualification target.
+`apps/client` application. The Expo web export is not a control application: it
+is local Tauri content and a headless test artifact. The web surface is the
+local panel above, which a Node serves to a browser (D-278). Expo Go is not a
+product or qualification target.
 
 Business mutations must use the protocol registry rather than direct UI,
 Tauri, Expo, voice, or agent-extension handlers. The complete voice-first,

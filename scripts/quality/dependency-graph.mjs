@@ -331,6 +331,17 @@ export const packageParts = (specifier) =>
   /^(@[^/]+\/[^/]+|[^/@.][^/]*)(\/.*)?$/u.exec(specifier);
 
 /**
+ * Whether an unresolved specifier names an asset, such as `.css`, beside the
+ * importer or in a workspace package. An asset of any other package still
+ * fails: that package is missing or not installed.
+ * @param {Scope} scope @param {string} specifier
+ */
+const namesAsset = (scope, specifier) =>
+  !namesCode(specifier) &&
+  (specifier.startsWith(".") ||
+    scope.workspaces.has(packageParts(specifier)?.[1] ?? ""));
+
+/**
  * The source a bare specifier resolves to: through a workspace package's
  * `exports`, or through the importer's tsconfig `paths`. "" when it names
  * none, and undefined when an installed external or builtin module owns it.
@@ -383,7 +394,7 @@ const resolveLoad = (scope, path, { kind, line, specifier }) => {
     : resolveBare(scope, path, specifier);
   if (to === undefined) return {};
   if (to === "")
-    return relative && !namesCode(specifier)
+    return namesAsset(scope, specifier)
       ? {}
       : {
           diagnostic: `${path}: the import "${specifier}" does not resolve to a source file, a workspace package or an installed module.`,

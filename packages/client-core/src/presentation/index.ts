@@ -1,4 +1,5 @@
 export type { CollectionState, CollectionView } from "./collection-view.js";
+export { makeCollectionView } from "./collection-view.js";
 export type { NodeChangesService } from "./live.js";
 export {
   hasRunningTurn,

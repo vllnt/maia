@@ -1,0 +1,40 @@
+{
+  "name": "@maiaos/panel",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The local web panel of Maia OS: a static single-page build of @maiaos/web-ui that a Maia Node serves to its own browser.",
+  "type": "module",
+  "engines": {
+    "node": "24.22.1"
+  },
+  "scripts": {
+    "build": "vite build",
+    "lint": "eslint . --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
+    "test": "vitest run --maxWorkers=1 src",
+    "test:e2e": "pnpm build && playwright test --workers=1",
+    "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
+  },
+  "dependencies": {
+    "@maiaos/protocol": "workspace:*",
+    "@maiaos/sdk": "workspace:*",
+    "@maiaos/web-ui": "workspace:*",
+    "effect": "catalog:",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.12.1",
+    "@playwright/test": "1.62.1",
+    "@types/node": "catalog:",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.7",
+    "@typescript/native": "catalog:",
+    "@vllnt/eslint-config": "catalog:",
+    "@vllnt/typescript": "catalog:",
+    "eslint": "catalog:",
+    "prettier": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

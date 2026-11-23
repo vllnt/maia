@@ -3,12 +3,13 @@
 Shared libraries of Maia OS. Each package has one clear owner and is extracted
 only when at least two real consumers need it.
 
-| Package                                  | npm                | What it is                                                      |
-| ---------------------------------------- | ------------------ | --------------------------------------------------------------- |
-| [`protocol`](./protocol/README.md)       | `@maiaos/protocol` | Operation registry, Effect schemas, errors, events and receipts |
-| [`sdk`](./sdk/README.md)                 | `@maiaos/sdk`      | Typed TypeScript client for Maia Node                           |
-| [`agent`](./agent/README.md)             | `@maiaos/agent`    | `maia agent` and the managed worker on the official Pi SDK      |
-| [`client-core`](./client-core/README.md) | private            | Platform-neutral client use cases between renderers and the SDK |
+| Package                                  | npm                | What it is                                                             |
+| ---------------------------------------- | ------------------ | ---------------------------------------------------------------------- |
+| [`protocol`](./protocol/README.md)       | `@maiaos/protocol` | Operation registry, Effect schemas, errors, events and receipts        |
+| [`sdk`](./sdk/README.md)                 | `@maiaos/sdk`      | Typed TypeScript client for Maia Node                                  |
+| [`agent`](./agent/README.md)             | `@maiaos/agent`    | `maia agent` and the managed worker on the official Pi SDK             |
+| [`client-core`](./client-core/README.md) | private            | Platform-neutral client use cases between renderers and the SDK        |
+| [`web-ui`](./web-ui/README.md)           | private            | Shared web screens over client-core records for a host's SDK transport |
 
 Desktop platform adapters live with their only consumer in
 [`apps/client/src/platform/desktop`](../apps/client/src/platform/desktop/README.md).

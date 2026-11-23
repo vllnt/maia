@@ -52,6 +52,10 @@
       "types": "./dist/presentation/index.d.ts",
       "import": "./dist/presentation/index.js"
     },
+    "./records": {
+      "types": "./dist/records/index.d.ts",
+      "import": "./dist/records/index.js"
+    },
     "./node-status": {
       "types": "./dist/node-status/index.d.ts",
       "import": "./dist/node-status/index.js"

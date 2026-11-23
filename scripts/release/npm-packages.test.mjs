@@ -122,6 +122,7 @@ const clientCoreModules = [
   { modulePath: "navigation/index", subpath: "navigation" },
   { modulePath: "node-registry/index", subpath: "node-registry" },
   { modulePath: "presentation/index", subpath: "presentation" },
+  { modulePath: "records/index", subpath: "records" },
   { modulePath: "node-status/index", subpath: "node-status" },
   { modulePath: "terminal/terminal", subpath: "terminal" },
   { modulePath: "terminal/unavailable", subpath: "terminal-unavailable" },

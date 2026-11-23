@@ -1,0 +1,56 @@
+{
+  "name": "@maiaos/web-ui",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared web screens for Maia OS: the app shell and the Agents, Routines and Interactions lists, rendered over client-core records for any host that supplies an SDK transport.",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./styles.css": "./dist/styles.css"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.d.ts.map",
+    "!dist/**/*.js.map",
+    "README.md"
+  ],
+  "engines": {
+    "node": "24.22.1"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node scripts/build-styles.mjs",
+    "lint": "eslint src --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
+    "test": "vitest run --maxWorkers=1 src",
+    "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
+  },
+  "dependencies": {
+    "@maiaos/client-core": "workspace:*",
+    "@maiaos/sdk": "workspace:*",
+    "@vllnt/ui-core": "0.1.0-canary.35.sha227ddb32b9bf",
+    "effect": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "19.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.7",
+    "@typescript/native": "catalog:",
+    "@vllnt/eslint-config": "catalog:",
+    "@vllnt/typescript": "catalog:",
+    "eslint": "catalog:",
+    "prettier": "catalog:",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

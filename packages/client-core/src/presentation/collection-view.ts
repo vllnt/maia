@@ -14,6 +14,12 @@ export type CollectionState<TPage> = {
 };
 type Profile<TPage, TSelection, TTarget> = {
   readonly identifier: Effect.Effect<string, PresentationError>;
+  /**
+   * Settles a fresh page against the one on screen. It runs under the gate for
+   * the current generation, so a view that patches its page never loses a
+   * newer row to a read that began earlier.
+   */
+  readonly merge?: (fresh: TPage, current?: TPage) => TPage;
   readonly read: (
     input: DirectoryRequest,
   ) => Effect.Effect<TPage, PresentationError>;
@@ -43,6 +49,18 @@ const publish = <TPage, TSelection, TTarget>(
       }),
     ),
   );
+/** Emits `state` unless the view closed or moved on while it waited. */
+const announce = <TPage, TSelection, TTarget>(
+  view: View<TPage, TSelection, TTarget>,
+  state: CollectionState<TPage>,
+) =>
+  Effect.gen(function* () {
+    if ((yield* Ref.get(view.closed)) || (yield* Ref.get(view.state)) !== state)
+      return;
+    yield* Effect.sync(() => {
+      view.emit(state);
+    });
+  });
 const deliver = <TPage, TSelection, TTarget>(
   view: View<TPage, TSelection, TTarget>,
   next: CollectionState<TPage>,
@@ -50,25 +68,52 @@ const deliver = <TPage, TSelection, TTarget>(
   view.gate
     .withPermits(1)(
       Effect.gen(function* () {
-        if (yield* Ref.get(view.closed)) return false;
-        if ((yield* Ref.get(view.state)).generation !== next.generation)
-          return false;
-        yield* Ref.set(view.state, next);
-        return true;
+        if (yield* Ref.get(view.closed)) return Option.none();
+        const current = yield* Ref.get(view.state);
+        if (current.generation !== next.generation) return Option.none();
+        const settled =
+          next.page === undefined || view.profile.merge === undefined
+            ? next
+            : { ...next, page: view.profile.merge(next.page, current.page) };
+        yield* Ref.set(view.state, settled);
+        return Option.some(settled);
       }),
     )
     .pipe(
-      Effect.flatMap((accepted) =>
-        Effect.gen(function* () {
-          if (
-            !accepted ||
-            (yield* Ref.get(view.closed)) ||
-            (yield* Ref.get(view.state)) !== next
-          )
-            return;
-          yield* Effect.sync(() => {
-            view.emit(next);
-          });
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.void,
+          onSome: (settled) => announce(view, settled),
+        }),
+      ),
+    );
+/**
+ * Changes the page on screen in place, under the same generation, so a view
+ * can apply one committed row without a read of the whole page. A view with no
+ * page yet, or whose `change` returns the page unchanged, emits nothing.
+ */
+const patch = <TPage, TSelection, TTarget>(
+  view: View<TPage, TSelection, TTarget>,
+  change: (page: TPage) => TPage,
+) =>
+  view.gate
+    .withPermits(1)(
+      Effect.gen(function* () {
+        if (yield* Ref.get(view.closed)) return Option.none();
+        const current = yield* Ref.get(view.state);
+        if (current.page === undefined) return Option.none();
+        const page = change(current.page);
+        if (page === current.page) return Option.none();
+        const next = { ...current, page };
+        yield* Ref.set(view.state, next);
+        return Option.some(next);
+      }),
+    )
+    .pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.void,
+          onSome: (next) => announce(view, next),
         }),
       ),
     );
@@ -101,21 +146,37 @@ const read = <TPage, TSelection, TTarget>(
         deliver(view, { generation: input.generation, page, status: "ready" }),
     }),
   );
-/** Starts one read under the gate; a refresh keeps the current page shown. */
+/** The state of a read in flight; a refresh keeps its page shown. */
+const loadingOf = <TPage>(
+  generation: number,
+  keep?: TPage,
+): CollectionState<TPage> => ({
+  generation,
+  ...(keep === undefined ? {} : { page: keep }),
+  status: "loading",
+});
+/**
+ * Starts one read under the gate; a refresh keeps the current page shown. A
+ * quiet start keeps the state on screen, so it emits no `loading` until the
+ * read settles.
+ */
 const start = <TPage, TSelection, TTarget>(
   view: View<TPage, TSelection, TTarget>,
-  input: { readonly afterCursor?: string; readonly keep?: TPage },
+  input: {
+    readonly afterCursor?: string;
+    readonly keep?: TPage;
+    readonly quiet?: boolean;
+  },
 ) =>
   Effect.gen(function* () {
     const prior = yield* Ref.get(view.state);
     if (prior.generation >= 2_147_483_647) return yield* revoke(view);
     const generation = prior.generation + 1;
     yield* Ref.set(view.cursor, Option.fromUndefinedOr(input.afterCursor));
-    yield* publish(view, {
-      generation,
-      ...(input.keep === undefined ? {} : { page: input.keep }),
-      status: "loading",
-    });
+    const loading = loadingOf(generation, input.keep);
+    yield* input.quiet === true
+      ? Ref.set(view.state, loading)
+      : publish(view, loading);
     if (yield* Ref.get(view.closed)) return;
     yield* FiberHandle.run(
       view.request,
@@ -130,13 +191,13 @@ const start = <TPage, TSelection, TTarget>(
   });
 const load = <TPage, TSelection, TTarget>(
   view: View<TPage, TSelection, TTarget>,
-  afterCursor?: string,
+  input: { readonly afterCursor?: string; readonly quiet?: boolean } = {},
 ) =>
   view.gate
     .withPermitsIfAvailable(1)(
       Effect.gen(function* () {
         if (yield* Ref.get(view.closed)) return;
-        yield* start(view, afterCursor === undefined ? {} : { afterCursor });
+        yield* start(view, input);
       }),
     )
     .pipe(Effect.asVoid);
@@ -195,6 +256,9 @@ export type CollectionView<
   TTarget,
 > = {
   readonly load: (cursor?: string) => Effect.Effect<void>;
+  /** Reads the page again from any state without emitting `loading`; the state on screen stays until the read settles. */
+  readonly loadQuietly: Effect.Effect<void>;
+  readonly patch: (change: (page: TPage) => TPage) => Effect.Effect<void>;
   readonly read: Effect.Effect<CollectionState<TPage>>;
   readonly refresh: Effect.Effect<void>;
   readonly revoke: Effect.Effect<void>;
@@ -212,7 +276,10 @@ const controls = <
   view: View<TPage, TSelection, TTarget>,
   run: (effect: Effect.Effect<void>) => unknown,
 ): CollectionView<TPage, TSelection, TTarget> => ({
-  load: (cursor?: string) => load(view, cursor),
+  load: (cursor?: string) =>
+    load(view, cursor === undefined ? {} : { afterCursor: cursor }),
+  loadQuietly: load(view, { quiet: true }),
+  patch: (change) => patch(view, change),
   read: Ref.get(view.state),
   refresh: refresh(view),
   revoke: revoke(view),
@@ -221,7 +288,11 @@ const controls = <
   },
   select: (expected, selected) => select(view, expected, selected),
 });
-/** Shared ownership for the two admitted unary portfolio presentations. */
+/**
+ * Shared ownership of one paged read: a generation per read that drops the
+ * result of an older read, one read in flight, and a revoke. The portfolio
+ * presentations and the records views build on it.
+ */
 export const makeCollectionView = <
   TPage,
   TSelection extends { readonly generation: number },

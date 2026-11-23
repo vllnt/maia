@@ -1,0 +1,286 @@
+/*
+ * The panel's styles. Every color, space, radius and type size comes from a
+ * custom property that tokens.ts generates from @vllnt/ui-core; this file
+ * declares none of its own values for them.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.maia-panel {
+  display: grid;
+  min-height: 100vh;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "header header"
+    "nav main";
+}
+
+.shell-header {
+  display: flex;
+  grid-area: header;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  font-size: var(--font-size-h5);
+  font-weight: var(--font-weight-heading);
+}
+
+.node-identity {
+  flex: 1;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+button,
+select {
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+}
+
+.nav-toggle {
+  display: none;
+}
+
+.shell-nav {
+  grid-area: nav;
+  padding: var(--space-4);
+  border-right: 1px solid var(--border);
+}
+
+.shell-nav ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shell-nav a {
+  display: block;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+.shell-nav a:hover {
+  background: var(--accent);
+}
+
+.shell-nav a[aria-current="page"] {
+  background: var(--secondary);
+  font-weight: var(--font-weight-label);
+}
+
+.shell-main {
+  grid-area: main;
+  min-width: 0;
+  padding: var(--space-6);
+}
+
+.screen-heading {
+  margin-bottom: var(--space-4);
+}
+
+.screen-heading h1,
+.notice-skew h1 {
+  font-size: var(--font-size-display);
+  font-weight: var(--font-weight-heading);
+}
+
+.lede {
+  color: var(--muted-foreground);
+}
+
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.scope-choice {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-body-sm);
+}
+
+.records {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.records > li {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.records h2 {
+  font-size: var(--font-size-h6);
+  font-weight: var(--font-weight-heading);
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+}
+
+.meta dt {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-label);
+  text-transform: uppercase;
+}
+
+.meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.runs {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-5);
+  font-size: var(--font-size-body-sm);
+}
+
+.empty {
+  color: var(--muted-foreground);
+}
+
+.notice {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.notice-title {
+  font-weight: var(--font-weight-label);
+}
+
+.notice[data-state="unavailable"] {
+  border-left-color: var(--info);
+}
+
+.notice[data-state="denied"] {
+  border-left-color: var(--destructive);
+}
+
+.notice[data-state="offline"] {
+  border-left-color: var(--warning);
+}
+
+.notice[data-state="skew"] {
+  gap: var(--space-3);
+  justify-items: start;
+  border-left-color: var(--primary);
+}
+
+@media (max-width: 720px) {
+  .maia-panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      "header"
+      "nav"
+      "main";
+  }
+
+  .nav-toggle {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .shell-nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .shell-nav[data-open="false"] {
+    display: none;
+  }
+
+  .shell-main {
+    padding: var(--space-4);
+  }
+}

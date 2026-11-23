@@ -820,6 +820,7 @@ const clientCoreEntryPoints = Object.freeze(
     ["./navigation", importEntryPoint("navigation/index")],
     ["./node-registry", importEntryPoint("node-registry/index")],
     ["./presentation", importEntryPoint("presentation/index")],
+    ["./records", importEntryPoint("records/index")],
     ["./node-status", importEntryPoint("node-status/index")],
     ["./terminal", importEntryPoint("terminal/terminal")],
     ["./terminal-unavailable", importEntryPoint("terminal/unavailable")],

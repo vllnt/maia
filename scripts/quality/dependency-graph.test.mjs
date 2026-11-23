@@ -167,14 +167,20 @@ void test("an internal import that does not resolve fails the check", () => {
         'import "./missing.js";',
         'import "@fixture/a/nope";',
         'import "./styles.css";',
+        'import "@fixture/a/styles.css";',
+        'import "@other/pkg/styles.css";',
         'import "effect";',
       ].join("\n"),
     ],
     [`${pa}/index.ts`, "export const x = 1;"],
   ]);
-  assert.equal(diagnostics.length, 2);
+  assert.equal(diagnostics.length, 3);
   assert.match(diagnostics.join("\n"), /"\.\/missing\.js" does not resolve/u);
   assert.match(diagnostics.join("\n"), /"@fixture\/a\/nope" does not resolve/u);
+  assert.match(
+    diagnostics.join("\n"),
+    /"@other\/pkg\/styles\.css" does not resolve/u,
+  );
 });
 
 void test("a tsconfig path alias cycle is found", () => {
