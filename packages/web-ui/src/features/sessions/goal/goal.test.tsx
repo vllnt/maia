@@ -218,6 +218,7 @@ describe("a goal that could not be read", () => {
   it.each([
     ["unavailable", "Not on this Node yet", false],
     ["denied", "Not allowed", false],
+    ["not_found", "Not found", false],
     ["offline", "Node not answering", true],
   ] as const)(
     "words a %s read, and offers no field",

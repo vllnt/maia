@@ -474,6 +474,10 @@ describe("an editor that does not know who the session acts as", () => {
       "This session may not read who it acts as, so it cannot change Agents.",
     ],
     [
+      "not_found",
+      "The Node holds no record of who this session acts as, so Agents cannot be changed here.",
+    ],
+    [
       "offline",
       "The Node did not say who this session acts as. Agents can be changed when it answers.",
     ],

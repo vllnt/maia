@@ -14,6 +14,7 @@ export const ROW_TASKS = 3;
 
 const FAULT_WORDS: Readonly<Record<Fault, string>> = {
   denied: "Tasks unavailable",
+  not_found: "Tasks unavailable",
   offline: "Tasks unavailable",
   unavailable: "Tasks: not on this Node yet",
 };

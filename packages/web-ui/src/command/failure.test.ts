@@ -13,14 +13,22 @@ describe("the words of a failed command", () => {
   it.each([
     ["role_denied", "denied"],
     ["authorization_failed", "denied"],
-    ["unsupported_method", "unavailable"],
-    ["command_not_implemented", "unavailable"],
     ["storage_conflict", "conflict"],
     ["revision_conflict", "conflict"],
     ["resource_not_found", "conflict"],
   ])("names a %s answer %s", async (code, reason) => {
     expect(await failureOfAnswer({ refusal: code })).toEqual({ reason });
   });
+
+  it.each(["unsupported_method", "command_not_implemented"])(
+    "names a %s answer unavailable and keeps its code, so a screen can tell a Node that lacks the method from one that has not built it",
+    async (code) => {
+      expect(await failureOfAnswer({ refusal: code })).toStrictEqual({
+        code,
+        reason: "unavailable",
+      });
+    },
+  );
 
   it("names a Node that does not answer offline: the command may have run", async () => {
     expect(await failureOfAnswer({ silence: true })).toEqual({
@@ -45,6 +53,7 @@ describe("the words of a failed command", () => {
   it.each([
     "path_invalid",
     "repository_invalid",
+    "routine_event_unknown",
     "routine_interval_too_short",
     "routine_schedule_invalid",
   ])("names a %s refusal invalid", async (code) => {

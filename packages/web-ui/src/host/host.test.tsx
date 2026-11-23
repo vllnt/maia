@@ -12,7 +12,7 @@ import {
 import { scriptedReads } from "../testing/scripted-reads.js";
 import { settledState } from "../testing/settled-state.js";
 
-import { readOnce } from "./client.js";
+import { nodeNameOf, readOnce } from "./client.js";
 import { MaiaHost, useHost } from "./host.js";
 
 const reading = (refusals: Readonly<Record<string, string>> = {}) =>
@@ -29,6 +29,7 @@ describe("the host's reads", () => {
   it.each([
     ["unsupported_method", "unavailable"],
     ["authorization_failed", "denied"],
+    ["resource_not_found", "not_found"],
     ["storage_failure", "offline"],
   ])("names a %s answer %s", async (code, fault) => {
     const { reads, skews } = reading({ "project.list": code });
@@ -149,10 +150,43 @@ describe("the host's clients", () => {
   });
 });
 
+describe("the name the Node gives itself", () => {
+  it("is the profile its status reports, read through the transport", async () => {
+    const { calls, client } = reading();
+    expect(await Effect.runPromise(nodeNameOf(client))).toBe("default");
+    expect(calls).toEqual(["node.status"]);
+  });
+
+  it.each(["authorization_failed", "unsupported_method", "storage_failure"])(
+    "is not given when the Node answers %s, so the host's label stands",
+    async (code) => {
+      const { client } = reading({ "node.status": code });
+      expect(
+        await Effect.runPromise(Effect.flip(nodeNameOf(client))),
+      ).toMatchObject({ _tag: "NodeStatusClientError" });
+    },
+  );
+
+  it("is not given by a Node that does not answer", async () => {
+    const { client } = scriptedReads(() => ({ silence: true }));
+    expect(
+      await Effect.runPromise(Effect.flip(nodeNameOf(client))),
+    ).toMatchObject({ _tag: "NodeStatusClientError" });
+  });
+
+  it("reports a refused protocol version from the name read", async () => {
+    const { client, skews } = reading({
+      "node.status": "protocol_incompatible",
+    });
+    await Effect.runPromise(Effect.flip(nodeNameOf(client)));
+    expect(skews).toEqual(["skew"]);
+  });
+});
+
 const Probe = () => <p>{useHost().identity.label}</p>;
 
 describe("the host provider", () => {
-  it("gives its screens the Node identity", () => {
+  it("gives its screens the host's label until the Node names itself", () => {
     const { transport } = reading();
     expect(
       renderToStaticMarkup(

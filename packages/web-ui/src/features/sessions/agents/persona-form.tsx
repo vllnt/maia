@@ -53,6 +53,8 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
 const ACTOR_FAULT_TEXT: Readonly<Record<Fault, string>> = {
   denied:
     "This session may not read who it acts as, so it cannot change Agents.",
+  not_found:
+    "The Node holds no record of who this session acts as, so Agents cannot be changed here.",
   offline:
     "The Node did not say who this session acts as. Agents can be changed when it answers.",
   unavailable:

@@ -102,6 +102,8 @@ export const chatNote = (
       return "This session may not read the Workspaces of this Project, so Chat is off.";
     case "loading":
       return undefined;
+    case "not_found":
+      return "The Node holds no record of the Workspaces of this Project, so Chat is off.";
     case "offline":
       return "The Node did not answer when asked for the Workspaces of this Project, so Chat is off.";
     case "ready":

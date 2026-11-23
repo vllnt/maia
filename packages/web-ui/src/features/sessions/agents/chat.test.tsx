@@ -270,6 +270,10 @@ describe("the note on a chat that cannot start", () => {
       "This session may not read the Workspaces of this Project, so Chat is off.",
     ],
     [
+      "not_found",
+      "The Node holds no record of the Workspaces of this Project, so Chat is off.",
+    ],
+    [
       "offline",
       "The Node did not answer when asked for the Workspaces of this Project, so Chat is off.",
     ],

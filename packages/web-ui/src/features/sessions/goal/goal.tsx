@@ -23,12 +23,14 @@ const DONE_TEXT: Readonly<Record<GoalChanged["method"], string>> = {
 
 const FAULT_TITLE: Readonly<Record<Fault, string>> = {
   denied: "Not allowed",
+  not_found: "Not found",
   offline: "Node not answering",
   unavailable: "Not on this Node yet",
 };
 
 const FAULT_TEXT: Readonly<Record<Fault, string>> = {
   denied: "This session may not read this Session's goal.",
+  not_found: "The Node holds no goal for this Session.",
   offline: "The goal returns when the Node answers.",
   unavailable: "This Node does not keep Session goals yet.",
 };

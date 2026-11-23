@@ -86,13 +86,16 @@ test.describe("the local panel on a test Node", () => {
     expect(run.errors, "console errors").toEqual([]);
   });
 
-  test("opens on the Agents screen with the Node named and the seeded Agent listed", async ({
+  test("opens on the Agents screen with the Node named by its own profile and the seeded Agent listed", async ({
     page,
   }) => {
+    const { profile } = await harnessOf().node.client.status({
+      messageId: "panel_e2e_profile",
+    });
     await open(page);
     await expect(page).toHaveTitle("Maia panel");
     await expect(heading(page, "Agents")).toBeVisible();
-    await expect(page.getByText("This Node")).toBeVisible();
+    await expect(page.getByRole("banner")).toContainText(profile);
     await expect(page.getByText(SEEDED.agent)).toBeVisible();
   });
 

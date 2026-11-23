@@ -4,7 +4,10 @@ import { classifyClientError, MaiaClientError } from "@maiaos/sdk";
  * Why a command did not complete, in the words a screen shows.
  *
  * - `denied`: the credential or role may not do this.
- * - `unavailable`: this Node does not offer the operation.
+ * - `unavailable`: this Node does not offer the operation. `code` is the
+ *   Node's answer: `unsupported_method` for a Node that lacks the method,
+ *   `command_not_implemented` for one that names it and has not built it, so
+ *   a screen can word the two apart.
  * - `offline`: the Node did not answer, so the command may or may not have
  *   run; sending it again with the same command ID is safe, and the Node
  *   answers the first run's receipt if there was one.
@@ -23,27 +26,32 @@ export type CommandFailure =
       readonly message?: string;
       readonly reason: "invalid";
     }
-  | { readonly code?: string; readonly reason: "unknown" }
+  | { readonly code?: string; readonly reason: "unavailable" | "unknown" }
   | {
-      readonly reason: "conflict" | "denied" | "offline" | "unavailable";
+      readonly reason: "conflict" | "denied" | "offline";
     };
 
 /**
  * The Node's codes for an input it refuses, from its runtime error codes: a
- * path, a repository, or a routine schedule the person gave. Any other code
- * is `unknown`, even when its name says `invalid`: `receipt_invalid` and
- * `protocol_invalid` name a fault of the Node or of the protocol, not of the
- * input.
+ * path, a repository, or a routine schedule or event kind the person gave.
+ * Any other code is `unknown`, even when its name says `invalid`:
+ * `receipt_invalid` and `protocol_invalid` name a fault of the Node or of the
+ * protocol, not of the input.
  */
 const VALIDATION_CODES: ReadonlySet<string> = new Set([
   "path_invalid",
   "repository_invalid",
+  "routine_event_unknown",
   "routine_interval_too_short",
   "routine_schedule_invalid",
 ]);
 
-const unknown = (code?: string): CommandFailure =>
-  code === undefined ? { reason: "unknown" } : { code, reason: "unknown" };
+const coded = (
+  reason: "unavailable" | "unknown",
+  code?: string,
+): CommandFailure => (code === undefined ? { reason } : { code, reason });
+
+const unknown = (code?: string): CommandFailure => coded("unknown", code);
 
 const invalid = (code: string, message: string | undefined): CommandFailure =>
   message === undefined
@@ -65,8 +73,8 @@ const refusal = (
  * is `offline` and a retry reuses the command ID. A refusal the Node marks
  * retryable (`saturated`) is `offline` too: nothing ran, and a retry may. A
  * refusal with a code of the allow-list above is `invalid`; any other refusal
- * (`storage_failed`, `internal_error`) is `unknown` and keeps its code. `protocol_incompatible`
- * is `unknown` with no message: the host's skew watch already replaces the
+ * (`storage_failed`, `internal_error`) is `unknown` and keeps its code, as an
+ * `unavailable` answer does. `protocol_incompatible` is `unknown` with no message: the host's skew watch already replaces the
  * screen with the reload notice. A failure the SDK did not raise is a defect
  * of the caller and is `unknown`.
  */
@@ -77,8 +85,9 @@ export const failureOf = (error: unknown): CommandFailure => {
   });
   switch (kind) {
     case "denied":
-    case "unavailable":
       return { reason: kind };
+    case "unavailable":
+      return coded(kind, code);
     case "conflict":
     case "not_found":
       return { reason: "conflict" };

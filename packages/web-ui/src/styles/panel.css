@@ -238,7 +238,8 @@ button {
   font-weight: var(--font-weight-label);
 }
 
-.notice[data-state="unavailable"] {
+.notice[data-state="unavailable"],
+.notice[data-state="not_found"] {
   border-left-color: var(--info);
 }
 

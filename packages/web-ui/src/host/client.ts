@@ -38,7 +38,7 @@ export type HostReads = {
 
 /**
  * One bounded read of the Node as an Effect that fails with the screen's word
- * for the failure (`denied`, `offline` or `unavailable`). Pass an SDK read and
+ * for the failure (`denied`, `not_found`, `offline` or `unavailable`). Pass an SDK read and
  * hand its options on: `readOnce((options) => client.listProjects(query, options))`.
  * The read has a deadline, and it aborts if the caller interrupts the Effect.
  */
@@ -46,6 +46,12 @@ export const readOnce = <TResult>(
   request: (options: ReadOptions) => Promise<TResult>,
 ): Effect.Effect<TResult, Fault> =>
   attemptRead(request).pipe(Effect.mapError(faultOf));
+
+/** The name the Node gives itself: the profile its `node.status` reports, or why it did not say. */
+export const nodeNameOf = (client: LocalNodeClient) =>
+  makeNodeStatusClientService(client)
+    .read()
+    .pipe(Effect.map(({ profile }) => profile));
 
 /** The process instance that answers `node.status`, or why none does. */
 const instanceOf = (client: LocalNodeClient) =>

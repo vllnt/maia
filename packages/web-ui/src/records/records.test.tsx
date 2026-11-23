@@ -22,6 +22,7 @@ import {
 import { scriptedReads } from "../testing/scripted-reads.js";
 import { settledState } from "../testing/settled-state.js";
 
+import { FaultNotice } from "./notice.js";
 import { RecordsPanel } from "./panel.js";
 import { history } from "./use-routines.js";
 
@@ -132,6 +133,32 @@ describe("the capability states of a records panel", () => {
     expect(html).toContain(
       "Showing the first 500 agents. The Node holds more.",
     );
+  });
+});
+
+describe("the words of a read that failed", () => {
+  it.each([
+    ["denied", "Not allowed"],
+    ["not_found", "Not found"],
+    ["offline", "Node not answering"],
+    ["unavailable", "Not on this Node yet"],
+  ] as const)("words a %s read %s", (fault, title) => {
+    const html = renderToStaticMarkup(
+      <FaultNotice fault={fault} unavailable="The Node must serve a read." />,
+    );
+    expect(html).toContain(`data-state="${fault}"`);
+    expect(html).toContain(`<p class="notice-title">${title}</p>`);
+  });
+
+  it("does not word a record the Node does not hold as a Node that does not answer", () => {
+    const html = renderToStaticMarkup(
+      <FaultNotice
+        fault="not_found"
+        unavailable="The Node must serve a read."
+      />,
+    );
+    expect(html).not.toContain("Node not answering");
+    expect(html).toContain("may have been removed");
   });
 });
 

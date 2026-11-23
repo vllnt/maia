@@ -54,7 +54,7 @@ describe("the goal read", () => {
     [{ refusal: "unsupported_method" }, "unavailable"],
     [{ refusal: "role_denied" }, "denied"],
     [{ silence: true }, "offline"],
-    [{ refusal: "resource_not_found" }, "offline"],
+    [{ refusal: "resource_not_found" }, "not_found"],
     [{ result: { ...shown(GOAL), revision: "0" } }, "offline"],
   ] as const)("faults, never shows a goal, on %j", async (reply, fault) => {
     expect(await read(reply)).toEqual({ fault });

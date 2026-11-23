@@ -69,6 +69,7 @@ describe("the tasks of a list row", () => {
   it.each([
     ["unavailable", "Tasks: not on this Node yet"],
     ["denied", "Tasks unavailable"],
+    ["not_found", "Tasks unavailable"],
     ["offline", "Tasks unavailable"],
   ] as const)(
     "says the read was %s in its own words and shows no task",
@@ -128,6 +129,7 @@ describe("the held tasks section of a detail", () => {
   it.each([
     ["unavailable", "Tasks: not on this Node yet"],
     ["denied", "Tasks unavailable"],
+    ["not_found", "Tasks unavailable"],
     ["offline", "Tasks unavailable"],
   ] as const)(
     "says the read was %s in its own words, under the heading, with no task",

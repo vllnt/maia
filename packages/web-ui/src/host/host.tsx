@@ -15,6 +15,7 @@ import {
   makeHostClient,
   makeHostReads,
 } from "./client.js";
+import { useNodeLabel } from "./use-node-label.js";
 
 /** Which Node the host's transport reaches, in the words a person reads. */
 export type NodeIdentity = {
@@ -29,6 +30,12 @@ export type RuntimeReferences = Partial<
 /** What the host gives the screens. */
 export type MaiaHostProps = {
   readonly children: ReactNode;
+  /**
+   * The label shown until the Node names itself, and kept when it does not.
+   * Once `node.status` answers, the label a screen reads is the Node's own
+   * name, its profile. Use a label with a space (`This Node`): no Node name
+   * has one, so a screen that checks a name refuses on the fallback.
+   */
   readonly identity: NodeIdentity;
   /** Named beside a surface the Node does not serve yet. */
   readonly references?: RuntimeReferences;
@@ -71,8 +78,9 @@ export const HostProvider = ({
 
 /**
  * The one provider every screen needs. The host supplies the SDK transport
- * and the Node identity; the screens never choose a transport, hold a
- * credential or write business state to storage.
+ * and a fallback label; the provider reads the Node's own name once, with the
+ * client it builds. The screens never choose a transport, hold a credential or
+ * write business state to storage.
  */
 export const MaiaHost = ({
   children,
@@ -89,16 +97,17 @@ export const MaiaHost = ({
     [transport],
   );
   const reads = useMemo(() => makeHostReads(sdk.client), [sdk]);
+  const label = useNodeLabel(sdk.client, identity.label);
   const value = useMemo(
     () => ({
       client: sdk.client,
-      identity,
+      identity: { label },
       reads,
       references,
       request: sdk.request,
       skewed,
     }),
-    [sdk, identity, reads, references, skewed],
+    [sdk, label, reads, references, skewed],
   );
   return <HostProvider value={value}>{children}</HostProvider>;
 };

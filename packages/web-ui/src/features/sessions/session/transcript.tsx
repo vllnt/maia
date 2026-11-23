@@ -35,6 +35,8 @@ const staleText = (fault: Fault, what: string): string => {
   switch (fault) {
     case "denied":
       return `This session may no longer read ${what}. Showing the last read.`;
+    case "not_found":
+      return `The Node no longer holds ${what}. Showing the last read.`;
     case "offline":
       return "The Node did not answer. Showing the last read.";
     case "unavailable":

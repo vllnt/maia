@@ -17,8 +17,8 @@ export const Loading = ({ what }: { readonly what: string }) => (
 
 /**
  * Why a read failed, in the words of the screen: `unavailable` names the
- * request the Node must meet (the `unavailable` text), and `denied` and
- * `offline` say what the screen knows.
+ * request the Node must meet (the `unavailable` text), and `denied`,
+ * `not_found` and `offline` say what the screen knows.
  */
 export const FaultNotice = ({
   fault,
@@ -40,6 +40,13 @@ export const FaultNotice = ({
       <div className="notice" data-state="denied" role="status">
         <p className="notice-title">Not allowed</p>
         <p>This session may not read this list from the Node.</p>
+      </div>
+    );
+  if (fault === "not_found")
+    return (
+      <div className="notice" data-state="not_found" role="status">
+        <p className="notice-title">Not found</p>
+        <p>The Node holds no such record. It may have been removed.</p>
       </div>
     );
   return (

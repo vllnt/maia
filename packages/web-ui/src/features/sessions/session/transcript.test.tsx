@@ -108,4 +108,14 @@ describe("the transcript view of what it does not show", () => {
     expect(markup).toContain("The Node did not answer. Showing the last read.");
     expect(markup).toContain("Reply one");
   });
+
+  it("tells a reader the Session is gone from the Node when the last read found none, and keeps the turns", () => {
+    const markup = html(
+      snapshotOf([completedTurn(1, "Reply one")], { stale: "not_found" }),
+    );
+    expect(markup).toContain(
+      "The Node no longer holds this Session. Showing the last read.",
+    );
+    expect(markup).toContain("Reply one");
+  });
 });

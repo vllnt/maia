@@ -12,9 +12,9 @@ screens read records over the Node's operations that exist today and show
 
 ## Host contract
 
-The host passes one `MaiaHost` provider a `MaiaTransport` and a Node label.
-The package never picks a transport, holds a credential or writes business
-state to storage. It imports only `react`, `react-dom`, `effect`,
+The host passes one `MaiaHost` provider a `MaiaTransport` and a fallback Node
+label. The package never picks a transport, holds a credential or writes
+business state to storage. It imports only `react`, `react-dom`, `effect`,
 `@maiaos/client-core`, `@maiaos/sdk` and `@vllnt/ui-core`, and no server,
 native or framework module. A test scans `src` and fails on any other import.
 
@@ -30,6 +30,14 @@ import "@maiaos/web-ui/styles.css";
   <AppShell />
 </MaiaHost>;
 ```
+
+`identity.label` is what the shell shows and what a screen compares a Node name
+with, such as the Routines import with a file's `host`. `MaiaHost` reads the
+Node's own name once per transport with `node.status` (its `profile`) and gives
+the screens that name. The host's label stands until the Node answers and
+whenever it does not. A Node's name is a protocol identifier and holds no
+space, so keep a space in the label (`This Node`): it then equals no name, and
+a check against it refuses.
 
 `references` holds the issue numbers a host tracks each missing Node request
 under. The package holds none.
@@ -83,7 +91,7 @@ export const screens: readonly ScreenEntry[] = [
 - `screen` is a component with no props. It takes everything from `useHost()`.
 - Read lists with the capability states of `records/` (`RecordsPanel`,
   `Loading`, `FaultNotice`): loading, empty, `Not on this Node yet`,
-  `Not allowed`, offline and the reload notice. No sample data in any state.
+  `Not allowed`, `Not found`, offline and the reload notice. No sample data in any state.
 - Change state through `useCommand` or `usePreviewConfirm` from
   `src/command/index.ts`, never with a bare SDK call in a component.
 - CSS goes in `src/features/<area>/<area>.css`, on the `@vllnt/ui-core` tokens
@@ -105,8 +113,8 @@ hook, and the lead adds it for every area.
 ### One-shot reads
 
 `readOnce(request)` from `src/host/index.ts` runs one bounded SDK read as an
-Effect that fails with the screen's word for the failure (`denied`, `offline`
-or `unavailable`). It has a deadline and aborts when interrupted. Pair it with
+Effect that fails with the screen's word for the failure (`denied`, `not_found`,
+`offline` or `unavailable`). It has a deadline and aborts when interrupted. Pair it with
 `useLoaded` from `src/records/index.ts`, which holds `loading`, `ready` or the
 fault:
 
@@ -116,7 +124,7 @@ const read = useMemo(
   () => readOnce((options) => client.listProjects({ limit: 20 }, options)),
   [client],
 );
-const projects = useLoaded(read); // loading | ready(value) | denied | offline | unavailable
+const projects = useLoaded(read); // loading | ready(value) | denied | not_found | offline | unavailable
 ```
 
 Do not copy the private reads of `host/client.ts`; call `readOnce`.
@@ -145,7 +153,7 @@ const read = useMemo(
     ),
   [request, sessionId],
 );
-const goal = useLoaded(read); // ready({ goal }) | denied | offline | unavailable
+const goal = useLoaded(read); // ready({ goal }) | denied | not_found | offline | unavailable
 ```
 
 A command passes `call.options` the same way:
@@ -173,7 +181,7 @@ register.state; // idle | running | done(receipt) | failed(reason, message?)
 | Reason        | Means                                                                                                                                                                                                                      |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `denied`      | The credential or role may not do this                                                                                                                                                                                     |
-| `unavailable` | This Node does not offer the operation                                                                                                                                                                                     |
+| `unavailable` | This Node does not offer the operation. `code` is `unsupported_method` (it lacks the method) or `command_not_implemented` (it names the method and has not built it)                                                       |
 | `offline`     | No answer in 30 seconds, or a retryable refusal: the command may have run; `retry` is safe                                                                                                                                 |
 | `conflict`    | The target changed or is gone, or a preview expired: read again, then start again                                                                                                                                          |
 | `invalid`     | The Node refused the input, by a code of the allow-list in `command/failure.ts` (a path, repository or routine schedule). `code` names why; the screen words it. `message` is the SDK's audited text, and absent otherwise |
@@ -251,6 +259,7 @@ Every list shows only what the Node answered:
 | truncated     | A note that the list shows the first records of a longer one                        |
 | `unavailable` | `Not on this Node yet`, naming the runtime request the host passed in, and no rows  |
 | `denied`      | `Not allowed`, and no rows                                                          |
+| `not_found`   | `Not found`: the Node holds no such record, and no rows                             |
 | `offline`     | `Node not answering`, and no rows                                                   |
 | reloaded      | A short notice with the reason the list read again                                  |
 | skew          | `Reload to update` with a reload button, when the Node refuses the protocol version |
