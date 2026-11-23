@@ -21,7 +21,12 @@ import {
   MANIFEST_SCHEMA,
   MAX_MANIFEST_RELEASES,
 } from "./manifest.js";
-import { MAIA_VERSION_PATTERN, PROFILE_PATTERN, unitNameFor } from "./quote.js";
+import {
+  helperUnitNameFor,
+  MAIA_VERSION_PATTERN,
+  PROFILE_PATTERN,
+  unitNameFor,
+} from "./quote.js";
 
 export const PLAN_SCHEMA = "maia.remote-install-plan/v1";
 /** Where an install lives and the profile it serves when the caller names neither. */
@@ -107,6 +112,9 @@ export type ServiceDefinition = {
   readonly entryPath: string;
   readonly environment: readonly (readonly [string, string])[];
   readonly execStart: readonly string[];
+  /** The unit beside the Node's whose control group holds the helpers: a Node restart leaves it alone. */
+  readonly helperUnitName: string;
+  readonly helperUnitPath: string;
   readonly launcherPath: string;
   readonly unitName: string;
   readonly unitPath: string;
@@ -217,7 +225,13 @@ export const releaseVersionOf = (releaseId: string): string =>
 /** Where a profile's unit, launcher and state live, whatever release runs. */
 export type ServiceLocation = Pick<
   ServiceDefinition,
-  "entryPath" | "launcherPath" | "unitName" | "unitPath" | "workingDirectory"
+  | "entryPath"
+  | "helperUnitName"
+  | "helperUnitPath"
+  | "launcherPath"
+  | "unitName"
+  | "unitPath"
+  | "workingDirectory"
 >;
 
 export const serviceLocation = (input: {
@@ -226,9 +240,12 @@ export const serviceLocation = (input: {
   readonly root: string;
 }): ServiceLocation => {
   const unitName = unitNameFor(input.profile);
+  const helperUnitName = helperUnitNameFor(input.profile);
   const profileDirectory = `${input.root}/profiles/${input.profile}`;
   return {
     entryPath: `${input.root}/${CURRENT_LINK}/${LAUNCH_FILE}`,
+    helperUnitName,
+    helperUnitPath: `${input.home}/.config/systemd/user/${helperUnitName}`,
     launcherPath: `${profileDirectory}/bridge`,
     unitName,
     unitPath: `${input.home}/.config/systemd/user/${unitName}`,

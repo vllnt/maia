@@ -21,6 +21,13 @@ export const UNIT_NAME_PATTERN =
 export const unitNameFor = (profile: string): string =>
   `maia-node-${profile}.service`;
 
+/**
+ * The user unit that owns a profile's process-host helpers. Its prefix differs
+ * from the Node unit's, so no profile name makes the two collide.
+ */
+export const helperUnitNameFor = (profile: string): string =>
+  `maia-helpers-${profile}.service`;
+
 /** One path segment Maia creates or names on the host. */
 export const PATH_SEGMENT_PATTERN: RegExp = SEGMENT_PATTERN;
 

@@ -356,6 +356,7 @@ const plannedRemovals = (
 ): ReadonlySet<string> =>
   new Set([
     location.unitPath,
+    location.helperUnitPath,
     location.workingDirectory,
     facts.root,
     ...manifest.releases.map((release) => `versions/${release.id}`),

@@ -35,6 +35,7 @@ import {
 import {
   CRASH_LEDGER,
   renderCliLauncher,
+  renderHelperUnit,
   renderLauncher,
   renderReleaseLaunch,
   renderUnit,
@@ -91,6 +92,7 @@ const REFUSALS = {
   systemdEnableFailed: "systemd could not enable the unit.",
   systemdReloadFailed: "systemd could not reload its units.",
   systemdRestartFailed: "systemd could not restart the unit.",
+  systemdStartFailed: "systemd could not start the helper unit.",
   systemdStopFailed: "systemd could not stop the unit.",
   systemdUnavailable:
     "The systemd user manager does not answer; nothing was removed.",
@@ -571,13 +573,28 @@ const guardPointer = (known: readonly string[]): readonly string[] => [
     .join(" && ")}; then ${refuse("currentUnknown")}; fi`,
 ];
 
+/** Refuses a unit file that is a link, has no Maia header or serves another root. */
+const guardUnitFile = (
+  pathVariable: string,
+  service: ServiceLocation,
+): readonly string[] => [
+  `if [ -L "$${pathVariable}" ]; then ${refuse("symbolicLink")}; fi`,
+  `if [ -e "$${pathVariable}" ] && ! head -n 1 "$${pathVariable}" | grep -qxF ${shellQuote(MANAGED_HEADER)}; then ${refuse("unitForeign")}; fi`,
+  `if [ -e "$${pathVariable}" ] && ! grep -qxF ${shellQuote(`WorkingDirectory=${service.workingDirectory}`)} "$${pathVariable}"; then ${refuse("unitOtherRoot")}; fi`,
+];
+
+/**
+ * Names the Node unit and the helper unit, which share a directory, and
+ * refuses either file before Maia writes anything.
+ */
 const unitLocation = (service: ServiceLocation): readonly string[] => [
   `unit_dir=${shellQuote(service.unitPath.slice(0, service.unitPath.lastIndexOf("/")))}`,
   `unit=${shellQuote(service.unitName)}`,
   'unit_path="$unit_dir/$unit"',
-  `if [ -L "$unit_path" ]; then ${refuse("symbolicLink")}; fi`,
-  `if [ -e "$unit_path" ] && ! head -n 1 "$unit_path" | grep -qxF ${shellQuote(MANAGED_HEADER)}; then ${refuse("unitForeign")}; fi`,
-  `if [ -e "$unit_path" ] && ! grep -qxF ${shellQuote(`WorkingDirectory=${service.workingDirectory}`)} "$unit_path"; then ${refuse("unitOtherRoot")}; fi`,
+  `helper=${shellQuote(service.helperUnitName)}`,
+  'helper_path="$unit_dir/$helper"',
+  ...guardUnitFile("unit_path", service),
+  ...guardUnitFile("helper_path", service),
 ];
 
 /**
@@ -609,10 +626,40 @@ const writeUnit = (
   'if cmp -s "$unit_dir/.$unit.maia-new" "$unit_path"; then rm -f "$unit_dir/.$unit.maia-new"; else changed=1; : > "$pending"; mv -f "$unit_dir/.$unit.maia-new" "$unit_path"; fi',
 ];
 
+/**
+ * Writes the helper unit when it differs. A new or changed helper unit never
+ * marks a restart: the Node unit stays unchanged, and a running helper unit
+ * keeps the text it started with until an explicit stop.
+ */
+const writeHelperUnit = (
+  service: ServiceDefinition,
+  description: string,
+): readonly string[] => [
+  "holds_lock",
+  'mkdir -p "$unit_dir"',
+  ...writeFile(
+    '"$unit_dir/.$helper.maia-new"',
+    renderHelperUnit(service, description),
+  ),
+  "holds_lock",
+  'if cmp -s "$unit_dir/.$helper.maia-new" "$helper_path"; then rm -f "$unit_dir/.$helper.maia-new"; else mv -f "$unit_dir/.$helper.maia-new" "$helper_path"; fi',
+  "holds_lock",
+];
+
 const RELOAD_UNITS = `systemctl --user daemon-reload || ${refuse("systemdReloadFailed")}`;
+
+/**
+ * Enables the helper unit and starts it when it stopped; never restarts it,
+ * because a restart would end every helper in it.
+ */
+const START_HELPER = [
+  `systemctl --user is-enabled --quiet "$helper" 2>/dev/null || systemctl --user enable "$helper" 2>&1 || ${refuse("systemdEnableFailed")}`,
+  `systemctl --user is-active --quiet "$helper" || { systemctl --user reset-failed "$helper" 2>/dev/null || true; systemctl --user start "$helper" || ${refuse("systemdStartFailed")}; }`,
+];
 
 const START_SERVICE = [
   "holds_lock",
+  ...START_HELPER,
   `systemctl --user is-enabled --quiet "$unit" 2>/dev/null || systemctl --user enable "$unit" 2>&1 || ${refuse("systemdEnableFailed")}`,
   `if [ "$changed" = 1 ] || [ -e "$pending" ] || ! systemctl --user is-active --quiet "$unit"; then systemctl --user reset-failed "$unit" 2>/dev/null || true; systemctl --user restart "$unit" || ${refuse("systemdRestartFailed")}; rm -f "$pending" "$ledger"; restarted=1; else restarted=0; fi`,
   `printf 'changed=%s\\nrestarted=%s\\n' "$changed" "$restarted"`,
@@ -659,9 +706,11 @@ const knownReleases = (
  * 3. the target's entry script goes into its directory, then one rename moves
  *    `current` there. A `sync` before and after the rename makes the target
  *    and the pointer durable in that order.
- * The manifest and systemd follow. The unit restarts when anything it runs
- * changed or it stays down, so a second run with the same release changes
- * nothing.
+ * The helper unit goes first, so an install that cannot write it fails
+ * before anything of the Node changes. The manifest and systemd follow. The
+ * unit restarts when anything it runs changed or it stays down, so a second
+ * run with the same release changes nothing; a running helper unit keeps
+ * running, and a stopped one starts.
  */
 export const renderActivateScript = (
   step: LockedStep & {
@@ -679,7 +728,7 @@ export const renderActivateScript = (
     ...guardPointer(knownReleases(step.manifest, running.id)),
     ...unitLocation(step.service),
     ...restartState(step.service),
-    "holds_lock",
+    ...writeHelperUnit(step.service, step.description),
     ...writeReleaseLaunch(running.service, running.id),
     ...startLink(running.id),
     ...migrateEntryPoints(step.service, step.description),
@@ -828,17 +877,26 @@ const requireMarker = (latest: boolean): readonly string[] => [
   `if [ ! -f "$marker" ] || [ -L "$marker" ] || ! grep -qx end "$marker"; then printf 'restore=unsafe\\nreason=no_marker\\n'; exit 0; fi`,
 ];
 
+/** Stops one unit by shell variable and checks that systemd reports it down. */
+const stopAndCheck = (variable: string): readonly string[] => [
+  `systemctl --user stop "$${variable}" || ${refuse("systemdStopFailed")}`,
+  `active=$(systemctl --user show -p ActiveState --value "$${variable}" 2>/dev/null) || active=""`,
+  `case "$active" in inactive|failed) ;; *) ${refuse("systemdStopFailed")} ;; esac`,
+];
+
 /**
- * Stops the unit and checks that it stopped. Everything after reads a
+ * Stops the Node unit, then the helper unit when this install has one, and
+ * checks that each stopped. Everything after reads a
  * database that no Node can change, and the unit stays down through the
  * rollback's activation: a Node that kept running, or that its supervisor
  * restarted, could migrate after a read and before the old release starts.
  */
 const stopUnit = (): readonly string[] => [
   "holds_lock",
-  `systemctl --user stop "$unit" || ${refuse("systemdStopFailed")}`,
-  `active=$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null) || active=""`,
-  `case "$active" in inactive|failed) ;; *) ${refuse("systemdStopFailed")} ;; esac`,
+  ...stopAndCheck("unit"),
+  'if [ -e "$helper_path" ]; then',
+  ...stopAndCheck("helper").map((line) => `  ${line}`),
+  "fi",
   "holds_lock",
 ];
 
@@ -1048,19 +1106,32 @@ export const renderPruneScript = (
  * and goes on when systemd itself reports it inactive or failed, never otherwise; a user
  * manager that does not answer stops the uninstall before anything goes.
  */
-const removeUnit = (service: ServiceLocation): readonly string[] => [
+const removeUnitFile = (
+  nameVariable: string,
+  pathVariable: string,
+): readonly string[] => {
+  const name = `"$${nameVariable}"`;
+  const path = `"$${pathVariable}"`;
+  return [
+    `if [ -e ${path} ]; then systemctl --user disable --now ${name} 2>&1 || true`,
+    `elif [ "$(systemctl --user show -p FragmentPath --value ${name} 2>/dev/null)" = ${path} ]; then systemctl --user stop ${name} 2>&1 || true; fi`,
+    `active=$(systemctl --user show -p ActiveState --value ${name} 2>/dev/null) || ${refuse("systemdUnavailable")}`,
+    `case "$active" in inactive|failed) ;; *) ${refuse("unitNotStopped")} ;; esac`,
+    `if [ -e ${path} ]; then`,
+    `  rm -f ${path}`,
+    `  ${RELOAD_UNITS}`,
+    `  systemctl --user reset-failed ${name} 2>/dev/null || true`,
+    `  printf 'removed=%s\\n' ${path}`,
+    "fi",
+  ];
+};
+
+/** The Node unit goes first, so the Node stops before the helpers it may still talk to. */
+const removeUnits = (service: ServiceLocation): readonly string[] => [
   ...unitLocation(service),
   "holds_lock",
-  'if [ -e "$unit_path" ]; then systemctl --user disable --now "$unit" 2>&1 || true',
-  'elif [ "$(systemctl --user show -p FragmentPath --value "$unit" 2>/dev/null)" = "$unit_path" ]; then systemctl --user stop "$unit" 2>&1 || true; fi',
-  `active=$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null) || ${refuse("systemdUnavailable")}`,
-  `case "$active" in inactive|failed) ;; *) ${refuse("unitNotStopped")} ;; esac`,
-  'if [ -e "$unit_path" ]; then',
-  '  rm -f "$unit_path"',
-  `  ${RELOAD_UNITS}`,
-  '  systemctl --user reset-failed "$unit" 2>/dev/null || true',
-  `  printf 'removed=%s\\n' "$unit_path"`,
-  "fi",
+  ...removeUnitFile("unit", "unit_path"),
+  ...removeUnitFile("helper", "helper_path"),
 ];
 
 const removeProfile = (service: ServiceLocation): readonly string[] => {
@@ -1135,7 +1206,7 @@ export const renderUninstallScript = (
   [
     ...lockedPrologue(step),
     `no_link ${shellQuote(step.location.workingDirectory)}`,
-    ...removeUnit(step.location),
+    ...removeUnits(step.location),
     ...removeListed(
       "versions",
       step.manifest.releases.map((release) => release.id),

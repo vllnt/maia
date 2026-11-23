@@ -169,6 +169,9 @@ describe("install plan", () => {
     expect(plan.service.unitPath).toBe(
       "/home/ubuntu/.config/systemd/user/maia-node-dev-s10.service",
     );
+    expect(plan.service.helperUnitPath).toBe(
+      "/home/ubuntu/.config/systemd/user/maia-helpers-dev-s10.service",
+    );
     expect(plan.manifest).toEqual({
       active: id,
       createdRoot: true,

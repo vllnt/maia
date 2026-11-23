@@ -336,9 +336,12 @@ const withHealth =
 
 const resetSystemctlLog = () => writeFile(join(home.home, "systemctl.log"), "");
 
-const systemctlCalls = async () => {
-  const log = await readFile(join(home.home, "systemctl.log"), "utf8");
-  return log.split("\n").filter((line) => line.length > 0);
+/** The Node unit's calls. */
+const nodeCalls = async (host = home.home) => {
+  const log = await readFile(join(host, "systemctl.log"), "utf8").catch(
+    () => "",
+  );
+  return log.split("\n").filter((call) => call && !call.includes("helpers-"));
 };
 
 /** Runs a program with no inherited environment. */
@@ -486,7 +489,7 @@ describe("remote install steps on a local host", () => {
     expect(await readdir(join(first.release.directory, "bin"))).toEqual([
       "maia",
     ]);
-    expect(await systemctlCalls()).toEqual([
+    expect(await nodeCalls()).toEqual([
       "--user daemon-reload",
       `--user is-enabled --quiet ${UNIT}`,
       `--user enable ${UNIT}`,
@@ -551,7 +554,7 @@ describe("remote install steps on a local host", () => {
       changed: false,
       restarted: false,
     });
-    expect(await systemctlCalls()).toEqual([
+    expect(await nodeCalls()).toEqual([
       "--user daemon-reload",
       `--user is-enabled --quiet ${UNIT}`,
       `--user is-active --quiet ${UNIT}`,
@@ -764,7 +767,7 @@ describe("remote install steps on a local host", () => {
     );
     expect(failure.code).toBe("step_failed");
     expect(await linkedRelease()).toBe(before);
-    const calls = await systemctlCalls();
+    const calls = await nodeCalls();
     expect(calls.filter((call) => call.includes("restart"))).toEqual([]);
   });
 
@@ -868,7 +871,7 @@ describe("remote install steps on a local host", () => {
         ),
       ),
     ).toEqual({ changed: true, restarted: true });
-    expect(await systemctlCalls()).toContain(`--user restart ${UNIT}`);
+    expect(await nodeCalls()).toContain(`--user restart ${UNIT}`);
     expect(await readdir(retry.service.workingDirectory)).not.toContain(
       ".restart-pending",
     );
@@ -1097,7 +1100,7 @@ describe("remote install steps on a local host", () => {
       schema: "maia.remote-install/v1",
       unit: UNIT,
     });
-    expect(await systemctlCalls()).toEqual(
+    expect(await nodeCalls()).toEqual(
       expect.arrayContaining([
         `--user disable --now ${UNIT}`,
         "--user daemon-reload",
@@ -1152,10 +1155,8 @@ const serviceFiles = async (freshHome: string, plan: InstallPlan) => {
 };
 
 const restartCalls = async (freshHome: string) => {
-  const log = await readFile(join(freshHome, "systemctl.log"), "utf8").catch(
-    () => "",
-  );
-  return log.split("\n").filter((line) => line.includes(" restart ")).length;
+  const calls = await nodeCalls(freshHome);
+  return calls.filter((call) => call.includes(" restart ")).length;
 };
 
 /**

@@ -11,7 +11,7 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
@@ -19,6 +19,7 @@ import { Effect, Fiber, Logger } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  MANAGED_HEADER,
   renderMarkRestorePointScript,
   RUNTIME_FILE,
   serviceDefinition,
@@ -142,14 +143,34 @@ const restore = (install: Install) =>
 const failure = (install: Install) =>
   runLocal(home, restoreBeforeRollback(install, NONCE).pipe(Effect.flip));
 
-const stopCalls = async (install: Install): Promise<number> => {
+/** The units this install's restore stopped, in order. */
+const stoppedUnits = async (install: Install): Promise<string[]> => {
   const log = await readFile(join(home.home, "systemctl.log"), "utf8").catch(
     () => "",
   );
+  const own = new Set([
+    install.service.unitName,
+    install.service.helperUnitName,
+  ]);
   return log
     .split("\n")
-    .filter((line) => line === `--user stop ${install.service.unitName}`)
-    .length;
+    .filter((line) => line.startsWith("--user stop "))
+    .map((line) => line.slice("--user stop ".length))
+    .filter((unit) => own.has(unit));
+};
+
+const stopCalls = async (install: Install): Promise<number> => {
+  const stopped = await stoppedUnits(install);
+  return stopped.filter((unit) => unit === install.service.unitName).length;
+};
+
+/** A helper unit file the guards accept, as an install made after the helper unit leaves it. */
+const addHelperUnit = async (install: Install) => {
+  await mkdir(dirname(install.service.helperUnitPath), { recursive: true });
+  await writeFile(
+    install.service.helperUnitPath,
+    `${MANAGED_HEADER}\n[Service]\nWorkingDirectory=${install.service.workingDirectory}\n`,
+  );
 };
 
 /** Whether a copy the restore was preparing is still beside the database. */
@@ -556,6 +577,36 @@ describe("restoring the database on an automatic rollback", () => {
 
     expect(error.message).toContain("could not stop the unit");
     await expectUntouched(install, "migrated");
+  });
+
+  it("stops the helper unit after the Node unit, so no helper outlives the restore", async () => {
+    const install = await setup();
+    await addHelperUnit(install);
+    databaseAt(live(install), "before");
+    await takeMarker(install);
+    databaseAt(live(install), "migrated", 81);
+    backupWith(install, { name: BACKUP_ONE, value: "before" });
+
+    await restore(install);
+
+    expect(valueAt(live(install))).toBe("before");
+    expect(await stoppedUnits(install)).toEqual([
+      install.service.unitName,
+      install.service.helperUnitName,
+    ]);
+  });
+
+  it("stops only the Node unit for an install from before the helper unit", async () => {
+    const install = await setup();
+    databaseAt(live(install), "before");
+    await takeMarker(install);
+    databaseAt(live(install), "migrated", 81);
+    backupWith(install, { name: BACKUP_ONE, value: "before" });
+
+    await restore(install);
+
+    expect(valueAt(live(install))).toBe("before");
+    expect(await stoppedUnits(install)).toEqual([install.service.unitName]);
   });
 
   it("keeps the newest three rolled-back folders", async () => {

@@ -9,12 +9,25 @@ const NODE_ENVIRONMENT = ["NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS"];
 export const UNSET_NODE_ENVIRONMENT = `unset ${NODE_ENVIRONMENT.join(" ")}`;
 
 /**
+ * The sandboxing both units share. Each directive works in a user manager
+ * without user namespaces. The units omit `MemoryDenyWriteExecute` because V8
+ * needs a JIT, and `ProtectHome`/`PrivateTmp` because they would hide the
+ * user's repositories from the workers the Node runs.
+ */
+const HARDENING = [
+  "UMask=0077",
+  "LimitCORE=0",
+  "NoNewPrivileges=yes",
+  "LockPersonality=yes",
+  "RestrictRealtime=yes",
+  "RestrictSUIDSGID=yes",
+  "SystemCallArchitectures=native",
+] as const;
+
+/**
  * Directives for the user service. `Delegate=yes` with `DelegateSubgroup=node`
  * hands the Node a cgroup subtree for its process host, as the Linux host
- * requires. Each sandboxing directive below works in a user manager without
- * user namespaces. The unit omits `MemoryDenyWriteExecute` because V8 needs
- * a JIT, and `ProtectHome`/`PrivateTmp` because they would hide the user's
- * repositories from the workers the Node runs.
+ * requires.
  */
 const SERVICE_DIRECTIVES = [
   "Type=simple",
@@ -24,15 +37,29 @@ const SERVICE_DIRECTIVES = [
   "KillMode=mixed",
   "Delegate=yes",
   "DelegateSubgroup=node",
-  "UMask=0077",
-  "LimitCORE=0",
-  "NoNewPrivileges=yes",
-  "LockPersonality=yes",
-  "RestrictRealtime=yes",
-  "RestrictSUIDSGID=yes",
-  "SystemCallArchitectures=native",
+  ...HARDENING,
   `UnsetEnvironment=${NODE_ENVIRONMENT.join(" ")}`,
 ] as const;
+
+/**
+ * Directives for the helper unit. It owns a delegated cgroup and runs nothing
+ * but a placeholder in its `holder` subgroup, so the helpers that later live
+ * in that cgroup stay beside it. `KillMode=control-group` ends them all
+ * when the unit stops. The Node unit neither requires nor orders it, so a
+ * restart of the Node leaves it running (the ZU0 spike's sibling layout).
+ */
+const HELPER_DIRECTIVES = [
+  "Type=simple",
+  "Restart=on-failure",
+  "RestartSec=5",
+  "TimeoutStopSec=30",
+  "KillMode=control-group",
+  "Delegate=yes",
+  "DelegateSubgroup=holder",
+  ...HARDENING,
+] as const;
+
+const HELPER_PLACEHOLDER = "/bin/sleep infinity";
 
 /** The file in the profile directory that holds one epoch second per crash of the Node. */
 export const CRASH_LEDGER = "crashes";
@@ -59,6 +86,7 @@ export const isRenderable = (service: ServiceDefinition): boolean =>
     service.entryPath,
     service.launcherPath,
     service.unitPath,
+    service.helperUnitPath,
     service.workingDirectory,
     ...service.execStart.filter((word) => word.startsWith("/")),
   ].every((path) => isPlainAbsolutePath(path)) &&
@@ -107,6 +135,34 @@ export const renderUnit = (
 
 const profileOf = (service: ServiceDefinition): string =>
   service.execStart.at(-1) ?? "";
+
+/**
+ * The systemd user unit of the helpers. It names no release and no Node
+ * unit, so neither a switch nor a restart of the Node changes or stops it;
+ * an explicit stop alone does.
+ */
+export const renderHelperUnit = (
+  service: ServiceDefinition,
+  description: string,
+): string => {
+  requireRenderable(service);
+  return [
+    MANAGED_HEADER,
+    "[Unit]",
+    `Description=${description.replaceAll(/[^A-Za-z0-9 ._-]/gu, "")} helpers`,
+    "StartLimitIntervalSec=300",
+    "StartLimitBurst=5",
+    "",
+    "[Service]",
+    `WorkingDirectory=${service.workingDirectory}`,
+    `ExecStart=${HELPER_PLACEHOLDER}`,
+    ...HELPER_DIRECTIVES,
+    "",
+    "[Install]",
+    "WantedBy=default.target",
+    "",
+  ].join("\n");
+};
 
 /**
  * `profiles/<name>/bridge`: the remote end of the SSH stdio bridge. It runs

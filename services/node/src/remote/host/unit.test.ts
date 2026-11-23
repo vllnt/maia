@@ -7,10 +7,12 @@ import { describe, expect, it } from "vitest";
 
 import { MANAGED_HEADER } from "./facts.js";
 import { type ServiceDefinition, serviceDefinition } from "./plan.js";
+import { helperUnitNameFor, UNIT_NAME_PATTERN, unitNameFor } from "./quote.js";
 import {
   CRASH_LEDGER,
   isRenderable,
   renderCliLauncher,
+  renderHelperUnit,
   renderLauncher,
   renderReleaseLaunch,
   renderUnit,
@@ -79,10 +81,117 @@ describe("systemd user unit", () => {
     ["a variable", { environment: [["PATH", "$PATH"]] }],
     ["a newline", { environment: [["MAIA_HOME", "/x\nExecStartPre=/bin/sh"]] }],
     ["an extra argument", { execStart: [...service.execStart, "--bad;id"] }],
+    ["a helper unit path with a space", { helperUnitPath: "/home/ubuntu/a b" }],
   ])("refuses %s", (_label, overrides) => {
     const unsafe = { ...service, ...overrides };
     expect(isRenderable(unsafe)).toBe(false);
     expect(() => renderUnit(unsafe, "x")).toThrow(TypeError);
+    expect(() => renderHelperUnit(unsafe, "x")).toThrow(TypeError);
+  });
+
+  it("renders the text a running Node was installed with, so an update never restarts it for the helper unit's sake", () => {
+    expect(lines).toEqual([
+      MANAGED_HEADER,
+      "[Unit]",
+      "Description=Maia Node dev-s10",
+      "StartLimitIntervalSec=300",
+      "StartLimitBurst=5",
+      "",
+      "[Service]",
+      "WorkingDirectory=/home/ubuntu/.maia/profiles/dev-s10",
+      "ExecStart=/home/ubuntu/.maia/current/launch --desktop --profile dev-s10",
+      "Type=simple",
+      "Restart=on-failure",
+      "RestartSec=5",
+      "TimeoutStopSec=30",
+      "KillMode=mixed",
+      "Delegate=yes",
+      "DelegateSubgroup=node",
+      "UMask=0077",
+      "LimitCORE=0",
+      "NoNewPrivileges=yes",
+      "LockPersonality=yes",
+      "RestrictRealtime=yes",
+      "RestrictSUIDSGID=yes",
+      "SystemCallArchitectures=native",
+      "UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS",
+      `ExecStopPost=/bin/sh -c '[ "$$SERVICE_RESULT" = success ] || date +%%s >> /home/ubuntu/.maia/profiles/dev-s10/crashes'`,
+      "",
+      "[Install]",
+      "WantedBy=default.target",
+      "",
+    ]);
+  });
+});
+
+describe("helper unit", () => {
+  const helper = renderHelperUnit(service, "Maia Node dev-s10");
+
+  it("renders exactly one placeholder service that owns a delegated cgroup and ends it all with the unit", () => {
+    expect(helper.split("\n")).toEqual([
+      MANAGED_HEADER,
+      "[Unit]",
+      "Description=Maia Node dev-s10 helpers",
+      "StartLimitIntervalSec=300",
+      "StartLimitBurst=5",
+      "",
+      "[Service]",
+      "WorkingDirectory=/home/ubuntu/.maia/profiles/dev-s10",
+      "ExecStart=/bin/sleep infinity",
+      "Type=simple",
+      "Restart=on-failure",
+      "RestartSec=5",
+      "TimeoutStopSec=30",
+      "KillMode=control-group",
+      "Delegate=yes",
+      "DelegateSubgroup=holder",
+      "UMask=0077",
+      "LimitCORE=0",
+      "NoNewPrivileges=yes",
+      "LockPersonality=yes",
+      "RestrictRealtime=yes",
+      "RestrictSUIDSGID=yes",
+      "SystemCallArchitectures=native",
+      "",
+      "[Install]",
+      "WantedBy=default.target",
+      "",
+    ]);
+  });
+
+  it("names no release, and a switch leaves its text as it is", () => {
+    const other = serviceDefinition({
+      home: "/home/ubuntu",
+      pathDirectories: ["/home/ubuntu/.local/bin"],
+      profile: "dev-s10",
+      releaseId: "0.0.1-fedcba987654",
+      root: "/home/ubuntu/.maia",
+      runtimeId: "node-111111111111",
+    });
+    expect(renderHelperUnit(other, "Maia Node dev-s10")).toBe(helper);
+    expect(helper).not.toContain("versions");
+  });
+
+  it("is a different unit from the Node's, in a different name space", () => {
+    expect(service.helperUnitName).toBe("maia-helpers-dev-s10.service");
+    expect(service.helperUnitPath).toBe(
+      "/home/ubuntu/.config/systemd/user/maia-helpers-dev-s10.service",
+    );
+    // A profile named like a helper unit must not turn one profile's helper unit into another's Node unit.
+    ["helpers", "dev-s10-helpers", "node-x"].forEach((profile) => {
+      expect(UNIT_NAME_PATTERN.test(helperUnitNameFor(profile))).toBe(false);
+      expect(helperUnitNameFor(profile)).not.toBe(unitNameFor(profile));
+    });
+  });
+
+  it("leaves a restart of the Node alone: neither unit requires, orders or binds the other", () => {
+    const COUPLING =
+      /^(After|Before|BindsTo|Conflicts|OnFailure|OnSuccess|PartOf|PropagatesReloadTo|PropagatesStopTo|ReloadPropagatedFrom|Requires|RequiresMountsFor|Requisite|StopPropagatedFrom|Upholds|Wants)=/mu;
+    const node = renderUnit(service, "Maia Node dev-s10");
+    expect(helper).not.toMatch(COUPLING);
+    expect(node).not.toMatch(COUPLING);
+    expect(node).not.toContain(service.helperUnitName);
+    expect(helper).not.toContain(service.unitName);
   });
 });
 
