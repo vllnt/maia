@@ -76,7 +76,14 @@ export {
   PROCESS_HOST_PROTOCOL_VERSION,
   processHostCapabilityBit,
 } from "./native-host/protocol/index.js";
-export { makeNativeProcessResourceManager } from "./native-manager.js";
+export {
+  KeepTerminals,
+  makeNativeProcessResourceManager,
+} from "./native-manager.js";
+export {
+  processResourceLayer,
+  type ProcessResourceLayerOptions,
+} from "./node-start-layer.js";
 export { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 export { ProcessResourceManager } from "./service.js";
 export {

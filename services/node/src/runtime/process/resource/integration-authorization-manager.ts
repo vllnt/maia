@@ -15,6 +15,7 @@ import {
 } from "../../errors/index.js";
 
 import {
+  hasAdoption,
   hasAuthorizedSpawn,
   hasCodexAuthorizationRevocation,
   hasIntegrationAuthorizationRevocation,
@@ -22,6 +23,7 @@ import {
   type ProcessLaunchAuthorization,
   type ProcessOwnerKind,
   type ProcessResourceLaunchRequest,
+  processResourceManagerAdopt,
   processResourceManagerAuthorizedSpawn,
   processResourceManagerRevokeCodexAuthorization,
   processResourceManagerRevokeIntegrationAuthorization,
@@ -804,10 +806,17 @@ const vendorRevocationCapabilities = (
   };
 };
 
+/** Taking a kept Terminal back launches nothing, so it needs no authorization and passes through. */
+const adoptionCapability = (manager: ProcessResourceManagerService) =>
+  hasAdoption(manager)
+    ? { [processResourceManagerAdopt]: manager[processResourceManagerAdopt] }
+    : {};
+
 const authorizationManagerService = (
   manager: ProcessResourceManagerService,
   runtime: AuthorizationManagerRuntime,
 ) => ({
+  ...adoptionCapability(manager),
   ...piRpcManagerCapabilities(manager),
   ...vendorRevocationCapabilities(manager),
   activeCount: manager.activeCount,

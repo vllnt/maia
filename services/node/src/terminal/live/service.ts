@@ -39,6 +39,7 @@ import {
 } from "../kept/index.js";
 import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 
+import { adoptKeptTerminals } from "./adoption.js";
 import { createLiveTerminal } from "./launch.js";
 import { performLiveTerminalNative } from "./native-control.js";
 import { makeLiveTerminalOutput } from "./output.js";
@@ -229,10 +230,19 @@ const runtimeService = (
     }),
 });
 
+/**
+ * Builds the runtime. With `records`, it takes back each Terminal a former Node
+ * kept before it returns, so the Node accepts no request until it has
+ * supervised every recorded Terminal again or ended it.
+ */
 export const makeLiveTerminalRuntime = Effect.fn("LiveTerminal.makeRuntime")(
   function* (
     input: RuntimeInput,
-  ): Effect.fn.Return<LiveTerminalRuntimeService, never, Scope.Scope> {
+  ): Effect.fn.Return<
+    LiveTerminalRuntimeService,
+    NodeRuntimeError,
+    Scope.Scope
+  > {
     const terminals = yield* Scope.make("sequential");
     const state: LiveTerminalRuntimeState = {
       active: new Map(),
@@ -247,6 +257,7 @@ export const makeLiveTerminalRuntime = Effect.fn("LiveTerminal.makeRuntime")(
       scope: terminals,
     };
     yield* Effect.addFinalizer(() => releaseLiveTerminals(state, terminals));
+    yield* adoptKeptTerminals(state);
     yield* FiberSet.run(state.fibers, runControllerPolicyClock(state));
     return runtimeService(state, input);
   },
@@ -265,7 +276,7 @@ type ProfileRuntimeInput = {
 export const makeProfileLiveTerminalRuntime = (
   paths: { readonly stateDirectory: string },
   base: ProfileRuntimeInput,
-): Effect.Effect<LiveTerminalRuntimeService, never, Scope.Scope> =>
+): Effect.Effect<LiveTerminalRuntimeService, NodeRuntimeError, Scope.Scope> =>
   makeKeptTerminalRecords(keptTerminalDirectory(paths.stateDirectory)).pipe(
     Effect.provide(NodeFileSystem.layer),
     Effect.flatMap((records) =>

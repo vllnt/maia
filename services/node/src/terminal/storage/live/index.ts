@@ -46,5 +46,9 @@ export {
   type LiveTerminalProcessSettlement,
   recordLiveTerminalProcessSettlement,
 } from "./process-settlement.js";
-export { recoverLiveTerminalAuthorityAfterNodeRestart } from "./recovery.js";
+export {
+  type LiveTerminalAdoptionPoint,
+  readLiveTerminalAdoptionPoint,
+  recoverLiveTerminalAuthorityAfterNodeRestart,
+} from "./recovery.js";
 export { liveTerminalRetentionInternals } from "./retention.js";

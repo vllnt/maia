@@ -4,7 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Layer, Ref, Stream } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Layer,
+  Ref,
+  Schedule,
+  Stream,
+} from "effect";
 import { afterAll, beforeAll, expect } from "vitest";
 
 import {
@@ -20,6 +28,7 @@ import {
   makePosixNativeProcessHostBootstrap,
   NativeProcessHostAdapter,
   nativeProcessHostAdapterLayer,
+  type NativeProcessHostAdapterService,
   type NativeProcessHostPrepared,
 } from "../index.js";
 
@@ -142,59 +151,93 @@ const stateOf = async (pid: number): Promise<string | undefined> => {
   }
 };
 
+/** The adapter of a Node over the real helper. */
+const startAdapter = Effect.gen(function* () {
+  const targets = [yield* Effect.promise(terminalTarget)];
+  return Context.get(
+    yield* Layer.build(
+      nativeProcessHostAdapterLayer({
+        artifact: {
+          basename: helper.identity.basename,
+          nodeExecutablePath: helper.nodeExecutablePath,
+          protocolVersion: helper.identity.protocolVersion,
+          sha256: helper.identity.sha256,
+          targetTriple: helper.identity.targetTriple,
+        },
+        bootstrap: makePosixNativeProcessHostBootstrap({ targets }),
+      }),
+    ),
+    NativeProcessHostAdapter,
+  );
+});
+
+/**
+ * The first Node launches the Terminal under a lease, reads its output until the
+ * second tick, hands the tree to the helper with `lease.keep` and closes the
+ * scope that holds it, as a Node that shuts down does.
+ */
+const launchAndKeep = (input: {
+  readonly adapter: NativeProcessHostAdapterService;
+  readonly before: Ref.Ref<string>;
+  readonly request: RegisteredProcessResourceLaunchRequest;
+  readonly token: Buffer;
+}) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const answered = yield* Deferred.make<NativeProcessHostPrepared>();
+      const process_ = yield* input.adapter.launch({
+        lease: { milliseconds: 60_000, token: input.token },
+        registerPrepared: (prepared) =>
+          Deferred.succeed(answered, prepared).pipe(
+            Effect.as({ treeId: "process_keep" }),
+          ),
+        request: input.request,
+        targetTriple: "linux-x64",
+      });
+      yield* readUntil(process_.standardOutput, input.before, (text) =>
+        ticks(text).includes(2),
+      );
+      const lease = process_.lease;
+      if (lease === undefined) {
+        return yield* Effect.die("The launch granted no lease.");
+      }
+      yield* lease.keep;
+      return {
+        nonce: lease.nonce,
+        prepared: yield* Deferred.await(answered),
+      };
+    }),
+  );
+
+/** Whether the process has ended, or lingers as a zombie, within `attempts` tenths of a second. */
+const goneWithin = (pid: number, attempts: number): Effect.Effect<boolean> =>
+  Effect.promise(() => stateOf(pid)).pipe(
+    Effect.flatMap((state) =>
+      state === undefined || state === "Z"
+        ? Effect.void
+        : Effect.fail("alive" as const),
+    ),
+    Effect.retry({ schedule: Schedule.spaced("100 millis"), times: attempts }),
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+
 describeHost("A Terminal kept by its helper when its Node shuts down", () => {
   it.live(
     "survives the close of the scope that holds it and is adopted with the same shell",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const targets = [yield* Effect.promise(terminalTarget)];
-          const adapter = Context.get(
-            yield* Layer.build(
-              nativeProcessHostAdapterLayer({
-                artifact: {
-                  basename: helper.identity.basename,
-                  nodeExecutablePath: helper.nodeExecutablePath,
-                  protocolVersion: helper.identity.protocolVersion,
-                  sha256: helper.identity.sha256,
-                  targetTriple: helper.identity.targetTriple,
-                },
-                bootstrap: makePosixNativeProcessHostBootstrap({ targets }),
-              }),
-            ),
-            NativeProcessHostAdapter,
-          );
+          const adapter = yield* startAdapter;
           const request = yield* Effect.promise(terminalRequest);
           const token = randomBytes(32);
           const before = yield* Ref.make("");
-
-          const kept = yield* Effect.scoped(
-            Effect.gen(function* () {
-              const answered =
-                yield* Deferred.make<NativeProcessHostPrepared>();
-              const process_ = yield* adapter.launch({
-                lease: { milliseconds: 60_000, token },
-                registerPrepared: (prepared) =>
-                  Deferred.succeed(answered, prepared).pipe(
-                    Effect.as({ treeId: "process_keep" }),
-                  ),
-                request,
-                targetTriple: "linux-x64",
-              });
-              yield* readUntil(process_.standardOutput, before, (text) =>
-                ticks(text).includes(2),
-              );
-              const lease = process_.lease;
-              if (lease === undefined) {
-                return yield* Effect.die("The launch granted no lease.");
-              }
-              yield* lease.keep;
-              return {
-                nonce: lease.nonce,
-                prepared: yield* Deferred.await(answered),
-              };
-            }),
-          );
+          const kept = yield* launchAndKeep({
+            adapter,
+            before,
+            request,
+            token,
+          });
 
           const text = yield* Ref.get(before);
           const shell = Number(/tick-1 pid-(\d+)/.exec(text)?.[1]);
@@ -238,6 +281,59 @@ describeHost("A Terminal kept by its helper when its Node shuts down", () => {
             exit: "exited",
             noReplay: true,
             sameShell: 1,
+          });
+        }),
+      ),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "ends the tree of an adopted Terminal its holder does not keep, when the scope that holds it closes",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const adapter = yield* startAdapter;
+          const request = yield* Effect.promise(terminalRequest);
+          const token = randomBytes(32);
+          const before = yield* Ref.make("");
+          const kept = yield* launchAndKeep({
+            adapter,
+            before,
+            request,
+            token,
+          });
+          const shell = Number(
+            /tick-1 pid-(\d+)/.exec(yield* Ref.get(before))?.[1],
+          );
+          const adoption = {
+            nonce: kept.nonce,
+            prepared: kept.prepared,
+            registerPrepared: () =>
+              Effect.succeed({ treeId: "process_adopted" }),
+            request,
+            token,
+          };
+
+          const after = yield* Ref.make("");
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const adopted = yield* adapter.adopt(adoption);
+              yield* readUntil(
+                adopted.standardOutput,
+                after,
+                (output) => ticks(output).length > 0,
+              );
+            }),
+          );
+
+          const shellEnded = yield* goneWithin(shell, 50);
+          const adoptedAgain = yield* Effect.flip(adapter.adopt(adoption)).pipe(
+            Effect.scoped,
+            Effect.map((error) => error.code),
+          );
+          expect({ adoptedAgain, shellEnded }).toEqual({
+            adoptedAgain: "transport_failed",
+            shellEnded: true,
           });
         }),
       ),

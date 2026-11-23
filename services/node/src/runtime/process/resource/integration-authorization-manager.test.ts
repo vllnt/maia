@@ -13,8 +13,14 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
+import {
+  keptTerminalAdoption,
+  keptTerminalRecord,
+} from "../../../testing/kept-terminal.js";
+import { makeNodeRuntimeError } from "../../errors/index.js";
 
 import {
+  hasAdoption,
   hasAuthorizedSpawn,
   hasIntegrationAuthorizationRevocation,
   hasPiRpcAuthorizationRevocation,
@@ -22,11 +28,13 @@ import {
   type PiRpcLaunchAuthorization,
   type ProcessLaunchAuthorization,
   type ProcessResourceLaunchRequest,
+  processResourceManagerAdopt,
   processResourceManagerAuthorizedSpawn,
   type ProcessResourceManagerHealth,
   processResourceManagerRevokeIntegrationAuthorization,
   processResourceManagerRevokePiRpcAuthorization,
   type ProcessResourceManagerService,
+  type ProcessResourceManagerWithAdoption,
   type ProcessResourceManagerWithAuthorizedSpawn,
   type ProcessResourceManagerWithIntegrationRevocation,
   type ProcessResourceManagerWithPiRpcRevocation,
@@ -508,6 +516,64 @@ describe("codex integration authorization manager", () => {
     expect(observed.authorizedCalls[1]?.authorization?.piRpc).toBeDefined();
     expect(observed.revocation).toEqual({ matchedTrees: 1, state: "clean" });
     expect(observed.revocations).toEqual(["pi_revision_1"]);
+  });
+
+  it("hands the adoption of a kept Terminal to the base manager and offers none the base lacks", async () => {
+    const databasePath = await createDatabasePath();
+    const observed = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const reached = yield* Ref.make<readonly string[]>([]);
+          const adopting: ProcessResourceManagerWithAdoption = {
+            activeCount: Effect.succeed(0),
+            health: Effect.succeed(fakeHealth()),
+            [processResourceManagerAdopt]: (input) =>
+              Ref.update(reached, (current) => [
+                ...current,
+                input.request.interactiveTerminal?.terminalId ?? "",
+              ]).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    makeNodeRuntimeError(
+                      "transport_failed",
+                      "The base manager was reached.",
+                    ),
+                  ),
+                ),
+              ),
+            refresh: Effect.void,
+            spawn: () => Effect.succeed(fakeManaged()),
+          };
+          const wrapped = yield* withCodexIntegrationAuthorization({
+            databasePath,
+            enabled: true,
+            manager: adopting,
+          });
+          const plain = (yield* createWrappedManager(databasePath)).wrapped;
+          const failure = hasAdoption(wrapped)
+            ? yield* Effect.flip(
+                wrapped[processResourceManagerAdopt]({
+                  adoption: keptTerminalAdoption,
+                  request: keptTerminalRecord("terminal_adopt").request,
+                }),
+              )
+            : undefined;
+          return {
+            failure: failure?.message,
+            plainAdopts: hasAdoption(plain),
+            reached: yield* Ref.get(reached),
+            wrappedAdopts: hasAdoption(wrapped),
+          };
+        }),
+      ),
+    );
+
+    expect(observed).toEqual({
+      failure: "The base manager was reached.",
+      plainAdopts: false,
+      reached: ["terminal_adopt"],
+      wrappedAdopts: true,
+    });
   });
 
   it("enforces owner allowlist and uses only the private authorized-spawn seam", async () => {

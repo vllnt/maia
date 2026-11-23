@@ -39,6 +39,11 @@ import { describe, expect, it } from "vitest";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
 import { commitCommand } from "../storage/journal/index.js";
 import {
+  keptTerminalDirectory,
+  makeKeptTerminalRecords,
+} from "../terminal/kept/index.js";
+import { keptTerminalRecord } from "../testing/kept-terminal.js";
+import {
   freePort,
   listenersSince,
   listeningAddresses,
@@ -514,6 +519,49 @@ it
         yield* expectDatabaseReadable(
           join(location.runtimeDirectory, "maia.sqlite"),
         );
+      }).pipe(
+        Effect.timeout("8 seconds"),
+        Effect.scoped,
+        Effect.provide(NodeFileSystem.layer),
+        Effect.provideService(Metric.MetricRegistry, new Map()),
+      ),
+    ),
+  12_000,
+);
+
+it.skipIf(process.platform === "win32")(
+  "removes the record of a Terminal its database does not hold before it is ready",
+  () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const previous = yield* acquireFixture;
+        yield* call((signal) =>
+          previous.connection.client.shutdown({
+            messageId: "kept_record_stop",
+            signal,
+          }),
+        );
+        yield* Fiber.join(previous.owner);
+        const records = yield* makeKeptTerminalRecords(
+          keptTerminalDirectory(previous.location.runtimeDirectory),
+        );
+        yield* records.write(
+          "terminal_stale",
+          keptTerminalRecord("terminal_stale"),
+        );
+        expect(yield* records.ids).toEqual(["terminal_stale"]);
+
+        const fixture = yield* startFixture(
+          previous.options.runtimeRootOverride,
+        );
+        expect(yield* records.ids).toEqual([]);
+        yield* call((signal) =>
+          fixture.connection.client.shutdown({
+            messageId: "kept_record_finish",
+            signal,
+          }),
+        );
+        yield* Fiber.join(fixture.owner);
       }).pipe(
         Effect.timeout("8 seconds"),
         Effect.scoped,

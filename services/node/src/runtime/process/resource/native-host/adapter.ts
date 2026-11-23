@@ -41,6 +41,7 @@ import type {
 import { attachNativeProcessHost } from "./lease/index.js";
 import { makeNativeProcessHostOutput } from "./output.js";
 import {
+  encodeProcessHostMessage,
   isLinuxProcessHostTarget,
   PROCESS_HOST_NONCE_BYTES,
   type ProcessHostLaunchPayload,
@@ -412,11 +413,33 @@ const adoptedSequence = (
 };
 
 /**
+ * Tells the helper over the adopted connection to end its tree. The close
+ * goes on when the frame cannot go out, as a launched helper's close does.
+ */
+const endAdoptedTree = (
+  nonce: Uint8Array,
+  write: NativeProcessHostTransport["write"],
+): Effect.Effect<void> =>
+  Effect.try({
+    catch: () =>
+      adapterError(
+        "transport_failed",
+        "The adopted native process host could not be told to end its tree.",
+      ),
+    try: () =>
+      encodeProcessHostMessage(nonce, {
+        body: "manager_scope_closed",
+        type: processHostMessageType.terminate,
+      }),
+  }).pipe(Effect.flatMap(write), Effect.ignore);
+
+/**
  * The control connection to a helper that kept its tree, as the transport of
- * the adopted process. Closing it closes that connection and nothing else: the
- * helper keeps the tree under its lease, and its own process stays out of
- * reach. Keeping the adopted tree again needs nothing more than that close, so
- * a later Node adopts it again.
+ * the adopted process. The helper's own process stays out of reach. A Terminal
+ * this Node keeps again closes the connection, and the helper holds the tree
+ * under its lease for a later Node. Any other close sends the helper a stop
+ * frame at once and leaves the connection open until the fence closes it, so
+ * the exit and cleanup of the tree reach this Node.
  */
 const attachedTransport = Effect.fnUntraced(function* (
   adoption: NativeProcessHostAdoption,
@@ -426,16 +449,21 @@ const attachedTransport = Effect.fnUntraced(function* (
     attachNativeProcessHost({ nonce: adoption.nonce, token: adoption.token }),
   );
   const detach = Scope.close(socket, Exit.void);
+  const kept = yield* Ref.make(false);
   return {
     abortHelper: detach,
-    closeInput: detach,
+    closeInput: Ref.get(kept).pipe(
+      Effect.flatMap((isKept) =>
+        isKept ? detach : endAdoptedTree(adoption.nonce, attachment.write),
+      ),
+    ),
     exit: Effect.fail(
       adapterError(
         "transport_failed",
         "The exit of an adopted native process host is not observable.",
       ),
     ),
-    keep: Effect.void,
+    keep: Ref.set(kept, true),
     read: attachment.read,
     write: attachment.write,
   };

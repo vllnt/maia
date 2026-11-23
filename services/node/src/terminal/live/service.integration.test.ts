@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,14 +11,16 @@ import { Effect, Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import { ProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { DarwinVouchedTargetExpectation } from "../../runtime/process/resource/launch/index.js";
 import type { NativeProcessHostArtifactExpectation } from "../../runtime/process/resource/native-host/artifact/index.js";
 import { makePosixNativeProcessHostBootstrap } from "../../runtime/process/resource/native-host/index.js";
 import { NodeDatabase } from "../../storage/database/index.js";
-import { configureDatabase } from "../../storage/schema/index.js";
-import { seedSessionTestProject } from "../../testing/database.js";
+import {
+  profilePaths,
+  runGit,
+  seedWorkspace,
+} from "../../testing/live-terminal-workspace.js";
 import { tablesHoldingOutput } from "../../testing/stored-output.js";
 
 import { makeLiveTerminalRuntime } from "./service.js";
@@ -71,94 +73,6 @@ const buildFixture = async (): Promise<NativeFixture> => {
   };
 };
 
-const profilePaths = (root: string): ResolvedProfilePaths => ({
-  connectionDescriptorPath: join(root, "connection.json"),
-  credentialPath: join(root, "auth.token"),
-  databasePath: join(root, "maia.sqlite"),
-  endpointAddress: join(root, "node.sock"),
-  lockPath: join(root, "instance.lock"),
-  observabilityPath: join(root, "events.ndjson"),
-  profile: "test",
-  runtimeDirectory: root,
-  stateDirectory: root,
-  transport: "unix",
-});
-
-const seedWorkspace = async (
-  paths: ResolvedProfilePaths,
-  repositoryRoot: string,
-): Promise<void> => {
-  const root = await realpath(repositoryRoot);
-  // In a linked worktree `.git` is a file, so ask Git for the common directory.
-  const { stdout } = await execFilePromise(
-    "git",
-    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    { cwd: root, encoding: "utf8" },
-  );
-  const gitCommonDirectory = await realpath(stdout.trim());
-  const [rootMetadata, gitMetadata] = await Promise.all([
-    lstat(root, { bigint: true }),
-    lstat(gitCommonDirectory, { bigint: true }),
-  ]);
-  const database = new DatabaseSync(paths.databasePath);
-  configureDatabase(database);
-  const recordedAt = "2026-08-12T07:00:00.000Z";
-  seedSessionTestProject(database, "project_live_node", {
-    name: "Live Node",
-    recordedAt,
-  });
-  database
-    .prepare(
-      `INSERT INTO repositories(
-        repository_id, project_id, name, location_id, root_path,
-        root_path_key, root_device, root_inode, git_common_directory,
-        git_common_directory_key, git_common_device, git_common_inode,
-        vcs, revision, created_at, updated_at
-      ) VALUES (
-        'repository_live_node', 'project_live_node', 'Live Node',
-        'location_repository_live_node', ?, ?, ?, ?, ?, ?, ?, ?,
-        'git', 1, ?, ?
-      )`,
-    )
-    .run(
-      root,
-      root,
-      String(rootMetadata.dev),
-      String(rootMetadata.ino),
-      gitCommonDirectory,
-      gitCommonDirectory,
-      String(gitMetadata.dev),
-      String(gitMetadata.ino),
-      recordedAt,
-      recordedAt,
-    );
-  database
-    .prepare(
-      `INSERT INTO workspaces(
-        workspace_id, project_id, name, kind, state, revision,
-        created_at, updated_at
-      ) VALUES (
-        'workspace_live_node', 'project_live_node', 'main', 'local-main',
-        'ready', 1, ?, ?
-      )`,
-    )
-    .run(recordedAt, recordedAt);
-  database
-    .prepare(
-      `INSERT INTO workspace_checkouts(
-        checkout_id, workspace_id, repository_id, role, location_id, path,
-        path_key, checkout_mode, branch, base_revision, head_revision, dirty,
-        ownership_kind, cleanup_policy, state, revision, created_at, updated_at
-      ) VALUES (
-        'checkout_live_node', 'workspace_live_node', 'repository_live_node',
-        'primary', 'location_checkout_live_node', ?, ?, 'canonical', 'main',
-        'unborn', 'unborn', 0, 'canonical', 'never', 'ready', 1, ?, ?
-      )`,
-    )
-    .run(root, root, recordedAt, recordedAt);
-  database.close();
-};
-
 const waitForOutput = Effect.fn("LiveTerminalIntegration.waitForOutput")(
   function* <TError, TRequirements>(
     read: () => Effect.Effect<string, TError, TRequirements>,
@@ -188,7 +102,7 @@ describeDarwin("macOS live Terminal node foundation", () => {
   it("creates, controls, replays, observes, and closes a real /bin/zsh -l", async () => {
     const testRoot = await mkdtemp(join(fixture.root, "node-foundation-"));
     const repositoryRoot = join(testRoot, "repository");
-    await execFilePromise("/usr/bin/git", ["init", "--quiet", repositoryRoot]);
+    await runGit(testRoot, ["init", "--quiet", repositoryRoot]);
     const paths = profilePaths(testRoot);
     const managerLayer = ProcessResourceManager.configuredNativeLayer({
       artifact: fixture.artifact,

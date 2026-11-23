@@ -15,27 +15,20 @@ import {
   Ref,
   Scope,
   Semaphore,
-  Stream,
 } from "effect";
 import { afterEach, describe, expect } from "vitest";
 
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import {
-  makeNodeRuntimeError,
-  type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import type {
-  ManagedInteractiveTerminalProcess,
   ManagedProcessExit,
-  ManagedProcessResourceSnapshot,
   ProcessResourceManagerService,
 } from "../../runtime/process/resource/contract/index.js";
 import {
   ProcessResourceManager,
   unavailableProcessResourceManagerHealth,
 } from "../../runtime/process/resource/index.js";
-import { nativeHostCapability } from "../../runtime/process/resource/native-host/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
@@ -52,6 +45,13 @@ import {
   tablesHoldingOutput,
 } from "../../testing/stored-output.js";
 import {
+  cleanTerminalExit,
+  printingTerminalProcess,
+  runningTerminalProcess,
+  terminalControlUnavailable,
+  terminalOutputMarker,
+} from "../../testing/terminal-process.js";
+import {
   keptTerminalDirectory,
   type KeptTerminalRecords,
   makeKeptTerminalRecords,
@@ -66,34 +66,6 @@ import {
 
 const roots: string[] = [];
 const terminalId = "terminal_output_never_stored";
-const marker = Buffer.from("MAIA-TM2A-OUTPUT-MARKER-7f3c9a1e\n", "utf8");
-const nullValue: null = JSON.parse("null");
-const cleanExit: ManagedProcessExit = {
-  code: 0,
-  signal: nullValue,
-  state: "exited",
-};
-const capability = nativeHostCapability(
-  0n,
-  "local_user_interactive_terminal",
-  "darwin-arm64",
-);
-const unavailableResource = {
-  reason: "not_exposed",
-  semantic: "test fixture metric",
-  state: "unavailable",
-} as const;
-const resources: ManagedProcessResourceSnapshot = {
-  cpuTimeMilliseconds: unavailableResource,
-  fileDescriptorCount: unavailableResource,
-  ioReadBytes: unavailableResource,
-  ioWriteBytes: unavailableResource,
-  memoryBytes: unavailableResource,
-  observedPeakRssBytes: unavailableResource,
-  processCount: unavailableResource,
-  rssBytes: unavailableResource,
-  wallTimeMilliseconds: unavailableResource,
-};
 
 afterEach(async () => {
   await Promise.all(
@@ -114,74 +86,11 @@ const profilePaths = (root: string): ResolvedProfilePaths => ({
   transport: "unix",
 });
 
-const notImplemented = () =>
-  Effect.fail(
-    makeNodeRuntimeError(
-      "command_not_implemented",
-      "The test terminal control is unavailable.",
-    ),
-  );
-
-/** A PTY that prints `marker` once and exits cleanly with every member gone. */
-const printingProcess = (): ManagedInteractiveTerminalProcess => {
-  const snapshot = {
-    capability,
-    cleanup: { reason: "manual", state: "terminated" },
-    exit: cleanExit,
-    host: resources,
-    observedAt: "2026-08-12T02:00:00.000Z",
-    target: resources,
-    treeId: "tree_output_test",
-  } as const;
-  return {
-    capability,
-    cleanup: Effect.succeed({
-      proof: "cooperative_known_descendants_absent",
-      state: "clean",
-    }),
-    control: "interactive-terminal",
-    exit: Effect.succeed(cleanExit),
-    latestSnapshot: Effect.succeed(snapshot),
-    recentSnapshots: Effect.succeed([snapshot]),
-    samplingDiagnostics: Effect.succeed({
-      host: {
-        cpuTimeMilliseconds: unavailableResource,
-        fileDescriptorCount: unavailableResource,
-        observedPeakRssBytes: unavailableResource,
-      },
-      observedAtMilliseconds: [],
-      retainedSampleCount: 0,
-      sampleCount: 0,
-    }),
-    standardError: Stream.empty,
-    standardOutput: Stream.make(new Uint8Array(marker)),
-    terminalControl: {
-      close: notImplemented,
-      resize: notImplemented,
-      signal: notImplemented,
-      write: notImplemented,
-    },
-    treeId: "tree_output_test",
-  };
-};
-
-/** A PTY that prints `marker`, says so through `printed`, and runs until its Node stops. */
-const runningProcess = (
-  printed: Deferred.Deferred<true>,
-): ManagedInteractiveTerminalProcess => ({
-  ...printingProcess(),
-  exit: Effect.never,
-  standardOutput: Stream.concat(
-    Stream.make(new Uint8Array(marker)),
-    Stream.fromEffectDrain(Deferred.succeed(printed, true)),
-  ),
-});
-
 const unusedManager: ProcessResourceManagerService = {
   activeCount: Effect.succeed(0),
   health: Effect.succeed(unavailableProcessResourceManagerHealth),
   refresh: Effect.void,
-  spawn: notImplemented,
+  spawn: terminalControlUnavailable,
 };
 
 const inspectorLayer = RepositoryInspector.layer.pipe(
@@ -250,7 +159,11 @@ const printAndSettle = Effect.fn("LiveTerminalOutputTest.printAndSettle")(
     const database = yield* acquireDatabase(paths);
     seedTerminal(paths);
     const state = yield* makeState(database);
-    yield* superviseLiveTerminalProcess(state, terminalId, printingProcess());
+    yield* superviseLiveTerminalProcess(
+      state,
+      terminalId,
+      printingTerminalProcess(),
+    );
     yield* FiberSet.awaitEmpty(state.fibers);
     const { terminal } = yield* database.showTerminal(terminalId);
     const read = yield* state.output.read(terminal, {
@@ -276,7 +189,7 @@ const printUntilNodeStops = Effect.fn(
   yield* superviseLiveTerminalProcess(
     state,
     terminalId,
-    runningProcess(printed),
+    runningTerminalProcess(printed),
   );
   yield* Deferred.await(printed);
   const { terminal } = yield* database.showTerminal(terminalId);
@@ -328,7 +241,9 @@ const shutDownWithTerminal = Effect.fn("LiveTerminalOutputTest.shutDown")(
     const terminals = yield* Scope.make("sequential");
     yield* Scope.addFinalizer(
       terminals,
-      note("closed").pipe(Effect.andThen(Deferred.succeed(exited, cleanExit))),
+      note("closed").pipe(
+        Effect.andThen(Deferred.succeed(exited, cleanTerminalExit)),
+      ),
     );
     const printed = yield* Deferred.make<true>();
     const state = {
@@ -336,7 +251,7 @@ const shutDownWithTerminal = Effect.fn("LiveTerminalOutputTest.shutDown")(
       scope: terminals,
     };
     yield* superviseLiveTerminalProcess(state, terminalId, {
-      ...runningProcess(printed),
+      ...runningTerminalProcess(printed),
       exit: Deferred.await(exited),
       lease: { adoption: keptTerminalAdoption, keep: note("kept") },
     });
@@ -413,7 +328,9 @@ describe("live Terminal supervision", () => {
           method: "terminal.read",
           terminalId,
         });
-        expect(databaseFilesHoldOutput(paths.databasePath, marker)).toBe(false);
+        expect(
+          databaseFilesHoldOutput(paths.databasePath, terminalOutputMarker),
+        ).toBe(false);
       }),
     30_000,
   );
@@ -463,7 +380,7 @@ describe("live Terminal supervision", () => {
               ? Buffer.from(chunk.bytesBase64, "base64").toString("utf8")
               : "",
           ),
-        ).toEqual([marker.toString("utf8")]);
+        ).toEqual([terminalOutputMarker.toString("utf8")]);
 
         const stored = new DatabaseSync(paths.databasePath, {
           readOnly: true,
@@ -475,12 +392,14 @@ describe("live Terminal supervision", () => {
           )
           .all(terminalId)
           .map((row) => row.eventType);
-        const holding = tablesHoldingOutput(stored, marker);
+        const holding = tablesHoldingOutput(stored, terminalOutputMarker);
         stored.close();
         expect(events).not.toContain("output");
         expect(events).toContain("exit");
         expect(holding).toEqual([]);
-        expect(databaseFilesHoldOutput(paths.databasePath, marker)).toBe(false);
+        expect(
+          databaseFilesHoldOutput(paths.databasePath, terminalOutputMarker),
+        ).toBe(false);
       }),
     30_000,
   );

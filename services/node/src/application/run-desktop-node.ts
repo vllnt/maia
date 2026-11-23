@@ -150,9 +150,7 @@ import {
   type NodeRequestExecutorInput,
 } from "../runtime/node-api/request/index.js";
 import {
-  makePosixSourceCandidateLayer,
-  makeTestRuntimeProcessResourceLayer,
-  makeWindowsSourceCandidateLayer,
+  processResourceLayer,
   ProcessResourceManager,
   withCodexIntegrationAuthorization,
 } from "../runtime/process/resource/index.js";
@@ -420,33 +418,6 @@ const runtimeLayer = (
     NodeDatabase.layer,
     RepositoryInspector.layer,
   ).pipe(Layer.provideMerge(processResources));
-
-const productionProcessResourceLayer = (
-  options: InternalRunDesktopNodeOptions,
-): Layer.Layer<ProcessResourceManager, NodeRuntimeError> => {
-  const identity = options.nativeProcessHostIdentity;
-  const nodeExecutablePath = options.nodeExecutablePath;
-  if (identity === undefined || nodeExecutablePath === undefined) {
-    return ProcessResourceManager.layer;
-  }
-  if (identity.targetTriple === "win32-x64") {
-    return makeWindowsSourceCandidateLayer({ identity, nodeExecutablePath });
-  }
-  return makePosixSourceCandidateLayer({ identity, nodeExecutablePath });
-};
-
-const processResourceLayer = (options: InternalRunDesktopNodeOptions) => {
-  const identity = options.nativeProcessHostIdentity;
-  const nodeExecutablePath = options.nodeExecutablePath;
-  const runtimeRoot = options.runtimeRootOverride;
-  return runtimeRoot === undefined
-    ? Effect.succeed(productionProcessResourceLayer(options))
-    : makeTestRuntimeProcessResourceLayer({
-        ...(identity === undefined ? {} : { identity }),
-        ...(nodeExecutablePath === undefined ? {} : { nodeExecutablePath }),
-        runtimeRoot,
-      });
-};
 
 const isMissing = (error: unknown): boolean =>
   error instanceof Error && "code" in error && error.code === "ENOENT";

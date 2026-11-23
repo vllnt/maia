@@ -362,6 +362,49 @@ const adoptionAttempt = (
     };
   });
 
+/** What the helper hears when the Node that adopted the Terminal closes its scope. */
+const heardAtScopeClose = (token: Buffer, keep: boolean) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const heard = yield* Deferred.make<"closed" | ProcessHostMessage>();
+      yield* fakeHelper(token, (call) =>
+        Effect.gen(function* () {
+          yield* call.write(attached(nonce, 0n, 0n));
+          const frames = yield* Effect.result(call.pull);
+          if (frames._tag === "Failure") {
+            yield* Deferred.succeed(heard, "closed");
+            return;
+          }
+          yield* Deferred.succeed(
+            heard,
+            decodeProcessHostMessage(Buffer.concat(frames.success)).message,
+          );
+          yield* call.write(
+            Buffer.concat([
+              encodeProcessHostMessage(nonce, {
+                body: { code: 0, signal: "none" },
+                type: processHostMessageType.exit,
+              }),
+              encodeProcessHostMessage(nonce, {
+                body: "cooperative_known_descendants_absent",
+                type: processHostMessageType.cleanup,
+              }),
+            ]),
+          );
+        }),
+      );
+      const adapter = yield* restartedAdapter;
+      const { adoption } = yield* adoptionAttempt(token);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const adopted = yield* adapter.adopt(adoption);
+          if (keep) yield* adopted.lease?.keep ?? Effect.void;
+        }),
+      );
+      return yield* Deferred.await(heard);
+    }),
+  );
+
 describe.skipIf(process.platform !== "linux")(
   "Adopting a Terminal from a helper that kept its tree",
   () => {
@@ -523,6 +566,25 @@ describe.skipIf(process.platform !== "linux")(
             expect(yield* Ref.get(attaches)).toBe(2);
           }),
         ),
+    );
+
+    it.effect(
+      "tells the helper to end the tree of an adopted Terminal its holder did not keep, when the scope closes",
+      () =>
+        Effect.gen(function* () {
+          expect(yield* heardAtScopeClose(tokenFor(0x26), false)).toEqual({
+            body: "manager_scope_closed",
+            type: processHostMessageType.terminate,
+          });
+        }),
+    );
+
+    it.effect(
+      "tells the helper nothing when the holder kept the adopted Terminal: the connection just ends",
+      () =>
+        Effect.gen(function* () {
+          expect(yield* heardAtScopeClose(tokenFor(0x27), true)).toBe("closed");
+        }),
     );
   },
 );

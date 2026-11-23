@@ -38,7 +38,6 @@
     "services/node/src/storage/database/node-database.test.ts: workspace source exceeds the 64 KiB policy limit",
     "services/node/src/storage/database/node-database.ts: workspace source exceeds the 64 KiB policy limit",
     "services/node/src/terminal/live/launch.test.ts: tests run Git through runIsolatedGit or initializeFixtureRepository (scripts/lib/process.mjs), so a hook's GIT_* variables cannot reach another repository",
-    "services/node/src/terminal/live/service.integration.test.ts: tests run Git through runIsolatedGit or initializeFixtureRepository (scripts/lib/process.mjs), so a hook's GIT_* variables cannot reach another repository",
     "services/node/src/voice/application.test.ts: workspace source exceeds the 64 KiB policy limit"
   ],
   "schemaVersion": 2,

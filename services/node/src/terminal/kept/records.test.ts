@@ -5,54 +5,11 @@ import { it } from "@effect/vitest";
 import { Effect, FileSystem, Option } from "effect";
 import { expect } from "vitest";
 
-import { keptTerminalAdoption } from "../../testing/kept-terminal.js";
+import { keptTerminalRecord } from "../../testing/kept-terminal.js";
 
-import { type KeptTerminalRecord, makeKeptTerminalRecords } from "./records.js";
+import { makeKeptTerminalRecords } from "./records.js";
 
 const OWNER_ONLY = 0o077;
-
-const recordFor = (terminalId: string): KeptTerminalRecord => ({
-  adoption: keptTerminalAdoption,
-  request: {
-    arguments_: ["-l"],
-    environment: { ["HOME"]: "/home/maia", ["TERM"]: "xterm-256color" },
-    executable: "/bin/bash",
-    interactiveTerminal: {
-      columns: 80,
-      generation: 1,
-      nativeOperationSequence: 1,
-      rows: 24,
-      terminalId,
-    },
-    limits: {
-      maximumCpuTimeMilliseconds: 60_000,
-      maximumMemoryBytes: 512 * 1024 * 1024,
-      maximumProcessCount: 8,
-      maximumWallTimeMilliseconds: 120_000,
-    },
-    owner: {
-      commandId: "command_kept",
-      kind: "interactive-terminal",
-      terminalId,
-      workspaceId: "workspace_kept",
-    },
-    repositoryAuthority: {
-      gitCommonDevice: "1",
-      gitCommonDirectory: "/work/.git",
-      gitCommonInode: "2",
-      rootDevice: "1",
-      rootInode: "3",
-      rootPath: "/work",
-    },
-    standardInput: "pipe",
-    streamLimits: {
-      maximumDataChunkBytes: 16 * 1024,
-      maximumPendingInputBytes: 64 * 1024,
-      maximumPendingOutputBytes: 256 * 1024,
-    },
-    workingDirectory: "/work",
-  },
-});
 
 /** A records store over a real private folder that the test removes. */
 const withRecords = <TValue, TError>(
@@ -79,7 +36,7 @@ const withRecords = <TValue, TError>(
 it.effect("stores a record owner-private and reads it back whole", () =>
   withRecords(({ directory, fileSystem, records }) =>
     Effect.gen(function* () {
-      const record = recordFor("terminal_kept");
+      const record = keptTerminalRecord("terminal_kept");
       yield* records.write("terminal_kept", record);
       const file = yield* fileSystem.stat(
         join(directory, "terminal_kept.json"),
@@ -103,7 +60,10 @@ it.effect("stores a record owner-private and reads it back whole", () =>
 it.effect("removes a record, and removing none is no error", () =>
   withRecords(({ records }) =>
     Effect.gen(function* () {
-      yield* records.write("terminal_kept", recordFor("terminal_kept"));
+      yield* records.write(
+        "terminal_kept",
+        keptTerminalRecord("terminal_kept"),
+      );
       yield* records.remove("terminal_kept");
       yield* records.remove("terminal_kept");
       expect({
@@ -119,14 +79,17 @@ it.effect(
   () =>
     withRecords(({ records }) =>
       Effect.gen(function* () {
-        yield* records.write("terminal_kept", recordFor("terminal_kept"));
+        yield* records.write(
+          "terminal_kept",
+          keptTerminalRecord("terminal_kept"),
+        );
         const failures = yield* Effect.all([
           Effect.flip(
-            records.write("terminal_kept", recordFor("terminal_kept")),
+            records.write("terminal_kept", keptTerminalRecord("terminal_kept")),
           ).pipe(Effect.map((error) => error.code)),
-          Effect.flip(records.write("../escape", recordFor("../escape"))).pipe(
-            Effect.map((error) => error.code),
-          ),
+          Effect.flip(
+            records.write("../escape", keptTerminalRecord("../escape")),
+          ).pipe(Effect.map((error) => error.code)),
         ]);
         expect({
           failures,
@@ -146,14 +109,20 @@ it.effect(
   () =>
     withRecords(({ directory, fileSystem, records }) =>
       Effect.gen(function* () {
-        yield* records.write("terminal_shared", recordFor("terminal_shared"));
+        yield* records.write(
+          "terminal_shared",
+          keptTerminalRecord("terminal_shared"),
+        );
         yield* fileSystem.chmod(join(directory, "terminal_shared.json"), 0o644);
         yield* fileSystem.writeFileString(
           join(directory, "terminal_broken.json"),
           "{",
           { mode: 0o600 },
         );
-        yield* records.write("terminal_first", recordFor("terminal_first"));
+        yield* records.write(
+          "terminal_first",
+          keptTerminalRecord("terminal_first"),
+        );
         yield* fileSystem.copyFile(
           join(directory, "terminal_first.json"),
           join(directory, "terminal_second.json"),

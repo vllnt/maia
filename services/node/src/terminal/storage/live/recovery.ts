@@ -809,6 +809,7 @@ const recoverMutation = (
 
 const readUnownedRunningTerminalIds = (
   database: DatabaseSync,
+  kept: ReadonlySet<string>,
 ): readonly string[] =>
   database
     .prepare(
@@ -823,7 +824,8 @@ const readUnownedRunningTerminalIds = (
        ORDER BY session.terminal_id`,
     )
     .all()
-    .map((row) => decodeTerminalIdRow(row).terminalId);
+    .map((row) => decodeTerminalIdRow(row).terminalId)
+    .filter((terminalId) => !kept.has(terminalId));
 
 const recoverUnownedRunningTerminal = (
   database: DatabaseSync,
@@ -851,13 +853,54 @@ const recoverUnownedRunningTerminal = (
   });
 };
 
+const adoptionPointRowSchema = Schema.Struct({
+  generation: Schema.Number,
+  head: Schema.NumberFromString,
+});
+const decodeAdoptionPointRow = Schema.decodeUnknownSync(adoptionPointRowSchema);
+
+/**
+ * Where a running Terminal stands for a Node that adopts it: the generation
+ * and the last native operation the database acknowledged. The next operation
+ * to the helper carries the sequence after it.
+ */
+export type LiveTerminalAdoptionPoint = {
+  readonly generation: number;
+  readonly nativeOperationSequence: number;
+};
+
+/** The adoption point of a running Terminal; none for an absent, ended or deleted one. */
+export const readLiveTerminalAdoptionPoint = (
+  database: DatabaseSync,
+  terminalId: string,
+): LiveTerminalAdoptionPoint | undefined => {
+  const row = database
+    .prepare(
+      `SELECT generation, CAST(native_operation_head AS TEXT) AS head
+       FROM terminal_live_sessions
+       WHERE terminal_id = ? AND state = 'running' AND deleted_at IS NULL`,
+    )
+    .get(terminalId);
+  if (row === undefined) return undefined;
+  const { generation, head } = decodeAdoptionPointRow(row);
+  return { generation, nativeOperationSequence: head };
+};
+
 export type RecoverLiveTerminalAuthorityResult = {
   readonly recoveredCommandIds: readonly string[];
 };
 
+/**
+ * Disconnects what a Node restart left without an owner. A running Terminal
+ * whose helper may still hold its tree (`kept`: the Terminals with an adoption
+ * record) and that has no unfinished mutation stays running for the start-up
+ * adoption; an unfinished mutation leaves its native outcome unknown, so
+ * recovery disconnects that Terminal as before.
+ */
 export const recoverLiveTerminalAuthorityAfterNodeRestart = (
   database: DatabaseSync,
   recordedAtInput: string,
+  kept: ReadonlySet<string> = new Set(),
 ): RecoverLiveTerminalAuthorityResult => {
   const recordedAt = validateLiveTerminalRecordedAt(recordedAtInput);
   database.exec("BEGIN IMMEDIATE");
@@ -866,7 +909,7 @@ export const recoverLiveTerminalAuthorityAfterNodeRestart = (
     mutations.forEach((mutation) => {
       recoverMutation(database, mutation, recordedAt);
     });
-    const terminalIds = readUnownedRunningTerminalIds(database);
+    const terminalIds = readUnownedRunningTerminalIds(database, kept);
     terminalIds.forEach((terminalId) => {
       recoverUnownedRunningTerminal(database, terminalId, recordedAt);
     });

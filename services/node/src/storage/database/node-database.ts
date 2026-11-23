@@ -338,11 +338,13 @@ import {
 } from "../../terminal/storage/index.js";
 import {
   claimLiveTerminalMutationDispatch,
+  type LiveTerminalAdoptionPoint,
   type LiveTerminalMutationIdentity,
   type LiveTerminalMutationRecord,
   markLiveTerminalMutationAttempted,
   prepareLiveTerminalRestart,
   type PrepareLiveTerminalRestartInput,
+  readLiveTerminalAdoptionPoint,
   recordLiveTerminalRestartSourceCleanup,
 } from "../../terminal/storage/live/index.js";
 import {
@@ -716,6 +718,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readForkTurn: (
       input: Parameters<typeof readForkTurn>[1],
     ) => Effect.Effect<ReturnType<typeof readForkTurn>, NodeRuntimeError>;
+    /** Where a running live Terminal stands for adoption; none for one that does not run. */
+    readonly readLiveTerminalAdoptionPoint: (
+      terminalId: string,
+    ) => Effect.Effect<LiveTerminalAdoptionPoint | undefined, NodeRuntimeError>;
     readonly readLiveTerminalLaunchContext: (
       workspaceId: string,
     ) => Effect.Effect<LiveTerminalLaunchContext, NodeRuntimeError>;
@@ -1847,6 +1853,7 @@ type LiveTerminalStorageOperations = Pick<
   | "prepareLiveTerminalCreate"
   | "prepareLiveTerminalNativeMutation"
   | "prepareLiveTerminalRestart"
+  | "readLiveTerminalAdoptionPoint"
   | "readLiveTerminalLaunchContext"
   | "readLiveTerminalSession"
   | "reconcileLiveTerminalControllerPolicy"
@@ -2116,6 +2123,15 @@ const makeReadLiveTerminalSession = (database: DatabaseSync) =>
     );
   });
 
+const makeReadLiveTerminalAdoptionPoint = (database: DatabaseSync) =>
+  Effect.fn("NodeDatabase.readLiveTerminalAdoptionPoint")(function* (
+    terminalId: string,
+  ) {
+    return yield* wrapSessionRead(() =>
+      readLiveTerminalAdoptionPoint(database, terminalId),
+    );
+  });
+
 const makeReadLiveTerminalLaunchContext = (database: DatabaseSync) =>
   Effect.fn("NodeDatabase.readLiveTerminalLaunchContext")(function* (
     workspaceId: string,
@@ -2162,6 +2178,7 @@ const makeLiveTerminalStorageOperations = (
     database,
     semaphore,
   ),
+  readLiveTerminalAdoptionPoint: makeReadLiveTerminalAdoptionPoint(database),
   readLiveTerminalLaunchContext: makeReadLiveTerminalLaunchContext(database),
   readLiveTerminalSession: makeReadLiveTerminalSession(database),
   recordLiveTerminalRestartSourceCleanup:
@@ -2500,7 +2517,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   const settings = yield* readSessionSettings;
   const semaphore = yield* Semaphore.make(1);
   yield* registerUnreadableFailureReporter(database);
-  yield* recoverNodeRuntimeStorage(database, schemaVersion);
+  yield* recoverNodeRuntimeStorage(database, schemaVersion, paths);
   guardJournal(database);
   // Loaded on the first events read, so an unsafe key fails event reads and nothing else.
   const cursorKey = yield* makeCursorKeyLoader(

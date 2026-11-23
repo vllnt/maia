@@ -100,15 +100,19 @@ const observeExit = (input: DrainInput) =>
     ),
   );
 
-export const superviseLiveTerminalProcess = Effect.fn(
+/** A Terminal process and the generation the database holds for it. */
+type SupervisedTerminal = {
+  readonly generation: number;
+  readonly process: ManagedInteractiveTerminalProcess;
+  readonly terminalId: string;
+};
+
+export const superviseTerminalAtGeneration = Effect.fn(
   "LiveTerminal.superviseProcess",
-)(function* (
-  state: LiveTerminalRuntimeState,
-  terminalId: string,
-  process_: ManagedInteractiveTerminalProcess,
-) {
+)(function* (state: LiveTerminalRuntimeState, supervised: SupervisedTerminal) {
+  const { generation, process: process_, terminalId } = supervised;
   const entry: ActiveTerminal = {
-    generation: 1,
+    generation,
     mutationAdmission: yield* Semaphore.make(1),
     process: process_,
   };
@@ -122,6 +126,18 @@ export const superviseLiveTerminalProcess = Effect.fn(
   yield* FiberSet.run(state.fibers, drainOutput(input));
   yield* FiberSet.run(state.fibers, observeExit(input));
 });
+
+/** A Terminal this Node launched starts at generation 1. */
+export const superviseLiveTerminalProcess = (
+  state: LiveTerminalRuntimeState,
+  terminalId: string,
+  process_: ManagedInteractiveTerminalProcess,
+): ReturnType<typeof superviseTerminalAtGeneration> =>
+  superviseTerminalAtGeneration(state, {
+    generation: 1,
+    process: process_,
+    terminalId,
+  });
 
 /**
  * Leaves each Terminal that has a record to its helper, which keeps the tree

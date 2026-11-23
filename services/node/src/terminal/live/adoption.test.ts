@@ -1,0 +1,429 @@
+import { Buffer } from "node:buffer";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { it } from "@effect/vitest";
+import { Deferred, Effect, FileSystem, Layer, Logger, Ref } from "effect";
+import { expect } from "vitest";
+
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import {
+  type ProcessResourceManagerAdopt,
+  processResourceManagerAdopt,
+  type ProcessResourceManagerWithAdoption,
+} from "../../runtime/process/resource/contract/index.js";
+import {
+  ProcessResourceManager,
+  unavailableProcessResourceManagerHealth,
+} from "../../runtime/process/resource/index.js";
+import { nodeDatabaseInternals } from "../../storage/database/index.js";
+import { configureDatabase } from "../../storage/schema/index.js";
+import { seedSessionTestWorkspace } from "../../testing/database.js";
+import {
+  keptTerminalAdoption,
+  keptTerminalRecord,
+} from "../../testing/kept-terminal.js";
+import {
+  prepareLiveTerminalOperation,
+  seedRunningLiveTerminal,
+} from "../../testing/live-terminal.js";
+import { profilePaths } from "../../testing/live-terminal-workspace.js";
+import {
+  runningTerminalProcess,
+  terminalControlUnavailable,
+} from "../../testing/terminal-process.js";
+import {
+  keptTerminalDirectory,
+  type KeptTerminalRecords,
+  makeKeptTerminalRecords,
+} from "../kept/index.js";
+
+import { makeLiveTerminalRuntime } from "./service.js";
+
+type Recorded = "absent" | "unreadable" | "valid";
+
+type Adopted = {
+  readonly generation: number;
+  readonly nativeOperationSequence: number;
+  readonly tokenIsRecorded: boolean;
+};
+
+const keptId = "terminal_adopted_kept";
+const otherId = "terminal_adopted_other";
+
+const unusedManager = {
+  activeCount: Effect.succeed(0),
+  health: Effect.succeed(unavailableProcessResourceManagerHealth),
+  refresh: Effect.void,
+  spawn: terminalControlUnavailable,
+};
+
+const inspectorLayer = RepositoryInspector.layer.pipe(
+  Layer.provide(Layer.succeed(ProcessResourceManager, unusedManager)),
+);
+
+const managerAdopting = (
+  adopt: ProcessResourceManagerAdopt,
+): ProcessResourceManagerWithAdoption => ({
+  ...unusedManager,
+  [processResourceManagerAdopt]: adopt,
+});
+
+/** A helper that answers each adoption with a Terminal that prints once and runs on. */
+const helperAnswering = Effect.fn("LiveTerminalAdoptionTest.helper")(
+  function* () {
+    const printed = yield* Deferred.make<true>();
+    const adopted = yield* Ref.make<readonly Adopted[]>([]);
+    const adopt: ProcessResourceManagerAdopt = (input) =>
+      Ref.update(adopted, (all) => [
+        ...all,
+        {
+          generation: input.request.interactiveTerminal?.generation ?? -1,
+          nativeOperationSequence:
+            input.request.interactiveTerminal?.nativeOperationSequence ?? -1,
+          tokenIsRecorded: Buffer.from(input.adoption.token).equals(
+            Buffer.from(keptTerminalAdoption.token),
+          ),
+        },
+      ]).pipe(Effect.as(runningTerminalProcess(printed)));
+    return { adopt, adopted, printed };
+  },
+);
+
+/** A helper that has no answer: its lease ended, or it refuses the token. */
+const helperSilent: ProcessResourceManagerAdopt = () =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "transport_failed",
+      "The Maia native process host refused the attachment.",
+    ),
+  );
+
+const acquireDatabase = (paths: ResolvedProfilePaths) =>
+  Effect.acquireRelease(
+    nodeDatabaseInternals.acquireAtVersion(
+      paths,
+      nodeDatabaseInternals.latestSchemaVersion,
+    ),
+    (resource) => resource.release.pipe(Effect.orDie),
+  );
+
+type RecordWriteInput = {
+  readonly directory: string;
+  readonly records: KeptTerminalRecords;
+  readonly terminalId: string;
+};
+
+const writeUnreadableRecord = Effect.fn("LiveTerminalAdoptionTest.unreadable")(
+  function* ({ directory, terminalId }: RecordWriteInput) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* fileSystem
+      .makeDirectory(directory, { mode: 0o700, recursive: true })
+      .pipe(Effect.orDie);
+    yield* fileSystem
+      .writeFileString(join(directory, `${terminalId}.json`), "{}", {
+        mode: 0o600,
+      })
+      .pipe(Effect.orDie);
+  },
+);
+
+const recordWriters: Record<
+  Recorded,
+  (
+    input: RecordWriteInput,
+  ) => Effect.Effect<void, NodeRuntimeError, FileSystem.FileSystem>
+> = {
+  absent: () => Effect.void,
+  unreadable: writeUnreadableRecord,
+  valid: ({ records, terminalId }) =>
+    records.write(terminalId, keptTerminalRecord(terminalId)),
+};
+
+/** The earlier Node: its database holds each Terminal as running, and its records are on disk. */
+const leaveTerminals = Effect.fn("LiveTerminalAdoptionTest.leave")(function* (
+  paths: ResolvedProfilePaths,
+  terminals: readonly (readonly [string, Recorded])[],
+) {
+  yield* Effect.scoped(acquireDatabase(paths));
+  const database = new DatabaseSync(paths.databasePath);
+  configureDatabase(database);
+  seedSessionTestWorkspace(database, {
+    projectId: "project_01",
+    revision: 2n,
+    workspaceId: "workspace_01",
+  });
+  terminals.forEach(([terminalId]) => {
+    seedRunningLiveTerminal(database, terminalId);
+  });
+  database.close();
+  const directory = keptTerminalDirectory(paths.stateDirectory);
+  const records = yield* makeKeptTerminalRecords(directory);
+  yield* Effect.forEach(
+    terminals,
+    ([terminalId, recorded]) =>
+      recordWriters[recorded]({ directory, records, terminalId }),
+    { discard: true },
+  );
+});
+
+/** The next Node opens its database, with restart recovery, and builds its Terminal runtime. */
+const startNode = Effect.fn("LiveTerminalAdoptionTest.start")(function* (
+  paths: ResolvedProfilePaths,
+  adopt: ProcessResourceManagerAdopt,
+) {
+  const database = yield* acquireDatabase(paths);
+  const records = yield* makeKeptTerminalRecords(
+    keptTerminalDirectory(paths.stateDirectory),
+  );
+  const runtime = yield* makeLiveTerminalRuntime({
+    database,
+    inspector: yield* RepositoryInspector,
+    manager: managerAdopting(adopt),
+    records,
+  });
+  return { database, records, runtime };
+});
+
+const storedSessions = (paths: ResolvedProfilePaths) => {
+  const stored = new DatabaseSync(paths.databasePath, { readOnly: true });
+  const sessions = stored
+    .prepare(
+      `SELECT terminal_id AS terminalId, state, cleanup_state AS cleanupState
+       FROM terminal_live_sessions ORDER BY terminal_id`,
+    )
+    .all()
+    .map((row) => ({
+      cleanupState: String(row.cleanupState),
+      state: String(row.state),
+      terminalId: String(row.terminalId),
+    }));
+  stored.close();
+  return sessions;
+};
+
+const withTemporaryProfile = <TValue, TError>(
+  use: (paths: ResolvedProfilePaths) => Effect.Effect<TValue, TError>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const root = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "maia-terminal-adoption-",
+      });
+      return yield* use(profilePaths(root));
+    }),
+  ).pipe(Effect.provide(NodeFileSystem.layer));
+
+const inProfile = <TValue, TError>(
+  effect: Effect.Effect<
+    TValue,
+    TError,
+    FileSystem.FileSystem | RepositoryInspector
+  >,
+) =>
+  effect.pipe(
+    Effect.provide(Layer.merge(inspectorLayer, NodeFileSystem.layer)),
+  );
+
+it.live(
+  "takes back a recorded running Terminal with the storage's generation and last operation, and supervises it",
+  () =>
+    withTemporaryProfile((paths) =>
+      inProfile(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const helper = yield* helperAnswering();
+            yield* leaveTerminals(paths, [[keptId, "valid"]]);
+            const node = yield* startNode(paths, helper.adopt);
+            yield* Deferred.await(helper.printed);
+            const read = yield* node.runtime.read({
+              afterChunkCursor: "0",
+              limit: 8,
+              terminalId: keptId,
+            });
+
+            expect(yield* Ref.get(helper.adopted)).toEqual([
+              {
+                generation: 1,
+                nativeOperationSequence: 1,
+                tokenIsRecorded: true,
+              },
+            ]);
+            expect(storedSessions(paths)).toEqual([
+              { cleanupState: "pending", state: "running", terminalId: keptId },
+            ]);
+            expect(read.items).toHaveLength(1);
+            expect(yield* node.records.ids).toEqual([keptId]);
+          }),
+        ),
+      ),
+    ),
+  30_000,
+);
+
+it.live(
+  "takes a Terminal back across a second restart with the record it kept",
+  () =>
+    withTemporaryProfile((paths) =>
+      inProfile(
+        Effect.gen(function* () {
+          const helper = yield* helperAnswering();
+          yield* leaveTerminals(paths, [[keptId, "valid"]]);
+          yield* Effect.scoped(startNode(paths, helper.adopt));
+          yield* Effect.scoped(startNode(paths, helper.adopt));
+
+          expect(
+            (yield* Ref.get(helper.adopted)).map(
+              ({ generation, nativeOperationSequence }) => [
+                generation,
+                nativeOperationSequence,
+              ],
+            ),
+          ).toEqual([
+            [1, 1],
+            [1, 1],
+          ]);
+          expect(storedSessions(paths).map(({ state }) => state)).toEqual([
+            "running",
+          ]);
+        }),
+      ),
+    ),
+  30_000,
+);
+
+it.live(
+  "removes the record of a Terminal that is closing, not running, and adopts nothing",
+  () =>
+    withTemporaryProfile((paths) =>
+      inProfile(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const helper = yield* helperAnswering();
+            yield* leaveTerminals(paths, [[keptId, "valid"]]);
+            yield* Effect.sync(() => {
+              const database = new DatabaseSync(paths.databasePath);
+              prepareLiveTerminalOperation(
+                database,
+                keptId,
+                "terminal.session.close",
+              );
+              database.close();
+            });
+            const node = yield* startNode(paths, helper.adopt);
+
+            expect(yield* Ref.get(helper.adopted)).toEqual([]);
+            expect(yield* node.records.ids).toEqual([]);
+          }),
+        ),
+      ),
+    ),
+  30_000,
+);
+
+(
+  [
+    ["a helper that does not answer", "valid", helperSilent],
+    ["an unreadable record", "unreadable", undefined],
+  ] as const
+).forEach(([title, recorded, adopt]) => {
+  it.live(
+    `ends the Terminal as disconnected with its cleanup unknown, logs it and drops its record for ${title}`,
+    () =>
+      withTemporaryProfile((paths) =>
+        inProfile(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const helper = yield* helperAnswering();
+              const messages: unknown[] = [];
+              const logger = Logger.make(({ message }) => {
+                messages.push(message);
+              });
+              yield* leaveTerminals(paths, [[keptId, recorded]]);
+              const node = yield* startNode(paths, adopt ?? helper.adopt).pipe(
+                Effect.provide(Logger.layer([logger])),
+              );
+
+              expect(yield* Ref.get(helper.adopted)).toEqual([]);
+              expect(storedSessions(paths)).toEqual([
+                {
+                  cleanupState: "unknown",
+                  state: "disconnected",
+                  terminalId: keptId,
+                },
+              ]);
+              expect(yield* node.records.ids).toEqual([]);
+              expect(JSON.stringify(messages)).toContain(
+                "maia.node.terminal_not_adopted",
+              );
+            }),
+          ),
+        ),
+      ),
+    30_000,
+  );
+});
+
+it.live(
+  "goes on to the next Terminal when one cannot be taken back",
+  () =>
+    withTemporaryProfile((paths) =>
+      inProfile(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const helper = yield* helperAnswering();
+            yield* leaveTerminals(paths, [
+              [keptId, "valid"],
+              [otherId, "unreadable"],
+            ]);
+            const node = yield* startNode(paths, helper.adopt);
+            yield* Deferred.await(helper.printed);
+
+            expect(storedSessions(paths)).toEqual([
+              { cleanupState: "pending", state: "running", terminalId: keptId },
+              {
+                cleanupState: "unknown",
+                state: "disconnected",
+                terminalId: otherId,
+              },
+            ]);
+            expect(yield* node.records.ids).toEqual([keptId]);
+          }),
+        ),
+      ),
+    ),
+  30_000,
+);
+
+it.live(
+  "adopts nothing and spares nothing when a Terminal has no record",
+  () =>
+    withTemporaryProfile((paths) =>
+      inProfile(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const helper = yield* helperAnswering();
+            yield* leaveTerminals(paths, [[keptId, "absent"]]);
+            yield* startNode(paths, helper.adopt);
+
+            expect(yield* Ref.get(helper.adopted)).toEqual([]);
+            expect(storedSessions(paths)).toEqual([
+              {
+                cleanupState: "unknown",
+                state: "disconnected",
+                terminalId: keptId,
+              },
+            ]);
+          }),
+        ),
+      ),
+    ),
+  30_000,
+);

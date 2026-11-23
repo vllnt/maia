@@ -1,0 +1,115 @@
+import { Effect, Option, Scope } from "effect";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
+import {
+  hasAdoption,
+  type ManagedInteractiveTerminalProcess,
+  processResourceManagerAdopt,
+} from "../../runtime/process/resource/contract/index.js";
+import type { KeptTerminalRecord, KeptTerminalRecords } from "../kept/index.js";
+import type { LiveTerminalAdoptionPoint } from "../storage/live/index.js";
+
+import type { LiveTerminalRuntimeState } from "./runtime-state.js";
+import { superviseTerminalAtGeneration } from "./supervision.js";
+
+/**
+ * The manager takes the Terminal back through its helper, which alone decides
+ * whether the lease still holds: no answer, an ended lease and a refused
+ * token all fail here, and the manager guesses nothing.
+ */
+const adoptProcess = (
+  state: LiveTerminalRuntimeState,
+  record: KeptTerminalRecord,
+  point: LiveTerminalAdoptionPoint,
+): Effect.Effect<ManagedInteractiveTerminalProcess, NodeRuntimeError> => {
+  const { manager, scope } = state;
+  return hasAdoption(manager)
+    ? manager[processResourceManagerAdopt]({
+        adoption: record.adoption,
+        request: {
+          ...record.request,
+          interactiveTerminal: {
+            ...record.request.interactiveTerminal,
+            generation: point.generation,
+            nativeOperationSequence: point.nativeOperationSequence,
+          },
+        },
+      }).pipe(Scope.provide(scope))
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "transport_failed",
+          "The process manager cannot adopt a Terminal.",
+        ),
+      );
+};
+
+/**
+ * A Terminal the database holds as running that the manager cannot take back
+ * ends disconnected with its cleanup unknown, and a log line says so. The
+ * helper ends the tree when its lease runs out.
+ */
+const endNotAdopted = (
+  state: LiveTerminalRuntimeState,
+  terminalId: string,
+  point: LiveTerminalAdoptionPoint,
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.logWarning(
+    "maia.node.terminal_not_adopted",
+    new Map<string, unknown>([["terminalId", terminalId]]),
+  ).pipe(
+    Effect.andThen(
+      state.database.recordLiveTerminalProcessSettlement({
+        cleanup: "unknown",
+        exit: { failed: true },
+        generation: point.generation,
+        terminalId,
+      }),
+    ),
+  );
+
+const adoptRecorded = Effect.fn("LiveTerminal.adoptRecorded")(function* (
+  state: LiveTerminalRuntimeState,
+  records: KeptTerminalRecords,
+  terminalId: string,
+): Effect.fn.Return<void, NodeRuntimeError> {
+  const point = yield* state.database.readLiveTerminalAdoptionPoint(terminalId);
+  if (point === undefined) return yield* records.remove(terminalId);
+  const record = yield* records.read(terminalId);
+  const adopted = Option.isNone(record)
+    ? Option.none<ManagedInteractiveTerminalProcess>()
+    : yield* adoptProcess(state, record.value, point).pipe(Effect.option);
+  if (Option.isNone(adopted)) {
+    yield* endNotAdopted(state, terminalId, point);
+    return yield* records.remove(terminalId);
+  }
+  yield* superviseTerminalAtGeneration(state, {
+    generation: point.generation,
+    process: adopted.value,
+    terminalId,
+  });
+});
+
+/**
+ * Before the Node accepts requests: takes back each Terminal whose helper kept
+ * its tree and the database still holds as running, and supervises it again. A
+ * record whose Terminal is not running is stale and goes.
+ */
+export const adoptKeptTerminals = (
+  state: LiveTerminalRuntimeState,
+): Effect.Effect<void, NodeRuntimeError> => {
+  const { records } = state;
+  return records === undefined
+    ? Effect.void
+    : records.ids.pipe(
+        Effect.flatMap((terminalIds) =>
+          Effect.forEach(
+            terminalIds,
+            (terminalId) => adoptRecorded(state, records, terminalId),
+            { discard: true },
+          ),
+        ),
+      );
+};

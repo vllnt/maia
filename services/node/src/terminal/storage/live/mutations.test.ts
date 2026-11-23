@@ -101,6 +101,11 @@ const insertRunningLive = (
     .run(terminalId);
 };
 
+const sessionState = (database: DatabaseSync, terminalId: string): unknown =>
+  database
+    .prepare(`SELECT state FROM terminal_live_sessions WHERE terminal_id = ?`)
+    .get(terminalId)?.state;
+
 const prepareInput = (terminalId: string, commandId: string) => ({
   commandId,
   controllerEpoch: "1",
@@ -909,6 +914,51 @@ describe("live Terminal native mutation dispatch", () => {
         transition: "state-changed",
       },
     );
+  });
+
+  test("spares a running session its Node kept and disconnects the others", () => {
+    const keptId = "terminal_recover_kept_running";
+    const lostId = "terminal_recover_lost_running";
+    insertRunningLive(database, keptId);
+    insertRunningLive(database, lostId);
+
+    assert.deepEqual(
+      recoverLiveTerminalAuthorityAfterNodeRestart(
+        database,
+        attemptedAt,
+        new Set([keptId]),
+      ),
+      { recoveredCommandIds: [] },
+    );
+    assert.deepEqual(
+      [keptId, lostId].map((terminalId) => sessionState(database, terminalId)),
+      ["running", "disconnected"],
+    );
+  });
+
+  test("disconnects a kept session whose mutation was unfinished", () => {
+    const terminalId = "terminal_recover_kept_unfinished";
+    const commandId = "command_recover_kept_unfinished";
+    insertRunningLive(database, terminalId);
+    prepareLiveTerminalRestart(database, prepareInput(terminalId, commandId));
+    claimLiveTerminalMutationDispatch(database, {
+      commandId,
+      effectPhase: "source-cleanup",
+      generation: 1,
+      mutationSequence: 2,
+      recordedAt: dispatchedAt,
+      terminalId,
+    });
+
+    assert.deepEqual(
+      recoverLiveTerminalAuthorityAfterNodeRestart(
+        database,
+        attemptedAt,
+        new Set([terminalId]),
+      ),
+      { recoveredCommandIds: [commandId] },
+    );
+    assert.equal(sessionState(database, terminalId), "disconnected");
   });
 
   test("leaves a prepared target restart replay-safe across node restart", () => {
