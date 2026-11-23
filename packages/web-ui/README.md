@@ -1,7 +1,7 @@
 # @maiaos/web-ui
 
-Shared web screens for Maia OS: an app shell and the Agents, Routines and
-Interactions lists, rendered over
+Shared web screens for Maia OS: an app shell and the Agents, Sessions,
+Routines and Interactions screens, rendered over
 [`@maiaos/client-core`](../client-core/README.md) records for any host that
 supplies an [`@maiaos/sdk`](../sdk/README.md) transport. The local web panel,
 [`@maiaos/panel`](../../apps/panel/README.md), is its first host (D-278).

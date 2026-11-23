@@ -116,10 +116,17 @@ describe("a send that is done or fails", () => {
     });
     [offline, conflict].forEach((markup) => {
       expect(markup).toContain("Run the tests</textarea>");
-      expect(sendButton(markup)).not.toContain("disabled");
     });
     expect(offline).toContain("Retry send");
     expect(conflict).not.toContain("Retry send");
+    expect(sendButton(conflict)).not.toContain("disabled");
+  });
+
+  it("disables Send while Retry is offered, so a send the Node may hold is not sent twice under a new command", () => {
+    const offline = viewHtml({
+      state: { reason: "offline", status: "failed" },
+    });
+    expect(sendButton(offline)).toContain("disabled");
   });
 });
 

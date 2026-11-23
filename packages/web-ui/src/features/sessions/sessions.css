@@ -1,6 +1,6 @@
 /* Sessions area. On @vllnt/ui-core tokens only. Each builder edits only its own section. */
 
-/* == list, detail, transcript (builder A) == */
+/* == list, detail, transcript == */
 
 .sessions-layout {
   display: grid;
@@ -266,7 +266,7 @@
   }
 }
 
-/* == steer, goal (builder B) == */
+/* == steer, goal == */
 
 .goal,
 .goal-form,
@@ -360,7 +360,7 @@
   color: var(--foreground);
 }
 
-/* == agents, persona, chat (builder C) == */
+/* == agents, persona, chat == */
 
 .agent-toolbar,
 .agent-actions,

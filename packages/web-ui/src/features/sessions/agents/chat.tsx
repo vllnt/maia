@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useEffectEvent, useMemo } from "react";
 
 import {
   type LocalNodeClient,
@@ -177,10 +177,16 @@ export const useChat = (): Chat => {
   const create = useCommand(chatCreateRun(client));
   const start = useCommand(chatStartRun(client));
   const state = chatState(create.state, start.state);
-  useEffect(() => {
-    if (state.step === "starting" && start.state.status === "idle")
-      start.start(state.created);
+  const unstarted =
+    state.step === "starting" && start.state.status === "idle"
+      ? state.created
+      : undefined;
+  const startCreated = useEffectEvent((created: ChatCreated) => {
+    start.start(created);
   });
+  useEffect(() => {
+    if (unstarted !== undefined) startCreated(unstarted);
+  }, [unstarted]);
   return {
     begin: create.start,
     reset: () => {

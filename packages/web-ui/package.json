@@ -2,7 +2,7 @@
   "name": "@maiaos/web-ui",
   "version": "0.0.0",
   "private": true,
-  "description": "Shared web screens for Maia OS: the app shell and the Agents, Routines and Interactions lists, rendered over client-core records for any host that supplies an SDK transport.",
+  "description": "Shared web screens for Maia OS: the app shell and the Agents, Sessions, Routines and Interactions screens, rendered over client-core records for any host that supplies an SDK transport.",
   "type": "module",
   "sideEffects": [
     "**/*.css"

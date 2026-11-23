@@ -87,6 +87,10 @@ const statusOf = (
 
 const encoder = new TextEncoder();
 
+/** The Node did not answer a send: it may hold the message, so a retry under the same command ID sends it again, never a new send. */
+const retryOffered = (state: CommandState<TurnSendResult>): boolean =>
+  state.status === "failed" && state.reason === "offline";
+
 /** The status line of a send, and the retry button after a send the Node did not answer. */
 const SendOutcome = ({
   accepting,
@@ -102,7 +106,7 @@ const SendOutcome = ({
   readonly state: CommandState<TurnSendResult>;
 }) => (
   <>
-    {state.status === "failed" && state.reason === "offline" ? (
+    {retryOffered(state) ? (
       <button onClick={onRetry} type="button">
         Retry send
       </button>
@@ -167,7 +171,11 @@ export const ComposerView = ({
       <div className="composer-actions">
         <button
           disabled={
-            running || !accepting || tooLong || draft.trim().length === 0
+            running ||
+            retryOffered(state) ||
+            !accepting ||
+            tooLong ||
+            draft.trim().length === 0
           }
           type="submit"
         >
