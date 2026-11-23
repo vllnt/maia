@@ -395,6 +395,21 @@ pull requests and map them to AP-6 and AP-7.
 | AP-21 | APP-2.7 | a native mobile bundle export of `@maiaos/client` and its routines journey at 390x844 in the client's mobile browser-test project | the export exits 0; journey exits 0; 0 content in a push payload | a revoked phone is refused | APP-2.6, PH2 | open | | |
 | AP-22 | APP-2.8 | the IMP-1a dry-run and apply tests | 100% of importable items match counts and hashes | an item that cannot be imported is named with a reason | IMP-1a, APP-2.3b | open | | |
 
+## Local panel: Routines and runs (dogfood row APP-R)
+
+Screens in `packages/web-ui/src/features/routines/` for the 24 November live dogfood. The
+coordinator of the shared web UI package reviews and merges the pull request. These rows map to
+AP-6 (APP-2.3a); R2 and R3 run against the row DF-E contract until it merges.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| APR-1 | R1 | `pnpm --filter @maiaos/web-ui test` (Routines list and create form component tests) and the `routines.spec.ts` axe checks at 1440x960 and 390x844 | tests exit 0; 0 axe violations | a create without a preview, or a list showing a row the Node did not answer, fails a test | APP-2.2c | in progress | | |
+| APR-2 | R2 | `routines.spec.ts` on the test Node: a run the Node adds shows on the Runs screen | the new run shows within 60 s; spec exits 0 | a Runs screen that never rereads fails the spec at 60 s | R1, DF-E `routine.runs` | in progress | | |
+| APR-3 | R3 | `routines.spec.ts`: pause, resume and import of a portable routine file on the test Node | spec exits 0; 0 console errors | a stale revision, a refused file or a console error fails the spec | R1 | in progress | | |
+| APR-4 | R4 | `pnpm --filter @maiaos/web-ui build lint` and `pnpm --filter @maiaos/panel build lint`; the web-ui import test; operations reach the Node only over the panel's authenticated same-origin route | each exits 0; 0 platform imports in `@maiaos/web-ui` | an import of a server, native or framework module fails the import test | APP-2.3r | in progress | | |
+| APR-5 | R5 | pull request merged by the coordinator, squash, branch deleted, PR CI green | 1 squash commit on main; CI green | a red check or an unreviewed head blocks the merge | R1, R2, R3, R4 | open | | |
+
 ## Later ledgers
 
 Slices COST-1, POL-1, CAS-1 and ENT-1 in [`ROADMAP.md`](../ROADMAP.md), under Later, gated. These

@@ -215,6 +215,25 @@ The browser proof runs on the panel's test Node (see the
 handler)` answers one method in place of the Node, and
 `e2e/test-node/seed-<area>.ts` seeds an area's records.
 
+## Routines screens
+
+`src/features/routines/` takes over the `routines` screen and adds three:
+
+| Screen      | What a person does                                                                                                            |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Routines    | Sees each Routine's state, schedule (cron or event), next fire, owning Agent, target and latest runs; pauses or resumes it    |
+| Runs        | Sees the newest runs of every Routine or of one, read again every 10 seconds                                                  |
+| New routine | Creates a cron or event Routine of a Project after the Node's preview                                                         |
+| Import      | Reads portable routine files (`vllnt.routine/v1`) and their prompt files in the browser, and creates each one after a preview |
+
+`PENDING(DF-E)`: `routine.runs` and event schedules go through
+`host.request` in `operations.ts` until the SDK carries them.
+`PENDING(#389)`: the Runs screen reads on a timer until the panel gets an
+observation stream, then follows `routine.fire.recorded`.
+`PENDING(DF-F)`: the named-Session target and the paused reason of an
+archived or missing target follow row F's contract in one widened type
+(`list-row.tsx`) until the SDK carries them.
+
 ## States
 
 Every list shows only what the Node answered:

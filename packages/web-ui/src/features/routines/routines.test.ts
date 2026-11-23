@@ -9,4 +9,13 @@ describe("the routines screens", () => {
     );
     expect(foreign.map(({ id }) => id)).toEqual([]);
   });
+
+  it("take over the Routines list and add runs, create and import", () => {
+    expect(screens.map(({ id, label }) => [id, label])).toEqual([
+      ["routines", "Routines"],
+      ["routine-runs", "Runs"],
+      ["routine-new", "New routine"],
+      ["import-routines", "Import"],
+    ]);
+  });
 });

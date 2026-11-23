@@ -1,0 +1,160 @@
+/*
+ * The Routines and runs screens. Every value comes from a custom property that
+ * tokens.ts generates from @vllnt/ui-core. The form, import and status rules
+ * are a base the other Routine screens reuse.
+ */
+
+.routine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.routine-status,
+.runs-status {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.routine-status[data-status="failed"] {
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--destructive);
+  color: var(--foreground);
+}
+
+.runs-status {
+  min-height: var(--space-6);
+  margin-bottom: var(--space-3);
+}
+
+.routine-form,
+.routine-import {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 40rem;
+  min-width: 0;
+}
+
+.routine-import {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.routine-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--font-size-body-sm);
+}
+
+.routine-field input,
+.routine-field textarea,
+.routine-import textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+}
+
+.routine-import textarea {
+  min-height: 10rem;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-body-sm);
+}
+
+.routine-field select {
+  width: 100%;
+}
+
+.routine-group {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.routine-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-body-sm);
+}
+
+.routine-hint,
+.routine-error {
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.routine-hint {
+  color: var(--muted-foreground);
+}
+
+.routine-error {
+  color: var(--destructive);
+}
+
+.run-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-list > li {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.run-list > li[data-outcome="started"] {
+  border-left-color: var(--success);
+}
+
+.run-list > li[data-outcome="failed"] {
+  border-left-color: var(--destructive);
+}
+
+.run-list > li[data-outcome="skipped"] {
+  border-left-color: var(--warning);
+}
+
+.run-list > li[data-outcome="launching"] {
+  border-left-color: var(--info);
+}
+
+.run-routine {
+  font-size: var(--font-size-h6);
+  font-weight: var(--font-weight-heading);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .routine-form,
+  .routine-import {
+    max-width: none;
+  }
+
+  .scope-choice,
+  .scope-choice select {
+    max-width: 100%;
+  }
+}

@@ -1,7 +1,21 @@
 import type { ScreenEntry } from "../../screens/index.js";
 
+import { CreateRoutineScreen } from "./create.js";
+import { ImportRoutinesScreen } from "./import.js";
+import { RoutinesListScreen } from "./list.js";
+import { RoutineRunsScreen } from "./runs.js";
+
 /**
- * The Routines and runs screens. Add an entry with the id `routines` to
- * replace the one the records area lists; any other id adds a screen.
+ * The Routines and runs screens. `routines` replaces the list the records
+ * area holds and keeps its place; the others follow in navigation order.
  */
-export const screens: readonly ScreenEntry[] = [];
+export const screens: readonly ScreenEntry[] = [
+  { id: "routines", label: "Routines", screen: RoutinesListScreen },
+  { id: "routine-runs", label: "Runs", screen: RoutineRunsScreen },
+  { id: "routine-new", label: "New routine", screen: CreateRoutineScreen },
+  {
+    id: "import-routines",
+    label: "Import",
+    screen: ImportRoutinesScreen,
+  },
+];
