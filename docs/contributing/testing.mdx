@@ -97,11 +97,45 @@ receipts, events, bytes); keep call assertions for "must not happen" guards.
 
 Third-party fixtures are recorded from the real API, redacted, committed with
 the vendor version and date, and typed or decoded without casts. Avoid
-snapshots; CI never writes them. No global retries: fix a flaky test within a
-working day, or record it with its cause, owner and exit date. A fixture that
-needs a kernel condition it cannot force (a loopback socket the peer blocks)
-may detect that the condition was lost and rerun that one scenario on fresh
-fixtures; product assertions never retry.
+snapshots; CI never writes them. No global retries: a flaky test is fixed or
+quarantined ([flaky tests](#flaky-tests)). A fixture that needs a kernel
+condition it cannot force (a loopback socket the peer blocks) may detect that
+the condition was lost and rerun that one scenario on fresh fixtures; product
+assertions never retry.
+
+## Flaky tests
+
+Status: Implemented. No test retries itself, in any stage: a failed test
+fails. A flaky test is fixed, or quarantined for a short time with an owner and
+a tracking issue. A quarantined test does not run in any stage, so a quarantine
+buys time and never a pass.
+
+Add one entry to `scripts/quality/test-quarantine.json`, which holds
+`{ "entries": [] }` when nothing is quarantined:
+
+| Field         | Value                                                              |
+| ------------- | ------------------------------------------------------------------ |
+| `package`     | the workspace package name, for example `@maiaos/node`             |
+| `file`        | the test file, from the repository root, under that package        |
+| `reason`      | one sentence on why the test is flaky                              |
+| `owner`       | who fixes it: a handle or a lane name                              |
+| `issue`       | the `https://github.com/vllnt/maia/issues/<number>` that tracks it |
+| `quarantined` | the first day, as `YYYY-MM-DD`                                     |
+| `expires`     | the last day, after `quarantined` and at most 14 days later        |
+
+`node scripts/quality/test-quarantine.mjs` checks the file. It runs in
+`pnpm check:static`, so CI runs it, and in `pnpm check:changed`, so the
+pre-push hook runs it. It fails on a malformed entry, and on an entry that
+`expires` before today (UTC), naming the file, its owner and its issue. To clear
+it, fix the test and remove the entry, or delete the test. An expired entry
+also stops excluding its test, so the test runs again.
+
+The exclusion is Vitest's `exclude`. Each package that runs Vitest has a
+`vitest.config.mjs` that excludes `quarantined(import.meta.dirname)` from
+`scripts/lib/test-quarantine.mjs`, and a tooling test fails when a package that
+runs Vitest does not. A package that runs `node:test` has no quarantine, and the
+check rejects an entry for it. The tooling tests under `scripts/` have none
+either: fix a flaky test there.
 
 ## Coverage
 

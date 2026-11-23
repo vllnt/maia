@@ -617,6 +617,21 @@ void test("rejects source ignores and alternate config flags", () => {
   ]);
 });
 
+void test("allows a config file outside the TypeScript project to be ignored", () => {
+  const canonical = architectureImports("../../");
+  const config = (/** @type {string} */ ignored) =>
+    inspectLintPolicy([
+      {
+        content: `${nodeProfile} ${canonical} export default [{ ignores: ["dist/**", "eslint.config.mjs", "${ignored}"] }, ...nodejs, ${architectureElements}];`,
+        path: workspaceConfig,
+      },
+    ]);
+  assert.deepEqual(config("vitest.config.mjs"), []);
+  assert.deepEqual(config("vitest.setup.mjs"), [
+    `${workspaceConfig}: forbidden ignore pattern: vitest.setup.mjs`,
+  ]);
+});
+
 void test("requires zero-warning workspace lint scripts", () => {
   const findings = inspectLintPolicy([
     {

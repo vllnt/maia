@@ -228,6 +228,7 @@ const policyScripts = [
   ["cli-grammar.mjs", "cli grammar"],
   ["environment-variables.mjs", "environment variables"],
   ["add-harness.mjs", "add harness"],
+  ["test-quarantine.mjs", "test quarantine"],
 ];
 
 /** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
