@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Connection } from "@maiaos/protocol";
 import {
   Clock,
+  Config,
   Crypto,
   Effect,
   FileSystem,
@@ -17,6 +18,7 @@ import {
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
+  type NodeRuntimeErrorCode,
 } from "../../runtime/errors/index.js";
 import {
   gatewayKeyRef,
@@ -378,17 +380,76 @@ export type GatewayAccess = {
   readonly key: Redacted.Redacted;
 };
 
+/** A refusal that names the Connection, so the operator knows which account to fix. */
+const refusal = (
+  connection: Connection,
+  code: NodeRuntimeErrorCode,
+  reason: string,
+): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    code,
+    `The API key of gateway connection '${connection.name}' cannot be used: ${reason}`,
+  );
+
 /**
- * The gateway a Connection names with its stored key; none for a vendor
- * account. An incomplete record, a Node with no secret store or an
- * unreadable key fails closed.
+ * A key a Connection references in the Node's environment, read at this launch
+ * from the Node's own configuration provider. Maia keeps no copy.
+ */
+const readEnvironmentKey = (connection: Connection, name: string) =>
+  Config.Redacted(name).pipe(
+    Effect.mapError(() =>
+      refusal(
+        connection,
+        "configuration_invalid",
+        `the environment variable ${name} is not set on this Node.`,
+      ),
+    ),
+    Effect.map((value) => Redacted.value(value).trim()),
+    Effect.filterOrFail(
+      (text) => keyPattern.test(text),
+      () =>
+        refusal(
+          connection,
+          "configuration_invalid",
+          `the environment variable ${name} does not hold one line of 8 to ${String(MAXIMUM_KEY_BYTES)} printable characters.`,
+        ),
+    ),
+    Effect.map((text) => Redacted.make(text)),
+  );
+
+/** A key held in the Node's secret store; a failure names the Connection. */
+const readStoredKey = (
+  secrets: SecretStoreService | undefined,
+  connection: Connection,
+) =>
+  secrets === undefined
+    ? Effect.fail(
+        refusal(
+          connection,
+          "command_not_implemented",
+          "this Node has no secret store for gateway keys.",
+        ),
+      )
+    : secrets
+        .get(gatewayKeyRef(connection.connectionId))
+        .pipe(
+          Effect.mapError((error) =>
+            refusal(connection, error.code, error.message),
+          ),
+        );
+
+/**
+ * The gateway a Connection names with its key, read now from the environment
+ * variable it references or from the secret store; none for a vendor account.
+ * An incomplete record, or an unreadable key, fails closed with a
+ * refusal that names the Connection.
  */
 export const readGatewayAccess = (
   secrets: SecretStoreService | undefined,
   connection: Connection,
 ): Effect.Effect<Option.Option<GatewayAccess>, NodeRuntimeError> => {
   if (connection.executor !== "gateway") return Effect.succeedNone;
-  const { configRoot, connectionId, gateway } = connection;
+  const { configRoot, gateway } = connection;
   if (gateway === undefined || configRoot.kind !== "maia-managed")
     return Effect.fail(
       makeNodeRuntimeError(
@@ -396,14 +457,13 @@ export const readGatewayAccess = (
         "The gateway connection record is incomplete.",
       ),
     );
-  if (secrets === undefined)
-    return Effect.fail(
-      makeNodeRuntimeError(
-        "command_not_implemented",
-        "This Node has no secret store for gateway keys.",
-      ),
-    );
-  return secrets
-    .get(gatewayKeyRef(connectionId))
-    .pipe(Effect.map((key) => Option.some({ baseUrl: gateway.baseUrl, key })));
+  const key =
+    gateway.keyEnv === undefined
+      ? readStoredKey(secrets, connection)
+      : readEnvironmentKey(connection, gateway.keyEnv);
+  return key.pipe(
+    Effect.map((found) =>
+      Option.some({ baseUrl: gateway.baseUrl, key: found }),
+    ),
+  );
 };

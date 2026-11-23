@@ -76,7 +76,7 @@ export type ConnectionClient = {
     parameters: ConnectionCreateParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionCreateResult>;
-  /** Stores a gateway and its API key; the result never carries the key. */
+  /** Stores a gateway with its API key, or with the Node environment variable that holds it; the result never carries the key. */
   readonly createGatewayConnection: (
     parameters: ConnectionGatewayCreateParameters,
     options: LocalNodeRequestOptions,

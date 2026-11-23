@@ -22,6 +22,8 @@ import {
 import { newCliIdentifier } from "../local-node/index.js";
 
 type GatewayLoginInput = {
+  /** The Node environment variable that holds the key, instead of standard input. */
+  readonly apiKeyEnv?: string;
   readonly baseUrl: string;
   /** A retry passes the first run's id so the Node replays it and finishes. */
   readonly commandId?: string;
@@ -38,34 +40,59 @@ const readSessionLimit = (value: string | undefined) => {
   return { maxConcurrentSessions: Number(value) };
 };
 
+const GATEWAY_VALUE_OPTIONS = new Set([
+  "--api-key-env",
+  "--base-url",
+  "--command-id",
+  "--max-sessions",
+  "--name",
+]);
+
+/** The key source: standard input or a named variable, never both and never neither. */
+const requireOneKeySource = (stdin: boolean, apiKeyEnvironment?: string) => {
+  if (!stdin && apiKeyEnvironment === undefined) throw missingArgument();
+  if (stdin && apiKeyEnvironment !== undefined)
+    throw new CliArgumentError(
+      "Give the key with '--api-key-stdin' or '--api-key-env', not both.",
+    );
+};
+
+/** Maia adds the path each executor needs, so the base URL carries none. */
+const requireNoVersionPath = (baseUrl: string) => {
+  if (/\/v1\/?$/u.test(baseUrl))
+    throw new CliArgumentError(
+      "Leave '/v1' out of '--base-url'; Maia adds it for each request.",
+    );
+};
+
 /**
- * `maia login gateway`: the key comes on standard input, never as an
- * argument, so it stays out of the shell history and the process list.
+ * `maia login gateway`: the key arrives on standard input, never as an
+ * argument, so it stays out of the shell history and the process list. Or it
+ * stays where it lives: `--api-key-env` names the Node's environment variable
+ * that holds it, and Maia reads that variable at launch.
  */
 export const readGatewayLogin = (
   tokens: readonly string[],
 ): GatewayLoginInput => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--base-url", "--command-id", "--max-sessions", "--name"]),
+    GATEWAY_VALUE_OPTIONS,
     new Set(["--api-key-stdin"]),
   );
   requirePositionals(parsed.positionals, 1);
+  const apiKeyEnvironment = parsed.options.get("--api-key-env");
   const commandId = parsed.options.get("--command-id");
   const name = parsed.options.get("--name");
   const baseUrl = parsed.options.get("--base-url");
-  if (
-    parsed.positionals[0] !== "gateway" ||
-    name === undefined ||
-    baseUrl === undefined ||
-    !parsed.flags.has("--api-key-stdin")
-  )
+  if (parsed.positionals[0] !== "gateway" || name === undefined)
     throw missingArgument();
-  if (/\/v1\/?$/u.test(baseUrl))
-    throw new CliArgumentError(
-      "Leave '/v1' out of '--base-url'; Maia adds it for each request.",
-    );
+  if (baseUrl === undefined) throw missingArgument();
+  requireOneKeySource(parsed.flags.has("--api-key-stdin"), apiKeyEnvironment);
+  requireNoVersionPath(baseUrl);
   return {
+    ...(apiKeyEnvironment === undefined
+      ? {}
+      : { apiKeyEnv: apiKeyEnvironment }),
     baseUrl,
     ...(commandId === undefined ? {} : { commandId }),
     name,
@@ -74,7 +101,7 @@ export const readGatewayLogin = (
 };
 
 const INVALID_GATEWAY =
-  "Invalid gateway: '--base-url' must be https, or http to a loopback host, without credentials, query, fragment, trailing slash or '/v1'; '--name' uses lower-case letters, digits and dashes; the key is one line of 8 to 4096 printable characters.";
+  "Invalid gateway: '--base-url' must be https, or http to a loopback host, without credentials, query, fragment, trailing slash or '/v1'; '--name' uses lower-case letters, digits and dashes; the key is one line of 8 to 4096 printable characters, or '--api-key-env' names MAIA_GATEWAY_API_KEY or a MAIA_GATEWAY_API_KEY_<SUFFIX> variable.";
 
 const readKey = (context: CommandContext) => {
   const stdin = context.io.stdin;
@@ -89,8 +116,20 @@ const readKey = (context: CommandContext) => {
       );
 };
 
+/** The key from standard input, or nothing when the Node's environment holds it. */
+const keySource = (
+  input: GatewayLoginInput,
+  context: CommandContext,
+): Effect.Effect<{ readonly apiKey?: string }, CliArgumentError> =>
+  input.apiKeyEnv === undefined
+    ? readKey(context).pipe(Effect.map((key) => ({ apiKey: key.trim() })))
+    : Effect.succeed({});
+
 /** The whole request, checked here so a refusal names the rules, never the key. */
-const gatewayParameters = (input: GatewayLoginInput, apiKey: string) =>
+const gatewayParameters = (
+  input: GatewayLoginInput,
+  key: { readonly apiKey?: string },
+) =>
   (input.commandId === undefined
     ? newCliIdentifier("command")
     : Effect.succeed(input.commandId)
@@ -98,7 +137,7 @@ const gatewayParameters = (input: GatewayLoginInput, apiKey: string) =>
     Effect.flatMap((commandId) => {
       const parameters = connectionGatewayCreateParametersSchema.safeParse({
         ...input,
-        apiKey: apiKey.trim(),
+        ...key,
         commandId,
       });
       return parameters.success
@@ -138,14 +177,14 @@ const createGateway = (
     Effect.mapError((error) => withRetryHint(error, parameters.commandId)),
   );
 
-/** Stores a gateway Connection: its base URL in the Node, its key in Node custody. */
+/** Stores a gateway Connection: its base URL in the Node, its key in Node custody or by environment reference. */
 export const gatewayLogin = (
   tokens: readonly string[],
   context: CommandContext,
 ) =>
   readInput(tokens).pipe(
     Effect.flatMap((input) =>
-      readKey(context).pipe(
+      keySource(input, context).pipe(
         Effect.flatMap((key) => gatewayParameters(input, key)),
       ),
     ),

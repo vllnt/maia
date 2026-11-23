@@ -65,6 +65,7 @@ const receipt = (
 type ConnectionRequest = {
   readonly method: string;
   readonly parameters: {
+    readonly apiKeyEnv?: string;
     readonly baseUrl?: string;
     readonly commandId: string;
     readonly connectionId: string;
@@ -81,6 +82,11 @@ const SHORT_METHODS: ReadonlyMap<string, string> = new Map([
   ["connection.usage.show", "usage"],
 ]);
 
+const keyCustody = (apiKeyEnvironment: string | undefined, kept: boolean) => {
+  if (apiKeyEnvironment !== undefined) return "referenced";
+  return kept ? "kept" : "stored";
+};
+
 /** A Node that keeps the worker accounts and answers the connection operations. */
 const accountsNode = (
   accounts: Connection[],
@@ -93,7 +99,12 @@ const accountsNode = (
       const created = account({
         connectionId: "connection_gateway",
         executor: "gateway",
-        gateway: { baseUrl: parameters.baseUrl ?? "" },
+        gateway: {
+          baseUrl: parameters.baseUrl ?? "",
+          ...(parameters.apiKeyEnv === undefined
+            ? {}
+            : { keyEnv: parameters.apiKeyEnv }),
+        },
         name: parameters.name,
       });
       const kept = parameters.name === "gw-kept";
@@ -101,7 +112,7 @@ const accountsNode = (
         commandId: parameters.commandId,
         connection: created,
         delivery: kept ? "duplicate" : "new",
-        keyCustody: kept ? "kept" : "stored",
+        keyCustody: keyCustody(parameters.apiKeyEnv, kept),
         method,
         receipt: receipt(method, parameters.commandId, created),
       };
@@ -566,6 +577,81 @@ void test("login gateway refuses a key outside stdin and hostile URLs before the
     assert.equal(session.stderr.join("").includes("sk-stdin"), false);
   });
   assert.match(results[1]?.session.stderr.join("") ?? "", /--base-url/u);
+});
+
+const environmentLoginArgv = (...options: readonly string[]) => [
+  "login",
+  "gateway",
+  "--name",
+  "gw",
+  "--base-url",
+  "https://gateway.example.com",
+  ...options,
+];
+
+void test("login gateway with --api-key-env sends the variable name, never reads or sends a key, and shows the reference", async () => {
+  const json = harness([], { interactive: false });
+  assert.equal(
+    await json.run([
+      "--json",
+      ...environmentLoginArgv("--api-key-env", "MAIA_GATEWAY_API_KEY"),
+    ]),
+    0,
+  );
+  assert.deepEqual(json.methods(), ["connection.gateway.create"]);
+  assert.deepEqual(
+    { ...(json.calls[0]?.input as Record<string, unknown>), commandId: "" },
+    {
+      apiKeyEnv: "MAIA_GATEWAY_API_KEY",
+      baseUrl: "https://gateway.example.com",
+      commandId: "",
+      name: "gw",
+    },
+  );
+  const human = harness([], { interactive: false });
+  assert.equal(
+    await human.run(
+      environmentLoginArgv("--api-key-env", "MAIA_GATEWAY_API_KEY_DOGFOOD"),
+    ),
+    0,
+  );
+  assert.match(
+    human.stdout.join(""),
+    /gateway=https:\/\/gateway\.example\.com key=env:MAIA_GATEWAY_API_KEY_DOGFOOD/u,
+  );
+  assert.equal(
+    (json.stdout.join("") + human.stdout.join("")).includes("sk-stdin"),
+    false,
+  );
+});
+
+void test("login gateway refuses both key sources, none, and a variable outside the reserved names before the Node", async () => {
+  const attempts = [
+    ["--api-key-stdin", "--api-key-env", "MAIA_GATEWAY_API_KEY"],
+    [],
+    ["--api-key-env", "PATH"],
+    ["--api-key-env", "maia_gateway_api_key"],
+    ["--api-key-env", "MAIA_GATEWAY_API_KEY_"],
+  ];
+  const results = await Promise.all(
+    attempts.map(async (options) => {
+      const session = harness([], { interactive: false });
+      const status = await session.run(environmentLoginArgv(...options));
+      return { session, status };
+    }),
+  );
+  results.forEach(({ session, status }) => {
+    assert.notEqual(status, 0);
+    assert.deepEqual(session.methods(), []);
+  });
+  assert.match(
+    results[0]?.session.stderr.join("") ?? "",
+    /'--api-key-stdin' or '--api-key-env', not both/u,
+  );
+  assert.match(
+    results[2]?.session.stderr.join("") ?? "",
+    /MAIA_GATEWAY_API_KEY_<SUFFIX>/u,
+  );
 });
 
 const gatewayLoginArgv = (name: string) => [

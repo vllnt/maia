@@ -10,6 +10,7 @@ import { VENDOR_EXECUTOR_IDS } from "../executor/index.js";
 import {
   gatewayApiKeyEffectSchema,
   gatewayBaseUrlEffectSchema,
+  gatewayKeyEnvironmentEffectSchema,
 } from "./gateway-effect-schema.js";
 
 export const CONNECTION_SCHEMA_VERSION = "maia.connection/v1";
@@ -116,9 +117,14 @@ export const connectionUsageEffectSchema = Schema.Struct({
   ),
 );
 
-/** Where a gateway Connection sends requests; its API key never leaves the Node. */
+/**
+ * Where a gateway Connection sends requests; its API key never leaves the
+ * Node. `keyEnv` names the Node environment variable that holds the key, read
+ * at each launch; without it the key sits in the Node's secret store.
+ */
 const connectionGatewayEffectSchema = Schema.Struct({
   baseUrl: gatewayBaseUrlEffectSchema,
+  keyEnv: Schema.optional(gatewayKeyEnvironmentEffectSchema),
 });
 
 export const connectionEffectSchema = Schema.Struct({
@@ -195,14 +201,24 @@ export const connectionLoginStartParametersEffectSchema = Schema.Struct({
   expectedRevision: connectionRevisionEffectSchema,
   flow: connectionLoginFlowEffectSchema,
 });
-/** Stores a gateway's base URL and API key; the key stays in Node-private custody. */
+/**
+ * Stores a gateway's base URL and the reference to its key: the key itself
+ * (`apiKey`, kept in Node-private custody) or the name of a Node environment
+ * variable that holds it (`apiKeyEnv`, read at launch and never copied).
+ */
 export const connectionGatewayCreateParametersEffectSchema = Schema.Struct({
-  apiKey: gatewayApiKeyEffectSchema,
+  apiKey: Schema.optional(gatewayApiKeyEffectSchema),
+  apiKeyEnv: Schema.optional(gatewayKeyEnvironmentEffectSchema),
   baseUrl: gatewayBaseUrlEffectSchema,
   commandId: id,
   maxConcurrentSessions: Schema.optional(connectionSessionLimitEffectSchema),
   name: connectionNameEffectSchema,
-});
+}).check(
+  Schema.makeFilter(
+    (value) => (value.apiKey === undefined) !== (value.apiKeyEnv === undefined),
+    { expected: "exactly one of apiKey and apiKeyEnv" },
+  ),
+);
 export const connectionModelsListParametersEffectSchema = Schema.Struct({
   connectionId: id,
 });

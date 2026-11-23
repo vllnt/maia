@@ -219,7 +219,7 @@ const MEMORY_SETTING = "node.min_memory_available_percent";
 
 /** What the Node answers a new Session or turn with once memory is below the refuse threshold. */
 const MEMORY_REFUSAL = `Host memory headroom refused: measured 8 % available; required >= 10 % available (${MEMORY_SETTING}).`;
-const memoryRefusal: ScriptedAnswer = {
+const memoryRefusedAnswer: ScriptedAnswer = {
   error: { code: "saturated", message: MEMORY_REFUSAL, retryable: true },
   ok: false,
 };
@@ -231,7 +231,9 @@ const runMemoryRefused = async (argv: readonly string[]) => {
   const code = await makeTestCli(
     scriptedDependencies(
       scriptedConnector(
-        scriptedConnection(scriptedTransport(() => memoryRefusal, requests)),
+        scriptedConnection(
+          scriptedTransport(() => memoryRefusedAnswer, requests),
+        ),
       ),
       NO_REMOTE_NODES,
     ),

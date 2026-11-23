@@ -21,6 +21,11 @@
     "title": "Executors"
   },
   {
+    "id": "providers",
+    "pages": ["providers/gateway-account"],
+    "title": "Providers"
+  },
+  {
     "id": "contributing",
     "pages": [
       "contributing/development",

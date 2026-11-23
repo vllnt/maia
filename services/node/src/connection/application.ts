@@ -204,18 +204,32 @@ const requireStoreFor = (
     : Effect.succeed(secrets);
 };
 
+/** Stores a key in the secret store; a key by reference has nothing to store. */
+const keepGatewayKey = (
+  secrets: SecretStoreService | undefined,
+  connectionId: string,
+  apiKey: string | undefined,
+) =>
+  secrets === undefined || apiKey === undefined
+    ? Effect.succeed("referenced" as const)
+    : secrets.put(gatewayKeyRef(connectionId), Redacted.make(apiKey));
+
 /**
  * Journals the gateway record without its key, then stores the key in the
- * Node's secret store. A key over the store's limit stops before the record
- * exists. A retry with the same command id replays the record and stores the
- * key if the first attempt stopped before it.
+ * Node's secret store, or, for a key referenced by environment variable,
+ * stores nothing: the Node reads the variable at each launch. A key over the
+ * store's limit stops before the record exists. A retry with the same command
+ * id replays the record and stores the key if the first attempt stopped before
+ * it.
  */
 const createGateway = Effect.fn("Connection.createGateway")(function* (
   services: Services,
   actorId: string,
   request: GatewayCreateRequest,
 ) {
-  const secrets = yield* requireStoreFor(services, request.parameters.apiKey);
+  const { apiKey } = request.parameters;
+  const secrets =
+    apiKey === undefined ? undefined : yield* requireStoreFor(services, apiKey);
   const result = yield* services.database.executeConnectionRequest(
     actorId,
     request,
@@ -231,9 +245,10 @@ const createGateway = Effect.fn("Connection.createGateway")(function* (
         "The gateway record has no Maia-managed root for its key.",
       ),
     );
-  const keyCustody = yield* secrets.put(
-    gatewayKeyRef(result.connection.connectionId),
-    Redacted.make(request.parameters.apiKey),
+  const keyCustody = yield* keepGatewayKey(
+    secrets,
+    result.connection.connectionId,
+    apiKey,
   );
   return { ...result, keyCustody };
 });

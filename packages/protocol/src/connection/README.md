@@ -100,17 +100,24 @@ operator without an Invocation attachment may call these operations.
 
 - `executor: "gateway"` marks an AI gateway (an OpenAI- or Anthropic-compatible
   API with its own accounts and models) that any executor can use. The record
-  adds `gateway: { baseUrl }`, always has a Maia-managed root, and never has
-  `limitedUntil` or `usage`: the gateway keeps its own quotas.
+  adds `gateway: { baseUrl }` (and `keyEnv` when the key is by reference, see
+  below), always has a Maia-managed root, and never has `limitedUntil` or
+  `usage`: the gateway keeps its own quotas.
 - `baseUrl` is `https://`, or `http://` to a loopback host (`localhost`,
   `127.x.x.x`, `[::1]`), in canonical form: no credentials, query, fragment,
   dot segments, default port or trailing slash; at most 2048 characters.
-- `connection.gateway.create` takes `name`, `baseUrl`, the `apiKey` (one line
-  of 8 to 4096 printable ASCII characters) and an optional
-  `maxConcurrentSessions`. The key is a creation input only: no record,
-  result, event or receipt carries it, and the request digest excludes it.
-  The result's `keyCustody` is `stored` when this call stored its key and
-  `kept` when an earlier call already had.
+- `connection.gateway.create` takes `name`, `baseUrl`, exactly one of `apiKey`
+  (one line of 8 to 4096 printable ASCII characters) or `apiKeyEnv`, and an
+  optional `maxConcurrentSessions`. The key is a creation input only: no
+  record, result, event or receipt carries it, and the request digest
+  excludes it. The result's `keyCustody` is `stored` when this call stored its
+  key and `kept` when an earlier call already had.
+- `apiKeyEnv` is a reference, not a key: the name of the Node's environment
+  variable that holds it, `MAIA_GATEWAY_API_KEY` or `MAIA_GATEWAY_API_KEY_`
+  followed by upper-case letters and digits (at most 64 characters), so a
+  Connection can name no other variable. The Node stores only the name
+  (`gateway.keyEnv`, in the record and the request digest), reads the variable
+  at each launch and keeps no copy; `keyCustody` is `referenced`.
 - `connection.models.list` reads the gateway's `/v1/models` now, in OpenAI or
   Anthropic form, and returns at most 512 model ids (`truncated` and `omitted`
   report what it left out). A model id matches

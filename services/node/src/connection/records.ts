@@ -20,6 +20,7 @@ const connectionRowSchema = Schema.Struct({
   createdAt: Schema.String,
   executor: Schema.Literals(VENDOR_EXECUTOR_IDS),
   gatewayBaseUrl: Schema.NullOr(Schema.String),
+  gatewayKeyEnv: Schema.NullOr(Schema.String),
   limitedUntil: Schema.NullOr(Schema.String),
   maxConcurrentSessions: Schema.Number,
   name: Schema.String,
@@ -48,6 +49,7 @@ export const connectionColumns = [
   "connections.updated_at AS updatedAt",
   "connection_usage.usage_json AS usageJson",
   "connection_gateways.base_url AS gatewayBaseUrl",
+  "connection_gateways.key_env AS gatewayKeyEnv",
 ].join(", ");
 /**
  * The record joined to Node's latest usage snapshot of the account, if any,
@@ -66,7 +68,13 @@ export type StoredConnection = {
 const kindFields = (row: typeof connectionRowSchema.Type) =>
   row.gatewayBaseUrl === null
     ? { executor: row.executor }
-    : { executor: "gateway", gateway: { baseUrl: row.gatewayBaseUrl } };
+    : {
+        executor: "gateway",
+        gateway: {
+          baseUrl: row.gatewayBaseUrl,
+          ...(row.gatewayKeyEnv === null ? {} : { keyEnv: row.gatewayKeyEnv }),
+        },
+      };
 
 const projectRow = (row: typeof connectionRowSchema.Type): Connection =>
   connectionSchema.parse({

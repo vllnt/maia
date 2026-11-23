@@ -117,7 +117,7 @@ export const describeConnection = (connection: RedactedConnection): string => {
   const gateway =
     connection.gateway === undefined
       ? ""
-      : ` gateway=${connection.gateway.baseUrl}`;
+      : ` gateway=${connection.gateway.baseUrl}${connection.gateway.keyEnv === undefined ? "" : ` key=env:${connection.gateway.keyEnv}`}`;
   return `${connection.connectionId} ${connection.name} ${connection.executor} ${connection.state} sessions<=${String(connection.maxConcurrentSessions)} revision=${connection.revision} root=${connection.configRoot.kind}${gateway}${limited}${usage}`;
 };
 

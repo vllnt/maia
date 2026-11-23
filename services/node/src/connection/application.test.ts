@@ -14,7 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
-import { Effect, Redacted, Semaphore } from "effect";
+import { ConfigProvider, Effect, Redacted, Semaphore } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ExecutorRuntimeService } from "../harness/conversation/index.js";
@@ -96,7 +96,10 @@ const makeServices = async () => {
 
 type Services = Awaited<ReturnType<typeof makeServices>>;
 
-const run = (services: Services, request: ConnectionRequest) =>
+/** What the Node hands the operations; the secret store is optional there. */
+type NodeServices = Parameters<typeof executeConnectionRequest>[0];
+
+const run = (services: NodeServices, request: ConnectionRequest) =>
   Effect.runPromise(executeConnectionRequest(services, request));
 
 const createGateway = (baseUrl: string): ConnectionRequest => ({
@@ -296,6 +299,114 @@ describe("connection.models.list", () => {
     await expect(list(services, "connection_2")).rejects.toMatchObject({
       code: "configuration_invalid",
     });
+  });
+});
+
+const withEnvironment = (environment: Record<string, string>) =>
+  ConfigProvider.layer(ConfigProvider.fromEnv({ env: environment }));
+
+const createReferenced = (
+  baseUrl: string,
+  apiKeyEnvironment = "MAIA_GATEWAY_API_KEY",
+): ConnectionRequest => ({
+  method: "connection.gateway.create",
+  parameters: {
+    apiKeyEnv: apiKeyEnvironment,
+    baseUrl,
+    commandId: "command_gateway",
+    name: "gateway",
+  },
+});
+
+const listModels = (services: Services, environment: Record<string, string>) =>
+  Effect.runPromise(
+    executeConnectionRequest(services, {
+      method: "connection.models.list",
+      parameters: { connectionId: "connection_1" },
+    }).pipe(Effect.provide(withEnvironment(environment))),
+  );
+
+describe("connection.gateway.create with a key by reference", () => {
+  it("records the variable name and keeps no key, even on a Node with no secret store", async () => {
+    const { secrets: _secrets, ...services } = await makeServices();
+    const created = await run(
+      services,
+      createReferenced("https://gateway.example.com"),
+    );
+    expect(created).toMatchObject({
+      connection: {
+        executor: "gateway",
+        gateway: {
+          baseUrl: "https://gateway.example.com",
+          keyEnv: "MAIA_GATEWAY_API_KEY",
+        },
+      },
+      delivery: "new",
+      keyCustody: "referenced",
+    });
+    expect(await readdir(join(accountsDirectory(), "connection_1"))).toEqual(
+      [],
+    );
+    await expect(
+      run(services, createReferenced("https://gateway.example.com")),
+    ).resolves.toMatchObject({
+      delivery: "duplicate",
+      keyCustody: "referenced",
+    });
+    await expect(
+      run(services, {
+        method: "connection.show",
+        parameters: { connectionId: "connection_1" },
+      }),
+    ).resolves.toMatchObject({
+      connection: { gateway: { keyEnv: "MAIA_GATEWAY_API_KEY" } },
+    });
+  });
+
+  it("treats another variable under the same command id as another request", async () => {
+    const services = await makeServices();
+    await run(services, createReferenced("https://gateway.example.com"));
+    await expect(
+      run(
+        services,
+        createReferenced(
+          "https://gateway.example.com",
+          "MAIA_GATEWAY_API_KEY_TEAM_B",
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+  });
+
+  it("reads the gateway with the key from the variable at the call and copies it nowhere", async () => {
+    gateway = await startFakeGateway({
+      models: {
+        body: JSON.stringify({ data: [{ id: "openai/gpt-5" }] }),
+        status: 200,
+      },
+    });
+    const services = await makeServices();
+    await run(services, createReferenced(gateway.baseUrl));
+    await expect(
+      listModels(services, { ["MAIA_GATEWAY_API_KEY"]: KEY }),
+    ).resolves.toMatchObject({ models: [{ id: "openai/gpt-5" }] });
+    expect(gateway.requests.map((request) => request.authorization)).toEqual([
+      `Bearer ${KEY}`,
+    ]);
+    expect(allRows(services.sqlite)).not.toContain(KEY);
+    expect(await readdir(join(accountsDirectory(), "connection_1"))).toEqual(
+      [],
+    );
+  });
+
+  it("refuses a gateway whose variable is not set before it sends a request, naming the Connection", async () => {
+    gateway = await startFakeGateway();
+    const services = await makeServices();
+    await run(services, createReferenced(gateway.baseUrl));
+    await expect(listModels(services, {})).rejects.toMatchObject({
+      code: "configuration_invalid",
+      message: expect.stringMatching(/'gateway'.*MAIA_GATEWAY_API_KEY/u),
+    });
+    expect(gateway.requests).toEqual([]);
   });
 });
 

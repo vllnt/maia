@@ -58,6 +58,17 @@ export const gatewayApiKeyEffectSchema = Schema.String.check(
 );
 
 /**
+ * The name of the Node's environment variable that carries a gateway key: the
+ * variable Maia reserves for it, `MAIA_GATEWAY_API_KEY`, or one suffixed for a
+ * second gateway (`MAIA_GATEWAY_API_KEY_TEAM_B`). A Connection can name no
+ * other variable of the Node's environment.
+ */
+export const gatewayKeyEnvironmentEffectSchema = Schema.String.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^MAIA_GATEWAY_API_KEY(?:_[A-Z0-9]+)*$/u),
+);
+
+/**
  * A model identifier a gateway lists and an executor receives. The narrow
  * alphabet keeps it inert in TOML, JSON and environment values.
  */

@@ -1,0 +1,67 @@
+---
+title: Use an AI gateway account
+description: Point Claude Code and Codex Sessions at one AI gateway with a gateway Connection, and keep its key in the Node's secret store or in an environment variable.
+---
+
+A gateway account is a Connection whose executor is `gateway`. It holds one base URL and one key. A Claude Code or Codex Session that uses it sends every model request to that URL with that key, and to nothing else.
+
+Status: **Source candidate**. The behavior is built and tested, but not release-qualified.
+
+## Add the account
+
+Only a person creates a gateway account; an agent cannot. The key reaches Maia in one of two ways. Give exactly one.
+
+```sh
+# The key on standard input: the Node keeps it in its own secret store.
+maia login gateway --name gw --base-url https://gateway.example.com --api-key-stdin
+
+# The key by reference: the Node reads it from its environment when a Session starts.
+maia login gateway --name gw --base-url https://gateway.example.com --api-key-env MAIA_GATEWAY_API_KEY
+```
+
+- `--name` uses lower-case letters, digits and dashes.
+- `--base-url` is https, or http to a loopback address. It has no credentials, query, fragment, trailing slash or `/v1`. Maia adds the path each executor needs.
+- `--max-sessions` limits how many Sessions the account runs at once.
+- A repeated command with the same `--command-id` finishes the first one instead of making a second account.
+
+Run `maia connection list` to see the account. A key by reference shows as `key=env:MAIA_GATEWAY_API_KEY`; the key itself is never shown.
+
+## Keep the key in an environment variable
+
+`--api-key-env` names a variable of the Node's own process environment. Set it where the Node starts, for example in its service unit, and restart the Node after a change. A Session that is already running keeps the key it started with.
+
+- Only `MAIA_GATEWAY_API_KEY`, or a name that adds an upper-case suffix such as `MAIA_GATEWAY_API_KEY_TEAM_B`, is allowed. This stops a Connection from making the Node send an unrelated variable, a cloud credential for example, to a gateway address.
+- Maia records the name and nothing else. It reads the value at each launch, drops a trailing newline, and requires one line of 8 to 4096 printable characters.
+- The choice of key source is fixed when the account is created. To change it, disable the account and create another with a new name.
+
+## What each executor receives
+
+|          | Claude Code                                      | Codex                                                                                       |
+| -------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| Protocol | Anthropic Messages                               | Responses                                                                                   |
+| Address  | `ANTHROPIC_BASE_URL` is the base URL             | `-c model_providers.maia-gateway.base_url` is the base URL plus `/v1`                       |
+| Key      | `ANTHROPIC_AUTH_TOKEN` in the launch environment | `MAIA_GATEWAY_API_KEY` in the launch environment, whichever variable the account references |
+| Model    | `ANTHROPIC_MODEL`, when the Session names one    | `-c model`, when the Session names one                                                      |
+
+The key travels in the launch environment alone. It is not in a launch argument, a configuration file Maia writes, a log, an event, a receipt or a database row. Codex runs with a rule that keeps the key out of every command it runs.
+
+## When a launch is refused
+
+If the key cannot be read, the Session fails before the executor starts, and no request goes to the gateway. The message names the account and the variable, never a value:
+
+```text
+The API key of gateway connection 'gw' cannot be used: the environment variable MAIA_GATEWAY_API_KEY is not set on this Node.
+```
+
+Set the variable in the Node's environment and restart the Node, or disable the account.
+
+## How it is checked
+
+A stub gateway on a loopback port stands in for the real one. The tests start Claude Code and Codex launches against it, with the key from the secret store and from the environment, and check four things:
+
+- Every request reaches the stub address with the key as a bearer token.
+- The launch environment and arguments hold exactly the inputs in the table above.
+- A scan of the files, logs and stream items of the Session finds the key nowhere.
+- A launch with the variable unset is refused, names the account, and starts nothing.
+
+The tests are [`claude/session.test.ts`](https://github.com/vllnt/maia/blob/main/services/node/src/harness/claude/session.test.ts) and [`codex/session.test.ts`](https://github.com/vllnt/maia/blob/main/services/node/src/harness/codex/session.test.ts) in the Node's harness folder.

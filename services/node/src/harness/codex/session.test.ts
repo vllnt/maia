@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { it as effectIt } from "@effect/vitest";
 import type { Connection } from "@maiaos/protocol";
 import {
+  ConfigProvider,
   Deferred,
   Effect,
   Exit,
@@ -31,6 +32,7 @@ import {
   type FakeGateway,
   startFakeGateway,
 } from "../../testing/fake-gateway.js";
+import { makeLeakScan } from "../../testing/leak-scan.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import {
   insertSession,
@@ -58,6 +60,7 @@ import {
   codexSessionLaunch,
   codexWriteProfileArguments,
 } from "./session-launch.js";
+import { GATEWAY_DRIVER_SOURCE } from "./testing/gateway-driver-source.js";
 import {
   activation,
   connection,
@@ -70,49 +73,6 @@ import {
   setup,
   useSessionFixture,
 } from "./testing/session-fixture.js";
-
-// Emulates Codex on a custom model_provider: it reads the -c overrides and
-// sends each turn to base_url/responses with the key from env_key.
-const GATEWAY_DRIVER_SOURCE = `
-import { appendFileSync, writeFileSync } from "node:fs";
-const [log, ...argv] = process.argv.slice(2);
-const tomlString = (value) => /^"[^"]*"$/.test(value) ? JSON.parse(value) : value;
-const overrides = Object.fromEntries(argv.flatMap((value, index) => argv[index - 1] === "-c" ? [[value.slice(0, value.indexOf("=")), tomlString(value.slice(value.indexOf("=") + 1))]] : []));
-const provider = "model_providers." + overrides.model_provider;
-const { __CF_USER_TEXT_ENCODING: _darwin, ...env } = process.env;
-writeFileSync(log + ".launch", JSON.stringify({ argv, env: { ...env, MAIA_GATEWAY_API_KEY: env.MAIA_GATEWAY_API_KEY === undefined ? undefined : "<redacted>" } }));
-const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
-let buffer = "";
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk) => {
-  buffer += chunk;
-  const lines = buffer.split("\\n");
-  buffer = lines.pop() ?? "";
-  for (const line of lines) {
-    const message = JSON.parse(line);
-    appendFileSync(log, line + "\\n");
-    if (message.method === "initialize") {
-      send({ id: message.id, result: { codexHome: process.env.CODEX_HOME, platformFamily: "unix", platformOs: "macos", userAgent: "maia_node/0.153.4 (test)" } });
-    } else if (message.method === "account/read") {
-      send({ id: message.id, result: { account: null, requiresOpenaiAuth: overrides.model_provider === undefined } });
-    } else if (message.method === "mcpServerStatus/list") {
-      send({ id: message.id, result: { data: [], nextCursor: null } });
-    } else if (message.method === "thread/start") {
-      send({ id: message.id, result: { sandbox: { type: "readOnly" }, thread: { id: "thread_gw" } } });
-    } else if (message.method === "turn/start") {
-      send({ id: message.id, result: { turn: { id: "turn_gw", status: "inProgress" } } });
-      void fetch(overrides[provider + ".base_url"] + "/responses", {
-        body: JSON.stringify({ input: message.params.input, model: overrides.model }),
-        headers: { authorization: "Bearer " + process.env[overrides[provider + ".env_key"]], "content-type": "application/json" },
-        method: "POST",
-      }).then(() => {
-        send({ method: "item/completed", params: { item: { id: "item_1", text: "from gateway", type: "agentMessage" } } });
-        send({ method: "turn/completed", params: { threadId: "thread_gw", turn: { id: "turn_gw", status: "completed" } } });
-      });
-    }
-  }
-});
-`;
 
 const GATEWAY_DRIVER_FILE = "gateway-driver.mjs";
 
@@ -753,9 +713,23 @@ const filesContaining = async (root: string, text: string) => {
     .map((file) => file.path);
 };
 
+type GatewayKeySource = "environment" | "store";
+
+/** The Node environment a launch reads a referenced key from; the store source has none. */
+const keyEnvironment = (source: GatewayKeySource, set = true) =>
+  ConfigProvider.layer(
+    ConfigProvider.fromEnv({
+      env:
+        source === "environment" && set
+          ? { ["MAIA_GATEWAY_API_KEY"]: GATEWAY_KEY }
+          : {},
+    }),
+  );
+
 const gatewaySetup = async (
   fake: FakeGateway,
   state: "disabled" | "enabled",
+  keySource: GatewayKeySource = "store",
 ) => {
   const { dependencies, harness } = await setup("gateway");
   const connectionId = "connection_gateway";
@@ -767,7 +741,12 @@ const gatewaySetup = async (
     ...connection(harness.root),
     connectionId,
     executor: "gateway",
-    gateway: { baseUrl: fake.baseUrl },
+    gateway: {
+      baseUrl: fake.baseUrl,
+      ...(keySource === "environment"
+        ? { keyEnv: "MAIA_GATEWAY_API_KEY" }
+        : {}),
+    },
     state,
   };
   return {
@@ -787,7 +766,8 @@ const gatewaySetup = async (
           executable: process.execPath,
           prefixArguments: [driverPath(GATEWAY_DRIVER_FILE), harness.log],
         }),
-      secrets,
+      // A referenced key needs no secret store: the Node has none to give.
+      ...(keySource === "store" ? { secrets } : {}),
     } satisfies CodexExecutorDependencies,
     harness,
   };
@@ -1255,79 +1235,120 @@ describe("Codex Session on a gateway Connection", () => {
     await fake?.close();
   });
 
-  it("sends each turn to the gateway's Responses API with the key from its variable", async () => {
-    fake = await startFakeGateway();
-    const context = await gatewaySetup(fake, "enabled");
-    const settled = await Effect.runPromise(
-      Effect.scoped(
-        openCodexConversation({
-          activation: context.activation,
-          dependencies: context.dependencies,
-        }).pipe(
-          Effect.flatMap((conversation) =>
-            conversation.prompt({
-              message: "hi",
-              requestId: "codex.turn.gw",
-              turnId: "turn_gw",
-            }),
+  it.each(["store", "environment"] as const)(
+    "sends each turn to the gateway's Responses API with the key from its %s",
+    async (source) => {
+      await fake?.close();
+      fake = await startFakeGateway();
+      const context = await gatewaySetup(fake, "enabled", source);
+      const scan = makeLeakScan();
+      const settled = await Effect.runPromise(
+        Effect.scoped(
+          openCodexConversation({
+            activation: context.activation,
+            dependencies: context.dependencies,
+            items: scan.items,
+          }).pipe(
+            Effect.flatMap((conversation) =>
+              conversation.prompt({
+                message: "hi",
+                requestId: "codex.turn.gw",
+                turnId: "turn_gw",
+              }),
+            ),
+            Effect.flatMap((run) => run.settled),
           ),
-          Effect.flatMap((run) => run.settled),
+        ).pipe(
+          Effect.provide(keyEnvironment(source)),
+          Effect.provide(scan.logs),
         ),
+      );
+      expect(settled).toEqual({ responseText: "from gateway" });
+      expect(
+        fake.requests.map(({ authorization, method, path }) => ({
+          authorization,
+          method,
+          path,
+        })),
+      ).toEqual([
+        {
+          authorization: `Bearer ${GATEWAY_KEY}`,
+          method: "POST",
+          path: "/v1/responses",
+        },
+      ]);
+      expect(JSON.parse(fake.requests[0]?.body ?? "{}")).toMatchObject({
+        model: "openai/gpt-5",
+      });
+      const launch = JSON.parse(
+        await readFile(`${context.harness.log}.launch`, "utf8"),
+      ) as {
+        readonly argv: readonly string[];
+        readonly env: Record<string, string>;
+      };
+      const home = join(
+        context.harness.root,
+        "state",
+        "harness",
+        "codex",
+        "session_codex",
+      );
+      expect(launch.env).toMatchObject(
+        Object.fromEntries([
+          ["CODEX_HOME", join(home, "home")],
+          ["MAIA_GATEWAY_API_KEY", "<redacted>"],
+          ["TMPDIR", join(home, "tmp")],
+        ]),
+      );
+      expect(
+        Object.keys(launch.env).filter(
+          (name) => !["HOME", "LANG", "LC_ALL", "PATH", "USER"].includes(name),
+        ),
+      ).toEqual([
+        "TMPDIR",
+        "CODEX_HOME",
+        "MAIA_GATEWAY_API_KEY",
+        "MAIA_NODE_ORIGIN",
+        "MAIA_SESSION_CREDENTIAL",
+      ]);
+      expect(launch.argv).toEqual(
+        expect.arrayContaining([
+          `model_providers.maia-gateway.base_url="${fake.baseUrl}/v1"`,
+          'model_providers.maia-gateway.env_key="MAIA_GATEWAY_API_KEY"',
+          'shell_environment_policy.exclude=["MAIA_GATEWAY_API_KEY"]',
+        ]),
+      );
+      expect(launch.argv.join(" ")).not.toContain(GATEWAY_KEY);
+      expect(await filesContaining(context.harness.root, GATEWAY_KEY)).toEqual(
+        [],
+      );
+      expect(scan.count()).toBeGreaterThan(0);
+      expect(scan.text()).not.toContain(GATEWAY_KEY);
+      expect(context.harness.limits).toEqual([]);
+    },
+  );
+
+  it("refuses to launch when the referenced variable is not set, naming the Connection and starting nothing", async () => {
+    fake ??= await startFakeGateway();
+    const before = fake.requests.length;
+    const context = await gatewaySetup(fake, "enabled", "environment");
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          openCodexConversation({
+            activation: context.activation,
+            dependencies: context.dependencies,
+          }),
+        ).pipe(Effect.provide(keyEnvironment("environment", false))),
       ),
-    );
-    expect(settled).toEqual({ responseText: "from gateway" });
-    expect(
-      fake.requests.map(({ authorization, method, path }) => ({
-        authorization,
-        method,
-        path,
-      })),
-    ).toEqual([
-      {
-        authorization: `Bearer ${GATEWAY_KEY}`,
-        method: "POST",
-        path: "/v1/responses",
-      },
-    ]);
-    expect(JSON.parse(fake.requests[0]?.body ?? "{}")).toMatchObject({
-      model: "openai/gpt-5",
+    ).rejects.toMatchObject({
+      code: "configuration_invalid",
+      message: expect.stringMatching(/'codex-work'.*MAIA_GATEWAY_API_KEY/u),
     });
-    const launch = JSON.parse(
-      await readFile(`${context.harness.log}.launch`, "utf8"),
-    ) as {
-      readonly argv: readonly string[];
-      readonly env: Record<string, string>;
-    };
-    const home = join(
-      context.harness.root,
-      "state",
-      "harness",
-      "codex",
-      "session_codex",
-    );
-    expect(launch.env).toMatchObject(
-      Object.fromEntries([
-        ["CODEX_HOME", join(home, "home")],
-        ["MAIA_GATEWAY_API_KEY", "<redacted>"],
-        ["TMPDIR", join(home, "tmp")],
-      ]),
-    );
-    expect(
-      Object.keys(launch.env).filter(
-        (name) => !["HOME", "LANG", "LC_ALL", "PATH", "USER"].includes(name),
-      ),
-    ).toEqual([
-      "TMPDIR",
-      "CODEX_HOME",
-      "MAIA_GATEWAY_API_KEY",
-      "MAIA_NODE_ORIGIN",
-      "MAIA_SESSION_CREDENTIAL",
-    ]);
-    expect(launch.argv.join(" ")).not.toContain(GATEWAY_KEY);
-    expect(await filesContaining(context.harness.root, GATEWAY_KEY)).toEqual(
-      [],
-    );
-    expect(context.harness.limits).toEqual([]);
+    await expect(
+      readFile(`${context.harness.log}.launch`, "utf8"),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect(fake.requests).toHaveLength(before);
   });
 
   it("fails closed when the gateway Connection is disabled", async () => {

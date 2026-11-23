@@ -33,10 +33,11 @@ const creation = Schema.Struct({
 const gatewayCreation = Schema.Struct({
   ...mutation,
   /**
-   * What this call did with the key it carried: `stored` it, or `kept` the
-   * key an earlier call stored. Never the key itself.
+   * What this call did with the key it carried: `stored` it, `kept` the key
+   * an earlier call stored, or `referenced` an environment variable that
+   * holds it, so Maia holds no copy. Never the key itself.
    */
-  keyCustody: Schema.Literals(["kept", "stored"]),
+  keyCustody: Schema.Literals(["kept", "referenced", "stored"]),
   method: Schema.Literal("connection.gateway.create"),
 });
 const stateChange = Schema.Struct({

@@ -18,6 +18,7 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection } from "@maiaos/protocol";
 import {
+  ConfigProvider,
   Effect,
   FileSystem,
   Layer,
@@ -31,6 +32,7 @@ import {
   gatewayKeyRef,
   githubKeyRef,
   type SecretRef,
+  type SecretStoreService,
 } from "../../secret-store/index.js";
 import {
   CONTRACT_CONNECTIONS,
@@ -326,15 +328,119 @@ describe("gateway access", () => {
     ).resolves.toEqual(Option.none());
   });
 
-  it("fails closed for a gateway whose key was never stored", async () => {
+  it("fails closed for a gateway whose key was never stored, naming the Connection", async () => {
     await expect(
       Effect.runPromise(readGatewayAccess(await secrets(), gateway(root))),
-    ).rejects.toMatchObject({ code: "configuration_invalid" });
+    ).rejects.toMatchObject({
+      code: "configuration_invalid",
+      message: expect.stringContaining("'gw'"),
+    });
   });
 
   it("fails closed for a gateway when the Node has no secret store", async () => {
     await expect(
       Effect.runPromise(readGatewayAccess(undefined, gateway(root))),
-    ).rejects.toMatchObject({ code: "command_not_implemented" });
+    ).rejects.toMatchObject({
+      code: "command_not_implemented",
+      message: expect.stringContaining("'gw'"),
+    });
+  });
+});
+
+const referenced = (path: string, keyEnvironment = "MAIA_GATEWAY_API_KEY") => ({
+  ...gateway(path),
+  gateway: {
+    baseUrl: "https://gateway.example.com",
+    keyEnv: keyEnvironment,
+  },
+});
+
+const readFrom = (
+  environment: Record<string, string>,
+  keyEnvironment?: string,
+  secretStore?: SecretStoreService,
+) =>
+  Effect.runPromise(
+    readGatewayAccess(secretStore, referenced(root, keyEnvironment)).pipe(
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: environment })),
+      ),
+    ),
+  );
+
+describe("gateway access by environment reference", () => {
+  it("reads the key from the named variable, without a secret store and without a copy", async () => {
+    const access = await readFrom({ ["MAIA_GATEWAY_API_KEY"]: KEY });
+    expect(Option.map(access, (found) => found.baseUrl)).toEqual(
+      Option.some("https://gateway.example.com"),
+    );
+    expect(Option.map(access, (found) => Redacted.value(found.key))).toEqual(
+      Option.some(KEY),
+    );
+    expect(String(Option.getOrThrow(access).key)).not.toContain(KEY);
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it("reads the variable the Connection names and no other", async () => {
+    const environment = {
+      ["MAIA_GATEWAY_API_KEY"]: "gw_default_key_0123456789",
+      ["MAIA_GATEWAY_API_KEY_TEAM_B"]: KEY,
+    };
+    const access = await readFrom(environment, "MAIA_GATEWAY_API_KEY_TEAM_B");
+    expect(Option.map(access, (found) => Redacted.value(found.key))).toEqual(
+      Option.some(KEY),
+    );
+  });
+
+  it("ignores a key in the secret store when the Connection references a variable", async () => {
+    await store("gw_stored_key_0123456789");
+    const access = await readFrom(
+      { ["MAIA_GATEWAY_API_KEY"]: KEY },
+      undefined,
+      await secrets(),
+    );
+    expect(Option.map(access, (found) => Redacted.value(found.key))).toEqual(
+      Option.some(KEY),
+    );
+  });
+
+  it("trims the line break an injected value may carry", async () => {
+    const access = await readFrom({ ["MAIA_GATEWAY_API_KEY"]: `${KEY}\n` });
+    expect(Option.map(access, (found) => Redacted.value(found.key))).toEqual(
+      Option.some(KEY),
+    );
+  });
+
+  it("fails closed, naming the Connection and the variable but never a value", async () => {
+    const environments: readonly Record<string, string>[] = [
+      {},
+      { ["MAIA_GATEWAY_API_KEY"]: "" },
+      { ["MAIA_GATEWAY_API_KEY"]: "short" },
+      { ["MAIA_GATEWAY_API_KEY"]: "two words in the value" },
+      { ["MAIA_GATEWAY_API_KEY"]: "x".repeat(4097) },
+      { ["MAIA_GATEWAY_API_KEY_OTHER"]: KEY },
+    ];
+    const refusals = await Promise.all(
+      environments.map((environment) =>
+        Effect.runPromise(
+          Effect.flip(
+            readGatewayAccess(undefined, referenced(root)).pipe(
+              Effect.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({ env: environment }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    refusals.forEach((refusal) => {
+      expect(refusal.code).toBe("configuration_invalid");
+      expect(refusal.message).toContain("'gw'");
+      expect(refusal.message).toContain("MAIA_GATEWAY_API_KEY");
+      expect(refusal.message).not.toContain(KEY);
+      expect(refusal.message).not.toContain("two words");
+    });
   });
 });

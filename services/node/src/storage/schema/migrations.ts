@@ -116,7 +116,10 @@ import {
   migrationEightyThreeSql,
   migrationEightyTwoSql,
 } from "../migrations/v080-v089/index.js";
-import { migrationNinetySql } from "../migrations/v090-v099/index.js";
+import {
+  migrationNinetyOneSql,
+  migrationNinetySql,
+} from "../migrations/v090-v099/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1311,6 +1314,12 @@ const migrations: readonly Migration[] = [
     name: "session-goals",
     sql: migrationNinetySql,
     version: 90,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyOneSql),
+    name: "gateway-key-reference",
+    sql: migrationNinetyOneSql,
+    version: 91,
   },
 ];
 

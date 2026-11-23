@@ -4,7 +4,9 @@ import { type ConnectionMutationRequest, nullValue } from "./contract.js";
 
 /**
  * A gateway creation without its API key: the journal keeps no derivative of
- * the key, so a retried command id replays the first result.
+ * the key, so a retried command id replays the first result. The name of the
+ * environment variable that holds a key is not a secret and is part of the
+ * input.
  */
 const gatewayCreationInput = (
   value: Extract<
@@ -16,6 +18,7 @@ const gatewayCreationInput = (
   value.name,
   value.baseUrl,
   value.maxConcurrentSessions ?? nullValue,
+  value.apiKeyEnv ?? nullValue,
 ];
 
 const canonicalInput = (

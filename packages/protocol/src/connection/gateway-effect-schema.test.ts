@@ -254,6 +254,79 @@ describe("gateway results", () => {
   });
 });
 
+describe("gateway key by reference", () => {
+  const { apiKey: _key, ...withoutKey } = creation;
+  const referenced = {
+    ...gateway,
+    gateway: { ...gateway.gateway, keyEnv: "MAIA_GATEWAY_API_KEY" },
+  };
+
+  it("takes the name of the Node variable that holds the key instead of the key", () => {
+    [
+      "MAIA_GATEWAY_API_KEY",
+      "MAIA_GATEWAY_API_KEY_TEAM_B",
+      "MAIA_GATEWAY_API_KEY_2",
+    ].forEach((apiKeyEnvironment) => {
+      expect(
+        gatewayCreate.parse({ ...withoutKey, apiKeyEnv: apiKeyEnvironment }),
+      ).toEqual({
+        ...withoutKey,
+        apiKeyEnv: apiKeyEnvironment,
+      });
+    });
+  });
+
+  it("names no variable but the ones Maia reserves for gateway keys", () => {
+    [
+      "PATH",
+      "AWS_SECRET_ACCESS_KEY",
+      "MAIA_NODE_TOKEN",
+      "MAIA_GATEWAY_API_KEY_",
+      "MAIA_GATEWAY_API_KEY__B",
+      "MAIA_GATEWAY_API_KEYS",
+      "MAIA_GATEWAY_API_KEY_b",
+      "MAIA_GATEWAY_API_KEY\n",
+      `MAIA_GATEWAY_API_KEY_${"A".repeat(44)}`,
+      "maia_gateway_api_key",
+      "",
+    ].forEach((apiKeyEnvironment) => {
+      expect(
+        gatewayCreate.safeParse({ ...withoutKey, apiKeyEnv: apiKeyEnvironment })
+          .success,
+      ).toBe(false);
+    });
+  });
+
+  it("takes exactly one of the key and its reference", () => {
+    expect(
+      gatewayCreate.safeParse({
+        ...creation,
+        apiKeyEnv: "MAIA_GATEWAY_API_KEY",
+      }).success,
+    ).toBe(false);
+    expect(gatewayCreate.safeParse(withoutKey).success).toBe(false);
+  });
+
+  it("keeps only the variable name on the record and reports the key as referenced", () => {
+    expect(connectionSchema.parse(referenced)).toEqual(referenced);
+    expect(
+      connectionSchema.safeParse({
+        ...gateway,
+        gateway: { ...gateway.gateway, keyEnv: "PATH" },
+      }).success,
+    ).toBe(false);
+    const created = {
+      commandId: "command_gw",
+      connection: referenced,
+      delivery: "new",
+      keyCustody: "referenced",
+      method: "connection.gateway.create",
+      receipt,
+    } as const;
+    expect(gatewayCreateResult.parse(created)).toEqual(created);
+  });
+});
+
 describe("gateway Sessions", () => {
   const base = {
     commandId: "command_session",

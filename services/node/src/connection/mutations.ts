@@ -153,10 +153,15 @@ const insertGateway = (
   insertConnection(context, { ...connection, executor: EXECUTOR_IDS.codex });
   context.database
     .prepare(
-      `INSERT INTO connection_gateways(connection_id, base_url, created_at)
-       VALUES (?, ?, ?)`,
+      `INSERT INTO connection_gateways(connection_id, base_url, key_env, created_at)
+       VALUES (?, ?, ?, ?)`,
     )
-    .run(connection.connectionId, baseUrl, connection.createdAt);
+    .run(
+      connection.connectionId,
+      baseUrl,
+      connection.gateway?.keyEnv ?? nullValue,
+      connection.createdAt,
+    );
 };
 const gatewayRecord = (
   context: ConnectionStoreContext,
@@ -171,7 +176,10 @@ const gatewayRecord = (
     connectionId,
     createdAt: context.now,
     executor: "gateway",
-    gateway: { baseUrl: input.baseUrl },
+    gateway: {
+      baseUrl: input.baseUrl,
+      ...(input.apiKeyEnv === undefined ? {} : { keyEnv: input.apiKeyEnv }),
+    },
     limitedUntil: nullValue,
     maxConcurrentSessions:
       input.maxConcurrentSessions ??

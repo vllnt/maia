@@ -90,11 +90,15 @@ export const CONNECTION_TREE: TreeFragment = {
       { kind: "composite", run: loginRunner },
     ],
     [
-      "login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..64>] [--command-id <id>]",
+      "login gateway --name <name> --base-url <url> (--api-key-stdin | --api-key-env <name>) [--max-sessions <1..64>] [--command-id <id>]",
       1,
       "connection.gateway.create",
-      "Add a gateway Connection with its API key.",
-      { run: [login, "runLoginGateway"] },
+      "Add a gateway Connection with its key from stdin or a Node variable.",
+      {
+        example:
+          "maia login gateway --name gw --base-url https://gateway.example.com --api-key-env MAIA_GATEWAY_API_KEY",
+        run: [login, "runLoginGateway"],
+      },
     ],
     [
       "connection create --name <name> --harness <executor-id> --root <maia-managed|system-default> [--max-sessions <1..64>] [--command-id <id>]",

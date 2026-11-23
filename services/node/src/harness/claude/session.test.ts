@@ -17,7 +17,13 @@ import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection, SessionStreamRecord } from "@maiaos/protocol";
-import { Effect, FileSystem, Redacted, Semaphore } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  FileSystem,
+  Redacted,
+  Semaphore,
+} from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -32,6 +38,7 @@ import {
   type FakeGateway,
   startFakeGateway,
 } from "../../testing/fake-gateway.js";
+import { makeLeakScan } from "../../testing/leak-scan.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
@@ -896,9 +903,23 @@ const filesContaining = async (root: string, text: string) => {
     .map((file) => file.path);
 };
 
+type GatewayKeySource = "environment" | "store";
+
+/** The Node environment a launch reads a referenced key from; the store source has none. */
+const keyEnvironment = (source: GatewayKeySource, set = true) =>
+  ConfigProvider.layer(
+    ConfigProvider.fromEnv({
+      env:
+        source === "environment" && set
+          ? { ["MAIA_GATEWAY_API_KEY"]: GATEWAY_KEY }
+          : {},
+    }),
+  );
+
 const gatewaySetup = async (
   fake: FakeGateway,
   state: "disabled" | "enabled",
+  keySource: GatewayKeySource = "store",
 ) => {
   const context = await setup({ driver: gatewayDriverPath });
   const secrets = makeMemorySecretStore();
@@ -912,7 +933,12 @@ const gatewaySetup = async (
     ...connection(context.root),
     connectionId: "connection_gateway",
     executor: "gateway",
-    gateway: { baseUrl: fake.baseUrl },
+    gateway: {
+      baseUrl: fake.baseUrl,
+      ...(keySource === "environment"
+        ? { keyEnv: "MAIA_GATEWAY_API_KEY" }
+        : {}),
+    },
     state,
   };
   const usage: unknown[] = [];
@@ -928,7 +954,8 @@ const gatewaySetup = async (
       Effect.sync(() => {
         usage.push(input);
       }),
-    secrets,
+    // A referenced key needs no secret store: the Node has none to give.
+    ...(keySource === "store" ? { secrets } : {}),
   };
   const gatewayActivation: ExecutorSessionActivationInput = {
     ...activation(context.root),
@@ -1077,68 +1104,104 @@ describe("Claude Code Session on a gateway Connection", () => {
     await fake?.close();
   });
 
-  it("sends each turn to the gateway with its bearer token and keeps the key out of argv and files", async () => {
-    fake = await startFakeGateway();
-    const context = await gatewaySetup(fake, "enabled");
-    const settled = await Effect.runPromise(
-      Effect.scoped(
-        openClaudeConversation({
-          activation: context.activation,
-          dependencies: context.dependencies,
-        }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+  it.each(["store", "environment"] as const)(
+    "sends each turn to the gateway with its bearer token and keeps the key out of argv and files (key from the %s)",
+    async (source) => {
+      await fake?.close();
+      fake = await startFakeGateway();
+      const context = await gatewaySetup(fake, "enabled", source);
+      const scan = makeLeakScan();
+      const settled = await Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: context.activation,
+            dependencies: context.dependencies,
+            items: scan.items,
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ).pipe(
+          Effect.provide(keyEnvironment(source)),
+          Effect.provide(scan.logs),
+        ),
+      );
+      expect(settled).toMatchObject({ success: { responseText: "echo: hi" } });
+      expect(
+        fake.requests.map(({ authorization, method, path }) => ({
+          authorization,
+          method,
+          path,
+        })),
+      ).toEqual([
+        {
+          authorization: `Bearer ${GATEWAY_KEY}`,
+          method: "POST",
+          path: "/v1/messages",
+        },
+      ]);
+      expect(JSON.parse(fake.requests[0]?.body ?? "{}")).toMatchObject({
+        model: "anthropic/claude-sonnet-4.5",
+      });
+      const launch = JSON.parse(await readFile(context.log, "utf8")) as {
+        readonly argv: readonly string[];
+        readonly env: Record<string, string>;
+      };
+      expect(Object.keys(launch.env).toSorted()).toEqual(
+        [
+          "ANTHROPIC_AUTH_TOKEN",
+          "ANTHROPIC_BASE_URL",
+          "ANTHROPIC_MODEL",
+          "CLAUDE_AGENT_SDK_CLIENT_APP",
+          "CLAUDE_CODE_ENTRYPOINT",
+          "CLAUDE_CONFIG_DIR",
+          "DISABLE_AUTOUPDATER",
+          "HOME",
+          "MAIA_NODE_ORIGIN",
+          "MAIA_SESSION_CREDENTIAL",
+          "PATH",
+          "TMPDIR",
+        ].toSorted(),
+      );
+      expect(launch.env.ANTHROPIC_BASE_URL).toBe(fake.baseUrl);
+      expect(launch.env.CLAUDE_CONFIG_DIR).toBe(
+        join(
+          context.root,
+          "state",
+          "harness",
+          "claude",
+          "session_claude",
+          "config",
+        ),
+      );
+      expect(launch.argv.join(" ")).not.toContain(GATEWAY_KEY);
+      expect(await filesContaining(context.root, GATEWAY_KEY)).toEqual([]);
+      expect(scan.count()).toBeGreaterThan(0);
+      expect(scan.text()).not.toContain(GATEWAY_KEY);
+      expect(JSON.stringify(settled)).not.toContain(GATEWAY_KEY);
+      expect(context.limits).toEqual([]);
+      expect(context.usage).toEqual([]);
+    },
+  );
+
+  it("refuses to launch when the referenced variable is not set, naming the Connection and starting nothing", async () => {
+    fake ??= await startFakeGateway();
+    const before = fake.requests.length;
+    const context = await gatewaySetup(fake, "enabled", "environment");
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: context.activation,
+            dependencies: context.dependencies,
+          }),
+        ).pipe(Effect.provide(keyEnvironment("environment", false))),
       ),
-    );
-    expect(settled).toMatchObject({ success: { responseText: "echo: hi" } });
-    expect(
-      fake.requests.map(({ authorization, method, path }) => ({
-        authorization,
-        method,
-        path,
-      })),
-    ).toEqual([
-      {
-        authorization: `Bearer ${GATEWAY_KEY}`,
-        method: "POST",
-        path: "/v1/messages",
-      },
-    ]);
-    expect(JSON.parse(fake.requests[0]?.body ?? "{}")).toMatchObject({
-      model: "anthropic/claude-sonnet-4.5",
+    ).rejects.toMatchObject({
+      code: "configuration_invalid",
+      message: expect.stringMatching(/'claude-work'.*MAIA_GATEWAY_API_KEY/u),
     });
-    const launch = JSON.parse(await readFile(context.log, "utf8")) as {
-      readonly argv: readonly string[];
-      readonly env: Record<string, string>;
-    };
-    expect(Object.keys(launch.env).toSorted()).toEqual(
-      [
-        "ANTHROPIC_AUTH_TOKEN",
-        "ANTHROPIC_BASE_URL",
-        "ANTHROPIC_MODEL",
-        "CLAUDE_AGENT_SDK_CLIENT_APP",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "CLAUDE_CONFIG_DIR",
-        "DISABLE_AUTOUPDATER",
-        "HOME",
-        "MAIA_NODE_ORIGIN",
-        "MAIA_SESSION_CREDENTIAL",
-        "PATH",
-        "TMPDIR",
-      ].toSorted(),
-    );
-    expect(launch.env.CLAUDE_CONFIG_DIR).toBe(
-      join(
-        context.root,
-        "state",
-        "harness",
-        "claude",
-        "session_claude",
-        "config",
-      ),
-    );
-    expect(launch.argv.join(" ")).not.toContain(GATEWAY_KEY);
-    expect(await filesContaining(context.root, GATEWAY_KEY)).toEqual([]);
-    expect(context.limits).toEqual([]);
-    expect(context.usage).toEqual([]);
+    await expect(readFile(context.log, "utf8")).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(fake.requests).toHaveLength(before);
   });
 
   it("fails closed when the gateway Connection is disabled", async () => {

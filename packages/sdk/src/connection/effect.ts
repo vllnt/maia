@@ -82,6 +82,9 @@ const parseGatewayCreate = (
     result.commandId === input.commandId &&
       record.name === input.name &&
       record.gateway?.baseUrl === input.baseUrl &&
+      record.gateway.keyEnv === input.apiKeyEnv &&
+      (result.keyCustody === "referenced") ===
+        (input.apiKeyEnv !== undefined) &&
       (input.maxConcurrentSessions === undefined ||
         record.maxConcurrentSessions === input.maxConcurrentSessions),
   );
