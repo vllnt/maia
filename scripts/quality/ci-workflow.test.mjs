@@ -250,7 +250,7 @@ void test("keeps the job order, display names and runner lanes", () => {
       ["Decide which jobs run", "linux-2vcpu"],
       ["Format, lint, typecheck, build", "linux-4vcpu"],
       ["Growth, secrets, file size and subject", "linux-2vcpu"],
-      ["Package tests (${{ matrix.shard }})", "linux-4vcpu"],
+      ["Package tests (${{ matrix.shard }})", "linux-2vcpu"],
       ["Package tests (${{ matrix.shard }})", "linux-4vcpu"],
       ["Client renderer E2E", "linux-4vcpu"],
     ],

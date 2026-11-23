@@ -1102,7 +1102,8 @@ newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. The E2E job installs the Playwright browsers while the client
 builds. The scope, growth, CI result and Linux cancel-watcher jobs run on the small
 `linux-2vcpu` pool lane, which shares one capacity budget with the 4-vCPU
-builds and tests. Every job runs on a self-hosted runner. The macOS job runs
+builds and tests. The tooling and package tests run there too: a small runner
+is free sooner, and the job stays within its 10 minutes. Every job runs on a self-hosted runner. The macOS job runs
 on the self-hosted macOS runner whose label the repository variable
 `MAIA_MACOS_RUNNER` names, and installs only the Node's dependencies; while
 the variable is empty, the macOS job is skipped, never passed, and the scope
