@@ -308,6 +308,19 @@ test.describe("the Routines screens on a test Node", () => {
     ).toBeVisible();
   });
 
+  test("names the request when the Node rejects the routine.runs frame", async ({
+    page,
+  }) => {
+    await overrideMethod(page, "routine.runs", () => ({
+      refusal: "frame_invalid",
+    }));
+    await open(page, "Runs");
+    await expect(page.getByText("Not on this Node yet")).toBeVisible();
+    await expect(
+      page.getByText("The Node must serve routine.runs."),
+    ).toBeVisible();
+  });
+
   test("creates a paused cron Routine after its preview and lists it", async ({
     page,
   }, testInfo) => {

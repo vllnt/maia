@@ -118,6 +118,14 @@ describe("the runs read of a Node that fails", () => {
     expect(requests).toHaveLength(2);
   });
 
+  it("reports a Node from before row E, which rejects the request frame, as unavailable", async () => {
+    const { seen } = await follow(
+      { "routine.runs": { refusal: "frame_invalid" } },
+      5,
+    );
+    expect(statuses(seen)).toEqual(["loading", "unavailable"]);
+  });
+
   it("reports a refused read as denied and a silent Node as offline", async () => {
     const denied = await follow(
       { "routine.runs": { refusal: "authorization_failed" } },

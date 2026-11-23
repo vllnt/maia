@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 
+import { attemptRead } from "@maiaos/client-core/records";
+import { classifyClientError } from "@maiaos/sdk";
 import { DateTime, Duration, Effect } from "effect";
 
 import {
   type Fault,
   type HostRequest,
   launchEffect,
-  readOnce,
   useHost,
 } from "../../host/index.js";
 import type { Loaded } from "../../records/index.js";
@@ -37,11 +38,24 @@ export type RunsState = Loaded<RunsSnapshot>;
 
 const LOADING: RunsState = { status: "loading" };
 
+/**
+ * The screen's word for a failed read of the runs. A Node that lacks
+ * `routine.runs` refuses it as `unsupported_method`, and a Node from before
+ * row E rejects its request frame as `frame_invalid`: both do not serve it.
+ * PENDING(DF-E): once every Node the panel reaches serves `routine.runs`, the
+ * `frame_invalid` case goes and the read uses `readOnce`.
+ */
+export const runsFault = (error: unknown): Fault => {
+  const { code, kind } = classifyClientError(error, { mutation: false });
+  if (kind === "unavailable" || code === "frame_invalid") return "unavailable";
+  return kind === "denied" ? "denied" : "offline";
+};
+
 const readRuns = (
   request: HostRequest,
   routineId: string | undefined,
 ): Effect.Effect<RunsSnapshot, Fault> =>
-  readOnce((options) =>
+  attemptRead((options) =>
     listRuns(
       request,
       routineId === undefined
@@ -50,6 +64,7 @@ const readRuns = (
       options,
     ),
   ).pipe(
+    Effect.mapError(runsFault),
     Effect.flatMap((page) =>
       DateTime.now.pipe(
         Effect.map((now) => ({
