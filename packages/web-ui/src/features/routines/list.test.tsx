@@ -22,7 +22,7 @@ import { answerWith } from "../../testing/scripted-transport.js";
 
 import {
   agentNamesOf,
-  agentProjects,
+  agentOwners,
   isNewer,
   RoutineListView,
   type Transition,
@@ -148,21 +148,25 @@ describe("the Routines list", () => {
   });
 });
 
-describe("the Projects whose Agent names the list reads", () => {
-  it("are the Projects of the Routines that name an Agent, once each and in order", () => {
+describe("the Agents whose names the list reads", () => {
+  it("are the Agents the Routines name and their Projects, once each and in order", () => {
     expect(
-      agentProjects([
-        ownedRoutine("project_b", agentId(1), "new"),
+      agentOwners([
+        ownedRoutine("project_b", agentId(3), "new"),
         { routine: activeRoutine() },
         ownedRoutine("project_a", agentId(2), "continue"),
         ownedRoutine("project_b", agentId(3), "new"),
       ]),
-    ).toEqual(["project_a", "project_b"]);
+    ).toEqual({
+      agentIds: [agentId(2), agentId(3)],
+      projectIds: ["project_a", "project_b"],
+    });
   });
 
   it("are none when no Routine names an Agent", () => {
-    expect(agentProjects([{ routine: activeRoutine() }])).toEqual([]);
-    expect(agentProjects([])).toEqual([]);
+    const none = { agentIds: [], projectIds: [] };
+    expect(agentOwners([{ routine: activeRoutine() }])).toEqual(none);
+    expect(agentOwners([])).toEqual(none);
   });
 });
 
@@ -179,7 +183,12 @@ describe("the names of the Agents", () => {
         agents: [makeAgent(1), makeAgent(2)],
       }),
     );
-    const names = await Effect.runPromise(agentNamesOf(client, [PROJECT]));
+    const names = await Effect.runPromise(
+      agentNamesOf(client, {
+        agentIds: [agentId(1), agentId(2)],
+        projectIds: [PROJECT],
+      }),
+    );
     expect([...names]).toEqual([
       [agentId(1), "Reviewer 1"],
       [agentId(2), "Reviewer 2"],
@@ -191,9 +200,21 @@ describe("the names of the Agents", () => {
     });
   });
 
+  it("keep only the Agents the list names", async () => {
+    const { client } = scriptedReads(
+      answerFrom({ ...FIXTURE_NODE, agents: [makeAgent(1), makeAgent(2)] }),
+    );
+    const names = await Effect.runPromise(
+      agentNamesOf(client, { agentIds: [agentId(2)], projectIds: [PROJECT] }),
+    );
+    expect([...names]).toEqual([[agentId(2), "Reviewer 2"]]);
+  });
+
   it("need no read when no Project is named", async () => {
     const { client, requests } = scriptedReads(answerFrom(FIXTURE_NODE));
-    const names = await Effect.runPromise(agentNamesOf(client, []));
+    const names = await Effect.runPromise(
+      agentNamesOf(client, { agentIds: [], projectIds: [] }),
+    );
     expect(names.size).toBe(0);
     expect(requests).toHaveLength(0);
   });
@@ -203,7 +224,10 @@ describe("the names of the Agents", () => {
       answerFrom(FIXTURE_NODE, { "agents.list": "unsupported_method" }),
     );
     const none = await Effect.runPromise(
-      agentNamesOf(refused.client, [PROJECT]),
+      agentNamesOf(refused.client, {
+        agentIds: [agentId(1)],
+        projectIds: [PROJECT],
+      }),
     );
     expect(none.size).toBe(0);
     const { client, requests } = scriptedReads(
@@ -215,7 +239,10 @@ describe("the names of the Agents", () => {
       }),
     );
     const names = await Effect.runPromise(
-      agentNamesOf(client, ["project_other", PROJECT]),
+      agentNamesOf(client, {
+        agentIds: [agentId(1)],
+        projectIds: ["project_other", PROJECT],
+      }),
     );
     expect([...names]).toEqual([[agentId(1), "Reviewer 1"]]);
     expect(requests).toHaveLength(2);

@@ -62,12 +62,17 @@ export const scheduleLabel = (schedule: RoutineScheduleInput): string =>
     ? `On event ${schedule.event}`
     : `${schedule.expression} (${schedule.timezone})`;
 
-/** What runs a Routine's fires: its executor, or the Agent that supplies the route. */
-export const executorLabel = ({
+/**
+ * The executor that runs a Routine's fires, as a fact of its row: none when an
+ * Agent owns the Routine and supplies the route, since the Agent line names it.
+ */
+export const executorFact = ({
   agentId,
   executor,
-}: Pick<RoutineTemplateFacts, "agentId" | "executor">): string =>
-  executor ?? (agentId === undefined ? "Not set" : `Agent ${agentId}`);
+}: Pick<RoutineTemplateFacts, "agentId" | "executor">): readonly MetaItem[] =>
+  executor === undefined && agentId !== undefined
+    ? []
+    : [["Executor", executor ?? "Not set"]];
 
 /** The Agent that owns a Routine: its name when known, else its identifier, else `None`. */
 export const agentLabel = (
@@ -163,7 +168,7 @@ const factsOf = (
   ...nextFire(routine),
   ["Agent", agentLabel(routine.template, agentNames)],
   ["Target", targetLabel(routine.template)],
-  ["Executor", executorLabel(routine.template)],
+  ...executorFact(routine.template),
 ];
 
 /** What the status line says of the last pause or resume; empty before the first. */

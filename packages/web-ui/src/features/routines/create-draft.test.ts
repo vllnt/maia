@@ -5,22 +5,30 @@ import {
   emptyForm,
   type FieldErrors,
   localTimezone,
+  NO_AGENT,
   type RoutineForm,
   validateDraft,
+  withListedAgent,
 } from "./create-draft.js";
 
 const PROJECT = "project_one";
 
+const AGENT = `agent_${"a".repeat(32)}`;
+
 const CRON_FORM: RoutineForm = {
+  agentId: NO_AGENT,
   eventKind: "",
   executor: EXECUTOR_IDS.codex,
   expression: "0 9 * * 1-5",
+  mode: "new",
   name: "Morning digest",
   paused: false,
   prompt: "Summarize the open issues.",
   scheduleKind: "cron",
   timezone: "Europe/Paris",
 };
+
+const AGENT_FORM: RoutineForm = { ...CRON_FORM, agentId: AGENT };
 
 const EVENT_FORM: RoutineForm = {
   ...CRON_FORM,
@@ -144,6 +152,86 @@ describe("the draft of an event form", () => {
   });
 });
 
+describe("the draft of an Agent's Routine", () => {
+  it("names the Agent and a new Session per run, and carries no executor", () => {
+    expect(validateDraft(AGENT_FORM, PROJECT)).toEqual({
+      draft: {
+        name: "Morning digest",
+        schedule: { expression: "0 9 * * 1-5", timezone: "Europe/Paris" },
+        template: {
+          agentId: AGENT,
+          mode: "new",
+          projectId: PROJECT,
+          prompt: "Summarize the open issues.",
+        },
+      },
+      ok: true,
+    });
+  });
+
+  it("carries the Agent's home Session as the target when the person chose it", () => {
+    expect(
+      validateDraft({ ...AGENT_FORM, mode: "continue" }, PROJECT),
+    ).toMatchObject({
+      draft: { template: { agentId: AGENT, mode: "continue" } },
+      ok: true,
+    });
+  });
+
+  it("does not check the executor, which the Agent's Routine does not send", () => {
+    expect(validateDraft({ ...AGENT_FORM, executor: "" }, PROJECT).ok).toBe(
+      true,
+    );
+    expect(
+      validateDraft({ ...AGENT_FORM, executor: "maia-agent" }, PROJECT),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("leaves the Agent id to the Node and checks the other fields as before", () => {
+    expect(
+      validateDraft({ ...AGENT_FORM, agentId: "any text" }, PROJECT).ok,
+    ).toBe(true);
+    expect(errorsOf({ ...AGENT_FORM, name: " ", prompt: "" })).toEqual({
+      name: "Enter a name.",
+      prompt: "Enter a prompt.",
+    });
+  });
+
+  it("sends the executor, and neither an Agent nor a target, when no Agent is chosen", () => {
+    const result = validateDraft({ ...CRON_FORM, mode: "continue" }, PROJECT);
+    if (!result.ok) throw new Error("The form should validate.");
+    expect(result.draft.template).toStrictEqual({
+      executor: EXECUTOR_IDS.codex,
+      projectId: PROJECT,
+      prompt: "Summarize the open issues.",
+    });
+  });
+});
+
+describe("the Agent a Project lists", () => {
+  it("stays when the Project lists it", () => {
+    expect(withListedAgent(AGENT_FORM, [AGENT, "agent_other"])).toBe(
+      AGENT_FORM,
+    );
+  });
+
+  it.each<[string, readonly string[]]>([
+    ["the Project lists other Agents", ["agent_other"]],
+    ["the Node has listed none yet", []],
+  ])("goes when %s", (_case, listed) => {
+    expect(withListedAgent(AGENT_FORM, listed)).toEqual({
+      ...AGENT_FORM,
+      agentId: NO_AGENT,
+    });
+  });
+
+  it("keeps the rest of the form, the target included", () => {
+    expect(
+      withListedAgent({ ...AGENT_FORM, mode: "continue" }, []),
+    ).toMatchObject({ mode: "continue", name: "Morning digest" });
+  });
+});
+
 describe("the fields every Routine needs", () => {
   it("names each field left empty", () => {
     expect(
@@ -185,10 +273,12 @@ describe("the fields every Routine needs", () => {
 });
 
 describe("the empty form", () => {
-  it("starts as a cron form in the browser's time zone with an executor chosen", () => {
+  it("starts as a cron form in the browser's time zone with an executor, no Agent and a new Session per run", () => {
     const form = emptyForm();
     expect(form).toMatchObject({
+      agentId: NO_AGENT,
       executor: EXECUTOR_IDS.claudeCode,
+      mode: "new",
       paused: false,
       scheduleKind: "cron",
       timezone: localTimezone(),

@@ -68,6 +68,9 @@ export const listRuns = (
     options,
   );
 
+/** Where each fire of an Agent's Routine runs: in a new Session, or in the Agent's home Session. */
+export type RoutineMode = "continue" | "new";
+
 /** What a person gives to create a Routine. */
 export type RoutineDraft = {
   readonly name: string;
@@ -75,8 +78,11 @@ export type RoutineDraft = {
   readonly paused?: boolean;
   readonly schedule: RoutineScheduleInput;
   readonly template: {
+    /** The owning Agent. An Agent's Routine carries no executor. */
+    readonly agentId?: string;
     readonly connectionId?: string;
     readonly executor?: string;
+    readonly mode?: RoutineMode;
     readonly model?: string;
     readonly projectId: string;
     readonly prompt: string;

@@ -1,4 +1,9 @@
-import { EXECUTOR_IDS, MAX_ROUTINE_PAGE_SIZE, type Routine } from "@maiaos/sdk";
+import {
+  EXECUTOR_IDS,
+  MAX_LIVE_ROUTINES_PER_PROJECT,
+  MAX_ROUTINE_PAGE_SIZE,
+  type Routine,
+} from "@maiaos/sdk";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -242,11 +247,6 @@ const stateOf = (parameters: unknown): unknown =>
     ? Reflect.get(parameters, "state")
     : undefined;
 
-const cursorOf = (parameters: unknown): unknown =>
-  parameters !== null && typeof parameters === "object"
-    ? Reflect.get(parameters, "afterCursor")
-    : undefined;
-
 describe("the Routines a Project holds", () => {
   it("lists the active and the paused Routines of the Project by name, and nothing disabled", async () => {
     const { client, requests } = scriptedReads(
@@ -277,64 +277,10 @@ describe("the Routines a Project holds", () => {
     ]);
   });
 
-  it("reads every page of a state, following the cursor the Node names", async () => {
-    const cursor = `routine_${"9".repeat(32)}`;
-    const { client, requests } = scriptedReads(
-      answerWith({
-        "routine.list": (parameters) => {
-          if (stateOf(parameters) === "paused")
-            return { result: { items: [], method: "routine.list" } };
-          return cursorOf(parameters) === cursor
-            ? {
-                result: { items: [makeRoutine(2)], method: "routine.list" },
-              }
-            : {
-                result: {
-                  items: [makeRoutine(1)],
-                  method: "routine.list",
-                  nextCursor: cursor,
-                },
-              };
-        },
-      }),
+  it("reads one page per state: a page holds every live Routine a Project may have", () => {
+    expect(MAX_LIVE_ROUTINES_PER_PROJECT).toBeLessThanOrEqual(
+      MAX_ROUTINE_PAGE_SIZE,
     );
-    const held = await Effect.runPromise(liveRoutines(client, PROJECT));
-    expect([...held.keys()].sort()).toEqual(["Routine 1", "Routine 2"]);
-    expect(requests.map(({ parameters }) => parameters)).toEqual([
-      { limit: MAX_ROUTINE_PAGE_SIZE, projectId: PROJECT, state: "active" },
-      {
-        afterCursor: cursor,
-        limit: MAX_ROUTINE_PAGE_SIZE,
-        projectId: PROJECT,
-        state: "active",
-      },
-      { limit: MAX_ROUTINE_PAGE_SIZE, projectId: PROJECT, state: "paused" },
-    ]);
-  });
-});
-
-describe("the Routines a Project holds, when the Node never ends the list", () => {
-  it("stops after 20 pages of a state when the Node keeps naming a cursor", async () => {
-    const cursor = `routine_${"9".repeat(32)}`;
-    const { client, requests } = scriptedReads(
-      answerWith({
-        "routine.list": (parameters) =>
-          stateOf(parameters) === "paused"
-            ? { result: { items: [], method: "routine.list" } }
-            : {
-                result: {
-                  items: [makeRoutine(1)],
-                  method: "routine.list",
-                  nextCursor: cursor,
-                },
-              },
-      }),
-    );
-    const held = await Effect.runPromise(liveRoutines(client, PROJECT));
-    expect([...held.keys()]).toEqual(["Routine 1"]);
-    expect(
-      requests.filter(({ parameters }) => stateOf(parameters) === "active"),
-    ).toHaveLength(20);
   });
 });
 

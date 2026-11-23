@@ -184,66 +184,27 @@ export const holdsDefinition = (
     { ...draft.template, mode: "new" },
   );
 
-/** The most pages one state reads: a Project holds a bounded number of live Routines, so a Node that keeps answering a cursor stops here. */
-const MAX_PAGES = 20;
-
-type StateQuery = {
-  readonly projectId: string;
-  readonly state: Routine["state"];
-};
-
-/** One page of the Routines of one state. */
-const readPage = (
-  client: LocalNodeClient,
-  query: StateQuery,
-  afterCursor: string | undefined,
-) =>
-  readOnce((options) =>
-    client.listRoutines(
-      {
-        ...query,
-        limit: MAX_ROUTINE_PAGE_SIZE,
-        ...(afterCursor === undefined ? {} : { afterCursor }),
-      },
-      options,
-    ),
-  );
-
-/** The Routines of one state, across every page the Node serves, up to `pagesLeft` pages. */
+/**
+ * The Routines of one state: one page, since a Project holds at most
+ * `MAX_LIVE_ROUTINES_PER_PROJECT` live Routines, fewer than a page.
+ */
 const readState = (
   client: LocalNodeClient,
-  query: StateQuery,
-  {
-    afterCursor,
-    pagesLeft,
-  }: { readonly afterCursor?: string; readonly pagesLeft: number },
+  query: { readonly projectId: string; readonly state: Routine["state"] },
 ): Effect.Effect<readonly Routine[], Fault> =>
-  Effect.flatMap(
-    readPage(client, query, afterCursor),
-    ({ items, nextCursor }) =>
-      nextCursor === undefined || pagesLeft <= 1
-        ? Effect.succeed(items)
-        : Effect.map(
-            readState(client, query, {
-              afterCursor: nextCursor,
-              pagesLeft: pagesLeft - 1,
-            }),
-            (rest) => [...items, ...rest],
-          ),
-  );
+  readOnce((options) =>
+    client.listRoutines({ ...query, limit: MAX_ROUTINE_PAGE_SIZE }, options),
+  ).pipe(Effect.map(({ items }) => items));
 
 /**
- * The live Routines of a Project by name: active and paused ones, every page of
- * each. A disabled Routine frees its name, as in the CLI's routine import.
+ * The live Routines of a Project by name: active and paused ones. A disabled Routine frees its name, as in the CLI's routine import.
  */
 export const liveRoutines = (
   client: LocalNodeClient,
   projectId: string,
 ): Effect.Effect<ReadonlyMap<string, LiveRoutine>, Fault> =>
   Effect.all(
-    LIVE_STATES.map((state) =>
-      readState(client, { projectId, state }, { pagesLeft: MAX_PAGES }),
-    ),
+    LIVE_STATES.map((state) => readState(client, { projectId, state })),
   ).pipe(
     Effect.map(
       (states) =>

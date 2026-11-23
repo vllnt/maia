@@ -6,7 +6,7 @@ import { agentId, makeFire, makeRoutine } from "../../testing/fixture-node.js";
 
 import {
   agentLabel,
-  executorLabel,
+  executorFact,
   failureText,
   pausedReasonLabel,
   type RoutineFacts,
@@ -68,14 +68,14 @@ describe("the label of a schedule", () => {
 });
 
 describe("the executor of a Routine", () => {
-  it("is the executor, else the Agent, else not set", () => {
+  it("is the executor, else not set, and no fact when the Agent supplies the route", () => {
     const { template } = makeRoutine(1);
-    expect(executorLabel(template)).toBe("codex-cli");
+    expect(executorFact(template)).toEqual([["Executor", "codex-cli"]]);
     const { executor, ...withoutExecutor } = template;
-    expect(executorLabel({ ...withoutExecutor, agentId: "agent_01" })).toBe(
-      "Agent agent_01",
+    expect(executorFact({ ...withoutExecutor, agentId: "agent_01" })).toEqual(
+      [],
     );
-    expect(executorLabel(withoutExecutor)).toBe("Not set");
+    expect(executorFact(withoutExecutor)).toEqual([["Executor", "Not set"]]);
   });
 });
 
@@ -164,7 +164,7 @@ describe("the Agent and target of a row", () => {
     });
     expect(html).toContain(fact("Agent", "Reviewer 1"));
     expect(html).toContain(fact("Target", "Agent&#x27;s home Session"));
-    expect(html).toContain(fact("Executor", `Agent ${agentId(1)}`));
+    expect(html).not.toContain(">Executor<");
   });
 
   it("shows the identifier of an Agent whose name is not known", () => {

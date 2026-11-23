@@ -1,13 +1,26 @@
-import { EXECUTOR_IDS, MIN_ROUTINE_INTERVAL_MINUTES } from "@maiaos/sdk";
+import {
+  EXECUTOR_IDS,
+  MAX_AGENT_PAGE_SIZE,
+  MIN_ROUTINE_INTERVAL_MINUTES,
+} from "@maiaos/sdk";
+import { Effect } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CommandCall } from "../../command/index.js";
 import { HostProvider } from "../../host/index.js";
+import {
+  agentId,
+  answerFrom,
+  FIXTURE_NODE,
+  makeAgent,
+  PROJECT as NODE_PROJECT,
+} from "../../testing/fixture-node.js";
 import { scriptedReads } from "../../testing/scripted-reads.js";
 import { answerWith } from "../../testing/scripted-transport.js";
 
 import {
+  agentChoicesOf,
   CreateRoutineScreen,
   CreateRoutineView,
   type CreateRoutineViewProps,
@@ -17,6 +30,16 @@ import { emptyForm, type RoutineForm, validateDraft } from "./create-draft.js";
 import type { Created, CreatePreview, RoutineDraft } from "./operations.js";
 
 const PROJECT = "project_one";
+
+const AGENTS: CreateRoutineViewProps["agents"] = {
+  agents: [
+    { id: agentId(1), name: "Reviewer 1" },
+    { id: agentId(2), name: "Reviewer 2" },
+  ],
+  failed: false,
+};
+
+const NO_AGENT_OPTION = ["", "No Agent (runs an executor)"] as const;
 
 const CRON_FORM: RoutineForm = {
   ...emptyForm(),
@@ -31,6 +54,8 @@ const EVENT_FORM: RoutineForm = {
   eventKind: "session.stopped",
   scheduleKind: "event",
 };
+
+const AGENT_FORM: RoutineForm = { ...CRON_FORM, agentId: agentId(1) };
 
 const CRON_PREVIEW: CreatePreview = {
   expiresAt: "2026-11-23T10:15:00.000Z",
@@ -67,6 +92,7 @@ const CALL: CommandCall = {
 const view = (overrides: Partial<CreateRoutineViewProps> = {}): string =>
   renderToStaticMarkup(
     <CreateRoutineView
+      agents={AGENTS}
       errors={{}}
       form={CRON_FORM}
       onAnother={vi.fn()}
@@ -86,6 +112,27 @@ const buttonOf = (html: string, name: string): string | undefined =>
 
 const status = (html: string): string =>
   /<p aria-live="polite"[^>]*>([^<]*)<\/p>/u.exec(html)?.[1] ?? "";
+
+/** The tag of the radio with this name and value, whatever the order of its attributes. */
+const radioOf = (html: string, name: string, value: string): string =>
+  Array.from(html.matchAll(/<input[^>]*>/gu), ([tag]) => tag).find(
+    (tag) => tag.includes(`name="${name}"`) && tag.includes(`value="${value}"`),
+  ) ?? "";
+
+/** The value and words of each option of the select with this id. */
+const optionsOf = (
+  html: string,
+  id: string,
+): readonly (readonly [string, string])[] => {
+  const select =
+    new RegExp(`<select[^>]*id="${id}"[^>]*>(.*?)</select>`, "su").exec(
+      html,
+    )?.[1] ?? "";
+  return Array.from(
+    select.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/gu),
+    ([, value = "", words = ""]): readonly [string, string] => [value, words],
+  );
+};
 
 const draftOf = (form: RoutineForm): RoutineDraft => {
   const result = validateDraft(form, PROJECT);
@@ -110,11 +157,16 @@ describe("the New routine screen", () => {
 describe("the form", () => {
   it("labels every field of a cron Routine and offers the executors a Routine can use", () => {
     const html = view();
-    ["Name", "Executor", "Prompt", "Cron expression", "Time zone"].forEach(
-      (label) => {
-        expect(html).toContain(`>${label}</label>`);
-      },
-    );
+    [
+      "Name",
+      "Owning Agent",
+      "Executor",
+      "Prompt",
+      "Cron expression",
+      "Time zone",
+    ].forEach((label) => {
+      expect(html).toContain(`>${label}</label>`);
+    });
     expect(html).toContain("<legend>Schedule</legend>");
     expect(html).toContain("<span>Cron</span>");
     expect(html).toContain("<span>Event</span>");
@@ -122,6 +174,7 @@ describe("the form", () => {
     expect(html).toContain(`value="${EXECUTOR_IDS.claudeCode}"`);
     expect(html).toContain(`value="${EXECUTOR_IDS.codex}"`);
     expect(html).not.toContain("Event kind");
+    expect(html).not.toContain("<legend>Target</legend>");
     expect(html).toContain('value="UTC"');
     expect(buttonOf(html, "Preview")).not.toContain("disabled");
   });
@@ -154,6 +207,64 @@ describe("the form", () => {
     expect(html).toMatch(/<fieldset[^>]*disabled=""/u);
     expect(buttonOf(html, "Preview")).toContain("disabled");
     expect(status(html)).toBe("Asking the Node for a preview…");
+  });
+});
+
+describe("the owner of the Routine", () => {
+  it("offers no Agent first, then the Agents of the Project by name", () => {
+    expect(optionsOf(view(), "routine-agent")).toEqual([
+      NO_AGENT_OPTION,
+      [agentId(1), "Reviewer 1"],
+      [agentId(2), "Reviewer 2"],
+    ]);
+  });
+
+  it("asks for an executor and no target while no Agent is chosen", () => {
+    const html = view();
+    expect(html).toContain(">Executor</label>");
+    expect(optionsOf(html, "routine-executor").map(([value]) => value)).toEqual(
+      [EXECUTOR_IDS.claudeCode, EXECUTOR_IDS.codex],
+    );
+    expect(html).not.toContain("Target");
+    expect(html).toContain('<option value="" selected="">');
+  });
+
+  it("hides the executor and asks for a target once an Agent is chosen", () => {
+    const html = view({ form: AGENT_FORM });
+    expect(html).toContain(
+      `<option value="${agentId(1)}" selected="">Reviewer 1</option>`,
+    );
+    expect(html).not.toContain("Executor");
+    expect(html).toContain("<legend>Target</legend>");
+    expect(html).toContain("<span>New Session per run</span>");
+    expect(html).toContain("<span>Agent&#x27;s home Session</span>");
+    expect(radioOf(html, "routine-target", "new")).toContain('checked=""');
+    expect(radioOf(html, "routine-target", "continue")).not.toContain(
+      "checked",
+    );
+  });
+
+  it("checks the Agent's home Session when the person chose it", () => {
+    const html = view({ form: { ...AGENT_FORM, mode: "continue" } });
+    expect(radioOf(html, "routine-target", "continue")).toContain('checked=""');
+    expect(radioOf(html, "routine-target", "new")).not.toContain("checked");
+  });
+
+  it("offers only no Agent until the Node lists the Agents, without a hint", () => {
+    const html = view({ agents: { agents: [], failed: false } });
+    expect(optionsOf(html, "routine-agent")).toEqual([NO_AGENT_OPTION]);
+    expect(html).not.toContain("could not be read");
+  });
+
+  it("offers only no Agent and says so when the Agents could not be read", () => {
+    const html = view({ agents: { agents: [], failed: true } });
+    expect(optionsOf(html, "routine-agent")).toEqual([NO_AGENT_OPTION]);
+    expect(html).toContain(
+      '<p class="routine-hint" id="routine-agent-hint">The Agents of this Project could not be read.</p>',
+    );
+    expect(html).toMatch(
+      /<select[^>]*aria-describedby="routine-agent-hint"[^>]*id="routine-agent"/u,
+    );
   });
 });
 
@@ -192,6 +303,16 @@ describe("the preview", () => {
     expect(html).toContain("Fires on each session.stopped event");
     expect(html).not.toContain("Next fires");
     expect(html).not.toContain("<ol");
+  });
+
+  it("names no Agent and no target, which the Node does not return", () => {
+    const html = view({
+      form: AGENT_FORM,
+      state: { preview: CRON_PREVIEW, status: "previewed" },
+    });
+    expect(html).not.toContain("Agent");
+    expect(html).not.toContain("Target");
+    expect(html).not.toContain("Reviewer 1");
   });
 
   it("disables both buttons while the confirmation is in flight", () => {
@@ -257,6 +378,14 @@ describe("a failure of the preview", () => {
     [
       onPreview({ code: "path_invalid", reason: "invalid" }),
       "The Node refused this Routine. Check its fields.",
+    ],
+    [
+      onPreview({ code: "home_session_unavailable", reason: "invalid" }),
+      "This Agent has no home Session yet. Choose New Session per run, or start the Agent first.",
+    ],
+    [
+      onPreview({ code: "home_session_unavailable", reason: "unknown" }),
+      "This Agent has no home Session yet. Choose New Session per run, or start the Agent first.",
     ],
     [
       onPreview({ code: "routine_event_unknown", reason: "unknown" }),
@@ -374,6 +503,25 @@ describe("the preview request", () => {
     expect("event" in preview.schedule).toBe(true);
   });
 
+  it("sends an Agent's template with its target and no executor", async () => {
+    const { request, requests } = nodeFor(CRON_PREVIEW);
+    await routineCreateRun(request).preview(
+      draftOf({ ...CRON_FORM, agentId: agentId(1), mode: "continue" }),
+      CALL,
+    );
+    expect(requests[0]?.parameters).toStrictEqual({
+      commandId: "command_test",
+      name: "Morning digest",
+      schedule: { expression: "0 9 * * 1-5", timezone: "UTC" },
+      template: {
+        agentId: agentId(1),
+        mode: "continue",
+        projectId: PROJECT,
+        prompt: "Summarize the open issues.",
+      },
+    });
+  });
+
   it("rejects when the Node refuses the schedule", async () => {
     const { request } = scriptedReads(
       answerWith({
@@ -383,6 +531,58 @@ describe("the preview request", () => {
     await expect(
       routineCreateRun(request).preview(draftOf(CRON_FORM), CALL),
     ).rejects.toThrow();
+  });
+});
+
+describe("the Agents the form offers", () => {
+  it("are the names of the first page of the Project's Agents", async () => {
+    const { client, requests } = scriptedReads(
+      answerFrom({ ...FIXTURE_NODE, agents: [makeAgent(1), makeAgent(2)] }),
+    );
+    const choices = await Effect.runPromise(
+      agentChoicesOf(client, NODE_PROJECT),
+    );
+    expect(choices).toEqual({
+      agents: [
+        { id: agentId(1), name: "Reviewer 1" },
+        { id: agentId(2), name: "Reviewer 2" },
+      ],
+      failed: false,
+      projectId: NODE_PROJECT,
+    });
+    expect(requests.map(({ method }) => method)).toEqual(["agents.list"]);
+    expect(requests[0]?.parameters).toEqual({
+      limit: MAX_AGENT_PAGE_SIZE,
+      projectId: NODE_PROJECT,
+    });
+  });
+
+  it("leave out a disabled Agent, which the Node refuses as an owner", async () => {
+    const disabled = {
+      ...makeAgent(2),
+      revision: "2",
+      state: "disabled" as const,
+    };
+    const { client } = scriptedReads(
+      answerFrom({ ...FIXTURE_NODE, agents: [makeAgent(1), disabled] }),
+    );
+    const choices = await Effect.runPromise(
+      agentChoicesOf(client, NODE_PROJECT),
+    );
+    expect(choices.agents).toEqual([{ id: agentId(1), name: "Reviewer 1" }]);
+  });
+
+  it("are none, and the failure is named, when the read fails", async () => {
+    const { client } = scriptedReads(
+      answerFrom(FIXTURE_NODE, { "agents.list": "unsupported_method" }),
+    );
+    await expect(
+      Effect.runPromise(agentChoicesOf(client, NODE_PROJECT)),
+    ).resolves.toEqual({
+      agents: [],
+      failed: true,
+      projectId: NODE_PROJECT,
+    });
   });
 });
 

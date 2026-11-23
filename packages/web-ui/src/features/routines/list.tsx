@@ -78,26 +78,36 @@ export const useNewestRoutine = (
     : listed;
 };
 
-/** The Projects of the Agents that own the listed Routines, each once and in order: the same Projects give the same list on every reread. */
-export const agentProjects = (
-  records: readonly RoutineRecord[],
-): readonly string[] =>
-  [
-    ...new Set(
-      records
-        .filter(({ routine }) => routine.template.agentId !== undefined)
-        .map(({ routine }) => routine.template.projectId),
-    ),
-  ].toSorted();
+/** The Agents that own the listed Routines and their Projects, each once and in order. */
+export type AgentOwners = {
+  readonly agentIds: readonly string[];
+  readonly projectIds: readonly string[];
+};
+
+const sortedOnce = (values: readonly string[]): readonly string[] =>
+  [...new Set(values)].toSorted();
+
+/** The Agents the listed Routines name, and the Projects whose Agents the list reads for their names. */
+export const agentOwners = (records: readonly RoutineRecord[]): AgentOwners => {
+  const owned = records.flatMap(({ routine: { template } }) =>
+    template.agentId === undefined
+      ? []
+      : [{ agentId: template.agentId, projectId: template.projectId }],
+  );
+  return {
+    agentIds: sortedOnce(owned.map(({ agentId }) => agentId)),
+    projectIds: sortedOnce(owned.map(({ projectId }) => projectId)),
+  };
+};
 
 /**
- * The names of the Agents of these Projects, by identifier: one read of the
- * first page of each Project's Agents. A Project whose read fails adds no
- * names, so its rows show identifiers.
+ * The names of these Agents, by identifier: one read of the first page of
+ * each Project's Agents. A Project whose read fails adds no names, so its rows
+ * show identifiers.
  */
 export const agentNamesOf = (
   client: LocalNodeClient,
-  projectIds: readonly string[],
+  { agentIds, projectIds }: AgentOwners,
 ): Effect.Effect<AgentNames> =>
   Effect.all(
     projectIds.map((projectId) =>
@@ -105,29 +115,42 @@ export const agentNamesOf = (
         client.listAgents({ limit: MAX_AGENT_PAGE_SIZE, projectId }, options),
       ).pipe(
         Effect.map(({ items }) =>
-          items.map((agent): readonly [string, string] => [
-            agent.id,
-            agent.spec.name,
-          ]),
+          items
+            .filter(({ id }) => agentIds.includes(id))
+            .map((agent): readonly [string, string] => [
+              agent.id,
+              agent.spec.name,
+            ]),
         ),
         Effect.catch(() => Effect.succeed([])),
       ),
     ),
   ).pipe(Effect.map((pages) => new Map(pages.flat())));
 
+const wordsOf = (key: string): readonly string[] =>
+  key === "" ? [] : key.split(" ");
+
 /**
  * The names of the Agents the listed Routines name. The Node answers one read
- * per Project the list holds and answers again when that set changes; before
- * the answer, and after a failed read, a row shows the identifier.
+ * per Project and answers again when the list names another Agent, so an Agent
+ * created while the screen is open shows its name; a renamed Agent shows its
+ * new name when the screen opens again. Until the first answer, and after a
+ * failed read, a row shows the identifier.
  */
 export const useAgentNames = (
   records: readonly RoutineRecord[],
 ): AgentNames => {
   const { client } = useHost();
-  const projects = agentProjects(records).join(" ");
+  const owners = agentOwners(records);
+  const agents = owners.agentIds.join(" ");
+  const projects = owners.projectIds.join(" ");
   const read = useMemo(
-    () => agentNamesOf(client, projects === "" ? [] : projects.split(" ")),
-    [client, projects],
+    () =>
+      agentNamesOf(client, {
+        agentIds: wordsOf(agents),
+        projectIds: wordsOf(projects),
+      }),
+    [agents, client, projects],
   );
   const names = useLoaded(read);
   return names.status === "ready" ? names.value : NO_NAMES;

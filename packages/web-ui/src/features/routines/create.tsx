@@ -3,27 +3,36 @@ import {
   type Ref,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
-import { MIN_ROUTINE_INTERVAL_MINUTES } from "@maiaos/sdk";
+import {
+  type LocalNodeClient,
+  MAX_AGENT_PAGE_SIZE,
+  MIN_ROUTINE_INTERVAL_MINUTES,
+} from "@maiaos/sdk";
+import { Effect } from "effect";
 
 import {
   type PreviewConfirmRun,
   type PreviewConfirmState,
   usePreviewConfirm,
 } from "../../command/index.js";
-import { type HostRequest, useHost } from "../../host/index.js";
+import { type HostRequest, readOnce, useHost } from "../../host/index.js";
+import { useLoaded } from "../../records/index.js";
 import { Heading, Meta, Moment, ProjectScope } from "../../screens/index.js";
 
 import {
   emptyForm,
   EXECUTORS,
   type FieldErrors,
+  NO_AGENT,
   type RoutineForm,
   type ScheduleKind,
   validateDraft,
+  withListedAgent,
 } from "./create-draft.js";
 import {
   confirmCreate,
@@ -31,6 +40,7 @@ import {
   type CreatePreview,
   previewCreate,
   type RoutineDraft,
+  type RoutineMode,
 } from "./operations.js";
 
 type CreateState = PreviewConfirmState<CreatePreview, Created>;
@@ -47,12 +57,35 @@ const SCHEDULE_KINDS: readonly {
   { kind: "event", label: "Event" },
 ];
 
+const TARGETS: readonly {
+  readonly label: string;
+  readonly mode: RoutineMode;
+}[] = [
+  { label: "New Session per run", mode: "new" },
+  { label: "Agent's home Session", mode: "continue" },
+];
+
+/** The Agents a person can choose, by identifier and name, and whether the Node could not list them. */
+type AgentChoices = {
+  readonly agents: readonly { readonly id: string; readonly name: string }[];
+  readonly failed: boolean;
+};
+
+type ProjectAgents = AgentChoices & { readonly projectId: string };
+
+/** The choices while the Node has not answered: none, and no failure to report. */
+const NO_CHOICES: AgentChoices = { agents: [], failed: false };
+
 const NO_ERRORS: FieldErrors = {};
 
 const FIX_FIELDS = "Fix the marked fields, then preview again.";
 
 /** Words for the Node's codes, whether the command classes a refusal as `invalid` or as `unknown`. */
 const CODE_TEXT: Readonly<Record<string, string>> = {
+  agent_disabled:
+    "This Agent is disabled. Choose another Agent, or enable it first.",
+  home_session_unavailable:
+    "This Agent has no home Session yet. Choose New Session per run, or start the Agent first.",
   routine_event_unknown:
     "The Node does not know this event kind. Use a kind it records, such as session.stopped.",
   routine_interval_too_short: `The schedule fires more often than every ${MIN_ROUTINE_INTERVAL_MINUTES} minutes. Choose a longer interval.`,
@@ -128,9 +161,9 @@ const focusLost = (): boolean => {
 };
 
 /**
- * Keeps focus with the stage a person works in. When `stage` changes, the
- * control that held focus has left or turned disabled: this moves focus to the
- * element the returned ref marks in the new stage. It does nothing on the first
+ * Keeps focus with the stage a person works in. When `stage` changes, as on a
+ * new stage or a failed request, the control that held focus may have left or
+ * turned disabled: this then moves focus to the element the returned ref marks. It does nothing on the first
  * render, and nothing while the person has put focus elsewhere.
  */
 export const useStageFocus = (stage: string): FocusTarget => {
@@ -307,6 +340,12 @@ const ScheduleKinds = ({
   </fieldset>
 );
 
+/**
+ * The executor of a Routine with no Agent.
+ *
+ * PENDING(DF-F): the executor path goes with row F, when every Routine has an
+ * owning Agent.
+ */
 const ExecutorField = ({
   error,
   onChange,
@@ -335,6 +374,101 @@ const ExecutorField = ({
   </Field>
 );
 
+/**
+ * The Agent that owns the Routine, chosen from the Agents the Node listed for
+ * the Project. The first option is no Agent, which keeps the executor path.
+ *
+ * PENDING(DF-F): row F makes the Agent required, and the "No Agent" option goes.
+ */
+const AgentField = ({
+  agents,
+  onChange,
+  value,
+}: {
+  readonly agents: AgentChoices;
+  readonly onChange: Change;
+  readonly value: string;
+}) => (
+  <Field
+    hint={
+      agents.failed
+        ? "The Agents of this Project could not be read."
+        : undefined
+    }
+    id="routine-agent"
+    label="Owning Agent"
+  >
+    {(control) => (
+      <select
+        {...control}
+        onChange={(event) => {
+          onChange({ agentId: event.currentTarget.value });
+        }}
+        value={value}
+      >
+        <option value={NO_AGENT}>No Agent (runs an executor)</option>
+        {agents.agents.map(({ id, name }) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+    )}
+  </Field>
+);
+
+const TargetChoices = ({
+  onChange,
+  value,
+}: {
+  readonly onChange: Change;
+  readonly value: RoutineMode;
+}) => (
+  <fieldset className="routine-group">
+    <legend>Target</legend>
+    {TARGETS.map(({ label, mode }) => (
+      <label className="routine-choice" key={mode}>
+        <input
+          checked={value === mode}
+          name="routine-target"
+          onChange={() => {
+            onChange({ mode });
+          }}
+          type="radio"
+          value={mode}
+        />
+        <span>{label}</span>
+      </label>
+    ))}
+  </fieldset>
+);
+
+/** Who runs the Routine: an Agent and the Session it fires into, or, with no Agent, an executor. */
+const OwnerFields = ({
+  agents,
+  errors,
+  form,
+  onChange,
+}: {
+  readonly agents: AgentChoices;
+  readonly errors: FieldErrors;
+  readonly form: RoutineForm;
+  readonly onChange: Change;
+}) => (
+  <>
+    <AgentField agents={agents} onChange={onChange} value={form.agentId} />
+    {form.agentId === NO_AGENT ? (
+      <ExecutorField
+        error={errors.executor}
+        onChange={onChange}
+        value={form.executor}
+      />
+    ) : (
+      <TargetChoices onChange={onChange} value={form.mode} />
+    )}
+  </>
+);
+
 const PromptField = ({
   error,
   onChange,
@@ -360,6 +494,7 @@ const PromptField = ({
 );
 
 const RoutineFields = ({
+  agents,
   busy,
   errors,
   focusRef,
@@ -367,6 +502,7 @@ const RoutineFields = ({
   onChange,
   onPreview,
 }: {
+  readonly agents: AgentChoices;
   readonly busy: boolean;
   readonly errors: FieldErrors;
   readonly focusRef: FocusTarget;
@@ -394,10 +530,11 @@ const RoutineFields = ({
         }}
         value={form.name}
       />
-      <ExecutorField
-        error={errors.executor}
+      <OwnerFields
+        agents={agents}
+        errors={errors}
+        form={form}
         onChange={onChange}
-        value={form.executor}
       />
       <PromptField
         error={errors.prompt}
@@ -503,6 +640,7 @@ const PreviewPanel = ({
 
 /** What the New routine screen needs to draw a form and the state of its command. */
 export type CreateRoutineViewProps = {
+  readonly agents: AgentChoices;
   readonly errors: FieldErrors;
   readonly form: RoutineForm;
   readonly onAnother: () => void;
@@ -521,7 +659,12 @@ const stageOf = (state: CreateState): StageKind => {
   return heldPreview(state) === undefined ? "form" : "preview";
 };
 
+/** What moves focus: a new stage, or a request of the same stage that failed, since its button turned disabled while it ran. */
+const focusKeyOf = (state: CreateState): string =>
+  state.status === "failed" ? `${stageOf(state)} failed` : stageOf(state);
+
 const Stage = ({
+  agents,
   errors,
   focusRef,
   form,
@@ -555,6 +698,7 @@ const Stage = ({
     );
   return (
     <RoutineFields
+      agents={agents}
       busy={state.status === "previewing"}
       errors={errors}
       focusRef={focusRef}
@@ -572,7 +716,7 @@ const Stage = ({
  * form and the command.
  */
 export const CreateRoutineView = (props: CreateRoutineViewProps) => {
-  const focusRef = useStageFocus(stageOf(props.state));
+  const focusRef = useStageFocus(focusKeyOf(props.state));
   return (
     <>
       <Stage {...props} focusRef={focusRef} />
@@ -588,26 +732,73 @@ export const CreateRoutineView = (props: CreateRoutineViewProps) => {
   );
 };
 
+/**
+ * One read of the first page of this Project's active Agents, by name: the Node
+ * refuses a Routine of a disabled Agent. A failed read
+ * is a value and not a failure, so the choices always name the Project they list.
+ */
+export const agentChoicesOf = (
+  client: LocalNodeClient,
+  projectId: string,
+): Effect.Effect<ProjectAgents> =>
+  readOnce((options) =>
+    client.listAgents({ limit: MAX_AGENT_PAGE_SIZE, projectId }, options),
+  ).pipe(
+    Effect.map(({ items }): ProjectAgents => ({
+      agents: items
+        .filter(({ state }) => state === "active")
+        .map(({ id, spec }) => ({ id, name: spec.name })),
+      failed: false,
+      projectId,
+    })),
+    Effect.catch(() =>
+      Effect.succeed<ProjectAgents>({ agents: [], failed: true, projectId }),
+    ),
+  );
+
+/**
+ * The Agents of this Project, read when the screen opens and again for another
+ * Project. Until the Node answers for this Project, and after a failed read,
+ * it offers none, so the form never shows an Agent it did not list.
+ */
+const useAgentChoices = (projectId: string): AgentChoices => {
+  const { client } = useHost();
+  const read = useMemo(
+    () => agentChoicesOf(client, projectId),
+    [client, projectId],
+  );
+  const loaded = useLoaded(read);
+  return loaded.status === "ready" && loaded.value.projectId === projectId
+    ? loaded.value
+    : NO_CHOICES;
+};
+
 const RoutineCreator = ({ projectId }: { readonly projectId: string }) => {
   const { request } = useHost();
   const create = usePreviewConfirm(routineCreateRun(request));
-  const [form, setForm] = useState(emptyForm);
+  const [entered, setEntered] = useState(emptyForm);
   const [attempted, setAttempted] = useState(false);
+  const agents = useAgentChoices(projectId);
+  const form = withListedAgent(
+    entered,
+    agents.agents.map(({ id }) => id),
+  );
   const checked = validateDraft(form, projectId);
   return (
     <CreateRoutineView
+      agents={agents}
       errors={attempted && !checked.ok ? checked.errors : NO_ERRORS}
       form={form}
       onAnother={() => {
         create.reset();
-        setForm(emptyForm());
+        setEntered(emptyForm());
         setAttempted(false);
       }}
       onBack={() => {
         create.reset();
       }}
       onChange={(change) => {
-        setForm((current) => ({ ...current, ...change }));
+        setEntered((current) => ({ ...current, ...change }));
       }}
       onConfirm={() => {
         create.confirm();
@@ -626,9 +817,10 @@ const RoutineCreator = ({ projectId }: { readonly projectId: string }) => {
 
 /**
  * The New routine screen: a form for a cron or an event Routine in a Project,
- * the Node's preview of it, and the confirmation that creates it. The preview
- * appears as the Node returned it, and the confirmation sends back its digest
- * and proof under the command ID of the preview.
+ * owned by one of its Agents, with a target, or run by an executor; the Node's
+ * preview of it; and the confirmation that creates it. The preview appears as
+ * the Node returned it, and the confirmation sends back its digest and proof
+ * under the command ID of the preview.
  */
 export const CreateRoutineScreen = () => (
   <>

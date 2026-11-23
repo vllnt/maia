@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import AxeBuilder from "@axe-core/playwright";
+import { MAX_AGENT_PAGE_SIZE } from "@maiaos/sdk";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { type Harness, startHarness, watchPage } from "./test-node/harness.js";
@@ -18,6 +19,8 @@ const SHOTS = join(
 
 /** The live Runs screen reads again on this period; a new run must show within a minute. */
 const LIVE_WITHIN = 60_000;
+/** The list reads the Node again every 30 seconds; a margin covers the read itself. */
+const LIST_REREAD = 45_000;
 
 const run: { errors: string[]; harness?: Harness } = { errors: [] };
 
@@ -158,6 +161,8 @@ test.describe("the Routines screens on a test Node", () => {
     const owned = routineCard(page, ROUTINES_SEEDED.agentOwned);
     await expect(factOf(owned, "Agent")).toHaveText(SEEDED.agent);
     await expect(factOf(owned, "Target")).toHaveText("New Session per run");
+    await expect(factOf(owned, "Executor")).toHaveCount(0);
+    await expect(factOf(paused, "Executor")).toHaveText("codex-cli");
     await expect(
       owned.getByRole("button", {
         name: `Resume ${ROUTINES_SEEDED.agentOwned}`,
@@ -201,6 +206,59 @@ test.describe("the Routines screens on a test Node", () => {
     await expect(factOf(card, "Agent")).toHaveText(SEEDED.agent);
     await expect(factOf(card, "Target")).toHaveText("Agent's home Session");
     await expectNoViolations(page);
+  });
+
+  test("names the Agent of a Routine that appears after the list opened", async ({
+    page,
+  }) => {
+    test.setTimeout(LIST_REREAD + LIVE_WITHIN);
+    const { client } = harnessOf().node;
+    const { items } = await client.listRoutines(
+      { limit: 100 },
+      { messageId: "request_panel_new_agent_list" },
+    );
+    const owned = items.find(({ name }) => name === ROUTINES_SEEDED.agentOwned);
+    if (owned === undefined) throw new Error("The Agent's Routine is gone.");
+    const agents = await client.listAgents(
+      { limit: MAX_AGENT_PAGE_SIZE, projectId: owned.template.projectId },
+      { messageId: "request_panel_new_agent_agents" },
+    );
+    const seeded = agents.items.find(({ id }) => id === owned.template.agentId);
+    if (seeded === undefined) throw new Error("The seeded Agent is gone.");
+    const created = {
+      ...seeded,
+      id: `agent_${"d".repeat(32)}`,
+      spec: { ...seeded.spec, name: "Release keeper" },
+    };
+    const added = {
+      ...owned,
+      id: `routine_${"d".repeat(32)}`,
+      name: "Release check",
+      template: { ...owned.template, agentId: created.id },
+    };
+    await overrideMethod(page, "routine.list", (_parameters, call) => ({
+      result: {
+        items: call === 0 ? items : [...items, added],
+        method: "routine.list",
+      },
+    }));
+    await overrideMethod(page, "routine.show", (parameters) =>
+      typeof parameters === "object" &&
+      parameters !== null &&
+      Reflect.get(parameters, "routineId") === added.id
+        ? { result: { fires: [], method: "routine.show", routine: added } }
+        : undefined,
+    );
+    await overrideMethod(page, "agents.list", () => ({
+      result: { items: [...agents.items, created], method: "agents.list" },
+    }));
+    await open(page, "Routines");
+    await expect(
+      factOf(routineCard(page, ROUTINES_SEEDED.agentOwned), "Agent"),
+    ).toHaveText(SEEDED.agent);
+    await expect(
+      factOf(routineCard(page, "Release check"), "Agent"),
+    ).toHaveText("Release keeper", { timeout: LIST_REREAD });
   });
 
   test("pauses and resumes a Routine on the Node, then keeps the state after a reload", async ({
@@ -253,18 +311,23 @@ test.describe("the Routines screens on a test Node", () => {
       },
       { messageId: "request_panel_conflict_pause" },
     );
-    await card.getByRole("button", { name: `Pause ${SEEDED.routine}` }).click();
-    await expect(card.getByRole("status")).toHaveText(
-      "Changed on the Node; reload and try again.",
-    );
-    await client.resumeRoutine(
-      {
-        commandId: "command_panel_conflict_resume",
-        expectedRevision: paused.routine.revision,
-        routineId: routine.id,
-      },
-      { messageId: "request_panel_conflict_resume" },
-    );
+    try {
+      await card
+        .getByRole("button", { name: `Pause ${SEEDED.routine}` })
+        .click();
+      await expect(card.getByRole("status")).toHaveText(
+        "Changed on the Node; reload and try again.",
+      );
+    } finally {
+      await client.resumeRoutine(
+        {
+          commandId: "command_panel_conflict_resume",
+          expectedRevision: paused.routine.revision,
+          routineId: routine.id,
+        },
+        { messageId: "request_panel_conflict_resume" },
+      );
+    }
   });
 
   test("shows a new run on the Runs screen within a minute", async ({
@@ -354,6 +417,34 @@ test.describe("the Routines screens on a test Node", () => {
     ).toBeVisible();
   });
 
+  test("creates a Routine owned by the seeded Agent with a new Session per run", async ({
+    page,
+  }) => {
+    await open(page, "New routine");
+    await page.getByLabel("Owning Agent").selectOption({ label: SEEDED.agent });
+    await expect(page.getByLabel("Executor")).toHaveCount(0);
+    await expect(
+      page.getByRole("radio", { name: "New Session per run" }),
+    ).toBeChecked();
+    await expectNoViolations(page);
+    await page.getByLabel("Name").fill("Agent nightly");
+    await page.getByLabel("Prompt").fill("Check in on the nightly build.");
+    await page.getByLabel("Cron expression").fill("0 4 * * *");
+    await page.getByLabel("Time zone").fill("UTC");
+    await page.getByLabel("Create paused").check();
+    await page.getByRole("button", { name: "Preview" }).click();
+    await expect(page.getByRole("list", { name: "Next fires" })).toBeVisible();
+    await page.getByRole("button", { name: "Create routine" }).click();
+    await expect(page.getByRole("status")).toHaveText(
+      "Created Agent nightly (paused)",
+    );
+    await goTo(page, "Routines");
+    const card = routineCard(page, "Agent nightly");
+    await expect(factOf(card, "Agent")).toHaveText(SEEDED.agent);
+    await expect(factOf(card, "Target")).toHaveText("New Session per run");
+    await expect(factOf(card, "Executor")).toHaveCount(0);
+  });
+
   test("previews an event Routine with no next fires", async ({ page }) => {
     await overrideMethod(page, "routine.create.preview", (parameters) => ({
       result: {
@@ -379,6 +470,29 @@ test.describe("the Routines screens on a test Node", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: "Back to edit" }).click();
     await expect(page.getByLabel("Event kind")).toHaveValue("session.stopped");
+  });
+
+  test("keeps focus in the preview when the Node does not answer the confirmation", async ({
+    page,
+  }) => {
+    await overrideMethod(page, "routine.create.confirm", () => ({
+      silence: true,
+    }));
+    await open(page, "New routine");
+    await page.getByLabel("Name").fill("Refused check");
+    await page.getByLabel("Executor").selectOption("codex-cli");
+    await page.getByLabel("Prompt").fill("Check the build.");
+    await page.getByLabel("Cron expression").fill("0 3 * * *");
+    await page.getByLabel("Time zone").fill("UTC");
+    await page.getByRole("button", { name: "Preview" }).click();
+    await expect(page.locator("#routine-preview-title")).toBeFocused();
+    await page.getByRole("button", { name: "Create routine" }).click();
+    await expect(page.getByRole("status")).toHaveText(
+      "The Node did not answer, so the Routine may already exist. Try again to find out.",
+    );
+    await expect(page.locator("#routine-preview-title")).toBeFocused();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    run.errors = run.errors.filter((text) => !text.includes("net::ERR_FAILED"));
   });
 
   test("imports a portable routine file and refuses one Maia cannot run", async ({

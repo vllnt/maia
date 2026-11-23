@@ -1,15 +1,29 @@
 import { EXECUTOR_IDS, findEventKind } from "@maiaos/sdk";
 
-import type { RoutineDraft, RoutineScheduleInput } from "./operations.js";
+import type {
+  RoutineDraft,
+  RoutineMode,
+  RoutineScheduleInput,
+} from "./operations.js";
 
 /**
  * The executors a Routine can start its Sessions with. The form offers these
  * ids as the Node spells them.
+ *
+ * PENDING(DF-F): the executor path goes with row F, when every Routine has an
+ * owning Agent.
  */
 export const EXECUTORS: readonly string[] = [
   EXECUTOR_IDS.claudeCode,
   EXECUTOR_IDS.codex,
 ];
+
+/**
+ * The Agent id of a Routine with no owning Agent, which runs an executor.
+ *
+ * PENDING(DF-F): row F makes the Agent required, and this value goes.
+ */
+export const NO_AGENT = "";
 
 /** The longest name the Node accepts, by string length. */
 const MAX_NAME_LENGTH = 128;
@@ -26,9 +40,14 @@ export type ScheduleKind = "cron" | "event";
 
 /** What the form holds, each field as the person typed it. */
 export type RoutineForm = {
+  /** The id of the owning Agent, or `NO_AGENT`. */
+  readonly agentId: string;
   readonly eventKind: string;
+  /** The executor of a Routine with no Agent; an Agent's Routine carries none. */
   readonly executor: string;
   readonly expression: string;
+  /** Where an Agent's Routine runs; a Routine with no Agent has no target. */
+  readonly mode: RoutineMode;
   readonly name: string;
   /** Create the Routine paused: it fires after a resume and not before. */
   readonly paused: boolean;
@@ -38,7 +57,10 @@ export type RoutineForm = {
 };
 
 /** A field that can fail a check. */
-export type FieldName = Exclude<keyof RoutineForm, "paused" | "scheduleKind">;
+export type FieldName = Exclude<
+  keyof RoutineForm,
+  "agentId" | "mode" | "paused" | "scheduleKind"
+>;
 
 /** The words for each field that failed, by field. */
 export type FieldErrors = Readonly<Partial<Record<FieldName, string>>>;
@@ -54,11 +76,13 @@ export const localTimezone = (): string => {
   return TIMEZONE_PATTERN.test(timeZone) ? timeZone : "UTC";
 };
 
-/** A form with nothing typed yet: a cron schedule in the browser's time zone. */
+/** A form with nothing typed yet: a cron schedule in the browser's time zone, with no Agent and a new Session per run. */
 export const emptyForm = (): RoutineForm => ({
+  agentId: NO_AGENT,
   eventKind: "",
   executor: EXECUTOR_IDS.claudeCode,
   expression: "",
+  mode: "new",
   name: "",
   paused: false,
   prompt: "",
@@ -120,9 +144,13 @@ const scheduleChecks = (form: RoutineForm): readonly Check[] =>
       ]
     : [["eventKind", eventKindError(form.eventKind)]];
 
+/** An Agent's Routine carries no executor, so the form checks one for a Routine with no Agent. */
+const executorChecks = (form: RoutineForm): readonly Check[] =>
+  form.agentId === NO_AGENT ? [["executor", executorError(form.executor)]] : [];
+
 const checksOf = (form: RoutineForm): readonly Check[] => [
   ["name", nameError(form.name)],
-  ["executor", executorError(form.executor)],
+  ...executorChecks(form),
   ["prompt", promptError(form.prompt)],
   ...scheduleChecks(form),
 ];
@@ -135,11 +163,37 @@ const scheduleOf = (form: RoutineForm): RoutineScheduleInput =>
     ? { expression: form.expression, timezone: form.timezone }
     : { event: form.eventKind };
 
+/** An Agent's Routine names the Agent and where it runs, and no executor; any other Routine names its executor. */
+const templateOf = (
+  form: RoutineForm,
+  projectId: string,
+): RoutineDraft["template"] =>
+  form.agentId === NO_AGENT
+    ? { executor: form.executor, projectId, prompt: form.prompt }
+    : {
+        agentId: form.agentId,
+        mode: form.mode,
+        projectId,
+        prompt: form.prompt,
+      };
+
+/**
+ * The form with no Agent unless this Project lists the one it holds, so a
+ * choice made under another Project, or before the Node answered, never
+ * reaches the draft or the screen.
+ */
+export const withListedAgent = (
+  form: RoutineForm,
+  agentIds: readonly string[],
+): RoutineForm =>
+  agentIds.includes(form.agentId) ? form : { ...form, agentId: NO_AGENT };
+
 /**
  * Turns the form into the draft the Node previews, or names each field that
- * fails. These hints spare a round trip; the Node checks every field again and
- * stays the authority. The chosen schedule kind decides which fields get
- * checked and sent.
+ * fails. These hints spare a round trip; the Node checks every field again,
+ * the Agent included, and stays the authority. The chosen schedule kind decides
+ * which fields get checked and sent, and the chosen owner decides whether the
+ * template names an Agent and its target or an executor.
  */
 export const validateDraft = (
   input: RoutineForm,
@@ -155,7 +209,7 @@ export const validateDraft = (
       name: form.name,
       ...(form.paused ? { paused: true } : {}),
       schedule: scheduleOf(form),
-      template: { executor: form.executor, projectId, prompt: form.prompt },
+      template: templateOf(form, projectId),
     },
     ok: true,
   };
