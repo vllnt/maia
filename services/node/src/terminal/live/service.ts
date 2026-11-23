@@ -1,3 +1,4 @@
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
   type LiveTerminalCloseParameters,
   type LiveTerminalCloseResult,
@@ -25,19 +26,17 @@ import {
   type TerminalReadParameters,
   type TerminalReadResult,
 } from "@maiaos/protocol";
-import {
-  Context,
-  Deferred,
-  Effect,
-  FiberSet,
-  type Scope,
-  Semaphore,
-} from "effect";
+import { Context, Deferred, Effect, FiberSet, Scope, Semaphore } from "effect";
 
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import {
+  keptTerminalDirectory,
+  type KeptTerminalRecords,
+  makeKeptTerminalRecords,
+} from "../kept/index.js";
 import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 
 import { createLiveTerminal } from "./launch.js";
@@ -47,6 +46,7 @@ import {
   type LiveTerminalRuntimeState,
   signalLiveTerminalFatal,
 } from "./runtime-state.js";
+import { releaseLiveTerminals } from "./supervision.js";
 
 export type LiveTerminalRuntimeService = {
   readonly acquireController: (
@@ -113,6 +113,8 @@ type RuntimeInput = {
   readonly database: NodeDatabaseResource;
   readonly inspector: RepositoryInspector["Service"];
   readonly manager: ProcessResourceManagerService;
+  /** Where Terminal adoption records live; absent, no Terminal outlives its Node. */
+  readonly records?: KeptTerminalRecords;
 };
 
 const nativeResult = <TResult>(input: {
@@ -231,6 +233,7 @@ export const makeLiveTerminalRuntime = Effect.fn("LiveTerminal.makeRuntime")(
   function* (
     input: RuntimeInput,
   ): Effect.fn.Return<LiveTerminalRuntimeService, never, Scope.Scope> {
+    const terminals = yield* Scope.make("sequential");
     const state: LiveTerminalRuntimeState = {
       active: new Map(),
       database: input.database,
@@ -240,12 +243,40 @@ export const makeLiveTerminalRuntime = Effect.fn("LiveTerminal.makeRuntime")(
       launchAdmission: yield* Semaphore.make(MAX_TERMINAL_LAUNCH_CONCURRENCY),
       manager: input.manager,
       output: yield* makeLiveTerminalOutput(),
-      scope: yield* Effect.scope,
+      ...(input.records === undefined ? {} : { records: input.records }),
+      scope: terminals,
     };
+    yield* Effect.addFinalizer(() => releaseLiveTerminals(state, terminals));
     yield* FiberSet.run(state.fibers, runControllerPolicyClock(state));
     return runtimeService(state, input);
   },
 );
+
+/** What the runtime of one Node profile takes from the Node's start-up. */
+type ProfileRuntimeInput = {
+  readonly processResources: {
+    readonly manager: ProcessResourceManagerService;
+  };
+  readonly runtime: { readonly inspector: RepositoryInspector["Service"] };
+  readonly storage: { readonly database: NodeDatabaseResource };
+};
+
+/** The runtime of one Node profile: its adoption records live in the profile's state folder. */
+export const makeProfileLiveTerminalRuntime = (
+  paths: { readonly stateDirectory: string },
+  base: ProfileRuntimeInput,
+): Effect.Effect<LiveTerminalRuntimeService, never, Scope.Scope> =>
+  makeKeptTerminalRecords(keptTerminalDirectory(paths.stateDirectory)).pipe(
+    Effect.provide(NodeFileSystem.layer),
+    Effect.flatMap((records) =>
+      makeLiveTerminalRuntime({
+        database: base.storage.database,
+        inspector: base.runtime.inspector,
+        manager: base.processResources.manager,
+        records,
+      }),
+    ),
+  );
 
 export class LiveTerminalRuntime extends Context.Service<
   LiveTerminalRuntime,

@@ -139,8 +139,12 @@ export class NativeProcessHostConnection {
   readonly #terminalFenceSettlementStarted: Deferred.Deferred<true>;
   readonly #terminalFenceSettled: Deferred.Deferred<true>;
   readonly #transport: NativeProcessHostTransport;
-  /** Whether the helper holds a lease, and whether this Node left the tree to it. */
-  #lease: "granted" | "kept" | "none" = "none";
+  /**
+   * Whether the helper holds a lease, and whether this Node left the tree to
+   * it. A connection that attached to a helper an earlier Node launched starts
+   * granted: the helper refuses an attach without a live lease.
+   */
+  #lease: "granted" | "kept" | "none";
   #pendingTerminal?: Deferred.Deferred<
     ProcessHostTerminalAcknowledgement,
     NodeRuntimeError
@@ -152,6 +156,7 @@ export class NativeProcessHostConnection {
   ) {
     this.#inputAdmission = input.inputAdmission;
     this.#fibers = input.fibers;
+    this.#lease = input.sequence === undefined ? "none" : "granted";
     this.#nonce = Buffer.from(input.nonce);
     this.#parser = new ProcessHostFrameParser(
       PROCESS_HOST_FRAME_HEADER_BYTES + PROCESS_HOST_MAX_PAYLOAD_BYTES,

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
   Deferred,
   Effect,
@@ -11,6 +12,7 @@ import {
   Fiber,
   FiberSet,
   Layer,
+  Option,
   Ref,
   type Scope,
   Semaphore,
@@ -53,6 +55,11 @@ import {
 } from "../../storage/database/index.js";
 import { configureDatabase } from "../../storage/schema/index.js";
 import { seedSessionTestProject } from "../../testing/database.js";
+import { keptTerminalAdoption } from "../../testing/kept-terminal.js";
+import {
+  keptTerminalDirectory,
+  makeKeptTerminalRecords,
+} from "../kept/index.js";
 import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 
 import { liveTerminalLaunchInternals } from "./launch.js";
@@ -513,6 +520,25 @@ const makeState = Effect.fn("LiveTerminalTest.makeState")(function* (
     scope: yield* Effect.scope,
   };
 });
+
+/** The harness manager, handing out a Terminal that holds a helper lease. */
+const leasedManager = (
+  harness: ProcessHarness,
+): ProcessResourceManagerService => ({
+  ...harness.manager,
+  spawn: (request) =>
+    harness.manager.spawn(request).pipe(
+      Effect.as({
+        ...harness.process,
+        lease: { adoption: keptTerminalAdoption, keep: Effect.void },
+      }),
+    ),
+});
+
+const recordsIn = (paths: ResolvedProfilePaths) =>
+  makeKeptTerminalRecords(keptTerminalDirectory(paths.stateDirectory)).pipe(
+    Effect.provide(NodeFileSystem.layer),
+  );
 
 const testLayer = Layer.mergeAll(
   NodeDatabase.layer,
@@ -1044,6 +1070,84 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
         runtimeActive: 0,
       });
     });
+
+    it("stores a leased Terminal's adoption record until the Terminal ends", async () => {
+      const result = await withFixture(({ database, inspector, paths }) =>
+        Effect.gen(function* () {
+          const harness = yield* makeProcessHarness();
+          const records = yield* recordsIn(paths);
+          const state = {
+            ...(yield* makeState(database, inspector, leasedManager(harness))),
+            records,
+          };
+          yield* liveTerminalLaunchInternals.createLiveTerminalWithDependencies(
+            state,
+            parameters,
+            { environment, supervise: superviseLiveTerminalProcess },
+          );
+          const [terminalId = ""] = yield* records.ids;
+          const stored = Option.getOrUndefined(yield* records.read(terminalId));
+          yield* harness.process.terminalControl.close({
+            generation: 1,
+            nativeOperationSequence: 2,
+            terminalId,
+          });
+          yield* FiberSet.awaitEmpty(state.fibers);
+          return { after: yield* records.ids, stored, terminalId };
+        }),
+      );
+      expect(result.after).toEqual([]);
+      expect(result.stored).toMatchObject({
+        adoption: keptTerminalAdoption,
+        request: {
+          interactiveTerminal: {
+            generation: 1,
+            nativeOperationSequence: 1,
+            terminalId: result.terminalId,
+          },
+          owner: {
+            kind: "interactive-terminal",
+            terminalId: result.terminalId,
+          },
+        },
+      });
+    });
+
+    it.each(["without a lease", "when acknowledgement is lost"] as const)(
+      "leaves no record for a Terminal %s",
+      async (scenario) => {
+        const lost = scenario === "when acknowledgement is lost";
+        const ids = await withFixture(({ database, inspector, paths }) =>
+          Effect.gen(function* () {
+            const harness = yield* makeProcessHarness();
+            const records = yield* recordsIn(paths);
+            const manager = lost ? leasedManager(harness) : harness.manager;
+            const state = {
+              ...(yield* makeState(database, inspector, manager)),
+              records,
+            };
+            yield* liveTerminalLaunchInternals.createLiveTerminalWithDependencies(
+              state,
+              parameters,
+              {
+                environment,
+                supervise: () =>
+                  lost
+                    ? Effect.fail(
+                        makeNodeRuntimeError(
+                          "internal_error",
+                          "The test supervisor failed.",
+                        ),
+                      )
+                    : Effect.void,
+              },
+            );
+            return yield* records.ids;
+          }),
+        );
+        expect(ids).toEqual([]);
+      },
+    );
 
     it("times out an unreturned handle and never starts supervision", async () => {
       const result = await withFixture(({ database, inspector, paths }) =>

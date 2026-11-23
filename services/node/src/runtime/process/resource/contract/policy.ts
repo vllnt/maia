@@ -23,7 +23,7 @@ export const processResourcePolicy = {
   /**
    * How long a helper keeps a tree whose Node connection closed, before it
    * ends the tree (a lease, ZU1a-1). A launch-level constant: the `[node]`
-   * config key waits for CFG-1b or ZU1a-3b-2. The helper enforces the same
+   * config key waits for CFG-1b or ZU1a-3b-2b. The helper enforces the same
    * bounds, so a lease outside them never starts.
    */
   helperLeaseDefaultMilliseconds: 10 * 60 * 1000,

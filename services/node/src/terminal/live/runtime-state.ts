@@ -26,6 +26,7 @@ import type {
   ProcessResourceManagerService,
 } from "../../runtime/process/resource/contract/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import type { KeptTerminalRecords } from "../kept/index.js";
 import type { LiveTerminalMutationRecord } from "../storage/live/index.js";
 
 import type { LiveTerminalOutputService } from "./output.js";
@@ -51,6 +52,9 @@ export type LiveTerminalRuntimeState = {
   readonly launchAdmission: Semaphore.Semaphore;
   readonly manager: ProcessResourceManagerService;
   readonly output: LiveTerminalOutputService;
+  /** Where a Terminal's adoption record lives; none, and no Terminal is adoptable. */
+  readonly records?: KeptTerminalRecords;
+  /** Holds the Terminal processes, so shutdown can keep a tree before it closes them. */
   readonly scope: Scope.Scope;
 };
 

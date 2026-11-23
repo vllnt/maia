@@ -4,8 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Deferred, Effect, FiberSet, Layer, Semaphore, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  FiberSet,
+  FileSystem,
+  Layer,
+  Ref,
+  Scope,
+  Semaphore,
+  Stream,
+} from "effect";
 import { afterEach, describe, expect } from "vitest";
 
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
@@ -31,6 +42,7 @@ import {
 } from "../../storage/database/index.js";
 import { configureDatabase } from "../../storage/schema/index.js";
 import { seedSessionTestWorkspace } from "../../testing/database.js";
+import { keptTerminalAdoption } from "../../testing/kept-terminal.js";
 import {
   prepareLiveTerminalOperation,
   seedRunningLiveTerminal,
@@ -39,10 +51,18 @@ import {
   databaseFilesHoldOutput,
   tablesHoldingOutput,
 } from "../../testing/stored-output.js";
+import {
+  keptTerminalDirectory,
+  type KeptTerminalRecords,
+  makeKeptTerminalRecords,
+} from "../kept/index.js";
 
 import { liveTerminalOutputPolicy, makeLiveTerminalOutput } from "./output.js";
 import type { LiveTerminalRuntimeState } from "./runtime-state.js";
-import { superviseLiveTerminalProcess } from "./supervision.js";
+import {
+  releaseLiveTerminals,
+  superviseLiveTerminalProcess,
+} from "./supervision.js";
 
 const roots: string[] = [];
 const terminalId = "terminal_output_never_stored";
@@ -188,6 +208,7 @@ const seedTerminal = (
 
 const makeState = Effect.fn("LiveTerminalOutputTest.makeState")(function* (
   database: NodeDatabaseResource,
+  records?: KeptTerminalRecords,
 ) {
   const state: LiveTerminalRuntimeState = {
     active: new Map(),
@@ -198,6 +219,7 @@ const makeState = Effect.fn("LiveTerminalOutputTest.makeState")(function* (
     launchAdmission: yield* Semaphore.make(1),
     manager: unusedManager,
     output: yield* makeLiveTerminalOutput(),
+    ...(records === undefined ? {} : { records }),
     scope: yield* Effect.scope,
   };
   return state;
@@ -280,7 +302,91 @@ const readAfterRestart = Effect.fn("LiveTerminalOutputTest.readAfterRestart")(
   },
 );
 
+/**
+ * One Node stops while its Terminal runs under a lease. A recorded Terminal has
+ * its record file by name: shutdown reads the folder listing, never the record.
+ */
+const shutDownWithTerminal = Effect.fn("LiveTerminalOutputTest.shutDown")(
+  function* (paths: ResolvedProfilePaths, recorded: boolean) {
+    const database = yield* acquireDatabase(paths);
+    seedTerminal(paths);
+    const fileSystem = yield* FileSystem.FileSystem;
+    const directory = keptTerminalDirectory(paths.stateDirectory);
+    const records = yield* makeKeptTerminalRecords(directory);
+    if (recorded) {
+      yield* fileSystem.makeDirectory(directory, { mode: 0o700 });
+      yield* fileSystem.writeFileString(
+        join(directory, `${terminalId}.json`),
+        "{}",
+        { mode: 0o600 },
+      );
+    }
+    const events = yield* Ref.make<readonly string[]>([]);
+    const note = (event: string) =>
+      Ref.update(events, (all) => [...all, event]);
+    const exited = yield* Deferred.make<ManagedProcessExit>();
+    const terminals = yield* Scope.make("sequential");
+    yield* Scope.addFinalizer(
+      terminals,
+      note("closed").pipe(Effect.andThen(Deferred.succeed(exited, cleanExit))),
+    );
+    const printed = yield* Deferred.make<true>();
+    const state = {
+      ...(yield* makeState(database, records)),
+      scope: terminals,
+    };
+    yield* superviseLiveTerminalProcess(state, terminalId, {
+      ...runningProcess(printed),
+      exit: Deferred.await(exited),
+      lease: { adoption: keptTerminalAdoption, keep: note("kept") },
+    });
+    yield* Deferred.await(printed);
+    yield* releaseLiveTerminals(state, terminals);
+    yield* FiberSet.awaitEmpty(state.fibers);
+    const { terminal } = yield* database.showTerminal(terminalId);
+    return {
+      events: yield* Ref.get(events),
+      ids: yield* records.ids,
+      state: terminal.state,
+    };
+  },
+);
+
 describe("live Terminal supervision", () => {
+  (
+    [
+      [
+        "keeps a recorded Terminal's tree and settles nothing",
+        true,
+        ["kept", "closed"],
+        "running",
+        [terminalId],
+      ],
+      [
+        "closes an unrecorded Terminal's process and settles its exit",
+        false,
+        ["closed"],
+        "exited",
+        [],
+      ],
+    ] as const
+  ).forEach(([title, recorded, events, state, ids]) => {
+    it.live(
+      `at shutdown ${title}`,
+      () =>
+        Effect.gen(function* () {
+          const paths = yield* temporaryPaths;
+          const shutDown = yield* Effect.scoped(
+            shutDownWithTerminal(paths, recorded),
+          ).pipe(
+            Effect.provide(Layer.merge(inspectorLayer, NodeFileSystem.layer)),
+          );
+          expect(shutDown).toEqual({ events, ids, state });
+        }),
+      30_000,
+    );
+  });
+
   it.live(
     "answers a cursor from before a Node restart with the cursor_expired gap",
     () =>

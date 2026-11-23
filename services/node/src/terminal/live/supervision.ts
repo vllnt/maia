@@ -1,5 +1,13 @@
 import { MAX_TERMINAL_CLOSE_WAIT_MS } from "@maiaos/protocol";
-import { Deferred, Effect, FiberSet, Semaphore, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  FiberSet,
+  Scope,
+  Semaphore,
+  Stream,
+} from "effect";
 
 import type { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ManagedInteractiveTerminalProcess } from "../../runtime/process/resource/contract/index.js";
@@ -76,6 +84,7 @@ const settleObservedExit = Effect.fn("LiveTerminal.settleObservedExit")(
       generation: input.entry.generation,
       terminalId: input.terminalId,
     });
+    yield* input.state.records?.remove(input.terminalId) ?? Effect.void;
     removeExactActive(input);
   },
 );
@@ -113,6 +122,45 @@ export const superviseLiveTerminalProcess = Effect.fn(
   yield* FiberSet.run(state.fibers, drainOutput(input));
   yield* FiberSet.run(state.fibers, observeExit(input));
 });
+
+/**
+ * Leaves each Terminal that has a record to its helper, which keeps the tree
+ * under its lease for a later Node, and counts them. A Terminal without a
+ * record keeps nothing, so closing the scope ends its tree as before.
+ */
+const keepRecordedTerminals = (
+  state: LiveTerminalRuntimeState,
+): Effect.Effect<number> =>
+  state.records === undefined
+    ? Effect.succeed(0)
+    : state.records.ids.pipe(
+        Effect.flatMap((recorded) => {
+          const recordedActive = [...state.active].filter(([terminalId]) =>
+            recorded.includes(terminalId),
+          );
+          return Effect.forEach(
+            recordedActive,
+            ([, entry]) => entry.process.lease?.keep ?? Effect.void,
+            { discard: true },
+          ).pipe(Effect.as(recordedActive.length));
+        }),
+      );
+
+/**
+ * Shutdown of the live Terminals. It keeps each recorded tree, stops the exit
+ * observers if it kept any (a kept tree has not exited, so nothing settles),
+ * then closes the scope that holds the Terminal processes.
+ */
+export const releaseLiveTerminals = (
+  state: LiveTerminalRuntimeState,
+  terminals: Scope.Closeable,
+): Effect.Effect<void> =>
+  keepRecordedTerminals(state).pipe(
+    Effect.flatMap((kept) =>
+      kept === 0 ? Effect.void : FiberSet.clear(state.fibers),
+    ),
+    Effect.ensuring(Scope.close(terminals, Exit.void)),
+  );
 
 type SpawnCleanupSettlement = {
   readonly cleanup: "known_identity_members_complete" | "unknown";

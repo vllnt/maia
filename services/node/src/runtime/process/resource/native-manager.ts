@@ -1500,7 +1500,7 @@ const adoptRegistered = Effect.fnUntraced(function* (input: {
     adoptNativeProcess({ adoption, permit, registered, request, state }),
   );
   const managed = yield* attachRegisteredProcess({
-    lease: { adoption, keep: Effect.void },
+    lease: { adoption, keep: process_.lease?.keep ?? Effect.void },
     notRegistered: adoptionNotAdmitted(),
     permit,
     process_,

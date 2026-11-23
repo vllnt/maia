@@ -209,7 +209,7 @@ import {
 import type { TeamWorkspaceBootstrapService } from "../team-workspace/index.js";
 import {
   type LiveTerminalRuntimeService,
-  makeLiveTerminalRuntime,
+  makeProfileLiveTerminalRuntime,
 } from "../terminal/live/index.js";
 import {
   makeVoiceOrchestratorService,
@@ -1239,13 +1239,6 @@ const acquireSessionWorktrees = Effect.fn(
   return service;
 });
 
-const acquireLiveTerminal = (base: LocalPrerequisites) =>
-  makeLiveTerminalRuntime({
-    database: base.storage.database,
-    inspector: base.runtime.inspector,
-    manager: base.processResources.manager,
-  });
-
 const acquireProviderPools = Effect.fn("DesktopNode.acquireProviderPools")(
   function* (base: LocalPrerequisites) {
     const store = makeProviderPoolStore();
@@ -1538,7 +1531,7 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
     const { pi, providerPools } = yield* acquirePiExtensions(base);
     const vendors = yield* acquireVendors(input, base);
-    const terminal = yield* acquireLiveTerminal(base);
+    const terminal = yield* makeProfileLiveTerminalRuntime(input.paths, base);
     const executionCandidates = yield* acquireExecutionCandidates(input, base);
     const monitor = yield* acquireMonitor(input, {
       database: base.storage.database,

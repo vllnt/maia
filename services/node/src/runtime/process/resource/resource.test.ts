@@ -167,7 +167,14 @@ const makeHarness = Effect.fnUntraced(function* (): Effect.fn.Return<Harness> {
         if (mode.current === "refuse_after_registration") {
           return yield* Effect.fail(refused());
         }
-        return yield* fakeTerminal({ facts, treeId: registration.treeId });
+        return yield* fakeTerminal({
+          facts,
+          lease: {
+            keep: Ref.update(facts.kept, (count) => count + 1),
+            nonce: adoption.nonce,
+          },
+          treeId: registration.treeId,
+        });
       }),
     launch: (launch) =>
       Effect.gen(function* () {
@@ -462,11 +469,13 @@ describe("native ProcessResourceManager Terminal adoption", () => {
             });
             const { control, lease } = terminal;
             if (lease === undefined) return yield* Effect.fail(refused());
+            const keptBefore = yield* Ref.get(harness.facts.kept);
             yield* lease.keep;
             return {
               active: yield* manager.activeCount,
               adoption: lease.adoption,
               control,
+              kept: (yield* Ref.get(harness.facts.kept)) - keptBefore,
             };
           }),
         );
@@ -475,6 +484,7 @@ describe("native ProcessResourceManager Terminal adoption", () => {
     );
     expect(outcome.adopted.active).toBe(1);
     expect(outcome.adopted.control).toBe("interactive-terminal");
+    expect(outcome.adopted.kept).toBe(1);
     expect(outcome.adopted.adoption).toEqual(outcome.adoption);
     const taken = outcome.harness.adoptions.at(0);
     expect(taken?.nonce).toEqual(launchNonce);

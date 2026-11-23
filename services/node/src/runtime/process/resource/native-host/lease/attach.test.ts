@@ -491,5 +491,38 @@ describe.skipIf(process.platform !== "linux")(
           }),
         ),
     );
+
+    it.effect(
+      "leaves an adopted Terminal its holder kept to the helper, which a later Node adopts again",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const token = tokenFor(0x25);
+            const attaches = yield* Ref.make(0);
+            yield* fakeHelper(token, (call) =>
+              Ref.update(attaches, (count) => count + 1).pipe(
+                Effect.andThen(call.write(attached(nonce, 0n, 0n))),
+                Effect.andThen(Effect.never),
+              ),
+            );
+            const adapter = yield* restartedAdapter;
+            const { adoption } = yield* adoptionAttempt(token);
+            const adoptAndKeep = Effect.scoped(
+              Effect.gen(function* () {
+                const adopted = yield* adapter.adopt(adoption);
+                if (adopted.lease === undefined) {
+                  return yield* Effect.die(
+                    "The adopted Terminal has no lease.",
+                  );
+                }
+                yield* adopted.lease.keep;
+              }),
+            );
+            yield* adoptAndKeep;
+            yield* adoptAndKeep;
+            expect(yield* Ref.get(attaches)).toBe(2);
+          }),
+        ),
+    );
   },
 );

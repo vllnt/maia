@@ -415,7 +415,8 @@ const adoptedSequence = (
  * The control connection to a helper that kept its tree, as the transport of
  * the adopted process. Closing it closes that connection and nothing else: the
  * helper keeps the tree under its lease, and its own process stays out of
- * reach.
+ * reach. Keeping the adopted tree again needs nothing more than that close, so
+ * a later Node adopts it again.
  */
 const attachedTransport = Effect.fnUntraced(function* (
   adoption: NativeProcessHostAdoption,
@@ -434,6 +435,7 @@ const attachedTransport = Effect.fnUntraced(function* (
         "The exit of an adopted native process host is not observable.",
       ),
     ),
+    keep: Effect.void,
     read: attachment.read,
     write: attachment.write,
   };

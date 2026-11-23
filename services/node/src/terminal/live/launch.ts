@@ -16,12 +16,12 @@ import {
   admittedTerminalShell,
   type ManagedInteractiveTerminalProcess,
   type ManagedProcess,
-  type ProcessResourceLaunchRequest,
   TERMINAL_LOGIN_SHELLS,
   TERMINAL_PATH,
   TERMINAL_PROGRAMS,
   terminalShellArguments,
 } from "../../runtime/process/resource/contract/index.js";
+import type { KeptTerminalRecord } from "../kept/index.js";
 import {
   liveTerminalCommandRequestDigest,
   type PreparedLiveTerminalCreate,
@@ -148,7 +148,7 @@ const interactiveStreamLimits = {
 
 const launchRequest = (
   input: LaunchRequestInput,
-): ProcessResourceLaunchRequest => ({
+): KeptTerminalRecord["request"] => ({
   arguments_: terminalShellArguments(input.parameters.program),
   environment: input.environment,
   executable: input.shell,
@@ -203,7 +203,7 @@ const defaultLaunchDependencies: LiveTerminalLaunchDependencies = {
 
 type PreparedLaunch = {
   readonly mutation: LiveTerminalMutationRecord;
-  readonly request: ProcessResourceLaunchRequest;
+  readonly request: KeptTerminalRecord["request"];
   readonly state: "prepared";
   readonly verifyAuthority: Effect.Effect<
     void,
@@ -322,6 +322,41 @@ const removeExactActiveProcess = (
   }
 };
 
+/** Forgets a launched Terminal: no active entry and no adoption record. */
+const forgetLaunchedTerminal = (
+  state: LiveTerminalRuntimeState,
+  terminalId: string,
+  process_: ManagedInteractiveTerminalProcess,
+): Effect.Effect<void> =>
+  Effect.sync(() => {
+    removeExactActiveProcess(state, terminalId, process_);
+  }).pipe(Effect.andThen(state.records?.remove(terminalId) ?? Effect.void));
+
+/**
+ * Stores the record a later Node needs to adopt this Terminal. A Terminal
+ * without a record is not adoptable, so the runtime does not keep its tree at
+ * shutdown; a failed write never fails the launch.
+ */
+const recordKeptTerminal = (
+  input: AttemptInput,
+  process_: ManagedInteractiveTerminalProcess,
+): Effect.Effect<void> => {
+  const { records } = input.runtime;
+  const { lease } = process_;
+  return records === undefined || lease === undefined
+    ? Effect.void
+    : records
+        .write(input.mutation.terminalId, {
+          adoption: lease.adoption,
+          request: input.request,
+        })
+        .pipe(
+          Effect.catch(() =>
+            Effect.logWarning("maia.node.terminal_not_adoptable"),
+          ),
+        );
+};
+
 const acknowledgementLostCompensation = (input: {
   readonly attempted: LiveTerminalMutationRecord;
   readonly process_: ManagedInteractiveTerminalProcess;
@@ -333,13 +368,11 @@ const acknowledgementLostCompensation = (input: {
     terminalId: input.attempted.terminalId,
   }).pipe(
     Effect.tap(() =>
-      Effect.sync(() => {
-        removeExactActiveProcess(
-          input.state,
-          input.attempted.terminalId,
-          input.process_,
-        );
-      }),
+      forgetLaunchedTerminal(
+        input.state,
+        input.attempted.terminalId,
+        input.process_,
+      ),
     ),
     Effect.flatMap((settlement) =>
       recordLiveTerminalAcknowledgementLost({
@@ -434,6 +467,7 @@ const executeAttemptedCreate = Effect.fn("LiveTerminal.executeAttemptedCreate")(
     const attempted = yield* claimAttemptedMutation(input);
     const launched = yield* spawnAttemptedTerminal(input, attempted, restore);
     if (launched.state === "unknown") return launched.result;
+    yield* recordKeptTerminal(input, launched.process_);
     return yield* completeLaunchedCreate(
       { ...input, attempted, process_: launched.process_ },
       restore,
