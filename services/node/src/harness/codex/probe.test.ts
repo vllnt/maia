@@ -1,10 +1,11 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect } from "effect";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Duration, Effect, Schedule } from "effect";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 
@@ -95,6 +96,88 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await rm(directory, { force: true, recursive: true });
+});
+
+const hangFixtureFiles = new Set<string>();
+
+/** Names a hang fixture's process-id file and registers it for teardown. */
+const hangFixturePath = (name: string): string => {
+  const path = join(directory, name);
+  hangFixtureFiles.add(path);
+  return path;
+};
+
+const isIntegerArray = (value: unknown): value is number[] =>
+  Array.isArray(value) && value.every((item) => Number.isInteger(item));
+
+/** The `[leader, grandchild]` identifiers the hang fixture writes once both run. */
+const readProcessIds = async (path: string): Promise<readonly number[]> => {
+  const value: unknown = JSON.parse(await readFile(path, "utf8"));
+  if (!isIntegerArray(value)) {
+    throw new TypeError("The process fixture returned invalid identifiers.");
+  }
+  return value;
+};
+
+const isNoSuchProcess = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && error.code === "ESRCH";
+
+/**
+ * Signals the fixture's process group with the real `kill`, whatever the
+ * manager under test did. The leader spawns detached, so it leads the group and
+ * its grandchild shares it: one signal reaches both even after the leader has
+ * exited. A live member keeps the group id reserved, so the signal cannot
+ * reach an unrelated process that reused the leader's identifier.
+ */
+const killFixtureGroup = (leader: number): void => {
+  try {
+    process.kill(-leader, "SIGKILL");
+  } catch (error) {
+    if (!isNoSuchProcess(error)) throw error;
+  }
+};
+
+/**
+ * `ps` reports an exited orphan that nothing has reaped yet as `Z`, which
+ * signal zero cannot tell apart from a running process.
+ */
+const isRunning = (processId: number): boolean => {
+  const result = spawnSync("ps", ["-o", "stat=", "-p", String(processId)], {
+    encoding: "utf8",
+  });
+  if (result.error !== undefined) throw result.error;
+  const state = result.stdout.trim();
+  return state !== "" && !state.startsWith("Z");
+};
+
+/** SIGKILL is certain but not instant: poll, bounded as a hang guard. */
+const runningAmong = (processIds: readonly number[]) =>
+  Effect.sync(() => processIds.filter(isRunning)).pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced(Duration.millis(25)),
+      times: 200,
+      until: (running) => running.length === 0,
+    }),
+  );
+
+/**
+ * Kills every registered fixture tree and returns the processes still running.
+ * A fixture whose file is missing fails here, because nothing shows that its
+ * descendant died.
+ */
+const reapHangFixtures = async (): Promise<readonly number[]> => {
+  if (process.platform === "win32") return [];
+  const paths = [...hangFixtureFiles];
+  hangFixtureFiles.clear();
+  const trees = await Promise.all(paths.map(readProcessIds));
+  trees.forEach(([leader]) => {
+    if (leader !== undefined) killFixtureGroup(leader);
+  });
+  return await Effect.runPromise(runningAmong(trees.flat()));
+};
+
+afterEach(async () => {
+  expect(await reapHangFixtures()).toEqual([]);
 });
 
 const runProbe = (mode: string, ...arguments_: readonly string[]) =>
@@ -278,17 +361,9 @@ describe("Codex App Server probe", () => {
   });
 
   it("owns and reaps a timed-out process tree", async () => {
-    const processIdsPath = join(directory, "processes.json");
+    const processIdsPath = hangFixturePath("processes.json");
     const result = await runProbe("hang", processIdsPath);
-    const processIds = JSON.parse(
-      await readFile(processIdsPath, "utf8"),
-    ) as unknown;
-    if (
-      !Array.isArray(processIds) ||
-      !processIds.every((value) => Number.isInteger(value))
-    ) {
-      throw new TypeError("The process fixture returned invalid identifiers.");
-    }
+    const processIds = await readProcessIds(processIdsPath);
 
     expect(result).toMatchObject({
       reason: "handshake_failed",
@@ -297,8 +372,8 @@ describe("Codex App Server probe", () => {
     expect(processIds).toHaveLength(2);
     // The grandchild inherits the leader's stdout, so the leader's bounded
     // close cannot complete until the descendant has terminated and released
-    // the pipe. Linux zombies may keep their PID after that point, making
-    // signal zero unsuitable as a liveness assertion.
+    // the pipe. Teardown then counts the survivors with `ps`, which names the
+    // Linux zombies that keep their PID and that signal zero cannot exclude.
   }, 10_000);
 
   it.runIf(process.platform !== "win32")(
@@ -324,7 +399,7 @@ describe("Codex App Server probe", () => {
               prefixArguments: [
                 driverPath,
                 "hang",
-                join(directory, "cleanup-failure-processes.json"),
+                hangFixturePath("cleanup-failure-processes.json"),
               ],
               testAllowUnsupportedPlatform: true,
               version: "0.0.0-test",
