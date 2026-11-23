@@ -56,6 +56,23 @@ const artifacts = (
   };
 };
 
+const PANEL_FILES = [
+  { bytes: 20, path: "index.html", sha256: digest("1") },
+  { bytes: 90, path: "assets/index-abc.js", sha256: digest("2") },
+];
+
+const withPanel = (
+  release: ReleaseArtifacts,
+  files = PANEL_FILES,
+): ReleaseArtifacts => ({
+  ...release,
+  panel: {
+    bytes: files.reduce((sum, file) => sum + file.bytes, 0),
+    files,
+    root: "/build/panel",
+  },
+});
+
 const request = { host: "node-a", keepReleases: 2, profile: "dev-s10" };
 const root = "/home/ubuntu/.maia-dev/s10";
 
@@ -88,6 +105,34 @@ describe("install plan", () => {
     expect(releaseIdFor(artifacts("0.0.0", "a", "e"))).not.toBe(
       releaseIdFor(artifacts()),
     );
+  });
+
+  it("keeps the id of a release that ships no panel", () => {
+    // Pinned from before releases carried a panel: an unchanged release must
+    // keep the directory it already has on a host.
+    expect(releaseIdFor(artifacts())).toBe("0.0.0-1dc2e7f364c2");
+  });
+
+  it("names a release with a panel by the panel's files, whatever their order", () => {
+    const id = releaseIdFor(withPanel(artifacts()));
+    expect(id).not.toBe(releaseIdFor(artifacts()));
+    expect(releaseIdFor(withPanel(artifacts(), PANEL_FILES.toReversed()))).toBe(
+      id,
+    );
+    const changed = [
+      { bytes: 20, path: "index.html", sha256: digest("3") },
+      { bytes: 90, path: "assets/index-abc.js", sha256: digest("2") },
+    ];
+    expect(releaseIdFor(withPanel(artifacts(), changed))).not.toBe(id);
+  });
+
+  it("plans the panel's files with the release and counts them in the upload", () => {
+    const facts = supportedFacts({ root });
+    const without = ready(facts);
+    const plan = ready(facts, withPanel(artifacts()));
+    expect(plan.release.panel).toEqual(withPanel(artifacts()).panel);
+    expect(plan.uploadBytes - without.uploadBytes).toBe(110);
+    expect(without.release).not.toHaveProperty("panel");
   });
 
   it("reads back the manifest for the nightly and canary the pipeline publishes", () => {

@@ -10,15 +10,16 @@ import {
 } from "./manifest.js";
 import {
   AGENT_DIRECTORY,
-  type AgentPackage,
   BUNDLE_FILE,
   CHECKSUM_FILE,
   checksumLines,
   CLI_FILE,
   CLI_LAUNCHER,
   CURRENT_LINK,
+  type FileTree,
   type InstallPlan,
   LAUNCH_FILE,
+  PANEL_DIRECTORY,
   type PlannedFile,
   type RunningRelease,
   RUNTIME_FILE,
@@ -332,25 +333,38 @@ const requirePlainFiles = (
   }
 };
 
+/** The folders between the staging release and `directory`, which `rm -rf` and `mkdir -p` would follow. */
+const ancestors = (staging: string, directory: string): readonly string[] => {
+  const segments = directory.split("/");
+  return segments
+    .slice(0, -1)
+    .map((_, index) => `${staging}/${segments.slice(0, index + 1).join("/")}`);
+};
+
 /**
- * Receives a tar of the managed worker package on standard input, unpacks
- * it into the staging release and checks every file against the plan.
+ * Receives a tar of a folder of the release (the managed worker package, the
+ * local panel) on standard input, unpacks it into `directory` of the staging
+ * release and checks every file against the plan.
  */
 export const renderPackageUploadScript = (
-  step: LockedStep & { readonly agent: AgentPackage; readonly id: string },
+  step: LockedStep & {
+    readonly directory: typeof AGENT_DIRECTORY | typeof PANEL_DIRECTORY;
+    readonly id: string;
+    readonly tree: FileTree;
+  },
 ): string => {
-  requirePlainFiles(step.agent.files);
+  requirePlainFiles(step.tree.files);
   const staging = stagingDirectory("versions", step.id);
-  const target = `${staging}/${AGENT_DIRECTORY}`;
+  const target = `${staging}/${step.directory}`;
   return [
     ...lockedPrologue(step),
-    `no_link "$root"/versions ${staging} ${staging}/node_modules ${staging}/node_modules/@maiaos`,
+    `no_link "$root"/versions ${[staging, ...ancestors(staging, step.directory)].join(" ")}`,
     `rm -rf -- ${target}`,
     `mkdir -p ${target}`,
     `tar -xf - -C ${target} --no-same-owner`,
     ...hereDocument(
       `(cd ${target} && sha256sum -c --quiet - >&2) << || ${refuse("uploadCorrupt")}`,
-      checksumLines(step.agent.files),
+      checksumLines(step.tree.files),
     ),
   ].join("\n");
 };
@@ -406,6 +420,13 @@ const cliLauncher = (plan: InstallPlan): string =>
     runtime: `${plan.runtime.directory}/bin/${RUNTIME_FILE}`,
   });
 
+/** A folder's files as the release's checksum list names them. */
+const treeChecksums = (directory: string, tree?: FileTree) =>
+  (tree?.files ?? []).map((file) => ({
+    path: `${directory}/${file.path}`,
+    sha256: file.sha256,
+  }));
+
 const releaseCommit = (plan: InstallPlan): CommitInput => {
   const files = plan.release.files.map((file) => ({
     path: file.name,
@@ -427,10 +448,8 @@ const releaseCommit = (plan: InstallPlan): CommitInput => {
         path: CLI_LAUNCHER,
         sha256: createHash("sha256").update(launcher).digest("hex"),
       },
-      ...plan.release.agent.files.map((file) => ({
-        path: `${AGENT_DIRECTORY}/${file.path}`,
-        sha256: file.sha256,
-      })),
+      ...treeChecksums(AGENT_DIRECTORY, plan.release.agent),
+      ...treeChecksums(PANEL_DIRECTORY, plan.release.panel),
     ]),
     id: plan.release.id,
     kind: "versions",

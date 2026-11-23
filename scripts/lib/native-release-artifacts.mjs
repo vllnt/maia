@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
   basename,
   dirname,
@@ -102,6 +102,7 @@ export { verifyReleaseManifest } from "./release-manifest-verifier.mjs";
  *     metafile: string,
  *     notices: string,
  *     outputDirectory: string,
+ *     panelDirectory?: string,
  *     sbom: string,
  *     sourceMap: string,
  *   }>,
@@ -598,10 +599,26 @@ const applicationArtifacts = ({ paths, repositoryRoot }) =>
         boundArtifact(repositoryRoot, paths.executable, "application-main"),
       ];
 
+/**
+ * Every file of the local panel's build, when the release ships one. A link
+ * fails here, like any other bound file.
+ * @param {ReleaseManifestInput} input
+ */
+const panelArtifacts = ({ paths, repositoryRoot }) => {
+  const { panelDirectory } = paths;
+  return panelDirectory === undefined
+    ? []
+    : readdirSync(panelDirectory, { encoding: "utf8", recursive: true })
+        .map((entry) => resolve(panelDirectory, entry))
+        .filter((path) => !lstatSync(path).isDirectory())
+        .map((path) => boundArtifact(repositoryRoot, path, "panel"));
+};
+
 /** @param {ReleaseManifestInput} input */
 const collectBoundReleaseArtifacts = (input) =>
   [
     ...applicationArtifacts(input),
+    ...panelArtifacts(input),
     boundArtifact(input.repositoryRoot, input.paths.sourceMap, "source-map"),
     boundArtifact(input.repositoryRoot, input.paths.metafile, "build-metafile"),
     boundArtifact(input.repositoryRoot, input.paths.notices, "notices"),

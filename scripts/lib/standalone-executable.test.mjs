@@ -861,6 +861,101 @@ void test("a launcher starts the bundle and the manifest binds both files", asyn
   }
 });
 
+/** @param {string} root the panel build at dist/bin/panel, as a Node build places it */
+const writePanelBuild = (root) => {
+  const panel = join(root, "dist", "bin", "panel");
+  mkdirSync(join(panel, "assets"), { recursive: true });
+  writeFileSync(join(panel, "index.html"), "<!doctype html>");
+  writeFileSync(join(panel, "assets", "index-abc123.js"), "export {};");
+  writeFileSync(join(panel, "assets", "index-abc123.css"), "body{}");
+};
+
+/**
+ * The artifacts a built release manifest lists.
+ * @param {string} root
+ */
+const listedArtifacts = (root) => {
+  const manifest =
+    /** @type {{ artifacts: Array<{ bytes: number; path: string; role: string; sha256: string }> }} */ (
+      JSON.parse(
+        readFileSync(
+          join(root, "dist", "bin", "tool-test.release.json"),
+          "utf8",
+        ),
+      )
+    );
+  return manifest.artifacts;
+};
+
+void test("the manifest binds each file of the panel build under the panel role, and the verifier accepts it", async () => {
+  const root = makeProject("1.0.0");
+  try {
+    writePanelBuild(root);
+    await buildProject(root, {
+      panelDirectory: "dist/bin/panel",
+      releaseManifestName: "tool-test.release.json",
+    });
+    const output = join(root, "dist", "bin");
+    const panel = listedArtifacts(root).filter(({ role }) => role === "panel");
+    assert.deepEqual(
+      panel.map(({ path }) => path),
+      [
+        "dist/bin/panel/assets/index-abc123.css",
+        "dist/bin/panel/assets/index-abc123.js",
+        "dist/bin/panel/index.html",
+      ],
+    );
+    panel.forEach((artifact) => {
+      assert.equal(artifact.sha256, sha256File(join(root, artifact.path)));
+    });
+    // 3 panel files beside the bundle, source map, metafile, notices and SBOM.
+    assert.equal(
+      verifyReleaseManifest(join(output, "tool-test.release.json"), root)
+        .artifactCount,
+      8,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a manifest built without a panel lists none and still verifies", async () => {
+  const root = makeProject("1.0.0");
+  try {
+    writePanelBuild(root);
+    await buildProject(root, { releaseManifestName: "tool-test.release.json" });
+    const output = join(root, "dist", "bin");
+    assert.deepEqual(
+      listedArtifacts(root).filter(({ role }) => role === "panel"),
+      [],
+    );
+    verifyReleaseManifest(join(output, "tool-test.release.json"), root);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("the verifier refuses a panel file whose bytes changed after the manifest was written", async () => {
+  const root = makeProject("1.0.0");
+  try {
+    writePanelBuild(root);
+    await buildProject(root, {
+      panelDirectory: "dist/bin/panel",
+      releaseManifestName: "tool-test.release.json",
+    });
+    writeFileSync(
+      join(root, "dist", "bin", "panel", "assets", "index-abc123.js"),
+      "export default 1;",
+    );
+    assert.throws(
+      () => verifyBuiltReleaseManifest(root),
+      /artifact identity is stale/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 void test("binds one native helper into SBOM, notices, and the root release manifest", async () => {
   const root = makeProject("1.0.0");
   try {

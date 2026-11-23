@@ -3,10 +3,13 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import type { RemoteCommand } from "../command/index.js";
 import {
+  AGENT_DIRECTORY,
   type ExecutableOverrides,
+  type FileTree,
   type HostFacts,
   type InstallPlan,
   type InstallRequest,
+  PANEL_DIRECTORY,
   planInstall,
   type ReleaseArtifacts,
   renderActivateScript,
@@ -109,6 +112,28 @@ const pendingUploads = (plan: InstallPlan): readonly Upload[] => [
     : []),
 ];
 
+/** Uploads a folder of the release as one archive into `directory`; the host checks each file. */
+const uploadTree = (
+  plan: InstallPlan,
+  nonce: string,
+  upload: {
+    readonly directory: typeof AGENT_DIRECTORY | typeof PANEL_DIRECTORY;
+    readonly step: string;
+    readonly tree: FileTree;
+  },
+) =>
+  uploadArchive(
+    upload.step,
+    renderPackageUploadScript({
+      directory: upload.directory,
+      id: plan.release.id,
+      nonce,
+      root: plan.root,
+      tree: upload.tree,
+    }),
+    upload.tree,
+  );
+
 /** Uploads what the host lacks; the host checks each file on arrival. */
 export const uploadRelease = (plan: InstallPlan, nonce: string) =>
   Effect.forEach(
@@ -123,16 +148,20 @@ export const uploadRelease = (plan: InstallPlan, nonce: string) =>
   ).pipe(
     Effect.andThen(
       plan.release.upload
-        ? uploadArchive(
-            "Upload @maiaos/agent",
-            renderPackageUploadScript({
-              agent: plan.release.agent,
-              id: plan.release.id,
-              nonce,
-              root: plan.root,
-            }),
-            plan.release.agent,
-          )
+        ? uploadTree(plan, nonce, {
+            directory: AGENT_DIRECTORY,
+            step: "Upload @maiaos/agent",
+            tree: plan.release.agent,
+          })
+        : Effect.void,
+    ),
+    Effect.andThen(
+      plan.release.upload && plan.release.panel !== undefined
+        ? uploadTree(plan, nonce, {
+            directory: PANEL_DIRECTORY,
+            step: "Upload the local panel",
+            tree: plan.release.panel,
+          })
         : Effect.void,
     ),
   );

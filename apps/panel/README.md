@@ -11,8 +11,12 @@ of that Agent.
 **Status: Source candidate.** The app is private and unpublished. A Node
 serves it at `/panel/` on its loopback listener (#389): an installed Node from
 the copy its build places in `dist/bin/panel/`, a workspace Node from the
-`@maiaos/panel` package build. `e2e/served.spec.ts` proves the sign-in and the
-screens against that route.
+`@maiaos/panel` package build. A Node that `maia-node remote install` installs
+serves the same files from `panel/` in its release folder
+(`versions/<release>/panel/`, beside the bundle): the Node's release manifest
+lists each file with its SHA-256 (role `panel`), and the install checks and
+copies them. A release whose manifest lists none ships no panel and answers 404.
+`e2e/served.spec.ts` proves the sign-in and the screens against that route.
 
 ## Build
 

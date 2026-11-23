@@ -40,7 +40,9 @@ const readModuleInputs = (panelBuild) => {
  * installed Node serves it from (`resolvePanelDirectory` in
  * `src/runtime/node-api/panel/assets.ts` looks for `panel/index.html` next to
  * the bundle). `@maiaos/panel` is private and never installed, so the Node
- * package carries the build itself, inside the `dist/bin` its `files` list.
+ * package carries the build itself, inside the `dist/bin` its `files` list. The
+ * release manifest binds each of its files (role `panel`), and a remote install
+ * copies them into the release folder.
  *
  * The copy is fresh and holds the page and `assets/` alone: the folder goes
  * first, so a stale copy never outlives a newer build, and a list the build

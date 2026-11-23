@@ -54,6 +54,8 @@ export const RUNTIME_FILE = "node";
 export const CHECKSUM_FILE = "SHA256SUMS";
 /** Where the bundle resolves `@maiaos/agent/managed-worker` from. */
 export const AGENT_DIRECTORY = "node_modules/@maiaos/agent";
+/** Where the bundle finds the local panel's build: `panel/` beside it. */
+export const PANEL_DIRECTORY = "panel";
 
 export type ArtifactFile = {
   readonly bytes: number;
@@ -68,14 +70,18 @@ export type PackageFile = {
   readonly sha256: string;
 };
 
+/** A folder of files, listed relative to `root`, that travels in one archive. */
+export type FileTree = {
+  readonly bytes: number;
+  readonly files: readonly PackageFile[];
+  readonly root: string;
+};
+
 /**
  * The `@maiaos/agent` package (package.json, README.md and dist) whose
  * managed worker the Node verifies against its embedded identity at start.
  */
-export type AgentPackage = {
-  readonly bytes: number;
-  readonly files: readonly PackageFile[];
-  readonly root: string;
+export type AgentPackage = FileTree & {
   /** SHA-256 over the sorted `<sha256>  <path>` lines. */
   readonly sha256: string;
 };
@@ -90,6 +96,8 @@ export type ReleaseArtifacts = {
   readonly maiaVersion: string;
   /** The bundle the launcher imports. */
   readonly main: ArtifactFile;
+  /** The local panel's build (`index.html`, `assets/`), absent from a release that ships none. */
+  readonly panel?: FileTree;
   readonly runtime: ArtifactFile;
 };
 
@@ -165,6 +173,8 @@ export type InstallPlan = {
     readonly files: readonly PlannedFile[];
     readonly id: string;
     readonly maiaVersion: string;
+    /** The local panel's files, uploaded with the release and placed in `panel/`. */
+    readonly panel?: FileTree;
     readonly upload: boolean;
   };
   readonly root: string;
@@ -202,7 +212,11 @@ export const checksumLines = (
 export const packageDigest = (files: readonly PackageFile[]): string =>
   sha256(checksumLines(files));
 
-/** Content-addressed: the same artifacts always get the same release. */
+/**
+ * Content-addressed: the same artifacts always get the same release. The
+ * panel joins the id when the release ships one, so a release without it
+ * keeps the id it always had.
+ */
 export const releaseIdFor = (artifacts: ReleaseArtifacts): string =>
   `${artifacts.maiaVersion}-${sha256(
     [
@@ -212,6 +226,9 @@ export const releaseIdFor = (artifacts: ReleaseArtifacts): string =>
       artifacts.agent.sha256,
       artifacts.runtime.sha256,
       artifacts.cli.sha256,
+      ...(artifacts.panel === undefined
+        ? []
+        : [packageDigest(artifacts.panel.files)]),
     ].join("\n"),
   ).slice(0, 12)}`;
 
@@ -530,7 +547,7 @@ const uploadSize = (identity: Identity, artifacts: ReleaseArtifacts): number =>
   (identity.uploadRelease
     ? plannedFiles(artifacts).reduce(
         (sum, file) => sum + file.bytes,
-        artifacts.agent.bytes,
+        artifacts.agent.bytes + (artifacts.panel?.bytes ?? 0),
       )
     : 0) + (identity.uploadRuntime ? artifacts.runtime.bytes : 0);
 
@@ -565,6 +582,7 @@ const releasePlan = (
   files: plannedFiles(artifacts),
   id: identity.releaseId,
   maiaVersion: artifacts.maiaVersion,
+  ...(artifacts.panel === undefined ? {} : { panel: artifacts.panel }),
   upload: identity.uploadRelease,
 });
 

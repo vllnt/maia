@@ -167,8 +167,9 @@ export const resolvePanelDirectory = (moduleUrl: string) =>
 
 /**
  * The panel build this Node serves. An installed Node is the bundle in
- * `dist/bin`, so its copy sits at `dist/bin/panel/`; a workspace Node finds the
- * package build.
+ * `dist/bin`, so its copy sits at `dist/bin/panel/`; a Node that `maia-node
+ * remote install` installed finds it in `panel/` of its release folder; a
+ * workspace Node finds the package build.
  */
 export const installedPanelDirectory = resolvePanelDirectory(import.meta.url);
 

@@ -25,8 +25,8 @@ import {
   sshDestination,
 } from "../command/index.js";
 import {
-  type AgentPackage,
   type ExecutableOverrides,
+  type FileTree,
   type HostFacts,
   type InstallLock,
   parseProbeOutput,
@@ -230,7 +230,7 @@ export const uploadFile = (
     }),
   );
 
-const archiveCommand = (agent: AgentPackage) =>
+const archiveCommand = (tree: FileTree) =>
   ChildProcess.make(
     "tar",
     [
@@ -239,9 +239,9 @@ const archiveCommand = (agent: AgentPackage) =>
       "-cf",
       "-",
       "-C",
-      agent.root,
+      tree.root,
       "--",
-      ...agent.files.map((file) => file.path),
+      ...tree.files.map((file) => file.path),
     ],
     {
       env: { ["COPYFILE_DISABLE"]: "1" },
@@ -263,7 +263,7 @@ const archiveFailure = (message: string) =>
 export const uploadArchive = (
   step: string,
   script: string,
-  agent: AgentPackage,
+  tree: FileTree,
 ): Effect.Effect<
   RemoteScriptResult,
   RemoteInstallError,
@@ -273,7 +273,7 @@ export const uploadArchive = (
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner;
       const archive = yield* spawner
-        .spawn(archiveCommand(agent))
+        .spawn(archiveCommand(tree))
         .pipe(Effect.mapError((error) => archiveFailure(error.message)));
       const result = yield* runStep(step, script, {
         compress: true,

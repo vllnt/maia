@@ -23,6 +23,7 @@ export {
 export { type InstallManifest, readInstallManifest } from "./manifest.js";
 export {
   activeService,
+  AGENT_DIRECTORY,
   type AgentPackage,
   type ArtifactFile,
   checksumLines,
@@ -30,6 +31,7 @@ export {
   DEFAULT_INSTALL_PROFILE,
   DEFAULT_INSTALL_ROOT,
   DEFAULT_KEEP_RELEASES,
+  type FileTree,
   HELPER_FILE,
   type InstallLock,
   type InstallPlan,
@@ -38,6 +40,7 @@ export {
   MIN_KEEP_RELEASES,
   packageDigest,
   type PackageFile,
+  PANEL_DIRECTORY,
   planInstall,
   type PlanOutcome,
   planRollback,

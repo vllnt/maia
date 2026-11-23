@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, posix, resolve, sep } from "node:path";
 
 import { Effect, FileSystem, Schema, Stream } from "effect";
 
@@ -12,6 +12,7 @@ import {
   CLI_FILE,
   HELPER_FILE,
   packageDigest,
+  PANEL_DIRECTORY,
   type ReleaseArtifacts,
 } from "../host/index.js";
 
@@ -20,6 +21,8 @@ import { RemoteInstallError } from "./error.js";
 const BUNDLE_BASENAME = NODE_BUNDLE_FILES.launcher;
 const MAIN_BASENAME = NODE_BUNDLE_FILES.main;
 const RELEASE_MANIFEST_SCHEMA = "maia.release-manifest/v1";
+/** The role of each file of the local panel's build in the release manifest. */
+const PANEL_ROLE = "panel";
 const MAX_RELEASE_MANIFEST_BYTES = 1024 * 1024;
 const MAX_ARTIFACT_BYTES = 512 * 1024 * 1024;
 
@@ -176,7 +179,7 @@ const packageFiles = (root: string) =>
       );
     }
     const files = yield* Effect.forEach(candidates, (path) =>
-      packageFile(root, path),
+      packageFile(root, path, "The @maiaos/agent package"),
     );
     const regular = files.filter((file) => file !== undefined);
     return Buffer.byteLength(checksumLines(regular)) >
@@ -189,7 +192,7 @@ const packageFiles = (root: string) =>
       : regular;
   });
 
-const packageFile = (root: string, path: string) =>
+const packageFile = (root: string, path: string, owner: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const linked = yield* fileSystem.readLink(join(root, path)).pipe(
@@ -198,7 +201,7 @@ const packageFile = (root: string, path: string) =>
     );
     if (linked) {
       return yield* Effect.fail(
-        invalid(`The @maiaos/agent package holds a symbolic link: ${path}.`),
+        invalid(`${owner} holds a symbolic link: ${path}.`),
       );
     }
     const info = yield* fileSystem.stat(join(root, path));
@@ -229,6 +232,65 @@ export const readAgentPackage = (
       Effect.fail(
         invalid(`Could not read the @maiaos/agent package: ${error.message}`),
       ),
+    ),
+  );
+
+/**
+ * One panel file: the manifest lists it in `panel/` beside the launcher's own
+ * path. The build holds it in `panel/` beside the manifest, never as a link,
+ * and its digest has to match the manifest's.
+ */
+const panelFile = (
+  root: string,
+  manifest: ReleaseManifest,
+  artifact: ReleaseManifest["artifacts"][number],
+) =>
+  Effect.gen(function* () {
+    const relative = posix.relative(
+      posix.dirname(manifest.application.path),
+      artifact.path,
+    );
+    if (!relative.startsWith(`${PANEL_DIRECTORY}/`)) {
+      return yield* Effect.fail(
+        invalid(
+          `${artifact.path} is not in ${PANEL_DIRECTORY}/ beside the launcher.`,
+        ),
+      );
+    }
+    const path = relative.slice(PANEL_DIRECTORY.length + 1);
+    const file = yield* packageFile(root, path, "The panel build");
+    return file?.sha256 === artifact.sha256
+      ? file
+      : yield* Effect.fail(
+          invalid(
+            `${relative} does not match the SHA-256 in the release manifest.`,
+          ),
+        );
+  });
+
+/**
+ * The local panel's files, as the manifest lists them with the `panel` role.
+ * A manifest that lists none ships no panel. One that lists files without the
+ * page fails, because the Node would answer 404 on every panel path.
+ */
+const readPanel = (directory: string, manifest: ReleaseManifest) =>
+  Effect.gen(function* () {
+    const listed = manifest.artifacts.filter(({ role }) => role === PANEL_ROLE);
+    if (listed.length === 0) return;
+    const root = join(directory, PANEL_DIRECTORY);
+    const files = yield* Effect.forEach(listed, (artifact) =>
+      panelFile(root, manifest, artifact),
+    );
+    if (!files.some(({ path }) => path === "index.html")) {
+      return yield* Effect.fail(
+        invalid(`The release panel has no ${PANEL_DIRECTORY}/index.html.`),
+      );
+    }
+    const bytes = files.reduce((sum, file) => sum + file.bytes, 0);
+    return { bytes, files, root };
+  }).pipe(
+    Effect.catchTag("PlatformError", (error) =>
+      Effect.fail(invalid(`Could not read the panel build: ${error.message}`)),
     ),
   );
 
@@ -283,12 +345,33 @@ const requireCliVersion = (cliPackage: string, releaseVersion: string) =>
     ),
   );
 
+/** The bundle, main, helper, runtime, worker package and CLI, each checked as the release needs. */
+const readBuild = (
+  directory: string,
+  manifest: ReleaseManifest,
+  runtimePath: string,
+) =>
+  Effect.gen(function* () {
+    const digests = yield* releaseDigests(manifest);
+    const bundlePath = join(directory, BUNDLE_BASENAME);
+    const [bundle, main, helper, runtime, agent, cli] = yield* Effect.all([
+      hashExpected(bundlePath, manifest.application.sha256),
+      hashExpected(join(directory, MAIN_BASENAME), digests.main),
+      hashExpected(join(directory, HELPER_FILE), digests.helper),
+      hashFile(runtimePath),
+      readAgentPackage(bundlePath),
+      readCli(directory, manifest.application.version),
+    ]);
+    const maiaVersion = manifest.application.version;
+    return { agent, bundle, cli, helper, maiaVersion, main, runtime };
+  });
+
 /**
  * Reads a Linux build's `maia-node.release.json` and the launcher, its
  * bundle and the native helper beside it, and checks their digests against
- * the manifest, then the
- * CLI staged beside them. The host later checks that the given Node.js
- * runtime runs the bundle and the CLI.
+ * the manifest, then the CLI staged beside them and the local panel's files
+ * the manifest lists, when it lists any. The host later checks that the given
+ * Node.js runtime runs the bundle and the CLI.
  */
 export const readReleaseArtifacts = (input: {
   readonly releaseManifest: string;
@@ -300,19 +383,10 @@ export const readReleaseArtifacts = (input: {
 > =>
   Effect.gen(function* () {
     const manifest = yield* readManifest(input.releaseManifest);
-    const digests = yield* releaseDigests(manifest);
     const directory = dirname(input.releaseManifest);
-    const bundlePath = join(directory, BUNDLE_BASENAME);
-    const [bundle, main, helper, runtime, agent, cli] = yield* Effect.all([
-      hashExpected(bundlePath, manifest.application.sha256),
-      hashExpected(join(directory, MAIN_BASENAME), digests.main),
-      hashExpected(join(directory, HELPER_FILE), digests.helper),
-      hashFile(input.runtime),
-      readAgentPackage(bundlePath),
-      readCli(directory, manifest.application.version),
-    ]);
-    const maiaVersion = manifest.application.version;
-    return { agent, bundle, cli, helper, maiaVersion, main, runtime };
+    const build = yield* readBuild(directory, manifest, input.runtime);
+    const panel = yield* readPanel(directory, manifest);
+    return { ...build, ...(panel === undefined ? {} : { panel }) };
   }).pipe(
     Effect.catchTag("PlatformError", (error) =>
       Effect.fail(invalid(`Could not read the release: ${error.message}`)),

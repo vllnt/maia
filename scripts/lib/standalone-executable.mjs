@@ -53,6 +53,7 @@ const exactNodeVersionPattern = /^\d+\.\d+\.\d+$/u;
  *   readonly nativeArtifacts?: ReadonlyArray<import("./native-release-artifacts.mjs").NativeArtifactInput>,
  *   readonly packageDirectory: string,
  *   readonly packageVersionOverride?: string,
+ *   readonly panelDirectory?: string,
  *   readonly releaseBuild?: boolean,
  *   readonly releaseManifestName?: string,
  *   readonly repositoryRoot: string,
@@ -64,6 +65,7 @@ const exactNodeVersionPattern = /^\d+\.\d+\.\d+$/u;
  *   metafile: string,
  *   notices: string,
  *   outputDirectory: string,
+ *   panelDirectory?: string,
  *   payloadSizes: string,
  *   sbom: string,
  *   sourceMap: string,
@@ -161,7 +163,9 @@ const workspacePath = (repositoryRoot, path) =>
 
 /**
  * With a launcher, the bundle is `<name>-main.mjs` and the launcher, a plain
- * file the build copies, takes the name `<name>.mjs`.
+ * file the build copies, takes the name `<name>.mjs`. A `panelDirectory` (the
+ * local panel's build, which the caller places beside the bundle) binds each
+ * of its files to the release manifest.
  * @param {StandaloneExecutableInput} input @returns {ArtifactPaths}
  */
 const resolveArtifactPaths = (input) => {
@@ -178,6 +182,11 @@ const resolveArtifactPaths = (input) => {
     metafile: resolve(outputDirectory, `${input.artifactName}.meta.json`),
     notices: resolve(outputDirectory, `${input.artifactName}.NOTICES.txt`),
     outputDirectory,
+    ...(input.panelDirectory === undefined
+      ? {}
+      : {
+          panelDirectory: resolve(input.packageDirectory, input.panelDirectory),
+        }),
     payloadSizes: resolve(
       outputDirectory,
       `${input.artifactName}.payload.meta.json`,

@@ -44,6 +44,8 @@ const singletonArtifactRoles = [
 const nativeArtifactRoles = ["native-build-metadata", "native-helper"];
 /** The bundle a launcher imports; a build without a launcher has none. */
 const optionalArtifactRoles = ["application-main"];
+/** Each file of the local panel's build; a release without a panel lists none. */
+const panelArtifactRole = "panel";
 const requiredUnmeasuredFootprint = [
   "archive-bytes",
   "helper-cold-start-latency",
@@ -346,7 +348,7 @@ const parseBoundArtifact = (value) => {
 
 /** @param {unknown} value */
 const parseBoundArtifacts = (value) => {
-  if (!Array.isArray(value) || value.length === 0 || value.length > 32) {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 64) {
     throw new TypeError("The release manifest artifact set is invalid.");
   }
   const artifacts = value.map(parseBoundArtifact);
@@ -363,6 +365,7 @@ const verifyArtifactRoles = (artifacts, nativeCount) => {
       ...singletonArtifactRoles,
       ...optionalArtifactRoles,
       ...nativeArtifactRoles,
+      panelArtifactRole,
     ].map((role) => [
       role,
       artifacts.filter((artifact) => artifact.role === role).length,

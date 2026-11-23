@@ -185,6 +185,7 @@ await buildStandaloneExecutable({
   nativeArtifacts: nativeHosts.map(({ artifact }) => artifact),
   packageDirectory,
   packageVersionOverride,
+  ...(panelInputs === undefined ? {} : { panelDirectory: "dist/bin/panel" }),
   releaseBuild,
   releaseManifestName: "maia-node.release.json",
   repositoryRoot,
