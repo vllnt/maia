@@ -687,13 +687,15 @@ void test("gives the npm token to two steps through env alone, never the publish
   );
 });
 
-void test("writes the npm token to a private file for the publish step, then always deletes it", () => {
+const CLEANUP = 'rm -rf "$NPM_CONFIG_USERCONFIG" "$RUNNER_TEMP"/maia-publish-*';
+
+void test("writes the npm token to a private file for the publish step, then always deletes every copy", () => {
   const write = stepNamed("Write the npm token to a private config file");
   const publish = stepRunning("publish", /publish-npm\.mjs publish/u);
-  const cleanup = stepNamed("Delete the npm token file");
+  const cleanup = stepNamed("Delete every npm token copy");
   assert.equal(write.run, WRITE_TOKEN_FILE);
   assert.equal(cleanup.if, "always()");
-  assert.equal(cleanup.run, 'rm -f "$NPM_CONFIG_USERCONFIG"');
+  assert.equal(cleanup.run, CLEANUP);
   [write, publish, cleanup].forEach((step) => {
     assert.equal(
       requireRecord(step.env).NPM_CONFIG_USERCONFIG,
@@ -744,8 +746,20 @@ void test("runs the publish steps in order: check, npm, digests, token file, pub
     "sha256sum --check --strict SHA256SUMS",
     WRITE_TOKEN_FILE,
     'node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"',
-    'rm -f "$NPM_CONFIG_USERCONFIG"',
+    CLEANUP,
   ]);
+});
+
+void test("puts the publish script's private config directory in the runner temp directory, where the cleanup reaches it", () => {
+  // os.tmpdir() follows TMPDIR. A killed script leaves its directory behind, and
+  // the cleanup reaches nothing outside the runner temp directory.
+  const publish = stepRunning("publish", /publish-npm\.mjs publish/u);
+  assert.equal(requireRecord(publish.env).TMPDIR, "${{ runner.temp }}");
+  // The cleanup glob names the prefix the script gives its directory.
+  assert.match(
+    readFileSync(`${repositoryRoot}/scripts/release/publish-npm.mjs`, "utf8"),
+    /mkdtempSync\(join\(tmpdir\(\), "maia-publish-"\)\)/u,
+  );
 });
 
 void test("holds the OIDC token in the latest move alone", () => {

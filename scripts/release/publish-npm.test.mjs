@@ -134,6 +134,42 @@ void test("refuses a caller's config without a registry token, and never repeats
   );
 });
 
+const tokenPrefix = token.slice(0, token.indexOf("=") + 1);
+
+void test("splits a caller's config where npm does, so a bare CR lets no other line through", () => {
+  // npm's ini parser splits on any run of CR and LF.
+  [
+    `${token}\rhttps-proxy=http://proxy.example/\r`,
+    `registry=https://other.example/\r${token}\rhttps-proxy=http://proxy.example/`,
+    `provenance=true\r\r\n${token}\n\rregistry=https://other.example/\n`,
+  ].forEach((config) => {
+    assert.equal(
+      registryTokenLine(config),
+      `${token}\n`,
+      JSON.stringify(config),
+    );
+  });
+});
+
+void test("refuses a token outside the registry token alphabet, and never repeats it", () => {
+  [
+    `${tokenPrefix}leaky token`,
+    `${tokenPrefix}leaky=value`,
+    `${tokenPrefix}leaky;value`,
+    `${tokenPrefix}leaky\${NPM_TOKEN}`,
+    `${tokenPrefix}leaky.value`,
+  ].forEach((config) => {
+    assert.throws(
+      () => registryTokenLine(config),
+      (error) =>
+        error instanceof Error &&
+        error.message.includes("characters a registry token never has") &&
+        !error.message.includes("leaky"),
+      config.length.toString(),
+    );
+  });
+});
+
 const scriptPath = fileURLToPath(new URL("publish-npm.mjs", import.meta.url));
 
 /**
@@ -205,6 +241,22 @@ void test("gives npm a private config with the caller's token line, and none wit
   });
   assert.equal(withToken.recorded, publishUserConfig(`${token}\n`));
   assert.equal(runWithFakeNpm({}).recorded, publishUserConfig());
+});
+
+void test("gives npm no line of a CR-separated caller's config but the token", () => {
+  const result = runWithFakeNpm({
+    callerConfig: `${token}\rhttps-proxy=http://proxy.example/\rregistry=https://other.example/\r`,
+  });
+  assert.equal(result.recorded, publishUserConfig(`${token}\n`));
+});
+
+void test("stops before npm runs when the caller's token has characters a registry token never has", () => {
+  const result = runWithFakeNpm({
+    callerConfig: `${tokenPrefix}leaky token\n`,
+  });
+  assert.equal(result.recorded, undefined);
+  assert.match(result.stderr, /characters a registry token never has/u);
+  assert.doesNotMatch(result.stderr, /leaky/u);
 });
 
 void test("stops before npm runs when the caller's config holds no token", () => {

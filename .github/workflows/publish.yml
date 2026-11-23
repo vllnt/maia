@@ -447,17 +447,22 @@ jobs:
         run: |
           umask 077
           printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$NPM_CONFIG_USERCONFIG"
+      # The script copies the token line into a private directory under the
+      # temp directory (os.tmpdir() follows TMPDIR) and removes it when it
+      # exits. A kill skips that, so TMPDIR points into the runner's temp
+      # directory and the cleanup below removes whatever a kill left there.
       - name: Publish on the channel tag
         timeout-minutes: 40
         env:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/publish.npmrc
+          TMPDIR: ${{ runner.temp }}
         run: node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
-      - name: Delete the npm token file
+      - name: Delete every npm token copy
         if: always()
         timeout-minutes: 1
         env:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/publish.npmrc
-        run: rm -f "$NPM_CONFIG_USERCONFIG"
+        run: rm -rf "$NPM_CONFIG_USERCONFIG" "$RUNNER_TEMP"/maia-publish-*
 
   verify:
     name: Install the release from npm

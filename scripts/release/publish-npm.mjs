@@ -560,13 +560,16 @@ const registryTokenPrefix = "//registry.npmjs.org/:_authToken=";
 /**
  * The registry token line of a caller's npm config, the one line the private
  * config takes from it: the caller's file cannot change the registry or turn
- * provenance on. A config without a token is an error, so a publish
- * never starts without the credential its caller meant to give.
+ * provenance on. Lines split where npm's own parser splits them (any run of
+ * CR and LF), so no other line rides along after a bare CR. A config without
+ * a token is an error, so a publish never starts without the credential its
+ * caller meant to give; a token outside the registry token alphabet is one
+ * too, and neither error repeats the value.
  * @param {string} callerConfig
  */
 export const registryTokenLine = (callerConfig) => {
   const line = callerConfig
-    .split(/\r?\n/u)
+    .split(/[\r\n]+/u)
     .find(
       (candidate) =>
         candidate.startsWith(registryTokenPrefix) &&
@@ -574,6 +577,11 @@ export const registryTokenLine = (callerConfig) => {
     );
   if (line === undefined) {
     throw new Error("The npm config in NPM_CONFIG_USERCONFIG holds no token.");
+  }
+  if (!/^[A-Za-z0-9_-]+$/u.test(line.slice(registryTokenPrefix.length))) {
+    throw new Error(
+      "The npm token in NPM_CONFIG_USERCONFIG has characters a registry token never has.",
+    );
   }
   return `${line}\n`;
 };
