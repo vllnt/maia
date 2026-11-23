@@ -6,6 +6,7 @@ import { PORTFOLIO_FEATURE } from "../container/index.js";
 import { DISCOVERY_FEATURE } from "../discovery/index.js";
 import { EVENT_FEATURE } from "../event/index.js";
 import { GITHUB_FEATURE } from "../github/index.js";
+import { GOAL_FEATURE } from "../goal/index.js";
 import { INTERACTION_FEATURE } from "../interaction/index.js";
 import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
 import { NODE_UPDATE_FEATURE } from "../node-update/index.js";
@@ -82,6 +83,7 @@ type RegisteredFeatures = readonly [
   typeof REACH_FEATURE,
   typeof PAIRING_FEATURE,
   typeof GITHUB_FEATURE,
+  typeof GOAL_FEATURE,
   typeof NODE_UPDATE_FEATURE,
 ];
 
@@ -112,6 +114,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   REACH_FEATURE,
   PAIRING_FEATURE,
   GITHUB_FEATURE,
+  GOAL_FEATURE,
   NODE_UPDATE_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 

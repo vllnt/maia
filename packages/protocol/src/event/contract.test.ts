@@ -317,6 +317,7 @@ describe("event kind registry", () => {
       "admission.refused",
       "approval.requested",
       "approval.resolved",
+      "goal.changed",
       "interaction.created",
       "interaction.answered",
       "interaction.cancelled",

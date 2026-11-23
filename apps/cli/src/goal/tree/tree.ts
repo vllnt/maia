@@ -1,0 +1,36 @@
+const goal = () => import("../index.js");
+
+/** A Session's goal: the text a person sets for one Session, which its executor works toward. */
+export const GOAL_TREE = {
+  groups: [["goal", "A Session's goal."]],
+  leaves: [
+    [
+      "goal set <session-id> [--file <path>] [--command-id <id>]",
+      1,
+      "goal.set",
+      "Set a Session's goal from a file or standard input.",
+      { route: "<session-id>", run: [goal, "runGoalSet"] },
+    ],
+    [
+      "goal show <session-id>",
+      1,
+      "goal.show",
+      "Show a Session's goal.",
+      { route: "<session-id>", run: [goal, "runGoalShow"] },
+    ],
+    [
+      "goal update <session-id> [--file <path>] [--expected-revision <revision>] [--command-id <id>]",
+      1,
+      "goal.update",
+      "Replace a Session's goal.",
+      { route: "<session-id>", run: [goal, "runGoalUpdate"] },
+    ],
+    [
+      "goal clear <session-id> [--expected-revision <revision>] [--command-id <id>]",
+      1,
+      "goal.clear",
+      "Clear a Session's goal.",
+      { route: "<session-id>", run: [goal, "runGoalClear"] },
+    ],
+  ],
+} as const;

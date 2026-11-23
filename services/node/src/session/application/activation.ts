@@ -7,6 +7,7 @@ import {
 import { Effect } from "effect";
 
 import { preflightAgentPermissions } from "../../agent/index.js";
+import { goalDeliveryFor } from "../../goal/index.js";
 import type {
   ActivationPreparation,
   ExecutorRegistry,
@@ -426,6 +427,14 @@ const nodeDirectories = (services: SessionActivationServices) => ({
   runtimeDirectory: services.runtime.runtimeDirectory,
 });
 
+/** The goal block each turn of a Claude Code or Codex Session may carry; the goal store decides when. */
+const makeGoalDelivery =
+  (services: SessionActivationServices, sessionId: string) =>
+  (delivered?: string) =>
+    services.database
+      .readSessionGoal(sessionId)
+      .pipe(Effect.map((record) => goalDeliveryFor(record, delivered)));
+
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
     services: SessionActivationServices,
@@ -442,6 +451,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       activationAttemptId: `${activation.status}:${activation.updatedAt}`,
       commandId: activation.commandId,
       executor,
+      goalDelivery: makeGoalDelivery(services, activation.sessionId),
       ...hostAuthorityField(activation),
       ...nodeDirectories(services),
       ...activationCallbacks(services, activation),

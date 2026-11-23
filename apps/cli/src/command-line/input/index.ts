@@ -33,6 +33,7 @@ export {
 export {
   promptLine,
   type PromptOptions,
+  standardInputIsTerminal,
   terminalIsInteractive,
 } from "./prompt.js";
 export {

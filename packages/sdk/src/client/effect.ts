@@ -102,6 +102,7 @@ import { makeContainerOperations } from "../container/effect.js";
 import { makeDiscoveryOperations } from "../discovery/effect.js";
 import { makeExecutionRelocationOperations } from "../execution/effect.js";
 import { makeGithubOperations } from "../github/effect.js";
+import { makeGoalOperations } from "../goal/effect.js";
 import { makeHoldOperations } from "../hold/effect.js";
 import { makeInteractionOperations } from "../interaction/effect.js";
 import { makeNodeUpdateOperations } from "../node-update/effect.js";
@@ -1084,6 +1085,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeWebhooksOperations(request),
   ...makePairingOperations(request),
   ...makeGithubOperations(request),
+  ...makeGoalOperations(request),
   ...makeReachOperations(request),
   ...makeNodeUpdateOperations(request),
 });

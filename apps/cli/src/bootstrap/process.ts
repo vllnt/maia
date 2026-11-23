@@ -8,6 +8,7 @@ import type { CliIo } from "../command-line/index.js";
 import {
   type BoundedStdinRequest,
   promptLine,
+  standardInputIsTerminal,
   terminalIsInteractive,
 } from "../command-line/input/index.js";
 
@@ -30,6 +31,7 @@ export const processIo = (): CliIo => ({
     process.stderr.write(text);
   },
   stdin: readProcessStdin,
+  stdinIsTerminal: standardInputIsTerminal(),
   stdout(text: string) {
     process.stdout.write(text);
   },

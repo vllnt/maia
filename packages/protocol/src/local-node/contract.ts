@@ -146,6 +146,16 @@ import type {
   PrWatchResult,
 } from "../github/index.js";
 import type {
+  GoalClearParameters,
+  GoalClearResult,
+  GoalSetParameters,
+  GoalSetResult,
+  GoalShowParameters,
+  GoalShowResult,
+  GoalUpdateParameters,
+  GoalUpdateResult,
+} from "../goal/index.js";
+import type {
   InstalledHarnessListParameters,
   InstalledHarnessListResult,
 } from "../harness/installed/index.js";
@@ -650,6 +660,10 @@ export type LocalNodeRequestPayload =
       "execution.worktree.status",
       ExecutionWorktreeStatusParameters
     >
+  | LocalNodeRequest<"goal.clear", GoalClearParameters>
+  | LocalNodeRequest<"goal.set", GoalSetParameters>
+  | LocalNodeRequest<"goal.show", GoalShowParameters>
+  | LocalNodeRequest<"goal.update", GoalUpdateParameters>
   | LocalNodeRequest<"harness.installed.list", InstalledHarnessListParameters>
   | LocalNodeRequest<"hold.list", HoldListParameters>
   | LocalNodeRequest<"hold.place.confirm", HoldPlaceConfirmParameters>
@@ -1100,6 +1114,10 @@ export type LocalNodeSuccessResult =
   | ExecutionRelocationShowResult
   | ExecutionResult
   | ExecutionWorktreeSuccessResult
+  | GoalClearResult
+  | GoalSetResult
+  | GoalShowResult
+  | GoalUpdateResult
   | HoldListResult
   | HoldPlaceConfirmResult
   | HoldPlacePreviewResult

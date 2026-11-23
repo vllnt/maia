@@ -1,0 +1,52 @@
+---
+title: Give a Session a goal
+description: Set, show, update and clear the goal a Claude Code or Codex Session works toward, from the maia command or the SDK.
+---
+
+A goal tells a Session's agent what it is working toward. A person sets it on a Claude Code or Codex Session (a Pi Session refuses it), and the Node keeps it with the Session, so it survives a Node restart. These commands are a source candidate: built and tested, but not release-qualified.
+
+## Set and show
+
+```sh
+maia goal set <session-id> --file GOAL.md
+cat GOAL.md | maia goal set <session-id>
+maia goal show <session-id>
+```
+
+The text comes from `--file <path>`, from `--file -` or from piped standard input. `maia` never prompts for it: on a terminal with no `--file`, it exits 64 and names the two ways to give it. A goal holds up to 128 KiB of UTF-8 text.
+
+`show` prints the text with its revision and digest. A Session that has no goal says so. Add `--json` to any of the four commands for the full result.
+
+## Update in place
+
+```sh
+maia goal update <session-id> --file GOAL.md
+```
+
+An update replaces the goal in one step. The Session keeps running: its id, its turns and its history stay as they were, and the agent receives the new goal on its next turn. If anything fails, the previous goal stays.
+
+Each change moves the goal's revision on by one. `update` reads the current revision and replaces the goal only at that revision, so if someone else changed it in between, the Node refuses with a conflict (exit 75). Run `maia goal show` and try again. To replace an exact revision, pass `--expected-revision <revision>`.
+
+## Clear
+
+```sh
+maia goal clear <session-id>
+```
+
+Clearing removes the goal but keeps counting revisions, so a revision is never reused. The agent is told once, on its next turn, that the goal was cleared.
+
+## Retries and receipts
+
+Each change prints a receipt. Repeat a command with the same `--command-id` and the Node returns the same receipt instead of acting twice. A retry of `update` or `clear` with `--command-id` also needs the `--expected-revision` of its first attempt.
+
+## What the agent receives
+
+Claude Code and Codex Sessions receive the goal ahead of the next turn's text, once after each change and again after the Node restarts:
+
+```text
+<maia-goal revision="3">
+…the goal text…
+</maia-goal>
+```
+
+The stored turn stays as you wrote it. Each change also emits a `goal.changed` event with the revision and digest, never the text. A client reads the text with `maia goal show` or the SDK's `showGoal`.

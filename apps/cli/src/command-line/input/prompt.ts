@@ -93,3 +93,6 @@ const isTerminal = (stream: { readonly isTTY?: boolean }): boolean =>
 
 export const terminalIsInteractive = (): boolean =>
   isTerminal(process.stdin) && isTerminal(process.stderr);
+
+/** Standard input is a terminal, so reading it would wait for a person to type. */
+export const standardInputIsTerminal = (): boolean => isTerminal(process.stdin);

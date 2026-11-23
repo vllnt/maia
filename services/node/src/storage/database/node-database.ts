@@ -120,6 +120,10 @@ import {
   type GithubDatabaseOperations,
   makeGithubDatabaseOperations,
 } from "../../github/index.js";
+import {
+  type GoalDatabaseOperations,
+  makeGoalDatabaseOperations,
+} from "../../goal/index.js";
 import { recoverPiRpcAuthorizationStorage } from "../../harness/pi-rpc/authorization/index.js";
 import {
   type ActiveHoldMatch,
@@ -415,6 +419,7 @@ type PreviewProofOperations = { readonly previewProofs: PreviewProofs };
 
 export type NodeDatabaseResource = AgentsDatabaseOperations &
   GithubDatabaseOperations &
+  GoalDatabaseOperations &
   PairingDatabaseOperations &
   NodeUpdateDatabaseOperations &
   ReachDatabaseOperations &
@@ -2369,6 +2374,7 @@ const makeProjectPolicyOperations = (
   ...makeRoutineDatabaseOperations(database, semaphore),
   ...makeAgentsDatabaseOperations(database, semaphore),
   ...makeGithubDatabaseOperations({ database, semaphore }),
+  ...makeGoalDatabaseOperations({ database, semaphore }),
   ...makePairingDatabaseOperations(database, semaphore),
   ...makeReachDatabaseOperations(database, semaphore),
   ...makeNodeUpdateDatabaseOperations(database, semaphore),

@@ -541,6 +541,7 @@ const loadProjectGuard = () => import("../project-guard/index.js");
 const loadAgents = () => import("../agents/index.js");
 const loadWebhooks = () => import("../webhooks/index.js");
 const loadGithub = () => import("../github/index.js");
+const loadGoal = () => import("../goal/index.js");
 const loadPairing = () => import("../pairing/index.js");
 const loadNodeUpdate = () => import("../node-update/index.js");
 const loadReach = () => import("../reach/index.js");
@@ -952,6 +953,14 @@ const makeDefaultCliDependencies = (
         "showPullRequestStatus",
         "watchPullRequest",
       ],
+    },
+  ),
+  ...lazyDependencies(
+    loadGoal,
+    (module, node) => module.makeGoalCliClient(node),
+    {
+      ...binding,
+      names: ["clearGoal", "setGoal", "showGoal", "updateGoal"],
     },
   ),
   ...lazyDependencies(

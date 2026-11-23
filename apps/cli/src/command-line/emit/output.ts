@@ -39,6 +39,8 @@ export type CliIo = {
   readonly stdin?: (
     request: BoundedStdinRequest,
   ) => Effect.Effect<string, CliArgumentError>;
+  /** Standard input is a terminal, whatever `--no-input` says: a command that reads it unasked would wait for a person. */
+  readonly stdinIsTerminal?: boolean;
   readonly stdout: (text: string) => void;
 };
 

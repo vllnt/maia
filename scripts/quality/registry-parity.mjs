@@ -49,6 +49,7 @@ const SOURCE_PATHS = {
   sdkContainer: "packages/sdk/src/container/container.ts",
   sdkDiscovery: "packages/sdk/src/discovery/discovery.ts",
   sdkGithub: "packages/sdk/src/github/github.ts",
+  sdkGoal: "packages/sdk/src/goal/goal.ts",
   sdkHold: "packages/sdk/src/hold/hold.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
   sdkNodeUpdate: "packages/sdk/src/node-update/node-update.ts",
@@ -106,6 +107,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/reach/feature.ts",
   "packages/protocol/src/pairing/feature.ts",
   "packages/protocol/src/github/feature.ts",
+  "packages/protocol/src/goal/feature.ts",
   "packages/protocol/src/node-update/feature.ts",
 ];
 
@@ -371,6 +373,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoicePiRelay: RequiredSource;
  *   sdkWebhooks: RequiredSource;
  *   sdkGithub: RequiredSource;
+ *   sdkGoal: RequiredSource;
  *   sdkPairing: RequiredSource;
  *   sdkReach: RequiredSource;
  *   sdkNodeUpdate: RequiredSource;
@@ -1827,6 +1830,7 @@ export const inspectTreeFragment = (path, source) => {
 /** @param {(path: string) => RequiredSource} read */
 const loadFeatureSdkSources = (read) => ({
   sdkGithub: read(SOURCE_PATHS.sdkGithub),
+  sdkGoal: read(SOURCE_PATHS.sdkGoal),
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkReach: read(SOURCE_PATHS.sdkReach),
@@ -1914,37 +1918,43 @@ const requiredSourceFindings = (sources) =>
         : [entry.finding],
     );
 
+/** Every SDK source the inspection reads; a missing one stops it. */
+const SDK_SOURCE_KEYS = /** @type {const} */ ([
+  "sdk",
+  "sdkAgentPermission",
+  "sdkAgents",
+  "sdkApproval",
+  "sdkCall",
+  "sdkConnection",
+  "sdkContainer",
+  "sdkDiscovery",
+  "sdkHold",
+  "sdkInteraction",
+  "sdkPortLease",
+  "sdkProjectGuard",
+  "sdkRemoteNode",
+  "sdkRoutine",
+  "sdkRunLedger",
+  "sdkPresentation",
+  "sdkProjectWorkspace",
+  "sdkProviderPool",
+  "sdkRelocation",
+  "sdkSessionMailbox",
+  "sdkTeamWorkspace",
+  "sdkVoiceManagedTurn",
+  "sdkVoiceOrchestrator",
+  "sdkVoicePiRelay",
+  "sdkWebhooks",
+  "sdkGithub",
+  "sdkGoal",
+  "sdkPairing",
+  "sdkReach",
+  "sdkNodeUpdate",
+]);
+
 /** @param {RegistrySources} sources */
 const sdkSourcesAreComplete = (sources) =>
-  sources.sdk.content !== false &&
-  sources.sdkAgentPermission.content !== false &&
-  sources.sdkAgents.content !== false &&
-  sources.sdkApproval.content !== false &&
-  sources.sdkCall.content !== false &&
-  sources.sdkConnection.content !== false &&
-  sources.sdkContainer.content !== false &&
-  sources.sdkDiscovery.content !== false &&
-  sources.sdkHold.content !== false &&
-  sources.sdkInteraction.content !== false &&
-  sources.sdkPortLease.content !== false &&
-  sources.sdkProjectGuard.content !== false &&
-  sources.sdkRemoteNode.content !== false &&
-  sources.sdkRoutine.content !== false &&
-  sources.sdkRunLedger.content !== false &&
-  sources.sdkPresentation.content !== false &&
-  sources.sdkProjectWorkspace.content !== false &&
-  sources.sdkProviderPool.content !== false &&
-  sources.sdkRelocation.content !== false &&
-  sources.sdkSessionMailbox.content !== false &&
-  sources.sdkTeamWorkspace.content !== false &&
-  sources.sdkVoiceManagedTurn.content !== false &&
-  sources.sdkVoiceOrchestrator.content !== false &&
-  sources.sdkVoicePiRelay.content !== false &&
-  sources.sdkWebhooks.content !== false &&
-  sources.sdkGithub.content !== false &&
-  sources.sdkPairing.content !== false &&
-  sources.sdkReach.content !== false &&
-  sources.sdkNodeUpdate.content !== false;
+  SDK_SOURCE_KEYS.every((key) => sources[key].content !== false);
 
 /** @param {RegistrySources} sources */
 const sourcesAreComplete = (sources) =>
@@ -2031,6 +2041,7 @@ const finishInspection = (input) => {
  */
 const featureSdkClients = (required) => [
   [required.sdkGithub, "GithubClient"],
+  [required.sdkGoal, "GoalClient"],
   [required.sdkPairing, "PairingClient"],
   [required.sdkReach, "ReachClient"],
   [required.sdkNodeUpdate, "NodeUpdateClient"],

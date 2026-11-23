@@ -5,7 +5,8 @@
       "getting-started/install",
       "getting-started/settings",
       "getting-started/node-settings",
-      "getting-started/control-updates"
+      "getting-started/control-updates",
+      "getting-started/session-goals"
     ],
     "title": "Getting started"
   },

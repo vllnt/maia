@@ -81,7 +81,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-273: the fleet stream (P1-12 N5) needs 536 KiB (547,959 bytes measured with PR1).
 // D-266: the updater leaves (P1-42 U1-CLI) need 540 KiB (552,264 bytes measured with N5).
 // D-271: the staged move and its declarations (P1-17 S1-SAFE) need 541 KiB (553,736 bytes measured with main).
-const PACKED_CEILING_BYTES = 541 * 1024;
+// D-285: the goal leaves (GOAL-1a, GOAL-1b) need 546 KiB (558,231 bytes measured with S1-SAFE).
+const PACKED_CEILING_BYTES = 546 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -93,7 +94,8 @@ const PACKED_CEILING_BYTES = 541 * 1024;
 // D-273: the fleet stream (P1-12 N5) needs 1657 KiB (1,696,346 bytes measured with PR1).
 // D-266: the updater leaves (P1-42 U1-CLI) need 1673 KiB (1,712,258 bytes measured with N5).
 // D-271: the staged move and its declarations (P1-17 S1-SAFE) need 1676 KiB (1,716,106 bytes measured with main).
-const UNPACKED_CEILING_BYTES = 1676 * 1024;
+// D-285: the goal leaves (GOAL-1a, GOAL-1b) need 1696 KiB (1,735,474 bytes measured with S1-SAFE).
+const UNPACKED_CEILING_BYTES = 1696 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -103,7 +105,8 @@ const UNPACKED_CEILING_BYTES = 1676 * 1024;
 // D-273: the fleet stream (P1-12 N5) needs 303 KiB (309,328 bytes measured with DOCS-1d).
 // D-266: the updater leaves (P1-42 U1-CLI) need 307 KiB (313,972 bytes counted with N5).
 // D-271: the staged move and its declarations (P1-17 S1-SAFE) need 308 KiB (314,589 bytes counted with main).
-const STANDALONE_CEILING_BYTES = 308 * 1024;
+// D-285: the goal leaves (GOAL-1a, GOAL-1b) need 310 KiB (316,667 bytes counted with S1-SAFE).
+const STANDALONE_CEILING_BYTES = 310 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

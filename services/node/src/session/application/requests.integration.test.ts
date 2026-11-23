@@ -6,6 +6,7 @@ import type { ConnectionCreateParameters } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { ExecutorSessionActivationInput } from "../../harness/conversation/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
@@ -595,6 +596,7 @@ describe("startup recovery of host-authority Sessions", () => {
 });
 
 type RecoveredLaunch = {
+  readonly goalDelivery?: ExecutorSessionActivationInput["goalDelivery"];
   readonly hostAuthority?: { readonly permission?: string };
   readonly sessionId: string;
 };
@@ -688,6 +690,70 @@ describe("recovery of ready host-authority Sessions", () => {
       ]);
     });
   });
+});
+
+describe("the goal a recovered executor Session is launched with", () => {
+  it.each(["claude-code", "codex-cli"] as const)(
+    "reads the Session's goal from the Node database at each turn on %s",
+    async (kind) => {
+      await withDatabase(async (database) => {
+        const workspaceId = await registerWorkspace(database);
+        const connection = await createConnection(database, {
+          executor: kind,
+          name: `goal-${kind}`,
+        });
+        const parameters = {
+          commandId: "command_goal_session",
+          connectionId: connection.connectionId,
+          expectedRevision: "0" as const,
+          workspaceId,
+        };
+        const { session } = await run(
+          database.createSession({
+            actorId,
+            parameters,
+            requestDigest: sessionCreateRequestDigest(parameters),
+          }),
+        );
+        await activateStored(database, session.id);
+        const [launch] = await recoverReady(database, kind, "disabled");
+        const goalDelivery = launch?.goalDelivery;
+        if (goalDelivery === undefined) throw new Error("No goal hook.");
+        expect(await run(goalDelivery())).toBeUndefined();
+
+        await run(
+          database.executeGoalRequest(actorId, {
+            method: "goal.set",
+            parameters: {
+              commandId: "command_goal_set",
+              sessionId: session.id,
+              text: "Ship the slice.",
+            },
+          }),
+        );
+        expect(await run(goalDelivery())).toEqual({
+          block: '<maia-goal revision="1">\nShip the slice.\n</maia-goal>',
+          revision: "1",
+        });
+        expect(await run(goalDelivery("1"))).toBeUndefined();
+
+        await run(
+          database.executeGoalRequest(actorId, {
+            method: "goal.clear",
+            parameters: {
+              commandId: "command_goal_clear",
+              expectedRevision: "1",
+              sessionId: session.id,
+            },
+          }),
+        );
+        expect(await run(goalDelivery("1"))).toEqual({
+          block: '<maia-goal revision="2" cleared="true"></maia-goal>',
+          revision: "2",
+        });
+      });
+    },
+  );
 });
 
 const saturated = Effect.fail(

@@ -116,6 +116,7 @@ import {
   migrationEightyThreeSql,
   migrationEightyTwoSql,
 } from "../migrations/v080-v089/index.js";
+import { migrationNinetySql } from "../migrations/v090-v099/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1304,6 +1305,12 @@ const migrations: readonly Migration[] = [
     name: "github-pull-requests",
     sql: migrationEightyNineSql,
     version: 89,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetySql),
+    name: "session-goals",
+    sql: migrationNinetySql,
+    version: 90,
   },
 ];
 

@@ -23,6 +23,7 @@ import {
   requireAdoptedSessionResumable,
 } from "../discovery/index.js";
 import { executeGithubRequest } from "../github/index.js";
+import { executeGoalRequest } from "../goal/index.js";
 import {
   executeIntegrationAuthorizationRequest,
   type IntegrationAuthorizationApplication,
@@ -385,6 +386,12 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   events: (services, request) =>
     services.database.journalReader.read(request.parameters),
   github: executeGithubControlRequest,
+  goal: (services, request, context) =>
+    executeGoalRequest(
+      { database: services.database, profile: services.profile },
+      request,
+      context.invocationCredential,
+    ),
   interaction: executeInteractionControlRequest,
   nodeStatus: executeNodeStatusControlRequest,
   nodeUpdate: (services, request, context) =>

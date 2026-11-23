@@ -41,8 +41,10 @@ const NODE_HELP_BUDGET_BYTES = 3200;
  * The GitHub commands (PR1) reach 83,472 bytes with a nightly version; this review sets 82 KiB (D-274).
  * With the updater commands (U1-CLI) the tree reaches 84,731 bytes with a
  * nightly version; this review sets 83 KiB (D-266).
+ * The goal commands (GOAL-1a, GOAL-1b) take it to 85,888 bytes with a nightly version;
+ * this review sets 84 KiB (D-285).
  */
-const TREE_HELP_BUDGET_BYTES = 83 * 1024;
+const TREE_HELP_BUDGET_BYTES = 84 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

@@ -50,6 +50,10 @@ import {
   githubResultEffectSchema,
 } from "../github/effect-schema.js";
 import {
+  goalRequestEffectSchema,
+  goalResultEffectSchema,
+} from "../goal/effect-schema.js";
+import {
   installedHarnessListResultEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
 } from "../harness/installed/effect-schema.js";
@@ -223,6 +227,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   eventsRequestEffectSchema,
   pairingRequestEffectSchema,
   githubRequestEffectSchema,
+  goalRequestEffectSchema,
   nodeUpdateRequestEffectSchema,
   reachRequestEffectSchema,
   referenceRequestEffectSchema,
@@ -569,6 +574,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof eventsReadResultEffectSchema,
   typeof pairingResultEffectSchema,
   typeof githubResultEffectSchema,
+  typeof goalResultEffectSchema,
   typeof nodeUpdateResultEffectSchema,
   typeof reachResultEffectSchema,
   typeof referenceResultEffectSchema,
@@ -614,6 +620,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     eventsReadResultEffectSchema,
     pairingResultEffectSchema,
     githubResultEffectSchema,
+    goalResultEffectSchema,
     nodeUpdateResultEffectSchema,
     reachResultEffectSchema,
     referenceResultEffectSchema,

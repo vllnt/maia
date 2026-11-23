@@ -176,6 +176,21 @@ the owner adds them to a phase. This ledger extends X2b; it does not replace P1-
 | GL-10 | GOAL-1j | CLI and UI parity tests for save, list, show, rename and delete, plus search, tags, last-used, versioning and two-Node sync | 5 of 5 commands on CLI and app UI; 1 search and 1 tag filter; last-used set on use; 2 of 2 folders sync | a save into the templates folder fails naming the path class; a delete without confirmation is refused | GOAL-1a, N1 | open | | |
 | GL-11 | GOAL-1k | contract tests: use with editor, `--yes`, `--set`, replacing an active goal, and a failed apply | 1 preview then 1 apply; 0 editor opens under `--set`; 1 Session id unchanged; 1 failed apply restores the previous digest | `--no-input` without confirmation or `--set` exits 64; a manual clear or unknown `--set` key is refused | GOAL-1b, GOAL-1c, GOAL-1j | open | | |
 
+### Dogfood row C: GOAL-1a and GOAL-1b minimal
+
+The dogfood cut of GOAL-1a (set, show, update and clear only) and GOAL-1b. History and app UI
+parity stay in GL-1 and GL-4, after the dogfood.
+
+<!-- prettier-ignore -->
+| ID | Check | KPI target | State | Proof | Rerun by |
+|---|---|---|---|---|---|
+| C1 | `pnpm --filter @maiaos/protocol test` and `pnpm --filter @maiaos/sdk test` (goal contract and SDK tests) | 4 of 4 operations with typed errors; exit 0 | in progress | | |
+| C2 | `services/node` goal store and v090 tests: stored per Session, `goal.changed`, reopened database | 1 event per change; goal kept across a reopen; exit 0 | in progress | | |
+| C3 | goal mutation tests: atomic update, Session and turns unchanged, stale revision refused | 1 winner of 2 concurrent updates; 0 turns dropped; exit 0 | in progress | | |
+| C4 | scheduler, Claude Code and Codex Session goal-delivery tests | the goal block on the next turn for both executors; exit 0 | in progress | | |
+| C5 | `pnpm --filter @maiaos/cli test` goal leaves, registry parity and CLI grammar | 4 of 4 leaves with `--json`; text from a file or stdin, 0 prompts; help budget test green | in progress | | |
+| C6 | contract note in the dogfood brief; PR squash-merged green, branch deleted | 1 merged PR | in progress | | |
+
 ## Skills CLI
 
 Slices SKL-1a to SKL-1e in [`ROADMAP.md`](../ROADMAP.md), after GOAL-1. These rows stay open until

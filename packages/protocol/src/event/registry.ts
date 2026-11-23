@@ -1,3 +1,4 @@
+import { goalChangedSchema } from "../goal/index.js";
 import type { RuntimeSchema } from "../runtime-schema/index.js";
 
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
@@ -108,6 +109,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "worktree.remove.outcome_unknown",
     ],
   ],
+  ["goal", ["changed"]],
   ["hold", ["placed", "released"]],
   [
     "integration",
@@ -242,6 +244,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
 ];
 
 const ACTIVITY_PAYLOAD_BYTES = 256;
+const GOAL_PAYLOAD_BYTES = 512;
 const UPDATE_PAYLOAD_BYTES = 512;
 const LIFECYCLE_PAYLOAD_BYTES = 256;
 const WAITING_PAYLOAD_BYTES = 512;
@@ -271,6 +274,10 @@ const OWN_PAYLOADS: ReadonlyMap<
       maxPayloadBytes: WAITING_PAYLOAD_BYTES,
       payloadSchema: approvalResolvedSchema,
     },
+  ],
+  [
+    "goal.changed",
+    { maxPayloadBytes: GOAL_PAYLOAD_BYTES, payloadSchema: goalChangedSchema },
   ],
   [
     "interaction.answered",
@@ -353,6 +360,7 @@ const PUBLIC_KINDS: ReadonlySet<string> = new Set([
   "admission.refused",
   "approval.requested",
   "approval.resolved",
+  "goal.changed",
   "interaction.answered",
   "interaction.cancelled",
   "interaction.created",

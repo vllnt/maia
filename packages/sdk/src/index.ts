@@ -262,6 +262,22 @@ export {
   type PrWatchResult,
 } from "./github/index.js";
 export {
+  type GoalClearParameters,
+  goalClearParametersSchema,
+  type GoalClearResult,
+  type GoalClient,
+  type GoalSetParameters,
+  goalSetParametersSchema,
+  type GoalSetResult,
+  type GoalShowParameters,
+  goalShowParametersSchema,
+  type GoalShowResult,
+  type GoalUpdateParameters,
+  goalUpdateParametersSchema,
+  type GoalUpdateResult,
+  type SessionGoal,
+} from "./goal/index.js";
+export {
   type Hold,
   HOLD_ADMISSION_ERROR_CODE,
   type HoldClient,

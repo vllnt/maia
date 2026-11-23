@@ -53,6 +53,10 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     '{"actorId":"person_1","approvalId":"approval_1","kind":"tool","sessionId":"session_1","status":"denied","turnId":"turn_1"}',
   ],
   [
+    "goal.changed",
+    `{"change":"set","digest":"sha256:${"a".repeat(64)}","previousRevision":null,"revision":"1","sessionId":"session_1"}`,
+  ],
+  [
     "interaction.answered",
     '{"interactionId":"interaction_1","lifecycleStatus":"answered","projectId":"project_1","sessionId":"session_1"}',
   ],
