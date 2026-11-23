@@ -9,9 +9,11 @@ import {
   absentNodeConnector,
   answeringTransport,
   NO_REMOTE_NODES,
+  type ScriptedAnswer,
   scriptedConnection,
   scriptedConnector,
   scriptedDependencies,
+  scriptedTransport,
 } from "../testing/scripted-node.js";
 
 const createdAt = "2026-08-10T08:00:00.000Z";
@@ -42,11 +44,12 @@ const receipt = {
   updatedAt: createdAt,
 } as const;
 
-const makeIo = () => {
+const makeIo = (stdin?: string) => {
   const stderr: string[] = [];
   const stdout: string[] = [];
   const io: CliIo = {
     stderr: (text) => stderr.push(text),
+    ...(stdin === undefined ? {} : { stdin: () => Effect.succeed(stdin) }),
     stdout: (text) => stdout.push(text),
   };
   return { io, stderr, stdout };
@@ -182,4 +185,78 @@ void test("session list prints a containment column", async () => {
   assert.match(lines[0] ?? "", /CONTAINMENT/u);
   assert.match(lines[1] ?? "", /session_host\s.*\snone\s/u);
   assert.match(lines[2] ?? "", /session_box\s.*\s-\s/u);
+});
+
+const MEMORY_SETTING = "node.min_memory_available_percent";
+
+/** What the Node answers a new Session or turn with once memory is below the refuse threshold. */
+const MEMORY_REFUSAL = `Host memory headroom refused: measured 8 % available; required >= 10 % available (${MEMORY_SETTING}).`;
+const memoryRefusal: ScriptedAnswer = {
+  error: { code: "saturated", message: MEMORY_REFUSAL, retryable: true },
+  ok: false,
+};
+
+/** The CLI, the local-node client and the SDK over a Node that refuses every request for memory. */
+const runMemoryRefused = async (argv: readonly string[]) => {
+  const requests: unknown[] = [];
+  const { io, stderr, stdout } = makeIo("Inspect the repository.");
+  const code = await makeTestCli(
+    scriptedDependencies(
+      scriptedConnector(
+        scriptedConnection(scriptedTransport(() => memoryRefusal, requests)),
+      ),
+      NO_REMOTE_NODES,
+    ),
+  )(argv, "0.0.0", io);
+  return {
+    code,
+    methods: requests.map((payload): unknown =>
+      typeof payload === "object" && payload !== null
+        ? Reflect.get(payload, "method")
+        : undefined,
+    ),
+    stderr: stderr.join(""),
+    stdout: stdout.join(""),
+  };
+};
+
+(
+  [
+    {
+      argv: ["session", "start", "session_01", "--expected-revision", "1"],
+      method: "session.start",
+      name: "a new Session",
+    },
+    {
+      argv: [
+        "session",
+        "turn",
+        "send",
+        "--session",
+        "session_01",
+        "--expected-revision",
+        "6",
+        "--prompt-stdin",
+      ],
+      method: "turn.send",
+      name: "a new turn",
+    },
+  ] as const
+).forEach(({ argv, method, name }) => {
+  void test(`${name} refused for memory names the setting and exits 75, once`, async () => {
+    const result = await runMemoryRefused(argv);
+    assert.equal(result.code, 75);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, `maia: ${MEMORY_REFUSAL}\n`);
+    assert.deepEqual(result.methods, [method]);
+  });
+
+  void test(`${name} refused for memory carries the setting in --json`, async () => {
+    const result = await runMemoryRefused(["--json", ...argv]);
+    assert.equal(result.code, 75);
+    assert.deepEqual(JSON.parse(result.stderr), {
+      error: { code: "saturated", message: MEMORY_REFUSAL, retryable: true },
+      ok: false,
+    });
+  });
 });
