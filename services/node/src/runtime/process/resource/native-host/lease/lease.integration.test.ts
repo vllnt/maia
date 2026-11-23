@@ -1,0 +1,246 @@
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { it } from "@effect/vitest";
+import { Context, Deferred, Effect, Layer, Ref, Stream } from "effect";
+import { afterAll, beforeAll, expect } from "vitest";
+
+import {
+  BUILD_TIMEOUT_MILLISECONDS,
+  buildHelper,
+  type BuiltHelper,
+  describeHost,
+} from "../../../../../testing/linux-native-host.js";
+import type { NodeRuntimeError } from "../../../../errors/index.js";
+import type { RegisteredProcessResourceLaunchRequest } from "../../contract/index.js";
+import type { DarwinVouchedTargetExpectation } from "../../launch/index.js";
+import {
+  makePosixNativeProcessHostBootstrap,
+  NativeProcessHostAdapter,
+  nativeProcessHostAdapterLayer,
+  type NativeProcessHostPrepared,
+} from "../index.js";
+
+/**
+ * The real Linux helper, started by the posix bootstrap with no stand-in. The
+ * Node of a Terminal launches it under a lease, hands the helper its tree with
+ * `lease.keep` and closes the scope that holds the Terminal, as a Node that
+ * shuts down does. A second adoption must find the same shell still running,
+ * which holds when the scope close leaves the helper alone.
+ */
+
+const TIMEOUT_MILLISECONDS = 60_000;
+const SHELL = "/usr/bin/bash";
+const WAIT = "30 seconds";
+
+let helper: BuiltHelper;
+const homes: string[] = [];
+
+beforeAll(async () => {
+  helper = await buildHelper();
+}, BUILD_TIMEOUT_MILLISECONDS);
+
+afterAll(async () => {
+  await Promise.all(
+    [helper.root, ...homes].map((root) =>
+      rm(root, { force: true, recursive: true }),
+    ),
+  );
+});
+
+/** A login-less interactive shell that prints a numbered line and its pid, over and over. */
+const terminalRequest =
+  async (): Promise<RegisteredProcessResourceLaunchRequest> => {
+    const home = await mkdtemp(join(tmpdir(), "maia-keep-"));
+    homes.push(home);
+    return {
+      arguments_: ["--noprofile", "--norc", "-i"],
+      environment: {
+        ["HOME"]: home,
+        ["PATH"]: "/usr/bin:/bin",
+        ["PROMPT_COMMAND"]:
+          'while :; do N=$((N+1)); echo "tick-$N pid-$$"; sleep 0.2; done',
+        ["TERM"]: "dumb",
+      },
+      executable: SHELL,
+      interactiveTerminal: {
+        columns: 80,
+        generation: 1,
+        nativeOperationSequence: 1,
+        rows: 24,
+        terminalId: "terminal_keep",
+      },
+      limits: {
+        maximumCpuTimeMilliseconds: 60_000,
+        maximumMemoryBytes: 512 * 1024 * 1024,
+        maximumProcessCount: 16,
+        maximumWallTimeMilliseconds: 120_000,
+      },
+      owner: {
+        kind: "interactive-terminal",
+        terminalId: "terminal_keep",
+        workspaceId: "workspace_keep",
+      },
+      selectedTier: "local_user_interactive_terminal",
+      standardInput: "pipe",
+      streamLimits: {
+        maximumDataChunkBytes: 32 * 1024,
+        maximumPendingInputBytes: 64 * 1024,
+        maximumPendingOutputBytes: 256 * 1024,
+      },
+      workingDirectory: home,
+    };
+  };
+
+/** The login shell the Node pins for a Terminal, by its digest. */
+const terminalTarget = async (): Promise<DarwinVouchedTargetExpectation> => ({
+  adapter: "terminal",
+  adapterVersion: "login-shell-v1",
+  executablePath: SHELL,
+  ownerKinds: ["interactive-terminal"],
+  sandboxPolicyRevision: "local-user-interactive-terminal-v1",
+  sha256: createHash("sha256")
+    .update(await readFile(SHELL))
+    .digest("hex"),
+  vouchPolicyRevision: "adr-009-e2-v1",
+});
+
+const ticks = (text: string): readonly number[] =>
+  [...text.matchAll(/tick-(\d+) pid-\d+/g)].map((match) => Number(match[1]));
+
+/** The shells that printed whole lines, by pid. A Terminal ends a line with a carriage return and a line feed. */
+const pids = (text: string): ReadonlySet<string> =>
+  new Set(
+    [...text.matchAll(/tick-\d+ pid-(\d+)\r?\n/g)].flatMap((match) =>
+      match[1] === undefined ? [] : [match[1]],
+    ),
+  );
+
+/** The Node reads the Terminal until its output shows what it waits for. */
+const readUntil = (
+  stream: Stream.Stream<Uint8Array, NodeRuntimeError>,
+  seen: Ref.Ref<string>,
+  done: (text: string) => boolean,
+) =>
+  stream.pipe(
+    Stream.tap((chunk) =>
+      Ref.update(seen, (text) => text + Buffer.from(chunk).toString("utf8")),
+    ),
+    Stream.takeUntilEffect(() => Effect.map(Ref.get(seen), done)),
+    Stream.runDrain,
+    Effect.timeout(WAIT),
+  );
+
+const stateOf = async (pid: number): Promise<string | undefined> => {
+  try {
+    const stat = await readFile(`/proc/${String(pid)}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0];
+  } catch {
+    return undefined;
+  }
+};
+
+describeHost("A Terminal kept by its helper when its Node shuts down", () => {
+  it.live(
+    "survives the close of the scope that holds it and is adopted with the same shell",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const targets = [yield* Effect.promise(terminalTarget)];
+          const adapter = Context.get(
+            yield* Layer.build(
+              nativeProcessHostAdapterLayer({
+                artifact: {
+                  basename: helper.identity.basename,
+                  nodeExecutablePath: helper.nodeExecutablePath,
+                  protocolVersion: helper.identity.protocolVersion,
+                  sha256: helper.identity.sha256,
+                  targetTriple: helper.identity.targetTriple,
+                },
+                bootstrap: makePosixNativeProcessHostBootstrap({ targets }),
+              }),
+            ),
+            NativeProcessHostAdapter,
+          );
+          const request = yield* Effect.promise(terminalRequest);
+          const token = randomBytes(32);
+          const before = yield* Ref.make("");
+
+          const kept = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const answered =
+                yield* Deferred.make<NativeProcessHostPrepared>();
+              const process_ = yield* adapter.launch({
+                lease: { milliseconds: 60_000, token },
+                registerPrepared: (prepared) =>
+                  Deferred.succeed(answered, prepared).pipe(
+                    Effect.as({ treeId: "process_keep" }),
+                  ),
+                request,
+                targetTriple: "linux-x64",
+              });
+              yield* readUntil(process_.standardOutput, before, (text) =>
+                ticks(text).includes(2),
+              );
+              const lease = process_.lease;
+              if (lease === undefined) {
+                return yield* Effect.die("The launch granted no lease.");
+              }
+              yield* lease.keep;
+              return {
+                nonce: lease.nonce,
+                prepared: yield* Deferred.await(answered),
+              };
+            }),
+          );
+
+          const text = yield* Ref.get(before);
+          const shell = Number(/tick-1 pid-(\d+)/.exec(text)?.[1]);
+          const stillThere = yield* Effect.promise(() => stateOf(shell));
+          expect(stillThere === undefined || stillThere === "Z").toBe(false);
+
+          const adopted = yield* adapter.adopt({
+            nonce: kept.nonce,
+            prepared: kept.prepared,
+            registerPrepared: () =>
+              Effect.succeed({ treeId: "process_adopted" }),
+            request,
+            token,
+          });
+          const after = yield* Ref.make("");
+          yield* readUntil(
+            adopted.standardOutput,
+            after,
+            (output) => ticks(output).length >= 2,
+          );
+          const seenBefore = Math.max(...ticks(text));
+          const control = adopted.terminalControl;
+          if (control === undefined) {
+            return yield* Effect.die("The adopted Terminal has no control.");
+          }
+          const closed = yield* control.close({
+            generation: 1,
+            nativeOperationSequence: 2,
+            terminalId: request.interactiveTerminal?.terminalId ?? "",
+          });
+          const exited = yield* adopted.exit.pipe(Effect.timeout(WAIT));
+          expect({
+            closeProof: closed.cleanup.state,
+            exit: exited.state,
+            noReplay: ticks(yield* Ref.get(after)).every(
+              (tick) => tick > seenBefore,
+            ),
+            sameShell: pids(`${text}${yield* Ref.get(after)}`).size,
+          }).toEqual({
+            closeProof: "clean",
+            exit: "exited",
+            noReplay: true,
+            sameShell: 1,
+          });
+        }),
+      ),
+    TIMEOUT_MILLISECONDS,
+  );
+});

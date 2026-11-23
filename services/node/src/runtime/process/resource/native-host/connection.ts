@@ -15,6 +15,7 @@ import {
 
 import type { NativeProcessHostTransport } from "./bootstrap.js";
 import type {
+  NativeProcessHostLeaseHandle,
   NativeProcessHostObservedSnapshot,
   NativeProcessHostPrepared,
   NativeProcessHostSamplingDiagnostics,
@@ -138,6 +139,8 @@ export class NativeProcessHostConnection {
   readonly #terminalFenceSettlementStarted: Deferred.Deferred<true>;
   readonly #terminalFenceSettled: Deferred.Deferred<true>;
   readonly #transport: NativeProcessHostTransport;
+  /** Whether the helper holds a lease, and whether this Node left the tree to it. */
+  #lease: "granted" | "kept" | "none" = "none";
   #pendingTerminal?: Deferred.Deferred<
     ProcessHostTerminalAcknowledgement,
     NodeRuntimeError
@@ -308,11 +311,34 @@ export class NativeProcessHostConnection {
     );
   }
 
+  /**
+   * What a Node keeps once the helper holds a lease; none before. `keep` leaves
+   * the tree to the helper: closing the scope then ends the control channel and
+   * neither waits for the tree's cleanup nor aborts the helper.
+   */
+  get lease(): NativeProcessHostLeaseHandle | undefined {
+    const keep = this.#transport.keep;
+    return this.#lease === "none" || keep === undefined
+      ? undefined
+      : {
+          keep: Effect.sync(() => {
+            this.#lease = "kept";
+          }).pipe(Effect.andThen(keep)),
+          nonce: this.#nonce,
+        };
+  }
+
   /** Grants the helper a lease: it keeps the tree if this connection closes. */
   readonly sendLease = (
     lease: ProcessHostLease,
   ): Effect.Effect<void, NodeRuntimeError> =>
-    this.#send({ body: lease, type: processHostMessageType.lease });
+    this.#send({ body: lease, type: processHostMessageType.lease }).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          this.#lease = "granted";
+        }),
+      ),
+    );
 
   get sendStart(): Effect.Effect<void, NodeRuntimeError> {
     return this.#send({ type: processHostMessageType.start });
@@ -715,6 +741,7 @@ export class NativeProcessHostConnection {
         ),
         Effect.ignore,
       );
+      if (this.#lease === "kept") return;
       yield* Effect.result(
         this.cleanup.pipe(
           Effect.timeoutOption(
@@ -735,7 +762,9 @@ export class NativeProcessHostConnection {
           true,
         );
         if (first) {
-          yield* Effect.exit(this.#transport.abortHelper);
+          if (this.#lease !== "kept") {
+            yield* Effect.exit(this.#transport.abortHelper);
+          }
           yield* Deferred.succeed(this.#terminalFenceSettled, true);
         }
         yield* Deferred.await(this.#terminalFenceSettled);

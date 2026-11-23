@@ -230,6 +230,7 @@ const buildProcess = (
   cleanup: connection.cleanup,
   exit: connection.exit,
   latestSnapshot: connection.latestSnapshot,
+  ...(connection.lease === undefined ? {} : { lease: connection.lease }),
   recentSnapshots: connection.recentSnapshots,
   samplingDiagnostics: connection.samplingDiagnostics,
   ...(connection.standardInput === undefined

@@ -438,7 +438,8 @@ jobs:
         run: pnpm exec turbo run build --filter=@maiaos/node...
       # The listing runs the bundled Skills CLI through the real helper in a
       # delegated cgroup, as the lifecycle scenarios do. The attach test cuts a
-      # Terminal's control connection and attaches again with the lease token.
+      # Terminal's control connection and attaches again with the lease token;
+      # the keep test closes the scope of a leased Terminal and adopts it.
       # On a kernel below Linux 6.12 the listing checks the helper's refusal instead.
       - name: Run the Skills listing and the lease re-attach through the real process host
         run: |
@@ -454,7 +455,7 @@ jobs:
           "${delegate[@]}" -p Delegate=yes -p DelegateSubgroup=driver \
             "--working-directory=$PWD/services/node" "--setenv=PATH=$PATH" \
             "--setenv=HOME=$HOME" --setenv=MAIA_NODE_RUN_LINUX_HOST=1 \
-            -- "$PWD/services/node/node_modules/.bin/vitest" run --maxWorkers=2 src/agents/skills-list.integration.test.ts src/runtime/process/resource/native-host/lease/attach.integration.test.ts
+            -- "$PWD/services/node/node_modules/.bin/vitest" run --maxWorkers=2 src/agents/skills-list.integration.test.ts src/runtime/process/resource/native-host/lease/attach.integration.test.ts src/runtime/process/resource/native-host/lease/lease.integration.test.ts
 
   native-host-macos:
     name: macOS process host

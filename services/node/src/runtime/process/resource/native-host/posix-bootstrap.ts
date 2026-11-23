@@ -381,9 +381,13 @@ const helperContainment = (
   );
 };
 
+/** Whether the scope that releases the helper leaves it running. */
+type HelperKeep = { kept: boolean };
+
 const helperTransport = (
   child: PosixHelper,
   input: VouchedHelperInput,
+  keep: HelperKeep,
 ): NativeProcessHostTransport => ({
   abortHelper: Effect.sync(() => {
     killHelper(child);
@@ -393,6 +397,9 @@ const helperTransport = (
   }),
   containment: helperContainment(child, input),
   exit: helperExit(child),
+  keep: Effect.sync(() => {
+    keep.kept = true;
+  }),
   listenSerialized: (accept) => listenHelper(child, accept),
   read: NodeStream.fromReadable({
     evaluate: () => child.stdout,
@@ -516,17 +523,19 @@ const openHelper = Effect.fnUntraced(function* (
   input: VouchedHelperInput,
 ): Effect.fn.Return<NativeProcessHostTransport, NodeRuntimeError, Scope.Scope> {
   yield* requirePosixHost(input.artifact);
+  const keep: HelperKeep = { kept: false };
   const child = yield* Effect.acquireRelease(
     spawnVouchedHelper(input),
     (helper) =>
       Effect.sync(() => {
         helper.stdin.destroy();
         helper.stdout.destroy();
-        killHelper(helper);
+        if (keep.kept) helper.unref();
+        else killHelper(helper);
       }),
   );
   yield* verifyArtifactBinding(input.artifact);
-  return helperTransport(child, input);
+  return helperTransport(child, input, keep);
 });
 
 export const makePosixNativeProcessHostBootstrap = (

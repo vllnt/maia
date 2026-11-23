@@ -596,10 +596,34 @@ export type ManagedOrdinaryProcess = ManagedProcessBase & {
   readonly terminate: Effect.Effect<ProcessCleanupOutcome, NodeRuntimeError>;
 };
 
+/**
+ * What a Node that starts later needs, with the launch request, to take back
+ * the Terminal of a helper that kept its tree under a lease. `token` is a
+ * secret: store it owner-private and never in a log, receipt or event.
+ */
+export type ManagedTerminalAdoption = {
+  readonly capabilityBitmap: bigint;
+  readonly nonce: Uint8Array;
+  readonly selectedTier: ProcessContainmentTier;
+  readonly targetTriple: string;
+  readonly token: Uint8Array;
+};
+
+/**
+ * The lease of a Terminal. `keep` lets the helper keep the tree when the scope
+ * that holds the Terminal ends; without it, that scope ends the tree.
+ */
+export type ManagedTerminalLease = {
+  readonly adoption: ManagedTerminalAdoption;
+  readonly keep: Effect.Effect<void>;
+};
+
 export type ManagedInteractiveTerminalProcess = ManagedProcessBase & {
   /** The helper's cleanup proof, which follows the exit once the tree empties. */
   readonly cleanup: Effect.Effect<ProcessCleanupOutcome, NodeRuntimeError>;
   readonly control: "interactive-terminal";
+  /** Present when the helper keeps the tree under a lease when its Node goes away. */
+  readonly lease?: ManagedTerminalLease;
   readonly standardInput?: never;
   readonly terminalControl: ManagedTerminalControl;
   readonly terminate?: never;

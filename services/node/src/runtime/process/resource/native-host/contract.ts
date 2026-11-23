@@ -71,6 +71,16 @@ export type NativeProcessHostAdoption = {
   readonly token: ProcessHostLease["token"];
 };
 
+/**
+ * What a launch that granted a lease leaves with its Node: the launch nonce a
+ * later Node needs to adopt the tree, and `keep`, which lets the helper keep
+ * the tree when the scope that holds the process ends.
+ */
+export type NativeProcessHostLeaseHandle = {
+  readonly keep: Effect.Effect<void>;
+  readonly nonce: Uint8Array;
+};
+
 export type NativeProcessHostProcess = {
   readonly capabilityBitmap: bigint;
   readonly cleanup: Effect.Effect<ProcessCleanupOutcome, NodeRuntimeError>;
@@ -78,6 +88,8 @@ export type NativeProcessHostProcess = {
   readonly latestSnapshot: Effect.Effect<
     NativeProcessHostObservedSnapshot | undefined
   >;
+  /** Present when the launch granted the helper a lease. */
+  readonly lease?: NativeProcessHostLeaseHandle;
   readonly recentSnapshots: Effect.Effect<
     readonly NativeProcessHostObservedSnapshot[]
   >;

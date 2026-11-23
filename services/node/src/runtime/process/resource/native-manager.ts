@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import {
   Clock,
+  Context,
   Effect,
   Exit,
   Fiber,
@@ -20,13 +21,18 @@ import {
 } from "../../errors/index.js";
 
 import {
+  type ManagedInteractiveTerminalProcess,
   type ManagedProcess,
   type ManagedProcessExit,
+  type ManagedTerminalAdoption,
   type ManagedTerminalControl,
+  type ManagedTerminalLease,
   normalizeProcessLaunch,
   type ProcessCleanupOutcome,
   type ProcessLaunchAuthorization,
   type ProcessResourceLaunchRequest,
+  type ProcessResourceManagerAdopt,
+  processResourceManagerAdopt,
   processResourceManagerAuthorizedSpawn,
   processResourceManagerRevokeCodexAuthorization,
   type ProcessResourceManagerRevokeIntegrationAuthorization,
@@ -80,11 +86,25 @@ import {
 } from "./native-host/index.js";
 import {
   isLinuxProcessHostTarget,
+  PROCESS_HOST_LEASE_TOKEN_BYTES,
+  type ProcessHostLease,
   type ProcessHostTargetTriple,
   validProcessHostCapabilityForTier,
 } from "./native-host/protocol/index.js";
 import { skillsAuthorizationForRequest } from "./skills-authority.js";
 import { recordActiveTrees, recordProcessOutcome } from "./tree/index.js";
+
+/**
+ * Whether a Terminal on a Linux helper launches under a lease: the helper keeps
+ * its tree when this Node goes away, and a later Node takes it back through
+ * `processResourceManagerAdopt`. Off by default, so nothing keeps a tree before
+ * a Node adopts it; a composition that adopts at start-up turns it on, and a
+ * test turns it on to see the lease.
+ */
+export class KeepTerminals extends Context.Reference<boolean>(
+  "@maiaos/node/runtime/process/resource/KeepTerminals",
+  { defaultValue: () => false },
+) {}
 
 type PermitDisposition = "fenced" | "held" | "released";
 
@@ -96,6 +116,8 @@ type NativeEntryLifecycle = NativeManagedLifecycle & {
 type NativeManagerEntry = {
   readonly authorization?: ProcessLaunchAuthorization;
   readonly capabilityBitmap: bigint;
+  /** Set once the Terminal's holder left the tree to its helper: it outlives this manager. */
+  kept?: true;
   readonly lifecycle: Ref.Ref<NativeEntryLifecycle>;
   readonly permit: Ref.Ref<PermitDisposition>;
   process?: NativeProcessHostProcess;
@@ -112,6 +134,8 @@ type NativeManagerState = {
   readonly cgroupDelegation: Effect.Effect<CgroupDelegationState>;
   readonly entries: Map<string, NativeManagerEntry>;
   readonly fibers: FiberSet.FiberSet;
+  /** Whether a Terminal launches under a lease, on a target that can hold one. */
+  readonly keepTerminals: boolean;
   /** The Linux launch prerequisite on the kernel; other targets never read it. */
   readonly landlockScoped: Effect.Effect<LandlockScopedState>;
   readonly targetTriple: ProcessHostTargetTriple;
@@ -127,6 +151,7 @@ type NativeManagerAccounting = {
 };
 
 type NativeManagerService = ProcessResourceManagerService & {
+  readonly [processResourceManagerAdopt]: ProcessResourceManagerAdopt;
   readonly [processResourceManagerAuthorizedSpawn]: (
     request: ProcessResourceLaunchRequest,
     authorization?: ProcessLaunchAuthorization,
@@ -1257,9 +1282,46 @@ const verifyAttachmentManagerOwnership = (
     : Effect.void;
 };
 
+/** A Terminal on a Linux helper keeps its tree for the policy's lease when its Node goes away. */
+const terminalLeaseFor = (
+  input: NativeLaunchInput,
+): ProcessHostLease | undefined =>
+  input.state.keepTerminals &&
+  input.request.owner.kind === "interactive-terminal" &&
+  isLinuxProcessHostTarget(input.state.targetTriple)
+    ? {
+        milliseconds: processResourcePolicy.helperLeaseDefaultMilliseconds,
+        token: randomBytes(PROCESS_HOST_LEASE_TOKEN_BYTES),
+      }
+    : undefined;
+
+/** The lease the helper holds, when the launch asked for one and the adapter took it. */
+const heldTerminalLease = (
+  input: NativeLaunchInput,
+  process_: NativeProcessHostProcess,
+  asked: ProcessHostLease | undefined,
+): ManagedTerminalLease | undefined =>
+  asked === undefined || process_.lease === undefined
+    ? undefined
+    : {
+        adoption: {
+          capabilityBitmap: process_.capabilityBitmap,
+          nonce: process_.lease.nonce,
+          selectedTier: input.request.selectedTier,
+          targetTriple: input.state.targetTriple,
+          token: asked.token,
+        },
+        keep: process_.lease.keep,
+      };
+
+type LaunchedNativeProcess = {
+  readonly lease?: ManagedTerminalLease;
+  readonly process_: NativeProcessHostProcess;
+};
+
 const launchNativeProcess = Effect.fnUntraced(function* (
   input: NativeLaunchInput,
-): Effect.fn.Return<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope> {
+): Effect.fn.Return<LaunchedNativeProcess, NodeRuntimeError, Scope.Scope> {
   const attachment = input.authorization?.invocationAttachment;
   if (attachment !== undefined) {
     yield* requireInvocationAttachmentLaunchAuthorization(
@@ -1268,11 +1330,13 @@ const launchNativeProcess = Effect.fnUntraced(function* (
     );
     yield* verifyAttachmentManagerOwnership(input.state, attachment);
   }
-  return yield* input.state.adapter
+  const asked = terminalLeaseFor(input);
+  const process_ = yield* input.state.adapter
     .launch({
       ...(input.authorization === undefined
         ? {}
         : { authorization: input.authorization }),
+      ...(asked === undefined ? {} : { lease: asked }),
       registerPrepared: (prepared) => registerNativePrepared(input, prepared),
       request: input.request,
       targetTriple: input.state.targetTriple,
@@ -1280,17 +1344,63 @@ const launchNativeProcess = Effect.fnUntraced(function* (
     .pipe(
       Effect.onExit((exit) => finishFailedLaunch(input, Exit.isFailure(exit))),
     );
+  return { lease: heldTerminalLease(input, process_, asked), process_ };
 });
+
+type NativeAdoptInput = Pick<
+  NativeLaunchInput,
+  "permit" | "registered" | "request" | "state"
+> & { readonly adoption: ManagedTerminalAdoption };
+
+const adoptNativeProcess = (input: NativeAdoptInput) =>
+  input.state.adapter
+    .adopt({
+      nonce: input.adoption.nonce,
+      prepared: {
+        capabilityBitmap: input.adoption.capabilityBitmap,
+        selectedTier: input.adoption.selectedTier,
+        targetTriple: input.state.targetTriple,
+      },
+      registerPrepared: (prepared) => registerNativePrepared(input, prepared),
+      request: input.request,
+      token: input.adoption.token,
+    })
+    .pipe(
+      Effect.onExit((exit) => finishFailedLaunch(input, Exit.isFailure(exit))),
+    );
 
 type RestoreInterruptibility = <TValue, TError, TRequirements>(
   effect: Effect.Effect<TValue, TError, TRequirements>,
 ) => Effect.Effect<TValue, TError, TRequirements>;
 
-const attachNativeProcess = Effect.fnUntraced(function* (
-  state: NativeManagerState,
+/**
+ * A Terminal's lease, whose `keep` also marks the entry, so closing the manager
+ * leaves a tree its holder kept to the helper.
+ */
+const withKeptLease = (
   entry: NativeManagerEntry,
-  process_: NativeProcessHostProcess,
-): Effect.fn.Return<ManagedProcess, NodeRuntimeError> {
+  managed: ManagedProcess,
+  lease?: ManagedTerminalLease,
+): ManagedProcess =>
+  lease === undefined || managed.control !== "interactive-terminal"
+    ? managed
+    : {
+        ...managed,
+        lease: {
+          adoption: lease.adoption,
+          keep: Effect.sync(() => {
+            entry.kept = true;
+          }).pipe(Effect.andThen(lease.keep)),
+        },
+      };
+
+const attachNativeProcess = Effect.fnUntraced(function* (input: {
+  readonly entry: NativeManagerEntry;
+  readonly lease?: ManagedTerminalLease;
+  readonly process_: NativeProcessHostProcess;
+  readonly state: NativeManagerState;
+}): Effect.fn.Return<ManagedProcess, NodeRuntimeError> {
+  const { entry, lease, process_, state } = input;
   entry.process = process_;
   if (
     process_.treeId !== entry.treeId ||
@@ -1309,7 +1419,29 @@ const attachNativeProcess = Effect.fnUntraced(function* (
       managerError("The native process exposed an invalid control authority."),
     );
   }
-  return managed;
+  return withKeptLease(entry, managed, lease);
+});
+
+type AttachRegisteredInput = {
+  readonly lease?: ManagedTerminalLease;
+  readonly notRegistered: NodeRuntimeError;
+  readonly permit: Ref.Ref<PermitDisposition>;
+  readonly process_: NativeProcessHostProcess;
+  readonly registered: Ref.Ref<Option.Option<NativeManagerEntry>>;
+  readonly state: NativeManagerState;
+};
+
+/** Attaches a launched or adopted process to the entry it registered; no entry releases the admission. */
+const attachRegisteredProcess = Effect.fnUntraced(function* (
+  input: AttachRegisteredInput,
+): Effect.fn.Return<ManagedProcess, NodeRuntimeError> {
+  const { lease, notRegistered, permit, process_, registered, state } = input;
+  const entry = Option.getOrUndefined(yield* Ref.get(registered));
+  if (entry === undefined) {
+    yield* releasePermit(state, permit);
+    return yield* Effect.fail(notRegistered);
+  }
+  return yield* attachNativeProcess({ entry, lease, process_, state });
 });
 
 type PerformNativeSpawnInput = {
@@ -1322,28 +1454,96 @@ type PerformNativeSpawnInput = {
 const performNativeSpawn = Effect.fnUntraced(function* (
   input: PerformNativeSpawnInput,
 ): Effect.fn.Return<ManagedProcess, NodeRuntimeError, Scope.Scope> {
-  const permit = yield* requireAdmission(input.state);
+  const { restore, ...launch } = input;
+  const permit = yield* requireAdmission(launch.state);
   const registered = yield* Ref.make(Option.none<NativeManagerEntry>());
-  yield* verifyProcessLaunchAuthority(input.request).pipe(
-    Effect.onError(() => releasePermit(input.state, permit)),
+  yield* verifyProcessLaunchAuthority(launch.request).pipe(
+    Effect.onError(() => releasePermit(launch.state, permit)),
   );
-  const process_ = yield* input.restore(
-    launchNativeProcess({
-      authorization: input.authorization,
-      permit,
-      registered,
-      request: input.request,
+  const { lease, process_ } = yield* restore(
+    launchNativeProcess({ ...launch, permit, registered }),
+  );
+  return yield* attachRegisteredProcess({
+    lease,
+    notRegistered: managerError("The native process was not registered."),
+    permit,
+    process_,
+    registered,
+    state: launch.state,
+  });
+});
+
+type AdoptNativeInput = {
+  readonly adoption: ManagedTerminalAdoption;
+  readonly request: ProcessResourceLaunchRequest;
+  readonly runtimeIdentity: NativeManagerRuntimeIdentity;
+  readonly state: NativeManagerState;
+};
+
+const adoptionNotAdmitted = (): NodeRuntimeError =>
+  managerError("The native process adoption is not admitted.");
+
+const adoptRegistered = Effect.fnUntraced(function* (input: {
+  readonly adoption: ManagedTerminalAdoption;
+  readonly request: RegisteredProcessResourceLaunchRequest;
+  readonly restore: RestoreInterruptibility;
+  readonly state: NativeManagerState;
+}): Effect.fn.Return<
+  ManagedInteractiveTerminalProcess,
+  NodeRuntimeError,
+  Scope.Scope
+> {
+  const { adoption, request, restore, state } = input;
+  const permit = yield* requireAdmission(state);
+  const registered = yield* Ref.make(Option.none<NativeManagerEntry>());
+  const process_ = yield* restore(
+    adoptNativeProcess({ adoption, permit, registered, request, state }),
+  );
+  const managed = yield* attachRegisteredProcess({
+    lease: { adoption, keep: Effect.void },
+    notRegistered: adoptionNotAdmitted(),
+    permit,
+    process_,
+    registered,
+    state,
+  });
+  return managed.control === "interactive-terminal"
+    ? managed
+    : yield* Effect.fail(adoptionNotAdmitted());
+});
+
+/**
+ * An adopted tree is the Terminal of a helper that kept it, so the request must
+ * be a Terminal and the helper's answers those of this manager's target.
+ */
+const adoptNative = Effect.fnUntraced(function* (
+  input: AdoptNativeInput,
+): Effect.fn.Return<
+  ManagedInteractiveTerminalProcess,
+  NodeRuntimeError,
+  Scope.Scope
+> {
+  const selected = selectRegisteredLaunch({
+    request: input.request,
+    runtimeIdentity: input.runtimeIdentity,
+    targetTriple: input.state.targetTriple,
+  });
+  if (selected.state === "invalid") return yield* Effect.fail(selected.error);
+  if (
+    selected.request.owner.kind !== "interactive-terminal" ||
+    input.adoption.targetTriple !== input.state.targetTriple ||
+    input.adoption.selectedTier !== selected.request.selectedTier
+  ) {
+    return yield* Effect.fail(adoptionNotAdmitted());
+  }
+  return yield* Effect.uninterruptibleMask((restore) =>
+    adoptRegistered({
+      adoption: input.adoption,
+      request: selected.request,
+      restore,
       state: input.state,
     }),
   );
-  const entry = Option.getOrUndefined(yield* Ref.get(registered));
-  if (entry === undefined) {
-    yield* releasePermit(input.state, permit);
-    return yield* Effect.fail(
-      managerError("The native process was not registered."),
-    );
-  }
-  return yield* attachNativeProcess(input.state, entry, process_);
 });
 
 // The public spawn records one standalone span below. These internal launch
@@ -1469,9 +1669,10 @@ const managerHealth = Effect.fn("ProcessResourceManager.nativeHealth")(
   },
 );
 
+/** A tree its holder kept outlives its manager: the helper ends it when the lease runs out. */
 const terminateManager = (state: NativeManagerState) =>
   Effect.forEach(
-    [...state.entries.values()],
+    [...state.entries.values()].filter((entry) => entry.kept !== true),
     (entry) =>
       Effect.result(terminateEntry(state, entry, "manager_scope_closed")),
     { concurrency: 4, discard: true },
@@ -1515,6 +1716,7 @@ const makeNativeManagerState = Effect.fnUntraced(function* (
     cgroupDelegation: (yield* CgroupDelegation).state,
     entries: new Map(),
     fibers: yield* FiberSet.make(),
+    keepTerminals: yield* KeepTerminals,
     landlockScoped: (yield* LandlockAbi).state,
     targetTriple,
   };
@@ -1579,6 +1781,8 @@ const makeNativeManagerService = (
     Effect.map(({ trackedTreeIds }) => trackedTreeIds.size),
   ),
   health: managerHealth(state),
+  [processResourceManagerAdopt]: (input) =>
+    adoptNative({ ...input, runtimeIdentity, state }),
   [processResourceManagerAuthorizedSpawn]: authorizedSpawnFor(
     state,
     runtimeIdentity,

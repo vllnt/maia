@@ -4,11 +4,18 @@ import type { NodeRuntimeError } from "../../../errors/index.js";
 import type { VendorIntegration } from "../integration-authorization/index.js";
 
 import type {
+  ManagedInteractiveTerminalProcess,
   ManagedProcess,
+  ManagedTerminalAdoption,
   ProcessLaunchAuthorization,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
 } from "./contract.js";
+
+/** Takes back the Terminal of a helper that kept its tree under a lease. */
+export const processResourceManagerAdopt = Symbol(
+  "@maiaos/node/runtime/process/resource/adopt",
+);
 
 export const processResourceManagerAuthorizedSpawn = Symbol(
   "@maiaos/node/runtime/process/resource/authorized-spawn",
@@ -30,6 +37,22 @@ export const processResourceManagerRevokePiRpcAuthorization = Symbol(
 export const processResourceManagerVerifyInvocationAttachmentOwner = Symbol(
   "@maiaos/node/runtime/process/resource/verify-invocation-attachment-owner",
 );
+
+/**
+ * Registers the tree with the manager and fences it, like a launch would. It
+ * fails with `transport_failed` and registers nothing when no helper answers,
+ * its lease ended or it refuses the token. `request`'s
+ * `interactiveTerminal.nativeOperationSequence` is the last Terminal operation
+ * the helper acknowledged.
+ */
+export type ProcessResourceManagerAdopt = (input: {
+  readonly adoption: ManagedTerminalAdoption;
+  readonly request: ProcessResourceLaunchRequest;
+}) => Effect.Effect<
+  ManagedInteractiveTerminalProcess,
+  NodeRuntimeError,
+  Scope.Scope
+>;
 
 export type ProcessResourceManagerAuthorizedSpawn = (
   request: ProcessResourceLaunchRequest,
@@ -55,6 +78,11 @@ export type PiRpcAuthorizationCleanup = CodexAuthorizationCleanup;
 export type ProcessResourceManagerRevokePiRpcAuthorization = (
   authorizationRevision: string,
 ) => Effect.Effect<PiRpcAuthorizationCleanup, NodeRuntimeError>;
+
+export type ProcessResourceManagerWithAdoption =
+  ProcessResourceManagerService & {
+    readonly [processResourceManagerAdopt]: ProcessResourceManagerAdopt;
+  };
 
 export type ProcessResourceManagerWithAuthorizedSpawn =
   ProcessResourceManagerService & {
@@ -84,6 +112,11 @@ export type ProcessResourceManagerWithInvocationAttachmentOwnerVerification =
   ProcessResourceManagerService & {
     readonly [processResourceManagerVerifyInvocationAttachmentOwner]: ProcessResourceManagerVerifyInvocationAttachmentOwner;
   };
+
+export const hasAdoption = (
+  manager: ProcessResourceManagerService,
+): manager is ProcessResourceManagerWithAdoption =>
+  processResourceManagerAdopt in manager;
 
 export const hasAuthorizedSpawn = (
   manager: ProcessResourceManagerService,

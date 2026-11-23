@@ -1,0 +1,568 @@
+import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Deferred, Effect, Layer, Ref, type Scope, Stream } from "effect";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../errors/index.js";
+
+import {
+  hasAdoption,
+  type ManagedInteractiveTerminalProcess,
+  type ManagedProcess,
+  type ManagedProcessExit,
+  type ManagedTerminalAdoption,
+  type ManagedTerminalControl,
+  type ProcessCleanupOutcome,
+  type ProcessResourceLaunchRequest,
+  processResourceManagerAdopt,
+  type ProcessResourceManagerService,
+  processResourcePolicy,
+  TERMINAL_PATH,
+} from "./contract/index.js";
+import {
+  CgroupDelegation,
+  LandlockAbi,
+  type NativeProcessHostAdapterService,
+  type NativeProcessHostAdoption,
+  type NativeProcessHostObservedSnapshot,
+  type NativeProcessHostProcess,
+} from "./native-host/index.js";
+import {
+  PROCESS_HOST_LEASE_TOKEN_BYTES,
+  PROCESS_HOST_NONCE_BYTES,
+  processHostCapabilityBit,
+} from "./native-host/protocol/index.js";
+import {
+  KeepTerminals,
+  makeNativeProcessResourceManager,
+} from "./native-manager.js";
+
+type NativeProcessHostLaunch = Parameters<
+  NativeProcessHostAdapterService["launch"]
+>[0];
+
+type NativeProcessHostLeaseHandle = NonNullable<
+  NativeProcessHostProcess["lease"]
+>;
+
+type AdoptionMode =
+  "accept" | "refuse_after_registration" | "refuse_before_registration";
+
+type TerminalFacts = {
+  readonly kept: Ref.Ref<number>;
+  readonly terminations: Ref.Ref<number>;
+};
+
+type Harness = {
+  readonly adapter: NativeProcessHostAdapterService;
+  readonly adoptions: NativeProcessHostAdoption[];
+  readonly facts: TerminalFacts;
+  readonly launches: NativeProcessHostLaunch[];
+  readonly mode: { current: AdoptionMode };
+};
+
+const roots: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    roots.splice(0).map((root) => rm(root, { force: true, recursive: true })),
+  );
+});
+
+const noSignal: null = JSON.parse("null");
+
+const unobserved: readonly NativeProcessHostObservedSnapshot[] = [];
+
+const cleanOutcome: ProcessCleanupOutcome = {
+  proof: "cooperative_group_complete",
+  state: "clean",
+};
+
+const terminalCapability = processHostCapabilityBit.targetWallTimeLimit;
+
+const launchNonce = new Uint8Array(PROCESS_HOST_NONCE_BYTES).fill(7);
+
+const refused = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "transport_failed",
+    "The fake native host refused the adoption.",
+  );
+
+const unusedTerminalControl: ManagedTerminalControl = {
+  close: () => Effect.die("unused"),
+  resize: () => Effect.die("unused"),
+  signal: () => Effect.die("unused"),
+  write: () => Effect.die("unused"),
+};
+
+const fakeTerminal = Effect.fnUntraced(function* (input: {
+  readonly facts: TerminalFacts;
+  readonly lease?: NativeProcessHostLeaseHandle;
+  readonly treeId: string;
+}): Effect.fn.Return<NativeProcessHostProcess> {
+  const cleanup = yield* Deferred.make<
+    ProcessCleanupOutcome,
+    NodeRuntimeError
+  >();
+  const exit = yield* Deferred.make<ManagedProcessExit, NodeRuntimeError>();
+  return {
+    capabilityBitmap: terminalCapability,
+    cleanup: Deferred.await(cleanup),
+    exit: Deferred.await(exit),
+    latestSnapshot: Effect.succeed(unobserved.at(0)),
+    ...(input.lease === undefined ? {} : { lease: input.lease }),
+    recentSnapshots: Effect.succeed([]),
+    samplingDiagnostics: Effect.succeed({
+      observedAtMilliseconds: [],
+      retainedSampleCount: 0,
+      sampleCount: 0,
+    }),
+    standardError: Stream.empty,
+    standardOutput: Stream.empty,
+    terminalControl: unusedTerminalControl,
+    terminate: Ref.update(input.facts.terminations, (count) => count + 1).pipe(
+      Effect.andThen(
+        Effect.all(
+          [
+            Deferred.succeed(cleanup, cleanOutcome),
+            Deferred.succeed(exit, {
+              code: 0,
+              signal: noSignal,
+              state: "exited",
+            }),
+          ],
+          { discard: true },
+        ),
+      ),
+      Effect.as(cleanOutcome),
+    ),
+    treeId: input.treeId,
+  };
+});
+
+const makeHarness = Effect.fnUntraced(function* (): Effect.fn.Return<Harness> {
+  const facts: TerminalFacts = {
+    kept: yield* Ref.make(0),
+    terminations: yield* Ref.make(0),
+  };
+  const adoptions: NativeProcessHostAdoption[] = [];
+  const launches: NativeProcessHostLaunch[] = [];
+  const mode: { current: AdoptionMode } = { current: "accept" };
+  const adapter: NativeProcessHostAdapterService = {
+    admissionAuthority: "process_resource_manager",
+    adopt: (adoption) =>
+      Effect.gen(function* () {
+        adoptions.push(adoption);
+        if (mode.current === "refuse_before_registration") {
+          return yield* Effect.fail(refused());
+        }
+        const registration = yield* adoption.registerPrepared(
+          adoption.prepared,
+        );
+        if (mode.current === "refuse_after_registration") {
+          return yield* Effect.fail(refused());
+        }
+        return yield* fakeTerminal({ facts, treeId: registration.treeId });
+      }),
+    launch: (launch) =>
+      Effect.gen(function* () {
+        launches.push(launch);
+        const registration = yield* launch.registerPrepared({
+          capabilityBitmap: terminalCapability,
+          selectedTier: launch.request.selectedTier,
+          targetTriple: launch.targetTriple,
+        });
+        return yield* fakeTerminal({
+          facts,
+          ...(launch.lease === undefined
+            ? {}
+            : {
+                lease: {
+                  keep: Ref.update(facts.kept, (count) => count + 1),
+                  nonce: launchNonce,
+                },
+              }),
+          treeId: registration.treeId,
+        });
+      }),
+  };
+  return { adapter, adoptions, facts, launches, mode };
+});
+
+const hostFacts = Layer.mergeAll(
+  Layer.succeed(
+    CgroupDelegation,
+    CgroupDelegation.of({ state: Effect.succeed("delegated") }),
+  ),
+  Layer.succeed(
+    LandlockAbi,
+    LandlockAbi.of({ state: Effect.succeed("scoped") }),
+  ),
+);
+
+const withManager = <TValue, TError>(
+  harness: Harness,
+  keepTerminals: boolean,
+  use: (
+    manager: ProcessResourceManagerService,
+  ) => Effect.Effect<TValue, TError, Scope.Scope>,
+) =>
+  Effect.scoped(
+    makeNativeProcessResourceManager(harness.adapter, "linux-x64", {
+      architecture: "x64",
+      platform: "linux",
+    }).pipe(Effect.flatMap(use)),
+  ).pipe(
+    Effect.provideService(KeepTerminals, keepTerminals),
+    Effect.provide(hostFacts),
+  );
+
+const terminalRequest = async (
+  nativeOperationSequence = 1,
+): Promise<ProcessResourceLaunchRequest> => {
+  const created = await mkdtemp(join(tmpdir(), "maia-adopt-"));
+  roots.push(created);
+  const root = await realpath(created);
+  const metadata = await lstat(root, { bigint: true });
+  return {
+    arguments_: ["-l"],
+    environment: {
+      ["COLORTERM"]: "truecolor",
+      ["HOME"]: "/home/maia",
+      ["LANG"]: "C",
+      ["LOGNAME"]: "maia",
+      ["MAIA_TERMINAL_PANE"]: "1",
+      ["PATH"]: TERMINAL_PATH,
+      ["SHELL"]: "/bin/bash",
+      ["TERM"]: "xterm-256color",
+      ["USER"]: "maia",
+    },
+    executable: "/bin/bash",
+    interactiveTerminal: {
+      columns: 80,
+      generation: 1,
+      nativeOperationSequence,
+      rows: 24,
+      terminalId: "terminal_adopt",
+    },
+    limits: {
+      maximumCpuTimeMilliseconds: 60_000,
+      maximumMemoryBytes: 512 * 1024 * 1024,
+      maximumProcessCount: 8,
+      maximumWallTimeMilliseconds: 120_000,
+    },
+    owner: {
+      commandId: "command_adopt",
+      kind: "interactive-terminal",
+      terminalId: "terminal_adopt",
+      workspaceId: "workspace_adopt",
+    },
+    repositoryAuthority: {
+      gitCommonDevice: metadata.dev.toString(),
+      gitCommonDirectory: root,
+      gitCommonInode: metadata.ino.toString(),
+      rootDevice: metadata.dev.toString(),
+      rootInode: metadata.ino.toString(),
+      rootPath: root,
+    },
+    standardInput: "pipe",
+    streamLimits: {
+      maximumDataChunkBytes: 16 * 1024,
+      maximumPendingInputBytes: 64 * 1024,
+      maximumPendingOutputBytes: 256 * 1024,
+    },
+    workingDirectory: root,
+  };
+};
+
+const gitRequest = (): ProcessResourceLaunchRequest => ({
+  arguments_: ["status"],
+  environment: { ["LANG"]: "C" },
+  executable: "/usr/bin/git",
+  limits: {
+    maximumCpuTimeMilliseconds: 60_000,
+    maximumMemoryBytes: 512 * 1024 * 1024,
+    maximumProcessCount: 8,
+    maximumWallTimeMilliseconds: 120_000,
+  },
+  owner: { commandId: "command_adopt_git", kind: "git-inspection" },
+  standardInput: "ignore",
+  streamLimits: {
+    maximumDataChunkBytes: 16 * 1024,
+    maximumPendingInputBytes: 64 * 1024,
+    maximumPendingOutputBytes: 256 * 1024,
+  },
+  workingDirectory: "/tmp",
+});
+
+const requireTerminal = (
+  process_: ManagedProcess,
+): ManagedInteractiveTerminalProcess => {
+  if (process_.control !== "interactive-terminal") {
+    throw new Error("A Terminal process was expected.");
+  }
+  return process_;
+};
+
+/**
+ * Launches one Terminal on a manager and returns what a later Node needs. With
+ * `keep`, the Terminal's holder leaves the tree to its helper before the
+ * manager closes.
+ */
+const launchLeased = (
+  harness: Harness,
+  request: ProcessResourceLaunchRequest,
+  keep = false,
+) =>
+  withManager(harness, true, (manager) =>
+    manager.spawn(request).pipe(
+      Effect.map(requireTerminal),
+      Effect.flatMap(({ lease }) =>
+        lease === undefined
+          ? Effect.fail(refused())
+          : (keep ? lease.keep : Effect.void).pipe(Effect.as(lease.adoption)),
+      ),
+    ),
+  );
+
+const adoptOn = (
+  manager: ProcessResourceManagerService,
+  input: {
+    readonly adoption: ManagedTerminalAdoption;
+    readonly request: ProcessResourceLaunchRequest;
+  },
+) =>
+  hasAdoption(manager)
+    ? manager[processResourceManagerAdopt](input)
+    : Effect.die("The manager does not adopt.");
+
+/** Adopts a launched Terminal on a second manager whose helper answers as `mode` says. */
+const refusedAdoption = async (mode: AdoptionMode) => {
+  const launchRequest = await terminalRequest();
+  const adoptRequest = await terminalRequest(3);
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const adoption = yield* launchLeased(harness, launchRequest);
+      harness.mode.current = mode;
+      return yield* withManager(harness, true, (manager) =>
+        Effect.gen(function* () {
+          const result = yield* Effect.result(
+            adoptOn(manager, { adoption, request: adoptRequest }),
+          );
+          const health = yield* manager.health;
+          return {
+            active: yield* manager.activeCount,
+            admitted: health.admission.usedTrees,
+            failure: result._tag,
+            fenced: health.fencedTrees,
+          };
+        }),
+      );
+    }),
+  );
+};
+
+describe("native ProcessResourceManager Terminal adoption", () => {
+  it("launches a Terminal under a lease and exposes what a later Node needs", async () => {
+    const request = await terminalRequest();
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        const adoption = yield* launchLeased(harness, request);
+        return { adoption, harness };
+      }),
+    );
+    const launched = outcome.harness.launches.at(0);
+    expect(outcome.harness.launches).toHaveLength(1);
+    expect(launched?.lease?.milliseconds).toBe(
+      processResourcePolicy.helperLeaseDefaultMilliseconds,
+    );
+    expect(launched?.lease?.token).toHaveLength(PROCESS_HOST_LEASE_TOKEN_BYTES);
+    expect(outcome.adoption).toEqual({
+      capabilityBitmap: terminalCapability,
+      nonce: launchNonce,
+      selectedTier: "local_user_interactive_terminal",
+      targetTriple: "linux-x64",
+      token: launched?.lease?.token,
+    });
+  });
+
+  it("asks for no lease when keeping Terminals is off, and ends the Terminal with its manager", async () => {
+    const request = await terminalRequest();
+    const harness = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        yield* withManager(harness, false, (manager) =>
+          manager.spawn(request).pipe(
+            Effect.map((process_) => requireTerminal(process_)),
+            Effect.tap((terminal) =>
+              Effect.sync(() => {
+                expect(terminal.lease).toBeUndefined();
+              }),
+            ),
+          ),
+        );
+        return harness;
+      }),
+    );
+    expect(harness.launches.at(0)?.lease).toBeUndefined();
+    expect(await Effect.runPromise(Ref.get(harness.facts.terminations))).toBe(
+      1,
+    );
+  });
+
+  it("ends a leased Terminal its holder did not keep when its manager closes", async () => {
+    const request = await terminalRequest();
+    const harness = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        yield* launchLeased(harness, request);
+        return harness;
+      }),
+    );
+    expect(await Effect.runPromise(Ref.get(harness.facts.terminations))).toBe(
+      1,
+    );
+    expect(await Effect.runPromise(Ref.get(harness.facts.kept))).toBe(0);
+  });
+
+  it("leaves a kept Terminal to its helper when its manager closes", async () => {
+    const request = await terminalRequest();
+    const harness = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        yield* launchLeased(harness, request, true);
+        return harness;
+      }),
+    );
+    expect(await Effect.runPromise(Ref.get(harness.facts.terminations))).toBe(
+      0,
+    );
+    expect(await Effect.runPromise(Ref.get(harness.facts.kept))).toBe(1);
+  });
+
+  it("adopts a recorded Terminal with the answers it recorded", async () => {
+    const launchRequest = await terminalRequest();
+    const adoptRequest = await terminalRequest(7);
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        const adoption = yield* launchLeased(harness, launchRequest, true);
+        const adopted = yield* withManager(harness, true, (manager) =>
+          Effect.gen(function* () {
+            const terminal = yield* adoptOn(manager, {
+              adoption,
+              request: adoptRequest,
+            });
+            const { control, lease } = terminal;
+            if (lease === undefined) return yield* Effect.fail(refused());
+            yield* lease.keep;
+            return {
+              active: yield* manager.activeCount,
+              adoption: lease.adoption,
+              control,
+            };
+          }),
+        );
+        return { adopted, adoption, harness };
+      }),
+    );
+    expect(outcome.adopted.active).toBe(1);
+    expect(outcome.adopted.control).toBe("interactive-terminal");
+    expect(outcome.adopted.adoption).toEqual(outcome.adoption);
+    const taken = outcome.harness.adoptions.at(0);
+    expect(taken?.nonce).toEqual(launchNonce);
+    expect(taken?.token).toEqual(outcome.adoption.token);
+    expect(taken?.prepared).toEqual({
+      capabilityBitmap: terminalCapability,
+      selectedTier: "local_user_interactive_terminal",
+      targetTriple: "linux-x64",
+    });
+    expect(taken?.request.interactiveTerminal?.nativeOperationSequence).toBe(7);
+    expect(
+      await Effect.runPromise(Ref.get(outcome.harness.facts.terminations)),
+    ).toBe(0);
+  });
+
+  it("ends an adopted Terminal its holder did not keep when its manager closes", async () => {
+    const launchRequest = await terminalRequest();
+    const adoptRequest = await terminalRequest(4);
+    const terminations = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        const adoption = yield* launchLeased(harness, launchRequest, true);
+        yield* withManager(harness, true, (manager) =>
+          adoptOn(manager, { adoption, request: adoptRequest }),
+        );
+        return yield* Ref.get(harness.facts.terminations);
+      }),
+    );
+    expect(terminations).toBe(1);
+  });
+
+  it("registers nothing and releases its admission when the helper refuses the adoption", async () => {
+    expect(await refusedAdoption("refuse_before_registration")).toEqual({
+      active: 0,
+      admitted: 0,
+      failure: "Failure",
+      fenced: 0,
+    });
+  });
+
+  it("fences the tree when the adoption fails after it registered", async () => {
+    expect(await refusedAdoption("refuse_after_registration")).toEqual({
+      active: 1,
+      admitted: 1,
+      failure: "Failure",
+      fenced: 1,
+    });
+  });
+
+  it("refuses an adoption that is not a Terminal of this target", async () => {
+    const launchRequest = await terminalRequest();
+    const adoptRequest = await terminalRequest(2);
+    const refusals = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        const adoption = yield* launchLeased(harness, launchRequest);
+        const attempts: readonly {
+          readonly adoption: ManagedTerminalAdoption;
+          readonly request: ProcessResourceLaunchRequest;
+        }[] = [
+          {
+            adoption: { ...adoption, targetTriple: "linux-arm64" },
+            request: adoptRequest,
+          },
+          {
+            adoption: { ...adoption, selectedTier: "hard_containment" },
+            request: adoptRequest,
+          },
+          {
+            adoption,
+            request: { ...adoptRequest, executable: "/bin/unlisted-shell" },
+          },
+          { adoption, request: gitRequest() },
+        ];
+        const results = yield* withManager(harness, true, (manager) =>
+          Effect.forEach(attempts, (attempt) =>
+            Effect.result(adoptOn(manager, attempt)),
+          ),
+        );
+        return { adopted: harness.adoptions.length, results };
+      }),
+    );
+    expect(refusals.results.map((result) => result._tag)).toEqual([
+      "Failure",
+      "Failure",
+      "Failure",
+      "Failure",
+    ]);
+    expect(refusals.adopted).toBe(0);
+  });
+});

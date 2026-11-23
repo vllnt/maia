@@ -29,6 +29,12 @@ export type NativeProcessHostTransport = {
   readonly containment?: Effect.Effect<ProcessTreeContainment | undefined>;
   readonly exit: Effect.Effect<NativeProcessHostHelperExit, NodeRuntimeError>;
   /**
+   * Lets the helper outlive the scope that ends next: that scope closes the
+   * control channel and leaves the helper running, where it would kill it. A
+   * transport whose helper cannot hold a lease leaves it out.
+   */
+  readonly keep?: Effect.Effect<void>;
+  /**
    * Platform transports may expose their already-serialized byte callback to
    * avoid a per-snapshot Stream scheduling hop. Throwing from the callback
    * fails the listener and closes the process-host connection.

@@ -26,6 +26,7 @@ import {
   makeProcessHostPreparedReceipt,
   PROCESS_HOST_FRAME_HEADER_BYTES,
   PROCESS_HOST_NONCE_BYTES,
+  type ProcessHostLease,
   processHostMessageType,
 } from "./protocol/index.js";
 
@@ -63,8 +64,14 @@ const request: RegisteredProcessResourceLaunchRequest = {
   workingDirectory: "/tmp",
 };
 
+type FixtureLease = {
+  readonly keep: Effect.Effect<void>;
+  readonly lease: ProcessHostLease;
+};
+
 const makeStartedTerminalConnection = Effect.fnUntraced(function* (
   fibers?: FiberSet.FiberSet,
+  leased?: FixtureLease,
 ) {
   const aborts = yield* Ref.make(0);
   const aborted = yield* Deferred.make<true>();
@@ -87,6 +94,7 @@ const makeStartedTerminalConnection = Effect.fnUntraced(function* (
       Effect.asVoid,
     ),
     exit: Deferred.await(helperExit),
+    ...(leased === undefined ? {} : { keep: leased.keep }),
     read: Stream.never,
     write: (bytes) =>
       Ref.modify(writes, (frames) => {
@@ -145,6 +153,7 @@ const makeStartedTerminalConnection = Effect.fnUntraced(function* (
       type: processHostMessageType.prepared,
     }),
   );
+  if (leased !== undefined) yield* connection.sendLease(leased.lease);
   yield* connection.sendStart;
   yield* connection.acceptChunk(
     encodeProcessHostMessage(nonce, {
@@ -528,6 +537,65 @@ describe("native process-host terminal fence", () => {
           expect(yield* fixture.terminalAdmission.takeIfAvailable(1)).toBe(
             true,
           );
+        }),
+      ),
+  );
+
+  effectIt.effect("has no lease handle until the helper holds a lease", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const plain = yield* makeStartedTerminalConnection();
+        expect(plain.connection.lease).toBeUndefined();
+        const leased = yield* makeStartedTerminalConnection(undefined, {
+          keep: Effect.void,
+          lease: { milliseconds: 60_000, token: Buffer.alloc(32, 1) },
+        });
+        expect(leased.connection.lease?.nonce).toEqual(leased.nonce);
+      }),
+    ),
+  );
+
+  effectIt.effect(
+    "leaves a kept helper running when the scope closes, without waiting for cleanup",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const kept = yield* Ref.make(0);
+          const fixture = yield* makeStartedTerminalConnection(undefined, {
+            keep: Ref.update(kept, (count) => count + 1),
+            lease: { milliseconds: 60_000, token: Buffer.alloc(32, 1) },
+          });
+          const handle = fixture.connection.lease;
+          if (handle === undefined) return yield* Effect.die("missing lease");
+          yield* handle.keep;
+          yield* fixture.connection.scopeCleanup;
+          expect(yield* Ref.get(kept)).toBe(1);
+          expect(yield* Ref.get(fixture.closes)).toBe(1);
+          expect(yield* Ref.get(fixture.aborts)).toBe(0);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "still aborts a helper whose lease was never kept when the scope closes",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const kept = yield* Ref.make(0);
+          const fixture = yield* makeStartedTerminalConnection(undefined, {
+            keep: Ref.update(kept, (count) => count + 1),
+            lease: { milliseconds: 60_000, token: Buffer.alloc(32, 1) },
+          });
+          const cleanup = yield* fixture.connection.scopeCleanup.pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.closed);
+          yield* TestClock.adjust(
+            processResourcePolicy.terminalCloseAcknowledgementDeadline,
+          );
+          yield* Fiber.join(cleanup);
+          expect(yield* Ref.get(kept)).toBe(0);
+          expect(yield* Ref.get(fixture.aborts)).toBe(1);
         }),
       ),
   );
