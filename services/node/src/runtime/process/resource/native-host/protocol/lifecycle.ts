@@ -14,6 +14,7 @@ export type ProcessHostLifecycleEvent =
   | { readonly type: "exit" }
   | { readonly type: "fail" }
   | { readonly type: "launch" }
+  | { readonly type: "lease" }
   | { readonly type: "output" }
   | { readonly type: "prepared" }
   | { readonly type: "snapshot" }
@@ -47,8 +48,17 @@ export const processHostLifecycleMachine = setup({
         terminate: "terminating",
       },
     },
-    prepared: {
+    // The Node grants a lease once, between PREPARED and START.
+    leased: {
       on: { fail: "failed", start: startSentState, terminate: "terminating" },
+    },
+    prepared: {
+      on: {
+        fail: "failed",
+        lease: "leased",
+        start: startSentState,
+        terminate: "terminating",
+      },
     },
     running: {
       initial: "inputOpen",
@@ -98,6 +108,7 @@ const lifecycleStateValues = [
   "failed",
   "initial",
   "launch-sent",
+  "leased",
   "prepared",
   "running",
   "start-sent",

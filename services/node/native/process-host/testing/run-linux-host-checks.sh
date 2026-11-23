@@ -23,8 +23,10 @@ cc "${sanitizers[@]}" "${sources[@]}" -o "$build/maia-process-host-sanitized"
 echo "kernel: $(uname -r)"
 cc "${warnings[@]}" "${hardening[@]}" -pthread "$here/testing/darwin-target.c" -o "$build/target"
 cc "${sanitizers[@]}" -DMAIA_FORCE_GROUP_FALLBACK "${sources[@]}" -o "$build/maia-process-host-fallback"
-# The output stall limit is 30 s; this build shortens it to 1.5 s (a compile flag, never an environment variable).
-cc "${sanitizers[@]}" -DMAIA_TEST_OUTPUT_STALL_MILLISECONDS=1500ULL "${sources[@]}" -o "$build/maia-process-host-stall"
+# The output stall limit is 30 s; this build shortens it to 1.5 s, and it waits 200 ms after refusing a
+# control connection (compile flags, never environment variables).
+cc "${sanitizers[@]}" -DMAIA_TEST_OUTPUT_STALL_MILLISECONDS=1500ULL -DMAIA_TEST_ACCEPT_PAUSE_MILLISECONDS=200U \
+  "${sources[@]}" -o "$build/maia-process-host-stall"
 cc "${sanitizers[@]}" "$here/common.c" "$here/sha256.c" "$here/testing/linux-host-driver.c" -o "$build/driver"
 cc "${sanitizers[@]}" "$here/common.c" "$here/sha256.c" "$here/testing/protocol-fuzz.c" -o "$build/protocol-fuzz"
 cc "${sanitizers[@]}" "$here/sha256.c" "$here/testing/sha256-test.c" -o "$build/sha256-test"
@@ -85,7 +87,11 @@ if ((abi >= 6)); then
     input-closed threads no-delegation bubblewrap-refused vendor-sandbox
     vendor-scoped vendor-limits vendor-invalid vendor-denials
     group-writable-binary group-writable-script group-writable-world
-    burst-held burst-held-stderr burst-flood terminate-blocked)
+    burst-held burst-held-stderr burst-flood terminate-blocked
+    detach-reattach detach-write-failure detach-exit detach-refuse detach-pipelined
+    detach-partial detach-reset
+    detach-expiry detach-before-start detach-breakout
+    lease-minimum lease-maximum lease-length lease-long lease-twice lease-after-start)
 else
   echo "Landlock ABI $abi: checking that the helper refuses to launch (lifecycle scenarios need Linux 6.12 or later)"
   scenarios=(landlock-refused)
@@ -94,7 +100,7 @@ fi
 scenarios+=(terminal-shell terminal-program terminal-tier-refused terminal-control-eof
   terminal-signals terminal-signal-members terminal-stale-group terminal-operation-after-end
   terminal-close-after-dropped terminal-output-pause terminal-exit-closed-pipe terminal-stray-slave
-  terminal-exit-burst terminal-exit-burst-large)
+  terminal-exit-burst terminal-exit-burst-large terminal-detach)
 failures=0
 # The fallback build takes the pre-6.9 signal path (see linux.c) on any kernel.
 fallback_scenarios=(terminal-signals terminal-signal-members terminal-stale-group)
@@ -102,7 +108,7 @@ fallback_scenarios=(terminal-signals terminal-signal-members terminal-stale-grou
 # stall, whatever the kernel; the tree scenarios are Landlock-gated.
 stall_scenarios=(terminal-output-pause)
 if ((abi >= 6)); then
-  stall_scenarios+=(stall-flood stall-slow)
+  stall_scenarios+=(stall-flood stall-slow detach-stall detach-squat)
 fi
 for helper in maia-process-host-linux-x64 maia-process-host-sanitized maia-process-host-fallback maia-process-host-stall; do
   run_scenarios=("${scenarios[@]}")

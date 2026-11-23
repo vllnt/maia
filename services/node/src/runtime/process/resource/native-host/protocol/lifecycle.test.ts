@@ -79,6 +79,28 @@ describe("process-host XState lifecycle", () => {
     expect(describeProcessHostLifecycle(cleaned.value)).toBe("cleaned");
   });
 
+  it("grants a lease once, between prepared and start", () => {
+    expect(runLifecycle([{ type: "launch" }]).can({ type: "lease" })).toBe(
+      false,
+    );
+    const leased = runLifecycle([
+      { type: "launch" },
+      { type: "prepared" },
+      { type: "lease" },
+    ]);
+    expect(describeProcessHostLifecycle(leased.value)).toBe("leased");
+    expect(leased.can({ type: "lease" })).toBe(false);
+    expect(leased.can({ type: "terminate" })).toBe(true);
+    const running = runLifecycle([
+      { type: "launch" },
+      { type: "prepared" },
+      { type: "lease" },
+      { type: "start" },
+      { type: "started" },
+    ]);
+    expect(running.can({ type: "lease" })).toBe(false);
+  });
+
   it("does not admit product start before the stopped target receipt", () => {
     const [initial] = initialTransition(processHostLifecycleMachine);
     expect(initial.can({ type: "start" })).toBe(false);

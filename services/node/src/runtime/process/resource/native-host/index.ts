@@ -3,6 +3,7 @@ export {
   nativeProcessHostAdapterLayer,
   type NativeProcessHostAdapterOptions,
 } from "./adapter.js";
+export { type NativeProcessHostBootstrap } from "./bootstrap.js";
 export { nativeHostCapability, nativeHostTargetSource } from "./capability.js";
 export {
   CgroupDelegation,
@@ -22,6 +23,10 @@ export {
   type LandlockScopedState,
   SCOPED_LANDLOCK_ABI,
 } from "./landlock-abi.js";
+export {
+  attachNativeProcessHost,
+  type NativeProcessHostAttachment,
+} from "./lease/index.js";
 export {
   helperEnvironment,
   makePosixNativeProcessHostBootstrap,

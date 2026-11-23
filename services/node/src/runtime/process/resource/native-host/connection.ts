@@ -25,6 +25,7 @@ import {
   PROCESS_HOST_FRAME_HEADER_BYTES,
   PROCESS_HOST_MAX_PAYLOAD_BYTES,
   ProcessHostFrameParser,
+  type ProcessHostLease,
   type ProcessHostMessage,
   processHostMessageType,
   ProcessHostProtocolError,
@@ -303,6 +304,12 @@ export class NativeProcessHostConnection {
       Effect.catch((error) => this.#failClosed(error)),
     );
   }
+
+  /** Grants the helper a lease: it keeps the tree if this connection closes. */
+  readonly sendLease = (
+    lease: ProcessHostLease,
+  ): Effect.Effect<void, NodeRuntimeError> =>
+    this.#send({ body: lease, type: processHostMessageType.lease });
 
   get sendStart(): Effect.Effect<void, NodeRuntimeError> {
     return this.#send({ type: processHostMessageType.start });

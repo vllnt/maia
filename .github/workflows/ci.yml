@@ -87,7 +87,7 @@ jobs:
           node scripts/quality/change-scope.mjs --github-output packages plan
           node scripts/quality/change-scope.mjs --include @maiaos/node --github-output node plan
           node scripts/quality/change-scope.mjs --include @maiaos/client --github-output client plan
-          node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path .github/workflows/ci.yml --github-output native plan
+          node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path .github/workflows/ci.yml --github-output native plan
       - name: Say that macOS does not run without a macOS runner
         if: ${{ always() && vars.MAIA_MACOS_RUNNER == '' && steps.scope.outputs.node != 'false' }}
         run: |
@@ -378,7 +378,8 @@ jobs:
   native-host-linux:
     name: Linux process host (hardened, sanitizers, lifecycle)
     # Its inputs are the native sources, their test scripts, the Skills listing
-    # that runs on the helper, and this file.
+    # and the lease re-attach test that run on the helper, the adapter code
+    # those tests drive, and this file.
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.native != 'false') }}
     # The pool lane whose kernel has Landlock ABI 6 or later (Linux 6.12), so
@@ -427,9 +428,10 @@ jobs:
       - name: Build the Node
         run: pnpm exec turbo run build --filter=@maiaos/node...
       # The listing runs the bundled Skills CLI through the real helper in a
-      # delegated cgroup, as the lifecycle scenarios do.
-      # On a kernel below Linux 6.12 the test checks the helper's refusal instead.
-      - name: List Skills through the real process host
+      # delegated cgroup, as the lifecycle scenarios do. The attach test cuts a
+      # Terminal's control connection and attaches again with the lease token.
+      # On a kernel below Linux 6.12 the listing checks the helper's refusal instead.
+      - name: Run the Skills listing and the lease re-attach through the real process host
         run: |
           umask 022
           # The same delegated cgroup the lifecycle scenarios use: a user unit
@@ -443,7 +445,7 @@ jobs:
           "${delegate[@]}" -p Delegate=yes -p DelegateSubgroup=driver \
             "--working-directory=$PWD/services/node" "--setenv=PATH=$PATH" \
             "--setenv=HOME=$HOME" --setenv=MAIA_NODE_RUN_LINUX_HOST=1 \
-            -- "$PWD/services/node/node_modules/.bin/vitest" run --maxWorkers=2 src/agents/skills-list.integration.test.ts
+            -- "$PWD/services/node/node_modules/.bin/vitest" run --maxWorkers=2 src/agents/skills-list.integration.test.ts src/runtime/process/resource/native-host/lease/attach.integration.test.ts
 
   native-host-macos:
     name: macOS process host

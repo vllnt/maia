@@ -1,11 +1,8 @@
-import { execFile, execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import {
-  access,
   chmod,
   mkdir,
   mkdtemp,
-  readFile,
   realpath,
   rm,
   writeFile,
@@ -13,7 +10,6 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { promisify } from "node:util";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -27,11 +23,14 @@ import {
   processResourceManagerAuthorizedSpawn,
   type ProcessResourceManagerService,
 } from "../runtime/process/resource/index.js";
-import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
 import {
-  CgroupDelegation,
-  cgroupDelegationLayer,
-} from "../runtime/process/resource/native-host/index.js";
+  BUILD_TIMEOUT_MILLISECONDS,
+  buildHelper,
+  type BuiltHelper,
+  describeContained,
+  describeRefused,
+  reason,
+} from "../testing/linux-native-host.js";
 
 import { makeSkillsListService } from "./skills-list.js";
 
@@ -53,97 +52,6 @@ const NOTHING_LEFT = {
   trackedTrees: 0,
 } as const;
 const OVER_PIPE_LIMIT = 400;
-
-/** The helper's own delegation check, read once at load. */
-const delegation = await Effect.runPromise(
-  Effect.gen(function* () {
-    const service = yield* CgroupDelegation;
-    return yield* service.state;
-  }).pipe(Effect.provide(cgroupDelegationLayer)),
-);
-
-const BUILD_SCRIPT = fileURLToPath(
-  new URL("../../scripts/build-linux-process-host.mjs", import.meta.url),
-);
-const HELPER = "maia-process-host-linux-x64";
-/** Building the helper compiles C and reads the source revision from Git. */
-const BUILD_TIMEOUT_MILLISECONDS = 120_000;
-/** The compiler and Git at the paths the helper build calls. */
-const BUILD_TOOLS = ["/usr/bin/cc", "/usr/bin/git"] as const;
-
-const runs = (tool: string): boolean => {
-  try {
-    execFileSync(tool, ["--version"], { env: {}, stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/** Why the real helper cannot run on this host, or nothing when it can. */
-const notRunReason = (): string | undefined => {
-  if (process.platform !== "linux") return `this host is ${process.platform}`;
-  if (process.arch !== "x64") return `this host is ${process.arch}`;
-  if (process.getuid?.() === 0) return "the tests run as root";
-  const missing = BUILD_TOOLS.find((tool) => !runs(tool));
-  if (missing !== undefined) return `${missing} did not run`;
-  return delegation === "delegated"
-    ? undefined
-    : "the tests run outside a cgroup v2 subtree delegated to this user; run them under 'systemd-run --user --scope'";
-};
-
-const reason = notRunReason();
-/** The scoped Landlock ABI the helper needs for hard containment. */
-const SCOPED_LANDLOCK_ABI = 6;
-const LANDLOCK_ABI_QUERY =
-  "import ctypes; l = ctypes.CDLL(None, use_errno=True); f = l.syscall; f.restype = ctypes.c_long; f.argtypes = [ctypes.c_long, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32]; r = f(444, None, 0, 1); print(r if r >= 0 else 0)";
-/** The kernel's Landlock ABI, from the same syscall the helper makes; a bad answer throws, so no test skips by accident. */
-const landlockAbi = (): number => {
-  const value = Number(
-    execFileSync("python3", ["-I", "-S", "-B", "-c", LANDLOCK_ABI_QUERY], {
-      encoding: "utf8",
-    }),
-  );
-  if (!Number.isInteger(value) || value < 0) {
-    throw new TypeError("The Landlock ABI probe did not print a count.");
-  }
-  return value;
-};
-const abi = reason === undefined ? landlockAbi() : 0;
-const describeContained =
-  reason === undefined && abi >= SCOPED_LANDLOCK_ABI ? describe : describe.skip;
-const describeRefused =
-  reason === undefined && abi < SCOPED_LANDLOCK_ABI ? describe : describe.skip;
-
-type BuiltHelper = {
-  readonly identity: NativeProcessHostReleaseIdentity;
-  readonly nodeExecutablePath: string;
-  readonly root: string;
-};
-
-/** Builds the helper into a fresh directory and describes it the way the layer verifies it. */
-const buildHelper = async (): Promise<BuiltHelper> => {
-  const root = await mkdtemp(join(tmpdir(), "maia-skills-host-"));
-  const output = join(root, HELPER);
-  await promisify(execFile)(process.execPath, [
-    BUILD_SCRIPT,
-    "--output",
-    output,
-  ]);
-  await access(output);
-  return {
-    identity: {
-      basename: HELPER,
-      protocolVersion: 3,
-      sha256: createHash("sha256")
-        .update(await readFile(output))
-        .digest("hex"),
-      targetTriple: "linux-x64",
-    },
-    nodeExecutablePath: join(root, "maia-node"),
-    root,
-  };
-};
 
 let helper: BuiltHelper;
 

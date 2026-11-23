@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stddef.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -44,6 +45,13 @@ typedef struct {
   int control;
   int events;
   uint8_t nonce[MAIA_NONCE_BYTES];
+  /* The lease token a scenario hands the helper, and what ATTACHED reported. */
+  uint8_t token[MAIA_LEASE_TOKEN_BYTES];
+  bool attached;
+  uint64_t attached_stdout;
+  uint64_t attached_stderr;
+  /* What `pump` waits for in the lease scenarios: stdout bytes received. */
+  size_t awaited_bytes;
   uint8_t buffer[MAIA_FRAME_HEADER_BYTES + MAIA_MAX_PAYLOAD_BYTES];
   size_t length;
   char stdout_text[4096];
@@ -238,7 +246,11 @@ static void handle_frame(driver *state, uint16_t type, const uint8_t *payload,
       state->stdout_marked += payload[index] == 'x' ? 1U : 0U;
     }
   }
-  if (type == MAIA_MESSAGE_PREPARED && length >= 12U) {
+  if (type == MAIA_MESSAGE_ATTACHED && length == MAIA_ATTACHED_PAYLOAD_BYTES) {
+    state->attached = true;
+    state->attached_stdout = maia_read_u64(payload);
+    state->attached_stderr = maia_read_u64(payload + 8U);
+  } else if (type == MAIA_MESSAGE_PREPARED && length >= 12U) {
     state->prepared_target = maia_read_u16(payload);
     state->prepared_tier = maia_read_u16(payload + 2U);
     state->prepared_capabilities = maia_read_u64(payload + 4U);
@@ -374,6 +386,9 @@ static int spawn_helper(driver *state, const char *helper, const char *target) {
   }
   for (size_t index = 0U; index < MAIA_NONCE_BYTES; index += 1U) {
     state->nonce[index] = (uint8_t)(rand() & 0xFF);
+  }
+  for (size_t index = 0U; index < MAIA_LEASE_TOKEN_BYTES; index += 1U) {
+    state->token[index] = (uint8_t)(rand() & 0xFF);
   }
   state->helper = fork();
   if (state->helper < 0) {
@@ -544,7 +559,17 @@ static int expect_clean(const driver *state) {
   return 0;
 }
 
-static int start(driver *state) {
+/* LEASE: arms the lease; it goes between PREPARED and START. */
+static int send_lease(driver *state, uint32_t milliseconds) {
+  uint8_t payload[MAIA_LEASE_PAYLOAD_BYTES];
+  size_t length = 0U;
+  put_u32(payload, &length, milliseconds);
+  memcpy(payload + length, state->token, MAIA_LEASE_TOKEN_BYTES);
+  return send_frame(state, MAIA_MESSAGE_LEASE, payload, sizeof(payload));
+}
+
+/* A lease of 0 milliseconds sends none: the helper ends the tree with its control. */
+static int start_with_lease(driver *state, uint32_t lease_milliseconds) {
   if (pump(state, is_prepared, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
       state->failed) {
     (void)fprintf(stderr, "failure=%s\n", state->failure);
@@ -554,6 +579,9 @@ static int start(driver *state) {
       state->prepared_tier != MAIA_TIER_HARD_CONTAINMENT) {
     return fail("prepared target or tier");
   }
+  if (lease_milliseconds != 0U && send_lease(state, lease_milliseconds) != 0) {
+    return fail("lease not sent");
+  }
   if (send_frame(state, MAIA_MESSAGE_START, NULL, 0U) != 0 ||
       pump(state, is_started, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
       !state->started) {
@@ -561,6 +589,8 @@ static int start(driver *state) {
   }
   return 0;
 }
+
+static int start(driver *state) { return start_with_lease(state, 0U); }
 
 static int terminate(driver *state) {
   const uint8_t reason[2] = {0U, 5U};
@@ -868,6 +898,711 @@ static int scenario_replaced(driver *state, const char *target,
   return finish(state, 0);
 }
 
+/* --- the lease: detach, reattach and refuse -------------------------------- */
+
+static int scenario_breakout(driver *state, const char *target,
+                             const char *work, bool leased);
+
+#define LEASE_MILLISECONDS 30000U
+#define ATTACHED_FRAME_BYTES                                                   \
+  (MAIA_FRAME_HEADER_BYTES + MAIA_ATTACHED_PAYLOAD_BYTES)
+
+/* The abstract name a lease listens on, from the token alone. */
+static void lease_name(const uint8_t token[MAIA_LEASE_TOKEN_BYTES],
+                       char name[128]) {
+  static const char digits[] = "0123456789abcdef";
+  uint8_t digest[MAIA_NONCE_BYTES];
+  (void)maia_sha256(token, MAIA_LEASE_TOKEN_BYTES, digest);
+  size_t length = strlen(MAIA_LEASE_SOCKET_PREFIX);
+  memcpy(name, MAIA_LEASE_SOCKET_PREFIX, length);
+  for (size_t index = 0U; index < sizeof(digest); index += 1U) {
+    name[length++] = digits[digest[index] >> 4U];
+    name[length++] = digits[digest[index] & 15U];
+  }
+  name[length] = '\0';
+}
+
+/* Connects to the helper's control socket; -1 when nothing listens. */
+static int lease_connect(const uint8_t token[MAIA_LEASE_TOKEN_BYTES]) {
+  char name[128];
+  lease_name(token, name);
+  struct sockaddr_un address;
+  memset(&address, 0, sizeof(address));
+  address.sun_family = AF_UNIX;
+  const size_t length = strlen(name);
+  memcpy(address.sun_path + 1, name, length);
+  const int peer = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  if (peer < 0) {
+    return -1;
+  }
+  const socklen_t size =
+      (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1U + length);
+  if (connect(peer, (const struct sockaddr *)&address, size) != 0) {
+    (void)close(peer);
+    return -1;
+  }
+  return peer;
+}
+
+static void attach_frame(uint8_t frame[MAIA_ATTACH_FRAME_BYTES],
+                         const uint8_t nonce[MAIA_NONCE_BYTES],
+                         const uint8_t token[MAIA_LEASE_TOKEN_BYTES]) {
+  memcpy(frame, "MAIAPH03", 8U);
+  maia_write_u16(frame + 8U, MAIA_PROTOCOL_VERSION);
+  maia_write_u16(frame + 10U, MAIA_MESSAGE_ATTACH);
+  maia_write_u32(frame + 12U, MAIA_ATTACH_PAYLOAD_BYTES);
+  memcpy(frame + 16U, nonce, MAIA_NONCE_BYTES);
+  memcpy(frame + MAIA_FRAME_HEADER_BYTES, token, MAIA_LEASE_TOKEN_BYTES);
+}
+
+/*
+ * The helper's answer to an ATTACH attempt: 1 for an ATTACHED frame, 0 when it
+ * closed the connection without one, -1 when it stayed silent for
+ * `milliseconds`.
+ */
+static int attach_answer(int peer, int milliseconds) {
+  uint8_t reply[ATTACHED_FRAME_BYTES];
+  size_t received = 0U;
+  const uint64_t deadline = now_milliseconds() + (uint64_t)milliseconds;
+  while (received < sizeof(reply)) {
+    const uint64_t now = now_milliseconds();
+    if (now >= deadline) {
+      return -1;
+    }
+    struct pollfd waiting = {.fd = peer, .events = POLLIN};
+    if (poll(&waiting, 1U, (int)(deadline - now)) <= 0) {
+      continue;
+    }
+    const ssize_t bytes = read(peer, reply + received, sizeof(reply) - received);
+    if (bytes < 0 && errno == EINTR) {
+      continue;
+    }
+    if (bytes <= 0) {
+      return received == 0U ? 0 : -1;
+    }
+    received += (size_t)bytes;
+  }
+  return maia_read_u16(reply + 10U) == MAIA_MESSAGE_ATTACHED ? 1 : -1;
+}
+
+/* Sends `bytes` to the control socket; the helper must close without an answer. */
+static int expect_refused(const driver *state, const uint8_t *bytes,
+                          size_t length) {
+  const int peer = lease_connect(state->token);
+  if (peer < 0) {
+    return fail("the control socket is not there");
+  }
+  /* A helper that already closed the connection is a refusal too. */
+  const ssize_t written = write(peer, bytes, length);
+  (void)written;
+  const int answer = attach_answer(peer, 2500);
+  (void)close(peer);
+  return answer == 0 ? 0 : fail("the helper answered an ATTACH it must refuse");
+}
+
+/*
+ * True once the helper is detached: a detached helper keeps a connection that
+ * sends nothing, waiting for its ATTACH, where any other helper closes it at
+ * once.
+ */
+static int wait_detached(const driver *state) {
+  const uint64_t deadline = now_milliseconds() + 5000U;
+  while (now_milliseconds() < deadline) {
+    const int peer = lease_connect(state->token);
+    if (peer < 0) {
+      return fail("the control socket is not there");
+    }
+    struct pollfd waiting = {.fd = peer, .events = POLLIN};
+    const int closed = poll(&waiting, 1U, 150);
+    (void)close(peer);
+    if (closed == 0) {
+      return 0;
+    }
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 20000000L};
+    (void)nanosleep(&pause, NULL);
+  }
+  return fail("the helper never detached");
+}
+
+/* The Node's connection ends: both pipes close and a half frame is lost. */
+static void disconnect(driver *state) {
+  (void)close(state->control);
+  (void)close(state->events);
+  state->control = -1;
+  state->events = -1;
+  state->length = 0U;
+}
+
+/*
+ * The Node's process dies: a Unix socket closed with bytes still unread resets
+ * the peer instead of ending cleanly, so wait until the helper's last frame is
+ * queued here, then close without reading it.
+ */
+static int disconnect_reset(driver *state) {
+  const uint64_t deadline = now_milliseconds() + 5000U;
+  int queued = 0;
+  while (now_milliseconds() < deadline) {
+    if (ioctl(state->control, FIONREAD, &queued) == 0 && queued > 0) {
+      disconnect(state);
+      return 0;
+    }
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 10000000L};
+    (void)nanosleep(&pause, NULL);
+  }
+  return fail("the helper wrote nothing to reset the connection with");
+}
+
+static bool is_attached(const driver *state) { return state->attached; }
+
+/*
+ * A new controller: connects, sends ATTACH with the launch nonce and the token
+ * (and, with `end_tree`, a TERMINATE in the same write, which the helper must
+ * not read before the attach) and waits for ATTACHED.
+ */
+static int reattach(driver *state, bool end_tree) {
+  const int peer = lease_connect(state->token);
+  if (peer < 0) {
+    return fail("the control socket is not there");
+  }
+  state->control = peer;
+  state->events = dup(peer);
+  state->length = 0U;
+  state->attached = false;
+  begin_batch(state);
+  attach_frame(state->batch, state->nonce, state->token);
+  state->batch_length = MAIA_ATTACH_FRAME_BYTES;
+  if ((end_tree && terminate(state) != 0) || end_batch(state) != 0) {
+    return fail("the ATTACH was not written");
+  }
+  if (pump(state, is_attached, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      !state->attached) {
+    return fail("the helper refused a valid ATTACH");
+  }
+  return 0;
+}
+
+static bool has_bytes(const driver *state) {
+  return state->stdout_bytes >= state->awaited_bytes || state->failed;
+}
+
+static int await_bytes(driver *state, size_t bytes) {
+  state->awaited_bytes = bytes;
+  if (pump(state, has_bytes, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      state->stdout_bytes < bytes) {
+    (void)fprintf(stderr, "stdout bytes %zu of %zu failure=%s\n",
+                  state->stdout_bytes, bytes, state->failure);
+    return fail("the output did not arrive");
+  }
+  return 0;
+}
+
+/* `gate.<n>` lets the gated target print its next line. */
+static int open_gate(const char *work, int index) {
+  char path[600];
+  (void)snprintf(path, sizeof(path), "%s/gate.%d", work, index);
+  const int descriptor = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (descriptor < 0) {
+    return -1;
+  }
+  const ssize_t written = write(descriptor, "go\n", 3U);
+  (void)close(descriptor);
+  return written == 3 ? 0 : -1;
+}
+
+/* Launches the gated target (it prints `lines` lines as the gates open). */
+static int gated_start(driver *state, const char *target, const char *work,
+                       int lines, uint32_t lease_milliseconds, long *pid) {
+  char prefix[600];
+  char count[16];
+  char pid_file[640];
+  (void)snprintf(prefix, sizeof(prefix), "%s/gate", work);
+  (void)snprintf(count, sizeof(count), "%d", lines);
+  (void)snprintf(pid_file, sizeof(pid_file), "%s.pid", prefix);
+  const char *const arguments[] = {"gated", prefix, count};
+  FILE *file = NULL;
+  if (send_launch(state, target, arguments, 3U, work, &roomy) != 0 ||
+      start_with_lease(state, lease_milliseconds) != 0 ||
+      wait_for_file(pid_file, 5000) != 0 ||
+      (file = fopen(pid_file, "r")) == NULL) {
+    return fail("the gated target did not start");
+  }
+  const int found = fscanf(file, "%ld", pid);
+  (void)fclose(file);
+  return found == 1 && *pid > 0 ? 0 : fail("the gated target's pid");
+}
+
+static int expect_alive(const driver *state, long pid) {
+  if (!process_runs(pid)) {
+    return fail("the tree ended with its control connection");
+  }
+  return process_runs(state->helper) ? 0 : fail("the helper ended with its control connection");
+}
+
+/*
+ * The Node's connection closes while the tree runs, a new connection with the
+ * token takes over and reads what the tree kept writing. `write_failure` ends
+ * the Node's reading but keeps its writing end open: the helper finds the
+ * lost connection by a failed write.
+ */
+static int scenario_detach_reattach(driver *state, const char *target,
+                                    const char *work, bool write_failure) {
+  long pid = 0;
+  if (gated_start(state, target, work, 3, LEASE_MILLISECONDS, &pid) != 0 ||
+      open_gate(work, 1) != 0 || await_bytes(state, 7U) != 0) {
+    return fail("the first line");
+  }
+  if (write_failure) {
+    (void)close(state->events);
+    state->events = -1;
+    if (open_gate(work, 2) != 0 || wait_detached(state) != 0) {
+      return fail("a failed write did not detach the helper");
+    }
+    (void)close(state->control);
+    state->control = -1;
+    state->length = 0U;
+  } else {
+    disconnect(state);
+    if (wait_detached(state) != 0 || open_gate(work, 2) != 0) {
+      return fail("a closed control did not detach the helper");
+    }
+  }
+  if (expect_alive(state, pid) != 0 || reattach(state, false) != 0) {
+    return 1;
+  }
+  /* What the first connection took whole is 7 bytes of stdout, nothing else. */
+  if (state->attached_stdout != 7U || state->attached_stderr != 0U) {
+    (void)fprintf(stderr, "attached stdout=%llu stderr=%llu\n",
+                  (unsigned long long)state->attached_stdout,
+                  (unsigned long long)state->attached_stderr);
+    return fail("ATTACHED reported the wrong offsets");
+  }
+  if (await_bytes(state, 14U) != 0) {
+    return fail("the line written while detached was lost");
+  }
+  /* A second connection with the right token must not displace this one. */
+  uint8_t frame[MAIA_ATTACH_FRAME_BYTES];
+  attach_frame(frame, state->nonce, state->token);
+  if (expect_refused(state, frame, sizeof(frame)) != 0) {
+    return 1;
+  }
+  if (open_gate(work, 3) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the attached controller was displaced");
+  }
+  if (strcmp(state->stdout_text, "line 1\nline 2\nline 3\n") != 0 ||
+      !state->exited || state->exit_kind != 1U || state->exit_code != 0U ||
+      state->output_after_terminal) {
+    (void)fprintf(stderr, "output=%s\n", state->stdout_text);
+    return fail("the output across the detach is wrong");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/* The tree ends while the helper is detached: the new controller reads the end. */
+static int scenario_detach_exit(driver *state, const char *target,
+                                const char *work) {
+  long pid = 0;
+  if (gated_start(state, target, work, 1, LEASE_MILLISECONDS, &pid) != 0) {
+    return 1;
+  }
+  disconnect(state);
+  if (wait_detached(state) != 0 || open_gate(work, 1) != 0) {
+    return 1;
+  }
+  const uint64_t deadline = now_milliseconds() + 5000U;
+  while (process_runs(pid) && now_milliseconds() < deadline) {
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 20000000L};
+    (void)nanosleep(&pause, NULL);
+  }
+  if (process_runs(pid) || !process_runs(state->helper)) {
+    return fail("the tree did not end, or the helper left, while detached");
+  }
+  if (reattach(state, false) != 0 || state->attached_stdout != 0U ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the end of the tree was not kept for the new controller");
+  }
+  if (strcmp(state->stdout_text, "line 1\n") != 0 || !state->exited ||
+      state->exit_kind != 1U || state->exit_code != 0U) {
+    (void)fprintf(stderr, "output=%s\n", state->stdout_text);
+    return fail("the kept output or exit is wrong");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A detached helper refuses every attempt that is not a whole ATTACH frame with
+ * the launch nonce and the token, keeps the tree, and still takes the right
+ * controller afterwards.
+ */
+static int scenario_detach_refuse(driver *state, const char *target,
+                                  const char *work) {
+  long pid = 0;
+  if (gated_start(state, target, work, 1, LEASE_MILLISECONDS, &pid) != 0) {
+    return 1;
+  }
+  disconnect(state);
+  if (wait_detached(state) != 0) {
+    return 1;
+  }
+  uint8_t frame[MAIA_ATTACH_FRAME_BYTES];
+  uint8_t bad[MAIA_ATTACH_FRAME_BYTES];
+  attach_frame(frame, state->nonce, state->token);
+  memcpy(bad, frame, sizeof(bad));
+  bad[MAIA_ATTACH_FRAME_BYTES - 1U] ^= 1U;
+  if (expect_refused(state, bad, sizeof(bad)) != 0) {
+    return fail("a wrong token");
+  }
+  memcpy(bad, frame, sizeof(bad));
+  bad[16] ^= 1U;
+  if (expect_refused(state, bad, sizeof(bad)) != 0) {
+    return fail("a wrong nonce");
+  }
+  memcpy(bad, frame, sizeof(bad));
+  maia_write_u16(bad + 10U, MAIA_MESSAGE_START);
+  if (expect_refused(state, bad, sizeof(bad)) != 0) {
+    return fail("the right nonce and token in a frame that is not ATTACH");
+  }
+  memset(bad, 0, sizeof(bad));
+  if (expect_refused(state, bad, sizeof(bad)) != 0) {
+    return fail("garbage");
+  }
+  /* Half a frame, then silence: the handshake times out. */
+  const uint64_t started = now_milliseconds();
+  if (expect_refused(state, frame, sizeof(frame) / 2U) != 0 ||
+      now_milliseconds() - started < 800U) {
+    return fail("a half frame was not given the handshake time, or not refused");
+  }
+  /* A silent connection holds the one handshake: a valid ATTACH is refused meanwhile. */
+  const int squatter = lease_connect(state->token);
+  if (squatter < 0) {
+    return fail("the control socket is not there");
+  }
+  const int refused = expect_refused(state, frame, sizeof(frame));
+  (void)close(squatter);
+  if (refused != 0) {
+    return fail("a second handshake was taken while one was pending");
+  }
+  if (expect_alive(state, pid) != 0 || reattach(state, false) != 0 ||
+      open_gate(work, 1) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the right controller was not taken after the refusals");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * The one handshake slot frees the moment its connection ends: a controller
+ * that connects right behind a silent connection that just closed is taken.
+ * The helper of the stall build pauses after it refuses a connection, so the
+ * silent one closes and the controller connects inside the gap on every run.
+ */
+static int scenario_detach_squat(driver *state, const char *target,
+                                 const char *work) {
+  long pid = 0;
+  if (gated_start(state, target, work, 1, LEASE_MILLISECONDS, &pid) != 0) {
+    return 1;
+  }
+  disconnect(state);
+  if (wait_detached(state) != 0) {
+    return 1;
+  }
+  const int squatter = lease_connect(state->token);
+  if (squatter < 0) {
+    return fail("the control socket is not there");
+  }
+  /* Refused: the squatter holds the handshake. The pause that follows is the gap. */
+  uint8_t frame[MAIA_ATTACH_FRAME_BYTES];
+  attach_frame(frame, state->nonce, state->token);
+  const int refused = expect_refused(state, frame, sizeof(frame));
+  (void)close(squatter);
+  if (refused != 0) {
+    return fail("a second handshake was taken while one was pending");
+  }
+  if (reattach(state, false) != 0) {
+    return fail("a handshake that ended still held the slot");
+  }
+  if (open_gate(work, 1) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the controller did not finish the tree");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * The Node reads nothing while a target writes more than the pipe holds, so a
+ * frame is half written when the connection ends. The new controller gets a
+ * frame boundary and every byte: what the first connection took whole is in
+ * ATTACHED, the rest is sent again from its start.
+ */
+static int scenario_detach_partial(driver *state, const char *target,
+                                   const char *work) {
+  const size_t written = 400U * 1024U;
+  char count[32];
+  (void)snprintf(count, sizeof(count), "%zu", written);
+  const char *const arguments[] = {"burst", count};
+  if (send_launch(state, target, arguments, 2U, work, &roomy) != 0 ||
+      start_with_lease(state, LEASE_MILLISECONDS) != 0) {
+    return fail("partial start");
+  }
+  /* Output fills the control pipe and the queue; nothing reads it. */
+  (void)usleep(800000U);
+  const size_t read_before = state->stdout_bytes;
+  disconnect(state);
+  if (wait_detached(state) != 0 || reattach(state, false) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the output after a half written frame did not arrive");
+  }
+  const size_t after = state->stdout_bytes - read_before;
+  if (state->failed || !state->exited || state->exit_kind != 1U ||
+      state->exit_code != 0U || state->attached_stdout + after != written) {
+    (void)fprintf(stderr,
+                  "failure=%s attached=%llu after=%zu of %zu\n", state->failure,
+                  (unsigned long long)state->attached_stdout, after, written);
+    return fail("a byte was lost or repeated across the cut");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * Nobody reads a detached helper's output, so the full queue is the lease's
+ * hold and not a stall: the stall limit (1.5 s in the build that runs this)
+ * must not end the tree, and the new controller finds it running.
+ */
+static int scenario_detach_stall(driver *state, const char *target,
+                                 const char *work) {
+  char pids[512];
+  (void)snprintf(pids, sizeof(pids), "%s/pids", work);
+  const char *const arguments[] = {"flood", pids};
+  if (send_launch(state, target, arguments, 2U, work, &roomy) != 0 ||
+      start_with_lease(state, LEASE_MILLISECONDS) != 0 ||
+      wait_for_file(pids, 5000) != 0) {
+    return fail("flood start");
+  }
+  disconnect(state);
+  if (wait_detached(state) != 0) {
+    return 1;
+  }
+  (void)usleep(3500U * 1000U);
+  if (pids_alive(pids) != 1 || !process_runs(state->helper)) {
+    return fail("the stall limit ended a detached tree");
+  }
+  if (reattach(state, false) != 0 || terminate(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the flood was not taken over and ended");
+  }
+  if (strncmp(state->failure, "output_saturated", 16U) == 0 ||
+      state->output_after_terminal || pids_alive(pids) != 0) {
+    (void)fprintf(stderr, "failure=%s\n", state->failure);
+    return fail("the detached wait counted as a stall");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A controller that dies with a reset is a lost connection, not a protocol
+ * failure. The line the helper wrote to it is gone, and the next ATTACHED says
+ * so: it counts 14 bytes written while this controller read 7.
+ */
+static int scenario_detach_reset(driver *state, const char *target,
+                                 const char *work) {
+  long pid = 0;
+  if (gated_start(state, target, work, 3, LEASE_MILLISECONDS, &pid) != 0) {
+    return 1;
+  }
+  disconnect(state);
+  if (wait_detached(state) != 0 || reattach(state, false) != 0 ||
+      open_gate(work, 1) != 0 || await_bytes(state, 7U) != 0) {
+    return fail("the first controller did not attach");
+  }
+  if (open_gate(work, 2) != 0 || disconnect_reset(state) != 0) {
+    return 1;
+  }
+  if (wait_detached(state) != 0 || expect_alive(state, pid) != 0 ||
+      reattach(state, false) != 0 || state->attached_stdout != 14U ||
+      open_gate(work, 3) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("a reset connection ended the tree, or was not replaced");
+  }
+  if (strcmp(state->stdout_text, "line 1\nline 3\n") != 0 || !state->exited ||
+      state->exit_kind != 1U || state->exit_code != 0U) {
+    (void)fprintf(stderr, "output=%s\n", state->stdout_text);
+    return fail("the output across the reset is wrong");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/* Bytes that follow the ATTACH are the new controller's: none may be dropped. */
+static int scenario_detach_pipelined(driver *state, const char *target,
+                                     const char *work) {
+  long pid = 0;
+  if (gated_start(state, target, work, 1, LEASE_MILLISECONDS, &pid) != 0) {
+    return 1;
+  }
+  disconnect(state);
+  if (wait_detached(state) != 0 || reattach(state, true) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("a frame sent with the ATTACH was lost");
+  }
+  if (!state->exited || state->exit_kind != 0U || state->exit_signal != 4U ||
+      process_runs(pid)) {
+    return fail("the terminate sent with the ATTACH did not end the tree");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/* The lease runs out: the tree ends, and no attempt moves the deadline. */
+static int scenario_detach_expiry(driver *state, const char *target,
+                                  const char *work) {
+  long pid = 0;
+  if (gated_start(state, target, work, 1, 1000U, &pid) != 0) {
+    return 1;
+  }
+  const uint64_t detached_at = now_milliseconds();
+  disconnect(state);
+  uint8_t bad[MAIA_ATTACH_FRAME_BYTES];
+  attach_frame(bad, state->nonce, state->token);
+  bad[MAIA_ATTACH_FRAME_BYTES - 1U] ^= 1U;
+  for (int attempt = 0; attempt < 2; attempt += 1) {
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 250000000L};
+    (void)nanosleep(&pause, NULL);
+    if (expect_refused(state, bad, sizeof(bad)) != 0) {
+      return 1;
+    }
+  }
+  const uint64_t deadline = detached_at + 6000U;
+  while (process_runs(state->helper) && now_milliseconds() < deadline) {
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 20000000L};
+    (void)nanosleep(&pause, NULL);
+  }
+  const uint64_t elapsed = now_milliseconds() - detached_at;
+  if (process_runs(state->helper) || elapsed < 950U || elapsed > 4500U) {
+    (void)fprintf(stderr, "the helper ran for %llu ms\n",
+                  (unsigned long long)elapsed);
+    return fail("the lease did not end the tree at its length");
+  }
+  if (process_runs(pid)) {
+    return fail("the tree survived the lease");
+  }
+  if (lease_connect(state->token) >= 0) {
+    return fail("an ATTACH reached a helper whose lease ran out");
+  }
+  return finish(state, 0);
+}
+
+/* A lease armed before START keeps nothing before the tree runs. */
+static int scenario_detach_before_start(driver *state, const char *target,
+                                        const char *work) {
+  char prefix[600];
+  (void)snprintf(prefix, sizeof(prefix), "%s/gate", work);
+  const char *const arguments[] = {"gated", prefix, "1"};
+  if (send_launch(state, target, arguments, 3U, work, &roomy) != 0 ||
+      pump(state, is_prepared, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      state->failed || send_lease(state, LEASE_MILLISECONDS) != 0) {
+    return fail("lease before start");
+  }
+  const uint64_t closed_at = now_milliseconds();
+  const int result = finish(state, 0);
+  return result != 0 ? result
+         : now_milliseconds() - closed_at < 10000U
+             ? 0
+             : fail("the helper kept a tree that never started");
+}
+
+/* Every LEASE the helper must refuse ends the launch with its diagnostic. */
+static int scenario_lease_invalid(driver *state, const char *target,
+                                  const char *work, const char *variant) {
+  char prefix[600];
+  (void)snprintf(prefix, sizeof(prefix), "%s/gate", work);
+  const char *const arguments[] = {"gated", prefix, "1"};
+  const char *expected = "lease_invalid";
+  /* Right length of lease and token bytes, one byte too few or too many. */
+  uint8_t short_payload[MAIA_LEASE_PAYLOAD_BYTES - 1U] = {0};
+  uint8_t long_payload[MAIA_LEASE_PAYLOAD_BYTES + 1U] = {0};
+  maia_write_u32(short_payload, LEASE_MILLISECONDS);
+  maia_write_u32(long_payload, LEASE_MILLISECONDS);
+  if (send_launch(state, target, arguments, 3U, work, &roomy) != 0 ||
+      pump(state, is_prepared, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      state->failed) {
+    return fail("lease-invalid launch");
+  }
+  int sent = 0;
+  if (strcmp(variant, "lease-minimum") == 0) {
+    sent = send_lease(state, MAIA_LEASE_MIN_MILLISECONDS - 1U);
+  } else if (strcmp(variant, "lease-maximum") == 0) {
+    sent = send_lease(state, MAIA_LEASE_MAX_MILLISECONDS + 1U);
+  } else if (strcmp(variant, "lease-length") == 0) {
+    sent = send_frame(state, MAIA_MESSAGE_LEASE, short_payload,
+                      sizeof(short_payload));
+  } else if (strcmp(variant, "lease-long") == 0) {
+    sent = send_frame(state, MAIA_MESSAGE_LEASE, long_payload,
+                      sizeof(long_payload));
+  } else if (strcmp(variant, "lease-twice") == 0) {
+    sent = send_lease(state, LEASE_MILLISECONDS) != 0
+               ? -1
+               : send_lease(state, LEASE_MILLISECONDS);
+  } else {
+    /* After START the tree runs: a LEASE is out of order. */
+    expected = "protocol_invalid";
+    sent = send_frame(state, MAIA_MESSAGE_START, NULL, 0U) != 0 ||
+                   pump(state, is_started, DRIVER_TIMEOUT_MILLISECONDS) != 0
+               ? -1
+               : send_lease(state, LEASE_MILLISECONDS);
+  }
+  if (sent != 0 || pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("lease-invalid did not end");
+  }
+  if (!state->failed || strcmp(state->failure, expected) != 0) {
+    (void)fprintf(stderr, "failure=%s\n", state->failure);
+    return fail("the helper did not refuse the LEASE with its diagnostic");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+static int scenario_lease(driver *state, const char *target, const char *work,
+                          const char *name) {
+  (void)signal(SIGPIPE, SIG_IGN);
+  if (strcmp(name, "detach-reattach") == 0) {
+    return scenario_detach_reattach(state, target, work, false);
+  }
+  if (strcmp(name, "detach-write-failure") == 0) {
+    return scenario_detach_reattach(state, target, work, true);
+  }
+  if (strcmp(name, "detach-exit") == 0) {
+    return scenario_detach_exit(state, target, work);
+  }
+  if (strcmp(name, "detach-refuse") == 0) {
+    return scenario_detach_refuse(state, target, work);
+  }
+  if (strcmp(name, "detach-squat") == 0) {
+    return scenario_detach_squat(state, target, work);
+  }
+  if (strcmp(name, "detach-partial") == 0) {
+    return scenario_detach_partial(state, target, work);
+  }
+  if (strcmp(name, "detach-stall") == 0) {
+    return scenario_detach_stall(state, target, work);
+  }
+  if (strcmp(name, "detach-reset") == 0) {
+    return scenario_detach_reset(state, target, work);
+  }
+  if (strcmp(name, "detach-pipelined") == 0) {
+    return scenario_detach_pipelined(state, target, work);
+  }
+  if (strcmp(name, "detach-expiry") == 0) {
+    return scenario_detach_expiry(state, target, work);
+  }
+  if (strcmp(name, "detach-before-start") == 0) {
+    return scenario_detach_before_start(state, target, work);
+  }
+  if (strcmp(name, "detach-breakout") == 0) {
+    return scenario_breakout(state, target, work, true);
+  }
+  if (strncmp(name, "lease-", 6U) == 0) {
+    return scenario_lease_invalid(state, target, work, name);
+  }
+  return fail("unknown lease scenario");
+}
+
 /*
  * The target tries to lift its limits, leave its cgroup and reach its helper.
  * Every attempt must fail, and termination must still end it.
@@ -890,16 +1625,25 @@ static int listen_abstract(const char *name) {
   return listener;
 }
 
+/*
+ * With `leased`, the socket the target tries to reach is the helper's own
+ * control socket: a contained target must not even connect to it.
+ */
 static int scenario_breakout(driver *state, const char *target,
-                             const char *work) {
-  char socket_name[64];
-  (void)snprintf(socket_name, sizeof(socket_name), "maia-breakout-%d",
-                 (int)getpid());
-  const int listener = listen_abstract(socket_name);
+                             const char *work, bool leased) {
+  char socket_name[128];
+  int listener = -1;
+  if (leased) {
+    lease_name(state->token, socket_name);
+  } else {
+    (void)snprintf(socket_name, sizeof(socket_name), "maia-breakout-%d",
+                   (int)getpid());
+    listener = listen_abstract(socket_name);
+  }
   const char *const arguments[] = {"breakout", socket_name};
-  if (listener < 0 ||
+  if ((!leased && listener < 0) ||
       send_launch(state, target, arguments, 2U, work, &roomy) != 0 ||
-      start(state) != 0) {
+      start_with_lease(state, leased ? LEASE_MILLISECONDS : 0U) != 0) {
     return fail("breakout start");
   }
   const uint64_t deadline = now_milliseconds() + 5000U;
@@ -916,7 +1660,9 @@ static int scenario_breakout(driver *state, const char *target,
       pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
     return fail("terminate after breakout");
   }
-  (void)close(listener);
+  if (listener >= 0) {
+    (void)close(listener);
+  }
   if (escaped != 0U) {
     (void)fprintf(stderr, "breakout mask %u (1 memory.max, 2 pids.max, "
                           "4 sibling cgroup, 8 moved out, 16 signalled "
@@ -1543,7 +2289,9 @@ static int expect_controlling_terminal(const driver *state) {
              : fail("the shell does not own its terminal");
 }
 
-static int start_terminal(driver *state) {
+/* A lease of 0 milliseconds sends none. */
+static int start_terminal_with_lease(driver *state,
+                                     uint32_t lease_milliseconds) {
   if (pump(state, is_prepared, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
       state->failed) {
     (void)fprintf(stderr, "failure=%s\n", state->failure);
@@ -1554,12 +2302,19 @@ static int start_terminal(driver *state) {
       state->prepared_capabilities != MAIA_LINUX_TERMINAL_CAPABILITY_BITMAP) {
     return fail("prepared target, tier or capabilities");
   }
+  if (lease_milliseconds != 0U && send_lease(state, lease_milliseconds) != 0) {
+    return fail("lease not sent");
+  }
   if (send_frame(state, MAIA_MESSAGE_START, NULL, 0U) != 0 ||
       pump(state, is_started, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
       !state->started_terminal) {
     return fail("terminal not started");
   }
   return 0;
+}
+
+static int start_terminal(driver *state) {
+  return start_terminal_with_lease(state, 0U);
 }
 
 static int expect_terminal_clean(const driver *state) {
@@ -2044,6 +2799,39 @@ static int scenario_terminal_shell(driver *state, const char *work) {
 }
 
 /*
+ * A person's Terminal keeps running while its control connection is gone: a
+ * new connection with the token reads and types into the same shell.
+ */
+static int scenario_terminal_detach(driver *state, const char *work) {
+  const char *const arguments[] = {"--noprofile", "--norc", "-i"};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 3U, work, 80U, 24U) != 0 ||
+      start_terminal_with_lease(state, LEASE_MILLISECONDS) != 0) {
+    return 1;
+  }
+  (void)signal(SIGPIPE, SIG_IGN);
+  if (terminal_write(state, "VALUE=$((6*7)); echo one-$VALUE\n") != 0 ||
+      expect_terminal(state, 1U, "one-42") != 0) {
+    return 1;
+  }
+  disconnect(state);
+  if (wait_detached(state) != 0 || reattach(state, false) != 0) {
+    return 1;
+  }
+  /* The same shell: the variable it set before the cut is still there. */
+  forget_output(state);
+  if (terminal_write(state, "echo two-$VALUE\n") != 0 ||
+      expect_terminal(state, 1U, "two-42") != 0) {
+    return fail("the shell did not survive the detach");
+  }
+  if (terminal_close(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("terminal close did not finish");
+  }
+  return expect_terminal_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
  * A listed program in place of the shell, as the Node starts it: the login
  * shell runs its profile, then `exec` replaces it with the program and argv.
  */
@@ -2181,6 +2969,9 @@ static int scenario_terminal(driver *state, const char *helper,
   }
   if (strcmp(variant, "program") == 0) {
     return scenario_terminal_program(state, work);
+  }
+  if (strcmp(variant, "detach") == 0) {
+    return scenario_terminal_detach(state, work);
   }
   if (strcmp(variant, "tier-refused") == 0) {
     return scenario_terminal_tier_refused(state, work);
@@ -2325,8 +3116,11 @@ int main(int argument_count, char **arguments) {
     result = scenario_limit(state, target, work, "fork-many");
   } else if (strcmp(scenario, "malformed") == 0) {
     result = scenario_malformed(state, target, work);
+  } else if (strncmp(scenario, "detach-", 7U) == 0 ||
+             strncmp(scenario, "lease-", 6U) == 0) {
+    result = scenario_lease(state, target, work, scenario);
   } else if (strcmp(scenario, "breakout") == 0) {
-    result = scenario_breakout(state, target, work);
+    result = scenario_breakout(state, target, work, false);
   } else if (read_denial) {
     result = scenario_read_denial(state, target, work);
   } else if (read_denial_invalid || read_denial_unnormalized) {

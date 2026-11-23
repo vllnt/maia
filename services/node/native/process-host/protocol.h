@@ -53,6 +53,10 @@
 #define MAIA_MESSAGE_TERMINAL_RESIZE 0x0007U
 #define MAIA_MESSAGE_TERMINAL_SIGNAL 0x0008U
 #define MAIA_MESSAGE_TERMINAL_WRITE 0x0009U
+/* Linux only: arms the lease (u32 lease_ms, 32-byte token) before START. */
+#define MAIA_MESSAGE_LEASE 0x000AU
+/* First frame of a reconnect: the launch nonce header plus the lease token. */
+#define MAIA_MESSAGE_ATTACH 0x000BU
 #define MAIA_MESSAGE_PREPARED 0x8001U
 #define MAIA_MESSAGE_STARTED 0x8002U
 #define MAIA_MESSAGE_STDOUT_DATA 0x8003U
@@ -62,6 +66,26 @@
 #define MAIA_MESSAGE_FAILED 0x8007U
 #define MAIA_MESSAGE_CLEANUP 0x8008U
 #define MAIA_MESSAGE_TERMINAL_ACKNOWLEDGED 0x8009U
+/* Answers a valid ATTACH: u64 stdout bytes and u64 stderr bytes already sent. */
+#define MAIA_MESSAGE_ATTACHED 0x800AU
+
+/*
+ * The lease: how long a helper keeps its tree after the control connection
+ * closes, waiting for a reconnect with the token. The Node picks the length
+ * (recommended default 10 minutes); the helper enforces these bounds.
+ */
+#define MAIA_LEASE_TOKEN_BYTES 32U
+#define MAIA_LEASE_PAYLOAD_BYTES (4U + MAIA_LEASE_TOKEN_BYTES)
+#define MAIA_LEASE_MIN_MILLISECONDS 1000U
+#define MAIA_LEASE_MAX_MILLISECONDS 3600000U
+#define MAIA_ATTACH_PAYLOAD_BYTES MAIA_LEASE_TOKEN_BYTES
+#define MAIA_ATTACH_FRAME_BYTES                                                \
+  (MAIA_FRAME_HEADER_BYTES + MAIA_ATTACH_PAYLOAD_BYTES)
+#define MAIA_ATTACHED_PAYLOAD_BYTES 16U
+/* A reconnecting peer has this long to send its whole ATTACH frame. */
+#define MAIA_ATTACH_HANDSHAKE_MILLISECONDS 1000ULL
+/* The abstract socket name: this prefix plus 64 hex digits of sha256(token). */
+#define MAIA_LEASE_SOCKET_PREFIX "maia-process-host/"
 
 #define MAIA_TARGET_DARWIN_ARM64 1U
 #define MAIA_TARGET_LINUX_ARM64 2U
@@ -171,6 +195,9 @@ typedef struct {
   size_t data_bytes;
   size_t data_chunks;
   uint64_t written_bytes;
+  /* Data bytes of each stream whose frames were written whole to a Node. */
+  uint64_t stdout_sent_bytes;
+  uint64_t stderr_sent_bytes;
 } maia_outbound_queue;
 
 typedef struct {
@@ -216,6 +243,8 @@ int maia_queue_frame(maia_outbound_queue *queue, uint16_t type,
 const uint8_t *maia_queue_head(const maia_outbound_queue *queue,
                                size_t *length);
 int maia_queue_advance(maia_outbound_queue *queue, size_t length);
+/* Provider8 the head frame whole: its partial write went to a connection now gone. */
+void maia_queue_restart_head(maia_outbound_queue *queue);
 int maia_queue_cancel_unwritten_type(maia_outbound_queue *queue,
                                      uint16_t type);
 void maia_queue_destroy(maia_outbound_queue *queue);
@@ -274,6 +303,14 @@ int maia_parse_launch(const uint8_t *payload, size_t payload_length,
                       uint16_t expected_target, uint16_t expected_tier,
                       maia_launch *launch);
 void maia_launch_destroy(maia_launch *launch);
+/*
+ * Checks a whole ATTACH frame (`MAIA_ATTACH_FRAME_BYTES` bytes) against the
+ * launch nonce and the lease token. Both compares run to the end and take the
+ * same time whatever differs. Returns 1 when the frame is valid, 0 otherwise.
+ */
+int maia_attach_valid(const uint8_t frame[MAIA_ATTACH_FRAME_BYTES],
+                      const uint8_t nonce[MAIA_NONCE_BYTES],
+                      const uint8_t token[MAIA_LEASE_TOKEN_BYTES]);
 int maia_prepared_receipt(const uint8_t nonce[MAIA_NONCE_BYTES],
                           const uint8_t *payload, size_t payload_length,
                           uint8_t output[MAIA_NONCE_BYTES]);

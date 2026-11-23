@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import {
   MAX_TERMINAL_PROGRAM_ARGUMENT_BYTES,
   MAX_TERMINAL_PROGRAM_ARGUMENTS,
@@ -474,6 +476,32 @@ const worker = (): ProcessResourceLaunchRequest => ({
     sessionId: "session_01",
     workspaceId: "workspace_01",
   },
+});
+
+describe("helper lease policy", () => {
+  it("keeps the bounds the helper enforces, with the default inside them", () => {
+    const header = readFileSync(
+      new URL("../../../../../native/process-host/protocol.h", import.meta.url),
+      "utf8",
+    );
+    const defined = (name: string): number =>
+      Number(new RegExp(`#define ${name} (\\d+)U`).exec(header)?.[1]);
+    expect({
+      maximum: processResourcePolicy.helperLeaseMaximumMilliseconds,
+      minimum: processResourcePolicy.helperLeaseMinimumMilliseconds,
+    }).toEqual({
+      maximum: defined("MAIA_LEASE_MAX_MILLISECONDS"),
+      minimum: defined("MAIA_LEASE_MIN_MILLISECONDS"),
+    });
+    expect(
+      processResourcePolicy.helperLeaseDefaultMilliseconds,
+    ).toBeGreaterThanOrEqual(
+      processResourcePolicy.helperLeaseMinimumMilliseconds,
+    );
+    expect(
+      processResourcePolicy.helperLeaseDefaultMilliseconds,
+    ).toBeLessThanOrEqual(processResourcePolicy.helperLeaseMaximumMilliseconds);
+  });
 });
 
 describe("worker read denials", () => {

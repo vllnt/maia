@@ -12,6 +12,7 @@ export const PROCESS_HOST_FRAME_HEADER_BYTES = 48;
 export const PROCESS_HOST_MAX_PAYLOAD_BYTES = 256 * 1024;
 export const PROCESS_HOST_MAX_CONTROL_MESSAGES = 4096;
 export const PROCESS_HOST_MAX_DIAGNOSTIC_BYTES = 1024;
+export const PROCESS_HOST_LEASE_TOKEN_BYTES = 32;
 export const PROCESS_HOST_MAXIMUM_U16 = 65_535;
 export const PROCESS_HOST_MAXIMUM_U32 = 4_294_967_295;
 export const PROCESS_HOST_MAXIMUM_U64 = 18_446_744_073_709_551_615n;
@@ -50,10 +51,13 @@ export const PROCESS_HOST_REQUIRED_TARGET_LIMIT_BITMAP =
   processHostCapabilityBit.targetWallTimeLimit;
 
 export const processHostMessageType = {
+  attach: 11, // 0x000B
+  attached: 32_778, // 0x800A
   cleanup: 0x80_08,
   exit: 0x80_06,
   failed: 0x80_07,
   launch: 0x00_01,
+  lease: 10, // 0x000A
   prepared: 0x80_01,
   snapshot: 0x80_05,
   start: 0x00_02,
@@ -102,6 +106,13 @@ export type ProcessHostLaunchPayload = {
   readonly streamLimits: ProcessStreamLimits;
   readonly targetTriple: ProcessHostTargetTriple;
   readonly workingDirectory: string;
+};
+
+/** How long the helper keeps the tree after the Node connection drops, and
+ * the secret that alone lets a Node attach again. */
+export type ProcessHostLease = {
+  readonly milliseconds: number;
+  readonly token: Uint8Array;
 };
 
 export type ProcessHostTerminalIdentity = {
@@ -189,12 +200,29 @@ export type ProcessHostCleanupProof =
 
 export type ProcessHostMessage =
   | {
+      /** Sent on the control socket, never on the launch connection. */
+      readonly body: { readonly token: Uint8Array };
+      readonly type: typeof processHostMessageType.attach;
+    }
+  | {
+      /** The bytes of each stream the helper already wrote to earlier connections. */
+      readonly body: {
+        readonly stderrBytes: bigint;
+        readonly stdoutBytes: bigint;
+      };
+      readonly type: typeof processHostMessageType.attached;
+    }
+  | {
       readonly body: ProcessHostCleanupProof;
       readonly type: typeof processHostMessageType.cleanup;
     }
   | {
       readonly body: ProcessHostLaunchPayload;
       readonly type: typeof processHostMessageType.launch;
+    }
+  | {
+      readonly body: ProcessHostLease;
+      readonly type: typeof processHostMessageType.lease;
     }
   | {
       readonly body: ProcessHostSnapshotPayload;

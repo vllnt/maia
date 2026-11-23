@@ -393,6 +393,7 @@ const lifecycleEvents = new Map<
   [processHostMessageType.exit, { type: "exit" }],
   [processHostMessageType.failed, { type: "fail" }],
   [processHostMessageType.launch, { type: "launch" }],
+  [processHostMessageType.lease, { type: "lease" }],
   [processHostMessageType.prepared, { type: "prepared" }],
   [processHostMessageType.snapshot, { type: "snapshot" }],
   [processHostMessageType.start, { type: "start" }],

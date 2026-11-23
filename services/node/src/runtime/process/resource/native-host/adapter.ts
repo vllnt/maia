@@ -39,6 +39,7 @@ import type {
 } from "./contract.js";
 import { makeNativeProcessHostOutput } from "./output.js";
 import {
+  isLinuxProcessHostTarget,
   PROCESS_HOST_NONCE_BYTES,
   type ProcessHostLaunchPayload,
   processHostMessageType,
@@ -81,6 +82,19 @@ const validateAdapterTarget = (
         adapterError(
           "transport_failed",
           "The Maia native process-host target is not qualified.",
+        ),
+      );
+
+/** The Linux helper alone listens for a Node to attach again. */
+const validateLease = (
+  input: NativeProcessHostLaunch,
+): Effect.Effect<void, NodeRuntimeError> =>
+  input.lease === undefined || isLinuxProcessHostTarget(input.targetTriple)
+    ? Effect.void
+    : Effect.fail(
+        adapterError(
+          "transport_failed",
+          "The Maia native process-host lease needs a Linux helper.",
         ),
       );
 
@@ -273,6 +287,7 @@ const prepareConnection = Effect.fnUntraced(function* (
   input: NativeProcessHostLaunch,
 ): Effect.fn.Return<PreparedConnection, NodeRuntimeError, Scope.Scope> {
   yield* validateAdapterTarget(runtime, input);
+  yield* validateLease(input);
   const permit = yield* admissionFor(runtime.admission);
   yield* Effect.addFinalizer(() => permit.releaseUncommitted);
   const transport = yield* openBootstrapTransport(runtime, input);
@@ -328,6 +343,7 @@ const dispatchRegistered = Effect.fn("NativeProcessHostAdapter.dispatch")(
         ),
       );
     }
+    if (input.lease !== undefined) yield* connection.sendLease(input.lease);
     yield* connection.sendStart;
     yield* launchDeadline(connection.started, "start");
     return buildProcess(

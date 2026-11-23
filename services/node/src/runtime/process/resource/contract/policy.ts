@@ -20,6 +20,15 @@ import {
 export const processResourcePolicy = {
   admissionWarningAvailableTrees: 8,
   cleanupDeadlineMilliseconds: 2000,
+  /**
+   * How long a helper keeps a tree whose Node connection closed, before it
+   * ends the tree (a lease, ZU1a-1). A launch-level constant: the `[node]`
+   * config key waits for CFG-1b or ZU1a-3. The helper enforces the same
+   * bounds, so a lease outside them never starts.
+   */
+  helperLeaseDefaultMilliseconds: 10 * 60 * 1000,
+  helperLeaseMaximumMilliseconds: 60 * 60 * 1000,
+  helperLeaseMinimumMilliseconds: 1000,
   launchAcknowledgementDeadline: "2 seconds",
   maximumActiveTrees: 128,
   maximumArgumentBytes: 64 * 1024,

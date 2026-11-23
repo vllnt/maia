@@ -13,6 +13,7 @@ import {
 } from "../../contract/index.js";
 
 import {
+  PROCESS_HOST_LEASE_TOKEN_BYTES,
   PROCESS_HOST_MAX_DIAGNOSTIC_BYTES,
   PROCESS_HOST_MAX_PAYLOAD_BYTES,
   PROCESS_HOST_MAXIMUM_U16,
@@ -21,6 +22,7 @@ import {
   type ProcessHostFailureCode,
   type ProcessHostFailurePhase,
   type ProcessHostFrame,
+  type ProcessHostLease,
   type ProcessHostMessage,
   type ProcessHostMessageType,
   processHostMessageType,
@@ -344,11 +346,49 @@ const encodePreparedPayload = (
   return writer.finish();
 };
 
+const requireLeaseMilliseconds = (milliseconds: number): number => {
+  if (
+    !Number.isSafeInteger(milliseconds) ||
+    milliseconds < processResourcePolicy.helperLeaseMinimumMilliseconds ||
+    milliseconds > processResourcePolicy.helperLeaseMaximumMilliseconds
+  ) {
+    throw failProcessHostProtocol("message_invalid");
+  }
+  return milliseconds;
+};
+
+const encodeLeasePayload = (body: ProcessHostLease): Buffer => {
+  const writer = new ProcessHostPayloadWriter();
+  writer.u32(requireLeaseMilliseconds(body.milliseconds));
+  writer.bytes(
+    copyBoundedProcessHostBytes(
+      body.token,
+      PROCESS_HOST_LEASE_TOKEN_BYTES,
+      PROCESS_HOST_LEASE_TOKEN_BYTES,
+    ),
+  );
+  return writer.finish();
+};
+
+const encodeAttachedPayload = (
+  body: Extract<
+    ProcessHostMessage,
+    { readonly type: typeof processHostMessageType.attached }
+  >["body"],
+): Buffer => {
+  const writer = new ProcessHostPayloadWriter();
+  writer.u64(body.stdoutBytes);
+  writer.u64(body.stderrBytes);
+  return writer.finish();
+};
+
 type NodeProcessHostMessage = Extract<
   ProcessHostMessage,
   {
     readonly type:
+      | typeof processHostMessageType.attach
       | typeof processHostMessageType.launch
+      | typeof processHostMessageType.lease
       | typeof processHostMessageType.start
       | typeof processHostMessageType.stdinClose
       | typeof processHostMessageType.stdinData
@@ -375,6 +415,7 @@ type NodeProcessHostFrame = ProcessHostFrameFor<NodeProcessHostMessage["type"]>;
 type HostProcessHostFrame = ProcessHostFrameFor<HostProcessHostMessage["type"]>;
 
 const hostMessageTypes = new Set<ProcessHostMessageType>([
+  processHostMessageType.attached,
   processHostMessageType.cleanup,
   processHostMessageType.exit,
   processHostMessageType.failed,
@@ -395,8 +436,16 @@ const isHostFrame = (frame: ProcessHostFrame): frame is HostProcessHostFrame =>
 
 const encodeNodeMessagePayload = (message: NodeProcessHostMessage): Buffer => {
   switch (message.type) {
+    case processHostMessageType.attach:
+      return copyBoundedProcessHostBytes(
+        message.body.token,
+        PROCESS_HOST_LEASE_TOKEN_BYTES,
+        PROCESS_HOST_LEASE_TOKEN_BYTES,
+      );
     case processHostMessageType.launch:
       return encodeProcessHostLaunchPayload(message.body);
+    case processHostMessageType.lease:
+      return encodeLeasePayload(message.body);
     case processHostMessageType.start:
     case processHostMessageType.stdinClose:
       return Buffer.alloc(0);
@@ -429,6 +478,8 @@ const encodeStartedPayload = (
 
 const encodeHostMessagePayload = (message: HostProcessHostMessage): Buffer => {
   switch (message.type) {
+    case processHostMessageType.attached:
+      return encodeAttachedPayload(message.body);
     case processHostMessageType.cleanup:
       return encodeFixedU16(cleanupProofCodec.encode(message.body));
     case processHostMessageType.exit:
@@ -708,15 +759,44 @@ const decodeEmptyNodeMessage = (
 ): EmptyNodeMessage =>
   decodeWithReader(frame.payload, () => ({ type: frame.type }));
 
+const decodeAttachMessage = (
+  frame: ProcessHostFrameFor<typeof processHostMessageType.attach>,
+): Extract<
+  NodeProcessHostMessage,
+  { readonly type: typeof processHostMessageType.attach }
+> =>
+  decodeWithReader(frame.payload, (reader) => ({
+    body: { token: reader.bytes(PROCESS_HOST_LEASE_TOKEN_BYTES) },
+    type: processHostMessageType.attach,
+  }));
+
+const decodeLeaseMessage = (
+  frame: ProcessHostFrameFor<typeof processHostMessageType.lease>,
+): Extract<
+  NodeProcessHostMessage,
+  { readonly type: typeof processHostMessageType.lease }
+> =>
+  decodeWithReader(frame.payload, (reader) => ({
+    body: {
+      milliseconds: requireLeaseMilliseconds(reader.u32()),
+      token: reader.bytes(PROCESS_HOST_LEASE_TOKEN_BYTES),
+    },
+    type: processHostMessageType.lease,
+  }));
+
 const decodeNodeMessagePayload = (
   frame: NodeProcessHostFrame,
 ): ProcessHostMessage => {
   switch (frame.type) {
+    case processHostMessageType.attach:
+      return decodeAttachMessage(frame);
     case processHostMessageType.launch:
       return {
         body: decodeProcessHostLaunchPayload(frame.payload),
         type: frame.type,
       };
+    case processHostMessageType.lease:
+      return decodeLeaseMessage(frame);
     case processHostMessageType.start:
     case processHostMessageType.stdinClose:
       return decodeEmptyNodeMessage(frame);
@@ -814,12 +894,31 @@ const decodeHostTerminalMessagePayload = (
   }
 };
 
+const decodeAttachedMessage = (
+  frame: ProcessHostFrameFor<typeof processHostMessageType.attached>,
+  decode: DecodeWithReader,
+): Extract<
+  HostProcessHostMessage,
+  { readonly type: typeof processHostMessageType.attached }
+> =>
+  decode(frame.payload, (reader) => {
+    // The wire order is stdout, then stderr; an object literal would read in key order.
+    const stdoutBytes = reader.u64();
+    const stderrBytes = reader.u64();
+    return {
+      body: { stderrBytes, stdoutBytes },
+      type: processHostMessageType.attached,
+    };
+  });
+
 const decodeHostActiveMessagePayload = (
   frame: HostActiveFrame,
   ownership: "borrowed" | "owned",
 ): Exclude<HostProcessHostMessage, HostTerminalMessage> => {
   const decode = decodeWithOwnership(ownership);
   switch (frame.type) {
+    case processHostMessageType.attached:
+      return decodeAttachedMessage(frame, decode);
     case processHostMessageType.prepared:
       return decode(frame.payload, (reader) => ({
         body: decodePreparedPayload(reader),

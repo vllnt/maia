@@ -1,6 +1,7 @@
 export {
   PROCESS_HOST_FRAME_HEADER_BYTES,
   PROCESS_HOST_KNOWN_CAPABILITY_BITMAP,
+  PROCESS_HOST_LEASE_TOKEN_BYTES,
   PROCESS_HOST_MAX_PAYLOAD_BYTES,
   PROCESS_HOST_NONCE_BYTES,
   PROCESS_HOST_PROTOCOL_MAGIC,
@@ -9,6 +10,7 @@ export {
   processHostCapabilityBit,
   type ProcessHostCleanupProof,
   type ProcessHostLaunchPayload,
+  type ProcessHostLease,
   type ProcessHostMessage,
   processHostMessageType,
   type ProcessHostMetricValue,

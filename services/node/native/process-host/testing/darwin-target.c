@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #if defined(__linux__)
 #include <dirent.h>
@@ -699,9 +700,45 @@ static int scoped(const char *socket_name) {
 }
 #endif
 
+/*
+ * Writes its pid to `<prefix>.pid`, then prints `line <n>` for n in 1..count,
+ * each once the file `<prefix>.<n>` exists: a test decides when output happens
+ * and when the target ends.
+ */
+static int gated_lines(const char *prefix, int count) {
+  char path[4400];
+  char text[32];
+  int length = snprintf(text, sizeof(text), "%d\n", (int)getpid());
+  if (length <= 0 || snprintf(path, sizeof(path), "%s.pid", prefix) < 0 ||
+      write_text(path, text) != 0) {
+    return 2;
+  }
+  for (int index = 1; index <= count; index += 1) {
+    struct stat metadata;
+    if (snprintf(path, sizeof(path), "%s.%d", prefix, index) < 0) {
+      return 3;
+    }
+    while (stat(path, &metadata) != 0) {
+      if (stopping) {
+        return 0;
+      }
+      const struct timespec pause = {.tv_sec = 0, .tv_nsec = 20000000L};
+      (void)nanosleep(&pause, NULL);
+    }
+    length = snprintf(text, sizeof(text), "line %d\n", index);
+    if (length <= 0 || write(STDOUT_FILENO, text, (size_t)length) != length) {
+      return 4;
+    }
+  }
+  return 0;
+}
+
 int main(int argument_count, char **arguments) {
   if (signal(SIGTERM, stop) == SIG_ERR || argument_count < 2) {
     return 64;
+  }
+  if (strcmp(arguments[1], "gated") == 0 && argument_count == 4) {
+    return gated_lines(arguments[2], atoi(arguments[3]));
   }
   if (strcmp(arguments[1], "marker") == 0 && argument_count == 3) {
     return marker(arguments[2]);

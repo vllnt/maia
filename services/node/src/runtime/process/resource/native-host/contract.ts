@@ -12,6 +12,7 @@ import type {
 } from "../contract/index.js";
 
 import type {
+  ProcessHostLease,
   ProcessHostSamplingMetrics,
   ProcessHostSnapshotPayload,
   ProcessHostTargetTriple,
@@ -42,6 +43,12 @@ export type NativeProcessHostRegistration = {
 
 export type NativeProcessHostLaunch = {
   readonly authorization?: ProcessLaunchAuthorization;
+  /**
+   * Asks a Linux helper to keep the tree for `milliseconds` when this
+   * connection closes, until a Node attaches again with `token`
+   * (`attachNativeProcessHost`). Without it the helper ends the tree at once.
+   */
+  readonly lease?: ProcessHostLease;
   readonly registerPrepared: (
     prepared: NativeProcessHostPrepared,
   ) => Effect.Effect<NativeProcessHostRegistration, NodeRuntimeError>;

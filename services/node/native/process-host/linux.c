@@ -23,10 +23,12 @@
 #include <sys/prctl.h>
 #include <sys/random.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -136,6 +138,30 @@ typedef struct {
   uint64_t available;
 } maia_metrics;
 
+/*
+ * The lease keeps a started tree alive when the control connection closes, so
+ * a Node can restart and take its helpers back. The Node arms it with LEASE
+ * (before START); the helper then listens on an abstract unix socket named by
+ * the token's hash. A closed control connection detaches the helper: it keeps
+ * the tree and holds its output until a connection sends ATTACH with the launch
+ * nonce and the token, or until `milliseconds` pass and the tree ends. Without
+ * a lease, a closed connection ends the tree as before.
+ */
+typedef struct {
+  bool armed;
+  bool detached;
+  bool expired;
+  int listener;
+  /* An accepted connection that has not yet sent a valid ATTACH frame. */
+  int pending;
+  uint8_t token[MAIA_LEASE_TOKEN_BYTES];
+  uint32_t milliseconds;
+  uint64_t deadline_milliseconds;
+  uint64_t pending_deadline_milliseconds;
+  uint8_t frame[MAIA_ATTACH_FRAME_BYTES];
+  size_t frame_length;
+} maia_lease;
+
 typedef struct {
   maia_frame_parser parser;
   maia_outbound_queue outbound;
@@ -144,6 +170,12 @@ typedef struct {
   uint8_t nonce[MAIA_NONCE_BYTES];
   bool nonce_set;
   uint32_t control_messages;
+  /* The Node's connection: the inherited pipes, then a socket after an ATTACH. */
+  int control_in;
+  int control_out;
+  /* A write to the Node failed: the loop detaches or ends the tree. */
+  bool control_broken;
+  maia_lease lease;
   int parent_cgroup;
   int tree_cgroup;
   /* Kept open and re-read in place: the loop reads both every 100 ms. */
@@ -2693,8 +2725,287 @@ static int maia_terminal_operation_after_exit(maia_host *host,
   }
 }
 
+/* --- lease: keep the tree through a Node restart ------------------------- */
+
+/* The abstract name derives from the token alone, so a Node needs nothing else. */
+static int maia_lease_address(const uint8_t token[MAIA_LEASE_TOKEN_BYTES],
+                              struct sockaddr_un *address, socklen_t *size) {
+  static const char digits[] = "0123456789abcdef";
+  uint8_t digest[MAIA_NONCE_BYTES];
+  if (maia_sha256(token, MAIA_LEASE_TOKEN_BYTES, digest) != 0) {
+    return -1;
+  }
+  memset(address, 0, sizeof(*address));
+  address->sun_family = AF_UNIX;
+  /* sun_path[0] stays NUL: the name lives in the abstract namespace. */
+  size_t length = 1U;
+  const size_t prefix = strlen(MAIA_LEASE_SOCKET_PREFIX);
+  memcpy(address->sun_path + length, MAIA_LEASE_SOCKET_PREFIX, prefix);
+  length += prefix;
+  for (size_t index = 0U; index < sizeof(digest); index += 1U) {
+    address->sun_path[length++] = digits[digest[index] >> 4U];
+    address->sun_path[length++] = digits[digest[index] & 15U];
+  }
+  *size = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + length);
+  return 0;
+}
+
+/* LEASE: arms the lease once, between PREPARED and START. */
+static int maia_arm_lease(maia_host *host, const maia_frame *frame) {
+  struct sockaddr_un address;
+  socklen_t size = 0;
+  if (host->lease.armed || frame->payload_length != MAIA_LEASE_PAYLOAD_BYTES) {
+    host->prepare_diagnostic = "lease_invalid";
+    return -1;
+  }
+  const uint32_t milliseconds = maia_read_u32(frame->payload);
+  if (milliseconds < MAIA_LEASE_MIN_MILLISECONDS ||
+      milliseconds > MAIA_LEASE_MAX_MILLISECONDS) {
+    host->prepare_diagnostic = "lease_invalid";
+    return -1;
+  }
+  memcpy(host->lease.token, frame->payload + 4U, MAIA_LEASE_TOKEN_BYTES);
+  const int listener =
+      maia_lease_address(host->lease.token, &address, &size) != 0
+          ? -1
+          : socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+  if (listener < 0 ||
+      bind(listener, (const struct sockaddr *)&address, size) != 0 ||
+      listen(listener, 1) != 0) {
+    if (listener >= 0) {
+      (void)close(listener);
+    }
+    host->prepare_diagnostic = "lease_unavailable";
+    return -1;
+  }
+  host->lease.listener = listener;
+  host->lease.milliseconds = milliseconds;
+  host->lease.armed = true;
+  return 0;
+}
+
+/* Only a started tree is kept: before that, a closed connection ends it. */
+static bool maia_can_detach(const maia_host *host) {
+  return host->lease.armed && !host->lease.expired && !host->lease.detached &&
+         host->lease.listener >= 0 && host->target_started_milliseconds != 0U;
+}
+
+/* Keeps descriptors 0 and 1 occupied: their numbers must never be reused. */
+static void maia_retire_descriptor(int descriptor) {
+  if (descriptor < 0) {
+    return;
+  }
+  if (descriptor <= STDOUT_FILENO) {
+    const int null_descriptor = open("/dev/null", O_RDWR | O_CLOEXEC);
+    if (null_descriptor >= 0) {
+      (void)dup2(null_descriptor, descriptor);
+      (void)close(null_descriptor);
+    }
+    return;
+  }
+  (void)close(descriptor);
+}
+
+static void maia_detach(maia_host *host, uint64_t now) {
+  const int input = host->control_in;
+  const int output = host->control_out;
+  host->control_in = -1;
+  host->control_out = -1;
+  maia_retire_descriptor(input);
+  if (output != input) {
+    maia_retire_descriptor(output);
+  }
+  /* A partial frame died with the connection; the head frame goes again whole. */
+  host->parser.length = 0U;
+  maia_queue_restart_head(&host->outbound);
+  host->lease.detached = true;
+  host->lease.deadline_milliseconds = now + host->lease.milliseconds;
+}
+
+/* Writes queued frames to the Node. A failed write is for the loop to settle. */
+static int maia_flush_control(maia_host *host) {
+  if (host->control_out < 0) {
+    return 0;
+  }
+  const int result = maia_queue_flush(&host->outbound, host->control_out);
+  if (result < 0) {
+    host->control_broken = true;
+  }
+  return result;
+}
+
+static bool maia_peer_is_self(int descriptor) {
+  struct ucred credentials;
+  socklen_t length = sizeof(credentials);
+  return getsockopt(descriptor, SOL_SOCKET, SO_PEERCRED, &credentials,
+                    &length) == 0 &&
+         length == sizeof(credentials) && credentials.uid == geteuid();
+}
+
+/*
+ * Reads the ATTACH frame of the pending connection, never past its end: later
+ * bytes stay in the socket for the control reader. 1 means a valid frame (the
+ * nonce and the token both match), 0 means keep waiting, -1 means refuse.
+ */
+static int maia_read_attach(maia_host *host, uint64_t now) {
+  maia_lease *lease = &host->lease;
+  for (;;) {
+    const ssize_t bytes =
+        recv(lease->pending, lease->frame + lease->frame_length,
+             MAIA_ATTACH_FRAME_BYTES - lease->frame_length, 0);
+    if (bytes > 0) {
+      lease->frame_length += (size_t)bytes;
+      if (lease->frame_length == MAIA_ATTACH_FRAME_BYTES) {
+        return maia_attach_valid(lease->frame, host->nonce, lease->token) ? 1
+                                                                          : -1;
+      }
+      continue;
+    }
+    if (bytes == 0) {
+      return -1;
+    }
+    if (errno == EINTR) {
+      continue;
+    }
+    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+      return now >= lease->pending_deadline_milliseconds ? -1 : 0;
+    }
+    return -1;
+  }
+}
+
+/*
+ * Answers a valid ATTACH with the bytes of each stream already written to
+ * earlier connections, then makes the connection the control. The reply goes
+ * first and whole; a connection that cannot take it is dropped.
+ */
+static void maia_attach(maia_host *host, bool *control_eof,
+                        bool *output_eof) {
+  maia_lease *lease = &host->lease;
+  uint8_t payload[MAIA_ATTACHED_PAYLOAD_BYTES];
+  maia_write_u64(payload, host->outbound.stdout_sent_bytes);
+  maia_write_u64(payload + 8U, host->outbound.stderr_sent_bytes);
+  maia_outbound_queue reply;
+  memset(&reply, 0, sizeof(reply));
+  int flushed = -1;
+  if (maia_queue_frame(&reply, MAIA_MESSAGE_ATTACHED, host->nonce, payload,
+                       sizeof(payload), false, 0U) == 0) {
+    flushed = maia_queue_flush(&reply, lease->pending);
+  }
+  maia_queue_destroy(&reply);
+  if (flushed != 1) {
+    maia_close_descriptor(&lease->pending);
+    return;
+  }
+  host->control_in = lease->pending;
+  host->control_out = lease->pending;
+  lease->pending = -1;
+  lease->detached = false;
+  host->parser.length = 0U;
+  *control_eof = false;
+  *output_eof = false;
+}
+
+static void maia_advance_attach(maia_host *host, uint64_t now,
+                                bool *control_eof, bool *output_eof) {
+  if (host->lease.pending < 0) {
+    return;
+  }
+  const int status = maia_read_attach(host, now);
+  if (status > 0) {
+    maia_attach(host, control_eof, output_eof);
+  } else if (status < 0) {
+    maia_close_descriptor(&host->lease.pending);
+  }
+}
+
+/*
+ * Takes the connections waiting on the control socket. Only a detached helper
+ * with no handshake running keeps one, and only from its own user; every other
+ * connection closes at once, so a controller that is attached is never
+ * displaced.
+ */
+static void maia_accept_attach(maia_host *host, uint64_t now,
+                               bool *control_eof, bool *output_eof) {
+  for (unsigned int attempts = 0U;
+       attempts < 4U && host->lease.listener >= 0; attempts += 1U) {
+    const int peer = accept4(host->lease.listener, NULL, NULL,
+                             SOCK_CLOEXEC | SOCK_NONBLOCK);
+    if (peer < 0) {
+      if (errno == EINTR || errno == ECONNABORTED) {
+        continue;
+      }
+      if (errno != EAGAIN && errno != EWOULDBLOCK) {
+        maia_close_descriptor(&host->lease.listener);
+      }
+      return;
+    }
+    /*
+     * This connection queued after any handshake that has since ended, so that
+     * end is already readable: settle it first, or a controller that arrives
+     * right behind a closed one is refused for it.
+     */
+    maia_advance_attach(host, now, control_eof, output_eof);
+    if (!host->lease.detached || host->lease.pending >= 0 ||
+        !maia_peer_is_self(peer)) {
+      (void)close(peer);
+#ifdef MAIA_TEST_ACCEPT_PAUSE_MILLISECONDS
+      /* Test builds only: leaves a gap before the next accept for a test to use. */
+      (void)usleep(MAIA_TEST_ACCEPT_PAUSE_MILLISECONDS * 1000U);
+#endif
+      continue;
+    }
+    host->lease.pending = peer;
+    host->lease.frame_length = 0U;
+    host->lease.pending_deadline_milliseconds =
+        now + MAIA_ATTACH_HANDSHAKE_MILLISECONDS;
+    maia_advance_attach(host, now, control_eof, output_eof);
+  }
+}
+
+static void maia_expire_lease(maia_host *host) {
+  host->lease.expired = true;
+  maia_close_descriptor(&host->lease.listener);
+  maia_close_descriptor(&host->lease.pending);
+  maia_terminate(host);
+}
+
+/*
+ * Once a loop turn, after the descriptors: settles a lost connection (detach
+ * under a lease, else the tree ends) and runs the lease (expiry, handshake,
+ * accept). A lease that ran out ends the tree and the helper; it never
+ * extends.
+ */
+static void maia_settle_control(maia_host *host, uint64_t now,
+                                bool *control_eof, bool *output_eof) {
+  if (host->control_broken) {
+    host->control_broken = false;
+    if (maia_can_detach(host)) {
+      maia_detach(host, now);
+      *control_eof = false;
+      *output_eof = false;
+    } else {
+      *control_eof = true;
+      *output_eof = true;
+      maia_terminate(host);
+    }
+  }
+  if (!host->lease.armed || host->lease.expired) {
+    return;
+  }
+  if (host->lease.detached &&
+      (now >= host->lease.deadline_milliseconds || host->lease.listener < 0)) {
+    maia_expire_lease(host);
+    *control_eof = true;
+    *output_eof = true;
+    return;
+  }
+  maia_advance_attach(host, now, control_eof, output_eof);
+  maia_accept_attach(host, now, control_eof, output_eof);
+}
+
 static int maia_handle_frame(maia_host *host, const maia_frame *frame) {
-  host->control_messages += frame->type == MAIA_MESSAGE_STDIN_DATA ||
+  host->control_messages +=frame->type == MAIA_MESSAGE_STDIN_DATA ||
                                     frame->type == MAIA_MESSAGE_TERMINAL_WRITE
                                 ? 0U
                                 : 1U;
@@ -2718,6 +3029,9 @@ static int maia_handle_frame(maia_host *host, const maia_frame *frame) {
   case MAIA_PHASE_PREPARED:
     if (frame->type == MAIA_MESSAGE_START && frame->payload_length == 0U) {
       return maia_start(host);
+    }
+    if (frame->type == MAIA_MESSAGE_LEASE) {
+      return maia_arm_lease(host, frame);
     }
     if (terminate) {
       maia_terminate(host);
@@ -2776,6 +3090,14 @@ static bool maia_output_blocked(const maia_host *host) {
   return !host->terminal_sent &&
          maia_queue_data_room(&host->outbound,
                               host->launch.maximum_pending_output_bytes) == 0U;
+}
+
+/*
+ * No Node reads while the helper is detached: the full queue is the lease's
+ * output hold, not a stall, so the stall clock waits for the attach.
+ */
+static bool maia_output_stalling(const maia_host *host) {
+  return maia_output_blocked(host) && !host->lease.detached;
 }
 
 /* A reader pauses while the queue is full and while the exit drain owns the pipes. */
@@ -2899,7 +3221,7 @@ static bool maia_target_exec_failed(const maia_host *host) {
 static int maia_wait_for_output_room(maia_host *host, uint64_t deadline) {
   for (;;) {
     /* A Node that closed its pipe will read nothing more: stop waiting at once. */
-    if (maia_queue_flush(&host->outbound, STDOUT_FILENO) < 0) {
+    if (maia_flush_control(host) < 0) {
       return -1;
     }
     if (maia_queue_data_room(&host->outbound,
@@ -2907,10 +3229,11 @@ static int maia_wait_for_output_room(maia_host *host, uint64_t deadline) {
       return 0;
     }
     const uint64_t now = maia_monotonic_milliseconds();
-    if (now >= deadline) {
+    /* A detached helper has no Node to wait for: the drain ends incomplete. */
+    if (now >= deadline || host->control_out < 0) {
       return -1;
     }
-    struct pollfd waiting = {.fd = STDOUT_FILENO, .events = POLLOUT};
+    struct pollfd waiting = {.fd = host->control_out, .events = POLLOUT};
     if (poll(&waiting, 1U, (int)(deadline - now)) > 0 &&
         (waiting.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
       return -1;
@@ -2960,7 +3283,7 @@ static maia_drain_result maia_drain_terminal(maia_host *host) {
                           (uint32_t)bytes) != 0) {
         return MAIA_DRAIN_INCOMPLETE;
       }
-      (void)maia_queue_flush(&host->outbound, STDOUT_FILENO);
+      (void)maia_flush_control(host);
       continue;
     }
     if (bytes == 0 || (bytes < 0 && read_errno == EIO)) {
@@ -3067,11 +3390,11 @@ static void maia_advance_exit_drain(maia_host *host) {
       break;
     }
     const uint64_t before = host->outbound.written_bytes;
-    (void)maia_queue_flush(&host->outbound, STDOUT_FILENO);
+    (void)maia_flush_control(host);
     if (host->outbound.written_bytes == before &&
         host->phase == MAIA_PHASE_TERMINATING) {
       /* A flush that gave up after interrupted writes gets one more try. */
-      (void)maia_queue_flush(&host->outbound, STDOUT_FILENO);
+      (void)maia_flush_control(host);
     }
     if (host->outbound.written_bytes == before) {
       if (host->phase == MAIA_PHASE_TERMINATING) {
@@ -3232,15 +3555,22 @@ static int maia_protocol_failure(maia_host *host) {
 static int maia_read_control(maia_host *host, bool *control_eof,
                              bool *output_eof) {
   bool eof = false;
-  if (maia_parser_read(&host->parser, STDIN_FILENO, &eof) < 0) {
-    return -1;
+  const bool detachable = maia_can_detach(host);
+  if (maia_parser_read(&host->parser, host->control_in, &eof) < 0) {
+    /* A socket that was reset is a lost connection, not a protocol failure. */
+    host->control_broken = detachable;
+    return detachable ? 0 : -1;
+  }
+  if (eof && detachable) {
+    host->control_broken = true;
+    return 0;
   }
   if (eof) {
     *control_eof = true;
     /* The Terminal never ran: the Node must not take it for started. */
     if (host->phase == MAIA_PHASE_STARTING &&
         maia_queue_cancel_unwritten_type_or_close(
-            &host->outbound, MAIA_MESSAGE_STARTED, STDOUT_FILENO) != 1) {
+            &host->outbound, MAIA_MESSAGE_STARTED, host->control_out) != 1) {
       *output_eof = true;
     }
     if (!host->nonce_set) {
@@ -3267,16 +3597,35 @@ static void maia_poll_descriptors(maia_host *host, bool control_eof,
                                   bool output_eof, struct pollfd *descriptors,
                                   nfds_t *count) {
   *count = 0U;
-  if (!control_eof && host->phase != MAIA_PHASE_FINISHING &&
+  const bool want_input =
+      host->control_in >= 0 && !control_eof &&
+      host->phase != MAIA_PHASE_FINISHING &&
       (host->phase != MAIA_PHASE_RUNNING ||
-       host->pending_input_length <
-           host->launch.maximum_pending_input_bytes)) {
-    descriptors[(*count)++] =
-        (struct pollfd){.fd = STDIN_FILENO, .events = POLLIN};
+       host->pending_input_length < host->launch.maximum_pending_input_bytes);
+  const bool want_output = host->control_out >= 0 && !output_eof &&
+                           !maia_queue_empty(&host->outbound);
+  if (want_input && want_output && host->control_in == host->control_out) {
+    /* One socket carries both directions: one entry, both events. */
+    descriptors[(*count)++] = (struct pollfd){
+        .fd = host->control_in, .events = (short)(POLLIN | POLLOUT)};
+  } else {
+    if (want_input) {
+      descriptors[(*count)++] =
+          (struct pollfd){.fd = host->control_in, .events = POLLIN};
+    }
+    if (want_output) {
+      descriptors[(*count)++] =
+          (struct pollfd){.fd = host->control_out, .events = POLLOUT};
+    }
   }
-  if (!output_eof && !maia_queue_empty(&host->outbound)) {
+  /* Waking on these runs the lease; their handling happens in the loop. */
+  if (host->lease.listener >= 0) {
     descriptors[(*count)++] =
-        (struct pollfd){.fd = STDOUT_FILENO, .events = POLLOUT};
+        (struct pollfd){.fd = host->lease.listener, .events = POLLIN};
+  }
+  if (host->lease.pending >= 0) {
+    descriptors[(*count)++] =
+        (struct pollfd){.fd = host->lease.pending, .events = POLLIN};
   }
   const bool paused = maia_output_paused(host);
   if (!paused) {
@@ -3330,14 +3679,19 @@ static int maia_handle_terminal_ready(maia_host *host, short events) {
 
 static int maia_handle_ready(maia_host *host, const struct pollfd *descriptor,
                              bool *control_eof, bool *output_eof) {
-  if (descriptor->fd == STDIN_FILENO) {
-    return maia_read_control(host, control_eof, output_eof);
-  }
-  if (descriptor->fd == STDOUT_FILENO) {
-    if (!*output_eof && maia_queue_flush(&host->outbound, STDOUT_FILENO) < 0) {
-      *output_eof = true;
-      *control_eof = true;
-      maia_terminate(host);
+  /* A socket is both control descriptors: each direction acts on its own events. */
+  if (descriptor->fd == host->control_in || descriptor->fd == host->control_out) {
+    const short failure = (short)(POLLHUP | POLLERR | POLLNVAL);
+    if (descriptor->fd == host->control_in &&
+        (descriptor->events & POLLIN) != 0 &&
+        (descriptor->revents & (POLLIN | failure)) != 0 &&
+        maia_read_control(host, control_eof, output_eof) != 0) {
+      return -1;
+    }
+    if (descriptor->fd == host->control_out &&
+        (descriptor->events & POLLOUT) != 0 &&
+        (descriptor->revents & (POLLOUT | failure)) != 0 && !*output_eof) {
+      (void)maia_flush_control(host);
     }
     return 0;
   }
@@ -3367,7 +3721,7 @@ static void maia_check_output_stall(maia_host *host, uint64_t now) {
     return;
   }
   if (maia_output_stalled(&host->output_stall, &host->outbound,
-                          maia_output_blocked(host), now)) {
+                          maia_output_stalling(host), now)) {
     maia_fail_output_stalled(host, now - host->output_stall.since_milliseconds);
   }
 }
@@ -3411,7 +3765,7 @@ static int maia_event_loop(maia_host *host) {
   bool control_eof = false;
   bool output_eof = false;
   for (;;) {
-    struct pollfd descriptors[5];
+    struct pollfd descriptors[8];
     nfds_t count = 0U;
     maia_poll_descriptors(host, control_eof, output_eof, descriptors, &count);
     const int result = poll(descriptors, count, MAIA_POLL_MILLISECONDS);
@@ -3425,6 +3779,8 @@ static int maia_event_loop(maia_host *host) {
         return -1;
       }
     }
+    maia_settle_control(host, maia_monotonic_milliseconds(), &control_eof,
+                        &output_eof);
     if (host->phase == MAIA_PHASE_STARTING &&
         maia_queue_empty(&host->outbound) && maia_release_target(host) != 0) {
       (void)maia_queue_failure(host, 2U, 1U, "target_start_failed");
@@ -3449,6 +3805,8 @@ static void maia_host_destroy(maia_host *host) {
   if (host->tree_cgroup >= 0 && !host->tree_removed) {
     maia_kill_tree(host);
   }
+  maia_close_descriptor(&host->lease.listener);
+  maia_close_descriptor(&host->lease.pending);
   if (host->target > 0 && !host->target_reaped) {
     (void)waitpid(host->target, NULL, WNOHANG);
   }
@@ -3484,6 +3842,10 @@ static int maia_prepare_helper(maia_host *host) {
   host->target_stdout = -1;
   host->target_stderr = -1;
   host->terminal_master = -1;
+  host->control_in = STDIN_FILENO;
+  host->control_out = STDOUT_FILENO;
+  host->lease.listener = -1;
+  host->lease.pending = -1;
   host->helper_started_milliseconds = maia_monotonic_milliseconds();
   /*
    * A dumpable helper would let any process of this user read its memory and
@@ -3499,8 +3861,8 @@ static int maia_prepare_helper(maia_host *host) {
       signal(SIGTTOU, SIG_IGN) == SIG_ERR) {
     return 71;
   }
-  if (maia_set_nonblocking(STDIN_FILENO) != 0 ||
-      maia_set_nonblocking(STDOUT_FILENO) != 0) {
+  if (maia_set_nonblocking(host->control_in) != 0 ||
+      maia_set_nonblocking(host->control_out) != 0) {
     return 73;
   }
   if (maia_validate_self_artifact() != 0) {

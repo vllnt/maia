@@ -970,6 +970,20 @@ workflow of its own, so its failure leaves these jobs as they are; see the
 [genericity check](#genericity-check). Publishing is a separate workflow; see
 [release](https://maia-os.vllnt.com/en/docs/release).
 
+The Linux process host job builds the helper hardened and with sanitizers,
+runs its lifecycle scenarios, and runs two tests through the real helper in a
+delegated cgroup: the Skills listing and the lease re-attach test. A launch
+may give the helper a lease, from 1 second to 1 hour, with 10 minutes as the
+recommended default. When the Node's control connection closes while the
+lease is valid, the helper keeps the tree running, holds its output, and
+listens on an abstract Unix socket that a reconnect reaches only with the
+lease token and the launch nonce. A wrong or expired token gets no answer,
+and the helper ends the tree when the lease expires. The re-attach test cuts a
+Terminal's control connection and checks each of these. The lease length is a
+launch-level constant in `processResourcePolicy` for now; its `[node]` config
+key is deferred. No Node sets a lease yet, so a Node restart still ends its
+Sessions until start-up adoption (ZU1a-3 in the [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md)).
+
 ## Agent gates (planned)
 
 The DX track (agent developer experience and CI gates)

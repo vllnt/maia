@@ -14,6 +14,7 @@ import {
   makeProcessHostPreparedReceipt,
   PROCESS_HOST_FRAME_HEADER_BYTES,
   PROCESS_HOST_KNOWN_CAPABILITY_BITMAP,
+  PROCESS_HOST_LEASE_TOKEN_BYTES,
   PROCESS_HOST_MAX_CONTROL_MESSAGES,
   PROCESS_HOST_MAX_PAYLOAD_BYTES,
   PROCESS_HOST_NONCE_BYTES,
@@ -326,6 +327,41 @@ const terminalSequenceAtControlLimit = (): {
     },
   );
   return { nextOperationSequence: roundTrips + 2, sequence };
+};
+
+const leaseToken = Buffer.alloc(PROCESS_HOST_LEASE_TOKEN_BYTES, 0x77);
+
+const leaseMessage = (milliseconds: number): ProcessHostMessage => ({
+  body: { milliseconds, token: leaseToken },
+  type: processHostMessageType.lease,
+});
+
+const attachMessage = (): ProcessHostMessage => ({
+  body: { token: leaseToken },
+  type: processHostMessageType.attach,
+});
+
+const rawFrame = (
+  type:
+    | typeof processHostMessageType.attach
+    | typeof processHostMessageType.attached
+    | typeof processHostMessageType.lease,
+  payload: Uint8Array,
+): Buffer => encodeProcessHostFrame({ nonce, payload, type });
+
+const leasePayload = (milliseconds: number, tokenBytes = 32): Buffer => {
+  const payload = Buffer.alloc(4 + tokenBytes, 0x77);
+  payload.writeUInt32BE(milliseconds, 0);
+  return payload;
+};
+
+/** A sequence that has accepted LAUNCH and PREPARED: the one place for a LEASE. */
+const preparedSequence = (): ProcessHostProtocolSequence => {
+  const sequence = new ProcessHostProtocolSequence(nonce);
+  const launchFrame = encodedFrame(messageAt(0));
+  sequence.accept(launchFrame);
+  sequence.accept(encodedFrame(preparedForLaunch(launchFrame)));
+  return sequence;
 };
 
 describe("maia.process-host/v2 fixed binary protocol", () => {
@@ -856,6 +892,152 @@ describe("maia.process-host/v2 fixed binary protocol", () => {
           }),
         ),
       "nonce_invalid",
+    );
+  });
+
+  it("encodes LEASE as milliseconds plus the token, ATTACH as the bare token and ATTACHED as two offsets", () => {
+    const lease = encodedFrame(leaseMessage(600_000));
+    expect(lease.readUInt16BE(10)).toBe(processHostMessageType.lease);
+    expect(lease.readUInt32BE(12)).toBe(4 + PROCESS_HOST_LEASE_TOKEN_BYTES);
+    expect(lease.readUInt32BE(PROCESS_HOST_FRAME_HEADER_BYTES)).toBe(600_000);
+    expect(lease.subarray(PROCESS_HOST_FRAME_HEADER_BYTES + 4)).toEqual(
+      leaseToken,
+    );
+    expect(decodeProcessHostMessage(lease).message).toEqual(
+      leaseMessage(600_000),
+    );
+
+    const attach = encodedFrame(attachMessage());
+    expect(attach.readUInt16BE(10)).toBe(processHostMessageType.attach);
+    expect(attach.subarray(PROCESS_HOST_FRAME_HEADER_BYTES)).toEqual(
+      leaseToken,
+    );
+    expect(decodeProcessHostMessage(attach).message).toEqual(attachMessage());
+
+    const attached = encodedFrame({
+      body: { stderrBytes: 5n, stdoutBytes: 7n },
+      type: processHostMessageType.attached,
+    });
+    expect(attached.readUInt16BE(10)).toBe(processHostMessageType.attached);
+    expect(attached.readUInt32BE(12)).toBe(16);
+    expect(attached.readBigUInt64BE(PROCESS_HOST_FRAME_HEADER_BYTES)).toBe(7n);
+    expect(attached.readBigUInt64BE(PROCESS_HOST_FRAME_HEADER_BYTES + 8)).toBe(
+      5n,
+    );
+    expect(decodeProcessHostMessage(attached).message).toEqual({
+      body: { stderrBytes: 5n, stdoutBytes: 7n },
+      type: processHostMessageType.attached,
+    });
+  });
+
+  it("holds a lease to one second through one hour in both codec directions", () => {
+    [1000, 600_000, 3_600_000].forEach((milliseconds) => {
+      const frame = encodedFrame(leaseMessage(milliseconds));
+      expect(decodeProcessHostMessage(frame).message).toEqual(
+        leaseMessage(milliseconds),
+      );
+    });
+    [
+      0,
+      999,
+      3_600_001,
+      1000.5,
+      -1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ].forEach((milliseconds) => {
+      expectProtocolReason(
+        () => encodedFrame(leaseMessage(milliseconds)),
+        "message_invalid",
+      );
+    });
+    [0, 999, 3_600_001, 4_294_967_295].forEach((milliseconds) => {
+      expectProtocolReason(
+        () =>
+          decodeProcessHostMessage(
+            rawFrame(processHostMessageType.lease, leasePayload(milliseconds)),
+          ),
+        "message_invalid",
+      );
+    });
+  });
+
+  it("takes only a token of exactly 32 bytes", () => {
+    [0, 31, 33].forEach((length) => {
+      expect(() =>
+        encodedFrame({
+          body: { milliseconds: 1000, token: Buffer.alloc(length, 1) },
+          type: processHostMessageType.lease,
+        }),
+      ).toThrow(expect.objectContaining({ name: "ProcessHostProtocolError" }));
+      expect(() =>
+        encodedFrame({
+          body: { token: Buffer.alloc(length, 1) },
+          type: processHostMessageType.attach,
+        }),
+      ).toThrow(expect.objectContaining({ name: "ProcessHostProtocolError" }));
+    });
+    [31, 33].forEach((length) => {
+      expect(() =>
+        decodeProcessHostMessage(
+          rawFrame(processHostMessageType.lease, leasePayload(1000, length)),
+        ),
+      ).toThrow(expect.objectContaining({ name: "ProcessHostProtocolError" }));
+      expect(() =>
+        decodeProcessHostMessage(
+          rawFrame(processHostMessageType.attach, Buffer.alloc(length, 1)),
+        ),
+      ).toThrow(expect.objectContaining({ name: "ProcessHostProtocolError" }));
+    });
+    [15, 17].forEach((length) => {
+      expect(() =>
+        decodeProcessHostMessage(
+          rawFrame(processHostMessageType.attached, Buffer.alloc(length)),
+        ),
+      ).toThrow(expect.objectContaining({ name: "ProcessHostProtocolError" }));
+    });
+  });
+
+  it("admits one LEASE, only between PREPARED and START", () => {
+    expectProtocolReason(() => {
+      const early = new ProcessHostProtocolSequence(nonce);
+      early.accept(encodedFrame(messageAt(0)));
+      early.accept(encodedFrame(leaseMessage(1000)));
+    }, "order_invalid");
+
+    const sequence = preparedSequence();
+    sequence.accept(encodedFrame(leaseMessage(1000)));
+    expect(sequence.state).toBe("leased");
+    expectProtocolReason(
+      () => sequence.accept(encodedFrame(leaseMessage(1000))),
+      "order_invalid",
+    );
+    sequence.accept(encodedFrame({ type: processHostMessageType.start }));
+    expect(sequence.state).not.toBe("leased");
+
+    const started = preparedSequence();
+    started.accept(encodedFrame({ type: processHostMessageType.start }));
+    expectProtocolReason(
+      () => started.accept(encodedFrame(leaseMessage(1000))),
+      "order_invalid",
+    );
+  });
+
+  it("keeps ATTACH and ATTACHED off the launch connection", () => {
+    const sequence = preparedSequence();
+    expectProtocolReason(
+      () => sequence.accept(encodedFrame(attachMessage())),
+      "message_invalid",
+    );
+    expectProtocolReason(
+      () =>
+        sequence.accept(
+          encodedFrame({
+            body: { stderrBytes: 0n, stdoutBytes: 0n },
+            type: processHostMessageType.attached,
+          }),
+        ),
+      "message_invalid",
     );
   });
 

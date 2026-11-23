@@ -112,7 +112,28 @@ static bool maia_node_message_type(uint16_t type) {
          type == MAIA_MESSAGE_TERMINAL_CLOSE ||
          type == MAIA_MESSAGE_TERMINAL_RESIZE ||
          type == MAIA_MESSAGE_TERMINAL_SIGNAL ||
-         type == MAIA_MESSAGE_TERMINAL_WRITE;
+         type == MAIA_MESSAGE_TERMINAL_WRITE || type == MAIA_MESSAGE_LEASE;
+}
+
+/* ATTACH is never a Node message: only the Linux helper's accept path reads it. */
+int maia_attach_valid(const uint8_t frame[MAIA_ATTACH_FRAME_BYTES],
+                      const uint8_t nonce[MAIA_NONCE_BYTES],
+                      const uint8_t token[MAIA_LEASE_TOKEN_BYTES]) {
+  uint32_t difference = 0U;
+  for (size_t index = 0U; index < sizeof(maia_magic); index += 1U) {
+    difference |= (uint32_t)(frame[index] ^ maia_magic[index]);
+  }
+  difference |= (uint32_t)maia_read_u16(frame + 8U) ^ MAIA_PROTOCOL_VERSION;
+  difference |= (uint32_t)maia_read_u16(frame + 10U) ^ MAIA_MESSAGE_ATTACH;
+  difference |= maia_read_u32(frame + 12U) ^ MAIA_ATTACH_PAYLOAD_BYTES;
+  for (size_t index = 0U; index < MAIA_NONCE_BYTES; index += 1U) {
+    difference |= (uint32_t)(frame[16U + index] ^ nonce[index]);
+  }
+  for (size_t index = 0U; index < MAIA_LEASE_TOKEN_BYTES; index += 1U) {
+    difference |=
+        (uint32_t)(frame[MAIA_FRAME_HEADER_BYTES + index] ^ token[index]);
+  }
+  return difference == 0U ? 1 : 0;
 }
 
 int maia_parser_next(maia_frame_parser *parser, maia_frame *frame) {
@@ -233,9 +254,20 @@ int maia_queue_advance(maia_outbound_queue *queue, size_t length) {
   queue->head->offset += length;
   queue->written_bytes += length;
   if (queue->head->offset == queue->head->length) {
+    if (queue->head->type == MAIA_MESSAGE_STDOUT_DATA) {
+      queue->stdout_sent_bytes += queue->head->data_bytes;
+    } else if (queue->head->type == MAIA_MESSAGE_STDERR_DATA) {
+      queue->stderr_sent_bytes += queue->head->data_bytes;
+    }
     maia_queue_remove_head(queue);
   }
   return 0;
+}
+
+void maia_queue_restart_head(maia_outbound_queue *queue) {
+  if (queue->head != NULL) {
+    queue->head->offset = 0U;
+  }
 }
 
 int maia_queue_cancel_unwritten_type(maia_outbound_queue *queue,

@@ -388,6 +388,38 @@ describe("Effect NativeProcessHost adapter", () => {
     },
   );
 
+  it("refuses a lease for a helper that is not the Linux one, before it starts a helper", async () => {
+    const artifact = await makeArtifact();
+    const sentinel = join(artifact.root, "must-not-start");
+    const result = await Effect.runPromise(
+      Effect.result(
+        Effect.scoped(
+          NativeProcessHostAdapter.use((adapter) =>
+            adapter.launch({
+              lease: { milliseconds: 1000, token: Buffer.alloc(32, 1) },
+              registerPrepared: () =>
+                Effect.succeed({ treeId: "must_not_register" }),
+              request: request(),
+              targetTriple: "darwin-arm64",
+            }),
+          ),
+        ).pipe(
+          Effect.provide(
+            nativeProcessHostAdapterLayer({
+              artifact: artifact.expectation,
+              bootstrap: fixtureBootstrap("normal", sentinel),
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { code: "transport_failed" },
+    });
+    await expect(access(sentinel)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("never sends START when durable registration fails", async () => {
     const artifact = await makeArtifact();
     const sentinel = join(artifact.root, "must-not-start");
