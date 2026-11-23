@@ -43,6 +43,8 @@ const SERVICE: ServiceDefinition = {
   entryPath: "/srv/maia/current/bin/maia-node.mjs",
   environment: [],
   execStart: ["/srv/maia/current/bin/maia-node.mjs"],
+  helperUnitName: "maia-helpers.service",
+  helperUnitPath: "/srv/maia/maia-helpers.service",
   launcherPath: "/srv/maia/launch.sh",
   unitName: "maia-node.service",
   unitPath: "/srv/maia/maia-node.service",
