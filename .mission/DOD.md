@@ -184,12 +184,12 @@ parity stay in GL-1 and GL-4, after the dogfood.
 <!-- prettier-ignore -->
 | ID | Check | KPI target | State | Proof | Rerun by |
 |---|---|---|---|---|---|
-| C1 | `pnpm --filter @maiaos/protocol test` and `pnpm --filter @maiaos/sdk test` (goal contract and SDK tests) | 4 of 4 operations with typed errors; exit 0 | in progress | | |
-| C2 | `services/node` goal store and v090 tests: stored per Session, `goal.changed`, reopened database | 1 event per change; goal kept across a reopen; exit 0 | in progress | | |
-| C3 | goal mutation tests: atomic update, Session and turns unchanged, stale revision refused | 1 winner of 2 concurrent updates; 0 turns dropped; exit 0 | in progress | | |
-| C4 | scheduler, Claude Code and Codex Session goal-delivery tests | the goal block on the next turn for both executors; exit 0 | in progress | | |
-| C5 | `pnpm --filter @maiaos/cli test` goal leaves, registry parity and CLI grammar | 4 of 4 leaves with `--json`; text from a file or stdin, 0 prompts; help budget test green | in progress | | |
-| C6 | contract note in the dogfood brief; PR squash-merged green, branch deleted | 1 merged PR | in progress | | |
+| C1 | `pnpm --filter @maiaos/protocol test` and `pnpm --filter @maiaos/sdk test` (goal contract and SDK tests) | 4 of 4 operations with typed errors; exit 0 | ticked | `df12ffca` (#398); main CI 45108896521 green; rerun: lead on the heavy lane, branch merged with main `71828ddc7`: protocol 1057 of 1057, SDK 358 of 358 | lead (verifier, not a builder) |
+| C2 | `services/node` goal store and v090 tests: stored per Session, `goal.changed`, reopened database | 1 event per change; goal kept across a reopen; exit 0 | ticked | `df12ffca` (#398); main CI 45108896521 green; rerun: lead on the heavy lane, branch merged with main `71828ddc7`: Node goal store, v090 and database reopen tests, 567 of 567 (2 skipped) | lead (verifier, not a builder) |
+| C3 | goal mutation tests: atomic update, Session and turns unchanged, stale revision refused | 1 winner of 2 concurrent updates; 0 turns dropped; exit 0 | ticked | `df12ffca` (#398); main CI 45108896521 green; rerun: lead on the heavy lane, branch merged with main `71828ddc7`: goal mutation tests, 1 winner of 2 concurrent updates, Session and turns unchanged | lead (verifier, not a builder) |
+| C4 | scheduler, Claude Code and Codex Session goal-delivery tests | the goal block on the next turn for both executors; exit 0 | ticked | `df12ffca` (#398); main CI 45108896521 green; rerun: lead on the heavy lane, branch merged with main `71828ddc7`: scheduler, Claude Code and Codex executor-runtime goal-delivery tests pass | lead (verifier, not a builder) |
+| C5 | `pnpm --filter @maiaos/cli test` goal leaves, registry parity and CLI grammar | 4 of 4 leaves with `--json`; text from a file or stdin, 0 prompts; help budget test green | ticked | `df12ffca` (#398); main CI 45108896521 green; rerun: lead on the heavy lane, branch merged with main `71828ddc7`: CLI 1367 of 1367, registry parity 0 findings, CLI grammar 0, help budget test green (D-285) | lead (verifier, not a builder) |
+| C6 | contract note in the dogfood brief; PR squash-merged green, branch deleted | 1 merged PR | ticked | `df12ffca` (#398) squash-merged with all 17 PR checks green (run 45106465380), branch deleted; contract under Contracts in the dogfood brief (22 and 23 Nov) | lead (verifier, not a builder) |
 
 ## Skills CLI
 
