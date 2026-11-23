@@ -1,0 +1,22 @@
+---
+title: Claude Code executor
+description: The claude-code executor id, the capabilities the Node declares for it, its permission modes and the files that register it.
+---
+
+Executor id: `claude-code`. Status: Source candidate.
+
+Maia runs a Claude Code Session by launching the `claude` command a person approved, through the Agent SDK inside the Node, in a Git worktree. Maia sets a fixed environment, limits the tools to the worktree, and journals a rejected subscription window on the Connection.
+
+| Fact                  | Value                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------- |
+| Command               | `claude`                                                                                                  |
+| Declared capabilities | `approvals`, `interrupt`, `policyEnforcement`, `queue`, `resume`, `streaming`, `toolsAndMcp`, `turnStart` |
+| Permission modes      | `default`, `acceptEdits`, `plan`, `dontAsk`, `bypassPermissions`                                          |
+
+The executor declares no native `steer`, `fork`, `contextHandoff` or `planMode` capability. The registry's declared fallbacks stand in for the first two: a steer interrupts the turn and restarts it with the new input, and a fork starts from a handoff of the source Session's turns. Plan mode is a permission mode the vendor enforces, not a Session capability.
+
+## Where it is registered
+
+- Adapter: [`services/node/src/harness/claude`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/claude).
+- Registry: `EXECUTOR_IDS` in [`packages/protocol/src/executor/policy.ts`](https://github.com/vllnt/maia/blob/main/packages/protocol/src/executor/policy.ts).
+- Guide to the four registration points: [Add a harness](../contributing/add-a-harness.mdx).

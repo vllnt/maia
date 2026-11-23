@@ -10,9 +10,20 @@
     "title": "Getting started"
   },
   {
+    "id": "executors",
+    "pages": [
+      "executors/claude-code",
+      "executors/codex-cli",
+      "executors/maia-agent",
+      "executors/pi"
+    ],
+    "title": "Executors"
+  },
+  {
     "id": "contributing",
     "pages": [
       "contributing/development",
+      "contributing/add-a-harness",
       "contributing/testing",
       "contributing/effect",
       "contributing/source-organization",

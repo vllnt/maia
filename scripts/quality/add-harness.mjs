@@ -1,0 +1,389 @@
+import console from "node:console";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import process from "node:process";
+
+import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+
+/**
+ * Add-a-harness check (H7): each registered executor holds every point that
+ * adding a harness needs. A finding reads `<where>: [<point>] <executor>:
+ * <fix>` and any finding exits 1. The guide: docs/contributing/add-a-harness.mdx.
+ *
+ * The registered executors: the ids of `EXECUTOR_IDS`
+ * (packages/protocol/src/executor/policy.ts) plus the ids an adapter folder
+ * registers, so an id that one of them alone names fails its `registry` point.
+ * The test executor joins them for its `fixtures` point alone: a test double
+ * has no adapter folder and no docs page. The points:
+ *
+ * - `adapter`: a folder under services/node/src/harness/ registers the id
+ *   (`declareCapabilities` and an `id: "<id>"` literal). An ACP entry joins
+ *   this point with H4, once an ACP registry exists to read.
+ * - `registry`: the id sits in `EXECUTOR_IDS` and the Node registers it,
+ *   through an adapter folder or the `SESSION_SPAWN_HARNESSES` list.
+ * - `fixtures`: one replay fixture for each scenario in
+ *   services/node/src/harness/replay/testing/scenarios.ts (H3).
+ * - `docs`: the executor's page, docs/executors/<id>.mdx.
+ *
+ * The check reads sources as text, so it runs before any build. A source whose
+ * shape it cannot parse fails the check: it never passes on nothing.
+ *
+ * A point missing today may sit in `add-harness-gaps.json`. Each entry names
+ * the executor, the point, the roadmap row that closes it and why. An entry
+ * that excuses nothing fails, so a point that lands forces its entry out: an
+ * entry fails when its point exists, when its executor has no registration,
+ * when its row has no place in ROADMAP.md, or when it repeats another. A new
+ * entry shows in the diff of the data file. Each open gap prints on every run,
+ * so a pass never hides one.
+ *
+ * Usage: node scripts/quality/add-harness.mjs [root]
+ *
+ * @typedef {"adapter" | "docs" | "fixtures" | "registry"} Point
+ * @typedef {Readonly<{ id: string; points: ReadonlyArray<Point> }>} Executor
+ * @typedef {Readonly<{ message: string; where: string }>} Absence
+ * @typedef {Readonly<{ id: string; point: Point } & Absence>} Missing
+ * @typedef {Readonly<{
+ *   adapters: ReadonlySet<string>;
+ *   ids: ReadonlySet<string>;
+ *   scenarios: ReadonlyArray<string>;
+ *   spawn: ReadonlySet<string>;
+ *   testExecutor: string | undefined;
+ * }>} Facts
+ * @typedef {Readonly<{ closedBy: string; executor: string; point: string; reason: string }>} Gap
+ * @typedef {Readonly<{
+ *   executors: ReadonlyArray<Executor>;
+ *   missing: ReadonlySet<string>;
+ *   rows: ReadonlySet<string>;
+ * }>} Judgment
+ * @typedef {Readonly<{ executors: number; findings: ReadonlyArray<string>; notices: ReadonlyArray<string>; points: number }>} Result
+ */
+
+const POINTS = /** @type {const} */ ([
+  "adapter",
+  "registry",
+  "fixtures",
+  "docs",
+]);
+
+const POLICY = "packages/protocol/src/executor/policy.ts";
+const SPAWN_POLICY = "packages/protocol/src/session/policy.ts";
+const HARNESS = "services/node/src/harness";
+const FIXTURES = `${HARNESS}/replay/fixtures`;
+const SCENARIOS = `${HARNESS}/replay/testing/scenarios.ts`;
+const TEST_EXECUTOR = "services/node/src/testing/echo-executor.ts";
+const DOCS = "docs/executors";
+export const GAPS = "scripts/quality/add-harness-gaps.json";
+const ROADMAP = "ROADMAP.md";
+
+/** @param {string} root @param {string} path */
+const readText = (root, path) =>
+  existsSync(join(root, path))
+    ? readFileSync(join(root, path), "utf8")
+    : undefined;
+
+/** The `key: "id"` lines of the EXECUTOR_IDS object, by key. @param {string} source @returns {Map<string, string>} */
+const executorIdsOf = (source) => {
+  const body = /export const EXECUTOR_IDS = \{([^}]*)\}/u.exec(source)?.[1];
+  return new Map(
+    [...(body ?? "").matchAll(/^\s*(\w+):\s*"([a-z][a-z0-9-]*)",?\s*$/gmu)].map(
+      (match) => /** @type {[string, string]} */ ([match[1], match[2]]),
+    ),
+  );
+};
+
+/** The ids `SESSION_SPAWN_HARNESSES` lists, which the Node registers without a runtime. @param {string} source @param {ReadonlyMap<string, string>} idsByKey */
+const spawnIdsOf = (source, idsByKey) =>
+  new Set(
+    [
+      ...(
+        /SESSION_SPAWN_HARNESSES = \[([^\]]*)\]/u.exec(source)?.[1] ?? ""
+      ).matchAll(/EXECUTOR_IDS\.(\w+)/gu),
+    ].flatMap((match) => idsByKey.get(match[1] ?? "") ?? []),
+  );
+
+/** The non-test source files of a folder, outside test support and replay. @param {string} root @param {string} folder */
+const adapterSources = (root, folder) =>
+  existsSync(join(root, folder))
+    ? readdirSync(join(root, folder), { recursive: true })
+        .map(String)
+        .filter(
+          (path) =>
+            path.endsWith(".ts") &&
+            !/\.(?:test|d)\.ts$/u.test(path) &&
+            !/(?:^|\/)(?:replay|testing)\//u.test(path),
+        )
+    : [];
+
+/** The ids an adapter folder registers: a file with `declareCapabilities` and an `id: "<id>"` literal. @param {string} root */
+const adaptersOf = (root) =>
+  new Set(
+    adapterSources(root, HARNESS).flatMap((path) => {
+      const text = readText(root, `${HARNESS}/${path}`) ?? "";
+      return text.includes("declareCapabilities(")
+        ? [...text.matchAll(/\bid:\s*"([a-z][a-z0-9-]*)"/gu)].map(
+            (match) => match[1] ?? "",
+          )
+        : [];
+    }),
+  );
+
+/** @param {string} root @returns {Facts} */
+const readFacts = (root) => {
+  const idsByKey = executorIdsOf(readText(root, POLICY) ?? "");
+  return {
+    adapters: adaptersOf(root),
+    ids: new Set(idsByKey.values()),
+    scenarios: [
+      ...(readText(root, SCENARIOS) ?? "").matchAll(
+        /^ {4}name: "([a-z][a-z0-9-]*)",$/gmu,
+      ),
+    ].map((match) => match[1] ?? ""),
+    spawn: spawnIdsOf(readText(root, SPAWN_POLICY) ?? "", idsByKey),
+    testExecutor: /export const ECHO_EXECUTOR_ID = "([^"]+)"/u.exec(
+      readText(root, TEST_EXECUTOR) ?? "",
+    )?.[1],
+  };
+};
+
+/** The ids in the first column of the roadmap's tables. @param {string} root */
+const roadmapRows = (root) =>
+  new Set(
+    [
+      ...(readText(root, ROADMAP) ?? "").matchAll(/^\| ([A-Z][\w-]*) \|/gmu),
+    ].map((match) => match[1] ?? ""),
+  );
+
+/**
+ * One finding for each source whose shape the check could not parse.
+ * @param {Facts} facts @param {ReadonlySet<string>} rows @returns {ReadonlyArray<string>}
+ */
+const unreadable = (facts, rows) =>
+  /** @type {ReadonlyArray<readonly [string, boolean, string]>} */ ([
+    [POLICY, facts.ids.size === 0, "the ids of EXECUTOR_IDS"],
+    // The spawn ids resolve through EXECUTOR_IDS, so a missing EXECUTOR_IDS reports once.
+    [
+      SPAWN_POLICY,
+      facts.ids.size > 0 && facts.spawn.size === 0,
+      "SESSION_SPAWN_HARNESSES",
+    ],
+    [SCENARIOS, facts.scenarios.length === 0, "the scenario names"],
+    [TEST_EXECUTOR, facts.testExecutor === undefined, "ECHO_EXECUTOR_ID"],
+    [ROADMAP, rows.size === 0, "the roadmap rows"],
+  ])
+    .filter(([, failed]) => failed)
+    .map(
+      ([file, , what]) =>
+        `${file}: [unreadable] cannot read ${what}; the check fails closed, so update scripts/quality/add-harness.mjs to the new shape`,
+    );
+
+/**
+ * What each point needs, and the absence when an executor lacks it.
+ * @type {Readonly<Record<Point, (id: string, facts: Facts, root: string) => Absence | undefined>>}
+ */
+const ABSENT = {
+  adapter: (id, { adapters }) =>
+    adapters.has(id)
+      ? undefined
+      : {
+          message: `no folder under ${HARNESS} registers it; add the adapter folder, whose registration spells the id (an ACP entry joins this point with H4)`,
+          where: HARNESS,
+        },
+  docs: (id, _facts, root) =>
+    existsSync(join(root, DOCS, `${id}.mdx`))
+      ? undefined
+      : {
+          message: `it has no docs page; add ${DOCS}/${id}.mdx and list it in docs/nav.json`,
+          where: `${DOCS}/${id}.mdx`,
+        },
+  fixtures: (id, { scenarios }, root) => {
+    const lacking = scenarios.filter(
+      (name) => !existsSync(join(root, FIXTURES, id, `${name}.jsonl`)),
+    );
+    return lacking.length === 0
+      ? undefined
+      : {
+          message: `no fixture for the ${lacking.join(", ")} scenario${lacking.length === 1 ? "" : "s"}; record them with node services/node/scripts/record-harness-fixtures.mjs ${id}`,
+          where: `${FIXTURES}/${id}`,
+        };
+  },
+  registry: (id, { adapters, ids, spawn }) => {
+    if (!ids.has(id))
+      return {
+        message: "its id is not in EXECUTOR_IDS; add it there",
+        where: POLICY,
+      };
+    return adapters.has(id) || spawn.has(id)
+      ? undefined
+      : {
+          message:
+            "the Node registers it nowhere; an adapter folder registers it, or SESSION_SPAWN_HARNESSES lists it",
+          where: SPAWN_POLICY,
+        };
+  },
+};
+
+/** The registered executors, each with the points that apply. @param {Facts} facts @returns {ReadonlyArray<Executor>} */
+const executorsOf = ({ adapters, ids, testExecutor }) => [
+  ...[...new Set([...ids, ...adapters])].map((id) => ({
+    id,
+    points: POINTS,
+  })),
+  ...(testExecutor === undefined
+    ? []
+    : [{ id: testExecutor, points: /** @type {const} */ (["fixtures"]) }]),
+];
+
+/** @param {string} root @param {Facts} facts @param {ReadonlyArray<Executor>} executors @returns {ReadonlyArray<Missing>} */
+const absentPoints = (root, facts, executors) =>
+  executors.flatMap(({ id, points }) =>
+    points.flatMap((point) => {
+      const absence = ABSENT[point](id, facts, root);
+      return absence === undefined ? [] : [{ id, point, ...absence }];
+    }),
+  );
+
+/**
+ * The entries of the data file, or a finding when the file fails to load.
+ * @param {string} root
+ * @returns {{ entries: ReadonlyArray<unknown>; problem?: string }}
+ */
+const readGaps = (root) => {
+  const text = readText(root, GAPS);
+  if (text === undefined)
+    return { entries: [], problem: `${GAPS}: [gaps] the file is missing` };
+  try {
+    const parsed = /** @type {unknown} */ (JSON.parse(text));
+    const gaps =
+      typeof parsed === "object" && parsed !== null && "gaps" in parsed
+        ? parsed.gaps
+        : undefined;
+    return Array.isArray(gaps)
+      ? { entries: /** @type {ReadonlyArray<unknown>} */ (gaps) }
+      : { entries: [], problem: `${GAPS}: [gaps] it holds no "gaps" list` };
+  } catch {
+    return { entries: [], problem: `${GAPS}: [gaps] it holds invalid JSON` };
+  }
+};
+
+const GAP_FIELDS = /** @type {const} */ ([
+  "executor",
+  "point",
+  "closedBy",
+  "reason",
+]);
+
+/** @param {unknown} entry @returns {entry is Gap} */
+const isGap = (entry) =>
+  typeof entry === "object" &&
+  entry !== null &&
+  GAP_FIELDS.every((field) => {
+    const value = /** @type {unknown} */ (Reflect.get(entry, field));
+    return typeof value === "string" && value.trim() !== "";
+  });
+
+/** What stops a gap entry from excusing a point, or undefined when it excuses it. @param {Gap} gap @param {boolean} repeated @param {Judgment} context */
+const gapProblem = (gap, repeated, { executors, missing, rows }) => {
+  const label = `${gap.executor} ${gap.point}`;
+  /** @type {ReadonlyArray<string>} */
+  const points = executors.find(({ id }) => id === gap.executor)?.points ?? [];
+  /** @type {ReadonlyArray<readonly [boolean, string]>} */
+  const problems = [
+    [points.length === 0, "it is not a registered executor"],
+    [
+      !points.includes(gap.point),
+      `the check holds no ${gap.point} point for it`,
+    ],
+    [repeated, "it repeats an earlier entry"],
+    [!rows.has(gap.closedBy), `row ${gap.closedBy} has no place in ROADMAP.md`],
+    [
+      !missing.has(label),
+      "the point exists, so remove this entry; the list only shrinks",
+    ],
+  ];
+  return problems.find(([failed]) => failed)?.[1];
+};
+
+/**
+ * Each entry of the data file as an accepted gap or a finding.
+ * @param {ReadonlyArray<unknown>} entries @param {Judgment} context @returns {ReadonlyArray<Gap | string>}
+ */
+const judgeGaps = (entries, context) =>
+  entries.map((entry, index) => {
+    if (!isGap(entry))
+      return `${GAPS}: [gaps] entry ${String(index + 1)}: it needs ${GAP_FIELDS.join(", ")}, each with text`;
+    const repeated = entries
+      .slice(0, index)
+      .some(
+        (other) =>
+          isGap(other) &&
+          other.executor === entry.executor &&
+          other.point === entry.point,
+      );
+    const why = gapProblem(entry, repeated, context);
+    return why === undefined
+      ? entry
+      : `${GAPS}: [gaps] ${entry.executor} ${entry.point}: ${why}`;
+  });
+
+/** The finding of each absent point that no accepted gap excuses. @param {ReadonlyArray<Missing>} absent @param {ReadonlyArray<Gap>} accepted */
+const unexcused = (absent, accepted) => {
+  const excused = new Set(
+    accepted.map(({ executor, point }) => `${executor} ${point}`),
+  );
+  return absent
+    .filter(({ id, point }) => !excused.has(`${id} ${point}`))
+    .map(
+      ({ id, message, point, where }) =>
+        `${where}: [${point}] ${id}: ${message}`,
+    );
+};
+
+/**
+ * Checks every registered executor and the known-gaps list, over `root`.
+ * @param {Readonly<{ root: string }>} options
+ * @returns {Result}
+ */
+export const checkAddHarness = ({ root }) => {
+  const facts = readFacts(root);
+  const executors = executorsOf(facts);
+  const absent = absentPoints(root, facts, executors);
+  const rows = roadmapRows(root);
+  const { entries, problem } = readGaps(root);
+  const judged = judgeGaps(entries, {
+    executors,
+    missing: new Set(absent.map(({ id, point }) => `${id} ${point}`)),
+    rows,
+  });
+  const accepted = judged.filter((item) => typeof item !== "string");
+  return {
+    executors: executors.length,
+    findings: [
+      ...unreadable(facts, rows),
+      ...(problem === undefined ? [] : [problem]),
+      ...judged.filter((item) => typeof item === "string"),
+      ...unexcused(absent, accepted),
+    ],
+    notices: accepted.map(
+      ({ closedBy, executor, point, reason }) =>
+        `Known gap: ${executor} ${point}, closed by ${closedBy}: ${reason}.`,
+    ),
+    points: executors.reduce((sum, { points }) => sum + points.length, 0),
+  };
+};
+
+if (isDirectRun(import.meta.url)) {
+  const { executors, findings, notices, points } = checkAddHarness({
+    root: process.argv[2] ?? repositoryRoot,
+  });
+  notices.forEach((notice) => {
+    console.info(notice);
+  });
+  findings.forEach((finding) => {
+    console.error(finding);
+  });
+  if (findings.length > 0) process.exitCode = 1;
+  else
+    console.info(
+      `Add-a-harness check: ${String(executors)} executors, ${String(points)} points, 0 missing, known gaps: ${String(notices.length)}.`,
+    );
+}

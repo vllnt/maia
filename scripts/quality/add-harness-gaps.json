@@ -1,0 +1,40 @@
+{
+  "gaps": [
+    {
+      "closedBy": "H3",
+      "executor": "claude-code",
+      "point": "fixtures",
+      "reason": "its adapter needs a recording from a real session and a wire replay, which land together"
+    },
+    {
+      "closedBy": "H3",
+      "executor": "codex-cli",
+      "point": "fixtures",
+      "reason": "its adapter needs a recording from a real session and a wire replay, which land together"
+    },
+    {
+      "closedBy": "H5",
+      "executor": "maia-agent",
+      "point": "adapter",
+      "reason": "it runs through session.spawn and the Pi runtime, so no adapter folder registers it; H5 replaces that path"
+    },
+    {
+      "closedBy": "H5",
+      "executor": "maia-agent",
+      "point": "fixtures",
+      "reason": "no Session runtime port drives it, so a replay has nothing to run; H5 replaces the session.spawn path"
+    },
+    {
+      "closedBy": "H5",
+      "executor": "pi",
+      "point": "adapter",
+      "reason": "it runs through session.spawn and the Pi runtime, so no adapter folder registers it; H5 registers Pi as an executor"
+    },
+    {
+      "closedBy": "H5",
+      "executor": "pi",
+      "point": "fixtures",
+      "reason": "no Session runtime port drives it, so a replay has nothing to run; H5 registers Pi as an executor and runs the 9 H3 scenarios"
+    }
+  ]
+}

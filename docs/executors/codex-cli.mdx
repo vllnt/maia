@@ -1,0 +1,22 @@
+---
+title: Codex executor
+description: The codex-cli executor id, the capabilities the Node declares for it, its permission modes and the files that register it.
+---
+
+Executor id: `codex-cli`. Status: Source candidate.
+
+Maia runs a Codex Session by launching `codex app-server` from the executable a person approved, in a Git worktree. Each launch takes its account folder from the Session's Connection (or none for a system-default account), gets a private temporary folder, and runs under Maia's own permission profile: a read-only Session can read its worktree and nothing else, and a coding Session can also write its worktree.
+
+| Fact                  | Value                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------- |
+| Command               | `codex`                                                                                                   |
+| Declared capabilities | `approvals`, `interrupt`, `policyEnforcement`, `queue`, `resume`, `streaming`, `toolsAndMcp`, `turnStart` |
+| Permission modes      | `untrusted`, `on-request`, `never`                                                                        |
+
+The executor declares no native `steer`, `fork`, `contextHandoff` or `planMode` capability. The registry's declared fallbacks stand in for the first two: a steer interrupts the turn and restarts it with the new input, and a fork starts from a handoff of the source Session's turns.
+
+## Where it is registered
+
+- Adapter: [`services/node/src/harness/codex`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/codex).
+- Registry: `EXECUTOR_IDS` in [`packages/protocol/src/executor/policy.ts`](https://github.com/vllnt/maia/blob/main/packages/protocol/src/executor/policy.ts).
+- Guide to the four registration points: [Add a harness](../contributing/add-a-harness.mdx).

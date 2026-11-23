@@ -175,6 +175,17 @@ and lab scripts that set `MAIA_PORT_RANGE`, and the built-Node test harness
 that sets `MAIA_NODE_HEADROOM_ENABLED`, keep working, and each Node they start
 writes one deprecation warning to standard error.
 
+### Add-a-harness check
+
+`pnpm check:static` (so CI too) and `pnpm check:changed` run
+`node scripts/quality/add-harness.mjs`. It fails when a registered executor
+misses its adapter, registry entry, replay fixtures or docs page, and prints one
+line per missing point that names the executor and the point. A point that is
+missing today sits in `scripts/quality/add-harness-gaps.json` with the row that
+closes it, and the check prints each open gap on every run. The
+[add-a-harness guide](./add-a-harness.mdx) lists the points and the
+list's rules.
+
 ### Confirmation flags
 
 Every two-phase command, in `maia` and in `maia-node`, takes the same three

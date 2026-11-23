@@ -1,0 +1,33 @@
+---
+title: Add a harness
+description: The four registration points a new executor needs, and the check that fails a pull request that misses one.
+---
+
+An executor is one harness the Node can run a Session on, named by one id. Adding a harness means adding four registration points, and `scripts/quality/add-harness.mjs` fails the pull request that misses one.
+
+## The four points
+
+| Point      | What to add                                                                                                                                                                       | Where                                                                                 |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `registry` | The id in `EXECUTOR_IDS`. The Node must register it: through the adapter folder's registration or, for a harness started through `session.spawn`, `SESSION_SPAWN_HARNESSES`.      | `packages/protocol/src/executor/policy.ts`, `packages/protocol/src/session/policy.ts` |
+| `adapter`  | One adapter folder whose registration spells the id and declares the executor's capabilities with `declareCapabilities`. Add the folder to the harness-literal rule's allow list. | `services/node/src/harness/<name>/`                                                   |
+| `fixtures` | One replay fixture for each of the nine H3 scenarios, recorded with `node services/node/scripts/record-harness-fixtures.mjs <id>` and checked by `harness-fixture-scan.mjs`.      | `services/node/src/harness/replay/fixtures/<id>/`                                     |
+| `docs`     | One page for the executor, listed in `docs/nav.json`.                                                                                                                             | `docs/executors/<id>.mdx`                                                             |
+
+A vendor CLI also needs its facts (command, label, package and update command) in `services/node/src/harness/registry/vendors.ts`, and its registration in the Node's executor list.
+
+An agent that speaks the Agent Client Protocol will need only a registry entry and its fixtures; the ACP executor (H4) is deferred, so the check reads no ACP entries yet.
+
+## The check
+
+`pnpm check:static` and `pnpm check:changed` run `node scripts/quality/add-harness.mjs`, so pull request CI runs it. It reads the executor ids from the protocol, the Node registrations from the harness folders, the scenario names and the fixture folders from the replay kit, and the pages under `docs/executors/`, as source, so it runs before any build. A finding names the executor and the point, and `0 missing` is the pass:
+
+```text
+services/node/src/harness/replay/fixtures/my-harness: [fixtures] my-harness: no fixture for the steer scenario; record them with node services/node/scripts/record-harness-fixtures.mjs my-harness
+```
+
+The test executor takes the `fixtures` point alone, because a test double has no adapter folder and no page.
+
+## Known gaps
+
+A point that is missing today may be listed in `scripts/quality/add-harness-gaps.json`. An entry names the executor, the point, the roadmap row that closes it (`closedBy`) and the reason. The check prints each open gap on every run, so a pass never hides one, and the list only shrinks: an entry fails when its point now exists, when its executor is not registered, when its row is not in the roadmap, or when it repeats another entry. A new executor adds no entry; it adds its four points.

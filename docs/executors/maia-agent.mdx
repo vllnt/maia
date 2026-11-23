@@ -1,0 +1,20 @@
+---
+title: Maia agent executor
+description: The maia-agent executor id, how a spawned child Session runs on the Pi runtime, and the files that register it.
+---
+
+Executor id: `maia-agent`. Status: Source candidate.
+
+`maia-agent` is one of the two harness values `session.spawn` accepts, beside `pi`. A child Session spawned with it runs on the Pi runtime, not on a Session runtime adapter, so the Node registers the id without a runtime and `runtime(id)` refuses it by design.
+
+| Fact                  | Value                    |
+| --------------------- | ------------------------ |
+| Declared capabilities | `interrupt`, `turnStart` |
+| Permission modes      | none                     |
+
+The two capabilities are what both Pi runtimes share: starting a turn and interrupting it.
+
+## Where it is registered
+
+- Registry: `EXECUTOR_IDS` in [`packages/protocol/src/executor/policy.ts`](https://github.com/vllnt/maia/blob/main/packages/protocol/src/executor/policy.ts) and `SESSION_SPAWN_HARNESSES` in [`packages/protocol/src/session/policy.ts`](https://github.com/vllnt/maia/blob/main/packages/protocol/src/session/policy.ts).
+- Guide to the four registration points: [Add a harness](../contributing/add-a-harness.mdx).

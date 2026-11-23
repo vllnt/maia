@@ -150,8 +150,8 @@ const toolingSteps = (root) => [
   },
 ];
 
-/** A policy check that is one script of `scripts/quality`. @param {string} root @param {string} script @param {string} name @returns {GateStep} */
-const policyScript = (root, script, name) => ({
+/** A check that is one Node script under scripts/quality. @param {string} root @param {string} script @param {string} name @returns {GateStep} */
+const qualityScript = (root, script, name) => ({
   arguments: [join(root, "scripts/quality", script)],
   command: process.execPath,
   name,
@@ -163,12 +163,13 @@ const policyScript = (root, script, name) => ({
  */
 const policySteps = (root, changedPaths, scope) => [
   formatStep(root, changedPaths, scope),
-  policyScript(root, "lint-policy.mjs", "lint policy"),
-  policyScript(root, "documentation-policy.mjs", "documentation policy"),
-  policyScript(root, "documentation-contract.mjs", "documentation contract"),
-  policyScript(root, "registry-parity.mjs", "registry parity"),
-  policyScript(root, "cli-grammar.mjs", "cli grammar"),
-  policyScript(root, "environment-variables.mjs", "environment variables"),
+  qualityScript(root, "lint-policy.mjs", "lint policy"),
+  qualityScript(root, "documentation-policy.mjs", "documentation policy"),
+  qualityScript(root, "documentation-contract.mjs", "documentation contract"),
+  qualityScript(root, "registry-parity.mjs", "registry parity"),
+  qualityScript(root, "cli-grammar.mjs", "cli grammar"),
+  qualityScript(root, "environment-variables.mjs", "environment variables"),
+  qualityScript(root, "add-harness.mjs", "add harness"),
 ];
 
 /** Last, so a budget overrun never hides a failing check. @param {string} root @param {string} base @returns {GateStep} */
