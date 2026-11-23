@@ -142,6 +142,7 @@ import {
   type StartupPhase,
 } from "../runtime/index.js";
 import {
+  makeLoopbackPortStore,
   NodeApiServer,
   type NodeApiServerResource,
 } from "../runtime/node-api/index.js";
@@ -866,7 +867,12 @@ const listenNodeApi = Effect.fn("DesktopNode.listenNodeApi")(function* (
   resources: LocalRuntimePrerequisites,
 ) {
   const serverInput = yield* makeNodeApiServerInput(input, resources);
-  const nodeApi = yield* resources.nodeApiServer.acquire(serverInput);
+  const nodeApi = yield* resources.nodeApiServer.acquire({
+    ...serverInput,
+    loopbackPort: yield* makeLoopbackPortStore(input.paths.stateDirectory).pipe(
+      Effect.provide(NodeFileSystem.layer),
+    ),
+  });
   // The stored reach setting (D-230) opens the private-network listener; a failure leaves loopback serving.
   yield* resources.reach.start((bind) =>
     resources.nodeApiServer.acquireReach(serverInput, bind),

@@ -1,4 +1,8 @@
 export {
+  type LoopbackPortStore,
+  makeLoopbackPortStore,
+} from "./loopback-port.js";
+export {
   installedPanelDirectory,
   makePanelAssets,
   type NodeApiPanelInput,

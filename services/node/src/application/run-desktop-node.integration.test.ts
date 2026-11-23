@@ -529,6 +529,52 @@ it
   12_000,
 );
 
+const readDescriptorOrigin = (fixture: Effect.Success<typeof acquireFixture>) =>
+  Effect.gen(function* () {
+    const text = yield* fixture.filesystem.readFileString(
+      fixture.location.connectionDescriptorPath,
+    );
+    return nodeApiConnectionDescriptorSchema.parse(JSON.parse(text)).endpoint
+      .origin;
+  });
+
+it.skipIf(process.platform === "win32")(
+  "serves from the same origin after a restart on the same state",
+  () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const previous = yield* acquireFixture;
+        const before = yield* readDescriptorOrigin(previous);
+        yield* call((signal) =>
+          previous.connection.client.shutdown({
+            messageId: "same_origin_stop",
+            signal,
+          }),
+        );
+        yield* Fiber.join(previous.owner);
+        const fixture = yield* startFixture(
+          previous.options.runtimeRootOverride,
+        );
+        expect(fixture.ready.instanceId).not.toBe(previous.ready.instanceId);
+        expect(yield* readDescriptorOrigin(fixture)).toBe(before);
+        expect(fixture.ready.endpoint.origin).toBe(before);
+        yield* call((signal) =>
+          fixture.connection.client.shutdown({
+            messageId: "same_origin_finish",
+            signal,
+          }),
+        );
+        yield* Fiber.join(fixture.owner);
+      }).pipe(
+        Effect.timeout("8 seconds"),
+        Effect.scoped,
+        Effect.provide(NodeFileSystem.layer),
+        Effect.provideService(Metric.MetricRegistry, new Map()),
+      ),
+    ),
+  12_000,
+);
+
 it.skipIf(process.platform === "win32")(
   "removes the record of a Terminal its database does not hold before it is ready",
   () =>

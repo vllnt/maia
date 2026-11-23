@@ -78,6 +78,7 @@ import {
   rejectNodeApiUpgrade,
   writeNodeApiHttpBody,
 } from "./http/index.js";
+import type { LoopbackPortStore } from "./loopback-port.js";
 import {
   makeNodeApiObservationWebSocket,
   type NodeApiObservationInput,
@@ -159,6 +160,8 @@ export type NodeApiServerInput = {
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly instanceId: string;
   readonly localCredential: string;
+  /** Where the loopback listener keeps its port, so a restarted Node serves from the same origin; absent, every start takes a free port. */
+  readonly loopbackPort?: LoopbackPortStore;
   /** The local web panel (#389), served on the loopback listener alone; absent, `/panel/` answers 404. */
   readonly panel?: NodeApiPanelInput;
   readonly requestForce: Effect.Effect<void>;
@@ -180,12 +183,14 @@ export type NodeApiServerResource = {
 export const NODE_API_MAX_CONNECTIONS = MAX_CONNECTIONS;
 
 /**
- * Where one listener binds. Loopback takes a free port; a reach listener takes
- * the private-network address and admits the operator's bearer and nothing else.
+ * Where one listener binds. Loopback takes a free port, first trying the
+ * `preferredPort` it served on before; a reach listener takes the
+ * private-network address and admits the operator's bearer and nothing else.
  */
 type ListenerBind = {
   readonly host: string;
   readonly port: number;
+  readonly preferredPort?: number;
   readonly reach: boolean;
 };
 
@@ -1445,9 +1450,21 @@ const withAdmission = <TValue, TError>(
 
 type PortResume = (effect: Effect.Effect<number, NodeRuntimeError>) => void;
 
+/**
+ * Opens the listener. A bind with a `preferredPort` tries that port first.
+ * When the port fails to bind, the listener binds its own port once more; any
+ * other failure ends the start as before.
+ */
 class HttpListenerStartup {
+  private fallbackPending = false;
+
   readonly onError = (error: Error): void => {
     this.cleanup();
+    if (this.fallbackPending) {
+      this.fallbackPending = false;
+      this.listen(this.bind.port);
+      return;
+    }
     this.resume(
       Effect.fail(
         asNodeRuntimeError(
@@ -1481,12 +1498,17 @@ class HttpListenerStartup {
   ) {}
 
   register(): Effect.Effect<unknown> {
-    this.server.once("error", this.onError);
-    this.server.once("listening", this.onListening);
-    this.server.listen({ host: this.bind.host, port: this.bind.port });
+    this.fallbackPending = this.bind.preferredPort !== undefined;
+    this.listen(this.bind.preferredPort ?? this.bind.port);
     return Effect.sync(() => {
       this.cleanup();
     });
+  }
+
+  private listen(port: number): void {
+    this.server.once("error", this.onError);
+    this.server.once("listening", this.onListening);
+    this.server.listen({ host: this.bind.host, port });
   }
 
   private cleanup(): void {
@@ -1891,11 +1913,13 @@ const makeAdmission = Effect.gen(function* () {
   } satisfies RequestAdmission;
 });
 
+type ServedListener = NodeApiServerResource & { readonly port: number };
+
 /** One listener with its own admission, so a flood on one never takes another's connection slots. */
 const serve = Effect.fn("NodeApiServer.serve")(function* (
   input: NodeApiServerInput,
   bind: ListenerBind,
-): Effect.fn.Return<NodeApiServerResource, NodeRuntimeError, Scope.Scope> {
+): Effect.fn.Return<ServedListener, NodeRuntimeError, Scope.Scope> {
   const admission = yield* makeAdmission;
   const runtime: RuntimeServer = {
     httpServer: makeHttpServer(input, admission, bind),
@@ -1916,13 +1940,38 @@ const serve = Effect.fn("NodeApiServer.serve")(function* (
       }),
   );
   const port = yield* listenHttpServer(runtime.httpServer, bind);
-  return { origin: `http://${bind.host}:${String(port)}` };
+  return { origin: `http://${bind.host}:${String(port)}`, port };
 });
 
+/**
+ * The loopback listener. It serves on the port it stored last time, so the
+ * origin survives a restart. When another process holds that port, it serves
+ * on a free one, says the origin changed and stores the new port. A stored
+ * port that fails to bind never fails the start; a listener that cannot bind
+ * any port still does.
+ */
 const acquire = Effect.fn("NodeApiServer.acquire")(function* (
   input: NodeApiServerInput,
 ) {
-  const server = yield* serve(input, LOOPBACK_BIND);
+  const store = input.loopbackPort;
+  const previous =
+    store === undefined ? undefined : Option.getOrUndefined(yield* store.read);
+  const server = yield* serve(input, {
+    ...LOOPBACK_BIND,
+    ...(previous === undefined ? {} : { preferredPort: previous }),
+  });
+  if (previous !== undefined && previous !== server.port) {
+    yield* Effect.logWarning(
+      "maia.node.origin_changed",
+      new Map<string, unknown>([
+        ["origin", server.origin],
+        ["previousPort", previous],
+      ]),
+    );
+  }
+  if (store !== undefined && previous !== server.port) {
+    yield* store.write(server.port);
+  }
   yield* Effect.logInfo(
     "maia.node.http_ready",
     new Map<string, unknown>([["origin", server.origin]]),

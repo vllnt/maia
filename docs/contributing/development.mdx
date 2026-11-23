@@ -561,8 +561,11 @@ derives its block from its path. `pnpm dev:worktree list` and
 | first + 4         | loopback sshd of `pnpm dev:lab up --ssh`                             | none                        |
 | first + 10 – last | ports the worktree's dev Node leases to Sessions (`MAIA_PORT_RANGE`) | none; the block always wins |
 
-The Node's HTTP API listens on an ephemeral port it publishes in its runtime
-directory. Expo picks the next free port itself.
+The Node's HTTP API listens on a loopback port it publishes in its runtime
+directory. The first start takes a free port; the Node keeps it in its state
+directory and binds it again at every later start, so its origin survives a
+restart, and takes a new free port, with a `maia.node.origin_changed` log line,
+only when that one is taken. Expo picks the next free port itself.
 
 `remove` refuses while the worktree's Node or a [lab](#dogfood-lab) Node runs,
 while a lock remains (pass `--force` after a crash), or while the worktree has

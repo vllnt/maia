@@ -41,9 +41,13 @@ maia-node --desktop --profile <name>   # --profile defaults to "default"
 maia --profile <name> status           # the Node reports ready
 ```
 
-The Node binds an ephemeral port on `127.0.0.1` only and writes an
-owner-private connection descriptor and credential to its profile directory.
-Every client reaches it through `@maiaos/sdk`; none of them owns state.
+The Node binds `127.0.0.1` only and writes an owner-private connection
+descriptor and credential to its profile directory. It binds the port it served
+on last time, kept in an owner-only `loopback-port` file in the profile's state
+directory, so a restart serves from the same origin; on a first start, or when
+that port is taken (the Node then logs `maia.node.origin_changed`), it binds a
+free port and keeps that one. Every client reaches it through `@maiaos/sdk`;
+none of them owns state.
 
 From a source checkout, `pnpm dev:node` runs a Node inside an isolated dev
 worktree and never touches your real `~/.maia`. See the
