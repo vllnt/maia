@@ -2,13 +2,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect } from "effect";
+import { Duration, Effect } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { planInstall, releaseIdFor } from "../host/index.js";
+import {
+  planInstall,
+  releaseIdFor,
+  type ServiceDefinition,
+} from "../host/index.js";
 import {
   type installRemoteNode,
+  NodeDrain,
   readReleaseArtifacts,
 } from "../install/index.js";
 import { supportedFacts } from "../testing/facts.js";
@@ -33,6 +38,16 @@ afterEach(async () => {
 });
 
 const node = { local: true, name: "a" } as const;
+
+const SERVICE: ServiceDefinition = {
+  entryPath: "/srv/maia/current/bin/maia-node.mjs",
+  environment: [],
+  execStart: ["/srv/maia/current/bin/maia-node.mjs"],
+  launcherPath: "/srv/maia/launch.sh",
+  unitName: "maia-node.service",
+  unitPath: "/srv/maia/maia-node.service",
+  workingDirectory: "/srv/maia",
+};
 
 describe("liveOperations", () => {
   it("sends registry requests on the client that hands redirects back", async () => {
@@ -132,11 +147,51 @@ describe("liveOperations", () => {
           channel: "canary",
           nodes: [node],
         });
-        return yield* operations.install(node, manifest, "9.9.9");
+        return yield* operations.install(node, {
+          idleWait: Duration.zero,
+          manifest,
+          version: "9.9.9",
+        });
       }).pipe(Effect.flip, Effect.provide(platformLayer)),
     );
     expect(failure).toMatchObject({ code: "artifacts_invalid" });
     expect(failure.message).toContain("not the verified 9.9.9");
+  });
+
+  it("gives the drain an install reaches the idle wait the update carries", async () => {
+    const manifest = await writeReleaseStage(stage, "1.0.0-canary.9");
+    const waits: (number | undefined)[] = [];
+    const installer: typeof installRemoteNode = () =>
+      Effect.gen(function* () {
+        const drain = yield* Effect.service(NodeDrain);
+        yield* drain(SERVICE, "nonce");
+        return yield* Effect.die("drained");
+      });
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const operations = yield* liveOperations({
+          channel: "canary",
+          nodes: [node],
+        });
+        return yield* operations.install(node, {
+          idleWait: Duration.minutes(7),
+          manifest,
+          version: "1.0.0-canary.9",
+        });
+      }).pipe(
+        Effect.exit,
+        Effect.provideService(NodeInstaller, installer),
+        Effect.provideService(NodeDrain, (_service, _nonce, idleWait) =>
+          Effect.sync(() => {
+            waits.push(
+              idleWait === undefined ? undefined : Duration.toMillis(idleWait),
+            );
+          }),
+        ),
+        Effect.provide(platformLayer),
+      ),
+    );
+    expect(waits).toEqual([7 * 60_000]);
   });
 
   describe("an install that must still move forward", () => {
@@ -233,7 +288,11 @@ describe("liveOperations", () => {
           channel: "canary",
           nodes: [node],
         });
-        return yield* operations.install(node, manifest, "1.0.0-canary.9");
+        return yield* operations.install(node, {
+          idleWait: Duration.zero,
+          manifest,
+          version: "1.0.0-canary.9",
+        });
       }).pipe(
         Effect.flip,
         Effect.provideService(NodeInstaller, installer),

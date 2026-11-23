@@ -1,24 +1,48 @@
 import { it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer } from "effect";
+import { Duration, Effect, Fiber, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { RemoteCommand } from "../command/index.js";
+import type { ServiceDefinition } from "../host/index.js";
 
 import {
   DEFAULT_DRAIN,
   type DrainClient,
   drainNode,
   drainToIdle,
+  IDLE_POLL,
+  NodeDrain,
   type OpenClient,
   reconnecting,
+  withIdleWait,
 } from "./drain.js";
 
 const CONFIRMATION = {
   inputDigest: `sha256:${"a".repeat(64)}`,
   proof: "p".repeat(43),
 } as const;
-const FAST = { poll: Duration.millis(1), wait: Duration.millis(500) };
+const FAST = {
+  idleWait: Duration.zero,
+  poll: Duration.millis(1),
+  wait: Duration.millis(500),
+};
+const IDLE_WAIT = Duration.minutes(10);
+const WITH_IDLE_WAIT = { ...DEFAULT_DRAIN, idleWait: IDLE_WAIT };
+const SERVICE: ServiceDefinition = {
+  entryPath: "/srv/maia/current/bin/maia-node.mjs",
+  environment: [],
+  execStart: ["/srv/maia/current/bin/maia-node.mjs"],
+  launcherPath: "/srv/maia/launch.sh",
+  unitName: "maia-node.service",
+  unitPath: "/srv/maia/maia-node.service",
+  workingDirectory: "/srv/maia",
+};
+const NO_COMMAND = Layer.succeed(RemoteCommand, {
+  run: () => Effect.die("no command in this test"),
+  spawn: () => Effect.die("no process in this test"),
+  target: "test-host",
+});
 
 const ok = <TValue>(value: TValue) => Effect.succeed(value);
 
@@ -217,16 +241,118 @@ describe("draining a Node before an update", () => {
     ).toEqual(["release:hold_1", "release:hold_2", "release:hold_3"]);
   });
 
-  it("defers with no hold while a Session is active", async () => {
-    const node = fakeNode(3, [2]);
-    const error = await Effect.runPromise(
-      Effect.flip(drainToIdle(node.client, "n", FAST)),
-    );
-    expect(error.code).toBe("busy");
-    expect(error.message).toContain("2 Sessions are active");
-    expect(node.calls).toEqual(["busy:2"]);
-    expect(node.held()).toEqual([]);
-  });
+  it.effect(
+    "defers at the first busy check, with no hold, when there is no idle wait",
+    () =>
+      Effect.gen(function* () {
+        const node = fakeNode(3, [2]);
+        const error = yield* Effect.flip(
+          drainToIdle(node.client, "n", DEFAULT_DRAIN),
+        );
+        expect(error.code).toBe("busy");
+        expect(error.message).toContain("2 Sessions are active");
+        expect(node.calls).toEqual(["busy:2"]);
+        expect(node.held()).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "waits with no hold for the Node to go idle, then drains as usual",
+    () =>
+      Effect.gen(function* () {
+        const checks =
+          Duration.toMillis(Duration.minutes(3)) / Duration.toMillis(IDLE_POLL);
+        const node = fakeNode(3, [
+          ...Array.from({ length: checks }, () => 1),
+          0,
+        ]);
+        const drain = yield* Effect.forkChild(
+          drainToIdle(node.client, "ab-12", WITH_IDLE_WAIT),
+        );
+        yield* TestClock.adjust(Duration.minutes(2));
+        expect(node.calls.length).toBeGreaterThan(0);
+        expect(node.calls.some((call) => call.startsWith("place"))).toBe(false);
+        yield* TestClock.adjust(Duration.minutes(1));
+        yield* Fiber.join(drain);
+        expect(node.calls).toEqual([
+          ...Array.from({ length: checks }, () => "busy:1"),
+          "busy:0",
+          "place:3",
+          "busy:0",
+          "release:hold_1",
+        ]);
+        expect(node.held()).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "defers when the Node stays busy for the whole idle wait, and not before",
+    () =>
+      Effect.gen(function* () {
+        const node = fakeNode(3, [1]);
+        const done = yield* Ref.make(false);
+        const drain = yield* Effect.forkChild(
+          Effect.flip(drainToIdle(node.client, "n", WITH_IDLE_WAIT)).pipe(
+            Effect.tap(() => Ref.set(done, true)),
+          ),
+        );
+        yield* TestClock.adjust(Duration.toMillis(IDLE_WAIT) - 1000);
+        expect(yield* Ref.get(done)).toBe(false);
+        yield* TestClock.adjust(Duration.seconds(1));
+        const error = yield* Fiber.join(drain);
+        expect(error.code).toBe("busy");
+        expect(error.message).toContain(Duration.format(IDLE_WAIT));
+        expect(error.remedy).toContain("No hold was placed");
+        expect(node.calls.every((call) => call === "busy:1")).toBe(true);
+        expect(node.held()).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "keeps the settle wait after the holds, whatever the idle wait was",
+    () =>
+      Effect.gen(function* () {
+        const node = fakeNode(1, [1, 0, 1]);
+        const drain = yield* Effect.forkChild(
+          Effect.flip(drainToIdle(node.client, "n", WITH_IDLE_WAIT)),
+        );
+        yield* TestClock.adjust(IDLE_POLL);
+        yield* TestClock.adjust(DEFAULT_DRAIN.wait);
+        const error = yield* Fiber.join(drain);
+        expect(error.code).toBe("busy");
+        expect(error.message).toContain("did not finish their work");
+        expect(error.message).toContain(Duration.format(DEFAULT_DRAIN.wait));
+        expect(node.calls.slice(0, 3)).toEqual(["busy:1", "busy:0", "place:1"]);
+        expect(node.calls.at(-1)).toBe("release:hold_1");
+        expect(node.held()).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "hands its idle wait to every drain inside withIdleWait and to none outside it",
+    () =>
+      Effect.gen(function* () {
+        const waits = yield* Ref.make<readonly (number | undefined)[]>([]);
+        const recorder: typeof drainNode = (_service, _nonce, idleWait) =>
+          Ref.update(waits, (seen) => [
+            ...seen,
+            idleWait === undefined ? undefined : Duration.toMillis(idleWait),
+          ]);
+        const install = Effect.service(NodeDrain).pipe(
+          Effect.flatMap((drain) => drain(SERVICE, "n")),
+        );
+        yield* install.pipe(
+          withIdleWait(IDLE_WAIT),
+          Effect.andThen(install),
+          Effect.provideService(NodeDrain, recorder),
+          Effect.provide(NO_COMMAND),
+        );
+        expect(yield* Ref.get(waits)).toEqual([
+          Duration.toMillis(IDLE_WAIT),
+          undefined,
+        ]);
+      }),
+  );
 
   it.effect(
     "gives up as busy when a Session starts after the check, and still releases",

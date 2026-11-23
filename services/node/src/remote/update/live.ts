@@ -27,6 +27,7 @@ import {
   readReleaseArtifacts,
   RemoteInstallError,
   rollbackAfterCrashes,
+  withIdleWait,
 } from "../install/index.js";
 
 import {
@@ -224,8 +225,10 @@ export const liveOperations = (
     return {
       assertNotPaused: assertNotPaused(pauseFile),
       crashes: (node) => crashesOn(node, environment),
-      install: (node, manifest, version) =>
-        installOn({ environment, manifest, node, version }),
+      install: (node, { idleWait, manifest, version }) =>
+        installOn({ environment, manifest, node, version }).pipe(
+          withIdleWait(idleWait),
+        ),
       installedVersion: (node) => versionOn(node, environment),
       ready: (node, version) => readyOn(node, version, environment),
       resolve: (channel) =>

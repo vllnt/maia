@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
@@ -43,6 +43,8 @@ type Fake = {
   readonly calls: string[];
   /** The epoch seconds of the crashes the host recorded; a test appends to it. */
   readonly crashes: number[];
+  /** The idle wait, in milliseconds, that each install carried. */
+  readonly idleWaits: number[];
   /** The version each Node reports; an install moves it to the target. */
   readonly installed: Map<string, string | undefined>;
   /** The process each Node answers with; change one to simulate a restart. */
@@ -80,6 +82,7 @@ const fake = (
 ): Fake => {
   const calls: string[] = [];
   const crashes: number[] = [];
+  const idleWaits: number[] = [];
   const installed = new Map(Object.entries(versions));
   const instances = new Map(
     Object.keys(versions).map((name) => [name, "instance-100"]),
@@ -94,9 +97,10 @@ const fake = (
         ? Effect.fail(failure("probe_failed"))
         : Effect.succeed([...crashes]);
     },
-    install: (node, _manifest, version) => {
+    install: (node, { idleWait, version }) => {
       calls.push(`install ${node.name} ${version}`);
       calls.push(`state ${savedState()}`);
+      idleWaits.push(Duration.toMillis(idleWait));
       const code = faults.installFails?.[node.name];
       if (code !== undefined)
         return Effect.fail(failure(code, faults.installRemedy));
@@ -138,7 +142,7 @@ const fake = (
           : Effect.succeed("/staged/maia-node.release.json");
       }),
   };
-  return { calls, crashes, installed, instances, operations };
+  return { calls, crashes, idleWaits, installed, instances, operations };
 };
 
 const node = (name: string): UpdaterNode => ({ local: true, name });
@@ -231,6 +235,39 @@ describe("updater run", () => {
         `install b ${TARGET}`,
       ]);
     }),
+  );
+
+  it.effect("hands every install an idle wait of 10 minutes by default", () =>
+    Effect.gen(function* () {
+      const { idleWaits, operations } = fake({ a: OLD, b: OLD });
+      yield* runUpdate({
+        config: { nodes: [node("a"), node("b")], soakMinutes: 0 },
+        operations,
+        stateFile: join(directory, "state.json"),
+      }).pipe(Effect.provide(platformLayer));
+      expect(idleWaits).toEqual([10 * MINUTE, 10 * MINUTE]);
+    }),
+  );
+
+  it.effect.each([{ idleWaitMinutes: 0 }, { idleWaitMinutes: 45 }])(
+    "hands every install the configured idle wait of $idleWaitMinutes minutes",
+    ({ idleWaitMinutes }) =>
+      Effect.gen(function* () {
+        const { idleWaits, operations } = fake({ a: OLD, b: OLD });
+        yield* runUpdate({
+          config: {
+            idleWaitMinutes,
+            nodes: [node("a"), node("b")],
+            soakMinutes: 0,
+          },
+          operations,
+          stateFile: join(directory, "state.json"),
+        }).pipe(Effect.provide(platformLayer));
+        expect(idleWaits).toEqual([
+          idleWaitMinutes * MINUTE,
+          idleWaitMinutes * MINUTE,
+        ]);
+      }),
   );
 
   it.effect.each([

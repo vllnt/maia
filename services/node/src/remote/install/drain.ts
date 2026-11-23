@@ -78,16 +78,31 @@ export type DrainClient = {
 };
 
 export type DrainOptions = {
+  /**
+   * How long to wait for the Node to have no busy Session before the drain
+   * places a hold. Zero defers the update at the first busy check.
+   */
+  readonly idleWait: Duration.Duration;
   readonly poll: Duration.Duration;
   readonly wait: Duration.Duration;
 };
 
 /**
- * Waits at most 30 seconds, checking every 5 seconds. A Node that was idle at
- * the first check waits for a Session that was starting or
+ * How often the idle wait checks the Node. Every check opens bridge
+ * connections, one SSH session each, so 15 seconds keeps a 10-minute wait to
+ * about 40 checks while a Session that ends is still noticed within 15
+ * seconds.
+ */
+export const IDLE_POLL = Duration.seconds(15);
+
+/**
+ * No idle wait: a busy Node defers the update at the first check, as an
+ * install run by hand does. A Node that is idle then waits at most 30
+ * seconds, checking every 5 seconds, for a Session that was starting or
  * stopping to settle; work that runs longer defers the update.
  */
 export const DEFAULT_DRAIN: DrainOptions = {
+  idleWait: Duration.zero,
   poll: Duration.seconds(5),
   wait: Duration.seconds(30),
 };
@@ -385,28 +400,26 @@ const busyCount = (client: DrainClient) =>
     ),
   );
 
-/**
- * Defers the update while any Session is active, before a hold exists: new
- * work is never blocked for an update that cannot start yet.
- */
-const deferWhileBusy = (client: DrainClient) =>
-  busyCount(client).pipe(
-    Effect.catchTag("StillBusy", (busy) =>
-      Effect.fail(
-        new RemoteInstallError({
-          code: "busy",
-          message: `${String(busy.count)} Sessions are active, so the update waits.`,
-          remedy:
-            "No hold was placed and no Session was touched; the updater tries again on its next run.",
-        }),
-      ),
-    ),
-  );
+const deferral = (message: string) =>
+  new RemoteInstallError({
+    code: "busy",
+    message,
+    remedy:
+      "No hold was placed and no Session was touched; the updater tries again on its next run.",
+  });
 
-const waitUntilIdle = (client: DrainClient, options: DrainOptions) =>
+/**
+ * Checks the Node every `poll` until no Session is busy. A wait that runs out
+ * fails `busy` with the error `timedOut` makes from the wait's length.
+ */
+const waitUntilIdle = (
+  client: DrainClient,
+  wait: Pick<DrainOptions, "poll" | "wait">,
+  timedOut: (waited: string) => RemoteInstallError,
+) =>
   busyCount(client).pipe(
     Effect.retry({
-      schedule: Schedule.spaced(options.poll),
+      schedule: Schedule.spaced(wait.poll),
       while: (error) => error._tag === "StillBusy",
     }),
     Effect.catchTag("StillBusy", (busy) =>
@@ -415,25 +428,46 @@ const waitUntilIdle = (client: DrainClient, options: DrainOptions) =>
       ),
     ),
     Effect.timeoutOrElse({
-      duration: options.wait,
-      orElse: () =>
-        Effect.fail(
-          new RemoteInstallError({
-            code: "busy",
-            message: `Sessions did not finish their work within ${Duration.format(options.wait)}.`,
-            remedy:
-              "Skip this update and run it again once the Sessions are idle.",
-          }),
-        ),
+      duration: wait.wait,
+      orElse: () => Effect.fail(timedOut(Duration.format(wait.wait))),
     }),
   );
 
 /**
- * Defers while a Session is active, with no hold. Otherwise holds every
- * Project so no new work starts, waits until no Session is
- * starting, stopping, recovering or waiting for approval and no running
- * Session has an active or queued turn, then releases the holds (a restart under a hold would leave idle Sessions unresumed). A wait
- * that runs out fails `busy` and still releases; a hold that cannot be
+ * Defers the update while any Session is active, before a hold exists: new
+ * work is never blocked for an update that cannot start yet. With an idle
+ * wait, the check repeats every `IDLE_POLL` until the Node goes idle or the
+ * wait runs out; with none, the first busy check defers.
+ */
+const deferWhileBusy = (client: DrainClient, idleWait: Duration.Duration) =>
+  Duration.isZero(idleWait)
+    ? busyCount(client).pipe(
+        Effect.catchTag("StillBusy", (busy) =>
+          Effect.fail(
+            deferral(
+              `${String(busy.count)} Sessions are active, so the update waits.`,
+            ),
+          ),
+        ),
+      )
+    : waitUntilIdle(client, { poll: IDLE_POLL, wait: idleWait }, (waited) =>
+        deferral(`Sessions did not become idle within ${waited}.`),
+      );
+
+const settleTimedOut = (waited: string) =>
+  new RemoteInstallError({
+    code: "busy",
+    message: `Sessions did not finish their work within ${waited}.`,
+    remedy: "Skip this update and run it again once the Sessions are idle.",
+  });
+
+/**
+ * Defers while a Session is active, with no hold, once the idle wait (none by
+ * default) has run out. Otherwise holds every Project so no new work starts,
+ * waits until no Session is starting, stopping, recovering or waiting for
+ * approval and no running Session has an active or queued turn, then releases
+ * the holds (a restart under a hold would leave idle Sessions unresumed). A
+ * wait that runs out fails `busy` and still releases; a hold that cannot be
  * released fails the drain and names the hold.
  */
 export const drainToIdle = (
@@ -442,7 +476,7 @@ export const drainToIdle = (
   options: DrainOptions = DEFAULT_DRAIN,
 ): Effect.Effect<void, RemoteInstallError> =>
   Effect.gen(function* () {
-    yield* deferWhileBusy(client);
+    yield* deferWhileBusy(client, options.idleWait);
     const ids = yield* projectIds(client);
     const base = `update-${nonce.replaceAll(/[^A-Za-z0-9]/gu, "")}`;
     const stuck = yield* Ref.make<readonly Held[]>([]);
@@ -451,7 +485,7 @@ export const drainToIdle = (
         Ref.make<readonly Held[]>([]),
         (placed) =>
           placeAll(client, { base, ids }, placed).pipe(
-            Effect.andThen(waitUntilIdle(client, options)),
+            Effect.andThen(waitUntilIdle(client, options, settleTimedOut)),
           ),
         (placed) =>
           releaseAll(client, placed).pipe(
@@ -516,18 +550,23 @@ const openBridge =
  * then does nothing; a running Node that cannot be
  * reached fails the drain, so the update never restarts a Node it could not
  * check. Each call opens its own bridge, so a dropped connection cannot
- * strand a hold the drain placed.
+ * strand a hold the drain placed. `idleWait` sets how long a busy Node gets to
+ * go idle before the update defers; the default is no wait.
  */
 export const drainNode = (
   service: ServiceDefinition,
   nonce: string,
+  idleWait: Duration.Duration = DEFAULT_DRAIN.idleWait,
 ): Effect.Effect<void, RemoteInstallError, RemoteCommand> =>
   Effect.gen(function* () {
     yield* assertResources;
     if (!(yield* unitIsActive(service.unitName))) return;
     const open = openBridge(yield* RemoteCommand, service);
     yield* open(() => Effect.void).pipe(Effect.mapError(bridgeFailure));
-    yield* drainToIdle(reconnecting(open), nonce);
+    yield* drainToIdle(reconnecting(open), nonce, {
+      ...DEFAULT_DRAIN,
+      idleWait,
+    });
   });
 
 /**
@@ -538,3 +577,21 @@ export class NodeDrain extends Context.Reference<typeof drainNode>(
   "@maiaos/node/remote/NodeDrain",
   { defaultValue: () => drainNode },
 ) {}
+
+/**
+ * Runs `effect` with a drain that gives a busy Node up to `idleWait` to go
+ * idle before the install defers. Outside it, the drain keeps its default and
+ * never waits, as in a manual install.
+ */
+export const withIdleWait =
+  (idleWait: Duration.Duration) =>
+  <TValue, TError, TContext>(
+    effect: Effect.Effect<TValue, TError, TContext>,
+  ): Effect.Effect<TValue, TError, TContext> =>
+    Effect.flatMap(Effect.service(NodeDrain), (drain) =>
+      effect.pipe(
+        Effect.provideService(NodeDrain, (service, nonce) =>
+          drain(service, nonce, idleWait),
+        ),
+      ),
+    );

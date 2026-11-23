@@ -16,6 +16,7 @@ const MAX_NODES = 16;
 export const DEFAULT_SOAK_MINUTES = 60;
 export const DEFAULT_CRASH_LIMIT = 3;
 export const DEFAULT_CRASH_WINDOW_MINUTES = 10;
+export const DEFAULT_IDLE_WAIT_MINUTES = 10;
 
 const nodeFields = {
   name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/u)),
@@ -54,6 +55,13 @@ export const updaterConfigSchema = Schema.Struct({
     Schema.Number.check(
       Schema.isInt(),
       Schema.isBetween({ maximum: 1440, minimum: 1 }),
+    ),
+  ),
+  /** Minutes a Node with a busy Session gets to become idle before its update defers to the next tick; 0 defers at the first busy check. */
+  idleWaitMinutes: Schema.optionalKey(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ maximum: 60, minimum: 0 }),
     ),
   ),
   nodes: Schema.Array(nodeSchema).check(

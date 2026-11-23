@@ -1,4 +1,4 @@
-import { Clock, Effect, type FileSystem, type Scope } from "effect";
+import { Clock, Duration, Effect, type FileSystem, type Scope } from "effect";
 
 import { channelOfVersion, compareVersions } from "../../release/index.js";
 import { releaseVersionOf } from "../host/index.js";
@@ -7,6 +7,7 @@ import { type CrashRollback, RemoteInstallError } from "../install/index.js";
 import {
   DEFAULT_CRASH_LIMIT,
   DEFAULT_CRASH_WINDOW_MINUTES,
+  DEFAULT_IDLE_WAIT_MINUTES,
   DEFAULT_SOAK_MINUTES,
   type UpdaterConfig,
   type UpdaterNode,
@@ -46,6 +47,19 @@ export type UpdateReport = {
 /** The instance a Node answered as; a new one, or none, means it restarted. */
 export type ProcessInfo = { readonly instanceId: string };
 
+/** What one install needs besides the Node. */
+export type StagedInstall = {
+  /**
+   * How long a Node with a busy Session gets to become idle before the
+   * install defers as `busy`; zero defers at the first busy check.
+   */
+  readonly idleWait: Duration.Duration;
+  /** The staged release manifest. */
+  readonly manifest: string;
+  /** The version the staged release must carry. */
+  readonly version: string;
+};
+
 /** The places the run touches the world; tests supply their own. */
 export type UpdateOperations<TContext = never> = {
   /** Fails with code `paused` while a pause holds updates on this machine. */
@@ -58,14 +72,12 @@ export type UpdateOperations<TContext = never> = {
     node: UpdaterNode,
   ) => Effect.Effect<readonly number[], RemoteInstallError, TContext>;
   /**
-   * Installs the staged release, which must be `version`, on one Node,
-   * draining and rolling back as install does. Gives the process that
-   * answered ready.
+   * Installs the staged release on one Node, draining and rolling back as
+   * install does. Gives the process that answered ready.
    */
   readonly install: (
     node: UpdaterNode,
-    manifest: string,
-    version: string,
+    release: StagedInstall,
   ) => Effect.Effect<ProcessInfo, RemoteInstallError, TContext>;
   /** The version a Node runs now; undefined when Maia installed nothing there. */
   readonly installedVersion: (
@@ -111,6 +123,7 @@ type CrashRule = { readonly limit: number; readonly windowMinutes: number };
 
 type Environment<TContext> = {
   readonly crash: CrashRule;
+  readonly idleWait: Duration.Duration;
   readonly nodes: readonly UpdaterNode[];
   readonly operations: UpdateOperations<TContext>;
   readonly soakMs: number;
@@ -225,11 +238,12 @@ const installStaged = <TContext>(
 ) =>
   Effect.gen(function* () {
     const { node, state } = position;
-    const { operations, staged, stateFile, target } = environment;
+    const { idleWait, operations, staged, stateFile, target } = environment;
     const manifest = yield* staged;
     const attempted = withAttempt(state, stateKey(node), target);
     yield* writeState(stateFile, attempted);
-    return yield* operations.install(node, manifest, target).pipe(
+    const release = { idleWait, manifest, version: target };
+    return yield* operations.install(node, release).pipe(
       Effect.flatMap(({ instanceId }) =>
         afterInstall(position, { instanceId, target }),
       ),
@@ -880,6 +894,9 @@ export const runUpdate = <TContext>(input: UpdateInput<TContext>) =>
       .pipe(Effect.tap((version) => requireChannel(version, channel)));
     const environment = {
       crash: crashRuleOf(config),
+      idleWait: Duration.minutes(
+        config.idleWaitMinutes ?? DEFAULT_IDLE_WAIT_MINUTES,
+      ),
       nodes: config.nodes,
       operations,
       soakMs: (config.soakMinutes ?? DEFAULT_SOAK_MINUTES) * MINUTE_MS,

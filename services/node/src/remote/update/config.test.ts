@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { platformLayer } from "../testing/host.js";
 
-import { readUpdaterConfig } from "./config.js";
+import { DEFAULT_IDLE_WAIT_MINUTES, readUpdaterConfig } from "./config.js";
 
 let directory: string;
 
@@ -63,8 +63,36 @@ describe("updater config", () => {
     ).toMatchObject({ crashLimit: 5, crashWindowMinutes: 30 });
   });
 
+  it("leaves the idle wait to its default of 10 minutes when the key is absent", async () => {
+    expect(DEFAULT_IDLE_WAIT_MINUTES).toBe(10);
+    expect(
+      await read({ nodes: [{ local: true, name: "a" }] }),
+    ).not.toHaveProperty("idleWaitMinutes");
+  });
+
+  it.each([0, 10, 60])(
+    "accepts an idle wait of %i minutes",
+    async (idleWaitMinutes) => {
+      expect(
+        await read({ idleWaitMinutes, nodes: [{ local: true, name: "a" }] }),
+      ).toMatchObject({ idleWaitMinutes });
+    },
+  );
+
   it.each([
     ["no nodes", { nodes: [] }],
+    [
+      "an idle wait of 61 minutes",
+      { idleWaitMinutes: 61, nodes: [{ local: true, name: "a" }] },
+    ],
+    [
+      "a negative idle wait",
+      { idleWaitMinutes: -1, nodes: [{ local: true, name: "a" }] },
+    ],
+    [
+      "a fractional idle wait",
+      { idleWaitMinutes: 1.5, nodes: [{ local: true, name: "a" }] },
+    ],
     ["a Node with neither local nor host", { nodes: [{ name: "x" }] }],
     [
       "a host that could be an ssh option",

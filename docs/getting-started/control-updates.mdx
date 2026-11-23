@@ -28,6 +28,21 @@ maia node update resume
 
 A pause stops the next update from starting. It does not stop a confirmed rollback, which is the way back. Each change prints a receipt. Repeat a command with the same `--command-id` and the Node returns the same receipt instead of acting twice.
 
+## Wait for idle Sessions
+
+An update restarts the Node, so the updater first checks that no Session is working. A Node with a busy Session gets a wait to become idle. The updater checks every 15 seconds and places no hold meanwhile, so new work keeps starting. When the Node is idle, the update goes on. When the wait runs out, the updater touches nothing and tries again at its next run.
+
+Set the wait in the updater config, in whole minutes from 0 to 60. The default is 10.
+
+```json
+{
+  "idleWaitMinutes": 10,
+  "nodes": [{ "local": true, "name": "here" }]
+}
+```
+
+With 0, a busy Node defers the update at the first check. An install you run by hand with `maia-node remote install` never waits: a busy Node defers it at once. Handing busy Sessions over to a new Node once the wait runs out is planned and not built.
+
 ## Roll a Node back
 
 A rollback changes a running Node, so it follows the same three steps as every consequential change: preview, confirm, receipt.
