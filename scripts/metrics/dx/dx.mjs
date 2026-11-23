@@ -6,11 +6,13 @@ import { isDirectRun } from "../../dev/environment.mjs";
 
 import { gateReport } from "./gate.mjs";
 import { collectReport, readJson, readReport } from "./report.mjs";
+import { targetReport } from "./target.mjs";
 
 const usage = `Usage:
   node scripts/metrics/dx/dx.mjs collect --runs <file|-> --window <from>..<to> --sha <commit> --label <name> [--date YYYY-MM-DD] [--gate-seconds <n> ... --change-set <text>] [--phase-exit]
   node scripts/metrics/dx/dx.mjs check <report>
-  node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>`;
+  node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
+  node scripts/metrics/dx/dx.mjs target --runs <file|->`;
 
 const collectOptions = /** @type {const} */ ({
   ["change-set"]: { type: "string" },
@@ -64,10 +66,24 @@ const collect = (argv) => {
   return JSON.stringify(report, undefined, 2);
 };
 
+/** @param {ReadonlyArray<string>} argv */
+const target = (argv) => {
+  const { values } = parseArgs({
+    args: [...argv],
+    options: { runs: { type: "string" } },
+  });
+  const { failures, table } = targetReport(
+    readJson(required(values.runs, "--runs")),
+  );
+  if (failures.length === 0) return table;
+  throw new Error(`${table}\n\nTarget missed:\n- ${failures.join("\n- ")}`);
+};
+
 const commands = new Map([
   ["check", check],
   ["collect", collect],
   ["gate", gate],
+  ["target", target],
 ]);
 
 /** @param {ReadonlyArray<string>} argv @returns {Readonly<{ exitCode: number; output: string }>} */

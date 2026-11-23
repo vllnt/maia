@@ -963,6 +963,19 @@ node scripts/metrics/dx/dx.mjs check <report>
 node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
 ```
 
+PR CI time has a target of its own, judged over the last 10 successful runs
+with their jobs (the `target` command calls no network; these commands build
+its input):
+
+```sh
+gh run list --workflow ci.yml --event pull_request --status success --limit 10 \
+  --json databaseId,createdAt,updatedAt | jq -c '.[]' | while read -r run; do
+  gh run view "$(jq -r .databaseId <<<"$run")" --json jobs |
+    jq -c --argjson run "$run" '$run + {jobs: [.jobs[] | {name, conclusion, startedAt, completedAt}]}'
+done | jq -s . > ci-runs.json
+node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
+```
+
 - **Report.** Each metric records its `unit`, the `command` that produced it,
   its `window`, the `sha` it measured, and either `values` or
   `"status": "unmeasured"` with a `reason`. A metric with no measurement is
@@ -985,6 +998,16 @@ node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepte
   against `unmeasured` is no change; a number against `unmeasured` is a new
   measurement, not an improvement; a measured number that is `unmeasured` now
   regresses.
+- **`target --runs <file|->`** is the Phase 1 exit target for PR CI time: the
+  median of the runs at most 8 minutes, the p90 at most 15 and no required job
+  over 10. A run takes `createdAt` to `updatedAt`, the median and p90 are the
+  ones `collect` records, and a required job is a job that succeeded: skipped
+  jobs and the `Cancel the run if ... fails` watchers do not count. It prints
+  each number against its limit with the slowest required job, then the share
+  of wall time in which no job was running (the run waited for a runner) as
+  information, not a verdict. It exits 1 naming each missed target
+  and the slowest required job with its minutes. Fewer than 10 runs, or a run
+  without job times, exits 1 with `Cannot judge`, never a pass.
 - **Exceptions.** A regression passes only when the report lists
   `{ "metric": "<key>", "reference": "<issue comment URL>" }` in
   `acceptedExceptions` for that metric. The gate cannot tell who accepted it;
