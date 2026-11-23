@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { HostProvider } from "../host/index.js";
+import { HostProvider } from "../../host/index.js";
 import {
   answerFrom,
   EMPTY_NODE,
@@ -20,9 +20,9 @@ import {
   makeRoutine,
   PROJECT,
   SESSION,
-} from "../testing/fixture-node.js";
-import { scriptedReads } from "../testing/scripted-reads.js";
-import { settledState } from "../testing/settled-state.js";
+} from "../../testing/fixture-node.js";
+import { scriptedReads } from "../../testing/scripted-reads.js";
+import { settledState } from "../../testing/settled-state.js";
 
 import { AgentList } from "./agents.js";
 import { InteractionList } from "./interactions.js";
@@ -33,14 +33,7 @@ const reads = (data: typeof FIXTURE_NODE) =>
 
 const inHost = (element: ReactNode) =>
   renderToStaticMarkup(
-    <HostProvider
-      value={{
-        identity: { label: "Local Node" },
-        reads: reads(EMPTY_NODE),
-        references: {},
-        skewed: false,
-      }}
-    >
+    <HostProvider value={scriptedReads(answerFrom(EMPTY_NODE)).host}>
       {element}
     </HostProvider>,
   );

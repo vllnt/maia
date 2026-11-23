@@ -1,20 +1,17 @@
 import { useId, useState } from "react";
 
 import { useHost } from "../host/index.js";
-import {
-  AgentsScreen,
-  InteractionsScreen,
-  RoutinesScreen,
-} from "../screens/index.js";
 
 import { Navigation } from "./navigation.js";
+import { SCREENS } from "./registry.js";
 import { SkewNotice } from "./skew.js";
 import { type ScreenId, useScreen } from "./use-screen.js";
 
 const Screen = ({ id }: { readonly id: ScreenId }) => {
-  if (id === "routines") return <RoutinesScreen />;
-  if (id === "interactions") return <InteractionsScreen />;
-  return <AgentsScreen />;
+  const entry = SCREENS.find((candidate) => candidate.id === id);
+  if (entry === undefined) return null;
+  const { screen: Current } = entry;
+  return <Current />;
 };
 
 /**

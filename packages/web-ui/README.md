@@ -34,12 +34,186 @@ import "@maiaos/web-ui/styles.css";
 `references` holds the issue numbers a host tracks each missing Node request
 under. The package holds none.
 
+A screen reads its host with `useHost()`:
+`{ client, identity, reads, references, request, skewed }`. `client` is the
+SDK's typed `LocalNodeClient` (the Promise client: the Effect client lives in
+the SDK's `./node/effect` subpath, which the browser bundle may not import,
+D-068) and `request` sends one operation the SDK has no typed method for yet
+(see "Operations the SDK lacks"). Both run over the host's one transport, so a
+refused protocol version raises the reload notice from either. A screen never
+takes a transport.
+
 ## Entry points
 
-| Entry point    | Responsibility                                                                    |
-| -------------- | --------------------------------------------------------------------------------- |
-| `.`            | `MaiaHost`, `AppShell` and the host types                                         |
-| `./styles.css` | The panel's CSS, whose colors, spacing, radii and type come from `@vllnt/ui-core` |
+| Entry point    | Responsibility                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| `.`            | `MaiaHost`, `useHost`, `AppShell` and the host types                                             |
+| `./styles.css` | The panel's CSS and each feature area's CSS, whose values come from `@vllnt/ui-core` tokens only |
+
+## Adding a screen
+
+A screen belongs to one feature area: a folder `src/features/<area>/` with an
+export-only `index.ts`, a `screens.ts` that exports
+`screens: readonly ScreenEntry[]`, and a colocated test. Three areas exist:
+`records` (Agents, Routines, Interactions), `routines` and `sessions`.
+`src/shell/registry.ts` composes the three lists in that order into the
+shell's navigation; the shell, the address (`?screen=<id>`) and the history
+need no edit.
+
+```ts
+// src/features/routines/screens.ts
+import type { ScreenEntry } from "../../screens/index.js";
+
+import { RoutineRunsScreen } from "./runs.js";
+
+export const screens: readonly ScreenEntry[] = [
+  { id: "routine-runs", label: "Routine runs", screen: RoutineRunsScreen },
+];
+```
+
+- `id` is the `screen` query parameter and is unique. An entry whose `id` an
+  earlier area holds (`agents`, `routines`) replaces that screen and keeps its
+  place in the navigation; any other `id` adds a screen at the end.
+- `screen` is a component with no props. It takes everything from `useHost()`.
+- Read lists with the capability states of `records/` (`RecordsPanel`,
+  `Loading`, `FaultNotice`): loading, empty, `Not on this Node yet`,
+  `Not allowed`, offline and the reload notice. No sample data in any state.
+- Change state through `useCommand` or `usePreviewConfirm` from
+  `src/command/index.ts`, never with a bare SDK call in a component.
+- CSS goes in `src/features/<area>/<area>.css`, on the `@vllnt/ui-core` tokens
+  only: no color of your own, no custom property the tokens do not declare.
+  The build adds it after the panel's CSS, and `styles.test.ts` checks it.
+- Import another scope through its `index.ts` only. The lint rules name each
+  fix.
+- A screen that takes over `agents` or `routines` keeps the label, the `<h1>`
+  and the seeded names that the shared tests pin
+  (`shell/shell.test.tsx`, `e2e/records.spec.ts`: the `Agents` and `Routines`
+  links and headings, `Panel reviewer`, `Panel routine`). To change them,
+  update those tests in the same pull request, with the app lead's leave.
+
+**Do not edit `host/`, `shell/`, `records/`, `testing/` or the e2e harness files
+(`apps/panel/e2e/test-node/{harness,relay,site,test-node,seed}.ts`). Ask the
+app lead.** A screen needs no change there: if it does, the core is missing a
+hook, and the lead adds it for every area.
+
+### One-shot reads
+
+`readOnce(request)` from `src/host/index.ts` runs one bounded SDK read as an
+Effect that fails with the screen's word for the failure (`denied`, `offline`
+or `unavailable`). It has a deadline and aborts when interrupted. Pair it with
+`useLoaded` from `src/records/index.ts`, which holds `loading`, `ready` or the
+fault:
+
+```tsx
+const { client } = useHost();
+const read = useMemo(
+  () => readOnce((options) => client.listProjects({ limit: 20 }, options)),
+  [client],
+);
+const projects = useLoaded(read); // loading | ready(value) | denied | offline | unavailable
+```
+
+Do not copy the private reads of `host/client.ts`; call `readOnce`.
+
+### Operations the SDK lacks
+
+`PENDING`: until the protocol registry and the SDK define an operation, a
+screen sends it with `request(operation, options)` from `useHost()`.
+`operation` is `{ method, parameters, result }`, and `result` is an Effect
+`Schema` the caller must pass, so the screen gets typed data or a failure and
+never an unchecked value; a result the schema rejects fails as
+`invalid_response`. `options` is the `options` of `readOnce` or of a command's
+`call`, as for a typed method. Remove each use when the SDK gains the method.
+
+```tsx
+const Goal = Schema.Struct({ goal: Schema.String });
+
+const { request } = useHost();
+const read = useMemo(
+  () =>
+    readOnce((options) =>
+      request(
+        { method: "goal.show", parameters: { sessionId }, result: Goal },
+        options,
+      ),
+    ),
+  [request, sessionId],
+);
+const goal = useLoaded(read); // ready({ goal }) | denied | offline | unavailable
+```
+
+A command passes `call.options` the same way:
+`useCommand((input, call) => request({ method: "goal.set", parameters: { ...input, commandId: call.commandId }, result: Receipt }, call.options))`.
+
+### Commands
+
+```ts
+const { client } = useHost();
+const register = useCommand(
+  (input: { name: string; rootPath: string }, { commandId, options }) =>
+    client.registerProject(
+      { commandId, expectedRevision: "0", ...input },
+      options,
+    ),
+);
+register.start(input); // a new command ID; sends once
+register.retry(); // after a failure: the same command ID, a new message ID
+register.state; // idle | running | done(receipt) | failed(reason, message?)
+```
+
+`state.status` is `idle`, `running`, `done` (with the SDK's `receipt`) or
+`failed`. A failure names a `reason`:
+
+| Reason        | Means                                                                                                                                                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `denied`      | The credential or role may not do this                                                                                                                                                                                     |
+| `unavailable` | This Node does not offer the operation                                                                                                                                                                                     |
+| `offline`     | No answer in 30 seconds, or a retryable refusal: the command may have run; `retry` is safe                                                                                                                                 |
+| `conflict`    | The target changed or is gone, or a preview expired: read again, then start again                                                                                                                                          |
+| `invalid`     | The Node refused the input, by a code of the allow-list in `command/failure.ts` (a path, repository or routine schedule). `code` names why; the screen words it. `message` is the SDK's audited text, and absent otherwise |
+| `unknown`     | Any other failure. `code` is the Node's code (`storage_failed`, `internal_error`) when there is one; a screen words the codes it knows                                                                                     |
+
+Nothing retries on its own, and one request is in flight at a time: a second
+`start` while one runs does nothing. A request in flight is not cancelled when
+the screen unmounts, but the screen forgets its command ID: after a remount
+the state is `idle`, and a `start` is a new command. So a mutation that is not
+safe to run twice must disable its control while `running`, and the screen
+stays mounted until the command ends. `usePreviewConfirm({ preview, confirm })`
+runs the preview-then-confirm shape of a consequential operation under one
+command ID: `start(input)` asks for the preview, the state holds it as the Node
+returned it (`previewed`), and `confirm()` sends it back. A confirmation the
+Node did not answer keeps the preview, and `retry` sends the same confirmation
+again. A confirmation the Node refuses as `conflict` (the preview expired or
+what it saw changed) drops the preview.
+
+### Testing a screen
+
+`scriptedReads(answerWith(script))` runs the real SDK client over a scripted
+transport (`scriptedTransport(answerWith(script))` gives the bare transport),
+so request validation and error classification run as in production. Script
+any method by name, whether or not the SDK has a typed call for it yet:
+
+```tsx
+const { host, requests } = scriptedReads(
+  answerWith({
+    "routine.runs": [{ result: { items: [], method: "routine.runs" } }],
+    "session.steer": () => ({ refusal: "role_denied" }),
+  }),
+);
+render(<HostProvider value={host}>...</HostProvider>);
+```
+
+A method named in the script answers as scripted (the same reply, one reply per
+call with the last repeating, or a function of the parameters and the call's
+number); any other method refuses `unsupported_method`, as a Node without the
+operation does. `requests` holds each request's method, message ID and
+parameters. A test file that scripts methods by name is a `.test.tsx` file: the
+repo's naming rule applies to property names in `.ts` files.
+
+The browser proof runs on the panel's test Node (see the
+[panel README](../../apps/panel/README.md)): `overrideMethod(page, method,
+handler)` answers one method in place of the Node, and
+`e2e/test-node/seed-<area>.ts` seeds an area's records.
 
 ## States
 

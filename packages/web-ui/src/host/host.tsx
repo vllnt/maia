@@ -7,9 +7,14 @@ import {
 } from "react";
 
 import type { RecordsSurface } from "@maiaos/client-core/records";
-import type { MaiaTransport } from "@maiaos/sdk";
+import type { LocalNodeClient, MaiaTransport } from "@maiaos/sdk";
 
-import { type HostReads, makeHostReads } from "./client.js";
+import {
+  type HostReads,
+  type HostRequest,
+  makeHostClient,
+  makeHostReads,
+} from "./client.js";
 
 /** Which Node the host's transport reaches, in the words a person reads. */
 export type NodeIdentity = {
@@ -33,9 +38,17 @@ export type MaiaHostProps = {
 
 /** What a screen reads from its host. */
 export type HostValue = {
+  /**
+   * The SDK's typed client over the host transport: every typed operation,
+   * with the watch on the protocol version the reads have. A screen never
+   * takes a transport.
+   */
+  readonly client: LocalNodeClient;
   readonly identity: NodeIdentity;
   readonly reads: HostReads;
   readonly references: RuntimeReferences;
+  /** `PENDING`: one operation the SDK has no typed method for yet; the operation's Effect Schema decodes the result. */
+  readonly request: HostRequest;
   /** The Node refuses this client's protocol version; the page needs a reload. */
   readonly skewed: boolean;
 };
@@ -68,16 +81,24 @@ export const MaiaHost = ({
   transport,
 }: MaiaHostProps) => {
   const [skewed, setSkewed] = useState(false);
-  const reads = useMemo(
+  const sdk = useMemo(
     () =>
-      makeHostReads(transport, () => {
+      makeHostClient(transport, () => {
         setSkewed(true);
       }),
     [transport],
   );
+  const reads = useMemo(() => makeHostReads(sdk.client), [sdk]);
   const value = useMemo(
-    () => ({ identity, reads, references, skewed }),
-    [identity, reads, references, skewed],
+    () => ({
+      client: sdk.client,
+      identity,
+      reads,
+      references,
+      request: sdk.request,
+      skewed,
+    }),
+    [sdk, identity, reads, references, skewed],
   );
   return <HostProvider value={value}>{children}</HostProvider>;
 };

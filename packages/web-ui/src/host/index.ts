@@ -1,5 +1,10 @@
-export type { HostReads } from "./client.js";
-export { makeHostReads } from "./client.js";
+export type {
+  HostClient,
+  HostOperation,
+  HostReads,
+  HostRequest,
+} from "./client.js";
+export { makeHostClient, makeHostReads, readOnce } from "./client.js";
 export type { Fault } from "./fault.js";
 export type {
   HostValue,

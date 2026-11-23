@@ -2,30 +2,37 @@ import type { Page } from "@playwright/test";
 
 import { relayToNode } from "./relay.js";
 import { seedNode } from "./seed.js";
-import { serveBuild, type Site } from "./site.js";
+import { serveBuild, type Site, type SiteOptions } from "./site.js";
 import { startTestNode, type TestNode } from "./test-node.js";
 
 /** What every test of a run shares: one seeded test Node and the served build. */
 export type Harness = {
   readonly node: TestNode;
+  /** The feature areas whose `seed-<area>.ts` ran after the base seed. */
+  readonly seeded: readonly string[];
   readonly site: Site;
   readonly stop: () => Promise<void>;
 };
 
 /** Serves the panel's build and starts a seeded test Node. */
-export const startHarness = async (): Promise<Harness> => {
-  const site = await serveBuild();
+export const startHarness = async (
+  options: SiteOptions = {},
+): Promise<Harness> => {
+  const site = await serveBuild(options);
   const node = await startTestNode().catch(async (error: unknown) => {
     await site.close();
     throw error;
   });
-  await seedNode(node.client, node.root).catch(async (error: unknown) => {
-    await node.stop();
-    await site.close();
-    throw error;
-  });
+  const seeded = await seedNode(node.client, node.root).catch(
+    async (error: unknown) => {
+      await node.stop();
+      await site.close();
+      throw error;
+    },
+  );
   return {
     node,
+    seeded,
     site,
     stop: async () => {
       await node.stop();

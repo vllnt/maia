@@ -1,4 +1,5 @@
-import { type ScreenId, SCREENS } from "./use-screen.js";
+import { SCREENS } from "./registry.js";
+import type { ScreenId } from "./use-screen.js";
 
 /** The screens as links. A plain click navigates in place; any other click keeps the browser's own behavior. */
 export const Navigation = ({

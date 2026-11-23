@@ -32,6 +32,10 @@
       "types": "./dist/dictation/index.d.ts",
       "import": "./dist/dictation/index.js"
     },
+    "./id-generator": {
+      "types": "./dist/id-generator/index.d.ts",
+      "import": "./dist/id-generator/index.js"
+    },
     "./interaction-view": {
       "types": "./dist/interaction/view.d.ts",
       "import": "./dist/interaction/view.js"

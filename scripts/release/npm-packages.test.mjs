@@ -117,6 +117,7 @@ const clientCoreModules = [
   { modulePath: "cockpit/index", subpath: "cockpit" },
   { modulePath: "commands/index", subpath: "commands" },
   { modulePath: "dictation/index", subpath: "dictation" },
+  { modulePath: "id-generator/index", subpath: "id-generator" },
   { modulePath: "interaction/view", subpath: "interaction-view" },
   { modulePath: "interaction/interaction", subpath: "interaction" },
   { modulePath: "navigation/index", subpath: "navigation" },

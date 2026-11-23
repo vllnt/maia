@@ -1,8 +1,15 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createServer, type ServerResponse } from "node:http";
+import {
+  createServer,
+  type RequestListener,
+  type Server,
+  type ServerResponse,
+} from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { buildProbe, type Probe } from "./probe.js";
 
 const DIST = fileURLToPath(new URL("../../dist", import.meta.url));
 
@@ -23,6 +30,15 @@ const TYPES = new Map([
   [".html", "text/html; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],
 ]);
+
+/** The path prefix of the test page. */
+const PROBE_PREFIX = "/probe/";
+
+/** What a spec asks of the served site. */
+export type SiteOptions = {
+  /** Builds the test page of `e2e/probe` too, and serves it under `/probe/`. */
+  readonly probe?: boolean;
+};
 
 /** The panel's build, served on a loopback port under the content policy. */
 export type Site = {
@@ -55,9 +71,13 @@ const NOT_FOUND: Reply = {
   type: "text/plain",
 };
 
-const serveFile = (response: ServerResponse, pathname: string) => {
-  const file = join(DIST, pathname.endsWith("/") ? "index.html" : pathname);
-  if (!file.startsWith(DIST)) {
+const serveFile = (
+  response: ServerResponse,
+  root: string,
+  pathname: string,
+) => {
+  const file = join(root, pathname.endsWith("/") ? "index.html" : pathname);
+  if (!file.startsWith(root)) {
     send(response, NOT_FOUND);
     return;
   }
@@ -74,7 +94,7 @@ const serveFile = (response: ServerResponse, pathname: string) => {
     });
 };
 
-const listen = (server: ReturnType<typeof createServer>) =>
+const listen = (server: Server) =>
   new Promise<number>((resolve, reject) => {
     server.once("error", reject);
     server.listen({ host: "127.0.0.1", port: 0 }, () => {
@@ -85,25 +105,44 @@ const listen = (server: ReturnType<typeof createServer>) =>
     });
   });
 
+const closeServer = (server: Server) =>
+  new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+
+/** Routes the test page's prefix to its folder and every other path to the build. */
+const route =
+  (probe: Probe | undefined): RequestListener =>
+  (request, response) => {
+    const { pathname } = new URL(request.url ?? "/", "http://panel.test");
+    const path = normalize(pathname);
+    if (probe !== undefined && path.startsWith(PROBE_PREFIX))
+      serveFile(response, probe.directory, path.slice(PROBE_PREFIX.length - 1));
+    else serveFile(response, DIST, path);
+  };
+
 /** Serves `apps/panel/dist` as static files. The API path has no route here: the relay answers it. */
-export const serveBuild = async (): Promise<Site> => {
+export const serveBuild = async ({
+  probe = false,
+}: SiteOptions = {}): Promise<Site> => {
   if (!existsSync(join(DIST, "index.html"))) {
     throw new Error(
       `The panel build is missing at ${DIST}. Build it first: pnpm --filter @maiaos/panel build`,
     );
   }
-  const server = createServer((request, response) => {
-    const url = new URL(request.url ?? "/", "http://panel.test");
-    serveFile(response, normalize(url.pathname));
+  const built = probe ? await buildProbe() : undefined;
+  const server = createServer(route(built));
+  const port = await listen(server).catch(async (error: unknown) => {
+    await built?.remove();
+    throw error;
   });
-  const port = await listen(server);
   return {
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => {
-          resolve();
-        });
-      }),
+    close: async () => {
+      await closeServer(server);
+      await built?.remove();
+    },
     origin: `http://127.0.0.1:${String(port)}`,
   };
 };

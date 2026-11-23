@@ -24,32 +24,95 @@ export const relayToNode = async (page: Page, transport: MaiaTransport) => {
   });
 };
 
+/** What a spec answers one method with, in place of the Node. */
+export type Override =
+  /** The Node refuses the request with this protocol error code. */
+  | {
+      readonly message?: string;
+      readonly refusal: string;
+      readonly retryable?: true;
+    }
+  /** The Node answers with this result. */
+  | { readonly result: object }
+  /** The Node never answers: the browser's request fails. */
+  | { readonly silence: true };
+
+const fieldOf = (value: unknown, name: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Reflect.get(value, name)
+    : undefined;
+
 /**
- * Answers one method with a protocol error, in place of the Node, and lets
- * every other request through to the relay under it.
+ * The message ID, method, parameters and protocol version of the body the page
+ * posted, read as sent. An override answers methods the protocol does not
+ * define yet, which no registry schema accepts, so nothing parses the body here.
  */
-export const refuseMethod = async (
+const postedOf = (route: Route) => {
+  const body: unknown = route.request().postDataJSON();
+  const payload = fieldOf(body, "payload");
+  return {
+    messageId: fieldOf(body, "messageId"),
+    method: fieldOf(payload, "method"),
+    parameters: fieldOf(payload, "parameters"),
+    protocolVersion: fieldOf(body, "protocolVersion"),
+  };
+};
+
+const responseOf = (
+  posted: ReturnType<typeof postedOf>,
+  answer: Exclude<Override, { silence: true }>,
+) => ({
+  correlationId: posted.messageId,
+  kind: "response",
+  messageId: `response_${String(posted.messageId)}`,
+  payload:
+    "refusal" in answer
+      ? {
+          error: {
+            code: answer.refusal,
+            message: answer.message ?? answer.refusal,
+            retryable: answer.retryable === true,
+          },
+          ok: false,
+        }
+      : { ok: true, result: answer.result },
+  protocolVersion: posted.protocolVersion,
+});
+
+/**
+ * Answers `method` as `handler` says, in place of the Node, and lets every
+ * other method through to the relay under it. `method` may be one the protocol
+ * does not define yet: the relay takes the body of an overridden request as posted
+ * and never parses it; a request that goes on to the Node meets the Node API
+ * schema. `handler` gets the request's parameters and the number of this call
+ * of the method, counted from 0, and returns the answer, or `undefined` to let
+ * that call through too. Register it after `watchPage`: the last route
+ * registered answers first. A result must match the SDK's schema for a typed
+ * method, as the Node's would.
+ */
+export const overrideMethod = async (
   page: Page,
   method: string,
-  code: string,
+  handler: (parameters: unknown, call: number) => Override | undefined,
 ) => {
+  let calls = 0;
   await page.route(OPERATIONS, async (route) => {
-    const envelope = envelopeOf(route);
-    if (envelope.payload.method !== method) {
+    const posted = postedOf(route);
+    if (posted.method !== method) {
       await route.fallback();
       return;
     }
-    await route.fulfill({
-      json: {
-        correlationId: envelope.messageId,
-        kind: "response",
-        messageId: `response_${envelope.messageId}`,
-        payload: {
-          error: { code, message: `Forced ${code}.`, retryable: false },
-          ok: false,
-        },
-        protocolVersion: envelope.protocolVersion,
-      },
-    });
+    const answer = handler(posted.parameters, calls);
+    calls += 1;
+    if (answer === undefined) await route.fallback();
+    else if ("silence" in answer) await route.abort("failed");
+    else await route.fulfill({ json: responseOf(posted, answer) });
   });
 };
+
+/** Answers one method with a protocol error, in place of the Node. */
+export const refuseMethod = (page: Page, method: string, code: string) =>
+  overrideMethod(page, method, () => ({
+    message: `Forced ${code}.`,
+    refusal: code,
+  }));

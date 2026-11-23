@@ -5,10 +5,14 @@ import {
   type AvailableRecords,
   RecordsPanel,
   useInteractions,
-} from "../records/index.js";
-
-import { Heading, Meta, Moment } from "./display.js";
-import { ProjectScope, SessionScope } from "./scope.js";
+} from "../../records/index.js";
+import {
+  Heading,
+  Meta,
+  Moment,
+  ProjectScope,
+  SessionScope,
+} from "../../screens/index.js";
 
 const InteractionRow = ({
   interaction,

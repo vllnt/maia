@@ -5,6 +5,8 @@ import { promisify } from "node:util";
 
 import type { LocalNodeClient } from "@maiaos/sdk";
 
+import { seedAreas } from "./areas.js";
+
 const run = promisify(execFile);
 
 /** The names the seeded records carry, so a spec can look for them. */
@@ -115,12 +117,14 @@ const createRoutine = async (client: LocalNodeClient, projectId: string) => {
 
 /**
  * Seeds a Project, an Agent and a Routine through the SDK's operations, each
- * change after its preview. A Session starts a process, which the test Node
- * has no qualified host for, so the Node holds no Session or Interaction and
- * the Interactions screen shows its empty state.
+ * change after its preview, then runs each feature area's own seed
+ * (`seed-<area>.ts`) and names the areas that seeded. A Session starts a
+ * process, which the test Node has no qualified host for, so the Node holds no
+ * Session or Interaction and the Interactions screen shows its empty state.
  */
 export const seedNode = async (client: LocalNodeClient, root: string) => {
   const projectId = await registerProject(client, root);
   await createAgent(client, projectId);
   await createRoutine(client, projectId);
+  return seedAreas({ client, projectId, root });
 };

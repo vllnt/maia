@@ -1,7 +1,8 @@
 import {
   NODE_API_JSON_CONTENT_TYPE,
-  nodeApiHttpRequestSchema,
-  nodeApiHttpResponseSchema,
+  protocolErrorEnvelopeSchema,
+  protocolRequestEnvelopeSchema,
+  protocolSuccessEnvelopeSchema,
 } from "@maiaos/protocol";
 import { MaiaClientError, type MaiaTransport } from "@maiaos/sdk";
 import { Effect, Layer } from "effect";
@@ -25,6 +26,10 @@ export const PANEL_SESSION_HEADER = {
  * The path the panel posts operations to. The request and the response have the
  * Node API's operation format; the path differs because the panel's session
  * cookie carries `Path=/panel/`, and a browser sends it to no other path.
+ * The transport checks each envelope against the generic protocol envelope,
+ * not the operation registry, so it carries an operation the registry lacks
+ * yet; the caller's schema decodes the result. The Node checks every request
+ * against its registry.
  * PENDING(#389): the Node does not serve this path yet.
  */
 export const PANEL_OPERATION_PATH = "/panel/api/operations";
@@ -65,7 +70,7 @@ const operationRequest = (origin: string, envelope: Envelope) =>
   Effect.try({
     catch: (cause) =>
       failure("The Maia Node API request failed runtime validation.", cause),
-    try: () => JSON.stringify(nodeApiHttpRequestSchema.parse(envelope)),
+    try: () => JSON.stringify(protocolRequestEnvelopeSchema.parse(envelope)),
   }).pipe(
     Effect.map((body) =>
       HttpClientRequest.post(`${origin}${PANEL_OPERATION_PATH}`).pipe(
@@ -78,11 +83,17 @@ const operationRequest = (origin: string, envelope: Envelope) =>
     ),
   );
 
+/** A success or an error envelope; a body that is neither fails. */
+const responseEnvelope = (json: unknown): unknown => {
+  const success = protocolSuccessEnvelopeSchema.safeParse(json);
+  return success.success
+    ? success.data
+    : protocolErrorEnvelopeSchema.parse(json);
+};
+
 const decodeResponse = (response: HttpClientResponse.HttpClientResponse) =>
   response.json.pipe(
-    Effect.flatMap((json) =>
-      Effect.try(() => nodeApiHttpResponseSchema.parse(json)),
-    ),
+    Effect.flatMap((json) => Effect.try(() => responseEnvelope(json))),
     Effect.mapError(
       (cause) =>
         new MaiaClientError(
@@ -92,6 +103,9 @@ const decodeResponse = (response: HttpClientResponse.HttpClientResponse) =>
         ),
     ),
   );
+
+/** How long the panel waits for the Node to answer one request. */
+const DEADLINE = "30 seconds";
 
 const send = (origin: string, envelope: Envelope) =>
   Effect.gen(function* () {
@@ -105,7 +119,33 @@ const send = (origin: string, envelope: Envelope) =>
         ),
       );
     return yield* decodeResponse(response);
-  }).pipe(Effect.scoped);
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOrElse({
+      duration: DEADLINE,
+      orElse: () =>
+        Effect.fail(
+          new MaiaClientError(
+            "outcome_unknown",
+            "The Maia Node API request outcome is unknown.",
+          ),
+        ),
+    }),
+  );
+
+/**
+ * Posts one envelope over the host's `fetch` and decodes the answer. A request
+ * the Node leaves unanswered past the deadline fails as `outcome_unknown`, as
+ * the SDK's own transport fails it: the Node may have run it. Interrupting it
+ * aborts the fetch.
+ */
+export const exchange = (
+  options: BrowserTransportOptions,
+  envelope: Envelope,
+) =>
+  send(options.origin, envelope).pipe(
+    Effect.provide(clientLayer(options.fetch)),
+  );
 
 /** The error a caller sees for a rejection: an aborted signal reads as cancellation. */
 const clientError = (error: unknown, signal?: AbortSignal): MaiaClientError => {
@@ -130,17 +170,14 @@ const clientError = (error: unknown, signal?: AbortSignal): MaiaClientError => {
  */
 export const createBrowserTransport = (
   options: BrowserTransportOptions,
-): MaiaTransport => {
-  const layer = clientLayer(options.fetch);
-  return {
-    request: (envelope, requestOptions) => {
-      const signal = requestOptions?.signal;
-      return Effect.runPromise(
-        send(options.origin, envelope).pipe(Effect.provide(layer)),
-        signal === undefined ? undefined : { signal },
-      ).catch((error: unknown) => {
-        throw clientError(error, signal);
-      });
-    },
-  };
-};
+): MaiaTransport => ({
+  request: (envelope, requestOptions) => {
+    const signal = requestOptions?.signal;
+    return Effect.runPromise(
+      exchange(options, envelope),
+      signal === undefined ? undefined : { signal },
+    ).catch((error: unknown) => {
+      throw clientError(error, signal);
+    });
+  },
+});

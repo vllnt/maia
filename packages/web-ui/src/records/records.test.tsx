@@ -26,6 +26,7 @@ import { RecordsPanel } from "./panel.js";
 import { history } from "./use-routines.js";
 
 const REFERENCES = { agents: ["#401", "#402"] };
+const HOST = scriptedReads(() => ({ silence: true })).host;
 
 const nodeReads = (
   data: FixtureData,
@@ -35,14 +36,7 @@ const nodeReads = (
 /** What the Agents screen's panel shows for a state, with each Agent as one row. */
 const agentsHtml = (reads: ReturnType<typeof nodeReads>, state: AgentsState) =>
   renderToStaticMarkup(
-    <HostProvider
-      value={{
-        identity: { label: "Local Node" },
-        reads,
-        references: REFERENCES,
-        skewed: false,
-      }}
-    >
+    <HostProvider value={{ ...HOST, reads, references: REFERENCES }}>
       <RecordsPanel label="agents" state={state} surface="agents">
         {({ records }) => (
           <ul>

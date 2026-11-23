@@ -11,12 +11,7 @@ import { screenOf } from "./use-screen.js";
 const shell = (skewed: boolean) =>
   renderToStaticMarkup(
     <HostProvider
-      value={{
-        identity: { label: "Local Node" },
-        reads: scriptedReads(answerFrom(FIXTURE_NODE)).reads,
-        references: {},
-        skewed,
-      }}
+      value={{ ...scriptedReads(answerFrom(FIXTURE_NODE)).host, skewed }}
     >
       <AppShell />
     </HostProvider>,

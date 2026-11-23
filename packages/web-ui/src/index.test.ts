@@ -39,8 +39,12 @@ const sources = (directory: string): string[] =>
   });
 
 describe("the package's public surface", () => {
-  it("is the shell and the host provider", () => {
-    expect(Object.keys(web).sort()).toEqual(["AppShell", "MaiaHost"]);
+  it("is the shell, the host provider and the host hook", () => {
+    expect(Object.keys(web).sort()).toEqual([
+      "AppShell",
+      "MaiaHost",
+      "useHost",
+    ]);
   });
 });
 

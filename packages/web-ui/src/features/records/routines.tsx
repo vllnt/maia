@@ -4,9 +4,8 @@ import {
   type AvailableRecords,
   RecordsPanel,
   useRoutines,
-} from "../records/index.js";
-
-import { Heading, Meta, Moment } from "./display.js";
+} from "../../records/index.js";
+import { Heading, Meta, Moment } from "../../screens/index.js";
 
 const LATEST_RUNS = 3;
 

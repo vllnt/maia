@@ -815,6 +815,7 @@ const clientCoreEntryPoints = Object.freeze(
     ["./cockpit", importEntryPoint("cockpit/index")],
     ["./commands", importEntryPoint("commands/index")],
     ["./dictation", importEntryPoint("dictation/index")],
+    ["./id-generator", importEntryPoint("id-generator/index")],
     ["./interaction-view", importEntryPoint("interaction/view")],
     ["./interaction", importEntryPoint("interaction/interaction")],
     ["./navigation", importEntryPoint("navigation/index")],

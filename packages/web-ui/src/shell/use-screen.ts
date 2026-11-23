@@ -4,15 +4,10 @@ import { Effect } from "effect";
 
 import { launchEffect } from "../host/index.js";
 
-/** The screens of the shell, in the order the navigation lists them. */
-export const SCREENS = [
-  { id: "agents", label: "Agents" },
-  { id: "routines", label: "Routines" },
-  { id: "interactions", label: "Interactions" },
-] as const;
+import { SCREENS } from "./registry.js";
 
 /** The identifier of a screen: what the `screen` query parameter names. */
-export type ScreenId = (typeof SCREENS)[number]["id"];
+export type ScreenId = string;
 
 const DEFAULT_SCREEN: ScreenId = "agents";
 

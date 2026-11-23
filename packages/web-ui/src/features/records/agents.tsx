@@ -5,10 +5,8 @@ import {
   type AvailableRecords,
   RecordsPanel,
   useAgents,
-} from "../records/index.js";
-
-import { Heading, Meta, Moment } from "./display.js";
-import { ProjectScope } from "./scope.js";
+} from "../../records/index.js";
+import { Heading, Meta, Moment, ProjectScope } from "../../screens/index.js";
 
 const AgentRow = ({ agent }: { readonly agent: AgentRecord }) => (
   <li>
