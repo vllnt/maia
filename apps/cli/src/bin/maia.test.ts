@@ -97,7 +97,8 @@ const PACKED_CEILING_BYTES = 548 * 1024;
 // D-271: the staged move and its declarations (P1-17 S1-SAFE) need 1676 KiB (1,716,106 bytes measured with main).
 // D-285: the goal leaves (GOAL-1a, GOAL-1b) need 1696 KiB (1,735,474 bytes measured with S1-SAFE).
 // D-284: the panel leaf (APP-2.3r) needs 1706 KiB (1,746,117 bytes measured with GOAL-1a/1b).
-const UNPACKED_CEILING_BYTES = 1706 * 1024;
+// D-269: the usage readings (P1-6 H6-CLI) need 1707 KiB (1,747,022 bytes measured with APP-2.3r).
+const UNPACKED_CEILING_BYTES = 1707 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.

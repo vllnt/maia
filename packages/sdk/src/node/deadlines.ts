@@ -13,16 +13,21 @@ const DEFAULT_DEADLINE_MS = 5000;
  * hash an approved binary on a cache miss (`setup.ts` `approvalOf`). The
  * rest open `codex app-server`, whose launch verifies the approved digest:
  * login, usage refresh, discovery, history, adoption and the resume check
- * of an adopted Session. One pass over the 273 MB `claude` takes about 2 s
- * on a busy host, a plan about 5 s; 15 s is three times that. The client
- * deadline does not cancel Node work, so a request past it fails
- * `outcome_unknown` while the Node finishes. For the Codex launch paths the
- * 15 s is a client cutoff, not a Node bound. Methods that sometimes skip the
- * slow step stay in the map: the key is the method alone.
+ * of an adopted Session. One pass over the 273 MB `claude` takes about 2 s on
+ * a busy host, a plan about 5 s; 15 s is three times that. The client deadline
+ * does not cancel Node work, so a request past it fails `outcome_unknown`
+ * while the Node finishes. For the Codex launch paths the 15 s is a client
+ * cutoff, not a Node bound. The executors reads are the exception: with
+ * `refresh` they open `codex app-server` per account, and the Node ends the
+ * pass at the 12 s fleet ask deadline, so 15 s lets it answer first. Methods
+ * that sometimes skip the slow step stay in the map: the key is the method
+ * alone.
  */
 const HASHING_DEADLINE_MS = 15_000;
 const HASHING_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
   "connection.detect",
+  "connection.executors.list",
+  "connection.executors.show",
   "connection.login.start",
   "connection.system.confirm",
   "connection.system.preview",

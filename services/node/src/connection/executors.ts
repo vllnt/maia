@@ -16,10 +16,18 @@ import type { ConnectionRequest } from "./contract.js";
 
 type ExecutorEntry = ConnectionExecutorsListResult["executors"][number];
 
+type ListParameters = Extract<
+  ConnectionRequest,
+  { readonly method: "connection.executors.list" }
+>["parameters"];
 type ShowParameters = Extract<
   ConnectionRequest,
   { readonly method: "connection.executors.show" }
 >["parameters"];
+
+/** D-141's bounds for asking: four at a time, and 12 seconds for the whole pass. */
+const REFRESH_CONCURRENCY = 4;
+const REFRESH_DEADLINE = "12 seconds";
 
 /** The registry a report reads, and the accounts it lists; the Node composes both. */
 export type ExecutorsReportServices = {
@@ -27,6 +35,10 @@ export type ExecutorsReportServices = {
   readonly listExecutorConnections: (
     executor: string,
   ) => Effect.Effect<readonly Connection[], NodeRuntimeError>;
+  /** Reads one vendor account now and stores the reading; absent where the Node launches no vendor, so a refresh keeps the stored readings. */
+  readonly refreshUsage?: (
+    connection: Connection,
+  ) => Effect.Effect<void, NodeRuntimeError>;
 };
 
 /**
@@ -52,44 +64,80 @@ const requireRegistry = (services: ExecutorsReportServices) =>
       )
     : Effect.succeed(services.executors);
 
+type Registration = {
+  readonly capabilities: Readonly<Record<string, boolean>>;
+  readonly id: string;
+};
+
+/** The oldest `MAX_EXECUTOR_CONNECTIONS` accounts an executor runs on. */
+const accountsOf = (services: ExecutorsReportServices, { id }: Registration) =>
+  Effect.map(services.listExecutorConnections(id), (accounts) =>
+    accounts.slice(0, MAX_EXECUTOR_CONNECTIONS),
+  );
+
+/**
+ * With `refresh`, reads each account's vendor, four at a time, and stores
+ * what it answered. A read that has not finished by the ask deadline is
+ * dropped, and its account keeps the reading it had, which a client shows as
+ * stale or unknown, never as a fresh number.
+ */
+const refreshAccounts = (
+  services: ExecutorsReportServices,
+  registrations: readonly Registration[],
+  refresh: boolean | undefined,
+) => {
+  const { refreshUsage } = services;
+  if (refresh !== true || refreshUsage === undefined) return Effect.void;
+  return Effect.forEach(registrations, (registration) =>
+    accountsOf(services, registration),
+  ).pipe(
+    Effect.flatMap((accounts) =>
+      Effect.forEach(accounts.flat(), refreshUsage, {
+        concurrency: REFRESH_CONCURRENCY,
+        discard: true,
+      }),
+    ),
+    Effect.timeoutOrElse({
+      duration: REFRESH_DEADLINE,
+      orElse: () => Effect.void,
+    }),
+  );
+};
+
 /** One registered executor with its declared capabilities and the accounts it runs on; a vendor account lists no model, as the vendor picks it. */
 const entryOf = Effect.fn("Connection.executorEntry")(function* (
   services: ExecutorsReportServices,
-  registration: {
-    readonly capabilities: Readonly<Record<string, boolean>>;
-    readonly id: string;
-  },
+  registration: Registration,
 ) {
-  const accounts = yield* services.listExecutorConnections(registration.id);
+  const accounts = yield* accountsOf(services, registration);
   return {
     capabilities: EXECUTOR_CAPABILITIES.filter(
       (name) => registration.capabilities[name],
     ),
-    connections: accounts
-      .slice(0, MAX_EXECUTOR_CONNECTIONS)
-      .map((connection) => ({
-        connection,
-        login: loginState(connection),
-        models: [],
-      })),
+    connections: accounts.map((connection) => ({
+      connection,
+      login: loginState(connection),
+      models: [],
+    })),
     executor: registration.id,
   } satisfies ExecutorEntry;
 });
 
 export const listExecutors = Effect.fn("Connection.listExecutors")(function* (
   services: ExecutorsReportServices,
+  { refresh }: ListParameters,
 ) {
-  const registry = yield* requireRegistry(services);
-  const executors = yield* Effect.forEach(
-    registry.registrations,
-    (registration) => entryOf(services, registration),
+  const { registrations } = yield* requireRegistry(services);
+  yield* refreshAccounts(services, registrations, refresh);
+  const executors = yield* Effect.forEach(registrations, (registration) =>
+    entryOf(services, registration),
   );
   return { executors, method: "connection.executors.list" } as const;
 });
 
 export const showExecutor = Effect.fn("Connection.showExecutor")(function* (
   services: ExecutorsReportServices,
-  { executor }: ShowParameters,
+  { executor, refresh }: ShowParameters,
 ) {
   const registry = yield* requireRegistry(services);
   const registration = registry.registrations.find(({ id }) => id === executor);
@@ -100,6 +148,7 @@ export const showExecutor = Effect.fn("Connection.showExecutor")(function* (
         `The ${executor} executor is not registered on this node.`,
       ),
     );
+  yield* refreshAccounts(services, [registration], refresh);
   return {
     executor: yield* entryOf(services, registration),
     method: "connection.executors.show",

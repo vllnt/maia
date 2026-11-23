@@ -7,7 +7,6 @@ import type { CliIo } from "../index.js";
 import { makeTestCli } from "../testing/cli.js";
 import {
   absentNodeConnector,
-  answeringTransport,
   NO_REMOTE_NODES,
   type ScriptedAnswer,
   scriptedConnection,
@@ -55,17 +54,22 @@ const makeIo = (stdin?: string) => {
   return { io, stderr, stdout };
 };
 
-const runCreate = async (extra: readonly string[], json = true) => {
+const createdAnswer: ScriptedAnswer = {
+  ok: true,
+  result: { delivery: "new", method: "session.create", receipt, session },
+};
+
+/** `session create` against a Node that answers every request with `answer`. */
+const runCreate = async (
+  extra: readonly string[],
+  json = true,
+  answer: ScriptedAnswer = createdAnswer,
+) => {
   const requests: unknown[] = [];
   const cli = makeTestCli(
     scriptedDependencies(
       scriptedConnector(
-        scriptedConnection(
-          answeringTransport(
-            { delivery: "new", method: "session.create", receipt, session },
-            requests,
-          ),
-        ),
+        scriptedConnection(scriptedTransport(() => answer, requests)),
       ),
       NO_REMOTE_NODES,
     ),
@@ -152,6 +156,30 @@ void test("session create refuses unsafe host-authority combinations before the 
       assert.deepEqual(refused.requests, [], extra.join(" "));
     }),
   );
+});
+
+/** What a Node answers a new Session while the host's available memory is under its refuse threshold (MEM). */
+const memoryError = {
+  code: "saturated",
+  message:
+    "Host memory headroom refused: measured 8 % available; required >= 10 % available (MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT).",
+  retryable: true,
+};
+const memoryRefusal: ScriptedAnswer = { error: memoryError, ok: false };
+
+void test("a new Session refused for low host memory names the threshold setting, in JSON and in text, and exits 75", async () => {
+  const create = ["--harness", "claude-code"];
+  const json = await runCreate(create, true, memoryRefusal);
+  assert.equal(json.code, 75);
+  assert.equal(json.stdout, "");
+  assert.deepEqual(JSON.parse(json.stderr), { error: memoryError, ok: false });
+  const text = await runCreate(create, false, memoryRefusal);
+  assert.equal(text.code, 75);
+  assert.equal(text.stdout, "");
+  assert.match(text.stderr, /MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT/u);
+  assert.match(text.stderr, /required >= 10 % available/u);
+  // The Node refused it: the CLI sent the request and made no decision of its own.
+  assert.equal(json.requests.length, 1);
 });
 
 void test("session list prints a containment column", async () => {

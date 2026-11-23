@@ -32,7 +32,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:a340d2faa07faf797466dcffda29a2f45bcf3b7afbe2522c5dcac6a2376f1bb4";
+  "sha256:c88088483bb3174f7d522b533d613eb44d1c68b7ffd922d467e886aaf2d792d7";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -165,7 +165,7 @@ const SCOPE_FLAGS = new Set([
   "--terminal",
   "--workspace",
 ]);
-/** Filters and paging a list leaf may take besides its scopes. */
+/** Filters and paging a list leaf may take besides its scopes, and `--refresh` to read each source now. */
 const LIST_FILTERS = new Set([
   "--actor",
   "--after",
@@ -175,6 +175,7 @@ const LIST_FILTERS = new Set([
   "--limit",
   "--method",
   "--ready",
+  "--refresh",
   "--settled",
   "--since",
   "--state",

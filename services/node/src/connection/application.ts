@@ -148,6 +148,23 @@ const startLogin = Effect.fn("Connection.startLogin")(function* (
   );
 });
 
+/** Reads the vendor now and stores what it answered, or why it could not. */
+const refreshStoredUsage = (
+  services: Services,
+  usage: ConnectionUsageService,
+  connection: Connection,
+) =>
+  usage
+    .refresh(connection)
+    .pipe(
+      Effect.flatMap((snapshot) =>
+        services.database.recordConnectionUsage(
+          connection.connectionId,
+          snapshot,
+        ),
+      ),
+    );
+
 /** Reads the vendor first when asked; the stored record answers either way. */
 const showUsage = Effect.fn("Connection.showUsage")(function* (
   services: Services,
@@ -162,13 +179,8 @@ const showUsage = Effect.fn("Connection.showUsage")(function* (
       "A gateway connection reports no account usage; the gateway keeps its own quotas.",
     );
   const usage = services.connectionUsage;
-  if (request.parameters.refresh === true && usage !== undefined) {
-    const snapshot = yield* usage.refresh(connection);
-    yield* services.database.recordConnectionUsage(
-      connection.connectionId,
-      snapshot,
-    );
-  }
+  if (request.parameters.refresh === true && usage !== undefined)
+    yield* refreshStoredUsage(services, usage, connection);
   return yield* services.database.executeConnectionRequest(actorId, request);
 });
 
@@ -324,13 +336,19 @@ const executeSystemRequest = (
   );
 };
 
-const executorsReport = ({
-  database,
-  executors,
-}: Services): ExecutorsReportServices => ({
-  ...(executors === undefined ? {} : { executors }),
-  listExecutorConnections: database.listExecutorConnections,
-});
+const executorsReport = (services: Services): ExecutorsReportServices => {
+  const { connectionUsage: usage, database, executors } = services;
+  return {
+    ...(executors === undefined ? {} : { executors }),
+    listExecutorConnections: database.listExecutorConnections,
+    ...(usage === undefined
+      ? {}
+      : {
+          refreshUsage: (connection: Connection) =>
+            refreshStoredUsage(services, usage, connection),
+        }),
+  };
+};
 
 const dispatch = (
   services: Services,
@@ -342,7 +360,7 @@ const dispatch = (
   if (request.method === "connection.gateway.create")
     return createGateway(services, actorId, request);
   if (request.method === "connection.executors.list")
-    return listExecutors(executorsReport(services));
+    return listExecutors(executorsReport(services), request.parameters);
   if (request.method === "connection.executors.show")
     return showExecutor(executorsReport(services), request.parameters);
   if (request.method === "connection.models.list")

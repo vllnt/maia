@@ -6,9 +6,11 @@ import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { makeTestCli } from "../../testing/cli.js";
 import {
   ACCOUNT_ROOT,
-  EXECUTORS_REPORT,
+  executorsReport,
   FIRST_ACCOUNT,
   SECOND_ACCOUNT,
+  STALE_ACCOUNT,
+  UNREAD_ACCOUNT,
 } from "../../testing/executors.js";
 import {
   absentNodeConnector,
@@ -21,39 +23,39 @@ const field = (value: unknown, name: string): unknown =>
   Reflect.get(new Object(value), name);
 
 /** A Node that lists the fixture's executors and refuses an executor it does not register. */
-const nodeAnswer = (payload: unknown): ScriptedAnswer => {
-  if (field(payload, "method") === "connection.executors.list")
-    return {
-      ok: true,
-      result: {
-        executors: EXECUTORS_REPORT,
-        method: "connection.executors.list",
-      },
-    };
-  const executor = EXECUTORS_REPORT.find(
-    ({ executor: id }) =>
-      id === field(field(payload, "parameters"), "executor"),
-  );
-  return executor === undefined
-    ? {
-        error: {
-          code: "resource_not_found",
-          message:
-            "The unknown-executor executor is not registered on this node.",
-          retryable: false,
-        },
-        ok: false,
-      }
-    : { ok: true, result: { executor, method: "connection.executors.show" } };
-};
+const nodeAnswer =
+  (report: ReturnType<typeof executorsReport>) =>
+  (payload: unknown): ScriptedAnswer => {
+    if (field(payload, "method") === "connection.executors.list")
+      return {
+        ok: true,
+        result: { executors: report, method: "connection.executors.list" },
+      };
+    const executor = report.find(
+      ({ executor: id }) =>
+        id === field(field(payload, "parameters"), "executor"),
+    );
+    return executor === undefined
+      ? {
+          error: {
+            code: "resource_not_found",
+            message:
+              "The unknown-executor executor is not registered on this node.",
+            retryable: false,
+          },
+          ok: false,
+        }
+      : { ok: true, result: { executor, method: "connection.executors.show" } };
+  };
 
-const run = async (argv: readonly string[]) => {
+/** The Node reports as of `now`, which the CLI's own clock reads a moment later. */
+const run = async (argv: readonly string[], now = Date.now()) => {
   const requests: unknown[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
   const code = await makeTestCli(
     scriptedDependencies(absentNodeConnector, {
-      call: scriptedCall(nodeAnswer, requests),
+      call: scriptedCall(nodeAnswer(executorsReport(now)), requests),
     }),
   )(argv, "0.0.0", {
     stderr: (text) => stderr.push(text),
@@ -62,33 +64,80 @@ const run = async (argv: readonly string[]) => {
   return { code, requests, stderr: stderr.join(""), stdout: stdout.join("") };
 };
 
-/** The fixture as the CLI prints it: an account's config root keeps its kind and loses its path. */
-const redacted = EXECUTORS_REPORT.map((entry) => ({
-  ...entry,
-  connections: entry.connections.map((item) => ({
-    ...item,
-    connection: {
-      ...item.connection,
-      configRoot: { kind: item.connection.configRoot.kind },
-    },
-  })),
-}));
+/** How fresh each of the codex accounts' readings is, in the order the fixture lists them. */
+const STATES = ["live", "unknown", "stale", "unknown"] as const;
 
-void test("executors list reports every account of each executor with its login, usage and models, and no path", async () => {
-  const listed = await run(["--json", "executors", "list"]);
+/** The fixture as the CLI prints it: an account's config root keeps its kind and loses its path, and each account gains the state of its reading. */
+const redacted = (now: number) =>
+  executorsReport(now).map((entry) => ({
+    ...entry,
+    connections: entry.connections.map((item, index) => ({
+      ...item,
+      connection: {
+        ...item.connection,
+        configRoot: { kind: item.connection.configRoot.kind },
+      },
+      usageState: STATES[index],
+    })),
+  }));
+
+const readTime = (now: number, agoMs: number) =>
+  new Date(now - agoMs).toISOString().slice(0, 16);
+
+void test("executors list reports every account of each executor with its login, usage, the state of its reading and models, and no path", async () => {
+  const now = Date.now();
+  const listed = await run(["--json", "executors", "list"], now);
   assert.equal(listed.code, 0);
   assert.deepEqual(listed.requests, [
     { method: "connection.executors.list", parameters: {} },
   ]);
   assert.deepEqual(JSON.parse(listed.stdout).result, {
     command: "connection.executors.list",
-    result: { executors: redacted, method: "connection.executors.list" },
+    result: { executors: redacted(now), method: "connection.executors.list" },
   });
   assert.equal(listed.stdout.includes(ACCOUNT_ROOT), false);
 });
 
-void test("executors list prints one line per account and keeps an executor without one", async () => {
-  const listed = await run(["executors", "list"]);
+/** An account as `--json` prints it, with the parts these tests read. */
+type PrintedAccount = {
+  readonly connection: {
+    readonly connectionId: string;
+    readonly usage?: { readonly windows: readonly unknown[] };
+  };
+  readonly usageState: string;
+};
+
+/** The first executor's account `connectionId` out of `executors list --json`. */
+const printedAccount = (stdout: string, connectionId: string) => {
+  const printed = JSON.parse(stdout) as {
+    readonly result: {
+      readonly result: {
+        readonly executors: readonly {
+          readonly connections: readonly PrintedAccount[];
+        }[];
+      };
+    };
+  };
+  const account = printed.result.result.executors[0]?.connections.find(
+    (item) => item.connection.connectionId === connectionId,
+  );
+  assert.ok(account);
+  return account;
+};
+
+void test("an account the adapter never read reports no usage and no number", async () => {
+  const listed = await run(["--json", "executors", "list"]);
+  const unread = printedAccount(listed.stdout, UNREAD_ACCOUNT);
+  assert.equal(unread.usageState, "unknown");
+  assert.equal(Object.hasOwn(unread.connection, "usage"), false);
+  const signedOut = printedAccount(listed.stdout, SECOND_ACCOUNT);
+  assert.equal(signedOut.usageState, "unknown");
+  assert.deepEqual(signedOut.connection.usage?.windows, []);
+});
+
+void test("executors list prints one line per account, dates each reading and keeps an executor without an account", async () => {
+  const now = Date.now();
+  const listed = await run(["executors", "list"], now);
   assert.equal(listed.code, 0);
   assert.match(
     listed.stdout,
@@ -104,7 +153,21 @@ void test("executors list prints one line per account and keeps an executor with
   assert.match(
     listed.stdout,
     new RegExp(
-      `^${EXECUTOR_IDS.codex} +${SECOND_ACCOUNT} +account-b +disabled +signed-out +usage unavailable: Signed out\\. +-$`,
+      `^${EXECUTOR_IDS.codex} +${SECOND_ACCOUNT} +account-b +disabled +signed-out +unknown: Signed out\\. +-$`,
+      "mu",
+    ),
+  );
+  assert.match(
+    listed.stdout,
+    new RegExp(
+      `^${EXECUTOR_IDS.codex} +${STALE_ACCOUNT} +account-c +enabled +signed-in +5h 80% resets 2026-11-19T15:00Z \\(stale, read ${readTime(now, 3_600_000)}Z\\) +-$`,
+      "mu",
+    ),
+  );
+  assert.match(
+    listed.stdout,
+    new RegExp(
+      `^${EXECUTOR_IDS.codex} +${UNREAD_ACCOUNT} +account-d +enabled +unknown +unknown +-$`,
       "mu",
     ),
   );
@@ -115,8 +178,12 @@ void test("executors list prints one line per account and keeps an executor with
   assert.equal(listed.stdout.includes(ACCOUNT_ROOT), false);
 });
 
-void test("executors show names an executor's capabilities and both of its accounts", async () => {
-  const json = await run(["--json", "executors", "show", EXECUTOR_IDS.codex]);
+void test("executors show names an executor's capabilities and its accounts", async () => {
+  const now = Date.now();
+  const json = await run(
+    ["--json", "executors", "show", EXECUTOR_IDS.codex],
+    now,
+  );
   assert.equal(json.code, 0);
   assert.deepEqual(json.requests, [
     {
@@ -126,7 +193,7 @@ void test("executors show names an executor's capabilities and both of its accou
   ]);
   assert.deepEqual(JSON.parse(json.stdout).result, {
     command: "connection.executors.show",
-    result: { executor: redacted[0], method: "connection.executors.show" },
+    result: { executor: redacted(now)[0], method: "connection.executors.show" },
   });
   assert.equal(json.stdout.includes(ACCOUNT_ROOT), false);
   const text = await run(["executors", "show", EXECUTOR_IDS.codex]);
@@ -138,14 +205,48 @@ void test("executors show names an executor's capabilities and both of its accou
     text.stdout,
     /^Capabilities: +contextHandoff, fork, turnStart$/mu,
   );
-  assert.match(
-    text.stdout,
-    new RegExp(`^${EXECUTOR_IDS.codex} +${FIRST_ACCOUNT} `, "mu"),
+  [FIRST_ACCOUNT, SECOND_ACCOUNT, STALE_ACCOUNT, UNREAD_ACCOUNT].forEach(
+    (account) => {
+      assert.match(
+        text.stdout,
+        new RegExp(`^${EXECUTOR_IDS.codex} +${account} `, "mu"),
+      );
+    },
   );
-  assert.match(
-    text.stdout,
-    new RegExp(`^${EXECUTOR_IDS.codex} +${SECOND_ACCOUNT} `, "mu"),
+});
+
+void test("--refresh asks the Node to read each vendor now, on list and on show, and a plain read asks for nothing", async () => {
+  const refreshed = await Promise.all([
+    run(["--json", "executors", "list", "--refresh"]),
+    run(["--json", "executors", "show", EXECUTOR_IDS.codex, "--refresh"]),
+  ]);
+  assert.deepEqual(
+    refreshed.map(({ code, requests }) => [code, requests]),
+    [
+      [
+        0,
+        [
+          {
+            method: "connection.executors.list",
+            parameters: { refresh: true },
+          },
+        ],
+      ],
+      [
+        0,
+        [
+          {
+            method: "connection.executors.show",
+            parameters: { executor: EXECUTOR_IDS.codex, refresh: true },
+          },
+        ],
+      ],
+    ],
   );
+  const plain = await run(["--json", "executors", "list"]);
+  assert.deepEqual(plain.requests, [
+    { method: "connection.executors.list", parameters: {} },
+  ]);
 });
 
 void test("executors show reports an executor the Node does not register", async () => {
@@ -157,15 +258,19 @@ void test("executors show reports an executor the Node does not register", async
   );
 });
 
-void test("executors list and show refuse a wrong number of arguments before any request", async () => {
+void test("executors list and show refuse a wrong number of arguments or an unknown flag before any request", async () => {
   const runs = await Promise.all([
     run(["executors", "list", "extra"]),
+    run(["executors", "list", "--force"]),
     run(["executors", "show"]),
     run(["executors", "show", EXECUTOR_IDS.codex, "extra"]),
+    run(["executors", "show", EXECUTOR_IDS.codex, "--force"]),
   ]);
   assert.deepEqual(
     runs.map(({ code, requests }) => [code, requests]),
     [
+      [64, []],
+      [64, []],
       [64, []],
       [64, []],
       [64, []],

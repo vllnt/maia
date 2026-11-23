@@ -52,7 +52,7 @@ const entry = {
 } as const;
 
 describe("connection executors reads", () => {
-  it("takes no parameters to list and one well-formed executor id to show", () => {
+  it("takes no required parameter to list and one well-formed executor id to show", () => {
     expect(listParameters.safeParse({}).success).toBe(true);
     expect(showParameters.parse({ executor: EXECUTOR_IDS.codex })).toEqual({
       executor: EXECUTOR_IDS.codex,
@@ -60,6 +60,24 @@ describe("connection executors reads", () => {
     [{}, { executor: "" }, { executor: "Codex" }, { executor: "a b" }].forEach(
       (invalid) => {
         expect(showParameters.safeParse(invalid).success).toBe(false);
+      },
+    );
+  });
+
+  it("takes an optional refresh flag on both reads and nothing else", () => {
+    expect(listParameters.parse({ refresh: true })).toEqual({ refresh: true });
+    expect(
+      showParameters.parse({ executor: EXECUTOR_IDS.codex, refresh: false }),
+    ).toEqual({ executor: EXECUTOR_IDS.codex, refresh: false });
+    [{ refresh: "yes" }, { refresh: 1 }, { refreshed: true }].forEach(
+      (invalid) => {
+        expect(listParameters.safeParse(invalid).success).toBe(false);
+        expect(
+          showParameters.safeParse({
+            executor: EXECUTOR_IDS.codex,
+            ...invalid,
+          }).success,
+        ).toBe(false);
       },
     );
   });

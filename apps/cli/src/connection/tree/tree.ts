@@ -45,22 +45,22 @@ export const CONNECTION_TREE: TreeFragment = {
       },
     ],
     [
-      "executors list",
+      "executors list [--refresh]",
       1,
       "connection.executors.list",
       "List executors with each account's sign-in state, usage and models.",
       {
-        example: "maia --json executors list",
+        example: "maia --json executors list --refresh",
         run: [connection, "runExecutorsList"],
       },
     ],
     [
-      "executors show <executor-id>",
+      "executors show <executor-id> [--refresh]",
       1,
       "connection.executors.show",
       "Show an executor's capabilities and its accounts.",
       {
-        example: "maia --json executors show <executor-id>",
+        example: "maia --json executors show <executor-id> --refresh",
         run: [connection, "runExecutorsShow"],
       },
     ],

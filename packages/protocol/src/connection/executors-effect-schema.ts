@@ -51,9 +51,19 @@ const executorEntryEffectSchema = Schema.Struct({
   executor: executorIdEffectSchema,
 });
 
-export const connectionExecutorsListParametersEffectSchema = Schema.Struct({});
+/**
+ * `refresh` reads each vendor account now, within the fleet ask deadline, and
+ * stores what it read; without it the Node answers from the last reading it
+ * stored, which a client dates by the reading's own `checkedAt`.
+ */
+const refreshEffectSchema = Schema.optional(Schema.Boolean);
+
+export const connectionExecutorsListParametersEffectSchema = Schema.Struct({
+  refresh: refreshEffectSchema,
+});
 export const connectionExecutorsShowParametersEffectSchema = Schema.Struct({
   executor: executorIdEffectSchema,
+  refresh: refreshEffectSchema,
 });
 
 export const connectionExecutorsListResultEffectSchema = Schema.Struct({

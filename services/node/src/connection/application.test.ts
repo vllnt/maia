@@ -39,6 +39,7 @@ import {
   makeGatewayFileSecretStore,
   makeGatewayModelsService,
 } from "./gateway/index.js";
+import type { ConnectionUsageService } from "./usage/index.js";
 
 const KEY = "gw_application_key_0123456789";
 let directory = "";
@@ -399,6 +400,106 @@ describe("connection.executors.list", () => {
         parameters: {},
       }),
     ).rejects.toMatchObject({ code: "command_not_implemented" });
+  });
+});
+
+/** A vendor adapter double: every account answers with one new reading, and the double notes each read. */
+const vendorDouble = (read: string[]): ConnectionUsageService => ({
+  refresh: (connection) =>
+    Effect.sync(() => {
+      read.push(connection.connectionId);
+      return {
+        checkedAt: "2026-11-02T10:00:00.000Z",
+        windows: [
+          {
+            id: "five_hour",
+            kind: "session",
+            usedPercent: 61,
+            windowMinutes: 300,
+          },
+        ],
+      };
+    }),
+  startLogin: () => Effect.die("An executors read never starts a login."),
+});
+
+describe("connection.executors.list with refresh", () => {
+  it("reads every vendor account once, stores the readings and leaves a gateway alone", async () => {
+    const read: string[] = [];
+    const services = {
+      ...(await makeExecutorsServices()),
+      connectionUsage: vendorDouble(read),
+    };
+    const refreshed = await run(services, {
+      method: "connection.executors.list",
+      parameters: { refresh: true },
+    });
+    if (refreshed.method !== "connection.executors.list")
+      throw new Error("A list result was expected.");
+    expect(read.toSorted()).toEqual([
+      "connection_1",
+      "connection_2",
+      "connection_3",
+    ]);
+    const [claude, codex] = refreshed.executors;
+    expect(
+      codex?.connections.map(({ connection }) => connection.usage?.checkedAt),
+    ).toEqual(["2026-11-02T10:00:00.000Z", "2026-11-02T10:00:00.000Z"]);
+    expect(codex?.connections.map(({ login }) => login)).toEqual([
+      "signed-in",
+      "signed-in",
+    ]);
+    expect(claude?.connections.map(({ login }) => login)).toEqual([
+      "signed-in",
+    ]);
+  });
+
+  it("keeps the new readings for a later read that asks for none", async () => {
+    const read: string[] = [];
+    const services = {
+      ...(await makeExecutorsServices()),
+      connectionUsage: vendorDouble(read),
+    };
+    await run(services, {
+      method: "connection.executors.show",
+      parameters: { executor: EXECUTOR_IDS.codex, refresh: true },
+    });
+    expect(read.toSorted()).toEqual(["connection_1", "connection_2"]);
+    const later = await run(services, {
+      method: "connection.executors.list",
+      parameters: {},
+    });
+    if (later.method !== "connection.executors.list")
+      throw new Error("A list result was expected.");
+    expect(read).toHaveLength(2);
+    const [claude, codex] = later.executors;
+    expect(
+      codex?.connections.map(
+        ({ connection }) => connection.usage?.windows[0]?.usedPercent,
+      ),
+    ).toEqual([61, 61]);
+    expect(codex?.connections.map(({ login }) => login)).toEqual([
+      "signed-in",
+      "signed-in",
+    ]);
+    expect(claude?.connections.map(({ login }) => login)).toEqual(["unknown"]);
+  });
+
+  it("reads no vendor when the request does not ask for it", async () => {
+    const read: string[] = [];
+    const services = {
+      ...(await makeExecutorsServices()),
+      connectionUsage: vendorDouble(read),
+    };
+    await run(services, {
+      method: "connection.executors.list",
+      parameters: {},
+    });
+    await run(services, {
+      method: "connection.executors.list",
+      parameters: { refresh: false },
+    });
+    expect(read).toEqual([]);
   });
 });
 

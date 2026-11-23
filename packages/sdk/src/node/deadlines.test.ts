@@ -18,6 +18,8 @@ const envelope = (method: string) => ({
 
 const HASHING = [
   "connection.detect",
+  "connection.executors.list",
+  "connection.executors.show",
   "connection.login.start",
   "connection.system.confirm",
   "connection.system.preview",
