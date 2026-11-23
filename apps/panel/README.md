@@ -3,7 +3,10 @@
 The local web panel of Maia OS: a static single-page build of
 [`@maiaos/web-ui`](../../packages/web-ui/README.md) that a Node serves to a
 browser on the same origin (D-278, local web panel first). It lists the Node's
-Agents, Routines and Interactions.
+Agents, Sessions, Routines and Interactions. A Session shows its branch, its
+live transcript and its goal, and takes a message or a steer of its running
+turn; an Agent's persona is edited through a preview, and Chat opens a Session
+of that Agent.
 
 **Status: Source candidate.** The app is private and unpublished. A Node
 serves it at `/panel/` on its loopback listener when the `@maiaos/panel`

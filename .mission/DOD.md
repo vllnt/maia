@@ -410,6 +410,22 @@ AP-6 (APP-2.3a); R2 and R3 run against the row DF-E contract until it merges.
 | APR-4 | R4 | `pnpm --filter @maiaos/web-ui build lint` and `pnpm --filter @maiaos/panel build lint`; the web-ui import test; operations reach the Node only over the panel's authenticated same-origin route | each exits 0; 0 platform imports in `@maiaos/web-ui` | an import of a server, native or framework module fails the import test | APP-2.3r | in progress | | |
 | APR-5 | R5 | pull request merged by the coordinator, squash, branch deleted, PR CI green | 1 squash commit on main; CI green | a red check or an unreviewed head blocks the merge | R1, R2, R3, R4 | open | | |
 
+## Local panel: Sessions, steer, goal and Agents (dogfood row APP-S)
+
+Screens in `packages/web-ui/src/features/sessions/` (`session/`, `goal/`, `agents/`) for the
+24 November live dogfood. The coordinator of the shared web UI package reviews and merges the
+pull request. These rows map to AP-7 (APP-2.3b); S2 and S3 run against the row DF-B and DF-C
+contracts at the test relay until those rows merge.
+
+<!-- prettier-ignore -->
+| # | ID | Check | KPI target | Failure path | Depends | State | Proof | Rerun by |
+|---|---|---|---|---|---|---|---|---|
+| APS-1 | S1 | `sessions.spec.ts` on the test Node at 1440x960 and 390x844: Sessions list, detail with branch and base, transcript text from `turn.show`, a new turn shows without reload; `pnpm --filter @maiaos/web-ui test` | spec exits 0; the new turn shows within 10 s; 0 console errors; 0 axe violations | a failed events page restarting from cursor 0, or one unreadable turn blanking the detail, fails a test | APP-2.2c | ticked | `996f61d1e`: `playwright test` 76/76 (38 per project, 0 flaky), web-ui vitest 639/639; PR CI 45127617694 | verifier (non-builder agent, rerun on `996f61d1e`); PR CI |
+| APS-2 | S2 | `sessions.spec.ts`: steer preview and confirm on the running turn (native and interrupt-restart paths) | spec exits 0; the confirm carries the running turn, its input and the preview's proof | a steer of a finished turn is refused and shown in words | S1, DF-B | ticked | `996f61d1e`: `playwright test` 76/76 (38 per project, 0 flaky), web-ui vitest 639/639; PR CI 45127617694 | verifier (non-builder agent, rerun on `996f61d1e`); PR CI |
+| APS-3 | S3 | `sessions.spec.ts`: goal show, set, update with the shown revision, clear, and a conflicting update | spec exits 0; the update sends the revision on screen | a stale revision shows "The goal changed elsewhere" and offers a reload | S1, DF-C | ticked | `996f61d1e`: `playwright test` 76/76 (38 per project, 0 flaky), web-ui vitest 639/639; PR CI 45127617694 | verifier (non-builder agent, rerun on `996f61d1e`); PR CI |
+| APS-4 | S4 | `agents.spec.ts` on the test Node: create and revise a persona through `agents.change.preview` and `.confirm`, then chat opens the Agent's Session | spec exits 0 at both widths; 0 console errors; 0 axe violations | a change without a preview is impossible; a failed start never creates a second Session | APP-2.2c | ticked | `996f61d1e`: `playwright test` 76/76 (38 per project, 0 flaky), web-ui vitest 639/639; PR CI 45127617694 | verifier (non-builder agent, rerun on `996f61d1e`); PR CI |
+| APS-5 | S5 | pull request merged by the coordinator, squash, branch deleted, PR CI green | 1 squash commit on main; CI green | a red check or an unreviewed head blocks the merge | S1, S2, S3, S4 | open | | |
+
 ## Later ledgers
 
 Slices COST-1, POL-1, CAS-1 and ENT-1 in [`ROADMAP.md`](../ROADMAP.md), under Later, gated. These

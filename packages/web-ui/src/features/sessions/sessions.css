@@ -1,0 +1,526 @@
+/* Sessions area. On @vllnt/ui-core tokens only. Each builder edits only its own section. */
+
+/* == list, detail, transcript (builder A) == */
+
+.sessions-layout {
+  display: grid;
+  grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+/* Stacks: items in one grid column that may shrink below their content. */
+.sessions-list-pane,
+.sessions-detail-pane,
+.session-list,
+.session-detail,
+.session-header,
+.session-tasks,
+.task-list,
+.transcript,
+.turns,
+.turn,
+.turn-message,
+.turn-response,
+.composer,
+.composer-steer {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sessions-list-pane,
+.sessions-detail-pane,
+.session-header,
+.transcript {
+  gap: var(--space-3);
+}
+
+.session-detail,
+.turns {
+  gap: var(--space-4);
+}
+
+.sessions-back {
+  display: none;
+  justify-self: start;
+}
+
+.session-list,
+.task-list,
+.turns {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-row {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--card-foreground);
+  text-align: left;
+}
+
+.session-row:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.session-row[aria-current="true"] {
+  border-color: var(--primary);
+  border-width: 2px;
+}
+
+.session-row-title {
+  font-weight: var(--font-weight-heading);
+  overflow-wrap: anywhere;
+}
+
+.session-row-fact,
+.task-fact,
+.turn-author,
+.turn-note,
+.composer-status,
+.composer-note {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.session-state,
+.task-state,
+.turn-badge {
+  justify-self: start;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-label);
+  text-transform: uppercase;
+}
+
+.session-state[data-state="running"],
+.turn-badge[data-state="running"] {
+  border-color: var(--success);
+}
+
+.session-state[data-state="failed"],
+.turn-badge[data-state="failed"] {
+  border-color: var(--destructive);
+}
+
+.task-state[data-state="claimed"] {
+  border-color: var(--success);
+}
+
+.task-state[data-state="failed"] {
+  border-color: var(--destructive);
+}
+
+.task-state[data-state="blocked"] {
+  border-color: var(--warning);
+}
+
+.session-state[data-state="recovering"],
+.session-state[data-state="waiting-approval"],
+.turn-badge[data-state="outcome-unknown"],
+.turn-badge[data-state="interrupted"] {
+  border-color: var(--warning);
+}
+
+.session-title,
+.composer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.session-title h2 {
+  font-size: var(--font-size-h5);
+  font-weight: var(--font-weight-heading);
+  overflow-wrap: anywhere;
+}
+
+.session-tasks {
+  gap: var(--space-3);
+}
+
+.session-tasks h2 {
+  font-size: var(--font-size-h6);
+  font-weight: var(--font-weight-heading);
+}
+
+.session-row-task,
+.task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.task {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.session-row-task-title,
+.task-title {
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.task-title {
+  flex-basis: 100%;
+  font-weight: var(--font-weight-heading);
+}
+
+.turn-message,
+.turn-response {
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.turn-message {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.turn-response {
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.turn[data-state="running"] .turn-response {
+  border-left: 4px solid var(--success);
+}
+
+.turn[data-state="failed"] .turn-response,
+.composer-status[data-status="failed"] {
+  border-left: 4px solid var(--destructive);
+}
+
+.turn-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.composer label {
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
+}
+
+.composer textarea {
+  width: 100%;
+  min-height: 5rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  resize: vertical;
+}
+
+.composer-status[data-status="failed"] {
+  padding: var(--space-2) var(--space-3);
+  color: var(--foreground);
+}
+
+.composer-error {
+  color: var(--destructive);
+  font-size: var(--font-size-body-sm);
+}
+
+.composer-steer:empty {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .sessions-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sessions-layout[data-view="list"] .sessions-detail-pane,
+  .sessions-layout[data-view="detail"] .sessions-list-pane {
+    display: none;
+  }
+
+  .sessions-back {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/* == steer, goal (builder B) == */
+
+.goal,
+.goal-form,
+.steer,
+.steer-form,
+.steer-preview {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.goal h2 {
+  font-size: var(--font-size-h6);
+  font-weight: var(--font-weight-heading);
+}
+
+.goal .notice {
+  justify-items: start;
+  margin-bottom: 0;
+}
+
+.goal-field,
+.steer-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--font-size-body-sm);
+}
+
+.goal-field textarea,
+.steer-field textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+}
+
+.goal-actions,
+.steer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.goal-text,
+.steer-text {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--card-foreground);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.goal-status,
+.steer-status {
+  min-height: var(--space-6);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.goal-status[data-status="failed"],
+.steer-status[data-status="failed"] {
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--destructive);
+  color: var(--foreground);
+}
+
+.goal-error,
+.steer-error {
+  color: var(--destructive);
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.steer-path {
+  overflow-wrap: anywhere;
+}
+
+.steer-path[data-path="interrupt-restart"] {
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--warning);
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+/* == agents, persona, chat (builder C) == */
+
+.agent-toolbar,
+.agent-actions,
+.persona-actions,
+.agent-session-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.agent-toolbar {
+  margin-bottom: var(--space-3);
+}
+
+.agent-status,
+.persona-status,
+.persona-hint {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.agent-status[data-status="failed"],
+.persona-status[data-status="failed"] {
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--destructive);
+  color: var(--foreground);
+}
+
+.agent-session {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.agent-session-bar h2,
+.persona h2 {
+  font-size: var(--font-size-h6);
+  font-weight: var(--font-weight-heading);
+  overflow-wrap: anywhere;
+}
+
+.persona,
+.persona-form {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.persona {
+  max-width: 40rem;
+}
+
+.persona-preview {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.persona-preview h3 {
+  margin: 0;
+  font-size: var(--font-size-h6);
+  font-weight: var(--font-weight-heading);
+}
+
+.persona-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--font-size-body-sm);
+}
+
+.persona-field input,
+.persona-field textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+}
+
+.persona-field select {
+  width: 100%;
+}
+
+.persona-group {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.persona-error {
+  color: var(--destructive);
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.persona-changes {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.persona-changes > li {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.persona-changes > li[data-changed="true"] {
+  border-left-color: var(--primary);
+}
+
+.persona-field-name,
+.persona-value-label {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-label);
+  text-transform: uppercase;
+}
+
+.persona-value {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.persona-field textarea,
+.persona-text {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-body-sm);
+}
+
+.persona-text {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  color: var(--foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .persona {
+    max-width: none;
+  }
+}
