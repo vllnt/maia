@@ -351,7 +351,9 @@ directory that predates the hand-over (for example a bare clone's leftover
 To skip the hooks once, use `git commit --no-verify` or `git push --no-verify`;
 `MAIA_SKIP_HOOKS=1` skips every hook for one command, for example
 `MAIA_SKIP_HOOKS=1 git rebase main`. CI runs every pre-commit and pre-push
-check again; only the hook checks commit messages.
+check again, and checks the subject that lands on main (the pull request title
+for a pull request) with the `commit-msg` rule, so a skipped hook still stops
+at the `CI result` check; see [CI](#ci).
 
 ## Growth budget
 
@@ -946,6 +948,10 @@ node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepte
  build (saves
  the Turborepo
  cache)
+
+ growth: budget, secrets, file size, subject (no scope, no install)
+
+ every job above, and growth ──> CI result: the one required check
 ```
 
 Each job runs only when the change can affect it.
@@ -962,6 +968,9 @@ cannot affect it. The change is the diff from a base:
   Actions API. A cancelled or failed push's changes stay in scope until a run
   passes. Without such a commit in the last 100, or if it is not an ancestor,
   everything runs.
+- **Merge group:** the group's base commit, so the diff is everything the
+  group adds to its base. The checkout holds the last 100 commits, which
+  covers a base that is the tip of main; a base outside them runs everything.
 
 Everything under `docs/` selects no package, and neither does other Markdown,
 except the Markdown that code reads or ships: Skill files (`SKILL.md`), the
@@ -981,13 +990,13 @@ time is invisible to this rule; declare it as a `$TURBO_ROOT$` input. When Git
 cannot list the files, for a deleted or renamed script, or for any other path
 outside the packages, every package is selected. A push to main tests every
 package after a change to the tooling alone, so a reach this rule misses still
-meets the package tests there. A documentation-only change runs only the scope, quality
-and growth jobs in CI, and only format, the lint and documentation policies,
-the documentation contract, registry parity and the growth budget before a
-push; those checks run for every change. Jobs restore the pnpm store and the
+meets the package tests there. A documentation-only change runs only the scope, quality,
+growth and CI result jobs in CI, and only format, the lint and documentation
+policies, the documentation contract, registry parity and the growth budget
+before a push; those checks run for every change. Jobs restore the pnpm store and the
 newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. The E2E job installs the Playwright browsers while the client
-builds. The scope, growth and Linux cancel-watcher jobs run on the small
+builds. The scope, growth, CI result and Linux cancel-watcher jobs run on the small
 `linux-2vcpu` pool lane, which shares one capacity budget with the 4-vCPU
 builds and tests. Every job runs on a self-hosted runner. The macOS job runs
 on the self-hosted macOS runner whose label the repository variable
@@ -1001,6 +1010,32 @@ past its policy ([benchmarks](./benchmarks.mdx)). The genericity check runs in a
 workflow of its own, so its failure leaves these jobs as they are; see the
 [genericity check](#genericity-check). Publishing is a separate workflow; see
 [release](https://maia-os.vllnt.com/en/docs/release).
+
+The workflow runs for pull requests, merge groups (`merge_group`,
+`checks_requested`) and pushes to main, and the `CI result` job reports on all
+three. The growth job holds the checks that only Git hooks ran before, each in
+its own step so one finding never hides another: the growth budget, the
+pre-commit guard for token-shaped strings in added lines and files over 1 MiB
+(`node scripts/quality/change-guard.mjs content --base <commit>`), and the
+`commit-msg` subject rule. The guard reads what the change adds: a pull
+request against its merge commit's first parent, a merge group against its base
+commit, a push against the commit before it. The subject is the pull request
+title, since a squash merge writes it into main; a merge group and a push use
+their commit's own subject. A title edited after a run is not checked again
+until the next push. A finding prints the file or subject and its fix, never
+the secret. These steps import Node built-ins only, so the job installs no
+dependency.
+
+`CI result` is the one check a branch ruleset or merge queue needs to require.
+It waits on every job except itself and the `cancel-after-*` watchers, and
+fails unless each ended `success` or `skipped`: a skipped job is one the scope
+job decided the change cannot affect, or the macOS job while no macOS runner is
+named. A failed or cancelled job fails it. It runs whatever the other jobs did
+(`always()`), because a required check that is skipped counts as passed. A job
+added to the workflow goes into its `needs`; a tooling test fails when one is
+missing. The ruleset and the merge queue are repository settings, not part of
+the workflow file. The genericity workflow reports under its own check name,
+also on merge groups.
 
 The Linux process host job builds the helper hardened and with sanitizers,
 runs its lifecycle scenarios, and runs two tests through the real helper in a
@@ -1053,8 +1088,9 @@ becomes an annotation):
 - **Tests.** No automatic retries. A flaky test goes into the quarantine
   file with its issue and an expiry; an expired entry fails the gate. A bug
   fix carries a test that fails without it.
-- **Security in CI.** The staged secret guard and blob-size cap rerun over
-  the pull request; `pnpm audit` fails on high and critical advisories
+- **Security in CI.** The pre-commit secret guard and file-size cap already
+  rerun in CI over what a pull request, merge group or push adds (see
+  [CI](#ci)); `pnpm audit` fails on high and critical advisories
   without a recorded exception; the lint policy keeps workflows at no
   default token permissions and SHA-pinned actions, with no
   `pull_request_target`.

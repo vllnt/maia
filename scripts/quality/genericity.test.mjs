@@ -401,22 +401,49 @@ const requireRecord = (value) => {
 const workflowSource = (name) =>
   readFileSync(join(repositoryRoot, ".github/workflows", name), "utf8");
 
-void test("runs in CI on every pull request and push to main, with the secret", () => {
+void test("runs in CI on every pull request, merge group and push to main, with the secret", () => {
   const source = workflowSource("genericity.yml");
   const workflow = requireRecord(parse(source));
   assert.deepEqual(Object.keys(requireRecord(workflow.on)), [
     "pull_request",
     "push",
+    "merge_group",
   ]);
   const pullRequest = requireRecord(requireRecord(workflow.on).pull_request);
   assert.ok(
     Array.isArray(pullRequest.types) && pullRequest.types.includes("edited"),
   );
+  assert.deepEqual(requireRecord(workflow.on).merge_group, {
+    types: ["checks_requested"],
+  });
   assert.deepEqual(workflow.permissions, { contents: "read" });
   assert.ok(!source.includes("--warn-unverified"), "CI fails closed");
-  assert.equal(source.match(/secrets\.MAIA_GEN_DENYLIST/gu)?.length, 3);
+  assert.equal(source.match(/secrets\.MAIA_GEN_DENYLIST/gu)?.length, 4);
   assert.ok(source.includes("genericity.mjs --self-test"));
   assert.ok(source.includes('--event "$GITHUB_EVENT_PATH"'));
+});
+
+void test("scans a merge group from its base commit to its head, through the environment", () => {
+  const jobs = requireRecord(
+    requireRecord(parse(workflowSource("genericity.yml"))).jobs,
+  );
+  const steps = /** @type {Array<Record<string, unknown>>} */ (
+    requireRecord(jobs.genericity).steps
+  );
+  const scan = steps.find(
+    ({ name }) => name === "Scan the files and commits of the merge group",
+  );
+  assert.ok(scan);
+  assert.equal(scan.if, "${{ github.event_name == 'merge_group' }}");
+  assert.deepEqual(scan.env, {
+    ["BASE_SHA"]: "${{ github.event.merge_group.base_sha }}",
+    ["HEAD_SHA"]: "${{ github.event.merge_group.head_sha }}",
+    ["MAIA_GEN_DENYLIST"]: "${{ secrets.MAIA_GEN_DENYLIST }}",
+  });
+  assert.equal(
+    scan.run,
+    'node scripts/quality/genericity.mjs --commits "$BASE_SHA..$HEAD_SHA"',
+  );
 });
 
 void test("stops a release that cannot verify the denylist before it plans one", () => {

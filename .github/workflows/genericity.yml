@@ -8,9 +8,12 @@ on:
   push:
     branches:
       - main
+  # The merge queue waits for this workflow on a group, as it does for ci.yml.
+  merge_group:
+    types: [checks_requested]
 
 # A new push to a pull request cancels that pull request's older run. A push
-# to main gets a group of its own, as in ci.yml.
+# to main and a merge group each get a group of their own, as in ci.yml.
 concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
   group: genericity-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
@@ -69,3 +72,12 @@ jobs:
             *) range="$AFTER_SHA^!" ;;
           esac
           node scripts/quality/genericity.mjs --commits "$range"
+      # The files are the group's commit; the commits are every one the group
+      # adds to its base.
+      - name: Scan the files and commits of the merge group
+        if: ${{ github.event_name == 'merge_group' }}
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          MAIA_GEN_DENYLIST: ${{ secrets.MAIA_GEN_DENYLIST }}
+        run: node scripts/quality/genericity.mjs --commits "$BASE_SHA..$HEAD_SHA"

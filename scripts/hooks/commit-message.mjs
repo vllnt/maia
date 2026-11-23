@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { findFrenchWords } from "../quality/lint-policy.mjs";
+import { findFrenchWords } from "../quality/french-words.mjs";
 
 import { runHook, timeStep } from "./hook.mjs";
 

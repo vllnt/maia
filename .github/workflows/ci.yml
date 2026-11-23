@@ -5,11 +5,16 @@ on:
   push:
     branches:
       - main
+  # The merge queue builds each group on a temporary branch and waits for this
+  # workflow to report on it before it merges the group.
+  merge_group:
+    types: [checks_requested]
 
 # A new push to a pull request cancels that pull request's older run. A push
-# to main gets a group of its own, so no later push cancels or replaces it: a
-# group holds one running and one pending run, and a newer pending run cancels
-# the older pending one even without cancel-in-progress.
+# to main and a merge group each get a group of their own (no pull request
+# number, so the group is their commit), so no later run cancels or replaces
+# them: a group holds one running and one pending run, and a newer pending run
+# cancels the older pending one even without cancel-in-progress.
 concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
@@ -24,10 +29,11 @@ env:
 
 # Every job but the growth budget runs only the work a change can affect,
 # decided once by scripts/quality/change-scope.mjs in the scope job. A pull
-# request diffs its merge commit against the base parent. A push to main diffs
-# against the newest commit whose CI run passed, so a cancelled or failed run's
-# changes stay in scope; without such a commit in the last 100, it runs
-# everything. Root, tooling and workflow changes run every package. Format,
+# request diffs its merge commit against the base parent. A merge group diffs
+# against its base commit. A push to main diffs against the newest commit whose
+# CI run passed, so a cancelled or failed run's changes stay in scope; without
+# such a commit in the last 100, it runs everything. Root, tooling and
+# workflow changes run every package. Format,
 # lint policy, documentation policy and the documentation contract always run.
 # A skipped job shows as skipped, and the scope job's log says why. The tests
 # start as soon as the scope job ends and build what they need themselves: they
@@ -54,6 +60,9 @@ jobs:
       node: ${{ steps.scope.outputs.node }}
       packages: ${{ steps.scope.outputs.packages }}
     steps:
+      # Depth 100 reaches a merge group's base commit: the group's commit sits
+      # a few commits above it, one per queued pull request. A base the history
+      # lacks runs everything.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,10 +83,13 @@ jobs:
       # the packages' dependencies.
       - name: Install Turborepo
         run: pnpm install --frozen-lockfile --ignore-scripts --filter .
-      - name: Find the last passing commit
+      # A push's base is the last passing commit; a merge group's is the
+      # commit it was queued on.
+      - name: Find the base commit
         id: base
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MAIA_MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: node scripts/quality/change-scope.mjs --github-output base base
       - name: Decide which jobs run
         id: scope
@@ -168,14 +180,21 @@ jobs:
           path: .cache/turbo
 
   growth:
-    name: Growth budget
-    # Each change on its own: a pull request against its merge commit's base
-    # parent, a push against the commit before it. A new branch, or a force
-    # push whose previous commit this checkout lacks, has none. Its own job,
-    # so an overrun leaves the tests and the other jobs reporting. The full
-    # history (a few megabytes) keeps a pull request far behind main from
-    # reading old commits' acceptances across a shallow boundary. Nothing
-    # waits on it. It runs on the small lane; the lanes share one capacity budget.
+    name: Growth, secrets, file size and subject
+    # The growth budget, and the pre-commit secret and size guard and the
+    # commit-msg subject check that only Git hooks ran before. Each change on
+    # its own: a pull request against its merge commit's base parent, a merge
+    # group entry against its commit's first parent, a push against the commit
+    # before it. A new branch, or a force push whose previous commit this
+    # checkout lacks, has none. Its own job, so an overrun leaves the tests and
+    # the other jobs reporting. The checks install no dependency
+    # (scripts/quality/change-guard.mjs imports Node built-ins only) and take
+    # seconds, so they share this job instead of queueing three more. Each step
+    # reports on its own: the later ones run unless cancelled, so an overrun
+    # never hides a secret. The full history (a few megabytes) keeps a pull
+    # request far behind main from reading old commits' acceptances across a
+    # shallow boundary. Only the CI result job waits on it. It runs on the
+    # small lane; the lanes share one capacity budget.
     runs-on: linux-2vcpu
     timeout-minutes: 5
     steps:
@@ -191,13 +210,31 @@ jobs:
           node-version-file: .node-version
       - name: Check the growth budget
         env:
-          GROWTH_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+          GROWTH_BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: |
           if git cat-file -e "$GROWTH_BASE^{commit}" 2>/dev/null; then
             node scripts/quality/growth.mjs --base "$GROWTH_BASE"
           else
             echo "::notice::No commit $GROWTH_BASE to measure growth against; skipped."
           fi
+      # What the change adds, under the pre-commit hook's own rules: a
+      # token-shaped string in an added line, and a file over 1 MiB. A merge
+      # group is read from its base commit, so every queued commit counts. A
+      # base this checkout lacks fails the step; it never skips it.
+      - name: Check the added lines for secrets and the files for size
+        if: ${{ !cancelled() }}
+        env:
+          GUARD_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        run: node scripts/quality/change-guard.mjs content --base "$GUARD_BASE"
+      # Pull requests merge by squash, so the subject that lands on main is the
+      # pull request title; a merge group and a push hold it in HEAD. A title
+      # edited after this run is not checked again until the next push; a
+      # merge group checks the subject of its own commit.
+      - name: Check the subject that lands on main
+        if: ${{ !cancelled() }}
+        env:
+          MAIA_PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/quality/change-guard.mjs subject
 
   test:
     name: Package tests (${{ matrix.shard }})
@@ -587,6 +624,50 @@ jobs:
           overwrite: true
           path: .artifacts/metrics/${{ github.sha }}.json
           retention-days: 90
+
+  # The one check a ruleset requires on main. It reports on every event this
+  # workflow runs for, and fails unless every job it needs ended success or
+  # skipped. A skipped job counts as passed: the scope job decided the change
+  # cannot affect it, or no macOS runner is named and the scope job says so. A
+  # failed or cancelled job does not count. A job added to this workflow must
+  # be added to needs (a test fails when one is missing); the cancel-after
+  # watchers are not, since they only cancel the run. It runs whatever the
+  # other jobs did: after a failed job it would otherwise be skipped, and a
+  # skipped required check passes. It reads the results from the needs context
+  # through an environment variable, never from an expression in the script.
+  result:
+    name: CI result
+    needs:
+      - scope
+      - quality
+      - growth
+      - test
+      - test-node
+      - client-e2e
+      - native-host-linux
+      - native-host-macos
+      - metrics
+    if: ${{ always() }}
+    runs-on: linux-2vcpu
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Fail unless every job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          # toJSON prints each job as a two-space key and its result as a
+          # four-space "result" key.
+          results=$(printf '%s\n' "$NEEDS" | awk -F'"' '/^  "[^"]+": \{$/ { job = $2 } /^    "result": / { print job ": " $4 }')
+          if [ -z "$results" ]; then
+            echo "::error::The needs context held no job result."
+            exit 1
+          fi
+          printf '%s\n' "$results"
+          if printf '%s\n' "$results" | grep -qvE ': (success|skipped)$'; then
+            echo "::error::A job neither passed nor was skipped."
+            exit 1
+          fi
 
   # A pull request run stops at its first failed gate so it frees the
   # self-hosted pool; a push to main never does and runs every job to the end.

@@ -21,7 +21,8 @@ import {
   metricsDirectory,
 } from "../metrics/history/index.mjs";
 
-import { baseVariable } from "./change-scope.mjs";
+import { titleVariable } from "./change-guard.mjs";
+import { baseVariable, mergeGroupBaseVariable } from "./change-scope.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflow = /** @type {Record<string, unknown>} */ (
@@ -215,12 +216,21 @@ const gateRuns = (name, { cancelled = false, event = "push", result, value }) =>
 
 void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", () => {
   const triggers = requireRecord(workflow.on);
-  assert.deepEqual(Object.keys(triggers), ["pull_request", "push"]);
+  assert.deepEqual(Object.keys(triggers), [
+    "pull_request",
+    "push",
+    "merge_group",
+  ]);
   assert.equal(Reflect.get(triggers, "pull_request") ?? false, false);
   assert.deepEqual(requireRecord(triggers.push), { branches: ["main"] });
+  assert.deepEqual(requireRecord(triggers.merge_group), {
+    types: ["checks_requested"],
+  });
 
   assert.deepEqual(requireRecord(workflow.permissions), { contents: "read" });
+});
 
+void test("keeps the job order, display names and runner lanes", () => {
   assert.deepEqual(jobNames.slice(0, 9), workflowJobs);
   assert.deepEqual(
     ["scope", "quality", "growth", "test", "test-node", "client-e2e"].map(
@@ -232,7 +242,7 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
     [
       ["Decide which jobs run", "linux-2vcpu"],
       ["Format, lint, typecheck, build", "linux-4vcpu"],
-      ["Growth budget", "linux-2vcpu"],
+      ["Growth, secrets, file size and subject", "linux-2vcpu"],
       ["Package tests (${{ matrix.shard }})", "linux-4vcpu"],
       ["Package tests (${{ matrix.shard }})", "linux-4vcpu"],
       ["Client renderer E2E", "linux-4vcpu"],
@@ -240,13 +250,14 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
   );
 });
 
-void test("a pull request's newer push cancels its older run, and no push to main is cancelled or replaced", () => {
+void test("a pull request's newer push cancels its older run, and no push to main or merge group is cancelled or replaced", () => {
   const concurrency = requireRecord(workflow.concurrency);
   assert.equal(
     concurrency["cancel-in-progress"],
     "${{ github.event_name == 'pull_request' }}",
   );
-  // Main's group is its own commit, so no run waits in a group another replaces.
+  // Main's and a merge group's group is their own commit (they carry no pull
+  // request number), so no run waits in a group another replaces.
   assert.equal(
     concurrency.group,
     "ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}",
@@ -264,8 +275,9 @@ void test("only the scope, test and metrics jobs may read workflow runs and arti
   });
 });
 
-void test("the watchers follow the other jobs, one per watched gate", () => {
-  assert.deepEqual(jobNames.slice(9), watcherJobs);
+void test("the CI result job follows the other jobs, and the watchers follow it, one per watched gate", () => {
+  assert.equal(jobNames[9], "result");
+  assert.deepEqual(jobNames.slice(10), watcherJobs);
 });
 
 void test("a watcher alone may write to Actions, to cancel its run", () => {
@@ -274,7 +286,7 @@ void test("a watcher alone may write to Actions, to cancel its run", () => {
     false,
     "no workflow-level write",
   );
-  workflowJobs.forEach((name) => {
+  [...workflowJobs, "result"].forEach((name) => {
     assert.doesNotMatch(
       JSON.stringify(workflowJob(name).permissions ?? {}),
       /write/u,
@@ -437,7 +449,7 @@ void test("every gate begins by failing unless the scope job succeeded", () => {
 });
 
 void test("no job or step may fail without failing its check", () => {
-  workflowJobs.forEach((name) => {
+  [...workflowJobs, "result"].forEach((name) => {
     const job = workflowJob(name);
     assert.equal(job["continue-on-error"], undefined, name);
     workflowSteps(job).forEach((step) => {
@@ -544,12 +556,15 @@ void test("only a push to main saves the Turbo cache, last, from the quality job
   });
 });
 
-void test("scopes a push against the last passing commit found once", () => {
+void test("scopes a push against the last passing commit and a merge group against its base, found once", () => {
   const scope = workflowJob("scope");
-  const base = workflowStep(scope, "Find the last passing commit");
+  const base = workflowStep(scope, "Find the base commit");
   assert.equal(base.id, "base");
   assert.equal(base.run, `${scopeScript} --github-output base base`);
-  assert.deepEqual(base.env, { ["GITHUB_TOKEN"]: "${{ github.token }}" });
+  assert.deepEqual(base.env, {
+    ["GITHUB_TOKEN"]: "${{ github.token }}",
+    [mergeGroupBaseVariable]: "${{ github.event.merge_group.base_sha }}",
+  });
   assert.equal(
     requireRecord(scope.outputs).base,
     "${{ steps.base.outputs.base }}",
@@ -560,10 +575,13 @@ void test("scopes a push against the last passing commit found once", () => {
   const names = workflowSteps(scope).map(({ name }) => name);
   assert.ok(
     names.indexOf("Install Turborepo") <
-      names.indexOf("Find the last passing commit") &&
-      names.indexOf("Find the last passing commit") <
+      names.indexOf("Find the base commit") &&
+      names.indexOf("Find the base commit") <
         names.indexOf("Decide which jobs run"),
   );
+});
+
+void test("the jobs that run change-scope read the base the scope job found", () => {
   assert.deepEqual(
     workflowStep(workflowJob("quality"), "Run quality check").env,
     { [baseVariable]: pushBase },
@@ -609,7 +627,7 @@ void test("every job that runs change-scope fetches history back to the base", (
   );
 });
 
-void test("checks the growth budget in a job no other job waits on", () => {
+void test("checks the growth budget in a job only the CI result job waits on", () => {
   const growth = workflowJob("growth");
   assert.equal(growth.needs, undefined);
   assert.equal(growth.if, undefined);
@@ -618,9 +636,10 @@ void test("checks the growth budget in a job no other job waits on", () => {
     0,
   );
   const step = workflowStep(growth, "Check the growth budget");
+  assert.equal(step.if, undefined);
   assert.deepEqual(step.env, {
     ["GROWTH_BASE"]:
-      "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}",
+      "${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}",
   });
   assert.match(
     String(step.run),
@@ -631,6 +650,169 @@ void test("checks the growth budget in a job no other job waits on", () => {
       name === "growth" || !jobCommands(name).join("\n").includes("growth.mjs"),
       name,
     );
+  });
+  jobNames.forEach((name) => {
+    const { needs } = workflowJob(name);
+    const waits = Array.isArray(needs) ? needs : [needs];
+    assert.equal(waits.includes("growth"), name === "result", name);
+  });
+});
+
+const contentStepName =
+  "Check the added lines for secrets and the files for size";
+const subjectStepName = "Check the subject that lands on main";
+
+void test("the growth job also guards secrets and file sizes, from the base of each event", () => {
+  const growth = workflowJob("growth");
+  assert.deepEqual(
+    workflowSteps(growth).map(({ name }) => name),
+    [
+      "Check out source",
+      "Install Node.js",
+      "Check the growth budget",
+      contentStepName,
+      subjectStepName,
+    ],
+  );
+  const content = workflowStep(growth, contentStepName);
+  // A merge group reads from its base commit, a push from the commit before
+  // it, and a pull request from its merge commit's first parent.
+  assert.deepEqual(content.env, {
+    ["GUARD_BASE"]:
+      "${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || 'HEAD^1' }}",
+  });
+  assert.equal(
+    content.run,
+    'node scripts/quality/change-guard.mjs content --base "$GUARD_BASE"',
+  );
+});
+
+void test("the growth job checks the subject, runs each guard unless cancelled and installs no dependency", () => {
+  const growth = workflowJob("growth");
+  const subject = workflowStep(growth, subjectStepName);
+  assert.deepEqual(subject.env, {
+    [titleVariable]: "${{ github.event.pull_request.title }}",
+  });
+  assert.equal(subject.run, "node scripts/quality/change-guard.mjs subject");
+  // A failed or overrun step never hides a finding of a later one.
+  [workflowStep(growth, contentStepName), subject].forEach((guard) => {
+    assert.equal(guard.if, "${{ !cancelled() }}", String(guard.name));
+    assert.equal(guard["continue-on-error"], undefined);
+  });
+  assert.doesNotMatch(
+    jobCommands("growth").join("\n"),
+    /pnpm|npm|npx|install/u,
+    "the checks import Node built-ins only",
+  );
+});
+
+void test("the CI result job waits on every job but itself and the watchers", () => {
+  const expected = jobNames.filter(
+    (name) => name !== "result" && !watcherJobs.includes(name),
+  );
+  assert.deepEqual(expected, workflowJobs);
+  assert.deepEqual(
+    workflowJob("result").needs,
+    expected,
+    "a job added to the workflow must be added to the CI result job's needs",
+  );
+});
+
+void test("the CI result job runs whatever the other jobs did, holds no permission and reads the needs context from its environment", () => {
+  const job = workflowJob("result");
+  assert.equal(job.name, "CI result");
+  assert.equal(job.if, "${{ always() }}");
+  assert.equal(job["runs-on"], "linux-2vcpu");
+  assert.equal(job["timeout-minutes"], 2);
+  assert.deepEqual(job.permissions, {});
+  const steps = workflowSteps(job);
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0]?.uses, undefined, "no action, no checkout");
+  assert.deepEqual(steps[0]?.env, { ["NEEDS"]: "${{ toJSON(needs) }}" });
+  assert.doesNotMatch(
+    String(steps[0]?.run),
+    /\$\{\{/u,
+    "no expression inside the script",
+  );
+});
+
+/**
+ * Runs the CI result job's script on a needs context, in the shell Actions
+ * gives a run step.
+ * @param {Readonly<Record<string, { outputs?: Record<string, string>, result: string }>> | string} needs
+ */
+const runResult = (needs) =>
+  spawnSync(
+    "bash",
+    [
+      "--noprofile",
+      "--norc",
+      "-eo",
+      "pipefail",
+      "-c",
+      String(
+        workflowStep(
+          workflowJob("result"),
+          "Fail unless every job passed or was skipped",
+        ).run,
+      ),
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ["NEEDS"]:
+          typeof needs === "string"
+            ? needs
+            : JSON.stringify(needs, undefined, 2),
+        ["PATH"]: env.PATH ?? "",
+      },
+    },
+  );
+
+void test("the CI result job passes when every job succeeded or was skipped, and prints one line per job", () => {
+  const passed = runResult({
+    ["native-host-macos"]: { outputs: {}, result: "skipped" },
+    quality: { outputs: {}, result: "success" },
+    scope: {
+      outputs: { client: "false", packages: "true" },
+      result: "success",
+    },
+  });
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.equal(
+    passed.stdout,
+    "native-host-macos: skipped\nquality: success\nscope: success\n",
+  );
+});
+
+void test("the CI result job fails on a failed or cancelled job, and says which", () => {
+  ["failure", "cancelled"].forEach((result) => {
+    const failed = runResult({
+      growth: { outputs: {}, result },
+      quality: { outputs: {}, result: "success" },
+      test: { outputs: {}, result: "skipped" },
+    });
+    assert.equal(failed.status, 1, result);
+    assert.match(failed.stdout, new RegExp(`^growth: ${result}$`, "mu"));
+    assert.match(failed.stdout, /^quality: success$/mu);
+    assert.match(failed.stdout, /^::error::/mu);
+  });
+});
+
+void test("the CI result job reads a job's result, never an output that is named result", () => {
+  const outcome = runResult({
+    growth: { outputs: { result: "success" }, result: "failure" },
+    scope: { outputs: { result: "failure" }, result: "success" },
+  });
+  assert.equal(outcome.status, 1);
+  assert.match(outcome.stdout, /^growth: failure\nscope: success\n::error::/u);
+});
+
+void test("the CI result job fails when the needs context holds no job result", () => {
+  ["{}", "", "not json"].forEach((needs) => {
+    const outcome = runResult(needs);
+    assert.equal(outcome.status, 1, JSON.stringify(needs));
+    assert.match(outcome.stdout, /^::error::The needs context held no job/u);
   });
 });
 

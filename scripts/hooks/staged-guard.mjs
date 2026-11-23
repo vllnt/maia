@@ -154,18 +154,44 @@ export const findSecrets = (lines) =>
   });
 
 /**
+ * Where a change comes from: the index (the pre-commit hook) or the commits
+ * from a base to HEAD (CI). `revision` prefixes a path to name its blob.
+ * @typedef {Readonly<{
+ *   diff: ReadonlyArray<string>;
+ *   fix: string;
+ *   revision: string;
+ * }>} ChangeSource
+ */
+
+const fixAdvice =
+  "keep secrets in your environment, and build a test fixture's value at runtime";
+
+/** @type {ChangeSource} */
+const indexSource = {
+  diff: ["--cached"],
+  fix: `unstage the file (git restore --staged <path>); ${fixAdvice}`,
+  revision: "",
+};
+
+/** @param {string} base a commit id @returns {ChangeSource} */
+const rangeSource = (base) => ({
+  diff: [base, "HEAD"],
+  fix: `remove it from the change's commits; ${fixAdvice}; rotate a secret that was committed`,
+  revision: "HEAD",
+});
+
+/**
  * Explicit prefixes override `diff.noprefix` and `diff.mnemonicPrefix`, and
  * `--no-textconv` keeps a diff driver from rewriting the content.
- * @param {string} root
+ * @param {string} root @param {ChangeSource} source
  */
-const stagedAddedLines = (root) =>
+const addedLines = (root, source) =>
   parseAddedLines(
     runChecked({
       arguments: [
         "-c",
         "core.quotePath=false",
         "diff",
-        "--cached",
         "--diff-filter=ACMR",
         "--dst-prefix=b/",
         "--no-color",
@@ -173,6 +199,8 @@ const stagedAddedLines = (root) =>
         "--no-textconv",
         "--src-prefix=a/",
         "--unified=0",
+        ...source.diff,
+        "--",
       ],
       command: "git",
       cwd: root,
@@ -181,18 +209,18 @@ const stagedAddedLines = (root) =>
   );
 
 /**
- * Staged files larger than the limit, read from the index in one Git call.
- * @param {string} root @param {ReadonlyArray<string>} paths
+ * Files larger than the limit, read from the source in one Git call.
+ * @param {string} root @param {ReadonlyArray<string>} paths @param {ChangeSource} source
  * @returns {ReadonlyArray<string>}
  */
-const findLargeFiles = (root, paths) => {
+const findLargeFiles = (root, paths, source) => {
   const candidates = paths.filter((path) => !sizeExemptPaths.has(path));
   if (candidates.length === 0) return [];
   const sizes = runChecked({
     arguments: ["cat-file", "--batch-check=%(objectsize)"],
     command: "git",
     cwd: root,
-    input: candidates.map((path) => `:${path}\n`).join(""),
+    input: candidates.map((path) => `${source.revision}:${path}\n`).join(""),
   })
     .trim()
     .split("\n")
@@ -208,21 +236,19 @@ const findLargeFiles = (root, paths) => {
 };
 
 /**
- * @param {Readonly<{ paths: ReadonlyArray<string>; root: string }>} input
+ * Guards the staged `paths`, or, given a `base` commit id, the `paths` that
+ * the commits from `base` to HEAD change (CI runs it that way).
+ * @param {Readonly<{ base?: string; paths: ReadonlyArray<string>; root: string }>} input
  * @returns {Readonly<{ fix?: string; problems: ReadonlyArray<string> }>}
  */
-export const checkStagedGuard = ({ paths, root }) => {
+export const checkStagedGuard = ({ base, paths, root }) => {
+  const source = base === undefined ? indexSource : rangeSource(base);
   const checked = new Set(paths);
   const problems = [
-    ...findLargeFiles(root, paths),
+    ...findLargeFiles(root, paths, source),
     ...findSecrets(
-      stagedAddedLines(root).filter(({ path }) => checked.has(path)),
+      addedLines(root, source).filter(({ path }) => checked.has(path)),
     ),
   ];
-  return problems.length === 0
-    ? { problems }
-    : {
-        fix: "unstage the file (git restore --staged <path>); keep secrets in your environment, and build a test fixture's value at runtime",
-        problems,
-      };
+  return problems.length === 0 ? { problems } : { fix: source.fix, problems };
 };

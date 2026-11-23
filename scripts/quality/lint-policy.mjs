@@ -26,6 +26,7 @@ import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
 import { checkDependencyGraph } from "./dependency-graph.mjs";
+import { findFrenchWords } from "./french-words.mjs";
 import { checkPackageOwnership } from "./package-ownership.mjs";
 import { checkReachableFiles } from "./reachable-files.mjs";
 import { inspectTestGit } from "./test-git-policy.mjs";
@@ -48,49 +49,6 @@ const clientDesktopEdgeSourcePattern =
 const clientSharedUiSourcePattern =
   /^apps\/client\/src\/ui\/.*\.(?:[cm]?[jt]sx?)$/u;
 const englishTextPattern = /\.(?:html|jsonc?|mdx?|toml|txt|ya?ml)$/u;
-/**
- * French words that English never uses, so English text never trips them
- * (English keeps "pour", "comment", "attention" and "Bonjour", the mDNS
- * service).
- */
-const frenchOnlyWords = new Set([
-  "alors",
-  "aussi",
-  "avec",
-  "c'est",
-  "cette",
-  "dans",
-  "déjà",
-  "donc",
-  "dossier",
-  "également",
-  "ensuite",
-  "erreur",
-  "être",
-  "fichier",
-  "lorsque",
-  "mais",
-  "maintenant",
-  "merci",
-  "noeud",
-  "notamment",
-  "nous",
-  "nœud",
-  "parce",
-  "pourquoi",
-  "projet",
-  "requête",
-  "réponse",
-  "sont",
-  "toujours",
-  "très",
-  "tâche",
-  "utilisateur",
-  "voici",
-  "vous",
-  "étape",
-]);
-const textWordPattern = /[\p{L}'’]+/gu;
 const immutableActionPattern = /^[^@\s]+@[0-9a-f]{40}$/u;
 const immutableContainerActionPattern =
   /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/u;
@@ -962,10 +920,10 @@ const inspectActionPolicy = ({ content, path }) => {
   );
 };
 
-/** This policy and its test hold the French word list itself. */
+/** The word list and this policy's test hold French words themselves. */
 const englishPolicyOwnFiles = new Set([
   "pnpm-lock.yaml",
-  "scripts/quality/lint-policy.mjs",
+  "scripts/quality/french-words.mjs",
   "scripts/quality/lint-policy.test.mjs",
 ]);
 
@@ -973,19 +931,6 @@ const englishPolicyOwnFiles = new Set([
 const isEnglishTextPath = (path) =>
   !englishPolicyOwnFiles.has(path) &&
   (sourcePattern.test(path) || englishTextPattern.test(path));
-
-/**
- * Words of a text that English never uses, sorted; empty for English text.
- * @param {string} content
- */
-export const findFrenchWords = (content) =>
-  [
-    ...new Set(
-      (content.match(textWordPattern) ?? [])
-        .map((word) => word.toLowerCase().replaceAll("’", "'"))
-        .filter((word) => frenchOnlyWords.has(word)),
-    ),
-  ].sort();
 
 /** Source, docs and data stay in English (AGENTS.md). @param {PolicyEntry} entry */
 const inspectEnglishOnly = ({ content, path }) => {

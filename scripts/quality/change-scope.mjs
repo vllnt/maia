@@ -21,8 +21,10 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
  *
  * The base depends on the run: a pull request diffs its merge commit against
  * the base parent; a push diffs against the newest commit whose CI run passed
- * (`MAIA_CHANGE_BASE`, found by the `base` mode); the local gate passes
- * `--base`; any other run uses the full scope.
+ * (`MAIA_CHANGE_BASE`, found by the `base` mode); a merge group diffs against
+ * its base commit (`MAIA_CHANGE_BASE` again, which the `base` mode takes from
+ * `MAIA_MERGE_GROUP_BASE`); the local gate passes `--base`; any other run uses
+ * the full scope.
  */
 
 /** @typedef {Readonly<{ name: string; path: string }>} WorkspacePackage */
@@ -78,6 +80,8 @@ const maximumChangedPaths = 20_000;
 const telemetryVariable = "TURBO_TELEMETRY_DISABLED";
 /** The push base: the newest commit whose CI run passed. */
 export const baseVariable = "MAIA_CHANGE_BASE";
+/** The merge group's base commit, which the workflow reads from the event. */
+export const mergeGroupBaseVariable = "MAIA_MERGE_GROUP_BASE";
 /** The repository pin; it also serves fixture workspaces in tests. */
 const turboExecutable = join(repositoryRoot, "node_modules", ".bin", "turbo");
 const usage = `Usage:
@@ -450,9 +454,10 @@ const pullRequestChangedPaths = (root) => {
 /**
  * A push diffs HEAD against the newest commit whose CI run passed, not
  * against the previous push: a cancelled or failed run's changes then stay in
- * scope until a run passes. The base must be an ancestor of HEAD in the
- * fetched history; anything else (no passing run, a force push, a base older
- * than the fetch depth) widens the scope to everything.
+ * scope until a run passes. A merge group diffs HEAD against its base commit.
+ * The base must be an ancestor of HEAD in the fetched history; anything else
+ * (no passing run, a force push, a base older than the fetch depth) widens
+ * the scope to everything.
  * @param {string} root @param {string | undefined} base
  * @returns {ChangedPaths}
  */
@@ -496,6 +501,12 @@ export const changedPathsFor = ({ base, environment, root }) => {
   }
   if (environment.GITHUB_EVENT_NAME === "push") {
     return pushChangedPaths(root, environment[baseVariable]);
+  }
+  if (environment.GITHUB_EVENT_NAME === "merge_group") {
+    const base = environment[baseVariable];
+    return base === undefined || base.length === 0
+      ? { error: "the merge group has no base commit to compare against" }
+      : pushChangedPaths(root, base);
   }
   return { error: "no base outside CI (pass --base <ref> to narrow it)" };
 };
@@ -1014,6 +1025,21 @@ export const findGreenBase = async ({ environment, fetchJson }) => {
 };
 
 /**
+ * A merge group's base is the commit the queue built the group on, which the
+ * workflow passes in from the event. A scoped job checks out depth 100, and
+ * the group's commit sits one commit per queued pull request above the base.
+ * Whatever the history lacks widens the scope to everything.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment
+ * @returns {GreenBase}
+ */
+const findMergeGroupBase = (environment) => {
+  const base = environment[mergeGroupBaseVariable] ?? "";
+  return commitPattern.test(base)
+    ? { base, url: "" }
+    : { reason: `${mergeGroupBaseVariable} is not a commit id` };
+};
+
+/**
  * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson?: FetchJson; options: ScopeOptions }>} input
  * @returns {Promise<number>} the exit code
  */
@@ -1022,18 +1048,21 @@ export const runBaseMode = async ({
   fetchJson = fetchGitHubJson,
   options,
 }) => {
-  const green = await findGreenBase({ environment, fetchJson });
+  const mergeGroup = environment.GITHUB_EVENT_NAME === "merge_group";
+  const found = mergeGroup
+    ? findMergeGroupBase(environment)
+    : await findGreenBase({ environment, fetchJson });
   console.info(
-    "base" in green
-      ? `Change base: ${green.base} (newest passing run ${green.url})`
-      : `Change base: none (${green.reason}); scoped jobs run everything`,
+    "base" in found
+      ? `Change base: ${found.base} (${mergeGroup ? "the merge group's base commit" : `newest passing run ${found.url}`})`
+      : `Change base: none (${found.reason}); scoped jobs run everything`,
   );
   writeGithubOutput({
     environment,
     ...(options.githubOutput === undefined
       ? {}
       : { name: options.githubOutput }),
-    value: "base" in green ? green.base : "",
+    value: "base" in found ? found.base : "",
   });
   return 0;
 };

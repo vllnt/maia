@@ -24,6 +24,7 @@ import {
   findGreenBase,
   mainBackstop,
   matchesRootInput,
+  mergeGroupBaseVariable,
   parseScopeArguments,
   planForPaths,
   readRootInputs,
@@ -507,6 +508,64 @@ void test("a push without a usable base runs everything", () => {
   }
 });
 
+/** @param {string} root @param {string} [base] */
+const mergeGroupScope = (root, base) =>
+  resolveChangeScope({
+    environment: {
+      [eventVariable]: "merge_group",
+      ...(base === undefined ? {} : { [baseVariable]: base }),
+    },
+    root,
+  });
+
+void test("a merge group diffs HEAD against its base commit", () => {
+  const root = createWorkspace();
+  try {
+    const base = git(root, ["rev-parse", "HEAD"]).trim();
+    put(root, "packages/c/index.js", "export {};\n");
+    commitAll(root, "first queued change");
+    put(root, "packages/a/index.js", "export {};\n");
+    commitAll(root, "second queued change");
+    assert.deepEqual(mergeGroupScope(root, base), {
+      kind: "packages",
+      names: ["a", "b", "c"],
+      reason: "2 changed path(s) touch a, c",
+    });
+    const head = git(root, ["rev-parse", "HEAD"]).trim();
+    assert.equal(mergeGroupScope(root, head).kind, "none");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a merge group without a usable base runs everything", () => {
+  const root = createWorkspace();
+  try {
+    git(root, ["switch", "--quiet", "--create", "side"]);
+    put(root, "packages/c/index.js", "export {};\n");
+    commitAll(root, "side");
+    const side = git(root, ["rev-parse", "HEAD"]).trim();
+    git(root, ["switch", "--quiet", "main"]);
+    put(root, "packages/a/index.js", "export {};\n");
+    commitAll(root, "main");
+    /** @type {ReadonlyArray<readonly [string | undefined, RegExp]>} */
+    const cases = [
+      [undefined, /merge group has no base commit/u],
+      ["", /merge group has no base commit/u],
+      ["0".repeat(40), /not a commit id/u],
+      ["f".repeat(40), /not in the fetched history/u],
+      [side, /not an ancestor of HEAD/u],
+    ];
+    cases.forEach(([base, reason]) => {
+      const scope = mergeGroupScope(root, base);
+      assert.equal(scope.kind, "all", String(base));
+      assert.match(scope.reason, reason);
+    });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 /** @param {import("node:test").TestContext} context */
 const collectInfo = (context) => {
   /** @type {Array<string>} */
@@ -635,13 +694,18 @@ void test("any base lookup failure leaves the base empty", async () => {
   });
 });
 
-void test("the base mode writes the base, or an empty one, to the workflow", async (context) => {
+/** A workflow output file in a directory removed after the test. @param {import("node:test").TestContext} context */
+const outputFile = (context) => {
   const directory = mkdtempSync(join(tmpdir(), "maia-change-base-"));
   context.after(() => {
     rmSync(directory, { force: true, recursive: true });
   });
+  return join(directory, "output");
+};
+
+void test("the base mode writes the base, or an empty one, to the workflow", async (context) => {
   const messages = collectInfo(context);
-  const output = join(directory, "output");
+  const output = outputFile(context);
   const environment = { ...pushEnvironment, ["GITHUB_OUTPUT"]: output };
   const options = parseScopeArguments(["--github-output", "base", "base"]);
   await runBaseMode({
@@ -657,6 +721,39 @@ void test("the base mode writes the base, or an empty one, to the workflow", asy
   });
   assert.equal(readFileSync(output, "utf8"), `base=${"a".repeat(40)}\nbase=\n`);
   assert.match(messages.join("\n"), /Change base: none \(the GitHub API/u);
+});
+
+/** @param {string} base */
+const withMergeGroupBase = (base) => ({ [mergeGroupBaseVariable]: base });
+
+void test("the base mode hands a merge group its base commit without asking GitHub", async (context) => {
+  const messages = collectInfo(context);
+  const output = outputFile(context);
+  const options = parseScopeArguments(["--github-output", "base", "base"]);
+  const run = (/** @type {Readonly<Record<string, string>>} */ extra) =>
+    runBaseMode({
+      environment: {
+        ...pushEnvironment,
+        [eventVariable]: "merge_group",
+        ["GITHUB_OUTPUT"]: output,
+        ...extra,
+      },
+      fetchJson: unexpectedRequest,
+      options,
+    });
+  await run(withMergeGroupBase("a".repeat(40)));
+  await Promise.all(
+    [{}, ...["", "main", "0".repeat(39)].map(withMergeGroupBase)].map(run),
+  );
+  assert.equal(
+    readFileSync(output, "utf8"),
+    `base=${"a".repeat(40)}\nbase=\nbase=\nbase=\nbase=\n`,
+  );
+  assert.match(messages.join("\n"), /the merge group's base commit\)/u);
+  assert.match(
+    messages.join("\n"),
+    /Change base: none \(MAIA_MERGE_GROUP_BASE/u,
+  );
 });
 
 void test("the turbo mode runs selected packages and skips an empty selection", (context) => {
@@ -843,10 +940,13 @@ void test("a push to main tests every package after a change to the tooling alon
   const push = mainBackstop(tooling, { [eventVariable]: "push" });
   assert.equal(push.kind, "all");
   assert.match(push.reason, /a push to main tests every package/u);
-  assert.deepEqual(
-    mainBackstop(tooling, { [eventVariable]: "pull_request" }),
-    tooling,
-  );
+  ["pull_request", "merge_group"].forEach((event) => {
+    assert.deepEqual(
+      mainBackstop(tooling, { [eventVariable]: event }),
+      tooling,
+      event,
+    );
+  });
   assert.deepEqual(mainBackstop(tooling, {}), tooling);
   /** @type {import("./change-scope.mjs").ChangeScope} */
   const packagesScope = { kind: "packages", names: ["a"], reason: "x" };
