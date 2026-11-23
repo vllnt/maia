@@ -38,6 +38,22 @@ const selectionDigestPart = (
     : ["executor-kind", parameters.executor, ...effortDigestPart(parameters)];
 };
 
+/** A coding Session's base ref, and the branch it names when it does. */
+const worktreeDigestPart = (
+  parameters: SessionCreateParameters,
+): readonly (readonly string[])[] =>
+  parameters.worktree === undefined
+    ? []
+    : [
+        [
+          "worktree",
+          parameters.worktree.baseRef,
+          ...(parameters.worktree.branch === undefined
+            ? []
+            : [parameters.worktree.branch]),
+        ],
+      ];
+
 /**
  * A role, a parent the Node stamps for a Session that creates a child, a
  * worktree, a start directory, a title, labels and host authority with its
@@ -49,9 +65,7 @@ const optionalCreateDigestParts = (
 ): readonly (readonly string[])[] => [
   ...(parameters.role === undefined ? [] : [["role", parameters.role]]),
   ...(parentSessionId === undefined ? [] : [["parent", parentSessionId]]),
-  ...(parameters.worktree === undefined
-    ? []
-    : [["worktree", parameters.worktree.baseRef]]),
+  ...worktreeDigestPart(parameters),
   ...(parameters.title === undefined ? [] : [["title", parameters.title]]),
   ...(parameters.cwd === undefined ? [] : [["cwd", parameters.cwd]]),
   ...(parameters.labels === undefined

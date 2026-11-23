@@ -336,6 +336,21 @@ the Goal v2 Phase 1 exit and the owner adds them to a phase.
 | CU-2 | CUT-1b | host runbook plus a written 14-day proof | 14 consecutive days; 0 dropped Sessions | a dropped Session fails naming the day and the Session id | CUT-1a, IMP-1d, DX-SHIP | open | | |
 | CU-3 | CUT-1c | rollback drill on a fixture host or spare volume | 1 rollback within 60 min; 0 lost Sessions by count and hash | a late or lossy drill fails naming the step | CUT-1a, REC-1b | open | | |
 
+### Dogfood row D: a worktree per coding Session
+
+Every coding Session on a repository Workspace runs in its own Git worktree and branch, made at
+create from a base ref and kept or removed at archive. Fork UI, remote hosts and pruning beyond
+archive stay out.
+
+<!-- prettier-ignore -->
+| ID | Check | KPI target | State | Proof | Rerun by |
+|---|---|---|---|---|---|
+| D1 | `services/node` worktree tests: `session.create` with `worktree: {baseRef, branch}` makes the worktree at the base revision on the named branch and records it; an existing branch is refused | 1 worktree on the named branch, recorded on the Session; 0 orphans after a refused create; exit 0 | in progress | | |
+| D2 | `services/node` worktree test: two coding Sessions on one repository | 2 distinct worktree roots and branches; 0 shared paths; exit 0 | in progress | | |
+| D3 | `services/node` archive and prune tests: a clean worktree is removed, a dirty one never is, and the branch keeps unpushed commits | 1 clean removal with a proof; 0 dirty removals; branch tip kept; exit 0 | in progress | | |
+| D4 | `pnpm --filter @maiaos/cli test` and `pnpm --filter @maiaos/sdk test`: `session create --base <ref> --branch <maia/name> --json` | the branch reaches `worktree.branch` and the JSON output; an invalid branch or `--branch` without `--base` refused before transport; exit 0 | in progress | | |
+| D5 | contract note in the dogfood brief; PR squash-merged green, branch deleted | 1 merged PR | in progress | | |
+
 ## Dogfood row E: routines on the Node
 
 The dogfood plan's row E: a cron or event routine on the Node runs an agent, its runs are visible, it

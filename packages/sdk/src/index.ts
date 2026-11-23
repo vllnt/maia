@@ -1148,6 +1148,7 @@ export {
   sessionArchiveResultSchema,
   sessionAttachFrameSchema,
   sessionBaseRefSchema,
+  sessionBranchNameSchema,
   sessionCreateParametersSchema,
   sessionCreateResultSchema,
   sessionDiffParametersSchema,

@@ -540,7 +540,8 @@ const requireMatchingWorktree = (
     (worktree === undefined ||
       (worktree.sourceWorkspaceId === parameters.workspaceId &&
         worktree.baseRef === parameters.worktree?.baseRef &&
-        worktree.branch === `maia/${worktree.workspaceId}`))
+        worktree.branch ===
+          (parameters.worktree?.branch ?? `maia/${worktree.workspaceId}`)))
   )
     return;
   throw makeNodeRuntimeError(

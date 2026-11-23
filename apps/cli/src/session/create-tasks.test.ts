@@ -360,6 +360,45 @@ void test("--from-file makes one Session per line in the Project's default Works
   );
 });
 
+void test("--text with --base --branch plans the worktree's branch; --from-file refuses one", async () => {
+  const named = await runTasks([
+    "session",
+    "create",
+    "--workspace",
+    "workspace_01",
+    "--harness",
+    "codex-cli",
+    "--base",
+    "main",
+    "--branch",
+    "maia/df-d-x",
+    "--text",
+    "Fix it.",
+  ]);
+  assert.equal(named.code, 0);
+  assert.deepEqual(named.planned[0]?.session.worktree, {
+    baseRef: "main",
+    branch: "maia/df-d-x",
+  });
+  const batch = await runTasks([
+    "session",
+    "create",
+    "--project",
+    "project_01",
+    "--harness",
+    "codex-cli",
+    "--base",
+    "main",
+    "--branch",
+    "maia/df-d-x",
+    "--from-file",
+    "tasks.txt",
+  ]);
+  assert.equal(batch.code, 64);
+  assert.deepEqual(batch.planned, []);
+  assert.match(batch.err, /'--branch'.*'--from-file'/u);
+});
+
 void test("--prompt-stdin reads the task from standard input", async () => {
   const result = await runTasks(
     ["session", "create", "--workspace", "workspace_01", "--prompt-stdin"],

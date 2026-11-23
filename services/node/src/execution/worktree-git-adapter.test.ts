@@ -493,6 +493,38 @@ describe("W2 managed Git worktree adapter", () => {
     fixture.database.close();
   });
 
+  it("creates on a requested branch and never reuses the command for another branch", async () => {
+    const fixture = await makeFixture();
+    const parameters = {
+      ...createParameters(fixture.head, "command_worktree_requested_branch"),
+      branch: "maia/requested-branch",
+    };
+    const created = await Effect.runPromise(fixture.adapter.create(parameters));
+    expect(created.operation.state).toBe("succeeded");
+    const launch = await Effect.runPromise(
+      fixture.operations.readExecutionWorktreeLaunch(created.operation.id),
+    );
+    expect(launch.branch).toBe("maia/requested-branch");
+    const current = await runGit(launch.plannedPath, [
+      "branch",
+      "--show-current",
+    ]);
+    expect(current.stdout.trim()).toBe("maia/requested-branch");
+    const duplicate = await Effect.runPromise(
+      fixture.adapter.create(parameters),
+    );
+    expect(duplicate).toMatchObject({
+      delivery: "duplicate",
+      operation: { id: created.operation.id },
+    });
+    await expect(
+      Effect.runPromise(
+        fixture.adapter.create({ ...parameters, branch: "maia/other-branch" }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    fixture.database.close();
+  });
+
   it("inspects a known worktree through its stored Git directory, even if .git changes after the check", async () => {
     const fixture = await makeFixture();
     const created = await Effect.runPromise(

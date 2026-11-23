@@ -117,7 +117,13 @@ const runCoding = async (
             delivery: "new" as const,
             method: "session.create" as const,
             receipt: receipt("session.create", "1"),
-            session,
+            session:
+              input.branch === undefined
+                ? session
+                : {
+                    ...session,
+                    worktree: { ...worktree, branch: input.branch },
+                  },
           },
         };
       }),
@@ -223,6 +229,79 @@ void test("session create --base refuses a reading Session and unsafe refs befor
     refused.map((result) => [result.code, result.calls.length]),
     refused.map(() => [64, 0]),
   );
+});
+
+void test("session create --base --branch names the worktree's branch and --json shows it", async () => {
+  const created = await runCoding([
+    "--json",
+    "session",
+    "create",
+    "--workspace",
+    "workspace_main",
+    "--harness",
+    "codex-cli",
+    "--base",
+    "main",
+    "--branch",
+    "maia/df-d-x",
+    "--command-id",
+    "command_coder",
+  ]);
+  assert.equal(created.code, 0);
+  assert.deepEqual(created.calls, [
+    [
+      "create",
+      {
+        baseRef: "main",
+        branch: "maia/df-d-x",
+        commandId: "command_coder",
+        executor: "codex-cli",
+        workspaceId: "workspace_main",
+      },
+    ],
+  ]);
+  const parsed = JSON.parse(created.output) as {
+    readonly result: {
+      readonly result: { readonly worktree: { readonly branch: string } };
+    };
+  };
+  assert.equal(parsed.result.result.worktree.branch, "maia/df-d-x");
+});
+
+void test("session create --branch needs --base and a maia/<name> branch, refused before transport", async () => {
+  const shape = /'maia\/<name>'/u;
+  const cases: readonly {
+    readonly message: RegExp;
+    readonly options: readonly string[];
+  }[] = [
+    {
+      message: /needs '--base'/u,
+      options: ["--harness", "codex-cli", "--branch", "maia/df-d-x"],
+    },
+    ...["feature/x", "maia/a..b", "maia/x.lock"].map((branch) => ({
+      message: shape,
+      options: ["--harness", "codex-cli", "--base", "main", "--branch", branch],
+    })),
+  ];
+  const refused = await Promise.all(
+    cases.map(async ({ message, options }) => ({
+      message,
+      result: await runCoding([
+        "session",
+        "create",
+        "--workspace",
+        "workspace_main",
+        ...options,
+      ]),
+    })),
+  );
+  assert.deepEqual(
+    refused.map(({ result }) => [result.code, result.calls.length]),
+    refused.map(() => [64, 0]),
+  );
+  refused.forEach(({ message, result }) => {
+    assert.match(result.output, message);
+  });
 });
 
 void test("session diff sends the Session and --stat, and lists each file", async () => {

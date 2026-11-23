@@ -6,6 +6,7 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 import { hasControlCharacter } from "../envelope/index.js";
+import { worktreeBranchNameEffectSchema } from "../execution/worktree/effect-schema.js";
 
 import {
   MAX_SESSION_ARCHIVE_SUMMARY_BYTES,
@@ -72,9 +73,14 @@ const sessionBranchEffectSchema = Schema.String.check(
   Schema.isPattern(/^maia\/[A-Za-z0-9][A-Za-z0-9._:-]*$/u),
 );
 
-/** A coding Session asks for its own worktree from a base ref. */
+/**
+ * A coding Session asks for its own worktree from a base ref, on a new branch
+ * it may name (`maia/<name>`); the Node names it `maia/<workspace id>` when
+ * absent and refuses an existing branch.
+ */
 export const sessionWorktreeRequestEffectSchema = Schema.Struct({
   baseRef: sessionBaseRefEffectSchema,
+  branch: Schema.optional(worktreeBranchNameEffectSchema),
 });
 
 /** A Skill the Node injected into a Session, by name and SKILL.md digest. */

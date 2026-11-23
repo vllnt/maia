@@ -52,6 +52,7 @@ import {
 import { makeAgentPermissionCliClient } from "./agent-permission.js";
 import { makeAttachClient } from "./attach-client.js";
 import { makeCodingSessionClient } from "./coding-client.js";
+import { toWorktreeRequest } from "./creation/index.js";
 
 export type WaitSessionInput = {
   readonly activities?: readonly string[];
@@ -65,6 +66,8 @@ export type CreateSessionInput = {
   readonly agentId?: SessionCreateParameters["agentId"];
   /** A coding Session: its own worktree from this branch, tag or commit. */
   readonly baseRef?: string;
+  /** The new branch of that worktree, `maia/<name>`; the Node names it after the Workspace otherwise. */
+  readonly branch?: string;
   readonly commandId?: string;
   readonly connectionId?: string;
   /** Where the Session starts, relative to the Workspace root (or its worktree) or absolute inside the root. */
@@ -128,7 +131,12 @@ export const makeSessionClient = (node: CliNodeOperations) => {
   const createSession = (
     input: CreateSessionInput,
   ): CliNodeEffect<SessionCreateResult> => {
-    const { baseRef, commandId: requestedCommandId, ...selection } = input;
+    const {
+      baseRef,
+      branch,
+      commandId: requestedCommandId,
+      ...selection
+    } = input;
     return Effect.flatMap(
       commandIdentifier(requestedCommandId),
       (commandId) => {
@@ -137,7 +145,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
             ...selection,
             commandId,
             expectedRevision: "0",
-            ...(baseRef === undefined ? {} : { worktree: { baseRef } }),
+            ...toWorktreeRequest({ baseRef, branch }),
           },
           sessionCreateParametersSchema,
           (client, parameters, options) =>

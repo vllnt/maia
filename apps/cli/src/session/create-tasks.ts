@@ -21,6 +21,7 @@ import {
   batchError,
   type CliSessionTaskItem,
   reportItem,
+  toWorktreeRequest,
   withCommandId,
 } from "./creation/index.js";
 import { formatSessionTasks } from "./output/index.js";
@@ -84,7 +85,6 @@ const toTemplate = (
 ): SessionCreationInput["session"] => {
   const {
     agentId,
-    baseRef,
     connectionId,
     effort,
     executor,
@@ -103,7 +103,7 @@ const toTemplate = (
     ...(model === undefined ? {} : { model }),
     ...(role === undefined ? {} : { role }),
     ...(title === undefined ? {} : { title }),
-    ...(baseRef === undefined ? {} : { worktree: { baseRef } }),
+    ...toWorktreeRequest(selection),
   };
 };
 

@@ -366,3 +366,27 @@ export const bindExecutionInstanceForWorkspace = (
   });
   return instance;
 };
+
+/**
+ * The database keeps one worktree checkout per repository branch, and a pruned
+ * worktree keeps its record. This check refuses a branch a caller names when a
+ * checkout already holds it, by name, before any write.
+ */
+export const requireBranchUnused = (
+  database: DatabaseSync,
+  input: { readonly branch?: string; readonly repositoryId: string },
+): void => {
+  if (input.branch === undefined) return;
+  const live = database
+    .prepare(
+      `SELECT 1 FROM workspace_checkouts
+       WHERE repository_id = ? AND branch = ? AND checkout_mode = 'git-worktree'
+         AND state IN ('provisioning', 'ready', 'removing')`,
+    )
+    .get(input.repositoryId, input.branch);
+  if (live === undefined) return;
+  throw makeNodeRuntimeError(
+    "storage_conflict",
+    `The branch ${input.branch} is already used by a worktree of this repository.`,
+  );
+};

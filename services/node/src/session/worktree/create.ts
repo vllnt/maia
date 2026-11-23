@@ -30,7 +30,7 @@ import {
 } from "./git.js";
 
 export type CodingSessionParameters = SessionCreateParameters & {
-  readonly worktree: { readonly baseRef: string };
+  readonly worktree: { readonly baseRef: string; readonly branch?: string };
 };
 
 /** The requested Workspace's registered repository, re-verified on disk. */
@@ -111,12 +111,14 @@ const createWorktreeWorkspace = Effect.fn("SessionWorktree.createWorkspace")(
     request: {
       readonly actorId?: string;
       readonly baseRevision: string;
+      readonly branch?: string;
       readonly commandId: string;
     },
   ) {
     const created = yield* input.worktrees.create(
       {
         baseRevision: request.baseRevision,
+        ...(request.branch === undefined ? {} : { branch: request.branch }),
         commandId: derivedCommandId("command_worktree", request.commandId),
         expectedProjectRevision: source.projectRevision,
         kind: "git-worktree",
@@ -229,6 +231,9 @@ export const createSessionWorktree = Effect.fn("SessionWorktree.create")(
     const workspaceId = yield* createWorktreeWorkspace(input, source, {
       actorId,
       baseRevision,
+      ...(parameters.worktree.branch === undefined
+        ? {}
+        : { branch: parameters.worktree.branch }),
       commandId: parameters.commandId,
     });
     const worktree = yield* requireLiveWorktree(input, workspaceId);

@@ -18,6 +18,7 @@ import {
   MIN_SESSION_STALL_AFTER_SECONDS,
   SESSION_EFFORT_LEVELS,
   sessionBaseRefSchema,
+  sessionBranchNameSchema,
   sessionCreateParametersSchema,
   sessionEffortLevels,
   sessionExecutorKindSchema,
@@ -70,6 +71,7 @@ const EXIT_DEADLINE = 74;
 const SESSION_CREATE_OPTIONS = new Set([
   "--agent",
   "--base",
+  "--branch",
   "--command-id",
   "--connection",
   "--cwd",
@@ -228,7 +230,7 @@ const readAgentId = (
   return { agentId };
 };
 
-/** The command, account or executor kind, model, role and base ref a create names. */
+/** The command, account or executor kind, model, role, base ref and branch a create names. */
 const readSessionSelection = (
   { flags, options }: ParsedOptions,
   workspaceId: string,
@@ -255,8 +257,7 @@ const readSessionSelection = (
     ...readHostAuthority({ flags, options }),
     workspaceId,
   };
-  const baseRef = readBaseRef(options.get("--base"), selection);
-  return { ...selection, ...(baseRef === undefined ? {} : { baseRef }) };
+  return { ...selection, ...readWorktreeOptions(options, selection) };
 };
 
 /** The permission the schema accepts for the executor, or undefined when no vendor defines it. */
@@ -314,6 +315,19 @@ const readHostAuthority = ({
   };
 };
 
+/** `--base` and `--branch`: the worktree of a coding Session. */
+const readWorktreeOptions = (
+  options: ReadonlyMap<string, string>,
+  selection: Pick<CreateSessionInput, "agentId" | "connectionId" | "executor">,
+): Pick<CreateSessionInput, "baseRef" | "branch"> => {
+  const baseRef = readBaseRef(options.get("--base"), selection);
+  const branch = readBranch(options.get("--branch"), baseRef);
+  return {
+    ...(baseRef === undefined ? {} : { baseRef }),
+    ...(branch === undefined ? {} : { branch }),
+  };
+};
+
 /**
  * `--base` makes a coding Session: its own worktree from that branch, tag or
  * commit; a Codex or Claude Code worker gets one, a Maia agent does not.
@@ -334,6 +348,23 @@ const readBaseRef = (
   if (sessionBaseRefSchema.safeParse(value).success) return value;
   throw new CliArgumentError(
     "Option '--base' must name a branch, tag or commit without ranges, revision suffixes or a leading dash.",
+  );
+};
+
+/**
+ * `--branch` names the new branch of the `--base` worktree; the Node names it
+ * after the Workspace when absent and refuses a branch that already exists.
+ */
+const readBranch = (
+  value: string | undefined,
+  baseRef: string | undefined,
+): string | undefined => {
+  if (value === undefined) return;
+  if (baseRef === undefined)
+    throw new CliArgumentError("Option '--branch' needs '--base'.");
+  if (sessionBranchNameSchema.safeParse(value).success) return value;
+  throw new CliArgumentError(
+    "Option '--branch' must be 'maia/<name>' of up to 160 characters: letters, digits, '_', '-' and single inner dots, not ending in '.lock'.",
   );
 };
 
@@ -385,6 +416,24 @@ const TASK_OPTIONS = new Set([
   "--workspace",
 ]);
 
+/** `--from-file` makes one Session per line, so an option that names one Session cannot apply. */
+const requireOneSessionOptions = (
+  options: ReadonlyMap<string, string>,
+): void => {
+  if (options.has("--title") || options.has("--name"))
+    throw new CliArgumentError(
+      "Option '--title' or '--name' names one Session; with '--from-file' each Session takes its task's first line.",
+    );
+  if (options.has("--label"))
+    throw new CliArgumentError(
+      "Option '--label' labels one Session; it cannot be used with '--from-file'.",
+    );
+  if (options.has("--branch"))
+    throw new CliArgumentError(
+      "Option '--branch' names one Session's branch; it cannot be used with '--from-file'.",
+    );
+};
+
 const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
   const file = parsed.options.get("--from-file");
   const message = parsed.options.get("--text");
@@ -397,18 +446,10 @@ const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
     throw new CliArgumentError(
       "Use one of '--text', '--prompt-stdin' or '--from-file'.",
     );
-  if (
-    file !== undefined &&
-    (parsed.options.has("--title") || parsed.options.has("--name"))
-  )
-    throw new CliArgumentError(
-      "Option '--title' or '--name' names one Session; with '--from-file' each Session takes its task's first line.",
-    );
-  if (file !== undefined && parsed.options.has("--label"))
-    throw new CliArgumentError(
-      "Option '--label' labels one Session; it cannot be used with '--from-file'.",
-    );
-  if (file !== undefined) return { kind: "file", path: file };
+  if (file !== undefined) {
+    requireOneSessionOptions(parsed.options);
+    return { kind: "file", path: file };
+  }
   if (message !== undefined) return { kind: "message", text: message };
   return stdin ? { kind: "stdin" } : undefined;
 };

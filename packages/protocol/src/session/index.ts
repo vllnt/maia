@@ -19,6 +19,7 @@ export {
   sessionArchiveResultSchema,
   type SessionBaseRef,
   sessionBaseRefSchema,
+  sessionBranchNameSchema,
   type SessionCreateParameters,
   sessionCreateParametersSchema,
   type SessionCreateResult,

@@ -50,6 +50,7 @@ const executionWorktreeDigest = (
     .update(JSON.stringify([method, ...values]))
     .digest("hex");
 
+/** A requested branch joins the digest when present, so earlier commands keep theirs. */
 export const executionWorktreeCreateRequestDigest = (
   parameters: ExecutionWorktreeCreateParameters,
 ): string =>
@@ -60,6 +61,7 @@ export const executionWorktreeCreateRequestDigest = (
     parameters.kind,
     parameters.projectId,
     parameters.repositoryId,
+    ...(parameters.branch === undefined ? [] : [parameters.branch]),
   ]);
 
 export const executionWorktreeImportRequestDigest = (

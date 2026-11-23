@@ -1417,6 +1417,7 @@
     "SessionAttention": "type",
     "SessionBaseRef": "type",
     "sessionBaseRefSchema": "value",
+    "sessionBranchNameSchema": "value",
     "SessionCreateParameters": "type",
     "sessionCreateParametersSchema": "value",
     "SessionCreateResult": "type",

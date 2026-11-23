@@ -47,8 +47,28 @@ const boundedAbsolutePathEffectSchema = Schema.String.check(
     { expected: "a bounded absolute worktree path without NUL bytes" },
   ),
 );
+/**
+ * A branch a caller names for a new worktree: under `maia/`, one component,
+ * single dots between word runs, never `.lock`. The worktree owner refuses one
+ * that already exists with `branch_conflict`.
+ */
+export const worktreeBranchNameEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(6, 160),
+  Schema.makeFilter(
+    (value) =>
+      /^maia\/[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*$/u.test(value) &&
+      !value.endsWith(".lock"),
+    {
+      expected:
+        "a branch 'maia/<name>' of up to 160 bytes: letters, digits, '_', '-' and single inner dots, not ending in '.lock'",
+    },
+  ),
+);
+
 export const executionWorktreeCreateParametersEffectSchema = Schema.Struct({
   baseRevision: gitRevisionEffectSchema,
+  /** The new branch; `maia/<workspace id>` when absent. */
+  branch: Schema.optional(worktreeBranchNameEffectSchema),
   commandId: protocolIdentifierEffectSchema,
   expectedProjectRevision: revisionEffectSchema,
   kind: Schema.Literal("git-worktree"),

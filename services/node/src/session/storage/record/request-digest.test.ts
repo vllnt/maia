@@ -61,6 +61,28 @@ describe("Session request digests", () => {
     );
   });
 
+  it("binds a requested worktree branch when present and leaves a coding digest without one alone", () => {
+    const coding = {
+      ...create,
+      executor: "codex-cli",
+      worktree: { baseRef: "main" },
+    } as const;
+    expect(sessionCreateRequestDigest(coding)).toBe(
+      "fb9890032e2937ba54a3b4479b294d8b0e87bc3736b95534b34fc1b655e3dfca",
+    );
+    const named = sessionCreateRequestDigest({
+      ...coding,
+      worktree: { baseRef: "main", branch: "maia/df-d-kpi" },
+    });
+    expect(named).not.toBe(sessionCreateRequestDigest(coding));
+    expect(named).not.toBe(
+      sessionCreateRequestDigest({
+        ...coding,
+        worktree: { baseRef: "main", branch: "maia/df-d-other" },
+      }),
+    );
+  });
+
   it("binds start, stop, resume and archive to their method", () => {
     expect(sessionStartRequestDigest(start)).toBe(
       "1c7d65e6ab7a51700b75c7fca5780c82b7aed89411cf2313c9110ad68f4178c2",

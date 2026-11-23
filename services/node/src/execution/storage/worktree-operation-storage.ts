@@ -65,6 +65,7 @@ import {
   hasActiveInstanceOperation,
   hasActiveSession,
   hasPlacement,
+  requireBranchUnused,
   requireUnreferencedWorkspace,
 } from "./instance-storage.js";
 import type { ImportedWorktreeIdentity } from "./worktree-observation-storage.js";
@@ -733,12 +734,13 @@ const createMutationInput = (
   parameters: ExecutionWorktreeCreateParameters,
 ): PrepareMutationInput => {
   const authority = requireRepositoryAuthority(database, parameters);
+  requireBranchUnused(database, parameters);
   const workspaceId = newId("workspace");
   return {
     actorId: input.actorId,
     authority,
     baseRevision: parameters.baseRevision,
-    branch: `maia/${workspaceId}`,
+    branch: parameters.branch ?? `maia/${workspaceId}`,
     commandId: parameters.commandId,
     database,
     dirty: false,

@@ -1,3 +1,4 @@
+import { worktreeBranchNameEffectSchema } from "../execution/worktree/effect-schema.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
@@ -254,6 +255,11 @@ export const sessionBaseRefSchema = makeEffectRuntimeSchema(
 );
 
 export type SessionBaseRef = InferRuntimeSchema<typeof sessionBaseRefSchema>;
+
+/** The branch a coding Session may name for its new worktree. */
+export const sessionBranchNameSchema = makeEffectRuntimeSchema(
+  worktreeBranchNameEffectSchema,
+);
 
 export const sessionWorktreeSchema = makeEffectRuntimeSchema(
   sessionWorktreeEffectSchema,

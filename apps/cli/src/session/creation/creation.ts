@@ -1,5 +1,6 @@
 import type {
   ProtocolError,
+  SessionCreateParameters,
   SessionCreationOutcome,
   SessionCreationPlan,
 } from "@maiaos/sdk";
@@ -26,6 +27,18 @@ export type CliSessionTaskItem = {
   readonly stage: SessionCreationOutcome["stage"];
   readonly turnId?: string;
 };
+
+/** The worktree a coding Session asks for: its base ref and, when named, its branch. */
+export const toWorktreeRequest = ({
+  baseRef,
+  branch,
+}: {
+  readonly baseRef?: string;
+  readonly branch?: string;
+}): Pick<SessionCreateParameters, "worktree"> =>
+  baseRef === undefined
+    ? {}
+    : { worktree: { baseRef, ...(branch === undefined ? {} : { branch }) } };
 
 export const reportItem = (
   plan: SessionCreationPlan,

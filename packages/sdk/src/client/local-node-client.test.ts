@@ -1087,3 +1087,89 @@ void test("passes the pruned-history markers through the client", async () => {
   assert.equal(terminal.oldestRetainedCursor, "3");
   assert.equal(shown.eventsPruned, true);
 });
+
+const branchAt = "2026-10-02T12:00:00.000Z";
+const branchSession = {
+  createdAt: branchAt,
+  executor: { connectionId: "connection_codex", kind: "codex-cli" },
+  id: "session_coder",
+  projectId: "project_01",
+  revision: "1",
+  schemaVersion: 4,
+  state: "stopped",
+  updatedAt: branchAt,
+  workspaceId: "workspace_coder",
+  workspaceRevision: "2",
+  worktree: {
+    baseRef: "main",
+    baseRevision: "a".repeat(40),
+    branch: "maia/df-d-x",
+    setup: "none",
+    state: "active",
+  },
+} as const;
+
+const isBranchError =
+  (code: string) =>
+  (error: unknown): boolean =>
+    error instanceof MaiaClientError && error.code === code;
+
+void test("sends a coding Session's named branch to the transport and rejects a bad one before it", async () => {
+  const sent: unknown[] = [];
+  const client = createLocalNodeClient({
+    request(envelope) {
+      sent.push(envelope.payload);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_create_branch",
+        payload: {
+          ok: true,
+          result: {
+            delivery: "new",
+            method: "session.create",
+            receipt: {
+              actorId: "actor_local_user",
+              aggregateRevision: "1",
+              commandId: "command_branch",
+              createdAt: branchAt,
+              eventCursor: "1",
+              method: "session.create",
+              receiptId: "receipt_branch",
+              schemaVersion: 1,
+              state: "succeeded",
+              target: { id: "session_coder", type: "session" },
+              updatedAt: branchAt,
+            },
+            session: branchSession,
+          },
+        },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+  const parameters = {
+    commandId: "command_branch",
+    executor: "codex-cli",
+    expectedRevision: "0" as const,
+    workspaceId: "workspace_coder",
+    worktree: { baseRef: "main", branch: "maia/df-d-x" },
+  };
+  const created = await client.createSession(parameters, {
+    messageId: "request_create_branch",
+  });
+  assert.deepEqual(sent, [{ method: "session.create", parameters }]);
+  assert.equal(created.session.worktree?.branch, "maia/df-d-x");
+  await Promise.all(
+    ["feature/x", "maia/a..b", "maia/x.lock"].map((branch, index) =>
+      assert.rejects(
+        client.createSession(
+          { ...parameters, worktree: { baseRef: "main", branch } },
+          { messageId: `request_create_bad_branch_${String(index)}` },
+        ),
+        isBranchError("invalid_request"),
+      ),
+    ),
+  );
+  assert.equal(sent.length, 1);
+});

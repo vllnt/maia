@@ -1357,6 +1357,7 @@ export {
   type SessionAttention,
   type SessionBaseRef,
   sessionBaseRefSchema,
+  sessionBranchNameSchema,
   type SessionCreateParameters,
   sessionCreateParametersSchema,
   type SessionCreateResult,

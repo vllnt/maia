@@ -7,7 +7,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import type { SessionCreateParameters } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
@@ -1027,5 +1027,282 @@ describe("coding Session worktrees", () => {
     expect(await prepare()).toMatchObject(clean);
     await configure("sendemail.smtppass", "secret");
     expect(await prepare()).not.toHaveProperty("gitRead");
+  });
+});
+
+const KPI_BRANCH = "maia/df-d-kpi";
+
+const usedBranchMessage = (branch: string) =>
+  `The branch ${branch} is already used by a worktree of this repository.`;
+
+const requestedBranch = (branch: string) => ({
+  worktree: { baseRef: "main", branch },
+});
+
+/** The one line a Git command prints. */
+const gitLine = async (root: string, arguments_: readonly string[]) => {
+  const output = await runGit(root, arguments_);
+  return output.trim();
+};
+
+/** Worktree paths Git registers, the repository's own checkout first. */
+const registeredPaths = async (fixture: Fixture) => {
+  const listed = await runGit(fixture.repository, [
+    "worktree",
+    "list",
+    "--porcelain",
+  ]);
+  return listed
+    .split("\n")
+    .filter((line) => line.startsWith("worktree "))
+    .map((line) => line.slice("worktree ".length));
+};
+
+/** Local branches under `maia/`, each with the commit it points at. */
+const maiaBranches = (fixture: Fixture) =>
+  runGit(fixture.repository, [
+    "for-each-ref",
+    "--format=%(refname:short) %(objectname)",
+    "refs/heads/maia/",
+  ]);
+
+/** Every path a checkout changed, untracked ones too. */
+const changedPaths = (root: string) =>
+  runGit(root, ["status", "--porcelain", "--untracked-files=all"]);
+
+const managedFolders = (fixture: Fixture) =>
+  readdir(join(fixture.repository, "..", ".maia-worktrees")).catch(() => []);
+
+const inside = (parent: string, child: string) =>
+  child === parent || child.startsWith(`${parent}${sep}`);
+
+const commitAll = async (root: string, message: string) => {
+  await runGit(root, ["add", "--all"]);
+  await runGit(root, [
+    "-c",
+    "user.name=Maia Test",
+    "-c",
+    "user.email=maia@example.invalid",
+    "commit",
+    "--quiet",
+    "-m",
+    message,
+  ]);
+};
+
+const archived = async (
+  fixture: Fixture,
+  session: Awaited<ReturnType<typeof createCoding>>,
+) => {
+  const result = await archive(fixture, session.id, session.revision);
+  if (result.method !== "session.archive") throw new Error("Not an archive.");
+  return result;
+};
+
+describe("per-Session worktrees (DF row D)", () => {
+  it("D1 creates a coding Session on the requested branch at the base revision", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture, requestedBranch(KPI_BRANCH));
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    expect(root).toContain("/.maia-worktrees/");
+    expect(await gitLine(root, ["branch", "--show-current"])).toBe(KPI_BRANCH);
+    expect(await gitLine(root, ["rev-parse", "HEAD"])).toBe(fixture.head);
+    expect(await readFile(join(root, "README.md"), "utf8")).toBe("fixture\n");
+    const { session: shown } = await Effect.runPromise(
+      fixture.database.showSession(session.id),
+    );
+    expect(shown.worktree).toMatchObject({
+      baseRef: "main",
+      baseRevision: fixture.head,
+      branch: KPI_BRANCH,
+      state: "active",
+    });
+    expect(await maiaBranches(fixture)).toBe(`${KPI_BRANCH} ${fixture.head}\n`);
+  });
+
+  it("D1 refuses a branch a live worktree holds and leaves no Session, worktree or branch behind", async () => {
+    const fixture = await fixtureWith();
+    const first = await createCoding(fixture, requestedBranch(KPI_BRANCH));
+    const paths = await registeredPaths(fixture);
+    const branches = await maiaBranches(fixture);
+    expect(paths).toHaveLength(2);
+    await expect(
+      createCoding(fixture, {
+        commandId: "command_create_again",
+        ...requestedBranch(KPI_BRANCH),
+      }),
+    ).rejects.toMatchObject({
+      code: "storage_conflict",
+      message: usedBranchMessage(KPI_BRANCH),
+    });
+    expect(await registeredPaths(fixture)).toEqual(paths);
+    expect(await maiaBranches(fixture)).toBe(branches);
+    expect(await managedFolders(fixture)).toHaveLength(1);
+    const listed = await Effect.runPromise(fixture.database.listSessions({}));
+    expect(listed.items.map((item) => item.id)).toEqual([first.id]);
+    const retried = await createCoding(fixture, {
+      commandId: "command_create_again",
+      ...requestedBranch("maia/df-d-free"),
+    });
+    expect(retried.worktree?.branch).toBe("maia/df-d-free");
+  });
+
+  it("D1 refuses a branch Git already has and leaves no Session, worktree or moved branch behind", async () => {
+    const fixture = await fixtureWith();
+    await runGit(fixture.repository, ["branch", "maia/df-d-manual", "main"]);
+    const branches = await maiaBranches(fixture);
+    await expect(
+      createCoding(fixture, requestedBranch("maia/df-d-manual")),
+    ).rejects.toMatchObject({
+      code: "storage_conflict",
+      message: "The coding Session worktree was not created: branch_conflict.",
+    });
+    expect(await maiaBranches(fixture)).toBe(branches);
+    expect(await registeredPaths(fixture)).toEqual([fixture.repository]);
+    expect(await managedFolders(fixture)).toHaveLength(0);
+    const listed = await Effect.runPromise(fixture.database.listSessions({}));
+    expect(listed.items).toEqual([]);
+  });
+
+  it("D1 refuses the kept branch of a pruned Session by name and leaves it where it was", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture, requestedBranch(KPI_BRANCH));
+    await archived(fixture, session);
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(1);
+    const branches = await maiaBranches(fixture);
+    expect(branches).toBe(`${KPI_BRANCH} ${fixture.head}\n`);
+    await expect(
+      createCoding(fixture, {
+        commandId: "command_create_kept",
+        ...requestedBranch(KPI_BRANCH),
+      }),
+    ).rejects.toMatchObject({
+      code: "storage_conflict",
+      message: usedBranchMessage(KPI_BRANCH),
+    });
+    expect(await maiaBranches(fixture)).toBe(branches);
+    expect(await registeredPaths(fixture)).toEqual([fixture.repository]);
+    expect(await managedFolders(fixture)).toHaveLength(0);
+    const listed = await Effect.runPromise(fixture.database.listSessions({}));
+    expect(listed.items.map((item) => item.id)).toEqual([session.id]);
+  });
+
+  it("D1 never reuses a create for the same command ID with another branch", async () => {
+    const fixture = await fixtureWith();
+    const first = await createCoding(fixture, requestedBranch(KPI_BRANCH));
+    const replay = await createCoding(fixture, requestedBranch(KPI_BRANCH));
+    expect(replay.id).toBe(first.id);
+    await expect(
+      createCoding(fixture, requestedBranch("maia/df-d-other")),
+    ).rejects.toMatchObject({
+      code: "storage_conflict",
+      message: "The command identifier was already used for different input.",
+    });
+    expect(await maiaBranches(fixture)).toBe(`${KPI_BRANCH} ${fixture.head}\n`);
+    expect(await registeredPaths(fixture)).toHaveLength(2);
+  });
+
+  it("D2 gives two coding Sessions of one Workspace disjoint worktrees and branches", async () => {
+    const fixture = await fixtureWith();
+    const first = await createCoding(fixture, {
+      commandId: "command_d2_default",
+    });
+    const second = await createCoding(fixture, {
+      commandId: "command_d2_named",
+      ...requestedBranch("maia/df-d-second"),
+    });
+    const firstRoot = await worktreeRoot(fixture, first.workspaceId);
+    const secondRoot = await worktreeRoot(fixture, second.workspaceId);
+    const roots = [fixture.repository, firstRoot, secondRoot];
+    expect(new Set(roots).size).toBe(3);
+    const nested = roots.flatMap((parent) =>
+      roots
+        .filter((child) => child !== parent && inside(parent, child))
+        .map((child) => [parent, child]),
+    );
+    expect(nested).toEqual([]);
+    expect(first.worktree?.branch).toBe(`maia/${first.workspaceId}`);
+    expect(second.worktree?.branch).toBe("maia/df-d-second");
+    expect(await gitLine(secondRoot, ["branch", "--show-current"])).toBe(
+      "maia/df-d-second",
+    );
+
+    await writeFile(join(firstRoot, "only-in-first.txt"), "one\n", "utf8");
+    await writeFile(join(secondRoot, "only-in-second.txt"), "two\n", "utf8");
+    expect(await exists(join(secondRoot, "only-in-first.txt"))).toBe(false);
+    expect(await exists(join(firstRoot, "only-in-second.txt"))).toBe(false);
+    expect(await exists(join(fixture.repository, "only-in-first.txt"))).toBe(
+      false,
+    );
+    expect(await exists(join(fixture.repository, "only-in-second.txt"))).toBe(
+      false,
+    );
+    expect(await changedPaths(firstRoot)).toBe("?? only-in-first.txt\n");
+    expect(await changedPaths(secondRoot)).toBe("?? only-in-second.txt\n");
+    expect(await changedPaths(fixture.repository)).toBe("");
+  });
+
+  it("D3 archives a clean Session, prunes its worktree folder and keeps the branch at its tip", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture, requestedBranch(KPI_BRANCH));
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    const result = await archived(fixture, session);
+    expect(result.archive).toMatchObject({
+      branchRevision: fixture.head,
+      snapshot: "clean",
+    });
+    expect(await exists(root)).toBe(true);
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(1);
+    expect(await exists(root)).toBe(false);
+    expect(await registeredPaths(fixture)).toEqual([fixture.repository]);
+    expect(await maiaBranches(fixture)).toBe(`${KPI_BRANCH} ${fixture.head}\n`);
+  });
+
+  it("D3 keeps committed, unpushed work reachable on the branch after the worktree is pruned", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture, requestedBranch(KPI_BRANCH));
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await writeFile(
+      join(root, "work.txt"),
+      "committed by the worker\n",
+      "utf8",
+    );
+    await commitAll(root, "worker commit");
+    const tip = await gitLine(root, ["rev-parse", "HEAD"]);
+    expect(tip).not.toBe(fixture.head);
+    const result = await archived(fixture, session);
+    expect(result.archive).toMatchObject({
+      branchRevision: tip,
+      snapshot: "clean",
+    });
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(1);
+    expect(await exists(root)).toBe(false);
+    expect(await runGit(fixture.repository, ["remote"])).toBe("");
+    expect(await maiaBranches(fixture)).toBe(`${KPI_BRANCH} ${tip}\n`);
+    expect(
+      await runGit(fixture.repository, ["show", `${KPI_BRANCH}:work.txt`]),
+    ).toBe("committed by the worker\n");
+  });
+
+  it("D3 never prunes a dirty worktree and keeps a late commit reachable once it is pruned", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture, requestedBranch(KPI_BRANCH));
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await archived(fixture, session);
+    await writeFile(join(root, "README.md"), "edited after archive\n", "utf8");
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(0);
+    expect(await exists(root)).toBe(true);
+    expect(await registeredPaths(fixture)).toContain(root);
+    expect(await readFile(join(root, "README.md"), "utf8")).toBe(
+      "edited after archive\n",
+    );
+    await commitAll(root, "late commit");
+    const tip = await gitLine(root, ["rev-parse", "HEAD"]);
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(1);
+    expect(await exists(root)).toBe(false);
+    expect(await maiaBranches(fixture)).toBe(`${KPI_BRANCH} ${tip}\n`);
+    expect(
+      await runGit(fixture.repository, ["show", `${KPI_BRANCH}:README.md`]),
+    ).toBe("edited after archive\n");
   });
 });
