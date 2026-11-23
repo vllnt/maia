@@ -13,6 +13,7 @@ export {
 } from "./cgroup-delegation.js";
 export {
   type NativeProcessHostAdapterService,
+  type NativeProcessHostAdoption,
   type NativeProcessHostObservedSnapshot,
   type NativeProcessHostPrepared,
   type NativeProcessHostProcess,

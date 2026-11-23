@@ -345,6 +345,7 @@ const makeNativeManagerHarness = Effect.fn(
   const spawnCalls = yield* Ref.make(0);
   const adapter: NativeProcessHostAdapterService = {
     admissionAuthority: "process_resource_manager",
+    adopt: () => Effect.die("This stand-in helper never adopts."),
     launch: (launch) =>
       Effect.gen(function* () {
         yield* Ref.update(spawnCalls, (count) => count + 1);

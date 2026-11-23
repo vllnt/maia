@@ -510,6 +510,7 @@ const launchedOnLinux = async (request: ProcessResourceLaunchRequest) => {
     [];
   const adapter: NativeProcessHostAdapterService = {
     admissionAuthority: "process_resource_manager",
+    adopt: () => Effect.die("This stand-in helper never adopts."),
     launch: (launch) =>
       Effect.gen(function* () {
         launches.push(launch);

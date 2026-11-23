@@ -45,6 +45,8 @@ type NativeProcessHostConnectionInput = {
   readonly protocolAdmission: Semaphore.Semaphore;
   readonly releaseAdmission: Effect.Effect<void>;
   readonly request: RegisteredProcessResourceLaunchRequest;
+  /** Set when the connection attached to a helper an earlier Node launched. */
+  readonly sequence?: ProcessHostProtocolSequence;
   readonly serializedInbound: boolean;
   readonly terminalAdmission: Semaphore.Semaphore;
   readonly transport: NativeProcessHostTransport;
@@ -154,7 +156,8 @@ export class NativeProcessHostConnection {
     this.#protocolAdmission = input.protocolAdmission;
     this.#request = input.request;
     this.#serializedInbound = input.serializedInbound;
-    this.#sequence = new ProcessHostProtocolSequence(input.nonce);
+    this.#sequence =
+      input.sequence ?? new ProcessHostProtocolSequence(input.nonce);
     this.#state = resources.state;
     this.#terminalAdmission = input.terminalAdmission;
     this.#terminalFence = resources.terminalFence;

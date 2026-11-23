@@ -364,6 +364,16 @@ const preparedSequence = (): ProcessHostProtocolSequence => {
   return sequence;
 };
 
+/** A sequence a Node that starts again builds for a running Terminal whose last operation it stored. */
+const adoptedSequence = (lastOperation: number): ProcessHostProtocolSequence =>
+  ProcessHostProtocolSequence.adopted({
+    capabilityBitmap: vouchedCapabilityBitmap,
+    nonce,
+    selectedTier: "local_user_interactive_terminal",
+    targetTriple: "linux-x64",
+    terminal: terminalIdentity(lastOperation),
+  });
+
 describe("maia.process-host/v2 fixed binary protocol", () => {
   it("assigns the Pi RPC conversation tier the fixed native ID 5", () => {
     const expected = launch({
@@ -1039,6 +1049,44 @@ describe("maia.process-host/v2 fixed binary protocol", () => {
         ),
       "message_invalid",
     );
+  });
+
+  it("adopts a running Terminal with the bindings of its earlier launch", () => {
+    // It starts running, takes the helper's output and follows the stored operation.
+    const sequence = adoptedSequence(3);
+    expect(sequence.state).toBe("running");
+    sequence.accept(encodedFrame(messageAt(7)));
+    resizeRoundTrip(sequence, 4);
+
+    // The next operation follows the stored one; a launch's first is stale.
+    expectProtocolReason(() => {
+      resizeRoundTrip(adoptedSequence(3), 3);
+    }, "receipt_invalid");
+    // A launch cannot repeat, and a foreign nonce fails.
+    expectProtocolReason(
+      () => adoptedSequence(3).accept(encodedFrame(messageAt(0))),
+      "order_invalid",
+    );
+    expectProtocolReason(
+      () =>
+        adoptedSequence(3).accept(
+          encodeProcessHostMessage(
+            Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 1),
+            messageAt(7),
+          ),
+        ),
+      "nonce_invalid",
+    );
+
+    // The tier and the target stay bound: a Linux Terminal's proof alone ends it.
+    const ending = adoptedSequence(3);
+    ending.accept(encodedFrame(messageAt(11)));
+    expectProtocolReason(
+      () => ending.accept(encodedFrame(messageAt(13))),
+      "capability_invalid",
+    );
+    ending.accept(encodedFrame(messageAt(14)));
+    expect(ending.state).toBe("cleaned");
   });
 
   it("binds PREPARED to the exact launch bytes and nonce", () => {

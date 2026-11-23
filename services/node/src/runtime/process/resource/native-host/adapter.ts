@@ -33,16 +33,19 @@ import type {
 import { NativeProcessHostConnection } from "./connection.js";
 import type {
   NativeProcessHostAdapterService,
+  NativeProcessHostAdoption,
   NativeProcessHostLaunch,
   NativeProcessHostPrepared,
   NativeProcessHostProcess,
 } from "./contract.js";
+import { attachNativeProcessHost } from "./lease/index.js";
 import { makeNativeProcessHostOutput } from "./output.js";
 import {
   isLinuxProcessHostTarget,
   PROCESS_HOST_NONCE_BYTES,
   type ProcessHostLaunchPayload,
   processHostMessageType,
+  ProcessHostProtocolSequence,
 } from "./protocol/index.js";
 
 type AdmissionDisposition = "fenced" | "released" | "uncommitted";
@@ -66,8 +69,13 @@ type PreparedConnection = {
 };
 
 type ConnectionBuildInput = {
-  readonly input: NativeProcessHostLaunch;
+  /** The nonce and sequence of a launch an earlier Node made. */
+  readonly continued?: {
+    readonly nonce: Uint8Array;
+    readonly sequence: ProcessHostProtocolSequence;
+  };
   readonly permit: NativeProcessHostAdmission;
+  readonly request: RegisteredProcessResourceLaunchRequest;
   readonly runtime: NativeProcessHostAdapterRuntime;
   readonly transport: NativeProcessHostTransport;
 };
@@ -239,21 +247,24 @@ const buildProcess = (
 const buildConnection = Effect.fn("NativeProcessHostAdapter.buildConnection")(
   function* (input: ConnectionBuildInput) {
     const output = yield* makeNativeProcessHostOutput(
-      input.input.request.streamLimits.maximumPendingOutputBytes,
+      input.request.streamLimits.maximumPendingOutputBytes,
     );
     const inputAdmission = yield* Semaphore.make(
-      input.input.request.streamLimits.maximumPendingInputBytes,
+      input.request.streamLimits.maximumPendingInputBytes,
     );
     const protocolAdmission = yield* Semaphore.make(1);
     const terminalAdmission = yield* Semaphore.make(1);
     return yield* NativeProcessHostConnection.make({
       fibers: input.runtime.fibers,
       inputAdmission,
-      nonce: randomBytes(PROCESS_HOST_NONCE_BYTES),
+      nonce: input.continued?.nonce ?? randomBytes(PROCESS_HOST_NONCE_BYTES),
       output,
       protocolAdmission,
       releaseAdmission: input.permit.releaseClean,
-      request: input.input.request,
+      request: input.request,
+      ...(input.continued === undefined
+        ? {}
+        : { sequence: input.continued.sequence }),
       serializedInbound: input.runtime.admission === undefined,
       terminalAdmission,
       transport: input.transport,
@@ -292,8 +303,8 @@ const prepareConnection = Effect.fnUntraced(function* (
   yield* Effect.addFinalizer(() => permit.releaseUncommitted);
   const transport = yield* openBootstrapTransport(runtime, input);
   const connection = yield* buildConnection({
-    input,
     permit,
+    request: input.request,
     runtime,
     transport,
   });
@@ -323,6 +334,22 @@ const withContainment = (
         containment === undefined ? prepared : { ...prepared, containment },
       );
 
+/** The id the Node gave the tree when it registered it, or a refusal for an invalid id. */
+const registerTree = (
+  register: NativeProcessHostLaunch["registerPrepared"],
+  prepared: NativeProcessHostPrepared,
+): Effect.Effect<string, NodeRuntimeError> =>
+  Effect.flatMap(register(prepared), ({ treeId }) =>
+    validTreeId(treeId)
+      ? Effect.succeed(treeId)
+      : Effect.fail(
+          adapterError(
+            "transport_failed",
+            "The Maia native process-host registration is invalid.",
+          ),
+        ),
+  );
+
 const dispatchRegistered = Effect.fn("NativeProcessHostAdapter.dispatch")(
   function* (
     preparedConnection: PreparedConnection,
@@ -332,25 +359,14 @@ const dispatchRegistered = Effect.fn("NativeProcessHostAdapter.dispatch")(
     yield* permit.fence;
     yield* sendLaunch(connection, input);
     const prepared = yield* launchDeadline(connection.prepared, "preparation");
-    const registration = yield* input.registerPrepared(
+    const treeId = yield* registerTree(
+      input.registerPrepared,
       yield* withContainment(prepared, transport),
     );
-    if (!validTreeId(registration.treeId)) {
-      return yield* Effect.fail(
-        adapterError(
-          "transport_failed",
-          "The Maia native process-host registration is invalid.",
-        ),
-      );
-    }
     if (input.lease !== undefined) yield* connection.sendLease(input.lease);
     yield* connection.sendStart;
     yield* launchDeadline(connection.started, "start");
-    return buildProcess(
-      connection,
-      prepared.capabilityBitmap,
-      registration.treeId,
-    );
+    return buildProcess(connection, prepared.capabilityBitmap, treeId);
   },
 );
 
@@ -362,6 +378,91 @@ const launchInScope = Effect.fnUntraced(function* (
   return yield* dispatchRegistered(prepared, input);
 });
 
+/**
+ * The protocol state of the Terminal an adoption takes back. The qualified
+ * Linux helper alone keeps a Terminal under a lease, so anything else fails
+ * closed.
+ */
+const adoptedSequence = (
+  runtime: NativeProcessHostAdapterRuntime,
+  adoption: NativeProcessHostAdoption,
+): Effect.Effect<ProcessHostProtocolSequence, NodeRuntimeError> => {
+  const { nonce, prepared, request } = adoption;
+  const terminal = request.interactiveTerminal;
+  return terminal !== undefined &&
+    prepared.targetTriple === runtime.options.artifact.targetTriple &&
+    isLinuxProcessHostTarget(prepared.targetTriple) &&
+    prepared.selectedTier === request.selectedTier
+    ? Effect.succeed(
+        ProcessHostProtocolSequence.adopted({
+          capabilityBitmap: prepared.capabilityBitmap,
+          nonce,
+          selectedTier: prepared.selectedTier,
+          targetTriple: prepared.targetTriple,
+          terminal,
+        }),
+      )
+    : Effect.fail(
+        adapterError(
+          "transport_failed",
+          "The Maia native process-host adoption is not qualified.",
+        ),
+      );
+};
+
+/**
+ * The control connection to a helper that kept its tree, as the transport of
+ * the adopted process. Closing it closes that connection and nothing else: the
+ * helper keeps the tree under its lease, and its own process stays out of
+ * reach.
+ */
+const attachedTransport = Effect.fnUntraced(function* (
+  adoption: NativeProcessHostAdoption,
+): Effect.fn.Return<NativeProcessHostTransport, NodeRuntimeError, Scope.Scope> {
+  const socket = yield* Scope.fork(yield* Scope.Scope, "sequential");
+  const attachment = yield* Scope.provide(socket)(
+    attachNativeProcessHost({ nonce: adoption.nonce, token: adoption.token }),
+  );
+  const detach = Scope.close(socket, Exit.void);
+  return {
+    abortHelper: detach,
+    closeInput: detach,
+    exit: Effect.fail(
+      adapterError(
+        "transport_failed",
+        "The exit of an adopted native process host is not observable.",
+      ),
+    ),
+    read: attachment.read,
+    write: attachment.write,
+  };
+});
+
+const adoptInScope = Effect.fnUntraced(function* (
+  runtime: NativeProcessHostAdapterRuntime,
+  adoption: NativeProcessHostAdoption,
+): Effect.fn.Return<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope> {
+  const sequence = yield* adoptedSequence(runtime, adoption);
+  const permit = yield* admissionFor(runtime.admission);
+  yield* Effect.addFinalizer(() => permit.releaseUncommitted);
+  const connection = yield* buildConnection({
+    continued: { nonce: adoption.nonce, sequence },
+    permit,
+    request: adoption.request,
+    runtime,
+    transport: yield* attachedTransport(adoption),
+  });
+  const reader = yield* FiberSet.run(runtime.fibers, connection.runReader);
+  yield* Effect.addFinalizer(() => Fiber.interrupt(reader));
+  yield* Effect.addFinalizer(() => connection.scopeCleanup);
+  const treeId = yield* registerTree(
+    adoption.registerPrepared,
+    adoption.prepared,
+  );
+  yield* permit.fence;
+  return buildProcess(connection, adoption.prepared.capabilityBitmap, treeId);
+});
+
 const closeProcessScope = <TValue, TError, TRequirements>(
   effect: Effect.Effect<TValue, TError, TRequirements>,
   scope: Scope.Closeable,
@@ -371,15 +472,12 @@ const closeProcessScope = <TValue, TError, TRequirements>(
 // The manager owns the standalone spawn span and this child scope owns one
 // standalone lifecycle span. Keep the internal resource phases untraced so
 // their stack/span ancestry is not retained by long-lived finalizers.
-const launchProcess = Effect.fnUntraced(function* (
-  runtime: NativeProcessHostAdapterRuntime,
-  input: NativeProcessHostLaunch,
+const inLifecycleScope = Effect.fnUntraced(function* (
+  start: Effect.Effect<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope>,
 ): Effect.fn.Return<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope> {
   const parentScope = yield* Scope.Scope;
   const childScope = yield* Scope.fork(parentScope, "sequential");
-  const process_ = yield* Scope.provide(childScope)(
-    launchInScope(runtime, input),
-  ).pipe(
+  const process_ = yield* Scope.provide(childScope)(start).pipe(
     Effect.onExit((exit) =>
       Exit.isFailure(exit) ? Scope.close(childScope, exit) : Effect.void,
     ),
@@ -402,6 +500,16 @@ const launchProcess = Effect.fnUntraced(function* (
   };
 });
 
+const launchProcess = (
+  runtime: NativeProcessHostAdapterRuntime,
+  input: NativeProcessHostLaunch,
+) => inLifecycleScope(launchInScope(runtime, input));
+
+const adoptProcess = (
+  runtime: NativeProcessHostAdapterRuntime,
+  adoption: NativeProcessHostAdoption,
+) => inLifecycleScope(adoptInScope(runtime, adoption));
+
 const makeAdapter = Effect.fn("NativeProcessHostAdapter.make")(function* (
   options: NativeProcessHostAdapterOptions,
 ): Effect.fn.Return<NativeProcessHostAdapterService, never, Scope.Scope> {
@@ -413,6 +521,7 @@ const makeAdapter = Effect.fn("NativeProcessHostAdapter.make")(function* (
   const runtime = { admission, fibers, options };
   return NativeProcessHostAdapter.of({
     admissionAuthority: options.admissionAuthority ?? "adapter",
+    adopt: (adoption) => adoptProcess(runtime, adoption),
     launch: (input) => launchProcess(runtime, input),
   });
 });

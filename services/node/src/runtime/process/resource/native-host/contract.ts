@@ -56,6 +56,21 @@ export type NativeProcessHostLaunch = {
   readonly targetTriple: ProcessHostTargetTriple;
 };
 
+/**
+ * What a Node that starts after a crash needs to take back a helper that kept
+ * its tree under a lease: the lease secret, the launch nonce, the answers the
+ * helper gave while it launched, and the launch request. The request's
+ * `interactiveTerminal.nativeOperationSequence` is the last Terminal operation
+ * the helper acknowledged.
+ */
+export type NativeProcessHostAdoption = {
+  readonly nonce: Uint8Array;
+  readonly prepared: NativeProcessHostPrepared;
+  readonly registerPrepared: NativeProcessHostLaunch["registerPrepared"];
+  readonly request: RegisteredProcessResourceLaunchRequest;
+  readonly token: ProcessHostLease["token"];
+};
+
 export type NativeProcessHostProcess = {
   readonly capabilityBitmap: bigint;
   readonly cleanup: Effect.Effect<ProcessCleanupOutcome, NodeRuntimeError>;
@@ -77,6 +92,14 @@ export type NativeProcessHostProcess = {
 
 export type NativeProcessHostAdapterService = {
   readonly admissionAuthority: "adapter" | "process_resource_manager";
+  /**
+   * Takes back the Terminal of a Linux helper that kept its tree after its
+   * Node went away. It fails with `transport_failed` and registers nothing
+   * when no helper answers, its lease ended or it refuses the token.
+   */
+  readonly adopt: (
+    adoption: NativeProcessHostAdoption,
+  ) => Effect.Effect<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope>;
   readonly launch: (
     launch: NativeProcessHostLaunch,
   ) => Effect.Effect<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope>;

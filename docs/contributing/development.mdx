@@ -1160,7 +1160,7 @@ and the helper ends the tree when the lease expires. The re-attach test cuts a
 Terminal's control connection and checks each of these. The lease length is a
 launch-level constant in `processResourcePolicy` for now; its `[node]` config
 key is deferred. No Node sets a lease yet, so a Node restart still ends its
-Sessions until start-up adoption (ZU1a-3 in the [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md)).
+Sessions until start-up adoption (ZU1a-3b in the [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md)).
 
 A remote install writes a second systemd user unit, `maia-helpers-<profile>.service`,
 beside the Node's `maia-node-<profile>.service`. It owns a delegated cgroup, runs
@@ -1168,7 +1168,7 @@ a placeholder in its `holder` subgroup and ends everything in it
 (`KillMode=control-group`) when it stops. Neither unit requires or orders the
 other, so a Node restart or a release switch leaves the helper unit running, and
 the install only starts it when it is not running. A rollback's database restore
-and an uninstall stop it, after the Node unit. No helper runs in it until ZU1a-3.
+and an uninstall stop it, after the Node unit. No helper runs in it until ZU1a-3b.
 
 ## Agent gates (planned)
 

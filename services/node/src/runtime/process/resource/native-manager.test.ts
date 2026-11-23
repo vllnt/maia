@@ -102,12 +102,6 @@ const unknownOutcome: ProcessCleanupOutcome = {
 
 const noSignal: null = JSON.parse("null");
 
-const cleanExit: ManagedProcessExit = {
-  code: 0,
-  signal: noSignal,
-  state: "exited",
-};
-
 const testError = () =>
   makeNodeRuntimeError("transport_failed", "The fake native host failed.");
 
@@ -266,9 +260,8 @@ const spawnAttached = (
     }),
   });
 
-// Pi 0.99.2 and later sign Anthropic requests with workload identity
-// federation when the environment sets these; neither Pi launch may carry
-// them.
+// Pi 0.99.2+ signs Anthropic requests with workload identity federation
+// when the environment sets these; neither Pi launch may carry them.
 const anthropicFederationVariables = [
   "ANTHROPIC_FEDERATION_RULE_ID",
   "ANTHROPIC_IDENTITY_TOKEN_FILE",
@@ -381,7 +374,10 @@ const completeProcess = (
   outcome: ProcessCleanupOutcome,
 ) =>
   Effect.all(
-    [Deferred.succeed(cleanup, outcome), Deferred.succeed(exit, cleanExit)],
+    [
+      Deferred.succeed(cleanup, outcome),
+      Deferred.succeed(exit, { code: 0, signal: noSignal, state: "exited" }),
+    ],
     { discard: true },
   );
 
@@ -509,6 +505,7 @@ const makeFakeHarness = Effect.fn("NativeManagerTest.makeHarness")(function* (
   return {
     adapter: {
       admissionAuthority: "process_resource_manager",
+      adopt: () => Effect.die("never adopts"),
       launch: (launch) => launchFake(input, launch),
     },
     authorizations: input.authorizations,

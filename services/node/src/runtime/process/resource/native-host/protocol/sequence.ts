@@ -82,6 +82,28 @@ export class ProcessHostProtocolSequence {
     this.#lifecycle = compiledProcessHostLifecycle.initial;
   }
 
+  /**
+   * The sequence of a connection that attached to a helper already running,
+   * after an earlier Node launched it. The lifecycle starts in `running`, and
+   * the bindings the earlier launch fixed (capability, tier, target and the
+   * Terminal's last operation) are what every later frame must match.
+   */
+  static adopted(input: {
+    readonly capabilityBitmap: bigint;
+    readonly nonce: Uint8Array;
+    readonly selectedTier: ProcessContainmentTier;
+    readonly targetTriple: ProcessHostTargetTriple;
+    readonly terminal: ProcessHostTerminalIdentity;
+  }): ProcessHostProtocolSequence {
+    const sequence = new ProcessHostProtocolSequence(input.nonce);
+    sequence.#lifecycle = runningLifecycle();
+    sequence.#capabilityBitmap = input.capabilityBitmap;
+    sequence.#preparedTarget = input.targetTriple;
+    sequence.#selectedTier = input.selectedTier;
+    sequence.#terminalIdentity = input.terminal;
+    return sequence;
+  }
+
   get state(): ProcessHostLifecycleState {
     return compiledLifecycleState(this.#lifecycle).description;
   }
@@ -531,6 +553,14 @@ const compiledLifecycleState = (
   }
   return state;
 };
+
+/** Where a launch that already started ends up: the lifecycle's `running`. */
+const runningLifecycle = (): CompiledProcessHostLifecycleKey =>
+  (["launch", "prepared", "start", "started"] as const).reduce((key, type) => {
+    const next = compiledLifecycleState(key).transitions.get(type);
+    if (next === undefined) throw failProcessHostProtocol("order_invalid");
+    return next;
+  }, compiledProcessHostLifecycle.initial);
 
 const lifecycleEvent = (
   type: ProcessHostMessageType,

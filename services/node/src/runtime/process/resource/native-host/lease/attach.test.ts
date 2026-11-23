@@ -2,19 +2,29 @@ import { createHash } from "node:crypto";
 
 import * as NodeSocketServer from "@effect/platform-node-shared/NodeSocketServer";
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Stream } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Ref, Stream } from "effect";
 import type { NonEmptyReadonlyArray } from "effect/Array";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { processResourcePolicy } from "../../contract/index.js";
+import {
+  processResourcePolicy,
+  type RegisteredProcessResourceLaunchRequest,
+} from "../../contract/index.js";
+import {
+  NativeProcessHostAdapter,
+  nativeProcessHostAdapterLayer,
+  type NativeProcessHostPrepared,
+} from "../index.js";
 import {
   decodeProcessHostMessage,
   encodeProcessHostMessage,
   PROCESS_HOST_FRAME_HEADER_BYTES,
+  PROCESS_HOST_KNOWN_CAPABILITY_BITMAP,
   PROCESS_HOST_LEASE_TOKEN_BYTES,
   PROCESS_HOST_NONCE_BYTES,
+  type ProcessHostMessage,
   processHostMessageType,
 } from "../protocol/index.js";
 
@@ -267,6 +277,219 @@ describe.skipIf(process.platform !== "linux")(
           }),
         );
       }),
+    );
+  },
+);
+
+const terminalId = "terminal_adopt";
+
+/** The launch request a Terminal's first Node kept: its last Terminal operation is 1. */
+const terminalRequest: RegisteredProcessResourceLaunchRequest = {
+  arguments_: ["-i"],
+  environment: { ["TERM"]: "dumb" },
+  executable: "/usr/bin/bash",
+  interactiveTerminal: {
+    columns: 80,
+    generation: 1,
+    nativeOperationSequence: 1,
+    rows: 24,
+    terminalId,
+  },
+  limits: {
+    maximumCpuTimeMilliseconds: 60_000,
+    maximumMemoryBytes: 512 * 1024 * 1024,
+    maximumProcessCount: 16,
+    maximumWallTimeMilliseconds: 120_000,
+  },
+  owner: {
+    kind: "interactive-terminal",
+    terminalId,
+    workspaceId: "workspace_adopt",
+  },
+  selectedTier: "local_user_interactive_terminal",
+  standardInput: "pipe",
+  streamLimits: {
+    maximumDataChunkBytes: 32 * 1024,
+    maximumPendingInputBytes: 64 * 1024,
+    maximumPendingOutputBytes: 256 * 1024,
+  },
+  workingDirectory: "/",
+};
+
+/** What the helper answered while the Terminal launched, as the first Node kept it. */
+const keptPrepared: NativeProcessHostPrepared = {
+  capabilityBitmap: PROCESS_HOST_KNOWN_CAPABILITY_BITMAP,
+  selectedTier: "local_user_interactive_terminal",
+  targetTriple: "linux-x64",
+};
+
+/** The adapter of a Node that starts again; an adoption opens no helper of its own. */
+const restartedAdapter = Effect.gen(function* () {
+  const context = yield* Layer.build(
+    nativeProcessHostAdapterLayer({
+      artifact: {
+        basename: "maia-process-host-linux-x64",
+        nodeExecutablePath: "/maia/maia-node",
+        protocolVersion: 3,
+        sha256: "0".repeat(64),
+        targetTriple: "linux-x64",
+      },
+      bootstrap: { open: () => Effect.die("An adoption opens no helper.") },
+    }),
+  );
+  return Context.get(context, NativeProcessHostAdapter);
+});
+
+/** One adoption with the record a Node kept, and the count of trees it registers. */
+const adoptionAttempt = (
+  token: Buffer,
+  prepared: NativeProcessHostPrepared = keptPrepared,
+) =>
+  Effect.gen(function* () {
+    const registrations = yield* Ref.make(0);
+    return {
+      adoption: {
+        nonce,
+        prepared,
+        registerPrepared: () =>
+          Ref.update(registrations, (count) => count + 1).pipe(
+            Effect.as({ treeId: "process_adopted" }),
+          ),
+        request: terminalRequest,
+        token,
+      },
+      registrations,
+    };
+  });
+
+describe.skipIf(process.platform !== "linux")(
+  "Adopting a Terminal from a helper that kept its tree",
+  () => {
+    it.effect(
+      "takes the Terminal back: output goes on and control follows the last operation the first Node made",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const token = tokenFor(0x21);
+            const operation = yield* Deferred.make<ProcessHostMessage>();
+            yield* fakeHelper(token, (call) =>
+              Effect.gen(function* () {
+                yield* call.write(
+                  Buffer.concat([
+                    attached(nonce, 20n, 0n),
+                    encodeProcessHostMessage(nonce, {
+                      body: Buffer.from("tick-4\n"),
+                      type: processHostMessageType.stdoutData,
+                    }),
+                  ]),
+                );
+                const received = yield* call.pull;
+                yield* Deferred.succeed(
+                  operation,
+                  decodeProcessHostMessage(Buffer.concat(received)).message,
+                );
+                yield* call.write(
+                  encodeProcessHostMessage(nonce, {
+                    body: {
+                      columns: 100,
+                      generation: 1,
+                      nativeOperationSequence: 2,
+                      operation: "resize",
+                      rows: 40,
+                      terminalId,
+                    },
+                    type: processHostMessageType.terminalAcknowledged,
+                  }),
+                );
+              }),
+            );
+            const adapter = yield* restartedAdapter;
+            const { adoption, registrations } = yield* adoptionAttempt(token);
+            const adopted = yield* adapter.adopt(adoption);
+            const output = yield* adopted.standardOutput.pipe(
+              Stream.take(1),
+              Stream.runCollect,
+            );
+            if (adopted.terminalControl === undefined) {
+              return yield* Effect.die("The adopted Terminal has no control.");
+            }
+            const resized = yield* adopted.terminalControl.resize({
+              columns: 100,
+              generation: 1,
+              nativeOperationSequence: 2,
+              rows: 40,
+              terminalId,
+            });
+            expect({
+              output: Buffer.concat(output).toString("utf8"),
+              registered: yield* Ref.get(registrations),
+              resized: resized.operation,
+              treeId: adopted.treeId,
+            }).toEqual({
+              output: "tick-4\n",
+              registered: 1,
+              resized: "resize",
+              treeId: "process_adopted",
+            });
+            expect(yield* Deferred.await(operation)).toMatchObject({
+              body: { nativeOperationSequence: 2, terminalId },
+              type: processHostMessageType.terminalResize,
+            });
+          }),
+        ),
+    );
+
+    it.effect(
+      "registers nothing when no helper answers, the helper refuses, or the record does not fit the helper",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const refusing = tokenFor(0x22);
+            yield* fakeHelper(refusing, () => Effect.void);
+            const connections = yield* Ref.make(0);
+            const accepting = tokenFor(0x23);
+            yield* fakeHelper(accepting, (call) =>
+              Ref.update(connections, (count) => count + 1).pipe(
+                Effect.andThen(call.write(attached(nonce, 0n, 0n))),
+              ),
+            );
+            const adapter = yield* restartedAdapter;
+            const attempts = [
+              yield* adoptionAttempt(tokenFor(0x24)),
+              yield* adoptionAttempt(refusing),
+              yield* adoptionAttempt(accepting, {
+                ...keptPrepared,
+                selectedTier: "vouched_runtime",
+              }),
+              yield* adoptionAttempt(accepting, {
+                ...keptPrepared,
+                targetTriple: "darwin-arm64",
+              }),
+            ];
+            const failures = yield* Effect.all(
+              attempts.map(({ adoption }) =>
+                failureOf(adapter.adopt(adoption)),
+              ),
+            );
+            const registered = yield* Effect.all(
+              attempts.map(({ registrations }) => Ref.get(registrations)),
+            );
+            expect({
+              connectedForMismatch: yield* Ref.get(connections),
+              failures,
+              registered,
+            }).toEqual({
+              connectedForMismatch: 0,
+              failures: [
+                "transport_failed",
+                "transport_failed",
+                "transport_failed",
+                "transport_failed",
+              ],
+              registered: [0, 0, 0, 0],
+            });
+          }),
+        ),
     );
   },
 );

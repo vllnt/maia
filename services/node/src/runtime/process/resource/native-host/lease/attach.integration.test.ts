@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { it } from "@effect/vitest";
 import {
   Context,
+  Deferred,
   Effect,
   Fiber,
   Layer,
@@ -30,6 +31,7 @@ import {
   NativeProcessHostAdapter,
   nativeProcessHostAdapterLayer,
   type NativeProcessHostBootstrap,
+  type NativeProcessHostPrepared,
 } from "../index.js";
 import {
   decodeProcessHostMessage,
@@ -190,17 +192,56 @@ const hostWithLease = (milliseconds: number) =>
     );
     const token = randomBytes(32);
     const request = yield* Effect.promise(terminalRequest);
+    const answered = yield* Deferred.make<NativeProcessHostPrepared>();
     const process_ = yield* adapter.launch({
       lease: { milliseconds, token },
-      registerPrepared: () => Effect.succeed({ treeId: "process_attach" }),
+      registerPrepared: (prepared) =>
+        Deferred.succeed(answered, prepared).pipe(
+          Effect.as({ treeId: "process_attach" }),
+        ),
       request,
       targetTriple: "linux-x64",
     });
-    return { cut, process_, token };
+    const prepared = yield* Deferred.await(answered);
+    return { adapter, cut, prepared, process_, request, token };
+  });
+
+/** What a Node that starts again keeps of the launch, and counts what it registers. */
+const adoptionOf = (
+  launched: {
+    readonly prepared: NativeProcessHostPrepared;
+    readonly request: RegisteredProcessResourceLaunchRequest;
+    readonly token: Buffer;
+  },
+  nonce: Buffer,
+) =>
+  Effect.gen(function* () {
+    const registrations = yield* Ref.make(0);
+    return {
+      adoption: {
+        nonce,
+        prepared: launched.prepared,
+        registerPrepared: () =>
+          Ref.update(registrations, (count) => count + 1).pipe(
+            Effect.as({ treeId: "process_adopted" }),
+          ),
+        request: launched.request,
+        token: launched.token,
+      },
+      registrations,
+    };
   });
 
 const ticks = (text: string): readonly number[] =>
   [...text.matchAll(/tick-(\d+) pid-\d+/g)].map((match) => Number(match[1]));
+
+/** The shells that printed the lines, by pid: whole lines alone count, and a Terminal ends a line with a carriage return and a line feed. */
+const pids = (text: string): ReadonlySet<string> =>
+  new Set(
+    [...text.matchAll(/tick-\d+ pid-(\d+)\r?\n/g)].flatMap((match) =>
+      match[1] === undefined ? [] : [match[1]],
+    ),
+  );
 
 /** The Node reads the Terminal until its output shows the line. */
 const readUntil = (
@@ -347,7 +388,8 @@ describeHost(
       () =>
         Effect.scoped(
           Effect.gen(function* () {
-            const { cut, process_, token } = yield* hostWithLease(2000);
+            const launched = yield* hostWithLease(2000);
+            const { adapter, cut, process_, token } = launched;
             const before = yield* Ref.make("");
             yield* readUntil(process_.standardOutput, before, (text) =>
               /tick-1 pid-\d+/.test(text),
@@ -373,6 +415,116 @@ describeHost(
             expect(
               yield* failureOf(attachNativeProcessHost({ nonce, token })),
             ).toBe("transport_failed");
+            /** A Node that starts after the lease ran out finds no helper to adopt, and registers nothing. */
+            const late = yield* adoptionOf(launched, nonce);
+            expect(yield* failureOf(adapter.adopt(late.adoption))).toBe(
+              "transport_failed",
+            );
+            expect(yield* Ref.get(late.registrations)).toBe(0);
+          }),
+        ),
+      TIMEOUT_MILLISECONDS,
+    );
+
+    it.live(
+      "adopts the Terminal of a Node that went away: the same shell goes on and answers control",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const launched = yield* hostWithLease(60_000);
+            const { adapter, cut, prepared, process_, request } = launched;
+            const before = yield* Ref.make("");
+            yield* readUntil(process_.standardOutput, before, (text) =>
+              ticks(text).includes(2),
+            );
+            const { closeInput, nonce } = yield* keptCut(cut);
+            yield* closeInput;
+
+            /** A wrong token, a wrong nonce and a prepared answer of another tier adopt nothing and register nothing. */
+            const wrongToken = yield* adoptionOf(
+              { ...launched, token: randomBytes(32) },
+              nonce,
+            );
+            const wrongNonce = yield* adoptionOf(launched, randomBytes(32));
+            const wrongTier = yield* adoptionOf(
+              {
+                ...launched,
+                prepared: { ...prepared, selectedTier: "vouched_runtime" },
+              },
+              nonce,
+            );
+            const refusals = yield* Effect.all(
+              [wrongToken, wrongNonce, wrongTier].map(({ adoption }) =>
+                failureOf(adapter.adopt(adoption)),
+              ),
+            );
+            expect(refusals).toEqual([
+              "transport_failed",
+              "transport_failed",
+              "transport_failed",
+            ]);
+            const registeredByRefused = yield* Effect.all(
+              [wrongToken, wrongNonce, wrongTier].map(({ registrations }) =>
+                Ref.get(registrations),
+              ),
+            );
+            expect(registeredByRefused).toEqual([0, 0, 0]);
+
+            /** The right record adopts the same Terminal once, after the refusals. */
+            const { adoption, registrations } = yield* adoptionOf(
+              launched,
+              nonce,
+            );
+            const adopted = yield* adapter.adopt(adoption);
+            expect(adopted.treeId).toBe("process_adopted");
+            expect(yield* Ref.get(registrations)).toBe(1);
+
+            const after = yield* Ref.make("");
+            yield* readUntil(
+              adopted.standardOutput,
+              after,
+              (text) => ticks(text).length >= 2,
+            );
+            const seenBefore = Math.max(...ticks(yield* Ref.get(before)));
+            const shells = pids(
+              `${yield* Ref.get(before)}${yield* Ref.get(after)}`,
+            );
+
+            /** The next Terminal operation follows the last one the first Node made, and close ends the tree with proof. */
+            const control = adopted.terminalControl;
+            if (control === undefined) {
+              return yield* Effect.die("The adopted Terminal has no control.");
+            }
+            const terminal = {
+              generation: 1,
+              terminalId: request.interactiveTerminal?.terminalId ?? "",
+            };
+            const resized = yield* control.resize({
+              ...terminal,
+              columns: 100,
+              nativeOperationSequence: 2,
+              rows: 30,
+            });
+            const closed = yield* control.close({
+              ...terminal,
+              nativeOperationSequence: 3,
+            });
+            const exited = yield* adopted.exit.pipe(Effect.timeout(WAIT));
+            expect({
+              closeProof: closed.cleanup.state,
+              exit: exited.state,
+              noReplay: ticks(yield* Ref.get(after)).every(
+                (tick) => tick > seenBefore,
+              ),
+              resized: resized.operation,
+              sameShell: shells.size,
+            }).toEqual({
+              closeProof: "clean",
+              exit: "exited",
+              noReplay: true,
+              resized: "resize",
+              sameShell: 1,
+            });
           }),
         ),
       TIMEOUT_MILLISECONDS,
