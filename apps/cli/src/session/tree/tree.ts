@@ -264,15 +264,26 @@ export const SESSION_TREE: TreeFragment = {
       { run: [session, "runSessionInboxAck"] },
     ],
     [
-      "session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--wait] [--command-id <id>]",
+      "session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--attach <path>...] [--wait] [--command-id <id>]",
       1,
       "turn.send",
-      "Send a turn from stdin; it queues. --wait returns once it is done.",
+      "Send a turn from stdin; it queues. --attach adds images. --wait waits.",
       {
         example:
-          "printf %s 'Explain the build' | maia --json session turn send --session session_1 --prompt-stdin --expected-revision 2 --wait --command-id send-1",
+          "printf %s 'Explain this chart' | maia --json session turn send --session session_1 --prompt-stdin --expected-revision 2 --attach chart.png --command-id send-1",
         route: "--session",
         run: [turn, "runTurnSend"],
+      },
+    ],
+    [
+      "session turn check <session-id>",
+      1,
+      "turn.attachment.policy",
+      "Check what a send may attach: executor support, size cap and types.",
+      {
+        example: "maia --json session turn check session_1",
+        route: "<session-id>",
+        run: [turn, "runTurnAttachments"],
       },
     ],
     [

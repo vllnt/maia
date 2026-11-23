@@ -67,6 +67,8 @@ void test("every key has a type, a range, and a default unless it is unset by de
       "node.min_memory_available_percent",
       "node.port_range",
       "node.secret_store",
+      "node.turn_attachment_max_bytes",
+      "node.turn_attachment_types",
       "node.warn_memory_available_percent",
       "runtime.profile",
       "schema_version",
@@ -249,6 +251,24 @@ void test("the generated JSON Schema is pinned", () => {
             enum: ["local", "managed"],
             type: "string",
           },
+          ["turn_attachment_max_bytes"]: {
+            default: 524_288,
+            description:
+              "The most bytes of all the files of one turn together, from 1 to 524288.",
+            maximum: 524_288,
+            minimum: 1,
+            type: "integer",
+          },
+          ["turn_attachment_types"]: {
+            default: "image/gif,image/jpeg,image/png,image/webp",
+            description:
+              "The media types a turn may carry as attachments, as a comma list of `image/gif`, `image/jpeg`, `image/png` and `image/webp`.",
+            maxLength: 256,
+            minLength: 1,
+            pattern:
+              "^ *image\\/(?:gif|jpeg|png|webp)(?: *, *image\\/(?:gif|jpeg|png|webp))* *$",
+            type: "string",
+          },
           ["warn_memory_available_percent"]: {
             default: 20,
             description:
@@ -371,6 +391,12 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
     [{ node: { ["secret_store"]: "keychain" } }, false],
     [{ node: { ["port_range"]: "4100-4200" } }, true],
     [{ node: { ["port_range"]: "41000" } }, false],
+    [{ node: { ["turn_attachment_max_bytes"]: 524_288 } }, true],
+    [{ node: { ["turn_attachment_max_bytes"]: 524_289 } }, false],
+    [{ node: { ["turn_attachment_max_bytes"]: 0 } }, false],
+    [{ node: { ["turn_attachment_types"]: "image/png,image/gif" } }, true],
+    [{ node: { ["turn_attachment_types"]: "image/svg+xml" } }, false],
+    [{ node: { ["turn_attachment_types"]: " , " } }, false],
     [{ node: { ["compile_cache"]: "off" } }, false],
     [{ node: { ["headroom"]: true } }, false],
   ];

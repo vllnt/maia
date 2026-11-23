@@ -90,7 +90,7 @@ describe("connection executors reads", () => {
   });
 
   it("names only declared capabilities and known login states", () => {
-    expect(EXECUTOR_CAPABILITIES).toHaveLength(12);
+    expect(EXECUTOR_CAPABILITIES).toHaveLength(13);
     const invalid = [
       { ...entry, capabilities: ["teleport"] },
       {

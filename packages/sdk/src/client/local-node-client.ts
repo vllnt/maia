@@ -112,6 +112,8 @@ import type {
   TerminalReadResult,
   TerminalShowParameters,
   TerminalShowResult,
+  TurnAttachmentPolicyParameters,
+  TurnAttachmentPolicyResult,
   TurnCancelParameters,
   TurnCancelResult,
   TurnInterruptParameters,
@@ -485,6 +487,11 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: TurnShowParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<TurnShowResult>;
+    /** The size and type limits to check a file against before sending it. */
+    readonly showTurnAttachmentPolicy: (
+      parameters: TurnAttachmentPolicyParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TurnAttachmentPolicyResult>;
     readonly showWorkspaceExecution: (
       parameters: WorkspaceExecutionShowParameters,
       options: LocalNodeRequestOptions,

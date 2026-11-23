@@ -1,4 +1,6 @@
 import type {
+  TurnAttachmentPolicyResult,
+  TurnAttachmentUpload,
   TurnCancelResult,
   TurnInterruptResult,
   TurnQueueListResult,
@@ -9,6 +11,7 @@ import type {
 } from "@maiaos/sdk";
 import {
   MAX_TURN_WAIT_MILLISECONDS,
+  turnAttachmentPolicyParametersSchema,
   turnCancelParametersSchema,
   turnInterruptParametersSchema,
   turnQueueListParametersSchema,
@@ -35,6 +38,8 @@ export type InterruptTurnInput = {
 export type CancelTurnInput = InterruptTurnInput;
 
 export type SendTurnInput = {
+  /** Files already checked against the Node's limits; see `readTurnAttachments`. */
+  readonly attachments?: readonly TurnAttachmentUpload[];
   readonly commandId?: string;
   readonly expectedRevision: string;
   readonly prompt: string;
@@ -101,6 +106,9 @@ export const makeTurnClient = (node: CliNodeOperations) => {
           expectedRevision: input.expectedRevision,
           input: { text: input.prompt, type: "text" },
           sessionId: input.sessionId,
+          ...(input.attachments === undefined
+            ? {}
+            : { attachments: input.attachments }),
         },
         turnSendParametersSchema,
         (client, parameters, options) => client.sendTurn(parameters, options),
@@ -108,6 +116,16 @@ export const makeTurnClient = (node: CliNodeOperations) => {
       );
     });
   };
+
+  const showTurnAttachmentPolicy = (
+    sessionId: string,
+  ): CliNodeEffect<TurnAttachmentPolicyResult> =>
+    node.runValidatedNodeOperation(
+      { sessionId },
+      turnAttachmentPolicyParametersSchema,
+      (client, parameters, options) =>
+        client.showTurnAttachmentPolicy(parameters, options),
+    );
 
   const showTurn = (turnId: string): CliNodeEffect<TurnShowResult> =>
     node.runValidatedNodeOperation(
@@ -145,6 +163,7 @@ export const makeTurnClient = (node: CliNodeOperations) => {
     listTurnQueue,
     sendTurn,
     showTurn,
+    showTurnAttachmentPolicy,
     waitTurns: waitWithin,
   };
 };

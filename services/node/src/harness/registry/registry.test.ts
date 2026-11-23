@@ -87,7 +87,7 @@ it.effect("a registered id without a runtime fails naming the id", () =>
   }),
 );
 
-it.effect("every registration declares all twelve capabilities", () =>
+it.effect("every registration declares all thirteen capabilities", () =>
   Effect.gen(function* () {
     const registrations: readonly ExecutorRegistration[] = [
       claudeCodeRegistration(runtime),
@@ -98,6 +98,7 @@ it.effect("every registration declares all twelve capabilities", () =>
     registrations.forEach(({ capabilities, id }) => {
       expect(Object.keys(capabilities).toSorted(), id).toEqual([
         "approvals",
+        "attachments",
         "contextHandoff",
         "fork",
         "interrupt",
@@ -120,7 +121,7 @@ it.effect("every registration declares all twelve capabilities", () =>
   }),
 );
 
-it("a capability is false unless a registration names it, and only the twelve names exist", () => {
+it("a capability is false unless a registration names it, and only the thirteen names exist", () => {
   const declared = declareCapabilities({ interrupt: true });
   expect(Object.values(declared).filter(Boolean)).toHaveLength(1);
   // @ts-expect-error a capability no executor defines is a type error
@@ -267,6 +268,31 @@ it.effect(
       });
       expect(
         yield* Effect.flip(registry.path("test-missing", "fork")),
+      ).toMatchObject({
+        code: "command_not_implemented",
+        message: "The test-missing executor is not registered on this node.",
+      });
+    }),
+);
+
+it.effect(
+  "requiring a capability passes when declared and fails naming the executor and the capability",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* makeExecutorRegistry([
+        testRegistration("test-sees", runtime, { attachments: true }),
+        testRegistration("test-blind", runtime),
+      ]);
+      yield* registry.require("test-sees", "attachments");
+      expect(
+        yield* Effect.flip(registry.require("test-blind", "attachments")),
+      ).toMatchObject({
+        code: "command_not_implemented",
+        message:
+          "The test-blind executor declares no attachments on this node.",
+      });
+      expect(
+        yield* Effect.flip(registry.require("test-missing", "attachments")),
       ).toMatchObject({
         code: "command_not_implemented",
         message: "The test-missing executor is not registered on this node.",

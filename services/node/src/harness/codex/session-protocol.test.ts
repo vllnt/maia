@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   codexFailureDetail,
   codexSignal,
+  codexTurnInput,
   requireSupportedCodexVersion,
 } from "./session-protocol.js";
 
@@ -133,5 +134,21 @@ describe("Codex signals", () => {
     ],
   ] as const)("maps %s", (...row) => {
     expect(codexSignal(row[1], row[2], "thread_1")).toEqual(row[3]);
+  });
+});
+
+describe("Codex turn input", () => {
+  it("sends the text alone for a turn without files", () => {
+    expect(codexTurnInput("hi")).toEqual([{ text: "hi", type: "text" }]);
+  });
+
+  it("sends each file after the text as an image data URL", () => {
+    const png = new Uint8Array(Buffer.from("89504E47", "hex"));
+    expect(
+      codexTurnInput("look", [{ content: png, mediaType: "image/png" }]),
+    ).toEqual([
+      { text: "look", type: "text" },
+      { type: "image", url: "data:image/png;base64,iVBORw==" },
+    ]);
   });
 });

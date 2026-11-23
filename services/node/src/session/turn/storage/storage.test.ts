@@ -12,25 +12,21 @@ import { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../../../storage/journal/index.js";
 import {
   makeSessionTestDatabase,
-  seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
 } from "../../../testing/database.js";
+import { makeReadySession } from "../../../testing/ready-session.js";
 import {
-  claimQueuedSessionActivation,
-  completeSessionActivation,
   createSession,
   failSessionActivation,
   listSessionEvents,
   listSessions,
   showSession,
-  startSession,
 } from "../../storage/index.js";
 import {
   lastTurnFailedSql,
   readSession,
   reportUnreadableFailures,
   sessionCreateRequestDigest,
-  sessionStartRequestDigest,
   type UnreadableFailure,
 } from "../../storage/record/index.js";
 
@@ -59,60 +55,6 @@ import {
 import { sendTurn } from "./send.js";
 
 const actorId = "actor_local_user";
-
-const makeReadySession = (database: DatabaseSync, suffix = ""): string => {
-  if (suffix === "")
-    seedSessionTestPrimaryCheckout(database, {
-      path: "/workspace/project",
-      workspaceId: "workspace_01",
-    });
-  const createParameters = {
-    commandId: `command_session_create_for_turn${suffix}`,
-    expectedRevision: "0",
-    workspaceId: "workspace_01",
-  } as const;
-  const sessionId = createSession(
-    database,
-    {
-      actorId,
-      parameters: createParameters,
-      requestDigest: sessionCreateRequestDigest(createParameters),
-    },
-    sessionTestRecordedAt,
-  ).session.id;
-  const startParameters = {
-    commandId: `command_session_start_for_turn${suffix}`,
-    expectedRevision: "1",
-    sessionId,
-  } as const;
-  startSession(
-    database,
-    {
-      actorId,
-      maximumActiveSessions: 64,
-      parameters: startParameters,
-      provider: {
-        model: "openai-codex/gpt-5.5",
-        poolId: "pool_default",
-        providerId: "openai-codex",
-      },
-      requestDigest: sessionStartRequestDigest(startParameters),
-    },
-    "2026-08-10T08:00:01.000Z",
-  );
-  claimQueuedSessionActivation(database, sessionId, "2026-08-10T08:00:02.000Z");
-  completeSessionActivation(
-    database,
-    {
-      executableVersion: "0.147.0",
-      runtimeSessionId: `runtime_session_turn${suffix}`,
-      runtimeThreadId: `runtime_thread_turn${suffix}`,
-      sessionId,
-    },
-    "2026-08-10T08:00:03.000Z",
-  );
-  return sessionId;
-};
 
 const send = (
   database: DatabaseSync,

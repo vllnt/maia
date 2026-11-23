@@ -3,6 +3,7 @@ import {
   type LocalNodeCallResult,
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_WAIT_IDS,
+  type TurnAttachmentUpload,
   type TurnSendResult,
   type TurnShowResult,
   turnSteerConfirmParametersSchema,
@@ -17,6 +18,7 @@ import {
   confirmParameters,
   type ParsedOptions,
   parseOptions,
+  parseOptionsWith,
   readExpectedRevision,
   readRevisionOption,
   readWaitTimeoutSeconds,
@@ -36,8 +38,10 @@ import {
   commandIdentifier,
 } from "../../local-node/index.js";
 
+import { readTurnAttachments } from "./attachments.js";
 import type { WaitTurnsInput } from "./client.js";
 import type {
+  CliTurnAttachments,
   CliTurnMutation,
   CliTurnQueue,
   CliTurnShow,
@@ -46,6 +50,7 @@ import type {
   CliTurnWait,
 } from "./output.js";
 import {
+  formatTurnAttachments,
   formatTurnMutation,
   formatTurnQueue,
   formatTurnSend,
@@ -63,20 +68,30 @@ const utf8 = new TextEncoder();
 const SEND_WAIT_MILLISECONDS = 24 * 60 * 60 * 1000;
 
 type TurnSendArguments = {
+  /** The files `--attach` names, in the order given. */
+  readonly attach: readonly string[];
   readonly commandId?: string;
   readonly expectedRevision: string;
   readonly sessionId: string;
   readonly wait: boolean;
 };
 
+/** `--attach` repeats; its values join with a comma, so a path holds none. */
+const TURN_SEND_OPTIONS = {
+  allowed: new Set([
+    "--attach",
+    "--command-id",
+    "--expected-revision",
+    "--session",
+  ]),
+  allowedFlags: new Set(["--prompt-stdin", "--wait"]),
+  repeatable: new Set(["--attach"]),
+};
+
 const parseTurnSendArguments = (
   tokens: readonly string[],
 ): TurnSendArguments => {
-  const parsed = parseOptions(
-    tokens,
-    new Set(["--command-id", "--expected-revision", "--session"]),
-    new Set(["--prompt-stdin", "--wait"]),
-  );
+  const parsed = parseOptionsWith(tokens, TURN_SEND_OPTIONS);
   requirePositionals(parsed.positionals, 0);
   const sessionId = parsed.options.get("--session");
   if (sessionId === undefined) {
@@ -87,6 +102,7 @@ const parseTurnSendArguments = (
   }
   const commandId = parsed.options.get("--command-id");
   return {
+    attach: parsed.options.get("--attach")?.split(",") ?? [],
     expectedRevision: readExpectedRevision(
       parsed.options.get("--expected-revision"),
     ),
@@ -142,9 +158,30 @@ const waitForSentTurn = (
   });
 
 /**
+ * The files of a send. The Session's policy gates them before the send; with
+ * none named, no policy request goes out and the send does not change.
+ */
+const attachedFiles = (
+  context: CommandContext,
+  input: TurnSendArguments,
+): CliNodeEffect<readonly TurnAttachmentUpload[]> =>
+  Effect.gen(function* () {
+    if (input.attach.length === 0) return { ok: true, value: [] } as const;
+    const { showTurnAttachmentPolicy } = context.dependencies;
+    if (showTurnAttachmentPolicy === undefined)
+      throw new CliArgumentError("Turn attachments are unavailable.");
+    const policy = yield* showTurnAttachmentPolicy(input.sessionId);
+    return policy.ok
+      ? yield* readTurnAttachments(input.attach, policy.value)
+      : policy;
+  });
+
+/**
  * `maia session turn send --session <session-id>`: the message queues behind
  * the running turn. With `--wait` it then waits for that turn and exits by its
- * outcome, as `session turn wait` does.
+ * outcome, as `session turn wait` does. `--attach <path>` sends image files
+ * with it. The Session's limits gate each file first, and a refused file stops
+ * the send before any byte goes out.
  */
 export const runTurnSend = (
   tokens: readonly string[],
@@ -153,7 +190,10 @@ export const runTurnSend = (
   Effect.gen(function* () {
     const input = parseTurnSendArguments(tokens);
     const prompt = yield* readTurnPrompt(context);
+    const attached = yield* attachedFiles(context, input);
+    if (!attached.ok) return reportError(attached.error, context);
     const sent = yield* context.dependencies.sendTurn({
+      ...(attached.value.length === 0 ? {} : { attachments: attached.value }),
       ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
       expectedRevision: input.expectedRevision,
       prompt,
@@ -274,6 +314,31 @@ export const runTurnQueue = (
         result: value,
       }),
       toText: formatTurnQueue,
+    });
+  });
+
+/** `maia session turn check <session-id>`: what a send to the Session may attach. */
+export const runTurnAttachments = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set());
+    requirePositionals(parsed.positionals, 1);
+    const sessionId = parsed.positionals[0];
+    if (sessionId === undefined) {
+      throw new CliArgumentError("The Session identifier is missing.");
+    }
+    const { showTurnAttachmentPolicy } = context.dependencies;
+    if (showTurnAttachmentPolicy === undefined)
+      throw new CliArgumentError("Turn attachments are unavailable.");
+    const result = yield* showTurnAttachmentPolicy(sessionId);
+    return writeNodeResult(result, context, {
+      toResult: (value): CliTurnAttachments => ({
+        command: "turn.attachment.policy",
+        result: value,
+      }),
+      toText: formatTurnAttachments,
     });
   });
 

@@ -6,6 +6,7 @@ export {
   type WaitTurnsInput,
 } from "./client.js";
 export {
+  runTurnAttachments,
   runTurnCancel,
   runTurnInterrupt,
   runTurnQueue,
@@ -15,6 +16,7 @@ export {
   runTurnWait,
 } from "./commands.js";
 export {
+  type CliTurnAttachments,
   type CliTurnMutation,
   type CliTurnQueue,
   type CliTurnShow,

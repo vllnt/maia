@@ -57,6 +57,7 @@ import {
   terminalListResultSchema,
   terminalReadResultSchema,
   terminalShowResultSchema,
+  turnAttachmentPolicyResultSchema,
   turnCancelResultSchema,
   turnInterruptResultSchema,
   turnQueueListResultSchema,
@@ -774,6 +775,17 @@ const makeTurnQueueOperations = (
     ),
 });
 
+const makeTurnAttachmentPolicyOperation = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "showTurnAttachmentPolicy"> => ({
+  showTurnAttachmentPolicy: (parameters, options) =>
+    request(
+      { method: "turn.attachment.policy", parameters },
+      turnAttachmentPolicyResultSchema,
+      options,
+    ),
+});
+
 const makeTurnOperations = (
   request: LocalNodeEffectRequester,
 ): Pick<
@@ -1126,6 +1138,7 @@ export const makeLocalNodeEffectClient = (
   ...makeTerminalReadOperation(request),
   ...makeTerminalWriteOperation(request),
   ...makeTurnOperations(request),
+  ...makeTurnAttachmentPolicyOperation(request),
   ...makeTurnQueueOperations(request),
   ...makeVoicePiRelayOperations(request, invalidVoicePiRelayResponse),
   ...makeVoiceManagedTurnOperations(request),

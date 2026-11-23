@@ -13,6 +13,7 @@ import {
 } from "../../runtime/errors/index.js";
 import {
   ConversationActivityTracker,
+  type ConversationAttachment,
   type ConversationSettlement,
   type TurnSignalSink,
   type WorkerApprovalAsk,
@@ -512,9 +513,12 @@ export class ClaudeTurns {
   }
 
   /** Sends one user message and returns the conversation's count of sent messages. */
-  private push(text: string): number {
+  private push(
+    text: string,
+    attachments?: readonly ConversationAttachment[],
+  ): number {
     this.#sent += 1;
-    this.prompts.push(text);
+    this.prompts.push(text, attachments);
     this.items?.prompted(text);
     return this.#sent;
   }
@@ -562,6 +566,7 @@ export class ClaudeTurns {
 
   /** Queues one prompt; undefined when a turn is already running. */
   start(input: {
+    readonly attachments?: readonly ConversationAttachment[];
     readonly requestId: string;
     readonly text: string;
     readonly turnId: string;
@@ -571,7 +576,7 @@ export class ClaudeTurns {
       ConversationSettlement,
       NodeRuntimeError
     >();
-    const { requestId, text, turnId } = input;
+    const { attachments, requestId, text, turnId } = input;
     this.#active = {
       awaitedEchoes: this.#sent + 1,
       deferred,
@@ -580,7 +585,7 @@ export class ClaudeTurns {
       requestId,
       turnId,
     };
-    this.push(text);
+    this.push(text, attachments);
     return deferred;
   }
 

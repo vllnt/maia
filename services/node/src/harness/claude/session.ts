@@ -33,6 +33,7 @@ import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
 import {
   type ActivationPreparation,
+  type ConversationAttachment,
   conversationProcessUsage,
   type ConversationPromptRun,
   type ExecutorEffort,
@@ -875,6 +876,24 @@ const interruptTurn = (context: PromptContext, requestId: string) =>
       : Effect.void,
   );
 
+type PromptRequest = {
+  readonly attachments?: readonly ConversationAttachment[];
+  readonly message: string;
+  readonly requestId: string;
+  readonly turnId: string;
+};
+
+const startClaudeTurn = (
+  started: Started,
+  { attachments, message: text, requestId, turnId }: PromptRequest,
+) =>
+  started.turns.start({
+    ...(attachments === undefined ? {} : { attachments }),
+    requestId,
+    text,
+    turnId,
+  });
+
 /** Hands a message to the running turn; a turn that is not running refuses it. */
 const steerTurn = (
   context: PromptContext,
@@ -895,14 +914,10 @@ const steerTurn = (
 
 const prompt = Effect.fn("ClaudeSession.prompt")(function* (
   context: PromptContext,
-  request: {
-    readonly message: string;
-    readonly requestId: string;
-    readonly turnId: string;
-  },
+  request: PromptRequest,
 ): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
-  const { message: text, requestId, turnId } = request;
-  const deferred = context.started.turns.start({ requestId, text, turnId });
+  const { requestId } = request;
+  const deferred = startClaudeTurn(context.started, request);
   if (deferred === undefined)
     return yield* Effect.fail(
       makeNodeRuntimeError(

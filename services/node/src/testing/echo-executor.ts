@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
+
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
 
 import {
+  type ConversationAttachment,
   type ConversationPromptRun,
   type ConversationRuntimeApplication,
   type ExecutorSessionActivationInput,
@@ -66,10 +69,22 @@ type EchoSession = {
 };
 
 type EchoTurn = {
+  readonly attachments?: readonly ConversationAttachment[];
   readonly message: string;
   readonly requestId: string;
   readonly turnId: string;
 };
+
+/** What the echo says of the files it received, so a test reads the bytes the executor got. */
+const attachedNote = ({ attachments }: EchoTurn): string =>
+  attachments === undefined
+    ? ""
+    : ` [attached: ${attachments
+        .map(
+          ({ content, mediaType, name }) =>
+            `${name} ${mediaType} ${createHash("sha256").update(content).digest("hex")}`,
+        )
+        .join(", ")}]`;
 
 const settledWith = (requestId: string, responseText: string) => ({
   interrupt: Effect.void,
@@ -139,7 +154,10 @@ const echoRun = (
   return Effect.succeed(
     input.message.includes(FAKE_EXECUTOR_TOOL_MARKER)
       ? toolRun(session.items, input)
-      : settledWith(input.requestId, `echo: ${input.message}`),
+      : settledWith(
+          input.requestId,
+          `echo: ${input.message}${attachedNote(input)}`,
+        ),
   );
 };
 
@@ -172,9 +190,25 @@ const echoApplication = (
   runtimeName: "maia_test_echo_executor",
 });
 
+type EchoExecutor = {
+  readonly attachments: boolean;
+  readonly id: string;
+  readonly interrupt: boolean;
+};
+
+const echoCapabilities = (executor: EchoExecutor, services: EchoServices) => ({
+  approvals: services.approvals !== undefined,
+  attachments: executor.attachments,
+  interrupt: executor.interrupt,
+  queue: true,
+  resume: true,
+  streaming: services.streams !== undefined,
+  turnStart: true,
+});
+
 const echoExecutor = (
   admission: SessionRuntimeAdmission,
-  executor: { readonly id: string; readonly interrupt: boolean },
+  executor: EchoExecutor,
   services: EchoServices,
 ) =>
   Effect.map(
@@ -189,21 +223,26 @@ const echoExecutor = (
       },
     ),
     (runtime) =>
-      testRegistration(executor.id, runtime, {
-        approvals: services.approvals !== undefined,
-        interrupt: executor.interrupt,
-        queue: true,
-        resume: true,
-        streaming: services.streams !== undefined,
-        turnStart: true,
-      }),
+      testRegistration(
+        executor.id,
+        runtime,
+        echoCapabilities(executor, services),
+      ),
   );
 
 export const echoRegistration = (
   admission: SessionRuntimeAdmission,
   services: EchoServices = {},
 ) =>
-  echoExecutor(admission, { id: ECHO_EXECUTOR_ID, interrupt: true }, services);
+  echoExecutor(
+    admission,
+    { attachments: true, id: ECHO_EXECUTOR_ID, interrupt: true },
+    services,
+  );
 
 export const quietEchoRegistration = (admission: SessionRuntimeAdmission) =>
-  echoExecutor(admission, { id: QUIET_ECHO_EXECUTOR_ID, interrupt: false }, {});
+  echoExecutor(
+    admission,
+    { attachments: false, id: QUIET_ECHO_EXECUTOR_ID, interrupt: false },
+    {},
+  );

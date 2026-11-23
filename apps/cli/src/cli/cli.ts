@@ -862,6 +862,7 @@ const makeDefaultCliDependencies = (
       "listTurnQueue",
       "sendTurn",
       "showTurn",
+      "showTurnAttachmentPolicy",
       "waitTurns",
     ],
   }),

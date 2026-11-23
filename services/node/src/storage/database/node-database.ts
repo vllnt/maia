@@ -61,6 +61,7 @@ import type {
   TerminalListResult,
   TerminalShowResult,
   Turn,
+  TurnAttachmentLimits,
   TurnCancelParameters,
   TurnCancelResult,
   TurnQueueListResult,
@@ -90,6 +91,7 @@ import {
 import {
   type AdmissionCaps,
   readAdmissionCaps,
+  readTurnAttachmentLimits,
 } from "../../configuration/index.js";
 import {
   connectionAccountsDirectory,
@@ -274,6 +276,7 @@ import {
   markTurnRunning,
   prepareTurnInterrupt,
   readForkTurn,
+  readTurnAttachmentContent,
   readTurnInterrupt,
   readTurnQueue,
   reconcileInFlightTurnInterrupts,
@@ -283,6 +286,7 @@ import {
   settleTurnInterrupt,
   setTurnSignal,
   showTurn,
+  type TurnAttachmentContent,
   type TurnFailureReason,
   type TurnFailureState,
   type TurnInterruptClaim,
@@ -723,6 +727,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readSessionStopRevision: (
       sessionId: string,
     ) => Effect.Effect<string | undefined, NodeRuntimeError>;
+    /** The files of a turn, as the executor takes them. */
+    readonly readTurnAttachments: (
+      turnId: string,
+    ) => Effect.Effect<readonly TurnAttachmentContent[], NodeRuntimeError>;
     readonly readTurnInterrupt: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
@@ -878,6 +886,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly provider?: SessionPiProviderSelection;
       readonly requestDigest: string;
     }) => Effect.Effect<SessionStartResult, NodeRuntimeError>;
+    /** What `turn.send` accepts as attachments; read once at acquisition. */
+    readonly turnAttachmentLimits?: TurnAttachmentLimits;
     readonly webhookEngineStore: WebhookEngineStore;
   };
 
@@ -1702,6 +1712,17 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => showTurn(database, turnId)),
 });
 
+/** What the Node reads once at acquisition and the Session operations apply. */
+type SessionSettings = {
+  readonly attachmentLimits: TurnAttachmentLimits;
+  readonly caps: AdmissionCaps;
+};
+
+const readSessionSettings = Effect.all({
+  attachmentLimits: readTurnAttachmentLimits,
+  caps: readAdmissionCaps,
+});
+
 const makeSessionStartOperation =
   (
     database: DatabaseSync,
@@ -1723,8 +1744,12 @@ const makeSessionStartOperation =
 const makeSessionLedgerOperations: (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-  caps: AdmissionCaps,
-) => SessionLedgerOperations = (database, semaphore, caps) => ({
+  settings: SessionSettings,
+) => SessionLedgerOperations = (
+  database,
+  semaphore,
+  { attachmentLimits, caps },
+) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
   createSession: (input) =>
@@ -1737,7 +1762,8 @@ const makeSessionLedgerOperations: (
     withSessionWrite(
       semaphore,
       "The Maia turn could not be persisted.",
-      (recordedAt) => sendTurn(database, input, recordedAt),
+      (recordedAt) =>
+        sendTurn(database, { ...input, attachmentLimits }, recordedAt),
     ),
   spawnSession: (input) =>
     withSessionWrite(
@@ -1750,7 +1776,7 @@ const makeSessionLedgerOperations: (
 
 type TurnQueueOperations = Pick<
   NodeDatabaseResource,
-  "cancelTurn" | "readTurnQueue"
+  "cancelTurn" | "readTurnAttachments" | "readTurnQueue"
 >;
 
 const makeTurnQueueOperations = (
@@ -1763,6 +1789,8 @@ const makeTurnQueueOperations = (
       "The Maia turn cancel could not be persisted.",
       (recordedAt) => cancelQueuedTurn(database, input, recordedAt),
     ),
+  readTurnAttachments: (turnId) =>
+    wrapSessionRead(() => readTurnAttachmentContent(database, turnId)),
   readTurnQueue: (sessionId) =>
     wrapSessionRead(() => readTurnQueue(database, sessionId)),
 });
@@ -1775,10 +1803,10 @@ type SessionOperations = SessionActivationOperations &
 const makeSessionOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-  caps: AdmissionCaps,
+  settings: SessionSettings,
 ): SessionOperations => ({
   ...makeSessionActivationOperations(database, semaphore),
-  ...makeSessionLedgerOperations(database, semaphore, caps),
+  ...makeSessionLedgerOperations(database, semaphore, settings),
   ...makeSessionTurnLifecycleOperations(database, semaphore),
   ...makeTurnQueueOperations(database, semaphore),
 });
@@ -2360,13 +2388,13 @@ const makeEmergencyHoldOperations = (
 const makeSessionStorageOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-  caps: AdmissionCaps,
+  settings: SessionSettings,
 ) => ({
-  ...makeSessionOperations(database, semaphore, caps),
+  ...makeSessionOperations(database, semaphore, settings),
   ...makeSessionLifecycleDatabaseOperations(
     database,
     semaphore,
-    caps.maximumActiveSessions,
+    settings.caps.maximumActiveSessions,
   ),
   ...makeSessionStreamDatabaseOperations(database, semaphore),
   previewProofs: makePreviewProofs(),
@@ -2389,8 +2417,7 @@ const makeProjectPolicyOperations = (
   ...makeWebhooksDatabaseOperations(database, semaphore),
 });
 
-type ContextConfiguration = {
-  readonly caps: AdmissionCaps;
+type ContextConfiguration = SessionSettings & {
   readonly paths: ResolvedProfilePaths;
 };
 
@@ -2398,7 +2425,7 @@ type ContextConfiguration = {
 const makeContextOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-  { caps, paths }: ContextConfiguration,
+  { paths, ...settings }: ContextConfiguration,
 ) => ({
   ...makeIntegrationAuthorizationOperations(database, semaphore),
   ...makePiRpcAuthorizationDatabaseOperations(database, semaphore),
@@ -2412,11 +2439,11 @@ const makeContextOperations = (
   ...makeConnectionDatabaseOperations({
     accountsDirectory: connectionAccountsDirectory(paths.stateDirectory),
     database,
-    defaultAccountSessions: caps.defaultAccountSessions,
+    defaultAccountSessions: settings.caps.defaultAccountSessions,
     semaphore,
   }),
   ...makeOrchestrationOperations(database, semaphore),
-  ...makeSessionStorageOperations(database, semaphore, caps),
+  ...makeSessionStorageOperations(database, semaphore, settings),
   sessionWorktrees: makeSessionWorktreeStore(database, semaphore),
   ...makeAgentPermissionDatabaseOperations(database, semaphore),
   ...makeTeamWorkspaceDatabaseOperations(database, semaphore),
@@ -2464,7 +2491,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   paths: ResolvedProfilePaths,
   schemaVersion: number,
 ) {
-  const caps = yield* readAdmissionCaps;
+  const settings = yield* readSessionSettings;
   const semaphore = yield* Semaphore.make(1);
   yield* registerUnreadableFailureReporter(database);
   yield* recoverNodeRuntimeStorage(database, schemaVersion);
@@ -2480,11 +2507,12 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
       { database, eventStatus, paths, schemaVersion, semaphore },
       observation,
     ),
-    admissionCaps: caps,
+    admissionCaps: settings.caps,
     journalReader: makeJournalReader({ database, key: cursorKey }),
+    turnAttachmentLimits: settings.attachmentLimits,
     webhookEngineStore: makeEngineStore(database, cursorKey, semaphore),
     ...makeEventJournalDatabaseOperations(database, semaphore, eventStatus),
-    ...makeContextOperations(database, semaphore, { caps, paths }),
+    ...makeContextOperations(database, semaphore, { ...settings, paths }),
   } satisfies NodeDatabaseResource;
 });
 

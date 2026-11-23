@@ -1,4 +1,9 @@
-import type { SessionTurnStatus, Turn, TurnTokenUsage } from "@maiaos/protocol";
+import type {
+  SessionTurnStatus,
+  Turn,
+  TurnAttachmentMediaType,
+  TurnTokenUsage,
+} from "@maiaos/protocol";
 import {
   Cause,
   Clock,
@@ -108,6 +113,13 @@ export type ConversationPromptRun = {
   readonly steer?: (message: string) => Effect.Effect<void, NodeRuntimeError>;
 };
 
+/** A file an executor takes with a prompt: its bytes, the media type its bytes show and its name. */
+export type ConversationAttachment = {
+  readonly content: Uint8Array;
+  readonly mediaType: TurnAttachmentMediaType;
+  readonly name: string;
+};
+
 /** The single port every Session runtime adapter implements. */
 export type SessionConversation = {
   readonly binding: {
@@ -120,6 +132,8 @@ export type SessionConversation = {
   /** Native activity and process usage, when the adapter can observe them. */
   readonly observe?: Effect.Effect<ConversationObservation>;
   readonly prompt: (input: {
+    /** The files of the turn, present for an executor that declares `attachments`. */
+    readonly attachments?: readonly ConversationAttachment[];
     readonly message: string;
     readonly requestId: string;
     /** The Maia turn, which a worker's approval requests name. */
@@ -488,20 +502,24 @@ const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
 });
 
 /**
- * Sends the turn to the runtime, led by the goal block when the conversation
- * has not received the goal's current revision. The stored turn stays as it
- * is, and the revision counts as received when the runtime takes the prompt.
+ * Sends the turn to the runtime with the files it carries, led by the goal
+ * block when the conversation has not received the goal's current revision.
+ * The stored turn does not change, and the revision counts as received when the
+ * runtime takes the prompt.
  */
 const promptWithGoal = Effect.fn("Conversation.promptWithGoal")(function* (
   context: TurnContext,
   turn: Turn,
 ) {
-  const { goalDelivery } = context.activation;
+  const { goalDelivery, turns } = context.activation;
   const goal =
     goalDelivery === undefined
       ? undefined
       : yield* goalDelivery(context.goal.delivered);
+  const attachments = yield* turns.readAttachments?.(turn.id) ??
+    Effect.succeed([]);
   const prompt = yield* context.conversation.prompt({
+    ...(attachments.length === 0 ? {} : { attachments }),
     message:
       goal === undefined
         ? turn.input.text

@@ -1,10 +1,34 @@
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
+import type { ConversationAttachment } from "../conversation/index.js";
+
 import { sdkNull } from "./sdk-values.js";
 
-/** One top-level user turn in the SDK's streaming-input format. */
-const userMessage = (text: string): SDKUserMessage => ({
-  message: { content: text, role: "user" },
+/**
+ * One top-level user turn in the SDK's streaming-input format. The text comes
+ * first, then each file as a base64 image block, so Claude reads them with it.
+ */
+const userMessage = (
+  text: string,
+  attachments: readonly ConversationAttachment[],
+): SDKUserMessage => ({
+  message: {
+    content:
+      attachments.length === 0
+        ? text
+        : [
+            { text, type: "text" },
+            ...attachments.map(({ content, mediaType }) => ({
+              source: {
+                data: Buffer.from(content).toString("base64"),
+                ["media_type"]: mediaType,
+                type: "base64" as const,
+              },
+              type: "image" as const,
+            })),
+          ],
+    role: "user",
+  },
   ["parent_tool_use_id"]: sdkNull,
   type: "user",
 });
@@ -23,8 +47,11 @@ export class PromptQueue implements AsyncIterable<SDKUserMessage> {
     this.#waiter = undefined;
   }
 
-  push(text: string): void {
-    const message = userMessage(text);
+  push(
+    text: string,
+    attachments: readonly ConversationAttachment[] = [],
+  ): void {
+    const message = userMessage(text, attachments);
     if (this.#waiter === undefined) this.#pending.push(message);
     else {
       this.#waiter({ done: false, value: message });

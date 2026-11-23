@@ -122,6 +122,20 @@ const MOVED: readonly Moved[] = [
     variable: "MAIA_SECRET_STORE",
   },
   {
+    alias: ["2048", 2048],
+    file: ["turn_attachment_max_bytes = 1024", 1024],
+    key: "turnAttachmentMaxBytes",
+    refused: ["0", "524289", "1.5", "x"],
+    variable: "MAIA_NODE_TURN_ATTACHMENT_MAX_BYTES",
+  },
+  {
+    alias: ["image/png,image/gif", "image/png,image/gif"],
+    file: ['turn_attachment_types = "image/webp"', "image/webp"],
+    key: "turnAttachmentTypes",
+    refused: ["image/svg+xml", "image/png,application/pdf", " , "],
+    variable: "MAIA_NODE_TURN_ATTACHMENT_TYPES",
+  },
+  {
     alias: ["35", 35],
     file: ["warn_memory_available_percent = 30", 30],
     key: "warnMemoryAvailablePercent",
@@ -185,14 +199,14 @@ afterEach(() => {
 });
 
 describe("the deprecated variables", () => {
-  it("are the twelve the Node read, each with one test case below", () => {
+  it("are the fourteen the Node reads, each with one test case below", () => {
     expect(MOVED.map(({ variable }) => variable).toSorted()).toEqual(
       DEPRECATED_VARIABLES.map(({ variable }) => variable).toSorted(),
     );
     expect(MOVED.map(({ key }) => key).toSorted()).toEqual(
       DEPRECATED_VARIABLES.map(({ key }) => key).toSorted(),
     );
-    expect(DEPRECATED_VARIABLES).toHaveLength(12);
+    expect(DEPRECATED_VARIABLES).toHaveLength(14);
   });
 
   it("each record a last canary, a whole number after the first", () => {

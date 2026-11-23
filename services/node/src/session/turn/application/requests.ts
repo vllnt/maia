@@ -1,6 +1,7 @@
 import type {
   LocalNodeRequestPayload,
   Session,
+  TurnAttachmentPolicyResult,
   TurnInterruptResult,
   TurnResult,
   TurnSendResult,
@@ -8,9 +9,10 @@ import type {
   TurnSteerPreviewResult,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Result } from "effect";
 
 import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
+import { defaultTurnAttachmentLimits } from "../../../configuration/index.js";
 import type {
   ExecutorRegistry,
   ExecutorRuntimeService,
@@ -52,6 +54,7 @@ type TurnRequest = Extract<
   LocalNodeRequestPayload,
   {
     readonly method:
+      | "turn.attachment.policy"
       | "turn.cancel"
       | "turn.interrupt"
       | "turn.queue.list"
@@ -78,7 +81,9 @@ type TurnRequestDatabase = Pick<
   | "showSession"
   | "showTurn"
 > &
-  Partial<Pick<NodeDatabaseResource, "readSessionIdentity">> &
+  Partial<
+    Pick<NodeDatabaseResource, "readSessionIdentity" | "turnAttachmentLimits">
+  > &
   TurnQueueDatabase;
 
 type TurnInterruptRuntime = {
@@ -161,6 +166,34 @@ const requireReadableSession = Effect.fn("Turn.requireReadableSession")(
   },
 );
 
+/**
+ * A Session takes attachments when its executor declares `attachments`; a
+ * refusal names the executor, and the Node stores nothing for the turn.
+ */
+const requireAttachmentSupport = Effect.fn("Turn.requireAttachmentSupport")(
+  function* (
+    services: TurnRequestServices,
+    sessionId: string,
+  ): Effect.fn.Return<void, NodeRuntimeError> {
+    const { executor } = (yield* services.database.showSession(sessionId))
+      .session;
+    if (executor === undefined || services.executors === undefined)
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "turn_attachment_refused",
+          "This node sends attachments to a Session that has an executor.",
+        ),
+      );
+    yield* services.executors
+      .require(executor.kind, "attachments")
+      .pipe(
+        Effect.mapError(({ message }) =>
+          makeNodeRuntimeError("turn_attachment_refused", message),
+        ),
+      );
+  },
+);
+
 const decodePersistedTurnSend = Effect.fn("Turn.decodePersistedSend")(
   (
     commandId: string,
@@ -237,28 +270,24 @@ export const sendTurnRequest = Effect.fn("Turn.send")(function* (
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,
   actorId: string = LOCAL_USER_ACTOR_ID,
 ) {
-  yield* requireOperatorForHostSession(
-    services.database,
-    request.parameters.sessionId,
-    actorId,
-  );
+  const { attachments, sessionId } = request.parameters;
+  yield* requireOperatorForHostSession(services.database, sessionId, actorId);
   const replayed = yield* findPersistedTurnSend(
     services.database,
     request,
     actorId,
   );
   if (replayed !== undefined) return replayed;
-  const runtime = yield* selectTurnRuntime(
-    services,
-    request.parameters.sessionId,
-  );
+  if (attachments !== undefined)
+    yield* requireAttachmentSupport(services, sessionId);
+  const runtime = yield* selectTurnRuntime(services, sessionId);
   yield* services.memoryHeadroom ?? Effect.void;
   const result = yield* persistOrReplayTurn(
     services.database,
     request,
     actorId,
   );
-  yield* wakeQueuedTurn(runtime, request.parameters.sessionId);
+  yield* wakeQueuedTurn(runtime, sessionId);
   return result;
 });
 
@@ -833,11 +862,34 @@ const showTurnRequest = Effect.fn("Turn.show")(function* (
   return result;
 });
 
+/** What the Session's next send may carry: the Node's limits, and whether its executor takes files at all. */
+const attachmentPolicyRequest = Effect.fn("Turn.attachmentPolicy")(function* (
+  services: TurnRequestServices,
+  request: Extract<TurnRequest, { readonly method: "turn.attachment.policy" }>,
+): Effect.fn.Return<TurnAttachmentPolicyResult, NodeRuntimeError> {
+  const { sessionId } = request.parameters;
+  yield* services.database.showSession(sessionId);
+  const supported = yield* Effect.result(
+    requireAttachmentSupport(services, sessionId),
+  );
+  const { maxBytes, mediaTypes } =
+    services.database.turnAttachmentLimits ?? defaultTurnAttachmentLimits;
+  return {
+    accepted: Result.isSuccess(supported),
+    maxBytes,
+    mediaTypes: [...mediaTypes],
+    method: "turn.attachment.policy",
+    sessionId,
+  };
+});
+
 export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
   services: TurnRequestServices,
   request: TurnRequest,
 ): Effect.fn.Return<TurnResult, NodeRuntimeError> {
   switch (request.method) {
+    case "turn.attachment.policy":
+      return yield* attachmentPolicyRequest(services, request);
     case "turn.cancel":
       return yield* cancelQueuedTurnRequest(
         services.database,

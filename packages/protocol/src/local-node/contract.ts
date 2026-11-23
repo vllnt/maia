@@ -416,6 +416,7 @@ import type {
   TerminalShowParameters,
 } from "../terminal/index.js";
 import type {
+  TurnAttachmentPolicyParameters,
   TurnCancelParameters,
   TurnInterruptParameters,
   TurnQueueListParameters,
@@ -929,6 +930,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"terminal.session.restart", LiveTerminalRestartParameters>
   | LocalNodeRequest<"terminal.session.signal", LiveTerminalSignalParameters>
   | LocalNodeRequest<"terminal.show", TerminalShowParameters>
+  | LocalNodeRequest<"turn.attachment.policy", TurnAttachmentPolicyParameters>
   | LocalNodeRequest<"turn.cancel", TurnCancelParameters>
   | LocalNodeRequest<"turn.interrupt", TurnInterruptParameters>
   | LocalNodeRequest<"turn.queue.list", TurnQueueListParameters>

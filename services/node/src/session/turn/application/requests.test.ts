@@ -2,8 +2,14 @@ import type { TurnSendResult } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
+import type { ExecutorRuntimeService } from "../../../harness/conversation/index.js";
+import { makeExecutorRegistry } from "../../../harness/registry/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { testExecutorRegistry } from "../../../testing/executor-registry.js";
+import {
+  steerUnsupported,
+  testExecutorRegistry,
+  testRegistration,
+} from "../../../testing/executor-registry.js";
 import { makePreviewProofs } from "../../preview-proof/index.js";
 
 import { executeTurnRequest, sendTurnRequest } from "./requests.js";
@@ -396,5 +402,187 @@ describe("turn request application", () => {
     expect(cancelled).toMatchObject({ method: "turn.cancel" });
     expect(listed).toMatchObject({ method: "turn.queue.list", queue: [] });
     expect(seen).toEqual([cancelParameters, result.turn.sessionId]);
+  });
+});
+
+describe("turn attachments", () => {
+  const runtime: ExecutorRuntimeService = {
+    activateSession: () => Effect.void,
+    interruptRunningTurn: unexpectedInterrupt,
+    observeSessions: Effect.succeed([]),
+    steerRunningTurn: steerUnsupported,
+    stopSession: () => Effect.succeed(true),
+    wakeSession: () => Effect.void,
+  };
+  const executors = Effect.runSync(
+    makeExecutorRegistry([
+      testRegistration("test-sees", runtime, {
+        attachments: true,
+        turnStart: true,
+      }),
+      testRegistration("test-blind", runtime),
+    ]),
+  );
+  const onExecutor = (kind: string) =>
+    Effect.succeed({
+      ...sandboxedSession,
+      session: {
+        ...sandboxedSession.session,
+        executor: { connectionId: "connection_01", kind },
+      },
+    });
+  const file = {
+    data: "iVBORw0KGgo=",
+    mediaType: "image/png",
+    name: "diagram.png",
+  };
+  const sendWithFile = {
+    method: "turn.send",
+    parameters: { ...sendRequest.parameters, attachments: [file] },
+  } as const;
+  const policyRequest = {
+    method: "turn.attachment.policy",
+    parameters: { sessionId: result.turn.sessionId },
+  } as const;
+
+  it("refuses a file for an executor that declares no attachments before anything persists", async () => {
+    let sendCalls = 0;
+    const failure = await Effect.runPromise(
+      executeTurnRequest(
+        {
+          database: makeDatabase({
+            readSessionIdentity: readCodexSessionIdentity,
+            sendTurn: () =>
+              Effect.sync(() => {
+                sendCalls += 1;
+                return result;
+              }),
+            showSession: () => onExecutor("test-blind"),
+          }),
+          executors,
+        },
+        sendWithFile,
+      ).pipe(Effect.flip),
+    );
+    expect(failure).toMatchObject({
+      code: "turn_attachment_refused",
+      message: "The test-blind executor declares no attachments on this node.",
+    });
+    expect(sendCalls).toBe(0);
+  });
+
+  it("refuses a file for a Session that has no executor", async () => {
+    let sendCalls = 0;
+    const failure = await Effect.runPromise(
+      executeTurnRequest(
+        {
+          database: makeDatabase({
+            sendTurn: () =>
+              Effect.sync(() => {
+                sendCalls += 1;
+                return result;
+              }),
+          }),
+          executors,
+        },
+        sendWithFile,
+      ).pipe(Effect.flip),
+    );
+    expect(failure).toMatchObject({ code: "turn_attachment_refused" });
+    expect(sendCalls).toBe(0);
+  });
+
+  it("persists the file for an executor that declares attachments", async () => {
+    const persisted: unknown[] = [];
+    await Effect.runPromise(
+      executeTurnRequest(
+        {
+          database: makeDatabase({
+            readSessionIdentity: readCodexSessionIdentity,
+            sendTurn: ({ parameters }) =>
+              Effect.sync(() => {
+                persisted.push(parameters.attachments);
+                return result;
+              }),
+            showSession: () => onExecutor("test-sees"),
+          }),
+          executors,
+        },
+        sendWithFile,
+      ),
+    );
+    expect(persisted).toEqual([[file]]);
+  });
+
+  it("never consults the executor's declarations for a send without a file", async () => {
+    await expect(
+      Effect.runPromise(
+        executeTurnRequest(
+          {
+            database: makeDatabase({
+              readSessionIdentity: readCodexSessionIdentity,
+              sendTurn: () => Effect.succeed(result),
+              showSession: () => onExecutor("test-blind"),
+            }),
+            executors,
+          },
+          sendRequest,
+        ),
+      ),
+    ).resolves.toBe(result);
+  });
+
+  it("reads the Node's limits and whether the executor takes files", async () => {
+    const limits = { maxBytes: 2048, mediaTypes: ["image/png"] } as const;
+    const read = (kind: string, withLimits: boolean) =>
+      Effect.runPromise(
+        executeTurnRequest(
+          {
+            database: makeDatabase({
+              showSession: () => onExecutor(kind),
+              ...(withLimits ? { turnAttachmentLimits: limits } : {}),
+            }),
+            executors,
+          },
+          policyRequest,
+        ),
+      );
+    expect(await read("test-sees", true)).toEqual({
+      accepted: true,
+      maxBytes: 2048,
+      mediaTypes: ["image/png"],
+      method: "turn.attachment.policy",
+      sessionId: result.turn.sessionId,
+    });
+    expect(await read("test-blind", true)).toMatchObject({
+      accepted: false,
+      maxBytes: 2048,
+    });
+    expect(await read("test-sees", false)).toMatchObject({
+      accepted: true,
+      maxBytes: 524_288,
+      mediaTypes: ["image/gif", "image/jpeg", "image/png", "image/webp"],
+    });
+  });
+
+  it("reads no policy for a Session that does not exist", async () => {
+    const failure = await Effect.runPromise(
+      executeTurnRequest(
+        {
+          database: makeDatabase({
+            showSession: () =>
+              Effect.fail(
+                makeNodeRuntimeError(
+                  "resource_not_found",
+                  "The session was not found.",
+                ),
+              ),
+          }),
+          executors,
+        },
+        policyRequest,
+      ).pipe(Effect.flip),
+    );
+    expect(failure).toMatchObject({ code: "resource_not_found" });
   });
 });

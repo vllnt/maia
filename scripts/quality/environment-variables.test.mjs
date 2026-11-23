@@ -96,7 +96,7 @@ void test("every alias of a moved key is read by shipped source, so the list of 
   const names = new Set(
     readShippedVariables(repositoryRoot).map(({ name }) => name),
   );
-  assert.equal(deprecatedVariableNames().length, 13);
+  assert.equal(deprecatedVariableNames().length, 15);
   deprecatedVariableNames().forEach((name) => {
     assert.ok(names.has(name), `${name} is read`);
   });

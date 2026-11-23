@@ -18,3 +18,110 @@ export const MAX_TURN_WAIT_IDS = 16;
  * admission pool first; until then callers repeat the wait.
  */
 export const MAX_TURN_WAIT_MILLISECONDS = 4000;
+/**
+ * The media types a turn's attachment may have: the images every executor
+ * that declares `attachments` takes as native input. The Node's type setting
+ * narrows this set and never widens it, so a file the Node admits is a file an
+ * executor can read.
+ */
+export const TURN_ATTACHMENT_MEDIA_TYPES = [
+  "image/gif",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+export type TurnAttachmentMediaType =
+  (typeof TURN_ATTACHMENT_MEDIA_TYPES)[number];
+/** Attachments one `turn.send` carries at most. */
+export const MAX_TURN_ATTACHMENTS = 4;
+/**
+ * The most bytes one turn's attachments carry together, and the ceiling and
+ * default of the Node's size cap. The files travel base64-encoded inside the
+ * request, 4 characters for each 3 bytes: at this size they encode to 699,052
+ * characters, so a send with its text and every other field stays inside the
+ * Node API's 1 MiB request body. Attachments over 1 MiB wait for a transport
+ * of their own.
+ */
+export const MAX_TURN_ATTACHMENT_BYTES = 512 * 1024;
+export const MAX_TURN_ATTACHMENT_NAME_LENGTH = 128;
+/** The `[node]` keys of `config.toml` that bound attachments, named in every refusal. */
+export const TURN_ATTACHMENT_SETTINGS = {
+  maxBytes: "node.turn_attachment_max_bytes",
+  mediaTypes: "node.turn_attachment_types",
+} as const;
+
+/** What a Node accepts on a turn: the total size cap and the media type allow-list. */
+export type TurnAttachmentLimits = {
+  readonly maxBytes: number;
+  readonly mediaTypes: readonly TurnAttachmentMediaType[];
+};
+
+/** A file as a client knows it before it sends any byte. */
+export type TurnAttachmentCandidate = {
+  readonly byteLength: number;
+  readonly mediaType: string;
+  readonly name: string;
+};
+
+/** The base64 text of `byteLength` bytes is this long. */
+export const base64Length = (byteLength: number): number =>
+  Math.ceil(byteLength / 3) * 4;
+
+/** The bytes a canonical base64 text decodes to. */
+export const base64ByteLength = (data: string): number => {
+  const padding = data.length - data.replace(/=+$/u, "").length;
+  return (data.length / 4) * 3 - padding;
+};
+
+/** The reason files of these sizes together pass the size cap, or `undefined` when they fit. */
+export const turnAttachmentSizeRefusal = (
+  limits: TurnAttachmentLimits,
+  candidates: readonly Pick<TurnAttachmentCandidate, "byteLength">[],
+): string | undefined => {
+  const total = candidates.reduce((sum, { byteLength }) => sum + byteLength, 0);
+  return total > limits.maxBytes
+    ? `Attachments total ${String(total)} bytes; this Node accepts at most ${String(limits.maxBytes)} (${TURN_ATTACHMENT_SETTINGS.maxBytes}).`
+    : undefined;
+};
+
+/**
+ * The first reason attachments break the limits, or `undefined` when they pass.
+ * The Node applies it to what arrives and a client applies it to what it
+ * would send, so one check refuses a file before any of its bytes leave and
+ * again before the Node stores any. The message names the setting to change.
+ */
+export const turnAttachmentRefusal = (
+  limits: TurnAttachmentLimits,
+  candidates: readonly TurnAttachmentCandidate[],
+): string | undefined => {
+  const allowed: readonly string[] = limits.mediaTypes;
+  const disallowed = candidates.find(
+    ({ mediaType }) => !allowed.includes(mediaType),
+  );
+  if (disallowed !== undefined)
+    return `Attachment "${disallowed.name}" is ${disallowed.mediaType}; this Node accepts ${limits.mediaTypes.join(", ") || "no type"} (${TURN_ATTACHMENT_SETTINGS.mediaTypes}).`;
+  return turnAttachmentSizeRefusal(limits, candidates);
+};
+
+/** The bytes from `from` as lowercase hex, as file signatures list their bytes. */
+const hexAt = (bytes: Uint8Array, from: number, length: number): string =>
+  Array.from(bytes.subarray(from, from + length), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+
+/**
+ * The media type a file's leading bytes show, or `undefined` for a type
+ * attachments do not take. A claimed type counts when it matches this.
+ */
+export const detectTurnAttachmentMediaType = (
+  bytes: Uint8Array,
+): TurnAttachmentMediaType | undefined => {
+  const head = hexAt(bytes, 0, 8);
+  if (head === "89504e470d0a1a0a") return "image/png";
+  if (head.startsWith("ffd8ff")) return "image/jpeg";
+  if (head.startsWith("474946383761") || head.startsWith("474946383961"))
+    return "image/gif";
+  if (head.startsWith("52494646") && hexAt(bytes, 8, 4) === "57454250")
+    return "image/webp";
+  return undefined;
+};

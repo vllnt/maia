@@ -173,6 +173,24 @@ export const codexHostThreadId = (
       );
 };
 
+/**
+ * The `turn/start` input of one turn: the text, then each attached file as an
+ * image data URL in the order the turn lists them.
+ */
+export const codexTurnInput = (
+  message: string,
+  attachments: readonly {
+    readonly content: Uint8Array;
+    readonly mediaType: string;
+  }[] = [],
+) => [
+  { text: message, type: "text" },
+  ...attachments.map(({ content, mediaType }) => ({
+    type: "image",
+    url: `data:${mediaType};base64,${Buffer.from(content).toString("base64")}`,
+  })),
+];
+
 export const startedCodexTurn = (result: unknown) =>
   decodeWith(turnSchema)(result)?.turn;
 /** The turn a `turn/steer` response says took the input. */

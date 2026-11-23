@@ -1,4 +1,4 @@
-{"declares":"approvals,interrupt,queue,resume,streaming,turnStart","executor":"test-echo","format":"maia.harness-replay/v1","host":"node-a","scenario":"queued-turn"}
+{"declares":"approvals,attachments,interrupt,queue,resume,streaming,turnStart","executor":"test-echo","format":"maia.harness-replay/v1","host":"node-a","scenario":"queued-turn"}
 {"do":"send","session":"session_a","text":"<prompt>","turn":"turn_1"}
 {"saw":"session-started","session":"session_a","via":"start"}
 {"event":"turn-started","saw":"stream","session":"session_a","turn":"turn_1"}

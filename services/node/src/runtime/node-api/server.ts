@@ -394,6 +394,7 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["resource_not_found", 404],
   ["saturated", 429],
   ["storage_conflict", 409],
+  ["turn_attachment_refused", 422],
   ["turn_not_queued", 409],
   ["turn_queue_full", 429],
   [ALREADY_ADOPTED_ERROR_CODE, 409],

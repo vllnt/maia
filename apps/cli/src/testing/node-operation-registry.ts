@@ -345,6 +345,7 @@ const inventoryRows = [
     "terminal.session.restart",
     "Unavailable: the Node rejects live Terminal session restart until it is release-enabled",
   ],
+  [1, "turn.attachment.policy", "showTurnAttachmentPolicy"],
   [1, "turn.cancel", "cancelTurn"],
   [1, "turn.interrupt", "interruptTurn"],
   [1, "turn.queue.list", "listTurnQueue"],

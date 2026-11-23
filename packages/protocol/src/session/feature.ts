@@ -563,6 +563,29 @@ export const SESSION_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "listTurnQueue" },
   },
   {
+    method: "turn.attachment.policy",
+    nodeHandler: "turn",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "showTurnAttachmentPolicy" },
+  },
+  {
     method: "turn.cancel",
     nodeHandler: "turn",
     policy: {

@@ -11,7 +11,9 @@ import { runWithCliServices, testEnvironment } from "../../testing/cli.js";
 
 import { makeTurnClient } from "./client.js";
 
-const { interruptTurn, sendTurn } = makeTurnClient(makeCliNodeOperations());
+const { interruptTurn, sendTurn, showTurnAttachmentPolicy } = makeTurnClient(
+  makeCliNodeOperations(),
+);
 
 /** Runs `program` in CLI test mode against a fresh, removed-after runtime root. */
 const withTestRuntime = <TValue, TError>(
@@ -60,5 +62,30 @@ void test("rejects invalid turn interrupt input before local-node discovery", ()
       assert.equal(result.ok, false);
       assert.equal(result.error.code, "invalid_argument");
       assert.equal(result.recovery, undefined);
+    }),
+  ));
+
+void test("rejects a send of more files than a turn takes before local-node discovery", () =>
+  withTestRuntime(
+    Effect.gen(function* () {
+      const file = { data: "AAAA", mediaType: "image/png", name: "a.png" };
+      const result = yield* sendTurn({
+        attachments: Array.from({ length: 5 }, () => file),
+        expectedRevision: "1",
+        prompt: "Look.",
+        sessionId: "session_01",
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.error.code, "invalid_argument");
+      assert.equal(result.recovery, undefined);
+    }),
+  ));
+
+void test("rejects an invalid Session before it reads the attachment policy", () =>
+  withTestRuntime(
+    Effect.gen(function* () {
+      const result = yield* showTurnAttachmentPolicy("session/invalid");
+      assert.equal(result.ok, false);
+      assert.equal(result.error.code, "invalid_argument");
     }),
   ));

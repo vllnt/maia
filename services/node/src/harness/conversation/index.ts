@@ -23,6 +23,7 @@ export {
 export {
   type ActivationPreparation,
   type ConversationActivation,
+  type ConversationAttachment,
   type ConversationPromptRun,
   type ConversationRuntimeApplication,
   type ConversationRuntimeService,

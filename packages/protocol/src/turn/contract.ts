@@ -2,6 +2,10 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  turnAttachmentEffectSchema,
+  turnAttachmentPolicyParametersEffectSchema,
+  turnAttachmentPolicyResultEffectSchema,
+  turnAttachmentUploadEffectSchema,
   turnCancelParametersEffectSchema,
   turnCancelResultEffectSchema,
   turnEffectSchema,
@@ -23,12 +27,43 @@ import {
 import type { TurnWaitResult } from "./wait-contract.js";
 
 /**
- * Typed refusals a client branches on: a cancel of a turn that already ended
- * failed (a cancel that lost to a dispatch is the `already_dispatched`
- * outcome, not a refusal), and the Session holds its limit of pending turns.
+ * Typed refusals a client branches on: attachments break the Node's size cap
+ * or type allow-list, a cancel of a turn that already ended failed (a cancel
+ * that lost to a dispatch is the `already_dispatched` outcome, not a
+ * refusal), and the Session holds its limit of pending turns.
  */
-export const TURN_ERROR_CODES = ["turn_not_queued", "turn_queue_full"] as const;
+export const TURN_ERROR_CODES = [
+  "turn_attachment_refused",
+  "turn_not_queued",
+  "turn_queue_full",
+] as const;
 export type TurnErrorCode = (typeof TURN_ERROR_CODES)[number];
+
+export const turnAttachmentSchema = makeEffectRuntimeSchema(
+  turnAttachmentEffectSchema,
+);
+export type TurnAttachment = InferRuntimeSchema<typeof turnAttachmentSchema>;
+
+export const turnAttachmentUploadSchema = makeEffectRuntimeSchema(
+  turnAttachmentUploadEffectSchema,
+);
+export type TurnAttachmentUpload = InferRuntimeSchema<
+  typeof turnAttachmentUploadSchema
+>;
+
+export const turnAttachmentPolicyParametersSchema = makeEffectRuntimeSchema(
+  turnAttachmentPolicyParametersEffectSchema,
+);
+export type TurnAttachmentPolicyParameters = InferRuntimeSchema<
+  typeof turnAttachmentPolicyParametersSchema
+>;
+
+export const turnAttachmentPolicyResultSchema = makeEffectRuntimeSchema(
+  turnAttachmentPolicyResultEffectSchema,
+);
+export type TurnAttachmentPolicyResult = InferRuntimeSchema<
+  typeof turnAttachmentPolicyResultSchema
+>;
 
 export const turnCancelParametersSchema = makeEffectRuntimeSchema(
   turnCancelParametersEffectSchema,
@@ -136,6 +171,7 @@ export type TurnSteerConfirmResult = InferRuntimeSchema<
 >;
 
 export type TurnResult =
+  | TurnAttachmentPolicyResult
   | TurnCancelResult
   | TurnInterruptResult
   | TurnQueueListResult

@@ -119,6 +119,7 @@ import {
 import {
   migrationNinetyOneSql,
   migrationNinetySql,
+  migrationNinetyTwoSql,
 } from "../migrations/v090-v099/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1320,6 +1321,12 @@ const migrations: readonly Migration[] = [
     name: "gateway-key-reference",
     sql: migrationNinetyOneSql,
     version: 91,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyTwoSql),
+    name: "turn-attachments",
+    sql: migrationNinetyTwoSql,
+    version: 92,
   },
 ];
 

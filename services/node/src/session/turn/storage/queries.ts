@@ -10,6 +10,7 @@ import {
 import { type TurnShowResult, turnShowResultSchema } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { readTurnAttachmentRecords } from "./attachments.js";
 import {
   decodeTurnRow,
   readTurn,
@@ -18,14 +19,18 @@ import {
   turnSelect,
 } from "./record.js";
 
+/** The turn with the files it carried, when it carried some. A show reads them, so a lifecycle read never touches their table. */
 export const showTurn = (
   database: DatabaseSync,
   turnId: string,
-): TurnShowResult =>
-  turnShowResultSchema.parse({
+): TurnShowResult => {
+  const turn = readTurn(database, turnId);
+  const attachments = readTurnAttachmentRecords(database, turnId);
+  return turnShowResultSchema.parse({
     method: "turn.show",
-    turn: readTurn(database, turnId),
+    turn: attachments.length === 0 ? turn : { ...turn, attachments },
   });
+};
 
 const utf8Bytes = (value: string): number => Buffer.byteLength(value, "utf8");
 const representableHistoryTurn = (

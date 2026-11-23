@@ -27,6 +27,7 @@ import {
 } from "../../worker-skill/index.js";
 import {
   type ActivationPreparation,
+  type ConversationAttachment,
   conversationProcessUsage,
   type ConversationPromptRun,
   type ConversationSettlement,
@@ -77,6 +78,7 @@ import {
   codexNotificationTurnId,
   codexSignal,
   codexThreadId,
+  codexTurnInput,
   completedCodexItem,
   completedCodexTurn,
   isCodexUsageLimit,
@@ -707,6 +709,7 @@ const holdRequest =
   };
 
 type PromptInput = {
+  readonly attachments?: readonly ConversationAttachment[];
   readonly message: string;
   readonly requestId: string;
   readonly turnId: string;
@@ -726,15 +729,12 @@ export const freshTurnState = (
   usage,
 });
 
-/** A person's message as the one text input a turn or a steer takes. */
-const textInput = (message: string) => [{ text: message, type: "text" }];
-
 /** The Session's effort rides every turn, so a resumed thread keeps it. */
 const turnParameters = (context: PromptContext, input: PromptInput) => ({
   ...(context.activation.executor.effort === undefined
     ? {}
     : { effort: context.activation.executor.effort }),
-  input: textInput(input.message),
+  input: codexTurnInput(input.message, input.attachments),
   threadId: context.threadId,
 });
 
@@ -919,7 +919,7 @@ const steerRequest = (
   method: "turn/steer",
   params: {
     expectedTurnId: steer.turnId,
-    input: textInput(steer.message),
+    input: codexTurnInput(steer.message),
     threadId: context.threadId,
   },
 });

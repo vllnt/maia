@@ -86,7 +86,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-281: the gateway key by environment reference (PVL-1m) needs 549 KiB (562,069 bytes measured with H6-CLI).
 // D-290: bundling the config reader (the managed-install fix) needs 556 KiB (568,535 bytes measured with PVL-1m).
 // D-291: the update state in `node list` (U1-LIST) needs 558 KiB (570,392 bytes measured with S7).
-const PACKED_CEILING_BYTES = 558 * 1024;
+// D-262: the turn attachment leaves (S8) need 561 KiB (573,763 bytes measured with D-291).
+const PACKED_CEILING_BYTES = 561 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -105,7 +106,8 @@ const PACKED_CEILING_BYTES = 558 * 1024;
 // D-290: bundling the config reader (the managed-install fix) needs 1718 KiB (1,758,869 bytes measured with PVL-1m).
 // D-270: the two-phase Session fork (P1-14 S7) needs 1720 KiB (1,761,069 bytes measured with D-290).
 // D-291: the update state in `node list` (U1-LIST) needs 1727 KiB (1,767,956 bytes measured with S7).
-const UNPACKED_CEILING_BYTES = 1727 * 1024;
+// D-262: the turn attachment leaves (S8) need 1737 KiB (1,778,580 bytes measured with D-291).
+const UNPACKED_CEILING_BYTES = 1737 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -120,7 +122,8 @@ const UNPACKED_CEILING_BYTES = 1727 * 1024;
 // D-290: bundling the config reader (the managed-install fix) needs 317 KiB (324,602 bytes counted with PVL-1m).
 // D-270: the two-phase Session fork (P1-14 S7) needs 318 KiB (324,707 bytes counted with D-290).
 // D-291: the update state in `node list` (U1-LIST) stays within 318 KiB (324,861 bytes counted with S7).
-const STANDALONE_CEILING_BYTES = 318 * 1024;
+// D-262: the turn attachment leaves (S8) need 319 KiB (326,461 bytes counted with D-291).
+const STANDALONE_CEILING_BYTES = 319 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

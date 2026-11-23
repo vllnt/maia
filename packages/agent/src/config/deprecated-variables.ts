@@ -109,6 +109,18 @@ export const DEPRECATED_VARIABLES: readonly DeprecatedVariable[] = [
     variable: "MAIA_SECRET_STORE",
   },
   {
+    key: "turnAttachmentMaxBytes",
+    kind: "integer",
+    lastCanary: LAST_CANARY,
+    variable: "MAIA_NODE_TURN_ATTACHMENT_MAX_BYTES",
+  },
+  {
+    key: "turnAttachmentTypes",
+    kind: "text",
+    lastCanary: LAST_CANARY,
+    variable: "MAIA_NODE_TURN_ATTACHMENT_TYPES",
+  },
+  {
     key: "warnMemoryAvailablePercent",
     kind: "number",
     lastCanary: LAST_CANARY,

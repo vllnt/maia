@@ -27,6 +27,7 @@ export type VendorExecutorId = (typeof VENDOR_EXECUTOR_IDS)[number];
  */
 export const EXECUTOR_CAPABILITIES = [
   "approvals",
+  "attachments",
   "contextHandoff",
   "fork",
   "interrupt",

@@ -3,7 +3,10 @@ import type { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
-import type { RuntimeSessionObservation } from "../conversation/index.js";
+import type {
+  ConversationAttachment,
+  RuntimeSessionObservation,
+} from "../conversation/index.js";
 
 export type PiManagedSessionBinding = {
   readonly executableVersion: string;
@@ -48,6 +51,13 @@ export type PiManagedTurnOperations = {
     readonly runtimeTurnId: string;
     readonly turnId: string;
   }) => Effect.Effect<void, NodeRuntimeError>;
+  /**
+   * The files a claimed turn carries. A runtime that never takes attachments
+   * leaves it out, and its turns dispatch with text alone.
+   */
+  readonly readAttachments?: (
+    turnId: string,
+  ) => Effect.Effect<readonly ConversationAttachment[], NodeRuntimeError>;
 };
 
 export type PiManagedProviderSelection = {

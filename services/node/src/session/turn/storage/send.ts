@@ -5,6 +5,7 @@ import {
   type Session,
   type Turn,
   TURN_SCHEMA_VERSION,
+  type TurnAttachmentLimits,
   turnSchema,
   type TurnSendParameters,
   turnSendParametersSchema,
@@ -39,11 +40,21 @@ import {
   sessionRuntimeProfile,
 } from "../../storage/record/index.js";
 
+import {
+  insertTurnAttachments,
+  type PreparedTurnAttachment,
+  prepareTurnAttachments,
+} from "./attachments.js";
+
 type SendTurnInput = {
   readonly actorId: string;
+  /** What the Node takes as attachments; a path that passes none takes no file. */
+  readonly attachmentLimits?: TurnAttachmentLimits;
   readonly parameters: TurnSendParameters;
   readonly requestDigest: string;
 };
+
+const noAttachments: TurnAttachmentLimits = { maxBytes: 0, mediaTypes: [] };
 
 const countRowSchema = Schema.Struct({ value: Schema.Number });
 const decodeCountRow = Schema.decodeUnknownSync(countRowSchema);
@@ -151,12 +162,21 @@ const requirePendingCapacity = (
   }
 };
 
-const makeQueuedTurn = (
-  parameters: TurnSendParameters,
-  session: Session,
-  recordedAt: string,
-): Turn =>
+const makeQueuedTurn = ({
+  files = [],
+  parameters,
+  recordedAt,
+  session,
+}: {
+  readonly files?: readonly PreparedTurnAttachment[];
+  readonly parameters: TurnSendParameters;
+  readonly recordedAt: string;
+  readonly session: Session;
+}): Turn =>
   turnSchema.parse({
+    ...(files.length === 0
+      ? {}
+      : { attachments: files.map(({ record }) => record) }),
     createdAt: recordedAt,
     id: newTurnId(),
     input: parameters.input,
@@ -294,6 +314,7 @@ const findExistingTurnSend = (
 type CommitTurnSendContext = {
   readonly authorize?: (command: PersistedCommand) => void;
   readonly database: DatabaseSync;
+  readonly files: readonly PreparedTurnAttachment[];
   readonly input: SendTurnInput;
   readonly recordedAt: string;
   readonly session: StoredSession;
@@ -313,6 +334,7 @@ const insertQueuedTurn = (context: CommitTurnSendContext): void => {
     context.turn,
     context.input.parameters.commandId,
   );
+  insertTurnAttachments(context.database, context.turn, context.files);
   advanceSessionRevision(context.database, context.session, context.turn);
 };
 
@@ -354,6 +376,13 @@ type TurnStorageAuthorization = {
   readonly recover?: () => void;
 };
 
+/** The files a send carries, checked against the limits the path passes before any write. */
+const prepareSentFiles = (input: SendTurnInput) =>
+  prepareTurnAttachments(
+    input.attachmentLimits ?? noAttachments,
+    input.parameters.attachments,
+  );
+
 const sendTurnStored = (
   database: DatabaseSync,
   rawInput: SendTurnInput,
@@ -367,12 +396,14 @@ const sendTurnStored = (
     recover?.();
     return existing;
   }
+  const files = prepareSentFiles(input);
   const session = requireReadySession(database, parameters, recordedAt);
   requirePendingCapacity(database, session.id);
-  const turn = makeQueuedTurn(parameters, session, recordedAt);
+  const turn = makeQueuedTurn({ files, parameters, recordedAt, session });
   const result = commitTurnSend({
     authorize: consume,
     database,
+    files,
     input,
     recordedAt,
     session,
@@ -402,7 +433,7 @@ export const queueTurnInCurrentTransaction = (
   const input = { ...rawInput, parameters };
   const session = requireReadySession(database, parameters, recordedAt);
   requirePendingCapacity(database, session.id);
-  const turn = makeQueuedTurn(parameters, session, recordedAt);
+  const turn = makeQueuedTurn({ parameters, recordedAt, session });
   const result = commitCommandInCurrentTransaction(
     database,
     makeSendCommand({ command: input, session, turn }),

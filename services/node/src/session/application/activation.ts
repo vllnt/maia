@@ -217,6 +217,7 @@ const makePiTurnOperations = (
     services.database.setTurnSignal(input).pipe(Effect.asVoid),
   onStarted: (input) =>
     services.database.markTurnRunning(input).pipe(Effect.asVoid),
+  readAttachments: (turnId) => services.database.readTurnAttachments(turnId),
 });
 
 const revalidateActivationRepository = (

@@ -24,6 +24,7 @@ import {
  * - `streaming`: reports native items while a turn runs.
  * - `toolsAndMcp`: runs with Maia's worker tools and MCP server.
  * - `approvals`: raises a worker's requests to a person.
+ * - `attachments`: takes the files of a turn as native input.
  * - `planMode`: offers a plan mode on every Session.
  * - `contextHandoff`: starts from the context of another Session.
  * - `fork`: branches a Session's thread natively.
@@ -32,6 +33,7 @@ import {
  */
 const UNDECLARED = {
   approvals: false,
+  attachments: false,
   contextHandoff: false,
   fork: false,
   interrupt: false,
@@ -49,7 +51,7 @@ export type ExecutorCapabilities = Readonly<
   Record<ExecutorCapability, boolean>
 >;
 
-/** All twelve capabilities, false unless the registration names them, so no adapter claims one by omission. */
+/** All thirteen capabilities, false unless the registration names them, so no adapter claims one by omission. */
 export const declareCapabilities = (
   declared: Partial<ExecutorCapabilities>,
 ): ExecutorCapabilities => ({ ...UNDECLARED, ...declared });
@@ -111,6 +113,11 @@ export type ExecutorRegistry<TRuntime> = {
     capability: TCapability,
   ) => Effect.Effect<CapabilityPath<TCapability>, NodeRuntimeError>;
   readonly registrations: readonly ExecutorRegistration<TRuntime>[];
+  /** Succeeds when the executor declares `capability`; otherwise fails naming both. */
+  readonly require: (
+    id: string,
+    capability: ExecutorCapability,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** The adapter of an id; fails naming the id when no registration or adapter exists. */
   readonly runtime: (id: string) => Effect.Effect<TRuntime, NodeRuntimeError>;
 };
@@ -157,6 +164,18 @@ const fallbackPath = <TCapability extends FallbackCapability>(
       );
 };
 
+const requireCapability = (
+  registrations: readonly ExecutorRegistration<unknown>[],
+  id: string,
+  capability: ExecutorCapability,
+) => {
+  const registration = registrations.find((other) => other.id === id);
+  if (registration === undefined) return refuse(id, "is not registered");
+  return registration.capabilities[capability]
+    ? Effect.void
+    : refuse(id, `declares no ${capability}`);
+};
+
 /** What makes a set of registrations a configuration fault, or undefined when it holds none. */
 const configurationFaultIn = (
   registrations: readonly ExecutorRegistration<unknown>[],
@@ -194,6 +213,8 @@ export const makeExecutorRegistry = <TRuntime>(
   return Effect.succeed({
     path: (id, capability) => fallbackPath(registrations, id, capability),
     registrations,
+    require: (id, capability) =>
+      requireCapability(registrations, id, capability),
     runtime,
   });
 };

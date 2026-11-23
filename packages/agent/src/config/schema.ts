@@ -121,6 +121,32 @@ const portRange = Schema.String.check(
   Schema.withDecodingDefaultTypeKey(Effect.succeed(DEFAULT_PORT_RANGE)),
 );
 
+/**
+ * The most bytes of all the files of one turn together, and the media types a
+ * turn may carry: the protocol's `MAX_TURN_ATTACHMENT_BYTES` and
+ * `TURN_ATTACHMENT_MEDIA_TYPES`, which a Node test keeps equal to these.
+ */
+const TURN_ATTACHMENT_MAXIMUM_BYTES = 524_288;
+const DEFAULT_TURN_ATTACHMENT_TYPES =
+  "image/gif,image/jpeg,image/png,image/webp";
+/** A comma list, as the TOML reader has no list: at least one listed type, each one a known type. */
+const TURN_ATTACHMENT_TYPES_PATTERN =
+  /^ *image\/(?:gif|jpeg|png|webp)(?: *, *image\/(?:gif|jpeg|png|webp))* *$/u;
+
+const turnAttachmentTypes = Schema.String.check(
+  Schema.isBetweenLength(1, 256),
+  Schema.isPattern(TURN_ATTACHMENT_TYPES_PATTERN),
+).pipe(
+  Schema.annotate({
+    default: DEFAULT_TURN_ATTACHMENT_TYPES,
+    description:
+      "The media types a turn may carry as attachments, as a comma list of `image/gif`, `image/jpeg`, `image/png` and `image/webp`.",
+  }),
+  Schema.withDecodingDefaultTypeKey(
+    Effect.succeed(DEFAULT_TURN_ATTACHMENT_TYPES),
+  ),
+);
+
 const AUTO_RESUME_LIMIT_MAXIMUM = 100;
 
 const nodeFields = {
@@ -193,6 +219,22 @@ const nodeFields = {
       }),
     ),
   ),
+  turnAttachmentMaxBytes: Schema.Int.check(
+    Schema.isBetween({
+      maximum: TURN_ATTACHMENT_MAXIMUM_BYTES,
+      minimum: 1,
+    }),
+  ).pipe(
+    Schema.annotate({
+      default: TURN_ATTACHMENT_MAXIMUM_BYTES,
+      description:
+        "The most bytes of all the files of one turn together, from 1 to 524288.",
+    }),
+    Schema.withDecodingDefaultTypeKey(
+      Effect.succeed(TURN_ATTACHMENT_MAXIMUM_BYTES),
+    ),
+  ),
+  turnAttachmentTypes,
   warnMemoryAvailablePercent: percent(
     20,
     "The Node reports a warning, and keeps admitting, below this percentage of available memory, from 0 to 100.",
@@ -252,6 +294,8 @@ export const maiaConfigSchema = Schema.Struct({
       minMemoryAvailablePercent: "min_memory_available_percent",
       portRange: "port_range",
       secretStore: "secret_store",
+      turnAttachmentMaxBytes: "turn_attachment_max_bytes",
+      turnAttachmentTypes: "turn_attachment_types",
       warnMemoryAvailablePercent: "warn_memory_available_percent",
     }),
     Schema.annotateEncoded({

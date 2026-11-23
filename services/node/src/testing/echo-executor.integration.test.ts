@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { it } from "@effect/vitest";
 import {
   projectListResultSchema,
@@ -174,6 +176,7 @@ it.live.skipIf(
 
 type TurnView = {
   readonly turn: {
+    readonly attachments?: readonly unknown[];
     readonly id: string;
     readonly sessionId: string;
     readonly sessionRevision: string;
@@ -452,6 +455,168 @@ it.live.skipIf(linuxOrArm())(
         readonly items: readonly unknown[];
       };
       expect(listed.items).toHaveLength(2);
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
+);
+
+const pngBytes = Buffer.concat([
+  Buffer.from("89504e470d0a1a0a", "hex"),
+  Buffer.from("fixture"),
+]);
+
+const sessionRevision = (root: string, sessionId: string) =>
+  Effect.map(
+    cli(root, ["session", "show", sessionId]),
+    (shown) =>
+      (shown as { readonly session: { readonly revision: string } }).session
+        .revision,
+  );
+
+const sendWithFile = (
+  input: {
+    readonly commandId: string;
+    readonly path: string;
+    readonly revision: string;
+    readonly sessionId: string;
+  },
+  root: string,
+) =>
+  runInteractionTestCli(
+    root,
+    [
+      "session",
+      "turn",
+      "send",
+      "--session",
+      input.sessionId,
+      "--prompt-stdin",
+      "--expected-revision",
+      input.revision,
+      "--attach",
+      input.path,
+      "--command-id",
+      input.commandId,
+    ],
+    "look at this",
+  );
+
+it.live.skipIf(linuxOrArm())(
+  "the built CLI sends an image to an executor that takes files and refuses a disallowed or oversize file before it sends anything",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-attach-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      const first = yield* echoSession(root, ECHO_EXECUTOR_ID, "ping");
+      yield* cli(root, ["session", "turn", "wait", first, "--timeout", "5s"]);
+      const { sessionId } = (yield* showTurn(root, first)).turn;
+      yield* fs.writeFile(`${root}/shot.png`, pngBytes);
+      yield* fs.writeFile(`${root}/notes.txt`, Buffer.from("plain text"));
+      yield* fs.writeFile(
+        `${root}/big.png`,
+        Buffer.concat([pngBytes, Buffer.alloc(600 * 1024)]),
+      );
+
+      const revision = yield* sessionRevision(root, sessionId);
+      const sent = interactionCliResult(
+        yield* sendWithFile(
+          {
+            commandId: "attach-ok",
+            path: `${root}/shot.png`,
+            revision,
+            sessionId,
+          },
+          root,
+        ),
+      ) as { readonly turnId: string };
+      const sha256 = createHash("sha256").update(pngBytes).digest("hex");
+      yield* cli(root, [
+        "session",
+        "turn",
+        "wait",
+        sent.turnId,
+        "--timeout",
+        "5s",
+      ]);
+      const { turn } = yield* showTurn(root, sent.turnId, "--include-content");
+      expect(turn.attachments).toEqual([
+        {
+          byteLength: pngBytes.byteLength,
+          mediaType: "image/png",
+          name: "shot.png",
+          sha256,
+        },
+      ]);
+      expect(turn.responseText).toBe(
+        `echo: look at this [attached: shot.png image/png ${sha256}]`,
+      );
+
+      const settled = yield* sessionRevision(root, sessionId);
+      yield* Effect.forEach(
+        [
+          ["notes.txt", "attach-text"],
+          ["big.png", "attach-big"],
+        ] as const,
+        ([name, commandId]) =>
+          Effect.gen(function* () {
+            const refused = yield* sendWithFile(
+              {
+                commandId,
+                path: `${root}/${name}`,
+                revision: settled,
+                sessionId,
+              },
+              root,
+            );
+            expect(interactionCliError(refused)).toBe(
+              "turn_attachment_refused",
+            );
+            expect(yield* sessionRevision(root, sessionId)).toBe(settled);
+          }),
+      );
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
+);
+
+it.live.skipIf(linuxOrArm())(
+  "the built CLI refuses a file for an executor that declares no attachments and sends nothing",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-attach-quiet-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      const turnId = yield* echoSession(root, QUIET_ECHO_EXECUTOR_ID, "ping");
+      yield* cli(root, ["session", "turn", "wait", turnId, "--timeout", "5s"]);
+      const { sessionId } = (yield* showTurn(root, turnId)).turn;
+      yield* fs.writeFile(`${root}/shot.png`, pngBytes);
+      const revision = yield* sessionRevision(root, sessionId);
+
+      const refused = yield* sendWithFile(
+        {
+          commandId: "attach-quiet",
+          path: `${root}/shot.png`,
+          revision,
+          sessionId,
+        },
+        root,
+      );
+      expect(interactionCliError(refused)).toBe("turn_attachment_refused");
+      expect(
+        (
+          JSON.parse(refused.stderr) as {
+            readonly error: { readonly message: string };
+          }
+        ).error.message,
+      ).toBe("This Session's executor takes no attachments.");
+      expect(yield* sessionRevision(root, sessionId)).toBe(revision);
     }).pipe(Effect.provide(interactionTestPlatform)),
   120_000,
 );

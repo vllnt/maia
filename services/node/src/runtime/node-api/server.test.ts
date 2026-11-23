@@ -6210,3 +6210,39 @@ describe("Node API server", () => {
     );
   });
 });
+
+describe("Node API refused attachments", () => {
+  it("answers a refused attachment with 422 and the Node's own code", async () => {
+    await Effect.runPromise(
+      withServer(
+        (origin) =>
+          Effect.gen(function* () {
+            const refused = yield* Effect.promise((signal) =>
+              post(origin, { signal }),
+            );
+            expect(refused.status).toBe(422);
+            expect(yield* Effect.promise(() => refused.json())).toMatchObject({
+              payload: {
+                error: { code: "turn_attachment_refused", retryable: false },
+                ok: false,
+              },
+            });
+          }),
+        {
+          ...input(),
+          executeRequest: (request) =>
+            Effect.succeed({
+              response: localNodeErrorResponse(
+                makeNodeRuntimeError(
+                  "turn_attachment_refused",
+                  "Attachment refused.",
+                ),
+                request.messageId,
+              ),
+              stop: false,
+            }),
+        },
+      ),
+    );
+  });
+});

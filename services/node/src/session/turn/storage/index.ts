@@ -1,4 +1,10 @@
 export {
+  type PreparedTurnAttachment,
+  prepareTurnAttachments,
+  readTurnAttachmentContent,
+  type TurnAttachmentContent,
+} from "./attachments.js";
+export {
   acknowledgeTurnInterrupt,
   claimPreparedTurnInterrupt,
   fenceTurnInterruptUnknown,

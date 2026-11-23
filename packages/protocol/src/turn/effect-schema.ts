@@ -9,12 +9,17 @@ import {
 } from "../envelope/effect-schema.js";
 
 import {
+  base64Length,
   MAX_SESSION_PENDING_TURNS,
+  MAX_TURN_ATTACHMENT_BYTES,
+  MAX_TURN_ATTACHMENT_NAME_LENGTH,
+  MAX_TURN_ATTACHMENTS,
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_QUEUE_PREVIEW_BYTES,
   MAX_TURN_RESPONSE_BYTES,
   MAX_TURN_WAIT_IDS,
   MAX_TURN_WAIT_MILLISECONDS,
+  TURN_ATTACHMENT_MEDIA_TYPES,
 } from "./policy.js";
 import { TURN_SCHEMA_VERSION } from "./version.js";
 
@@ -68,7 +73,56 @@ export const turnInputEffectSchema = Schema.Struct({
   type: Schema.Literal("text"),
 });
 
+/** A file name for display: the Node never opens a path from it, so it holds no separator or control character. */
+export const turnAttachmentNameEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(1, MAX_TURN_ATTACHMENT_NAME_LENGTH),
+  Schema.makeFilter(
+    (value) => value !== "." && value !== ".." && !/[/\\]|\p{Cc}/u.test(value),
+    { expected: "a file name with no path separator or control character" },
+  ),
+);
+
+const turnAttachmentSizeEffectSchema = Schema.Int.check(
+  Schema.isBetween({ maximum: MAX_TURN_ATTACHMENT_BYTES, minimum: 1 }),
+);
+
+/** What a turn keeps of an attachment; the bytes stay in the Session's store. */
+export const turnAttachmentEffectSchema = Schema.Struct({
+  byteLength: turnAttachmentSizeEffectSchema,
+  mediaType: Schema.Literals(TURN_ATTACHMENT_MEDIA_TYPES),
+  name: turnAttachmentNameEffectSchema,
+  sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
+});
+
+/**
+ * A file as `turn.send` carries it. The type is a media type the Node's
+ * allow-list judges, so a disallowed type is a typed refusal, not a malformed
+ * request.
+ */
+export const turnAttachmentUploadEffectSchema = Schema.Struct({
+  data: Schema.String.check(
+    Schema.isBetweenLength(4, base64Length(MAX_TURN_ATTACHMENT_BYTES)),
+    Schema.isPattern(/^[A-Za-z0-9+/]*={0,2}$/u),
+    Schema.makeFilter((value) => value.length % 4 === 0, {
+      expected: "base64 text padded to a multiple of 4 characters",
+    }),
+  ),
+  mediaType: Schema.String.check(
+    Schema.isPattern(
+      /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/u,
+    ),
+  ),
+  name: turnAttachmentNameEffectSchema,
+});
+
 const turnBaseFields = {
+  /** The files sent with the turn; absent when it carried none. */
+  attachments: Schema.optional(
+    Schema.Array(turnAttachmentEffectSchema).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MAX_TURN_ATTACHMENTS),
+    ),
+  ),
   createdAt: recordedAtEffectSchema,
   id: protocolIdentifierEffectSchema,
   input: turnInputEffectSchema,
@@ -146,6 +200,13 @@ export const turnInterruptParametersEffectSchema = Schema.Struct({
   turnId: protocolIdentifierEffectSchema,
 });
 export const turnSendParametersEffectSchema = Schema.Struct({
+  /** Files for the turn, within the limits `turn.attachment.policy` reports. */
+  attachments: Schema.optional(
+    Schema.Array(turnAttachmentUploadEffectSchema).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MAX_TURN_ATTACHMENTS),
+    ),
+  ),
   commandId: protocolIdentifierEffectSchema,
   expectedRevision: aggregateRevisionEffectSchema,
   input: turnInputEffectSchema,
@@ -153,6 +214,9 @@ export const turnSendParametersEffectSchema = Schema.Struct({
 });
 export const turnShowParametersEffectSchema = Schema.Struct({
   turnId: protocolIdentifierEffectSchema,
+});
+export const turnAttachmentPolicyParametersEffectSchema = Schema.Struct({
+  sessionId: protocolIdentifierEffectSchema,
 });
 /**
  * What a person repeats to confirm a steer: the preview's digest and proof,
@@ -193,6 +257,20 @@ export const turnSendResultEffectSchema = Schema.Struct({
 export const turnShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("turn.show"),
   turn: turnEffectSchema,
+});
+/**
+ * What the Session's next send may carry. `accepted` is false when its
+ * executor declares no `attachments`, whatever the limits are; the limits are
+ * the Node's two settings, read before a client sends any file.
+ */
+export const turnAttachmentPolicyResultEffectSchema = Schema.Struct({
+  accepted: Schema.Boolean,
+  maxBytes: turnAttachmentSizeEffectSchema,
+  mediaTypes: Schema.Array(Schema.Literals(TURN_ATTACHMENT_MEDIA_TYPES)).check(
+    Schema.isMaxLength(TURN_ATTACHMENT_MEDIA_TYPES.length),
+  ),
+  method: Schema.Literal("turn.attachment.policy"),
+  sessionId: protocolIdentifierEffectSchema,
 });
 /** How the executor takes a steer; `interrupt-restart` discards the running turn's in-flight work. */
 const turnSteerPathEffectSchema = Schema.Literals([
@@ -326,6 +404,10 @@ export const turnQueueListResultEffectSchema = Schema.Struct({
 
 export const turnRequestPayloadEffectSchema = Schema.Union([
   Schema.Struct({
+    method: Schema.Literal("turn.attachment.policy"),
+    parameters: turnAttachmentPolicyParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("turn.cancel"),
     parameters: turnCancelParametersEffectSchema,
   }),
@@ -360,6 +442,7 @@ export const turnRequestPayloadEffectSchema = Schema.Union([
 ]);
 
 export const turnSuccessResultEffectSchema = Schema.Union([
+  turnAttachmentPolicyResultEffectSchema,
   turnCancelResultEffectSchema,
   turnQueueListResultEffectSchema,
   turnInterruptResultEffectSchema,

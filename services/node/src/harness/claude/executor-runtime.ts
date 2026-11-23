@@ -129,6 +129,7 @@ export const claudeCodeRegistration = (
 ): ExecutorRegistration => ({
   capabilities: declareCapabilities({
     approvals: true,
+    attachments: true,
     interrupt: true,
     policyEnforcement: true,
     queue: true,

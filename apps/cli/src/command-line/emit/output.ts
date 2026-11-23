@@ -194,11 +194,15 @@ const PERMISSION_ERROR_CODES: ReadonlySet<string> = new Set([
   "terminal_program_not_admitted",
 ]);
 
-/** `node_ambiguous`: two Nodes hold the ID; `--node` settles it. */
+/**
+ * `node_ambiguous`: two Nodes hold the ID; `--node` settles it.
+ * `turn_attachment_refused`: a file the Session's limits do not admit.
+ */
 const USAGE_ERROR_CODES: ReadonlySet<string> = new Set([
   "command_not_implemented",
   "invalid_argument",
   "node_ambiguous",
+  "turn_attachment_refused",
 ]);
 
 /**

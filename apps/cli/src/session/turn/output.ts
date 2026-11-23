@@ -1,6 +1,7 @@
 import type {
   FailureDetail,
   LocalNodeCallResult,
+  TurnAttachmentPolicyResult,
   TurnCancelResult,
   TurnInterruptResult,
   TurnQueueListResult,
@@ -99,10 +100,23 @@ export type CliTurnWait = {
   readonly result: TurnWaitResult;
 };
 
+export type CliTurnAttachments = {
+  readonly command: "turn.attachment.policy";
+  readonly result: TurnAttachmentPolicyResult;
+};
+
 export type CliTurnQueue = {
   readonly command: "turn.queue.list";
   readonly result: TurnQueueListResult;
 };
+
+export const formatTurnAttachments = ({ result }: CliTurnAttachments): string =>
+  fields([
+    ["session", result.sessionId],
+    ["accepted", String(result.accepted)],
+    ["max-bytes", String(result.maxBytes)],
+    ["types", result.mediaTypes.join(",")],
+  ]);
 
 export const formatTurnMutation = ({ result }: CliTurnMutation): string =>
   fields([

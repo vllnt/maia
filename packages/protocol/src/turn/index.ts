@@ -1,6 +1,13 @@
 export {
   type Turn,
   TURN_ERROR_CODES,
+  type TurnAttachment,
+  type TurnAttachmentPolicyParameters,
+  turnAttachmentPolicyParametersSchema,
+  type TurnAttachmentPolicyResult,
+  turnAttachmentPolicyResultSchema,
+  turnAttachmentSchema,
+  type TurnAttachmentUpload,
   type TurnCancelParameters,
   turnCancelParametersSchema,
   type TurnCancelResult,
@@ -38,12 +45,23 @@ export {
   turnTokenUsageSchema,
 } from "./contract.js";
 export {
+  base64ByteLength,
+  detectTurnAttachmentMediaType,
   MAX_SESSION_PENDING_TURNS,
+  MAX_TURN_ATTACHMENT_BYTES,
+  MAX_TURN_ATTACHMENTS,
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_QUEUE_PREVIEW_BYTES,
   MAX_TURN_RESPONSE_BYTES,
   MAX_TURN_WAIT_IDS,
   MAX_TURN_WAIT_MILLISECONDS,
+  TURN_ATTACHMENT_MEDIA_TYPES,
+  TURN_ATTACHMENT_SETTINGS,
+  type TurnAttachmentCandidate,
+  type TurnAttachmentLimits,
+  type TurnAttachmentMediaType,
+  turnAttachmentRefusal,
+  turnAttachmentSizeRefusal,
 } from "./policy.js";
 export { TURN_SCHEMA_VERSION } from "./version.js";
 export {

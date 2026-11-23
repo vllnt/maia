@@ -8,6 +8,8 @@ import { sessionEventSchema } from "../session/index.js";
 
 import {
   TURN_ERROR_CODES,
+  turnAttachmentPolicyParametersSchema,
+  turnAttachmentPolicyResultSchema,
   turnCancelParametersSchema,
   turnCancelResultSchema,
   turnInterruptParametersSchema,
@@ -24,7 +26,10 @@ import {
   turnTokenUsageSchema,
 } from "./contract.js";
 import {
+  base64Length,
   MAX_SESSION_PENDING_TURNS,
+  MAX_TURN_ATTACHMENT_BYTES,
+  MAX_TURN_ATTACHMENTS,
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_RESPONSE_BYTES,
 } from "./policy.js";
@@ -728,10 +733,166 @@ describe("turn queue operations on the Node API", () => {
 });
 
 describe("turn error codes", () => {
-  it("name the two typed refusals a client branches on", () => {
+  it("name the typed refusals a client branches on", () => {
     expect([...TURN_ERROR_CODES].sort()).toEqual([
+      "turn_attachment_refused",
       "turn_not_queued",
       "turn_queue_full",
     ]);
+  });
+});
+
+const sendWith = (attachments?: unknown) => ({
+  attachments,
+  commandId: "command_turn_01",
+  expectedRevision: "3",
+  input: queuedTurn.input,
+  sessionId: queuedTurn.sessionId,
+});
+const picture = {
+  data: "iVBORw0KGgo=",
+  mediaType: "image/png",
+  name: "screenshot.png",
+};
+
+describe("turn attachments", () => {
+  it("travel on turn.send as bounded base64 files and read back as metadata only", () => {
+    expect(turnSendParametersSchema.parse(sendWith([picture]))).toEqual(
+      sendWith([picture]),
+    );
+    const metadata = {
+      byteLength: 8,
+      mediaType: "image/png",
+      name: "screenshot.png",
+      sha256: "a".repeat(64),
+    };
+    expect(
+      turnSchema.parse({ ...queuedTurn, attachments: [metadata] }),
+    ).toEqual({ ...queuedTurn, attachments: [metadata] });
+    expect(
+      turnSchema.safeParse({
+        ...queuedTurn,
+        attachments: [{ ...metadata, data: picture.data }],
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSchema.safeParse({
+        ...queuedTurn,
+        attachments: [{ ...metadata, mediaType: "application/pdf" }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("leave a turn without them unchanged and refuse an empty list", () => {
+    expect(turnSendParametersSchema.safeParse(sendWith()).success).toBe(true);
+    expect(turnSendParametersSchema.safeParse(sendWith([])).success).toBe(
+      false,
+    );
+    expect(
+      turnSchema.safeParse({ ...queuedTurn, attachments: [] }).success,
+    ).toBe(false);
+  });
+
+  it("bound the count, the encoded size, the encoding and the name", () => {
+    expect(
+      turnSendParametersSchema.safeParse(
+        sendWith(Array.from({ length: MAX_TURN_ATTACHMENTS }, () => picture)),
+      ).success,
+    ).toBe(true);
+    expect(
+      turnSendParametersSchema.safeParse(
+        sendWith(
+          Array.from({ length: MAX_TURN_ATTACHMENTS + 1 }, () => picture),
+        ),
+      ).success,
+    ).toBe(false);
+    const atCeiling = "A".repeat(base64Length(MAX_TURN_ATTACHMENT_BYTES));
+    expect(
+      turnSendParametersSchema.safeParse(
+        sendWith([{ ...picture, data: atCeiling }]),
+      ).success,
+    ).toBe(true);
+    expect(
+      turnSendParametersSchema.safeParse(
+        sendWith([{ ...picture, data: `${atCeiling}AAAA` }]),
+      ).success,
+    ).toBe(false);
+    ["", "AAA", "AA=A", "AA==AA==", "iVBO Rw0K", "iVBORw0K\n"].forEach(
+      (data) => {
+        expect(
+          turnSendParametersSchema.safeParse(sendWith([{ ...picture, data }]))
+            .success,
+        ).toBe(false);
+      },
+    );
+    [
+      "",
+      ".",
+      "..",
+      "a/b.png",
+      "a\\b.png",
+      "a\u0000.png",
+      "x".repeat(129),
+    ].forEach((name) => {
+      expect(
+        turnSendParametersSchema.safeParse(sendWith([{ ...picture, name }]))
+          .success,
+      ).toBe(false);
+    });
+    expect(
+      turnSendParametersSchema.safeParse(
+        sendWith([{ ...picture, extra: true }]),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("carry any well-formed media type so the Node's allow-list can refuse it by name", () => {
+    expect(
+      turnSendParametersSchema.safeParse(
+        sendWith([{ ...picture, mediaType: "application/x-msdownload" }]),
+      ).success,
+    ).toBe(true);
+    ["image", "image/", "Image/PNG", "image/png; q=1", "/png"].forEach(
+      (mediaType) => {
+        expect(
+          turnSendParametersSchema.safeParse(
+            sendWith([{ ...picture, mediaType }]),
+          ).success,
+        ).toBe(false);
+      },
+    );
+  });
+
+  it("have a read operation that reports the limits of a Session's next send", () => {
+    expect(
+      turnAttachmentPolicyParametersSchema.parse({ sessionId: "session_01" }),
+    ).toEqual({ sessionId: "session_01" });
+    expect(turnAttachmentPolicyParametersSchema.safeParse({}).success).toBe(
+      false,
+    );
+    const result = {
+      accepted: true,
+      maxBytes: MAX_TURN_ATTACHMENT_BYTES,
+      mediaTypes: ["image/png"],
+      method: "turn.attachment.policy",
+      sessionId: "session_01",
+    };
+    expect(turnAttachmentPolicyResultSchema.parse(result)).toEqual(result);
+    [
+      { ...result, maxBytes: MAX_TURN_ATTACHMENT_BYTES + 1 },
+      { ...result, maxBytes: 0 },
+      { ...result, mediaTypes: ["application/pdf"] },
+    ].forEach((invalid) => {
+      expect(turnAttachmentPolicyResultSchema.safeParse(invalid).success).toBe(
+        false,
+      );
+    });
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "turn.attachment.policy",
+        parameters: { sessionId: "session_01" },
+      }).success,
+    ).toBe(true);
+    expect(localNodeSuccessResultSchema.safeParse(result).success).toBe(true);
   });
 });

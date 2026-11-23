@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+
+import type { ConversationAttachment } from "../conversation/index.js";
+
+import { PromptQueue } from "./prompt-queue.js";
+import { ClaudeTurns } from "./turns.js";
+
+const bytes = new Uint8Array(Buffer.from("89504e47", "hex"));
+const jpegBytes = new Uint8Array(Buffer.from("ffd8ff", "hex"));
+const files: readonly ConversationAttachment[] = [
+  { content: bytes, mediaType: "image/png", name: "a.png" },
+  { content: jpegBytes, mediaType: "image/jpeg", name: "b.jpg" },
+];
+
+const messageOf = async (
+  prompts: AsyncIterable<{ readonly message: unknown }>,
+) => {
+  const result = await prompts[Symbol.asyncIterator]().next();
+  return result.done === true ? undefined : result.value.message;
+};
+
+describe("Claude streaming prompt", () => {
+  it("sends a turn without files as plain text", async () => {
+    const queue = new PromptQueue();
+    queue.push("hello");
+    expect(await messageOf(queue)).toEqual({ content: "hello", role: "user" });
+  });
+
+  it("sends the text first, then each file as a base64 image block in order", async () => {
+    const queue = new PromptQueue();
+    queue.push("look", files);
+    expect(await messageOf(queue)).toEqual({
+      content: [
+        { text: "look", type: "text" },
+        {
+          source: {
+            data: Buffer.from(bytes).toString("base64"),
+            ["media_type"]: "image/png",
+            type: "base64",
+          },
+          type: "image",
+        },
+        {
+          source: {
+            data: Buffer.from(jpegBytes).toString("base64"),
+            ["media_type"]: "image/jpeg",
+            type: "base64",
+          },
+          type: "image",
+        },
+      ],
+      role: "user",
+    });
+  });
+
+  it("carries the files a turn starts with into the stream the query reads", async () => {
+    const turns = new ClaudeTurns();
+    turns.start({
+      attachments: files,
+      requestId: "claude.turn.1",
+      text: "look",
+      turnId: "turn_1",
+    });
+    const message = await messageOf(turns.prompts);
+    const content = (message as { readonly content: unknown }).content;
+    expect(
+      Array.isArray(content)
+        ? content.map((block: { readonly type: string }) => block.type)
+        : content,
+    ).toEqual(["text", "image", "image"]);
+  });
+});

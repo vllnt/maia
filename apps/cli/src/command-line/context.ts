@@ -71,6 +71,7 @@ import type {
   TerminalListResult,
   TerminalReadResult,
   TerminalShowResult,
+  TurnAttachmentPolicyResult,
   TurnCancelResult,
   TurnInterruptResult,
   TurnQueueListResult,
@@ -443,6 +444,9 @@ export type CliDependencies = Partial<
     input: Parameters<TerminalClient["showTerminalControllerRequest"]>[0],
   ) => CliNodeEffect<LiveTerminalControllerRequestShowResult>;
   readonly showTurn: (turnId: string) => CliNodeEffect<TurnShowResult>;
+  readonly showTurnAttachmentPolicy?: (
+    sessionId: string,
+  ) => CliNodeEffect<TurnAttachmentPolicyResult>;
   readonly showWorkspace: (
     workspaceId: string,
   ) => CliNodeEffect<WorkspaceShowResult>;

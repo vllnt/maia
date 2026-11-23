@@ -32,6 +32,8 @@ const NODE_DEFAULTS: NodeSettings = {
   minDiskFreePercent: 10,
   minMemoryAvailablePercent: 10,
   portRange: "41000-41999",
+  turnAttachmentMaxBytes: 524_288,
+  turnAttachmentTypes: "image/gif,image/jpeg,image/png,image/webp",
   warnMemoryAvailablePercent: 20,
 };
 
@@ -326,6 +328,24 @@ const NODE_KEYS: readonly {
     refused: ['"keychain"', '""', "true"],
   },
   {
+    accepted: ["1024", 1024],
+    key: "turn_attachment_max_bytes",
+    property: "turnAttachmentMaxBytes",
+    refused: ["0", "524289", "1.5", '"512"'],
+  },
+  {
+    accepted: ["image/png,image/gif", "image/png,image/gif"],
+    key: "turn_attachment_types",
+    property: "turnAttachmentTypes",
+    refused: [
+      '"image/svg+xml"',
+      '"image/png,application/pdf"',
+      '" , "',
+      '""',
+      "5",
+    ],
+  },
+  {
     accepted: ["35", 35],
     key: "warn_memory_available_percent",
     property: "warnMemoryAvailablePercent",
@@ -333,7 +353,7 @@ const NODE_KEYS: readonly {
   },
 ];
 
-void test("the node table holds the thirteen keys that were environment variables", () => {
+void test("the node table holds the fifteen keys, thirteen of them once environment variables", () => {
   assert.deepEqual(
     NODE_KEYS.map(({ key }) => key),
     [
@@ -349,6 +369,8 @@ void test("the node table holds the thirteen keys that were environment variable
       "min_memory_available_percent",
       "port_range",
       "secret_store",
+      "turn_attachment_max_bytes",
+      "turn_attachment_types",
       "warn_memory_available_percent",
     ],
   );

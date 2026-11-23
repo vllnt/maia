@@ -6,6 +6,7 @@ import {
   type LocalNodeClient,
   MAIA_PROTOCOL_VERSION,
   MaiaClientError,
+  turnAttachmentRefusal,
 } from "../index.js";
 
 const claudeCodeIdentity = {
@@ -913,6 +914,55 @@ void test("routes turn queue listing and cancel through the neutral client", asy
   assert.deepEqual(
     sent.map(({ method }) => method),
     ["turn.queue.list", "turn.cancel"],
+  );
+});
+
+void test("turn.attachment.policy reads the limits the shared pre-upload check applies", async () => {
+  const sent: { readonly method: string; readonly parameters: unknown }[] = [];
+  const client = createLocalNodeClient({
+    request(envelope) {
+      const payload = envelope.payload as {
+        readonly method: string;
+        readonly parameters: unknown;
+      };
+      sent.push(payload);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_turn_attachment_policy",
+        payload: {
+          ok: true,
+          result: {
+            accepted: true,
+            maxBytes: 524_288,
+            mediaTypes: ["image/png"],
+            method: "turn.attachment.policy",
+            sessionId: "session_01",
+          },
+        },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+
+  const policy = await client.showTurnAttachmentPolicy(
+    { sessionId: "session_01" },
+    { messageId: "request_turn_attachment_policy" },
+  );
+  assert.equal(policy.accepted, true);
+  assert.deepEqual(policy.mediaTypes, ["image/png"]);
+  assert.deepEqual(sent, [
+    {
+      method: "turn.attachment.policy",
+      parameters: { sessionId: "session_01" },
+    },
+  ]);
+  assert.equal(
+    turnAttachmentRefusal(
+      { maxBytes: policy.maxBytes, mediaTypes: policy.mediaTypes },
+      [{ byteLength: 1, mediaType: "image/gif", name: "a.gif" }],
+    )?.includes("node.turn_attachment_types"),
+    true,
   );
 });
 

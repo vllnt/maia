@@ -1395,6 +1395,7 @@ const isMisclassifiedTurnCase = (entry) =>
   entry.releaseStatus !== "source_implemented_candidate";
 
 const EXACT_TURN_METHODS = [
+  "turn.attachment.policy",
   "turn.cancel",
   "turn.interrupt",
   "turn.queue.list",
@@ -1416,7 +1417,7 @@ const inspectTurnInvariants = (cases) => {
       .join("\n") === EXACT_TURN_METHODS.join("\n")
       ? []
       : [
-          "public Turn inventory must contain cancel, interrupt, queue.list, send, show, steer.confirm, steer.preview, and wait",
+          "public Turn inventory must contain attachment.policy, cancel, interrupt, queue.list, send, show, steer.confirm, steer.preview, and wait",
         ]),
     ...(wrong.length === 0
       ? []
