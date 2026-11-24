@@ -1,0 +1,154 @@
+---
+title: Serve the panel to another machine
+description: Use the Node's local web panel from a browser on another machine of your private network, through one HTTPS address that you run in front of the Node.
+---
+
+The Node serves its local web panel at `/panel/` on its loopback address, so only a browser on the Node's own machine reaches it. This page sets up one HTTPS address on your private network that a browser on another machine uses instead. The panel is a source candidate: built and tested, but not release-qualified. The commands are for Linux with systemd.
+
+```text
+browser on another machine
+   |  https://panel.example.internal/panel/
+   v
+your HTTPS front, on the Node's machine        passes Host through unchanged
+   |  http://127.0.0.1:<port>/panel/
+   v
+Maia Node, on 127.0.0.1 only                   admits the one panel_origin
+```
+
+## What you get
+
+- The Node keeps listening on `127.0.0.1` only. It never binds a wildcard or public address, and the private-network listener (reach) still serves no panel.
+- Your HTTPS front runs on the Node's machine, forwards `/panel/` to the Node's loopback port and passes the browser's `Host` header through unchanged.
+- The Node admits one configured origin, `panel_origin` ([D-294](https://maia-os.vllnt.com/en/docs/decisions#d-294)): a request whose `Host` and `Origin` both name it. It never reads `X-Forwarded-*` or `Forwarded`, and it refuses a request that does not arrive on its own loopback socket.
+- Both halves of a panel session stay: the cookie and the session header, and neither works alone. A sign-in still needs a one-time link that an operator confirms in a terminal on the Node's machine.
+
+[Node settings](./node-settings.mdx#reach-the-panel-from-another-machine) lists exactly what the Node matches. This page is the set-up around it.
+
+## 1. Install or build the Node with the panel
+
+A Node serves the panel from files it holds beside its bundle. A build that has none answers 404 on `/panel/`.
+
+- **From npm.** Install the Node as in [Install Maia and start a Node](./install.mdx). The `@maiaos/node` package carries the panel in its `dist/bin/panel/` folder and serves it from there.
+- **As a user service.** `maia-node remote install --local` installs the Node as a systemd user service on this machine and places the panel in `panel/` of the release folder, `versions/<release>/panel/` under the install root (`~/.maia` unless `--root` names another folder). The install checks each panel file against its SHA-256 in the release manifest first. Turn lingering on before you run it (step 4).
+
+  ```sh
+  maia-node remote install --local --release <maia-node.release.json> --node-runtime <node> --profile <profile>
+  ```
+
+  `<maia-node.release.json>` is the file of that name in `dist/bin/` of the installed `@maiaos/node` package. `<node>` is the path of a Node.js 24.22.1 binary. `--profile` defaults to `default`.
+
+- **From a source checkout.** The Node depends on the panel package, so one build makes both and copies the panel to `dist/bin/panel/`:
+
+  ```sh
+  pnpm --filter "@maiaos/node..." build
+  node services/node/dist/bin/maia-node.mjs --desktop --profile <profile>
+  ```
+
+## 2. Set `panel_origin`
+
+`config.toml` lives in the Maia home: `~/.maia/config.toml`, or `config.toml` in the folder `MAIA_HOME` names. One file serves every profile on the machine. The service of step 1 runs with `MAIA_HOME` set to its install root, so with the default root it reads the same file.
+
+```toml
+[node]
+panel_origin = "https://panel.example.internal"
+```
+
+Use the address a browser types, as `https://host`, or `https://host:port` when the front listens on a port other than 443.
+
+Give the panel a hostname of its own, used by nothing else. Browsers scope the panel's cookie to the host, not to the port, so another site served on the same hostname could read it.
+
+The Node reads the file once, at start, so restart it:
+
+- The service: `systemctl --user restart maia-node-<profile>.service`.
+- A Node in the foreground: stop it with Ctrl-C and start it again.
+
+A value that is not one `https` origin, with no user, path, query or fragment, stops the Node at start with exit code 70. The message names `node.panel_origin` and never prints the value. As a service, systemd starts the Node at most 5 times in 5 minutes and then leaves it failed. To catch a bad value before you restart, run `maia panel open --origin https://panel.example.internal --dry-run` while the Node runs: it applies the Node's own rule, refuses a malformed origin and pairs nothing. For the service, set `XDG_RUNTIME_DIR` for that command as in step 4.
+
+## 3. Find the Node's loopback port
+
+The Node writes its loopback port to its connection descriptor, `connection.json`, in the profile's runtime folder. `maia status` does not print it, so read it from the descriptor:
+
+```sh
+grep -oE '"(profile|origin)":"[^"]*"' ~/.maia/run/maia/*/connection.json
+```
+
+The line `"origin":"http://127.0.0.1:<port>"` holds the port. Each profile has its own folder, named by a hash, and its file names the `"profile"`. The path above is the service's, because the service's runtime folder is `run/` under its install root. For a Node you started in the foreground, use `"$XDG_RUNTIME_DIR"/maia/*/connection.json`.
+
+The Node keeps that port across restarts, so you read it once. It takes a new port only on its first start or when another program holds the old one; it then logs `maia.node.origin_changed`, and you repeat this step and update the front's upstream.
+
+## 4. Run the Node as a user service
+
+The install in step 1 writes and enables the service, `maia-node-<profile>.service` in `~/.config/systemd/user/`. This page adds no unit of its own: [the unit the install generates](https://github.com/vllnt/maia/blob/main/services/node/src/remote/host/unit.ts) already fits. It runs the Node as `--desktop --profile <profile>`, restarts it on failure (`Restart=on-failure`), holds no secret, and sets nothing that moves the bind address: the Node binds `127.0.0.1` alone.
+
+A user service stops with your last login session unless lingering is on, and the install refuses without it. Turn it on once:
+
+```sh
+sudo loginctl enable-linger "$(id -u)"
+loginctl show-user "$(id -u)" -p Linger --value    # prints yes
+```
+
+Then manage the service:
+
+```sh
+systemctl --user status maia-node-<profile>.service
+systemctl --user restart maia-node-<profile>.service
+systemctl --user enable --now maia-node-<profile>.service    # only after you stopped or disabled it
+journalctl --user -u maia-node-<profile>.service -n 50
+```
+
+The journal can carry credentials. Read it yourself and do not paste it into a ticket or a chat.
+
+The service runs with `XDG_RUNTIME_DIR` set to `run/` under its install root, and the `maia` command finds a Node through that folder. For each `maia` command that talks to the service, set it for that command alone. Do not export it, because `systemctl --user` needs your own value:
+
+```sh
+XDG_RUNTIME_DIR="$HOME/.maia/run" maia --profile <profile> status    # Maia node ready
+```
+
+## 5. Set up the front
+
+Run any HTTPS front you trust on the Node's machine, on your private network only. It must:
+
+- Serve HTTPS on the host and port of `panel_origin`, with a certificate the browsers on your network trust.
+- Connect to `http://127.0.0.1:<port>` from the Node's own machine. Use the literal address: the Node listens on IPv4 loopback alone, and it refuses a request that arrives on any other socket.
+- Forward `/panel/` and everything under it, and keep the prefix. The page is `/panel/`, the sign-in is `/panel/session` and the API is under `/panel/api/`. Forward nothing else.
+- Pass the browser's `Host` and `Origin` headers through unchanged. The Node compares them byte for byte with `panel_origin`, so a front that sets `Host` to its upstream address gets a 401.
+- Allow the WebSocket upgrade on `/panel/api/observations`. The panel's lists read again every 30 seconds today and open no socket yet, so a front that blocks the upgrade breaks nothing you can see now. Allow it so live updates work as the screens adopt it.
+- Cache nothing under `/panel/api/`. The Node sends `Cache-Control: no-store` on every panel answer, so keep that header as it is.
+
+The front needs no setting in the Node beyond `panel_origin`.
+
+## 6. Sign in
+
+On the Node's machine, with the Node running, ask for a sign-in link for your origin:
+
+```sh
+maia --profile <profile> panel open --origin https://panel.example.internal
+```
+
+The command previews an operator pairing and asks you to confirm it in the terminal (`--yes` skips the question and `--dry-run` only previews). It opens no local browser and prints the link once:
+
+```text
+Panel:   not opened
+Sign in: https://panel.example.internal/panel/#code=<code>
+Pairing: <pairing id>
+Expires: <time>
+```
+
+Open the `Sign in` link in the browser on the other machine. The link works once and for 10 minutes. It signs in as an operator, so treat it like a password until it is used and do not paste it into a chat or a ticket.
+
+- **A session lasts 12 hours.** After that, or after a refused request, the panel shows **Sign in again** with a field, `Sign-in link or code`. Run the command again and paste the new link or its code there.
+- **To sign out,** use **Sign out** in the panel's header. The panel then shows **Sign in again**.
+- **To end a session from the Node's machine,** run `maia node pair list` to find the pairing, then `maia node pair revoke <pairing id>`. The pairing ID is the `Pairing` line above.
+
+## Troubleshooting
+
+| What you see                                                                                    | Likely cause                                                                                                                                                                                                     | What to do                                                                                                                     |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `401` with `authentication_failed` on the page or on the sign-in, and the address is `https://` | The Node did not load `panel_origin`: it was not restarted, or it reads another Maia home. Or the front changed `Host`, or the address differs from the setting in port, letter case, subdomain or trailing dot. | Restart the Node (step 2). Check the front passes `Host` and `Origin` unchanged (step 5), and open exactly the origin you set. |
+| The same `401`, and the address starts with `http://`                                           | The Node admits an `https` origin alone, and the panel's cookie needs HTTPS.                                                                                                                                     | Serve the front over HTTPS and open the `https://` address.                                                                    |
+| Sign in again right after you pasted the link, or the link is refused                           | The link was used once already, or it expired after 10 minutes, or the Node's `panel_origin` is another origin or none. The code stays unspent until it expires.                                                 | Fix the setting if needed, then run `maia panel open --origin` again for a new link.                                           |
+| The front answers `502`, `504` or connection refused after the Node restarted                   | Another program held the old port, so the Node took a new one and logged `maia.node.origin_changed` (step 3).                                                                                                    | Read the new port and update the front's upstream.                                                                             |
+| The browser console shows a failed WebSocket to `/panel/api/observations`                       | The front does not forward the WebSocket upgrade.                                                                                                                                                                | Allow the upgrade for that path (step 5).                                                                                      |
+| `404` on `/panel/`                                                                              | This Node build or release holds no panel files.                                                                                                                                                                 | Install a release that ships the panel, or build from source with the command in step 1.                                       |
+| The Node does not start, or the service stays failed, after you edited `config.toml`            | The `panel_origin` value is not one `https` origin (exit code 70).                                                                                                                                               | Read the journal (step 4): the message names `node.panel_origin`. Fix the value and restart.                                   |
+| `maia` says the local node is unavailable while the service runs                                | `maia` looks in your own runtime folder, and the service uses its own.                                                                                                                                           | Set `XDG_RUNTIME_DIR` for that command as in step 4.                                                                           |

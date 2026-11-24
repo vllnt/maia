@@ -48,6 +48,8 @@ directory, so a restart serves from the same origin; on a first start, or when
 that port is taken (the Node then logs `maia.node.origin_changed`), it binds a
 free port and keeps that one. Every client reaches it through `@maiaos/sdk`;
 none of them owns state.
+To use the local web panel from another machine of your private network, see
+[Serve the panel to another machine](../../docs/getting-started/serve-the-panel.mdx).
 
 From a source checkout, `pnpm dev:node` runs a Node inside an isolated dev
 worktree and never touches your real `~/.maia`. See the

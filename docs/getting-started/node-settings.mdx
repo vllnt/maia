@@ -51,6 +51,8 @@ panel_origin = "https://panel.example.internal"
 
 Run `maia panel open --origin https://panel.example.internal` on the Node's machine to pair the panel as an operator after a preview and confirmation. The command prints the one-time sign-in link, `https://panel.example.internal/panel/#code=<code>`, once and opens no local browser; open the link in the browser on the other machine. The CLI checks the value the way the Node does, but it cannot read the Node's setting: a Node that has another origin, or none, refuses the sign-in, and the code stays unspent until it expires after 10 minutes.
 
+For the whole set-up, the user service, the proxy's contract and troubleshooting, see [Serve the panel to another machine](./serve-the-panel.mdx).
+
 ## Move off the environment variables
 
 Each key was an environment variable before. Each variable still works for one canary, as a deprecated alias:
