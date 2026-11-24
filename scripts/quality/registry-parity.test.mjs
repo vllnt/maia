@@ -27,6 +27,7 @@ import {
   listTreeSourcePaths,
   MAXIMUM_FLAG_BYTES,
   MAXIMUM_SCAN_FILE_BYTES,
+  MAXIMUM_SCAN_FILES,
   MAXIMUM_SOURCE_BYTES,
   parseCliInventory,
   parseCliStreamInventory,
@@ -1024,6 +1025,32 @@ void test("fail-closes when a scanned file exceeds the per-file bound", () => {
       true,
     );
   });
+});
+
+/**
+ * Whether the scan of a tree of empty files stops at the file bound.
+ * @param {number} files
+ */
+const stopsAtTheFileBound = (files) => {
+  let stopped = false;
+  withTemporary((root) => {
+    mkdirSync(join(root, "apps"), { recursive: true });
+    Array.from({ length: files }, (_, index) => String(index)).forEach(
+      (name) => {
+        writeFileSync(join(root, "apps", `${name}.md`), "");
+      },
+    );
+    const { findings, report } = inspectRegistryParity({ root });
+    assert.equal(report.ok, false);
+    stopped = findings.includes("registry scan exceeds the file bound");
+  });
+  return stopped;
+};
+
+void test("scans 8000 files and fail-closes at one file more", () => {
+  assert.equal(MAXIMUM_SCAN_FILES, 8000);
+  assert.equal(stopsAtTheFileBound(MAXIMUM_SCAN_FILES), false);
+  assert.equal(stopsAtTheFileBound(MAXIMUM_SCAN_FILES + 1), true);
 });
 
 void test("skips the build output of a web app and of the task runner", () => {
