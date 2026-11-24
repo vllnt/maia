@@ -497,12 +497,16 @@ exception.
 ### Merge queue
 
 A pull request reaches `main` through the merge queue, a rule of the ruleset
-on `main`. The queue builds one group at a time, with one pull request in each
-group. It writes the squash commit on a temporary branch, the workflows run on
-that commit (event `merge_group`), and `main` moves to that same commit when
-`CI result` and the genericity check pass. A group that fails leaves the queue,
-and `main` does not move. So `main` only ever holds a commit that passed, also
-when two pull requests that each passed alone break together.
+on `main`. Each group adds one pull request to the group ahead of it, and the
+queue builds the first groups in line at the same time; the rule's
+`max_entries_to_build` says how many. For each group the queue writes the
+squash commit on a temporary branch, on top of the commits of the groups
+ahead. The workflows run on that commit (event `merge_group`), and `main`
+moves to that same commit when `CI result` and the genericity check pass, in
+queue order. A group that fails leaves the queue, `main` does not move to it,
+and the groups behind it are built again without it. So `main` only ever holds
+a commit that passed, also when two pull requests that each passed alone break
+together.
 
 Merging a pull request adds it to the queue; nothing merges past it. The
 button does that, and so does the GraphQL mutation `enqueuePullRequest` with
