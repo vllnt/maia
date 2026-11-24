@@ -232,6 +232,8 @@ export const sessionEffectSchema = Schema.Struct({
   latestTurnId: Schema.optional(protocolIdentifierEffectSchema),
   /** How `latestTurnId` ended or is going; present on `session.list` and `session.show`. */
   latestTurnState: Schema.optional(turnStateEffectSchema),
+  /** The Session that spawned or created this one, fixed at creation; absent for a top-level Session. */
+  parentSessionId: Schema.optional(protocolIdentifierEffectSchema),
   /** The permission mode a host-authority Session passes to its vendor CLI, fixed at creation; none is the vendor default. */
   permission: Schema.optional(sessionPermissionEffectSchema),
   /**
@@ -546,7 +548,7 @@ export const sessionSpawnParametersEffectSchema = Schema.Struct({
  * Node without `projectId`; without `afterCursor` the first page and without
  * `limit` `DEFAULT_SESSION_LIST_PAGE_SIZE` Sessions. `states` keeps Sessions
  * in those states; `attention` keeps Sessions the Node reports an attention
- * value for.
+ * value for; `parentSessionId` keeps the direct children of that Session.
  */
 export const sessionListParametersEffectSchema = Schema.Struct({
   afterCursor: Schema.optional(revisionEffectSchema),
@@ -561,6 +563,8 @@ export const sessionListParametersEffectSchema = Schema.Struct({
   /** Sessions that carry these labels, each with the given value. */
   labels: Schema.optional(sessionLabelsEffectSchema),
   limit: Schema.optional(pageSizeEffectSchema),
+  /** Keeps the direct children of this Session; an unknown Session has none. */
+  parentSessionId: Schema.optional(protocolIdentifierEffectSchema),
   projectId: Schema.optional(protocolIdentifierEffectSchema),
   /** Keeps non-archived Sessions that stopped, failed or sat idle for `idleForSeconds`. */
   settled: Schema.optional(Schema.Literal(true)),

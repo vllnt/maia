@@ -184,6 +184,7 @@ const makeChildSession = (
       ? {}
       : { agentDefinitionRef: parameters.definitionRef }),
     id: newSessionId(),
+    parentSessionId: parameters.parentSessionId,
     projectId: parent.projectId,
     revision: "1",
     schemaVersion: SESSION_SCHEMA_VERSION,

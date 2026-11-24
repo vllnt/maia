@@ -114,6 +114,9 @@ export const projectStoredSession = (session: StoredSession): Session =>
     ...(session.latestTurnId === undefined
       ? {}
       : { latestTurnId: session.latestTurnId }),
+    ...(session.parentSessionId === undefined
+      ? {}
+      : { parentSessionId: session.parentSessionId }),
     ...(session.permission === undefined
       ? {}
       : { permission: session.permission }),

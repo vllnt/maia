@@ -21,6 +21,7 @@ import {
   pendingApprovalSql,
   settledUnreviewedSql,
 } from "./attention-sql.js";
+import { childOfSql } from "./parent-sql.js";
 import {
   decodeSessionRow,
   noteSessionFailures,
@@ -110,6 +111,14 @@ const labelClauses = (
     values: [key, value],
   }));
 
+/** The direct children of the named Session, through either link; ANDed with the other clauses, so never wider than they allow. */
+const parentClauses = (
+  parentSessionId: string | undefined,
+): readonly Clause[] =>
+  parentSessionId === undefined
+    ? []
+    : [{ sql: childOfSql, values: [parentSessionId, parentSessionId] }];
+
 const listClauses = (
   parameters: SessionListParameters,
   context: SessionListAttentionContext | undefined,
@@ -130,6 +139,7 @@ const listClauses = (
         },
       ]),
   ...labelClauses(parameters.labels),
+  ...parentClauses(parameters.parentSessionId),
   ...(parameters.attention === true ? [attentionClause(context)] : []),
   ...(parameters.settled === true ? [settledClause(parameters, context)] : []),
 ];

@@ -1800,6 +1800,40 @@ void test("session list --label sends every label and refuses a malformed or com
   );
 });
 
+void test("session list --parent sends the parent's ID, alone or with a Project, and refuses a missing one", async () => {
+  const children = await runList([
+    "session",
+    "list",
+    "--all",
+    "--parent",
+    "session_parent",
+  ]);
+  assert.equal(children.code, 0);
+  assert.deepEqual(children.calls, [
+    { afterCursor: "0", limit: 20, parentSessionId: "session_parent" },
+  ]);
+  const scoped = await runList([
+    "session",
+    "list",
+    "--project",
+    "project_01",
+    "--parent",
+    "session_parent",
+  ]);
+  assert.deepEqual(scoped.calls, [
+    {
+      afterCursor: "0",
+      limit: 20,
+      parentSessionId: "session_parent",
+      projectId: "project_01",
+    },
+  ]);
+  const plain = await runList(["session", "list", "--all"]);
+  assert.deepEqual(plain.calls, [{ afterCursor: "0", limit: 20 }]);
+  const missing = await runList(["session", "list", "--all", "--parent"]);
+  assert.deepEqual([missing.code, missing.calls.length], [64, 0]);
+});
+
 void test("session list --settled sends the filter and the idle time, and refuses an idle time without it", async () => {
   const settled = await runList([
     "session",

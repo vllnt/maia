@@ -568,6 +568,14 @@ const requireOneScope = (
     );
 };
 
+/** `--parent <session-id>` keeps the direct children of that Session. */
+const readParent = (
+  options: ParsedOptions["options"],
+): Pick<ListSessionsInput, "parentSessionId"> => {
+  const parentSessionId = options.get("--parent");
+  return parentSessionId === undefined ? {} : { parentSessionId };
+};
+
 /** One Project with `--project`, or the whole Node with `--all` (or `--all-nodes`), filtered. */
 const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
   requireOneLabelPerOption(tokens);
@@ -577,6 +585,7 @@ const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
       "--idle-for",
       "--label",
       "--limit",
+      "--parent",
       "--project",
       "--state",
     ]),
@@ -592,6 +601,7 @@ const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
     ...readSettled(parsed),
     limit: readPageSize(parsed.options.get("--limit")),
     ...readLabels(parsed.options.get("--label")),
+    ...readParent(parsed.options),
     ...(projectId === undefined ? {} : { projectId }),
     ...(parsed.flags.has("--attention") ? { attention: true } : {}),
     ...(states === undefined ? {} : { states }),

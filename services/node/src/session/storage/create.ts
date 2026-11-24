@@ -662,7 +662,7 @@ const prepareSession = (
   database: DatabaseSync,
   input: PrepareInput,
 ): { readonly agent?: AgentRecord; readonly session: StoredSession } => {
-  const { recordedAt, worktree } = input;
+  const { parentSessionId, recordedAt, worktree } = input;
   const workspace = workspaceFor(database, input);
   const { projectId } = workspace;
   const parameters = withManagerTitle(database, input, projectId);
@@ -675,13 +675,16 @@ const prepareSession = (
   });
   return {
     ...(agent === undefined ? {} : { agent }),
-    session: makeSession({
-      ...chosen,
-      parameters,
-      recordedAt,
-      workspace,
-      ...(worktree === undefined ? {} : { worktree }),
-    }),
+    session: {
+      ...makeSession({
+        ...chosen,
+        parameters,
+        recordedAt,
+        workspace,
+        ...(worktree === undefined ? {} : { worktree }),
+      }),
+      ...(parentSessionId === undefined ? {} : { parentSessionId }),
+    },
   };
 };
 

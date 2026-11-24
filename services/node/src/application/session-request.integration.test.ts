@@ -937,6 +937,56 @@ const scopedSessionClient = (
 
 (["worker", "orchestrator"] as const).forEach((role) => {
   it.effect(
+    `a ${role} lists the children of a Session in its Project and never those of another Project`,
+    () =>
+      Effect.gen(function* () {
+        const { fixture, origin } = yield* serve;
+        const { client } = yield* scopedSessionClient(fixture, origin, role);
+        (
+          [
+            ["session_alpha_second", "session_alpha"],
+            ["session_beta_second", "session_beta"],
+          ] as const
+        ).forEach(([sessionId, parentSessionId]) => {
+          insertSessionLineage(fixture.raw, sessionId, {
+            depth: 2,
+            parentSessionId,
+            role: "worker",
+          });
+        });
+        const listChildren = (parentSessionId: string) =>
+          client
+            .listSessions(
+              { afterCursor: "0", limit: 10, parentSessionId },
+              { messageId: "request_children" },
+            )
+            .pipe(Effect.map(({ items }) => items));
+        const own = yield* listChildren("session_alpha");
+        expect(own.map((session) => session.id)).toEqual([
+          "session_alpha_second",
+        ]);
+        expect(own[0]?.parentSessionId).toBe("session_alpha");
+        expect(yield* listChildren("session_beta")).toEqual([]);
+        expect(yield* listChildren("session_unknown")).toEqual([]);
+        const human = yield* callOverHttp(origin, [bearer], {
+          method: "session.list",
+          parameters: {
+            afterCursor: "0",
+            limit: 10,
+            parentSessionId: "session_beta",
+          },
+        });
+        if (!human.ok || human.result.method !== "session.list")
+          return yield* Effect.die("Expected the human Session list.");
+        expect(human.result.items.map((session) => session.id)).toEqual([
+          "session_beta_second",
+        ]);
+      }).pipe(Effect.scoped),
+  );
+});
+
+(["worker", "orchestrator"] as const).forEach((role) => {
+  it.effect(
     `a ${role} sees a waiting Session's status in its Project list but never the prompt`,
     () =>
       Effect.gen(function* () {

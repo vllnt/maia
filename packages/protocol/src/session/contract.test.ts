@@ -817,6 +817,49 @@ describe("session.list protocol", () => {
     });
   });
 
+  it("filters by the direct children of one Session, alone or with the other filters", () => {
+    [
+      { parentSessionId: "session_parent" },
+      {
+        parentSessionId: "session_parent",
+        projectId: "project_alpha",
+        states: ["failed"],
+      },
+    ].forEach((parameters) => {
+      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
+        true,
+      );
+    });
+    expect(
+      sessionListParametersSchema.parse({ parentSessionId: "session_parent" }),
+    ).toEqual({ parentSessionId: "session_parent" });
+    [
+      { parentSessionId: "" },
+      { parentSessionId: 7 },
+      { parentSessionId: ["session_parent"] },
+      { parentSessionId: "two words" },
+      { parentSessionIds: ["session_parent"] },
+    ].forEach((parameters) => {
+      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
+        false,
+      );
+    });
+  });
+
+  it("lists a child with its parent and a top-level Session without one", () => {
+    const child = {
+      ...listedSession("session_child"),
+      parentSessionId: "session_parent",
+    };
+    const top = listedSession("session_parent");
+    const page = sessionListResultSchema.parse({
+      items: [top, child],
+      method: "session.list",
+    });
+    expect(page.items).toEqual([top, child]);
+    expect(page.items[0]).not.toHaveProperty("parentSessionId");
+  });
+
   it("rejects an empty or unknown state filter and a non-boolean attention filter", () => {
     [
       { afterCursor: "0", limit: 50, states: [] },
@@ -944,6 +987,23 @@ describe("Session labels", () => {
       { owner: "tab\there" },
     ].forEach((labels) => {
       expect(accepts(labels)).toBe(false);
+    });
+  });
+});
+
+describe("Session parent", () => {
+  it("carries the parent's identifier on a child and nothing on a top-level Session", () => {
+    expect(sessionSchema.parse(session)).not.toHaveProperty("parentSessionId");
+    expect(
+      sessionSchema.parse({ ...session, parentSessionId: "session_parent" }),
+    ).toEqual({ ...session, parentSessionId: "session_parent" });
+  });
+
+  it("refuses a parent that is not an identifier", () => {
+    ["", 7, ["session_parent"], "two words"].forEach((value) => {
+      expect(
+        sessionSchema.safeParse({ ...session, parentSessionId: value }).success,
+      ).toBe(false);
     });
   });
 });

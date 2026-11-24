@@ -4,6 +4,7 @@ import { Effect } from "effect";
 
 import {
   migrationThirtyFiveSql,
+  migrationThirtyFourSql,
   migrationThirtyOneSql,
   sessionExecutorBindingsTableSql,
 } from "../storage/migrations/v030-v039/index.js";
@@ -166,6 +167,7 @@ export const downgradeLegacyJournal = (path: string) => {
 // Current writers need these relations while seeding a disposable v28 fixture.
 const writerRelationsSql =
   migrationThirtyOneSql +
+  migrationThirtyFourSql +
   migrationThirtyFiveSql +
   sessionExecutorBindingsTableSql +
   sessionExecutorBindingModelSql +
@@ -214,7 +216,7 @@ const restoreSessionTables = (path: string) =>
     DROP INDEX session_messages_sender_created;
     DROP TABLE project_guard_previews;
     DROP TABLE project_session_guards;
-    DROP TABLE session_lineage;
+    DROP TABLE session_lineage; DROP TABLE session_spawns;
     DROP TABLE session_credentials;
     ${dropRuntimeFailureColumnsSql}
     ${dropSessionTitleColumnSql}

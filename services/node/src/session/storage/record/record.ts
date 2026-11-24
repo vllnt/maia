@@ -26,6 +26,7 @@ import {
   type StoredSession,
 } from "../projection/index.js";
 
+import { sessionParentSql } from "./parent-sql.js";
 import { noteUnreadableFailure } from "./unreadable-failures.js";
 import {
   sessionWorktreeJsonColumn,
@@ -49,6 +50,11 @@ const worktreeProjection = (
 const decodeLabels = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
 );
+
+const parentProjection = (
+  parentSessionId: null | string,
+): Pick<StoredSession, "parentSessionId"> =>
+  parentSessionId === null ? {} : { parentSessionId };
 
 const labelsProjection = (labelsJson: null | string) =>
   labelsJson === null ? {} : { labels: decodeLabels(labelsJson) };
@@ -116,6 +122,7 @@ const sessionRowSchema = Schema.Struct({
   labelsJson: Schema.NullOr(Schema.String),
   latestTurnId: Schema.NullOr(Schema.String),
   latestTurnState: Schema.NullOr(Schema.String),
+  parentSessionId: Schema.NullOr(Schema.String),
   permission: Schema.NullOr(Schema.String),
   profile: Schema.String,
   projectId: Schema.String,
@@ -169,6 +176,7 @@ export const sessionSelect = `SELECT sessions.sequence,
     AND ${RAN_TURN_FILTER}
     ORDER BY sequence DESC LIMIT 1) AS latestTurnState,
   sessions.status,
+  ${sessionParentSql} AS parentSessionId,
   (SELECT record_json FROM session_approvals
     WHERE approval_id = sessions.status_approval_id) AS promptJson,
   sessions.state, sessions.revision, sessions.title,
@@ -285,6 +293,7 @@ export const sessionFromRow = (
     ...executorProjection(row.executorJson),
     ...failureProjection(row, onUnreadable),
     ...(row.latestTurnId === null ? {} : { latestTurnId: row.latestTurnId }),
+    ...parentProjection(row.parentSessionId),
     ...(row.title === null ? {} : { title: row.title }),
     ...labelsProjection(row.labelsJson),
     ...worktreeProjection(row.worktreeJson),

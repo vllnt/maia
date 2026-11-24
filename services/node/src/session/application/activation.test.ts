@@ -28,6 +28,7 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 import {
+  migrationThirtyFourSql,
   migrationThirtyOneSql,
   sessionExecutorBindingsTableSql,
 } from "../../storage/migrations/v030-v039/index.js";
@@ -499,6 +500,7 @@ describe("session activation application recovery", () => {
           // Current readers require this relation while seeding pre-v29 identities.
           fixtureSchema.exec(
             migrationThirtyOneSql +
+              migrationThirtyFourSql +
               sessionExecutorBindingsTableSql +
               sessionExecutorBindingModelSql +
               migrationSixtyTwoSql +
@@ -561,6 +563,7 @@ describe("session activation application recovery", () => {
       DROP TABLE project_guard_previews;
       DROP TABLE project_session_guards;
       DROP TABLE session_lineage;
+      DROP TABLE session_spawns;
       DROP TABLE session_credentials;
       ${dropRuntimeFailureColumnsSql}
       ${dropSessionTitleColumnSql}
