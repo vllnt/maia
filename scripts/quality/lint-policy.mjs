@@ -63,6 +63,14 @@ const localDockerfilePattern =
 const maximumActionPolicyBytes = 64 * 1024;
 const maximumPolicyBytes = 2 * 1024 * 1024;
 const maximumProtocolRuntimeSourceBytes = 64 * 1024;
+/**
+ * The sources with their own size limit. The root index of the protocol package
+ * is a flat list of public names that `public-exports.json` locks, so it grows
+ * with every operation (D-316). A test pins this list to that one path.
+ */
+export const sourceSizeLimitExceptions = new Map([
+  ["packages/protocol/src/index.ts", 96 * 1024],
+]);
 const maximumStagedPolicyFiles = 200;
 const maximumStagedPolicyTotalBytes = 10 * 1024 * 1024;
 const maximumWorkingPolicyFiles = 10_000;
@@ -103,6 +111,10 @@ const allowedIgnorePattern =
 
 /** @param {string} path @param {string} message */
 const finding = (path, message) => `${path}: ${message}`;
+
+/** @param {string} path @returns {number} */
+const maximumSourceBytes = (path) =>
+  sourceSizeLimitExceptions.get(path) ?? maximumProtocolRuntimeSourceBytes;
 
 /** @param {string} name */
 const isZodModuleName = (name) => name === "zod" || name.startsWith("zod/");
@@ -266,8 +278,14 @@ const inspectClientArchitecture = ({ content, path }) => {
 /** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
 const inspectWorkspaceSourceDependencies = ({ content, path }) => {
   if (!workspaceSourcePattern.test(path)) return [];
-  if (Buffer.byteLength(content) > maximumProtocolRuntimeSourceBytes) {
-    return [finding(path, "workspace source exceeds the 64 KiB policy limit")];
+  const limit = maximumSourceBytes(path);
+  if (Buffer.byteLength(content) > limit) {
+    return [
+      finding(
+        path,
+        `workspace source exceeds the ${String(limit / 1024)} KiB policy limit`,
+      ),
+    ];
   }
   try {
     return inspectModuleSource(content, path).zodReference
@@ -281,8 +299,14 @@ const inspectWorkspaceSourceDependencies = ({ content, path }) => {
 /** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
 const inspectProtocolRuntimeSource = ({ content, path }) => {
   if (!protocolRuntimeSourcePattern.test(path)) return [];
-  if (Buffer.byteLength(content) > maximumProtocolRuntimeSourceBytes) {
-    return [finding(path, "protocol runtime source exceeds the 64 KiB limit")];
+  const limit = maximumSourceBytes(path);
+  if (Buffer.byteLength(content) > limit) {
+    return [
+      finding(
+        path,
+        `protocol runtime source exceeds the ${String(limit / 1024)} KiB limit`,
+      ),
+    ];
   }
   try {
     return inspectModuleSource(content, path).dynamicModuleCall
@@ -966,7 +990,7 @@ const isPolicyPath = (path) =>
 /** @param {string} path */
 const maximumBytesForPolicyPath = (path) => {
   if (protocolRuntimeSourcePattern.test(path)) {
-    return maximumProtocolRuntimeSourceBytes;
+    return maximumSourceBytes(path);
   }
   if (
     workflowPattern.test(path) ||

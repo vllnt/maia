@@ -15,7 +15,11 @@ import { pathToFileURL } from "node:url";
 import { repositoryRoot } from "../dev/environment.mjs";
 import { runCommand, runIsolatedGit } from "../lib/process.mjs";
 
-import { checkLintPolicy, inspectLintPolicy } from "./lint-policy.mjs";
+import {
+  checkLintPolicy,
+  inspectLintPolicy,
+  sourceSizeLimitExceptions,
+} from "./lint-policy.mjs";
 
 /**
  * Wall-clock backstop for the bounded child, which loads TypeScript and parses
@@ -901,6 +905,73 @@ void test("bounds protocol AST parsing before hostile input can exhaust it", () 
     assert.match(result.stdout, /could not be parsed safely/u);
 
     writeFileSync(path, "x".repeat(64 * 1024 + 1));
+    assert.throws(() => checkLintPolicy({ root }), /Policy file is too large/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+const protocolIndex = "packages/protocol/src/index.ts";
+
+/** @param {string} path @param {number} bytes */
+const sizeFindings = (path, bytes) =>
+  inspectLintPolicy([{ content: "x".repeat(bytes), path }]).filter((finding) =>
+    finding.includes("KiB"),
+  );
+
+/** @param {string} path @param {number} kib */
+const findingsAroundLimit = (path, kib) => [
+  sizeFindings(path, kib * 1024),
+  sizeFindings(path, kib * 1024 + 1),
+];
+
+/** @param {string} path @param {number} kib */
+const protocolFindingsOver = (path, kib) => [
+  [],
+  [
+    `${path}: workspace source exceeds the ${String(kib)} KiB policy limit`,
+    `${path}: protocol runtime source exceeds the ${String(kib)} KiB limit`,
+  ],
+];
+
+const otherProtocolSources = [
+  "packages/protocol/src/index.mts",
+  "packages/protocol/src/operations.ts",
+  "packages/protocol/src/nested/index.ts",
+];
+
+void test("gives the protocol package's root index, and no other source, a 96 KiB limit", () => {
+  assert.deepEqual(
+    [...sourceSizeLimitExceptions],
+    [[protocolIndex, 96 * 1024]],
+  );
+  assert.deepEqual(
+    findingsAroundLimit(protocolIndex, 96),
+    protocolFindingsOver(protocolIndex, 96),
+  );
+  assert.deepEqual(
+    otherProtocolSources.map((path) => findingsAroundLimit(path, 64)),
+    otherProtocolSources.map((path) => protocolFindingsOver(path, 64)),
+  );
+  assert.deepEqual(findingsAroundLimit("packages/sdk/src/index.ts", 64), [
+    [],
+    [
+      "packages/sdk/src/index.ts: workspace source exceeds the 64 KiB policy limit",
+    ],
+  ]);
+});
+
+void test("reads the protocol package's root index up to its own limit and no further", () => {
+  const root = createRepository();
+  try {
+    const directory = join(root, "packages", "protocol", "src");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "index.ts"), "x".repeat(96 * 1024));
+    assert.deepEqual(
+      checkLintPolicy({ root }).filter((finding) => finding.includes("KiB")),
+      [],
+    );
+    writeFileSync(join(directory, "index.ts"), "x".repeat(96 * 1024 + 1));
     assert.throws(() => checkLintPolicy({ root }), /Policy file is too large/u);
   } finally {
     rmSync(root, { force: true, recursive: true });
