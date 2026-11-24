@@ -43,11 +43,13 @@ import { runStamped } from "./gate-stamp.mjs";
 
 /**
  * The inputs of a plan. `quick` plans the checks that build no package
- * and run no test.
+ * and run no test. `ownPaths` are the changed paths that differ from the
+ * base; the checks that read one file at a time use them when given.
  * @typedef {Readonly<{
  *   base: string;
  *   changedPaths: ReadonlyArray<string>;
  *   environment: Readonly<NodeJS.ProcessEnv>;
+ *   ownPaths?: ReadonlyArray<string>;
  *   quick?: boolean;
  *   root: string;
  *   scope: ChangeScope;
@@ -115,7 +117,7 @@ export const defaultBase = (root) =>
     : "main";
 
 /**
- * Prettier over the changed files. A root change (the Prettier version or
+ * Prettier over the changed files that differ from the base. A root change (the Prettier version or
  * ignore file, for example) or a path count above the limit checks the whole
  * repository instead; the quick checks leave a root change's whole-repository
  * pass to CI, which formats everything on every run. A change whose files
@@ -124,8 +126,14 @@ export const defaultBase = (root) =>
  * @param {GateInput} input
  * @returns {ReadonlyArray<GateStep>}
  */
-const formatSteps = ({ changedPaths, quick = false, root, scope }) => {
-  const paths = changedPaths.filter(
+const formatSteps = ({
+  changedPaths,
+  ownPaths = changedPaths,
+  quick = false,
+  root,
+  scope,
+}) => {
+  const paths = ownPaths.filter(
     (path) => isFormatCheckedPath(path) && existsSync(join(root, path)),
   );
   const everything =
@@ -174,7 +182,12 @@ const changesLintRules = (path) =>
  * @param {GateInput} input
  * @returns {ReadonlyArray<GateStep>}
  */
-const toolingLintSteps = ({ changedPaths, quick = false, root }) => {
+const toolingLintSteps = ({
+  changedPaths,
+  ownPaths = changedPaths,
+  quick = false,
+  root,
+}) => {
   const options = ["--max-warnings", "0", ...eslintCache];
   const command = binary(root, "eslint");
   if (!quick || changedPaths.some((path) => changesLintRules(path))) {
@@ -182,7 +195,7 @@ const toolingLintSteps = ({ changedPaths, quick = false, root }) => {
       { arguments: ["scripts", ...options], command, name: "tooling lint" },
     ];
   }
-  const paths = changedPaths.filter(
+  const paths = ownPaths.filter(
     (path) => lintedScript.test(path) && existsSync(join(root, path)),
   );
   return paths.length === 0
@@ -362,8 +375,24 @@ const runSteps = (steps, root) => {
 /** @typedef {Readonly<{ base: string; quick?: boolean; root: string; since?: string }>} Change */
 
 /**
+ * The listed paths that differ from the base. A push that carries a merge of
+ * the base lists the base's files too; the base's own run already formatted
+ * and linted those. Without a usable base every listed path stays.
+ * @param {string} root @param {string} base @param {ReadonlyArray<string>} paths
+ * @returns {ReadonlyArray<string>}
+ */
+export const ownChangedPaths = (root, base, paths) => {
+  const fromBase = localChangedPaths(root, base);
+  if ("error" in fromBase) return paths;
+  const differs = new Set(fromBase.paths);
+  return paths.filter((path) => differs.has(path));
+};
+
+/**
  * The checks for what changed since `since`, or since the base without it;
- * the growth budget measures the whole change from the base either way.
+ * the growth budget measures the whole change from the base either way. The
+ * scope keeps every path changed since `since`, so a merge of the base still
+ * runs the checks that read the whole repository.
  * @param {Change & Readonly<{ environment: Readonly<NodeJS.ProcessEnv> }>} input
  */
 export const planChange = ({ base, environment, quick, root, since }) => {
@@ -373,6 +402,9 @@ export const planChange = ({ base, environment, quick, root, since }) => {
     base,
     changedPaths: paths,
     environment,
+    ...(since === undefined
+      ? {}
+      : { ownPaths: ownChangedPaths(root, base, paths) }),
     ...(quick === undefined ? {} : { quick }),
     root,
     scope,

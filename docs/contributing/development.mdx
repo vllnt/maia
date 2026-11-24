@@ -44,7 +44,10 @@ no package task. Any other change outside the packages (root configuration,
 workflows, the lockfile) runs everything. The growth budget runs last.
 `--base <ref>` picks another base, `--since <ref>` checks only what changed
 after a later commit (the growth budget still measures the whole change), and
-`--dry-run` prints the plan. Package tests get a throwaway `MAIA_HOME`.
+`--dry-run` prints the plan. With `--since`, the format check and the script
+lint read the changed files that differ from the commit of the base that the
+branch last merged: files that a merge of the base brought in are the base's,
+and its own run checked them. Package tests get a throwaway `MAIA_HOME`.
 
 `pnpm check:changed --quick` runs the checks that build no package and run no
 test: Prettier on the changed files, ESLint on the changed scripts, the
@@ -311,8 +314,13 @@ directory that predates the hand-over (for example a bare clone's leftover
   uncommitted files take part, as in `pnpm check:changed`; the growth budget
   counts commits only. A follow-up push to a branch the remote already has
   passes `--since <remote commit>`, so a documentation commit on a large
-  branch takes seconds. A new branch, a force push, a tag, or a push of two
-  or more refs checks the whole change.
+  branch takes seconds. When that push carries a merge of `origin/main`, the
+  format check and the script lint skip the files that equal the main commit
+  the branch last merged, which CI on main checked; the checks that read the
+  whole repository (the policies, the tooling typecheck) still run. A change
+  on main to the formatter or to its configuration is not run against the
+  branch's older files here: CI formats everything. A new branch, a force
+  push, a tag, or a push of two or more refs checks the whole change.
 - **Nothing to check:** a push of branch deletions alone runs no check, since
   a delete carries no objects. Every other push gets them: a tag can carry
   commits, and neither a remote's URL (an SSH alias, a mirror, a fork) nor a

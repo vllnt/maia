@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -14,11 +15,16 @@ import process from "node:process";
 import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
+import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../lib/process.mjs";
 
-import { scopeForPaths } from "./change-scope.mjs";
+import { localChangedPaths, scopeForPaths } from "./change-scope.mjs";
 import {
   isFormatCheckedPath,
   isHeavyRun,
+  ownChangedPaths,
   parseGateArguments,
   planChange,
   planGate,
@@ -312,6 +318,181 @@ void test("checks what changed since a commit but measures growth from the base"
     "--base",
     "origin/main",
   ]);
+});
+
+/** @param {string} root @param {ReadonlyArray<string>} arguments_ */
+const git = (root, arguments_) =>
+  runIsolatedGit({ arguments: arguments_, cwd: root }).trim();
+
+/** @param {string} root @param {string} path @param {string} text */
+const commitFile = (root, path, text) => {
+  mkdirSync(join(root, path, ".."), { recursive: true });
+  writeFileSync(join(root, path), text);
+  git(root, ["add", path]);
+  git(root, ["commit", "--quiet", "--message", `chore: write ${path}`]);
+  return git(root, ["rev-parse", "HEAD"]);
+};
+
+/** The least workspace that Turborepo reads, so a fixture can plan. @param {string} root */
+const writeWorkspace = (root) => {
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({
+      name: "fixture",
+      packageManager: "pnpm@11.20.0",
+      private: true,
+    }),
+  );
+  writeFileSync(
+    join(root, "pnpm-workspace.yaml"),
+    "packages:\n  - packages/*\n",
+  );
+  writeFileSync(join(root, "turbo.json"), JSON.stringify({ tasks: {} }));
+};
+
+/**
+ * A branch after its first push: it merged the base branch, which had gained
+ * two files, then changed one file of its own.
+ * @param {(repository: { pushed: string; root: string }) => void} use
+ */
+const withMergedBase = (use) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-own-changes-"));
+  try {
+    initializeFixtureRepository(root);
+    git(root, ["symbolic-ref", "HEAD", "refs/heads/main"]);
+    writeWorkspace(root);
+    git(root, ["add", "."]);
+    commitFile(root, "README.md", "start\n");
+    git(root, ["switch", "--quiet", "--create", "work"]);
+    const pushed = commitFile(root, "own/first.md", "first\n");
+    git(root, ["switch", "--quiet", "main"]);
+    commitFile(root, "theirs/one.md", "one\n");
+    commitFile(root, "theirs/two.md", "two\n");
+    git(root, ["switch", "--quiet", "work"]);
+    git(root, ["merge", "--quiet", "--no-edit", "main"]);
+    commitFile(root, "own/second.md", "second\n");
+    use({ pushed, root });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+/** The paths the hook lists for a push on top of `since`. @param {string} root @param {string} since */
+const listedSince = (root, since) => {
+  const changes = localChangedPaths(root, since);
+  assert.ok("paths" in changes);
+  return changes.paths;
+};
+
+void test("a push that carries a merge of the base lists the base's files, and its own files are told apart", () => {
+  withMergedBase(({ pushed, root }) => {
+    const listed = listedSince(root, pushed);
+    assert.deepEqual(listed, [
+      "own/second.md",
+      "theirs/one.md",
+      "theirs/two.md",
+    ]);
+    assert.deepEqual(ownChangedPaths(root, "main", listed), ["own/second.md"]);
+  });
+});
+
+void test("the plan of a push that carries a merge of the base formats its own files and keeps the base's lint-rule change", () => {
+  withMergedBase(({ pushed, root }) => {
+    git(root, ["switch", "--quiet", "main"]);
+    commitFile(root, "eslint.config.mjs", "export default [];\n");
+    git(root, ["switch", "--quiet", "work"]);
+    git(root, ["merge", "--quiet", "--no-edit", "main"]);
+    const { steps } = planChange({
+      base: "main",
+      environment,
+      quick: true,
+      root,
+      since: pushed,
+    });
+    assert.equal(steps[0]?.name, "format (1 changed file(s))");
+    assert.equal(steps[0]?.arguments.at(-1), "own/second.md");
+    assert.ok(steps.some((step) => step.name === "tooling lint"));
+  });
+});
+
+void test("a file the push changes on top of the merged base stays its own", () => {
+  withMergedBase(({ pushed, root }) => {
+    commitFile(root, "theirs/one.md", "changed here\n");
+    writeFileSync(join(root, "own/untracked.md"), "new\n");
+    assert.deepEqual(ownChangedPaths(root, "main", listedSince(root, pushed)), [
+      "own/second.md",
+      "theirs/one.md",
+      "own/untracked.md",
+    ]);
+  });
+});
+
+void test("without a usable base every listed path stays", () => {
+  withMergedBase(({ pushed, root }) => {
+    const listed = listedSince(root, pushed);
+    assert.deepEqual(
+      ownChangedPaths(root, "refs/maia/no-such-base", listed),
+      listed,
+    );
+  });
+});
+
+/**
+ * The quick plan of a push that merged 450 files of the base, which changed a
+ * root file and a script. @param {ReadonlyArray<string>} ownPaths
+ */
+const quickAfterMerge = (ownPaths) =>
+  planGate({
+    base: "origin/main",
+    changedPaths: [
+      ...Array.from(
+        { length: 450 },
+        (_, index) => `docs/base-${String(index)}.md`,
+      ),
+      "scripts/quality/growth.mjs",
+      "README.md",
+    ],
+    environment,
+    ownPaths,
+    quick: true,
+    root: repositoryRoot,
+    scope: { kind: "all", reason: "turbo.json" },
+  });
+
+void test("the quick checks format and lint the push's own files, not the merged base's", () => {
+  const steps = quickAfterMerge([
+    "README.md",
+    "scripts/quality/check-changed.mjs",
+  ]);
+  assert.equal(steps[0]?.name, "format (2 changed file(s))");
+  assert.deepEqual(steps[0]?.arguments.slice(-2), [
+    "README.md",
+    "scripts/quality/check-changed.mjs",
+  ]);
+  const lint = steps.find((step) => step.name.startsWith("tooling lint"));
+  assert.equal(lint?.name, "tooling lint (1 changed file(s))");
+  assert.equal(lint?.arguments[0], "scripts/quality/check-changed.mjs");
+});
+
+void test("a push of a merged base alone formats and lints no file, and keeps the whole-repository checks", () => {
+  const names = quickAfterMerge([]).map((step) => step.name);
+  assert.equal(names[0], "lint policy");
+  assert.ok(!names.some((name) => name.startsWith("tooling lint")));
+  assert.ok(names.includes("tooling typecheck"));
+  assert.equal(names.at(-1), "growth budget");
+});
+
+void test("a merged change to the lint rules still lints every script", () => {
+  const steps = planGate({
+    base: "origin/main",
+    changedPaths: ["eslint.config.mjs"],
+    environment,
+    ownPaths: [],
+    quick: true,
+    root: repositoryRoot,
+    scope: { kind: "all", reason: "eslint.config.mjs" },
+  });
+  assert.ok(steps.some((step) => step.name === "tooling lint"));
 });
 
 /**
