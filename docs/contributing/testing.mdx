@@ -177,6 +177,25 @@ runs Vitest does not. A package that runs `node:test` has no quarantine, and the
 check rejects an entry for it. The tooling tests under `scripts/` have none
 either: fix a flaky test there.
 
+## Test shards
+
+Status: Implemented. CI runs the Node package's tests in three jobs
+(`--shard=1/3` to `3/3`). Vitest's own split hashes the file paths, so the jobs
+hold equal file counts and unequal times, and the slowest job sets the pace.
+The Node package splits by measured time instead: its sequencer
+(`services/node/scripts/test-shard-sequencer.mjs`) puts the longest file first
+into the lightest shard, from the seconds in
+`services/node/scripts/test-shard-weights.json`, and breaks ties by path, so
+every job computes the same split. The file lists only the files over 2 s; any
+other file counts for 0.5 s.
+
+To refresh the weights, save the logs of the shard jobs and run
+`node services/node/scripts/refresh-test-shard-weights.mjs <log> [<log> ...]`;
+it reads the default reporter's `✓ src/a.test.ts (3 tests) 1234ms` lines and
+rewrites the file. A stale file costs balance and never coverage: a file with
+no weight still runs in exactly one shard, and a weight for a deleted file does
+nothing.
+
 ## Coverage
 
 `pnpm coverage` measures line and branch coverage per package: Node's built-in
