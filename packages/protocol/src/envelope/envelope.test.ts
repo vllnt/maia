@@ -16,6 +16,7 @@ import {
   protocolRequestEnvelopeSchema,
   protocolSuccessEnvelopeSchema,
   protocolVersionSchema,
+  servedProtocolVersion,
 } from "./envelope.js";
 
 const readyPayloadSchema = createRuntimeSchema((input: unknown) => {
@@ -99,6 +100,40 @@ describe("protocol envelope primitives", () => {
       { protocolVersion: `maia.protocol/${"v".repeat(40)}` },
     ].forEach((body) => {
       expect(protocolIncompatibility(body)).toBeUndefined();
+    });
+  });
+
+  it("names the version a request claims only when the window serves it", () => {
+    const window = ["maia.protocol/v1alpha1", "maia.protocol/v1alpha2"];
+    window.forEach((version) => {
+      expect(servedProtocolVersion({ protocolVersion: version }, window)).toBe(
+        version,
+      );
+    });
+    expect(
+      servedProtocolVersion({ protocolVersion: MAIA_PROTOCOL_VERSION }),
+    ).toBe(MAIA_PROTOCOL_VERSION);
+    [
+      { protocolVersion: "maia.protocol/v1" },
+      { protocolVersion: "maia.protocol/v2" },
+      { protocolVersion: 2 },
+      { protocolVersion: "other.protocol/v1alpha1" },
+      {},
+      "maia.protocol/v1alpha1",
+      JSON.parse("null") as unknown,
+      undefined,
+    ].forEach((body) => {
+      expect(servedProtocolVersion(body, window)).toBeUndefined();
+    });
+  });
+
+  it("serves or refuses a well-formed claim, never both", () => {
+    const window = ["maia.protocol/v1alpha1", "maia.protocol/v1alpha2"];
+    [...window, "maia.protocol/v1", "maia.protocol/v2"].forEach((claimed) => {
+      const body = { protocolVersion: claimed };
+      const served = servedProtocolVersion(body, window);
+      const refused = protocolIncompatibility(body, window);
+      expect(served === undefined).toBe(refused !== undefined);
     });
   });
 

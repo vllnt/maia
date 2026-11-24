@@ -173,6 +173,23 @@ export const protocolIncompatibility = (
   };
 };
 
+/**
+ * The version a request body claims when `supported` serves it, otherwise
+ * `undefined`: no well-formed claim, or one outside the window. A Node answers
+ * such a request in this version, so a client on an older supported build
+ * can still read the answer.
+ */
+export const servedProtocolVersion = (
+  body: unknown,
+  supported: readonly string[] = MAIA_SUPPORTED_PROTOCOL_VERSIONS,
+): string | undefined => {
+  if (typeof body !== "object" || body === null) return undefined;
+  const claimed: unknown = Reflect.get(body, "protocolVersion");
+  return typeof claimed === "string" && supported.includes(claimed)
+    ? claimed
+    : undefined;
+};
+
 export {
   MAIA_PROTOCOL_VERSION,
   MAIA_SUPPORTED_PROTOCOL_VERSIONS,

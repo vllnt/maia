@@ -1518,6 +1518,7 @@
     "RuntimeSchemaFailure": "type",
     "RuntimeSchemaResult": "type",
     "RuntimeSchemaSuccess": "type",
+    "servedProtocolVersion": "value",
     "Session": "type",
     "SESSION_ACTIVITY_SUBJECT_TYPE": "value",
     "SESSION_ATTENTION_VALUES": "value",

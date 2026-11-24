@@ -77,3 +77,16 @@ Setting the method now is not enough, because pnpm reuses the copy it already ha
 pnpm remove -g @maiaos/node
 pnpm add -g @maiaos/node@canary --store-dir <new-empty-directory>
 ```
+
+### `maia` says the Node serves another protocol version
+
+A `maia` command exits with `This client speaks protocol <version> but this Node serves <versions>. Update Maia on whichever side is older, the client or the Node, then retry.` The Node checks the version before it runs the request, so nothing was changed and the command is safe to run again once the versions match.
+
+Compare the two sides and update the older one:
+
+```sh
+maia version         # the client
+maia node list       # the Node, in the VERSION column
+```
+
+Today a Node serves one protocol version, so the client and the Node must be on the same release line. When a release adds a protocol version, the Node keeps serving the older one until a later release drops it, and a client on a served version keeps working.

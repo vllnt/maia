@@ -107,6 +107,29 @@ export const localNodeErrorResponse = (
   });
 
 /**
+ * A response in the protocol version the client spoke, not the Node's current
+ * one: a client on an older supported version decodes the versions of its own
+ * window, so an answer in the newer one would fail as an invalid response.
+ */
+export const answeredIn = <
+  TResponse extends { readonly protocolVersion: string },
+>(
+  response: TResponse,
+  protocolVersion: string,
+): Omit<TResponse, "protocolVersion"> & {
+  readonly protocolVersion: string;
+} => ({
+  ...response,
+  protocolVersion,
+});
+
+/** A body on a served version, read as the current protocol: its payload grammar is the current one until a version differs. */
+export const asCurrentProtocol = (body: unknown): unknown =>
+  typeof body === "object" && body !== null
+    ? { ...body, protocolVersion: MAIA_PROTOCOL_VERSION }
+    : body;
+
+/**
  * The refusal of a request on a protocol version this Node does not serve. It
  * speaks the version the client claimed, so a client on another build can read
  * the reason, and it answers the client's own message ID.

@@ -41,7 +41,6 @@ import {
   NODE_API_SESSION_CREDENTIAL_SCHEME,
   NODE_API_WEBSOCKET_CLOSE_CODES,
   NODE_API_WEBSOCKET_PROTOCOL,
-  nodeApiHttpRequestSchema,
   PROTOCOL_INCOMPATIBLE_ERROR_CODE,
   protocolIncompatibility,
   ROUTINE_TRIGGER_HEADERS,
@@ -104,11 +103,16 @@ import {
 } from "./panel/index.js";
 import type { NodeApiReachBind } from "./reach-bind/index.js";
 import {
+  admitRequest,
+  type AdmittedRequest,
+  answeredIn,
+  invalidFrame,
   localNodeCredentialsMatch,
   localNodeErrorResponse,
   type LocalNodeRequestExecutor,
   makeCoordinatorApprovalRequestExecutor,
   type PairingCredentialRequestExecutor,
+  type ParsedRequest,
   protocolIncompatibleResponse,
   type SessionCredentialRequestExecutor,
 } from "./request/index.js";
@@ -174,6 +178,8 @@ export type NodeApiServerInput = {
   readonly respondAsCoordinator?: (
     parameters: ApprovalRespondParameters,
   ) => Effect.Effect<ApprovalRespondResult, NodeRuntimeError>;
+  /** Test seam: the versions served; absent, the supported window. */
+  readonly supportedProtocolVersions?: readonly string[];
 };
 
 /** What a coordinator request changes: a Session, or a turn that resolves to its owning Session. */
@@ -463,13 +469,6 @@ const writeError = (
     statusCode(error.code),
   );
 
-const invalidFrame = (error: unknown) =>
-  asNodeRuntimeError(
-    error,
-    "frame_invalid",
-    "The Node API request does not match the protocol schema.",
-  );
-
 const readRequestBytes = (request: IncomingMessage) =>
   readBody(request).pipe(
     Effect.timeoutOrElse({
@@ -492,15 +491,6 @@ const readJsonRequest = Effect.fn("NodeApiServer.readRequest")(function* (
   return yield* Effect.try({
     catch: invalidFrame,
     try: () => JSON.parse(bodyDecoder.decode(bytes)) as unknown,
-  });
-});
-
-const parseRequest = Effect.fn("NodeApiServer.parseRequest")(function* (
-  body: unknown,
-) {
-  return yield* Effect.try({
-    catch: invalidFrame,
-    try: () => nodeApiHttpRequestSchema.parse(body),
   });
 });
 
@@ -635,7 +625,7 @@ const coordinatorDenied = (method: string) =>
  * persisted mode before it runs the request.
  */
 const coordinatorDrivenTarget = (
-  payload: Effect.Success<ReturnType<typeof parseRequest>>["payload"],
+  payload: ParsedRequest["payload"],
 ): CoordinatedTarget | undefined => {
   if (
     payload.method === "session.archive" ||
@@ -789,8 +779,6 @@ const authenticateRequest = Effect.fn("NodeApiServer.authenticate")(function* (
   } satisfies RequestAuthentication;
 });
 
-type ParsedRequest = Effect.Success<ReturnType<typeof parseRequest>>;
-
 /** A coordinator reaches its tool operations alone; a driven Session passes the host-authority guard before any Node call. */
 const executeCoordinatorTool = (
   context: RequestContext,
@@ -835,7 +823,7 @@ const executeCoordinator = (
 const executeAuthenticated = (
   context: RequestContext,
   authentication: RequestAuthentication,
-  request: Effect.Success<ReturnType<typeof parseRequest>>,
+  request: ParsedRequest,
 ) => {
   if (authentication.kind === "operator")
     return context.input.executeRequest(
@@ -867,7 +855,7 @@ const executeParsedRequest = Effect.fn("NodeApiServer.executeParsed")(
   function* (
     context: RequestContext,
     authentication: RequestAuthentication,
-    request: Effect.Success<ReturnType<typeof parseRequest>>,
+    { protocolVersion, request }: AdmittedRequest,
   ) {
     // Operation handlers own post-dispatch interruption and reconciliation;
     // the transport must neither time them out nor mask scoped shutdown.
@@ -878,7 +866,7 @@ const executeParsedRequest = Effect.fn("NodeApiServer.executeParsed")(
     );
     yield* writeJson(
       context.response,
-      outcome.response,
+      answeredIn(outcome.response, protocolVersion),
       outcomeStatus(outcome),
     );
     if (outcome.stop) yield* context.input.requestStop;
@@ -888,10 +876,10 @@ const executeParsedRequest = Effect.fn("NodeApiServer.executeParsed")(
 const dispatchParsedRequest = (
   context: RequestContext,
   authentication: RequestAuthentication,
-  request: Effect.Success<ReturnType<typeof parseRequest>>,
+  admitted: AdmittedRequest,
 ) => {
-  const execute = executeParsedRequest(context, authentication, request);
-  return localNodeRequestChannel(request.payload) === "control"
+  const execute = executeParsedRequest(context, authentication, admitted);
+  return localNodeRequestChannel(admitted.request.payload) === "control"
     ? execute
     : withAdmission(
         context.admission.nonControl,
@@ -909,18 +897,27 @@ const dispatchParsedRequest = (
 const executeRequestBody = Effect.fn("NodeApiServer.executeRequestBody")(
   function* (context: RequestContext, authentication: RequestAuthentication) {
     const body = yield* readJsonRequest(context.request);
-    const incompatible = protocolIncompatibility(body);
+    const supported = context.input.supportedProtocolVersions;
+    const incompatible = protocolIncompatibility(body, supported);
     if (incompatible !== undefined)
       return yield* writeJson(
         context.response,
         protocolIncompatibleResponse(incompatible),
         statusCode(PROTOCOL_INCOMPATIBLE_ERROR_CODE),
       );
-    const request = yield* parseRequest(body);
+    const admitted = yield* admitRequest(body, supported);
+    const { protocolVersion, request } = admitted;
     yield* requireLoopbackForAccess(context.bind, request.payload.method).pipe(
-      Effect.andThen(dispatchParsedRequest(context, authentication, request)),
+      Effect.andThen(dispatchParsedRequest(context, authentication, admitted)),
       Effect.catch((error) =>
-        writeError(context.response, error, request.messageId),
+        writeJson(
+          context.response,
+          answeredIn(
+            localNodeErrorResponse(error, request.messageId),
+            protocolVersion,
+          ),
+          statusCode(error.code),
+        ),
       ),
     );
   },

@@ -3,6 +3,7 @@ export {
   makeCoordinatorApprovalRequestExecutor,
 } from "./coordinator-executor.js";
 export {
+  answeredIn,
   localNodeCredentialsMatch,
   localNodeErrorResponse,
   type LocalNodeRequestExecutor,
@@ -15,6 +16,12 @@ export {
   type PairingCredentialExecutorInput,
   type PairingCredentialRequestExecutor,
 } from "./pairing-executor.js";
+export {
+  admitRequest,
+  type AdmittedRequest,
+  invalidFrame,
+  type ParsedRequest,
+} from "./parse.js";
 export {
   makeSessionCredentialRequestExecutor,
   type SessionControlRequest,

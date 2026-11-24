@@ -428,6 +428,7 @@ export {
   protocolSuccessEnvelopeSchema,
   type ProtocolVersion,
   protocolVersionSchema,
+  servedProtocolVersion,
 } from "./envelope/index.js";
 export {
   EVENT_CURSOR_PREFIX,

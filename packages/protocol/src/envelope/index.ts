@@ -18,6 +18,7 @@ export {
   protocolSuccessEnvelopeSchema,
   type ProtocolVersion,
   protocolVersionSchema,
+  servedProtocolVersion,
 } from "./envelope.js";
 export {
   hasControlCharacter,
