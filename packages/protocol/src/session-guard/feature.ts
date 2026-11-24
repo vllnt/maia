@@ -21,6 +21,10 @@ export const PROJECT_GUARD_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request project guard reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -30,9 +34,67 @@ export const PROJECT_GUARD_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showProjectGuard" },
+  },
+  {
+    method: "project.guard.preview",
+    nodeHandler: "projectGuard",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person reviews this project guard change before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "previewProjectGuard" },
+  },
+  {
+    method: "project.guard.confirm",
+    nodeHandler: "projectGuard",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms project guard changes.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmProjectGuard" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

@@ -21,10 +21,15 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request container reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listContainers" },
@@ -44,10 +49,15 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request container reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showContainer" },
@@ -67,6 +77,10 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request container reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -76,6 +90,7 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listContainerIndex" },
@@ -95,6 +110,7 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: { access: "eligible" },
       cli: true,
       coordinator: {
         description: `List Sessions with state, revision and attention: one Project, or the whole Node without projectId; filter by states or attention: true. First page: omit afterCursor; next page: afterCursor set to the result nextCursor. limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}.`,
@@ -103,6 +119,7 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listSessions" },
@@ -122,6 +139,7 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: { access: "eligible" },
       cli: true,
       coordinator: {
         description:
@@ -131,9 +149,122 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showSession" },
+  },
+  {
+    method: "container.create.preview",
+    nodeHandler: "container",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews this container change before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "previewContainerCreate" },
+  },
+  {
+    method: "container.create.confirm",
+    nodeHandler: "container",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms container changes.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmContainerCreate" },
+  },
+  {
+    method: "container.rename.preview",
+    nodeHandler: "container",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews this container change before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "previewContainerRename" },
+  },
+  {
+    method: "container.rename.confirm",
+    nodeHandler: "container",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms container changes.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmContainerRename" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 export const PORTFOLIO_FEATURE = defineMaiaFeature({

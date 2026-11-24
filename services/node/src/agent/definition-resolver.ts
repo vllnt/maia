@@ -6,8 +6,8 @@ import {
   type AgentDefinitionSnapshot,
   agentDefinitionSnapshotSchema,
   encodeAgentDefinition,
-  LOCAL_NODE_METHOD_EXPOSURE,
 } from "@maiaos/protocol/agent-definition";
+import { agentExposureOf } from "@maiaos/protocol/feature-registry";
 import { Context, Effect, Layer } from "effect";
 
 import {
@@ -39,14 +39,14 @@ const immutableSnapshot = (
 
 const admitRequests = (snapshot: AgentDefinitionSnapshot) => {
   const ineligible = snapshot.definition.requestedOperationIds.find(
-    (method) => LOCAL_NODE_METHOD_EXPOSURE[method] !== "eligible",
+    (method) => agentExposureOf(method).access !== "eligible",
   );
   return ineligible === undefined
     ? Effect.succeed(snapshot)
     : Effect.fail(
         makeNodeRuntimeError(
           "resource_not_found",
-          `Requested operation ${ineligible} is not eligible for Agent definitions (${LOCAL_NODE_METHOD_EXPOSURE[ineligible]}).`,
+          `Requested operation ${ineligible} is not eligible for Agent definitions (${agentExposureOf(ineligible).access}).`,
         ),
       );
 };

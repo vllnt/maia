@@ -68,13 +68,35 @@ export type MaiaFeatureCoordinatorTool = {
   readonly readOnly: boolean;
 };
 
+/**
+ * Whether an Agent definition may request the operation. `eligible` operations
+ * are the reviewed requests; every other value says in one line why not,
+ * either a person performs or confirms the operation or no Agent tool exists
+ * for it yet. This is request eligibility, not an implemented tool or an
+ * execution grant.
+ */
+export type MaiaFeatureAgentExposure =
+  | { readonly access: "eligible" }
+  | {
+      readonly access: "human-only" | "unsupported";
+      readonly reason: string;
+    };
+
 export type MaiaFeatureExposurePolicy = {
+  readonly agent: MaiaFeatureAgentExposure;
   /** The CLI has a leaf for this operation; its command tree owns the path and grammar. */
   readonly cli: boolean;
   /** `false`: no coordinator tool, and the Node refuses the coordinator principal. */
   readonly coordinator: false | MaiaFeatureCoordinatorTool;
   readonly desktop: "reviewed-renderer-local-node" | false;
   readonly mobile: "sdk-client" | false;
+  /**
+   * A paired client's credential may call it, as far as its role allows: the
+   * reader role holds the read operations, the operator role every one.
+   * `false` keeps it away from both roles, for access setup and for any
+   * operation nobody has reviewed for a paired client.
+   */
+  readonly paired: boolean;
   readonly voice:
     | false
     | {
@@ -89,7 +111,8 @@ export type MaiaFeatureOperationDescriptor = {
   readonly policy: MaiaFeatureRiskPolicy;
   readonly primitives: readonly MaiaFeaturePrimitive[];
   readonly projections: MaiaFeatureExposurePolicy;
-  readonly sdk: MaiaFeatureSdkBinding;
+  /** `false` marks a method with no SDK operation; the Node refuses it until a release enables it. */
+  readonly sdk: false | MaiaFeatureSdkBinding;
 };
 
 export type MaiaFeatureDescriptor = {

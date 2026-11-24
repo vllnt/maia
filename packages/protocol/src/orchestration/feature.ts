@@ -21,10 +21,16 @@ export const RUN_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listOrchestrationRuns" },
@@ -44,10 +50,16 @@ export const RUN_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showOrchestrationRun" },
@@ -67,10 +79,16 @@ export const RUN_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listOrchestrationTasks" },
@@ -90,10 +108,16 @@ export const RUN_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showOrchestrationTask" },
@@ -113,13 +137,228 @@ export const RUN_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showOrchestrationDispatch" },
+  },
+  {
+    method: "run.create",
+    nodeHandler: "run",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt", "task"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "createOrchestrationRun" },
+  },
+  {
+    method: "run.dispatch.settle-terminal",
+    nodeHandler: "run",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt", "task"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: {
+      client: "local-node",
+      operation: "settleOrchestrationDispatchTerminal",
+    },
+  },
+  {
+    method: "run.inbox.ack",
+    nodeHandler: "run",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["message", "receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: {
+      client: "local-node",
+      operation: "acknowledgeOrchestrationDelivery",
+    },
+  },
+  {
+    method: "run.inbox.check",
+    nodeHandler: "run",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["message", "read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run reads yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "checkOrchestrationInbox" },
+  },
+  {
+    method: "run.question.cancel",
+    nodeHandler: "run",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["message", "receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "cancelOrchestrationQuestion" },
+  },
+  {
+    method: "run.question.open",
+    nodeHandler: "run",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["message", "receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "openOrchestrationQuestion" },
+  },
+  {
+    method: "run.question.reply",
+    nodeHandler: "run",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["message", "receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request orchestration run changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "replyOrchestrationQuestion" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

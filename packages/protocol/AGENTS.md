@@ -38,6 +38,12 @@ public schema.
 - Public export names are locked in `public-exports.json`; regenerate it with
   `node scripts/quality/protocol-public-exports.mjs --write` only for a
   reviewed public change.
+- Describe every request method in a feature descriptor (`<scope>/feature.ts`).
+  Its `projections` field is the one per-surface exposure record: CLI, MCP
+  tools, Desktop, mobile, voice and `agent`. An `agent` value other than
+  `eligible` carries a one-line reason. A method with no descriptor fails the
+  registry test, `scripts/quality/registry-parity.mjs` and a type check; do
+  not keep an exposure table beside the registry.
 - Protocol wire values and public facade types remain transport-neutral. Raw
   Effect Schema composition stays private; do not import Effect runtime
   services, XState, Node built-ins, client adapters, storage implementations,

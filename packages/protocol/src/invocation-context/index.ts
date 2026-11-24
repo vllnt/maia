@@ -13,3 +13,4 @@ export {
   MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS,
   MAX_INVOCATION_CONTEXT_PROJECTION_BYTES,
 } from "./contract.js";
+export { INVOCATION_CONTEXT_FEATURE } from "./feature.js";

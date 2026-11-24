@@ -21,10 +21,15 @@ export const EVENT_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request event journal reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },

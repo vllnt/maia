@@ -20,10 +20,16 @@ export const TEAM_WORKSPACE_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person reviews this team workspace change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: {
@@ -46,10 +52,15 @@ export const TEAM_WORKSPACE_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person applies a team workspace bootstrap.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "applyTeamWorkspaceBootstrap" },

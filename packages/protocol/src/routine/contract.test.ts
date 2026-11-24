@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
   RECEIPT_LIST_FILTER_METHODS,
@@ -813,7 +813,7 @@ describe("routine operations", () => {
         policy.ownReceipt,
         projections.cli,
         projections.coordinator !== false,
-        LOCAL_NODE_METHOD_EXPOSURE[method],
+        agentExposureOf(method).access,
       ]),
     ).toEqual([
       ["routine.list", "read", false, false, true, true, "unsupported"],

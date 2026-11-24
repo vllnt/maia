@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
   RECEIPT_LIST_NON_FILTER_METHODS,
@@ -107,7 +107,7 @@ describe("reference.resolve contract", () => {
       }).success,
     ).toBe(true);
     expect(localNodeSuccessResultSchema.safeParse(resolved).success).toBe(true);
-    expect(LOCAL_NODE_METHOD_EXPOSURE["reference.resolve"]).toBe("unsupported");
+    expect(agentExposureOf("reference.resolve").access).toBe("unsupported");
     expect(COORDINATOR_TOOL_OPERATIONS).toContain("reference.resolve");
     expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("reference.resolve");
     const [operation] = REFERENCE_FEATURE.operations;

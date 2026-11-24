@@ -34,10 +34,15 @@ export const PAIRING_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Pairings and their roles are a person's to read.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: false,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showPairings" },
@@ -57,10 +62,15 @@ export const PAIRING_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews a pairing change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: false,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewPairing" },
@@ -80,10 +90,15 @@ export const PAIRING_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person creates or revokes a pairing.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: false,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmPairing" },
@@ -103,10 +118,16 @@ export const PAIRING_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A client redeems its own one-time code; an Agent never holds one.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: false,
       voice: false,
     },
     sdk: { client: "local-node", operation: "redeemPairing" },

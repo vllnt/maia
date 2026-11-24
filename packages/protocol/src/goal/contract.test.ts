@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { findEventKind } from "../event/index.js";
+import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
   RECEIPT_LIST_FILTER_METHODS,
@@ -524,9 +524,10 @@ describe("goal in the Node API", () => {
 
   it("is human-only and journals a receipt for each mutation but not the read", () => {
     ["goal.set", "goal.show", "goal.update", "goal.clear"].forEach((method) => {
-      expect(Reflect.get(LOCAL_NODE_METHOD_EXPOSURE, method)).toBe(
-        "human-only",
-      );
+      expect(
+        MAIA_FEATURE_OPERATIONS.find((entry) => entry.method === method)
+          ?.projections.agent.access,
+      ).toBe("human-only");
     });
     expect(RECEIPT_LIST_FILTER_METHODS).toEqual(
       expect.arrayContaining(["goal.set", "goal.update", "goal.clear"]),
@@ -536,7 +537,7 @@ describe("goal in the Node API", () => {
 
   it("has no operation that sets a goal for every Session", () => {
     expect(
-      Object.keys(LOCAL_NODE_METHOD_EXPOSURE)
+      MAIA_FEATURE_OPERATIONS.map(({ method }) => method)
         .filter((method) => method.startsWith("goal."))
         .toSorted(),
     ).toEqual(["goal.clear", "goal.set", "goal.show", "goal.update"]);

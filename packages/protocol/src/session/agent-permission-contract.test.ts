@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
@@ -73,7 +73,7 @@ describe("Agent grant contracts", () => {
         [result.method, confirmation, result],
       ] as const
     ).forEach(([method, parameters, output]) => {
-      expect(LOCAL_NODE_METHOD_EXPOSURE[method]).toBe("human-only");
+      expect(agentExposureOf(method).access).toBe("human-only");
       expect(
         localNodeRequestPayloadSchema.parse({ method, parameters }),
       ).toEqual({ method, parameters });

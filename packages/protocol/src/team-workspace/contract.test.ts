@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
   RECEIPT_LIST_NON_FILTER_METHODS,
@@ -124,10 +124,12 @@ describe("team Workspace bootstrap shapes", () => {
         operation.method,
         false,
         {
+          agent: expect.objectContaining({ access: "human-only" }),
           cli: true,
           coordinator: false,
           desktop: false,
           mobile: false,
+          paired: true,
           voice: false,
         },
       ]),
@@ -164,8 +166,8 @@ describe("team Workspace bootstrap shapes", () => {
     expect(localNodeSuccessResultSchema.safeParse(preview).success).toBe(true);
     expect(localNodeSuccessResultSchema.safeParse(applied).success).toBe(true);
     expect([
-      LOCAL_NODE_METHOD_EXPOSURE["team-workspace.bootstrap.preview"],
-      LOCAL_NODE_METHOD_EXPOSURE["team-workspace.bootstrap.apply"],
+      agentExposureOf("team-workspace.bootstrap.preview").access,
+      agentExposureOf("team-workspace.bootstrap.apply").access,
     ]).toEqual(["human-only", "human-only"]);
     expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(
       "team-workspace.bootstrap.apply",

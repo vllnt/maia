@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { coordinatorToolDefinitions } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
@@ -202,10 +202,10 @@ describe("connection.detect", () => {
     expect(tools).toContain("connection.detect");
     expect(tools).not.toContain("connection.system.preview");
     expect(tools).not.toContain("connection.system.confirm");
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.system.confirm"]).toBe(
+    expect(agentExposureOf("connection.system.confirm").access).toBe(
       "human-only",
     );
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.system.preview"]).toBe(
+    expect(agentExposureOf("connection.system.preview").access).toBe(
       "human-only",
     );
   });
@@ -589,13 +589,13 @@ describe("connection.upkeep preview and confirm", () => {
   });
 
   it("is a human operator operation, never a coordinator or model tool", () => {
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.upkeep.preview"]).toBe(
+    expect(agentExposureOf("connection.upkeep.preview").access).toBe(
       "human-only",
     );
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.upkeep.confirm"]).toBe(
+    expect(agentExposureOf("connection.upkeep.confirm").access).toBe(
       "human-only",
     );
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.upkeep.refresh"]).toBe(
+    expect(agentExposureOf("connection.upkeep.refresh").access).toBe(
       "unsupported",
     );
     const upkeep = CONNECTION_FEATURE_OPERATIONS.filter((operation) =>

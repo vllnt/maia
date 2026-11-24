@@ -7,7 +7,6 @@ import {
   MAIA_FEATURE_OPERATIONS,
   type MaiaFeatureNodeHandler,
   type MaiaFeatureNodeHandlerMethod,
-  type MaiaFeatureOperationMethod,
 } from "@maiaos/protocol/feature-registry";
 import { Effect } from "effect";
 
@@ -23,8 +22,23 @@ import {
   executeDiscoveryRequest,
   requireAdoptedSessionResumable,
 } from "../discovery/index.js";
+import {
+  executeExecutionRequest,
+  type ExecutionRequest,
+  ExecutionSelection,
+} from "../execution/index.js";
+import {
+  attemptPlacementRequestDigest,
+  sessionPlacementRequestDigest,
+} from "../execution/storage/index.js";
 import { executeGithubRequest } from "../github/index.js";
 import { executeGoalRequest } from "../goal/index.js";
+import {
+  executeHarnessRequest,
+  type HarnessRequestServices,
+} from "../harness/application/index.js";
+import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/index.js";
+import { executeHoldRequest } from "../hold/index.js";
 import {
   executeIntegrationAuthorizationRequest,
   type IntegrationAuthorizationApplication,
@@ -33,6 +47,7 @@ import {
   executeInteractionRequest,
   type InteractionRequest,
 } from "../interaction/index.js";
+import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePairingRequest } from "../pairing/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
@@ -43,6 +58,7 @@ import {
   executeProjectWorkspaceRequest,
 } from "../project-workspace/application/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import { executeProviderRequest } from "../provider/index.js";
 import { executeReachRequest } from "../reach/index.js";
 import { executeReferenceRequest } from "../reference/index.js";
 import {
@@ -57,7 +73,10 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import {
+  endStoppedSessionRuntime,
+  executeSessionMailboxRequest,
   executeSessionRequest,
+  type SessionMailboxRequest,
   type SessionRequestServices,
 } from "../session/application/index.js";
 import {
@@ -66,6 +85,7 @@ import {
 } from "../session/turn/application/index.js";
 import { executeProjectGuardRequest } from "../session-guard/index.js";
 import { executeSkillsSyncRequest } from "../skills-sync/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 import { executeTeamWorkspaceRequest } from "../team-workspace/index.js";
 import {
   type ActivatedLiveTerminalRequest,
@@ -348,6 +368,218 @@ export const executeInteractionControlRequest = (
   context: LocalControlCommandContext,
 ) => executeInteractionRequest(services, request, context.invocationCredential);
 
+const placementApplication = (database: NodeDatabaseResource) => ({
+  createExecutionPlacement: (
+    parameters: Extract<
+      ExecutionRequest,
+      { readonly method: "execution.placement.create" }
+    >["parameters"],
+  ) =>
+    database.createExecutionPlacement({
+      actorId: "actor_local_user",
+      parameters,
+      requestDigest:
+        "sessionId" in parameters
+          ? sessionPlacementRequestDigest(parameters)
+          : attemptPlacementRequestDigest(parameters),
+    }),
+  showExecutionPlacement: database.showExecutionPlacement,
+});
+
+const executionCandidates = (services: ControlServices) => ({
+  ...(services.executionCommand === undefined
+    ? {}
+    : { command: services.executionCommand }),
+  ...(services.executionFileReader === undefined
+    ? {}
+    : { fileReader: services.executionFileReader }),
+  ...(services.executionWorktree === undefined
+    ? {}
+    : { worktree: services.executionWorktree }),
+  placement: placementApplication(services.database),
+  relocation: {
+    applyExecutionRelocation: services.database.applyExecutionRelocation,
+    planExecutionRelocation: services.database.planExecutionRelocation,
+    reconcileExecutionRelocation:
+      services.database.reconcileExecutionRelocation,
+    showExecutionRelocation: services.database.showExecutionRelocation,
+  },
+});
+
+/** An Invocation credential that no attachment backs fails closed with one error. */
+const attachmentUnavailable = (): Effect.Effect<never, NodeRuntimeError> =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "authentication_failed",
+      "The Invocation attachment is invalid or unavailable.",
+    ),
+  );
+
+const rejectSessionMailboxRequest = (): Effect.Effect<
+  never,
+  NodeRuntimeError
+> =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "command_not_implemented",
+      "Attached Session mailboxes are not source-enabled by this node.",
+    ),
+  );
+
+/** An operator attached to a Session acts as the operator in that Session's mailbox. */
+const executeAttachedSessionMailboxRequest = Effect.fn(
+  "LocalControl.executeAttachedSessionMailbox",
+)(function* (
+  services: ControlServices,
+  request: SessionMailboxRequest,
+  credential: Uint8Array,
+): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
+  const resolver = services.invocationAttachment;
+  if (resolver === undefined) return yield* rejectSessionMailboxRequest();
+  const attachment = yield* resolver(credential);
+  if (!attachment.allowedActions.includes(request.method))
+    return yield* attachmentUnavailable();
+  return yield* executeSessionMailboxRequest(
+    services.database,
+    {
+      actorId: "actor_local_user",
+      sessionId: attachment.sessionId,
+      workspaceId: attachment.workspaceId,
+    },
+    request,
+  );
+});
+
+const harnessRequestServices = (
+  services: ControlServices,
+): HarnessRequestServices => {
+  const manager = services.manager;
+  return {
+    get codex() {
+      return services.codex;
+    },
+    get installed() {
+      return services.installedHarnesses;
+    },
+    ...(manager === undefined
+      ? {}
+      : {
+          piRpc: makePiRpcRuntimeProbeService({
+            database: services.database,
+            installedHarnesses: services.installedHarnesses,
+            manager,
+          }),
+        }),
+  };
+};
+
+const harnessRequestContext = (
+  services: ControlServices,
+  commandId: string,
+) => ({
+  commandId,
+  get maiaVersion() {
+    return services.maiaVersion;
+  },
+  get workingDirectory() {
+    return services.runtimeDirectory;
+  },
+});
+
+const executeExecutionControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"execution">,
+) =>
+  executeExecutionRequest(request, executionCandidates(services)).pipe(
+    Effect.provideService(ExecutionSelection, services.execution),
+  );
+
+const executeProviderControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"provider">,
+) =>
+  services.providerPools === undefined
+    ? unavailable("The Maia provider pool service is unavailable.")
+    : executeProviderRequest(services.providerPools, request);
+
+/** A `stop` hold ends the runtimes of the Sessions its transaction stopped. */
+const executeHoldControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"hold">,
+) =>
+  executeHoldRequest(
+    {
+      database: services.database,
+      endSessionRuntime: (sessionId) =>
+        endStoppedSessionRuntime(services, sessionId),
+    },
+    request,
+  );
+
+const executeHarnessControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"harness">,
+  context: LocalControlCommandContext,
+) =>
+  executeHarnessRequest(
+    harnessRequestServices(services),
+    harnessRequestContext(services, context.commandId),
+    request,
+  );
+
+/** `context.show` answers for the authenticated client, or for the attachment its credential names. */
+const executeInvocationContextControlRequest = (
+  services: ControlServices,
+  _request: FeatureControlRequest<"invocationContext">,
+  context: LocalControlCommandContext,
+) => {
+  if (context.invocationCredential === undefined)
+    return showAuthenticatedClientContext(services.profile);
+  return services.invocationAttachmentContext === undefined
+    ? attachmentUnavailable()
+    : services.invocationAttachmentContext(context.invocationCredential);
+};
+
+/** The Session mailbox of an Invocation attachment; without a credential the Node has no mailbox to offer. */
+const executeSessionMailboxControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"sessionMailbox">,
+  context: LocalControlCommandContext,
+) => {
+  if (context.invocationCredential !== undefined)
+    return executeAttachedSessionMailboxRequest(
+      services,
+      request,
+      context.invocationCredential,
+    );
+  return services.invocationAttachment === undefined
+    ? rejectSessionMailboxRequest()
+    : attachmentUnavailable();
+};
+
+const executeSessionAgentPermissionControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"sessionAgentPermission">,
+) =>
+  request.method === "session.agent-permission.preview"
+    ? services.database.previewAgentPermission({
+        actorId: "actor_local_user",
+        parameters: request.parameters,
+      })
+    : services.database.confirmAgentPermission({
+        actorId: "actor_local_user",
+        parameters: request.parameters,
+      });
+
+/** The live Terminal methods this Node does not release-enable; the registry gives them no SDK operation. */
+const rejectUnavailableTerminalControlRequest = (
+  _services: ControlServices,
+  request: FeatureControlRequest<"terminalUnavailable">,
+) =>
+  unavailable(
+    `The live Terminal method ${request.method} is not release-enabled by this node.`,
+  );
+
 /** GitHub Connections keep each App key in its own root beside the accounts' roots. */
 const executeGithubControlRequest = (
   services: ControlServices,
@@ -371,9 +603,9 @@ const executeGithubControlRequest = (
         context.invocationCredential,
       );
 
-/** The Node API answers `node.status` before control dispatch, which never reaches this row. */
+/** The Node API answers `node.status` and `node.shutdown` before control dispatch, which never reaches this row. */
 const executeNodeStatusControlRequest = () =>
-  unavailable("The Node API answers node.status itself.");
+  unavailable("The Node API answers node.status and node.shutdown itself.");
 
 /**
  * One context-preserving adapter per registered Node handler. Authentication
@@ -392,6 +624,7 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   discovery: executeDiscoveryControlRequest,
   events: (services, request) =>
     services.database.journalReader.read(request.parameters),
+  execution: executeExecutionControlRequest,
   github: executeGithubControlRequest,
   goal: (services, request, context) =>
     executeGoalRequest(
@@ -399,7 +632,13 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
+  harness: executeHarnessControlRequest,
+  hold: executeHoldControlRequest,
+  integrationAuthorization: (services, request, context) =>
+    executeIntegrationControlRequest(services, request, context.commandId),
   interaction: executeInteractionControlRequest,
+  invocationContext: executeInvocationContextControlRequest,
+  monitor: (services) => services.monitor.createBootstrap,
   nodeStatus: executeNodeStatusControlRequest,
   nodeUpdate: (services, request, context) =>
     executeNodeUpdateRequest(services, request, context.invocationCredential),
@@ -415,6 +654,7 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executeProjectMetadataRequest(services.database, request),
   projectWorkspace: (services, request) =>
     executeProjectWorkspaceRequest(services.database, request),
+  provider: executeProviderControlRequest,
   reach: (services, request, context) =>
     executeReachRequest(services, request, context.invocationCredential),
   reference: (services, request) =>
@@ -426,6 +666,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   runLedger: (services, request, context) =>
     executeRunLedgerRequest(services, request, context.invocationCredential),
   session: executeSessionControlRequest,
+  sessionAgentPermission: executeSessionAgentPermissionControlRequest,
+  sessionMailbox: executeSessionMailboxControlRequest,
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
   teamWorkspace: (services, request) =>
@@ -433,17 +675,12 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   terminal: executeTerminalControlRequest,
   terminalLive: (services, request) =>
     executeLiveTerminalRequest(services.terminal, request),
+  terminalUnavailable: rejectUnavailableTerminalControlRequest,
   turn: executeTurnControlRequest,
   voice: executeVoiceControlRequest,
   webhooks: (services, request, context) =>
     executeWebhooksRequest(services, request, context.invocationCredential),
 };
-
-/** A control request whose operation has a feature descriptor. */
-export type DescribedControlRequest = Extract<
-  LocalControlRequest,
-  { readonly method: MaiaFeatureOperationMethod }
->;
 
 const FEATURE_HANDLER_BY_METHOD: ReadonlyMap<string, MaiaFeatureNodeHandler> =
   new Map(
@@ -452,11 +689,6 @@ const FEATURE_HANDLER_BY_METHOD: ReadonlyMap<string, MaiaFeatureNodeHandler> =
       nodeHandler,
     ]),
   );
-
-export const isDescribedControlRequest = (
-  request: LocalControlRequest,
-): request is DescribedControlRequest =>
-  FEATURE_HANDLER_BY_METHOD.has(request.method);
 
 const dispatchFeature = <THandler extends MaiaFeatureNodeHandler>(
   handler: THandler,
@@ -469,10 +701,10 @@ const dispatchFeature = <THandler extends MaiaFeatureNodeHandler>(
   return (services, context) => adapter(services, request, context);
 };
 
-/** Dispatches a described request to the adapter its descriptor names. */
+/** Dispatches a request to the adapter its descriptor names. */
 export const executeFeatureControlRequest = (
   services: ControlServices,
-  request: DescribedControlRequest,
+  request: LocalControlRequest,
   context: LocalControlCommandContext,
 ): Effect.Effect<
   LocalNodeSuccessResult,

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import { receiptListParametersSchema } from "../local-node/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
@@ -374,15 +374,13 @@ describe("discovery contracts", () => {
   });
 
   it("keeps mutations human-only and exposes metadata reads to coordinators", () => {
-    expect(LOCAL_NODE_METHOD_EXPOSURE["discovery.sessions.list"]).toBe(
+    expect(agentExposureOf("discovery.sessions.list").access).toBe(
       "unsupported",
     );
-    expect(LOCAL_NODE_METHOD_EXPOSURE["session.history.read"]).toBe(
-      "unsupported",
-    );
+    expect(agentExposureOf("session.history.read").access).toBe("unsupported");
     (["session.adopt.confirm", "session.adopt.preview"] as const).forEach(
       (method) => {
-        expect(LOCAL_NODE_METHOD_EXPOSURE[method]).toBe("human-only");
+        expect(agentExposureOf(method).access).toBe("human-only");
         expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(method);
         expect(
           receiptListParametersSchema.safeParse({ limit: 1, method }).success,

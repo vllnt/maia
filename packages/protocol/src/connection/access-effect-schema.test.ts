@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
   receiptListParametersSchema,
@@ -199,7 +199,7 @@ describe("Connection grants and pools contract", () => {
       expect(
         outputSchema.safeParse({ ...result, authority: true }).success,
       ).toBe(false);
-      expect(LOCAL_NODE_METHOD_EXPOSURE[method]).toBe(
+      expect(agentExposureOf(method).access).toBe(
         method.endsWith(".list") ? "unsupported" : "human-only",
       );
       expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(method);

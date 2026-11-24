@@ -21,10 +21,15 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Presentation views are a person's to read.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showPresentationCatalog" },
@@ -44,10 +49,15 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Presentation views are a person's to read.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showWorkspaceDirectory" },
@@ -67,10 +77,15 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Presentation views are a person's to read.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showProjectList" },
@@ -90,10 +105,15 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Presentation views are a person's to read.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showSessionList" },

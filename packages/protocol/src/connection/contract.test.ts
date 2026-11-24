@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   RECEIPT_LIST_FILTER_METHODS,
   RECEIPT_LIST_NON_FILTER_METHODS,
@@ -276,20 +276,14 @@ describe("connection requests", () => {
         parameters: { limit: 1 },
       }).success,
     ).toBe(true);
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.create"]).toBe("human-only");
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.state.set"]).toBe(
-      "human-only",
-    );
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.capacity.set"]).toBe(
+    expect(agentExposureOf("connection.create").access).toBe("human-only");
+    expect(agentExposureOf("connection.state.set").access).toBe("human-only");
+    expect(agentExposureOf("connection.capacity.set").access).toBe(
       "human-only",
     );
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.capacity.set");
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.login.start"]).toBe(
-      "human-only",
-    );
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.usage.show"]).toBe(
-      "unsupported",
-    );
+    expect(agentExposureOf("connection.login.start").access).toBe("human-only");
+    expect(agentExposureOf("connection.usage.show").access).toBe("unsupported");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.login.start");
     expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("connection.usage.show");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.create");

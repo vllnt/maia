@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import { receiptListParametersSchema } from "../local-node/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
@@ -114,9 +114,11 @@ const markedFrame = (principal: unknown): boolean =>
 describe("remote Node operations", () => {
   it("registers seven operations, the previews and confirmations human-only", () => {
     expect(
-      Object.entries(LOCAL_NODE_METHOD_EXPOSURE).filter(([method]) =>
+      MAIA_FEATURE_OPERATIONS.filter(({ method }) =>
         method.startsWith("node.remote."),
-      ),
+      )
+        .map(({ method, projections }) => [method, projections.agent.access])
+        .toSorted(),
     ).toEqual([
       ["node.remote.install.confirm", "human-only"],
       ["node.remote.install.preview", "human-only"],

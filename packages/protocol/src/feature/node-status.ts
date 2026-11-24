@@ -25,6 +25,7 @@ export const NODE_STATUS_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: { access: "eligible" },
       cli: true,
       coordinator: {
         description:
@@ -34,9 +35,67 @@ export const NODE_STATUS_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "status" },
+  },
+  {
+    method: "monitor.bootstrap.create",
+    nodeHandler: "monitor",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "A monitor bootstrap link is for a person's browser, not an Agent definition.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "createMonitorBootstrap" },
+  },
+  {
+    method: "node.shutdown",
+    nodeHandler: "nodeStatus",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "consequential",
+    },
+    primitives: ["confirmation"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only the operator or Desktop stops the Node.",
+      },
+      cli: false,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "shutdown" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

@@ -48,21 +48,16 @@ export type PairingCredentialRequestExecutor = (
 ) => Effect.Effect<LocalNodeRequestOutcome, NodeRuntimeError>;
 
 /**
- * Whoever sets up access works through a person on the Node, never through a
- * credential, whatever role that credential holds.
- */
-const ACCESS_HANDLERS: ReadonlySet<string> = new Set(["pairing", "reach"]);
-
-/**
  * The registry decides what a role reaches, so a new operation stays out of
- * both roles until the registry gives it a risk. A reader holds the
- * operations that read; an operator holds every registered operation except
- * access setup. Both read `node.status`.
+ * both roles until its descriptor marks it `paired`. Access setup never is: it
+ * works through a person on the Node, whatever role a credential holds. A
+ * reader holds the paired operations that read; an operator holds every
+ * paired operation. Both read `node.status`.
  */
 const ROLE_OPERATIONS: Readonly<Record<PairingRole, ReadonlySet<string>>> =
   (() => {
     const admitted = MAIA_FEATURE_OPERATIONS.filter(
-      ({ nodeHandler }) => !ACCESS_HANDLERS.has(nodeHandler),
+      ({ projections }) => projections.paired,
     );
     return {
       operator: new Set([

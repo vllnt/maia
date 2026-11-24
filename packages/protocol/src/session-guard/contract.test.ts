@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import { invocationContextShowResultSchema } from "../invocation-context/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
@@ -274,15 +274,9 @@ describe("Project guard records", () => {
 
 describe("registration", () => {
   it("registers show as a read tool and preview and confirm as human-only, confirm with a receipt", () => {
-    expect(LOCAL_NODE_METHOD_EXPOSURE["project.guard.preview"]).toBe(
-      "human-only",
-    );
-    expect(LOCAL_NODE_METHOD_EXPOSURE["project.guard.confirm"]).toBe(
-      "human-only",
-    );
-    expect(LOCAL_NODE_METHOD_EXPOSURE["project.guard.show"]).toBe(
-      "unsupported",
-    );
+    expect(agentExposureOf("project.guard.preview").access).toBe("human-only");
+    expect(agentExposureOf("project.guard.confirm").access).toBe("human-only");
+    expect(agentExposureOf("project.guard.show").access).toBe("unsupported");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("project.guard.confirm");
     expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("project.guard.preview");
     expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("project.guard.show");
@@ -301,7 +295,7 @@ describe("registration", () => {
     });
     const humanOnly = (role: keyof typeof SESSION_ROLE_OPERATIONS) =>
       SESSION_ROLE_OPERATIONS[role].filter(
-        (operation) => LOCAL_NODE_METHOD_EXPOSURE[operation] === "human-only",
+        (operation) => agentExposureOf(operation).access === "human-only",
       );
     expect(humanOnly("worker")).toEqual([]);
     expect(humanOnly("orchestrator")).toEqual([

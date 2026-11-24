@@ -21,6 +21,10 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt", "task"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request run ledger changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -30,6 +34,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "createRunLedger" },
@@ -49,6 +54,10 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request run ledger reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -58,6 +67,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listRunLedgers" },
@@ -77,6 +87,10 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request run ledger reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -86,6 +100,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listRunLedgerTasks" },
@@ -105,6 +120,10 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request run ledger reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -114,6 +133,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showRunLedgerTask" },
@@ -142,6 +162,10 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "message", "receipt", "task"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request run ledger changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -151,6 +175,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "dispatchRunLedgerTask" },
@@ -170,6 +195,10 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt", "task"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request run ledger changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -179,6 +208,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "settleRunLedgerTask" },

@@ -1,6 +1,7 @@
 export {
   defineMaiaFeature,
   MAIA_FEATURE_REGISTRY_SCHEMA_VERSION,
+  type MaiaFeatureAgentExposure,
   type MaiaFeatureCoordinatorTool,
   type MaiaFeatureDescriptor,
   type MaiaFeatureExposurePolicy,

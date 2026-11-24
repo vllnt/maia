@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { coordinatorToolDefinitions } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   RECEIPT_LIST_FILTER_METHODS,
   RECEIPT_LIST_NON_FILTER_METHODS,
@@ -171,10 +171,10 @@ describe("gateway requests", () => {
         parameters: creation,
       }).success,
     ).toBe(true);
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.gateway.create"]).toBe(
+    expect(agentExposureOf("connection.gateway.create").access).toBe(
       "human-only",
     );
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.models.list"]).toBe(
+    expect(agentExposureOf("connection.models.list").access).toBe(
       "unsupported",
     );
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.gateway.create");

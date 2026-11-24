@@ -34,6 +34,7 @@ export {
   type WorkspaceExecutionShowResult,
   workspaceExecutionShowResultSchema,
 } from "./contract.js";
+export { EXECUTION_FEATURE } from "./feature.js";
 export type { ExecutionFileReadParameters } from "./file-operation-contract.js";
 export type { ExecutionCommandRunParameters } from "./operation-contract.js";
 export type {

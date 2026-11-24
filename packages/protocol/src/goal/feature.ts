@@ -30,10 +30,15 @@ export const GOAL_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person sets a Session's goal.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "setGoal" },
@@ -53,10 +58,15 @@ export const GOAL_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A Session's goal is a person's to read.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showGoal" },
@@ -76,10 +86,15 @@ export const GOAL_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person changes a Session's goal.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "updateGoal" },
@@ -99,10 +114,15 @@ export const GOAL_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person clears a Session's goal.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "clearGoal" },

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { agentExposureOf } from "../feature/index.js";
 import { receiptListParametersSchema } from "../local-node/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
@@ -164,7 +164,7 @@ describe("container contract", () => {
       expect(
         outputSchema.safeParse({ ...result, authority: true }).success,
       ).toBe(false);
-      expect(LOCAL_NODE_METHOD_EXPOSURE[method]).toBe(
+      expect(agentExposureOf(method).access).toBe(
         method === "container.list" || method === "container.show"
           ? "unsupported"
           : "human-only",
@@ -423,9 +423,7 @@ describe("container index contract", () => {
       }),
     ).toEqual({ method: "container.index.list", parameters });
     expect(localNodeSuccessResultSchema.parse(page)).toEqual(page);
-    expect(LOCAL_NODE_METHOD_EXPOSURE["container.index.list"]).toBe(
-      "unsupported",
-    );
+    expect(agentExposureOf("container.index.list").access).toBe("unsupported");
     expect(
       receiptListParametersSchema.safeParse({
         limit: 1,

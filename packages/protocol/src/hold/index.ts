@@ -31,3 +31,4 @@ export {
   MAX_HOLD_SESSIONS,
   MAX_HOLD_TARGETS,
 } from "./contract.js";
+export { HOLD_FEATURE } from "./feature.js";

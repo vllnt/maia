@@ -21,6 +21,10 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "routine"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request routine reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -30,6 +34,7 @@ export const ROUTINE_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listRoutines" },
@@ -49,6 +54,10 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "routine"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request routine reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -58,6 +67,7 @@ export const ROUTINE_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showRoutine" },
@@ -77,6 +87,10 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "routine"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request routine reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -86,6 +100,7 @@ export const ROUTINE_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listRoutineRuns" },
@@ -105,10 +120,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["preview", "routine", "schedule"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews this routine change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewRoutineCreate" },
@@ -128,10 +148,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt", "routine", "schedule"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms routine changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmRoutineCreate" },
@@ -151,10 +176,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt", "routine", "schedule"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person pauses a routine.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "pauseRoutine" },
@@ -174,10 +204,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt", "routine", "schedule"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person resumes a routine.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "resumeRoutine" },
@@ -197,10 +232,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["preview", "routine", "schedule"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews this routine change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewRoutineDisable" },
@@ -220,10 +260,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt", "routine", "schedule"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms routine changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmRoutineDisable" },
@@ -243,10 +288,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["preview", "routine"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews this routine change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewRoutineRun" },
@@ -266,10 +316,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt", "routine"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms routine changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmRoutineRun" },
@@ -289,10 +344,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "routine"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request routine reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listRoutineTriggers" },
@@ -312,10 +372,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["preview", "routine"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews this routine change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewRoutineTriggerCreate" },
@@ -335,10 +400,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt", "routine"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms routine changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmRoutineTriggerCreate" },
@@ -358,10 +428,15 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt", "routine"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person disables a routine trigger.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "disableRoutineTrigger" },

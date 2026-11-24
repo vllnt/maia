@@ -21,10 +21,15 @@ export const WEBHOOKS_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request webhook reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listWebhooks" },
@@ -44,10 +49,15 @@ export const WEBHOOKS_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request webhook reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listWebhookDeliveries" },
@@ -67,10 +77,15 @@ export const WEBHOOKS_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews this webhook change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewWebhookChange" },
@@ -90,10 +105,15 @@ export const WEBHOOKS_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms webhook changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmWebhookChange" },

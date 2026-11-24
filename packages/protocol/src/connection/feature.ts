@@ -1,46 +1,8 @@
 import {
   defineMaiaFeature,
-  type MaiaFeatureExposurePolicy,
   type MaiaFeatureOperationDescriptor,
-  type MaiaFeatureRiskPolicy,
   type MaiaOperationsFeature,
 } from "../feature/descriptor/index.js";
-
-/** The grant and pool operations reach the CLI, with no coordinator or app projection. */
-const CLI_ONLY = {
-  cli: true,
-  coordinator: false,
-  desktop: false,
-  mobile: false,
-  voice: false,
-} as const satisfies MaiaFeatureExposurePolicy;
-
-const READ = {
-  confirmation: "none",
-  effectClass: "none",
-  idempotency: "none",
-  ownReceipt: false,
-  receipt: "none",
-  releaseQualified: false,
-  revisionGuard: false,
-  risk: "read",
-} as const satisfies MaiaFeatureRiskPolicy;
-
-const PREVIEW = {
-  ...READ,
-  idempotency: "command-id",
-  revisionGuard: true,
-  risk: "reversible",
-} as const satisfies MaiaFeatureRiskPolicy;
-
-const CONFIRM = {
-  ...PREVIEW,
-  confirmation: "trusted-client-required",
-  effectClass: "native-idempotent",
-  ownReceipt: true,
-  receipt: "required",
-  risk: "consequential",
-} as const satisfies MaiaFeatureRiskPolicy;
 
 /** Executor Connection reads, account usage limits, per-executor connection reports and system setup. */
 export const CONNECTION_FEATURE_OPERATIONS = [
@@ -59,6 +21,10 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request connection reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -68,6 +34,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "detectConnections" },
@@ -87,10 +54,16 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person reviews this system connection setup change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewSystemConnections" },
@@ -110,10 +83,15 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms system connection setup changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmSystemConnections" },
@@ -133,10 +111,16 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request connection upkeep reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "refreshConnectionUpkeep" },
@@ -156,10 +140,16 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person reviews this connection upkeep change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewConnectionUpkeep" },
@@ -179,10 +169,15 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms connection upkeep changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmConnectionUpkeep" },
@@ -202,6 +197,10 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request connection reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -211,6 +210,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listConnections" },
@@ -230,6 +230,10 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request connection reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -239,6 +243,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showConnectionUsage" },
@@ -258,6 +263,10 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request connection reads yet.",
+      },
       cli: true,
       coordinator: {
         description: "Show one account (Connection).",
@@ -266,6 +275,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showConnection" },
@@ -285,6 +295,11 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request connection model catalog reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -294,6 +309,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listConnectionModels" },
@@ -301,66 +317,370 @@ export const CONNECTION_FEATURE_OPERATIONS = [
   {
     method: "connection.grant.list",
     nodeHandler: "connection",
-    policy: READ,
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
     primitives: ["read"],
-    projections: CLI_ONLY,
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request connection grant reads yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
     sdk: { client: "local-node", operation: "listConnectionGrants" },
   },
   {
     method: "connection.grant.set.preview",
     nodeHandler: "connection",
-    policy: PREVIEW,
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
     primitives: ["preview"],
-    projections: CLI_ONLY,
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person reviews this connection grant change before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
     sdk: { client: "local-node", operation: "previewConnectionGrant" },
   },
   {
     method: "connection.grant.set.confirm",
     nodeHandler: "connection",
-    policy: CONFIRM,
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
     primitives: ["confirmation", "receipt"],
-    projections: CLI_ONLY,
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms connection grant changes.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
     sdk: { client: "local-node", operation: "confirmConnectionGrant" },
   },
   {
     method: "connection.pool.list",
     nodeHandler: "connection",
-    policy: READ,
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
     primitives: ["read"],
-    projections: CLI_ONLY,
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request connection pool reads yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
     sdk: { client: "local-node", operation: "listConnectionPools" },
   },
   {
     method: "connection.pool.set.preview",
     nodeHandler: "connection",
-    policy: PREVIEW,
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
     primitives: ["preview"],
-    projections: CLI_ONLY,
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person reviews this connection pool change before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
     sdk: { client: "local-node", operation: "previewConnectionPool" },
   },
   {
     method: "connection.pool.set.confirm",
     nodeHandler: "connection",
-    policy: CONFIRM,
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
     primitives: ["confirmation", "receipt"],
-    projections: CLI_ONLY,
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms connection pool changes.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
     sdk: { client: "local-node", operation: "confirmConnectionPool" },
   },
   {
     method: "connection.executors.list",
     nodeHandler: "connection",
-    policy: READ,
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
     primitives: ["read"],
-    projections: CLI_ONLY,
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request connection executor reads yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
     sdk: { client: "local-node", operation: "call" },
   },
   {
     method: "connection.executors.show",
     nodeHandler: "connection",
-    policy: READ,
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
     primitives: ["read"],
-    projections: CLI_ONLY,
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request connection executor reads yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
     sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "connection.capacity.set",
+    nodeHandler: "connection",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person sets how many Sessions a connection serves.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "setConnectionCapacity" },
+  },
+  {
+    method: "connection.create",
+    nodeHandler: "connection",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person adds a connection.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "createConnection" },
+  },
+  {
+    method: "connection.gateway.create",
+    nodeHandler: "connection",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person adds a gateway connection and its key.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "createGatewayConnection" },
+  },
+  {
+    method: "connection.login.start",
+    nodeHandler: "connection",
+    policy: {
+      confirmation: "none",
+      effectClass: "external-uncertain",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person signs a connection in.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "startConnectionLogin" },
+  },
+  {
+    method: "connection.state.set",
+    nodeHandler: "connection",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person enables or disables a connection.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "setConnectionState" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
+  LOCAL_NODE_REQUEST_METHODS,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
   RECEIPT_LIST_FILTER_METHODS,
@@ -21,6 +22,10 @@ import {
   prWatchParametersSchema as watch,
   prWatchResultSchema as watchResult,
 } from "./index.js";
+
+const agentAccess = (method: string) =>
+  MAIA_FEATURE_OPERATIONS.find((entry) => entry.method === method)?.projections
+    .agent.access;
 
 // The label joins at runtime, so no private-key header sits in source.
 const LABEL = ["PRIVATE", "KEY"].join(" ");
@@ -377,12 +382,10 @@ describe("github contract", () => {
         method: "connection.github.show",
       }).success,
     ).toBe(true);
-    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.github.create"]).toBe(
-      "human-only",
-    );
-    expect(LOCAL_NODE_METHOD_EXPOSURE["pr.link"]).toBe("human-only");
-    expect(LOCAL_NODE_METHOD_EXPOSURE["pr.watch"]).toBe("human-only");
-    expect(LOCAL_NODE_METHOD_EXPOSURE["pr.status"]).toBe("unsupported");
+    expect(agentAccess("connection.github.create")).toBe("human-only");
+    expect(agentAccess("pr.link")).toBe("human-only");
+    expect(agentAccess("pr.watch")).toBe("human-only");
+    expect(agentAccess("pr.status")).toBe("unsupported");
     expect(RECEIPT_LIST_FILTER_METHODS).toEqual(
       expect.arrayContaining([
         "connection.github.create",
@@ -394,7 +397,7 @@ describe("github contract", () => {
   });
 
   it("has no operation that opens, pushes or merges a pull request", () => {
-    const methods = Object.keys(LOCAL_NODE_METHOD_EXPOSURE).filter(
+    const methods = LOCAL_NODE_REQUEST_METHODS.filter(
       (method) =>
         method.startsWith("pr.") || method.startsWith("connection.github."),
     );

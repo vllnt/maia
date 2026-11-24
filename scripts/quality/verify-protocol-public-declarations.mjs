@@ -85,17 +85,22 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * (entry, contract and descriptor) adds three more to both (199 and 126).
  * The Session placement scope (entry and contract) adds two files to both
  * (201 and 128).
+ * B2 describes the 88 remaining request methods in seven new scope
+ * descriptors (execution, harness, runtime, hold, integration authorization,
+ * invocation context and provider): they add seven files to the package entry
+ * (208), and the feature registry now reaches those scopes' entries and
+ * contracts (174 files).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 201,
+      ["."]: 208,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 128,
+      ["./feature-registry"]: 174,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

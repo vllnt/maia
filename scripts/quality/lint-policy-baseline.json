@@ -20,7 +20,6 @@
     "eslint.config.mjs: local rule overrides are forbidden",
     "packages/agent/src/managed-worker/main.ts: inline ESLint configuration comments are forbidden",
     "packages/protocol/src/interaction/request-effect-schema.ts: inline ESLint configuration comments are forbidden",
-    "packages/protocol/src/local-node/node-api/methods.ts: inline ESLint configuration comments are forbidden",
     "services/node/src/bin/maia-node.integration.test.ts: tests run Git through runIsolatedGit or initializeFixtureRepository (scripts/lib/process.mjs), so a hook's GIT_* variables cannot reach another repository",
     "services/node/src/harness/pi-managed/session-launch.integration.test.ts: inline ESLint configuration comments are forbidden",
     "services/node/src/harness/pi-managed/testing/operation-port-process.ts: inline ESLint configuration comments are forbidden",

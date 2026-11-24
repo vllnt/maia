@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   RECEIPT_LIST_FILTER_METHODS,
   RECEIPT_LIST_NON_FILTER_METHODS,
@@ -174,7 +174,7 @@ describe("approval operations", () => {
   });
 
   it("keeps answers human-only, and lists the reads and the grant-gated answer as coordinator tools", () => {
-    expect(LOCAL_NODE_METHOD_EXPOSURE["approval.respond"]).toBe("human-only");
+    expect(agentExposureOf("approval.respond").access).toBe("human-only");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("approval.respond");
     expect(RECEIPT_LIST_NON_FILTER_METHODS).toEqual(
       expect.arrayContaining(["approval.list", "approval.show"]),

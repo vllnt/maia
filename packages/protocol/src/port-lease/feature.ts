@@ -21,6 +21,10 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request port lease changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -30,6 +34,7 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "acquirePortLease" },
@@ -49,6 +54,10 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request port lease changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -58,6 +67,7 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "renewPortLease" },
@@ -77,6 +87,10 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request port lease changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -86,6 +100,7 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "releasePortLease" },
@@ -105,6 +120,10 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request port lease reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -114,6 +133,7 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listPortLeases" },

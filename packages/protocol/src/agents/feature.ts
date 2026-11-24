@@ -21,10 +21,15 @@ export const AGENTS_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request agent catalog reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "detectAgents" },
@@ -44,6 +49,10 @@ export const AGENTS_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request agent catalog reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -53,6 +62,7 @@ export const AGENTS_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listAgents" },
@@ -72,6 +82,10 @@ export const AGENTS_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request agent catalog reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -81,6 +95,7 @@ export const AGENTS_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showAgent" },
@@ -100,10 +115,16 @@ export const AGENTS_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person reviews this agent catalog change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewAgentChange" },
@@ -123,10 +144,15 @@ export const AGENTS_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms agent catalog changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmAgentChange" },

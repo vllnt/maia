@@ -18,6 +18,7 @@ import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
   inspectCliCoverage,
+  inspectFeatureCoverage,
   inspectRegistryParity,
   inspectSnapshotContent,
   inspectTreeFragment,
@@ -691,6 +692,35 @@ void test("parses compile-time feature operations", () => {
       voice: true,
     },
   ]);
+});
+
+void test("parses an operation with no SDK method as sdk false", () => {
+  const source = featureOperationFixture.replace(
+    /sdk: \{[^}]*\},/u,
+    "sdk: false,",
+  );
+  const [operation] = parseFeatureOperations(source);
+  assert.equal(operation?.sdkClient, false);
+  assert.equal(operation?.sdkOperation, false);
+  assert.deepEqual(
+    parseFeatureOperations(source.replace("sdk: false,", "")),
+    [],
+  );
+});
+
+void test("names a request method with no feature entry and an entry with no method", () => {
+  assert.deepEqual(
+    inspectFeatureCoverage(["node.status"], ["node.status"]),
+    [],
+  );
+  assert.deepEqual(
+    inspectFeatureCoverage(["node.status", "hold.list"], ["node.status"]),
+    ["feature registry operations is missing hold.list"],
+  );
+  assert.deepEqual(
+    inspectFeatureCoverage(["node.status"], ["node.status", "node.gone"]),
+    ["protocol request methods is missing node.gone"],
+  );
 });
 
 void test("parses a coordinator tool projection and rejects a missing one", () => {

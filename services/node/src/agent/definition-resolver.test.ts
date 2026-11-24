@@ -8,8 +8,8 @@ import {
   type AgentDefinitionReference,
   type AgentDefinitionSnapshot,
   encodeAgentDefinition,
-  LOCAL_NODE_METHOD_EXPOSURE,
 } from "@maiaos/protocol/agent-definition";
+import { MAIA_FEATURE_OPERATIONS } from "@maiaos/protocol/feature-registry";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
@@ -76,23 +76,21 @@ describe("explicit Agent definition resolver", () => {
     () =>
       Effect.gen(function* () {
         yield* Effect.forEach(
-          Object.entries(LOCAL_NODE_METHOD_EXPOSURE),
-          ([method, eligibility]) =>
+          MAIA_FEATURE_OPERATIONS,
+          ({ method, projections: { agent } }) =>
             Effect.gen(function* () {
-              if (eligibility === "eligible") return;
+              if (agent.access === "eligible") return;
               // Canonical authored data remains valid; admission is Node-owned.
               const entry = pin({
                 ...definition,
-                requestedOperationIds: [
-                  method as AgentDefinition["requestedOperationIds"][number],
-                ],
+                requestedOperationIds: [method],
               });
               const error = yield* resolve([entry], entry.reference).pipe(
                 Effect.flip,
               );
               expect(error.code).toBe("resource_not_found");
               expect(error.message).toBe(
-                `Requested operation ${method} is not eligible for Agent definitions (${eligibility}).`,
+                `Requested operation ${method} is not eligible for Agent definitions (${agent.access}).`,
               );
               expect(error.retryable).toBe(false);
             }),

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
   receiptListParametersSchema,
@@ -158,7 +158,7 @@ describe("Agent definition contract", () => {
         false,
       );
       const read = method === "agents.list" || method === "agents.show";
-      expect(LOCAL_NODE_METHOD_EXPOSURE[method]).toBe(
+      expect(agentExposureOf(method).access).toBe(
         read ? "unsupported" : "human-only",
       );
       expect(COORDINATOR_TOOL_OPERATIONS.includes(method as never)).toBe(read);
@@ -213,7 +213,7 @@ describe("Agent definition contract", () => {
         },
       }).success,
     ).toBe(false);
-    expect(LOCAL_NODE_METHOD_EXPOSURE["agents.detect"]).toBe("unsupported");
+    expect(agentExposureOf("agents.detect").access).toBe("unsupported");
     expect(COORDINATOR_TOOL_OPERATIONS.includes("agents.detect" as never)).toBe(
       false,
     );

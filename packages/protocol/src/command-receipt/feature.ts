@@ -21,6 +21,10 @@ export const RECEIPT_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request receipt reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -30,6 +34,7 @@ export const RECEIPT_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "getReceipt" },
@@ -49,10 +54,15 @@ export const RECEIPT_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request receipt reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listReceipts" },

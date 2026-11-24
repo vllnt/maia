@@ -5,21 +5,31 @@ import { CONNECTION_FEATURE } from "../connection/index.js";
 import { PORTFOLIO_FEATURE } from "../container/index.js";
 import { DISCOVERY_FEATURE } from "../discovery/index.js";
 import { EVENT_FEATURE } from "../event/index.js";
+import { EXECUTION_FEATURE } from "../execution/index.js";
 import { GITHUB_FEATURE } from "../github/index.js";
 import { GOAL_FEATURE } from "../goal/index.js";
+import { HARNESS_INSTALLED_FEATURE } from "../harness/installed/index.js";
+import { HOLD_FEATURE } from "../hold/index.js";
+import { INTEGRATION_AUTHORIZATION_FEATURE } from "../integration-authorization/index.js";
 import { INTERACTION_FEATURE } from "../interaction/index.js";
-import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
+import { INVOCATION_CONTEXT_FEATURE } from "../invocation-context/index.js";
+import type {
+  AGENT_REQUEST_OPERATION_IDS,
+  LocalNodeRequestMethod,
+} from "../local-node/node-api/index.js";
 import { NODE_UPDATE_FEATURE } from "../node-update/index.js";
 import { RUN_FEATURE } from "../orchestration/index.js";
 import { PAIRING_FEATURE } from "../pairing/index.js";
 import { PORT_LEASE_FEATURE } from "../port-lease/index.js";
 import { PRESENTATION_FEATURE } from "../presentation/index.js";
 import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
+import { PROVIDER_FEATURE } from "../provider/index.js";
 import { REACH_FEATURE } from "../reach/index.js";
 import { REFERENCE_FEATURE } from "../reference/index.js";
 import { REMOTE_NODE_FEATURE } from "../remote-node/index.js";
 import { ROUTINE_FEATURE } from "../routine/index.js";
 import { RUN_LEDGER_FEATURE } from "../run-ledger/index.js";
+import { RUNTIME_FEATURE } from "../runtime/index.js";
 import { SESSION_FEATURE } from "../session/index.js";
 import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
 import { SKILLS_SYNC_FEATURE } from "../skills-sync/index.js";
@@ -29,6 +39,7 @@ import { VOICE_FEATURE } from "../voice/index.js";
 import { WEBHOOKS_FEATURE } from "../webhooks/index.js";
 
 import type {
+  MaiaFeatureAgentExposure,
   MaiaFeatureDescriptor,
   MaiaFeatureSdkBinding,
 } from "./descriptor/index.js";
@@ -41,6 +52,7 @@ export {
 } from "../voice/index.js";
 export {
   MAIA_FEATURE_REGISTRY_SCHEMA_VERSION,
+  type MaiaFeatureAgentExposure,
   type MaiaFeatureCoordinatorTool,
   type MaiaFeatureDescriptor,
   type MaiaFeatureExposurePolicy,
@@ -83,6 +95,13 @@ type RegisteredFeatures = readonly [
   typeof WEBHOOKS_FEATURE,
   typeof REACH_FEATURE,
   typeof PAIRING_FEATURE,
+  typeof EXECUTION_FEATURE,
+  typeof HARNESS_INSTALLED_FEATURE,
+  typeof RUNTIME_FEATURE,
+  typeof HOLD_FEATURE,
+  typeof INTEGRATION_AUTHORIZATION_FEATURE,
+  typeof INVOCATION_CONTEXT_FEATURE,
+  typeof PROVIDER_FEATURE,
   typeof GITHUB_FEATURE,
   typeof GOAL_FEATURE,
   typeof NODE_UPDATE_FEATURE,
@@ -115,6 +134,13 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   WEBHOOKS_FEATURE,
   REACH_FEATURE,
   PAIRING_FEATURE,
+  EXECUTION_FEATURE,
+  HARNESS_INSTALLED_FEATURE,
+  RUNTIME_FEATURE,
+  HOLD_FEATURE,
+  INTEGRATION_AUTHORIZATION_FEATURE,
+  INVOCATION_CONTEXT_FEATURE,
+  PROVIDER_FEATURE,
   GITHUB_FEATURE,
   GOAL_FEATURE,
   NODE_UPDATE_FEATURE,
@@ -161,3 +187,41 @@ export const isMaiaFeatureNodeHandlerMethod = <
     (operation) =>
       operation.nodeHandler === handler && operation.method === method,
   );
+
+const AGENT_EXPOSURE_BY_METHOD: ReadonlyMap<
+  LocalNodeRequestMethod,
+  MaiaFeatureAgentExposure
+> = new Map(
+  MAIA_FEATURE_OPERATIONS.map(({ method, projections }) => [
+    method,
+    projections.agent,
+  ]),
+);
+
+/** The Agent exposure the registry records for a request method. */
+export const agentExposureOf = (
+  method: LocalNodeRequestMethod,
+): MaiaFeatureAgentExposure => {
+  const exposure = AGENT_EXPOSURE_BY_METHOD.get(method);
+  if (exposure === undefined)
+    throw new Error(`The feature registry has no entry for ${method}.`);
+  return exposure;
+};
+
+type AgentEligibleMethod = Extract<
+  MaiaRegisteredFeatureOperation,
+  {
+    readonly projections: {
+      readonly agent: { readonly access: "eligible" };
+    };
+  }
+>["method"];
+type AgentRequestOperationId = (typeof AGENT_REQUEST_OPERATION_IDS)[number];
+
+/** `AGENT_REQUEST_OPERATION_IDS` holds every eligible method, and no other. */
+export const agentRequestListMatchesRegistry: [
+  Exclude<AgentEligibleMethod, AgentRequestOperationId>,
+  Exclude<AgentRequestOperationId, AgentEligibleMethod>,
+] extends [never, never]
+  ? true
+  : never = true;

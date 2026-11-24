@@ -3,10 +3,7 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
 import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
-import {
-  LOCAL_NODE_METHOD_EXPOSURE,
-  LOCAL_NODE_REQUEST_METHODS,
-} from "../local-node/index.js";
+import { LOCAL_NODE_REQUEST_METHODS } from "../local-node/index.js";
 import { withoutNullBranches } from "../runtime-schema/effect-schema.js";
 import { DEFAULT_SESSION_LIST_PAGE_SIZE } from "../session/index.js";
 import { SESSION_ROLE_OPERATIONS } from "../session-guard/index.js";
@@ -21,9 +18,8 @@ import {
 } from "./registry.js";
 
 const exposure = (operation: string): string | undefined =>
-  Object.entries(LOCAL_NODE_METHOD_EXPOSURE).find(
-    ([method]) => method === operation,
-  )?.[1];
+  MAIA_FEATURE_OPERATIONS.find(({ method }) => method === operation)
+    ?.projections.agent.access;
 
 /**
  * The reviewed coordinator allowlist with each tool's readOnly and destructive

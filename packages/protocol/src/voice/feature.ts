@@ -31,10 +31,15 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "rule", "skill"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request voice reads yet.",
+      },
       cli: false,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: {
@@ -57,10 +62,15 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "preview"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request voice changes yet.",
+      },
       cli: false,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: {
         bindings: VOICE_ORCHESTRATOR_OPERATION_BINDINGS,
         tool: VOICE_ORCHESTRATOR_TOOL_NAME,
@@ -86,10 +96,15 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["message", "preview"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request voice changes yet.",
+      },
       cli: false,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: {
@@ -112,10 +127,15 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "message", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms a voice relay to Pi.",
+      },
       cli: false,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: {
@@ -138,10 +158,15 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request voice reads yet.",
+      },
       cli: false,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: {
@@ -164,10 +189,12 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["message", "preview"],
     projections: {
+      agent: { access: "eligible" },
       cli: false,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewVoiceManagedTurn" },
@@ -188,10 +215,15 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "message", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms a managed voice turn.",
+      },
       cli: false,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmVoiceManagedTurn" },

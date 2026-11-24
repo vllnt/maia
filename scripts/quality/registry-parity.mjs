@@ -107,6 +107,13 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/webhooks/feature.ts",
   "packages/protocol/src/reach/feature.ts",
   "packages/protocol/src/pairing/feature.ts",
+  "packages/protocol/src/execution/feature.ts",
+  "packages/protocol/src/harness/installed/feature.ts",
+  "packages/protocol/src/runtime/feature.ts",
+  "packages/protocol/src/hold/feature.ts",
+  "packages/protocol/src/integration-authorization/feature.ts",
+  "packages/protocol/src/invocation-context/feature.ts",
+  "packages/protocol/src/provider/feature.ts",
   "packages/protocol/src/github/feature.ts",
   "packages/protocol/src/goal/feature.ts",
   "packages/protocol/src/node-update/feature.ts",
@@ -264,8 +271,8 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   releaseQualified: boolean;
  *   revisionGuard: boolean;
  *   risk: string;
- *   sdkClient: string;
- *   sdkOperation: string;
+ *   sdkClient: string | false;
+ *   sdkOperation: string | false;
  *   voice: boolean;
  * }>} FeatureOperation
  */
@@ -741,8 +748,14 @@ const parseFeatureProjections = (source) => {
 const parseFeatureRisk = (source) =>
   /\brisk:\s*"(read|reversible|consequential|destructive)"/u.exec(source)?.[1];
 
-/** @param {string} source */
+/**
+ * `sdk: false` marks an operation with no SDK method, which the CLI inventory lists as a protocol entry.
+ * @param {string} source
+ * @returns {{ sdkClient: string | false | undefined; sdkOperation: string | false | undefined }}
+ */
 const parseFeatureSdk = (source) => {
+  if (/\bsdk:\s*false\b/u.test(source))
+    return { sdkClient: false, sdkOperation: false };
   const sdk =
     /\bsdk:\s*\{\s*client:\s*"([a-z][a-z0-9-]*)",\s*operation:\s*"([A-Za-z][A-Za-z0-9]*)",?\s*\}/u.exec(
       source,
@@ -1141,12 +1154,19 @@ const CALLABLE_CLI_CLASSIFICATIONS = new Set([
   "callable_source_candidate_release_disabled",
 ]);
 
-/** @param {FeatureOperation} operation @param {InventoryRow | undefined} inventory */
-const featureCliClassificationMatches = (operation, inventory) =>
-  operation.cli
-    ? CALLABLE_CLI_CLASSIFICATIONS.has(inventory?.classification ?? "")
-    : inventory?.classification ===
-      "internal_test_only_source_candidate_release_disabled";
+const SDK_ONLY_CLI_CLASSIFICATIONS = new Set([
+  "desktop_lifecycle_owner_only",
+  "internal_test_only_source_candidate_release_disabled",
+]);
+
+/** A command, an SDK method with no command, or a protocol entry alone. @param {FeatureOperation} operation @param {InventoryRow | undefined} inventory */
+const featureCliClassificationMatches = (operation, inventory) => {
+  const classification = inventory?.classification ?? "";
+  if (operation.cli) return CALLABLE_CLI_CLASSIFICATIONS.has(classification);
+  return operation.sdkOperation === false
+    ? classification === "unavailable_protocol_only"
+    : SDK_ONLY_CLI_CLASSIFICATIONS.has(classification);
+};
 
 /** @param {FeatureOperation} operation @param {InventoryRow | undefined} inventory */
 const featureCliProjectionMatches = (operation, inventory) =>
@@ -1168,7 +1188,11 @@ const featureOperationChecks = ({
   sources,
 }) => [
   [sources.protocolMethods.includes(operation.method), "protocol method"],
-  [sources.sdkOperations.includes(operation.sdkOperation), "SDK operation"],
+  [
+    operation.sdkOperation === false ||
+      sources.sdkOperations.includes(operation.sdkOperation),
+    "SDK operation",
+  ],
   [inventory?.sdkOperation === operation.sdkOperation, "CLI inventory"],
   [featureCliClassificationMatches(operation, inventory), "CLI classification"],
   [featureCliProjectionMatches(operation, inventory), "CLI projection"],
@@ -1268,6 +1292,22 @@ const inspectFeatureDesktopCatalog = (sources) => {
   ];
 };
 
+/**
+ * Every request method has a feature entry, and every entry names a request
+ * method: the registry describes the whole protocol, not a part of it.
+ * @param {ReadonlyArray<string>} protocolMethods
+ * @param {ReadonlyArray<string>} featureMethods
+ * @returns {ReadonlyArray<string>}
+ */
+export const inspectFeatureCoverage = (protocolMethods, featureMethods) => [
+  ...inspectPair(
+    "feature registry operations",
+    protocolMethods,
+    featureMethods,
+  ),
+  ...inspectPair("protocol request methods", featureMethods, protocolMethods),
+];
+
 /** @param {CatalogSources} sources */
 const inspectFeatureRegistry = (sources) => {
   const methods = sources.featureOperations.map(({ method }) => method);
@@ -1275,6 +1315,7 @@ const inspectFeatureRegistry = (sources) => {
     ...(new Set(methods).size === methods.length
       ? []
       : ["feature registry operation methods are not unique"]),
+    ...inspectFeatureCoverage(sources.protocolMethods, methods),
     ...inspectFeatureNodeCatalog(sources),
     ...inspectFeatureDesktopCatalog(sources),
     ...inspectDesktopConfirmationExemptions(sources),
@@ -1341,10 +1382,15 @@ const inspectCatalogPairs = (sources) => [
  * Operations whose leaf binds the guard another way, each with its reason:
  * `approval.respond` shows the person the request and binds its digest;
  * `node bootstrap` fixes the guard at revision 0, the unowned Node, and the
- * person confirms the digest-bound preview at the terminal.
+ * person confirms the digest-bound preview at the terminal;
+ * `connection login start` shows the connection and sends the revision it
+ * read, and `run create` fixes the guard at revision 0, the run that does not
+ * exist yet.
  */
 const GRAMMAR_POLICY_EXEMPTIONS = new Set([
   "approval.respond",
+  "connection.login.start",
+  "run.create",
   "team-workspace.bootstrap.apply",
   "team-workspace.bootstrap.preview",
 ]);

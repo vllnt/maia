@@ -43,6 +43,7 @@ export {
   type IntegrationStatusCodexResult,
   integrationStatusCodexResultSchema,
 } from "./contract.js";
+export { INTEGRATION_AUTHORIZATION_FEATURE } from "./feature.js";
 export {
   type IntegrationApplyPiRpcParameters,
   integrationApplyPiRpcParametersSchema,

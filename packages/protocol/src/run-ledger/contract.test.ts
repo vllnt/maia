@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
   RECEIPT_LIST_FILTER_METHODS,
@@ -479,7 +479,7 @@ describe("Run ledger registry", () => {
   ] as const;
 
   it("registers every operation with receipts for mutations and coordinator tools", () => {
-    expect(methods.map((method) => LOCAL_NODE_METHOD_EXPOSURE[method])).toEqual(
+    expect(methods.map((method) => agentExposureOf(method).access)).toEqual(
       methods.map(() => "unsupported"),
     );
     expect(

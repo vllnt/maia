@@ -27,10 +27,15 @@ export const SKILLS_SYNC_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A Workspace's skills set is a person's to read.",
+      },
       cli: false,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showSkillsSync" },
@@ -50,10 +55,15 @@ export const SKILLS_SYNC_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews a skills sync before confirming it.",
+      },
       cli: false,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewSkillsSync" },
@@ -73,10 +83,15 @@ export const SKILLS_SYNC_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms a skills sync.",
+      },
       cli: false,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmSkillsSync" },

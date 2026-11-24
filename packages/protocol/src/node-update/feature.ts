@@ -32,6 +32,10 @@ export const NODE_UPDATE_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request the updater state yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -41,6 +45,7 @@ export const NODE_UPDATE_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showNodeUpdate" },
@@ -60,6 +65,10 @@ export const NODE_UPDATE_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not pause the updater yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -69,6 +78,7 @@ export const NODE_UPDATE_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "pauseNodeUpdate" },
@@ -88,6 +98,10 @@ export const NODE_UPDATE_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not resume the updater yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -97,6 +111,7 @@ export const NODE_UPDATE_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "resumeNodeUpdate" },
@@ -116,10 +131,15 @@ export const NODE_UPDATE_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews a Node rollback before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewNodeUpdateRollback" },
@@ -139,10 +159,15 @@ export const NODE_UPDATE_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms a Node rollback.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmNodeUpdateRollback" },

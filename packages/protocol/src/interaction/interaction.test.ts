@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { agentExposureOf } from "../feature/index.js";
 import {
   AGENT_REQUEST_OPERATION_IDS,
-  LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
   localNodeRequestChannel,
   localNodeRequestPayloadSchema,
@@ -55,7 +55,7 @@ describe("external interaction canonical registration", () => {
       expect(parsed).toEqual(request);
       expect(localNodeRequestChannel(parsed)).toBe("ordinary");
       expect(LOCAL_NODE_REQUEST_METHODS).toContain(request.method);
-      expect(LOCAL_NODE_METHOD_EXPOSURE[request.method]).toBe("human-only");
+      expect(agentExposureOf(request.method).access).toBe("human-only");
       expect(AGENT_REQUEST_OPERATION_IDS).not.toContain(request.method);
       expect(
         localNodeRequestPayloadSchema.safeParse({

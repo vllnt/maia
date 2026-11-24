@@ -1764,8 +1764,7 @@
     "agentWorkerOperationRequestSchema": "value",
     "AgentWorkerOperationResponse": "type",
     "agentWorkerOperationResponseSchema": "value",
-    "encodeAgentDefinition": "value",
-    "LOCAL_NODE_METHOD_EXPOSURE": "value"
+    "encodeAgentDefinition": "value"
   },
   "./executor": {
     "EXECUTOR_CAPABILITIES": "value",
@@ -1775,10 +1774,12 @@
     "VendorExecutorId": "type"
   },
   "./feature-registry": {
+    "agentExposureOf": "value",
     "isMaiaFeatureNodeHandlerMethod": "value",
     "MAIA_FEATURE_OPERATIONS": "value",
     "MAIA_FEATURE_REGISTRY": "value",
     "MAIA_FEATURE_REGISTRY_SCHEMA_VERSION": "value",
+    "MaiaFeatureAgentExposure": "type",
     "MaiaFeatureCoordinatorTool": "type",
     "MaiaFeatureDescriptor": "type",
     "MaiaFeatureExposurePolicy": "type",

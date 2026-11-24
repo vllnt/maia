@@ -4,9 +4,9 @@ import { describe, test } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
 import { MAIA_PROTOCOL_VERSION } from "../envelope/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
   localNodeSuccessEnvelopeSchema,
   MAX_LOCAL_NODE_FRAME_BYTES,
@@ -274,7 +274,7 @@ describe("live terminal contract", () => {
     assert.ok(methods.includes("terminal.create"));
     assert.ok(methods.includes("terminal.input.write"));
     methods.forEach((method) => {
-      assert.notEqual(LOCAL_NODE_METHOD_EXPOSURE[method], "eligible", method);
+      assert.notEqual(agentExposureOf(method).access, "eligible", method);
     });
     const terminalOperations = MAIA_FEATURE_OPERATIONS.filter((operation) =>
       operation.method.startsWith("terminal."),

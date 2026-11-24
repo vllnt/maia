@@ -25,6 +25,11 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request discovered session reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -34,6 +39,7 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listDiscoveredSessions" },
@@ -54,10 +60,16 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person reviews this session adoption change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewSessionAdopt" },
@@ -77,10 +89,15 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms session adoption changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmSessionAdopt" },
@@ -100,6 +117,10 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session history reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -109,6 +130,7 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "readSessionHistory" },

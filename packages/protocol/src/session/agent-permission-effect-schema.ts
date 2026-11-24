@@ -8,7 +8,7 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
+  AGENT_REQUEST_OPERATION_IDS,
   LOCAL_NODE_REQUEST_METHODS,
 } from "../local-node/node-api/index.js";
 
@@ -17,7 +17,9 @@ const operationIds = Schema.Array(
 ).check(
   Schema.isBetweenLength(1, 32),
   Schema.makeFilter((ids) =>
-    ids.every((id) => LOCAL_NODE_METHOD_EXPOSURE[id] === "eligible"),
+    ids.every((id) =>
+      (AGENT_REQUEST_OPERATION_IDS as readonly string[]).includes(id),
+    ),
   ),
 );
 const canonicalOperationIds = operationIds.check(

@@ -30,10 +30,15 @@ export const REACH_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "The Node's network reach is a person's to read.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: false,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showReach" },
@@ -53,10 +58,15 @@ export const REACH_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews this node reach change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: false,
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewReach" },
@@ -76,10 +86,15 @@ export const REACH_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms node reach changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: false,
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmReach" },

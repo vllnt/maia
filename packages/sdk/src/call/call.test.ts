@@ -399,8 +399,8 @@ void test("the call-bound operations are the descriptors that bind the typed cal
   ]);
   assert.deepEqual(
     LOCAL_NODE_CALL_ENTRIES,
-    MAIA_FEATURE_OPERATIONS.filter(({ sdk }) => sdk.operation === "call").map(
-      ({ method, policy }) => [method, policy.idempotency],
-    ),
+    MAIA_FEATURE_OPERATIONS.filter(
+      ({ sdk }) => sdk !== false && sdk.operation === "call",
+    ).map(({ method, policy }) => [method, policy.idempotency]),
   );
 });

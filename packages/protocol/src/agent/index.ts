@@ -8,7 +8,6 @@ export {
   type AgentDefinitionSnapshot,
   agentDefinitionSnapshotSchema,
   encodeAgentDefinition,
-  LOCAL_NODE_METHOD_EXPOSURE,
 } from "./definition.js";
 export {
   type AgentPermissionPreflight,

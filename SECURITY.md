@@ -62,11 +62,12 @@ expose a Node outside `127.0.0.1` except through that reach.
   a revoked pairing fail with `authentication_failed` and the reason before any
   request runs. `maia node pair revoke <pairing-id>` revokes one pairing by its
   exact ID after a preview and confirmation. The reader role holds `node.status`
-  and the registered read operations; the operator role holds every registered
-  operation except pairing and reach changes, which come from loopback or over
-  SSH. A paired credential does not open the observation stream, and an
-  operation outside the protocol registry (such as `node.shutdown`, holds or
-  execution commands) is refused to it until that operation is registered. A
+  and the read operations the protocol registry marks `paired`; the operator
+  role holds every operation so marked, never pairing and reach changes, which
+  come from loopback or over SSH. A paired credential does not open the
+  observation stream, and an operation the registry does not mark `paired`
+  (such as `node.shutdown`, holds or execution commands) is refused to it until
+  a decision marks it. A
   credential file is not yet in a keychain: the keychain-backed client store is
   a follow-up.
 - **Local web panel (APP-2.3r, source candidate).** The loopback listener alone

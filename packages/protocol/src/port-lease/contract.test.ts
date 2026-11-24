@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   RECEIPT_LIST_FILTER_METHODS,
   RECEIPT_LIST_NON_FILTER_METHODS,
@@ -157,7 +157,7 @@ describe("port lease requests", () => {
         "port.lease.renew",
       ] as const
     ).forEach((method) => {
-      expect(LOCAL_NODE_METHOD_EXPOSURE[method]).toBe("unsupported");
+      expect(agentExposureOf(method).access).toBe("unsupported");
       expect(COORDINATOR_TOOL_OPERATIONS).toContain(method);
     });
     expect(RECEIPT_LIST_FILTER_METHODS).toEqual(

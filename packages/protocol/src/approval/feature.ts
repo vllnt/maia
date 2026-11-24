@@ -21,6 +21,10 @@ export const APPROVAL_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request approval reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -30,6 +34,7 @@ export const APPROVAL_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listApprovals" },
@@ -49,6 +54,10 @@ export const APPROVAL_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request approval reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -58,6 +67,7 @@ export const APPROVAL_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showApproval" },
@@ -77,6 +87,10 @@ export const APPROVAL_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person answers an approval request.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -86,6 +100,7 @@ export const APPROVAL_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "respondToApproval" },

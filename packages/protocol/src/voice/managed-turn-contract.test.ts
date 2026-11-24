@@ -124,10 +124,12 @@ describe("managed voice public contract", () => {
       ({ method }) => method === "voice.managed-turn.confirm",
     );
     expect(entry?.projections).toEqual({
+      agent: expect.objectContaining({ access: "human-only" }),
       cli: false,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     });
     expect(entry?.policy).toMatchObject({

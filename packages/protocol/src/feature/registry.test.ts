@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { PORTFOLIO_FEATURE } from "../container/index.js";
-import { LOCAL_NODE_REQUEST_METHODS } from "../local-node/index.js";
+import {
+  AGENT_REQUEST_OPERATION_IDS,
+  LOCAL_NODE_REQUEST_METHODS,
+} from "../local-node/index.js";
 import {
   VOICE_ORCHESTRATOR_ASK_AUTHORITY,
   VOICE_ORCHESTRATOR_OPERATION_BINDINGS,
@@ -14,6 +17,8 @@ import type {
   MaiaFeatureOperationDescriptor,
 } from "./descriptor/index.js";
 import {
+  agentExposureOf,
+  agentRequestListMatchesRegistry,
   isMaiaFeatureNodeHandlerMethod,
   MAIA_FEATURE_OPERATIONS,
   MAIA_FEATURE_REGISTRY,
@@ -88,6 +93,13 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "webhooks",
       "reach",
       "pairing",
+      "execution",
+      "harness-installed",
+      "runtime",
+      "hold",
+      "integration-authorization",
+      "invocation-context",
+      "provider",
       "github",
       "goal",
       "node-update",
@@ -102,7 +114,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 164);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 252);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -137,11 +149,15 @@ test("requires native confirmation exactly for consequential and destructive ris
     [
       "voice.pi.relay",
       "voice.managed-turn.confirm",
+      "container.create.confirm",
+      "container.rename.confirm",
       "session.fork.confirm",
       "session.switch.confirm",
       "turn.send",
       "turn.steer.confirm",
+      "session.agent-permission.confirm",
       "project.create.confirm",
+      "project.rename.confirm",
       "connection.system.confirm",
       "connection.upkeep.confirm",
       "connection.grant.set.confirm",
@@ -152,7 +168,14 @@ test("requires native confirmation exactly for consequential and destructive ris
       "terminal.input.write",
       "terminal.session.signal",
       "terminal.session.close",
+      "terminal.session.delete",
+      "terminal.session.restart",
       "session.adopt.confirm",
+      "node.remote.install.confirm",
+      "node.remote.register.confirm",
+      "node.remote.remove.confirm",
+      "node.shutdown",
+      "project.guard.confirm",
       "run.ledger.task.dispatch",
       "team-workspace.bootstrap.apply",
       "agents.change.confirm",
@@ -163,6 +186,17 @@ test("requires native confirmation exactly for consequential and destructive ris
       "webhooks.change.confirm",
       "node.reach.confirm",
       "node.pairing.confirm",
+      "execution.command.run",
+      "execution.relocation.apply",
+      "execution.worktree.remove.apply",
+      "hold.place.confirm",
+      "hold.release.confirm",
+      "integration.remove.claude-code",
+      "integration.remove.codex",
+      "integration.remove.pi-rpc",
+      "integration.apply.claude-code",
+      "integration.apply.codex",
+      "integration.apply.pi-rpc",
       "node.update.rollback.confirm",
       "skills.sync.confirm",
     ],
@@ -272,6 +306,7 @@ test("projects only CLI-first local-node operations to the reviewed Desktop rend
         projections.cli &&
         projections.mobile === false &&
         projections.voice === false &&
+        sdk !== false &&
         sdk.client === "local-node" &&
         !policy.releaseQualified,
     ),
@@ -333,4 +368,91 @@ test("omits live terminal methods the Node reports as unavailable", () => {
     ].filter((method) => methods.has(method)),
     [],
   );
+});
+
+test("describes every request method, so a method with no entry fails here by name", () => {
+  const described = new Set<string>(
+    MAIA_FEATURE_OPERATIONS.map(({ method }) => method),
+  );
+  assert.deepEqual(
+    LOCAL_NODE_REQUEST_METHODS.filter((method) => !described.has(method)),
+    [],
+  );
+});
+
+test("gives every human-only and unsupported Agent exposure a one-line reason", () => {
+  const badReasons = MAIA_FEATURE_OPERATIONS.flatMap(
+    ({ method, projections }) => {
+      const { agent } = projections;
+      if (agent.access === "eligible")
+        return Object.keys(agent).length === 1 ? [] : [method];
+      return /^\S[^\r\n]{0,118}\S$/u.test(agent.reason) ? [] : [method];
+    },
+  );
+  assert.deepEqual(badReasons, []);
+});
+
+test("keeps the static Agent request list equal to the eligible registry entries", () => {
+  assert.equal(agentRequestListMatchesRegistry, true);
+  assert.deepEqual(
+    MAIA_FEATURE_OPERATIONS.filter(
+      ({ projections }) => projections.agent.access === "eligible",
+    )
+      .map(({ method }) => method)
+      .toSorted(),
+    [...AGENT_REQUEST_OPERATION_IDS],
+  );
+  assert.throws(
+    () => agentExposureOf("no.such.method" as never),
+    /no entry for no\.such\.method/u,
+  );
+});
+
+test("binds an SDK operation to every method except the protocol-only terminal methods", () => {
+  assert.deepEqual(
+    MAIA_FEATURE_OPERATIONS.filter(({ sdk }) => sdk === false).map(
+      ({ method }) => method,
+    ),
+    [
+      "terminal.controller.renew",
+      "terminal.mutation.reconcile",
+      "terminal.observer.attach",
+      "terminal.observer.check",
+      "terminal.observer.detach",
+      "terminal.observer.resync",
+      "terminal.session.delete",
+      "terminal.session.restart",
+    ],
+  );
+});
+
+test("keeps access setup and every method nobody reviewed for a paired client away from its credential", () => {
+  const paired = new Set(
+    MAIA_FEATURE_OPERATIONS.filter(({ projections }) => projections.paired).map(
+      ({ method }) => method,
+    ),
+  );
+  [
+    "node.status",
+    "session.list",
+    "turn.cancel",
+    "workspace.context.show",
+  ].forEach((method) => {
+    assert.equal(paired.has(method as never), true, method);
+  });
+  [
+    "node.pairing.confirm",
+    "node.pairing.preview",
+    "node.pairing.redeem",
+    "node.pairing.show",
+    "node.reach.confirm",
+    "node.reach.preview",
+    "node.reach.show",
+    "node.shutdown",
+    "execution.command.run",
+    "hold.place.confirm",
+    "runtime.probe",
+  ].forEach((method) => {
+    assert.equal(paired.has(method as never), false, method);
+  });
 });

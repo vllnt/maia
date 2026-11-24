@@ -11,10 +11,9 @@ import {
 /**
  * The methods `receipt.list` filters on: every method that records a receipt
  * under its own method, sorted. TypeScript checks below that it holds each
- * described method whose descriptor sets `policy.ownReceipt` and no other
- * described method; the undescribed ones are the reviewed residual
- * inventory. The list is static so the request schema, and every client that
- * decodes it, does not carry the feature descriptors.
+ * method whose descriptor sets `policy.ownReceipt` and no other. The list is
+ * static so the request schema, and every client that decodes it, does not
+ * carry the feature descriptors.
  */
 export const RECEIPT_LIST_FILTER_METHODS = [
   "agents.change.confirm",
@@ -155,13 +154,13 @@ type OwnReceiptMethod = Extract<
 >["method"];
 type OtherReceiptMethod = Exclude<MaiaFeatureOperationMethod, OwnReceiptMethod>;
 
-/** Every described method that records its own receipt is filterable. */
+/** Every method that records its own receipt is filterable. */
 export const receiptListHasEveryOwnReceipt: [
   Exclude<OwnReceiptMethod, ReceiptListFilterMethod>,
 ] extends [never]
   ? true
   : never = true;
-/** No described method that records no receipt of its own is filterable. */
+/** No method that records no receipt of its own is filterable. */
 export const receiptListHasNoOtherReceipt: [
   Extract<OtherReceiptMethod, ReceiptListFilterMethod>,
 ] extends [never]

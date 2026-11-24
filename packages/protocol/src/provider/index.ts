@@ -6,6 +6,7 @@ export {
   type ProviderPoolSummary,
   providerPoolSummarySchema,
 } from "./contract.js";
+export { PROVIDER_FEATURE } from "./feature.js";
 export {
   MAX_PROVIDER_CREDENTIALS_PER_POOL,
   MAX_PROVIDER_POOL_LIST_RESULT_BYTES,

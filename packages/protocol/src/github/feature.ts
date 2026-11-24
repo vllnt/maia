@@ -34,10 +34,16 @@ export const GITHUB_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person creates a GitHub Connection and hands its App key to the Node; an Agent never does.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "createGithubConnection" },
@@ -57,10 +63,16 @@ export const GITHUB_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request GitHub Connection reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showGithubConnections" },
@@ -80,10 +92,15 @@ export const GITHUB_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person revokes a GitHub Connection.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "revokeGithubConnection" },
@@ -103,10 +120,15 @@ export const GITHUB_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person links a pull request to a Session.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "linkPullRequest" },
@@ -126,10 +148,16 @@ export const GITHUB_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request pull request status reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showPullRequestStatus" },
@@ -149,10 +177,16 @@ export const GITHUB_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "Only a person lets the Node watch a pull request and queue turns on its Session.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "watchPullRequest" },

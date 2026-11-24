@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { agentExposureOf } from "../feature/index.js";
 import { receiptListParametersSchema } from "../local-node/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
@@ -244,7 +244,7 @@ describe("Project metadata protocol", () => {
           localNodeRequestPayloadSchema.parse({ method, parameters }),
         ).toEqual({ method, parameters });
         expect(localNodeSuccessResultSchema.parse(result)).toEqual(result);
-        expect(LOCAL_NODE_METHOD_EXPOSURE[method]).toBe("human-only");
+        expect(agentExposureOf(method).access).toBe("human-only");
         expect(
           receiptListParametersSchema.safeParse({ limit: 1, method }).success,
         ).toBe(method.endsWith(".confirm"));

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
 import { receiptListParametersSchema } from "../local-node/index.js";
 import {
-  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
@@ -187,7 +187,7 @@ describe("emergency hold contract", () => {
       expect(
         outputSchema.safeParse({ ...result, authority: true }).success,
       ).toBe(false);
-      expect(LOCAL_NODE_METHOD_EXPOSURE[method]).toBe("human-only");
+      expect(agentExposureOf(method).access).toBe("human-only");
       expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(method);
       expect(
         receiptListParametersSchema.safeParse({ limit: 1, method }).success,

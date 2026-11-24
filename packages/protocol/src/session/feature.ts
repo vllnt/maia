@@ -21,6 +21,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -30,6 +34,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "createSession" },
@@ -49,10 +54,15 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews this session change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -73,10 +83,15 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms session changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -96,10 +111,15 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews this session change before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -120,10 +140,15 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms session changes.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -143,10 +168,15 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -166,6 +196,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -175,6 +209,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "startSession" },
@@ -194,6 +229,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -203,6 +242,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "stopSession" },
@@ -222,6 +262,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -231,6 +275,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "resumeSession" },
@@ -250,6 +295,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -259,6 +308,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "archiveSession" },
@@ -278,6 +328,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -287,6 +341,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -306,6 +361,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -315,6 +374,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "diffSession" },
@@ -334,6 +394,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -343,6 +407,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "observeSessions" },
@@ -362,6 +427,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -371,6 +440,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listSessionEvents" },
@@ -390,10 +460,15 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "waitSession" },
@@ -413,6 +488,11 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "message", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "Only a person sends a turn, behind a trusted client confirmation.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -422,6 +502,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "sendTurn" },
@@ -441,6 +522,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request turn reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -450,6 +535,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "waitTurns" },
@@ -469,6 +555,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: { access: "eligible" },
       cli: true,
       coordinator: {
         description:
@@ -478,6 +565,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showTurn" },
@@ -497,6 +585,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request turn changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -506,6 +598,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "interruptTurn" },
@@ -525,10 +618,15 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews a turn steer before confirming it.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -549,10 +647,16 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "message", "receipt"],
     projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "Only a person confirms a turn steer, behind a trusted client confirmation.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -572,6 +676,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request turn reads yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -581,6 +689,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listTurnQueue" },
@@ -600,10 +709,15 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request turn reads yet.",
+      },
       cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showTurnAttachmentPolicy" },
@@ -623,6 +737,10 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request turn changes yet.",
+      },
       cli: true,
       coordinator: {
         description:
@@ -632,9 +750,180 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "cancelTurn" },
+  },
+  {
+    method: "session.agent-permission.preview",
+    nodeHandler: "sessionAgentPermission",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person reviews this agent permission change before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "previewAgentPermission" },
+  },
+  {
+    method: "session.agent-permission.confirm",
+    nodeHandler: "sessionAgentPermission",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms agent permission changes.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmAgentPermission" },
+  },
+  {
+    method: "session.inbox.ack",
+    nodeHandler: "sessionMailbox",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["message", "receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session inbox changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "acknowledgeSessionDelivery" },
+  },
+  {
+    method: "session.inbox.check",
+    nodeHandler: "sessionMailbox",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["message", "read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session inbox reads yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "checkSessionInbox" },
+  },
+  {
+    method: "session.message.send",
+    nodeHandler: "sessionMailbox",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["message", "receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "sendSessionMessage" },
+  },
+  {
+    method: "session.spawn",
+    nodeHandler: "session",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-reconcilable",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Child Session creation by an Agent is not reviewed for definitions yet.",
+      },
+      cli: false,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "spawnSession" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

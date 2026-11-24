@@ -14,8 +14,8 @@ import {
 import {
   type AgentDefinitionReference,
   encodeAgentDefinition,
-  LOCAL_NODE_METHOD_EXPOSURE,
 } from "@maiaos/protocol/agent-definition";
+import { agentExposureOf } from "@maiaos/protocol/feature-registry";
 import * as Schema from "effect/Schema";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
@@ -114,7 +114,7 @@ const verifyScope = (
       parameters.definitionRef.contentDigest ||
     parameters.operationIds.some(
       (id) =>
-        LOCAL_NODE_METHOD_EXPOSURE[id] !== "eligible" ||
+        agentExposureOf(id).access !== "eligible" ||
         !snapshot.definition.requestedOperationIds.includes(id),
     )
   )
