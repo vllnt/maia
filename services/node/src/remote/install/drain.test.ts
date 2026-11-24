@@ -7,6 +7,7 @@ import { RemoteCommand } from "../command/index.js";
 import type { ServiceDefinition } from "../host/index.js";
 
 import {
+  type BusyRestart,
   DEFAULT_DRAIN,
   type DrainClient,
   drainNode,
@@ -527,5 +528,102 @@ describe("draining a Node before an update", () => {
     const node = fakeNode(1, [0], { dropConnection: true });
     await Effect.runPromise(drainToIdle(reconnecting(node.open), "n", FAST));
     expect(node.calls.at(-1)).toBe("release:hold_1");
+  });
+});
+
+const restarting = (cut: BusyRestart["cut"]) => ({
+  ...DEFAULT_DRAIN,
+  busyRestart: { cut },
+});
+
+describe("restarting a Node that stays busy", () => {
+  it.effect(
+    "holds first with no idle check, waits the settle time, then goes ahead with the Sessions still busy",
+    () =>
+      Effect.gen(function* () {
+        const node = fakeNode(3, [2]);
+        const cut = yield* Ref.make(0);
+        const done = yield* Ref.make(false);
+        const drain = yield* Effect.forkChild(
+          drainToIdle(node.client, "ab-12", restarting(cut)).pipe(
+            Effect.tap(() => Ref.set(done, true)),
+          ),
+        );
+        yield* TestClock.adjust(Duration.toMillis(DEFAULT_DRAIN.wait) - 1000);
+        expect(yield* Ref.get(done)).toBe(false);
+        expect(node.held()).toEqual(["hold_1"]);
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* Fiber.join(drain);
+        expect(node.calls[0]).toBe("place:3");
+        expect(node.calls.at(-2)).toBe("busy:2");
+        expect(node.calls.at(-1)).toBe("release:hold_1");
+        expect(node.held()).toEqual([]);
+        expect(yield* Ref.get(cut)).toBe(2);
+      }),
+  );
+
+  it.effect(
+    "counts the running Sessions that have an active or queued turn",
+    () =>
+      Effect.gen(function* () {
+        const node = fakeNode(1, [0], {
+          running: [
+            { active: true, queued: 0 },
+            { active: false, queued: 2 },
+            { active: false, queued: 0 },
+          ],
+        });
+        const cut = yield* Ref.make(0);
+        const drain = yield* Effect.forkChild(
+          drainToIdle(node.client, "n", restarting(cut)),
+        );
+        yield* TestClock.adjust(DEFAULT_DRAIN.wait);
+        yield* Fiber.join(drain);
+        expect(yield* Ref.get(cut)).toBe(2);
+        expect(node.held()).toEqual([]);
+      }),
+  );
+
+  it.effect("counts no Session when the work ends within the settle wait", () =>
+    Effect.gen(function* () {
+      const node = fakeNode(1, [1, 0]);
+      const cut = yield* Ref.make(0);
+      const drain = yield* Effect.forkChild(
+        drainToIdle(node.client, "n", restarting(cut)),
+      );
+      yield* TestClock.adjust(DEFAULT_DRAIN.poll);
+      yield* Fiber.join(drain);
+      expect(node.calls).toEqual([
+        "place:1",
+        "busy:1",
+        "busy:0",
+        "release:hold_1",
+      ]);
+      expect(yield* Ref.get(cut)).toBe(0);
+    }),
+  );
+
+  it("still fails the drain, and names the hold, when a hold cannot be released", async () => {
+    const node = fakeNode(1, [0], { stuckRelease: true });
+    const cut = await Effect.runPromise(Ref.make(0));
+    const error = await Effect.runPromise(
+      Effect.flip(
+        drainToIdle(node.client, "n", { ...FAST, busyRestart: { cut } }),
+      ),
+    );
+    expect(error.message).toContain("hold_1");
+    expect(error.message).toContain("still active");
+  });
+
+  it("does not go ahead when a hold is refused, and releases what it placed", async () => {
+    const node = fakeNode(70, [0], { refuseTargets: 6 });
+    const cut = await Effect.runPromise(Ref.make(0));
+    const error = await Effect.runPromise(
+      Effect.flip(
+        drainToIdle(node.client, "n", { ...FAST, busyRestart: { cut } }),
+      ),
+    );
+    expect(error.message).toContain("did not confirm");
+    expect(node.held()).toEqual([]);
   });
 });

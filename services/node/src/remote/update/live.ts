@@ -1,4 +1,4 @@
-import { Context, Effect, FileSystem } from "effect";
+import { Context, Effect, FileSystem, Ref } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { releaseHttpClientLayer } from "../../release/index.js";
@@ -19,6 +19,7 @@ import {
 } from "../host/index.js";
 import {
   assertNotPaused,
+  BusyRestartRequest,
   checkNodeReady,
   defaultPauseFile,
   installRemoteNode,
@@ -41,7 +42,13 @@ import {
   NPM_REGISTRY,
   resolveChannelVersion,
 } from "./fetch.js";
-import { movesBackOrUnclear, type UpdateOperations } from "./run.js";
+import {
+  type InstalledProcess,
+  movesBackOrUnclear,
+  type ProcessInfo,
+  type StagedInstall,
+  type UpdateOperations,
+} from "./run.js";
 
 const KEEP_RELEASES = 3;
 
@@ -140,6 +147,28 @@ const installOn = ({ environment, manifest, node, version }: Install) =>
     return { instanceId: report.ready.hello.status.instanceId };
   }).pipe(Effect.provide(channelOf(node, environment)));
 
+/**
+ * Runs an install whose drain gives a busy Node `idleWait` to go idle, or
+ * restarts it while busy when `restartBusy` is true. The answer then gives the
+ * count of Sessions that were busy when the drain went ahead.
+ */
+export const withDrain = <TError, TContext>(
+  install: Effect.Effect<ProcessInfo, TError, TContext>,
+  { idleWait, restartBusy }: Pick<StagedInstall, "idleWait" | "restartBusy">,
+): Effect.Effect<InstalledProcess, TError, TContext> =>
+  Effect.gen(function* () {
+    const cut = yield* Ref.make(0);
+    const answered = yield* install.pipe(
+      withIdleWait(idleWait),
+      Effect.provideService(
+        BusyRestartRequest,
+        restartBusy ? { cut } : undefined,
+      ),
+    );
+    const busySessions = yield* Ref.get(cut);
+    return busySessions === 0 ? answered : { ...answered, busySessions };
+  });
+
 /** The version of the release a probe found active; undefined when none is. */
 export const installedVersionOf = (facts: HostFacts): string | undefined => {
   const active = currentManifest(facts)?.active;
@@ -225,10 +254,8 @@ export const liveOperations = (
     return {
       assertNotPaused: assertNotPaused(pauseFile),
       crashes: (node) => crashesOn(node, environment),
-      install: (node, { idleWait, manifest, version }) =>
-        installOn({ environment, manifest, node, version }).pipe(
-          withIdleWait(idleWait),
-        ),
+      install: (node, { manifest, version, ...drain }) =>
+        withDrain(installOn({ environment, manifest, node, version }), drain),
       installedVersion: (node) => versionOn(node, environment),
       ready: (node, version) => readyOn(node, version, environment),
       resolve: (channel) =>

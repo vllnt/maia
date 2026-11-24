@@ -7,6 +7,7 @@ import type {
 import { MAX_HOLD_TARGETS } from "@maiaos/protocol";
 import { openNodeBridge } from "@maiaos/sdk/node/effect";
 import { Cause, Context, Duration, Effect, Exit, Ref, Schedule } from "effect";
+import { constUndefined } from "effect/Function";
 
 import { RemoteCommand } from "../command/index.js";
 import { renderBridgeScript, type ServiceDefinition } from "../host/index.js";
@@ -77,7 +78,26 @@ export type DrainClient = {
   readonly previewHoldRelease: Call<HoldReleasePreviewParameters, Confirmation>;
 };
 
+/**
+ * A request to restart a Node that stays busy. The drain skips the idle wait,
+ * places its holds, gives running turns the settle wait and then goes ahead
+ * whatever is still busy; `cut` then holds the count of busy Sessions.
+ */
+export type BusyRestart = { readonly cut: Ref.Ref<number> };
+
+/**
+ * The busy restart the update asks of the drains that run inside it. A drain
+ * outside it finds none and defers a busy Node.
+ */
+export class BusyRestartRequest extends Context.Reference<
+  BusyRestart | undefined
+>("@maiaos/node/remote/BusyRestartRequest", {
+  defaultValue: constUndefined,
+}) {}
+
 export type DrainOptions = {
+  /** Restarts the Node while Sessions are still busy, once the holds and the settle wait are through. */
+  readonly busyRestart?: BusyRestart;
   /**
    * How long to wait for the Node to have no busy Session before the drain
    * places a hold. Zero defers the update at the first busy check.
@@ -461,6 +481,29 @@ const settleTimedOut = (waited: string) =>
     remedy: "Skip this update and run it again once the Sessions are idle.",
   });
 
+/** Counts the Sessions still busy now, for a restart that goes ahead with them. */
+const countCut = (client: DrainClient, cut: Ref.Ref<number>) =>
+  busyCount(client).pipe(
+    Effect.catchTag("StillBusy", (busy) => Ref.set(cut, busy.count)),
+  );
+
+/**
+ * The wait after the holds. A drain fails `busy` when it runs out; a restart
+ * that goes ahead counts the Sessions still busy instead and succeeds.
+ */
+const settled = (client: DrainClient, options: DrainOptions) => {
+  const wait = waitUntilIdle(client, options, settleTimedOut);
+  const { busyRestart } = options;
+  return busyRestart === undefined
+    ? wait
+    : wait.pipe(
+        Effect.catchIf(
+          (error) => error.code === "busy",
+          () => countCut(client, busyRestart.cut),
+        ),
+      );
+};
+
 /**
  * Defers while a Session is active, with no hold, once the idle wait (none by
  * default) has run out. Otherwise holds every Project so no new work starts,
@@ -468,7 +511,9 @@ const settleTimedOut = (waited: string) =>
  * approval and no running Session has an active or queued turn, then releases
  * the holds (a restart under a hold would leave idle Sessions unresumed). A
  * wait that runs out fails `busy` and still releases; a hold that cannot be
- * released fails the drain and names the hold.
+ * released fails the drain and names the hold. With `busyRestart` the drain
+ * never defers: it holds, waits the same short time and succeeds with Sessions
+ * still busy, after it releases the holds and counts them.
  */
 export const drainToIdle = (
   client: DrainClient,
@@ -476,7 +521,9 @@ export const drainToIdle = (
   options: DrainOptions = DEFAULT_DRAIN,
 ): Effect.Effect<void, RemoteInstallError> =>
   Effect.gen(function* () {
-    yield* deferWhileBusy(client, options.idleWait);
+    if (options.busyRestart === undefined) {
+      yield* deferWhileBusy(client, options.idleWait);
+    }
     const ids = yield* projectIds(client);
     const base = `update-${nonce.replaceAll(/[^A-Za-z0-9]/gu, "")}`;
     const stuck = yield* Ref.make<readonly Held[]>([]);
@@ -485,7 +532,7 @@ export const drainToIdle = (
         Ref.make<readonly Held[]>([]),
         (placed) =>
           placeAll(client, { base, ids }, placed).pipe(
-            Effect.andThen(waitUntilIdle(client, options, settleTimedOut)),
+            Effect.andThen(settled(client, options)),
           ),
         (placed) =>
           releaseAll(client, placed).pipe(
@@ -551,7 +598,9 @@ const openBridge =
  * reached fails the drain, so the update never restarts a Node it could not
  * check. Each call opens its own bridge, so a dropped connection cannot
  * strand a hold the drain placed. `idleWait` sets how long a busy Node gets to
- * go idle before the update defers; the default is no wait.
+ * go idle before the update defers; the default is no wait. A
+ * `BusyRestartRequest` restarts the Node without that wait, whatever is still
+ * busy.
  */
 export const drainNode = (
   service: ServiceDefinition,
@@ -561,10 +610,12 @@ export const drainNode = (
   Effect.gen(function* () {
     yield* assertResources;
     if (!(yield* unitIsActive(service.unitName))) return;
+    const busyRestart = yield* Effect.service(BusyRestartRequest);
     const open = openBridge(yield* RemoteCommand, service);
     yield* open(() => Effect.void).pipe(Effect.mapError(bridgeFailure));
     yield* drainToIdle(reconnecting(open), nonce, {
       ...DEFAULT_DRAIN,
+      ...(busyRestart === undefined ? {} : { busyRestart }),
       idleWait,
     });
   });

@@ -5,6 +5,7 @@ import { releaseVersionOf } from "../host/index.js";
 import { type CrashRollback, RemoteInstallError } from "../install/index.js";
 
 import {
+  DEFAULT_BUSY_RESTART_MINUTES,
   DEFAULT_CRASH_LIMIT,
   DEFAULT_CRASH_WINDOW_MINUTES,
   DEFAULT_IDLE_WAIT_MINUTES,
@@ -20,6 +21,7 @@ import {
   withAttempt,
   withNode,
   withoutAttempt,
+  withoutBusy,
   withoutRollback,
   withoutWatch,
   writeState,
@@ -47,6 +49,11 @@ export type UpdateReport = {
 /** The instance a Node answered as; a new one, or none, means it restarted. */
 export type ProcessInfo = { readonly instanceId: string };
 
+/** What an install gives back: the process that answered ready and, after a restart while busy, the count of busy Sessions. */
+export type InstalledProcess = ProcessInfo & {
+  readonly busySessions?: number;
+};
+
 /** What one install needs besides the Node. */
 export type StagedInstall = {
   /**
@@ -56,6 +63,8 @@ export type StagedInstall = {
   readonly idleWait: Duration.Duration;
   /** The staged release manifest. */
   readonly manifest: string;
+  /** True once the Node has stayed busy for the whole cap: the install restarts it while Sessions are still busy. */
+  readonly restartBusy: boolean;
   /** The version the staged release must carry. */
   readonly version: string;
 };
@@ -78,7 +87,7 @@ export type UpdateOperations<TContext = never> = {
   readonly install: (
     node: UpdaterNode,
     release: StagedInstall,
-  ) => Effect.Effect<ProcessInfo, RemoteInstallError, TContext>;
+  ) => Effect.Effect<InstalledProcess, RemoteInstallError, TContext>;
   /** The version a Node runs now; undefined when Maia installed nothing there. */
   readonly installedVersion: (
     node: UpdaterNode,
@@ -122,6 +131,8 @@ type Position = {
 type CrashRule = { readonly limit: number; readonly windowMinutes: number };
 
 type Environment<TContext> = {
+  /** How long a Node may stay busy before the update restarts it anyway; 0 never does. */
+  readonly busyRestartMs: number;
   readonly crash: CrashRule;
   readonly idleWait: Duration.Duration;
   readonly nodes: readonly UpdaterNode[];
@@ -161,9 +172,12 @@ const describeError = ({
     .filter((part) => part !== undefined)
     .join(" ");
 
-/** One install under way: the position, the state with its attempt record, and the target. */
+type BusyRecord = NonNullable<NodeState["busy"]>;
+
+/** One install under way: the position, the state with its attempt record, the busy record a deferral keeps, and the target. */
 type Attempt = {
   readonly attempted: UpdaterState;
+  readonly busy: BusyRecord;
   readonly position: Position;
   readonly target: string;
 };
@@ -194,17 +208,24 @@ const afterInstallError = (
   attempt: Attempt,
   error: RemoteInstallError,
 ): Step => {
-  const { attempted, position, target } = attempt;
+  const { attempted, busy, position, target } = attempt;
   const { node, state } = position;
   const key = stateKey(node);
   const failed = (next: UpdaterState, detail = describeError(error)) =>
     stopped({ ...position, state: next }, "failed", detail);
-  if (error.code === "busy" || error.code === "paused") {
-    return stopped(position, "busy", error.code);
+  if (error.code === "paused") return stopped(position, "busy", error.code);
+  if (error.code === "busy") {
+    return stopped(
+      { ...position, state: withNode(state, key, { busy }) },
+      "busy",
+      error.code,
+    );
   }
   if (error.code === "rolled_back") {
     return failed(
-      withNode(withoutAttempt(state, key), key, { failed: target }),
+      withNode(withoutBusy(withoutAttempt(state, key), key), key, {
+        failed: target,
+      }),
     );
   }
   if (BEFORE_CHANGES.has(error.code)) return failed(state);
@@ -213,43 +234,91 @@ const afterInstallError = (
   return failed(withNode(attempted, key, { repair: { text } }), text);
 };
 
+/** What the report adds for a Node restarted while busy; nothing when the install found no busy Session. */
+const restartNote = (
+  busySessions: number | undefined,
+  busyMs: number,
+): { readonly detail?: string } =>
+  busySessions === undefined
+    ? {}
+    : {
+        detail: `restarted while busy after ${String(Math.floor(busyMs / MINUTE_MS))} minutes (busy Sessions: ${String(busySessions)}); those Sessions resume with a note`,
+      };
+
 /** The Node's record once an install reached ready. */
 const afterInstall = (
   { node, state }: Position,
-  record: { readonly instanceId: string; readonly target: string },
+  { busySessions, instanceId }: InstalledProcess,
+  { busyMs, target }: { readonly busyMs: number; readonly target: string },
 ) =>
   Effect.map(Clock.currentTimeMillis, (reachedAt): Step => ({
-    report: { name: node.name, outcome: "updated" },
+    report: {
+      name: node.name,
+      outcome: "updated",
+      ...restartNote(busySessions, busyMs),
+    },
     state: withoutAttempt(
-      withNode(state, stateKey(node), {
-        instanceId: record.instanceId,
-        reachedAt,
-        version: record.target,
-        watch: record.target,
-      }),
+      withoutBusy(
+        withNode(state, stateKey(node), {
+          instanceId,
+          reachedAt,
+          version: target,
+          watch: target,
+        }),
+        stateKey(node),
+      ),
       stateKey(node),
     ),
     stop: false,
   }));
+
+/** The busy record to keep, the time busy so far (never below zero), whether the cap has passed, and the position without another release's record. */
+const busyPlan = (
+  position: Position,
+  {
+    busyRestartMs,
+    target,
+  }: Pick<Environment<unknown>, "busyRestartMs" | "target">,
+) =>
+  Effect.map(Clock.currentTimeMillis, (now) => {
+    const { node, state } = position;
+    const key = stateKey(node);
+    const recorded = state.nodes[key]?.busy;
+    const first = recorded?.version === target ? recorded : undefined;
+    const busyMs = first === undefined ? 0 : Math.max(0, now - first.since);
+    return {
+      base:
+        recorded !== undefined && first === undefined
+          ? { ...position, state: withoutBusy(state, key) }
+          : position,
+      busy: first ?? { since: now, version: target },
+      busyMs,
+      restartBusy:
+        busyRestartMs > 0 && first !== undefined && busyMs >= busyRestartMs,
+    };
+  });
 
 const installStaged = <TContext>(
   position: Position,
   environment: Environment<TContext>,
 ) =>
   Effect.gen(function* () {
-    const { node, state } = position;
     const { idleWait, operations, staged, stateFile, target } = environment;
     const manifest = yield* staged;
-    const attempted = withAttempt(state, stateKey(node), target);
+    const { base, busy, busyMs, restartBusy } = yield* busyPlan(
+      position,
+      environment,
+    );
+    const attempted = withAttempt(base.state, stateKey(base.node), target);
     yield* writeState(stateFile, attempted);
-    const release = { idleWait, manifest, version: target };
-    return yield* operations.install(node, release).pipe(
-      Effect.flatMap(({ instanceId }) =>
-        afterInstall(position, { instanceId, target }),
+    const release = { idleWait, manifest, restartBusy, version: target };
+    return yield* operations.install(base.node, release).pipe(
+      Effect.flatMap((answer) =>
+        afterInstall(base, answer, { busyMs, target }),
       ),
       Effect.catchTag("RemoteInstallError", (error) =>
         Effect.succeed(
-          afterInstallError({ attempted, position, target }, error),
+          afterInstallError({ attempted, busy, position: base, target }, error),
         ),
       ),
     );
@@ -290,10 +359,12 @@ const soakOpen = (
 
 const current = ({ node, state }: Position, { now, target }: Timing): Step => ({
   report: { name: node.name, outcome: "current" },
-  state:
+  state: withoutBusy(
     state.nodes[stateKey(node)]?.version === target
       ? state
       : withNode(state, stateKey(node), { reachedAt: now, version: target }),
+    stateKey(node),
+  ),
   stop: false,
 });
 
@@ -358,7 +429,10 @@ const reconcile = (
   const { node, state } = position;
   const attempt = state.attempts?.[stateKey(node)];
   if (attempt === undefined) return position;
-  const cleared = withoutAttempt(state, stateKey(node));
+  const cleared = withoutBusy(
+    withoutAttempt(state, stateKey(node)),
+    stateKey(node),
+  );
   return {
     ...position,
     state:
@@ -445,7 +519,11 @@ const endWatch = (
   record: NodeState,
 ): Step => {
   const key = stateKey(position.node);
-  const state = withNode(withoutWatch(position.state, key), key, record);
+  const state = withNode(
+    withoutBusy(withoutWatch(position.state, key), key),
+    key,
+    record,
+  );
   return stopped({ ...position, state }, "failed", text);
 };
 
@@ -710,7 +788,10 @@ const afterRequestedRollback = (
         ? {}
         : { repair: { text: repairNote(node.name, text) } }),
     };
-    const closed = withoutWatch(withoutRollback(state, key), key);
+    const closed = withoutBusy(
+      withoutWatch(withoutRollback(state, key), key),
+      key,
+    );
     return stopped(
       { ...position, state: withNode(closed, key, record) },
       outcome.restore === undefined ? "held" : "failed",
@@ -880,7 +961,9 @@ const endedBeforeRelease = <TContext>(
  * gets recorded; a Node behind it waits until the Node before has run the
  * target for the soak time; the first one that may update installs the
  * verified release. The run stops at the first Node that waits, is busy or
- * fails, so a bad release never reaches the next Node.
+ * fails, so a bad release never reaches the next Node. A Node that stays busy
+ * for `busyRestartMinutes` since the first run that deferred the release is
+ * restarted anyway, and the report gives the count of busy Sessions it cut.
  */
 export const runUpdate = <TContext>(input: UpdateInput<TContext>) =>
   Effect.gen(function* () {
@@ -893,6 +976,8 @@ export const runUpdate = <TContext>(input: UpdateInput<TContext>) =>
       .resolve(channel)
       .pipe(Effect.tap((version) => requireChannel(version, channel)));
     const environment = {
+      busyRestartMs:
+        (config.busyRestartMinutes ?? DEFAULT_BUSY_RESTART_MINUTES) * MINUTE_MS,
       crash: crashRuleOf(config),
       idleWait: Duration.minutes(
         config.idleWaitMinutes ?? DEFAULT_IDLE_WAIT_MINUTES,

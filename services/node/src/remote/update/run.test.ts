@@ -21,6 +21,7 @@ import { clearRepair, stateKey } from "./state.js";
 const MINUTE = 60_000;
 const TARGET = "1.0.0-canary.9";
 const OLD = "1.0.0-canary.8";
+const NEXT = "1.0.0-canary.10";
 
 let directory: string;
 
@@ -40,6 +41,8 @@ const failure = (code: RemoteInstallErrorCode, remedy?: string) =>
   });
 
 type Fake = {
+  /** The Sessions that keep the Node busy; a test sets it to 0 to let the Node go idle. */
+  readonly busy: { sessions: number };
   readonly calls: string[];
   /** The epoch seconds of the crashes the host recorded; a test appends to it. */
   readonly crashes: number[];
@@ -50,9 +53,13 @@ type Fake = {
   /** The process each Node answers with; change one to simulate a restart. */
   readonly instances: Map<string, string>;
   readonly operations: UpdateOperations;
+  /** Whether each install restarted the Node while busy, in order. */
+  readonly restarts: boolean[];
 };
 
 type Faults = {
+  /** The Sessions that keep the Node busy: an install defers `busy` unless it restarts the Node anyway, then reports them. */
+  readonly busy?: number;
   readonly crashesFail?: boolean;
   readonly installFails?: Readonly<Record<string, RemoteInstallErrorCode>>;
   /** An install that fails with this remedy, as a rollback that could not run does. */
@@ -80,9 +87,11 @@ const fake = (
   faults: Faults = {},
   target = TARGET,
 ): Fake => {
+  const busy = { sessions: faults.busy ?? 0 };
   const calls: string[] = [];
   const crashes: number[] = [];
   const idleWaits: number[] = [];
+  const restarts: boolean[] = [];
   const installed = new Map(Object.entries(versions));
   const instances = new Map(
     Object.keys(versions).map((name) => [name, "instance-100"]),
@@ -97,16 +106,22 @@ const fake = (
         ? Effect.fail(failure("probe_failed"))
         : Effect.succeed([...crashes]);
     },
-    install: (node, { idleWait, version }) => {
+    install: (node, { idleWait, restartBusy, version }) => {
       calls.push(`install ${node.name} ${version}`);
       calls.push(`state ${savedState()}`);
       idleWaits.push(Duration.toMillis(idleWait));
+      restarts.push(restartBusy);
       const code = faults.installFails?.[node.name];
       if (code !== undefined)
         return Effect.fail(failure(code, faults.installRemedy));
+      if (busy.sessions > 0 && !restartBusy)
+        return Effect.fail(failure("busy"));
       installed.set(node.name, target);
       instances.set(node.name, "instance-200");
-      return Effect.succeed({ instanceId: "instance-200" });
+      return Effect.succeed({
+        instanceId: "instance-200",
+        ...(busy.sessions > 0 ? { busySessions: busy.sessions } : {}),
+      });
     },
     installedVersion: (node) => {
       calls.push(`probe ${node.name}`);
@@ -142,7 +157,16 @@ const fake = (
           : Effect.succeed("/staged/maia-node.release.json");
       }),
   };
-  return { calls, crashes, idleWaits, installed, instances, operations };
+  return {
+    busy,
+    calls,
+    crashes,
+    idleWaits,
+    installed,
+    instances,
+    operations,
+    restarts,
+  };
 };
 
 const node = (name: string): UpdaterNode => ({ local: true, name });
@@ -1123,6 +1147,264 @@ describe("requested rollback", () => {
   );
 });
 
+const busyTick = (
+  operations: UpdateOperations,
+  rule: Pick<UpdaterConfig, "busyRestartMinutes"> = {},
+) =>
+  runUpdate({
+    config: { nodes: [node("a")], soakMinutes: 60, ...rule },
+    operations,
+    stateFile: join(directory, "state.json"),
+  }).pipe(Effect.provide(platformLayer));
+
+/** The state file's text for a busy record. */
+const busyRecord = (since: number, version = TARGET): string =>
+  `"busy":{"since":${String(since)},"version":"${version}"}`;
+
+const FIVE = 5 * MINUTE;
+
+/** Runs one tick after each gap, in minutes, and gives the outcomes. */
+const ticksAfter = (
+  operations: UpdateOperations,
+  gaps: readonly number[],
+  rule: Pick<UpdaterConfig, "busyRestartMinutes"> = {},
+) =>
+  Effect.forEach(gaps, (gap) =>
+    TestClock.adjust(gap * MINUTE).pipe(
+      Effect.andThen(busyTick(operations, rule)),
+      Effect.map((report) => outcomes(report).join(",")),
+    ),
+  );
+
+describe("a Node that stays busy", () => {
+  it.effect(
+    "defers with no restart until the cap, then restarts it while busy and clears the record",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust(FIVE);
+        const { operations, restarts } = fake({ a: OLD }, { busy: 2 });
+        expect(outcomes(yield* busyTick(operations))).toEqual(["a:busy"]);
+        expect(savedState()).toContain(busyRecord(FIVE));
+        expect(yield* ticksAfter(operations, [15])).toEqual(["a:busy"]);
+        expect(restarts).toEqual([false, false]);
+        expect(savedState()).toContain(busyRecord(FIVE));
+        yield* TestClock.adjust(15 * MINUTE);
+        const forced = yield* busyTick(operations);
+        expect(outcomes(forced)).toEqual(["a:updated"]);
+        expect(forced.nodes[0]?.detail).toBe(
+          "restarted while busy after 30 minutes (busy Sessions: 2); those Sessions resume with a note",
+        );
+        expect(restarts).toEqual([false, false, true]);
+        expect(savedState()).not.toContain("busy");
+        expect(savedState()).toContain(`"watch":"${TARGET}"`);
+      }),
+  );
+
+  it.effect("takes the cap from the configuration", () =>
+    Effect.gen(function* () {
+      const { operations, restarts } = fake({ a: OLD }, { busy: 1 });
+      const rule = { busyRestartMinutes: 45 };
+      expect(yield* ticksAfter(operations, [0, 30, 15], rule)).toEqual([
+        "a:busy",
+        "a:busy",
+        "a:updated",
+      ]);
+      expect(restarts).toEqual([false, false, true]);
+    }),
+  );
+
+  it.effect("defers for ever when the cap is 0", () =>
+    Effect.gen(function* () {
+      const { operations, restarts } = fake({ a: OLD }, { busy: 1 });
+      const gaps = [0, 15, 1440, 1440];
+      expect(
+        yield* ticksAfter(operations, gaps, { busyRestartMinutes: 0 }),
+      ).toEqual(gaps.map(() => "a:busy"));
+      expect(restarts).toEqual(gaps.map(() => false));
+    }),
+  );
+
+  it.effect(
+    "starts the count again when the target changes while the Node is busy",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust(FIVE);
+        yield* busyTick(fake({ a: OLD }, { busy: 1 }).operations);
+        yield* TestClock.adjust(25 * MINUTE);
+        const newer = fake({ a: OLD }, { busy: 1 }, NEXT);
+        expect(outcomes(yield* busyTick(newer.operations))).toEqual(["a:busy"]);
+        expect(savedState()).toContain(busyRecord(30 * MINUTE, NEXT));
+        expect(savedState()).not.toContain(busyRecord(FIVE));
+        expect(yield* ticksAfter(newer.operations, [25, 5])).toEqual([
+          "a:busy",
+          "a:updated",
+        ]);
+        expect(newer.restarts).toEqual([false, false, true]);
+      }),
+  );
+
+  it.effect(
+    "starts no record when a pause stops the install, and never restarts it",
+    () =>
+      Effect.gen(function* () {
+        const { operations, restarts } = fake(
+          { a: OLD },
+          { busy: 1, installFails: { a: "paused" } },
+        );
+        const gaps = [0, 15, 15, 15, 1440];
+        expect(yield* ticksAfter(operations, gaps)).toEqual(
+          gaps.map(() => "a:busy"),
+        );
+        expect(restarts).toEqual(gaps.map(() => false));
+        expect(savedState()).not.toContain("busy");
+      }),
+  );
+
+  it.effect(
+    "installs nothing under a pause that opens at the run's start, and counts on from the clock after it",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust(FIVE);
+        yield* busyTick(fake({ a: OLD }, { busy: 1 }).operations);
+        yield* TestClock.adjust(45 * MINUTE);
+        const paused = fake({ a: OLD }, { busy: 1, paused: true });
+        expect(yield* busyTick(paused.operations)).toEqual({
+          nodes: [],
+          paused: true,
+        });
+        expect(paused.calls).toEqual([]);
+        expect(savedState()).toContain(busyRecord(FIVE));
+        const resumed = fake({ a: OLD }, { busy: 1 });
+        expect(outcomes(yield* busyTick(resumed.operations))).toEqual([
+          "a:updated",
+        ]);
+        expect(resumed.restarts).toEqual([true]);
+      }),
+  );
+
+  it.effect(
+    "updates the normal way and clears the record when the Node goes idle before the cap",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust(FIVE);
+        const subject = fake({ a: OLD }, { busy: 3 });
+        yield* busyTick(subject.operations);
+        expect(savedState()).toContain(busyRecord(FIVE));
+        yield* TestClock.adjust(15 * MINUTE);
+        subject.busy.sessions = 0;
+        const report = yield* busyTick(subject.operations);
+        expect(outcomes(report)).toEqual(["a:updated"]);
+        expect(report.nodes[0]?.detail).toBeUndefined();
+        expect(subject.restarts).toEqual([false, false]);
+        expect(savedState()).not.toContain("busy");
+      }),
+  );
+
+  it.effect(
+    "clears the record when the Node reaches the release another way",
+    () =>
+      Effect.gen(function* () {
+        const subject = fake({ a: OLD }, { busy: 1 });
+        yield* busyTick(subject.operations);
+        expect(savedState()).toContain("busy");
+        subject.installed.set("a", TARGET);
+        expect(outcomes(yield* busyTick(subject.operations))).toEqual([
+          "a:current",
+        ]);
+        expect(savedState()).not.toContain("busy");
+      }),
+  );
+
+  it.effect(
+    "clears the record when the Node rolls back after a crash loop",
+    () =>
+      Effect.gen(function* () {
+        yield* updatedFake();
+        const newer = fake({ a: TARGET }, { busy: 1 }, NEXT);
+        expect(outcomes(yield* busyTick(newer.operations))).toEqual(["a:busy"]);
+        expect(savedState()).toContain(busyRecord(MINUTE, NEXT));
+        newer.crashes.push(10, 200, 590);
+        expect(outcomes(yield* busyTick(newer.operations))).toEqual([
+          "a:failed",
+        ]);
+        expect(savedState()).not.toContain("busy");
+        expect(savedState()).toContain(`"failed":"${TARGET}"`);
+      }),
+  );
+
+  it.effect(
+    "holds the release and clears the record when a restart while busy rolls back",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust(FIVE);
+        yield* busyTick(fake({ a: OLD }, { busy: 1 }).operations);
+        yield* TestClock.adjust(30 * MINUTE);
+        const rolled = fake({ a: OLD }, { installFails: { a: "rolled_back" } });
+        expect(outcomes(yield* busyTick(rolled.operations))).toEqual([
+          "a:failed",
+        ]);
+        expect(rolled.restarts).toEqual([true]);
+        expect(savedState()).toContain(`"failed":"${TARGET}"`);
+        expect(savedState()).not.toContain("busy");
+      }),
+  );
+
+  it.effect(
+    "keeps the first deferral's time when the restart is itself deferred",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust(FIVE);
+        const subject = fake({ a: OLD }, { installFails: { a: "busy" } });
+        expect(yield* ticksAfter(subject.operations, [0, 30, 1])).toEqual([
+          "a:busy",
+          "a:busy",
+          "a:busy",
+        ]);
+        expect(subject.restarts).toEqual([false, true, true]);
+        expect(savedState()).toContain(busyRecord(FIVE));
+      }),
+  );
+
+  it.effect("counts a clock that went backwards as no time passed", () =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() =>
+        writeFile(
+          join(directory, "state.json"),
+          JSON.stringify({
+            nodes: {
+              [KEY_A]: { busy: { since: 60 * MINUTE, version: TARGET } },
+            },
+          }),
+        ),
+      );
+      const subject = fake({ a: OLD }, { busy: 1 });
+      expect(yield* ticksAfter(subject.operations, [0, 89, 1])).toEqual([
+        "a:busy",
+        "a:busy",
+        "a:updated",
+      ]);
+      expect(subject.restarts).toEqual([false, false, true]);
+    }),
+  );
+
+  it.effect("reads a state file written before the busy record existed", () =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() =>
+        writeFile(
+          join(directory, "state.json"),
+          JSON.stringify({
+            nodes: { [KEY_A]: { reachedAt: 0, version: OLD } },
+          }),
+        ),
+      );
+      const subject = fake({ a: OLD }, { busy: 1 });
+      expect(outcomes(yield* busyTick(subject.operations))).toEqual(["a:busy"]);
+      expect(savedState()).toContain(busyRecord(0));
+      expect(savedState()).toContain(`"version":"${OLD}"`);
+    }),
+  );
+});
+
 describe("updater soak identity", () => {
   it.effect("starts the soak over when no instance was recorded", () =>
     Effect.gen(function* () {
@@ -1148,6 +1430,16 @@ describe("updater state file", () => {
     ["corrupt", "{not json"],
     ["not the state shape", '{"nodes":[]}'],
     ["oversized", " ".repeat(70 * 1024)],
+    [
+      "a busy record without its version",
+      JSON.stringify({ nodes: { [KEY_A]: { busy: { since: 1 } } } }),
+    ],
+    [
+      "a busy record with a text time",
+      JSON.stringify({
+        nodes: { [KEY_A]: { busy: { since: "now", version: TARGET } } },
+      }),
+    ],
   ])("stops the run when the file is %s", ([, text]) =>
     Effect.gen(function* () {
       yield* Effect.promise(() =>

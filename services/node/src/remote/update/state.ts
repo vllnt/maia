@@ -20,6 +20,14 @@ const STATE_MODE = 0o600;
  * `from`; the next run carries it out and closes it.
  */
 const nodeStateSchema = Schema.Struct({
+  /**
+   * The release a run deferred as busy and when the first such run did, in
+   * epoch milliseconds. It starts the count of `busyRestartMinutes` and ends
+   * when the Node reaches the release, the target changes or the Node rolls back.
+   */
+  busy: Schema.optionalKey(
+    Schema.Struct({ since: Schema.Number, version: Schema.String }),
+  ),
   failed: Schema.optionalKey(Schema.String),
   instanceId: Schema.optionalKey(Schema.String),
   reachedAt: Schema.optionalKey(Schema.Number),
@@ -210,6 +218,12 @@ export const withoutRollback = (
   key: string,
 ): UpdaterState => {
   const { rollback: _closed, ...rest } = state.nodes[key] ?? {};
+  return { ...state, nodes: { ...state.nodes, [key]: rest } };
+};
+
+/** The state without the Node's busy record: the count of its busy deferrals starts over. */
+export const withoutBusy = (state: UpdaterState, key: string): UpdaterState => {
+  const { busy: _ended, ...rest } = state.nodes[key] ?? {};
   return { ...state, nodes: { ...state.nodes, [key]: rest } };
 };
 

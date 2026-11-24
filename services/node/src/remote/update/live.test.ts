@@ -2,16 +2,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Layer, Ref } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { RemoteCommand } from "../command/index.js";
 import {
   planInstall,
   releaseIdFor,
   type ServiceDefinition,
 } from "../host/index.js";
 import {
+  BusyRestartRequest,
   type installRemoteNode,
   NodeDrain,
   readReleaseArtifacts,
@@ -25,6 +27,7 @@ import {
   installedVersionOf,
   liveOperations,
   NodeInstaller,
+  withDrain,
 } from "./live.js";
 
 let stage: string;
@@ -50,6 +53,14 @@ const SERVICE: ServiceDefinition = {
   unitPath: "/srv/maia/maia-node.service",
   workingDirectory: "/srv/maia",
 };
+
+/** An installer that asks its drain once, then stops. */
+const drainsOnly: typeof installRemoteNode = () =>
+  Effect.gen(function* () {
+    const drain = yield* Effect.service(NodeDrain);
+    yield* drain(SERVICE, "nonce");
+    return yield* Effect.die("drained");
+  });
 
 describe("liveOperations", () => {
   it("sends registry requests on the client that hands redirects back", async () => {
@@ -152,6 +163,7 @@ describe("liveOperations", () => {
         return yield* operations.install(node, {
           idleWait: Duration.zero,
           manifest,
+          restartBusy: false,
           version: "9.9.9",
         });
       }).pipe(Effect.flip, Effect.provide(platformLayer)),
@@ -163,12 +175,6 @@ describe("liveOperations", () => {
   it("gives the drain an install reaches the idle wait the update carries", async () => {
     const manifest = await writeReleaseStage(stage, "1.0.0-canary.9");
     const waits: (number | undefined)[] = [];
-    const installer: typeof installRemoteNode = () =>
-      Effect.gen(function* () {
-        const drain = yield* Effect.service(NodeDrain);
-        yield* drain(SERVICE, "nonce");
-        return yield* Effect.die("drained");
-      });
     await Effect.runPromise(
       Effect.gen(function* () {
         const operations = yield* liveOperations({
@@ -178,11 +184,12 @@ describe("liveOperations", () => {
         return yield* operations.install(node, {
           idleWait: Duration.minutes(7),
           manifest,
+          restartBusy: false,
           version: "1.0.0-canary.9",
         });
       }).pipe(
         Effect.exit,
-        Effect.provideService(NodeInstaller, installer),
+        Effect.provideService(NodeInstaller, drainsOnly),
         Effect.provideService(NodeDrain, (_service, _nonce, idleWait) =>
           Effect.sync(() => {
             waits.push(
@@ -194,6 +201,85 @@ describe("liveOperations", () => {
       ),
     );
     expect(waits).toEqual([7 * 60_000]);
+  });
+
+  it("hands the drain a request to restart a busy Node only when the update asks for one", async () => {
+    const manifest = await writeReleaseStage(stage, "1.0.0-canary.9");
+    const requests: boolean[] = [];
+    const install = (restartBusy: boolean) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const operations = yield* liveOperations({
+            channel: "canary",
+            nodes: [node],
+          });
+          return yield* operations.install(node, {
+            idleWait: Duration.minutes(7),
+            manifest,
+            restartBusy,
+            version: "1.0.0-canary.9",
+          });
+        }).pipe(
+          Effect.exit,
+          Effect.provideService(NodeInstaller, drainsOnly),
+          Effect.provideService(NodeDrain, () =>
+            Effect.service(BusyRestartRequest).pipe(
+              Effect.flatMap((request) =>
+                Effect.sync(() => {
+                  requests.push(request !== undefined);
+                }),
+              ),
+            ),
+          ),
+          Effect.provide(platformLayer),
+        ),
+      );
+    await install(false);
+    await install(true);
+    expect(requests).toEqual([false, true]);
+  });
+
+  describe("the answer of an install that restarted a busy Node", () => {
+    const NO_COMMAND = Layer.succeed(RemoteCommand, {
+      run: () => Effect.die("no command in this test"),
+      spawn: () => Effect.die("no process in this test"),
+      target: "test-host",
+    });
+    const drained = Effect.service(NodeDrain).pipe(
+      Effect.flatMap((drain) => drain(SERVICE, "nonce")),
+      Effect.as({ instanceId: "instance-1" }),
+    );
+    const answer = (restartBusy: boolean, busy: number) =>
+      Effect.runPromise(
+        withDrain(drained, { idleWait: Duration.zero, restartBusy }).pipe(
+          Effect.provideService(NodeDrain, () =>
+            Effect.service(BusyRestartRequest).pipe(
+              Effect.flatMap((request) =>
+                request === undefined
+                  ? Effect.void
+                  : Ref.set(request.cut, busy),
+              ),
+            ),
+          ),
+          Effect.provide(NO_COMMAND),
+        ),
+      );
+
+    it("says how many Sessions were busy when the drain went ahead", async () => {
+      expect(await answer(true, 2)).toStrictEqual({
+        busySessions: 2,
+        instanceId: "instance-1",
+      });
+    });
+
+    it.each([
+      ["no Session was busy then", true, 0],
+      ["the install did not ask for the restart", false, 2],
+    ])("says nothing when %s", async (_name, restartBusy, busy) => {
+      expect(await answer(restartBusy, busy)).toStrictEqual({
+        instanceId: "instance-1",
+      });
+    });
   });
 
   describe("an install that must still move forward", () => {
@@ -293,6 +379,7 @@ describe("liveOperations", () => {
         return yield* operations.install(node, {
           idleWait: Duration.zero,
           manifest,
+          restartBusy: false,
           version: "1.0.0-canary.9",
         });
       }).pipe(

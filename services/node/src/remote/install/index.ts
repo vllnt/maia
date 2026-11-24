@@ -1,5 +1,5 @@
 export { hashFile, readReleaseArtifacts } from "./artifacts.js";
-export { NodeDrain, withIdleWait } from "./drain.js";
+export { BusyRestartRequest, NodeDrain, withIdleWait } from "./drain.js";
 export { RemoteInstallError, type RemoteInstallErrorCode } from "./error.js";
 export {
   activateRelease,

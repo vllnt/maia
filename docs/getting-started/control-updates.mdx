@@ -47,7 +47,7 @@ A pause stops the next update from starting. It does not stop a confirmed rollba
 
 ## Wait for idle Sessions
 
-An update restarts the Node, so the updater first checks that no Session is working. A Node with a busy Session gets a wait to become idle. The updater checks every 15 seconds and places no hold meanwhile, so new work keeps starting. When the Node is idle, the update goes on. When the wait runs out, the updater touches nothing and tries again at its next run.
+An update restarts the Node, so the updater first checks that no Session is working. A Node with a busy Session gets a wait to become idle. The updater checks every 15 seconds and places no hold meanwhile, so new work keeps starting. When the Node is idle, the update goes on. When the wait runs out, the updater touches nothing and tries again at its next run, until the cap below.
 
 Set the wait in the updater config, in whole minutes from 0 to 60. The default is 10.
 
@@ -58,7 +58,22 @@ Set the wait in the updater config, in whole minutes from 0 to 60. The default i
 }
 ```
 
-With 0, a busy Node defers the update at the first check. An install you run by hand with `maia-node remote install` never waits: a busy Node defers it at once. Handing busy Sessions over to a new Node once the wait runs out is planned and not built.
+With 0, a busy Node defers the update at the first check. An install you run by hand with `maia-node remote install` never waits: a busy Node defers it at once.
+
+## Restart a Node that stays busy
+
+A Node that always has a busy Session, such as one that runs always-on agents, would defer every update for ever. So the updater counts how long a Node has stayed busy, from the first run that deferred the release, and keeps that time in its state file. Once the count reaches `busyRestartMinutes`, the next run restarts the Node anyway. It places the holds so no new turn starts, gives running turns 30 seconds to finish, releases the holds and installs the release. The Sessions it cuts resume with a note. The run's report says that the Node was restarted while busy, after how many minutes, and how many Sessions were busy.
+
+Set the cap in the updater config, in whole minutes from 0 to 1440. The default is 30. With 0, a busy Node defers for ever.
+
+```json
+{
+  "busyRestartMinutes": 30,
+  "nodes": [{ "local": true, "name": "here" }]
+}
+```
+
+The count starts over when a newer release comes out and ends when the Node reaches the release or rolls back. A pause starts no count and stops every restart, but a count that is already running keeps counting by the clock. An install you run by hand never restarts a busy Node.
 
 ## Roll a Node back
 

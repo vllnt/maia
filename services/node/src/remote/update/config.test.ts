@@ -7,7 +7,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { platformLayer } from "../testing/host.js";
 
-import { DEFAULT_IDLE_WAIT_MINUTES, readUpdaterConfig } from "./config.js";
+import {
+  DEFAULT_BUSY_RESTART_MINUTES,
+  DEFAULT_IDLE_WAIT_MINUTES,
+  readUpdaterConfig,
+} from "./config.js";
 
 let directory: string;
 
@@ -79,8 +83,39 @@ describe("updater config", () => {
     },
   );
 
+  it("leaves the busy restart to its default of 30 minutes when the key is absent", async () => {
+    expect(DEFAULT_BUSY_RESTART_MINUTES).toBe(30);
+    expect(
+      await read({ nodes: [{ local: true, name: "a" }] }),
+    ).not.toHaveProperty("busyRestartMinutes");
+  });
+
+  it.each([0, 30, 1440])(
+    "accepts a busy restart of %i minutes, 0 meaning never",
+    async (busyRestartMinutes) => {
+      expect(
+        await read({
+          busyRestartMinutes,
+          nodes: [{ local: true, name: "a" }],
+        }),
+      ).toMatchObject({ busyRestartMinutes });
+    },
+  );
+
   it.each([
     ["no nodes", { nodes: [] }],
+    [
+      "a busy restart of 1441 minutes",
+      { busyRestartMinutes: 1441, nodes: [{ local: true, name: "a" }] },
+    ],
+    [
+      "a negative busy restart",
+      { busyRestartMinutes: -1, nodes: [{ local: true, name: "a" }] },
+    ],
+    [
+      "a fractional busy restart",
+      { busyRestartMinutes: 0.5, nodes: [{ local: true, name: "a" }] },
+    ],
     [
       "an idle wait of 61 minutes",
       { idleWaitMinutes: 61, nodes: [{ local: true, name: "a" }] },

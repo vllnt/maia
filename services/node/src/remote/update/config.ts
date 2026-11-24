@@ -17,6 +17,7 @@ export const DEFAULT_SOAK_MINUTES = 60;
 export const DEFAULT_CRASH_LIMIT = 3;
 export const DEFAULT_CRASH_WINDOW_MINUTES = 10;
 export const DEFAULT_IDLE_WAIT_MINUTES = 10;
+export const DEFAULT_BUSY_RESTART_MINUTES = 30;
 
 const nodeFields = {
   name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/u)),
@@ -42,6 +43,13 @@ const nodeSchema = Schema.Union([
  * has run the release for `soakMinutes`.
  */
 export const updaterConfigSchema = Schema.Struct({
+  /** Minutes a Node may stay busy, counted from the first run that deferred the release as busy, before the update restarts it anyway; 0 never restarts a busy Node. */
+  busyRestartMinutes: Schema.optionalKey(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ maximum: 1440, minimum: 0 }),
+    ),
+  ),
   /** The canary channel is the one channel, because Maia ships no other build (D-202). */
   channel: Schema.optionalKey(Schema.Literal("canary")),
   /** Crashes inside `crashWindowMinutes` that send an updated Node back to its last good release. */
