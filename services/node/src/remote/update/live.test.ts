@@ -1,8 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Duration, Effect, Layer, Ref } from "effect";
+import { ConfigProvider, Duration, Effect, Layer, Ref } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -16,10 +16,16 @@ import {
   BusyRestartRequest,
   type installRemoteNode,
   NodeDrain,
+  NodeHealth,
   readReleaseArtifacts,
+  type ReadyReport,
 } from "../install/index.js";
 import { supportedFacts } from "../testing/facts.js";
-import { platformLayer } from "../testing/host.js";
+import {
+  makeTestHome,
+  platformLayer,
+  removeTestHome,
+} from "../testing/host.js";
 import { writeReleaseStage } from "../testing/release.js";
 
 import {
@@ -29,6 +35,11 @@ import {
   NodeInstaller,
   withDrain,
 } from "./live.js";
+import {
+  CRASHED_PROFILE,
+  schemaVersionOf,
+  updateIntoCrashLoop,
+} from "./testing/crashed-node.js";
 
 let stage: string;
 
@@ -392,4 +403,54 @@ describe("liveOperations", () => {
     expect(failure).toMatchObject({ code: "plan_changed" });
     expect(applied).toEqual([]);
   });
+
+  it("reads the crash ledger of its Node and rolls it back with the database restore, on the Node's own profile", async () => {
+    const crashed = {
+      local: true,
+      name: "a",
+      profile: CRASHED_PROFILE,
+    } as const;
+    const host = await makeTestHome();
+    try {
+      const updated = await updateIntoCrashLoop(host, stage);
+      expect(await updated.activeRelease()).not.toBe(updated.previous);
+      await writeFile(updated.ledger, "1000\nnot a time\n1200\n1300\n");
+
+      const outcome = await Effect.runPromise(
+        Effect.gen(function* () {
+          const operations = yield* liveOperations({
+            channel: "canary",
+            nodes: [crashed],
+          });
+          const crashes = yield* operations.crashes(crashed);
+          const rolledBack = yield* operations.rollBackCrashed(crashed);
+          return { crashes, rolledBack };
+        }).pipe(
+          Effect.provideService(NodeHealth, {
+            awaitReady: () => Effect.succeed({} as ReadyReport),
+            awaitSessions: () => Effect.void,
+            listSessions: () => Effect.succeed(new Map<string, string>()),
+          }),
+          Effect.provide(platformLayer),
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: host.environment }),
+            ),
+          ),
+        ),
+      );
+
+      expect(outcome.crashes).toEqual([1000, 1200, 1300]);
+      expect(outcome.rolledBack.to).toBe(updated.previous);
+      expect(await updated.activeRelease()).toBe(updated.previous);
+      const link = await readlink(join(host.home, ".maia", "current"));
+      expect(link.endsWith(updated.previous)).toBe(true);
+      expect(schemaVersionOf(updated.database)).toBe(80);
+      expect(outcome.rolledBack.restore).toContain(
+        "2 journal events were written after that backup (run.started:1, task.created:1)",
+      );
+    } finally {
+      await removeTestHome(host);
+    }
+  }, 120_000);
 });

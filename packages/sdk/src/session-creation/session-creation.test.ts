@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Effect, Fiber } from "effect";
+import { Crypto, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
+import { createLocalNodeEffectClient } from "../client/effect.js";
 import {
   awaitSessionRunning,
   createSessions,
+  MAIA_PROTOCOL_VERSION,
   MaiaClientError,
+  type MaiaTransport,
   MAX_SESSION_CREATION_TASKS,
   orderExecutionWorkspaces,
   planSessionCreation,
@@ -24,6 +27,7 @@ import {
 
 import {
   awaitSessionRunningWith,
+  createSessionsEffect,
   createSessionsWith,
   fromPromiseClient,
 } from "./effect.js";
@@ -662,4 +666,82 @@ void test("until created stops once the Session exists; a later run of the plan 
       .size,
     1,
   );
+});
+
+/** A deterministic Crypto service: every random byte is 171. */
+const fixedCrypto = Crypto.make({
+  digest: (_algorithm, data) => Effect.succeed(data),
+  randomBytes: (size) => new Uint8Array(size).fill(171),
+});
+
+void test("the public Effect entry passes until created on: the Node sees a create and no start and no turn", async () => {
+  const methods: string[] = [];
+  const created = {
+    createdAt: at,
+    id: "session_1",
+    projectId: "project_alpha",
+    revision: "1",
+    schemaVersion: 4,
+    state: "idle",
+    updatedAt: at,
+    workspaceId: "workspace_main",
+    workspaceRevision: "1",
+  };
+  const transport: MaiaTransport = {
+    request: (envelope) => {
+      const { method } = envelope.payload as { readonly method: string };
+      methods.push(method);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_created",
+        payload:
+          method === "session.create"
+            ? {
+                ok: true,
+                result: {
+                  delivery: "new",
+                  method,
+                  receipt: receipt("command_1", method, created.id),
+                  session: created,
+                },
+              }
+            : {
+                error: {
+                  code: "resource_not_found",
+                  message: "Nothing to start.",
+                  retryable: false,
+                },
+                ok: false,
+              },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  };
+  const [outcome] = await Effect.runPromise(
+    createSessionsEffect(
+      createLocalNodeEffectClient(transport),
+      {
+        items: [
+          {
+            commands: {
+              create: "command_1",
+              send: "command_2",
+              start: "command_3",
+            },
+            index: 0,
+            line: 1,
+            task: "Review the build.",
+          },
+        ],
+        refusals: [],
+        session: {},
+        workspaceId: "workspace_main",
+      },
+      { until: "created" },
+    ).pipe(Effect.provideService(Crypto.Crypto, fixedCrypto)),
+  );
+  assert.equal(outcome?.stage, "created");
+  assert.equal(outcome?.sessionId, created.id);
+  assert.deepEqual(methods, ["session.create"]);
 });

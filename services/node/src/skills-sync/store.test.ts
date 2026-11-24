@@ -177,6 +177,36 @@ describe("skills sync store", () => {
     ).toBe("storage_conflict");
   });
 
+  it("refuses a confirmation whose expiry was moved past the preview's", () => {
+    const shown = confirmationFor(applyOf("one"));
+    expect(
+      refused(() =>
+        admitConfirmation(contextAt(AFTER_EXPIRY), {
+          ...shown,
+          validUntil: "2026-11-03T10:00:00.000Z",
+        }),
+      ),
+    ).toBe("storage_conflict");
+    expect(readSkillsSyncState(database, WORKSPACE).revision).toBe("0");
+  });
+
+  it("refuses a confirmation that names another source commit than its preview", () => {
+    const change = applyOf("one");
+    const shown = confirmationFor(change);
+    expect(
+      refused(() =>
+        admitConfirmation(contextAt(), {
+          ...shown,
+          change: {
+            ...change,
+            set: { ...change.set, source: { commit: "b".repeat(40) } },
+          },
+        }),
+      ),
+    ).toBe("storage_conflict");
+    expect(readSkillsSyncState(database, WORKSPACE).revision).toBe("0");
+  });
+
   it("replays an exact retry as the same receipt, even after the preview expired", () => {
     const request = confirmationFor(applyOf("one"));
     admitConfirmation(contextAt(), request);

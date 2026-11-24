@@ -517,6 +517,39 @@ describe("turn.steer protocol", () => {
       }).success,
     ).toBe(true);
   });
+
+  it("rejects a proof that is not 43 URL-safe base64 characters, in a confirmation and in the preview that issues it", () => {
+    const malformed = [
+      "",
+      "p".repeat(42),
+      "p".repeat(44),
+      `${"p".repeat(42)}=`,
+      `${"p".repeat(42)}+`,
+      `${"p".repeat(42)}/`,
+      `${"p".repeat(42)} `,
+      "é".repeat(43),
+    ];
+    const outcomes = malformed.map((proof) => ({
+      confirm: turnSteerConfirmParametersSchema.safeParse({
+        ...confirmParameters,
+        proof,
+      }).success,
+      preview: turnSteerPreviewResultSchema.safeParse({
+        ...previewResult,
+        proof,
+      }).success,
+      proof,
+    }));
+    expect(outcomes).toEqual(
+      malformed.map((proof) => ({ confirm: false, preview: false, proof })),
+    );
+    expect(
+      turnSteerConfirmParametersSchema.safeParse({
+        ...confirmParameters,
+        proof: `${"A".repeat(20)}-_${"9".repeat(21)}`,
+      }).success,
+    ).toBe(true);
+  });
 });
 
 const send = {

@@ -152,6 +152,20 @@ describe("who may wake a Session", () => {
     expect(wakes(["alice"])).toEqual(["check_failed", "conflict", "comment"]);
     expect(wakes(["bob"])).toEqual(["check_failed", "conflict"]);
   });
+
+  const commentWakes = (author: string, allowed: readonly string[]) =>
+    eventsOf(
+      reading({ comments: [comment(1, author, "2026-11-20T10:05:00.000Z")] }),
+      link,
+    )
+      .filter((event) => mayWake(event, allowed))
+      .map(({ kind }) => kind);
+
+  it("lets a comment wake it only on the whole login, never on a near miss of one", () => {
+    expect(commentWakes("ALICE", ["alice"])).toEqual(["comment"]);
+    expect(commentWakes("alice-2", ["alice"])).toEqual([]);
+    expect(commentWakes("al", ["alice"])).toEqual([]);
+  });
 });
 
 const commentEvent = (id: number, body: string): PrEvent => ({

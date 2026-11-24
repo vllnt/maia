@@ -788,6 +788,11 @@ describe("crash loop", () => {
     ["three crashes exactly the window apart", [0, 300, 600], true],
     ["three crashes one second past the window", [0, 300, 601], false],
     ["three crashes spread over the hour", [0, 1800, 3600], false],
+    [
+      "three crashes spread over the hour, newest first",
+      [3600, 1800, 0],
+      false,
+    ],
     ["an unsorted ledger", [240, 0, 120], true],
     ["a loop after old crashes", [0, 5000, 5100, 5200], true],
   ])("reads %s", (_name, crashes, expected) => {
@@ -822,6 +827,8 @@ describe("crash loop", () => {
   it.effect.each([
     ["two crashes", [0, 60]],
     ["three crashes spread past the window", [0, 400, 800]],
+    ["three crashes one second past the window", [0, 300, 601]],
+    ["three crashes past the window, newest first", [800, 400, 0]],
   ] as const)("leaves a Node on its release after %s", ([, times]) =>
     Effect.gen(function* () {
       const { calls, crashes, installed, operations } = yield* updatedFake();
@@ -832,6 +839,19 @@ describe("crash loop", () => {
       expect(installed.get("a")).toBe(TARGET);
       expect(savedState()).toContain(`"watch":"${TARGET}"`);
     }),
+  );
+
+  it.effect(
+    "returns a Node to the last good release when the third crash falls exactly ten minutes after the first",
+    () =>
+      Effect.gen(function* () {
+        const { crashes, installed, operations } = yield* updatedFake();
+        crashes.push(0, 300, 600);
+        const report = yield* tick(operations, ["a"]);
+        expect(outcomes(report)).toEqual(["a:failed"]);
+        expect(report.nodes[0]?.detail).toContain("after 3 crashes in 10 min");
+        expect(installed.get("a")).toBe(OLD);
+      }),
   );
 
   it.effect("takes the crash count and window from the configuration", () =>

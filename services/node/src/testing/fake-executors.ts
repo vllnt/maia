@@ -37,6 +37,12 @@ export const FAKE_EXECUTOR_RUNTIME_NAME = "maia_test_fake_executor";
  */
 export const FAKE_EXECUTOR_SLOW_MARKER = "[settle after a second]";
 
+/**
+ * A prompt that carries this marker asks for a command approval, the way a
+ * vendor turn does, and ends once a person answers it.
+ */
+export const FAKE_EXECUTOR_APPROVAL_MARKER = "[ask for approval]";
+
 /** The text a fake executor answers a prompt with. */
 export const fakeExecutorAnswer = (
   kind: ExecutorKind,
@@ -77,6 +83,30 @@ const questionRun = (
     ),
 });
 
+const commandApprovalRun = (
+  session: FakeSession,
+  input: { readonly requestId: string; readonly turnId: string },
+): ConversationPromptRun => ({
+  interrupt: Effect.void,
+  requestId: input.requestId,
+  settled: session.services.approvals
+    .ask({
+      executor: session.kind,
+      forSessionOffered: false,
+      kind: "command",
+      reason: "The fake executor needs the network.",
+      sessionId: session.sessionId,
+      summary: "curl https://example.com",
+      turnId: input.turnId,
+      workspaceId: session.workspaceId,
+    })
+    .pipe(
+      Effect.map((outcome) => ({
+        responseText: `${session.kind} was told: ${outcome.decision}`,
+      })),
+    ),
+});
+
 const promptRun = (
   session: FakeSession,
   input: {
@@ -88,6 +118,8 @@ const promptRun = (
   const { kind } = session;
   if (input.message.includes(FAKE_EXECUTOR_QUESTION_MARKER))
     return Effect.succeed(questionRun(session, input));
+  if (input.message.includes(FAKE_EXECUTOR_APPROVAL_MARKER))
+    return Effect.succeed(commandApprovalRun(session, input));
   return input.message.includes(FAKE_EXECUTOR_HOLD_MARKER)
     ? holdRun(input.requestId)
     : Effect.succeed({

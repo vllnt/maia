@@ -645,7 +645,10 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   hold: executeHoldControlRequest,
   inbox: (services, request, context) =>
     executeInboxRequest(
-      { inbox: services.database.inbox, profile: services.profile },
+      {
+        client: showAuthenticatedClientContext(services.profile),
+        inbox: services.database.inbox,
+      },
       request,
       context.invocationCredential,
     ),

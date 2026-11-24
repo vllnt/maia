@@ -75,6 +75,11 @@ const refusal = (fixture: Fixture, overrides: Overrides = {}) =>
 const refusals = (fixture: Fixture, overrides: readonly Overrides[]) =>
   Effect.forEach(overrides, (each) => refusal(fixture, each));
 
+/** A body that differs per index, so each call earns its own signature. */
+const numbered = (index: number): Overrides => ({
+  body: `{"action":"opened","n":${String(index)}}`,
+});
+
 /** The same value once per attempt, so a list of refusals compares in one assertion. */
 const repeated = <TValue>(value: TValue, times: number): TValue[] =>
   Array.from({ length: times }, () => value);
@@ -218,6 +223,48 @@ describe("signed trigger calls", () => {
     }),
   );
 
+  it.effect(
+    "keeps a signed call refused as a replay for its signed window and its key answered for a day, across later calls",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const first = yield* callOf(fixture, {
+          ...numbered(1),
+          idempotencyKey: "event-1",
+        });
+        const fired = yield* executeTriggerCall(fixture.ingress, first);
+        expect(fired).toMatchObject({ outcome: "fired" });
+        settleFires(fixture.database);
+        // Each insert prunes old call rows, so the replay below needs a later call first.
+        yield* TestClock.adjust("299 seconds");
+        expect(yield* sendSettled(fixture, numbered(2))).toMatchObject({
+          outcome: "fired",
+        });
+        // At 299 s the first call is inside its signed window, so the replay stays refused.
+        const before = written(fixture.database);
+        expect(
+          yield* executeTriggerCall(fixture.ingress, first).pipe(Effect.flip),
+        ).toMatchObject({
+          code: "storage_conflict",
+          message: "The trigger call repeats an earlier signed call.",
+        });
+        expect(written(fixture.database)).toEqual(before);
+        expect(count(fixture.database, "routine_fires")).toBe(2);
+        // 23 hours on, the signature has long expired, but its key is still inside the day.
+        yield* TestClock.adjust("23 hours");
+        expect(yield* sendSettled(fixture, numbered(3))).toMatchObject({
+          outcome: "fired",
+        });
+        expect(
+          yield* send(fixture, { ...numbered(1), idempotencyKey: "event-1" }),
+        ).toEqual({
+          fireId: "fireId" in fired ? fired.fireId : "",
+          outcome: "duplicate",
+        });
+        expect(count(fixture.database, "routine_fires")).toBe(3);
+      }),
+  );
+
   it.effect("refuses a bad signature of every kind with nothing written", () =>
     Effect.gen(function* () {
       const fixture = yield* setup();
@@ -290,6 +337,36 @@ describe("signed trigger calls", () => {
         expect(
           yield* send(fixture, { body: '{"action":"opened","n":4}' }),
         ).toMatchObject({ outcome: "fired" });
+        expect(count(fixture.database, "routine_fires")).toBe(3);
+      }),
+  );
+
+  it.effect(
+    "counts the cap over the whole last minute, not only the calls of one instant",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup({ ratePerMinute: 2 });
+        expect(yield* sendSettled(fixture, numbered(1))).toMatchObject({
+          outcome: "fired",
+        });
+        yield* TestClock.adjust("20 seconds");
+        expect(yield* sendSettled(fixture, numbered(2))).toMatchObject({
+          outcome: "fired",
+        });
+        // 40 s in, both calls are still inside the last minute.
+        yield* TestClock.adjust("20 seconds");
+        const before = written(fixture.database);
+        expect(yield* refusal(fixture, numbered(3))).toMatchObject({
+          code: "saturated",
+          retryable: true,
+        });
+        expect(written(fixture.database)).toEqual(before);
+        expect(count(fixture.database, "routine_fires")).toBe(2);
+        // 61 s in, the first call has left the minute and the second has not: one slot is free.
+        yield* TestClock.adjust("21 seconds");
+        expect(yield* send(fixture, numbered(4))).toMatchObject({
+          outcome: "fired",
+        });
         expect(count(fixture.database, "routine_fires")).toBe(3);
       }),
   );

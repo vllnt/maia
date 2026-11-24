@@ -232,6 +232,36 @@ describe("turn attachments in storage", () => {
     expect(count(database, "session_turn_attachments")).toBe(1);
   });
 
+  const changedFiles: readonly (readonly [string, TurnAttachmentUpload])[] = [
+    ["other bytes under the same name and type", upload("a.png", [...png, 9])],
+    ["another name for the same bytes and type", upload("b.png", png)],
+    [
+      "another media type for the same name and bytes",
+      upload("a.png", png, "image/jpeg"),
+    ],
+  ];
+  changedFiles.forEach(([label, changed]) => {
+    it(`refuses a command id replayed with ${label}, and keeps the one stored file`, () => {
+      const first = send([upload("a.png", png)], "command_changed");
+      let conflict: unknown;
+      try {
+        send([changed], "command_changed");
+      } catch (error) {
+        conflict = error;
+      }
+      expect(conflict).toBeInstanceOf(NodeRuntimeError);
+      expect(conflict).toMatchObject({
+        code: "storage_conflict",
+        message: expect.stringContaining("already used for different input"),
+      });
+      expect(count(database, "session_turns")).toBe(1);
+      expect(count(database, "session_turn_attachments")).toBe(1);
+      expect(showTurn(database, first.turn.id).turn.attachments).toEqual(
+        first.turn.attachments,
+      );
+    });
+  });
+
   it("keeps the request digest of a send without files as it was", () => {
     const plain = parameters(sessionId, "command_digest");
     expect(turnSendRequestDigest(plain)).toBe(

@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type {
   RemoteNodeRecord,
+  Session,
   SessionCreationInput,
   SessionCreationPlan,
 } from "@maiaos/sdk";
@@ -72,8 +73,6 @@ type Options = {
   readonly archive?: "unavailable" | "unknown";
   /** The source is a coding Session whose worktree was already archived. */
   readonly archivedSource?: boolean;
-  /** A turn runs on the source Session. */
-  readonly busy?: boolean;
   /** The source is a coding Session: its worktree retires once an archive commits. */
   readonly coding?: boolean;
   /** The archive that answers `unknown` had committed on the Node. */
@@ -82,8 +81,12 @@ type Options = {
   readonly dirty?: boolean;
   /** The Node holding the source Session. */
   readonly holder?: "local" | "worker";
+  /** The source Session's latest turn is in this state: still in flight. */
+  readonly inFlight?: "dispatching" | "queued" | "running";
   /** The process dies at the archive: before it commits, or right after, with its answer gone. */
   readonly kill?: "after-archive" | "before-archive";
+  /** The source Session is in this state, not idle. */
+  readonly sourceState?: Session["state"];
   /** The new Session fails to start on the target, once. */
   readonly startFails?: boolean;
   /** The latest turn's final text; without it the Session ran no turn. */
@@ -108,12 +111,13 @@ const worktree = (state: "active" | "archived") => ({
 const world = ({
   archive,
   archivedSource = false,
-  busy = false,
   coding = false,
   committed = false,
   dirty = false,
   holder = "local",
+  inFlight,
   kill,
+  sourceState,
   startFails = false,
   turnText,
   unreachable = false,
@@ -154,14 +158,15 @@ const world = ({
     updatedAt: at,
     workspaceId: "workspace_01",
     workspaceRevision: "1",
+    ...(sourceState === undefined ? {} : { state: sourceState }),
     ...(archivedSource
       ? { state: "stopped", worktree: worktree("archived") }
       : {}),
-    ...(turnText === undefined && !busy
+    ...(turnText === undefined && inFlight === undefined
       ? {}
       : {
           latestTurnId: turnId,
-          latestTurnState: busy ? "running" : "completed",
+          latestTurnState: inFlight ?? "completed",
         }),
   };
   /** What the holder reports now: a coding Session's worktree retires with its archive. */
@@ -671,17 +676,39 @@ void test("takes the summary from --summary or standard input before the latest 
   assert.equal(piped.planned[0]?.text.endsWith("\n\nNotes from a pipe"), true);
 });
 
-void test("refuses a Session with a turn in flight before any write", async () => {
-  const fleet = world({ busy: true, turnText: finalText });
+/** A move the source refuses: exit 70, the move's own refusal code and no write on either Node. */
+const assertRefusedBeforeAnyWrite = async (
+  fleet: ReturnType<typeof world>,
+  reason: RegExp,
+) => {
   const { code, stderr } = await move(fleet, ["--json", ...MOVE, "--yes"]);
   assert.equal(code, 70);
   assert.equal(
     (JSON.parse(stderr) as { error: { code: string } }).error.code,
     "session_move_refused",
   );
+  assert.match(stderr, reason);
   assert.deepEqual(writes(fleet.calls), []);
   assert.equal(fleet.calls.includes("worker plan"), false);
+};
+
+(["dispatching", "queued", "running"] as const).forEach((inFlight) => {
+  void test(`refuses a Session whose latest turn is ${inFlight} before any write`, () =>
+    assertRefusedBeforeAnyWrite(
+      world({ inFlight, turnText: finalText }),
+      /has a turn in flight or queued/u,
+    ));
 });
+
+(["recovering", "starting", "stopping", "waiting-approval"] as const).forEach(
+  (sourceState) => {
+    void test(`refuses a Session that is ${sourceState} before any write`, () =>
+      assertRefusedBeforeAnyWrite(
+        world({ sourceState, turnText: finalText }),
+        new RegExp(`is ${sourceState}; move it once it settles`, "u"),
+      ));
+  },
+);
 
 void test("stops with nothing written when the source Node is unreachable", async () => {
   const fleet = world({ turnText: finalText, unreachable: true });

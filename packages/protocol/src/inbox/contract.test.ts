@@ -19,6 +19,7 @@ import {
   inboxShowResultSchema as showResult,
   inboxSnoozeParametersSchema as snooze,
 } from "./contract.js";
+import { INBOX_FEATURE } from "./feature.js";
 
 const at = "2026-10-03T12:00:00.000Z";
 const itemId = `inbox_${"a".repeat(32)}`;
@@ -229,6 +230,22 @@ describe("inbox operations", () => {
         },
       }).success,
     ).toBe(false);
+  });
+
+  it("keeps all five operations off a paired client's credential", () => {
+    // An item belongs to one person: a paired client never reads or answers it.
+    expect(
+      INBOX_FEATURE.operations.map(({ method, projections }) => [
+        method,
+        projections.paired,
+      ]),
+    ).toEqual([
+      ["inbox.list", false],
+      ["inbox.show", false],
+      ["inbox.respond", false],
+      ["inbox.settle", false],
+      ["inbox.snooze", false],
+    ]);
   });
 
   it("keeps the answer human-only, with receipts for the three changes", () => {

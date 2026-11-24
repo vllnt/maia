@@ -4,11 +4,11 @@ import type {
   InboxSettleResult,
   InboxShowResult,
   InboxSnoozeResult,
+  InvocationContextShowResult,
   LocalNodeRequestPayload,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -39,19 +39,29 @@ type InboxResult =
   | InboxSnoozeResult;
 
 /**
+ * What the handler runs on: the inbox service, and the read of the
+ * authenticated client's invocation context that the Node composes from its
+ * profile.
+ */
+export type InboxRequestServices = {
+  readonly client: Effect.Effect<InvocationContextShowResult, NodeRuntimeError>;
+  readonly inbox: InboxService;
+};
+
+/**
  * Precondition: the Node transport authenticated a client and refused
  * coordinators and Session credentials. The inbox answers for the principal
  * that authenticated, never for one the request names: an attached principal
  * is never upgraded.
  */
 export const executeInboxRequest = Effect.fn("Inbox.executeRequest")(function* (
-  services: { readonly inbox: InboxService; readonly profile: string },
+  services: InboxRequestServices,
   request: InboxRequest,
   invocationCredential?: Uint8Array,
 ): Effect.fn.Return<InboxResult, NodeRuntimeError> {
   if (invocationCredential !== undefined)
     return yield* Effect.fail(operatorRequired());
-  const client = yield* showAuthenticatedClientContext(services.profile);
+  const client = yield* services.client;
   if (client.attachmentUsed || client.principal.kind !== "client")
     return yield* Effect.fail(operatorRequired());
   const { inbox } = services;

@@ -184,6 +184,24 @@ const receiptCount = (node: Node): number =>
       .get() as { total: number }
   ).total;
 
+/** Changes a digest in the pin that the confirmation at `revision` recorded, as a hand edit of the journal would. */
+const forgeRecordedPin = (node: Node, revision: bigint): void => {
+  const where = "method = 'skills.sync.confirm' AND aggregate_revision = ?";
+  const row = node.database
+    .prepare(`SELECT result_json AS json FROM command_receipts WHERE ${where}`)
+    .get(revision) as { json: string };
+  const stored = JSON.parse(row.json) as {
+    pin: { skills: { digest: string }[] };
+  };
+  stored.pin.skills[0] = {
+    ...stored.pin.skills[0],
+    digest: `sha256:${"0".repeat(64)}`,
+  };
+  node.database
+    .prepare(`UPDATE command_receipts SET result_json = ? WHERE ${where}`)
+    .run(JSON.stringify(stored), revision);
+};
+
 const folderOf = (set: typeof SET1) =>
   new Map(set.skills.map(({ digest, name }) => [name, digest]));
 
@@ -307,21 +325,7 @@ describe("a digest-pinned skills set on two Nodes", () => {
     await withNodes((a, b) =>
       Effect.gen(function* () {
         yield* fanOut([a, b], apply(SET1), "command_set_1");
-        const forged = `sha256:${"0".repeat(64)}`;
-        const row = b.database
-          .prepare(
-            "SELECT result_json AS json FROM command_receipts WHERE method = 'skills.sync.confirm'",
-          )
-          .get() as { json: string };
-        const stored = JSON.parse(row.json) as {
-          pin: { skills: { digest: string }[] };
-        };
-        stored.pin.skills[0] = { ...stored.pin.skills[0], digest: forged };
-        b.database
-          .prepare(
-            "UPDATE command_receipts SET result_json = ? WHERE method = 'skills.sync.confirm'",
-          )
-          .run(JSON.stringify(stored));
+        forgeRecordedPin(b, 1n);
 
         const shown = yield* show(b);
         expect(shown).toMatchObject({ state: "drift", tampered: true });
@@ -467,6 +471,34 @@ describe("a digest-pinned skills set on two Nodes", () => {
           state: "in_sync",
         });
         expect(a.root).not.toBe(b.root);
+      }),
+    );
+  });
+
+  it("refuses a rollback onto an earlier pin whose recorded digest was changed, before any write", async () => {
+    await withNodes((node) =>
+      Effect.gen(function* () {
+        yield* applyChange(node, apply(SET1), "command_set_1");
+        yield* applyChange(node, apply(SET2), "command_set_2");
+        const honest = yield* preview(node, ROLLBACK, "command_rollback");
+
+        // The pin the rollback would restore changes after the person saw the preview.
+        forgeRecordedPin(node, 1n);
+
+        expect(yield* codeOf(preview(node, ROLLBACK, "command_again"))).toBe(
+          "storage_corrupt",
+        );
+        expect(yield* codeOf(confirmShown(node, ROLLBACK, honest))).toBe(
+          "storage_corrupt",
+        );
+        expect(yield* readText(node, "review")).toBe(REVIEW_TEXT.v2);
+        expect(yield* folderDigests(node)).toEqual(folderOf(SET2));
+        expect(receiptCount(node)).toBe(2);
+        expect(yield* show(node)).toMatchObject({
+          revision: "2",
+          state: "in_sync",
+          tampered: false,
+        });
       }),
     );
   });

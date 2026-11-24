@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { SessionWaitParameters, SessionWaitResult } from "@maiaos/sdk";
+import type {
+  SessionCreationPlan,
+  SessionWaitParameters,
+  SessionWaitResult,
+} from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import { makeCliNodeOperations } from "../local-node/index.js";
 import { runWithCliServices, testEnvironment } from "../testing/cli.js";
 import {
+  type ScriptedAnswer,
   scriptedConnection,
   scriptedConnector,
   scriptedTransport,
@@ -81,4 +86,86 @@ void test("session wait refuses an unknown state before any request", async () =
   );
   assert.equal(result.ok, false);
   assert.deepEqual(requests, []);
+});
+
+const at = "2026-11-01T00:00:00.000Z";
+const created = {
+  createdAt: at,
+  id: "session_new",
+  projectId: "project_01",
+  revision: "1",
+  schemaVersion: 4,
+  state: "idle",
+  updatedAt: at,
+  workspaceId: "workspace_01",
+  workspaceRevision: "2",
+} as const;
+const createReceipt = {
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: "command_1",
+  createdAt: at,
+  eventCursor: "8",
+  method: "session.create",
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: created.id, type: "session" },
+  updatedAt: at,
+} as const;
+const plan: SessionCreationPlan = {
+  items: [
+    {
+      commands: { create: "command_1", send: "command_2", start: "command_3" },
+      index: 0,
+      line: 1,
+      task: "Review the build.",
+    },
+  ],
+  refusals: [],
+  session: {},
+  workspaceId: "workspace_01",
+};
+
+/** A Node that creates the Session and refuses every other request. */
+const createsOnly = (payload: unknown): ScriptedAnswer =>
+  (payload as { readonly method: string }).method === "session.create"
+    ? {
+        ok: true,
+        result: {
+          delivery: "new",
+          method: "session.create",
+          receipt: createReceipt,
+          session: created,
+        },
+      }
+    : {
+        error: {
+          code: "resource_not_found",
+          message: "Nothing to start.",
+          retryable: false,
+        },
+        ok: false,
+      };
+
+void test("session creation with until created stops at the Session: the Node sees no start and no turn", async () => {
+  const requests: unknown[] = [];
+  const node = makeCliNodeOperations({
+    connector: scriptedConnector(
+      scriptedConnection(scriptedTransport(createsOnly, requests)),
+    ),
+    discoveryOptions: {},
+  });
+  const result = await runWithCliServices(
+    makeSessionClient(node).runSessions(plan, { until: "created" }),
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(
+    result.ok && result.value.map(({ sessionId, stage }) => [stage, sessionId]),
+    [["created", created.id]],
+  );
+  assert.deepEqual(
+    requests.map((request) => (request as { readonly method: string }).method),
+    ["session.create"],
+  );
 });
