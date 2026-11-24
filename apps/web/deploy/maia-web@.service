@@ -1,0 +1,42 @@
+# One colour of the Maia web app as a systemd user unit: the Next standalone
+# server of a release, on 127.0.0.1:4381 (blue) or 127.0.0.1:4382 (green).
+# `maia-web-swap` starts the idle colour on a new release, health-checks it,
+# switches the front proxy (`maia-web-front.service`, 127.0.0.1:4380) to it and
+# stops the old colour. Install once, for the operator account:
+#
+#   cp maia-web@.service maia-web-front.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#
+# The colour runs the release that `colors/<colour>` in the state folder points
+# at (`~/.maia/web-state` by default); `maia-web-swap` repoints the link before
+# it starts the colour. Do not enable or start a colour by hand: the swap does.
+# Only `blue` and `green` run: any other instance exits 78 and stays stopped.
+# Next's server needs `node` on the service's PATH (`/usr/local/bin` and
+# `/usr/bin` by default); for another place, add a drop-in with `Environment=PATH=`.
+[Unit]
+Description=Maia web app, %i colour
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+WorkingDirectory=%h/.maia/web-state/colors/%i/apps/web
+Environment=NODE_ENV=production
+Environment=HOSTNAME=127.0.0.1
+Environment=NEXT_TELEMETRY_DISABLED=1
+ExecStart=/bin/sh -c 'case "$$1" in blue) PORT=4381 ;; green) PORT=4382 ;; *) exit 78 ;; esac; export PORT; exec node server.js' maia-web %i
+Type=simple
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=78
+SuccessExitStatus=143
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS
+
+[Install]
+WantedBy=default.target

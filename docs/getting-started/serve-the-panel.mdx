@@ -140,6 +140,30 @@ Open the `Sign in` link in the browser on the other machine. The link works once
 - **To sign out,** use **Sign out** in the panel's header. The panel then shows **Sign in again**.
 - **To end a session from the Node's machine,** run `maia node pair list` to find the pairing, then `maia node pair revoke <pairing id>`. The pairing ID is the `Pairing` line above.
 
+## Serve the web app and update it without downtime
+
+The web app (`apps/web`) is served behind the same HTTPS front, from one origin with `/panel/`. A small local proxy on `127.0.0.1:4380` sits between your front and two copies of the app, so an update starts the new copy, checks it and switches to it before it stops the old one. The web app is a source candidate, like the panel.
+
+```text
+your HTTPS front
+   |  https://panel.example.internal/
+   v
+maia-web-front, 127.0.0.1:4380
+   |-- /panel/ and its WebSocket upgrades ----> Node, 127.0.0.1:<port>   Host unchanged
+   '-- everything else ----------------------> the live colour
+                                                maia-web@blue   127.0.0.1:4381
+                                                maia-web@green  127.0.0.1:4382
+```
+
+Point your front at `127.0.0.1:4380` for every path instead of splitting `/panel/` yourself (step 5 still applies to the headers). The proxy and both colours are systemd user units of your own account, so lingering must be on (step 4). They replace the older single `maia-web.service` that served the app on 4380: disable that unit first.
+
+- **Install.** Build the two programs with `pnpm --filter @maiaos/web bundle:serve` and copy `maia-web-front` and `maia-web-swap` from `apps/web/dist/serve/` to `~/.local/bin/`. Copy `maia-web@.service` and `maia-web-front.service` from `apps/web/deploy/` to `~/.config/systemd/user/`, set `MAIA_WEB_NODE_PORT` in the second to the Node's loopback port (step 3), run `systemctl --user daemon-reload` and `systemctl --user enable --now maia-web-front.service`.
+- **Update.** Unpack and check a release, then run `maia-web-swap /absolute/path/of/the/release`. It starts the idle colour on the release, waits up to 40 seconds for its health check, switches the proxy in one atomic file rename, lets the old colour finish its running requests for 5 seconds and stops it. It exits 0 when that is done, or when the release is live already. On any failure it exits 1 (2 for bad arguments, 75 while another swap runs) and the old colour stays live. Standard output holds `version=`, `color=` and `previous=` lines only; `maia-web-swap --status` prints the same lines without a change.
+- **Node restarts.** The Node is not duplicated. While it restarts, the proxy holds a `/panel/` request for up to 30 seconds and answers it when the Node returns; after that it answers `503` with `Retry-After: 5`. Other paths never wait for the Node.
+- **Pin the Node's port.** The proxy takes the Node's port from `MAIA_WEB_NODE_PORT`. The Node keeps its port across restarts (step 3), but it takes the OS's choice from the range for outgoing connections (32768 to 60999 on Linux) the first time. To fix it outside that range, write a port such as `31500` into the owner-only `loopback-port` file of the profile's state folder before the Node's first start, and use the same number in the unit. If the Node ever logs `maia.node.origin_changed`, change `MAIA_WEB_NODE_PORT` and restart `maia-web-front.service`.
+
+[The web app's README](https://github.com/vllnt/maia/blob/main/apps/web/README.md#serve-and-update-without-downtime) has the state folder, the release layout and the units.
+
 ## Troubleshooting
 
 | What you see                                                                                    | Likely cause                                                                                                                                                                                                     | What to do                                                                                                                     |

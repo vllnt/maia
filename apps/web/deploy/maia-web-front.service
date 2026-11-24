@@ -1,0 +1,36 @@
+# The front proxy of the Maia web app as a systemd user unit, on
+# 127.0.0.1:4380, behind the operator's HTTPS front. `/panel/` (WebSocket
+# upgrades included, `Host` unchanged) goes to the Node's loopback listener, and
+# everything else to the live colour (`maia-web@blue` or `maia-web@green`) that
+# `upstream.json` in the state folder names. While the Node is down it holds a
+# `/panel/` request for up to 30 s, then answers 503 (D-310).
+#
+# Install `maia-web-front` from `pnpm --filter @maiaos/web bundle:serve` (it
+# writes dist/serve/) into ~/.local/bin, replace <node-port> with the Node's
+# loopback port (see the README: pin it once, then it never moves), then:
+#
+#   systemctl --user enable --now maia-web-front.service
+[Unit]
+Description=Maia web front proxy (127.0.0.1:4380)
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Environment=NODE_ENV=production
+Environment=MAIA_WEB_NODE_PORT=<node-port>
+ExecStart=%h/.local/bin/maia-web-front
+Type=simple
+Restart=on-failure
+RestartSec=2
+RestartPreventExitStatus=78
+TimeoutStopSec=10
+UMask=0077
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS
+
+[Install]
+WantedBy=default.target

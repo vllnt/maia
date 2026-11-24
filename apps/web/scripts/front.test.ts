@@ -1,38 +1,9 @@
-import { createServer, type Server } from "node:http";
 import { request } from "node:https";
-import type { AddressInfo } from "node:net";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { type Front, startFront } from "./front.ts";
-
-type Upstream = {
-  readonly hosts: string[];
-  readonly port: number;
-  readonly server: Server;
-};
-
-/** A loopback server that answers its own name and records each `Host` it got. */
-const listen = (name: string): Promise<Upstream> =>
-  new Promise((resolve) => {
-    const hosts: string[] = [];
-    const server = createServer((incoming, response) => {
-      hosts.push(incoming.headers.host ?? "");
-      response.end(`${name} ${incoming.url ?? ""}`);
-    });
-    server.on("upgrade", (incoming, socket) => {
-      hosts.push(incoming.headers.host ?? "");
-      socket.write(
-        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
-      );
-      socket.on("data", (chunk: Buffer) => {
-        socket.write(`${name}:${chunk.toString("utf8")}`);
-      });
-    });
-    server.listen(0, "127.0.0.1", () => {
-      resolve({ hosts, port: (server.address() as AddressInfo).port, server });
-    });
-  });
+import { listen, type Upstream } from "./testing/upstream.ts";
 
 /** The body of a GET through the front. */
 const get = (front: Front, path: string) =>
@@ -87,8 +58,8 @@ describe("the development front", () => {
 
   afterAll(async () => {
     await front.close();
-    next.server.close();
-    node.server.close();
+    await next.close();
+    await node.close();
   });
 
   it("sends /panel/ to the Node and every other path to Next", async () => {

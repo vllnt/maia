@@ -51,27 +51,28 @@ no parent field.
 ## Serving model
 
 ```text
-browser ──HTTPS──> front ──/panel/*──> Node, loopback listener (Host unchanged)
-                     └────everything else──> Next, 127.0.0.1:4380
+browser ──HTTPS──> operator's front ──> maia-web-front, 127.0.0.1:4380
+                                          ├─ /panel/*  ──> Node, loopback listener (Host unchanged)
+                                          └─ the rest  ──> the live colour
+                                                            maia-web@blue  127.0.0.1:4381
+                                                            maia-web@green 127.0.0.1:4382
 ```
 
 One HTTPS origin serves the page and the Node's API, so the page's requests
 stay same-origin and the Node's session cookie (`Path=/panel/`) reaches them.
 
 - **Production.** `next build` writes a standalone server (the config's
-  `standalone` output) that listens on 127.0.0.1. An HTTPS front maps `/` to that
-  server and `/panel/` to the Node's loopback listener with the `Host` header
-  unchanged. The Node's `[node] panel_origin` in `config.toml` is the front's
-  origin; the Node admits a `/panel/` request when its `Host` and `Origin`
-  both equal that origin, or both are loopback.
-- **Port.** The standalone server listens on `127.0.0.1:4380`, a fixed port
-  below the checkouts' dev blocks (20000–29999) and the ports the OS hands to
-  outgoing connections, so a restart never moves it and the front's mapping
-  stays put. [`deploy/maia-web.service`](./deploy/maia-web.service) runs it as
-  a systemd user unit; copy it to `~/.config/systemd/user/`, set the two paths
-  it names, then `systemctl --user enable --now maia-web.service`.
-- **Development and end-to-end tests.** `scripts/front.ts` is that front in
-  about 190 lines of `node:https`, `node:http` and `node:net`, with a
+  `standalone` output) that listens on 127.0.0.1. The operator's HTTPS front
+  maps everything to `maia-web-front` on 127.0.0.1:4380, which splits `/panel/`
+  from the rest. The Node's `[node] panel_origin` in `config.toml` is the
+  front's origin; the Node admits a `/panel/` request when its `Host` and
+  `Origin` both equal that origin, or both are loopback.
+- **Ports.** 4380 (the front proxy), 4381 (blue) and 4382 (green) sit below the
+  checkouts' dev blocks (20000–29999) and the ports the OS hands to outgoing
+  connections, so a restart never moves one. `pnpm start` runs one standalone
+  server on 4381 for a quick look; do not run it beside the units.
+- **Development and end-to-end tests.** `scripts/front.ts` is a front in about
+  110 lines over the same forwarding code (`scripts/serve/forward.ts`), with a
   throwaway self-signed certificate that the `openssl` program makes in a
   temporary folder for the run (nothing is committed). It forwards `/panel/`,
   WebSocket upgrades included, to the Node and everything else to Next.
@@ -81,6 +82,97 @@ stay same-origin and the Node's session cookie (`Path=/panel/`) reaches them.
   sends the original in `x-forwarded-host`. The Node refuses a `/panel/`
   request whose `Host` is not the configured origin, so the app uses no
   rewrites.
+
+## Serve and update without downtime
+
+Two systemd user units of the operator account (lingering on) and one command
+serve the app and swap it for a new release with no failed request
+([D-310](https://maia-os.vllnt.com/en/docs/decisions#d-310),
+[D-311](https://maia-os.vllnt.com/en/docs/decisions#d-311)). They replace the
+single `maia-web.service` that served Next on 4380: stop and disable that unit
+before you install these.
+
+| File                                                               | What it is                                                                                                                               |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [`deploy/maia-web@.service`](./deploy/maia-web@.service)           | The template unit: instance `blue` runs a release's standalone server on 4381, `green` on 4382; the hardening lines of the old unit stay |
+| [`deploy/maia-web-front.service`](./deploy/maia-web-front.service) | The front proxy on 4380                                                                                                                  |
+| `maia-web-front`, `maia-web-swap`                                  | The two programs, bundled by `pnpm --filter @maiaos/web bundle:serve` into `dist/serve/` with no dependency beside them                  |
+
+**A release** is an unpacked, digest-checked folder: the contents of
+`.next/standalone` (so `apps/web/server.js` and its `node_modules`, and the
+browser assets that `pnpm build` copies) plus `maia-web.release.json`, which
+holds `{"version": "<version>"}` (letters, digits and `.+_-`). Nothing in the
+swap deletes a release folder.
+
+**The state folder** is `~/.maia/web-state` (`MAIA_WEB_STATE` moves it for the
+programs; a unit cannot read that variable, so a moved folder needs a drop-in
+that sets `WorkingDirectory=` too):
+
+| Path                          | Holds                                                                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `upstream.json`               | The live colour, its release and version, and the release that was live before it. The proxy reads it on every request; the swap replaces it with one rename |
+| `colors/blue`, `colors/green` | A link to the release each colour runs; a unit's `WorkingDirectory` goes through it                                                                          |
+| `swap.lock`                   | The swap's own lock                                                                                                                                          |
+
+**Install once**, as the operator account:
+
+```sh
+pnpm --filter @maiaos/web bundle:serve
+install -m 755 apps/web/dist/serve/maia-web-front apps/web/dist/serve/maia-web-swap ~/.local/bin/
+sed 's/<node-port>/<the Node loopback port>/' apps/web/deploy/maia-web-front.service > ~/.config/systemd/user/maia-web-front.service
+cp apps/web/deploy/maia-web@.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now maia-web-front.service
+maia-web-swap /path/to/release        # the first release: starts blue
+```
+
+**`maia-web-swap <release-dir>`** takes an absolute path. It exits 0 once the
+new colour passes its health check (an HTTP GET of `/sessions` with a
+3 s limit per try, for up to 40 s), the proxy's upstream points at it and the
+old colour has stopped. The old colour keeps answering for 5 s after the
+switch, so a request that began on it finishes (Next's server exits at once on
+SIGTERM). A release that is live already exits 0 and changes nothing. Any other
+outcome leaves the old colour live and the new one stopped:
+
+| Exit | Meaning                                                                                           |
+| ---- | ------------------------------------------------------------------------------------------------- |
+| 0    | Swapped, or already live                                                                          |
+| 1    | Failed: not a release, a unit or the health check failed, or the swap ran out of time             |
+| 2    | Usage: no argument, two, a relative path, or a path with a control character                      |
+| 75   | Busy: another swap holds `swap.lock` (a lock of a dead process or older than 150 s is taken over) |
+
+Standard output carries `key=value` lines and nothing else (the reasons go to
+standard error and name no secret):
+
+```text
+version=2.0.0
+color=green
+previous=/releases/1.0.0
+```
+
+`maia-web-swap --status` prints the same keys for the live colour without a
+change (empty values before the first swap). The command ends by itself within
+120 s, uses `systemctl --user` alone (no `sudo`) and never touches the Node. A
+colour that crashed stays `failed` and systemd refuses to restart it for five
+minutes; the swap clears that before it starts a colour.
+
+**The Node is not blue/green.** One Node process owns the state. While it
+restarts, the proxy holds each `/panel/` request (and upgrade) for up to 30 s
+and answers it when the Node's port takes connections again; after 30 s it
+answers 503 with `Retry-After: 5`. At most 256 requests wait at once, and a
+client that gives up frees its place. Every other path never waits on the Node.
+
+**The Node's loopback port is fixed configuration** of the proxy
+(`MAIA_WEB_NODE_PORT` in `maia-web-front.service`; the proxy exits 78 without
+it and systemd does not restart it). The Node picks its port once, from the
+OS's range for outgoing connections (32768–60999 on Linux), keeps it in the
+owner-only `loopback-port` file of its profile's state folder, and binds the
+same port at each restart. It takes a new port only on its first start or when
+another program holds the old one (it then logs `maia.node.origin_changed`),
+and the proxy must be told. To keep the port out of that range and out of
+that risk, pin it once before the Node's first start: write a port from 1024
+to 32767, outside the checkouts' blocks (20000–29999), such as `31500`, into
+that `loopback-port` file (mode 0600), and use the same number in the unit.
 
 ## Run
 
@@ -103,7 +195,7 @@ certificate once in the browser. To sign in:
 
 ```sh
 pnpm --filter @maiaos/web build   # next build, then copies the browser assets into .next/standalone
-pnpm --filter @maiaos/web start   # node .next/standalone/apps/web/server.js on 127.0.0.1:4380 (PORT and HOSTNAME override)
+pnpm --filter @maiaos/web start   # node .next/standalone/apps/web/server.js on 127.0.0.1:4381 (PORT and HOSTNAME override)
 ```
 
 ## Sign-in
@@ -159,6 +251,8 @@ decision for a slice that already renders per request.
 | `src/overlay`       | The tap target that shuts a sheet on a narrow screen                                                    |
 | `src/testing`       | Fixtures and the fake page for unit tests (never shipped)                                               |
 | `scripts/`          | The dev front, the dev command, the port block and the standalone copy step                             |
+| `scripts/serve/`    | The serving programs: front proxy, `maia-web-swap`, their shared forwarding, state, lock and tests      |
+| `deploy/`           | The systemd user units of the colours and the front proxy                                               |
 | `e2e/`              | The Playwright specs, the seeded fixtures and their test Node (never shipped)                           |
 
 ### Theme
