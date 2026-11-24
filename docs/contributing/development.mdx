@@ -458,7 +458,7 @@ gains a check that no CI job runs, or when this table lacks one.
 
 | Check                                                                                                          | pre-commit   | pre-push              | CI job                                                                             |
 | -------------------------------------------------------------------------------------------------------------- | ------------ | --------------------- | ---------------------------------------------------------------------------------- |
-| Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth                                                                             |
+| Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth; quality on main (every commit since the last passing run)                  |
 | Conventional commit subject                                                                                    | `commit-msg` | -                     | growth (pull request title)                                                        |
 | Commit signatures                                                                                              | -            | yes                   | repository ruleset                                                                 |
 | Deployment-specific identifiers ([genericity](#genericity-check))                                              | -            | yes                   | genericity workflow                                                                |
@@ -1057,6 +1057,22 @@ cannot affect it. The change is the diff from a base:
   group adds to its base. The checkout holds the last 100 commits, which
   covers a base that is the tip of main; a base outside them runs everything.
 
+A new push to a pull request cancels that pull request's older run, in this
+workflow and in the genericity workflow; a tooling test fails when a workflow
+that a pull request starts lacks that rule. Pushes to main share one
+concurrency group: the running run always finishes, and a newer push replaces
+the run that still waits, so a burst of merges costs two runs of main, not one
+per merge. The run that replaced it answers for the replaced commits. Its
+scope is the diff from the last passing commit; it tests every package when
+the tooling changed in any of the commits it covers, since one of them may
+have changed the tooling alone; and its quality job reads the lines and the
+files that every commit since that base adds. Two checks stay per pushed
+commit, the growth budget and the subject: a replaced commit's budget and
+title ran on its pull request, and a subject read again from an older base
+would keep main red after one finding, since history cannot change. A merge
+group's run is never cancelled or replaced. Publishing ships the newest
+passing commit that main holds, so a replaced run delays a canary.
+
 A push to main whose tree a pull request run already tested skips the test
 jobs: `test`, `test-node`, `client-e2e` and the two process host jobs. A pull
 request run tests the merge of its head with its base, so when main did not
@@ -1103,7 +1119,10 @@ package after a change to the tooling alone, so a reach this rule misses still
 meets the package tests there. A documentation-only change runs only the scope, quality,
 growth and CI result jobs in CI, and only format, the lint and documentation
 policies, the documentation contract, registry parity and the growth budget
-before a push; those checks run for every change. Jobs restore the pnpm store and the
+before a push; those checks run for every change. Such a change builds
+nothing, so its quality job runs on the small lane and the run uses no 4-vCPU
+runner; every check and the `CI result` job still report, which a path filter
+on the workflow would not allow. Jobs restore the pnpm store and the
 newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. The E2E job installs the Playwright browsers while the client
 builds. The scope, growth, CI result and Linux cancel-watcher jobs run on the small
@@ -1142,7 +1161,10 @@ request against its merge commit's first parent, a merge group against its base
 commit, a push against the commit before it. The subject is the pull request
 title, since a squash merge writes it into main; a merge group and a push use
 their commit's own subject. A title edited after a run is not checked again
-until the next push. A finding prints the file or subject and its fix, never
+until the next push. On a push to main the quality job runs the guard again
+from the last passing commit, so a commit whose own run was replaced,
+cancelled or failed is still read; a finding there stays until a commit
+removes it. A finding prints the file or subject and its fix, never
 the secret. These steps import Node built-ins only, so the job installs no
 dependency.
 

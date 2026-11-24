@@ -10,14 +10,16 @@ on:
   merge_group:
     types: [checks_requested]
 
-# A new push to a pull request cancels that pull request's older run. A push
-# to main and a merge group each get a group of their own (no pull request
-# number, so the group is their commit), so no later run cancels or replaces
-# them: a group holds one running and one pending run, and a newer pending run
-# cancels the older pending one even without cancel-in-progress.
+# A new push to a pull request cancels that pull request's older run. Pushes
+# to main share one group, and a group holds one running and one waiting run:
+# the running run of main always finishes, and a newer push replaces the run
+# that still waits, so a burst of merges costs two runs, not one per merge.
+# The run that replaced it answers for the replaced commits too: the scope and
+# the quality job read every commit since the last passing run. A merge group
+# gets a group of its own (its commit), so nothing cancels or replaces it.
 concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.sha }}
 
 permissions:
   contents: read
@@ -122,7 +124,11 @@ jobs:
     name: Format, lint, typecheck, build
     needs: scope
     if: ${{ !cancelled() }}
-    runs-on: linux-4vcpu
+    # A change that reaches no package (documentation, for one) builds
+    # nothing here, so its checks take about a minute and fit the small lane,
+    # which is free sooner. Such a change then uses no 4-vCPU runner at all.
+    # A failed scope job leaves no output, and the job fails on either lane.
+    runs-on: ${{ needs.scope.outputs.packages == 'false' && 'linux-2vcpu' || 'linux-4vcpu' }}
     # A cold Turborepo cache takes about 10 minutes on a hosted runner.
     timeout-minutes: 20
     steps:
@@ -164,6 +170,23 @@ jobs:
             turbo-${{ runner.os }}-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      # A newer push can replace a waiting run of main, and a run of main can
+      # fail or be cancelled. The growth job reads the pushed commit alone, so
+      # this step reads what every commit since the last passing run adds: no
+      # commit lands on main without a run that read its added lines and its
+      # file sizes. A finding stays until a commit removes it. A base older
+      # than the fetched history gets a notice, not a failure: failing would
+      # keep main red with no way out, and the scope then runs everything.
+      - name: Check every commit since the last passing run for secrets and size
+        if: ${{ github.event_name == 'push' && needs.scope.outputs.base != '' }}
+        env:
+          MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
+        run: |
+          if git cat-file -e "$MAIA_CHANGE_BASE^{commit}" 2>/dev/null; then
+            node scripts/quality/change-guard.mjs content --base "$MAIA_CHANGE_BASE"
+          else
+            echo "::notice::The last passing commit $MAIA_CHANGE_BASE is older than the fetched history; the growth job read the pushed commit."
+          fi
       - name: Run quality check
         env:
           MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}

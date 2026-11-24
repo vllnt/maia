@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -38,6 +39,10 @@ const saveCacheAction =
 const exactCacheKey =
   "turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}";
 const scopeScript = "node scripts/quality/change-scope.mjs";
+/** The quality job's lane: the small one when the change reaches no package. */
+const qualityLane =
+  "${{ needs.scope.outputs.packages == 'false' && 'linux-2vcpu' || 'linux-4vcpu' }}";
+const cancelOlderPullRequestRun = "${{ github.event_name == 'pull_request' }}";
 const pushBase = "${{ needs.scope.outputs.base }}";
 
 /** Every CI job, in workflow order. */
@@ -248,7 +253,7 @@ void test("keeps the job order, display names and runner lanes", () => {
     ),
     [
       ["Decide which jobs run", "linux-2vcpu"],
-      ["Format, lint, typecheck, build", "linux-4vcpu"],
+      ["Format, lint, typecheck, build", qualityLane],
       ["Growth, secrets, file size and subject", "linux-2vcpu"],
       ["Package tests (${{ matrix.shard }})", "linux-2vcpu"],
       ["Package tests (${{ matrix.shard }})", "linux-4vcpu"],
@@ -257,17 +262,103 @@ void test("keeps the job order, display names and runner lanes", () => {
   );
 });
 
-void test("a pull request's newer push cancels its older run, and no push to main or merge group is cancelled or replaced", () => {
+void test("a pull request's newer push cancels its older run; main keeps its running run and the newest waiting one; a merge group keeps every run", () => {
   const concurrency = requireRecord(workflow.concurrency);
-  assert.equal(
-    concurrency["cancel-in-progress"],
-    "${{ github.event_name == 'pull_request' }}",
-  );
-  // Main's and a merge group's group is their own commit (they carry no pull
-  // request number), so no run waits in a group another replaces.
+  assert.equal(concurrency["cancel-in-progress"], cancelOlderPullRequestRun);
+  // Pushes to main share one group (the ref), so the group holds the running
+  // run and one waiting run, and a newer push replaces the waiting one. A
+  // merge group's group is its own commit, so nothing replaces it.
   assert.equal(
     concurrency.group,
-    "ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}",
+    "ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.sha }}",
+  );
+});
+
+/** Every workflow file a pull request starts, parsed. */
+const pullRequestWorkflows = () => {
+  const directory = `${repositoryRoot}/.github/workflows`;
+  return readdirSync(directory)
+    .filter((file) => /\.ya?ml$/u.test(file))
+    .map((file) => ({
+      file,
+      parsed: requireRecord(
+        parse(readFileSync(`${directory}/${file}`, "utf8")),
+      ),
+    }))
+    .filter(({ parsed }) =>
+      Object.keys(requireRecord(parsed.on)).some((event) =>
+        event.startsWith("pull_request"),
+      ),
+    );
+};
+
+void test("every workflow a pull request starts cancels that pull request's older run", () => {
+  const started = pullRequestWorkflows();
+  assert.deepEqual(
+    started.map(({ file }) => file),
+    ["ci.yml", "genericity.yml"],
+  );
+  started.forEach(({ file, parsed }) => {
+    const concurrency = requireRecord(parsed.concurrency);
+    assert.equal(
+      concurrency["cancel-in-progress"],
+      cancelOlderPullRequestRun,
+      file,
+    );
+    const group = String(concurrency.group);
+    assert.ok(group.includes("${{ github.workflow }}"), file);
+    assert.ok(group.includes("github.event.pull_request.number ||"), file);
+  });
+});
+
+void test("a change that reaches no package uses no 4-vCPU runner", () => {
+  assert.equal(workflowJob("quality")["runs-on"], qualityLane);
+  // A false scope output skips every other 4-vCPU job, and a change that
+  // reaches no package sets them all to false.
+  const large = jobNames.filter((name) =>
+    String(workflowJob(name)["runs-on"]).startsWith("linux-4vcpu"),
+  );
+  assert.deepEqual(large, [
+    "test-node",
+    "client-e2e",
+    "native-host-linux",
+    "metrics",
+  ]);
+  large.forEach((name) => {
+    assert.match(
+      String(workflowJob(name).if),
+      /needs\.scope\.outputs\.\w+ != 'false'/u,
+      name,
+    );
+  });
+});
+
+void test("a push to main checks every commit since the last passing run for secrets and size", () => {
+  const steps = workflowSteps(workflowJob("quality"));
+  const index = steps.findIndex(({ run }) =>
+    String(run).includes("change-guard.mjs"),
+  );
+  const step = steps[index];
+  assert.ok(
+    index < steps.findIndex(({ name }) => name === "Run quality check"),
+  );
+  assert.equal(
+    step?.if,
+    "${{ github.event_name == 'push' && needs.scope.outputs.base != '' }}",
+  );
+  assert.deepEqual(requireRecord(step?.env), { [baseVariable]: pushBase });
+  // A base outside the fetched history must not fail: main could then never
+  // pass again. The growth job still reads the pushed commit.
+  assert.equal(
+    step?.run,
+    [
+      `if git cat-file -e "$${baseVariable}^{commit}" 2>/dev/null; then`,
+      `  node scripts/quality/change-guard.mjs content --base "$${baseVariable}"`,
+      "else",
+      `  echo "::notice::The last passing commit $${baseVariable} is older than the fetched history; the growth job read the pushed commit."`,
+      "fi",
+      "",
+    ].join("\n"),
   );
 });
 
@@ -342,7 +433,7 @@ void test("a pull request run cancels at its first failed gate and a push never 
 void test("runs every job on a self-hosted runner", () => {
   assert.deepEqual(
     jobNames.filter(
-      (name) => !String(workflowJob(name)["runs-on"]).startsWith("linux-"),
+      (name) => !/(?:^|')linux-/u.test(String(workflowJob(name)["runs-on"])),
     ),
     ["native-host-macos"],
   );

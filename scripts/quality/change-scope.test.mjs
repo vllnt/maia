@@ -20,6 +20,7 @@ import { runIsolatedGit } from "../lib/process.mjs";
 import {
   baseVariable,
   classifyChanges,
+  commitsCovered,
   filteredTurboArguments,
   findGreenBase,
   findTestedTree,
@@ -1274,6 +1275,43 @@ void test("a push to main tests every package after a change to the tooling alon
     mainBackstop(packagesScope, { [eventVariable]: "push" }),
     packagesScope,
   );
+});
+
+void test("a push that covers several commits tests every package when the tooling changed in any of them", () => {
+  /** @type {import("./change-scope.mjs").ChangeScope} */
+  const mixed = { kind: "packages", names: ["a"], reason: "x", tooling: true };
+  const push = { [eventVariable]: "push" };
+  // One commit: the change touched a package and the tooling together.
+  assert.deepEqual(mainBackstop(mixed, push), mixed);
+  // Two commits: one of them may have changed the tooling alone, and no run
+  // of its own tested every package after it.
+  const several = mainBackstop(mixed, push, 2);
+  assert.equal(several.kind, "all");
+  assert.match(several.reason, /2 commits/u);
+  /** @type {import("./change-scope.mjs").ChangeScope} */
+  const packagesOnly = { kind: "packages", names: ["a"], reason: "x" };
+  assert.deepEqual(mainBackstop(packagesOnly, push, 2), packagesOnly);
+  assert.deepEqual(
+    mainBackstop(mixed, { [eventVariable]: "merge_group" }, 2),
+    mixed,
+  );
+});
+
+void test("a push run counts the commits since its change base", async () => {
+  await onSquashedMain(({ older, parent, root }) => {
+    assert.equal(commitsCovered(root, pushToMain(parent)), 1);
+    assert.equal(commitsCovered(root, pushToMain(older)), 2);
+    assert.equal(commitsCovered(root, pushToMain("")), 1);
+    assert.equal(commitsCovered(root, pushToMain("f".repeat(40))), 1);
+    assert.equal(
+      commitsCovered(root, {
+        [baseVariable]: older,
+        [eventVariable]: "merge_group",
+      }),
+      1,
+    );
+    return Promise.resolve();
+  });
 });
 
 void test("a script stays global when Git cannot list the repository files", () => {

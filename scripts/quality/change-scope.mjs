@@ -901,18 +901,45 @@ const reportPathPlan = ({ changes, environment, options }) => {
 };
 
 /**
+ * The count of commits a push run covers: those since the change base. Over
+ * one when a newer push replaced an earlier run of main, or that run failed.
+ * One when Git cannot count them: the scope is then every package already.
+ * @param {string} root @param {Readonly<NodeJS.ProcessEnv>} environment
+ */
+export const commitsCovered = (root, environment) => {
+  const base = environment[baseVariable] ?? "";
+  if (environment.GITHUB_EVENT_NAME !== "push" || !commitPattern.test(base)) {
+    return 1;
+  }
+  const count = runGit(root, [
+    "rev-list",
+    "--count",
+    "--first-parent",
+    `${base}..HEAD`,
+  ]);
+  return count.status === 0 ? Number(count.stdout.trim()) : 1;
+};
+
+/**
  * A push to main tests every package after a change to the tooling alone, so a
  * script whose reach this model misses still meets every package test on main.
+ * A run that covers two commits or more cannot tell whether one of them
+ * changed the tooling alone, so it tests every package when any changed it.
  * @param {ChangeScope} scope @param {Readonly<NodeJS.ProcessEnv>} environment
+ * @param {number} [commits] the count of commits the run covers
  * @returns {ChangeScope}
  */
-export const mainBackstop = (scope, environment) =>
-  scope.kind === "tooling" && environment.GITHUB_EVENT_NAME === "push"
+export const mainBackstop = (scope, environment, commits = 1) => {
+  const among =
+    commits > 1 && scope.kind === "packages" && scope.tooling === true;
+  return environment.GITHUB_EVENT_NAME === "push" &&
+    (scope.kind === "tooling" || among)
     ? {
         kind: "all",
-        reason: `${scope.reason}; a push to main tests every package`,
+        reason: `${scope.reason}${among ? ` in ${String(commits)} commits` : ""}; a push to main tests every package`,
       }
     : scope;
+};
 
 /**
  * @param {Readonly<{ arguments_: ReadonlyArray<string>; environment: Readonly<NodeJS.ProcessEnv>; root: string }>} input
@@ -931,7 +958,11 @@ export const runChangeScope = ({ arguments_, environment, root }) => {
   if (options.paths.length > 0) {
     return reportPathPlan({ changes, environment, options });
   }
-  const scope = mainBackstop(scopeForChanges(root, changes), environment);
+  const scope = mainBackstop(
+    scopeForChanges(root, changes),
+    environment,
+    commitsCovered(root, environment),
+  );
   console.info(`Change scope: ${describeScope(scope)}`);
   const input = { options, root, scope };
   return options.mode === "turbo"
