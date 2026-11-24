@@ -1,7 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
@@ -13,13 +12,10 @@ import type { ExecutorRuntimeService } from "../../harness/conversation/index.js
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { nodeDatabaseInternals } from "../../storage/database/index.js";
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
+import { LATEST_SCHEMA_VERSION } from "../../storage/schema/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
 import {
+  makeMigratedTestDatabaseFile,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../../testing/database.js";
@@ -68,10 +64,11 @@ const openDatabase = (root: string) =>
       transport: "unix" as const,
     };
     yield* Effect.sync(() => {
-      const seeded = new DatabaseSync(paths.databasePath);
+      const seeded = makeMigratedTestDatabaseFile(
+        paths.databasePath,
+        sessionTestRecordedAt,
+      );
       try {
-        configureDatabase(seeded);
-        applyMigrations(seeded, LATEST_SCHEMA_VERSION, sessionTestRecordedAt);
         seedSessionTestWorkspace(seeded, {
           projectId,
           revision: 2n,

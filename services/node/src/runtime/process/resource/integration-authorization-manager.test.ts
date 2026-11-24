@@ -13,6 +13,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
+import { makeMigratedTestDatabaseFile } from "../../../testing/database.js";
 import {
   keptTerminalAdoption,
   keptTerminalRecord,
@@ -243,9 +244,10 @@ const seedAuthorization = (
     "codex-session",
   ],
 ): void => {
-  const database = new DatabaseSync(databasePath);
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, "2024-08-16T10:00:00.000Z");
+  const database = makeMigratedTestDatabaseFile(
+    databasePath,
+    "2024-08-16T10:00:00.000Z",
+  );
   createCodexIntegrationPlan(database, {
     commandId: "command_plan_seed",
     planId: "plan_seed",

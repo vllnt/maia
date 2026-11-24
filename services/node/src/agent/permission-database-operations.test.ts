@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import type { LocalNodeRequestPayload } from "@maiaos/protocol";
@@ -15,11 +14,7 @@ import { createSession } from "../session/storage/index.js";
 import { sessionCreateRequestDigest } from "../session/storage/record/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
-import {
+  makeMigratedTestDatabaseFile,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../testing/database.js";
@@ -40,15 +35,18 @@ const fixture = Effect.gen(function* () {
       }),
   );
   const db = yield* Effect.acquireRelease(
-    Effect.sync(() => new DatabaseSync(join(root, "test.sqlite"))),
+    Effect.sync(() =>
+      makeMigratedTestDatabaseFile(
+        join(root, "test.sqlite"),
+        sessionTestRecordedAt,
+      ),
+    ),
     (database) =>
       Effect.sync(() => {
         database.close();
       }),
   );
   yield* Effect.sync(() => {
-    configureDatabase(db);
-    applyMigrations(db, LATEST_SCHEMA_VERSION, sessionTestRecordedAt);
     seedSessionTestWorkspace(db, {
       projectId: "project_01",
       revision: 2n,

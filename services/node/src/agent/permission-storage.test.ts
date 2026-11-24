@@ -20,12 +20,9 @@ import {
   sessionCreateRequestDigest,
   showSession,
 } from "../session/storage/record/index.js";
+import { configureDatabase } from "../storage/schema/index.js";
 import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
-import {
+  makeMigratedTestDatabaseFile,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../testing/database.js";
@@ -68,20 +65,25 @@ const fixture = Effect.gen(function* () {
       }),
   );
   const path = join(root, "test.sqlite");
+  const close = (db: DatabaseSync) =>
+    Effect.sync(() => {
+      if (db.isOpen) db.close();
+    });
   const open = Effect.acquireRelease(
     Effect.sync(() => {
       const db = new DatabaseSync(path);
       configureDatabase(db);
       return db;
     }),
-    (db) =>
-      Effect.sync(() => {
-        if (db.isOpen) db.close();
-      }),
+    close,
   );
-  const db = yield* open;
+  const db = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      makeMigratedTestDatabaseFile(path, sessionTestRecordedAt),
+    ),
+    close,
+  );
   yield* Effect.sync(() => {
-    applyMigrations(db, LATEST_SCHEMA_VERSION, sessionTestRecordedAt);
     seedSessionTestWorkspace(db, {
       projectId: "project_01",
       revision: 2n,

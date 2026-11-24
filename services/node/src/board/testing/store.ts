@@ -7,11 +7,8 @@ import type { BoardTaskClaimResult } from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 
 import { readRunTaskStates } from "../../run-ledger/index.js";
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
+import { configureDatabase } from "../../storage/schema/index.js";
+import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
 import {
   type BoardCaller,
   type BoardRequest,
@@ -151,18 +148,21 @@ export const insertAgentSession = (
     .run(sessionId, agentId);
 };
 
+const unsynced = (connection: DatabaseSync): DatabaseSync => {
+  connection.exec("PRAGMA synchronous = OFF");
+  return connection;
+};
+
 /** A real migrated database file; `open` adds another connection to it, as a second Node would hold. */
 export const boardDatabase = () => {
   const root = mkdtempSync(join(tmpdir(), "maia-board-"));
   const path = join(root, "node.sqlite");
   const open = (): DatabaseSync => {
-    const database = new DatabaseSync(path);
-    configureDatabase(database);
-    database.exec("PRAGMA synchronous = OFF");
-    return database;
+    const connection = new DatabaseSync(path);
+    configureDatabase(connection);
+    return unsynced(connection);
   };
-  const database = open();
-  applyMigrations(database, LATEST_SCHEMA_VERSION, AT);
+  const database = unsynced(makeMigratedTestDatabaseFile(path, AT));
   seed(database);
   const opened = [database];
   return {

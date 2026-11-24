@@ -9,7 +9,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -47,11 +46,7 @@ import {
   type NativeProcessHostProcess,
   PROCESS_HOST_FILESYSTEM_VARIABLE,
 } from "../../runtime/process/resource/native-host/index.js";
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
+import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
@@ -372,9 +367,10 @@ const seedCodexAuthorization = (
     sandboxPolicyRevision: "sandbox-v1",
     vouchPolicyRevision: "vouch-v1",
   };
-  const database = new DatabaseSync(databasePath);
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, "2024-08-16T10:00:00.000Z");
+  const database = makeMigratedTestDatabaseFile(
+    databasePath,
+    "2024-08-16T10:00:00.000Z",
+  );
   createCodexIntegrationPlan(database, {
     commandId: "command_plan_host",
     planId: "plan_host",

@@ -19,11 +19,11 @@ import { RepositoryInspector } from "../../project-workspace/repository/index.js
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { nodeDatabaseInternals } from "../../storage/database/index.js";
 import {
-  applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
 import {
+  makeMigratedTestDatabaseFile,
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
@@ -93,10 +93,11 @@ it.effect(
         transport: "unix" as const,
       };
       yield* Effect.sync(() => {
-        const db = new DatabaseSync(paths.databasePath);
+        const db = makeMigratedTestDatabaseFile(
+          paths.databasePath,
+          sessionTestRecordedAt,
+        );
         try {
-          configureDatabase(db);
-          applyMigrations(db, LATEST_SCHEMA_VERSION, sessionTestRecordedAt);
           seedSessionTestWorkspace(db, {
             projectId: "project_01",
             revision: 2n,

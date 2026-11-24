@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import {
@@ -184,6 +185,28 @@ export const makeMigratedTestDatabase = (appliedAt: string): DatabaseSync => {
   database.deserialize(migrated.get(appliedAt) ?? migrate(appliedAt));
   // The bytes do not hold a connection's settings; a Node that reopens its
   // database sets them the same way.
+  configureDatabase(database);
+  renewIdentity(database);
+  return database;
+};
+
+/**
+ * A new database file at `path` at the latest schema, as `applyMigrations`
+ * leaves an empty file, opened and configured the way a Node opens it.
+ *
+ * `path` must not exist, so a test that reopens a file opens it directly
+ * instead of calling this a second time. The mode is the one SQLite gives a
+ * file it creates, so the umask treats both alike.
+ */
+export const makeMigratedTestDatabaseFile = (
+  path: string,
+  appliedAt: string,
+): DatabaseSync => {
+  writeFileSync(path, migrated.get(appliedAt) ?? migrate(appliedAt), {
+    flag: "wx",
+    mode: 0o644,
+  });
+  const database = new DatabaseSync(path);
   configureDatabase(database);
   renewIdentity(database);
   return database;

@@ -17,13 +17,10 @@ import {
   defaultNodeSettings,
 } from "../../settings/index.js";
 import { nodeDatabaseInternals } from "../../storage/database/index.js";
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
+import { LATEST_SCHEMA_VERSION } from "../../storage/schema/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
 import {
+  makeMigratedTestDatabaseFile,
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
@@ -84,9 +81,10 @@ const fixture = (
         Effect.promise(() => rm(path, { force: true, recursive: true })),
     );
     const databasePath = join(root, "maia.sqlite");
-    const seeded = new DatabaseSync(databasePath);
-    configureDatabase(seeded);
-    applyMigrations(seeded, LATEST_SCHEMA_VERSION, sessionTestRecordedAt);
+    const seeded = makeMigratedTestDatabaseFile(
+      databasePath,
+      sessionTestRecordedAt,
+    );
     seedSessionTestWorkspace(seeded, {
       projectId,
       revision: 2n,
