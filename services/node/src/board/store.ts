@@ -13,13 +13,17 @@ import {
 
 import type {
   BoardCaller,
+  BoardManageRequest,
   BoardMutationRequest,
+  BoardPlanRequest,
   BoardReadRequest,
   BoardResult,
   BoardThreadRequest,
 } from "./contract.js";
-import { isBoardThreadReadRequest } from "./contract.js";
+import { isBoardManageRequest, isBoardThreadReadRequest } from "./contract.js";
+import { manageBoard } from "./manage.js";
 import { type BoardMint, mutateBoard } from "./mutations.js";
+import { planBoardTasks } from "./plan.js";
 import {
   listBoardTasks,
   readHeldTasks,
@@ -36,9 +40,10 @@ export type BoardStore = {
   readonly heldTasks: (
     sessionIds: readonly string[],
   ) => Effect.Effect<ReadonlyMap<string, SessionHeldTasks>, NodeRuntimeError>;
+  /** A task change, a plan of up to 32 tasks (BRD-1c) or an owner's change (BRD-1n). */
   readonly mutate: (
     caller: BoardCaller,
-    request: BoardMutationRequest,
+    request: BoardManageRequest | BoardMutationRequest | BoardPlanRequest,
   ) => Effect.Effect<BoardResult, NodeRuntimeError>;
   readonly read: (
     caller: BoardCaller,
@@ -123,18 +128,20 @@ export const makeBoardStore = (input: BoardStoreInput): BoardStore => ({
       ),
     ),
   mutate: (caller, request) =>
-    wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) =>
-      mutateBoard(
-        {
-          caller,
-          database: input.database,
-          mint: input.mint ?? randomMint,
-          readLedgerRun: input.readLedgerRun,
-          sampleNow,
-        },
-        request,
-      ),
-    ),
+    wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) => {
+      const context = {
+        caller,
+        database: input.database,
+        mint: input.mint ?? randomMint,
+        readLedgerRun: input.readLedgerRun,
+        sampleNow,
+      };
+      if (request.method === "board.task.plan")
+        return planBoardTasks(context, request);
+      return isBoardManageRequest(request)
+        ? manageBoard(context, request)
+        : mutateBoard(context, request);
+    }),
   read: (caller, request) =>
     Effect.flatMap(DateTime.now, (now) =>
       wrapStoreRead(() =>

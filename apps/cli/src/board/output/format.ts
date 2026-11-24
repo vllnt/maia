@@ -4,12 +4,16 @@ import type {
   BoardMessagePostResult,
   BoardMessageReplyResult,
   BoardPathReadResult,
+  BoardTaskAssignResult,
   BoardTaskCancelResult,
   BoardTaskClaimResult,
   BoardTaskCompleteResult,
   BoardTaskCreateResult,
   BoardTaskFailResult,
   BoardTaskListResult,
+  BoardTaskNeedsReplaceResult,
+  BoardTaskPlanResult,
+  BoardTaskPromoteResult,
   BoardTaskReleaseResult,
   BoardTaskRenewResult,
   BoardTaskReopenResult,
@@ -30,12 +34,16 @@ export type BoardCliResult =
   | BoardMessagePostResult
   | BoardMessageReplyResult
   | BoardPathReadResult
+  | BoardTaskAssignResult
   | BoardTaskCancelResult
   | BoardTaskClaimResult
   | BoardTaskCompleteResult
   | BoardTaskCreateResult
   | BoardTaskFailResult
   | BoardTaskListResult
+  | BoardTaskNeedsReplaceResult
+  | BoardTaskPlanResult
+  | BoardTaskPromoteResult
   | BoardTaskReleaseResult
   | BoardTaskRenewResult
   | BoardTaskReopenResult
@@ -60,6 +68,24 @@ const claimantText = (task: BoardTaskSummary): string =>
 
 const taskLine = (task: BoardTaskSummary): string =>
   `${task.id}\t${task.state}\trevision=${task.revision}\t${task.path}\t${cell(task.title)}`;
+
+/** What the task waits on and the one agent that may claim it, when it names them. */
+const needsLines = (task: BoardTaskSummary): readonly string[] => [
+  ...(task.needs === undefined ? [] : [`needs: ${task.needs.join(" ")}`]),
+  ...(task.assignee === undefined ? [] : [`assignee: ${task.assignee}`]),
+];
+
+/** One row per planned task, in plan order; a replay says it created nothing. */
+const planLines = (result: BoardTaskPlanResult): readonly string[] => [
+  formatRows(
+    result.tasks,
+    (task) => `${task.id}\t${task.key}\t${task.state}\t${task.path}`,
+    { empty: "No tasks.", headers: ["TASK", "KEY", "STATE", "PATH"] },
+  ).trimEnd(),
+  ...(result.delivery === "duplicate"
+    ? [`replayed: ${result.commandId} created no task`]
+    : []),
+];
 
 const taskRow = (task: BoardTaskSummary): string =>
   `${task.id}\t${task.state}\t${task.revision}\t${task.path}\t${claimantText(task)}\t${cell(task.title)}`;
@@ -108,6 +134,7 @@ const showLines = ({
   task,
 }: BoardTaskShowResult): readonly string[] => [
   taskLine(task),
+  ...needsLines(task),
   ...claimLines(task),
   ...(task.result === undefined ? [] : [`result: ${cell(task.result)}`]),
   ...(task.reason === undefined ? [] : [`reason: ${cell(task.reason)}`]),
@@ -177,6 +204,19 @@ const messageResultLines = (
   }
 };
 
+const claimResultLines = (
+  result: Extract<
+    BoardCliResult,
+    { readonly method: "board.task.claim" | "board.task.renew" }
+  >,
+): readonly string[] => [
+  taskLine(result.task),
+  ...claimLines(result.task),
+  ...(result.method === "board.task.claim"
+    ? [`claim token: ${result.claimToken}`]
+    : []),
+];
+
 const lines = (result: BoardCliResult): readonly string[] => {
   switch (result.method) {
     case "board.message.post":
@@ -185,20 +225,21 @@ const lines = (result: BoardCliResult): readonly string[] => {
     case "board.thread.show":
       return messageResultLines(result);
     case "board.task.claim":
-      return [
-        taskLine(result.task),
-        ...claimLines(result.task),
-        `claim token: ${result.claimToken}`,
-      ];
     case "board.task.renew":
-      return [taskLine(result.task), ...claimLines(result.task)];
+      return claimResultLines(result);
     case "board.task.list":
       return listLines(result);
+    case "board.task.plan":
+      return planLines(result);
     case "board.task.show":
       return showLines(result);
+    case "board.task.assign":
+    case "board.task.create":
+    case "board.task.needs.replace":
+    case "board.task.promote":
+      return [taskLine(result.task), ...needsLines(result.task)];
     case "board.task.cancel":
     case "board.task.complete":
-    case "board.task.create":
     case "board.task.fail":
     case "board.task.release":
     case "board.task.reopen":
@@ -222,12 +263,15 @@ const NEXT_STEP: ReadonlyMap<string, string> = new Map([
   ...SHARED_NEXT_STEP,
   ["board_ledger_owned", "maia run ledger task show <task-id> --run <run-id>"],
   ["board_limit_exceeded", "maia board tasks create --help"],
+  ["board_needs_invalid", SHOW_TASK],
   [
     "board_no_ready_task",
     "maia board tasks list --workspace <workspace-id> --state ready",
   ],
+  ["board_plan_invalid", "maia board tasks plan --help"],
   ["board_revision_conflict", SHOW_TASK],
   ["board_state_conflict", SHOW_TASK],
+  ["board_task_assigned", SHOW_TASK],
   ["claim_lost", SHOW_TASK],
 ]);
 
@@ -253,17 +297,38 @@ const refusalHint = (
   return `Reason: ${code}. Next: ${command}`;
 };
 
-/** A task leaf's refusal hint, with the command and task ids the request named. */
+/** The threads under a path; a leaf that names no path keeps `<path>` for the caller to fill. */
+const LIST_THREADS = "maia board read <path> --workspace <workspace-id>";
+
+/** The task leaves whose missing resource may not be the task: an assign's task or Agent, and the thread a promote turns into a task. */
+const NOT_FOUND_NEXT_STEP = {
+  assign: `${SHOW_TASK}, or maia agents list --project <project-id>`,
+  promote: LIST_THREADS,
+} as const;
+export type TaskLeaf = keyof typeof NOT_FOUND_NEXT_STEP;
+
+/** A task leaf's refusal hint, with the command, task and Workspace ids the request named. */
 export const boardRefusalHint = (
   code: string,
-  named: { readonly commandId?: string; readonly taskId?: string } = {},
-): string => refusalHint(code, NEXT_STEP.get(code), named);
+  named: {
+    readonly commandId?: string;
+    readonly taskId?: string;
+    readonly workspaceId?: string;
+  } = {},
+  leaf?: TaskLeaf,
+): string =>
+  refusalHint(
+    code,
+    code === "resource_not_found" && leaf !== undefined
+      ? NOT_FOUND_NEXT_STEP[leaf]
+      : NEXT_STEP.get(code),
+    named,
+  );
 
 /** The leaves that start, answer, list and show threads; each names its own next steps. */
 export type MessageLeaf = "post" | "read" | "reply" | "show";
 
 const FIND_WORKSPACE = "maia workspace list --project <project-id>";
-const LIST_THREADS = "maia board read <path> --workspace <workspace-id>";
 
 /** What to run after a refusal, by leaf; a code with none still names its reason. */
 const MESSAGE_NEXT_STEP: Readonly<

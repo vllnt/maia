@@ -7,6 +7,8 @@ import {
   type BoardPathReadParameters,
   boardPathReadResultSchema,
   type BoardTask,
+  type BoardTaskAssignParameters,
+  boardTaskAssignResultSchema,
   boardTaskCancelResultSchema,
   type BoardTaskClaimParameters,
   boardTaskClaimResultSchema,
@@ -16,6 +18,12 @@ import {
   boardTaskFailResultSchema,
   type BoardTaskListParameters,
   boardTaskListResultSchema,
+  type BoardTaskNeedsReplaceParameters,
+  boardTaskNeedsReplaceResultSchema,
+  type BoardTaskPlanParameters,
+  boardTaskPlanResultSchema,
+  type BoardTaskPromoteParameters,
+  boardTaskPromoteResultSchema,
   boardTaskReleaseResultSchema,
   boardTaskRenewResultSchema,
   boardTaskReopenResultSchema,
@@ -50,13 +58,35 @@ const nextRevision = (task: BoardTask, expected: string): boolean =>
 const underPath = (path: string, prefix: string): boolean =>
   path === prefix || path.startsWith(`${prefix}/`);
 
+/** The same task ids in the same order; none given reads as none. */
+const sameNeeds = (
+  got: readonly string[] | undefined,
+  wanted: readonly string[] | undefined,
+): boolean => (got ?? []).join("\n") === (wanted ?? []).join("\n");
+
 const parseCreate = (value: unknown, input: BoardTaskCreateParameters) => {
   const result = boardTaskCreateResultSchema.parse(value);
   requireMatch(
     result.commandId === input.commandId &&
       result.task.workspaceId === input.workspaceId &&
       result.task.path === input.path &&
-      result.task.text === input.text,
+      result.task.text === input.text &&
+      sameNeeds(result.task.needs, input.needs),
+  );
+  return result;
+};
+
+/** Every planned task, in plan order, at the path the plan gave it. */
+const parsePlan = (value: unknown, input: BoardTaskPlanParameters) => {
+  const result = boardTaskPlanResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.tasks.length === input.tasks.length &&
+      result.tasks.every(
+        (task, index) =>
+          task.key === input.tasks[index]?.key &&
+          task.path === input.tasks[index].path,
+      ),
   );
   return result;
 };
@@ -114,6 +144,35 @@ const parseComplete = parseChange(boardTaskCompleteResultSchema);
 const parseFail = parseChange(boardTaskFailResultSchema);
 const parseCancel = parseChange(boardTaskCancelResultSchema);
 const parseReopen = parseChange(boardTaskReopenResultSchema);
+
+/** The task lands one revision on, kept for the Agent the request named, or for none with `pool`. */
+const parseAssign = (value: unknown, input: BoardTaskAssignParameters) => {
+  const result = parseChange(boardTaskAssignResultSchema)(value, input);
+  requireMatch(result.task.assignee === input.assignee);
+  return result;
+};
+
+/** The thread itself is the task now, at its first revision, waiting on what the request named. */
+const parsePromote = (value: unknown, input: BoardTaskPromoteParameters) => {
+  const result = boardTaskPromoteResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.task.id === input.threadId &&
+      result.task.workspaceId === input.workspaceId &&
+      sameNeeds(result.task.needs, input.needs),
+  );
+  return result;
+};
+
+/** The task lands one revision on, waiting on the tasks the request named and no other. */
+const parseNeedsReplace = (
+  value: unknown,
+  input: BoardTaskNeedsReplaceParameters,
+) => {
+  const result = parseChange(boardTaskNeedsReplaceResultSchema)(value, input);
+  requireMatch(sameNeeds(result.task.needs, input.needs));
+  return result;
+};
 
 /** A held task's claim names a Session, the one the filter named when it named one. */
 const heldBy = (
@@ -259,11 +318,11 @@ const makeMessageReads = <TError>(
     ),
 });
 
-/** The changes that post and claim a task. */
+/** The changes that post, plan and claim tasks. */
 const makeClaimMutations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<
-  Pick<BoardMutations, "claimBoardTask" | "createBoardTask">,
+  Pick<BoardMutations, "claimBoardTask" | "createBoardTask" | "planBoardTasks">,
   TError
 > => ({
   claimBoardTask: (parameters, options) =>
@@ -276,6 +335,12 @@ const makeClaimMutations = <TError>(
     request(
       { method: "board.task.create", parameters },
       { parse: (value) => parseCreate(value, parameters) },
+      options,
+    ),
+  planBoardTasks: (parameters, options) =>
+    request(
+      { method: "board.task.plan", parameters },
+      { parse: (value) => parsePlan(value, parameters) },
       options,
     ),
 });
@@ -350,6 +415,36 @@ const makeLifecycleMutations = <TError>(
     ),
 });
 
+/** The owner's changes: assign, promote a thread and replace needs. */
+const makeManageMutations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<
+  Pick<
+    BoardMutations,
+    "assignBoardTask" | "promoteBoardThread" | "replaceBoardTaskNeeds"
+  >,
+  TError
+> => ({
+  assignBoardTask: (parameters, options) =>
+    request(
+      { method: "board.task.assign", parameters },
+      { parse: (value) => parseAssign(value, parameters) },
+      options,
+    ),
+  promoteBoardThread: (parameters, options) =>
+    request(
+      { method: "board.task.promote", parameters },
+      { parse: (value) => parsePromote(value, parameters) },
+      options,
+    ),
+  replaceBoardTaskNeeds: (parameters, options) =>
+    request(
+      { method: "board.task.needs.replace", parameters },
+      { parse: (value) => parseNeedsReplace(value, parameters) },
+      options,
+    ),
+});
+
 /** Board tasks and messages: a change with an unknown outcome reports `outcome_unknown`. */
 export const makeBoardOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
@@ -363,6 +458,7 @@ export const makeBoardOperations = <TError>(
     ...makeClaimMutations(verified),
     ...makeHeldMutations(verified),
     ...makeLifecycleMutations(verified),
+    ...makeManageMutations(verified),
     ...makeMessageMutations(verified),
     ...makeMessageReads(request),
     listBoardTasks: (parameters, options) =>

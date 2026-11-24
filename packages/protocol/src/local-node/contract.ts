@@ -25,6 +25,8 @@ import type {
   BoardMessageReplyResult,
   BoardPathReadParameters,
   BoardPathReadResult,
+  BoardTaskAssignParameters,
+  BoardTaskAssignResult,
   BoardTaskCancelParameters,
   BoardTaskCancelResult,
   BoardTaskClaimParameters,
@@ -37,6 +39,12 @@ import type {
   BoardTaskFailResult,
   BoardTaskListParameters,
   BoardTaskListResult,
+  BoardTaskNeedsReplaceParameters,
+  BoardTaskNeedsReplaceResult,
+  BoardTaskPlanParameters,
+  BoardTaskPlanResult,
+  BoardTaskPromoteParameters,
+  BoardTaskPromoteResult,
   BoardTaskReleaseParameters,
   BoardTaskReleaseResult,
   BoardTaskRenewParameters,
@@ -580,12 +588,19 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"board.message.post", BoardMessagePostParameters>
   | LocalNodeRequest<"board.message.reply", BoardMessageReplyParameters>
   | LocalNodeRequest<"board.path.read", BoardPathReadParameters>
+  | LocalNodeRequest<"board.task.assign", BoardTaskAssignParameters>
   | LocalNodeRequest<"board.task.cancel", BoardTaskCancelParameters>
   | LocalNodeRequest<"board.task.claim", BoardTaskClaimParameters>
   | LocalNodeRequest<"board.task.complete", BoardTaskCompleteParameters>
   | LocalNodeRequest<"board.task.create", BoardTaskCreateParameters>
   | LocalNodeRequest<"board.task.fail", BoardTaskFailParameters>
   | LocalNodeRequest<"board.task.list", BoardTaskListParameters>
+  | LocalNodeRequest<
+      "board.task.needs.replace",
+      BoardTaskNeedsReplaceParameters
+    >
+  | LocalNodeRequest<"board.task.plan", BoardTaskPlanParameters>
+  | LocalNodeRequest<"board.task.promote", BoardTaskPromoteParameters>
   | LocalNodeRequest<"board.task.release", BoardTaskReleaseParameters>
   | LocalNodeRequest<"board.task.renew", BoardTaskRenewParameters>
   | LocalNodeRequest<"board.task.reopen", BoardTaskReopenParameters>
@@ -1190,12 +1205,16 @@ export type LocalNodeSuccessResult =
   | BoardMessagePostResult
   | BoardMessageReplyResult
   | BoardPathReadResult
+  | BoardTaskAssignResult
   | BoardTaskCancelResult
   | BoardTaskClaimResult
   | BoardTaskCompleteResult
   | BoardTaskCreateResult
   | BoardTaskFailResult
   | BoardTaskListResult
+  | BoardTaskNeedsReplaceResult
+  | BoardTaskPlanResult
+  | BoardTaskPromoteResult
   | BoardTaskReleaseResult
   | BoardTaskRenewResult
   | BoardTaskReopenResult

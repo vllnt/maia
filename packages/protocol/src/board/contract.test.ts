@@ -302,9 +302,12 @@ describe("board size limits", () => {
     expect(BOARD_ERROR_CODES).toEqual([
       "board_limit_exceeded",
       "board_ledger_owned",
+      "board_needs_invalid",
       "board_no_ready_task",
+      "board_plan_invalid",
       "board_revision_conflict",
       "board_state_conflict",
+      "board_task_assigned",
       "claim_lost",
     ]);
   });
@@ -361,6 +364,9 @@ describe("board schemas hold no unbounded field", () => {
         "boardThreadShowResultEffectSchema",
         "boardThreadRequestEffectSchema",
         "boardThreadResultEffectSchema",
+        "boardTaskPlanParametersEffectSchema",
+        "boardTaskPlanResultEffectSchema",
+        "boardPlanRequestEffectSchema",
       ]),
     );
   });

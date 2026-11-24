@@ -11,13 +11,18 @@ import type { CliNodeEffect } from "../local-node/index.js";
 import type { BoardCliDependencies } from "./client.js";
 import {
   type BoardRead,
+  createsFromThread,
+  readAssign,
   readClaim,
   readComplete,
   readCreate,
   readFail,
   readList,
+  readNeedsReplace,
   readPathRead,
+  readPlan,
   readPost,
+  readPromote,
   readRelease,
   readRenew,
   readReply,
@@ -31,6 +36,7 @@ import {
   formatBoardResult,
   type MessageLeaf,
   messageRefusalHint,
+  type TaskLeaf,
 } from "./output/index.js";
 
 /** What the board leaves need of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
@@ -74,12 +80,24 @@ const runWith =
     );
   };
 
-const run = runWith((code, parameters) =>
-  boardRefusalHint(code, {
-    commandId: stringField(parameters, "commandId"),
-    taskId: stringField(parameters, "taskId"),
-  }),
-);
+/** A promoted thread's id is the task's id; `leaf` names the next step of a leaf whose missing resource is not the task. */
+const runTask = (leaf?: TaskLeaf) =>
+  runWith((code, parameters) =>
+    boardRefusalHint(
+      code,
+      {
+        commandId: stringField(parameters, "commandId"),
+        taskId:
+          stringField(parameters, "taskId") ??
+          stringField(parameters, "threadId"),
+        ...(leaf === "promote"
+          ? { workspaceId: stringField(parameters, "workspaceId") }
+          : {}),
+      },
+      leaf,
+    ),
+  );
+const run = runTask();
 
 /** A message leaf names its refusals itself: every code gets a reason, and some a next step. */
 const runMessage = (leaf: MessageLeaf) =>
@@ -91,14 +109,58 @@ const change = <TInput extends object>(
 ): Effect.Effect<BoardRead<TInput>, CliArgumentError, Crypto.Crypto> =>
   Effect.map(input, (parameters) => ({ parameters }));
 
-/** `maia board tasks create --workspace <workspace-id> --path <path> --text <text>`. */
+/**
+ * `maia board tasks create --workspace <workspace-id> --path <path> --text <text>`,
+ * or `maia board tasks create <thread-id> --workspace <workspace-id>`, which
+ * turns that thread into a task: a positional names a thread, and the text
+ * form alone takes `--path` and `--text`.
+ */
 export const boardTasksCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
+  createsFromThread(tokens)
+    ? runTask("promote")(
+        context.dependencies.promoteBoardThread,
+        change(readPromote(tokens)),
+        context,
+      )
+    : run(
+        context.dependencies.createBoardTask,
+        change(readCreate(tokens)),
+        context,
+      );
+
+/** `maia board tasks assign <task-id> (--for <agent-id> | --pool) --expected-revision <revision>`. */
+export const boardTasksAssign = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  runTask("assign")(
+    context.dependencies.assignBoardTask,
+    change(readAssign(tokens)),
+    context,
+  );
+
+/** `maia board tasks needs <task-id> (<other-id>... | --none) --expected-revision <revision>`. */
+export const boardTasksNeeds = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
   run(
-    context.dependencies.createBoardTask,
-    change(readCreate(tokens)),
+    context.dependencies.replaceBoardTaskNeeds,
+    change(readNeedsReplace(tokens)),
+    context,
+  );
+
+/** `maia board tasks plan <file.json | -> --workspace <workspace-id>`. */
+export const boardTasksPlan = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.planBoardTasks,
+    change(readPlan(tokens, context.io.stdin)),
     context,
   );
 

@@ -117,6 +117,7 @@ import {
   migrationEightyTwoSql,
 } from "../migrations/v080-v089/index.js";
 import {
+  migrationNinetyEightSql,
   migrationNinetyFiveSql,
   migrationNinetyFourSql,
   migrationNinetyOneSql,
@@ -1362,6 +1363,12 @@ const migrations: readonly Migration[] = [
     name: "board-task-claims",
     sql: migrationNinetySevenSql,
     version: 97,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyEightSql),
+    name: "board-task-needs",
+    sql: migrationNinetyEightSql,
+    version: 98,
   },
 ];
 

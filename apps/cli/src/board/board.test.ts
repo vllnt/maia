@@ -619,7 +619,7 @@ void test("board tasks and board with no leaf are usage errors that send no requ
       assert.equal(
         (yield* Ref.get(output.stderr)).join(""),
         [
-          "maia: 'maia board tasks' takes a command: create, claim, renew, release, complete, fail, cancel, reopen, list, show.",
+          "maia: 'maia board tasks' takes a command: create, plan, claim, renew, release, complete, fail, cancel, reopen, assign, needs, list, show.",
           "Usage:",
           "  maia board tasks <command>",
           "Run 'maia board tasks --help' for details.",

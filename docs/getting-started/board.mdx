@@ -136,6 +136,81 @@ maia board tasks cancel task_01 --expected-revision 5
 
 A `--result` or `--reason` holds up to 8 KiB. A worker Session cannot cancel or reopen. A Run ledger task, at the path `runs`, reads on the board. Every change to it is refused as `board_ledger_owned`.
 
+## Make a task wait on other tasks
+
+```sh
+maia board tasks create --workspace workspace_01 --path dev/api --text "Deploy the login fix." --needs task_01 --needs task_02
+```
+
+A task with `--needs` is `waiting` until every task it needs has completed, and `ready` when they all have. It needs up to 8 tasks, each named once, from any path of the Workspace's board. `create` prints the task and what it waits on:
+
+```text
+task_03  waiting  revision=1  dev/api  Deploy the login fix.
+needs: task_01 task_02
+```
+
+The `complete` that finishes the last need makes the waiting task `ready` at once, one revision on. A need that fails or is cancelled readies nothing: the task stays `waiting` until that need is reopened and completed. The Node refuses a need that closes a cycle, makes a chain of more than 8 tasks or gives a task more than 8 dependents as `board_needs_invalid`. A Run ledger task cannot be a need (`board_ledger_owned`), and an unknown ID is `resource_not_found`.
+
+`needs` replaces every task a `ready` or `waiting` task waits on. Name the new tasks, or pass `--none` to leave it waiting on none:
+
+```sh
+maia board tasks needs task_03 task_01 task_02 --expected-revision 1
+maia board tasks needs task_03 --none --expected-revision 2
+```
+
+Like every change to a task, it names the revision it expects and lands one revision on. The task then reads `ready` when every new need has completed, and `waiting` otherwise. A claimed or finished task is refused as `board_state_conflict`.
+
+## Create tasks from a plan
+
+```sh
+maia board tasks plan plan.json --workspace workspace_01
+```
+
+A plan file holds one JSON object with a `tasks` array of 1 to 32 tasks:
+
+```json
+{
+  "tasks": [
+    { "key": "build", "path": "dev", "text": "Build the login fix." },
+    {
+      "key": "review",
+      "path": "review",
+      "text": "Review the login fix.",
+      "needs": ["build", "task_00"]
+    }
+  ]
+}
+```
+
+Each task has a `key`, a `path` and a `text`, and may have `needs`, `labels` (a list of `{ "key": ..., "value": ... }` objects) and `assignee`. A key has up to 64 letters, digits, `_` and `-` and starts with a letter or a digit. A `needs` entry that is a key of the plan names that task, and any other entry is the ID of a task already on the board. The texts hold up to 128 KiB in all. A `-` in place of the file reads the plan from standard input:
+
+```sh
+maia board tasks plan - --workspace workspace_01 < plan.json
+```
+
+`plan` prints a table with `TASK`, `KEY`, `STATE` and `PATH`, one row for each task in plan order. The Node checks the whole plan before it writes anything, so a refusal creates no task. `board_plan_invalid` names the key and the problem, such as a key given twice, a cycle, a need that is no task, or an assignee that is not an active Agent of the Workspace's Project.
+
+A plan is one command. A retry with the same command ID creates no task and prints the first run's tasks, then `replayed: <command-id> created no task`. The CLI makes a new command ID for each run, so to rerun a plan and create nothing, pass the first run's `--command-id`. A worker Session cannot plan.
+
+## Keep a task for one Agent, or turn a thread into a task
+
+```sh
+maia board tasks assign task_03 --for agent_0123456789abcdef0123456789abcdef --expected-revision 1
+maia board tasks assign task_03 --pool --expected-revision 2
+```
+
+`assign` keeps a `ready` or `waiting` task for one Agent of the Workspace's Project, or with `--pool` returns it to anyone who can claim. Give exactly one of `--for <agent-id>` and `--pool`. An Agent ID is `agent_` and 32 hex digits; `maia agents list --project <project-id>` lists them. The task line is followed by `assignee: <agent-id>`, and after `--pool` it has no such line.
+
+Only a Session started from that Agent claims an assigned task. The operator, a Session started from no Agent and a Session of another Agent are refused as `board_task_assigned`, and `--as` never counts. A claim of the oldest ready task under a path passes an assigned task by. An unknown Agent, one of another Project or a disabled one is `resource_not_found`, and a claimed or finished task is `board_state_conflict`.
+
+```sh
+maia board tasks create thread_01 --workspace workspace_01 --needs task_01
+```
+
+`create` with a thread ID turns a thread that is not a task into one with the same ID, `ready` or `waiting` while a task in `--needs` has not completed. Its root message, text, author, labels, path and replies stay as they are, so `--path`, `--text` and `--label` with a thread ID are refused as a usage error. A thread that is a task already is `board_state_conflict`, a Run ledger thread is `board_ledger_owned`, and another Workspace's or an unknown thread is `resource_not_found`.
+
+Only the board's owner, today the operator, runs `assign`, `needs` and `create` with a thread ID. A Session's credential is refused as `role_denied`.
+
 ## Retries, agent names and JSON
 
 Each change carries a command ID. The CLI makes a new one for each run, and `--command-id <id>` sets it. A retry with the same ID replays the first result, and the same ID with other input is refused as `storage_conflict`. A retried claim is the exception: the token goes out only in the first answer, so the Node refuses the retry with `claim_lost`, and the task stays claimed until its lease ends.
@@ -162,6 +237,9 @@ The reason is the error code. When a next command helps, the line names it, fill
 | `claim_lost`              | 70   | The lease ended, the Session ended, another claim took the task, or a claim was retried. Nothing changed. |
 | `board_revision_conflict` | 70   | The task moved past the revision you named. Read it again before another change.                          |
 | `board_state_conflict`    | 70   | The task is in a state the change does not start from, such as a claim of a `claimed` task.               |
+| `board_needs_invalid`     | 70   | The needs close a cycle or pass a bound of the graph. The message names the task it found.                |
+| `board_plan_invalid`      | 70   | A plan has a repeated key, a cycle, an unknown need or a bad assignee. It creates no task.                |
+| `board_task_assigned`     | 70   | The task is kept for another Agent, and only a Session of that Agent may claim it.                        |
 | `board_no_ready_task`     | 75   | No task under the path with those labels is ready. Try again later.                                       |
 | `board_limit_exceeded`    | 70   | A text or its labels pass a limit. The message names the limit.                                           |
 | `board_ledger_owned`      | 70   | The Run ledger owns the task. Read and change it with `maia run ledger task`.                             |
@@ -171,4 +249,4 @@ The reason is the error code. When a next command helps, the line names it, fill
 
 A usage error, such as a missing `--claim-token-stdin`, exits 64 and sends no request. Exit 69 means the Node is unavailable.
 
-These commands do not make `waiting` or `blocked` tasks. Dependencies, assignment, holds for a person and a worker pool are [planned](https://github.com/vllnt/maia/blob/main/ROADMAP.md).
+These commands do not make `blocked` tasks. Holds for a person and a worker pool are [planned](https://github.com/vllnt/maia/blob/main/ROADMAP.md).

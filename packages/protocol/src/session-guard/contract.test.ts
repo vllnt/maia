@@ -313,6 +313,13 @@ describe("registration", () => {
     expect(SESSION_ROLE_OPERATIONS.worker).not.toContain("session.show");
     expect(SESSION_ROLE_OPERATIONS.worker).not.toContain("session.create");
     expect(SESSION_ROLE_OPERATIONS.worker).not.toContain("node.shutdown");
+    [
+      "board.task.assign",
+      "board.task.needs.replace",
+      "board.task.promote",
+    ].forEach((operation) => {
+      expect(SESSION_ROLE_OPERATIONS.orchestrator).not.toContain(operation);
+    });
     expect(SESSION_ROLE_OPERATIONS.orchestrator).toEqual(
       expect.arrayContaining([...SESSION_ROLE_OPERATIONS.worker]),
     );

@@ -5,4 +5,5 @@ export {
   formatBoardResult,
   type MessageLeaf,
   messageRefusalHint,
+  type TaskLeaf,
 } from "./format.js";

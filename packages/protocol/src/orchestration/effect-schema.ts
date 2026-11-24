@@ -22,8 +22,11 @@ import {
 } from "./policy.js";
 import { isValidOrchestrationGraphProjection } from "./topology.js";
 
-/** The Run ledger's graph check, shared with its request schema. */
-export { isValidOrchestrationTaskSetProjection } from "./topology.js";
+/** The Run ledger's graph check, shared with its request schema and with board plans. */
+export {
+  isValidOrchestrationTaskSetProjection,
+  validateTaskDependencyGraph,
+} from "./topology.js";
 import {
   ORCHESTRATION_MESSAGE_SCHEMA_VERSION,
   ORCHESTRATION_SCHEMA_VERSION,

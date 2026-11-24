@@ -5,6 +5,8 @@ import type {
   BoardMessageReplyResult,
   BoardPathReadParameters,
   BoardPathReadResult,
+  BoardTaskAssignParameters,
+  BoardTaskAssignResult,
   BoardTaskCancelParameters,
   BoardTaskCancelResult,
   BoardTaskClaimParameters,
@@ -17,6 +19,12 @@ import type {
   BoardTaskFailResult,
   BoardTaskListParameters,
   BoardTaskListResult,
+  BoardTaskNeedsReplaceParameters,
+  BoardTaskNeedsReplaceResult,
+  BoardTaskPlanParameters,
+  BoardTaskPlanResult,
+  BoardTaskPromoteParameters,
+  BoardTaskPromoteResult,
   BoardTaskReleaseParameters,
   BoardTaskReleaseResult,
   BoardTaskRenewParameters,
@@ -33,9 +41,14 @@ import type { LocalNodeRequestOptions } from "../request/index.js";
 
 /**
  * The agent work board: one method per `board.task.*` operation (BRD-1b, with
- * claim and lease) and per message operation (BRD-1m).
+ * claim and lease; BRD-1c, needs and plans; BRD-1n, the owner's assign,
+ * promote and needs replacement) and per message operation (BRD-1m).
  */
 export type BoardClient = {
+  readonly assignBoardTask: (
+    parameters: BoardTaskAssignParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<BoardTaskAssignResult>;
   readonly cancelBoardTask: (
     parameters: BoardTaskCancelParameters,
     options: LocalNodeRequestOptions,
@@ -60,10 +73,18 @@ export type BoardClient = {
     parameters: BoardTaskListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<BoardTaskListResult>;
+  readonly planBoardTasks: (
+    parameters: BoardTaskPlanParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<BoardTaskPlanResult>;
   readonly postBoardMessage: (
     parameters: BoardMessagePostParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<BoardMessagePostResult>;
+  readonly promoteBoardThread: (
+    parameters: BoardTaskPromoteParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<BoardTaskPromoteResult>;
   readonly readBoardPath: (
     parameters: BoardPathReadParameters,
     options: LocalNodeRequestOptions,
@@ -80,6 +101,10 @@ export type BoardClient = {
     parameters: BoardTaskReopenParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<BoardTaskReopenResult>;
+  readonly replaceBoardTaskNeeds: (
+    parameters: BoardTaskNeedsReplaceParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<BoardTaskNeedsReplaceResult>;
   readonly replyToBoardMessage: (
     parameters: BoardMessageReplyParameters,
     options: LocalNodeRequestOptions,

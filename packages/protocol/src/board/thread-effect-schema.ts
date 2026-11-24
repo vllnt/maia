@@ -17,12 +17,12 @@ import {
 } from "./model-effect-schema.js";
 import {
   asField,
-  boardTaskCreateParametersEffectSchema,
   boardTaskSummaryEffectSchema,
   labelsEffectSchema,
   MAX_BOARD_TASK_TITLE_LENGTH,
   MAX_BOARD_THREAD_MESSAGES,
   messagePageFields,
+  postFields,
   replyCountEffectSchema,
   request,
 } from "./task-effect-schema.js";
@@ -52,8 +52,7 @@ export const boardThreadSummaryEffectSchema = Schema.Struct({
 });
 
 /** Starts a thread, which is not a task, under a path of the Workspace's board. */
-export const boardMessagePostParametersEffectSchema =
-  boardTaskCreateParametersEffectSchema;
+export const boardMessagePostParametersEffectSchema = Schema.Struct(postFields);
 
 /** Adds a message to a thread, a task's thread included. */
 export const boardMessageReplyParametersEffectSchema = Schema.Struct({

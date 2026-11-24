@@ -64,17 +64,39 @@ export const agentSequence = (row: unknown): bigint => decodeRow(row).sequence;
 const notFound = () =>
   makeNodeRuntimeError("resource_not_found", "The Agent was not found.");
 
+/** The latest revision of an Agent, or undefined when no Agent has the id. */
+export const findAgent = (
+  database: DatabaseSync,
+  agentId: string,
+): AgentRecord | undefined => {
+  const row = statement(
+    database,
+    `${AGENT_SELECT} WHERE agents.agent_id = ? AND ${LATEST}`,
+  ).get(agentId);
+  return row === undefined ? undefined : agentFromRow(row);
+};
+
+/**
+ * Why an Agent cannot start a Session of the Project, or undefined when it
+ * can: the latest revision of an active Agent of that Project. A Session
+ * start and a board assignee (BRD-1n) share this one rule.
+ */
+export const sessionAgentRefusal = (
+  agent: AgentRecord,
+  projectId: string,
+): "another-project" | "disabled" | undefined => {
+  if (agent.projectId !== projectId) return "another-project";
+  return agent.state === "active" ? undefined : "disabled";
+};
+
 /** The latest revision of an Agent: what a Session, Routine or list reads. */
 export const readAgent = (
   database: DatabaseSync,
   agentId: string,
 ): AgentRecord => {
-  const row = statement(
-    database,
-    `${AGENT_SELECT} WHERE agents.agent_id = ? AND ${LATEST}`,
-  ).get(agentId);
-  if (row === undefined) throw notFound();
-  return agentFromRow(row);
+  const agent = findAgent(database, agentId);
+  if (agent === undefined) throw notFound();
+  return agent;
 };
 
 export const readAgentRevision = (

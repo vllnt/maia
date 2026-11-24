@@ -25,8 +25,12 @@ import {
 } from "../command-line/input/index.js";
 import { commandIdentifier } from "../local-node/index.js";
 
+import { readPlanTasks } from "./plan.js";
+
 /** Every change names its command and may name the agent acting for the principal. */
 const CHANGE_OPTIONS = ["--as", "--command-id"] as const;
+/** `--label` and `--needs` repeat; the parser joins repeats with commas. */
+const REPEATABLE: ReadonlySet<string> = new Set([...LABEL_OPTION, "--needs"]);
 
 /**
  * The options and positionals of one leaf. As elsewhere in the CLI, a `--`
@@ -44,7 +48,7 @@ const parse = (
   const parsed = parseOptionsWith(head, {
     allowed: new Set(allowed),
     allowedFlags: new Set(flags),
-    repeatable: LABEL_OPTION,
+    repeatable: REPEATABLE,
   });
   return end === -1
     ? parsed
@@ -99,18 +103,28 @@ const change = <TInput extends object>(
     ...input,
   }));
 
-/** `create`: no positional yet; a thread id may become one later. */
+/** `--needs <task-id>`, repeated: the tasks to wait on, in order; the protocol schema checks each id. */
+const needsOf = (options: ParsedOptions["options"]) => {
+  const needs = options.get("--needs");
+  return needs === undefined ? {} : { needs: needs.split(",") };
+};
+
+const CREATE_OPTIONS = [
+  ...CHANGE_OPTIONS,
+  "--label",
+  "--needs",
+  "--path",
+  "--text",
+  "--workspace",
+] as const;
+
+/** `create --path <path> --text <text>`: a new task from text; no positional. */
 export const readCreate = (tokens: readonly string[]) => {
-  const parsed = parse(tokens, [
-    ...CHANGE_OPTIONS,
-    "--label",
-    "--path",
-    "--text",
-    "--workspace",
-  ]);
+  const parsed = parse(tokens, CREATE_OPTIONS);
   requirePositionals(parsed.positionals, 0);
   return change(parsed.options, {
     ...labelsOf(parsed.options),
+    ...needsOf(parsed.options),
     path: requireOption(parsed.options, "--path"),
     text: requireOption(parsed.options, "--text"),
     workspaceId: requireOption(parsed.options, "--workspace"),
@@ -125,6 +139,74 @@ const readTaskRevision = (options: ParsedOptions["options"]): string => {
       "Option '--expected-revision' must be a positive signed 64-bit integer.",
     );
   return readExpectedRevision(value);
+};
+
+/** Whether `create` names a thread: its one positional, where the text form takes none. */
+export const createsFromThread = (tokens: readonly string[]): boolean =>
+  parse(tokens, CREATE_OPTIONS).positionals.length > 0;
+
+/** `create <thread-id>`: the thread becomes a task; its root keeps its path, text and labels. */
+export const readPromote = (tokens: readonly string[]) => {
+  const parsed = parse(tokens, CREATE_OPTIONS);
+  requirePositionals(parsed.positionals, 1);
+  if (["--label", "--path", "--text"].some((name) => parsed.options.has(name)))
+    throw new CliArgumentError(
+      "A thread keeps its path, text and labels: give its id, or --path and --text for a new task, not both.",
+    );
+  return change(parsed.options, {
+    ...needsOf(parsed.options),
+    threadId: parsed.positionals[0] ?? "",
+    workspaceId: requireOption(parsed.options, "--workspace"),
+  });
+};
+
+/** `assign <task-id> --for <agent-id>` keeps the task for that Agent; `--pool` returns it to anyone. */
+export const readAssign = (tokens: readonly string[]) => {
+  const parsed = parse(
+    tokens,
+    [...CHANGE_OPTIONS, "--expected-revision", "--for"],
+    ["--pool"],
+  );
+  requirePositionals(parsed.positionals, 1);
+  const agent = parsed.options.get("--for");
+  if ((agent === undefined) === !parsed.flags.has("--pool"))
+    throw new CliArgumentError("Give one of --for <agent-id> or --pool.");
+  return change(parsed.options, {
+    ...(agent === undefined ? { pool: true as const } : { assignee: agent }),
+    expectedRevision: readTaskRevision(parsed.options),
+    taskId: parsed.positionals[0] ?? "",
+  });
+};
+
+/** `needs <task-id> <other-id>...` replaces what the task waits on; `--none` leaves it waiting on none. */
+export const readNeedsReplace = (tokens: readonly string[]) => {
+  const parsed = parse(
+    tokens,
+    [...CHANGE_OPTIONS, "--expected-revision"],
+    ["--none"],
+  );
+  const [taskId, ...needs] = parsed.positionals;
+  if (taskId === undefined) requirePositionals(parsed.positionals, 1);
+  if ((needs.length === 0) === !parsed.flags.has("--none"))
+    throw new CliArgumentError(
+      "Name the tasks it needs, or --none for no task, not both.",
+    );
+  return change(parsed.options, {
+    expectedRevision: readTaskRevision(parsed.options),
+    needs,
+    taskId: taskId ?? "",
+  });
+};
+
+/** `plan <file.json>` or `plan -`: up to 32 tasks under one command id, which a rerun reuses to create none. */
+export const readPlan = (tokens: readonly string[], stdin: CliIo["stdin"]) => {
+  const parsed = parse(tokens, [...CHANGE_OPTIONS, "--workspace"]);
+  requirePositionals(parsed.positionals, 1);
+  const workspaceId = requireOption(parsed.options, "--workspace");
+  return Effect.flatMap(
+    readPlanTasks(parsed.positionals[0] ?? "", stdin),
+    (tasks) => change(parsed.options, { tasks, workspaceId }),
+  );
 };
 
 const CLAIM_OPTIONS = [

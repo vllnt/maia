@@ -18,7 +18,25 @@ export type BoardReadRequest = Extract<
   BoardTaskRequest,
   { readonly method: "board.task.list" | "board.task.show" }
 >;
-export type BoardMutationRequest = Exclude<BoardTaskRequest, BoardReadRequest>;
+/** A plan creates up to 32 tasks at once (BRD-1c); its receipt is the board's. */
+export type BoardPlanRequest = Extract<
+  BoardTaskRequest,
+  { readonly method: "board.task.plan" }
+>;
+/** The owner's changes (BRD-1n): assign, promote a thread and replace needs; no Session makes them. */
+export type BoardManageRequest = Extract<
+  BoardTaskRequest,
+  {
+    readonly method:
+      "board.task.assign" | "board.task.needs.replace" | "board.task.promote";
+  }
+>;
+export type BoardMutationRequest = Exclude<
+  BoardTaskRequest,
+  BoardManageRequest | BoardPlanRequest | BoardReadRequest
+>;
+/** Every change to one task, recorded with the task's receipt. */
+export type BoardTaskChangeRequest = BoardManageRequest | BoardMutationRequest;
 /** Messages and threads, which are not tasks: post, reply, path read and thread show. */
 export type BoardThreadRequest = Exclude<BoardRequest, BoardTaskRequest>;
 export type BoardThreadReadRequest = Extract<
@@ -48,6 +66,13 @@ export const isBoardThreadReadRequest = (
   request.method === "board.path.read" ||
   request.method === "board.thread.show";
 
+export const isBoardManageRequest = (
+  request: BoardManageRequest | BoardMutationRequest | BoardPlanRequest,
+): request is BoardManageRequest =>
+  request.method === "board.task.assign" ||
+  request.method === "board.task.needs.replace" ||
+  request.method === "board.task.promote";
+
 export const isBoardReadRequest = (
   request: BoardRequest,
 ): request is BoardReadRequest =>
@@ -63,7 +88,12 @@ export type BoardCaller = {
   readonly actorId: string;
   readonly principal: Extract<BoardActor, { readonly kind: "bot" | "person" }>;
   readonly session?: {
-    /** The agent name when the request names none: the Session's role. */
+    /**
+     * The name the Session's actor shows when the request names none, today
+     * its role. It never matches an assignee: a claim matches the Agent the
+     * Session started from, which the Node reads from its own record of the
+     * Session, whatever `as` says.
+     */
     readonly agent: string;
     readonly sessionId: string;
     readonly workspaceId: string;
@@ -88,12 +118,14 @@ export const boardActorOf = (
     : { agent, kind: "session", via: principal };
 };
 
+/** Every request that changes the board under a command id. */
+type BoardCommandRequest =
+  BoardPlanRequest | BoardTaskChangeRequest | BoardThreadMutationRequest;
+
 export type BoardCommandIdentity = {
   readonly actorId: string;
   readonly commandId: string;
-  readonly method: (
-    BoardMutationRequest | BoardThreadMutationRequest
-  )["method"];
+  readonly method: BoardCommandRequest["method"];
   readonly requestDigest: string;
 };
 
@@ -110,7 +142,7 @@ const sorted = (value: unknown): unknown => {
 /** Binds a command id to the actor, its Session, the method and the exact input: a retry replays, a reuse conflicts. */
 export const boardCommandIdentity = (
   caller: BoardCaller,
-  request: BoardMutationRequest | BoardThreadMutationRequest,
+  request: BoardCommandRequest,
 ): BoardCommandIdentity => ({
   actorId: caller.actorId,
   commandId: request.parameters.commandId,

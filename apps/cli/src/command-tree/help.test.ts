@@ -72,8 +72,21 @@ const NODE_HELP_BUDGET_BYTES = 3264;
  * nightly version; this review sets 96 KiB (decision in the pull request).
  * With the board tasks list scopes (BRD-1h) merged with the BRD-1m tip the tree
  * reaches 97,915 bytes with a nightly version and stays within 96 KiB.
+ * With the board plan, assign, needs and promote forms (BRD-1c, BRD-1n) merged
+ * with BRD-1m the tree reaches 95,858 bytes with a nightly version; this review
+ * sets 94 KiB (decision in the pull request).
+ * With those merged with the placement help of main (N4) the tree reaches
+ * 96,366 bytes with a nightly version; this review sets 95 KiB (decision in
+ * the pull request).
+ * With those merged with the board message commands (BRD-1m at 05653135) and
+ * the inbox and Project instructions commands of main, the tree reaches 99,489
+ * bytes with a nightly version; this review sets 98 KiB (decision in the pull
+ * request).
+ * With those merged with the board tasks list scopes (BRD-1h) of main at
+ * 2fde80ac, the tree reaches 99,570 bytes with a nightly version and stays
+ * within 98 KiB.
  */
-const TREE_HELP_BUDGET_BYTES = 96 * 1024;
+const TREE_HELP_BUDGET_BYTES = 98 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

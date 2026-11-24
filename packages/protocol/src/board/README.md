@@ -2,8 +2,10 @@
 
 Source candidate for the agent work board model (`maia.board/v1`, BRD-1a,
 D-243): the records people, bots and Sessions share to post and track work,
-the task operations with claim and lease (BRD-1b), and the message
-operations that start, answer, list and show threads (BRD-1m).
+the task operations with claim and lease (BRD-1b), task dependencies and
+plans (BRD-1c), the owner's assign, promote and needs replacement (BRD-1n),
+and the message operations that start, answer, list and show threads
+(BRD-1m).
 
 ## Model
 
@@ -42,18 +44,20 @@ never passes a ceiling: the schema and the Node's storage both refuse it.
 
 ## Task operations
 
-Ten operations in the `board` feature, on the CLI as `maia board tasks <leaf>`:
+Eleven operations in the `board` feature, on the CLI as `maia board tasks <leaf>`,
+besides the [owner changes](#owner-changes):
 
 | Operation             | Does                                                                                                             |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `board.task.create`   | Posts a `ready` task at a path, with its root message.                                                           |
+| `board.task.create`   | Posts a task at a path, with its root message and needs.                                                         |
+| `board.task.plan`     | Creates the tasks of a plan at once, under one command ID.                                                       |
 | `board.task.claim`    | Claims one task at its revision, or the oldest ready task.                                                       |
 | `board.task.renew`    | Extends the lease of a claim the caller holds.                                                                   |
 | `board.task.release`  | Gives a claimed task back as `ready`.                                                                            |
 | `board.task.complete` | Completes a claimed task, with an optional result.                                                               |
 | `board.task.fail`     | Fails a claimed task with a reason.                                                                              |
 | `board.task.cancel`   | Cancels a `ready`, `waiting` or `claimed` task.                                                                  |
-| `board.task.reopen`   | Reopens a `completed`, `failed` or `cancelled` task as ready.                                                    |
+| `board.task.reopen`   | Reopens a `completed`, `failed` or `cancelled` task.                                                             |
 | `board.task.list`     | Lists the tasks of a Workspace, of the tasks a Session holds, or of a Project, by path prefix, state and labels. |
 | `board.task.show`     | Shows one task with its thread's messages, in pages.                                                             |
 
@@ -95,6 +99,139 @@ Ten operations in the `board` feature, on the CLI as `maia board tasks <leaf>`:
   the `replyCount`, so a task with more than a page of replies is read in full.
 - **Run ledger tasks:** reads show them; every change is refused with
   `board_ledger_owned`, since the Run ledger changes them.
+
+## Dependencies and plans
+
+- **Needs:** a task may wait on up to 8 other tasks of its Workspace's board,
+  at any path (`maia board tasks create --needs <task-id>`, repeated). It
+  starts `waiting` while one of them has not completed, and `ready` when all
+  have. Each task shows its `needs` in the order given.
+- **Ready:** the settle that completes a task readies, in the same
+  transaction, every waiting task whose needs have now all completed: one
+  revision on, with a `board.task.readied` event the completing command
+  caused. No timer is involved, so a dependent is claimable as soon as the
+  complete returns.
+- **Failed or cancelled:** a task that fails or is cancelled readies nothing;
+  its dependents stay `waiting` until it is reopened and completed.
+- **Reopen:** a reopened task returns `ready`, or `waiting` while a task it
+  needs has not completed. A reopen of a completed task leaves the tasks it
+  readied as they are, claimed or not: readying happens once, at the
+  complete, and no claim is ever taken back.
+- **What a task may need:** a board task of the same Workspace. A Run ledger
+  task is refused with `board_ledger_owned`, since the ledger records its
+  completion without the board; a thread that is not a task, a task of
+  another Workspace or an unknown id is `resource_not_found`.
+- **Plan:** `board.task.plan` takes `tasks`, 1 to 32 entries, each with a
+  `key` (as a Run ledger `clientKey`), a `path`, a `text` and optional
+  `needs`, `labels` and `assignee`; the texts together hold at most 128 KiB.
+  A `needs` entry that is a key of the plan names that task, and any other
+  entry the id of a task already on the board. A key that is the id of a
+  thread on the Workspace's board is refused with `board_plan_invalid`, so an
+  entry never names two tasks. An unknown field, such as a misspelt `need`,
+  fails the request schema.
+- **Plan size:** the tasks of a plan take at most `MAX_BOARD_PLAN_JSON_BYTES`
+  as compact JSON, 1,044,480 UTF-8 bytes: the Node API body limit of 1 MiB
+  less 4 KiB of room for the rest of the request, which takes under 1 KiB.
+  The per-field limits alone allow about 1.9 MB, which no request carries, so
+  the schema refuses a larger plan at validation, not the transport at send.
+  `maia board tasks plan` reads a file of up to 6 times that bound plus the
+  `{"tasks":}` around it, since a character written as `\uXXXX` takes 6
+  bytes, refuses more than `MAX_BOARD_PLAN_TASKS` tasks at once, and the
+  schema then enforces the bound.
+- **Plan checks:** the Node checks the whole plan before it writes: the
+  Run ledger's graph check (`validateTaskDependencyGraph`, shared with
+  `run.ledger.create`) refuses a key given twice, a self need, a cycle, more
+  than 8 needs or dependents within the plan, more than 128 edges and a depth
+  over 8; then each entry that is no key must name a board task of the
+  Workspace. A refusal is `board_plan_invalid` and names the key and the
+  entry, or `board_limit_exceeded` naming the task, and the plan creates no
+  task.
+- **Board graph check:** every write that sets needs (`tasks create
+--needs`, a plan, a promote and a needs replace) runs one shared check over
+  the board's stored needs, before any write. It refuses a cycle; a longest
+  dependency path through a written task, its dependents above it, the task
+  and its needs below it, of more than 8 tasks (the plan depth bound); and a
+  need that would have more than 8 direct dependents (the plan dependents
+  bound), counted across every command. A needs replace whose new needs are
+  a subset of the task's current needs (the same set, or `--none`) adds no
+  edge, so it can form no cycle, longer path or busier need: it passes even
+  on a graph made before the check that is already over a bound. Every write
+  that adds an edge passes the full check. A create, promote or needs
+  replace is refused with `board_needs_invalid`, a plan with
+  `board_plan_invalid`, each naming the problem. A new need closes a cycle
+  exactly when the task is reachable from it, so the cycle walk has no depth
+  cut-off, since an older graph may be deeper than the bound, and visits each
+  task it reaches once; the depth walks stop one level past the depth bound.
+  So the work under the writer lock is bounded by the depth bound and by the
+  distinct tasks reached, not by the board's size. A complete readies one
+  level, the waiting tasks whose needs have now all completed: at most 8 rows
+  and events.
+- **Plan replay:** the plan writes one receipt on the board (target type
+  `board`) and a `board.task.created` event per task. A retry with the same
+  command ID creates no task and answers with the first run's tasks, as
+  `delivery: "duplicate"`; the same command ID with another plan is refused
+  with `storage_conflict`. The CLI makes a fresh command ID for each run
+  unless `--command-id` names one, so a rerun that must create nothing passes
+  the first run's ID.
+- **Assignee:** a plan task's `assignee` keeps it for one Agent, named by its
+  Agent id (`agent_` and 32 hex digits) and refused with `board_plan_invalid`
+  unless it is an active Agent of the Workspace's Project. Only a Session
+  started from that Agent claims it; the request's `as` never counts: see
+  [Owner changes](#owner-changes).
+- **Roles:** a worker Session may create a task with `needs`, but not plan:
+  `board.task.plan` is not in the worker role, so the `maia-worker` Skill,
+  which is at its byte budget, needs no change.
+
+## Owner changes
+
+Three operations in the `board` feature that only the board's owner makes:
+today the operator. A Session's credential is refused with `role_denied`, and
+none of them is in the worker or orchestrator role, so the worker Skill and
+its MCP tools do not change.
+
+| Operation                  | CLI                                                              |
+| -------------------------- | ---------------------------------------------------------------- |
+| `board.task.assign`        | `maia board tasks assign <task-id> (--for <agent-id> \| --pool)` |
+| `board.task.promote`       | `maia board tasks create <thread-id> --workspace <workspace-id>` |
+| `board.task.needs.replace` | `maia board tasks needs <task-id> (<task-id>... \| --none)`      |
+
+- **Assign:** `assignee` keeps a `ready` or `waiting` task for one Agent of
+  the Workspace's Project; an unknown Agent, one of another Project, or one
+  whose latest revision is disabled is refused with `resource_not_found`
+  naming it. The Node applies the rule a Session start applies, so a task is
+  never kept for an Agent none of whose Sessions could claim it. `pool: true` clears the
+  assignee, so anyone who can claim may take the task. A claimed task is
+  refused with `board_state_conflict` until it is released or its claim
+  lapses, and so is a finished one. The change compares the task's revision
+  and records a `board.task.assigned` event.
+- **Who claims an assigned task:** a Session created from the assigned Agent,
+  which the Node reads from its own record of the Session (`session_agents`),
+  never from the request. The request's `as` only labels the actor and never
+  matches; the operator without a Session, a Session created from no Agent and
+  a Session of another Agent are refused with `board_task_assigned`, and a
+  ready claim under a path passes the task by. Every local Session acts for
+  the operator, so an Agent of the Workspace's Project is an agent of the
+  board's owner.
+- **Promote:** turns a thread of the named Workspace's board that is not a
+  task into a task with the same id: `ready`, or `waiting` while a task in
+  `needs` has not completed. The root message, its text, author, labels and
+  path, and the replies stay as they are. A thread that is a task already is
+  refused with `board_state_conflict`, a Run ledger thread with
+  `board_ledger_owned`, and another Workspace's or an unknown thread with
+  `resource_not_found`. Its `needs` pass the create checks and the board
+  graph check. The receipt is the task's at revision 1, with a
+  `board.task.promoted` event.
+- **Needs replace:** replaces every task a `ready` or `waiting` task waits on;
+  an empty list leaves it waiting on none. Each need passes the create
+  checks, then the [board graph check](#dependencies-and-plans): a cycle
+  through any edge on the board, or a self need, is refused with
+  `board_needs_invalid` naming the task it found, before any write. The task
+  then reads `ready` when every new need completed, else `waiting`, one
+  revision on, with a `board.task.needs.replaced` event; a claimed or
+  finished task is refused with `board_state_conflict` naming its state.
+- **CLI forms:** `tasks create` takes either `--path` and `--text` for a new
+  task, or one positional thread id; `--path`, `--text` and `--label` with a
+  thread id are refused, since the thread keeps its own.
 
 ## Message and thread operations
 

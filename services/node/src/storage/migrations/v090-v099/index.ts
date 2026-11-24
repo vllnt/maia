@@ -6,3 +6,4 @@ export { migrationNinetyFourSql } from "./v094.js";
 export { migrationNinetyFiveSql } from "./v095.js";
 export { migrationNinetySixSql } from "./v096.js";
 export { migrationNinetySevenSql } from "./v097.js";
+export { migrationNinetyEightSql } from "./v098.js";

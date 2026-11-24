@@ -1,4 +1,8 @@
 export {
+  boardManageRequestEffectSchema,
+  boardManageResultEffectSchema,
+} from "./manage-effect-schema.js";
+export {
   boardActorEffectSchema,
   boardAgentNameEffectSchema,
   boardEffectSchema,
@@ -10,6 +14,11 @@ export {
   boardTextEffectSchema,
   boardThreadEffectSchema,
 } from "./model-effect-schema.js";
+export {
+  boardPlanRequestEffectSchema,
+  boardTaskPlanParametersEffectSchema,
+  boardTaskPlanResultEffectSchema,
+} from "./plan-effect-schema.js";
 export {
   boardClaimEffectSchema,
   boardHeldTaskEffectSchema,

@@ -7,9 +7,13 @@ import {
   MAX_ORCHESTRATION_TASKS_PER_RUN,
 } from "./policy.js";
 
-type OrchestrationGraphTaskProjection = {
+/** A task as the graph check sees it: its key and the keys it depends on. */
+type GraphNode = {
   readonly clientKey: string;
   readonly dependsOn: readonly string[];
+};
+
+type OrchestrationGraphTaskProjection = GraphNode & {
   readonly objective: string;
 };
 
@@ -22,40 +26,49 @@ type OrchestrationGraphProjection = {
 const utf8 = new TextEncoder();
 
 type EdgeInspection = {
-  readonly byKey: ReadonlyMap<string, OrchestrationGraphTaskProjection>;
+  readonly byKey: ReadonlyMap<string, GraphNode>;
   readonly dependentCounts: Map<string, number>;
   readonly edgeKeys: Set<string>;
 };
 
 const inspectDependency = (
   inspection: EdgeInspection,
-  task: OrchestrationGraphTaskProjection,
+  task: GraphNode,
   dependencyKey: string,
 ): void => {
+  const edge = `\`${task.clientKey}\` on \`${dependencyKey}\``;
   if (dependencyKey === task.clientKey) {
-    throw new TypeError("The Task graph contains a self dependency.");
+    throw new TypeError(
+      `The Task graph contains a self dependency: \`${task.clientKey}\`.`,
+    );
   }
   if (!inspection.byKey.has(dependencyKey)) {
-    throw new TypeError("The Task graph contains a missing dependency.");
+    throw new TypeError(
+      `The Task graph contains a missing dependency: ${edge}.`,
+    );
   }
   const edgeKey = `${task.clientKey}\0${dependencyKey}`;
   if (inspection.edgeKeys.has(edgeKey)) {
-    throw new TypeError("The Task graph contains a duplicate edge.");
+    throw new TypeError(`The Task graph contains a duplicate edge: ${edge}.`);
   }
   inspection.edgeKeys.add(edgeKey);
   const dependents = (inspection.dependentCounts.get(dependencyKey) ?? 0) + 1;
   if (dependents > MAX_ORCHESTRATION_DIRECT_DEPENDENTS) {
-    throw new TypeError("A Task has too many direct dependents.");
+    throw new TypeError(
+      `A Task has too many direct dependents: \`${dependencyKey}\`.`,
+    );
   }
   inspection.dependentCounts.set(dependencyKey, dependents);
 };
 
 const inspectTaskDependencies = (
   inspection: EdgeInspection,
-  task: OrchestrationGraphTaskProjection,
+  task: GraphNode,
 ): number => {
   if (task.dependsOn.length > MAX_ORCHESTRATION_DIRECT_DEPENDENCIES) {
-    throw new TypeError("A Task has too many direct dependencies.");
+    throw new TypeError(
+      `A Task has too many direct dependencies: \`${task.clientKey}\`.`,
+    );
   }
   return task.dependsOn.reduce((count, dependencyKey) => {
     inspectDependency(inspection, task, dependencyKey);
@@ -64,15 +77,15 @@ const inspectTaskDependencies = (
 };
 
 const validateEdges = (
-  graph: OrchestrationGraphProjection,
-  byKey: ReadonlyMap<string, OrchestrationGraphTaskProjection>,
+  tasks: readonly GraphNode[],
+  byKey: ReadonlyMap<string, GraphNode>,
 ): void => {
   const inspection: EdgeInspection = {
     byKey,
     dependentCounts: new Map(),
     edgeKeys: new Set(),
   };
-  const edgeCount = graph.tasks.reduce(
+  const edgeCount = tasks.reduce(
     (count, task) => count + inspectTaskDependencies(inspection, task),
     0,
   );
@@ -82,7 +95,7 @@ const validateEdges = (
 };
 
 type TopologyInspection = {
-  readonly byKey: ReadonlyMap<string, OrchestrationGraphTaskProjection>;
+  readonly byKey: ReadonlyMap<string, GraphNode>;
   readonly heights: Map<string, number>;
   readonly visiting: Set<string>;
 };
@@ -92,7 +105,7 @@ const longestTaskHeight = (
   key: string,
 ): number => {
   if (inspection.visiting.has(key)) {
-    throw new TypeError("The Task graph contains a cycle.");
+    throw new TypeError(`The Task graph contains a cycle through \`${key}\`.`);
   }
   const knownHeight = inspection.heights.get(key);
   if (knownHeight !== undefined) return knownHeight;
@@ -115,7 +128,7 @@ const longestTaskHeight = (
 
 const validateTopology = (
   graph: OrchestrationGraphProjection,
-  byKey: ReadonlyMap<string, OrchestrationGraphTaskProjection>,
+  byKey: ReadonlyMap<string, GraphNode>,
 ): void => {
   const inspection: TopologyInspection = {
     byKey,
@@ -133,8 +146,10 @@ const validateTopology = (
   }
 };
 
-const validateObjectiveBytes = (graph: OrchestrationGraphProjection): void => {
-  const objectiveBytes = graph.tasks.reduce(
+const validateObjectiveBytes = (
+  tasks: readonly OrchestrationGraphTaskProjection[],
+): void => {
+  const objectiveBytes = tasks.reduce(
     (total, task) => total + utf8.encode(task.objective).byteLength,
     0,
   );
@@ -142,6 +157,18 @@ const validateObjectiveBytes = (graph: OrchestrationGraphProjection): void => {
     throw new TypeError("The Run objective byte total exceeds 32768 bytes.");
   }
 };
+
+/** The tasks by key; the refusal of a key given twice names it. */
+const keyedTasks = <TTask extends GraphNode>(
+  tasks: readonly TTask[],
+): ReadonlyMap<string, TTask> =>
+  tasks.reduce((byKey, task) => {
+    if (byKey.has(task.clientKey))
+      throw new TypeError(
+        `The Task graph contains duplicate client keys: \`${task.clientKey}\`.`,
+      );
+    return byKey.set(task.clientKey, task);
+  }, new Map<string, TTask>());
 
 export const validateOrchestrationGraphProjection = (
   graph: OrchestrationGraphProjection,
@@ -152,10 +179,7 @@ export const validateOrchestrationGraphProjection = (
   ) {
     throw new TypeError("The Task graph contains an invalid Task count.");
   }
-  const byKey = new Map(graph.tasks.map((task) => [task.clientKey, task]));
-  if (byKey.size !== graph.tasks.length) {
-    throw new TypeError("The Task graph contains duplicate client keys.");
-  }
+  const byKey = keyedTasks(graph.tasks);
   const root = byKey.get(graph.rootTaskKey);
   const dispatch = byKey.get(graph.dispatchTaskKey);
   if (root === undefined || dispatch === undefined) {
@@ -164,27 +188,22 @@ export const validateOrchestrationGraphProjection = (
   if (dispatch.dependsOn.length > 0) {
     throw new TypeError("The Dispatch Task must be dependency-free.");
   }
-  validateEdges(graph, byKey);
+  validateEdges(graph.tasks, byKey);
   validateTopology(graph, byKey);
-  validateObjectiveBytes(graph);
+  validateObjectiveBytes(graph.tasks);
 };
 
 /**
- * The Run ledger's graph: the same Task bounds, edges, acyclicity and depth
- * as a local-v1 graph, without its root and Dispatch Task.
+ * The graph check a Run ledger and a board plan share: unique keys, every
+ * dependency a key of the set, no self or duplicate edge, at most 8 direct
+ * dependencies and dependents per task and 128 edges, no cycle and a depth of
+ * at most 8. A refusal names the key it found the problem at.
  */
-export const validateOrchestrationTaskSetProjection = (
-  tasks: readonly OrchestrationGraphTaskProjection[],
+export const validateTaskDependencyGraph = (
+  tasks: readonly GraphNode[],
 ): void => {
-  if (tasks.length === 0 || tasks.length > MAX_ORCHESTRATION_TASKS_PER_RUN) {
-    throw new TypeError("The Task graph contains an invalid Task count.");
-  }
-  const byKey = new Map(tasks.map((task) => [task.clientKey, task]));
-  if (byKey.size !== tasks.length) {
-    throw new TypeError("The Task graph contains duplicate client keys.");
-  }
-  const graph = { dispatchTaskKey: "", rootTaskKey: "", tasks };
-  validateEdges(graph, byKey);
+  const byKey = keyedTasks(tasks);
+  validateEdges(tasks, byKey);
   const inspection: TopologyInspection = {
     byKey,
     heights: new Map(),
@@ -198,7 +217,20 @@ export const validateOrchestrationTaskSetProjection = (
   if (deepest > MAX_ORCHESTRATION_DAG_DEPTH) {
     throw new TypeError("The Task graph exceeds the maximum depth.");
   }
-  validateObjectiveBytes(graph);
+};
+
+/**
+ * The Run ledger's graph: the same Task bounds, edges, acyclicity and depth
+ * as a local-v1 graph, without its root and Dispatch Task.
+ */
+export const validateOrchestrationTaskSetProjection = (
+  tasks: readonly OrchestrationGraphTaskProjection[],
+): void => {
+  if (tasks.length === 0 || tasks.length > MAX_ORCHESTRATION_TASKS_PER_RUN) {
+    throw new TypeError("The Task graph contains an invalid Task count.");
+  }
+  validateTaskDependencyGraph(tasks);
+  validateObjectiveBytes(tasks);
 };
 
 export const isValidOrchestrationTaskSetProjection = (

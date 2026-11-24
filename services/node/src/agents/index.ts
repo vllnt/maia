@@ -12,6 +12,7 @@ export {
   insertAgent,
   readAgent,
   readAgentRevision,
+  sessionAgentRefusal,
   sessionHarness,
 } from "./record/index.js";
 export {

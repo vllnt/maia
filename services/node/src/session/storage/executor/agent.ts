@@ -2,7 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { AgentRecord } from "@maiaos/protocol";
 
-import { readAgent, sessionHarness } from "../../../agents/index.js";
+import {
+  readAgent,
+  sessionAgentRefusal,
+  sessionHarness,
+} from "../../../agents/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 import {
@@ -27,12 +31,13 @@ export const requireSessionAgent = (
 ): AgentRecord => {
   const { agentId, checkedRevision, projectId } = input;
   const agent = readAgent(database, agentId);
-  if (agent.projectId !== projectId)
+  const refusal = sessionAgentRefusal(agent, projectId);
+  if (refusal === "another-project")
     throw makeNodeRuntimeError(
       "configuration_invalid",
       "The Agent belongs to another Project.",
     );
-  if (agent.state !== "active")
+  if (refusal === "disabled")
     throw makeNodeRuntimeError(
       "storage_conflict",
       "The Agent is disabled; start the Session from an active Agent.",

@@ -12,6 +12,16 @@ import {
  * confirmation. A claim holds a task under a lease; renew, release, complete
  * and fail carry the claim's token, and a lost claim changes nothing.
  *
+ * A plan (BRD-1c) creates up to 32 tasks under one command ID, each waiting
+ * on the tasks it needs; a replay creates none, and a plan the Node refuses
+ * creates none. Every planned task is a task, so a person cancels each one
+ * alone.
+ *
+ * The owner's changes (BRD-1n): assign keeps a task for one Agent or
+ * returns it to the pool, promote turns a thread into a task, and needs
+ * replace changes what a task waits on. Each has an inverse (another assign,
+ * a cancel, another replace); no Session makes them.
+ *
  * Board messages (BRD-1m): post starts a thread and reply adds to one, each
  * with a command ID and a receipt; path read and thread show are reads.
  */
@@ -43,6 +53,34 @@ export const BOARD_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "createBoardTask" },
+  },
+  {
+    method: "board.task.plan",
+    nodeHandler: "board",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["receipt", "task"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request board task changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "planBoardTasks" },
   },
   {
     method: "board.task.claim",
@@ -239,6 +277,90 @@ export const BOARD_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "reopenBoardTask" },
+  },
+  {
+    method: "board.task.assign",
+    nodeHandler: "board",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt", "task"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request board task changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "assignBoardTask" },
+  },
+  {
+    method: "board.task.promote",
+    nodeHandler: "board",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["receipt", "task"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request board task changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "promoteBoardThread" },
+  },
+  {
+    method: "board.task.needs.replace",
+    nodeHandler: "board",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt", "task"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request board task changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "replaceBoardTaskNeeds" },
   },
   {
     method: "board.task.list",

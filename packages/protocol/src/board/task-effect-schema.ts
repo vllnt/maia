@@ -1,11 +1,13 @@
 import * as Schema from "effect/Schema";
 
+import { agentIdentifierEffectSchema } from "../agent/effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { MAX_ORCHESTRATION_DIRECT_DEPENDENCIES } from "../orchestration/index.js";
 
 import {
   BOARD_SCHEMA_VERSION,
@@ -29,6 +31,8 @@ export const MAX_BOARD_THREAD_MESSAGES = 100;
 /** A task's title is the first line of its text, cut to this length in characters. */
 export const MAX_BOARD_TASK_TITLE_LENGTH = 120;
 export const MAX_BOARD_OUTCOME_BYTES = 8 * 1024;
+/** A task waits on at most 8 others, the Run ledger's bound on direct dependencies. */
+export const MAX_BOARD_TASK_NEEDS = MAX_ORCHESTRATION_DIRECT_DEPENDENCIES;
 /**
  * The held tasks a Session result lists, newest claim first; past this
  * bound, `board.task.list` with `sessionId` pages through every one.
@@ -40,7 +44,7 @@ export const BOARD_TASK_AGGREGATE_TYPE = "board_task";
 const utf8 = new TextEncoder();
 
 /** A task revision: the first is 1, and each change adds one. */
-const revisionEffectSchema = aggregateRevisionEffectSchema.check(
+export const revisionEffectSchema = aggregateRevisionEffectSchema.check(
   Schema.isPattern(/^[1-9]\d*$/u),
 );
 /** The secret a claim returns once; every settle of that claim carries it. */
@@ -66,6 +70,13 @@ const outcomeEffectSchema = Schema.String.check(
 );
 export const labelsEffectSchema = Schema.Array(boardLabelEffectSchema).check(
   Schema.isMaxLength(MAX_BOARD_LABELS),
+);
+/** The tasks a task waits on, each once: the task turns ready when every one of them completed. */
+export const needsEffectSchema = Schema.Array(id).check(
+  Schema.isMaxLength(MAX_BOARD_TASK_NEEDS),
+  Schema.makeFilter((ids) => new Set(ids).size === ids.length, {
+    expected: "task ids named at most once",
+  }),
 );
 const leaseSecondsEffectSchema = Schema.Int.check(
   Schema.isBetween({
@@ -97,12 +108,16 @@ export const boardHeldTaskEffectSchema = Schema.Struct({
 });
 
 const summaryFields = {
+  /** The one Agent whose Sessions may claim the task; the Node refuses a claim by any other. */
+  assignee: Schema.optional(agentIdentifierEffectSchema),
   author: Schema.optional(boardActorEffectSchema),
   /** Present while a live claim holds the task. */
   claim: Schema.optional(boardClaimEffectSchema),
   createdAt: recordedAtEffectSchema,
   id,
   labels: labelsEffectSchema,
+  /** The tasks this one waits on, in the order given; absent when it waits on none. */
+  needs: Schema.optional(needsEffectSchema.check(Schema.isMinLength(1))),
   /** `run-ledger`: a Run ledger task, which reads here while `run.ledger.*` owns its changes. */
   ownedBy: Schema.Literals(["board", "run-ledger"]),
   path: boardPathEffectSchema,
@@ -157,13 +172,20 @@ export const boardTaskEffectSchema = Schema.Struct({
 export const asField = { as: Schema.optional(boardAgentNameEffectSchema) };
 const changeFields = { commandId: id, expectedRevision: revisionEffectSchema };
 
-export const boardTaskCreateParametersEffectSchema = Schema.Struct({
+/** A root message at a path: what a post and a task both start from. */
+export const postFields = {
   ...asField,
   commandId: id,
   labels: Schema.optional(labelsEffectSchema),
   path: boardPathEffectSchema,
   text: boardTextEffectSchema,
   workspaceId: id,
+};
+
+/** A task starts `waiting` while a task it needs has not completed, else `ready`. */
+export const boardTaskCreateParametersEffectSchema = Schema.Struct({
+  ...postFields,
+  needs: Schema.optional(needsEffectSchema),
 });
 
 /**
@@ -312,9 +334,13 @@ const isState =
   (task: { readonly state: string }): boolean =>
     task.state === expected;
 
+/** A task it needs to wait on leaves a created or reopened task `waiting`. */
+const readyOrWaiting = (task: { readonly state: string }): boolean =>
+  task.state === "ready" || task.state === "waiting";
+
 export const boardTaskCreateResultEffectSchema = mutationResult(
   "board.task.create",
-  (task) => task.state === "ready" && task.revision === "1",
+  (task) => readyOrWaiting(task) && task.revision === "1",
 );
 export const boardTaskClaimResultEffectSchema = Schema.Struct({
   ...mutation,
@@ -348,7 +374,7 @@ export const boardTaskCancelResultEffectSchema = mutationResult(
 );
 export const boardTaskReopenResultEffectSchema = mutationResult(
   "board.task.reopen",
-  isState("ready"),
+  readyOrWaiting,
 );
 
 /** Oldest first; a list by Project alone may span its Workspaces. */

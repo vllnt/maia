@@ -99,6 +99,35 @@ const cases = [
   },
   {
     argv: [
+      "create",
+      "--workspace",
+      "workspace_01",
+      "--path",
+      "ops/release",
+      "--text",
+      "Fix the login.",
+      "--needs",
+      "task_00",
+      "--needs=task_02",
+      "--command-id",
+      "command_01",
+    ],
+    parameters: {
+      commandId: "command_01",
+      needs: ["task_00", "task_02"],
+      path: "ops/release",
+      text: "Fix the login.",
+      workspaceId: "workspace_01",
+    },
+    result: change("board.task.create", {
+      ...readyTask,
+      needs: ["task_00", "task_02"],
+      path: "ops/release",
+      state: "waiting",
+    }),
+  },
+  {
+    argv: [
       "claim",
       "--workspace",
       "workspace_01",
@@ -515,7 +544,7 @@ void test("board tasks list --session and --project list held tasks, alone and t
 void test("board tasks claim prints the task, its claimant, its lease and the claim token", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const output = yield* fixture({ ok: true, result: cases[1].result });
+      const output = yield* fixture({ ok: true, result: cases[2].result });
       assert.equal(
         yield* output.run([
           "board",
@@ -749,6 +778,306 @@ void test("board tasks refuses a mixed claim, a bad lease and a bad state before
     }),
   ));
 
+const agent = `agent_${"a".repeat(32)}`;
+const revised = ["--expected-revision", "1", "--command-id", "command_01"];
+const owned = (method: string, update: object = {}) =>
+  change(method, { ...readyTask, revision: "2", ...update });
+const line = (state: string, revision: string) =>
+  `task_01\t${state}\trevision=${revision}\tdev/api\tFix the login.\n`;
+
+void test("board tasks assign keeps a task for one Agent or returns it to the pool", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const assigned = owned("board.task.assign", { assignee: agent });
+      const output = yield* fixture({ ok: true, result: assigned });
+      const argv = ["board", "tasks", "assign", "task_01"];
+      assert.equal(yield* output.run([...argv, "--for", agent, ...revised]), 0);
+      assert.equal(
+        (yield* Ref.get(output.stdout)).join(""),
+        `${line("ready", "2")}assignee: ${agent}\n`,
+      );
+      const pooled = owned("board.task.assign");
+      const pool = yield* fixture({ ok: true, result: pooled });
+      assert.equal(
+        yield* pool.run([
+          "--json",
+          ...argv,
+          "--pool",
+          "--as",
+          "planner",
+          ...revised,
+        ]),
+        0,
+      );
+      assert.deepEqual(JSON.parse((yield* Ref.get(pool.stdout)).join("")), {
+        ok: true,
+        result: { command: "board.task.assign", result: pooled },
+      });
+      const parameters = {
+        commandId: "command_01",
+        expectedRevision: "1",
+        taskId: "task_01",
+      };
+      assert.deepEqual(
+        [
+          ...(yield* Ref.get(output.requests)),
+          ...(yield* Ref.get(pool.requests)),
+        ],
+        [
+          {
+            method: "board.task.assign",
+            parameters: { ...parameters, assignee: agent },
+          },
+          {
+            method: "board.task.assign",
+            parameters: { ...parameters, as: "planner", pool: true },
+          },
+        ],
+      );
+    }),
+  ));
+
+void test("board tasks create <thread-id> turns the thread into a task with the needs given", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const promoted = change("board.task.promote", {
+        ...readyTask,
+        needs: ["task_00"],
+        state: "waiting",
+      });
+      const output = yield* fixture({ ok: true, result: promoted });
+      assert.equal(
+        yield* output.run([
+          "board",
+          "tasks",
+          "create",
+          "task_01",
+          "--workspace",
+          "workspace_01",
+          "--needs",
+          "task_00",
+          "--command-id",
+          "command_01",
+        ]),
+        0,
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), [
+        {
+          method: "board.task.promote",
+          parameters: {
+            commandId: "command_01",
+            needs: ["task_00"],
+            threadId: "task_01",
+            workspaceId: "workspace_01",
+          },
+        },
+      ]);
+      assert.equal(
+        (yield* Ref.get(output.stdout)).join(""),
+        `${line("waiting", "1")}needs: task_00\n`,
+      );
+      const json = yield* fixture({ ok: true, result: promoted });
+      assert.equal(
+        yield* json.run([
+          "--json",
+          "board",
+          "tasks",
+          "create",
+          "task_01",
+          "--workspace",
+          "workspace_01",
+          "--needs",
+          "task_00",
+          "--as",
+          "planner",
+          "--command-id",
+          "command_01",
+        ]),
+        0,
+      );
+      assert.deepEqual(JSON.parse((yield* Ref.get(json.stdout)).join("")), {
+        ok: true,
+        result: { command: "board.task.promote", result: promoted },
+      });
+      assert.deepEqual(yield* Ref.get(json.requests), [
+        {
+          method: "board.task.promote",
+          parameters: {
+            as: "planner",
+            commandId: "command_01",
+            needs: ["task_00"],
+            threadId: "task_01",
+            workspaceId: "workspace_01",
+          },
+        },
+      ]);
+    }),
+  ));
+
+void test("board tasks needs replaces what a task waits on, or with --none leaves it waiting on none", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const waiting = owned("board.task.needs.replace", {
+        needs: ["task_02", "task_03"],
+        state: "waiting",
+      });
+      const output = yield* fixture({ ok: true, result: waiting });
+      const argv = ["board", "tasks", "needs", "task_01"];
+      assert.equal(
+        yield* output.run([...argv, "task_02", "task_03", ...revised]),
+        0,
+      );
+      assert.equal(
+        (yield* Ref.get(output.stdout)).join(""),
+        `${line("waiting", "2")}needs: task_02 task_03\n`,
+      );
+      const cleared = owned("board.task.needs.replace");
+      const none = yield* fixture({ ok: true, result: cleared });
+      assert.equal(
+        yield* none.run([
+          "--json",
+          ...argv,
+          "--none",
+          "--as",
+          "planner",
+          ...revised,
+        ]),
+        0,
+      );
+      assert.deepEqual(JSON.parse((yield* Ref.get(none.stdout)).join("")), {
+        ok: true,
+        result: { command: "board.task.needs.replace", result: cleared },
+      });
+      const parameters = {
+        commandId: "command_01",
+        expectedRevision: "1",
+        taskId: "task_01",
+      };
+      assert.deepEqual(
+        [
+          ...(yield* Ref.get(output.requests)),
+          ...(yield* Ref.get(none.requests)),
+        ],
+        [
+          {
+            method: "board.task.needs.replace",
+            parameters: { ...parameters, needs: ["task_02", "task_03"] },
+          },
+          {
+            method: "board.task.needs.replace",
+            parameters: { ...parameters, as: "planner", needs: [] },
+          },
+        ],
+      );
+    }),
+  ));
+
+void test("board tasks assign, create <thread-id> and needs refuse an ambiguous form before any request", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({
+        ok: true,
+        result: owned("board.task.assign"),
+      });
+      const forms = [
+        ["assign", "task_01", ...revised],
+        ["assign", "task_01", "--for", agent, "--pool", ...revised],
+        ["assign", "task_01", "--for", "reviewer", ...revised],
+        ["needs", "task_01", ...revised],
+        ["needs", "task_01", "task_02", "--none", ...revised],
+        ["create", "task_01", "--workspace", "workspace_01", "--text", "A."],
+        ["create", "task_01", "task_02", "--workspace", "workspace_01"],
+        ["create", "task_01"],
+      ];
+      const exits = yield* Effect.forEach(forms, (argv) =>
+        output.run(["board", "tasks", ...argv]),
+      );
+      assert.deepEqual(
+        exits,
+        forms.map(() => 64),
+      );
+      const stderr = (yield* Ref.get(output.stderr)).join("");
+      assert.match(stderr, /Give one of --for <agent-id> or --pool\./u);
+      assert.match(
+        stderr,
+        /Name the tasks it needs, or --none for no task, not both\./u,
+      );
+      assert.match(
+        stderr,
+        /A thread keeps its path, text and labels: give its id, or --path and --text for a new task, not both\./u,
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), []);
+    }),
+  ));
+
+void test("board tasks assign, create <thread-id> and needs name the reason of a refusal in JSON", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const show = "Next: maia board tasks show task_01";
+      const cases = [
+        {
+          argv: ["assign", "task_01", "--for", agent, ...revised],
+          code: "board_state_conflict",
+          exit: 70,
+          hint: `Reason: board_state_conflict. ${show}`,
+        },
+        {
+          argv: ["needs", "task_01", "task_02", ...revised],
+          code: "board_needs_invalid",
+          exit: 70,
+          hint: `Reason: board_needs_invalid. ${show}`,
+        },
+        {
+          argv: ["create", "task_01", "--workspace", "workspace_01"],
+          code: "board_state_conflict",
+          exit: 70,
+          hint: `Reason: board_state_conflict. ${show}`,
+        },
+        {
+          argv: ["assign", "task_01", "--pool", ...revised],
+          code: "role_denied",
+          exit: 77,
+          hint: "Reason: role_denied. Next: maia context show",
+        },
+        {
+          argv: ["assign", "task_01", "--for", agent, ...revised],
+          code: "resource_not_found",
+          exit: 66,
+          hint: "Reason: resource_not_found. Next: maia board tasks show task_01, or maia agents list --project <project-id>",
+        },
+        {
+          argv: ["create", "task_01", "--workspace", "workspace_01"],
+          code: "resource_not_found",
+          exit: 66,
+          hint: "Reason: resource_not_found. Next: maia board read <path> --workspace workspace_01",
+        },
+        {
+          argv: ["needs", "task_01", "task_02", ...revised],
+          code: "resource_not_found",
+          exit: 66,
+          hint: "Reason: resource_not_found.",
+        },
+      ];
+      const failures = yield* Effect.forEach(cases, ({ argv, code }) =>
+        Effect.gen(function* () {
+          const output = yield* fixture(refusalOf(code));
+          const exit = yield* output.run(["--json", "board", "tasks", ...argv]);
+          return {
+            exit,
+            stderr: JSON.parse((yield* Ref.get(output.stderr)).join("")),
+          };
+        }),
+      );
+      assert.deepEqual(
+        failures,
+        cases.map(({ code, exit, hint }) => ({
+          exit,
+          stderr: { error: refusalOf(code).error, hint, ok: false },
+        })),
+      );
+    }),
+  ));
+
 /** The words a person types after `maia` in an example, a quoted word kept whole. */
 const wordsOf = (example: string): readonly string[] =>
   (example.replace(/^maia /u, "").match(/'[^']*'|\S+/gu) ?? []).map((word) =>
@@ -759,13 +1088,30 @@ const boardLeaves = treeNodes().filter(
   (node) => node.path[0] === "board" && node.forms.length > 0,
 );
 
+/** What a leaf's example reads from standard input; every other leaf reads a claim token. */
+const EXAMPLE_STDIN: ReadonlyMap<string, string> = new Map([
+  [
+    "board tasks plan",
+    JSON.stringify({
+      tasks: [{ key: "build", path: "dev", text: "Build it." }],
+    }),
+  ],
+]);
+
 void test("every board leaf's help example is valid usage that reaches the Node", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      assert.equal(boardLeaves.length, BOARD_TREE.leaves.length);
+      // A node can hold two forms (`tasks create` takes a text or a thread); its example stands for the first.
+      assert.equal(
+        boardLeaves.flatMap((leaf) => leaf.forms).length,
+        BOARD_TREE.leaves.length,
+      );
       const failures = yield* Effect.forEach(boardLeaves, (leaf) =>
         Effect.gen(function* () {
-          const output = yield* fixture(refusalOf("resource_not_found"));
+          const output = yield* fixture(
+            refusalOf("resource_not_found"),
+            EXAMPLE_STDIN.get(leaf.path.join(" ")),
+          );
           const example = leafExample(leaf) ?? "";
           const exit = yield* output.run(wordsOf(example));
           const sent = (yield* Ref.get(output.requests)).length;

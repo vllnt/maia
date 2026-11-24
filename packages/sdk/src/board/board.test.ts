@@ -497,6 +497,224 @@ void test("board SDK refuses a message read that does not match its request", as
   );
 });
 
+const planReceipt = {
+  ...receipt("command_plan", "board.task.plan", "1"),
+  target: { id: "board_01", type: "board" },
+};
+const planInput = {
+  as: "planner",
+  commandId: "command_plan",
+  tasks: [
+    { key: "build", path: "dev", text: "Build it." },
+    {
+      assignee: `agent_${"a".repeat(32)}`,
+      key: "review",
+      labels: [{ key: "area", value: "auth" }],
+      needs: ["build", "task_01"],
+      path: "review/api",
+      text: "Review it.",
+    },
+  ],
+  workspaceId: "workspace_01",
+};
+const planned = {
+  commandId: "command_plan",
+  delivery: "new",
+  method: "board.task.plan",
+  receipt: planReceipt,
+  tasks: [
+    { id: "task_10", key: "build", path: "dev", revision: "1", state: "ready" },
+    {
+      id: "task_11",
+      key: "review",
+      path: "review/api",
+      revision: "1",
+      state: "waiting",
+    },
+  ],
+};
+
+void test("board SDK sends a plan as one request and checks every planned task", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(planned, seen).planBoardTasks(planInput, options),
+    planned,
+  );
+  assert.deepEqual(seen, [
+    { method: "board.task.plan", parameters: planInput },
+  ]);
+  const [first, second] = planned.tasks;
+  await assert.rejects(
+    clientFor({ ...planned, tasks: [second, first] }).planBoardTasks(
+      planInput,
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor({ ...planned, tasks: [first] }).planBoardTasks(
+      planInput,
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+});
+
+void test("board SDK sends a create's needs and checks the task waits on them", async () => {
+  const needsInput = { ...createInput, needs: ["task_00"] };
+  const waitingTask = { ...readyTask, needs: ["task_00"], state: "waiting" };
+  const waiting = change("board.task.create", "command_create", waitingTask);
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(waiting, seen).createBoardTask(needsInput, options),
+    waiting,
+  );
+  assert.deepEqual(seen, [
+    { method: "board.task.create", parameters: needsInput },
+  ]);
+  await assert.rejects(
+    clientFor(created).createBoardTask(needsInput, options),
+    isOutcomeUnknown,
+  );
+});
+
+const agentId = `agent_${"c".repeat(32)}`;
+
+void test("board SDK assigns a task to one Agent or the pool and checks the task it gets back", async () => {
+  const assignInput = {
+    assignee: agentId,
+    commandId: "command_assign",
+    expectedRevision: "1",
+    taskId: "task_01",
+  };
+  const assignedTask = { ...readyTask, assignee: agentId, revision: "2" };
+  const assigned = change("board.task.assign", "command_assign", assignedTask);
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(assigned, seen).assignBoardTask(assignInput, options),
+    assigned,
+  );
+  const poolInput = {
+    commandId: "command_assign",
+    expectedRevision: "1",
+    pool: true as const,
+    taskId: "task_01",
+  };
+  const pooled = change("board.task.assign", "command_assign", {
+    ...readyTask,
+    revision: "2",
+  });
+  assert.deepEqual(
+    await clientFor(pooled, seen).assignBoardTask(poolInput, options),
+    pooled,
+  );
+  assert.deepEqual(seen, [
+    { method: "board.task.assign", parameters: assignInput },
+    { method: "board.task.assign", parameters: poolInput },
+  ]);
+  await assert.rejects(
+    clientFor(pooled).assignBoardTask(assignInput, options),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(assigned).assignBoardTask(poolInput, options),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(
+      change("board.task.assign", "command_assign", {
+        ...assignedTask,
+        revision: "3",
+      }),
+    ).assignBoardTask(assignInput, options),
+    isOutcomeUnknown,
+  );
+});
+
+void test("board SDK promotes a thread and checks the task is that thread at revision 1", async () => {
+  const promoteInput = {
+    commandId: "command_promote",
+    needs: ["task_00"],
+    threadId: "task_01",
+    workspaceId: "workspace_01",
+  };
+  const promotedTask = { ...readyTask, needs: ["task_00"], state: "waiting" };
+  const promoted = change(
+    "board.task.promote",
+    "command_promote",
+    promotedTask,
+  );
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(promoted, seen).promoteBoardThread(promoteInput, options),
+    promoted,
+  );
+  assert.deepEqual(seen, [
+    { method: "board.task.promote", parameters: promoteInput },
+  ]);
+  await Promise.all(
+    [
+      { threadId: "thread_02" },
+      { needs: [] },
+      { workspaceId: "workspace_02" },
+      { commandId: "command_other" },
+    ].map((mismatch) =>
+      assert.rejects(
+        clientFor(promoted).promoteBoardThread(
+          { ...promoteInput, ...mismatch },
+          options,
+        ),
+        isOutcomeUnknown,
+      ),
+    ),
+  );
+});
+
+void test("board SDK replaces a task's needs and checks the task waits on exactly them", async () => {
+  const replaceInput = {
+    commandId: "command_needs",
+    expectedRevision: "1",
+    needs: ["task_02", "task_03"],
+    taskId: "task_01",
+  };
+  const waitingTask = {
+    ...readyTask,
+    needs: ["task_02", "task_03"],
+    revision: "2",
+    state: "waiting",
+  };
+  const replaced = change(
+    "board.task.needs.replace",
+    "command_needs",
+    waitingTask,
+  );
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(replaced, seen).replaceBoardTaskNeeds(
+      replaceInput,
+      options,
+    ),
+    replaced,
+  );
+  assert.deepEqual(seen, [
+    { method: "board.task.needs.replace", parameters: replaceInput },
+  ]);
+  await assert.rejects(
+    clientFor(replaced).replaceBoardTaskNeeds(
+      { ...replaceInput, needs: [] },
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(replaced).replaceBoardTaskNeeds(
+      { ...replaceInput, needs: ["task_03", "task_02"] },
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+});
+
 void test("session list and show carry the board tasks each Session holds", async () => {
   const heldTask = {
     claimedAt: at,

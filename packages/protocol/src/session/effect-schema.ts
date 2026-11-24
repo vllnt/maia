@@ -1,6 +1,9 @@
 import * as Schema from "effect/Schema";
 
-import { agentDefinitionReferenceEffectSchema } from "../agent/effect-schema.js";
+import {
+  agentDefinitionReferenceEffectSchema,
+  agentIdentifierEffectSchema,
+} from "../agent/effect-schema.js";
 import { approvalPromptEffectSchema } from "../approval/effect-schema.js";
 import {
   boardHeldTaskEffectSchema,
@@ -165,11 +168,6 @@ const sessionBaseFields = {
   workspaceId: protocolIdentifierEffectSchema,
   workspaceRevision: revisionEffectSchema,
 } as const;
-
-/** The Node issues an Agent's identifier when a person previews its creation. */
-export const agentIdentifierEffectSchema = protocolIdentifierEffectSchema.check(
-  Schema.isPattern(/^agent_[a-f0-9]{32}$/u),
-);
 
 export const sessionEffortEffectSchema = Schema.Literals(
   SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex],

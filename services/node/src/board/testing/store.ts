@@ -24,6 +24,12 @@ import { type BoardStore, makeBoardStore } from "../store.js";
 export const AT = "2026-11-23T09:00:00.000Z";
 export const WORKSPACE = "workspace_01";
 export const OTHER_WORKSPACE = "workspace_02";
+/** Two Agents of the Workspace's Project, and one of the other Workspace's. */
+export const AGENT = `agent_${"a".repeat(32)}`;
+export const OTHER_AGENT = `agent_${"b".repeat(32)}`;
+export const ELSEWHERE_AGENT = `agent_${"c".repeat(32)}`;
+/** An Agent of the Workspace's Project whose latest revision reads `disabled`. */
+export const DISABLED_AGENT = `agent_${"e".repeat(32)}`;
 
 export const OPERATOR: BoardCaller = {
   actorId: "actor_local_user",
@@ -76,6 +82,46 @@ const seed = (database: DatabaseSync): void => {
       )
       .run(workspaceId, projectId, AT, AT);
   });
+  seedAgents(database);
+};
+
+const AGENT_SPEC = JSON.stringify({
+  accountableActorId: "actor_local_user",
+  harness: "pi",
+  instruction: "Work the board.",
+  name: "Worker",
+  placement: "local",
+});
+
+const insertAgentRevision = (
+  database: DatabaseSync,
+  agentId: string,
+  [revision, state]: readonly [number, "active" | "disabled"],
+): void => {
+  database
+    .prepare(
+      `INSERT INTO agent_revisions(agent_id, revision, state, spec_json, content_digest, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(agentId, revision, state, AGENT_SPEC, `sha256:${"0".repeat(64)}`, AT);
+};
+
+/** Two active Agents of the Workspace's Project, a disabled one, and one of the other Workspace's. */
+const seedAgents = (database: DatabaseSync): void => {
+  [
+    [AGENT, "project_01"],
+    [OTHER_AGENT, "project_01"],
+    [ELSEWHERE_AGENT, "project_02"],
+    [DISABLED_AGENT, "project_01"],
+  ].forEach(([agentId = "", projectId = ""]) => {
+    database
+      .prepare(
+        "INSERT INTO agents(agent_id, project_id, created_at) VALUES (?, ?, ?)",
+      )
+      .run(agentId, projectId, AT);
+    insertAgentRevision(database, agentId, [1, "active"]);
+  });
+  insertAgentRevision(database, DISABLED_AGENT, [2, "disabled"]);
 };
 
 export const insertSession = (
@@ -89,6 +135,20 @@ export const insertSession = (
        VALUES (?, ?, 1, 'pi', 'pi-rpc', 'running', 1, ?, ?)`,
     )
     .run(sessionId, workspaceId, AT, AT);
+};
+
+/** A running Session of the Workspace created from the Agent: its caller is `sessionCaller(sessionId)`. */
+export const insertAgentSession = (
+  database: DatabaseSync,
+  sessionId: string,
+  agentId: string,
+): void => {
+  insertSession(database, sessionId);
+  database
+    .prepare(
+      "INSERT INTO session_agents(session_id, agent_id, agent_revision) VALUES (?, ?, 1)",
+    )
+    .run(sessionId, agentId);
 };
 
 /** A real migrated database file; `open` adds another connection to it, as a second Node would hold. */

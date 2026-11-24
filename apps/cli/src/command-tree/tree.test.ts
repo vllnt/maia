@@ -32,7 +32,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:9210239737a1eaea348db9cc4f5b179239ad3d7b4cc2051e3f0b136acb9a0dd7";
+  "sha256:c16dac1f2833f551fa4334a9d99f75af0d9b4eb16d2b1223de933cdf6fa5fb7c";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -46,8 +46,8 @@ const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
 ]);
 /** Leaves that also hold subcommands: `agent extension`, `login gateway` and `node pair list`, `revoke` and `redeem`. */
 const LEAVES_WITH_SUBCOMMANDS = ["agent", "login", "node pair"] as const;
-/** Leaves with more than one usage; every other leaf has one. */
-const LEAVES_WITH_FORMS = ["login", "agent"] as const;
+/** Leaves with more than one usage; every other leaf has one. `board tasks create` takes text or a thread id. */
+const LEAVES_WITH_FORMS = ["login", "board tasks create", "agent"] as const;
 /** Surfaces the CLI does not offer and its help must not mention. */
 const ABSENT_FRAGMENTS = [
   "observer",
@@ -56,7 +56,7 @@ const ABSENT_FRAGMENTS = [
   "delete",
   "--fields",
 ] as const;
-/** A leaf ends in one of these verbs, or names an enumerated vendor. */
+/** A leaf ends in one of these verbs, or names an enumerated vendor; `board tasks needs` replaces a task's needs. */
 const LEAF_VERBS = new Set([
   "ack",
   "add",
@@ -66,6 +66,7 @@ const LEAF_VERBS = new Set([
   "apply",
   "approve",
   "archive",
+  "assign",
   "attach",
   "bootstrap",
   "cancel",
@@ -94,6 +95,7 @@ const LEAF_VERBS = new Set([
   "list",
   "monitor",
   "move",
+  "needs",
   "observe",
   "open",
   "pair",

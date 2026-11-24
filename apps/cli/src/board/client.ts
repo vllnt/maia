@@ -8,6 +8,9 @@ import {
   type BoardPathReadParameters,
   boardPathReadParametersSchema,
   type BoardPathReadResult,
+  type BoardTaskAssignParameters,
+  boardTaskAssignParametersSchema,
+  type BoardTaskAssignResult,
   type BoardTaskCancelParameters,
   boardTaskCancelParametersSchema,
   type BoardTaskCancelResult,
@@ -26,6 +29,15 @@ import {
   type BoardTaskListParameters,
   boardTaskListParametersSchema,
   type BoardTaskListResult,
+  type BoardTaskNeedsReplaceParameters,
+  boardTaskNeedsReplaceParametersSchema,
+  type BoardTaskNeedsReplaceResult,
+  type BoardTaskPlanParameters,
+  boardTaskPlanParametersSchema,
+  type BoardTaskPlanResult,
+  type BoardTaskPromoteParameters,
+  boardTaskPromoteParametersSchema,
+  type BoardTaskPromoteResult,
   type BoardTaskReleaseParameters,
   boardTaskReleaseParametersSchema,
   type BoardTaskReleaseResult,
@@ -45,8 +57,16 @@ import {
 
 import type { CliNodeEffect, CliNodeOperations } from "../local-node/index.js";
 
+/** A plan as the CLI read it: the protocol schema checks its tasks before the request leaves. */
+export type BoardPlanInput = Omit<BoardTaskPlanParameters, "tasks"> & {
+  readonly tasks: readonly unknown[];
+};
+
 /** The board operations a leaf calls, each one SDK operation. */
 export type BoardCliDependencies = {
+  readonly assignBoardTask: (
+    input: BoardTaskAssignParameters,
+  ) => CliNodeEffect<BoardTaskAssignResult>;
   readonly cancelBoardTask: (
     input: BoardTaskCancelParameters,
   ) => CliNodeEffect<BoardTaskCancelResult>;
@@ -65,9 +85,15 @@ export type BoardCliDependencies = {
   readonly listBoardTasks: (
     input: BoardTaskListParameters,
   ) => CliNodeEffect<BoardTaskListResult>;
+  readonly planBoardTasks: (
+    input: BoardPlanInput,
+  ) => CliNodeEffect<BoardTaskPlanResult>;
   readonly postBoardMessage: (
     input: BoardMessagePostParameters,
   ) => CliNodeEffect<BoardMessagePostResult>;
+  readonly promoteBoardThread: (
+    input: BoardTaskPromoteParameters,
+  ) => CliNodeEffect<BoardTaskPromoteResult>;
   readonly readBoardPath: (
     input: BoardPathReadParameters,
   ) => CliNodeEffect<BoardPathReadResult>;
@@ -80,6 +106,9 @@ export type BoardCliDependencies = {
   readonly reopenBoardTask: (
     input: BoardTaskReopenParameters,
   ) => CliNodeEffect<BoardTaskReopenResult>;
+  readonly replaceBoardTaskNeeds: (
+    input: BoardTaskNeedsReplaceParameters,
+  ) => CliNodeEffect<BoardTaskNeedsReplaceResult>;
   readonly replyToBoardMessage: (
     input: BoardMessageReplyParameters,
   ) => CliNodeEffect<BoardMessageReplyResult>;
@@ -92,7 +121,7 @@ export type BoardCliDependencies = {
 };
 
 /** Task changes carry their command id, so an unknown outcome names what to reconcile. */
-/** A task posted or claimed. */
+/** A task posted, planned or claimed. */
 const claimClient = (node: CliNodeOperations) => ({
   claimBoardTask: (input: BoardTaskClaimParameters) =>
     node.runValidatedNodeOperation(
@@ -108,6 +137,14 @@ const claimClient = (node: CliNodeOperations) => ({
       boardTaskCreateParametersSchema,
       (client, parameters, options) =>
         client.createBoardTask(parameters, options),
+      { commandId: input.commandId },
+    ),
+  planBoardTasks: (input: BoardPlanInput) =>
+    node.runValidatedNodeOperation(
+      input,
+      boardTaskPlanParametersSchema,
+      (client, parameters, options) =>
+        client.planBoardTasks(parameters, options),
       { commandId: input.commandId },
     ),
 });
@@ -168,6 +205,34 @@ const lifecycleClient = (node: CliNodeOperations) => ({
     ),
 });
 
+/** The owner's changes: a task assigned, a thread promoted, needs replaced. */
+const manageClient = (node: CliNodeOperations) => ({
+  assignBoardTask: (input: BoardTaskAssignParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      boardTaskAssignParametersSchema,
+      (client, parameters, options) =>
+        client.assignBoardTask(parameters, options),
+      { commandId: input.commandId },
+    ),
+  promoteBoardThread: (input: BoardTaskPromoteParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      boardTaskPromoteParametersSchema,
+      (client, parameters, options) =>
+        client.promoteBoardThread(parameters, options),
+      { commandId: input.commandId },
+    ),
+  replaceBoardTaskNeeds: (input: BoardTaskNeedsReplaceParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      boardTaskNeedsReplaceParametersSchema,
+      (client, parameters, options) =>
+        client.replaceBoardTaskNeeds(parameters, options),
+      { commandId: input.commandId },
+    ),
+});
+
 /** A message posted or replied to. */
 const messageWriteClient = (node: CliNodeOperations) => ({
   postBoardMessage: (input: BoardMessagePostParameters) =>
@@ -213,6 +278,7 @@ export const makeBoardClient = (
   ...claimClient(node),
   ...heldClient(node),
   ...lifecycleClient(node),
+  ...manageClient(node),
   ...messageReadClient(node),
   ...messageWriteClient(node),
   listBoardTasks: (input: BoardTaskListParameters) =>

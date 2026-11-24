@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { agentIdentifierEffectSchema as agentId } from "../agent/effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
 import {
@@ -10,7 +11,6 @@ import {
 } from "../envelope/effect-schema.js";
 import { VENDOR_EXECUTOR_IDS } from "../executor/index.js";
 import {
-  agentIdentifierEffectSchema as agentId,
   sessionEffortEffectSchema,
   supportsEffort,
 } from "../session/effect-schema.js";

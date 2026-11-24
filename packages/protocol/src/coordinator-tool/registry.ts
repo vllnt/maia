@@ -131,7 +131,7 @@ const SESSION_MAILBOX_TOOLS = [
 const SESSION_BOARD_TOOLS = [
   {
     description:
-      "Post a task to your Workspace's board: workspaceId, path (such as dev or security/triage), text, optional labels [{key,value}] and a unique commandId. It starts ready.",
+      "Post a task to your Workspace's board: workspaceId, path (such as dev or security/triage), text, optional labels [{key,value}], optional needs [task ids] and a unique commandId. It starts ready, or waiting until every task it needs completes.",
     operation: "board.task.create",
   },
   {

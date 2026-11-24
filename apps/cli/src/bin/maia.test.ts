@@ -102,13 +102,19 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // BRD-1b: with the inbox and Project instructions leaves of main the board task leaves need 601 KiB (614,182 bytes measured, plus 500 for the CI run; +10,080 over main's recorded 604,102).
 // BRD-1m: the board post, reply, read and show leaves need 593 KiB (606,017 bytes measured with BRD-1b, plus 500 for the CI run; +4,359 over BRD-1b's recorded 601,658).
 // BRD-1m: with the placement leaf of main the board message leaves need 595 KiB (608,528 bytes measured, plus 500 for the CI run).
+// BRD-1c: the board plan leaf and task needs need 597 KiB (610,774 bytes measured with BRD-1m's tip, together with BRD-1n; plus 500 for the CI run; +4,757 over BRD-1m's recorded 606,017).
+// BRD-1n: the board assign and needs leaves and the thread promote share that measurement and ceiling.
+// BRD-1c: the board plan and needs help examples need 598 KiB (610,954 bytes measured, plus 500 for the CI run; +180 over the 610,774 above).
+// BRD-1c: merged with BRD-1m's tip and the placement leaf of main, the board plan, assign and needs leaves and the thread promote need 599 KiB (612,535 bytes measured, plus 500 for the CI run).
 // BRD-1h: the held-task views of session list and show and the board tasks list scopes need 594 KiB (607,697 bytes measured with BRD-1m, plus 500 for the CI run; +1,680 over BRD-1m's recorded 606,017).
 // BRD-1h: merged with BRD-1m's tip and the placement leaf of main, the held-task views and the board tasks list scopes need 596 KiB (609,670 bytes measured, plus 500 for the CI run).
 // BRD-1m: with the registry's descriptors of main (P1-24 B2) the board message leaves need 597 KiB (610,016 bytes measured, plus 500 for the CI run; +4,081 over BRD-1b's recorded 605,935).
 // BRD-1h: merged with BRD-1m at 9c52c157 (BRD-1b and main bd08e4a2 with B2, #369), the held-task views and the board tasks list scopes need 598 KiB (611,145 bytes measured, plus 500 for the CI run; +1,129 over BRD-1m's recorded 610,016).
 // BRD-1m: with the inbox and Project instructions leaves of main the board message leaves need 604 KiB (617,046 bytes measured, plus 500 for the CI run; +2,864 over BRD-1b's recorded 614,182).
+// BRD-1c: merged with BRD-1m at 05653135 (BRD-1b and main 23d8aca8 with the inbox and Project instructions leaves), the board plan, assign and needs leaves and the thread promote need 608 KiB (621,405 bytes measured, plus 500 for the CI run; +4,359 over the 617,046 above).
 // BRD-1h: merged with BRD-1m at 05653135 (BRD-1b squashed as #438, with the inbox and Project instructions leaves of main), the held-task views and the board tasks list scopes need 605 KiB (618,071 bytes measured, plus 500 for the CI run; +1,025 over BRD-1m's recorded 617,046).
-const PACKED_CEILING_BYTES = 605 * 1024;
+// BRD-1c: merged with main at 2fde80ac (BRD-1h and BRD-1o, #485), the board plan, assign and needs leaves, the thread promote and the held-task views need 609 KiB (622,792 bytes measured, plus 500 for the CI run; +4,721 over main's recorded 618,071).
+const PACKED_CEILING_BYTES = 609 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -145,13 +151,18 @@ const PACKED_CEILING_BYTES = 605 * 1024;
 // BRD-1m: the board post, reply, read and show leaves need 1845 KiB (1,888,354 bytes measured with BRD-1b, plus 450 for the CI run; +13,583 over BRD-1b's recorded 1,874,771).
 // BRD-1m: the board leaves' help examples, merged with BRD-1b's, need 1846 KiB (1,889,645 bytes measured, plus 450 for the CI run; +14,347 over BRD-1b's recorded 1,875,298).
 // BRD-1m: with the placement leaf of main the board message leaves need 1851 KiB (1,894,885 bytes measured, plus 450 for the CI run).
+// BRD-1c: the board plan leaf, task needs and plan bounds need 1860 KiB (1,903,540 bytes measured with BRD-1m's tip, together with BRD-1n; plus 450 for the CI run; +13,895 over BRD-1m's recorded 1,889,645).
+// BRD-1n: the board assign and needs leaves and the thread promote share that measurement and ceiling.
+// BRD-1c: merged with BRD-1m's tip and the placement leaf of main, the board plan, assign and needs leaves and the thread promote need 1865 KiB (1,908,762 bytes measured, plus 450 for the CI run).
 // BRD-1h: the held-task views of session list and show and the board tasks list scopes need 1849 KiB (1,892,637 bytes measured with BRD-1m, plus 450 for the CI run; +2,992 over BRD-1m's recorded 1,889,645).
 // BRD-1h: merged with BRD-1m's tip and the placement leaf of main, the held-task views and the board tasks list scopes need 1854 KiB (1,897,822 bytes measured, plus 450 for the CI run).
 // BRD-1m: with the registry's descriptors of main (P1-24 B2) the board message leaves need 1853 KiB (1,896,693 bytes measured, plus 450 for the CI run; +13,971 over BRD-1b's recorded 1,882,722).
 // BRD-1h: merged with BRD-1m at 9c52c157 (BRD-1b and main bd08e4a2 with B2, #369), the held-task views and the board tasks list scopes need 1856 KiB (1,899,698 bytes measured, plus 450 for the CI run; +3,005 over BRD-1m's recorded 1,896,693).
 // BRD-1m: with the inbox and Project instructions leaves of main the board message leaves need 1893 KiB (1,937,599 bytes measured, plus 450 for the CI run; +13,639 over BRD-1b's recorded 1,923,960).
+// BRD-1c: merged with BRD-1m at 05653135 (BRD-1b and main 23d8aca8 with the inbox and Project instructions leaves), the board plan, assign and needs leaves and the thread promote need 1907 KiB (1,952,088 bytes measured, plus 450 for the CI run; +14,489 over the 1,937,599 above).
 // BRD-1h: merged with BRD-1m at 05653135 (BRD-1b squashed as #438, with the inbox and Project instructions leaves of main), the held-task views and the board tasks list scopes need 1896 KiB (1,940,796 bytes measured, plus 450 for the CI run; +3,197 over BRD-1m's recorded 1,937,599).
-const UNPACKED_CEILING_BYTES = 1896 * 1024;
+// BRD-1c: merged with main at 2fde80ac (BRD-1h and BRD-1o, #485), the board plan, assign and needs leaves, the thread promote and the held-task views need 1910 KiB (1,955,201 bytes measured, plus 450 for the CI run; +14,405 over main's recorded 1,940,796).
+const UNPACKED_CEILING_BYTES = 1910 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -181,13 +192,18 @@ const UNPACKED_CEILING_BYTES = 1896 * 1024;
 // BRD-1b: with the inbox and Project instructions leaves of main the board task leaves need 338 KiB (345,564 bytes counted; +5,005 over main's recorded 340,559).
 // BRD-1m: the board post, reply, read and show leaves need 334 KiB (341,331 bytes counted with BRD-1b; +1,875 over BRD-1b's recorded 339,456).
 // BRD-1m: with the placement leaf of main the board message leaves need 335 KiB (342,335 bytes counted).
+// BRD-1c: the board plan leaf, task needs and plan bounds need 336 KiB (343,510 bytes counted with BRD-1m's tip, together with BRD-1n; +2,179 over BRD-1m's recorded 341,331).
+// BRD-1n: the board assign and needs leaves and the thread promote share that measurement and ceiling.
+// BRD-1c: merged with BRD-1m's tip and the placement leaf of main, the board plan, assign and needs leaves and the thread promote need 336 KiB (344,049 bytes counted).
 // BRD-1h: the held-task views of session list and show and the board tasks list scopes need 335 KiB (342,141 bytes counted with BRD-1m; +810 over BRD-1m's recorded 341,331).
 // BRD-1h: merged with BRD-1m's tip and the placement leaf of main, the held-task views and the board tasks list scopes still fit 335 KiB (342,819 bytes counted).
 // BRD-1m: with the registry's descriptors of main (P1-24 B2) the board message leaves need 336 KiB (343,689 bytes counted; +1,996 over BRD-1b's recorded 341,693).
 // BRD-1h: merged with BRD-1m at 9c52c157 (BRD-1b and main bd08e4a2 with B2, #369), the held-task views and the board tasks list scopes need 337 KiB (344,227 bytes counted; +538 over BRD-1m's recorded 343,689).
 // BRD-1m: with the inbox and Project instructions leaves of main the board message leaves need 340 KiB (347,313 bytes counted; +1,749 over BRD-1b's recorded 345,564).
+// BRD-1c: merged with BRD-1m at 05653135 (BRD-1b and main 23d8aca8 with the inbox and Project instructions leaves), the board plan, assign and needs leaves and the thread promote need 342 KiB (349,490 bytes counted; +2,177 over the 347,313 above).
 // BRD-1h: merged with BRD-1m at 05653135 (BRD-1b squashed as #438, with the inbox and Project instructions leaves of main), the held-task views and the board tasks list scopes still fit 340 KiB (347,994 bytes counted; +681 over BRD-1m's recorded 347,313).
-const STANDALONE_CEILING_BYTES = 340 * 1024;
+// BRD-1c: merged with main at 2fde80ac (BRD-1h and BRD-1o, #485), the board plan, assign and needs leaves, the thread promote and the held-task views need 342 KiB (350,108 bytes counted; +2,114 over main's recorded 347,994).
+const STANDALONE_CEILING_BYTES = 342 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

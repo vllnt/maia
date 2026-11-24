@@ -43,14 +43,32 @@ export const BOARD_TREE = {
       { run: [board, "boardShow"] },
     ],
     [
-      "board tasks create --workspace <workspace-id> --path <path> --text <text> [--label <key=value>...] [--as <agent>] [--command-id <id>]",
+      "board tasks create --workspace <workspace-id> --path <path> --text <text> [--label <key=value>...] [--needs <task-id>...] [--as <agent>] [--command-id <id>]",
       1,
-      "board.task.create",
-      "Create a ready task.",
+      ["board.task.create", "board.task.promote"],
+      "Create a task, waiting until every task it needs completes.",
       {
         example:
           "maia board tasks create --workspace workspace_1 --path dev --text 'Fix the login.'",
+        kind: "composite",
         run: [board, "boardTasksCreate"],
+      },
+    ],
+    [
+      "board tasks create <thread-id> --workspace <workspace-id> [--needs <task-id>...] [--as <agent>] [--command-id <id>]",
+      1,
+      ["board.task.create", "board.task.promote"],
+      "Turn a thread into a task; its root text and author stay.",
+      { kind: "composite", run: [board, "boardTasksCreate"] },
+    ],
+    [
+      "board tasks plan <file.json> --workspace <workspace-id> [--as <agent>] [--command-id <id>]",
+      1,
+      "board.task.plan",
+      "Create the tasks of a plan file (- reads standard input) at once.",
+      {
+        example: "maia board tasks plan - --workspace workspace_1",
+        run: [board, "boardTasksPlan"],
       },
     ],
     [
@@ -104,6 +122,26 @@ export const BOARD_TREE = {
       "board.task.reopen",
       "Reopen a completed, failed or cancelled task as ready.",
       { run: [board, "boardTasksReopen"] },
+    ],
+    [
+      "board tasks assign <task-id> (--for <agent-id> | --pool) --expected-revision <revision> [--as <agent>] [--command-id <id>]",
+      1,
+      "board.task.assign",
+      "Keep a ready or waiting task for one Agent, or return it to the pool.",
+      {
+        example: `maia board tasks assign task_1 --for agent_${"0".repeat(32)} --expected-revision 1`,
+        run: [board, "boardTasksAssign"],
+      },
+    ],
+    [
+      "board tasks needs <task-id> (<task-id>... | --none) --expected-revision <revision> [--as <agent>] [--command-id <id>]",
+      1,
+      "board.task.needs.replace",
+      "Replace what a ready or waiting task waits on.",
+      {
+        example: "maia board tasks needs task_2 task_1 --expected-revision 1",
+        run: [board, "boardTasksNeeds"],
+      },
     ],
     [
       "board tasks list [--workspace <workspace-id>] [--session <session-id>] [--project <project-id>] [--path <path>] [--state <state>] [--label <key=value>...] [--limit <1..100>] [--after <cursor>] [--as <agent>]",

@@ -3,6 +3,14 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  boardTaskAssignParametersEffectSchema,
+  boardTaskAssignResultEffectSchema,
+  boardTaskNeedsReplaceParametersEffectSchema,
+  boardTaskNeedsReplaceResultEffectSchema,
+  boardTaskPromoteParametersEffectSchema,
+  boardTaskPromoteResultEffectSchema,
+} from "./manage-effect-schema.js";
+import {
   BOARD_SCHEMA_VERSION as schemaVersion,
   BOARD_TASK_STATE_OF_LEDGER_STATE as stateOfLedgerState,
   boardActorEffectSchema,
@@ -19,6 +27,16 @@ import {
   MAX_BOARD_MESSAGE_BYTES as maximumMessageBytes,
   MAX_BOARD_PATH_LENGTH as maximumPathLength,
 } from "./model-effect-schema.js";
+import {
+  BOARD_AGGREGATE_TYPE as boardAggregateType,
+  boardPlanRefusal as planRefusal,
+  boardPlanTaskEffectSchema,
+  boardTaskPlanParametersEffectSchema,
+  boardTaskPlanResultEffectSchema,
+  MAX_BOARD_PLAN_JSON_BYTES as maximumPlanJsonBytes,
+  MAX_BOARD_PLAN_TASKS as maximumPlanTasks,
+  MAX_BOARD_PLAN_TEXT_BYTES as maximumPlanTextBytes,
+} from "./plan-effect-schema.js";
 import {
   BOARD_TASK_AGGREGATE_TYPE as taskAggregateType,
   boardClaimEffectSchema,
@@ -49,6 +67,7 @@ import {
   MAX_BOARD_HELD_TASKS as maximumHeldTasks,
   MAX_BOARD_LEASE_SECONDS as maximumLeaseSeconds,
   MAX_BOARD_OUTCOME_BYTES as maximumOutcomeBytes,
+  MAX_BOARD_TASK_NEEDS as maximumTaskNeeds,
   MAX_BOARD_TASK_PAGE_SIZE as maximumTaskPageSize,
   MAX_BOARD_TASK_TITLE_LENGTH as maximumTitleLength,
   MAX_BOARD_THREAD_MESSAGES as maximumThreadMessages,
@@ -75,14 +94,22 @@ import {
  * revision the request named. `board_state_conflict`: the task is in a state
  * the change does not start from. `board_no_ready_task`: nothing under the
  * path is ready. `board_ledger_owned`: `run.ledger.*` owns a Run ledger
- * task's changes.
+ * task's changes, and a board task cannot wait on one.
+ * `board_plan_invalid`: a plan's keys or needs do not form a graph, or a
+ * need names no key of the plan and no task on the board; nothing was
+ * created. `board_task_assigned`: the task's assignee is another Agent.
+ * `board_needs_invalid`: a create, promote or needs change would make a
+ * cycle or pass a bound of the board graph check; nothing changed.
  */
 export const BOARD_ERROR_CODES = [
   "board_limit_exceeded",
   "board_ledger_owned",
+  "board_needs_invalid",
   "board_no_ready_task",
+  "board_plan_invalid",
   "board_revision_conflict",
   "board_state_conflict",
+  "board_task_assigned",
   "claim_lost",
 ] as const;
 export type BoardErrorCode = (typeof BOARD_ERROR_CODES)[number];
@@ -231,6 +258,56 @@ export type BoardTaskShowResult = InferRuntimeSchema<
   typeof boardTaskShowResultSchema
 >;
 
+export const boardPlanTaskSchema = make(boardPlanTaskEffectSchema);
+export type BoardPlanTask = InferRuntimeSchema<typeof boardPlanTaskSchema>;
+export const boardTaskPlanParametersSchema = make(
+  boardTaskPlanParametersEffectSchema,
+);
+export type BoardTaskPlanParameters = InferRuntimeSchema<
+  typeof boardTaskPlanParametersSchema
+>;
+export const boardTaskPlanResultSchema = make(boardTaskPlanResultEffectSchema);
+export type BoardTaskPlanResult = InferRuntimeSchema<
+  typeof boardTaskPlanResultSchema
+>;
+
+export const boardTaskAssignParametersSchema = make(
+  boardTaskAssignParametersEffectSchema,
+);
+export type BoardTaskAssignParameters = InferRuntimeSchema<
+  typeof boardTaskAssignParametersSchema
+>;
+export const boardTaskAssignResultSchema = make(
+  boardTaskAssignResultEffectSchema,
+);
+export type BoardTaskAssignResult = InferRuntimeSchema<
+  typeof boardTaskAssignResultSchema
+>;
+export const boardTaskPromoteParametersSchema = make(
+  boardTaskPromoteParametersEffectSchema,
+);
+export type BoardTaskPromoteParameters = InferRuntimeSchema<
+  typeof boardTaskPromoteParametersSchema
+>;
+export const boardTaskPromoteResultSchema = make(
+  boardTaskPromoteResultEffectSchema,
+);
+export type BoardTaskPromoteResult = InferRuntimeSchema<
+  typeof boardTaskPromoteResultSchema
+>;
+export const boardTaskNeedsReplaceParametersSchema = make(
+  boardTaskNeedsReplaceParametersEffectSchema,
+);
+export type BoardTaskNeedsReplaceParameters = InferRuntimeSchema<
+  typeof boardTaskNeedsReplaceParametersSchema
+>;
+export const boardTaskNeedsReplaceResultSchema = make(
+  boardTaskNeedsReplaceResultEffectSchema,
+);
+export type BoardTaskNeedsReplaceResult = InferRuntimeSchema<
+  typeof boardTaskNeedsReplaceResultSchema
+>;
+
 export const boardThreadSummarySchema = make(boardThreadSummaryEffectSchema);
 export type BoardThreadSummary = InferRuntimeSchema<
   typeof boardThreadSummarySchema
@@ -303,6 +380,14 @@ export const MAX_BOARD_TASK_TITLE_LENGTH: number = maximumTitleLength;
 export const MAX_BOARD_THREAD_MESSAGES: number = maximumThreadMessages;
 export const BOARD_THREAD_AGGREGATE_TYPE: "board_thread" = threadAggregateType;
 export const MAX_BOARD_THREAD_PAGE_SIZE: number = maximumThreadPageSize;
+export const BOARD_AGGREGATE_TYPE: "board" = boardAggregateType;
+export const MAX_BOARD_PLAN_JSON_BYTES: number = maximumPlanJsonBytes;
+export const MAX_BOARD_PLAN_TASKS: number = maximumPlanTasks;
+export const MAX_BOARD_PLAN_TEXT_BYTES: number = maximumPlanTextBytes;
+export const MAX_BOARD_TASK_NEEDS: number = maximumTaskNeeds;
+export const boardPlanRefusal: (
+  tasks: readonly Pick<BoardPlanTask, "key" | "needs">[],
+) => string | undefined = planRefusal;
 type MessageDraft = {
   readonly labels: readonly unknown[];
   readonly links: readonly unknown[];

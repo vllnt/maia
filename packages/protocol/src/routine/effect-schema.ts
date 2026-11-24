@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { agentIdentifierEffectSchema } from "../agent/effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
 import {
@@ -13,10 +14,7 @@ import {
   eventIdEffectSchema,
   eventKindEffectSchema,
 } from "../event/effect-schema.js";
-import {
-  agentIdentifierEffectSchema,
-  sessionExecutorKindEffectSchema,
-} from "../session/effect-schema.js";
+import { sessionExecutorKindEffectSchema } from "../session/effect-schema.js";
 import {
   turnFailureReasonEffectSchema,
   turnInputTextEffectSchema,

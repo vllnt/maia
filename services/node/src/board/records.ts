@@ -19,6 +19,7 @@ import { Schema } from "effect";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 const taskRowSchema = Schema.Struct({
+  assignee: Schema.NullOr(Schema.String),
   authorJson: Schema.NullOr(Schema.String),
   claimantJson: Schema.NullOr(Schema.String),
   claimedAt: Schema.NullOr(Schema.String),
@@ -29,6 +30,7 @@ const taskRowSchema = Schema.Struct({
   leaseExpiresAt: Schema.NullOr(Schema.String),
   ledgerRevision: Schema.NullOr(Schema.Number),
   ledgerUpdatedAt: Schema.NullOr(Schema.String),
+  needsJson: Schema.String,
   outcome: Schema.NullOr(Schema.String),
   path: Schema.String,
   revision: Schema.NullOr(Schema.Number),
@@ -58,12 +60,14 @@ export const HELD = `(t.state = 'claimed' AND t.claimant_session_id IS NOT NULL
 /** The state a board task reads in now. */
 export const EFFECTIVE_STATE = `CASE WHEN ${LAPSED} THEN 'ready' ELSE t.state END`;
 
-/** Task threads with their root message, and the task row or the ledger task. */
+/** Task threads with their root message, the task row or the ledger task, and the tasks it needs in order. */
 export const TASK_SELECT = `
 SELECT th.thread_id AS id, th.sequence, th.path, th.created_at AS createdAt,
   b.workspace_id AS workspaceId,
   m.body AS text, m.labels AS labelsJson, m.author AS authorJson,
-  t.state, t.revision, t.claimant AS claimantJson,
+  t.state, t.revision, t.assignee, t.claimant AS claimantJson,
+  (SELECT json_group_array(n.needed_task_id ORDER BY n.position)
+   FROM board_task_needs n WHERE n.task_id = th.thread_id) AS needsJson,
   t.claim_token_digest AS tokenDigest, t.claimed_at AS claimedAt,
   t.lease_expires_at AS leaseExpiresAt, t.outcome, t.updated_at AS updatedAt,
   lt.run_id AS runId, lt.revision AS ledgerRevision, lt.updated_at AS ledgerUpdatedAt,
@@ -119,6 +123,9 @@ const labelsSchema = Schema.Array(
   Schema.Struct({ key: Schema.String, value: Schema.String }),
 );
 const decodeLabels = Schema.decodeUnknownSync(labelsSchema);
+const decodeNeeds = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 const decodeBody = Schema.decodeUnknownSync(
   Schema.Struct({ labelsJson: Schema.String, text: Schema.String }),
 );
@@ -226,12 +233,15 @@ export const projectSummary = (
   ledger: LedgerStates,
 ): BoardTaskSummary => {
   const state = taskState(row, ledger);
+  const needs = decodeNeeds(row.needsJson);
   return {
+    ...(row.assignee === null ? {} : { assignee: row.assignee }),
     ...(row.authorJson === null ? {} : { author: parseActor(row.authorJson) }),
     ...claimOf(row, state),
     createdAt: row.createdAt,
     id: row.id,
     labels: decodeLabels(decodeJson(row.labelsJson)),
+    ...(needs.length === 0 ? {} : { needs }),
     ownedBy: row.runId === null ? "board" : "run-ledger",
     path: row.path,
     revision: String(row.revision ?? row.ledgerRevision ?? 1),

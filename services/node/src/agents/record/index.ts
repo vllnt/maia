@@ -4,8 +4,10 @@ export {
   agentFromRow,
   agentSequence,
   appendAgentRevision,
+  findAgent,
   insertAgent,
   listAgentRows,
   readAgent,
   readAgentRevision,
+  sessionAgentRefusal,
 } from "./record.js";
