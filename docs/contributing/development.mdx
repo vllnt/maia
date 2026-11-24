@@ -1212,7 +1212,11 @@ the token, adopts the Terminal with the generation and last operation stored
 for it, and supervises it again. A record of a Terminal that is not running is
 removed. A helper that does not answer, an ended lease or an unreadable record
 ends the Terminal as disconnected with unknown cleanup, logs a line and removes
-the record. Restart recovery spares a recorded running Terminal that has no
+the record. A helper that is lost while the Node runs (killed from outside, or
+its connection failed closed) ends its own Terminal the same way and nothing
+else: the Node keeps serving and the other Terminals keep running. The process
+manager keeps the lost helper's launch slot fenced until the Node restarts.
+Restart recovery spares a recorded running Terminal that has no
 unfinished mutation and still disconnects one that has. A Terminal that a Node
 adopted and does not keep ends with the scope that holds it, as a launched one
 does (ZU1a-3b-2b in the
@@ -1255,8 +1259,8 @@ settings from the reload. A Node installed before the helper unit existed gets
 it from that install too, and keeps Terminals from then on.
 
 Stop the Node unit before the helper unit, as the rollback restore and the
-uninstall do. A Node whose Terminal helper is killed under it exits and is
-started again by its unit.
+uninstall do. A Terminal helper that is killed under a running Node ends its
+own Terminal, and the Node keeps serving.
 
 No automated test runs two real user units yet. The check was run by hand on an
 installed Node: after a restart of the Node unit, and after a switch to another

@@ -12,16 +12,24 @@ import {
   FiberSet,
   FileSystem,
   Layer,
+  Logger,
+  Queue,
   Ref,
+  Schedule,
   Scope,
   Semaphore,
+  Stream,
 } from "effect";
 import { afterEach, describe, expect } from "vitest";
 
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import type {
+  ManagedInteractiveTerminalProcess,
   ManagedProcessExit,
   ProcessResourceManagerService,
 } from "../../runtime/process/resource/contract/index.js";
@@ -35,7 +43,10 @@ import {
 } from "../../storage/database/index.js";
 import { configureDatabase } from "../../storage/schema/index.js";
 import { seedSessionTestWorkspace } from "../../testing/database.js";
-import { keptTerminalAdoption } from "../../testing/kept-terminal.js";
+import {
+  keptTerminalAdoption,
+  keptTerminalRecord,
+} from "../../testing/kept-terminal.js";
 import {
   prepareLiveTerminalOperation,
   seedRunningLiveTerminal,
@@ -46,6 +57,7 @@ import {
 } from "../../testing/stored-output.js";
 import {
   cleanTerminalExit,
+  lostHelperTerminalProcess,
   printingTerminalProcess,
   runningTerminalProcess,
   terminalControlUnavailable,
@@ -267,6 +279,176 @@ const shutDownWithTerminal = Effect.fn("LiveTerminalOutputTest.shutDown")(
   },
 );
 
+const otherTerminalId = "terminal_output_other";
+
+/** Seeds a second running Terminal beside the one `seedTerminal` seeded. */
+const seedOtherTerminal = (paths: ResolvedProfilePaths): void => {
+  const database = new DatabaseSync(paths.databasePath);
+  configureDatabase(database);
+  seedRunningLiveTerminal(database, otherTerminalId);
+  database.close();
+};
+
+/** What the database holds for a Terminal: its state and what it knows of its cleanup. */
+const storedTerminal = (paths: ResolvedProfilePaths, id: string) => {
+  const stored = new DatabaseSync(paths.databasePath, { readOnly: true });
+  const row = stored
+    .prepare(
+      `SELECT state, cleanup_state AS cleanupState
+       FROM terminal_live_sessions WHERE terminal_id = ?`,
+    )
+    .get(id);
+  stored.close();
+  return {
+    cleanupState: String(row?.cleanupState),
+    state: String(row?.state),
+  };
+};
+
+/** Polls until `ready` holds, for about three seconds. */
+const waitUntil = <TValue, TError>(
+  read: Effect.Effect<TValue, TError>,
+  ready: (value: TValue) => boolean,
+) =>
+  read.pipe(
+    Effect.flatMap((value) =>
+      ready(value) ? Effect.succeed(value) : Effect.fail("not_ready" as const),
+    ),
+    Effect.retry({ schedule: Schedule.spaced("10 millis"), times: 300 }),
+  );
+
+/** Collects each `maia.node.*` log call of the effect under test, as its level and fields. */
+const collectLog = (sink: string[]) =>
+  Logger.layer([
+    Logger.make(({ logLevel, message }) => {
+      const text = JSON.stringify(
+        message,
+        (_key: string, value: unknown): unknown =>
+          value instanceof Map ? Object.fromEntries(value) : value,
+      );
+      if (text.includes("maia.node.")) sink.push(`${logLevel} ${text}`);
+    }),
+  ]);
+
+/**
+ * Two Terminals share one runtime and each has a kept record. The first one
+ * loses its helper while the second one goes on printing.
+ */
+const loseOneHelper = Effect.fn("LiveTerminalOutputTest.loseOneHelper")(
+  function* (paths: ResolvedProfilePaths) {
+    const database = yield* acquireDatabase(paths);
+    seedTerminal(paths);
+    seedOtherTerminal(paths);
+    const records = yield* makeKeptTerminalRecords(
+      keptTerminalDirectory(paths.stateDirectory),
+    );
+    yield* records.write(terminalId, keptTerminalRecord(terminalId));
+    yield* records.write(otherTerminalId, keptTerminalRecord(otherTerminalId));
+    const state = yield* makeState(database, records);
+    const lose = yield* Deferred.make<true>();
+    const chunks = yield* Queue.unbounded<Uint8Array>();
+    yield* superviseLiveTerminalProcess(
+      state,
+      terminalId,
+      lostHelperTerminalProcess(lose),
+    );
+    yield* superviseLiveTerminalProcess(state, otherTerminalId, {
+      ...printingTerminalProcess(),
+      exit: Effect.never,
+      standardOutput: Stream.fromQueue(chunks),
+    });
+    yield* Queue.offer(chunks, terminalOutputMarker);
+    yield* Deferred.succeed(lose, true);
+    yield* waitUntil(
+      Effect.sync(() => storedTerminal(paths, terminalId)),
+      ({ state: stored }) => stored === "disconnected",
+    );
+    yield* Queue.offer(chunks, terminalOutputMarker);
+    const { terminal } = yield* database.showTerminal(otherTerminalId);
+    const read = yield* waitUntil(
+      state.output.read(terminal, {
+        afterChunkCursor: "0",
+        limit: 8,
+        terminalId: otherTerminalId,
+      }),
+      (page) => page.items.length === 2,
+    );
+    return {
+      active: [...state.active.keys()],
+      fatal: yield* Deferred.isDone(state.fatal),
+      lost: storedTerminal(paths, terminalId),
+      other: {
+        chunks: read.items.length,
+        ...storedTerminal(paths, otherTerminalId),
+      },
+      recorded: yield* records.ids,
+    };
+  },
+);
+
+/** What the runtime's fatal fails with when the supervised Terminal meets `state`'s database and buffer. */
+const fatalOf = (state: LiveTerminalRuntimeState) =>
+  Effect.flip(Deferred.await(state.fatal)).pipe(Effect.timeout("5 seconds"));
+
+/** One Terminal whose settlement the database refuses. */
+const superviseWhileSettlementRefused = Effect.fn(
+  "LiveTerminalOutputTest.settlementRefused",
+)(function* (
+  paths: ResolvedProfilePaths,
+  process_: (
+    lose: Deferred.Deferred<true>,
+  ) => ManagedInteractiveTerminalProcess,
+) {
+  const database = yield* acquireDatabase(paths);
+  seedTerminal(paths);
+  const state = {
+    ...(yield* makeState(database)),
+    database: {
+      ...database,
+      recordLiveTerminalProcessSettlement: () =>
+        Effect.fail(
+          makeNodeRuntimeError(
+            "storage_failed",
+            "The test database refused the settlement.",
+          ),
+        ),
+    },
+  };
+  const lose = yield* Deferred.make<true>();
+  yield* superviseLiveTerminalProcess(state, terminalId, process_(lose));
+  yield* Deferred.succeed(lose, true);
+  return yield* fatalOf(state);
+});
+
+/** One Terminal whose helper streams fine while the Node's own output buffer fails with `code`. */
+const superviseWhileBufferFails = Effect.fn(
+  "LiveTerminalOutputTest.bufferFails",
+)(function* (
+  paths: ResolvedProfilePaths,
+  code: "frame_invalid" | "internal_error",
+) {
+  const database = yield* acquireDatabase(paths);
+  seedTerminal(paths);
+  const base = yield* makeState(database);
+  const state = {
+    ...base,
+    output: {
+      ...base.output,
+      append: () =>
+        Effect.fail(
+          makeNodeRuntimeError(code, "The test output buffer failed."),
+        ),
+    },
+  };
+  yield* superviseLiveTerminalProcess(
+    state,
+    terminalId,
+    printingTerminalProcess(),
+  );
+  const failure = yield* fatalOf(state);
+  return { code: failure.code, stored: storedTerminal(paths, terminalId) };
+});
+
 describe("live Terminal supervision", () => {
   (
     [
@@ -403,4 +585,81 @@ describe("live Terminal supervision", () => {
       }),
     30_000,
   );
+
+  it.live(
+    "ends a Terminal alone when its helper is lost: disconnected, cleanup unknown, record removed, one warning, no fatal, the other Terminal reads on",
+    () =>
+      Effect.gen(function* () {
+        const paths = yield* temporaryPaths;
+        const log: string[] = [];
+        const result = yield* Effect.scoped(loseOneHelper(paths)).pipe(
+          Effect.provide(Layer.merge(inspectorLayer, NodeFileSystem.layer)),
+          Effect.provide(collectLog(log)),
+        );
+
+        expect(result).toEqual({
+          active: [otherTerminalId],
+          fatal: false,
+          lost: { cleanupState: "unknown", state: "disconnected" },
+          other: { chunks: 2, cleanupState: "pending", state: "running" },
+          recorded: [otherTerminalId],
+        });
+        expect(log).toHaveLength(1);
+        expect(log[0]).toMatch(/^warn/i);
+        expect(log[0]).toContain("maia.node.terminal_helper_lost");
+        expect(log[0]).toContain(`"terminalId":"${terminalId}"`);
+      }),
+    30_000,
+  );
+
+  (
+    [
+      ["a Terminal whose helper is lost", lostHelperTerminalProcess],
+      ["a Terminal that exited", () => printingTerminalProcess()],
+    ] as const
+  ).forEach(([title, process_]) => {
+    it.live(
+      `stays fatal when the database cannot record the settlement of ${title}`,
+      () =>
+        Effect.gen(function* () {
+          const paths = yield* temporaryPaths;
+          const failure = yield* Effect.scoped(
+            superviseWhileSettlementRefused(paths, process_),
+          ).pipe(Effect.provide(inspectorLayer));
+
+          expect(failure.code).toBe("storage_failed");
+        }),
+      30_000,
+    );
+  });
+
+  /**
+   * The Node's own output buffer failing with the code a lost helper's stream
+   * also carries: the origin of the failure decides, not its code.
+   */
+  (["internal_error", "frame_invalid"] as const).forEach((code) => {
+    it.live(
+      `stays fatal when the Node's own output buffer fails with ${code}`,
+      () =>
+        Effect.gen(function* () {
+          const paths = yield* temporaryPaths;
+          const log: string[] = [];
+          const result = yield* Effect.scoped(
+            superviseWhileBufferFails(paths, code),
+          ).pipe(
+            Effect.provide(inspectorLayer),
+            Effect.provide(collectLog(log)),
+          );
+
+          expect(result).toEqual({
+            code,
+            stored: { cleanupState: "pending", state: "running" },
+          });
+          expect(
+            log.filter((line) => line.includes("terminal_helper_lost")),
+          ).toEqual([]);
+        }),
+      30_000,
+    );
+  });
 });

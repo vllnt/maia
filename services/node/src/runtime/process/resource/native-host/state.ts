@@ -324,6 +324,12 @@ export class NativeProcessHostState {
     return Deferred.await(this.#deferreds.started).pipe(Effect.asVoid);
   }
 
+  /**
+   * Publishes every outcome of a lost helper as one step. A holder that wakes
+   * on the exit may close the scope that runs the reader; interrupted between
+   * two of these, the reader would leave the output open and whoever reads it
+   * would wait for ever.
+   */
   failClosed(error: NodeRuntimeError): Effect.Effect<void> {
     return Effect.all(
       [
@@ -337,7 +343,7 @@ export class NativeProcessHostState {
         this.#output.fail(error),
       ],
       { discard: true },
-    );
+    ).pipe(Effect.uninterruptible);
   }
 
   /**

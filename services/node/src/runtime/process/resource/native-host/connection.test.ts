@@ -5,6 +5,7 @@ import {
   Exit,
   Fiber,
   FiberSet,
+  Option,
   Ref,
   Scope,
   Semaphore,
@@ -84,6 +85,7 @@ const makeStartedTerminalConnection = Effect.fnUntraced(function* (
     readonly code: null | number;
     readonly signal: null | string;
   }>();
+  const helperGone = yield* Deferred.make<true>();
   const transport: NativeProcessHostTransport = {
     abortHelper: Ref.update(aborts, (value) => value + 1).pipe(
       Effect.andThen(Deferred.succeed(aborted, true)),
@@ -95,7 +97,7 @@ const makeStartedTerminalConnection = Effect.fnUntraced(function* (
     ),
     exit: Deferred.await(helperExit),
     ...(leased === undefined ? {} : { keep: leased.keep }),
-    read: Stream.never,
+    read: Stream.fromEffectDrain(Deferred.await(helperGone)),
     write: (bytes) =>
       Ref.modify(writes, (frames) => {
         const next = [...frames, Buffer.from(bytes)];
@@ -177,6 +179,7 @@ const makeStartedTerminalConnection = Effect.fnUntraced(function* (
     closes,
     connection,
     control,
+    helperGone,
     inputAdmission,
     nextTerminalDispatched,
     nonce,
@@ -596,6 +599,48 @@ describe("native process-host terminal fence", () => {
           yield* Fiber.join(cleanup);
           expect(yield* Ref.get(kept)).toBe(0);
           expect(yield* Ref.get(fixture.aborts)).toBe(1);
+        }),
+      ),
+  );
+});
+
+/** What a process manager does: it wakes on the exit and the cleanup, then closes the scope that runs the reader. */
+const stopReaderOnExit = (
+  connection: NativeProcessHostConnection,
+  reader: Fiber.Fiber<void>,
+): Effect.Effect<void> =>
+  Effect.result(connection.exit).pipe(
+    Effect.andThen(Effect.result(connection.cleanup)),
+    Effect.andThen(Fiber.interrupt(reader)),
+    Effect.asVoid,
+  );
+
+describe("native process-host connection whose helper vanished", () => {
+  effectIt.live(
+    "fails its output even when the holder that wakes on the exit stops the reader at once",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedTerminalConnection();
+          const { connection, helperGone } = fixture;
+          const reader = yield* Effect.forkChild(connection.runReader);
+          const holder = yield* stopReaderOnExit(connection, reader).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.succeed(helperGone, true);
+          yield* Fiber.join(holder);
+          const output = yield* Stream.runDrain(connection.standardOutput).pipe(
+            Effect.flip,
+            Effect.timeoutOption("2 seconds"),
+          );
+
+          expect(Option.map(output, (error) => error.code)).toEqual(
+            Option.some("frame_invalid"),
+          );
+          expect(yield* connection.exit).toEqual({
+            reason: "host_protocol_failed",
+            state: "failed",
+          });
         }),
       ),
   );

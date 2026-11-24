@@ -56,6 +56,7 @@ import {
 import { configureDatabase } from "../../storage/schema/index.js";
 import { seedSessionTestProject } from "../../testing/database.js";
 import { keptTerminalAdoption } from "../../testing/kept-terminal.js";
+import { lostHelperTerminalProcess } from "../../testing/terminal-process.js";
 import {
   keptTerminalDirectory,
   makeKeptTerminalRecords,
@@ -1783,6 +1784,68 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
         },
         { arguments_: ["-l"], executable: "/bin/zsh", shell: "/bin/zsh" },
       ]);
+    });
+  },
+);
+
+describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
+  "live Terminal runtime after a helper is lost",
+  () => {
+    it("goes on serving and launches the next Terminal", async () => {
+      const result = await withFixture(({ database, inspector, paths }) =>
+        Effect.gen(function* () {
+          const harness = yield* makeProcessHarness();
+          const lose = yield* Deferred.make<true>();
+          const spawned = yield* Ref.make(0);
+          const manager: ProcessResourceManagerService = {
+            ...harness.manager,
+            spawn: (request) =>
+              Ref.getAndUpdate(spawned, (count) => count + 1).pipe(
+                Effect.flatMap((count) =>
+                  count === 0
+                    ? Effect.succeed(lostHelperTerminalProcess(lose))
+                    : harness.manager.spawn(request),
+                ),
+              ),
+          };
+          const state = yield* makeState(database, inspector, manager);
+          const dependencies = {
+            environment,
+            supervise: superviseLiveTerminalProcess,
+          };
+          const first =
+            yield* liveTerminalLaunchInternals.createLiveTerminalWithDependencies(
+              state,
+              parameters,
+              dependencies,
+            );
+          yield* Deferred.succeed(lose, true);
+          const settled = yield* waitForSessionSettled(paths);
+          const second =
+            yield* liveTerminalLaunchInternals.createLiveTerminalWithDependencies(
+              state,
+              { ...parameters, commandId: "command_launch_after_loss" },
+              dependencies,
+            );
+          if (second.outcome !== "acknowledged") {
+            return yield* Effect.die("The second create was unknown.");
+          }
+          return {
+            active: [...state.active.keys()],
+            fatal: yield* Deferred.isDone(state.fatal),
+            first: first.outcome,
+            secondId: second.terminal.id,
+            settled,
+          };
+        }),
+      );
+      expect(result).toEqual({
+        active: [result.secondId],
+        fatal: false,
+        first: "acknowledged",
+        secondId: result.secondId,
+        settled: "disconnected",
+      });
     });
   },
 );

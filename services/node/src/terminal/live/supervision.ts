@@ -1,5 +1,6 @@
 import { MAX_TERMINAL_CLOSE_WAIT_MS } from "@maiaos/protocol";
 import {
+  Data,
   Deferred,
   Effect,
   Exit,
@@ -24,35 +25,81 @@ type SupervisionInput = {
   readonly terminalId: string;
 };
 
+/** How a Terminal's output ended: read to its end, or cut off by a lost helper. */
+type DrainOutcome = "drained" | "helper_lost";
+
 type DrainInput = SupervisionInput & {
   readonly done: Deferred.Deferred<
-    true,
+    DrainOutcome,
     ReturnType<typeof makeNodeRuntimeError>
   >;
 };
 
-/** Output goes to the in-memory buffer, never to storage (D-175). */
+/** A failure of the output stream of one Terminal's helper, kept apart from the Node's own failures. */
+class HelperLost extends Data.TaggedError("HelperLost")<{
+  readonly lost: ReturnType<typeof makeNodeRuntimeError>;
+}> {}
+
+/** Ends the Terminal of a lost helper alone: a warning, then the settlement in `settleObservedExit`. */
+const reportLostHelper = (
+  input: DrainInput,
+  lost: ReturnType<typeof makeNodeRuntimeError>,
+) =>
+  Effect.logWarning(
+    "maia.node.terminal_helper_lost",
+    new Map<string, unknown>([
+      ["code", lost.code],
+      ["terminalId", input.terminalId],
+    ]),
+  ).pipe(
+    Effect.andThen(Deferred.succeed(input.done, "helper_lost")),
+    Effect.asVoid,
+  );
+
+const failOutput = (
+  input: DrainInput,
+  error: ReturnType<typeof makeNodeRuntimeError>,
+) =>
+  Deferred.fail(input.done, error).pipe(
+    Effect.andThen(
+      signalLiveTerminalFatal(
+        input.state,
+        error,
+        "The live Terminal output could not be read.",
+      ),
+    ),
+    Effect.asVoid,
+  );
+
+/**
+ * Output goes to the in-memory buffer, never to storage (D-175).
+ *
+ * The split between a lost helper and a Node failure follows the origin. A
+ * failure of the helper's own output stream (its connection failed closed, or
+ * the helper vanished) means a lost helper: that Terminal ends alone, with
+ * cleanup unknown. A failure of anything the Node owns, such as the output
+ * buffer here or the database that records the settlement, stays fatal. When
+ * in doubt, a failure stays fatal.
+ */
 const drainOutput = (input: DrainInput) =>
-  Stream.runForEach(input.entry.process.standardOutput, (bytes) =>
-    input.state.output.append({
-      bytes,
-      generation: input.entry.generation,
-      terminalId: input.terminalId,
-    }),
+  Stream.runForEach(
+    input.entry.process.standardOutput.pipe(
+      Stream.mapError((lost) => new HelperLost({ lost })),
+    ),
+    (bytes) =>
+      input.state.output.append({
+        bytes,
+        generation: input.entry.generation,
+        terminalId: input.terminalId,
+      }),
   ).pipe(
     Effect.matchEffect({
       onFailure: (error) =>
-        Deferred.fail(input.done, error).pipe(
-          Effect.andThen(
-            signalLiveTerminalFatal(
-              input.state,
-              error,
-              "The live Terminal output could not be read.",
-            ),
-          ),
-          Effect.asVoid,
-        ),
-      onSuccess: () => Deferred.succeed(input.done, true).pipe(Effect.asVoid),
+        error._tag === "HelperLost"
+          ? reportLostHelper(input, error.lost)
+          : failOutput(input, error),
+      onSuccess: () =>
+        Deferred.succeed(input.done, "drained").pipe(Effect.asVoid),
     }),
   );
 
@@ -64,23 +111,54 @@ const removeExactActive = (input: SupervisionInput): void => {
   }
 };
 
+type SpawnCleanupSettlement = {
+  readonly cleanup: "known_identity_members_complete" | "unknown";
+  readonly exit:
+    | { readonly code: null | number; readonly signal: null | string }
+    | { readonly failed: true };
+};
+
+const unknownSpawnCleanup = (): SpawnCleanupSettlement => ({
+  cleanup: "unknown",
+  exit: { failed: true },
+});
+
+/** What the helper reports of a process that ended: its exit, then its cleanup. */
+const reportedSettlement = Effect.fn("LiveTerminal.reportedSettlement")(
+  function* (
+    process_: ManagedInteractiveTerminalProcess,
+  ): Effect.fn.Return<
+    SpawnCleanupSettlement,
+    ReturnType<typeof makeNodeRuntimeError>
+  > {
+    const exit = yield* process_.exit;
+    // The helper proves cleanup after EXIT, once the tree is empty.
+    const proof = yield* Effect.result(process_.cleanup);
+    return {
+      cleanup:
+        proof._tag === "Success" && proof.success.state === "clean"
+          ? "known_identity_members_complete"
+          : "unknown",
+      exit:
+        exit.state === "exited"
+          ? { code: exit.code, signal: exit.signal }
+          : { failed: true },
+    };
+  },
+);
+
+/**
+ * A lost helper never answers its exit or its cleanup, so the output outcome
+ * comes first and decides whether to wait for them.
+ */
 const settleObservedExit = Effect.fn("LiveTerminal.settleObservedExit")(
   function* (input: DrainInput) {
-    const exit = yield* input.entry.process.exit;
-    yield* Deferred.await(input.done);
-    // The helper proves cleanup after EXIT, once the tree is empty.
-    const proof = yield* Effect.result(input.entry.process.cleanup);
-    const cleanup =
-      proof._tag === "Success" && proof.success.state === "clean"
-        ? "known_identity_members_complete"
-        : "unknown";
-    const observedExit =
-      exit.state === "exited"
-        ? { code: exit.code, signal: exit.signal }
-        : { failed: true as const };
+    const settlement =
+      (yield* Deferred.await(input.done)) === "helper_lost"
+        ? unknownSpawnCleanup()
+        : yield* reportedSettlement(input.entry.process);
     yield* input.state.database.recordLiveTerminalProcessSettlement({
-      cleanup,
-      exit: observedExit,
+      ...settlement,
       generation: input.entry.generation,
       terminalId: input.terminalId,
     });
@@ -118,7 +196,7 @@ export const superviseTerminalAtGeneration = Effect.fn(
   };
   yield* state.output.open(terminalId, entry.generation);
   const outputDone = yield* Deferred.make<
-    true,
+    DrainOutcome,
     ReturnType<typeof makeNodeRuntimeError>
   >();
   state.active.set(terminalId, entry);
@@ -177,18 +255,6 @@ export const releaseLiveTerminals = (
     ),
     Effect.ensuring(Scope.close(terminals, Exit.void)),
   );
-
-type SpawnCleanupSettlement = {
-  readonly cleanup: "known_identity_members_complete" | "unknown";
-  readonly exit:
-    | { readonly code: null | number; readonly signal: null | string }
-    | { readonly failed: true };
-};
-
-const unknownSpawnCleanup = (): SpawnCleanupSettlement => ({
-  cleanup: "unknown",
-  exit: { failed: true },
-});
 
 const performUnacknowledgedCleanup = Effect.fn(
   "LiveTerminal.performUnacknowledgedCleanup",

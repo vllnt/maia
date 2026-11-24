@@ -95,6 +95,31 @@ export const printingTerminalProcess =
     treeId: "tree_output_test",
   });
 
+/**
+ * A PTY that loses its helper once `lose` completes: its output fails the way
+ * a connection that failed closed does, and the lost helper never answers its
+ * exit or its cleanup.
+ */
+export const lostHelperTerminalProcess = (
+  lose: Deferred.Deferred<true>,
+): ManagedInteractiveTerminalProcess => ({
+  ...printingTerminalProcess(),
+  cleanup: Effect.never,
+  exit: Effect.never,
+  standardOutput: Stream.fromEffectDrain(
+    Deferred.await(lose).pipe(
+      Effect.andThen(
+        Effect.fail(
+          makeNodeRuntimeError(
+            "frame_invalid",
+            "The Maia native process-host protocol failed closed.",
+          ),
+        ),
+      ),
+    ),
+  ),
+});
+
 /** A PTY that prints `terminalOutputMarker`, says so through `printed`, and runs until its Node stops. */
 export const runningTerminalProcess = (
   printed: Deferred.Deferred<true>,

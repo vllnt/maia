@@ -5,7 +5,14 @@ import { join } from "node:path";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
 import type { TerminalReadResult } from "@maiaos/protocol";
-import { Effect, Layer, Schedule } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  type PlatformError,
+  Schedule,
+} from "effect";
 import { afterAll, beforeAll, expect } from "vitest";
 
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
@@ -178,13 +185,14 @@ const takeControl = Effect.fn("TerminalRestart.takeControl")(function* (
   };
 });
 
-/** Creates the Terminal, tells it to run the loop, then gives the controller back. */
+/** Creates the Terminal, tells it to run the loop, then gives the controller back. `label` keeps each Terminal's command IDs apart. */
 const startLoop = Effect.fn("TerminalRestart.startLoop")(function* (
   node: RunningNode,
+  label: string,
 ) {
   const created = yield* node.runtime.create({
     columns: 80,
-    commandId: "command_restart_create",
+    commandId: `command_${label}_create`,
     expectedRevision: "0",
     mode: "interactive",
     rows: 24,
@@ -197,14 +205,14 @@ const startLoop = Effect.fn("TerminalRestart.startLoop")(function* (
   const { controller, revision } = yield* takeControl(
     node,
     terminalId,
-    "restart_first",
+    `${label}_first`,
   );
   const written = yield* node.runtime.write({
     bytesBase64: Buffer.from(LOOP).toString("base64"),
-    commandId: "command_restart_write",
+    commandId: `command_${label}_write`,
     controller,
     expectedTerminalRevision: revision,
-    inputId: "input_restart_1",
+    inputId: `input_${label}_1`,
     inputSequence: 1,
     terminalId,
   });
@@ -212,7 +220,7 @@ const startLoop = Effect.fn("TerminalRestart.startLoop")(function* (
     return yield* Effect.die("The loop write was unknown.");
   }
   const released = yield* node.runtime.releaseController({
-    commandId: "command_restart_release",
+    commandId: `command_${label}_release`,
     controller,
     expectedTerminalRevision: written.receipt.terminalRevision,
     terminalId,
@@ -319,6 +327,50 @@ const shells = (lines: readonly TickLine[]): readonly string[] => [
 const lastTick = (lines: readonly TickLine[]): number =>
   Math.max(...lines.map((line) => line.tick));
 
+/** The pid of the process that started `pid`: for a Terminal's shell, the helper that holds it. */
+const parentOf = (
+  pid: string,
+): Effect.Effect<string, PlatformError.PlatformError> =>
+  FileSystem.FileSystem.pipe(
+    Effect.flatMap((fileSystem) =>
+      fileSystem.readFileString(`/proc/${pid}/stat`),
+    ),
+    Effect.map(
+      (stat) => stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1] ?? "",
+    ),
+    Effect.provide(NodeFileSystem.layer),
+  );
+
+/** Closes the Terminal through its controller, as a person at the Terminal would. */
+const closeLoop = Effect.fn("TerminalRestart.closeLoop")(function* (
+  node: RunningNode,
+  terminalId: string,
+  label: string,
+) {
+  const { controller, revision } = yield* takeControl(node, terminalId, label);
+  return yield* node.runtime.close({
+    commandId: `command_${label}_close`,
+    controller,
+    expectedTerminalRevision: revision,
+    terminalId,
+  });
+});
+
+const waitForDisconnected = (node: RunningNode, terminalId: string) =>
+  node.database.showTerminal(terminalId).pipe(
+    Effect.flatMap(({ terminal }) =>
+      terminal.state === "disconnected"
+        ? Effect.succeed(terminal)
+        : Effect.fail(
+            makeNodeRuntimeError(
+              "deadline_exceeded",
+              "The Terminal did not end.",
+            ),
+          ),
+    ),
+    Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 300 }),
+  );
+
 describeHost("A Terminal across restarts of its Node", () => {
   it.live(
     "keeps its shell and its output through two restarts, and its Node closes it",
@@ -329,7 +381,7 @@ describeHost("A Terminal across restarts of its Node", () => {
 
         const first = yield* runNode(paths, (node) =>
           Effect.gen(function* () {
-            const terminalId = yield* startLoop(node);
+            const terminalId = yield* startLoop(node, "restart");
             return {
               lines: yield* waitForTicks(node.runtime, terminalId, 2),
               terminalId,
@@ -417,7 +469,7 @@ describeHost("A Terminal across restarts of its Node", () => {
         const records = yield* keptRecords(paths);
         const ended = yield* runNode(paths, (node) =>
           Effect.gen(function* () {
-            const terminalId = yield* startLoop(node);
+            const terminalId = yield* startLoop(node, "restart");
             const { controller, revision } = yield* takeControl(
               node,
               terminalId,
@@ -445,6 +497,68 @@ describeHost("A Terminal across restarts of its Node", () => {
           recorded: yield* records.ids,
           state: state.terminal.state,
         }).toEqual({ recorded: [], state: "exited" });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "ends only the Terminal whose helper is killed, and the Node keeps serving",
+    () =>
+      Effect.gen(function* () {
+        const paths = yield* Effect.promise(prepareProfile);
+        const records = yield* keptRecords(paths);
+        const outcome = yield* runNode(paths, (node) =>
+          Effect.gen(function* () {
+            const lostId = yield* startLoop(node, "lost");
+            const keptId = yield* startLoop(node, "kept");
+            const lostLines = yield* waitForTicks(node.runtime, lostId, 2);
+            const keptLines = yield* waitForTicks(node.runtime, keptId, 2);
+            const [lostShell] = shells(lostLines);
+            const [keptShell] = shells(keptLines);
+            if (lostShell === undefined || keptShell === undefined) {
+              return yield* Effect.die("A Terminal printed no shell.");
+            }
+            const lostHelper = yield* parentOf(lostShell);
+            const keptHelper = yield* parentOf(keptShell);
+            process.kill(Number(lostHelper), "SIGKILL");
+            const lost = yield* waitForDisconnected(node, lostId);
+            const failed = yield* node.runtime.failure.pipe(
+              Effect.timeoutOption("500 millis"),
+            );
+            const keptAfter = yield* waitForTicks(
+              node.runtime,
+              keptId,
+              keptLines.length + 2,
+            );
+            const afterId = yield* startLoop(node, "after");
+            const afterLines = yield* waitForTicks(node.runtime, afterId, 2);
+            const facts = {
+              afterPrints: afterLines.length >= 2,
+              helpersDiffer: lostHelper !== keptHelper,
+              keptPrintsOn: keptAfter.length >= keptLines.length + 2,
+              keptShellAlive: alive(keptShell),
+              recorded: [...(yield* records.ids)].sort(),
+              serving: Option.isNone(failed),
+            };
+            yield* closeLoop(node, keptId, "kept_end");
+            yield* closeLoop(node, afterId, "after_end");
+            return { afterId, facts, keptId, lost };
+          }),
+        );
+
+        expect(outcome.lost).toMatchObject({
+          cleanup: { state: "unknown" },
+          state: "disconnected",
+        });
+        expect(outcome.facts).toEqual({
+          afterPrints: true,
+          helpersDiffer: true,
+          keptPrintsOn: true,
+          keptShellAlive: true,
+          recorded: [outcome.afterId, outcome.keptId].sort(),
+          serving: true,
+        });
+        expect(yield* records.ids).toEqual([]);
       }),
     TIMEOUT_MILLISECONDS,
   );
