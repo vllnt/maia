@@ -464,11 +464,12 @@ const pullRequestChangedPaths = (root) => {
  * scope until a run passes. A merge group diffs HEAD against its base commit.
  * The base must be an ancestor of HEAD in the fetched history; anything else
  * (no passing run, a force push, a base older than the fetch depth) widens
- * the scope to everything.
- * @param {string} root @param {string | undefined} base
+ * the scope to everything. `head` names another commit to diff against the
+ * base: the tested mode diffs one commit of a push at a time.
+ * @param {string} root @param {string | undefined} base @param {string} [head]
  * @returns {ChangedPaths}
  */
-export const pushChangedPaths = (root, base) => {
+export const pushChangedPaths = (root, base, head = "HEAD") => {
   if (base === undefined || base.length === 0) {
     return { error: "no earlier passing CI run to compare against" };
   }
@@ -479,10 +480,8 @@ export const pushChangedPaths = (root, base) => {
   if (runGit(root, ["cat-file", "-e", `${base}^{commit}`]).status !== 0) {
     return { error: `base ${short} is not in the fetched history` };
   }
-  if (
-    runGit(root, ["merge-base", "--is-ancestor", base, "HEAD"]).status !== 0
-  ) {
-    return { error: `base ${short} is not an ancestor of HEAD` };
+  if (runGit(root, ["merge-base", "--is-ancestor", base, head]).status !== 0) {
+    return { error: `base ${short} is not an ancestor of ${head}` };
   }
   const diff = runGit(root, [
     "diff",
@@ -490,11 +489,11 @@ export const pushChangedPaths = (root, base) => {
     "--no-renames",
     "-z",
     base,
-    "HEAD",
+    head,
   ]);
   return diff.status === 0
     ? { paths: nulSeparated(diff.stdout) }
-    : { error: `git could not diff ${short}..HEAD` };
+    : { error: `git could not diff ${short}..${head}` };
 };
 
 /**
@@ -1111,11 +1110,15 @@ export const runBaseMode = async ({
  * @typedef {Readonly<{ reason: string; tested: boolean }>} TestedTree
  * @typedef {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson: FetchJson }>} GitHubApi
  * @typedef {Readonly<{ head: string; tree: string }>} TreeClaim A pull request head and the tree its run must have tested.
+ * @typedef {Readonly<{ parent: string; sha: string; tree: string }>} Landed A commit of the push, with its sole parent.
+ * @typedef {GitHubApi & Readonly<{ root: string }>} PushCheck The GitHub API and the checkout of the push.
  */
 
 const mainRef = "refs/heads/main";
 /** Other workflows run on the same head; a run of this one vouches for the tree. */
 const ciWorkflowPath = ".github/workflows/ci.yml";
+/** A push of more commits than this runs the tests: each needs its own lookups. */
+const maximumLanded = 20;
 
 /** @param {unknown} value @returns {ReadonlyArray<unknown>} */
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -1131,32 +1134,91 @@ const readRepository = ({ environment, fetchJson }, path, query) => {
 const untested = (reason) => ({ reason, tested: false });
 
 /**
- * The pushed commit and its tree when the change base is its sole parent and
- * the push selects no more than a pull request does; a base further back
- * leaves commits that no pull request run tested.
- * @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} root
- * @returns {TestedTree | Readonly<{ sha: string; tree: string }>}
+ * The change base of a push to main: a commit id that is an ancestor of HEAD in
+ * the fetched history. @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} root
+ * @returns {TestedTree | Readonly<{ base: string }>}
  */
-const squashCommitOf = (environment, root) => {
+const changeBaseOf = (environment, root) => {
   if (
     environment.GITHUB_EVENT_NAME !== "push" ||
     environment.GITHUB_REF !== mainRef
   ) {
-    return untested("only a push to main can reuse a pull request's tests");
+    return untested("only a push to main can reuse earlier runs' tests");
   }
-  const log = runGit(root, ["show", "-s", "--format=%H %T %P", "HEAD"]);
-  const [sha = "", tree = "", ...parents] = log.stdout.trim().split(" ");
   const base = environment[baseVariable] ?? "";
-  if (log.status !== 0 || parents.length !== 1 || parents[0] !== base) {
+  const short = base.slice(0, 12) || "none";
+  if (!commitPattern.test(base)) {
+    return untested(`the change base ${short} is not a commit id`);
+  }
+  return runGit(root, ["merge-base", "--is-ancestor", base, "HEAD"]).status ===
+    0
+    ? { base }
+    : untested(
+        `the change base ${short} is not an ancestor of HEAD in the fetched history`,
+      );
+};
+
+/**
+ * The first-parent commits after the base, oldest first, or `undefined` when
+ * Git fails. The list stops one commit past the most a push may land.
+ * @param {string} root @param {string} base
+ */
+const firstParentLine = (root, base) => {
+  const log = runGit(root, [
+    "log",
+    "--first-parent",
+    "--format=%H %T %P",
+    `--max-count=${String(maximumLanded + 1)}`,
+    `${base}..HEAD`,
+  ]);
+  return log.status === 0
+    ? log.stdout
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => {
+          const [sha = "", tree = "", ...parents] = line.trim().split(" ");
+          return { parents, sha, tree };
+        })
+        .toReversed()
+    : undefined;
+};
+
+/**
+ * The commits a push to main landed after the change base, oldest first: 1 to
+ * 20 of them, each with one parent. With one parent each, the first-parent line
+ * from HEAD down to the base leaves no commit out and cannot step around the
+ * base.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} root
+ * @returns {TestedTree | Readonly<{ landed: ReadonlyArray<Landed> }>}
+ */
+const landedSinceBase = (environment, root) => {
+  const found = changeBaseOf(environment, root);
+  if ("reason" in found) return found;
+  const short = found.base.slice(0, 12);
+  const line = firstParentLine(root, found.base);
+  if (line === undefined) {
+    return untested(`git could not list the commits after ${short}`);
+  }
+  if (line.length === 0) {
+    return untested(`no commit after the change base ${short}`);
+  }
+  if (line.length > maximumLanded) {
     return untested(
-      `the change base ${base.slice(0, 12) || "none"} is not the sole parent of HEAD`,
+      `more than ${String(maximumLanded)} commits after the change base ${short}`,
     );
   }
-  // The pull request run tested what its scope selected. Where the push
-  // selects more (mainBackstop), that run's record cannot stand in for it.
-  const scope = scopeForChanges(root, changedPathsFor({ environment, root }));
-  const pushed = mainBackstop(scope, environment);
-  return pushed === scope ? { sha, tree } : untested(pushed.reason);
+  const merge = line.find(({ parents }) => parents.length !== 1);
+  return merge === undefined
+    ? {
+        landed: line.map(({ parents: [parent = ""], sha, tree }) => ({
+          parent,
+          sha,
+          tree,
+        })),
+      }
+    : untested(
+        `commit ${merge.sha.slice(0, 12)} has ${String(merge.parents.length)} parents, so no run tested it on its own`,
+      );
 };
 
 /**
@@ -1240,19 +1302,101 @@ const findTestingRun = async (api, { sha, tree }) => {
 };
 
 /**
- * Whether a push to main lands a tree that a passing pull request run of this
- * repository already tested: the change base is the commit's sole parent and
- * that run uploaded `tested-tree-<this tree>`. Anything short of that, a failed
- * lookup included, is not tested, so the tests run.
- * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson: FetchJson; root: string }>} input
+ * The link to a passing merge group run of this workflow and repository for
+ * the commit. The queue ran the tests on that commit, on top of its parent,
+ * before the commit landed. @param {GitHubApi} api @param {string} sha
+ * @returns {Promise<string | undefined>}
+ */
+const mergeGroupRunOf = async (api, sha) => {
+  const body = await readRepository(api, "actions/runs", {
+    event: "merge_group",
+    ["head_sha"]: sha,
+    ["per_page"]: "100",
+    status: "success",
+  });
+  const repository = api.environment.GITHUB_REPOSITORY ?? "";
+  return listOf(isRecord(body) ? body.workflow_runs : undefined)
+    .flatMap((run) =>
+      isRecord(run) &&
+      run.conclusion === "success" &&
+      run.event === "merge_group" &&
+      run.head_sha === sha &&
+      run.path === ciWorkflowPath &&
+      isRecord(run.head_repository) &&
+      run.head_repository.full_name === repository
+        ? [String(run.html_url ?? "")]
+        : [],
+    )
+    .at(0);
+};
+
+/**
+ * Whether earlier runs tested one commit of the push on its own. A commit that
+ * changes the tooling alone fails: a push to main runs every package for it,
+ * and a pull request or merge group runs none. Otherwise a pull request run or
+ * a merge group run must vouch for it. The path check comes first because it
+ * needs no lookup. @param {PushCheck} check @param {Landed} commit
  * @returns {Promise<TestedTree>}
  */
-export const findTestedTree = async ({ environment, fetchJson, root }) => {
+const testedOnItsOwn = async (check, { parent, sha, tree }) => {
+  const short = sha.slice(0, 12);
+  const changes = pushChangedPaths(check.root, parent, sha);
+  if ("error" in changes) return untested(`commit ${short}: ${changes.error}`);
+  const scope = scopeForPaths(check.root, changes.paths);
+  const pushed = mainBackstop(scope, check.environment);
+  if (pushed !== scope) return untested(`commit ${short}: ${pushed.reason}`);
+  const pull = await findTestingRun(check, { sha, tree });
+  if (pull.tested) return pull;
+  const group = await mergeGroupRunOf(check, sha);
+  return group === undefined
+    ? untested(`commit ${short}: no passing merge group run; ${pull.reason}`)
+    : {
+        reason: `a passing merge group run tested this commit: ${group}`,
+        tested: true,
+      };
+};
+
+/**
+ * Walks the commits in order and stops at the first that no run vouches for.
+ * @param {PushCheck} check @param {ReadonlyArray<Landed>} commits @param {ReadonlyArray<string>} [proofs]
+ * @returns {Promise<TestedTree>}
+ */
+const testedChain = async (check, commits, proofs = []) => {
+  const [commit, ...later] = commits;
+  if (commit === undefined) return { reason: proofs.join("; "), tested: true };
+  const found = await testedOnItsOwn(check, commit);
+  return found.tested
+    ? testedChain(check, later, [...proofs, found.reason])
+    : found;
+};
+
+/**
+ * Whether a push to main lands commits that earlier runs have already tested,
+ * so its own tests would repeat them. The change base is the newest commit of
+ * main whose push run passed. Each commit after it, up to HEAD, needs a run
+ * that tested it on top of its parent: a passing merge group run for the
+ * commit, or a passing pull request run that uploaded `tested-tree-<its tree>`.
+ *
+ * Why that suffices: the base is green. A run tested the first commit after the
+ * base on top of the base, so base plus that commit is green. A run tested the
+ * second on top of the first, and so on up to HEAD, so every change since the
+ * base has a passing test. The chain needs every link. Suppose main fails at
+ * commit P and a later commit H has a run that tested H on top of P. That run
+ * proves H's own change, not P. If the push of H skipped its tests, H would
+ * become the newest green commit and P's failure would leave every later
+ * scope. P sits on the chain between the base and H, so the push needs a
+ * passing run for P as well, and a failing P has none.
+ *
+ * Anything short of that runs the tests: no base, a base that is not an
+ * ancestor, no commit or more than 20, a merge commit, a commit with no
+ * vouching run, a failed lookup. The lookups stop at the first such commit.
+ * @param {PushCheck} input
+ * @returns {Promise<TestedTree>}
+ */
+export const findTestedTree = async (input) => {
   try {
-    const commit = squashCommitOf(environment, root);
-    return "sha" in commit
-      ? await findTestingRun({ environment, fetchJson }, commit)
-      : commit;
+    const chain = landedSinceBase(input.environment, input.root);
+    return "landed" in chain ? await testedChain(input, chain.landed) : chain;
   } catch (error) {
     return untested(
       `the lookup failed: ${error instanceof Error ? error.message : String(error)}`,

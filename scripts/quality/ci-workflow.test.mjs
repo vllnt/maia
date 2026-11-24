@@ -84,7 +84,7 @@ const macosRunner = "vars.MAIA_MACOS_RUNNER";
 
 /**
  * A gated job's condition: it runs unless scope says its output did not
- * change, or that a pull request run already tested the pushed tree.
+ * change, or that earlier runs already tested the pushed commits.
  */
 const gatedCondition = (
   /** @type {string} */ name,
@@ -961,7 +961,7 @@ void test("each gated job starts on exactly the scope output it needs", () => {
 
 void test("the scope job says whether a pushed tree was already tested", () => {
   const scope = workflowJob("scope");
-  const name = "Find whether a pull request run already tested this tree";
+  const name = "Find whether earlier runs already tested the pushed commits";
   const step = workflowStep(scope, name);
   assert.equal(step.id, "tested");
   assert.equal(step.run, `${scopeScript} --github-output tested tested`);

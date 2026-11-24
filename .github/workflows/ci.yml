@@ -43,8 +43,9 @@ env:
 # do not wait for the quality job, so a lint failure does not skip them. A
 # failed scope job fails every job below instead of skipping it (they run
 # unless cancelled and begin by requiring the scope), so a skipped check always
-# means the change cannot affect it. A push to main whose tree a passing pull
-# request run already tested also skips the test jobs (the tested output).
+# means the change cannot affect it. A push to main whose commits passing pull
+# request or merge group runs already tested also skips the test jobs (the
+# tested output).
 jobs:
   scope:
     name: Decide which jobs run
@@ -54,8 +55,8 @@ jobs:
     # jobs.
     runs-on: linux-2vcpu
     timeout-minutes: 5
-    # actions: read finds a pull request run and its artifact; pull-requests:
-    # read finds the pull request a pushed commit came from.
+    # actions: read finds a pull request or merge group run and its artifact;
+    # pull-requests: read finds the pull request a pushed commit came from.
     permissions:
       actions: read
       contents: read
@@ -99,7 +100,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           MAIA_MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: node scripts/quality/change-scope.mjs --github-output base base
-      - name: Find whether a pull request run already tested this tree
+      - name: Find whether earlier runs already tested the pushed commits
         id: tested
         env:
           GITHUB_TOKEN: ${{ github.token }}

@@ -832,17 +832,15 @@ const answerTestedLookups = (answers, failing) => {
   return { fetchJson, requests };
 };
 
-/** Main after a push: an earlier commit whose run failed, then the squash commit. */
+/** Main after a push: an earlier commit, then the squash commit. */
 const createSquashedMain = () => {
   const root = createWorkspace();
-  const older = git(root, ["rev-parse", "HEAD"]).trim();
   put(root, "packages/c/index.js", "export {};\n");
-  commitAll(root, "an earlier commit whose run failed");
+  commitAll(root, "an earlier commit");
   const parent = git(root, ["rev-parse", "HEAD"]).trim();
   put(root, "packages/a/index.js", "export {};\n");
   commitAll(root, "the squash of a pull request");
   return {
-    older,
     parent,
     root,
     sha: git(root, ["rev-parse", "HEAD"]).trim(),
@@ -852,7 +850,7 @@ const createSquashedMain = () => {
 
 /**
  * Runs a check on a squashed main, then removes its repository.
- * @param {(main: Readonly<{ older: string; parent: string; root: string; sha: string; tree: string }>) => Promise<void>} check
+ * @param {(main: Readonly<{ parent: string; root: string; sha: string; tree: string }>) => Promise<void>} check
  */
 const onSquashedMain = async (check) => {
   const main = createSquashedMain();
@@ -923,15 +921,15 @@ void test("a push is tested when a passing pull request run of this repository r
     assert.deepEqual(requests, testedRequests(main.sha, main.tree));
   }));
 
-void test("a push is not tested unless it is a push to main whose change base is the parent of HEAD", () =>
+void test("a push is not tested unless it is a push to main with a change base that is a commit id", () =>
   onSquashedMain(async (main) => {
     /** @type {ReadonlyArray<readonly [string, Readonly<Record<string, string>>, RegExp]>} */
     const rows = [
       ["a pull request", { [eventVariable]: "pull_request" }, /only a push/u],
       ["a merge group", { [eventVariable]: "merge_group" }, /only a push/u],
       ["another branch", { ["GITHUB_REF"]: "refs/heads/x" }, /only a push/u],
-      ["an older base", { [baseVariable]: main.older }, /not the sole/u],
-      ["no base", { [baseVariable]: "" }, /change base none is not the sole/u],
+      ["a base that is no id", { [baseVariable]: "main" }, /base main is not/u],
+      ["no base", { [baseVariable]: "" }, /change base none is not a commit/u],
     ];
     // No row reaches GitHub.
     const found = await Promise.all(
@@ -958,7 +956,7 @@ void test("a push that merges two parents is not tested, even with the first par
       unexpectedRequest,
     );
     assert.equal(found.tested, false);
-    assert.match(found.reason, /not the sole parent of HEAD/u);
+    assert.match(found.reason, /has 2 parents/u);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
@@ -1073,8 +1071,367 @@ void test("the tested mode writes whether the tree was tested to the workflow", 
     );
     assert.match(
       messages.join("\n"),
-      /Tested tree: no \(only a push to main can reuse a pull request's tests\); the test jobs run/u,
+      /Tested tree: no \(only a push to main can reuse earlier runs' tests\); the test jobs run/u,
     );
+  }));
+
+/** The head of the pull request that landed `sha`: another commit id. @param {string} sha */
+const pullHeadOf = (sha) =>
+  sha.replaceAll(/[0-9a-f]/gu, (digit) =>
+    (15 - Number.parseInt(digit, 16)).toString(16),
+  );
+
+/** A passing merge group run of this workflow and repository for `sha`. @param {string} sha @param {Readonly<Record<string, unknown>>} [change] */
+const mergeGroupRun = (sha, change = {}) => ({
+  ["conclusion"]: "success",
+  ["event"]: "merge_group",
+  ["head_repository"]: { ["full_name"]: "owner/repo" },
+  ["head_sha"]: sha,
+  ["html_url"]: `https://run/group-${sha.slice(0, 7)}`,
+  ["id"]: 7,
+  ["path"]: ".github/workflows/ci.yml",
+  ...change,
+});
+
+/**
+ * The pull request side of a fake GitHub: the pull requests of a commit, the
+ * runs of a pull request head, and the artifacts of a run. Each commit in
+ * `pulls` has a pull request whose passing run recorded its tree.
+ * @param {URL} url @param {ReadonlyArray<string>} pulls @param {string | undefined} commit the commit of a pulls lookup
+ */
+const pullRequestAnswer = (url, pulls, commit) => {
+  if (commit !== undefined) {
+    return pulls.includes(commit)
+      ? [{ head: { sha: pullHeadOf(commit) } }]
+      : [];
+  }
+  if (url.pathname.endsWith("/artifacts")) {
+    return {
+      artifacts: [{ expired: false, name: url.searchParams.get("name") }],
+    };
+  }
+  const head = url.searchParams.get("head_sha") ?? "";
+  const landed = pulls.some((sha) => pullHeadOf(sha) === head);
+  return {
+    ["workflow_runs"]: landed
+      ? [{ ...pullRequestRun, ["head_sha"]: head }]
+      : [],
+  };
+};
+
+/**
+ * A GitHub that knows which commits a merge group run vouches for (`groups`
+ * lists the runs of each commit) and which commits a pull request run recorded
+ * (`pulls`), and records every request as `path?query`. `failing` names the
+ * lookup that rejects: a run event, or "pulls".
+ * @param {Readonly<{ failing?: string; groups?: Readonly<Record<string, ReadonlyArray<unknown>>>; pulls?: ReadonlyArray<string> }>} known
+ */
+const lookupsOfChain = ({ failing, groups = {}, pulls = [] }) => {
+  /** @type {Array<string>} */
+  const requests = [];
+  /** @type {import("./change-scope.mjs").FetchJson} */
+  const fetchJson = (url) => {
+    requests.push(`${url.pathname}${url.search}`);
+    const event = url.searchParams.get("event");
+    const commit = /\/commits\/([0-9a-f]{40})\/pulls$/u.exec(url.pathname)?.[1];
+    if (failing === (commit === undefined ? event : "pulls")) {
+      return Promise.reject(new Error("HTTP 502"));
+    }
+    const head = url.searchParams.get("head_sha") ?? "";
+    return Promise.resolve(
+      event === "merge_group"
+        ? { ["workflow_runs"]: groups[head] ?? [] }
+        : pullRequestAnswer(url, pulls, commit),
+    );
+  };
+  return { fetchJson, requests };
+};
+
+/** @typedef {Readonly<{ parent: string; sha: string; tree: string }>} Landed */
+
+/** @param {ReadonlyArray<Landed>} commits @param {number} index */
+const commitAt = (commits, index) => {
+  const commit = commits[index];
+  if (commit === undefined) throw new RangeError(`no commit ${String(index)}`);
+  return commit;
+};
+
+/**
+ * Lands `count` commits on the workspace, one after another: each adds a file
+ * to package c, so none is a change to the tooling.
+ * @param {string} root @param {number} count @returns {ReadonlyArray<Landed>}
+ */
+const landOnPackageC = (root, count) =>
+  Array.from({ length: count }, () => {
+    const parent = git(root, ["rev-parse", "HEAD"]).trim();
+    put(root, `packages/c/change-${parent.slice(0, 7)}.js`, "export {};\n");
+    commitAll(root, `change on ${parent.slice(0, 7)}`);
+    return {
+      parent,
+      sha: git(root, ["rev-parse", "HEAD"]).trim(),
+      tree: git(root, ["rev-parse", "HEAD^{tree}"]).trim(),
+    };
+  });
+
+/**
+ * Runs a check on main after a burst of merges: a green base and `count`
+ * commits on top of it, then removes the repository.
+ * @param {number} count
+ * @param {(chain: Readonly<{ base: string; commits: ReadonlyArray<Landed>; root: string }>) => Promise<void>} check
+ */
+const onChain = async (count, check) => {
+  const root = createWorkspace();
+  try {
+    const base = git(root, ["rev-parse", "HEAD"]).trim();
+    await check({ base, commits: landOnPackageC(root, count), root });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+/** The runs a merge group left for each commit. @param {ReadonlyArray<Landed>} commits */
+const groupRunsOf = (commits) =>
+  Object.fromEntries(commits.map(({ sha }) => [sha, [mergeGroupRun(sha)]]));
+
+/** The two lookups of a commit no pull request tied: the pulls, then the group run. @param {string} sha */
+const lookupsOf = (sha) => [
+  `/repos/owner/repo/commits/${sha}/pulls?per_page=100`,
+  `/repos/owner/repo/actions/runs?event=merge_group&head_sha=${sha}&per_page=100&status=success`,
+];
+
+void test("a push is tested when a passing merge group run vouches for its one commit", () =>
+  onChain(1, async ({ base, commits, root }) => {
+    const { sha } = commitAt(commits, 0);
+    const { fetchJson, requests } = lookupsOfChain({
+      groups: groupRunsOf(commits),
+    });
+    assert.deepEqual(await findOnMain({ parent: base, root }, fetchJson), {
+      reason: `a passing merge group run tested this commit: https://run/group-${sha.slice(0, 7)}`,
+      tested: true,
+    });
+    assert.deepEqual(requests, lookupsOf(sha));
+  }));
+
+void test("a push of three commits is tested when a merge group run vouches for each, oldest first", () =>
+  onChain(3, async ({ base, commits, root }) => {
+    const { fetchJson, requests } = lookupsOfChain({
+      groups: groupRunsOf(commits),
+    });
+    const found = await findOnMain({ parent: base, root }, fetchJson);
+    assert.equal(found.tested, true);
+    assert.equal(found.reason.split("; ").length, 3);
+    assert.deepEqual(
+      requests,
+      commits.flatMap(({ sha }) => lookupsOf(sha)),
+    );
+  }));
+
+void test("a push is not tested while any commit since the base has no run to vouch for it, and the lookups stop there", () =>
+  onChain(3, async ({ base, commits, root }) => {
+    const first = commitAt(commits, 0);
+    const middle = commitAt(commits, 1);
+    const { fetchJson, requests } = lookupsOfChain({
+      groups: groupRunsOf([first, commitAt(commits, 2)]),
+    });
+    const found = await findOnMain({ parent: base, root }, fetchJson);
+    assert.equal(found.tested, false);
+    assert.match(
+      found.reason,
+      new RegExp(`commit ${middle.sha.slice(0, 12)}:`, "u"),
+    );
+    assert.match(found.reason, /no passing merge group run/u);
+    assert.match(found.reason, /no pull request is associated/u);
+    assert.deepEqual(requests, [
+      ...lookupsOf(first.sha),
+      ...lookupsOf(middle.sha),
+    ]);
+  }));
+
+void test("a red parent keeps the push untested: its own change being tested is not enough", () =>
+  onChain(2, async ({ base, commits, root }) => {
+    const parent = commitAt(commits, 0);
+    const { fetchJson } = lookupsOfChain({
+      groups: groupRunsOf([commitAt(commits, 1)]),
+    });
+    const found = await findOnMain({ parent: base, root }, fetchJson);
+    assert.equal(found.tested, false);
+    assert.match(
+      found.reason,
+      new RegExp(`commit ${parent.sha.slice(0, 12)}:`, "u"),
+    );
+  }));
+
+void test("a chain may mix a merge group run with a pull request run that recorded the tree", () =>
+  onChain(3, async ({ base, commits, root }) => {
+    const { fetchJson } = lookupsOfChain({
+      groups: groupRunsOf([commitAt(commits, 0), commitAt(commits, 2)]),
+      pulls: [commitAt(commits, 1).sha],
+    });
+    const found = await findOnMain({ parent: base, root }, fetchJson);
+    assert.equal(found.tested, true);
+    assert.match(found.reason, /a passing merge group run tested this commit/u);
+    assert.match(found.reason, /a passing pull request run tested this tree/u);
+  }));
+
+void test("a change to the tooling alone anywhere in the chain keeps the push untested", async () => {
+  const root = createScriptWorkspace();
+  try {
+    const base = git(root, ["rev-parse", "HEAD"]).trim();
+    const before = landOnPackageC(root, 1);
+    appendFileSync(join(root, "scripts/quality/policy.mjs"), "// edit\n");
+    commitAll(root, "a change to the tooling alone");
+    const tooling = git(root, ["rev-parse", "HEAD"]).trim();
+    const after = landOnPackageC(root, 1);
+    const { fetchJson, requests } = lookupsOfChain({
+      groups: groupRunsOf([...before, ...after]),
+    });
+    const found = await findOnMain({ parent: base, root }, fetchJson);
+    assert.equal(found.tested, false);
+    assert.match(
+      found.reason,
+      new RegExp(`commit ${tooling.slice(0, 12)}`, "u"),
+    );
+    assert.match(found.reason, /a push to main tests every package/u);
+    // The lookups end at the tooling commit, after the commit before it.
+    assert.deepEqual(
+      requests,
+      before.flatMap(({ sha }) => lookupsOf(sha)),
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a push of more than 20 commits is not tested, and no lookup is made", () =>
+  onChain(21, async ({ base, commits, root }) => {
+    const found = await findOnMain({ parent: base, root }, unexpectedRequest);
+    assert.equal(found.tested, false);
+    assert.match(found.reason, /more than 20 commits/u);
+    const edge = await findOnMain(
+      { parent: commitAt(commits, 0).sha, root },
+      lookupsOfChain({ groups: groupRunsOf(commits) }).fetchJson,
+    );
+    assert.equal(
+      edge.tested,
+      true,
+      "20 commits are the most that can be tested",
+    );
+  }));
+
+void test("a merge commit anywhere in the chain keeps the push untested, and no lookup is made", async () => {
+  const root = createWorkspace();
+  try {
+    const base = git(root, ["rev-parse", "HEAD"]).trim();
+    git(root, ["switch", "--quiet", "--create", "feature"]);
+    put(root, "packages/c/feature.js", "export {};\n");
+    commitAll(root, "feature");
+    git(root, ["switch", "--quiet", "main"]);
+    landOnPackageC(root, 1);
+    git(root, ["merge", "--quiet", "--no-ff", "--no-edit", "feature"]);
+    const merge = git(root, ["rev-parse", "HEAD"]).trim();
+    landOnPackageC(root, 1);
+    const found = await findOnMain({ parent: base, root }, unexpectedRequest);
+    assert.equal(found.tested, false);
+    assert.match(
+      found.reason,
+      new RegExp(`commit ${merge.slice(0, 12)} has 2 parents`, "u"),
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a push is not tested when the base is empty, no commit id, unknown, not an ancestor or HEAD itself", async () => {
+  const root = createWorkspace();
+  try {
+    git(root, ["switch", "--quiet", "--create", "elsewhere"]);
+    put(root, "packages/c/elsewhere.js", "export {};\n");
+    commitAll(root, "elsewhere");
+    const elsewhere = git(root, ["rev-parse", "HEAD"]).trim();
+    git(root, ["switch", "--quiet", "main"]);
+    landOnPackageC(root, 1);
+    const head = git(root, ["rev-parse", "HEAD"]).trim();
+    /** @type {ReadonlyArray<readonly [string, string, RegExp]>} */
+    const rows = [
+      ["empty", "", /change base none is not a commit id/u],
+      ["no commit id", "main", /change base main is not a commit id/u],
+      ["unknown", "9".repeat(40), /is not an ancestor of HEAD/u],
+      ["another branch", elsewhere, /is not an ancestor of HEAD/u],
+      ["HEAD itself", head, /no commit after the change base/u],
+    ];
+    const found = await Promise.all(
+      rows.map(([, base]) =>
+        findOnMain({ parent: base, root }, unexpectedRequest),
+      ),
+    );
+    assertDenied(rows, found);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+const noGroupRun = /no passing merge group run/u;
+
+/** @type {ReadonlyArray<readonly [string, Readonly<Record<string, unknown>>, RegExp]>} */
+const unprovenGroupRuns = [
+  [
+    "a fork",
+    { ["head_repository"]: { ["full_name"]: "fork/repo" } },
+    noGroupRun,
+  ],
+  [
+    "another workflow",
+    { ["path"]: ".github/workflows/genericity.yml" },
+    noGroupRun,
+  ],
+  ["another commit", { ["head_sha"]: "2".repeat(40) }, noGroupRun],
+  ["a failed run", { ["conclusion"]: "failure" }, noGroupRun],
+  ["a cancelled run", { ["conclusion"]: "cancelled" }, noGroupRun],
+  ["a pull request run", { ["event"]: "pull_request" }, noGroupRun],
+  ["a push run", { ["event"]: "push" }, noGroupRun],
+];
+
+void test("a merge group run of another repository, workflow, commit or outcome vouches for nothing", () =>
+  onChain(1, async ({ base, commits, root }) => {
+    const { sha } = commitAt(commits, 0);
+    const found = await Promise.all(
+      unprovenGroupRuns.map(([, change]) =>
+        findOnMain(
+          { parent: base, root },
+          lookupsOfChain({ groups: { [sha]: [mergeGroupRun(sha, change)] } })
+            .fetchJson,
+        ),
+      ),
+    );
+    assertDenied(unprovenGroupRuns, found);
+  }));
+
+void test("a push is not tested when a lookup of the chain fails", () =>
+  onChain(2, async ({ base, commits, root }) => {
+    // The pull request lookup runs first and vouches for what it finds, so
+    // the merge group lookup runs for commits that no pull request tied.
+    const tied = commits.map(({ sha }) => sha);
+    /** @type {ReadonlyArray<readonly [string, ReadonlyArray<string>]>} */
+    const rows = [
+      ["merge_group", []],
+      ["pull_request", tied],
+      ["pulls", []],
+    ];
+    const found = await Promise.all(
+      rows.map(([failing, pulls]) =>
+        findOnMain(
+          { parent: base, root },
+          lookupsOfChain({ failing, groups: groupRunsOf(commits), pulls })
+            .fetchJson,
+        ),
+      ),
+    );
+    found.forEach((result) => {
+      assert.deepEqual(result, {
+        reason: "the lookup failed: HTTP 502",
+        tested: false,
+      });
+    });
   }));
 
 void test("the turbo mode runs selected packages and skips an empty selection", (context) => {
@@ -1298,7 +1655,8 @@ void test("a push that covers several commits tests every package when the tooli
 });
 
 void test("a push run counts the commits since its change base", async () => {
-  await onSquashedMain(({ older, parent, root }) => {
+  await onSquashedMain(({ parent, root }) => {
+    const older = git(root, ["rev-parse", `${parent}^`]).trim();
     assert.equal(commitsCovered(root, pushToMain(parent)), 1);
     assert.equal(commitsCovered(root, pushToMain(older)), 2);
     assert.equal(commitsCovered(root, pushToMain("")), 1);

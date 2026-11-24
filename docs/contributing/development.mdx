@@ -473,7 +473,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Lean-development check, changelog, benchmark stories                                                           | -            | -                     | quality                                                                            |
 | Tooling tests                                                                                                  | -            | -                     | test                                                                               |
 | Package lint, typecheck and build                                                                              | staged files | -                     | quality                                                                            |
-| Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips a tree a pull request run passed ([CI](#ci)) |
+| Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips commits that earlier runs passed ([CI](#ci)) |
 | Size, health and startup metrics; the CLI size always needs a verdict                                          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
 | Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                       | -            | -                     | every install; test                                                                |
 
@@ -504,8 +504,11 @@ setting, not a code change. It is off until these three hold:
    so a rerun after an edit sees the new text, and it fails when it cannot read
    the description. A pull request whose commits carry neither trailer makes no
    API call.
-3. A push to `main` does not test again a tree that the merge group's run
-   passed, so the queue adds no third full run for each change.
+3. A push to `main` does not test again the commits that the merge groups' runs
+   passed, so the queue adds no third full run for each change. This rule
+   exists: the scope job vouches for each commit since the green base by its
+   merge group run or its pull request run ([CI](#ci)). The first trial through
+   the queue confirms it against a real merge group run.
 
 Then one pull request goes through the queue as a trial, and the queue stays
 on when `main` got the same commit the group's run tested.
@@ -1082,24 +1085,34 @@ would keep main red after one finding, since history cannot change. A merge
 group's run is never cancelled or replaced. Publishing ships the newest
 passing commit that main holds, so a replaced run delays a canary.
 
-A push to main whose tree a pull request run already tested skips the test
-jobs: `test`, `test-node`, `client-e2e` and the two process host jobs. A pull
-request run tests the merge of its head with its base, so when main did not
-move before the squash merge, the new commit's tree is identical to that tested
-tree. The scope job
+A push to main skips the test jobs (`test`, `test-node`, `client-e2e` and the
+two process host jobs) when earlier runs already tested every commit it lands.
+A pull request run tests the merge of its head with its base, and a merge group
+run tests the commit that lands on main, so the push would repeat them. The
+scope job
 (`node scripts/quality/change-scope.mjs --github-output tested tested`) skips
-them only when all of these hold, and logs which case applied:
+the jobs only when all of these hold, and logs which case applied:
 
-- The push is to main, the change base is the pushed commit's parent, and the
-  commit has one parent. A base further back leaves commits whose runs failed
-  or were cancelled in scope, and no pull request tested those.
-- The push selects no more than the pull request did. A change to the tooling
-  alone tests every package on main and none on a pull request, so it always
-  runs the tests.
-- GitHub ties the commit to a pull request, and a CI run of this workflow, for
-  that pull request's head commit, passed in this repository (not a fork).
-- That run holds an unexpired `tested-tree-<tree>` artifact for the pushed
-  commit's tree, the record the `quality` job uploads after it passes.
+- The push is to main, and the change base (the newest commit whose CI push run
+  passed) is a first-parent ancestor of the pushed commit. Between them lie 1
+  to 20 commits, each with one parent. A longer burst, a merge commit or a base
+  further back runs the tests.
+- No commit in that chain changes the tooling alone. A change to the tooling
+  alone tests every package on main and none on a pull request or merge group,
+  so it always runs the tests.
+- Each commit in the chain has a run that tested it on top of its parent,
+  either a passing CI run of this workflow with the event `merge_group` whose
+  head is that commit, or a passing pull request run of this workflow, for the
+  head of a pull request GitHub ties to the commit, that holds an unexpired
+  `tested-tree-<tree>` artifact for the commit's tree (the record the `quality`
+  job uploads after it passes). Both runs belong to this repository, not a fork.
+
+The chain is the point. The base is green, and each commit was tested on top of
+its parent, so every change since the base was tested. A run that tested only
+the newest commit says nothing about an older commit whose run failed: skipping
+the tests would make the newest commit the green base and drop that failure from
+every later scope. The lookups stop at the first commit that no run vouches for,
+and the log names it.
 
 Any other case, and any failed lookup, runs the tests. The `quality`, `growth`
 and `metrics` jobs and the `CI result` job always run on a push: `quality`
