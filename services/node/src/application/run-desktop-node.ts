@@ -271,11 +271,26 @@ export type MakeExecutorRuntimes = (
 ) => Effect.Effect<readonly ExecutorRegistration[], never, Scope.Scope>;
 
 /**
+ * What a test's Node runs on besides its executors: the host it reads
+ * (`capacity`) and, when it names one, the process manager (`processResources`),
+ * such as the real process host holding its Terminals, instead of the one the
+ * Node's options select.
+ */
+export type TestNodeHost = {
+  readonly capacity: Layer.Layer<HostCapacity>;
+  readonly processResources?: Layer.Layer<
+    ProcessResourceManager,
+    NodeRuntimeError
+  >;
+};
+
+/**
  * Module-private key of the test executor runtimes: no caller can forge it,
  * so options passed to `runDesktopNode` never reach the test path.
  */
 const testExecutorRuntimes = Symbol("maia.node.test-executor-runtimes");
 const testHostCapacity = Symbol("maia.node.test-host-capacity");
+const testProcessResources = Symbol("maia.node.test-process-resources");
 
 type InternalRunDesktopNodeOptions = RunDesktopNodeOptions & {
   readonly executionCommandSourceCandidateTestAuthority?: unknown;
@@ -286,6 +301,10 @@ type InternalRunDesktopNodeOptions = RunDesktopNodeOptions & {
   /** `runDesktopNodeWithExecutors` sets it; the executable never reaches that entry. */
   readonly [testExecutorRuntimes]?: MakeExecutorRuntimes;
   readonly [testHostCapacity]?: Layer.Layer<HostCapacity>;
+  readonly [testProcessResources]?: Layer.Layer<
+    ProcessResourceManager,
+    NodeRuntimeError
+  >;
 };
 
 type LifecycleActor = ActorRefFrom<typeof nodeLifecycleMachine>;
@@ -1686,7 +1705,8 @@ const desktopProgram = Effect.fn("DesktopNode.program")(function* (
 const runDesktopNodeInternal = Effect.fn("DesktopNode.run")(function* (
   options: InternalRunDesktopNodeOptions,
 ): Effect.fn.Return<void, NodeRuntimeError> {
-  const resources = yield* processResourceLayer(options);
+  const resources =
+    options[testProcessResources] ?? (yield* processResourceLayer(options));
   const hostAuthority =
     options.hostAuthority ?? (yield* hostAuthorityFromSettings);
   const definitions =
@@ -1746,11 +1766,14 @@ export const runDesktopNodeWithExecutionCommandTestAuthority = (
 export const runDesktopNodeWithExecutors = (
   options: RunDesktopNodeOptions,
   executorRuntimes: MakeExecutorRuntimes,
-  hostCapacity: Layer.Layer<HostCapacity>,
+  host: TestNodeHost,
 ): Effect.Effect<void, NodeRuntimeError> =>
   runDesktopNodeInternal({
     ...options,
     installedHarnessStartup: captureInstalledHarnessStartup(),
     [testExecutorRuntimes]: executorRuntimes,
-    [testHostCapacity]: hostCapacity,
+    [testHostCapacity]: host.capacity,
+    ...(host.processResources === undefined
+      ? {}
+      : { [testProcessResources]: host.processResources }),
   });

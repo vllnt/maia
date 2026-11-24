@@ -1,0 +1,693 @@
+import { rm } from "node:fs/promises";
+
+import { it } from "@effect/vitest";
+import { connectNodeApi } from "@maiaos/sdk/node";
+import { Effect, FileSystem, Metric, Schedule, type Scope } from "effect";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import { afterAll, beforeAll, expect } from "vitest";
+
+import type { MakeExecutorRuntimes } from "../application/index.js";
+import { processResourceLayer } from "../runtime/process/resource/index.js";
+
+import {
+  interactionTestPlatform,
+  interactionTestProfile,
+} from "./built-interaction.js";
+import {
+  DUMMY_SESSION,
+  loadDummySession,
+  numberedLineCount,
+  programOutput,
+  type Read,
+  readerAfter,
+  readFrom,
+  readUntilShown,
+  type TerminalPages,
+} from "./dummy-session-reader.js";
+import { startFakeExecutorNode } from "./fake-executor-node.js";
+import {
+  FAKE_EXECUTOR_HOLD_MARKER,
+  makeFakeExecutorRuntimes,
+} from "./fake-executors.js";
+import { idleHostCapacity } from "./host-capacity.js";
+import {
+  BUILD_TIMEOUT_MILLISECONDS,
+  buildHelper,
+  type BuiltHelper,
+  describeHost,
+} from "./linux-native-host.js";
+import {
+  allApprovalIds,
+  answerAsPerson,
+  approvalEvents,
+  askingExecutors,
+  call,
+  openRequests,
+  queueMessage,
+  receiptCount,
+  resumeTurns,
+  sessionTurns,
+  setUpWorkspace,
+  startAskingSession,
+  startSession,
+  turnQueue,
+} from "./restart-session.js";
+
+/**
+ * What survives a real Node stop and start, in the order a person cares: a
+ * program running in a Terminal, a message waiting behind a turn, a request
+ * nobody answered yet, and a turn the stop cut in half. Each scenario starts a
+ * whole Node in this process over the real Linux process host with kept
+ * Terminals, stops it by closing its scope, and starts the next one over the
+ * same state, so a Session the restart drops turns an assertion red.
+ */
+
+const TIMEOUT_MILLISECONDS = 150_000;
+const SCENARIO_DEADLINE = "120 seconds";
+
+/** Whether Terminals outlive the Node that started them: the property the first scenario proves. */
+const KEEP_TERMINALS = true;
+
+/** The program of the Terminal scenario: lines numbered from 1 at a fixed interval, so it runs on through the stop and the start. */
+const TERMINAL_RUN = { id: "upgrade", lines: 2000 } as const;
+const LINE_INTERVAL_MILLISECONDS = 5;
+const PROGRAM = `'${process.execPath}' '${DUMMY_SESSION}' terminal ${TERMINAL_RUN.id} ${String(TERMINAL_RUN.lines)} ${String(LINE_INTERVAL_MILLISECONDS)}\n`;
+
+const QUEUED_MESSAGE = "Also name the migration tool.";
+
+let helper: BuiltHelper;
+
+/** One start of a whole Node over the real process host; it stops when the scope ends. */
+const startNode = (
+  root: string,
+  executors: MakeExecutorRuntimes = makeFakeExecutorRuntimes,
+) =>
+  processResourceLayer({
+    keepTerminals: KEEP_TERMINALS,
+    nativeProcessHostIdentity: helper.identity,
+    nodeExecutablePath: helper.nodeExecutablePath,
+  }).pipe(
+    Effect.flatMap((processResources) =>
+      startFakeExecutorNode(root, executors, {
+        capacity: idleHostCapacity,
+        processResources,
+      }),
+    ),
+  );
+
+type NodeCallOptions = {
+  readonly messageId: string;
+  readonly signal: AbortSignal;
+};
+
+type Client = Awaited<ReturnType<typeof connectNodeApi>>["client"];
+
+let messages = 0;
+
+/** The SDK client of the Node that serves the profile now, with the operator's credential. */
+const connect = (root: string) =>
+  call(async (signal) => {
+    const { client } = await connectNodeApi({
+      profile: interactionTestProfile,
+      runtimeRootOverride: root,
+      signal,
+    });
+    return client;
+  });
+
+/** One SDK call with a message ID of its own. */
+const via = <T>(
+  client: Client,
+  run: (client: Client, options: NodeCallOptions) => Promise<T>,
+) =>
+  call((signal) => {
+    messages += 1;
+    return run(client, {
+      messageId: `message_upgrade_${String(messages)}`,
+      signal,
+    });
+  });
+
+const pagesOf = (client: Client): TerminalPages<Error> => ({
+  read: (parameters) =>
+    via(client, (node, options) => node.readTerminal(parameters, options)),
+});
+
+/** Whether `check` holds within `attempts` half seconds; a wait that runs out is a fact for the assertion, not a failure of the test. */
+const reaches = <TError>(
+  check: Effect.Effect<boolean, TError>,
+  attempts: number,
+): Effect.Effect<boolean> =>
+  check.pipe(
+    Effect.flatMap((holds) =>
+      holds ? Effect.void : Effect.fail("not yet" as const),
+    ),
+    Effect.retry({ schedule: Schedule.spaced("500 millis"), times: attempts }),
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+
+/**
+ * Reads on from the reader's cursor until its text shows what the test waits
+ * for. A read that fails goes again: a cursor the first Node issued can be
+ * ahead of the numbering the next Node has taken in for a moment.
+ */
+const readOn = <TError>(
+  pages: TerminalPages<TError>,
+  reader: Read,
+  shown: (text: string) => boolean,
+): Effect.Effect<Read, TError> =>
+  readFrom(pages, reader).pipe(
+    Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 100 }),
+    Effect.flatMap((read) =>
+      shown(read.text)
+        ? Effect.succeed(read)
+        : Effect.sleep("50 millis").pipe(
+            Effect.andThen(readOn(pages, read, shown)),
+          ),
+    ),
+  );
+
+const takeControl = Effect.fn("UpgradeSuite.takeControl")(function* (
+  client: Client,
+  terminalId: string,
+  label: string,
+) {
+  const { terminal } = yield* via(client, (node, options) =>
+    node.showTerminal({ terminalId }, options),
+  );
+  const requested = yield* via(client, (node, options) =>
+    node.requestTerminalController(
+      {
+        commandId: `command_${label}_request`,
+        requestedLeaseDurationMs: 30_000,
+        terminalGeneration: 1,
+        terminalId,
+      },
+      options,
+    ),
+  );
+  if (requested.outcome !== "acknowledged") {
+    return yield* Effect.die("The controller request was unknown.");
+  }
+  const acquired = yield* via(client, (node, options) =>
+    node.acquireTerminalController(
+      {
+        commandId: `command_${label}_acquire`,
+        controllerRequestId: requested.controllerRequest.id,
+        expectedTerminalRevision: terminal.revision,
+        terminalGeneration: 1,
+        terminalId,
+      },
+      options,
+    ),
+  );
+  if (acquired.outcome !== "acknowledged") {
+    return yield* Effect.die("The controller acquire was unknown.");
+  }
+  return {
+    controller: {
+      epoch: acquired.lease.epoch,
+      expiresAt: acquired.lease.expiresAt,
+      id: acquired.lease.id,
+      revision: acquired.lease.revision,
+      terminalGeneration: 1,
+      terminalId,
+    },
+    revision: acquired.receipt.terminalRevision,
+  };
+});
+
+/** Creates the Terminal and types the dummy program into its shell, then gives the controller back. */
+const startProgram = Effect.fn("UpgradeSuite.startProgram")(function* (
+  client: Client,
+  workspaceId: string,
+) {
+  const created = yield* via(client, (node, options) =>
+    node.createTerminal(
+      {
+        columns: 80,
+        commandId: "command_upgrade_create",
+        expectedRevision: "0",
+        mode: "interactive",
+        rows: 24,
+        workspaceId,
+      },
+      options,
+    ),
+  );
+  if (!("outcome" in created) || created.outcome !== "acknowledged") {
+    return yield* Effect.die("The Terminal create was not acknowledged.");
+  }
+  const terminalId = created.terminal.id;
+  const { controller, revision } = yield* takeControl(
+    client,
+    terminalId,
+    "upgrade_first",
+  );
+  const written = yield* via(client, (node, options) =>
+    node.writeTerminalInput(
+      {
+        bytesBase64: Buffer.from(PROGRAM).toString("base64"),
+        commandId: "command_upgrade_write",
+        controller,
+        expectedTerminalRevision: revision,
+        inputId: "input_upgrade_1",
+        inputSequence: 1,
+        terminalId,
+      },
+      options,
+    ),
+  );
+  if (written.outcome !== "acknowledged") {
+    return yield* Effect.die("The program write was unknown.");
+  }
+  const released = yield* via(client, (node, options) =>
+    node.releaseTerminalController(
+      {
+        commandId: "command_upgrade_release",
+        controller,
+        expectedTerminalRevision: written.receipt.terminalRevision,
+        terminalId,
+      },
+      options,
+    ),
+  );
+  if (released.outcome !== "acknowledged") {
+    return yield* Effect.die("The controller release was unknown.");
+  }
+  return terminalId;
+});
+
+/** Closes the Terminal through its controller, as a person at the Terminal would; what happened, as a word. */
+const closeProgram = Effect.fn("UpgradeSuite.closeProgram")(function* (
+  client: Client,
+  terminalId: string,
+) {
+  const { controller, revision } = yield* takeControl(
+    client,
+    terminalId,
+    "upgrade_end",
+  );
+  const closed = yield* via(client, (node, options) =>
+    node.closeTerminal(
+      {
+        commandId: "command_upgrade_close",
+        controller,
+        expectedTerminalRevision: revision,
+        terminalId,
+      },
+      options,
+    ),
+  );
+  return closed.outcome;
+});
+
+/** The `pid.starttime` the program printed in its READY or DONE line. */
+const printedIdentity = (
+  text: string,
+  word: "DONE" | "READY",
+): string | undefined =>
+  new RegExp(`^${word} ${TERMINAL_RUN.id}(?: \\d+)? (\\S+)$`, "m").exec(
+    programOutput(text),
+  )?.[1];
+
+/** A program runs in a Terminal; the Node stops and a second starts over the same state; the program goes on and a reader goes on by cursor. */
+const terminalScenario = Effect.gen(function* () {
+  const filesystem = yield* FileSystem.FileSystem;
+  const root = yield* filesystem.makeTempDirectoryScoped({
+    directory: "/tmp",
+    prefix: "maia-upgrade-terminal-",
+  });
+  const { processIdentity } = yield* loadDummySession;
+
+  const beforeStop = yield* Effect.scoped(
+    Effect.gen(function* () {
+      yield* startNode(root);
+      const workspaceId = yield* setUpWorkspace(root);
+      const client = yield* connect(root);
+      const terminalId = yield* startProgram(client, workspaceId);
+      return yield* readUntilShown(
+        pagesOf(client),
+        readerAfter(terminalId),
+        (text) => numberedLineCount(text) >= 100,
+      );
+    }),
+  );
+
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      yield* startNode(root);
+      const client = yield* connect(root);
+      const pages = pagesOf(client);
+      const pid = Number(
+        printedIdentity(beforeStop.text, "READY")?.split(".")[0],
+      );
+      const runningAfterStart = yield* Effect.try({
+        catch: (cause) => cause,
+        try: () => processIdentity(pid),
+      }).pipe(Effect.orElseSucceed(() => "no such process"));
+      const resumed = readerAfter(beforeStop.terminalId, beforeStop.cursor);
+      const afterStart = yield* readOn(pages, resumed, (text) =>
+        text.includes("\nDONE "),
+      ).pipe(
+        Effect.timeout("45 seconds"),
+        Effect.catch(() =>
+          readFrom(pages, resumed).pipe(Effect.orElseSucceed(() => resumed)),
+        ),
+      );
+      const closed = yield* closeProgram(client, beforeStop.terminalId).pipe(
+        Effect.orElseSucceed(() => "not closed"),
+      );
+      return { afterStart, beforeStop, closed, runningAfterStart };
+    }),
+  );
+});
+
+/** A person's message queues behind a turn whose worker asked a question; the Node stops with both unanswered and a second starts. */
+const pendingWorkScenario = Effect.gen(function* () {
+  const filesystem = yield* FileSystem.FileSystem;
+  const root = yield* filesystem.makeTempDirectoryScoped({
+    directory: "/tmp",
+    prefix: "maia-upgrade-pending-",
+  });
+
+  const before = yield* Effect.scoped(
+    Effect.gen(function* () {
+      yield* startNode(root, askingExecutors);
+      const started = yield* startAskingSession(root);
+      yield* queueMessage(root, started.sessionId, QUEUED_MESSAGE);
+      return {
+        ...started,
+        queue: yield* turnQueue(root, started.sessionId),
+      };
+    }),
+  );
+  const { asked, sessionId } = before;
+  if (asked === undefined) {
+    return yield* Effect.die("The worker never asked.");
+  }
+
+  const after = yield* Effect.scoped(
+    Effect.gen(function* () {
+      yield* startNode(root, askingExecutors);
+      const queue = yield* turnQueue(root, sessionId);
+      const dispatched = yield* reaches(
+        Effect.map(
+          sessionTurns(root),
+          (turns) => turns[1]?.state === "running",
+        ),
+        30,
+      );
+      const open = yield* openRequests(root, sessionId);
+      const answered = yield* answerAsPerson(root, asked, "SQLite").pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      const finished = yield* reaches(
+        Effect.map(
+          sessionTurns(root),
+          (turns) => turns[1]?.state === "completed",
+        ),
+        30,
+      );
+      return { answered, dispatched, finished, open, queue };
+    }),
+  );
+
+  return {
+    after,
+    approvalIds: yield* allApprovalIds(root),
+    asked,
+    before,
+    events: yield* approvalEvents(root, asked.approvalId),
+    receipts: {
+      answer: yield* receiptCount(root, "approval.respond"),
+      request: yield* receiptCount(root, "approval.request"),
+    },
+    resumes: yield* resumeTurns(root),
+    turns: yield* sessionTurns(root),
+  };
+});
+
+const AUTO_RESUME = "auto-resume.";
+
+/** A turn is running when the Node stops; a second Node resumes it, and a third finds nothing to resume. */
+const busyRestartScenario = Effect.gen(function* () {
+  const filesystem = yield* FileSystem.FileSystem;
+  const root = yield* filesystem.makeTempDirectoryScoped({
+    directory: "/tmp",
+    prefix: "maia-upgrade-busy-",
+  });
+
+  const first = yield* Effect.scoped(
+    Effect.gen(function* () {
+      yield* startNode(root);
+      const sessionId = yield* setUpWorkspace(root).pipe(
+        Effect.flatMap((workspaceId) =>
+          startSession(
+            root,
+            workspaceId,
+            `Work through the list. ${FAKE_EXECUTOR_HOLD_MARKER}`,
+          ),
+        ),
+      );
+      const running = yield* reaches(
+        Effect.map(
+          sessionTurns(root),
+          (turns) => turns[0]?.state === "running",
+        ),
+        30,
+      );
+      return { running, sessionId };
+    }),
+  );
+
+  const resumed = yield* Effect.scoped(
+    Effect.gen(function* () {
+      yield* startNode(root);
+      return yield* reaches(
+        Effect.map(sessionTurns(root), (turns) =>
+          turns.some(
+            ({ commandId, state }) =>
+              commandId.startsWith(AUTO_RESUME) && state === "completed",
+          ),
+        ),
+        30,
+      );
+    }),
+  );
+  const afterSecondStart = yield* sessionTurns(root);
+
+  const afterThirdStart = yield* Effect.scoped(
+    Effect.gen(function* () {
+      yield* startNode(root);
+      yield* Effect.sleep("3 seconds");
+      return yield* sessionTurns(root);
+    }),
+  );
+
+  return { afterSecondStart, afterThirdStart, first, resumed };
+});
+
+/** Runs a scenario once, under the platform the in-process Node and the CLI need. */
+const runScenario = <TValue, TError>(
+  scenario: Effect.Effect<
+    TValue,
+    TError,
+    ChildProcessSpawner | FileSystem.FileSystem | Scope.Scope
+  >,
+): Promise<TValue> =>
+  Effect.runPromise(
+    scenario.pipe(
+      Effect.timeout(SCENARIO_DEADLINE),
+      Effect.scoped,
+      Effect.provide(interactionTestPlatform),
+      Effect.provideService(Metric.MetricRegistry, new Map()),
+    ),
+  );
+
+/** Runs a scenario the first time a test asks and hands every later test the same run, so two assertions about one restart share it. */
+const once = <TValue>(run: () => Promise<TValue>): (() => Promise<TValue>) => {
+  let started: Promise<TValue> | undefined;
+  return () => {
+    started ??= run();
+    return started;
+  };
+};
+
+const terminalRun = once(() => runScenario(terminalScenario));
+const pendingWork = once(() => runScenario(pendingWorkScenario));
+const busyRestart = once(() => runScenario(busyRestartScenario));
+
+describeHost("What a Node stop and start keeps", () => {
+  beforeAll(async () => {
+    helper = await buildHelper();
+  }, BUILD_TIMEOUT_MILLISECONDS);
+
+  afterAll(async () => {
+    await rm(helper.root, { force: true, recursive: true });
+  });
+
+  it.live(
+    "keeps a program running in a Terminal, its output whole byte for byte from the first Node to the second",
+    () =>
+      Effect.gen(function* () {
+        const { evaluateOutput } = yield* loadDummySession;
+        const { afterStart, beforeStop } = yield* Effect.promise(terminalRun);
+        const verdict = evaluateOutput(
+          programOutput(beforeStop.text + afterStart.text),
+          TERMINAL_RUN,
+          { final: true },
+        );
+        const evidence = `${verdict.detail}; the first Node served ${String(numberedLineCount(beforeStop.text))} lines up to cursor ${beforeStop.cursor}; the second Node served ${String(numberedLineCount(afterStart.text))} lines from cursor ${afterStart.firstCursor ?? "none"} to ${afterStart.cursor}`;
+        expect(
+          { gaps: [beforeStop.gap, afterStart.gap], verdict: verdict.kind },
+          evidence,
+        ).toEqual({ gaps: [undefined, undefined], verdict: "ok" });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "keeps the process of that program: the second Node finds it running and its DONE line names the process of its READY line",
+    () =>
+      Effect.gen(function* () {
+        const { afterStart, beforeStop, closed, runningAfterStart } =
+          yield* Effect.promise(terminalRun);
+        const started = printedIdentity(beforeStop.text, "READY");
+        expect({
+          closed,
+          doneAfterTheStart:
+            !beforeStop.text.includes("\nDONE ") &&
+            printedIdentity(afterStart.text, "DONE") !== undefined,
+          doneNamesTheStartedProcess:
+            printedIdentity(afterStart.text, "DONE") === started,
+          readyBeforeTheStop: started !== undefined,
+          runningAfterTheStart: runningAfterStart === started,
+        }).toEqual({
+          closed: "acknowledged",
+          doneAfterTheStart: true,
+          doneNamesTheStartedProcess: true,
+          readyBeforeTheStop: true,
+          runningAfterTheStart: true,
+        });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "keeps a queued message, which runs once as written and is connected to the turn it waited behind",
+    () =>
+      Effect.gen(function* () {
+        const run = yield* Effect.promise(pendingWork);
+        const [queuedTurnId] = run.before.queue.queued;
+        const queuedTurns = run.turns.filter(
+          ({ text }) => text === QUEUED_MESSAGE,
+        );
+        expect({
+          heldAfterTheStart: [
+            run.after.queue.active,
+            ...run.after.queue.queued,
+          ].includes(queuedTurnId),
+          queuedBeforeTheStop: run.before.queue.queued.length,
+          resumeTurns: run.resumes,
+          runs: queuedTurns.map(
+            ({ commandId, responseText, state, turnId }) => ({
+              commandId,
+              responseText,
+              state,
+              turnId,
+            }),
+          ),
+          states: run.turns.map(({ state }) => state),
+        }).toEqual({
+          heldAfterTheStart: true,
+          queuedBeforeTheStop: 1,
+          resumeTurns: [],
+          runs: [
+            {
+              commandId: "command_queued_behind",
+              responseText: "codex-cli was told: SQLite",
+              state: "completed",
+              turnId: queuedTurnId,
+            },
+          ],
+          states: ["outcome-unknown", "completed"],
+        });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "keeps an open request: a person answers it, and its worker gets the answer once",
+    () =>
+      Effect.gen(function* () {
+        const run = yield* Effect.promise(pendingWork);
+        expect({
+          answered: run.after.answered,
+          answerReceipts: run.receipts.answer,
+          approvalIds: run.approvalIds,
+          events: run.events,
+          finished: run.after.finished,
+          openAfterTheStart: run.after.open,
+          pendingBeforeTheStop: run.asked.status,
+          requestReceipts: run.receipts.request,
+          told: run.turns.flatMap(({ responseText }) =>
+            responseText?.includes("was told") === true ? [responseText] : [],
+          ),
+        }).toEqual({
+          answered: true,
+          answerReceipts: 1,
+          approvalIds: [run.asked.approvalId],
+          events: ["approval.requested", "approval.resolved"],
+          finished: true,
+          openAfterTheStart: [run.asked],
+          pendingBeforeTheStop: "pending",
+          requestReceipts: 1,
+          told: ["codex-cli was told: SQLite"],
+        });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "resumes a Session whose turn was running at the stop by its ID, once, with the note, and a third Node does not resume it again",
+    () =>
+      Effect.gen(function* () {
+        const { afterSecondStart, afterThirdStart, first, resumed } =
+          yield* Effect.promise(busyRestart);
+        const resumesOf = (turns: typeof afterSecondStart) =>
+          turns.filter(({ commandId }) => commandId.startsWith(AUTO_RESUME));
+        const [cut] = afterSecondStart;
+        expect({
+          busyAtTheStop: first.running,
+          cutTurn: cut?.state,
+          resumeAfterTheSecondStart: resumesOf(afterSecondStart).map(
+            ({ commandId, sessionId, state, text }) => ({
+              commandId,
+              noted: text.startsWith("Maia automatic resume 1 of"),
+              sameSession: sessionId === first.sessionId,
+              state,
+            }),
+          ),
+          resumed,
+          resumesAfterTheThirdStart: resumesOf(afterThirdStart).length,
+        }).toEqual({
+          busyAtTheStop: true,
+          cutTurn: "outcome-unknown",
+          resumeAfterTheSecondStart: [
+            {
+              commandId: `${AUTO_RESUME}${cut?.turnId ?? ""}`,
+              noted: true,
+              sameSession: true,
+              state: "completed",
+            },
+          ],
+          resumed: true,
+          resumesAfterTheThirdStart: 1,
+        });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+});

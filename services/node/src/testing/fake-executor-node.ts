@@ -1,16 +1,16 @@
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Deferred, Effect, Fiber, FileSystem, type Layer } from "effect";
+import { Deferred, Effect, Fiber, FileSystem } from "effect";
 import { constVoid } from "effect/Function";
 
 import {
   type MakeExecutorRuntimes,
   type RunDesktopNodeOptions,
   runDesktopNodeWithExecutors,
+  type TestNodeHost,
 } from "../application/index.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/index.js";
-import type { HostCapacity } from "../session/admission/index.js";
 
 import {
   createInteractionTestRepository,
@@ -131,12 +131,14 @@ const untilReady = (
 /**
  * A whole Node in this process whose vendor executors are the fakes, or
  * `executors`. It starts no real process, so by default it reads an unloaded
- * host and host load never refuses it; `hostCapacity` gives another host.
+ * host and host load never refuses it; `nodeHost` gives another host or, as
+ * `processResources`, another process manager such as the real Linux process
+ * host that keeps Terminals.
  */
 export const startFakeExecutorNode = (
   root: string,
   executors: MakeExecutorRuntimes = makeFakeExecutorRuntimes,
-  hostCapacity: Layer.Layer<HostCapacity> = idleHostCapacity,
+  nodeHost?: TestNodeHost,
 ) =>
   Effect.gen(function* () {
     const host = yield* processHostOptions;
@@ -149,13 +151,17 @@ export const startFakeExecutorNode = (
       runtimeRootOverride: root,
       version: "0.0.0-coordinator-test",
     };
-    const node = yield* Effect.acquireRelease(
+    const fiber = yield* Effect.acquireRelease(
       Effect.forkChild(
-        runDesktopNodeWithExecutors(options, executors, hostCapacity),
+        runDesktopNodeWithExecutors(
+          options,
+          executors,
+          nodeHost ?? { capacity: idleHostCapacity },
+        ),
       ),
       Fiber.interrupt,
     );
-    yield* untilReady(ready, node);
+    yield* untilReady(ready, fiber);
   });
 
 const projectIdOf = (registered: unknown): string => {

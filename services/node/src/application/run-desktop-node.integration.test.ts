@@ -5,7 +5,6 @@ import { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
-  approvalListResultSchema,
   MAIA_PROTOCOL_VERSION,
   NODE_API_OPERATION_PATH,
   NODE_API_SCHEMA_VERSION,
@@ -13,11 +12,9 @@ import {
   nodeApiConnectionDescriptorSchema,
   type NodeApiObservationFrame,
   nodeApiReadyRecordSchema,
-  projectListResultSchema,
   type ReachConfirmParameters,
   type ReachPreviewParameters,
   type ReachPreviewResult,
-  workspaceListResultSchema,
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import {
@@ -34,55 +31,42 @@ import {
   FileSystem,
   Metric,
   Schedule,
-  Schema,
   type Scope,
   Stream,
 } from "effect";
-import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { describe, expect, it } from "vitest";
 
-import { claudeCodeRegistration } from "../harness/claude/index.js";
-import { codexCliRegistration } from "../harness/codex/index.js";
-import {
-  type ExecutorSessionActivationInput,
-  makeConversationRuntimeService,
-} from "../harness/conversation/index.js";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
 import { commitCommand } from "../storage/journal/index.js";
 import {
   keptTerminalDirectory,
   makeKeptTerminalRecords,
 } from "../terminal/kept/index.js";
-import {
-  interactionTestPlatform,
-  interactionTestProfile,
-  runInteractionTestCli,
-} from "../testing/built-interaction.js";
-import {
-  setUpAsPerson,
-  startFakeExecutorNode,
-} from "../testing/fake-executor-node.js";
-import { FAKE_EXECUTOR_RUNTIME_NAME } from "../testing/fake-executors.js";
+import { interactionTestPlatform } from "../testing/built-interaction.js";
+import { startFakeExecutorNode } from "../testing/fake-executor-node.js";
 import { keptTerminalRecord } from "../testing/kept-terminal.js";
 import {
   freePort,
   listenersSince,
   listeningAddresses,
 } from "../testing/listeners.js";
-
 import {
-  type MakeExecutorRuntimes,
-  runDesktopNode,
-} from "./run-desktop-node.js";
+  allApprovalIds,
+  answerAsPerson,
+  approvalEvents,
+  askingExecutors,
+  call,
+  openRequests,
+  queueMessage,
+  resumeTurns,
+  sessionTurns,
+  startAskingSession,
+} from "../testing/restart-session.js";
+
+import { runDesktopNode } from "./run-desktop-node.js";
 
 // Exercise the existing source composition without enabling a process fixture.
 // Desktop TCP migration and process exit remain unqualified.
-const call = <T>(run: (signal: AbortSignal) => Promise<T>) =>
-  Effect.tryPromise({
-    catch: (cause) => new Error("Cleanup fixture SDK call failed.", { cause }),
-    try: run,
-  });
-
 const startFixture = (root: string) =>
   Effect.gen(function* () {
     const filesystem = yield* FileSystem.FileSystem;
@@ -1437,270 +1421,6 @@ describe.skipIf(process.platform !== "linux")(
     }, 15_000);
   },
 );
-
-/**
- * A worker that asks the same question on every prompt it gets, the way a
- * resumed worker asks again for the action its note names.
- */
-const askingExecutors: MakeExecutorRuntimes = (admission, services) => {
-  const runtimeFor = (executor: "claude-code" | "codex-cli") =>
-    makeConversationRuntimeService<ExecutorSessionActivationInput>(
-      {
-        executableVersion: "0.0.0-restart-test",
-        openConversation: ({ activation }) =>
-          Effect.succeed({
-            binding: {
-              runtimeSessionId: `${executor}_thread_${activation.sessionId}`,
-              runtimeThreadId: `${executor}_thread_${activation.sessionId}`,
-            },
-            failure: Effect.never,
-            prompt: (input) =>
-              Effect.succeed({
-                interrupt: Effect.void,
-                requestId: input.requestId,
-                settled: services.approvals
-                  .ask({
-                    executor,
-                    forSessionOffered: false,
-                    kind: "question",
-                    reason: "The restart test worker needs a decision.",
-                    sessionId: activation.sessionId,
-                    summary: "Which database?",
-                    turnId: input.turnId,
-                    workspaceId: activation.workspaceId,
-                  })
-                  .pipe(
-                    Effect.map((outcome) => ({
-                      responseText: `${executor} was told: ${outcome.decision === "answer" ? outcome.answer : outcome.decision}`,
-                    })),
-                  ),
-              }),
-          }),
-        runtimeName: FAKE_EXECUTOR_RUNTIME_NAME,
-      },
-      { admission, requestIdFor: (turnId) => `restart.${turnId}` },
-    );
-  return Effect.gen(function* () {
-    return [
-      codexCliRegistration(yield* runtimeFor("codex-cli")),
-      claudeCodeRegistration(yield* runtimeFor("claude-code")),
-    ];
-  });
-};
-
-const createdSessions = Schema.Struct({
-  items: Schema.Array(Schema.Struct({ sessionId: Schema.String })),
-});
-
-const cliEnvelope = Schema.Struct({
-  result: Schema.Struct({ result: Schema.Unknown }),
-});
-
-/** The result of a CLI call that may print a request in full on stderr, as `approval list` does; `input` is what it reads on stdin. */
-const cliResultOf = (
-  root: string,
-  argv: readonly string[],
-  input?: string,
-): Effect.Effect<unknown, unknown, ChildProcessSpawner> =>
-  Effect.map(runInteractionTestCli(root, argv, input), (output) => {
-    expect(output.code, argv.slice(0, 3).join(" ")).toBe(0);
-    return Schema.decodeUnknownSync(cliEnvelope)(JSON.parse(output.stdout))
-      .result.result;
-  });
-
-/** Reads the Node's database the way an operator would, through a second connection that cannot write. */
-const readNodeDatabase = <TValue>(
-  root: string,
-  read: (database: DatabaseSync) => TValue,
-): Effect.Effect<TValue> =>
-  Effect.sync(() => {
-    const reader = new DatabaseSync(
-      join(
-        resolveCurrentLocalNodeProfileLocation({
-          profile: interactionTestProfile,
-          runtimeRootOverride: root,
-        }).runtimeDirectory,
-        "maia.sqlite",
-      ),
-      { readOnly: true },
-    );
-    try {
-      return read(reader);
-    } finally {
-      reader.close();
-    }
-  });
-
-const approvalEvents = (root: string, approvalId: string) =>
-  readNodeDatabase(root, (database) =>
-    Schema.decodeUnknownSync(
-      Schema.Array(Schema.Struct({ eventType: Schema.String })),
-    )(
-      database
-        .prepare(
-          `SELECT event_type AS eventType FROM domain_events
-           WHERE aggregate_type = 'approval' AND aggregate_id = ?
-           ORDER BY aggregate_sequence`,
-        )
-        .all(approvalId),
-    ).map(({ eventType }) => eventType),
-  );
-
-const resumeTurns = (root: string) =>
-  readNodeDatabase(root, (database) =>
-    Schema.decodeUnknownSync(
-      Schema.Array(
-        Schema.Struct({
-          responseText: Schema.NullOr(Schema.String),
-          state: Schema.String,
-        }),
-      ),
-    )(
-      database
-        .prepare(
-          `SELECT response_text AS responseText, state FROM session_turns
-           WHERE command_id LIKE 'auto-resume.%' ORDER BY sequence`,
-        )
-        .all(),
-    ),
-  );
-
-/** The turns of the Node's one Session in order: the message, how each ended and what the worker answered. */
-const sessionTurns = (root: string) =>
-  readNodeDatabase(root, (database) =>
-    Schema.decodeUnknownSync(
-      Schema.Array(
-        Schema.Struct({
-          commandId: Schema.String,
-          responseText: Schema.NullOr(Schema.String),
-          state: Schema.String,
-          text: Schema.String,
-        }),
-      ),
-    )(
-      database
-        .prepare(
-          `SELECT command_id AS commandId, response_text AS responseText, state, input_text AS text
-           FROM session_turns ORDER BY sequence`,
-        )
-        .all(),
-    ),
-  );
-
-/** Every request the Node ever held, open or closed. */
-const allApprovalIds = (root: string) =>
-  readNodeDatabase(root, (database) =>
-    Schema.decodeUnknownSync(
-      Schema.Array(Schema.Struct({ approvalId: Schema.String })),
-    )(
-      database
-        .prepare(
-          "SELECT approval_id AS approvalId FROM session_approvals ORDER BY created_at, approval_id",
-        )
-        .all(),
-    ).map(({ approvalId }) => approvalId),
-  );
-
-/** Lists a Session's open requests as a person; the call also prints each in full on stderr. */
-const openRequests = (root: string, sessionId: string) =>
-  Effect.map(
-    cliResultOf(root, ["session", "approval", "list", "--session", sessionId]),
-    (result) => approvalListResultSchema.parse(result).items,
-  );
-
-const sessionShown = Schema.Struct({
-  session: Schema.Struct({ revision: Schema.String }),
-});
-
-/** A person's second message to a Session that is busy: it queues behind the turn that runs. */
-const queueMessage = (root: string, sessionId: string, text: string) =>
-  Effect.gen(function* () {
-    const { session } = Schema.decodeUnknownSync(sessionShown)(
-      yield* cliResultOf(root, ["session", "show", sessionId]),
-    );
-    return yield* cliResultOf(
-      root,
-      [
-        "session",
-        "turn",
-        "send",
-        "--session",
-        sessionId,
-        "--prompt-stdin",
-        "--expected-revision",
-        session.revision,
-        "--command-id",
-        "command_queued_behind",
-      ],
-      text,
-    );
-  });
-
-/** What a person does first on a started Node: set up, start a Session whose worker asks, and wait for the request. */
-const startAskingSession = (root: string) =>
-  Effect.gen(function* () {
-    yield* setUpAsPerson(root, 4);
-    const [project] = projectListResultSchema.parse(
-      yield* cliResultOf(root, ["project", "list"]),
-    ).items;
-    const [workspace] = workspaceListResultSchema.parse(
-      yield* cliResultOf(root, [
-        "workspace",
-        "list",
-        "--project",
-        project?.id ?? "",
-      ]),
-    ).items;
-    const [created] = Schema.decodeUnknownSync(createdSessions)(
-      yield* cliResultOf(root, [
-        "session",
-        "create",
-        "--workspace",
-        workspace?.id ?? "",
-        "--harness",
-        "codex-cli",
-        "--text",
-        "Pick a database.",
-      ]),
-    ).items;
-    const sessionId = created?.sessionId ?? "";
-    const [asked] = yield* openRequests(root, sessionId).pipe(
-      Effect.flatMap((items) =>
-        items.length === 0
-          ? Effect.fail("not asked yet")
-          : Effect.succeed(items),
-      ),
-      Effect.eventually,
-    );
-    return { asked, sessionId };
-  });
-
-/**
- * A person's answer as Desktop sends it, through the SDK with the operator's
- * credential: the CLI asks a person at a terminal, which a test has none of.
- */
-const answerAsPerson = (
-  root: string,
-  asked: { readonly approvalId: string; readonly requestDigest: string },
-  answer: string,
-) =>
-  call(async (signal) => {
-    const { client } = await connectNodeApi({
-      profile: interactionTestProfile,
-      runtimeRootOverride: root,
-      signal,
-    });
-    return client.respondToApproval(
-      {
-        answer,
-        approvalId: asked.approvalId,
-        commandId: "command_answer_kept",
-        decision: "answer",
-        requestDigest: asked.requestDigest,
-      },
-      { messageId: "message_answer_kept", signal },
-    );
-  });
 
 describe.skipIf(process.platform !== "linux")(
   "a request a person has not answered, across a Node stop and start",

@@ -121,17 +121,15 @@ it.live.skipIf(
         prefix: "maia-memory-",
       });
       const memory = yield* Ref.make(60);
-      yield* startFakeExecutorNode(
-        root,
-        undefined,
-        Layer.succeed(HostCapacity, {
+      yield* startFakeExecutorNode(root, undefined, {
+        capacity: Layer.succeed(HostCapacity, {
           read: Effect.map(Ref.get(memory), (memoryAvailablePercent) => ({
             diskFreePercent: 50,
             loadPerCpu: 0.1,
             memoryAvailablePercent,
           })),
         }),
-      );
+      });
       yield* setUpAsPerson(root);
       const workspaceId = yield* workspaceOf(root);
 

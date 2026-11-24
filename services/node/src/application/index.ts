@@ -5,4 +5,5 @@ export {
   runDesktopNode,
   type RunDesktopNodeOptions,
   runDesktopNodeWithExecutors,
+  type TestNodeHost,
 } from "./run-desktop-node.js";

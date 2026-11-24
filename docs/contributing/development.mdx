@@ -1277,8 +1277,12 @@ also on merge groups.
 
 The Linux process host job builds the helper hardened and with sanitizers,
 runs its lifecycle scenarios, and runs tests through the real helper in a
-delegated cgroup: the Skills listing, the lease re-attach test, the keep test
-and the Terminal restart test. A launch
+delegated cgroup: the Skills listing, the lease re-attach test, the keep test,
+the Terminal restart test and the upgrade suite. The upgrade suite stops a
+whole Node and starts the next over the same state, and checks what a person
+keeps: a program running in a Terminal with its output whole, a queued
+message, an open request, and a Session whose turn was running, which resumes
+by its ID once. A launch
 may give the helper a lease, from 1 second to 1 hour, with 10 minutes as the
 recommended default. When the Node's control connection closes while the
 lease is valid, the helper keeps the tree running, holds its output, and

@@ -1,11 +1,9 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import type { TerminalReadResult } from "@maiaos/protocol";
 import {
   Effect,
   FileSystem,
@@ -31,6 +29,18 @@ import {
   NodeDatabase,
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
+import {
+  decoded,
+  DUMMY_SESSION,
+  loadOracle,
+  notYet,
+  numberedLineCount,
+  programOutput,
+  type Read,
+  readerAfter,
+  readFrom,
+  readUntilShown,
+} from "../../testing/dummy-session-reader.js";
 import { keptTerminalRecord } from "../../testing/kept-terminal.js";
 import {
   BUILD_TIMEOUT_MILLISECONDS,
@@ -64,10 +74,6 @@ import {
 const TIMEOUT_MILLISECONDS = 120_000;
 const LOOP =
   'N=0; while :; do N=$((N+1)); echo "tick-$N pid-$$"; sleep 0.2; done\n';
-/** The program of the upgrade suite: numbered lines, one per interval, and the oracle that judges what a reader saw. */
-const DUMMY_SESSION = fileURLToPath(
-  new URL("../../../../../scripts/update/dummy-session.mjs", import.meta.url),
-);
 
 let helper: BuiltHelper;
 const roots: string[] = [];
@@ -238,11 +244,6 @@ const startLoop = Effect.fn("TerminalRestart.startLoop")(function* (
   return terminalId;
 });
 
-const decoded = (page: TerminalReadResult): string =>
-  page.items
-    .map((chunk) => Buffer.from(chunk.bytesBase64, "base64").toString("utf8"))
-    .join("");
-
 type PageRead = {
   readonly cursor: string;
   readonly terminalId: string;
@@ -403,97 +404,6 @@ const waitForDisconnected = (node: RunningNode, terminalId: string) =>
     Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 300 }),
   );
 
-type OutputVerdict = { readonly kind: string };
-type EvaluateOutput = (
-  text: string,
-  run: { readonly id: string; readonly lines: number },
-  options: { readonly final: boolean },
-) => OutputVerdict;
-
-const isEvaluateOutput = (value: unknown): value is EvaluateOutput =>
-  typeof value === "function";
-
-/** The oracle of the upgrade suite, loaded from the script that also writes the output it judges. */
-const loadOracle: Effect.Effect<EvaluateOutput> = Effect.promise(async () => {
-  const loaded: unknown = await import(DUMMY_SESSION);
-  if (
-    typeof loaded === "object" &&
-    loaded !== null &&
-    "evaluateOutput" in loaded &&
-    isEvaluateOutput(loaded.evaluateOutput)
-  ) {
-    return loaded.evaluateOutput;
-  }
-  throw new TypeError("The dummy session has no oracle.");
-});
-
-/** A reader's state: the text it read, the cursor to go on from, the first gap the Node reported and the first chunk the Node sent after the cursor it started from. */
-type Read = {
-  readonly cursor: string;
-  readonly firstCursor?: string;
-  readonly gap: TerminalReadResult["gap"];
-  readonly terminalId: string;
-  readonly text: string;
-};
-
-const readerAfter = (terminalId: string, cursor = "0"): Read => ({
-  cursor,
-  gap: undefined,
-  terminalId,
-  text: "",
-});
-
-/** Reads from the reader's cursor to the newest output the Node holds. */
-const readFrom = (
-  runtime: LiveTerminalRuntimeService,
-  reader: Read,
-): Effect.Effect<Read, NodeRuntimeError> =>
-  runtime
-    .read({
-      afterChunkCursor: reader.cursor,
-      limit: 8,
-      terminalId: reader.terminalId,
-    })
-    .pipe(
-      Effect.flatMap((page) => {
-        const firstCursor = reader.firstCursor ?? page.items[0]?.cursor;
-        const next: Read = {
-          ...reader,
-          cursor: page.nextChunkCursor ?? page.headChunkCursor,
-          ...(firstCursor === undefined ? {} : { firstCursor }),
-          gap: reader.gap ?? page.gap,
-          text: reader.text + decoded(page),
-        };
-        return page.nextChunkCursor === undefined
-          ? Effect.succeed(next)
-          : readFrom(runtime, next);
-      }),
-    );
-
-const notYet = (): NodeRuntimeError =>
-  makeNodeRuntimeError(
-    "deadline_exceeded",
-    "The Terminal has not printed what the test waits for.",
-  );
-
-/**
- * Reads on from the reader's cursor until its text shows what the test waits
- * for. A read that fails goes again: the Node numbers the replayed output as
- * it takes it in, so a cursor in the replay can be ahead of the Node for a
- * moment.
- */
-const readUntilShown = (
-  runtime: LiveTerminalRuntimeService,
-  reader: Read,
-  shown: (text: string) => boolean,
-): Effect.Effect<Read, NodeRuntimeError> =>
-  readFrom(runtime, reader).pipe(
-    Effect.flatMap((read) =>
-      shown(read.text) ? Effect.succeed(read) : Effect.fail(notYet()),
-    ),
-    Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 400 }),
-  );
-
 /** Waits until the newest chunks the Node holds show the marker. */
 const newestChunksShow = (
   runtime: LiveTerminalRuntimeService,
@@ -513,20 +423,6 @@ const newestChunksShow = (
     ),
     Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 600 }),
   );
-
-/** The numbered lines of the dummy program, counted. */
-const numberedLineCount = (text: string): number =>
-  (text.match(/^L\d{6} /gm) ?? []).length;
-
-/** What the dummy program wrote: from its READY line to the end of its DONE line, with the carriage returns a Terminal adds taken out. */
-const programOutput = (text: string): string => {
-  const plain = text.replaceAll("\r\n", "\n");
-  const start = Math.max(plain.indexOf("READY "), 0);
-  const done = plain.indexOf("\nDONE ", start);
-  return done < 0
-    ? plain.slice(start)
-    : plain.slice(start, plain.indexOf("\n", done + 1) + 1);
-};
 
 /** The flood's line numbers, in the order the text shows them. */
 const floodNumbers = (text: string): readonly number[] =>
