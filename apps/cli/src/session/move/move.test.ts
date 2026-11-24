@@ -77,6 +77,8 @@ type Options = {
   readonly coding?: boolean;
   /** The archive that answers `unknown` had committed on the Node. */
   readonly committed?: boolean;
+  /** The new Session's create stops with an error that still names the Session. */
+  readonly createFails?: boolean;
   /** The coding Session's worktree holds work the archive commits to its branch. */
   readonly dirty?: boolean;
   /** The Node holding the source Session. */
@@ -94,6 +96,22 @@ type Options = {
   /** The Node holding the source Session does not answer. */
   readonly unreachable?: boolean;
 };
+
+/** A step the Node refused after the new Session existed: the outcome carries both the error and the Session's id. */
+const refusedOutcome = (sessionId: string) => ({
+  error: {
+    _tag: "MaiaError",
+    code: "session_failed",
+    kind: "refused",
+    operationId: "session.show",
+    retryable: true,
+  },
+  index: 0,
+  receipts: {},
+  sent: {},
+  sessionId,
+  stage: "refused",
+});
 
 const worktree = (state: "active" | "archived") => ({
   baseRef: "main",
@@ -113,6 +131,7 @@ const world = ({
   archivedSource = false,
   coding = false,
   committed = false,
+  createFails = false,
   dirty = false,
   holder = "local",
   inFlight,
@@ -295,6 +314,7 @@ const world = ({
       const sessionId = sessionIdFor(key);
       if (options?.until === "created") {
         calls.push(`${name} session.create ${key}`);
+        if (createFails) return reply([refusedOutcome(sessionId)]);
         return reply([
           { index: 0, receipts: {}, sent: {}, sessionId, stage: "created" },
         ]);
@@ -302,22 +322,7 @@ const world = ({
       calls.push(`${name} run ${key}`);
       if (startFailures > 0) {
         startFailures -= 1;
-        return reply([
-          {
-            error: {
-              _tag: "MaiaError",
-              code: "session_failed",
-              kind: "refused",
-              operationId: "session.show",
-              retryable: true,
-            },
-            index: 0,
-            receipts: {},
-            sent: {},
-            sessionId,
-            stage: "refused",
-          },
-        ]);
+        return reply([refusedOutcome(sessionId)]);
       }
       goLive(name, sessionId);
       return reply([
@@ -1191,6 +1196,39 @@ void test("a start that fails after the archive leaves the new Session waiting, 
     words.stdout,
     new RegExp(
       `Created ${movedId} on worker and archived the source ${sourceId}, but the new Session did not start: .* Run the same command again to finish`,
+      "u",
+    ),
+  );
+});
+
+void test("a create that fails but names the new Session stops before the archive, leaves the source as it was and reports the error", async () => {
+  const fleet = world({
+    coding: true,
+    createFails: true,
+    turnText: finalText,
+  });
+  const first = await move(fleet, ["--json", ...MOVE, "--yes"]);
+  assert.notEqual(first.code, 0);
+  const stopped = envelope(first.stdout);
+  assert.equal(stopped.ok, false);
+  assert.equal(stopped.error?.code, "session_failed");
+  assert.equal(stopped.result.result.archived, false);
+  assert.deepEqual(stopped.result.result.target, {
+    node: "worker",
+    sessionId: movedId,
+  });
+  assert.deepEqual(archivesOf(fleet.calls), []);
+  assert.deepEqual(startsOf(fleet.calls), []);
+  assert.equal(fleet.archived.size, 0);
+  assert.deepEqual([...fleet.live], [`local ${sourceId}`]);
+  const words = await move(
+    world({ coding: true, createFails: true, turnText: finalText }),
+    [...MOVE, "--yes"],
+  );
+  assert.match(
+    words.stdout,
+    new RegExp(
+      `Created ${movedId} on worker, but the source ${sourceId} is not archived: .* Run the same command again to finish`,
       "u",
     ),
   );

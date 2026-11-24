@@ -372,6 +372,29 @@ describe("signed trigger calls", () => {
   );
 
   it.effect(
+    "ends the rate window at exactly one minute: a call 1 ms short of it still counts, a call at its edge does not",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup({ ratePerMinute: 1 });
+        expect(yield* sendSettled(fixture, numbered(1))).toMatchObject({
+          outcome: "fired",
+        });
+        yield* TestClock.adjust("59999 millis");
+        const before = written(fixture.database);
+        expect(yield* refusal(fixture, numbered(2))).toMatchObject({
+          code: "saturated",
+          retryable: true,
+        });
+        expect(written(fixture.database)).toEqual(before);
+        yield* TestClock.adjust("1 millis");
+        expect(yield* send(fixture, numbered(3))).toMatchObject({
+          outcome: "fired",
+        });
+        expect(count(fixture.database, "routine_fires")).toBe(2);
+      }),
+  );
+
+  it.effect(
     "counts filtered calls against the cap, so a flood of them is refused too",
     () =>
       Effect.gen(function* () {

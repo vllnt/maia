@@ -42,6 +42,31 @@ void test("shows the reason of a saturated or incompatible-protocol refusal, and
   );
 });
 
+void test("an update prompt is a refusal that carries the Node's words, for a mutation and a read alike, never an unknown outcome", () => {
+  const prompt =
+    "This client speaks maia.protocol/v1alpha0; this Node serves maia.protocol/v1alpha1. Update the client.";
+  const refused = new MaiaClientError("remote_error", "The Node refused.", {
+    remoteError: {
+      code: "protocol_incompatible",
+      message: prompt,
+      retryable: false,
+    },
+  });
+  [true, false].forEach((mutation) => {
+    assert.deepEqual(
+      classifyClientError(refused, { mutation, operationId: "session.create" }),
+      {
+        _tag: "MaiaError",
+        code: "protocol_incompatible",
+        kind: "refused",
+        message: prompt,
+        operationId: "session.create",
+        retryable: false,
+      },
+    );
+  });
+});
+
 void test("names a Node refusal by its code and keeps its retry advice", () => {
   assert.deepEqual(
     classifyClientError(remote("saturated", true), { mutation: true }),

@@ -84,6 +84,7 @@ import {
   withServer,
   writePipelineBytes,
 } from "./testing/server-fixture.js";
+import { spoofSocketPeer } from "./testing/socket-peer.js";
 
 const nonControlCapacity = 9;
 const sendMalformedUpgrade = (origin: string): Promise<void> => {
@@ -6279,6 +6280,27 @@ const errorCodeOf = (reply: TriggerReply): string | undefined => {
   return envelope.payload.ok ? undefined : envelope.payload.error.code;
 };
 
+type SignedCall = {
+  readonly body: string;
+  readonly seconds?: number;
+  readonly secret?: string;
+};
+
+/** One call signed with the fixture's secret, now unless `seconds` says otherwise. */
+const sendSigned = (origin: string, path: string, call: SignedCall) => {
+  const bytes = Buffer.from(call.body);
+  const seconds = call.seconds ?? Math.floor(Date.now() / 1000);
+  return rawRequest(origin, path, {
+    body: bytes,
+    headers: jsonHeaders(
+      ROUTINE_TRIGGER_HEADERS.signature,
+      signBody(call.secret ?? signingSecret, seconds, bytes),
+      ROUTINE_TRIGGER_HEADERS.timestamp,
+      String(seconds),
+    ),
+  });
+};
+
 /** A server whose ingress records every call it receives and answers with one outcome. */
 const recording = (
   outcome: Effect.Success<ReturnType<typeof executeTriggerCall>>,
@@ -6496,20 +6518,8 @@ describe("Node API signed trigger route", () => {
     const send = (
       origin: string,
       body: string,
-      options: { readonly seconds?: number; readonly secret?: string } = {},
-    ) => {
-      const bytes = Buffer.from(body);
-      const seconds = options.seconds ?? Math.floor(Date.now() / 1000);
-      return rawRequest(origin, path, {
-        body: bytes,
-        headers: jsonHeaders(
-          ROUTINE_TRIGGER_HEADERS.signature,
-          signBody(options.secret ?? signingSecret, seconds, bytes),
-          ROUTINE_TRIGGER_HEADERS.timestamp,
-          String(seconds),
-        ),
-      });
-    };
+      options: Omit<SignedCall, "body"> = {},
+    ) => sendSigned(origin, path, { ...options, body });
     const replies = await Effect.runPromise(
       withServer(
         (origin) =>
@@ -6545,6 +6555,70 @@ describe("Node API signed trigger route", () => {
       fixture.database.prepare("SELECT COUNT(*) AS n FROM routine_fires").get(),
     ).toEqual({ n: 1 });
     expect(JSON.stringify(replies)).not.toContain(signingSecret);
+  });
+
+  it("refuses a caller whose socket is outside loopback and the private network with the ingress's code, writes nothing, and serves the same call from loopback", async () => {
+    const fixture = await Effect.runPromise(makeTriggerFixture());
+    const serverInput: NodeApiServerInput = {
+      ...input(),
+      executeTriggerCall: (call) => executeTriggerCall(fixture.ingress, call),
+    };
+    const path = routineTriggerPath(fixture.trigger.id);
+    const written = () =>
+      [
+        "routine_fires",
+        "routine_trigger_calls",
+        "command_receipts",
+        "domain_events",
+      ].map((table) =>
+        fixture.database.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(),
+      );
+    const before = written();
+    const body = '{"action":"opened"}';
+    const seconds = Math.floor(Date.now() / 1000);
+    // A documentation address, and the first one past the 172.16.0.0/12 range.
+    const outsiders = ["203.0.113.9", "172.32.0.1"];
+    const replies = await Effect.runPromise(
+      withServer(
+        (origin) =>
+          Effect.gen(function* () {
+            const port = Number(new URL(origin).port);
+            const outside = yield* Effect.forEach(outsiders, (address) =>
+              Effect.scoped(
+                spoofSocketPeer(port, address).pipe(
+                  Effect.andThen(sendSigned(origin, path, { body, seconds })),
+                ),
+              ),
+            );
+            const unchanged = {
+              reads: fixture.reads.count,
+              written: written(),
+            };
+            const loopback = yield* sendSigned(origin, path, { body, seconds });
+            return { loopback, outside, unchanged };
+          }),
+        serverInput,
+      ),
+    );
+    expect(replies.outside.map(({ status }) => status)).toEqual([401, 401]);
+    expect(replies.outside.map(errorCodeOf)).toEqual([
+      "authentication_failed",
+      "authentication_failed",
+    ]);
+    // The ingress's own words for the peer check, not the one text every other refusal shares.
+    expect(
+      replies.outside.every(({ text }) =>
+        text.includes(
+          "Signed triggers take calls from loopback or the private network alone.",
+        ),
+      ),
+    ).toBe(true);
+    expect(replies.unchanged).toEqual({ reads: 0, written: before });
+    // The refused calls left no replay record: the same signed call fires from loopback.
+    expect(replies.loopback.status).toBe(202);
+    expect(JSON.parse(replies.loopback.text)).toMatchObject({
+      outcome: "fired",
+    });
   });
 
   it("never echoes a weak signing secret in the answer to a rejected operation", async () => {

@@ -203,6 +203,49 @@ skipWindows(
 );
 
 skipWindows(
+  "serves the supported protocol window whatever protocol versions the options of the run name",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "m-pw-"));
+    roots.add(root);
+    const previousMode = process.env.MAIA_TEST_MODE;
+    const previousFixture =
+      process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE;
+    process.env.MAIA_TEST_MODE = "1";
+    process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
+    const readyWritten = Deferred.makeUnsafe<true>();
+    // The window is a seam of the server alone. A run whose options could set it would refuse its own clients here, as this window holds no version they speak.
+    const options = {
+      io: {
+        stderr: noOperation,
+        stdout: () => {
+          Deferred.doneUnsafe(readyWritten, Effect.succeed(true));
+        },
+      },
+      profile: "default",
+      runtimeRootOverride: root,
+      supportedProtocolVersions: ["maia.protocol/v0forged"],
+      version: "0.0.0-test",
+    };
+    const fiber = Effect.runFork(runDesktopNode(options));
+    try {
+      await waitForReadiness(readyWritten, fiber);
+      const connection = await connectNodeApi({ runtimeRootOverride: root });
+      expect(connection.status).toMatchObject({
+        lifecycle: "ready",
+        method: "node.status",
+      });
+    } finally {
+      await Effect.runPromise(Fiber.interrupt(fiber));
+      restoreEnvironment("MAIA_TEST_MODE", previousMode);
+      restoreEnvironment(
+        "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
+        previousFixture,
+      );
+    }
+  },
+);
+
+skipWindows(
   "does not listen, publish readiness, or accept a request before reconciliation",
   async () => {
     const root = await mkdtemp(join(tmpdir(), "m-ra-"));
