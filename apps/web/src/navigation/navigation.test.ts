@@ -13,9 +13,10 @@ import { OPERATIONS, projectSlug } from "./sidebar";
 const ONE = { id: "project_one", name: "Web fixture" };
 
 describe("the places of the app", () => {
-  it("lists Sessions, Agents, Routines, Inbox, Skills, Projects & Workspaces and Settings, in that order", () => {
+  it("lists Sessions, Updates, Agents, Routines, Inbox, Skills, Projects & Workspaces and Settings, in that order", () => {
     expect(SECTIONS.map(({ title }) => title)).toStrictEqual([
       "Sessions",
+      "Updates",
       "Agents",
       "Routines",
       "Inbox",
@@ -32,17 +33,18 @@ describe("the places of the app", () => {
     expect(new Set(SECTIONS.map(({ id }) => id)).size).toBe(SECTIONS.length);
   });
 
-  it("builds Sessions now and every other place in a later slice", () => {
+  it("builds Sessions and Updates now and every other place in a later slice", () => {
     expect(
       SECTIONS.filter(({ live }) => live).map(({ id }) => id),
-    ).toStrictEqual(["sessions"]);
+    ).toStrictEqual(["sessions", "updates"]);
     expect(LATER_SECTIONS.map(({ id }) => id)).toStrictEqual(
-      SECTIONS.slice(1).map(({ id }) => id),
+      SECTIONS.slice(2).map(({ id }) => id),
     );
   });
 
   it("finds the place a path belongs to by its first segment", () => {
     expect(sectionOf("/sessions")?.id).toBe("sessions");
+    expect(sectionOf("/updates")?.id).toBe("updates");
     expect(sectionOf("/skills/deep/path")?.id).toBe("skills");
     expect(sectionOf("/")).toBeUndefined();
     expect(sectionOf("/nowhere")).toBeUndefined();

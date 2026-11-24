@@ -128,12 +128,15 @@ export const showThreads = async (page: Page) => {
 
 /**
  * Switches the theme from the sidebar. On a narrow screen the right pane
- * covers the page, so it shuts first and opens again after.
+ * covers the page, so it shuts first and opens again after. A page with no
+ * right pane (Updates) has no toggle and nothing to shut.
  */
 export const chooseTheme = async (page: Page, name: "Dark" | "Light") => {
   const narrow = await isNarrow(page);
   const reopen =
-    narrow && (await paneToggle(page).getAttribute("aria-expanded")) === "true";
+    narrow &&
+    (await paneToggle(page).count()) > 0 &&
+    (await paneToggle(page).getAttribute("aria-expanded")) === "true";
   if (reopen) await setPane(page, false);
   await openSidebar(page);
   await page.getByRole("button", { name: "Toggle theme" }).click();

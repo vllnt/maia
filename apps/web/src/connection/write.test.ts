@@ -58,7 +58,7 @@ describe("a command to the Node", () => {
       ),
     );
     expect(failure.text).toBe(
-      "The Node did not answer, so the change may have been made. Read the Session again.",
+      "The Node did not answer, so the change may have been made. Read the current state again.",
     );
   });
 });

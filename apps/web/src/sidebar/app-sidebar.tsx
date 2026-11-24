@@ -10,12 +10,13 @@ import {
   useSidebar,
 } from "@vllnt/ui";
 import { LogOut } from "lucide-react";
+import Link from "next/link";
 
 import { AGENTS_ROW, OPERATIONS } from "../navigation";
 import type { NodeStatusView } from "../node-status";
 import { Scrim } from "../overlay";
 import type { ProjectSummary } from "../projects";
-import { DisabledRow } from "../rows";
+import { DisabledRow, FOCUS, ROW } from "../rows";
 import type { SessionEntry } from "../session-state";
 
 import { THEME_DICTIONARY } from "./copy";
@@ -25,18 +26,52 @@ import { ProjectsSection } from "./projects-section";
 const GROUP_TITLE =
   "text-[11px] font-normal uppercase tracking-wider text-muted-foreground";
 
-/** The connected Node: a health dot and its name, or why there is none. */
-const NodeRow = ({ node }: { readonly node: NodeStatusView }) => (
-  <div
-    aria-label={`Node status: ${node.label}`}
-    className="flex items-center gap-2 px-2 py-1"
-    role="status"
-  >
-    <span
-      aria-hidden="true"
-      className={statusDotVariants({ tone: node.tone })}
-    />
-    <span className="min-w-0 truncate text-foreground">{node.text}</span>
+/** What the Node row shows of the Updates page: whether the page is open, and the Node's version when the updater recorded one. */
+type UpdatesLink = {
+  readonly current: boolean;
+  readonly version?: string;
+};
+
+const NO_UPDATES: UpdatesLink = { current: false };
+
+/**
+ * The connected Node: a health dot, its name and, when the updater recorded
+ * one, its version in muted mono, or why there is no Node. The row is a link
+ * to the Updates page, and its status stays announced as before.
+ */
+const NodeRow = ({
+  node,
+  updates: { current, version },
+}: {
+  readonly node: NodeStatusView;
+  readonly updates: UpdatesLink;
+}) => (
+  <div aria-label={`Node status: ${node.label}`} role="status">
+    <Link
+      aria-current={current ? "page" : undefined}
+      className={cn(
+        ROW,
+        FOCUS,
+        "gap-2 px-2 py-1",
+        current && "bg-accent text-foreground",
+      )}
+      href="/updates"
+    >
+      <span
+        aria-hidden="true"
+        className={statusDotVariants({ tone: node.tone })}
+      />
+      <span className="min-w-0 truncate text-foreground">{node.text}</span>
+      {version === undefined ? null : (
+        <span
+          className="ml-auto shrink-0 pl-2 font-mono text-muted-foreground"
+          data-testid="node-version"
+        >
+          {version}
+        </span>
+      )}
+      <span className="sr-only">: open updates</span>
+    </Link>
   </div>
 );
 
@@ -47,16 +82,18 @@ const UsageMeters = () => null;
 const SidebarFooter = ({
   node,
   onSignOut,
+  updates,
 }: {
   readonly node: NodeStatusView;
   readonly onSignOut: () => void;
+  readonly updates: UpdatesLink;
 }) => (
   <div className="shrink-0 space-y-1 border-t border-border p-2">
     <section aria-labelledby="nodes-heading">
       <h2 className={cn(GROUP_TITLE, "pl-1")} id="nodes-heading">
         Nodes
       </h2>
-      <NodeRow node={node} />
+      <NodeRow node={node} updates={updates} />
     </section>
     <DisabledRow>{AGENTS_ROW}</DisabledRow>
     <DisabledRow>Settings</DisabledRow>
@@ -97,6 +134,7 @@ export const AppSidebar = ({
   onSignOut,
   projects,
   sessions,
+  updates = NO_UPDATES,
 }: {
   readonly activeId?: string;
   readonly focusedId?: string;
@@ -106,6 +144,8 @@ export const AppSidebar = ({
   readonly onSignOut: () => void;
   readonly projects: readonly ProjectSummary[];
   readonly sessions: ReadonlyMap<string, readonly SessionEntry[]>;
+  /** What the Node row shows of the Updates page it opens. */
+  readonly updates?: UpdatesLink;
 }) => {
   const { open, setOpen } = useSidebar();
   const close = useCallback(() => {
@@ -147,7 +187,7 @@ export const AppSidebar = ({
             </ul>
           </section>
         </nav>
-        <SidebarFooter node={node} onSignOut={onSignOut} />
+        <SidebarFooter node={node} onSignOut={onSignOut} updates={updates} />
       </aside>
     </>
   );

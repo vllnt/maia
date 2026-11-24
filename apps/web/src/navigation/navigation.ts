@@ -12,6 +12,7 @@ export type Section = {
 /** The places of the app, in the order the sidebar lists them. */
 export const SECTIONS: readonly Section[] = [
   { href: "/sessions", id: "sessions", live: true, title: "Sessions" },
+  { href: "/updates", id: "updates", live: true, title: "Updates" },
   { href: "/agents", id: "agents", live: false, title: "Agents" },
   { href: "/routines", id: "routines", live: false, title: "Routines" },
   { href: "/inbox", id: "inbox", live: false, title: "Inbox" },

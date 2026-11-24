@@ -24,6 +24,18 @@ export const faultOf = (error: unknown): Fault => {
 };
 
 /**
+ * One bounded read of the Node that fails with the raw error, so a page can
+ * tell a Node that did not answer from a Node that refused. Other pages use
+ * `readNode`.
+ */
+export const attemptNode = <TResult>(
+  request: (client: LocalNodeClient, options: ReadOptions) => Promise<TResult>,
+): Effect.Effect<TResult, unknown, Connection> =>
+  Effect.flatMap(Effect.service(Connection), ({ client }) =>
+    attemptRead((options) => request(client, options)),
+  );
+
+/**
  * One bounded read of the Node through the page's connection: a request
  * identifier and a deadline per read, and an abort when the program is
  * interrupted. Pass an SDK read and hand its options on:
@@ -32,8 +44,4 @@ export const faultOf = (error: unknown): Fault => {
 export const readNode = <TResult>(
   request: (client: LocalNodeClient, options: ReadOptions) => Promise<TResult>,
 ): Effect.Effect<TResult, Fault, Connection> =>
-  Effect.flatMap(Effect.service(Connection), ({ client }) =>
-    attemptRead((options) => request(client, options)).pipe(
-      Effect.mapError(faultOf),
-    ),
-  );
+  attemptNode(request).pipe(Effect.mapError(faultOf));

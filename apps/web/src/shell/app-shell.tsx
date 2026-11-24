@@ -1,6 +1,7 @@
 "use client";
 
 import { SidebarProvider } from "@vllnt/ui";
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { useSessionActions } from "../host";
@@ -8,6 +9,7 @@ import { useNodeStatus } from "../node-status";
 import { useProjectScope } from "../projects";
 import { useSelection, useSessionsScope } from "../sessions";
 import { AppSidebar } from "../sidebar";
+import { currentVersion, useUpdatesScope } from "../updater";
 
 const NO_PROJECTS: readonly never[] = [];
 const NO_SESSIONS = new Map<never, never>();
@@ -23,6 +25,10 @@ export const AppShell = ({ children }: { readonly children: ReactNode }) => {
   const { active, focused, now } = useSelection();
   const { signOut } = useSessionActions();
   const node = useNodeStatus();
+  const pathname = usePathname();
+  const { view } = useUpdatesScope();
+  const version =
+    view.status === "ready" ? currentVersion(view.show.nodes) : undefined;
   return (
     <SidebarProvider>
       <div className="flex h-dvh overflow-hidden">
@@ -36,6 +42,10 @@ export const AppShell = ({ children }: { readonly children: ReactNode }) => {
           sessions={
             sessions.status === "ready" ? sessions.value.byProject : NO_SESSIONS
           }
+          updates={{
+            current: pathname === "/updates",
+            ...(version === undefined ? {} : { version }),
+          }}
         />
         {children}
       </div>

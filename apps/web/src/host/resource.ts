@@ -51,14 +51,14 @@ const afterAnswer = <TValue, TFault>(
   held.status === "ready" && answer.status === "failed" ? held : answer;
 
 /** Changes a held value, and tells the listeners. */
-type Put<TValue> = (update: (held: TValue) => TValue) => void;
+export type Put<TValue> = (update: (held: TValue) => TValue) => void;
 
 /**
  * A held value that React subscribes to. The first listener starts the work,
  * which returns the call that stops it; the last listener to leave stops the
  * work and resets the value. A change that lands with no listener does not apply.
  */
-const store = <TValue>(
+export const store = <TValue>(
   initial: TValue,
   work: (put: Put<TValue>) => () => void,
 ) => {

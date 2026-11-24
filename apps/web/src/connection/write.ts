@@ -35,7 +35,7 @@ const KIND_TEXT: Readonly<Record<MaiaErrorKind, string>> = {
   ["not_found"]: "The Node does not hold that Session.",
   offline: "The Node did not answer. Check that it is running.",
   ["outcome_unknown"]:
-    "The Node did not answer, so the change may have been made. Read the Session again.",
+    "The Node did not answer, so the change may have been made. Read the current state again.",
   refused: "The Node refused the request.",
   unavailable: "This Node does not offer that operation.",
 };

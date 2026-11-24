@@ -16,8 +16,10 @@ Sessions page is three panes in a dark monochrome workbench:
   a Session that waits on an answer or an approval, a red `!` for one that is
   blocked or failed) and its age (`19m`, `1h`, `12h`). A folded Project shows a
   quiet count of the Sessions that need you. Below: the `Operations` rows
-  (routines, inbox, skills), the connected Node with its health, "Your agents",
-  "Settings", the account row with the theme toggle and sign out. Rows whose
+  (routines, inbox, skills), the connected Node with its health and, when the
+  updater recorded one, its version in muted mono (the row opens
+  [Updates](#updates)), "Your agents", "Settings", the account row with the
+  theme toggle and sign out. Rows whose
   screen a later version builds are `aria-disabled` buttons that say "Arrives
   in a later version."
 - **Centre.** A 40 px top bar: the Project's name, or `#project › title` when a
@@ -47,6 +49,36 @@ Session in one section from its `status`, its `state` and the Node's
 literal has no section. `majorSessionOf` picks the Project's major Session:
 its newest root Session. Every Session is a root today because the record has
 no parent field.
+
+## Updates
+
+`/updates` opens from the sidebar's Node row. For each Node the updater
+records it shows, top to bottom: **Version** (the version and when the updater
+reached it), **Available** and **Policy** (quiet lines, "arrives in a later
+version", with no button, no number and no selected choice, because the Node
+has no operation to check or to set them), **State** and **Actions**. The page
+uses five operations: `node.update.show` (read again every five seconds while
+the page is open), `node.update.pause`, `node.update.resume`, and
+`node.update.rollback.preview` then `.confirm`.
+
+- **State.** `displayState` (`src/updater`) is one pure function over every
+  variant of a record: repair, installing, rollback requested, failed,
+  watching, paused (with its reason) and unknown (with its reason), else idle.
+  A pause beside a stronger state shows as a note under it.
+- **Pause and Resume** act on the updater as a whole, because the Node keeps one
+  pause flag per machine. The reason is optional and the Node keeps it.
+- **Rollback** is a preview, then a confirmation dialog that names the Node,
+  the version the rollback leaves and when the confirmation expires, then the
+  confirm under the preview's command ID. The page then shows the receipt, or
+  the Node's words for a refusal. A confirmed rollback waits for the updater's
+  next run, and a pause does not stop it.
+- **Node restarting.** A request the Node did not answer (a transport error,
+  a timeout or the front's gateway page, which `classifyFailure` sorts as
+  unreachable) shows "Node restarting" and not an error. The page retries on
+  an Effect schedule (a second, doubling to four seconds, for one minute),
+  reads again on success, and shows the plain error after the minute. An answer
+  of the Node, such as `role_denied`, is never a restart: the section shows
+  "Updates are not available to this session" with the Node's text.
 
 ## Serving model
 
@@ -230,7 +262,7 @@ decision for a slice that already renders per request.
 
 | Path                | Responsibility                                                                                          |
 | ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `app/`              | Routes only, plus `theme.css`: the layout, the redirect to Sessions, Sessions and the later-slice pages |
+| `app/`              | Routes only, plus `theme.css`: the layout, the redirect to Sessions, Sessions, Updates, and later pages |
 | `src/connection`    | The transport, one read boundary and one write boundary: Effect services over `@maiaos/sdk/browser`     |
 | `src/host`          | The host provider, the sign-in state, the polling resource and the command state                        |
 | `src/sign-in`       | The "Sign in again" notice, its field and the gate                                                      |
@@ -245,6 +277,8 @@ decision for a slice that already renders per request.
 | `src/session-state` | Pure Session logic: buckets, marks, the major Session, threads and ages                                 |
 | `src/sessions`      | The Sessions read, shared by the panes, and the Session the address names                               |
 | `src/projects`      | The Projects read and the active Project                                                                |
+| `src/updater`       | The updater: its read and restart schedule, the display state, the pause and rollback commands          |
+| `src/updates`       | The Updates page: Version, Available, Policy, State and Actions, and the rollback dialog                |
 | `src/navigation`    | The places, addresses and breadcrumb as data                                                            |
 | `src/node-status`   | The connection status, read from `node.status`                                                          |
 | `src/rows`          | The disabled row and icon button for what a later version builds                                        |
@@ -305,8 +339,12 @@ the built `maia panel open --origin <front> --json` prints.
   major Session, Threads with its counts, a thread opening as `#project ›
 title`, the right-pane toggle, Details, the confirmations, the composer
   states and Rename that survives a reload. It also takes the screenshots.
+- `e2e/updates.spec.ts`: Updates from the Node row, the version and the state,
+  the places that wait for a later version, a pause with a reason and the
+  resume, a rollback preview, its confirmation dialog and its receipt, and
+  "Node restarting" with the recovery that needs no reload.
 
-Both run at 1440x900 and 390x844. Each test checks zero console errors and
+All run at 1440x900 and 390x844. Each test checks zero console errors and
 zero axe violations, in dark and in light. The screenshots go to
 `WEB_SHOTS_DIR`, or to `.artifacts/web`, which Git ignores, as does the
 Playwright output (`.artifacts/playwright/web`).
@@ -319,6 +357,15 @@ state: the status, age, harness, model, effort and worktree of each Session in
 `session.list`, and the transcript and the running turn (`session.history.read`
 and `turn.queue.list`). Nothing else is changed, and every command reaches the
 Node.
+
+The Updates spec lays nothing over `node.update.*`. `e2e/updater.ts` writes
+the updater's two files (its pause flag and `update-state.json`) into the test
+Node's state home before each test, and the Node reads them: the version, the
+state, the pause (the flag file holds the reason) and the rollback are its own.
+The spec fakes one thing at the page's request boundary: the outage, by
+answering `/panel/` with the front's gateway page for a few seconds, because
+the test Node cannot go down while it serves the page. It uses the same
+`session.list` overlay as the other specs.
 
 ## Limits
 
@@ -345,6 +392,24 @@ Node.
   a role. The selector then shows the harness, model and effort of the
   record alone, and the browser logs the refusal as a console error. The
   operation needs a registry entry with a read risk.
+- `node.update.show` lists the records of the updater on the Node's machine,
+  not the Nodes the app is connected to, and a record carries no channel, no
+  profile and no transport. The page lists every record and names no channel.
+  The sidebar shows a version only when the updater lists exactly one record,
+  because it cannot tell which record is the connected Node; with two or more
+  it shows none and makes no guess.
+- The update check and the policy have no operation yet (`node.update.check`,
+  `node.update.policy.get` and `.set` do not exist), so Available and Policy
+  show a note and no value.
+- Updater records match a Node by transport, install root and profile, and
+  Pause and Resume hold the whole updater: the pause button appears in each
+  Node's group but it acts on every Node.
+- `AlertTitle` in `@vllnt/ui` is a fixed level-five heading, which skips the
+  page's outline (axe `heading-order`), so the Updates alerts put their title
+  in a semibold description line. The library also has no dismissible alert
+  (the receipt and error use a ghost Button inside the Alert) and no
+  `disabled` state for `SegmentedControl` (the Policy control sets
+  `aria-disabled` and `cursor-not-allowed` itself).
 - The app's own sidebar, top bar, panes and composer are plain markup over
   `@vllnt/ui` pieces, because the library's versions do not fit the layout:
   `Sidebar` is link-only (no disabled, nested, footer or status rows);

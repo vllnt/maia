@@ -63,7 +63,11 @@ const ENTRIES = [
   }),
 ];
 
-const sidebar = (node: NodeStatusView = CONNECTED, focusedId?: string) =>
+const sidebar = (
+  node: NodeStatusView = CONNECTED,
+  focusedId?: string,
+  updates?: { readonly current: boolean; readonly version?: string },
+) =>
   renderToStaticMarkup(
     <SidebarProvider>
       <TooltipProvider>
@@ -75,6 +79,7 @@ const sidebar = (node: NodeStatusView = CONNECTED, focusedId?: string) =>
           onSignOut={ignore}
           projects={[ONE, TWO]}
           sessions={new Map([[ONE.id, ENTRIES]])}
+          updates={updates}
         />
       </TooltipProvider>
     </SidebarProvider>,
@@ -192,6 +197,30 @@ describe("the rest of the sidebar", () => {
     const markup = sidebar(NONE);
     expect(markup).toContain('aria-label="Node status: Node unreachable"');
     expect(markup).toContain("None connected.");
+  });
+
+  it("links the Node row to Updates and shows the version the updater recorded, in muted mono", () => {
+    const markup = sidebar(CONNECTED, undefined, {
+      current: false,
+      version: "0.4.0",
+    });
+    expect(markup).toMatch(/<a[^>]*href="\/updates"/u);
+    expect(markup).toMatch(
+      /<span[^>]*font-mono text-muted-foreground[^>]*data-testid="node-version">0\.4\.0<\/span>/u,
+    );
+    expect(markup).not.toContain('aria-current="page"');
+  });
+
+  it("shows no version when the updater recorded none, and marks Updates current on its page", () => {
+    expect(sidebar()).not.toContain('data-testid="node-version"');
+    expect(sidebar()).toMatch(/<a[^>]*href="\/updates"/u);
+    expect(sidebar(CONNECTED, undefined, { current: true })).toMatch(
+      /<a[^>]*aria-current="page"[^>]*href="\/updates"/u,
+    );
+  });
+
+  it("links the Node row even when no Node is connected, so the page can say why", () => {
+    expect(sidebar(NONE)).toMatch(/<a[^>]*href="\/updates"/u);
   });
 
   it("has an account row with the theme toggle and sign out", () => {
