@@ -6,8 +6,9 @@ export {
   panelAssetPath,
   panelResponseHeaders,
 } from "./assets.js";
+export { type PanelAuthority, panelAuthority } from "./authority.js";
 export {
-  CLEARED_PANEL_COOKIE,
+  clearedPanelCookie,
   isPanelSecret,
   makePanelTickets,
   type NodeApiPanelInput,

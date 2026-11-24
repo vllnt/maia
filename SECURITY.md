@@ -90,6 +90,23 @@ expose a Node outside `127.0.0.1` except through that reach.
   path still refuses every browser request. The observation stream opens with
   a one-use ticket valid for 30 seconds. Signing out or revoking the pairing
   ends the session and closes its streams. `--node` is not supported yet.
+  Reaching the panel from a browser on another machine is off by default.
+  `node.panel_origin` in `config.toml` names one `https` origin (no user, path,
+  query or fragment; an invalid value stops the Node at start). Behind an HTTPS
+  reverse proxy that forwards the browser's own Host and Origin, the loopback
+  listener's `/panel/` routes then admit a request whose Host and Origin are
+  both that origin, or both the loopback address, byte for byte against the
+  origin's lower-case form; a mixed pair, another port, subdomain, suffix, case
+  or trailing dot, and an `http://` origin are refused. The socket must still
+  be the loopback listener, `X-Forwarded-*` and `Forwarded` are never read, the
+  private-network listener still serves no panel, and the operation API, the
+  observation socket and the triggers keep their own guard. A sign-in through
+  the configured origin sets the cookie with `Secure`, and sign-out clears it
+  the same way. Use a dedicated hostname for the panel: the session cookie is
+  scoped to the host, not the port, so another service on the same hostname
+  could receive it. `maia panel open --origin <url>` checks the origin the same
+  way, prints that origin's one-time link and opens no local browser; a Node
+  with another origin, or none, refuses the sign-in.
 - **Credentials.** Model-provider credentials live in `$MAIA_HOME/auth.json`;
   the Node accepts that file only as an owner-only regular file (`0600`, no
   symbolic link, one hard link). Worker-account credentials stay in the vendor

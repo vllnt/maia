@@ -2,6 +2,8 @@ import { Effect } from "effect";
 import * as JsonSchema from "effect/JsonSchema";
 import * as Schema from "effect/Schema";
 
+import { normalizePanelOrigin, PANEL_ORIGIN_PATTERN } from "./panel-origin.js";
+
 /**
  * The one definition of `config.toml`: its decoder, its types and its JSON
  * Schema all come from `maiaConfigSchema`. Every key has a type and a range,
@@ -147,6 +149,33 @@ const turnAttachmentTypes = Schema.String.check(
   ),
 );
 
+/** `https://` (8), a DNS name (at most 253), `:65535` (6) and a closing `/` (1). */
+const MAX_PANEL_ORIGIN_LENGTH = 268;
+
+/**
+ * The decoder asks for what a pattern cannot say: a host and port that the URL
+ * parser accepts. The filter comes first, so the key keeps its text in the
+ * published JSON Schema, which carries the pattern and the length. The
+ * shortest origin, `https://x`, is 9 characters. The published schema says
+ * `minLength: 5` for it, because the generator counts code points and halves
+ * a UTF-16 length bound (`port_range` shows the same); the pattern still needs
+ * the host's first character, so both refuse `https://`.
+ */
+const panelOrigin = Schema.String.check(
+  Schema.makeFilter((value: string) =>
+    normalizePanelOrigin(value) === undefined
+      ? "Expected one https origin, as `https://host` or `https://host:port`, with no user, path, query or fragment"
+      : true,
+  ),
+  Schema.isPattern(PANEL_ORIGIN_PATTERN),
+  Schema.isBetweenLength(9, MAX_PANEL_ORIGIN_LENGTH),
+).pipe(
+  Schema.annotate({
+    description:
+      "The one extra origin the local web panel admits, for a browser on another machine of your private network behind an HTTPS reverse proxy, as `https://host` or `https://host:port`. The Node matches the request's Host and Origin to it exactly. Unset: the panel admits its own loopback address alone.",
+  }),
+);
+
 const AUTO_RESUME_LIMIT_MAXIMUM = 100;
 
 const nodeFields = {
@@ -210,6 +239,7 @@ const nodeFields = {
     10,
     "The Node refuses new work below this percentage of available memory, from 0 to 100.",
   ),
+  panelOrigin: Schema.optionalKey(panelOrigin),
   portRange,
   secretStore: Schema.optionalKey(
     Schema.Literals(["local", "managed"]).pipe(
@@ -292,6 +322,7 @@ export const maiaConfigSchema = Schema.Struct({
       maxLoadPerCpu: "max_load_per_cpu",
       minDiskFreePercent: "min_disk_free_percent",
       minMemoryAvailablePercent: "min_memory_available_percent",
+      panelOrigin: "panel_origin",
       portRange: "port_range",
       secretStore: "secret_store",
       turnAttachmentMaxBytes: "turn_attachment_max_bytes",

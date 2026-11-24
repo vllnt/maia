@@ -310,6 +310,26 @@ const NODE_KEYS: readonly {
     refused: ["-1", "101", "true"],
   },
   {
+    accepted: [
+      '"https://panel.example.internal"',
+      "https://panel.example.internal",
+    ],
+    key: "panel_origin",
+    property: "panelOrigin",
+    refused: [
+      '"http://panel.example.internal"',
+      '"panel.example.internal"',
+      '"https://panel.example.internal/panel/"',
+      '"https://panel.example.internal?next=1"',
+      '"https://panel.example.internal/#code"',
+      '"https://owner@panel.example.internal"',
+      '"https://panel.example.internal:70000"',
+      '"https://"',
+      '""',
+      "true",
+    ],
+  },
+  {
     accepted: ['"45000-45999"', "45000-45999"],
     key: "port_range",
     property: "portRange",
@@ -353,7 +373,7 @@ const NODE_KEYS: readonly {
   },
 ];
 
-void test("the node table holds the fifteen keys, thirteen of them once environment variables", () => {
+void test("the node table holds the sixteen keys, fifteen of them once environment variables", () => {
   assert.deepEqual(
     NODE_KEYS.map(({ key }) => key),
     [
@@ -367,6 +387,7 @@ void test("the node table holds the fifteen keys, thirteen of them once environm
       "max_load_per_cpu",
       "min_disk_free_percent",
       "min_memory_available_percent",
+      "panel_origin",
       "port_range",
       "secret_store",
       "turn_attachment_max_bytes",
@@ -376,7 +397,7 @@ void test("the node table holds the fifteen keys, thirteen of them once environm
   );
   assert.deepEqual(
     NODE_KEYS.map(({ property }) => property).toSorted(),
-    [...Object.keys(NODE_DEFAULTS), "secretStore"].toSorted(),
+    [...Object.keys(NODE_DEFAULTS), "panelOrigin", "secretStore"].toSorted(),
   );
 });
 
@@ -401,7 +422,7 @@ NODE_KEYS.forEach(({ accepted, key, property, refused: refusedValues }) => {
   });
 });
 
-void test("a key of the node table that is left out takes its default, and secret_store stays unset", () => {
+void test("a key of the node table that is left out takes its default, and secret_store and panel_origin stay unset", () => {
   assert.deepEqual(
     parseMaiaConfig({ file: FILE, text: "[node]\n" }).node,
     NODE_DEFAULTS,

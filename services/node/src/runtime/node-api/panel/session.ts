@@ -54,6 +54,13 @@ export type NodeApiPanelSessions = {
 /** The local web panel (#389): its build and its sessions. Absent, the Node serves no panel. */
 export type NodeApiPanelInput = {
   readonly assets: NodeApiPanelAssets;
+  /**
+   * The one extra origin the panel admits, `https://host[:port]` as
+   * `normalizePanelOrigin` returns it: a reverse proxy on the operator's
+   * private network forwards its Host and Origin. Absent, the panel admits its
+   * own loopback origin alone.
+   */
+  readonly origin?: string;
   readonly sessions: NodeApiPanelSessions;
 };
 
@@ -73,22 +80,27 @@ export const panelCookie = (header: string | undefined): string | undefined => {
   return values.length === 1 ? values[0]?.slice(prefix.length) : undefined;
 };
 
-const cookieAttributes = `HttpOnly; SameSite=Strict; Path=${NODE_API_PANEL_PATH}`;
+/** `Secure` when the browser reached the panel over HTTPS, through the configured origin; sign-out sends the same attributes. */
+const cookieAttributes = (secure: boolean) =>
+  `HttpOnly; SameSite=Strict; Path=${NODE_API_PANEL_PATH}${secure ? "; Secure" : ""}`;
 
 /** Sets the cookie half for the session's remaining lifetime. */
 export const panelSessionCookie = (
   cookie: string,
   expiresAt: string,
+  secure: boolean,
 ): Effect.Effect<string> =>
   Effect.map(Clock.currentTimeMillis, (now) => {
     const seconds = Math.max(
       0,
       Math.floor((Date.parse(expiresAt) - now) / 1000),
     );
-    return `${PANEL_COOKIE_NAME}=${cookie}; ${cookieAttributes}; Max-Age=${String(seconds)}`;
+    return `${PANEL_COOKIE_NAME}=${cookie}; ${cookieAttributes(secure)}; Max-Age=${String(seconds)}`;
   });
 
-export const CLEARED_PANEL_COOKIE = `${PANEL_COOKIE_NAME}=; ${cookieAttributes}; Max-Age=0`;
+/** Clears the cookie with the attributes that set it. */
+export const clearedPanelCookie = (secure: boolean): string =>
+  `${PANEL_COOKIE_NAME}=; ${cookieAttributes(secure)}; Max-Age=0`;
 
 /** One-use observation tickets of one listener; each names the session that asked for it. */
 export type PanelTickets = {

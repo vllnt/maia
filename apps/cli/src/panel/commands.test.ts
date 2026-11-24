@@ -173,3 +173,125 @@ void test("panel open refuses --node: the panel serves this machine's loopback a
   assert.equal(await seen.run(["--node", "vps", ...OPEN, "--yes"]), 64);
   assert.deepEqual(seen.methods(), []);
 });
+
+const REMOTE = "https://panel.example.internal";
+const REMOTE_PAGE = `${REMOTE}/panel/#code=${CODE}`;
+
+void test("panel open --origin prints the link of that origin, pairs an operator and opens no local browser", async () => {
+  const seen = fixture();
+  assert.equal(await seen.run([...OPEN, "--origin", `${REMOTE}/`, "--yes"]), 0);
+  assert.deepEqual(seen.methods(), [
+    "node.pairing.preview",
+    "node.pairing.confirm",
+  ]);
+  assert.deepEqual(Reflect.get(new Object(seen.requests[0]), "parameters"), {
+    change: OPERATOR,
+    commandId: "command_panel",
+  });
+  assert.deepEqual(seen.opened, []);
+  const text = seen.output.join("");
+  assert.match(text, /not opened/u);
+  assert.ok(text.includes(REMOTE_PAGE), text);
+  assert.equal(occurrences(text), 1);
+});
+
+void test("panel open --origin --json keeps the shape of the local command with the remote page", async () => {
+  const seen = fixture();
+  assert.equal(
+    await seen.run(["--json", ...OPEN, "--origin", REMOTE, "--yes"]),
+    0,
+  );
+  assert.deepEqual(seen.opened, []);
+  const printed: unknown = JSON.parse(seen.output.join(""));
+  assert.deepEqual(Reflect.get(new Object(printed), "result"), {
+    command: "panel.open",
+    result: {
+      expiresAt: minted.expiresAt,
+      opened: false,
+      pairingId: "pairing_1",
+      url: REMOTE_PAGE,
+    },
+  });
+});
+
+void test("panel open --origin needs no panel address from this machine's Node", async () => {
+  const seen = fixture({
+    address: {
+      error: { code: "node_unavailable", message: "No Node.", retryable: true },
+      ok: false,
+    },
+  });
+  assert.equal(await seen.run([...OPEN, "--origin", REMOTE, "--yes"]), 0);
+  assert.ok(seen.output.join("").includes(REMOTE_PAGE));
+});
+
+void test("panel open --origin normalizes the origin to the form a browser sends", async () => {
+  const seen = fixture();
+  assert.equal(
+    await seen.run([
+      ...OPEN,
+      "--origin",
+      "https://Panel.Example.Internal:443/",
+      "--yes",
+    ]),
+    0,
+  );
+  assert.ok(seen.output.join("").includes(REMOTE_PAGE));
+  const port = fixture();
+  assert.equal(
+    await port.run([...OPEN, "--origin", `${REMOTE}:8443`, "--yes"]),
+    0,
+  );
+  assert.ok(
+    port.output.join("").includes(`${REMOTE}:8443/panel/#code=${CODE}`),
+  );
+});
+
+void test("panel open --origin refuses what is not one https origin before it pairs anything", async () => {
+  const values = [
+    "http://panel.example.internal",
+    "panel.example.internal",
+    "garbage",
+    "",
+    "https://",
+    "https://panel.example.internal/panel/",
+    "https://panel.example.internal?next=1",
+    "https://panel.example.internal#code",
+    "https://owner:secret@panel.example.internal",
+  ];
+  await Promise.all(
+    values.map(async (value) => {
+      const seen = fixture();
+      assert.equal(
+        await seen.run([...OPEN, "--origin", value, "--yes"]),
+        64,
+        JSON.stringify(value),
+      );
+      assert.deepEqual(seen.methods(), [], JSON.stringify(value));
+      assert.deepEqual(seen.opened, [], JSON.stringify(value));
+      assert.match(seen.output.join(""), /--origin takes one https origin/u);
+      assert.doesNotMatch(seen.output.join(""), /secret|owner/u);
+    }),
+  );
+});
+
+void test("panel open --origin --dry-run previews alone, and --confirm-stdin pairs for the same origin", async () => {
+  const dry = fixture();
+  assert.equal(await dry.run([...OPEN, "--origin", REMOTE, "--dry-run"]), 0);
+  assert.deepEqual(dry.methods(), ["node.pairing.preview"]);
+  const piped = fixture({ input: JSON.stringify(preview) });
+  assert.equal(
+    await piped.run(["panel", "open", "--origin", REMOTE, "--confirm-stdin"]),
+    0,
+  );
+  assert.deepEqual(piped.methods(), ["node.pairing.confirm"]);
+  assert.deepEqual(piped.opened, []);
+  assert.ok(piped.output.join("").includes(REMOTE_PAGE));
+});
+
+void test("panel open without --origin is unchanged: the browser gets the loopback address", async () => {
+  const seen = fixture();
+  assert.equal(await seen.run([...OPEN, "--yes"]), 0);
+  assert.deepEqual(seen.opened, [ADDRESS]);
+  assert.doesNotMatch(seen.output.join(""), /example\.internal/u);
+});

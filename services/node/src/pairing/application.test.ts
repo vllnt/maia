@@ -1,10 +1,13 @@
-import { Effect, Semaphore } from "effect";
+import { Cause, Effect, Exit, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
 import {
   executePairingRequest,
+  pairedClientServices,
   type PairingRequestServices,
 } from "./application.js";
 import { makePairingDatabaseOperations } from "./database-operations.js";
@@ -116,5 +119,78 @@ describe("pairing requests", () => {
         });
       }),
     );
+  });
+});
+
+/** What `pairedClientServices` does for each `node.panel_origin` value, on one database. */
+const startedWith = (values: readonly (string | undefined)[]) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const database = makeSessionTestDatabase();
+      const operations = makePairingDatabaseOperations(
+        database,
+        yield* Semaphore.make(1),
+      );
+      return yield* Effect.forEach(values, (panelOrigin) =>
+        pairedClientServices(operations, () =>
+          Effect.die(new Error("No operation runs in this test.")),
+        ).pipe(
+          Effect.provideService(CurrentNodeSettings, {
+            ...defaultNodeSettings,
+            ...(panelOrigin === undefined ? {} : { panelOrigin }),
+          }),
+          Effect.exit,
+        ),
+      ).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            database.close();
+          }),
+        ),
+      );
+    }),
+  );
+
+const failureOf = (exit: Exit.Exit<unknown, NodeRuntimeError>) =>
+  Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
+
+describe("the panel's one extra origin", () => {
+  it("gives the panel no origin while node.panel_origin is unset, and the origin a browser sends once it is set", async () => {
+    const exits = await startedWith([
+      undefined,
+      "https://panel.example.internal",
+      "https://Panel.Example.Internal/",
+      "https://panel.example.internal:443",
+      "https://panel.example.internal:8443",
+    ]);
+    const origins = exits.map((exit) =>
+      Exit.isSuccess(exit) ? exit.value.panel : undefined,
+    );
+    expect(origins[0]).not.toHaveProperty("origin");
+    expect(origins.slice(1).map((panel) => panel?.origin)).toEqual([
+      "https://panel.example.internal",
+      "https://panel.example.internal",
+      "https://panel.example.internal",
+      "https://panel.example.internal:8443",
+    ]);
+  });
+
+  it("fails the start, naming the key and never the value, when the setting is not one https origin", async () => {
+    const exits = await startedWith([
+      "http://panel.example.internal",
+      "https://panel.example.internal/panel/",
+      "https://owner:secret@panel.example.internal",
+      "https://panel.example.internal?next=1",
+      "panel.example.internal",
+    ]);
+    const failures = exits.map((exit) => failureOf(exit));
+    expect(
+      failures.map((failure) => (failure as NodeRuntimeError).code),
+    ).toEqual(failures.map(() => "configuration_invalid"));
+    failures.forEach((failure) => {
+      const { message } = failure as NodeRuntimeError;
+      expect(message).toContain("node.panel_origin");
+      expect(message).not.toMatch(/secret|owner|panel\.example\.internal/u);
+    });
   });
 });

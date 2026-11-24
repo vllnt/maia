@@ -40,6 +40,7 @@ const UNSET_BY_DEFAULT = new Set([
   "agent.thinking",
   "network.ca_file",
   "network.https_proxy",
+  "node.panel_origin",
   "node.secret_store",
 ]);
 
@@ -65,6 +66,7 @@ void test("every key has a type, a range, and a default unless it is unset by de
       "node.max_load_per_cpu",
       "node.min_disk_free_percent",
       "node.min_memory_available_percent",
+      "node.panel_origin",
       "node.port_range",
       "node.secret_store",
       "node.turn_attachment_max_bytes",
@@ -236,6 +238,14 @@ void test("the generated JSON Schema is pinned", () => {
             minimum: 0,
             type: "number",
           },
+          ["panel_origin"]: {
+            description:
+              "The one extra origin the local web panel admits, for a browser on another machine of your private network behind an HTTPS reverse proxy, as `https://host` or `https://host:port`. The Node matches the request's Host and Origin to it exactly. Unset: the panel admits its own loopback address alone.",
+            maxLength: 268,
+            minLength: 5,
+            pattern: "^https:\\/\\/[^/\\\\?#@\\s]+\\/?$",
+            type: "string",
+          },
           ["port_range"]: {
             default: "41000-41999",
             description:
@@ -389,6 +399,28 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
     [{ node: { ["min_disk_free_percent"]: 100.5 } }, false],
     [{ node: { ["headless_approvals"]: "yes" } }, false],
     [{ node: { ["secret_store"]: "keychain" } }, false],
+    [{ node: { ["panel_origin"]: "https://panel.example.internal" } }, true],
+    [
+      { node: { ["panel_origin"]: "https://panel.example.internal:8443/" } },
+      true,
+    ],
+    [{ node: { ["panel_origin"]: "http://panel.example.internal" } }, false],
+    [{ node: { ["panel_origin"]: "panel.example.internal" } }, false],
+    [{ node: { ["panel_origin"]: "https://panel.example.internal/x" } }, false],
+    [
+      { node: { ["panel_origin"]: "https://panel.example.internal?x=1" } },
+      false,
+    ],
+    [{ node: { ["panel_origin"]: "https://panel.example.internal#x" } }, false],
+    [
+      { node: { ["panel_origin"]: "https://owner@panel.example.internal" } },
+      false,
+    ],
+    [{ node: { ["panel_origin"]: "" } }, false],
+    // The shortest origin (9 characters) passes, and `https://` (8) fails, in
+    // the decoder and in the schema, whose `minLength` is the generator's 5.
+    [{ node: { ["panel_origin"]: "https://x" } }, true],
+    [{ node: { ["panel_origin"]: "https://" } }, false],
     [{ node: { ["port_range"]: "4100-4200" } }, true],
     [{ node: { ["port_range"]: "41000" } }, false],
     [{ node: { ["turn_attachment_max_bytes"]: 524_288 } }, true],

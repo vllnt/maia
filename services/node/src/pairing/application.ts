@@ -1,5 +1,6 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
+import { normalizePanelOrigin } from "@maiaos/agent/config";
 import type {
   LocalNodeRequestPayload,
   LocalNodeSuccessResult,
@@ -19,6 +20,7 @@ import {
   makePairingCredentialRequestExecutor,
   type PairingCredentialExecutorInput,
 } from "../runtime/node-api/request/index.js";
+import { CurrentNodeSettings } from "../settings/index.js";
 
 import type { PairingDatabaseOperations } from "./database-operations.js";
 import { digestPairingSecret, panelSessionSecret } from "./store.js";
@@ -145,6 +147,27 @@ export const makePanelSessions = (
 });
 
 /**
+ * The one extra origin the panel admits, from `node.panel_origin`, in the form
+ * a browser sends. The settings schema already refuses a value that is not one
+ * HTTPS origin; this read fails the start too when a caller provided settings
+ * without that check, so a bad value never leaves the panel on its own origin
+ * in silence.
+ */
+const configuredPanelOrigin = Effect.gen(function* () {
+  const { panelOrigin } = yield* CurrentNodeSettings;
+  if (panelOrigin === undefined) return;
+  const origin = normalizePanelOrigin(panelOrigin);
+  if (origin === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "node.panel_origin must be one https origin, as `https://host` or `https://host:port`.",
+      ),
+    );
+  return origin;
+});
+
+/**
  * What a paired client and the local web panel reach: the operator's
  * operations, each behind the gate of the pairing's role.
  */
@@ -153,6 +176,7 @@ export const pairedClientServices = Effect.fn("Pairing.pairedClientServices")(
     database: PairingDatabaseOperations,
     delegate: PairingCredentialExecutorInput["delegate"],
   ) {
+    const origin = yield* configuredPanelOrigin;
     return {
       executePairingRequest: makePairingRequestExecutor(database, delegate),
       panel: {
@@ -160,6 +184,7 @@ export const pairedClientServices = Effect.fn("Pairing.pairedClientServices")(
           Effect.flatMap(makePanelAssets),
           Effect.provide([NodeFileSystem.layer, NodePath.layer]),
         ),
+        ...(origin === undefined ? {} : { origin }),
         sessions: makePanelSessions(database, delegate),
       },
     };

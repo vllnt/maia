@@ -15,6 +15,7 @@ import {
   type FileSystem,
   Layer,
   type Path,
+  References,
   type Scope,
   Semaphore,
 } from "effect";
@@ -52,6 +53,10 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const OPERATOR = "actor_local_user";
 const REACH_ADDRESS = "127.0.0.2";
+// The one extra origin a reverse proxy on the operator's private network
+// presents: the Host and the Origin a browser of that address sends.
+const REMOTE_HOST = "panel.example.internal";
+const REMOTE_ORIGIN = `https://${REMOTE_HOST}`;
 const NOW = Date.parse("2026-11-22T10:00:00.000Z");
 
 let build: string;
@@ -171,9 +176,31 @@ const operate = (
 
 type Database = ReturnType<typeof makeSessionTestDatabase>;
 
+/** What the executor of a panel operation sees of its request: the authority kind on its span and on its log annotations. */
+type Seen = { readonly annotation: unknown; readonly attribute: unknown };
+
+const seeing = <TValue, TError, TRequirements>(
+  seen: Seen[],
+  effect: Effect.Effect<TValue, TError, TRequirements>,
+) =>
+  Effect.gen(function* () {
+    const { attributes } = yield* Effect.orDie(Effect.currentSpan);
+    const annotations = yield* References.CurrentLogAnnotations;
+    seen.push({
+      annotation: annotations.panelAuthority,
+      attribute: attributes.get("panelAuthority"),
+    });
+    return yield* effect;
+  });
+
 const openNode = (
   database: Database,
-  options: { readonly panel?: boolean; readonly reach?: boolean } = {},
+  options: {
+    readonly origin?: string;
+    readonly panel?: boolean;
+    readonly reach?: boolean;
+    readonly seen?: Seen[];
+  } = {},
 ) =>
   Effect.gen(function* () {
     const store = makePairingDatabaseOperations(
@@ -193,8 +220,13 @@ const openNode = (
         : {
             panel: {
               assets: yield* makePanelAssets(build),
+              ...(options.origin === undefined
+                ? {}
+                : { origin: options.origin }),
               sessions: makePanelSessions(store, (request) =>
-                base.executeRequest(request, token),
+                options.seen === undefined
+                  ? base.executeRequest(request, token)
+                  : seeing(options.seen, base.executeRequest(request, token)),
               ),
             },
           }),
@@ -271,7 +303,8 @@ const ticket = (origin: string, session: Session) =>
 /**
  * Opens the panel's observation socket as a browser does: its own origin, the
  * ticket in the query. A test passes another `origin` or `host` to prove the
- * upgrade refuses it.
+ * upgrade refuses it, or an empty `origin` to send the upgrade with no Origin
+ * header at all.
  */
 const openPanelSocket = (
   origin: string,
@@ -279,12 +312,13 @@ const openPanelSocket = (
   sent: { readonly host?: string; readonly origin?: string } = {},
 ) =>
   Effect.callback<NodeWS.WebSocket, { readonly status: number }>((resume) => {
+    const sentOrigin = sent.origin ?? origin;
     const socket = new NodeWS.WebSocket(
       `${origin.replace(/^http:/u, "ws:")}/panel/api/observations?ticket=${value}`,
       NODE_API_WEBSOCKET_PROTOCOL,
       {
         ...(sent.host === undefined ? {} : { headers: { host: sent.host } }),
-        origin: sent.origin ?? origin,
+        ...(sentOrigin === "" ? {} : { origin: sentOrigin }),
       },
     );
     socket.once("open", () => {
@@ -605,6 +639,531 @@ describe("panel origin and host guards (#389)", () => {
     );
   });
 });
+
+/** The Host and Origin a browser of the configured origin sends; later headers override them. */
+const viaRemote = (headers: readonly Header[] = []): readonly Header[] => [
+  ["host", REMOTE_HOST],
+  ["origin", REMOTE_ORIGIN],
+  ...headers,
+];
+
+const signInVia = (
+  listener: string,
+  code: string,
+  headers: readonly Header[],
+) =>
+  send(listener, {
+    body: JSON.stringify({ code }),
+    headers: [JSON_CONTENT, ...headers],
+    method: "POST",
+    path: "/panel/session",
+  });
+
+const SECURE_COOKIE =
+  /^maia-panel=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/panel\/; Secure; Max-Age=43200$/u;
+
+/** A sign-in through the configured origin: its session and the cookie the Node set. */
+const signedInRemote = (node: Node, commandId = "command_pair_remote") =>
+  Effect.gen(function* () {
+    const { code, pairingId } = yield* mintCode(node, commandId);
+    const reply = yield* signInVia(node.loopback, code, viaRemote());
+    expect(reply.status).toBe(200);
+    const setCookie = String(reply.headers["set-cookie"]);
+    const cookie = /^maia-panel=([^;]+);/u.exec(setCookie)?.[1];
+    const { session } = JSON.parse(reply.body) as { session: string };
+    return { cookie: cookie ?? "", pairingId, session, setCookie };
+  });
+
+const ticketVia = (node: Node, session: Session, headers: readonly Header[]) =>
+  send(node.loopback, {
+    headers: [...headers, ...factors(session)],
+    method: "POST",
+    path: "/panel/api/observation-ticket",
+  });
+
+/** Opens the Node's own observation socket, as the CLI and the SDK do, but with a Host of the test's choosing. */
+const openNodeSocket = (origin: string, host: string) =>
+  Effect.callback<NodeWS.WebSocket, { readonly status: number }>((resume) => {
+    const socket = new NodeWS.WebSocket(
+      `${origin.replace(/^http:/u, "ws:")}/api/v1/observations`,
+      NODE_API_WEBSOCKET_PROTOCOL,
+      { headers: { host } },
+    );
+    socket.once("open", () => {
+      resume(Effect.succeed(socket));
+    });
+    socket.once("unexpected-response", (_request, response) => {
+      resume(Effect.fail({ status: response.statusCode ?? 0 }));
+      socket.terminate();
+    });
+    socket.once("error", () => {
+      resume(Effect.fail({ status: 0 }));
+    });
+  });
+
+describe("panel remote origin: off by default", () => {
+  it("refuses the remote Host and Origin on every panel route while no origin is configured", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database);
+        const session = yield* signedIn(node);
+        const { code } = yield* mintCode(node, "command_pair_2");
+        const remote = viaRemote();
+        const statuses = yield* Effect.all([
+          signInVia(node.loopback, code, remote),
+          operate(node.loopback, [...remote, ...factors(session)]),
+          ticketVia(node, session, remote),
+          send(node.loopback, { headers: remote, path: "/panel/" }),
+          send(node.loopback, {
+            headers: [
+              ["host", REMOTE_HOST],
+              ["origin", ""],
+            ],
+            path: "/panel/",
+          }),
+        ]).pipe(Effect.map((replies) => replies.map(({ status }) => status)));
+        expect(statuses).toEqual([401, 401, 401, 401, 401]);
+        const issued = yield* ticket(node.loopback, session);
+        const upgrade = yield* Effect.flip(
+          openPanelSocket(node.loopback, issued.ticket, {
+            host: REMOTE_HOST,
+            origin: REMOTE_ORIGIN,
+          }),
+        );
+        expect(upgrade.status).toBe(400);
+        // Nothing above spent the code: the listener's own origin still redeems it.
+        expect((yield* signIn(node.loopback, code)).status).toBe(200);
+      }),
+    );
+  });
+});
+
+describe("panel remote origin: configured", () => {
+  it("signs in through the configured origin with a Secure cookie, and a loopback sign-in keeps its cookie as it was", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN });
+        const remote = yield* signedInRemote(node);
+        expect(remote.setCookie).toMatch(SECURE_COOKIE);
+        const { code } = yield* mintCode(node, "command_pair_local");
+        const local = yield* signIn(node.loopback, code);
+        expect(local.status).toBe(200);
+        expect(String(local.headers["set-cookie"])).toMatch(
+          /^maia-panel=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/panel\/; Max-Age=43200$/u,
+        );
+      }),
+    );
+  });
+
+  it("does not trust forwarding headers: they neither admit a foreign Host nor make a loopback cookie Secure", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN });
+        const { code } = yield* mintCode(node, "command_pair_1");
+        const forwarded: readonly Header[] = [
+          ["x-forwarded-host", REMOTE_HOST],
+          ["x-forwarded-proto", "https"],
+          ["x-forwarded-for", "127.0.0.1"],
+          ["forwarded", `host=${REMOTE_HOST};proto=https`],
+        ];
+        const foreign = yield* signInVia(node.loopback, code, [
+          ["host", "other.example.internal"],
+          ["origin", "https://other.example.internal"],
+          ...forwarded,
+        ]);
+        expect(foreign.status).toBe(401);
+        const local = yield* signInVia(node.loopback, code, forwarded);
+        expect(local.status).toBe(200);
+        expect(String(local.headers["set-cookie"])).not.toContain("Secure");
+      }),
+    );
+  });
+
+  it("runs an operation, serves the page and answers a ticket for the exact Host and Origin", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN });
+        const session = yield* signedInRemote(node);
+        const reply = yield* operate(node.loopback, [
+          ...viaRemote(),
+          ...factors(session),
+        ]);
+        expect(reply.status).toBe(200);
+        expect(JSON.parse(reply.body)).toMatchObject({
+          correlationId: "request_panel_01",
+          payload: { ok: true, result: { method: "project.list" } },
+        });
+        expect((yield* ticketVia(node, session, viaRemote())).status).toBe(200);
+        // A navigation sends no Origin; a same-origin fetch sends the configured one.
+        const navigation = yield* send(node.loopback, {
+          headers: [
+            ["host", REMOTE_HOST],
+            ["origin", ""],
+          ],
+          path: "/panel/",
+        });
+        const fetched = yield* send(node.loopback, {
+          headers: viaRemote(),
+          path: "/panel/assets/main-abc123.js",
+        });
+        expect([navigation.status, fetched.status]).toEqual([200, 200]);
+        expect(navigation.body).toContain("<title>panel</title>");
+      }),
+    );
+  });
+
+  it("opens the panel's observation socket from the exact Host and Origin, and closes it when the session signs out", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN });
+        const session = yield* signedInRemote(node);
+        const issued = yield* ticketVia(node, session, viaRemote());
+        const { ticket: value } = JSON.parse(issued.body) as { ticket: string };
+        const socket = yield* openPanelSocket(node.loopback, value, {
+          host: REMOTE_HOST,
+          origin: REMOTE_ORIGIN,
+        });
+        const snapshot = nextFrame(socket);
+        subscribe(socket, { credential: value });
+        expect((yield* Effect.promise(() => snapshot)).kind).not.toBe("error");
+        const closed = nextClose(socket);
+        const signOut = yield* send(node.loopback, {
+          headers: [...viaRemote(), ...factors(session)],
+          method: "DELETE",
+          path: "/panel/session",
+        });
+        expect(signOut.status).toBe(200);
+        expect(String(signOut.headers["set-cookie"])).toBe(
+          "maia-panel=; HttpOnly; SameSite=Strict; Path=/panel/; Secure; Max-Age=0",
+        );
+        expect((yield* Effect.promise(() => closed)).code).toBe(4403);
+      }),
+    );
+  });
+
+  it("clears a loopback session's cookie without Secure", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN });
+        const session = yield* signedIn(node);
+        const signOut = yield* send(node.loopback, {
+          headers: factors(session),
+          method: "DELETE",
+          path: "/panel/session",
+        });
+        expect(signOut.status).toBe(200);
+        expect(String(signOut.headers["set-cookie"])).toBe(
+          "maia-panel=; HttpOnly; SameSite=Strict; Path=/panel/; Max-Age=0",
+        );
+      }),
+    );
+  });
+});
+
+describe("panel remote origin: traces", () => {
+  it("marks the spans and logs of a panel request with the kind of authority it matched, never the origin", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const seen: Seen[] = [];
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN, seen });
+        const session = yield* signedIn(node);
+        // A request the reverse proxy forwards arrives on the loopback listener
+        // from 127.0.0.1, like one from this machine.
+        const statuses = yield* Effect.all([
+          operate(node.loopback, [...viaRemote(), ...factors(session)]),
+          operate(node.loopback, factors(session)),
+        ]).pipe(Effect.map((replies) => replies.map(({ status }) => status)));
+        expect(statuses).toEqual([200, 200]);
+        expect(seen).toEqual([
+          { annotation: "configured", attribute: "configured" },
+          { annotation: "own", attribute: "own" },
+        ]);
+        expect(JSON.stringify(seen)).not.toContain(REMOTE_HOST);
+      }),
+    );
+  });
+});
+
+/** Host and Origin pairs a browser sends from an address other than the configured origin. */
+const NEAR_MISSES: readonly (readonly [host: string, origin: string])[] = [
+  ["panel.example.internal:8443", "https://panel.example.internal:8443"],
+  ["panel.example.internal:443", "https://panel.example.internal:443"],
+  ["a.panel.example.internal", "https://a.panel.example.internal"],
+  ["panel.example.internal.evil", "https://panel.example.internal.evil"],
+  ["evilpanel.example.internal", "https://evilpanel.example.internal"],
+  ["example.internal", "https://example.internal"],
+  ["PANEL.EXAMPLE.INTERNAL", "https://PANEL.EXAMPLE.INTERNAL"],
+  ["panel.example.internal.", "https://panel.example.internal."],
+  ["panel.example.internal", "http://panel.example.internal"],
+  ["panel.example.internal", "https://panel.example.internal/"],
+  ["panel.example.internal", "https://panel.example.internal:443"],
+  ["panel.example.internal", "null"],
+  ["panel.example.internal:", "https://panel.example.internal:"],
+  [
+    "panel.example.internal@evil.example.internal",
+    "https://panel.example.internal@evil.example.internal",
+  ],
+];
+
+describe("panel remote origin: exact match only", () => {
+  it("refuses a near-miss Host and Origin pair on every route, and spends no code", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN });
+        const session = yield* signedIn(node);
+        const { code } = yield* mintCode(node, "command_pair_2");
+        const refused = yield* Effect.forEach(NEAR_MISSES, ([host, origin]) => {
+          const headers: readonly Header[] = [
+            ["host", host],
+            ["origin", origin],
+          ];
+          return Effect.all([
+            signInVia(node.loopback, code, headers),
+            operate(node.loopback, [...headers, ...factors(session)]),
+            ticketVia(node, session, headers),
+            send(node.loopback, {
+              headers: [...headers, ...factors(session)],
+              method: "DELETE",
+              path: "/panel/session",
+            }),
+          ]).pipe(Effect.map((replies) => replies.map(({ status }) => status)));
+        });
+        expect(refused).toEqual(NEAR_MISSES.map(() => [401, 401, 401, 401]));
+        // A page or file takes no Origin, so its Host alone decides.
+        const pages = yield* Effect.forEach(
+          NEAR_MISSES.map(([host]) => host).filter(
+            (host) => host !== REMOTE_HOST,
+          ),
+          (host) =>
+            Effect.map(
+              send(node.loopback, {
+                headers: [
+                  ["host", host],
+                  ["origin", ""],
+                ],
+                path: "/panel/",
+              }),
+              ({ status }) => status,
+            ),
+        );
+        expect(pages.every((status) => status === 401)).toBe(true);
+        // The session is intact and the code is unspent: the exact origin still works.
+        expect((yield* operate(node.loopback, factors(session))).status).toBe(
+          200,
+        );
+        expect(
+          (yield* signInVia(node.loopback, code, viaRemote())).status,
+        ).toBe(200);
+      }),
+    );
+  });
+
+  it("refuses a near-miss Host and Origin on the panel's observation upgrade before it spends the ticket", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN });
+        const session = yield* signedInRemote(node);
+        const issued = yield* ticketVia(node, session, viaRemote());
+        const { ticket: value } = JSON.parse(issued.body) as { ticket: string };
+        const statuses = yield* Effect.forEach(NEAR_MISSES, ([host, origin]) =>
+          Effect.map(
+            Effect.flip(
+              openPanelSocket(node.loopback, value, { host, origin }),
+            ),
+            ({ status }) => status,
+          ),
+        );
+        expect(statuses).toEqual(NEAR_MISSES.map(() => 400));
+        const opened = yield* openPanelSocket(node.loopback, value, {
+          host: REMOTE_HOST,
+          origin: REMOTE_ORIGIN,
+        });
+        opened.close();
+      }),
+    );
+  });
+});
+
+describe("panel remote origin: one pair or none", () => {
+  it("refuses the right Host with the wrong Origin, the wrong Host with the right Origin, and the two authorities mixed", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN });
+        const session = yield* signedIn(node);
+        const { code } = yield* mintCode(node, "command_pair_2");
+        const loopbackHost = new URL(node.loopback).host;
+        const pairs: readonly (readonly [host: string, origin: string])[] = [
+          [REMOTE_HOST, "https://other.example.internal"],
+          [REMOTE_HOST, node.loopback],
+          [REMOTE_HOST, "http://other.example.internal"],
+          ["other.example.internal", REMOTE_ORIGIN],
+          [loopbackHost, REMOTE_ORIGIN],
+          [`localhost:${new URL(node.loopback).port}`, REMOTE_ORIGIN],
+        ];
+        const statuses = yield* Effect.forEach(pairs, ([host, origin]) => {
+          const headers: readonly Header[] = [
+            ["host", host],
+            ["origin", origin],
+          ];
+          return Effect.all([
+            signInVia(node.loopback, code, headers),
+            operate(node.loopback, [...headers, ...factors(session)]),
+            ticketVia(node, session, headers),
+          ]).pipe(Effect.map((replies) => replies.map(({ status }) => status)));
+        });
+        expect(statuses).toEqual(pairs.map(() => [401, 401, 401]));
+        // An API route needs an Origin even from the configured Host.
+        const noOrigin = yield* operate(node.loopback, [
+          ["host", REMOTE_HOST],
+          ["origin", ""],
+          ...factors(session),
+        ]);
+        expect(noOrigin.status).toBe(401);
+        const issued = yield* ticket(node.loopback, session);
+        const upgrades = yield* Effect.forEach(
+          [
+            { host: REMOTE_HOST },
+            { origin: REMOTE_ORIGIN },
+            { host: REMOTE_HOST, origin: "https://other.example.internal" },
+          ],
+          (sent) =>
+            Effect.map(
+              Effect.flip(openPanelSocket(node.loopback, issued.ticket, sent)),
+              ({ status }) => status,
+            ),
+        );
+        expect(upgrades).toEqual([400, 400, 400]);
+        expect((yield* signIn(node.loopback, code)).status).toBe(200);
+      }),
+    );
+  });
+
+  it("refuses the panel's observation upgrade with no Origin, from the configured Host and from the listener's own, before it spends the ticket", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN });
+        const session = yield* signedIn(node);
+        const issued = yield* ticket(node.loopback, session);
+        // An upgrade is an API call: a navigation sends no Origin, a socket does.
+        const upgrades = yield* Effect.forEach(
+          [{ host: REMOTE_HOST }, {}],
+          (sent) =>
+            Effect.map(
+              Effect.flip(
+                openPanelSocket(node.loopback, issued.ticket, {
+                  ...sent,
+                  origin: "",
+                }),
+              ),
+              ({ status }) => status,
+            ),
+        );
+        expect(upgrades).toEqual([400, 400]);
+        // Neither spent the ticket: the listener's own Host and Origin still open it.
+        const opened = yield* openPanelSocket(node.loopback, issued.ticket);
+        opened.close();
+      }),
+    );
+  });
+});
+
+describe("panel remote origin: the other routes keep their guard", () => {
+  const bearer: readonly Header[] = [
+    ["authorization", `Bearer ${token}`],
+    ["origin", ""],
+  ];
+
+  it("refuses the remote Host on the operation route, the trigger route and the observation socket", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN });
+        const control = yield* operate(
+          node.loopback,
+          bearer,
+          "/api/v1/operations",
+        );
+        expect(control.status).toBe(200);
+        const remoteHeaders: readonly (readonly Header[])[] = [
+          [...bearer, ["host", REMOTE_HOST]],
+          [...bearer, ...viaRemote()],
+          [...bearer, ["host", REMOTE_HOST], ["x-forwarded-host", REMOTE_HOST]],
+        ];
+        const statuses = yield* Effect.forEach(remoteHeaders, (headers) =>
+          Effect.all([
+            operate(node.loopback, headers, "/api/v1/operations"),
+            operate(node.loopback, headers, "/api/v1/triggers/trigger_1"),
+          ]).pipe(Effect.map((replies) => replies.map(({ status }) => status))),
+        );
+        expect(statuses).toEqual(remoteHeaders.map(() => [401, 401]));
+        const socket = yield* Effect.flip(
+          openNodeSocket(node.loopback, REMOTE_HOST),
+        );
+        expect(socket.status).toBe(400);
+        const own = yield* openNodeSocket(
+          node.loopback,
+          new URL(node.loopback).host,
+        );
+        own.close();
+      }),
+    );
+  });
+});
+
+describe.skipIf(process.platform !== "linux")(
+  "panel remote origin: the private-network listener",
+  () => {
+    it("serves no /panel/ route with the origin configured, to the remote Host or its own", async () => {
+      await runNode((database) =>
+        Effect.gen(function* () {
+          const node = yield* openNode(database, {
+            origin: REMOTE_ORIGIN,
+            reach: true,
+          });
+          const reach = node.reach ?? "";
+          const session = yield* signedIn(node);
+          const { code } = yield* mintCode(node, "command_pair_2");
+          const own: readonly Header[] = [];
+          const sends = [viaRemote(), own].flatMap((headers) => [
+            send(reach, {
+              headers: [...headers, ["origin", ""]],
+              path: "/panel/",
+            }),
+            signInVia(reach, code, headers),
+            send(reach, {
+              headers: [...headers, ...factors(session)],
+              method: "POST",
+              path: "/panel/api/observation-ticket",
+            }),
+            operate(reach, [...headers, ...factors(session)]),
+          ]);
+          const statuses = yield* Effect.all(sends).pipe(
+            Effect.map((replies) => replies.map(({ status }) => status)),
+          );
+          // Per Host, a page, a sign-in, a ticket and an operation. The remote
+          // Host fails the listener's Host check (401). The listener's own Host
+          // with no Origin finds no /panel/ page (400), and its calls carry an
+          // Origin, which this listener never admits (401).
+          expect(statuses).toEqual([401, 401, 401, 401, 400, 401, 401, 401]);
+          const issued = yield* ticket(node.loopback, session);
+          const upgrade = yield* Effect.flip(
+            openPanelSocket(reach, issued.ticket, {
+              host: REMOTE_HOST,
+              origin: REMOTE_ORIGIN,
+            }),
+          );
+          // Not a panel upgrade here: the Node's own upgrade check refuses the
+          // remote Host (400), before a ticket matters. A panel upgrade would
+          // answer 401, for a ticket this listener never issued.
+          expect(upgrade.status).toBe(400);
+          // The loopback listener still redeems the unspent code.
+          expect(
+            (yield* signInVia(node.loopback, code, viaRemote())).status,
+          ).toBe(200);
+        }),
+      );
+    });
+  },
+);
 
 describe("panel session lifetime (#389)", () => {
   it("survives a Node restart and ends after 12 hours", async () => {

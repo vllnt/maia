@@ -5,10 +5,10 @@ export const PANEL_TREE = {
   groups: [["panel", "Open this Node's local web panel."]],
   leaves: [
     [
-      "panel open ([--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      "panel open ([--command-id <id>] [--origin <url>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["node.pairing.preview", "node.pairing.confirm"],
-      "Pair the local panel as an operator, then open it in a browser.",
+      "Pair the panel as an operator; open it, or print its --origin link.",
       { kind: "two-phase", remote: false, run: [panel, "runPanelOpen"] },
     ],
   ],

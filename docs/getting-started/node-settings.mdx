@@ -24,6 +24,7 @@ port_range = "42000-42499"
 | `min_disk_free_percent`         | number, 0 to 100                                                        | `10`                                          | The Node refuses new work below this percentage of free disk.                                                                                                        |
 | `min_memory_available_percent`  | number, 0 to 100                                                        | `10`                                          | The Node refuses new work below this percentage of available memory.                                                                                                 |
 | `warn_memory_available_percent` | number, 0 to 100                                                        | `20`                                          | The Node reports a warning, and keeps admitting, below this percentage of available memory.                                                                          |
+| `panel_origin`                  | `"https://<host>[:<port>]"`, no user, path, query or fragment           | unset                                         | One extra origin the panel admits from another machine; see [reach the panel](#reach-the-panel-from-another-machine).                                                |
 | `port_range`                    | `"<start>-<end>"`, 1024 to 65535, at most 4096 ports                    | `"41000-41999"`                               | The ports the Node leases to Sessions.                                                                                                                               |
 | `headless_approvals`            | `"on"` or `"off"`                                                       | `"on"`                                        | `"off"` turns every approval grant of a coordinator off for this Node. `"on"` lets a Project's grant admit its coordinator's answers.                                |
 | `host_authority`                | `"disabled"` or `"enabled"`                                             | `"disabled"`                                  | `"enabled"` allows Sessions that run outside the sandbox with the owner's authority. `"disabled"` refuses them.                                                      |
@@ -31,6 +32,24 @@ port_range = "42000-42499"
 | `turn_attachment_max_bytes`     | whole number, 1 to 524288                                               | `524288`                                      | The most bytes of all the files of one turn together. A send over it is refused before any file uploads.                                                             |
 | `turn_attachment_types`         | a comma list of `image/gif`, `image/jpeg`, `image/png` and `image/webp` | `"image/gif,image/jpeg,image/png,image/webp"` | The media types a turn may carry as attachments. A file whose own bytes show another type is refused before it uploads.                                              |
 | `compile_cache`                 | `true` or `false`                                                       | `true`                                        | Whether the Node keeps a compile cache in its state folder to start faster. A change takes effect at the next start.                                                 |
+
+## Reach the panel from another machine
+
+The local web panel (`/panel/`) answers on the Node's loopback address alone. To use it from a browser on another machine of your private network, put an HTTPS reverse proxy in front of the loopback listener and name the address the browser uses in `panel_origin`:
+
+```toml
+[node]
+panel_origin = "https://panel.example.internal"
+```
+
+- The proxy forwards the browser's own `Host` and `Origin` unchanged. The Node admits a request to `/panel/` when its `Host` and its `Origin` are both the configured origin, as a pair, or both the loopback address; a mix of the two is refused. A page or file request that sends no `Origin` is admitted on its `Host` alone, as on the loopback address. The Node never reads `X-Forwarded-*` or `Forwarded`.
+- The match is exact: another port, subdomain, suffix, letter case, trailing dot or an `http://` origin is refused. The Node reads the value as `https://host[:port]` in lower case, so `https://Panel.Example.Internal/` and `https://panel.example.internal:443` mean `https://panel.example.internal`.
+- The panel's session cookie carries `Secure` when the sign-in came through the configured origin, and the sign-out that clears it matches. A sign-in on the loopback address keeps its cookie as it was.
+- Use a dedicated hostname for the panel: the session cookie is scoped to the host, not the port, so another service on the same hostname could receive it.
+- The setting changes the panel's routes on the loopback listener and nothing else. The operation API, the observation socket and the trigger routes keep their own guard and refuse the configured `Host`, and the private-network listener still serves no panel.
+- An invalid value stops the Node at start with exit code 70.
+
+Run `maia panel open --origin https://panel.example.internal` on the Node's machine to pair the panel as an operator after a preview and confirmation. The command prints the one-time sign-in link, `https://panel.example.internal/panel/#code=<code>`, once and opens no local browser; open the link in the browser on the other machine. The CLI checks the value the way the Node does, but it cannot read the Node's setting: a Node that has another origin, or none, refuses the sign-in, and the code stays unspent until it expires after 10 minutes.
 
 ## Move off the environment variables
 

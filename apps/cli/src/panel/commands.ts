@@ -1,4 +1,6 @@
+import { normalizePanelOrigin } from "@maiaos/agent/config";
 import {
+  NODE_API_PANEL_PATH,
   pairingConfirmParametersSchema,
   type PairingConfirmResult,
   type PairingPreviewResult,
@@ -38,7 +40,7 @@ type CommandContext = OutputContext & {
 
 type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
 
-/** What `maia panel open` reports: the sign-in page it paired, and whether a browser opened the panel. */
+/** What `maia panel open` reports: the sign-in page it paired, and whether a local browser opened the panel. */
 export type PanelOpened = {
   readonly expiresAt?: string;
   readonly opened: boolean;
@@ -48,13 +50,23 @@ export type PanelOpened = {
 };
 
 const OPEN_OPTIONS: OptionSpec = {
-  allowed: new Set(["--command-id"]),
+  allowed: new Set(["--command-id", "--origin"]),
   allowedFlags: new Set(TWO_PHASE_FLAGS),
   repeatable: new Set(),
 };
 
 const NO_CODE =
   "This pairing's code was shown once already; run 'maia panel open' again for a new one.";
+
+const BAD_ORIGIN = "--origin takes one https origin, as https://host:port.";
+
+/** The origin `--origin` names in the form a browser sends, or `undefined` when the option is absent. */
+const readOrigin = (value: string | undefined) => {
+  const origin = value === undefined ? undefined : normalizePanelOrigin(value);
+  return value !== undefined && origin === undefined
+    ? Effect.fail(new CliArgumentError(BAD_ORIGIN))
+    : Effect.succeed(origin);
+};
 
 type Needs = Pick<PairingCliDependencies, "confirmPairing" | "previewPairing"> &
   PanelCliDependencies;
@@ -85,15 +97,27 @@ const pageOf = (
       }
     : { ok: true, value: `${address}#code=${confirmed.code}` };
 
+/** The panel page of `origin` when `--origin` names one, else of this machine's own Node. */
+const panelAddress = (
+  needs: Needs,
+  origin: string | undefined,
+): ReturnType<Needs["panelAddress"]> =>
+  origin === undefined
+    ? needs.panelAddress()
+    : Effect.succeed({ ok: true, value: `${origin}${NODE_API_PANEL_PATH}` });
+
 /**
  * Confirms the operator pairing, then opens the panel's address in a browser.
  * The opener gets the address alone: a process argument is readable by every
  * local user (`/proc/<pid>/cmdline`), so the one-time code never goes there.
  * The sign-in page, with the code in its fragment, goes to this command's
- * own output and nowhere else. With `--json` no browser opens.
+ * own output and nowhere else. With `--json` no browser opens. With `origin`
+ * the page is that origin's, for a browser on another machine, and no local
+ * browser opens: the Node admits that sign-in from its own configured origin
+ * alone.
  */
 const confirmAndOpen =
-  (needs: Needs, json: boolean) =>
+  (needs: Needs, json: boolean, origin: string | undefined) =>
   (
     preview: object,
   ): Effect.Effect<
@@ -103,13 +127,14 @@ const confirmAndOpen =
   > =>
     Effect.gen(function* () {
       const parameters = yield* operatorPairing(preview);
-      const address = yield* needs.panelAddress();
+      const address = yield* panelAddress(needs, origin);
       if (!address.ok) return address;
       const confirmed = yield* needs.confirmPairing(parameters);
       if (!confirmed.ok) return confirmed;
       const page = pageOf(confirmed.value, address.value);
       if (!page.ok) return page;
-      const opened = !json && (yield* needs.openBrowser(address.value));
+      const local = !json && origin === undefined;
+      const opened = local && (yield* needs.openBrowser(address.value));
       const { expiresAt, pairingId } = confirmed.value;
       return {
         ok: true,
@@ -164,7 +189,15 @@ const previewOperator = (needs: Needs, commandId: string | undefined) =>
 const describePreview = (preview: PairingPreviewResult) =>
   formatPairingResult({ command: preview.method, result: preview });
 
-/** `maia panel open`: pair the panel as an operator after a preview, then open it in a browser. */
+const openPrompt = (origin: string | undefined) => ({
+  describe: describePreview,
+  question:
+    origin === undefined
+      ? "Pair the panel as an operator and open it in your browser?"
+      : `Pair the panel as an operator for ${origin}?`,
+});
+
+/** `maia panel open`: pair the panel as an operator after a preview, then open it, or with `--origin` print its link. */
 export const runPanelOpen = (
   tokens: readonly string[],
   context: CommandContext,
@@ -173,16 +206,14 @@ export const runPanelOpen = (
     const parsed = parseOptionsWith(tokens, OPEN_OPTIONS);
     requirePositionals(parsed.positionals, 0);
     const mode = readTwoPhaseMode(parsed.flags, context);
+    const origin = yield* readOrigin(parsed.options.get("--origin"));
     const needs = yield* requireNeeds(context.dependencies);
     return yield* runTwoPhase({
-      confirm: confirmAndOpen(needs, context.json),
+      confirm: confirmAndOpen(needs, context.json, origin),
       context,
       mode,
       preview: () => previewOperator(needs, parsed.options.get("--command-id")),
-      prompt: {
-        describe: describePreview,
-        question: "Pair the panel as an operator and open it in your browser?",
-      },
+      prompt: openPrompt(origin),
       writeConfirm: (result) =>
         writeNodeResult(result, context, {
           toResult: (value) => ({ command: "panel.open", result: value }),

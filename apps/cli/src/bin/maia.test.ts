@@ -91,7 +91,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-276: the routine trigger leaves (B5) need 567 KiB (580,110 bytes: main's 574,667 plus the +5,434 of this change; the CI size run is the exact check).
 // DF-E: the routine runs and import leaves need 578 KiB (591,849 bytes measured with D-276).
 // D-286: the Session branch option (DF row D) needs 579 KiB (592,551 bytes measured with DF-E).
-const PACKED_CEILING_BYTES = 579 * 1024;
+// D-295: the panel --origin option (D-294) needs 580 KiB (593,018 bytes measured by CI with D-286).
+const PACKED_CEILING_BYTES = 580 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -115,7 +116,8 @@ const PACKED_CEILING_BYTES = 579 * 1024;
 // D-276: the routine trigger leaves (B5) need 1762 KiB (1,804,005 bytes: main's 1,779,965 plus the +24,040 of this change; the CI size run is the exact check).
 // DF-E: the routine runs and import leaves need 1796 KiB (1,838,518 bytes measured with D-276).
 // D-286: the Session branch option (DF row D) needs 1798 KiB (1,840,198 bytes measured with DF-E).
-const UNPACKED_CEILING_BYTES = 1798 * 1024;
+// D-295: the panel --origin option (D-294) needs 1799 KiB (1,841,549 bytes measured with D-286).
+const UNPACKED_CEILING_BYTES = 1799 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.

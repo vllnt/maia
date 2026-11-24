@@ -73,9 +73,11 @@ import {
 } from "../errors/index.js";
 
 import {
+  hasSafeHeaders,
   makeNodeApiHeaderDeadline,
   makeNodeApiPipelineRejectionHandler,
   rejectNodeApiUpgrade,
+  singleHeader,
   writeNodeApiHttpBody,
 } from "./http/index.js";
 import type { LoopbackPortStore } from "./loopback-port.js";
@@ -86,12 +88,14 @@ import {
   type SessionAttachInput,
 } from "./observation/index.js";
 import {
-  CLEARED_PANEL_COOKIE,
+  clearedPanelCookie,
   isPanelSecret,
   makePanelTickets,
   type NodeApiPanelInput,
   panelAssetHeaders,
   panelAssetPath,
+  type PanelAuthority,
+  panelAuthority,
   panelCookie,
   panelResponseHeaders,
   panelSessionCookie,
@@ -228,24 +232,6 @@ type RequestContext = {
   readonly input: NodeApiServerInput;
   readonly request: IncomingMessage;
   readonly response: ServerResponse;
-};
-
-const headerBudget = (request: IncomingMessage): number =>
-  request.rawHeaders.reduce(
-    (total, value) => total + Buffer.byteLength(value, "utf8"),
-    0,
-  );
-
-const hasSafeHeaders = (request: IncomingMessage): boolean =>
-  request.rawHeaders.length / 2 <= MAX_NODE_API_HEADER_COUNT &&
-  headerBudget(request) <= MAX_NODE_API_HEADER_BYTES;
-
-const singleHeader = (
-  request: IncomingMessage,
-  name: string,
-): string | undefined => {
-  const values = request.headersDistinct[name];
-  return values?.length === 1 ? values[0] : undefined;
 };
 
 const hasNoBrowserAuthority = (request: IncomingMessage): boolean =>
@@ -1057,20 +1043,19 @@ const panelAuthenticationFailed = () =>
 const isPanelRequest = (request: IncomingMessage, bind: ListenerBind) =>
   !bind.reach && request.url?.startsWith(NODE_API_PANEL_PATH) === true;
 
-const hasOwnOrigin = (request: IncomingMessage, bind: ListenerBind) =>
-  singleHeader(request, "origin") ===
-  `http://${bind.host}:${String(request.socket.localPort)}`;
+/** What a panel request needs of its listener: the bind it took the request on and the panel's input. */
+type PanelListener = Pick<RequestContext, "bind" | "input">;
 
 /**
  * Every panel route keeps the exact host check (DNS rebinding). An API route
- * also needs the listener's own origin; a page or file admits a navigation,
- * which sends none, and a same-origin request.
+ * also needs the Origin of the same authority; a page or file admits a
+ * navigation, which sends none, and a same-origin request.
  */
 const validatePanelHeaders = (
   request: IncomingMessage,
-  bind: ListenerBind,
+  listener: PanelListener,
   originRequired: boolean,
-): Effect.Effect<void, NodeRuntimeError> => {
+): Effect.Effect<PanelAuthority, NodeRuntimeError> => {
   if (!hasSafeHeaders(request))
     return Effect.fail(
       makeNodeRuntimeError(
@@ -1078,18 +1063,19 @@ const validatePanelHeaders = (
         "The Node API request headers exceed their limits.",
       ),
     );
-  const origin =
-    request.headersDistinct.origin === undefined && !originRequired
-      ? true
-      : hasOwnOrigin(request, bind);
-  return hasExpectedAuthority(request, bind) && origin
-    ? Effect.void
-    : Effect.fail(
+  const authority = panelAuthority(request, {
+    bindHost: listener.bind.host,
+    configuredOrigin: listener.input.panel?.origin,
+    originRequired,
+  });
+  return authority === undefined
+    ? Effect.fail(
         makeNodeRuntimeError(
           "authentication_failed",
-          "The panel admits requests from the listener's own origin and host alone.",
+          "The panel admits requests from its own origin and host, or from its one configured origin, alone.",
         ),
-      );
+      )
+    : Effect.succeed(authority);
 };
 
 const requirePanel = (context: RequestContext) =>
@@ -1127,6 +1113,7 @@ const requireJsonContentType = (request: IncomingMessage) =>
 /** `POST /panel/session`: redeems a one-time code, sets the cookie half and returns the header half. */
 const panelSignIn = Effect.fn("NodeApiServer.panelSignIn")(function* (
   context: RequestContext,
+  authority: PanelAuthority,
 ) {
   const panel = yield* requirePanel(context);
   yield* requireJsonContentType(context.request);
@@ -1138,7 +1125,11 @@ const panelSignIn = Effect.fn("NodeApiServer.panelSignIn")(function* (
   if (!isPanelSecret(code))
     return yield* Effect.fail(panelAuthenticationFailed());
   const { cookie, ...grant } = yield* panel.sessions.start(code);
-  const setCookie = yield* panelSessionCookie(cookie, grant.expiresAt);
+  const setCookie = yield* panelSessionCookie(
+    cookie,
+    grant.expiresAt,
+    authority.secure,
+  );
   context.response.setHeader("set-cookie", setCookie);
   yield* writeJson(context.response, grant, 200);
 });
@@ -1146,11 +1137,15 @@ const panelSignIn = Effect.fn("NodeApiServer.panelSignIn")(function* (
 /** `DELETE /panel/session`: signs out and revokes the session's pairing. */
 const panelSignOut = Effect.fn("NodeApiServer.panelSignOut")(function* (
   context: RequestContext,
+  authority: PanelAuthority,
 ) {
   const key = yield* panelSessionKey(context);
   const panel = yield* requirePanel(context);
   yield* panel.sessions.end(key);
-  context.response.setHeader("set-cookie", CLEARED_PANEL_COOKIE);
+  context.response.setHeader(
+    "set-cookie",
+    clearedPanelCookie(authority.secure),
+  );
   yield* writeJson(context.response, { signedOut: true }, 200);
 });
 
@@ -1176,7 +1171,10 @@ const panelObservationTicket = Effect.fn("NodeApiServer.panelTicket")(
 
 const PANEL_ROUTES: ReadonlyMap<
   string,
-  (context: RequestContext) => Effect.Effect<void, NodeRuntimeError>
+  (
+    context: RequestContext,
+    authority: PanelAuthority,
+  ) => Effect.Effect<void, NodeRuntimeError>
 > = new Map([
   [`DELETE ${NODE_API_PANEL_SESSION_PATH}`, panelSignOut],
   [`POST ${NODE_API_PANEL_OBSERVATION_TICKET_PATH}`, panelObservationTicket],
@@ -1244,12 +1242,23 @@ const servePanelAsset = Effect.fn("NodeApiServer.panelAsset")(function* ({
 const servePanel = Effect.fn("NodeApiServer.servePanel")(function* (
   context: RequestContext,
 ) {
-  const { bind, request } = context;
+  const { request } = context;
   const route = PANEL_ROUTES.get(
     `${request.method ?? ""} ${request.url ?? ""}`,
   );
-  yield* validatePanelHeaders(request, bind, route !== undefined);
-  yield* route === undefined ? servePanelAsset(context) : route(context);
+  const authority = yield* validatePanelHeaders(
+    request,
+    context,
+    route !== undefined,
+  );
+  // `withOrigin` says loopback and 127.0.0.1 for a request a reverse proxy
+  // forwarded, so the matched authority tells that request from a local one.
+  // The request span opens before the match, so the route's spans and logs
+  // carry it instead.
+  const matched = { panelAuthority: authority.kind };
+  yield* (
+    route === undefined ? servePanelAsset(context) : route(context, authority)
+  ).pipe(Effect.annotateLogs(matched), Effect.annotateSpans(matched));
 });
 
 /** An ordinary operation call, or a signed trigger call when the path names a trigger. */
@@ -1761,11 +1770,14 @@ const isPanelUpgrade = (request: IncomingMessage, bind: ListenerBind) =>
   !bind.reach &&
   request.url?.startsWith(`${NODE_API_PANEL_OBSERVATION_PATH}?`) === true;
 
-/** The upgrade's shape: the host check, the listener's own origin, GET and the observation protocol. */
-const validPanelUpgrade = (request: IncomingMessage, bind: ListenerBind) =>
+/** The upgrade's shape: the Host and Origin of one admitted authority, GET and the observation protocol. */
+const validPanelUpgrade = (request: IncomingMessage, listener: PanelListener) =>
   hasSafeHeaders(request) &&
-  hasExpectedAuthority(request, bind) &&
-  hasOwnOrigin(request, bind) &&
+  panelAuthority(request, {
+    bindHost: listener.bind.host,
+    configuredOrigin: listener.input.panel?.origin,
+    originRequired: true,
+  }) !== undefined &&
   request.method === "GET" &&
   requestedWebSocketProtocols(request).includes(NODE_API_WEBSOCKET_PROTOCOL);
 
@@ -1799,10 +1811,7 @@ const panelTicketContext = (context: UpgradeContext, ticket: string) =>
 const admitPanelUpgrade = Effect.fn("NodeApiServer.admitPanelUpgrade")(
   function* (context: UpgradeContext, upgrade: UpgradeRequest) {
     const ticket = panelTicket(upgrade.request.url ?? "");
-    if (
-      ticket === undefined ||
-      !validPanelUpgrade(upgrade.request, context.bind)
-    )
+    if (ticket === undefined || !validPanelUpgrade(upgrade.request, context))
       return yield* rejectNodeApiUpgrade(
         upgrade.socket,
         400,

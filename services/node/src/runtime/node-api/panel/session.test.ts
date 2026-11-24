@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 
 import {
-  CLEARED_PANEL_COOKIE,
+  clearedPanelCookie,
   isPanelSecret,
   makePanelTickets,
   panelCookie,
@@ -35,12 +35,26 @@ describe("panel session values", () => {
 
   it("scopes the cookie to /panel/, HttpOnly and SameSite=Strict, for the session's lifetime", async () => {
     const cookie = await runTest(
-      panelSessionCookie(SECRET, "1970-01-01T12:00:00.000Z"),
+      panelSessionCookie(SECRET, "1970-01-01T12:00:00.000Z", false),
     );
     expect(cookie).toBe(
       `maia-panel=${SECRET}; HttpOnly; SameSite=Strict; Path=/panel/; Max-Age=43200`,
     );
-    expect(CLEARED_PANEL_COOKIE).toContain("Max-Age=0");
+    expect(clearedPanelCookie(false)).toBe(
+      "maia-panel=; HttpOnly; SameSite=Strict; Path=/panel/; Max-Age=0",
+    );
+  });
+
+  it("adds Secure to the set cookie and the cleared cookie alike for the configured HTTPS origin", async () => {
+    const cookie = await runTest(
+      panelSessionCookie(SECRET, "1970-01-01T12:00:00.000Z", true),
+    );
+    expect(cookie).toBe(
+      `maia-panel=${SECRET}; HttpOnly; SameSite=Strict; Path=/panel/; Secure; Max-Age=43200`,
+    );
+    expect(clearedPanelCookie(true)).toBe(
+      "maia-panel=; HttpOnly; SameSite=Strict; Path=/panel/; Secure; Max-Age=0",
+    );
   });
 });
 
