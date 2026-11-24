@@ -733,9 +733,69 @@ static int gated_lines(const char *prefix, int count) {
   return 0;
 }
 
+/*
+ * Writes numbered 16 byte lines ("000000000000042\n", counting from 0) in
+ * `blocks` writes of `block_lines` lines each, so a test can tell whether the
+ * output it read is whole and in order. Block n up to `gated` waits for the
+ * file `<prefix>.<n>`; later blocks follow at once. Writes its pid to
+ * `<prefix>.pid` first, and waits to be stopped after the last block.
+ */
+static int numbered_blocks(const char *prefix, int blocks, int block_lines,
+                           int gated) {
+  char path[4400];
+  char text[32];
+  char output[16U * 1024U + 1U];
+  const size_t block_bytes = (size_t)block_lines * 16U;
+  if (blocks <= 0 || block_lines <= 0 || block_bytes >= sizeof(output)) {
+    return 12;
+  }
+  const int length = snprintf(text, sizeof(text), "%d\n", (int)getpid());
+  if (length <= 0 || snprintf(path, sizeof(path), "%s.pid", prefix) < 0 ||
+      write_text(path, text) != 0) {
+    return 2;
+  }
+  unsigned long long line = 0ULL;
+  for (int block = 1; block <= blocks; block += 1) {
+    struct stat metadata;
+    if (block <= gated && snprintf(path, sizeof(path), "%s.%d", prefix, block) < 0) {
+      return 3;
+    }
+    while (block <= gated && stat(path, &metadata) != 0) {
+      if (stopping) {
+        return 0;
+      }
+      const struct timespec pause = {.tv_sec = 0, .tv_nsec = 20000000L};
+      (void)nanosleep(&pause, NULL);
+    }
+    for (int index = 0; index < block_lines; index += 1) {
+      (void)snprintf(output + (size_t)index * 16U, 17U, "%015llu\n", line);
+      line += 1ULL;
+    }
+    size_t written = 0U;
+    while (written < block_bytes) {
+      const ssize_t count = write(STDOUT_FILENO, output + written, block_bytes - written);
+      if (count < 0 && errno == EINTR) {
+        if (stopping) {
+          return 0;
+        }
+        continue;
+      }
+      if (count <= 0) {
+        return errno == EPIPE ? 0 : 4;
+      }
+      written += (size_t)count;
+    }
+  }
+  return wait_for_stop();
+}
+
 int main(int argument_count, char **arguments) {
   if (signal(SIGTERM, stop) == SIG_ERR || argument_count < 2) {
     return 64;
+  }
+  if (strcmp(arguments[1], "numbered") == 0 && argument_count == 6) {
+    return numbered_blocks(arguments[2], atoi(arguments[3]), atoi(arguments[4]),
+                           atoi(arguments[5]));
   }
   if (strcmp(arguments[1], "gated") == 0 && argument_count == 4) {
     return gated_lines(arguments[2], atoi(arguments[3]));

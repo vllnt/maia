@@ -46,6 +46,24 @@ const attached = (
     body: { stderrBytes, stdoutBytes },
     type: processHostMessageType.attached,
   });
+const attachedReplay = (
+  nonceBytes: Buffer,
+  answer: {
+    readonly firstFrameIndex: bigint;
+    readonly stable: boolean;
+    readonly stderrBytes: bigint;
+    readonly stdoutBytes: bigint;
+  },
+) =>
+  encodeProcessHostMessage(nonceBytes, {
+    body: answer,
+    type: processHostMessageType.attachedReplay,
+  });
+const stdoutFrame = (text: string) =>
+  encodeProcessHostMessage(nonce, {
+    body: Buffer.from(text),
+    type: processHostMessageType.stdoutData,
+  });
 
 /** One token for each test, so no two fake helpers share a socket name. */
 const tokenFor = (id: number): Buffer =>
@@ -110,6 +128,20 @@ const fakeHelper = (
     );
   });
 
+/**
+ * A fake helper of the release before the replay tail: it knows the classic
+ * ATTACH alone and closes the connection of any other request without an answer.
+ */
+const previousHelper = (
+  token: Buffer,
+  answer: (request: Request) => Effect.Effect<void, Socket.SocketError>,
+) =>
+  fakeHelper(token, (call) =>
+    call.attach.message.type === processHostMessageType.attach
+      ? answer(call)
+      : Effect.void,
+  );
+
 const failureOf = <TValue, TContext>(
   effect: Effect.Effect<TValue, { readonly code: string }, TContext>,
 ) => Effect.map(Effect.flip(effect), (error) => error.code);
@@ -125,7 +157,7 @@ describe.skipIf(process.platform !== "linux")(
             const token = tokenFor(0x11);
             const request = yield* Deferred.make<Request["attach"]>();
             const input = yield* Deferred.make<string>();
-            yield* fakeHelper(token, (call) =>
+            yield* previousHelper(token, (call) =>
               Effect.gen(function* () {
                 yield* Deferred.succeed(request, call.attach);
                 // The ATTACHED frame arrives in two pieces, and the first
@@ -263,7 +295,7 @@ describe.skipIf(process.platform !== "linux")(
         const ended = yield* Deferred.make<true>();
         yield* Effect.scoped(
           Effect.gen(function* () {
-            yield* fakeHelper(token, (call) =>
+            yield* previousHelper(token, (call) =>
               call
                 .write(attached(nonce, 0n, 0n))
                 .pipe(
@@ -277,6 +309,118 @@ describe.skipIf(process.platform !== "linux")(
           }),
         );
       }),
+    );
+
+    it.effect(
+      "asks for the replay tail once and reads the replayed frames from the index the helper names",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const token = tokenFor(0x19);
+            const requests = yield* Ref.make<readonly number[]>([]);
+            yield* fakeHelper(token, (call) =>
+              Ref.update(requests, (seen) => [
+                ...seen,
+                call.attach.message.type,
+              ]).pipe(
+                Effect.andThen(
+                  call.write(
+                    Buffer.concat([
+                      attachedReplay(nonce, {
+                        firstFrameIndex: 5n,
+                        stable: true,
+                        stderrBytes: 3n,
+                        stdoutBytes: 7n,
+                      }),
+                      stdoutFrame("kept-"),
+                      stdoutFrame("tail"),
+                    ]),
+                  ),
+                ),
+              ),
+            );
+            const attachment = yield* attachNativeProcessHost({ nonce, token });
+            const output = yield* Stream.runCollect(attachment.read);
+            expect({
+              firstFrameIndex: attachment.firstFrameIndex,
+              offsets: attachment.offsets,
+              output: Buffer.concat(output).toString("hex"),
+              requests: yield* Ref.get(requests),
+            }).toEqual({
+              firstFrameIndex: 5n,
+              offsets: { stderrBytes: 3n, stdoutBytes: 7n },
+              output: Buffer.concat([
+                stdoutFrame("kept-"),
+                stdoutFrame("tail"),
+              ]).toString("hex"),
+              requests: [processHostMessageType.attachReplay],
+            });
+          }),
+        ),
+    );
+
+    it.effect(
+      "reports no first frame index when the helper says its tail is not stable",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const token = tokenFor(0x31);
+            yield* fakeHelper(token, (call) =>
+              call.write(
+                attachedReplay(nonce, {
+                  firstFrameIndex: 9n,
+                  stable: false,
+                  stderrBytes: 2n,
+                  stdoutBytes: 4n,
+                }),
+              ),
+            );
+            const attachment = yield* attachNativeProcessHost({ nonce, token });
+            expect({
+              firstFrameIndex: attachment.firstFrameIndex,
+              offsets: attachment.offsets,
+            }).toEqual({
+              firstFrameIndex: undefined,
+              offsets: { stderrBytes: 2n, stdoutBytes: 4n },
+            });
+          }),
+        ),
+    );
+
+    it.effect(
+      "falls back to the classic attach when the helper closes on the replay request",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const token = tokenFor(0x32);
+            const requests = yield* Ref.make<readonly number[]>([]);
+            yield* fakeHelper(token, (call) =>
+              Ref.update(requests, (seen) => [
+                ...seen,
+                call.attach.message.type,
+              ]).pipe(
+                Effect.andThen(
+                  call.attach.message.type === processHostMessageType.attach
+                    ? call.write(attached(nonce, 7n, 3n))
+                    : Effect.void,
+                ),
+              ),
+            );
+            const attachment = yield* attachNativeProcessHost({ nonce, token });
+            expect({
+              firstFrameIndex: attachment.firstFrameIndex,
+              offsets: attachment.offsets,
+              requests: yield* Ref.get(requests),
+            }).toEqual({
+              firstFrameIndex: undefined,
+              offsets: { stderrBytes: 3n, stdoutBytes: 7n },
+              requests: [
+                processHostMessageType.attachReplay,
+                processHostMessageType.attach,
+              ],
+            });
+          }),
+        ),
     );
   },
 );
@@ -367,7 +511,7 @@ const heardAtScopeClose = (token: Buffer, keep: boolean) =>
   Effect.scoped(
     Effect.gen(function* () {
       const heard = yield* Deferred.make<"closed" | ProcessHostMessage>();
-      yield* fakeHelper(token, (call) =>
+      yield* previousHelper(token, (call) =>
         Effect.gen(function* () {
           yield* call.write(attached(nonce, 0n, 0n));
           const frames = yield* Effect.result(call.pull);
@@ -415,7 +559,7 @@ describe.skipIf(process.platform !== "linux")(
           Effect.gen(function* () {
             const token = tokenFor(0x21);
             const operation = yield* Deferred.make<ProcessHostMessage>();
-            yield* fakeHelper(token, (call) =>
+            yield* previousHelper(token, (call) =>
               Effect.gen(function* () {
                 yield* call.write(
                   Buffer.concat([
@@ -485,6 +629,45 @@ describe.skipIf(process.platform !== "linux")(
     );
 
     it.effect(
+      "hands over the first frame index of the replayed tail beside the bytes of earlier output",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const token = tokenFor(0x28);
+            yield* fakeHelper(token, (call) =>
+              call.write(
+                Buffer.concat([
+                  attachedReplay(nonce, {
+                    firstFrameIndex: 3n,
+                    stable: true,
+                    stderrBytes: 5n,
+                    stdoutBytes: 20n,
+                  }),
+                  stdoutFrame("tick-4\n"),
+                ]),
+              ),
+            );
+            const adapter = yield* restartedAdapter;
+            const { adoption } = yield* adoptionAttempt(token);
+            const adopted = yield* adapter.adopt(adoption);
+            const output = yield* adopted.standardOutput.pipe(
+              Stream.take(1),
+              Stream.runCollect,
+            );
+            expect({
+              earlierOutputBytes: adopted.earlierOutputBytes,
+              firstFrameIndex: adopted.firstFrameIndex,
+              output: Buffer.concat(output).toString("utf8"),
+            }).toEqual({
+              earlierOutputBytes: 25n,
+              firstFrameIndex: 3n,
+              output: "tick-4\n",
+            });
+          }),
+        ),
+    );
+
+    it.effect(
       "registers nothing when no helper answers, the helper refuses, or the record does not fit the helper",
       () =>
         Effect.scoped(
@@ -493,7 +676,7 @@ describe.skipIf(process.platform !== "linux")(
             yield* fakeHelper(refusing, () => Effect.void);
             const connections = yield* Ref.make(0);
             const accepting = tokenFor(0x23);
-            yield* fakeHelper(accepting, (call) =>
+            yield* previousHelper(accepting, (call) =>
               Ref.update(connections, (count) => count + 1).pipe(
                 Effect.andThen(call.write(attached(nonce, 0n, 0n))),
               ),
@@ -544,7 +727,7 @@ describe.skipIf(process.platform !== "linux")(
           Effect.gen(function* () {
             const token = tokenFor(0x25);
             const attaches = yield* Ref.make(0);
-            yield* fakeHelper(token, (call) =>
+            yield* previousHelper(token, (call) =>
               Ref.update(attaches, (count) => count + 1).pipe(
                 Effect.andThen(call.write(attached(nonce, 0n, 0n))),
                 Effect.andThen(Effect.never),

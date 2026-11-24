@@ -1,6 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
@@ -62,6 +63,10 @@ import {
 const TIMEOUT_MILLISECONDS = 120_000;
 const LOOP =
   'N=0; while :; do N=$((N+1)); echo "tick-$N pid-$$"; sleep 0.2; done\n';
+/** The program of the upgrade suite: numbered lines, one per interval, and the oracle that judges what a reader saw. */
+const DUMMY_SESSION = fileURLToPath(
+  new URL("../../../../../scripts/update/dummy-session.mjs", import.meta.url),
+);
 
 let helper: BuiltHelper;
 const roots: string[] = [];
@@ -185,10 +190,11 @@ const takeControl = Effect.fn("TerminalRestart.takeControl")(function* (
   };
 });
 
-/** Creates the Terminal, tells it to run the loop, then gives the controller back. `label` keeps each Terminal's command IDs apart. */
+/** Creates the Terminal, tells it to run `command` (the loop by default), then gives the controller back. `label` keeps each Terminal's command IDs apart. */
 const startLoop = Effect.fn("TerminalRestart.startLoop")(function* (
   node: RunningNode,
   label: string,
+  command: string = LOOP,
 ) {
   const created = yield* node.runtime.create({
     columns: 80,
@@ -208,7 +214,7 @@ const startLoop = Effect.fn("TerminalRestart.startLoop")(function* (
     `${label}_first`,
   );
   const written = yield* node.runtime.write({
-    bytesBase64: Buffer.from(LOOP).toString("base64"),
+    bytesBase64: Buffer.from(command).toString("base64"),
     commandId: `command_${label}_write`,
     controller,
     expectedTerminalRevision: revision,
@@ -345,6 +351,13 @@ const shells = (lines: readonly TickLine[]): readonly string[] => [
 const lastTick = (lines: readonly TickLine[]): number =>
   Math.max(...lines.map((line) => line.tick));
 
+/** Whether every tick of `earlier` shows again in `lines`. */
+const holdsAll = (
+  lines: readonly TickLine[],
+  earlier: readonly TickLine[],
+): boolean =>
+  earlier.every((line) => lines.some((seen) => seen.tick === line.tick));
+
 /** The pid of the process that started `pid`: for a Terminal's shell, the helper that holds it. */
 const parentOf = (
   pid: string,
@@ -389,6 +402,149 @@ const waitForDisconnected = (node: RunningNode, terminalId: string) =>
     Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 300 }),
   );
 
+type OutputVerdict = { readonly kind: string };
+type EvaluateOutput = (
+  text: string,
+  run: { readonly id: string; readonly lines: number },
+  options: { readonly final: boolean },
+) => OutputVerdict;
+
+const isEvaluateOutput = (value: unknown): value is EvaluateOutput =>
+  typeof value === "function";
+
+/** The oracle of the upgrade suite, loaded from the script that also writes the output it judges. */
+const loadOracle: Effect.Effect<EvaluateOutput> = Effect.promise(async () => {
+  const loaded: unknown = await import(DUMMY_SESSION);
+  if (
+    typeof loaded === "object" &&
+    loaded !== null &&
+    "evaluateOutput" in loaded &&
+    isEvaluateOutput(loaded.evaluateOutput)
+  ) {
+    return loaded.evaluateOutput;
+  }
+  throw new TypeError("The dummy session has no oracle.");
+});
+
+/** A reader's state: the text it read, the cursor to go on from, the first gap the Node reported and the first chunk the Node sent after the cursor it started from. */
+type Read = {
+  readonly cursor: string;
+  readonly firstCursor?: string;
+  readonly gap: TerminalReadResult["gap"];
+  readonly terminalId: string;
+  readonly text: string;
+};
+
+const readerAfter = (terminalId: string, cursor = "0"): Read => ({
+  cursor,
+  gap: undefined,
+  terminalId,
+  text: "",
+});
+
+/** Reads from the reader's cursor to the newest output the Node holds. */
+const readFrom = (
+  runtime: LiveTerminalRuntimeService,
+  reader: Read,
+): Effect.Effect<Read, NodeRuntimeError> =>
+  runtime
+    .read({
+      afterChunkCursor: reader.cursor,
+      limit: 8,
+      terminalId: reader.terminalId,
+    })
+    .pipe(
+      Effect.flatMap((page) => {
+        const firstCursor = reader.firstCursor ?? page.items[0]?.cursor;
+        const next: Read = {
+          ...reader,
+          cursor: page.nextChunkCursor ?? page.headChunkCursor,
+          ...(firstCursor === undefined ? {} : { firstCursor }),
+          gap: reader.gap ?? page.gap,
+          text: reader.text + decoded(page),
+        };
+        return page.nextChunkCursor === undefined
+          ? Effect.succeed(next)
+          : readFrom(runtime, next);
+      }),
+    );
+
+const notYet = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "deadline_exceeded",
+    "The Terminal has not printed what the test waits for.",
+  );
+
+/**
+ * Reads on from the reader's cursor until its text shows what the test waits
+ * for. A read that fails goes again: the Node numbers the replayed output as
+ * it takes it in, so a cursor in the replay can be ahead of the Node for a
+ * moment.
+ */
+const readUntilShown = (
+  runtime: LiveTerminalRuntimeService,
+  reader: Read,
+  shown: (text: string) => boolean,
+): Effect.Effect<Read, NodeRuntimeError> =>
+  readFrom(runtime, reader).pipe(
+    Effect.flatMap((read) =>
+      shown(read.text) ? Effect.succeed(read) : Effect.fail(notYet()),
+    ),
+    Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 400 }),
+  );
+
+/** Waits until the newest chunks the Node holds show the marker. */
+const newestChunksShow = (
+  runtime: LiveTerminalRuntimeService,
+  terminalId: string,
+  marker: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  heldCursors(runtime, terminalId).pipe(
+    Effect.flatMap(({ head }) =>
+      runtime.read({
+        afterChunkCursor: String(head > 6n ? head - 6n : 0n),
+        limit: 8,
+        terminalId,
+      }),
+    ),
+    Effect.flatMap((page) =>
+      decoded(page).includes(marker) ? Effect.void : Effect.fail(notYet()),
+    ),
+    Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 600 }),
+  );
+
+/** The numbered lines of the dummy program, counted. */
+const numberedLineCount = (text: string): number =>
+  (text.match(/^L\d{6} /gm) ?? []).length;
+
+/** What the dummy program wrote: from its READY line to the end of its DONE line, with the carriage returns a Terminal adds taken out. */
+const programOutput = (text: string): string => {
+  const plain = text.replaceAll("\r\n", "\n");
+  const start = Math.max(plain.indexOf("READY "), 0);
+  const done = plain.indexOf("\nDONE ", start);
+  return done < 0
+    ? plain.slice(start)
+    : plain.slice(start, plain.indexOf("\n", done + 1) + 1);
+};
+
+/** The flood's line numbers, in the order the text shows them. */
+const floodNumbers = (text: string): readonly number[] =>
+  [...text.matchAll(/^F(\d{5}) /gm)].map((match) => Number(match[1]));
+
+const countsUp = (numbers: readonly number[]): boolean =>
+  numbers.every(
+    (value, index) => index === 0 || value === (numbers[index - 1] ?? 0) + 1,
+  );
+
+/**
+ * The shell's loop that prints numbered lines of 1,008 bytes, eight at a time
+ * with a pause. A Node that reads at its own pace never holds more of them
+ * than the budget the helper keeps, so a flood tests the replay, not the
+ * Node's reading speed.
+ */
+const floodLines = (from: number, to: number): string =>
+  `for n in $(seq ${String(from)} ${String(to)}); do printf 'F%05d %01000d\\n' $n 0; [ $((n % 8)) -eq 0 ] && sleep 0.05; done`;
+
 describeHost("A Terminal across restarts of its Node", () => {
   it.live(
     "keeps its shell and its output through two restarts, and its Node closes it",
@@ -430,7 +586,7 @@ describeHost("A Terminal across restarts of its Node", () => {
             const lines = yield* waitForTicks(
               node.runtime,
               first.terminalId,
-              2,
+              first.lines.length + 2,
             );
             return {
               cursors: yield* heldCursors(node.runtime, first.terminalId),
@@ -440,15 +596,15 @@ describeHost("A Terminal across restarts of its Node", () => {
           }),
         );
         expect({
-          newer: second.lines.every(
-            (line) => line.tick > lastTick(first.lines),
-          ),
-          numberedAbove: second.cursors.oldest > first.cursors.head,
+          goesOn: lastTick(second.lines) > lastTick(first.lines),
+          holdsTheEarlierLines: holdsAll(second.lines, first.lines),
+          keepsTheCursors: second.cursors.oldest === first.cursors.oldest,
           shellsSeen: shells(second.lines),
           state: second.state,
         }).toEqual({
-          newer: true,
-          numberedAbove: true,
+          goesOn: true,
+          holdsTheEarlierLines: true,
+          keepsTheCursors: true,
           shellsSeen: [shell],
           state: "running",
         });
@@ -458,7 +614,7 @@ describeHost("A Terminal across restarts of its Node", () => {
             const lines = yield* waitForTicks(
               node.runtime,
               first.terminalId,
-              2,
+              second.lines.length + 2,
             );
             const cursors = yield* heldCursors(node.runtime, first.terminalId);
             const { controller, revision } = yield* takeControl(
@@ -476,21 +632,165 @@ describeHost("A Terminal across restarts of its Node", () => {
           }),
         );
         expect({
-          newer: closed.lines.every(
-            (line) => line.tick > lastTick(second.lines),
-          ),
-          numberedAbove: closed.cursors.oldest > second.cursors.head,
+          goesOn: lastTick(closed.lines) > lastTick(second.lines),
+          holdsTheEarlierLines: holdsAll(closed.lines, second.lines),
+          keepsTheCursors: closed.cursors.oldest === second.cursors.oldest,
           outcome: closed.result.outcome,
           recorded: yield* records.ids,
           shellGone: yield* goneWithin(shell, 50),
           shellsSeen: shells(closed.lines),
         }).toEqual({
-          newer: true,
-          numberedAbove: true,
+          goesOn: true,
+          holdsTheEarlierLines: true,
+          keepsTheCursors: true,
           outcome: "acknowledged",
           recorded: [],
           shellGone: true,
           shellsSeen: [shell],
+        });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "reads on from the cursor of an earlier Node through two restarts: the program's output is whole",
+    () =>
+      Effect.gen(function* () {
+        const evaluateOutput = yield* loadOracle;
+        const paths = yield* Effect.promise(prepareProfile);
+        const run = { id: "continuity", lines: 90 };
+        const command = `'${process.execPath}' '${DUMMY_SESSION}' terminal ${run.id} ${String(run.lines)} 100\n`;
+        /** The reader stops while the program goes on, so the Node ends with output nobody read. */
+        const readerPauses = Effect.sleep("400 millis");
+
+        const first = yield* runNode(paths, (node) =>
+          Effect.gen(function* () {
+            const terminalId = yield* startLoop(node, "continuity", command);
+            const reader = yield* readUntilShown(
+              node.runtime,
+              readerAfter(terminalId),
+              (text) => numberedLineCount(text) >= 15,
+            );
+            yield* readerPauses;
+            return { reader, terminalId };
+          }),
+        );
+        const second = yield* runNode(paths, (node) =>
+          Effect.gen(function* () {
+            const reader = yield* readUntilShown(
+              node.runtime,
+              first.reader,
+              (text) => numberedLineCount(text) >= 45,
+            );
+            yield* readerPauses;
+            return reader;
+          }),
+        );
+        const third = yield* runNode(paths, (node) =>
+          Effect.gen(function* () {
+            const reader = yield* readUntilShown(node.runtime, second, (text) =>
+              text.includes("\nDONE "),
+            );
+            yield* closeLoop(node, first.terminalId, "continuity_end");
+            return reader;
+          }),
+        );
+
+        expect({
+          gaps: [first.reader.gap, second.gap, third.gap],
+          verdict: evaluateOutput(programOutput(third.text), run, {
+            final: true,
+          }).kind,
+        }).toEqual({ gaps: [undefined, undefined, undefined], verdict: "ok" });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "tells a reader whose cursor is older than the helper's tail where the output starts, then reads on without a hole through a flood",
+    () =>
+      Effect.gen(function* () {
+        const paths = yield* Effect.promise(prepareProfile);
+        const directory = yield* Effect.promise(() =>
+          mkdtemp(join(tmpdir(), "maia-flood-")),
+        );
+        roots.push(directory);
+        const gate = join(directory, "go");
+        /** Over the 256 KiB the helper keeps, in two floods: one with a Node attached, one with none. */
+        const command = `${floodLines(1, 300)}; echo MID-$((6*7)); while [ ! -e '${gate}' ]; do sleep 0.1; done; ${floodLines(301, 600)}; echo END-$((6*7))\n`;
+
+        const first = yield* runNode(paths, (node) =>
+          Effect.gen(function* () {
+            const terminalId = yield* startLoop(node, "flood", command);
+            const firstChunk = yield* node.runtime
+              .read({ afterChunkCursor: "0", limit: 1, terminalId })
+              .pipe(
+                Effect.flatMap((page) => {
+                  const [chunk] = page.items;
+                  return chunk === undefined
+                    ? Effect.fail(notYet())
+                    : Effect.succeed(chunk.cursor);
+                }),
+                Effect.retry({
+                  schedule: Schedule.spaced("50 millis"),
+                  times: 400,
+                }),
+              );
+            yield* newestChunksShow(node.runtime, terminalId, "MID-42");
+            return { cursor: firstChunk, terminalId };
+          }),
+        );
+        yield* Effect.promise(() => writeFile(gate, ""));
+        yield* Effect.sleep("2 seconds");
+
+        const outcome = yield* runNode(paths, (node) =>
+          Effect.gen(function* () {
+            const reader = yield* readUntilShown(
+              node.runtime,
+              readerAfter(first.terminalId, first.cursor),
+              (text) => text.includes("END-42"),
+            );
+            const failed = yield* node.runtime.failure.pipe(
+              Effect.timeoutOption("500 millis"),
+            );
+            const { terminal } = yield* node.database.showTerminal(
+              first.terminalId,
+            );
+            const closed = yield* closeLoop(
+              node,
+              first.terminalId,
+              "flood_end",
+            );
+            return { closed, failed, reader, state: terminal.state };
+          }),
+        );
+
+        const numbers = floodNumbers(outcome.reader.text);
+        expect(outcome.closed.outcome).toBe("acknowledged");
+        expect({
+          gapIsAfterTheCursor:
+            BigInt(outcome.reader.gap?.oldestAvailableCursor ?? "0") >
+            BigInt(first.cursor) + 1n,
+          gapReason: outcome.reader.gap?.reason,
+          gapRecovery: outcome.reader.gap?.recovery,
+          gapStartsAtTheOldestChunk:
+            outcome.reader.gap?.oldestAvailableCursor ===
+            outcome.reader.firstCursor,
+          noHole: countsUp(numbers),
+          reachesTheEnd: numbers.at(-1) === 600,
+          serving: Option.isNone(outcome.failed),
+          startsAfterTheFirstLine: (numbers[0] ?? 0) > 1,
+          state: outcome.state,
+        }).toEqual({
+          gapIsAfterTheCursor: true,
+          gapReason: "cursor_expired",
+          gapRecovery: "resync-required",
+          gapStartsAtTheOldestChunk: true,
+          noHole: true,
+          reachesTheEnd: true,
+          serving: true,
+          startsAfterTheFirstLine: true,
+          state: "running",
         });
       }),
     TIMEOUT_MILLISECONDS,

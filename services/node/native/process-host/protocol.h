@@ -57,6 +57,13 @@
 #define MAIA_MESSAGE_LEASE 0x000AU
 /* First frame of a reconnect: the launch nonce header plus the lease token. */
 #define MAIA_MESSAGE_ATTACH 0x000BU
+/*
+ * Same frame as ATTACH, asking for the replay of the output a Node may not have
+ * read. A helper that does not know it closes the connection without an
+ * answer, as it does for any frame it refuses, and the Node attaches again
+ * with ATTACH.
+ */
+#define MAIA_MESSAGE_ATTACH_REPLAY 0x000CU
 #define MAIA_MESSAGE_PREPARED 0x8001U
 #define MAIA_MESSAGE_STARTED 0x8002U
 #define MAIA_MESSAGE_STDOUT_DATA 0x8003U
@@ -68,6 +75,13 @@
 #define MAIA_MESSAGE_TERMINAL_ACKNOWLEDGED 0x8009U
 /* Answers a valid ATTACH: u64 stdout bytes and u64 stderr bytes already sent. */
 #define MAIA_MESSAGE_ATTACHED 0x800AU
+/*
+ * Answers a valid ATTACH_REPLAY: the two counters of ATTACHED, a u64 index of
+ * the first data frame that follows on this connection, and one flags byte.
+ * The replay and then the queue follow, whole frames in the order they were
+ * queued.
+ */
+#define MAIA_MESSAGE_ATTACHED_REPLAY 0x800BU
 
 /*
  * The lease: how long a helper keeps its tree after the control connection
@@ -82,6 +96,13 @@
 #define MAIA_ATTACH_FRAME_BYTES                                                \
   (MAIA_FRAME_HEADER_BYTES + MAIA_ATTACH_PAYLOAD_BYTES)
 #define MAIA_ATTACHED_PAYLOAD_BYTES 16U
+#define MAIA_ATTACHED_REPLAY_PAYLOAD_BYTES 25U
+/*
+ * Set in the flags of ATTACHED_REPLAY when the frame indexes are the cursors
+ * every Node numbered the output with. Clear once an ATTACH without replay was
+ * taken: that Node numbered by bytes, so the indexes mean nothing to the next.
+ */
+#define MAIA_ATTACHED_REPLAY_STABLE 1U
 /* A reconnecting peer has this long to send its whole ATTACH frame. */
 #define MAIA_ATTACH_HANDSHAKE_MILLISECONDS 1000ULL
 /* The abstract socket name: this prefix plus 64 hex digits of sha256(token). */
@@ -183,8 +204,12 @@ typedef struct maia_outbound_frame {
   size_t length;
   size_t offset;
   size_t data_bytes;
+  /* Position of a data frame in queue order, both streams together. */
+  uint64_t index;
   uint16_t type;
   bool data;
+  /* Written whole once already: a replayed frame the counters have taken. */
+  bool sent;
   struct maia_outbound_frame *next;
 } maia_outbound_frame;
 
@@ -198,6 +223,19 @@ typedef struct {
   /* Data bytes of each stream whose frames were written whole to a Node. */
   uint64_t stdout_sent_bytes;
   uint64_t stderr_sent_bytes;
+  /* Index the next data frame takes. */
+  uint64_t next_index;
+  /*
+   * Data frames written whole stay here while `retain` is set, oldest first,
+   * so a Node that attaches later can read what the last one may have missed.
+   * Held with the unsent data frames, they never exceed the launch's pending
+   * output bounds: the oldest go first when a new frame needs the room.
+   */
+  maia_outbound_frame *replay_head;
+  maia_outbound_frame *replay_tail;
+  size_t replay_bytes;
+  size_t replay_chunks;
+  bool retain;
 } maia_outbound_queue;
 
 typedef struct {
@@ -245,6 +283,22 @@ const uint8_t *maia_queue_head(const maia_outbound_queue *queue,
 int maia_queue_advance(maia_outbound_queue *queue, size_t length);
 /* Provider8 the head frame whole: its partial write went to a connection now gone. */
 void maia_queue_restart_head(maia_outbound_queue *queue);
+/*
+ * Index of the first data frame a Node attaching now is sent: the oldest kept
+ * one, else the oldest unsent one, else the next frame to come.
+ */
+uint64_t maia_queue_replay_first(const maia_outbound_queue *queue);
+/*
+ * Puts the kept frames back in front of the unsent ones, so the next flush
+ * sends them whole, oldest first. The totals of kept and unsent output do not
+ * change.
+ */
+void maia_queue_replay(maia_outbound_queue *queue);
+/*
+ * Drops the kept frames, and the replayed frames still unsent, and stops
+ * keeping: for a Node that numbers the output by bytes and wants no replay.
+ */
+void maia_queue_release_replay(maia_outbound_queue *queue);
 int maia_queue_cancel_unwritten_type(maia_outbound_queue *queue,
                                      uint16_t type);
 void maia_queue_destroy(maia_outbound_queue *queue);
@@ -304,9 +358,10 @@ int maia_parse_launch(const uint8_t *payload, size_t payload_length,
                       maia_launch *launch);
 void maia_launch_destroy(maia_launch *launch);
 /*
- * Checks a whole ATTACH frame (`MAIA_ATTACH_FRAME_BYTES` bytes) against the
- * launch nonce and the lease token. Both compares run to the end and take the
- * same time whatever differs. Returns 1 when the frame is valid, 0 otherwise.
+ * Checks a whole ATTACH or ATTACH_REPLAY frame (`MAIA_ATTACH_FRAME_BYTES`
+ * bytes) against the launch nonce and the lease token. Both compares run to the
+ * end and take the same time whatever differs. Returns the frame type when the
+ * frame is valid, 0 otherwise.
  */
 int maia_attach_valid(const uint8_t frame[MAIA_ATTACH_FRAME_BYTES],
                       const uint8_t nonce[MAIA_NONCE_BYTES],

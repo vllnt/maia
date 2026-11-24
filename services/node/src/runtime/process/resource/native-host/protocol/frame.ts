@@ -184,6 +184,13 @@ export class ProcessHostPayloadWriter {
     this.#append(encoded);
   }
 
+  u8(value: number): void {
+    if (!Number.isSafeInteger(value) || value < 0 || value > 255) {
+      throw failProcessHostProtocol("message_invalid");
+    }
+    this.#append(Buffer.of(value));
+  }
+
   u16(value: number): void {
     if (
       !Number.isSafeInteger(value) ||
@@ -283,6 +290,13 @@ export class ProcessHostPayloadReader {
 
   string32(maximumBytes: number, allowEmpty = false): string {
     return this.#text(this.u32(), maximumBytes, allowEmpty);
+  }
+
+  u8(): number {
+    this.#require(1);
+    const value = this.#payload.readUInt8(this.#offset);
+    this.#offset += 1;
+    return value;
   }
 
   u16(): number {

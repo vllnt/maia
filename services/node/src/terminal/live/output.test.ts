@@ -513,6 +513,45 @@ describe("live Terminal output buffer", () => {
   );
 
   it.effect(
+    "gives the first chunks of a Terminal taken back the cursors an earlier Node issued when it opens at their index",
+    () =>
+      Effect.gen(function* () {
+        const database = makeSessionTestDatabase();
+        const terminal = liveTerminal(database, "terminal_output_replayed");
+        const output = yield* makeLiveTerminalOutput(smallPolicy);
+        yield* output.open(terminal.id, 1, 3n);
+        yield* append(output, terminal.id, "four\n");
+        yield* append(output, terminal.id, "five\n");
+
+        expect(yield* page(output, terminal, { after: "3" })).toEqual({
+          gap: undefined,
+          head: "5",
+          items: [
+            { cursor: "4", text: "four\n" },
+            { cursor: "5", text: "five\n" },
+          ],
+          next: undefined,
+        });
+        expect(yield* page(output, terminal, { after: "4" })).toEqual({
+          gap: undefined,
+          head: "5",
+          items: [{ cursor: "5", text: "five\n" }],
+          next: undefined,
+        });
+        expect(yield* page(output, terminal, { after: "2" })).toEqual({
+          gap: "4",
+          head: "5",
+          items: [
+            { cursor: "4", text: "four\n" },
+            { cursor: "5", text: "five\n" },
+          ],
+          next: undefined,
+        });
+        database.close();
+      }),
+  );
+
+  it.effect(
     "fails closed when the cursors of earlier Nodes leave none in the generation",
     () =>
       Effect.gen(function* () {

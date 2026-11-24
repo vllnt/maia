@@ -1521,6 +1521,17 @@ type AdoptNativeInput = {
 const adoptionNotAdmitted = (): NodeRuntimeError =>
   managerError("The native process adoption is not admitted.");
 
+type EarlierOutput = Pick<
+  ManagedAdoptedTerminalProcess,
+  "earlierOutputBytes" | "firstFrameIndex"
+>;
+
+/** What the helper said about the output earlier Nodes took, handed on whole. */
+const earlierOutputOf = ({
+  earlierOutputBytes,
+  firstFrameIndex,
+}: EarlierOutput): EarlierOutput => ({ earlierOutputBytes, firstFrameIndex });
+
 const adoptRegistered = Effect.fnUntraced(function* (input: {
   readonly adoption: ManagedTerminalAdoption;
   readonly request: RegisteredProcessResourceLaunchRequest;
@@ -1546,7 +1557,7 @@ const adoptRegistered = Effect.fnUntraced(function* (input: {
     state,
   });
   return managed.control === "interactive-terminal"
-    ? { ...managed, earlierOutputBytes: process_.earlierOutputBytes }
+    ? { ...managed, ...earlierOutputOf(process_) }
     : yield* Effect.fail(adoptionNotAdmitted());
 });
 

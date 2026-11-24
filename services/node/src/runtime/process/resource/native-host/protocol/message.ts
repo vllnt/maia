@@ -382,11 +382,29 @@ const encodeAttachedPayload = (
   return writer.finish();
 };
 
+/** Bit 0 of the flags byte of ATTACHED_REPLAY: the frame indexes are stable. */
+const ATTACHED_REPLAY_STABLE = 1;
+
+const encodeAttachedReplayPayload = (
+  body: Extract<
+    ProcessHostMessage,
+    { readonly type: typeof processHostMessageType.attachedReplay }
+  >["body"],
+): Buffer => {
+  const writer = new ProcessHostPayloadWriter();
+  writer.u64(body.stdoutBytes);
+  writer.u64(body.stderrBytes);
+  writer.u64(body.firstFrameIndex);
+  writer.u8(body.stable ? ATTACHED_REPLAY_STABLE : 0);
+  return writer.finish();
+};
+
 type NodeProcessHostMessage = Extract<
   ProcessHostMessage,
   {
     readonly type:
       | typeof processHostMessageType.attach
+      | typeof processHostMessageType.attachReplay
       | typeof processHostMessageType.launch
       | typeof processHostMessageType.lease
       | typeof processHostMessageType.start
@@ -416,6 +434,7 @@ type HostProcessHostFrame = ProcessHostFrameFor<HostProcessHostMessage["type"]>;
 
 const hostMessageTypes = new Set<ProcessHostMessageType>([
   processHostMessageType.attached,
+  processHostMessageType.attachedReplay,
   processHostMessageType.cleanup,
   processHostMessageType.exit,
   processHostMessageType.failed,
@@ -437,6 +456,7 @@ const isHostFrame = (frame: ProcessHostFrame): frame is HostProcessHostFrame =>
 const encodeNodeMessagePayload = (message: NodeProcessHostMessage): Buffer => {
   switch (message.type) {
     case processHostMessageType.attach:
+    case processHostMessageType.attachReplay:
       return copyBoundedProcessHostBytes(
         message.body.token,
         PROCESS_HOST_LEASE_TOKEN_BYTES,
@@ -480,6 +500,8 @@ const encodeHostMessagePayload = (message: HostProcessHostMessage): Buffer => {
   switch (message.type) {
     case processHostMessageType.attached:
       return encodeAttachedPayload(message.body);
+    case processHostMessageType.attachedReplay:
+      return encodeAttachedReplayPayload(message.body);
     case processHostMessageType.cleanup:
       return encodeFixedU16(cleanupProofCodec.encode(message.body));
     case processHostMessageType.exit:
@@ -760,14 +782,21 @@ const decodeEmptyNodeMessage = (
   decodeWithReader(frame.payload, () => ({ type: frame.type }));
 
 const decodeAttachMessage = (
-  frame: ProcessHostFrameFor<typeof processHostMessageType.attach>,
+  frame: ProcessHostFrameFor<
+    | typeof processHostMessageType.attach
+    | typeof processHostMessageType.attachReplay
+  >,
 ): Extract<
   NodeProcessHostMessage,
-  { readonly type: typeof processHostMessageType.attach }
+  {
+    readonly type:
+      | typeof processHostMessageType.attach
+      | typeof processHostMessageType.attachReplay;
+  }
 > =>
   decodeWithReader(frame.payload, (reader) => ({
     body: { token: reader.bytes(PROCESS_HOST_LEASE_TOKEN_BYTES) },
-    type: processHostMessageType.attach,
+    type: frame.type,
   }));
 
 const decodeLeaseMessage = (
@@ -784,11 +813,23 @@ const decodeLeaseMessage = (
     type: processHostMessageType.lease,
   }));
 
+const decodeTerminateMessage = (
+  frame: ProcessHostFrameFor<typeof processHostMessageType.terminate>,
+): Extract<
+  NodeProcessHostMessage,
+  { readonly type: typeof processHostMessageType.terminate }
+> =>
+  decodeWithReader(frame.payload, (reader) => ({
+    body: terminationReasonCodec.decode(reader.u16()),
+    type: processHostMessageType.terminate,
+  }));
+
 const decodeNodeMessagePayload = (
   frame: NodeProcessHostFrame,
 ): ProcessHostMessage => {
   switch (frame.type) {
     case processHostMessageType.attach:
+    case processHostMessageType.attachReplay:
       return decodeAttachMessage(frame);
     case processHostMessageType.launch:
       return {
@@ -803,10 +844,7 @@ const decodeNodeMessagePayload = (
     case processHostMessageType.stdinData:
       return { body: decodeDataPayload(frame.payload), type: frame.type };
     case processHostMessageType.terminate:
-      return decodeWithReader(frame.payload, (reader) => ({
-        body: terminationReasonCodec.decode(reader.u16()),
-        type: processHostMessageType.terminate,
-      }));
+      return decodeTerminateMessage(frame);
     case processHostMessageType.terminalClose:
     case processHostMessageType.terminalResize:
     case processHostMessageType.terminalSignal:
@@ -911,6 +949,49 @@ const decodeAttachedMessage = (
     };
   });
 
+/**
+ * The wire order is stdout, stderr, first frame index, flags; an object
+ * literal would read in key order. A flag bit this release does not know fails
+ * the frame closed.
+ */
+const decodeAttachedReplayMessage = (
+  frame: ProcessHostFrameFor<typeof processHostMessageType.attachedReplay>,
+  decode: DecodeWithReader,
+): Extract<
+  HostProcessHostMessage,
+  { readonly type: typeof processHostMessageType.attachedReplay }
+> =>
+  decode(frame.payload, (reader) => {
+    const stdoutBytes = reader.u64();
+    const stderrBytes = reader.u64();
+    const firstFrameIndex = reader.u64();
+    const flags = reader.u8();
+    if ((flags & ~ATTACHED_REPLAY_STABLE) !== 0) {
+      throw failProcessHostProtocol("message_invalid");
+    }
+    return {
+      body: {
+        firstFrameIndex,
+        stable: (flags & ATTACHED_REPLAY_STABLE) !== 0,
+        stderrBytes,
+        stdoutBytes,
+      },
+      type: processHostMessageType.attachedReplay,
+    };
+  });
+
+const decodeStartedMessage = (
+  frame: ProcessHostFrameFor<typeof processHostMessageType.started>,
+  decode: DecodeWithReader,
+): Extract<
+  HostProcessHostMessage,
+  { readonly type: typeof processHostMessageType.started }
+> =>
+  decode(frame.payload, (reader) => ({
+    body: decodeStartedPayload(reader),
+    type: processHostMessageType.started,
+  }));
+
 const decodeHostActiveMessagePayload = (
   frame: HostActiveFrame,
   ownership: "borrowed" | "owned",
@@ -919,6 +1000,8 @@ const decodeHostActiveMessagePayload = (
   switch (frame.type) {
     case processHostMessageType.attached:
       return decodeAttachedMessage(frame, decode);
+    case processHostMessageType.attachedReplay:
+      return decodeAttachedReplayMessage(frame, decode);
     case processHostMessageType.prepared:
       return decode(frame.payload, (reader) => ({
         body: decodePreparedPayload(reader),
@@ -927,10 +1010,7 @@ const decodeHostActiveMessagePayload = (
     case processHostMessageType.snapshot:
       return decodeSnapshotMessage(frame, decode, ownership);
     case processHostMessageType.started:
-      return decode(frame.payload, (reader) => ({
-        body: decodeStartedPayload(reader),
-        type: processHostMessageType.started,
-      }));
+      return decodeStartedMessage(frame, decode);
     case processHostMessageType.terminalAcknowledged:
       return decode(frame.payload, (reader) => ({
         body: decodeTerminalAcknowledgementPayload(reader),

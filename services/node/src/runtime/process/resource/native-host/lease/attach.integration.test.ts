@@ -235,6 +235,10 @@ const adoptionOf = (
 const ticks = (text: string): readonly number[] =>
   [...text.matchAll(/tick-(\d+) pid-\d+/g)].map((match) => Number(match[1]));
 
+/** Whether the ticks count up from 1 with no hole and no repeat: the helper replayed its tail from its first frame. */
+const countsFromOne = (text: string): boolean =>
+  ticks(text).every((tick, index) => tick === index + 1);
+
 /** The shells that printed the lines, by pid: whole lines alone count, and a Terminal ends a line with a carriage return and a line feed. */
 const pids = (text: string): ReadonlySet<string> =>
   new Set(
@@ -371,12 +375,14 @@ describeHost(
               endedWithExit: received.some(
                 (message) => message.type === processHostMessageType.exit,
               ),
-              noReplay: ticks(output).every((tick) => tick > seenBefore),
+              firstFrameIndex: attachment.firstFrameIndex,
+              replaysFromTheFirstFrame: countsFromOne(output),
             }).toEqual({
               continuedAfterTheCut: true,
               earlierBytesCounted: true,
               endedWithExit: true,
-              noReplay: true,
+              firstFrameIndex: 0n,
+              replaysFromTheFirstFrame: true,
             });
           }),
         ),
@@ -485,7 +491,6 @@ describeHost(
               after,
               (text) => ticks(text).length >= 2,
             );
-            const seenBefore = Math.max(...ticks(yield* Ref.get(before)));
             const shells = pids(
               `${yield* Ref.get(before)}${yield* Ref.get(after)}`,
             );
@@ -513,15 +518,15 @@ describeHost(
             expect({
               closeProof: closed.cleanup.state,
               exit: exited.state,
-              noReplay: ticks(yield* Ref.get(after)).every(
-                (tick) => tick > seenBefore,
-              ),
+              firstFrameIndex: adopted.firstFrameIndex,
+              replaysFromTheFirstFrame: countsFromOne(yield* Ref.get(after)),
               resized: resized.operation,
               sameShell: shells.size,
             }).toEqual({
               closeProof: "clean",
               exit: "exited",
-              noReplay: true,
+              firstFrameIndex: 0n,
+              replaysFromTheFirstFrame: true,
               resized: "resize",
               sameShell: 1,
             });

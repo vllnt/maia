@@ -634,10 +634,14 @@ export type ManagedInteractiveTerminalProcess = ManagedProcessBase & {
  * counts the output bytes, of both streams, the helper had sent to earlier Node
  * connections when this Node attached. Whoever numbers the output starts above
  * that count: each number an earlier Node issued took at least one of the bytes.
+ * When the helper replays a tail of that output, `firstFrameIndex` names its
+ * first frame: the launching Node numbered each output chunk by its frame, so
+ * the replayed chunks take the numbers it issued, from this one.
  */
 export type ManagedAdoptedTerminalProcess =
   ManagedInteractiveTerminalProcess & {
     readonly earlierOutputBytes: bigint;
+    readonly firstFrameIndex?: bigint;
   };
 
 export type ManagedProcess =

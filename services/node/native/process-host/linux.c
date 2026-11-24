@@ -151,6 +151,12 @@ typedef struct {
   bool armed;
   bool detached;
   bool expired;
+  /*
+   * A Node attached without asking for a replay: it numbers the output by the
+   * bytes sent, so the frame indexes mean nothing to the next one and the
+   * kept output is gone.
+   */
+  bool classic;
   int listener;
   /* An accepted connection that has not yet sent a valid ATTACH frame. */
   int pending;
@@ -2781,6 +2787,8 @@ static int maia_arm_lease(maia_host *host, const maia_frame *frame) {
   host->lease.listener = listener;
   host->lease.milliseconds = milliseconds;
   host->lease.armed = true;
+  /* A Node that attaches later may ask for the output the last one missed. */
+  host->outbound.retain = true;
   return 0;
 }
 
@@ -2856,8 +2864,9 @@ static int maia_read_attach(maia_host *host, uint64_t now) {
     if (bytes > 0) {
       lease->frame_length += (size_t)bytes;
       if (lease->frame_length == MAIA_ATTACH_FRAME_BYTES) {
-        return maia_attach_valid(lease->frame, host->nonce, lease->token) ? 1
-                                                                          : -1;
+        return maia_attach_valid(lease->frame, host->nonce, lease->token) != 0
+                   ? 1
+                   : -1;
       }
       continue;
     }
@@ -2878,24 +2887,48 @@ static int maia_read_attach(maia_host *host, uint64_t now) {
  * Answers a valid ATTACH with the bytes of each stream already written to
  * earlier connections, then makes the connection the control. The reply goes
  * first and whole; a connection that cannot take it is dropped.
+ *
+ * ATTACH_REPLAY is answered with the same counters, the index of the first
+ * data frame that follows and whether the indexes are stable, and the kept
+ * output goes out ahead of the queue. A Node that attaches with ATTACH
+ * numbers the output by bytes: the kept output is dropped, and the replay is
+ * never offered again, whatever the next Node asks.
  */
 static void maia_attach(maia_host *host, bool *control_eof,
                         bool *output_eof) {
   maia_lease *lease = &host->lease;
-  uint8_t payload[MAIA_ATTACHED_PAYLOAD_BYTES];
+  const bool replay =
+      maia_read_u16(lease->frame + 10U) == MAIA_MESSAGE_ATTACH_REPLAY;
+  const bool stable = replay && !lease->classic;
+  uint8_t payload[MAIA_ATTACHED_REPLAY_PAYLOAD_BYTES];
   maia_write_u64(payload, host->outbound.stdout_sent_bytes);
   maia_write_u64(payload + 8U, host->outbound.stderr_sent_bytes);
+  if (replay) {
+    maia_write_u64(payload + 16U, maia_queue_replay_first(&host->outbound));
+    payload[24U] = stable ? MAIA_ATTACHED_REPLAY_STABLE : 0U;
+  }
   maia_outbound_queue reply;
   memset(&reply, 0, sizeof(reply));
   int flushed = -1;
-  if (maia_queue_frame(&reply, MAIA_MESSAGE_ATTACHED, host->nonce, payload,
-                       sizeof(payload), false, 0U) == 0) {
+  if (maia_queue_frame(&reply,
+                       replay ? MAIA_MESSAGE_ATTACHED_REPLAY
+                              : MAIA_MESSAGE_ATTACHED,
+                       host->nonce, payload,
+                       replay ? MAIA_ATTACHED_REPLAY_PAYLOAD_BYTES
+                              : MAIA_ATTACHED_PAYLOAD_BYTES,
+                       false, 0U) == 0) {
     flushed = maia_queue_flush(&reply, lease->pending);
   }
   maia_queue_destroy(&reply);
   if (flushed != 1) {
     maia_close_descriptor(&lease->pending);
     return;
+  }
+  if (stable) {
+    maia_queue_replay(&host->outbound);
+  } else if (!replay) {
+    lease->classic = true;
+    maia_queue_release_replay(&host->outbound);
   }
   host->control_in = lease->pending;
   host->control_out = lease->pending;

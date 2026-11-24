@@ -112,10 +112,13 @@ export type NativeProcessHostProcess = {
 /**
  * The Terminal of a helper that kept its tree. `earlierOutputBytes` adds the
  * bytes of both streams the helper wrote to earlier connections, as its
- * ATTACHED answer says; this connection's output comes after them.
+ * ATTACHED answer says; this connection's output comes after them. When the
+ * helper kept a replay tail, `firstFrameIndex` is the index of the first frame
+ * it replays, and this connection's output starts with that tail.
  */
 export type NativeProcessHostAdoptedProcess = NativeProcessHostProcess & {
   readonly earlierOutputBytes: bigint;
+  readonly firstFrameIndex?: bigint;
 };
 
 export type NativeProcessHostAdapterService = {

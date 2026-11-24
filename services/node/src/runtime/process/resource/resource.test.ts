@@ -99,6 +99,7 @@ const launchNonce = new Uint8Array(PROCESS_HOST_NONCE_BYTES).fill(7);
 
 /** The output bytes the fake helper says it had sent to earlier Nodes. */
 const earlierHelperOutputBytes = 4213n;
+const helperFirstFrameIndex = 17n;
 
 const refused = (): NodeRuntimeError =>
   makeNodeRuntimeError(
@@ -190,6 +191,7 @@ const makeHarness = Effect.fnUntraced(function* (): Effect.fn.Return<Harness> {
             treeId: registration.treeId,
           })),
           earlierOutputBytes: earlierHelperOutputBytes,
+          firstFrameIndex: helperFirstFrameIndex,
         };
       }),
     launch: (launch) =>
@@ -483,7 +485,8 @@ describe("native ProcessResourceManager Terminal adoption", () => {
               adoption,
               request: adoptRequest,
             });
-            const { control, earlierOutputBytes, lease } = terminal;
+            const { control, earlierOutputBytes, firstFrameIndex, lease } =
+              terminal;
             if (lease === undefined) return yield* Effect.fail(refused());
             const keptBefore = yield* Ref.get(harness.facts.kept);
             yield* lease.keep;
@@ -492,6 +495,7 @@ describe("native ProcessResourceManager Terminal adoption", () => {
               adoption: lease.adoption,
               control,
               earlierOutputBytes,
+              firstFrameIndex,
               kept: (yield* Ref.get(harness.facts.kept)) - keptBefore,
             };
           }),
@@ -502,6 +506,7 @@ describe("native ProcessResourceManager Terminal adoption", () => {
     expect(outcome.adopted.active).toBe(1);
     expect(outcome.adopted.control).toBe("interactive-terminal");
     expect(outcome.adopted.earlierOutputBytes).toBe(earlierHelperOutputBytes);
+    expect(outcome.adopted.firstFrameIndex).toBe(helperFirstFrameIndex);
     expect(outcome.adopted.kept).toBe(1);
     expect(outcome.adopted.adoption).toEqual(outcome.adoption);
     const taken = outcome.harness.adoptions.at(0);

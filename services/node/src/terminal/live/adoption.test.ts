@@ -81,10 +81,12 @@ const managerAdopting = (
 
 /**
  * A helper that answers each adoption with a Terminal that prints once and runs
- * on. It says it had sent `earlierOutputBytes` bytes of output to earlier Nodes.
+ * on. It says it had sent `earlierOutputBytes` bytes of output to earlier Nodes
+ * and, when it kept a replay tail, that the tail starts at `firstFrameIndex`.
  */
 const helperAnswering = Effect.fn("LiveTerminalAdoptionTest.helper")(function* (
   earlierOutputBytes = 0n,
+  firstFrameIndex?: bigint,
 ) {
   const printed = yield* Deferred.make<true>();
   const adopted = yield* Ref.make<readonly Adopted[]>([]);
@@ -100,7 +102,11 @@ const helperAnswering = Effect.fn("LiveTerminalAdoptionTest.helper")(function* (
         ),
       },
     ]).pipe(
-      Effect.as({ ...runningTerminalProcess(printed), earlierOutputBytes }),
+      Effect.as({
+        ...runningTerminalProcess(printed),
+        earlierOutputBytes,
+        firstFrameIndex,
+      }),
     );
   return { adopt, adopted, printed };
 });
@@ -355,6 +361,48 @@ it.live(
           expect(BigInt(after.headChunkCursor)).toBeGreaterThan(
             BigInt(before.headChunkCursor),
           );
+        }),
+      ),
+    ),
+  30_000,
+);
+
+it.live(
+  "numbers the replayed output of a Terminal taken back from the helper's first frame index: a cursor inside the tail reads on, an older one is lost",
+  () =>
+    withTemporaryProfile((paths) =>
+      inProfile(
+        Effect.gen(function* () {
+          const markerBytes = BigInt(terminalOutputMarker.byteLength);
+          const helper = yield* helperAnswering(markerBytes * 5n, 1n);
+          yield* leaveTerminals(paths, [[keptId, "valid"]]);
+
+          const reads = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const node = yield* startNode(paths, helper.adopt);
+              yield* Deferred.await(helper.printed);
+              const readAfter = (after: string) =>
+                node.runtime.read({
+                  afterChunkCursor: after,
+                  limit: 8,
+                  terminalId: keptId,
+                });
+              return {
+                inside: yield* readAfter("1"),
+                older: yield* readAfter("0"),
+              };
+            }),
+          );
+
+          expect({
+            insideCursors: reads.inside.items.map((chunk) => chunk.cursor),
+            insideGap: reads.inside.gap,
+            olderFrom: reads.older.gap?.oldestAvailableCursor,
+          }).toEqual({
+            insideCursors: ["2"],
+            insideGap: undefined,
+            olderFrom: "2",
+          });
         }),
       ),
     ),

@@ -20,6 +20,9 @@ import {
 /** The helper's ATTACHED frame: a header and two u64 stream offsets. */
 const ATTACHED_FRAME_BYTES = PROCESS_HOST_FRAME_HEADER_BYTES + 16;
 
+/** The ATTACHED_REPLAY frame: the offsets, a u64 frame index and a flags byte. */
+const ATTACHED_REPLAY_FRAME_BYTES = PROCESS_HOST_FRAME_HEADER_BYTES + 25;
+
 /** The name of the helper's control socket; the token alone derives it. */
 const leaseSocketPath = (token: Uint8Array): string =>
   `\0maia-process-host/${createHash("sha256").update(token).digest("hex")}`;
@@ -45,12 +48,22 @@ const refused = (): NodeRuntimeError =>
   );
 
 export type NativeProcessHostAttachment = {
+  /**
+   * The index the helper gave the first output frame it replays after its
+   * answer, when it keeps its replay tail for this attachment. The launching
+   * Node numbered output chunks the same way, so a cursor it issued stays
+   * valid. A helper without a stable tail leaves it unset.
+   */
+  readonly firstFrameIndex?: bigint;
   /** The bytes of each stream the helper wrote to earlier connections. */
   readonly offsets: {
     readonly stderrBytes: bigint;
     readonly stdoutBytes: bigint;
   };
-  /** What the helper sends from here on: whole frames, from a frame boundary. */
+  /**
+   * What the helper sends from here on: whole frames, from a frame boundary.
+   * With a replay tail, the kept output frames come first, oldest first.
+   */
   readonly read: Stream.Stream<Uint8Array, NodeRuntimeError>;
   readonly write: (bytes: Uint8Array) => Effect.Effect<void, NodeRuntimeError>;
 };
@@ -60,9 +73,16 @@ type Pull = Effect.Effect<
   Socket.SocketError
 >;
 
-type Answer = {
-  readonly offsets: NativeProcessHostAttachment["offsets"];
-  /** Bytes after the ATTACHED frame already belong to the new connection. */
+/** The attach request: with a replay tail, or the classic one. */
+type AttachRequest =
+  | typeof processHostMessageType.attach
+  | typeof processHostMessageType.attachReplay;
+
+type Answer = Pick<
+  NativeProcessHostAttachment,
+  "firstFrameIndex" | "offsets"
+> & {
+  /** Bytes after the answer frame already belong to the new connection. */
   readonly rest: Buffer;
 };
 
@@ -77,31 +97,55 @@ const readAtLeast = (
         readAtLeast(pull, Buffer.concat([buffered, ...chunks]), length),
       );
 
-/** Accepts an ATTACHED frame for this launch and throws on anything else. */
-const decodeAnswer = (buffered: Buffer, nonce: Uint8Array): Answer => {
-  const decoded = decodeProcessHostMessage(
-    buffered.subarray(0, ATTACHED_FRAME_BYTES),
-  );
-  if (
-    decoded.message.type !== processHostMessageType.attached ||
-    !Buffer.from(decoded.nonce).equals(nonce)
-  ) {
+/** Accepts the answer to `request` for this launch and throws on anything else. */
+const decodeAnswer = (
+  buffered: Buffer,
+  nonce: Uint8Array,
+  request: AttachRequest,
+): Answer => {
+  const replay = request === processHostMessageType.attachReplay;
+  const length = replay ? ATTACHED_REPLAY_FRAME_BYTES : ATTACHED_FRAME_BYTES;
+  const decoded = decodeProcessHostMessage(buffered.subarray(0, length));
+  if (!Buffer.from(decoded.nonce).equals(nonce)) {
     throw refused();
   }
-  return {
-    offsets: decoded.message.body,
-    rest: buffered.subarray(ATTACHED_FRAME_BYTES),
-  };
+  const rest = buffered.subarray(length);
+  if (
+    replay &&
+    decoded.message.type === processHostMessageType.attachedReplay
+  ) {
+    const { firstFrameIndex, stable, stderrBytes, stdoutBytes } =
+      decoded.message.body;
+    return {
+      ...(stable ? { firstFrameIndex } : {}),
+      offsets: { stderrBytes, stdoutBytes },
+      rest,
+    };
+  }
+  if (!replay && decoded.message.type === processHostMessageType.attached) {
+    return { offsets: decoded.message.body, rest };
+  }
+  throw refused();
 };
 
 const readAnswer = (
   pull: Pull,
   nonce: Uint8Array,
+  request: AttachRequest,
 ): Effect.Effect<Answer, NodeRuntimeError> =>
-  readAtLeast(pull, Buffer.alloc(0), ATTACHED_FRAME_BYTES).pipe(
+  readAtLeast(
+    pull,
+    Buffer.alloc(0),
+    request === processHostMessageType.attachReplay
+      ? ATTACHED_REPLAY_FRAME_BYTES
+      : ATTACHED_FRAME_BYTES,
+  ).pipe(
     Effect.mapError(refused),
     Effect.flatMap((buffered) =>
-      Effect.try({ catch: refused, try: () => decodeAnswer(buffered, nonce) }),
+      Effect.try({
+        catch: refused,
+        try: () => decodeAnswer(buffered, nonce, request),
+      }),
     ),
   );
 
@@ -150,6 +194,7 @@ const readFrom = (
 };
 
 const connect = Effect.fn("NativeProcessHost.attach.connect")(function* (
+  request: AttachRequest,
   nonce: Uint8Array,
   token: Uint8Array,
 ): Effect.fn.Return<
@@ -157,47 +202,65 @@ const connect = Effect.fn("NativeProcessHost.attach.connect")(function* (
   NodeRuntimeError,
   Scope.Scope
 > {
-  const request = yield* Effect.try({
+  const frame = yield* Effect.try({
     catch: refused,
     try: () =>
-      encodeProcessHostMessage(nonce, {
-        body: { token },
-        type: processHostMessageType.attach,
-      }),
+      encodeProcessHostMessage(nonce, { body: { token }, type: request }),
   });
   const { pull, write } = yield* openSocket(token);
-  yield* write(request);
-  const { offsets, rest } = yield* readAnswer(pull, nonce);
-  return { offsets, read: readFrom(pull, rest), write };
+  yield* write(frame);
+  const { rest, ...answer } = yield* readAnswer(pull, nonce, request);
+  return { ...answer, read: readFrom(pull, rest), write };
 });
 
-/**
- * Connects to a helper that kept its tree after the Node's connection closed
- * and proves the lease with the token. The helper answers with the bytes of
- * each stream it already wrote; its next frames follow from a frame boundary.
- * It closes the connection without an answer to a wrong token or nonce, and
- * after its lease ran out, so a failure here means nothing attached.
- */
-export const attachNativeProcessHost = (input: {
-  readonly nonce: Uint8Array;
-  readonly token: Uint8Array;
-}): Effect.Effect<NativeProcessHostAttachment, NodeRuntimeError, Scope.Scope> =>
+/** One attempt in a scope of its own, closed again when the attempt fails. */
+const attachWith = (
+  request: AttachRequest,
+  nonce: Uint8Array,
+  token: Uint8Array,
+): Effect.Effect<NativeProcessHostAttachment, NodeRuntimeError, Scope.Scope> =>
   Effect.gen(function* () {
     const parent = yield* Scope.Scope;
     const child = yield* Scope.fork(parent, "sequential");
-    return yield* Scope.provide(child)(connect(input.nonce, input.token)).pipe(
-      Effect.timeoutOrElse({
-        duration: processResourcePolicy.launchAcknowledgementDeadline,
-        orElse: () =>
-          Effect.fail(
-            attachError(
-              "deadline_exceeded",
-              "The Maia native process host missed its attach deadline.",
-            ),
-          ),
-      }),
+    return yield* Scope.provide(child)(connect(request, nonce, token)).pipe(
       Effect.onExit((exit) =>
         Exit.isFailure(exit) ? Scope.close(child, exit) : Effect.void,
       ),
     );
   });
+
+/**
+ * Connects to a helper that kept its tree after the Node's connection closed
+ * and proves the lease with the token. The helper answers with the bytes of
+ * each stream it already wrote; its next frames follow from a frame boundary.
+ * A helper of this release also keeps a tail of recent output and replays it
+ * after the answer, with the index of its first frame, so the new Node reads
+ * again the output the last one took in its final moments. An older helper closes the
+ * connection on the request that asks for the tail, so the attach tries once
+ * more with the classic request, which every release answers. A helper closes
+ * the connection without an answer to a wrong token or nonce, and after its
+ * lease ran out, so a failure of both tries means nothing attached.
+ */
+export const attachNativeProcessHost = (input: {
+  readonly nonce: Uint8Array;
+  readonly token: Uint8Array;
+}): Effect.Effect<NativeProcessHostAttachment, NodeRuntimeError, Scope.Scope> =>
+  attachWith(
+    processHostMessageType.attachReplay,
+    input.nonce,
+    input.token,
+  ).pipe(
+    Effect.catch(() =>
+      attachWith(processHostMessageType.attach, input.nonce, input.token),
+    ),
+    Effect.timeoutOrElse({
+      duration: processResourcePolicy.launchAcknowledgementDeadline,
+      orElse: () =>
+        Effect.fail(
+          attachError(
+            "deadline_exceeded",
+            "The Maia native process host missed its attach deadline.",
+          ),
+        ),
+    }),
+  );

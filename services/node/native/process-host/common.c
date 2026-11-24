@@ -115,16 +115,22 @@ static bool maia_node_message_type(uint16_t type) {
          type == MAIA_MESSAGE_TERMINAL_WRITE || type == MAIA_MESSAGE_LEASE;
 }
 
-/* ATTACH is never a Node message: only the Linux helper's accept path reads it. */
+/*
+ * ATTACH and ATTACH_REPLAY are never Node messages: only the Linux helper's
+ * accept path reads them.
+ */
 int maia_attach_valid(const uint8_t frame[MAIA_ATTACH_FRAME_BYTES],
                       const uint8_t nonce[MAIA_NONCE_BYTES],
                       const uint8_t token[MAIA_LEASE_TOKEN_BYTES]) {
   uint32_t difference = 0U;
+  const uint16_t type = maia_read_u16(frame + 10U);
   for (size_t index = 0U; index < sizeof(maia_magic); index += 1U) {
     difference |= (uint32_t)(frame[index] ^ maia_magic[index]);
   }
   difference |= (uint32_t)maia_read_u16(frame + 8U) ^ MAIA_PROTOCOL_VERSION;
-  difference |= (uint32_t)maia_read_u16(frame + 10U) ^ MAIA_MESSAGE_ATTACH;
+  difference |= type == MAIA_MESSAGE_ATTACH || type == MAIA_MESSAGE_ATTACH_REPLAY
+                    ? 0U
+                    : 1U;
   difference |= maia_read_u32(frame + 12U) ^ MAIA_ATTACH_PAYLOAD_BYTES;
   for (size_t index = 0U; index < MAIA_NONCE_BYTES; index += 1U) {
     difference |= (uint32_t)(frame[16U + index] ^ nonce[index]);
@@ -133,7 +139,7 @@ int maia_attach_valid(const uint8_t frame[MAIA_ATTACH_FRAME_BYTES],
     difference |=
         (uint32_t)(frame[MAIA_FRAME_HEADER_BYTES + index] ^ token[index]);
   }
-  return difference == 0U ? 1 : 0;
+  return difference == 0U ? (int)type : 0;
 }
 
 int maia_parser_next(maia_frame_parser *parser, maia_frame *frame) {
@@ -167,6 +173,18 @@ void maia_parser_consume(maia_frame_parser *parser, const maia_frame *frame) {
   if (parser->length > 0U) {
     memmove(parser->bytes, parser->bytes + consumed, parser->length);
   }
+}
+
+static void maia_queue_drop_kept_head(maia_outbound_queue *queue) {
+  maia_outbound_frame *frame = queue->replay_head;
+  queue->replay_head = frame->next;
+  if (queue->replay_head == NULL) {
+    queue->replay_tail = NULL;
+  }
+  queue->replay_bytes -= frame->data_bytes;
+  queue->replay_chunks -= 1U;
+  free(frame->bytes);
+  free(frame);
 }
 
 int maia_queue_frame(maia_outbound_queue *queue, uint16_t type,
@@ -205,6 +223,18 @@ int maia_queue_frame(maia_outbound_queue *queue, uint16_t type,
   frame->type = type;
   frame->data = data;
   frame->data_bytes = data ? payload_length : 0U;
+  if (data) {
+    frame->index = queue->next_index;
+    queue->next_index += 1U;
+    /* Output the Node has taken yields to output it has not. */
+    while (queue->replay_head != NULL &&
+           (queue->replay_bytes + queue->data_bytes + payload_length >
+                maximum_data_bytes ||
+            queue->replay_chunks + queue->data_chunks + 1U >
+                MAIA_MAX_PENDING_OUTPUT_CHUNKS)) {
+      maia_queue_drop_kept_head(queue);
+    }
+  }
   if (queue->tail == NULL) {
     queue->head = frame;
   } else {
@@ -236,6 +266,27 @@ static void maia_queue_remove_head(maia_outbound_queue *queue) {
   free(frame);
 }
 
+/* A data frame written whole moves to the kept frames, to be sent again. */
+static void maia_queue_keep_head(maia_outbound_queue *queue) {
+  maia_outbound_frame *frame = queue->head;
+  queue->head = frame->next;
+  if (queue->head == NULL) {
+    queue->tail = NULL;
+  }
+  queue->data_bytes -= frame->data_bytes;
+  queue->data_chunks -= 1U;
+  frame->next = NULL;
+  frame->offset = 0U;
+  if (queue->replay_tail == NULL) {
+    queue->replay_head = frame;
+  } else {
+    queue->replay_tail->next = frame;
+  }
+  queue->replay_tail = frame;
+  queue->replay_bytes += frame->data_bytes;
+  queue->replay_chunks += 1U;
+}
+
 const uint8_t *maia_queue_head(const maia_outbound_queue *queue,
                                size_t *length) {
   if (queue->head == NULL) {
@@ -254,12 +305,20 @@ int maia_queue_advance(maia_outbound_queue *queue, size_t length) {
   queue->head->offset += length;
   queue->written_bytes += length;
   if (queue->head->offset == queue->head->length) {
-    if (queue->head->type == MAIA_MESSAGE_STDOUT_DATA) {
-      queue->stdout_sent_bytes += queue->head->data_bytes;
-    } else if (queue->head->type == MAIA_MESSAGE_STDERR_DATA) {
-      queue->stderr_sent_bytes += queue->head->data_bytes;
+    maia_outbound_frame *frame = queue->head;
+    if (!frame->sent) {
+      if (frame->type == MAIA_MESSAGE_STDOUT_DATA) {
+        queue->stdout_sent_bytes += frame->data_bytes;
+      } else if (frame->type == MAIA_MESSAGE_STDERR_DATA) {
+        queue->stderr_sent_bytes += frame->data_bytes;
+      }
+      frame->sent = true;
     }
-    maia_queue_remove_head(queue);
+    if (queue->retain && frame->data) {
+      maia_queue_keep_head(queue);
+    } else {
+      maia_queue_remove_head(queue);
+    }
   }
   return 0;
 }
@@ -267,6 +326,47 @@ int maia_queue_advance(maia_outbound_queue *queue, size_t length) {
 void maia_queue_restart_head(maia_outbound_queue *queue) {
   if (queue->head != NULL) {
     queue->head->offset = 0U;
+  }
+}
+
+uint64_t maia_queue_replay_first(const maia_outbound_queue *queue) {
+  if (queue->replay_head != NULL) {
+    return queue->replay_head->index;
+  }
+  for (const maia_outbound_frame *frame = queue->head; frame != NULL;
+       frame = frame->next) {
+    if (frame->data) {
+      return frame->index;
+    }
+  }
+  return queue->next_index;
+}
+
+void maia_queue_replay(maia_outbound_queue *queue) {
+  if (queue->replay_head == NULL) {
+    return;
+  }
+  queue->replay_tail->next = queue->head;
+  if (queue->tail == NULL) {
+    queue->tail = queue->replay_tail;
+  }
+  queue->head = queue->replay_head;
+  queue->data_bytes += queue->replay_bytes;
+  queue->data_chunks += queue->replay_chunks;
+  queue->replay_head = NULL;
+  queue->replay_tail = NULL;
+  queue->replay_bytes = 0U;
+  queue->replay_chunks = 0U;
+}
+
+void maia_queue_release_replay(maia_outbound_queue *queue) {
+  queue->retain = false;
+  while (queue->replay_head != NULL) {
+    maia_queue_drop_kept_head(queue);
+  }
+  while (queue->head != NULL && queue->head->sent &&
+         queue->head->offset == 0U) {
+    maia_queue_remove_head(queue);
   }
 }
 
@@ -394,6 +494,9 @@ maia_drain_result maia_drain_step(maia_outbound_queue *queue,
 void maia_queue_destroy(maia_outbound_queue *queue) {
   while (queue->head != NULL) {
     maia_queue_remove_head(queue);
+  }
+  while (queue->replay_head != NULL) {
+    maia_queue_drop_kept_head(queue);
   }
 }
 

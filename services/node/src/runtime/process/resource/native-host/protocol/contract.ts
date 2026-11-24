@@ -53,6 +53,8 @@ export const PROCESS_HOST_REQUIRED_TARGET_LIMIT_BITMAP =
 export const processHostMessageType = {
   attach: 11, // 0x000B
   attached: 32_778, // 0x800A
+  attachedReplay: 32_779, // 0x800B
+  attachReplay: 12, // 0x000C
   cleanup: 0x80_08,
   exit: 0x80_06,
   failed: 0x80_07,
@@ -211,6 +213,23 @@ export type ProcessHostMessage =
         readonly stdoutBytes: bigint;
       };
       readonly type: typeof processHostMessageType.attached;
+    }
+  | {
+      /** The reply to `attachReplay`: the offsets of `attached` and the replay tail. */
+      readonly body: {
+        /** The index of the first data frame that follows; both streams count together. */
+        readonly firstFrameIndex: bigint;
+        /** Whether the indexes are those every Node numbered the output with. */
+        readonly stable: boolean;
+        readonly stderrBytes: bigint;
+        readonly stdoutBytes: bigint;
+      };
+      readonly type: typeof processHostMessageType.attachedReplay;
+    }
+  | {
+      /** The request for the reply above; a helper that does not know it closes on it. */
+      readonly body: { readonly token: Uint8Array };
+      readonly type: typeof processHostMessageType.attachReplay;
     }
   | {
       readonly body: ProcessHostCleanupProof;

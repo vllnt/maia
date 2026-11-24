@@ -345,9 +345,18 @@ const rawFrame = (
   type:
     | typeof processHostMessageType.attach
     | typeof processHostMessageType.attached
+    | typeof processHostMessageType.attachedReplay
+    | typeof processHostMessageType.attachReplay
     | typeof processHostMessageType.lease,
   payload: Uint8Array,
 ): Buffer => encodeProcessHostFrame({ nonce, payload, type });
+
+/** An ATTACHED_REPLAY payload of `length` zero bytes whose last byte is `flags`. */
+const flagsPayload = (length: number, flags: number): Buffer => {
+  const bytes = Buffer.alloc(length);
+  bytes.writeUInt8(flags, length - 1);
+  return bytes;
+};
 
 const leasePayload = (milliseconds: number, tokenBytes = 32): Buffer => {
   const payload = Buffer.alloc(4 + tokenBytes, 0x77);
@@ -940,6 +949,81 @@ describe("maia.process-host/v2 fixed binary protocol", () => {
     });
   });
 
+  it("encodes ATTACH_REPLAY as the bare token and ATTACHED_REPLAY as two offsets, a frame index and one flags byte", () => {
+    const attachReplay = encodedFrame({
+      body: { token: leaseToken },
+      type: processHostMessageType.attachReplay,
+    });
+    expect(attachReplay.readUInt16BE(10)).toBe(12);
+    expect(attachReplay.subarray(PROCESS_HOST_FRAME_HEADER_BYTES)).toEqual(
+      leaseToken,
+    );
+    expect(decodeProcessHostMessage(attachReplay).message).toEqual({
+      body: { token: leaseToken },
+      type: processHostMessageType.attachReplay,
+    });
+
+    [true, false].forEach((stable) => {
+      const body = {
+        firstFrameIndex: 11n,
+        stable,
+        stderrBytes: 5n,
+        stdoutBytes: 7n,
+      };
+      const answer = encodedFrame({
+        body,
+        type: processHostMessageType.attachedReplay,
+      });
+      const field = (at: number): bigint =>
+        answer.readBigUInt64BE(PROCESS_HOST_FRAME_HEADER_BYTES + at);
+      expect(answer.readUInt16BE(10)).toBe(32_779);
+      expect(answer.readUInt32BE(12)).toBe(25);
+      expect([field(0), field(8), field(16)]).toEqual([7n, 5n, 11n]);
+      expect(answer.readUInt8(PROCESS_HOST_FRAME_HEADER_BYTES + 24)).toBe(
+        stable ? 1 : 0,
+      );
+      expect(decodeProcessHostMessage(answer).message).toEqual({
+        body,
+        type: processHostMessageType.attachedReplay,
+      });
+    });
+  });
+
+  it("fails closed on an ATTACHED_REPLAY of the wrong length or with a flag it does not know", () => {
+    [24, 26].forEach((length) => {
+      expect(() =>
+        decodeProcessHostMessage(
+          rawFrame(
+            processHostMessageType.attachedReplay,
+            flagsPayload(length, 1),
+          ),
+        ),
+      ).toThrow(expect.objectContaining({ name: "ProcessHostProtocolError" }));
+    });
+    [2, 3, 128, 255].forEach((flags) => {
+      expectProtocolReason(
+        () =>
+          decodeProcessHostMessage(
+            rawFrame(
+              processHostMessageType.attachedReplay,
+              flagsPayload(25, flags),
+            ),
+          ),
+        "message_invalid",
+      );
+    });
+    [31, 33].forEach((length) => {
+      expect(() =>
+        decodeProcessHostMessage(
+          rawFrame(
+            processHostMessageType.attachReplay,
+            Buffer.alloc(length, 1),
+          ),
+        ),
+      ).toThrow(expect.objectContaining({ name: "ProcessHostProtocolError" }));
+    });
+  });
+
   it("holds a lease to one second through one hour in both codec directions", () => {
     [1000, 600_000, 3_600_000].forEach((milliseconds) => {
       const frame = encodedFrame(leaseMessage(milliseconds));
@@ -1045,6 +1129,35 @@ describe("maia.process-host/v2 fixed binary protocol", () => {
           encodedFrame({
             body: { stderrBytes: 0n, stdoutBytes: 0n },
             type: processHostMessageType.attached,
+          }),
+        ),
+      "message_invalid",
+    );
+  });
+
+  it("keeps ATTACH_REPLAY and ATTACHED_REPLAY off the launch connection", () => {
+    const sequence = preparedSequence();
+    expectProtocolReason(
+      () =>
+        sequence.accept(
+          encodedFrame({
+            body: { token: leaseToken },
+            type: processHostMessageType.attachReplay,
+          }),
+        ),
+      "message_invalid",
+    );
+    expectProtocolReason(
+      () =>
+        sequence.accept(
+          encodedFrame({
+            body: {
+              firstFrameIndex: 0n,
+              stable: true,
+              stderrBytes: 0n,
+              stdoutBytes: 0n,
+            },
+            type: processHostMessageType.attachedReplay,
           }),
         ),
       "message_invalid",

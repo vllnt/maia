@@ -39,6 +39,8 @@
 #define DRIVER_TERMINAL_ID "terminal_driver"
 #define DRIVER_TERMINAL_GENERATION 7U
 #define DRIVER_TERMINAL_SEQUENCE 40U
+/* The data frames whose size and hash the driver keeps, by index. */
+#define DRIVER_FRAME_RECORDS 2048U
 
 typedef struct {
   pid_t helper;
@@ -100,6 +102,41 @@ typedef struct {
   size_t awaited_acknowledgements;
   const char *awaited_text;
   size_t awaited_marked;
+  /*
+   * The last ATTACHED_REPLAY: the index of the first frame the helper sends and
+   * whether the indexes are stable, with any flag bit this driver does not know.
+   */
+  bool attached_replay;
+  bool replay_stable;
+  bool replay_unknown_flags;
+  uint64_t replay_first;
+  /*
+   * Each data frame by its index (both streams, in the order the helper queued
+   * them), as its size and a hash of its bytes, for the first frames: one seen
+   * again, as a replay sends it, must be the same frame.
+   */
+  uint64_t next_frame;
+  uint32_t frame_size[DRIVER_FRAME_RECORDS];
+  uint32_t frame_hash[DRIVER_FRAME_RECORDS];
+  bool frame_known[DRIVER_FRAME_RECORDS];
+  bool frame_changed;
+  /* Data frames and bytes received since the last ATTACHED or ATTACHED_REPLAY. */
+  size_t attached_frames;
+  size_t attached_frame_bytes;
+  /*
+   * With `track_lines`, the numbered 16 byte lines of the `numbered` target:
+   * the number the next must have, the last one read, and how many broke the
+   * count. A new attach starts counting again at its first whole line.
+   */
+  bool track_lines;
+  bool line_synced;
+  bool line_known;
+  uint8_t line[16];
+  size_t line_fill;
+  uint64_t line_next;
+  uint64_t line_last;
+  uint64_t lines_broken;
+  uint64_t awaited_line;
 } driver;
 
 typedef struct {
@@ -228,6 +265,60 @@ static int send_launch(driver *state, const char *target,
   return send_frame(state, MAIA_MESSAGE_LAUNCH, payload, length);
 }
 
+/* Keeps what a data frame is under its index, or finds it changed. */
+static void record_frame(driver *state, const uint8_t *payload, uint32_t length) {
+  uint32_t hash = 2166136261U;
+  for (uint32_t index = 0U; index < length; index += 1U) {
+    hash = (hash ^ payload[index]) * 16777619U;
+  }
+  const uint64_t frame = state->next_frame;
+  state->next_frame += 1U;
+  state->attached_frames += 1U;
+  state->attached_frame_bytes += length;
+  if (frame >= DRIVER_FRAME_RECORDS) {
+    return;
+  }
+  if (state->frame_known[frame]) {
+    state->frame_changed = state->frame_changed ||
+                           state->frame_size[frame] != length ||
+                           state->frame_hash[frame] != hash;
+  }
+  state->frame_known[frame] = true;
+  state->frame_size[frame] = length;
+  state->frame_hash[frame] = hash;
+}
+
+/* Checks the `numbered` target's lines: whole, and one more than the last. */
+static void track_numbered_lines(driver *state, const uint8_t *payload,
+                                 uint32_t length) {
+  for (uint32_t index = 0U; index < length; index += 1U) {
+    if (!state->line_synced) {
+      /* A frame may begin inside a line: the first whole one starts after it. */
+      state->line_synced = payload[index] == '\n';
+      state->line_fill = 0U;
+      continue;
+    }
+    state->line[state->line_fill] = payload[index];
+    state->line_fill += 1U;
+    if (state->line_fill < sizeof(state->line)) {
+      continue;
+    }
+    state->line_fill = 0U;
+    uint64_t number = 0U;
+    bool whole = state->line[15] == '\n';
+    for (size_t digit = 0U; digit < 15U; digit += 1U) {
+      whole = whole && state->line[digit] >= '0' && state->line[digit] <= '9';
+      number = number * 10U + (uint64_t)(state->line[digit] - '0');
+    }
+    if (!whole || (state->line_known && number != state->line_next)) {
+      state->lines_broken += 1U;
+    }
+    state->line_known = whole;
+    state->line_next = number + 1U;
+    state->line_last = number;
+  }
+}
+
 static void handle_frame(driver *state, uint16_t type, const uint8_t *payload,
                          uint32_t length) {
   /* The Node's lifecycle accepts only the cleanup after a failure. */
@@ -236,6 +327,10 @@ static void handle_frame(driver *state, uint16_t type, const uint8_t *payload,
   if (type == MAIA_MESSAGE_STDOUT_DATA || type == MAIA_MESSAGE_STDERR_DATA) {
     state->output_after_terminal =
         state->output_after_terminal || state->exited || state->failed;
+    record_frame(state, payload, length);
+  }
+  if (type == MAIA_MESSAGE_STDOUT_DATA && state->track_lines) {
+    track_numbered_lines(state, payload, length);
   }
   if (type == MAIA_MESSAGE_STDERR_DATA) {
     state->stderr_bytes += length;
@@ -246,10 +341,26 @@ static void handle_frame(driver *state, uint16_t type, const uint8_t *payload,
       state->stdout_marked += payload[index] == 'x' ? 1U : 0U;
     }
   }
-  if (type == MAIA_MESSAGE_ATTACHED && length == MAIA_ATTACHED_PAYLOAD_BYTES) {
+  if ((type == MAIA_MESSAGE_ATTACHED && length == MAIA_ATTACHED_PAYLOAD_BYTES) ||
+      (type == MAIA_MESSAGE_ATTACHED_REPLAY &&
+       length == MAIA_ATTACHED_REPLAY_PAYLOAD_BYTES)) {
     state->attached = true;
     state->attached_stdout = maia_read_u64(payload);
     state->attached_stderr = maia_read_u64(payload + 8U);
+    state->attached_frames = 0U;
+    state->attached_frame_bytes = 0U;
+    state->line_synced = false;
+    state->line_known = false;
+    state->attached_replay = type == MAIA_MESSAGE_ATTACHED_REPLAY;
+    if (state->attached_replay) {
+      const uint8_t flags = payload[24U];
+      state->replay_first = maia_read_u64(payload + 16U);
+      state->replay_stable = (flags & MAIA_ATTACHED_REPLAY_STABLE) != 0U;
+      state->replay_unknown_flags =
+          (flags & (uint8_t)~MAIA_ATTACHED_REPLAY_STABLE) != 0U;
+      state->next_frame =
+          state->replay_stable ? state->replay_first : state->next_frame;
+    }
   } else if (type == MAIA_MESSAGE_PREPARED && length >= 12U) {
     state->prepared_target = maia_read_u16(payload);
     state->prepared_tier = maia_read_u16(payload + 2U);
@@ -944,21 +1055,21 @@ static int lease_connect(const uint8_t token[MAIA_LEASE_TOKEN_BYTES]) {
   return peer;
 }
 
-static void attach_frame(uint8_t frame[MAIA_ATTACH_FRAME_BYTES],
+static void attach_frame(uint8_t frame[MAIA_ATTACH_FRAME_BYTES], uint16_t type,
                          const uint8_t nonce[MAIA_NONCE_BYTES],
                          const uint8_t token[MAIA_LEASE_TOKEN_BYTES]) {
   memcpy(frame, "MAIAPH03", 8U);
   maia_write_u16(frame + 8U, MAIA_PROTOCOL_VERSION);
-  maia_write_u16(frame + 10U, MAIA_MESSAGE_ATTACH);
+  maia_write_u16(frame + 10U, type);
   maia_write_u32(frame + 12U, MAIA_ATTACH_PAYLOAD_BYTES);
   memcpy(frame + 16U, nonce, MAIA_NONCE_BYTES);
   memcpy(frame + MAIA_FRAME_HEADER_BYTES, token, MAIA_LEASE_TOKEN_BYTES);
 }
 
 /*
- * The helper's answer to an ATTACH attempt: 1 for an ATTACHED frame, 0 when it
- * closed the connection without one, -1 when it stayed silent for
- * `milliseconds`.
+ * The helper's answer to an ATTACH attempt: 1 for an ATTACHED frame, 2 for an
+ * ATTACHED_REPLAY frame, 0 when it closed the connection without one, -1 when
+ * it stayed silent for `milliseconds`.
  */
 static int attach_answer(int peer, int milliseconds) {
   uint8_t reply[ATTACHED_FRAME_BYTES];
@@ -982,7 +1093,11 @@ static int attach_answer(int peer, int milliseconds) {
     }
     received += (size_t)bytes;
   }
-  return maia_read_u16(reply + 10U) == MAIA_MESSAGE_ATTACHED ? 1 : -1;
+  const uint16_t answered = maia_read_u16(reply + 10U);
+  if (answered == MAIA_MESSAGE_ATTACHED_REPLAY) {
+    return 2;
+  }
+  return answered == MAIA_MESSAGE_ATTACHED ? 1 : -1;
 }
 
 /* Sends `bytes` to the control socket; the helper must close without an answer. */
@@ -1059,7 +1174,7 @@ static bool is_attached(const driver *state) { return state->attached; }
  * (and, with `end_tree`, a TERMINATE in the same write, which the helper must
  * not read before the attach) and waits for ATTACHED.
  */
-static int reattach(driver *state, bool end_tree) {
+static int reattach_with(driver *state, uint16_t type, bool end_tree) {
   const int peer = lease_connect(state->token);
   if (peer < 0) {
     return fail("the control socket is not there");
@@ -1069,7 +1184,7 @@ static int reattach(driver *state, bool end_tree) {
   state->length = 0U;
   state->attached = false;
   begin_batch(state);
-  attach_frame(state->batch, state->nonce, state->token);
+  attach_frame(state->batch, type, state->nonce, state->token);
   state->batch_length = MAIA_ATTACH_FRAME_BYTES;
   if ((end_tree && terminate(state) != 0) || end_batch(state) != 0) {
     return fail("the ATTACH was not written");
@@ -1079,6 +1194,20 @@ static int reattach(driver *state, bool end_tree) {
     return fail("the helper refused a valid ATTACH");
   }
   return 0;
+}
+
+static int reattach(driver *state, bool end_tree) {
+  return reattach_with(state, MAIA_MESSAGE_ATTACH, end_tree);
+}
+
+/* A Node of this release: asks for the replay, and takes the stable indexes. */
+static int reattach_replay(driver *state) {
+  if (reattach_with(state, MAIA_MESSAGE_ATTACH_REPLAY, false) != 0) {
+    return 1;
+  }
+  return state->attached_replay && !state->replay_unknown_flags
+             ? 0
+             : fail("the helper did not answer ATTACH_REPLAY with ATTACHED_REPLAY");
 }
 
 static bool has_bytes(const driver *state) {
@@ -1109,18 +1238,25 @@ static int open_gate(const char *work, int index) {
   return written == 3 ? 0 : -1;
 }
 
-/* Launches the gated target (it prints `lines` lines as the gates open). */
-static int gated_start(driver *state, const char *target, const char *work,
-                       int lines, uint32_t lease_milliseconds, long *pid) {
+/*
+ * Launches a target that waits for `<work>/gate.<n>` files and writes its pid
+ * to `<work>/gate.pid`: `arguments` are the ones after its mode, which this
+ * adds with the gate prefix.
+ */
+static int gated_launch(driver *state, const char *target, const char *work,
+                        const char *mode, const char *const *more,
+                        size_t more_count, uint32_t lease_milliseconds,
+                        long *pid) {
   char prefix[600];
-  char count[16];
   char pid_file[640];
+  const char *arguments[8] = {mode, prefix};
   (void)snprintf(prefix, sizeof(prefix), "%s/gate", work);
-  (void)snprintf(count, sizeof(count), "%d", lines);
   (void)snprintf(pid_file, sizeof(pid_file), "%s.pid", prefix);
-  const char *const arguments[] = {"gated", prefix, count};
+  for (size_t index = 0U; index < more_count && index + 2U < 8U; index += 1U) {
+    arguments[index + 2U] = more[index];
+  }
   FILE *file = NULL;
-  if (send_launch(state, target, arguments, 3U, work, &roomy) != 0 ||
+  if (send_launch(state, target, arguments, more_count + 2U, work, &roomy) != 0 ||
       start_with_lease(state, lease_milliseconds) != 0 ||
       wait_for_file(pid_file, 5000) != 0 ||
       (file = fopen(pid_file, "r")) == NULL) {
@@ -1129,6 +1265,16 @@ static int gated_start(driver *state, const char *target, const char *work,
   const int found = fscanf(file, "%ld", pid);
   (void)fclose(file);
   return found == 1 && *pid > 0 ? 0 : fail("the gated target's pid");
+}
+
+/* Launches the gated target (it prints `lines` lines as the gates open). */
+static int gated_start(driver *state, const char *target, const char *work,
+                       int lines, uint32_t lease_milliseconds, long *pid) {
+  char count[16];
+  (void)snprintf(count, sizeof(count), "%d", lines);
+  const char *const more[] = {count};
+  return gated_launch(state, target, work, "gated", more, 1U, lease_milliseconds,
+                      pid);
 }
 
 static int expect_alive(const driver *state, long pid) {
@@ -1181,7 +1327,7 @@ static int scenario_detach_reattach(driver *state, const char *target,
   }
   /* A second connection with the right token must not displace this one. */
   uint8_t frame[MAIA_ATTACH_FRAME_BYTES];
-  attach_frame(frame, state->nonce, state->token);
+  attach_frame(frame, MAIA_MESSAGE_ATTACH, state->nonce, state->token);
   if (expect_refused(state, frame, sizeof(frame)) != 0) {
     return 1;
   }
@@ -1246,7 +1392,7 @@ static int scenario_detach_refuse(driver *state, const char *target,
   }
   uint8_t frame[MAIA_ATTACH_FRAME_BYTES];
   uint8_t bad[MAIA_ATTACH_FRAME_BYTES];
-  attach_frame(frame, state->nonce, state->token);
+  attach_frame(frame, MAIA_MESSAGE_ATTACH, state->nonce, state->token);
   memcpy(bad, frame, sizeof(bad));
   bad[MAIA_ATTACH_FRAME_BYTES - 1U] ^= 1U;
   if (expect_refused(state, bad, sizeof(bad)) != 0) {
@@ -1312,7 +1458,7 @@ static int scenario_detach_squat(driver *state, const char *target,
   }
   /* Refused: the squatter holds the handshake. The pause that follows is the gap. */
   uint8_t frame[MAIA_ATTACH_FRAME_BYTES];
-  attach_frame(frame, state->nonce, state->token);
+  attach_frame(frame, MAIA_MESSAGE_ATTACH, state->nonce, state->token);
   const int refused = expect_refused(state, frame, sizeof(frame));
   (void)close(squatter);
   if (refused != 0) {
@@ -1460,7 +1606,7 @@ static int scenario_detach_expiry(driver *state, const char *target,
   const uint64_t detached_at = now_milliseconds();
   disconnect(state);
   uint8_t bad[MAIA_ATTACH_FRAME_BYTES];
-  attach_frame(bad, state->nonce, state->token);
+  attach_frame(bad, MAIA_MESSAGE_ATTACH, state->nonce, state->token);
   bad[MAIA_ATTACH_FRAME_BYTES - 1U] ^= 1U;
   for (int attempt = 0; attempt < 2; attempt += 1) {
     const struct timespec pause = {.tv_sec = 0, .tv_nsec = 250000000L};
@@ -1558,6 +1704,332 @@ static int scenario_lease_invalid(driver *state, const char *target,
   return expect_clean(state) != 0 ? 1 : finish(state, 0);
 }
 
+static void forget_output(driver *state);
+
+/* Reads what arrives until nothing has for `quiet` milliseconds. */
+static void settle(driver *state, int quiet) {
+  for (;;) {
+    struct pollfd descriptor = {.fd = state->events, .events = POLLIN};
+    if (poll(&descriptor, 1U, quiet) <= 0) {
+      return;
+    }
+    const ssize_t bytes =
+        read(state->events, state->buffer + state->length,
+             sizeof(state->buffer) - state->length);
+    if (bytes <= 0) {
+      return;
+    }
+    state->length += (size_t)bytes;
+    consume_frames(state);
+  }
+}
+
+static bool has_line(const driver *state) {
+  return (state->line_known && state->line_last >= state->awaited_line) ||
+         state->failed;
+}
+
+static int await_line(driver *state, uint64_t line) {
+  state->awaited_line = line;
+  if (pump(state, has_line, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      !state->line_known || state->line_last < line) {
+    (void)fprintf(stderr, "line %llu of %llu failure=%s\n",
+                  (unsigned long long)state->line_last,
+                  (unsigned long long)line, state->failure);
+    return fail("the numbered output did not arrive");
+  }
+  return 0;
+}
+
+/*
+ * Every controller after a Node of this release asks for the replay, and takes
+ * its indexes: they stay stable until a Node attaches without asking.
+ */
+static int expect_stable(const driver *state) {
+  return state->replay_stable
+             ? 0
+             : fail("the helper's indexes are not stable for a replay Node");
+}
+
+/* The first Node leaves the pipes it launched the helper on, then attaches. */
+static int adopt_with_replay(driver *state) {
+  disconnect(state);
+  return wait_detached(state) != 0 || reattach_replay(state) != 0 ||
+                 expect_stable(state) != 0
+             ? 1
+             : 0;
+}
+
+/*
+ * A Node that read one line and died with another unread: the next Node, asking
+ * for the replay, gets both lines again by their old indexes, then the line
+ * written while nobody was attached. Both of its adoptions are replay ones.
+ */
+static int scenario_detach_replay_reset(driver *state, const char *target,
+                                        const char *work) {
+  long pid = 0;
+  if (gated_start(state, target, work, 3, LEASE_MILLISECONDS, &pid) != 0 ||
+      adopt_with_replay(state) != 0 || state->replay_first != 0U ||
+      open_gate(work, 1) != 0 || await_bytes(state, 7U) != 0) {
+    return fail("the first replay Node did not take the first line");
+  }
+  if (open_gate(work, 2) != 0 || disconnect_reset(state) != 0 ||
+      wait_detached(state) != 0 || expect_alive(state, pid) != 0) {
+    return fail("the second line was not written to the lost connection");
+  }
+  forget_output(state);
+  if (reattach_replay(state) != 0 || expect_stable(state) != 0 ||
+      state->replay_first != 0U || state->attached_stdout != 14U ||
+      state->attached_stderr != 0U || open_gate(work, 3) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the replay Node did not take the output over");
+  }
+  if (strcmp(state->stdout_text, "line 1\nline 2\nline 3\n") != 0 ||
+      state->attached_frames != 3U || state->frame_changed || !state->exited ||
+      state->exit_kind != 1U || state->exit_code != 0U) {
+    (void)fprintf(stderr, "output=%s frames=%zu\n", state->stdout_text,
+                  state->attached_frames);
+    return fail("the lines were not replayed whole, in order, by their indexes");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * 300 frames of one line each, every one read: the next Node gets the last 256
+ * of them (the most chunks the launch holds), the same frames by the same
+ * indexes, and nothing older, then the line that follows.
+ */
+static int scenario_detach_replay_chunks(driver *state, const char *target,
+                                         const char *work) {
+  const int lines = 300;
+  size_t total = 0U;
+  long pid = 0;
+  if (gated_start(state, target, work, lines + 1, LEASE_MILLISECONDS, &pid) !=
+          0 ||
+      adopt_with_replay(state) != 0) {
+    return fail("the first replay Node did not attach");
+  }
+  for (int line = 1; line <= lines; line += 1) {
+    char text[32];
+    total += (size_t)snprintf(text, sizeof(text), "line %d\n", line);
+    if (open_gate(work, line) != 0 || await_bytes(state, total) != 0) {
+      return fail("a line was not read as a frame of its own");
+    }
+  }
+  disconnect(state);
+  forget_output(state);
+  if (wait_detached(state) != 0 || reattach_replay(state) != 0 ||
+      expect_stable(state) != 0) {
+    return fail("the next replay Node did not attach");
+  }
+  settle(state, 500);
+  const size_t length = strlen(state->stdout_text);
+  if (state->replay_first != 44U || state->attached_stdout != total ||
+      state->attached_frames != 256U || state->next_frame != 300U ||
+      state->frame_changed ||
+      strncmp(state->stdout_text, "line 45\n", 8U) != 0 || length < 9U ||
+      strcmp(state->stdout_text + length - 9U, "line 300\n") != 0) {
+    (void)fprintf(stderr, "first=%llu frames=%zu next=%llu\n",
+                  (unsigned long long)state->replay_first,
+                  state->attached_frames, (unsigned long long)state->next_frame);
+    return fail("the replay is not the last 256 frames by their indexes");
+  }
+  if (open_gate(work, lines + 1) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      state->attached_frames != 257U || state->frame_changed) {
+    return fail("the line after the replay did not follow it");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * More numbered output than the launch holds, with no Node reading: what the
+ * replay and the unsent output hold together fills the budget to within one
+ * chunk and never passes it, and the output after it is whole to the last line.
+ */
+static int scenario_detach_replay_tail(driver *state, const char *target,
+                                       const char *work) {
+  const int blocks = 18;
+  char count[16];
+  (void)snprintf(count, sizeof(count), "%d", blocks);
+  const char *const more[] = {count, "1024", count};
+  long pid = 0;
+  state->track_lines = true;
+  if (gated_launch(state, target, work, "numbered", more, 3U, LEASE_MILLISECONDS,
+                   &pid) != 0) {
+    return 1;
+  }
+  for (int block = 1; block <= blocks; block += 1) {
+    if (open_gate(work, block) != 0) {
+      return fail("a gate did not open");
+    }
+  }
+  (void)usleep(1500U * 1000U);
+  if (adopt_with_replay(state) != 0) {
+    return 1;
+  }
+  settle(state, 800);
+  const size_t budget = 262144U;
+  if (state->replay_first == 0U || state->attached_frame_bytes > budget ||
+      state->attached_frame_bytes + 16384U < budget ||
+      state->attached_frames > 256U || state->lines_broken != 0U ||
+      !state->line_known || state->line_last != (uint64_t)blocks * 1024U - 1U) {
+    (void)fprintf(stderr,
+                  "first=%llu frames=%zu bytes=%zu broken=%llu last=%llu\n",
+                  (unsigned long long)state->replay_first,
+                  state->attached_frames, state->attached_frame_bytes,
+                  (unsigned long long)state->lines_broken,
+                  (unsigned long long)state->line_last);
+    return fail("the output held across the adoption is not the budget, whole");
+  }
+  return terminate(state) != 0 ||
+                 pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+                 expect_clean(state) != 0
+             ? fail("the tree did not end")
+             : finish(state, 0);
+}
+
+/*
+ * A flood nobody reads while the helper is detached, over three adoptions (one
+ * lost with a reset): the numbered output is whole from each replay to its last
+ * line, the first index only moves forward, and no frame changes. The helper
+ * never fails the output as saturated.
+ */
+static int scenario_detach_replay_flood(driver *state, const char *target,
+                                        const char *work) {
+  const char *const more[] = {"1024", "256", "0"};
+  const uint64_t last_line = 1024U * 256U - 1U;
+  const uint64_t goals[] = {3000U, 40000U, last_line};
+  long pid = 0;
+  uint64_t first = 0U;
+  state->track_lines = true;
+  if (gated_launch(state, target, work, "numbered", more, 3U, LEASE_MILLISECONDS,
+                   &pid) != 0 ||
+      adopt_with_replay(state) != 0) {
+    return fail("the flood did not start");
+  }
+  for (size_t round = 0U; round < 3U; round += 1U) {
+    if (await_line(state, goals[round]) != 0) {
+      return 1;
+    }
+    if (state->lines_broken != 0U || state->frame_changed ||
+        state->replay_first < first || state->failed) {
+      (void)fprintf(stderr, "broken=%llu first=%llu failure=%s\n",
+                    (unsigned long long)state->lines_broken,
+                    (unsigned long long)state->replay_first, state->failure);
+      return fail("the numbered output broke across an adoption");
+    }
+    first = state->replay_first;
+    if (round == 2U) {
+      break;
+    }
+    if (round == 0U) {
+      if (disconnect_reset(state) != 0) {
+        return 1;
+      }
+    } else {
+      disconnect(state);
+    }
+    if (wait_detached(state) != 0) {
+      return 1;
+    }
+    (void)usleep(300U * 1000U);
+    if (expect_alive(state, pid) != 0 || reattach_replay(state) != 0 ||
+        expect_stable(state) != 0) {
+      return fail("a replay Node could not take the flood over");
+    }
+  }
+  return terminate(state) != 0 ||
+                 pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+                 state->failed || expect_clean(state) != 0
+             ? fail("the flood did not end cleanly")
+             : finish(state, 0);
+}
+
+/*
+ * A Node that attaches without asking for the replay gets today's answer and no
+ * replay, and from then on the indexes are not stable: the next Node that asks
+ * for the replay is told so, and gets no frame again.
+ */
+static int scenario_detach_replay_classic(driver *state, const char *target,
+                                          const char *work) {
+  long pid = 0;
+  if (gated_start(state, target, work, 4, LEASE_MILLISECONDS, &pid) != 0 ||
+      adopt_with_replay(state) != 0 || open_gate(work, 1) != 0 ||
+      await_bytes(state, 7U) != 0 || open_gate(work, 2) != 0 ||
+      disconnect_reset(state) != 0 || wait_detached(state) != 0) {
+    return fail("the replay Node did not read the first line");
+  }
+  if (reattach(state, false) != 0 || state->attached_replay ||
+      state->attached_stdout != 14U) {
+    return fail("a classic ATTACH was not answered with ATTACHED");
+  }
+  settle(state, 400);
+  if (state->attached_frames != 0U || open_gate(work, 3) != 0 ||
+      await_bytes(state, 14U) != 0) {
+    return fail("a classic ATTACH was sent a replay");
+  }
+  disconnect(state);
+  if (wait_detached(state) != 0 ||
+      reattach_with(state, MAIA_MESSAGE_ATTACH_REPLAY, false) != 0 ||
+      !state->attached_replay || state->replay_stable ||
+      state->replay_unknown_flags || state->attached_stdout != 21U) {
+    return fail("a replay asked for after a classic ATTACH was not refused");
+  }
+  settle(state, 400);
+  if (state->attached_frames != 0U || open_gate(work, 4) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      state->stdout_bytes != 21U || state->frame_changed) {
+    return fail("the output after the classic ATTACH is wrong");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * What a Node of this release does against any helper: ask for the replay, and
+ * on a close with no answer (a helper that does not know it) attach as before.
+ * The refused attempt must not cost the tree, the lease or the next attach.
+ */
+static int scenario_detach_probe(driver *state, const char *target,
+                                 const char *work) {
+  long pid = 0;
+  if (gated_start(state, target, work, 2, LEASE_MILLISECONDS, &pid) != 0 ||
+      open_gate(work, 1) != 0 || await_bytes(state, 7U) != 0) {
+    return fail("the first line");
+  }
+  disconnect(state);
+  if (wait_detached(state) != 0) {
+    return 1;
+  }
+  const int peer = lease_connect(state->token);
+  uint8_t frame[MAIA_ATTACH_FRAME_BYTES];
+  attach_frame(frame, MAIA_MESSAGE_ATTACH_REPLAY, state->nonce, state->token);
+  if (peer < 0 || write(peer, frame, sizeof(frame)) != (ssize_t)sizeof(frame)) {
+    return fail("the probe was not sent");
+  }
+  const int answer = attach_answer(peer, 2500);
+  (void)close(peer);
+  (void)fprintf(stderr, "probe: %s\n",
+                answer == 0 ? "no answer" : "answered with the replay");
+  if (answer != 0 && answer != 2) {
+    return fail("the probe got a frame that is not ATTACHED_REPLAY");
+  }
+  if (answer == 2) {
+    /* The probe attached and its connection is gone: the helper detaches again. */
+    if (wait_detached(state) != 0) {
+      return 1;
+    }
+  }
+  if (expect_alive(state, pid) != 0 || reattach(state, false) != 0 ||
+      state->attached_stdout != 7U || open_gate(work, 2) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the attach after the probe did not take the tree over");
+  }
+  return !state->exited || state->exit_code != 0U || expect_clean(state) != 0
+             ? fail("the tree did not end as it would without a probe")
+             : finish(state, 0);
+}
+
 static int scenario_lease(driver *state, const char *target, const char *work,
                           const char *name) {
   (void)signal(SIGPIPE, SIG_IGN);
@@ -1584,6 +2056,24 @@ static int scenario_lease(driver *state, const char *target, const char *work,
   }
   if (strcmp(name, "detach-reset") == 0) {
     return scenario_detach_reset(state, target, work);
+  }
+  if (strcmp(name, "detach-replay-reset") == 0) {
+    return scenario_detach_replay_reset(state, target, work);
+  }
+  if (strcmp(name, "detach-replay-chunks") == 0) {
+    return scenario_detach_replay_chunks(state, target, work);
+  }
+  if (strcmp(name, "detach-replay-tail") == 0) {
+    return scenario_detach_replay_tail(state, target, work);
+  }
+  if (strcmp(name, "detach-replay-flood") == 0) {
+    return scenario_detach_replay_flood(state, target, work);
+  }
+  if (strcmp(name, "detach-replay-classic") == 0) {
+    return scenario_detach_replay_classic(state, target, work);
+  }
+  if (strcmp(name, "detach-probe") == 0) {
+    return scenario_detach_probe(state, target, work);
   }
   if (strcmp(name, "detach-pipelined") == 0) {
     return scenario_detach_pipelined(state, target, work);

@@ -30,6 +30,7 @@ cc "${sanitizers[@]}" -DMAIA_TEST_OUTPUT_STALL_MILLISECONDS=1500ULL -DMAIA_TEST_
 cc "${sanitizers[@]}" "$here/common.c" "$here/sha256.c" "$here/testing/linux-host-driver.c" -o "$build/driver"
 cc "${sanitizers[@]}" "$here/common.c" "$here/sha256.c" "$here/testing/protocol-fuzz.c" -o "$build/protocol-fuzz"
 cc "${sanitizers[@]}" "$here/sha256.c" "$here/testing/sha256-test.c" -o "$build/sha256-test"
+cc "${sanitizers[@]}" "$here/common.c" "$here/sha256.c" "$here/testing/outbound-queue-test.c" -o "$build/outbound-queue-test"
 cc "${sanitizers[@]}" "$here/common.c" "$here/sha256.c" "$here/testing/private-group-test.c" -o "$build/private-group-test"
 for file in "${sources[@]}"; do
   cc "${warnings[@]}" -O1 -fanalyzer -c "$file" -o /dev/null
@@ -37,6 +38,7 @@ done
 chmod 0700 "$build"/*
 "$build/sha256-test"
 "$build/private-group-test"
+ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 "$build/outbound-queue-test"
 # Whether this user's primary group is private, judged here without the C
 # parser (the probe's awk rule), and the helper must agree.
 user="$(id -un)" gid="$(id -g)"
@@ -89,7 +91,8 @@ if ((abi >= 6)); then
     group-writable-binary group-writable-script group-writable-world
     burst-held burst-held-stderr burst-flood terminate-blocked
     detach-reattach detach-write-failure detach-exit detach-refuse detach-pipelined
-    detach-partial detach-reset
+    detach-partial detach-reset detach-replay-reset detach-replay-chunks
+    detach-replay-tail detach-replay-flood detach-replay-classic detach-probe
     detach-expiry detach-before-start detach-breakout
     lease-minimum lease-maximum lease-length lease-long lease-twice lease-after-start)
 else

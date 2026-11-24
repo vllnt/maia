@@ -39,7 +39,10 @@ import type {
   NativeProcessHostPrepared,
   NativeProcessHostProcess,
 } from "./contract.js";
-import { attachNativeProcessHost } from "./lease/index.js";
+import {
+  attachNativeProcessHost,
+  type NativeProcessHostAttachment,
+} from "./lease/index.js";
 import { makeNativeProcessHostOutput } from "./output.js";
 import {
   encodeProcessHostMessage,
@@ -442,8 +445,19 @@ const endAdoptedTree = (
   }).pipe(Effect.flatMap(write), Effect.ignore);
 
 type AttachedTransport = NativeProcessHostTransport & {
-  readonly earlierOutputBytes: bigint;
+  readonly earlier: Pick<
+    NativeProcessHostAdoptedProcess,
+    "earlierOutputBytes" | "firstFrameIndex"
+  >;
 };
+
+const earlierOutput = (
+  attachment: NativeProcessHostAttachment,
+): AttachedTransport["earlier"] => ({
+  earlierOutputBytes:
+    attachment.offsets.stdoutBytes + attachment.offsets.stderrBytes,
+  firstFrameIndex: attachment.firstFrameIndex,
+});
 
 /**
  * The control connection to a helper that kept its tree, as the transport of
@@ -452,7 +466,8 @@ type AttachedTransport = NativeProcessHostTransport & {
  * under its lease for a later Node. Any other close sends the helper a stop
  * frame at once and leaves the connection open until the fence closes it, so
  * the exit and cleanup of the tree reach this Node. It also carries the bytes
- * of output, of both streams, the helper wrote to earlier connections.
+ * of output, of both streams, the helper wrote to earlier connections, and
+ * the index of the first output frame it replays when it kept its tail.
  */
 const attachedTransport = Effect.fnUntraced(function* (
   adoption: NativeProcessHostAdoption,
@@ -470,8 +485,7 @@ const attachedTransport = Effect.fnUntraced(function* (
         isKept ? detach : endAdoptedTree(adoption.nonce, attachment.write),
       ),
     ),
-    earlierOutputBytes:
-      attachment.offsets.stdoutBytes + attachment.offsets.stderrBytes,
+    earlier: earlierOutput(attachment),
     exit: Effect.fail(
       adapterError(
         "transport_failed",
@@ -511,7 +525,7 @@ const adoptInScope = Effect.fnUntraced(function* (
   yield* permit.fence;
   return {
     ...buildProcess(connection, adoption.prepared.capabilityBitmap, treeId),
-    earlierOutputBytes: transport.earlierOutputBytes,
+    ...transport.earlier,
   };
 });
 

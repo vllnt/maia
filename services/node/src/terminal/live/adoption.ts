@@ -86,7 +86,8 @@ const adoptRecorded = Effect.fn("LiveTerminal.adoptRecorded")(function* (
     return yield* records.remove(terminalId);
   }
   yield* superviseTerminalAtGeneration(state, {
-    earlierCursors: adopted.value.earlierOutputBytes,
+    earlierCursors:
+      adopted.value.firstFrameIndex ?? adopted.value.earlierOutputBytes,
     generation: point.generation,
     process: adopted.value,
     terminalId,
@@ -96,9 +97,11 @@ const adoptRecorded = Effect.fn("LiveTerminal.adoptRecorded")(function* (
 /**
  * Before the Node accepts requests: takes back each Terminal whose helper kept
  * its tree and the database still holds as running, and supervises it again. A
- * record whose Terminal is not running is stale and goes. The new output
- * starts above every cursor an earlier Node issued for the Terminal: the
- * helper counted the output bytes it sent them, and a cursor takes one.
+ * record whose Terminal is not running is stale and goes. A helper that kept a
+ * replay tail replays its frames first, and they take the cursors the earlier
+ * Node issued, so a cursor in the tail reads on without a gap. Any other output
+ * starts above every cursor an earlier Node issued for the Terminal: the helper
+ * counted the output bytes it sent them, and a cursor takes one.
  */
 export const adoptKeptTerminals = (
   state: LiveTerminalRuntimeState,

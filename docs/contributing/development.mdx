@@ -1266,6 +1266,25 @@ option `keepTerminals` forces a lease for every Terminal; the restart test turns
 it on and a Node you install leaves it off. An installed Node keeps a Terminal
 exactly when its helper can live in the helper unit (ZU1a-3c, below).
 
+A helper under a lease also keeps a tail of the output it already sent, so the
+Node that adopts the Terminal reads again what the last Node took in its final
+moments (ZU1a-3d). The tail and the output not yet sent share the launch's
+pending-output budget (256 KiB and 256 chunks), attached or not; the oldest kept
+chunk gives way to new output. The adopting Node asks with `ATTACH_REPLAY`
+(`0x000C`, laid out like `ATTACH`). A helper of this release answers
+`ATTACHED_REPLAY` (`0x800B`) with a 25-byte payload: the bytes of each stream it
+wrote, the `u64` index of the first chunk it replays, and a flags byte whose
+bit 0 says the indexes are stable. It then sends the tail, oldest first, and the
+output not yet sent. The Node numbers each chunk the way the launching Node did,
+so a cursor from the old Node reads on without a gap while the next chunk is
+still in the tail, and an older cursor gets today's `cursor_expired` gap with
+`resync-required`. An older helper closes the connection on `ATTACH_REPLAY`, so
+the Node attaches again with the classic `ATTACH`, which every release answers.
+A classic attach makes the helper drop its tail and stop keeping it for the rest
+of the lease, and the cursors then number above the bytes the helper wrote, as
+they did before. The restart test reads one program's output through two
+restarts with the cursor of the first Node and checks that it is whole.
+
 A remote install writes a second systemd user unit, `maia-helpers-<profile>.service`,
 beside the Node's `maia-node-<profile>.service`. It owns a delegated cgroup, runs
 a placeholder in its `holder` subgroup and ends everything in it
