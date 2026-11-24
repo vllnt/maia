@@ -3131,9 +3131,12 @@ static int kernel_has_group_flag(void) {
  * helper is not the build that forces the leader-only path (the runner sets
  * DRIVER_FORCE_FALLBACK for it); otherwise it reaches the leader alone. The
  * member reports what it received itself: after the hangup an interrupt goes
- * to the whole foreground group, and the member's interrupt handler prints
- * whether it had taken the hangup first (a process takes a pending hangup
- * before a later interrupt).
+ * to the whole foreground group, and the member then prints whether it had
+ * taken the hangup. Both of its traps only set a flag, and its main loop
+ * prints the report once the interrupt flag is set. The interrupt trap must
+ * not print it: the shell can run that trap inside the hangup trap, before the
+ * hangup trap's own assignment, and the member would then report a hangup it
+ * did take as missed.
  */
 static int scenario_terminal_signal_members(driver *state, const char *work) {
   const char *const arguments[] = {"--noprofile", "--norc", "-i"};
@@ -3151,10 +3154,12 @@ static int scenario_terminal_signal_members(driver *state, const char *work) {
   FILE *file = fopen(member, "w");
   if (file == NULL ||
       fputs("h=0\n"
+            "i=0\n"
             "trap 'h=1' HUP\n"
-            "trap 'echo member-int-hup=$h; exit 0' INT\n"
+            "trap 'i=1' INT\n"
             "echo member-ready-$((6*7))\n"
-            "while :; do sleep 1; done\n",
+            "while [ \"$i\" = 0 ]; do sleep 1; done\n"
+            "echo member-int-hup=$h\n",
             file) < 0 ||
       fclose(file) != 0) {
     return fail("writing the member script");
