@@ -8,6 +8,7 @@ import type { PortfolioIndex } from "./portfolio-index.js";
 export type RouteKind =
   | "approval"
   | "command"
+  | "inbox"
   | "project"
   | "routine"
   | "session"
@@ -36,6 +37,7 @@ const holders = (index: PortfolioIndex, kind: RouteKind) => {
       return { nodes: index.sessionNodes, shared: index.shared?.sessions };
     case "approval":
     case "command":
+    case "inbox":
     case "routine":
     case "terminal":
     case "turn":

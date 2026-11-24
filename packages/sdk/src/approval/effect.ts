@@ -43,9 +43,9 @@ const parseShow = (value: unknown, input: ApprovalShowParameters) => {
   return result;
 };
 /** The Node resolved the request the person read, as they decided. */
-const decided = (
+export const decided = (
   status: string,
-  input: ApprovalRespondParameters,
+  input: Pick<ApprovalRespondParameters, "decision">,
   forSession: boolean,
 ): boolean => {
   if (input.decision === "answer") return status === "answered";

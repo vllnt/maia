@@ -62,6 +62,10 @@ import {
   holdResultEffectSchema,
 } from "../hold/effect-schema.js";
 import {
+  inboxRequestEffectSchema,
+  inboxResultEffectSchema,
+} from "../inbox/effect-schema.js";
+import {
   integrationAuthorizationRequestPayloadEffectSchema,
   integrationAuthorizationSuccessResultEffectSchema,
 } from "../integration-authorization/effect-schema.js";
@@ -252,6 +256,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   connectionRequestEffectSchema,
   containerRequestEffectSchema,
   holdRequestEffectSchema,
+  inboxRequestEffectSchema,
   agentsRequestEffectSchema,
   webhooksRequestEffectSchema,
   discoveryRequestEffectSchema,
@@ -601,6 +606,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof connectionResultEffectSchema,
   typeof containerResultEffectSchema,
   typeof holdResultEffectSchema,
+  typeof inboxResultEffectSchema,
   typeof agentsResultEffectSchema,
   typeof webhooksResultEffectSchema,
   typeof discoveryResultEffectSchema,
@@ -649,6 +655,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     connectionResultEffectSchema,
     containerResultEffectSchema,
     holdResultEffectSchema,
+    inboxResultEffectSchema,
     agentsResultEffectSchema,
     webhooksResultEffectSchema,
     discoveryResultEffectSchema,

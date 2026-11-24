@@ -169,6 +169,7 @@ import type { ExecutionRelocationClient } from "../execution/index.js";
 import type { GithubClient } from "../github/index.js";
 import type { GoalClient } from "../goal/index.js";
 import type { HoldClient } from "../hold/index.js";
+import type { InboxClient } from "../inbox/index.js";
 import type { InteractionClient } from "../interaction/index.js";
 import type { NodeUpdateClient } from "../node-update/index.js";
 import type { PairingClient } from "../pairing/index.js";
@@ -213,6 +214,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   ConnectionClient &
   ContainerClient &
   HoldClient &
+  InboxClient &
   DiscoveryClient &
   InteractionClient &
   ApprovalClient &

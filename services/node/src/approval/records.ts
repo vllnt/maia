@@ -10,6 +10,11 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import {
+  INBOX_PERSON_PRINCIPAL,
+  postInboxItem,
+  settleInboxItemOfApproval,
+} from "../inbox/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { markSessionActivity } from "../session/activity/index.js";
 import {
@@ -205,11 +210,9 @@ export const writeApprovalRecord = (
       "UPDATE session_approvals SET status = ?, record_json = ? WHERE approval_id = ?",
     )
     .run(approval.status, JSON.stringify(approval), approval.approvalId);
-  markSessionActivity(
-    database,
-    approval.sessionId,
-    approval.resolution?.resolvedAt ?? approval.createdAt,
-  );
+  const at = approval.resolution?.resolvedAt ?? approval.createdAt;
+  settleInboxItemOfApproval(database, approval.approvalId, at);
+  markSessionActivity(database, approval.sessionId, at);
 };
 
 const insertApproval = (database: DatabaseSync, approval: Approval): void => {
@@ -227,6 +230,17 @@ const insertApproval = (database: DatabaseSync, approval: Approval): void => {
       approval.createdAt,
       approval.expiresAt,
     );
+  postInboxItem(
+    database,
+    {
+      approvalId: approval.approvalId,
+      kind: approval.kind === "question" ? "question" : "approval",
+      principalId: INBOX_PERSON_PRINCIPAL,
+      sessionId: approval.sessionId,
+      turnId: approval.turnId,
+    },
+    approval.createdAt,
+  );
   markSessionActivity(database, approval.sessionId, approval.createdAt);
 };
 

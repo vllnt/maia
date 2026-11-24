@@ -3,12 +3,16 @@ import test from "node:test";
 
 import { suggestPaths, unknownPathMessage } from "./suggest.js";
 
-/** Every retired path from the slice-2 reorganization and where it went. */
+/**
+ * Every retired path from the slice-2 reorganization and where it went. The
+ * inbox repeats the approval verbs on its own IDs, so its leaves rank first
+ * for those three and the retired destination follows.
+ */
 const RETIRED: readonly (readonly [string, string])[] = [
-  ["approve approval_1", "maia session approval approve"],
+  ["approve approval_1", "maia inbox approve"],
   ["approvals list", "maia session approval list"],
-  ["deny approval_1", "maia session approval deny"],
-  ["answer approval_1", "maia session answer"],
+  ["deny approval_1", "maia inbox deny"],
+  ["answer approval_1", "maia inbox answer"],
   ["turn send session_1", "maia session turn send"],
   ["turn wait turn_1", "maia session turn wait"],
   ["turn", "maia session turn"],
@@ -46,12 +50,23 @@ void test("suggests the new path for every retired one, and never runs it", () =
   assert.ok(
     RETIRED.every(([typed]) => suggestPaths(typed.split(" ")).length <= 3),
   );
+  assert.ok(
+    suggestPaths(["approve", "approval_1"]).includes(
+      "maia session approval approve",
+    ),
+  );
+  assert.ok(
+    suggestPaths(["deny", "approval_1"]).includes("maia session approval deny"),
+  );
+  assert.ok(
+    suggestPaths(["answer", "approval_1"]).includes("maia session answer"),
+  );
 });
 
 void test("names the unknown word, the suggestions, or what a group takes", () => {
   assert.equal(
     unknownPathMessage(["approve", "approval_1"]),
-    "Unknown command 'approve'. Did you mean 'maia session approval approve'?",
+    "Unknown command 'approve'. Did you mean 'maia inbox approve', 'maia session approval approve'?",
   );
   assert.equal(
     unknownPathMessage(["session", "events"]),

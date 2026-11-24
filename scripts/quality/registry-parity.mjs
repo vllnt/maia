@@ -51,6 +51,7 @@ const SOURCE_PATHS = {
   sdkGithub: "packages/sdk/src/github/github.ts",
   sdkGoal: "packages/sdk/src/goal/goal.ts",
   sdkHold: "packages/sdk/src/hold/hold.ts",
+  sdkInbox: "packages/sdk/src/inbox/inbox.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
   sdkNodeUpdate: "packages/sdk/src/node-update/node-update.ts",
   sdkPairing: "packages/sdk/src/pairing/pairing.ts",
@@ -116,6 +117,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/provider/feature.ts",
   "packages/protocol/src/github/feature.ts",
   "packages/protocol/src/goal/feature.ts",
+  "packages/protocol/src/inbox/feature.ts",
   "packages/protocol/src/node-update/feature.ts",
   "packages/protocol/src/skills-sync/feature.ts",
 ];
@@ -367,6 +369,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkConnection: RequiredSource;
  *   sdkDiscovery: RequiredSource;
  *   sdkHold: RequiredSource;
+ *   sdkInbox: RequiredSource;
  *   sdkInteraction: RequiredSource;
  *   sdkPortLease: RequiredSource;
  *   sdkProjectGuard: RequiredSource;
@@ -1380,9 +1383,9 @@ const inspectCatalogPairs = (sources) => [
 
 /**
  * Operations whose leaf binds the guard another way, each with its reason:
- * `approval.respond` shows the person the request and binds its digest;
- * `node bootstrap` fixes the guard at revision 0, the unowned Node, and the
- * person confirms the digest-bound preview at the terminal;
+ * `approval.respond` and `inbox.respond` show the person the request and bind
+ * its digest; `node bootstrap` fixes the guard at revision 0, the unowned Node,
+ * and the person confirms the digest-bound preview at the terminal;
  * `connection login start` shows the connection and sends the revision it
  * read, and `run create` fixes the guard at revision 0, the run that does not
  * exist yet.
@@ -1390,6 +1393,7 @@ const inspectCatalogPairs = (sources) => [
 const GRAMMAR_POLICY_EXEMPTIONS = new Set([
   "approval.respond",
   "connection.login.start",
+  "inbox.respond",
   "run.create",
   "team-workspace.bootstrap.apply",
   "team-workspace.bootstrap.preview",
@@ -1900,6 +1904,7 @@ const loadSdkSources = (read) => ({
   sdkContainer: read(SOURCE_PATHS.sdkContainer),
   sdkDiscovery: read(SOURCE_PATHS.sdkDiscovery),
   sdkHold: read(SOURCE_PATHS.sdkHold),
+  sdkInbox: read(SOURCE_PATHS.sdkInbox),
   sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
   sdkPortLease: read(SOURCE_PATHS.sdkPortLease),
   sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
@@ -1982,6 +1987,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkContainer",
   "sdkDiscovery",
   "sdkHold",
+  "sdkInbox",
   "sdkInteraction",
   "sdkPortLease",
   "sdkProjectGuard",
@@ -2116,6 +2122,7 @@ const sdkClients = (required) => [
   [required.sdkContainer, "ContainerClient"],
   [required.sdkDiscovery, "DiscoveryClient"],
   [required.sdkHold, "HoldClient"],
+  [required.sdkInbox, "InboxClient"],
   [required.sdkInteraction, "InteractionClient"],
   [required.sdkPortLease, "PortLeaseClient"],
   [required.sdkProjectGuard, "ProjectGuardClient"],

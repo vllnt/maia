@@ -52,8 +52,10 @@ const NODE_HELP_BUDGET_BYTES = 3264;
  * The routine runs and import commands (DF-E) take it to 88,881 bytes; the 87 KiB budget holds.
  * `session placement show` (N4) takes it to 89,336 bytes with a nightly
  * version; this review sets 88 KiB (D-272).
+ * The inbox commands (IN1) on top of them reach 91,574 bytes with a nightly
+ * version; this review sets 90 KiB (D-279).
  */
-const TREE_HELP_BUDGET_BYTES = 88 * 1024;
+const TREE_HELP_BUDGET_BYTES = 90 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

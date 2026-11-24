@@ -1,0 +1,150 @@
+import {
+  type InboxListParameters,
+  inboxListResultSchema,
+  type InboxRespondParameters,
+  inboxRespondResultSchema,
+  type InboxSettleParameters,
+  inboxSettleResultSchema,
+  type InboxShowParameters,
+  inboxShowResultSchema,
+  type InboxSnoozeParameters,
+  inboxSnoozeResultSchema,
+} from "@maiaos/protocol";
+
+import { decided } from "../approval/effect.js";
+import {
+  type EffectClient,
+  type LocalNodeEffectRequester,
+  verifiedMutation,
+} from "../request/effect.js";
+import { MaiaClientError } from "../request/index.js";
+
+import type { InboxClient } from "./inbox.js";
+
+const requireMatch = (matches: boolean): void => {
+  if (!matches)
+    throw new MaiaClientError(
+      "invalid_response",
+      "The inbox response did not match the request.",
+    );
+};
+
+const parseList = (value: unknown, input: InboxListParameters) => {
+  const result = inboxListResultSchema.parse(value);
+  const state = input.state ?? "open";
+  requireMatch(
+    result.items.length <= input.limit &&
+      result.items.every((item) => item.state === state),
+  );
+  return result;
+};
+const parseShow = (value: unknown, input: InboxShowParameters) => {
+  const result = inboxShowResultSchema.parse(value);
+  requireMatch(result.item.itemId === input.itemId);
+  return result;
+};
+const parseRespond = (value: unknown, input: InboxRespondParameters) => {
+  const result = inboxRespondResultSchema.parse(value);
+  const { approval, commandId, item } = result;
+  requireMatch(
+    commandId === input.commandId &&
+      item.itemId === input.itemId &&
+      approval.requestDigest === input.requestDigest &&
+      decided(approval.status, input, approval.resolution?.forSession === true),
+  );
+  return result;
+};
+const parseSettle = (value: unknown, input: InboxSettleParameters) => {
+  const result = inboxSettleResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.item.itemId === input.itemId &&
+      result.item.state === "settled",
+  );
+  return result;
+};
+const parseSnooze = (value: unknown, input: InboxSnoozeParameters) => {
+  const result = inboxSnoozeResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.item.itemId === input.itemId &&
+      result.item.state === "snoozed" &&
+      result.item.snoozedUntil === input.until,
+  );
+  return result;
+};
+
+/** What a person reads of their inbox on one Node. */
+const makeInboxReads = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<
+  Pick<InboxClient, "listInbox" | "showInboxItem">,
+  MaiaClientError | TError
+> => ({
+  listInbox: (parameters, options) =>
+    request(
+      { method: "inbox.list", parameters },
+      { parse: (value) => parseList(value, parameters) },
+      options,
+    ),
+  showInboxItem: (parameters, options) =>
+    request(
+      { method: "inbox.show", parameters },
+      { parse: (value) => parseShow(value, parameters) },
+      options,
+    ),
+});
+
+/** The answer to the request an item holds, with a receipt. */
+const makeInboxAnswer = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<
+  Pick<InboxClient, "respondToInboxItem">,
+  MaiaClientError | TError
+> => ({
+  respondToInboxItem: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "inbox.respond", parameters },
+        { parse: (value) => parseRespond(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+});
+
+/** What a person changes in an item without answering it: a settle or a snooze, each with a receipt. */
+const makeInboxChanges = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<
+  Pick<InboxClient, "settleInboxItem" | "snoozeInboxItem">,
+  MaiaClientError | TError
+> => ({
+  settleInboxItem: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "inbox.settle", parameters },
+        { parse: (value) => parseSettle(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+  snoozeInboxItem: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "inbox.snooze", parameters },
+        { parse: (value) => parseSnooze(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+});
+
+/** A person's inbox on one Node: what waits for them, answered, settled or snoozed with a receipt. */
+export const makeInboxOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<InboxClient, MaiaClientError | TError> => ({
+  ...makeInboxReads(request),
+  ...makeInboxAnswer(request),
+  ...makeInboxChanges(request),
+});

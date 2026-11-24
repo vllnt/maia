@@ -2,6 +2,8 @@ import type {
   Approval,
   ApprovalListResult,
   ApprovalRespondParameters,
+  InboxListParameters,
+  InboxListResult,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
@@ -11,6 +13,8 @@ import {
   type CommandContext,
   type CommandEffect,
   parseOptions,
+  readExpectedRevision,
+  readPageSize,
   reportError,
   requirePositionals,
   writeNodeResult,
@@ -24,15 +28,19 @@ import {
 
 import {
   type ApprovalCliResult,
+  type CliInboxResult,
   describeApproval,
   formatApprovalResult,
+  formatInboxResult,
   formatMergedApprovals,
+  formatMergedInbox,
+  type InboxCliResult,
 } from "./output/index.js";
 
 type ApprovalVerb = "answer" | "approve" | "deny";
 
-const missing = (name: string) =>
-  Effect.die(new Error(`Missing approval client: ${name}.`));
+const missing = (name: string, client = "approval") =>
+  Effect.die(new Error(`Missing ${client} client: ${name}.`));
 
 const write =
   (context: CommandContext) =>
@@ -127,10 +135,14 @@ export const runApprovalShow = (
  * `--as-coordinator` answers as the coordinator principal instead, without a
  * terminal, where the Project grants it (D-199).
  */
-const requirePerson = (context: CommandContext, verb: string): void => {
+const requirePerson = (
+  context: CommandContext,
+  verb: string,
+  command = "session approval",
+): void => {
   if (context.io.interactive !== true || context.io.prompt === undefined)
     throw new CliArgumentError(
-      `Only a person can ${verb}: run 'maia session approval ${verb}' at an interactive terminal, or answer from Desktop.`,
+      `Only a person can ${verb}: run 'maia ${command} ${verb}' at an interactive terminal, or answer from Desktop.`,
     );
 };
 
@@ -434,3 +446,240 @@ export const runSessionAnswer = (
     });
   });
 };
+
+/*
+ * The inbox: what waits for the person on every Node. It answers a request
+ * through the same decision code as `session approval`, so it lives here.
+ */
+
+const INBOX_MAX_LIMIT = 50;
+const INBOX_STATES = ["open", "settled", "snoozed"] as const;
+
+const missingInbox = (name: string) => missing(name, "inbox");
+
+const writeInbox =
+  (context: CommandContext) =>
+  (result: CliNodeResult<InboxCliResult>): number =>
+    writeNodeResult(result, context, {
+      toResult: (value): CliInboxResult => ({
+        command: value.method,
+        result: value,
+      }),
+      toText: formatInboxResult,
+    });
+
+/** Every Node's items, newest first, each labeled with its Node. */
+const writeMergedInbox = (
+  context: CommandContext,
+  answers: readonly NodeAnswer<InboxListResult>[],
+): number => {
+  const { items, nodes } = mergeLists(answers);
+  return writeMerged(
+    context,
+    {
+      command: "inbox.list" as const,
+      result: {
+        items: [...items].sort(
+          (a, b) =>
+            b.createdAt.localeCompare(a.createdAt) ||
+            b.itemId.localeCompare(a.itemId),
+        ),
+        method: "inbox.list" as const,
+        nodes,
+      },
+    },
+    formatMergedInbox,
+  );
+};
+
+const readInboxState = (
+  value: string | undefined,
+): InboxListParameters["state"] => {
+  const state = INBOX_STATES.find((candidate) => candidate === value);
+  if (value !== undefined && state === undefined)
+    throw new CliArgumentError(
+      "Option '--state' must be open, snoozed or settled.",
+    );
+  return state;
+};
+
+/** `maia inbox list`: what waits for the person on every Node, each item labeled with its Node. */
+export const runInboxList = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  const parsed = parseOptions(tokens, new Set(["--limit", "--state"]));
+  requirePositionals(parsed.positionals, 0);
+  const state = readInboxState(parsed.options.get("--state"));
+  const input = {
+    limit: readPageSize(parsed.options.get("--limit"), INBOX_MAX_LIMIT),
+    ...(state === undefined ? {} : { state }),
+  };
+  return listEach<InboxListResult>(context, {
+    merged: (answers) => writeMergedInbox(context, answers),
+    paged: false,
+    read: (dependencies) =>
+      dependencies.listInbox?.(input) ?? missingInbox("list"),
+    sole: writeInbox(context),
+  });
+};
+
+/** `maia inbox show <inbox-id>`: the item, and the request it holds. */
+export const runInboxShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  requirePositionals(tokens, 1);
+  const { showInboxItem } = context.dependencies;
+  if (showInboxItem === undefined) return missingInbox("show");
+  return Effect.map(
+    showInboxItem({ itemId: tokens[0] ?? "" }),
+    writeInbox(context),
+  );
+};
+
+const INBOX_FLAGS = {
+  answer: new Set<string>(),
+  approve: new Set(["--for-session"]),
+  deny: new Set<string>(),
+} as const;
+
+type InboxAnswering = {
+  readonly itemId: string;
+  readonly options: ReadonlyMap<string, string>;
+  readonly requested: Decision;
+  readonly respond: NonNullable<
+    CommandContext["dependencies"]["respondToInboxItem"]
+  >;
+  readonly show: NonNullable<CommandContext["dependencies"]["showInboxItem"]>;
+};
+
+const holdsNoRequest = (context: CommandContext, itemId: string): number =>
+  reportError(
+    {
+      code: "invalid_argument",
+      message: `${itemId} holds no request to answer: settle it or snooze it.`,
+      retryable: false,
+    },
+    context,
+  );
+
+/**
+ * Shows the item, confirms an approval with the person, then answers with the
+ * digest of the request read: the Node refuses the answer if the request
+ * changed since.
+ */
+const answerInbox = (
+  context: CommandContext,
+  { itemId, options, requested, respond, show }: InboxAnswering,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const shown = yield* show({ itemId });
+    if (!shown.ok) return writeInbox(context)(shown);
+    const { approval } = shown.value;
+    if (approval === undefined) return holdsNoRequest(context, itemId);
+    const decision = resolveAnswer(approval, requested);
+    if (
+      !(yield* confirmed(context, { approval, asCoordinator: false, decision }))
+    )
+      return notConfirmed(context);
+    const commandId = yield* commandIdentifier(options.get("--command-id"));
+    return writeInbox(context)(
+      yield* respond({
+        ...decision,
+        commandId,
+        itemId,
+        requestDigest: approval.requestDigest,
+      }),
+    );
+  });
+
+const decideInbox = (
+  verb: ApprovalVerb,
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  const { respondToInboxItem, showInboxItem } = context.dependencies;
+  if (respondToInboxItem === undefined || showInboxItem === undefined)
+    return missingInbox("answer");
+  requirePerson(context, verb, "inbox");
+  const parsed = parseOptions(tokens, OPTIONS[verb], INBOX_FLAGS[verb]);
+  requirePositionals(parsed.positionals, 1);
+  return answerInbox(context, {
+    itemId: parsed.positionals[0] ?? "",
+    options: parsed.options,
+    requested: readDecision(verb, parsed.options, parsed.flags),
+    respond: respondToInboxItem,
+    show: showInboxItem,
+  });
+};
+
+/** `maia inbox approve <inbox-id>`. */
+export const runInboxApprove = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => decideInbox("approve", tokens, context);
+
+/** `maia inbox deny <inbox-id>`. */
+export const runInboxDeny = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => decideInbox("deny", tokens, context);
+
+/** `maia inbox answer <inbox-id>`. */
+export const runInboxAnswer = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => decideInbox("answer", tokens, context);
+
+const parseChange = (tokens: readonly string[], snooze: boolean) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set([
+      "--command-id",
+      "--expected-revision",
+      ...(snooze ? ["--until"] : []),
+    ]),
+  );
+  requirePositionals(parsed.positionals, 1);
+  const until = parsed.options.get("--until");
+  if (snooze && until === undefined)
+    throw new CliArgumentError("Option '--until' is required.");
+  return {
+    commandId: parsed.options.get("--command-id"),
+    expectedRevision: readExpectedRevision(
+      parsed.options.get("--expected-revision"),
+    ),
+    itemId: parsed.positionals[0] ?? "",
+    until,
+  };
+};
+
+/** `maia inbox settle|snooze <inbox-id> --expected-revision <revision>`: a change to the item as `inbox show` printed it. */
+const changeInbox = (
+  tokens: readonly string[],
+  context: CommandContext,
+  snooze: boolean,
+): CommandEffect => {
+  const { settleInboxItem, snoozeInboxItem } = context.dependencies;
+  const { commandId: given, until, ...input } = parseChange(tokens, snooze);
+  return Effect.gen(function* () {
+    const commandId = yield* commandIdentifier(given);
+    const operation = snooze
+      ? snoozeInboxItem?.({ ...input, commandId, until: until ?? "" })
+      : settleInboxItem?.({ ...input, commandId });
+    return writeInbox(context)(yield* operation ?? missingInbox("change"));
+  });
+};
+
+/** `maia inbox settle <inbox-id>`. */
+export const runInboxSettle = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => changeInbox(tokens, context, false);
+
+/** `maia inbox snooze <inbox-id> --until <timestamp>`. */
+export const runInboxSnooze = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => changeInbox(tokens, context, true);

@@ -8,6 +8,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { INBOX_PERSON_PRINCIPAL, postInboxItem } from "../../inbox/index.js";
 import { appendDerivedEvent } from "../../storage/journal/index.js";
 import {
   type BeforeCommitContext,
@@ -23,6 +24,7 @@ import {
 import { readPrompt } from "./prompt.js";
 import {
   readFrontPrompt,
+  readLatestTurnId,
   readLatestTurnState,
   readRunningSignal,
   statusKey,
@@ -211,6 +213,40 @@ const settleActivity = (
     .run(next.activity, next.approvalId ?? "", sessionId);
 };
 
+type Outcome = Moment & {
+  readonly sessionId: string;
+  readonly status: StatusValue["status"];
+};
+
+/**
+ * A Session's own outcome waits for the person: the work done, or a failure.
+ * A child's outcome belongs to the orchestrator that made it.
+ */
+const announceOutcome = (
+  database: DatabaseSync,
+  { recordedAt, sessionId, status }: Outcome,
+): void => {
+  if (status !== "done" && status !== "error") return;
+  const isChild =
+    database
+      .prepare(
+        "SELECT 1 FROM session_lineage WHERE session_id = ? AND parent_session_id IS NOT NULL",
+      )
+      .get(sessionId) !== undefined;
+  if (isChild) return;
+  const turnId = readLatestTurnId(database, sessionId);
+  postInboxItem(
+    database,
+    {
+      kind: status === "done" ? "finished_session" : "failed_turn",
+      principalId: INBOX_PERSON_PRINCIPAL,
+      sessionId,
+      ...(turnId === undefined ? {} : { turnId }),
+    },
+    recordedAt,
+  );
+};
+
 const settleStatus = (
   database: DatabaseSync,
   sessionId: string,
@@ -238,6 +274,7 @@ const settleStatus = (
       "UPDATE sessions SET status = ?, status_approval_id = NULLIF(?, '') WHERE session_id = ?",
     )
     .run(next.status, next.approvalId ?? "", sessionId);
+  announceOutcome(database, { ...at, sessionId, status: next.status });
 };
 
 /**

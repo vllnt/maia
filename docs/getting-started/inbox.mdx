@@ -1,0 +1,42 @@
+---
+title: Answer what waits for you
+description: Read your inbox, approve or deny a worker's request, answer its question, and settle or snooze results across every Node you connect.
+---
+
+Your **inbox** holds what waits for you. A worker that asks to run a command, a worker that asks a question, a Session that finished and a turn that failed each put one item in your inbox on the Node that holds them. The inbox is a source candidate: built and tested, but not release-qualified.
+
+An item names its source by ID and holds no text. `maia inbox show` reads the request itself from the Node.
+
+## Read your inbox
+
+```sh
+maia inbox list
+maia inbox show inbox_0123456789abcdef0123456789abcdef
+```
+
+`inbox list` asks every Node you connect and prints one list, newest first, with a `NODE` column. A Node that does not answer within 12 seconds is named on its own line, and the other Nodes' items are still listed. `--state snoozed` and `--state settled` list the other states. Only your own items appear: no one else's item is listed, shown or changed through your inbox.
+
+## Answer a request
+
+```sh
+maia inbox approve inbox_0123456789abcdef0123456789abcdef
+maia inbox deny inbox_0123456789abcdef0123456789abcdef --reason "Not on this machine."
+maia inbox answer inbox_0123456789abcdef0123456789abcdef --option option_2
+```
+
+The command finds the Node that holds the item, shows you the exact request, asks you to confirm an approval at the terminal and answers with the digest of what you read. If the request changed since you read it, the Node refuses the answer. A script, a pipe or an agent's shell cannot answer: only a person at an interactive terminal can.
+
+Every answer has a command ID. Pass `--command-id` to choose it. Retrying with the same command ID returns the first receipt and does nothing twice. Answering a request that is already answered, with a new command ID, is refused and writes no second receipt. The one receipt lives on the Node that holds the item, and no other Node gets one.
+
+## Settle or snooze a result
+
+A finished Session or a failed turn waits until you settle it. Settle and snooze name the revision you read, so a change made since is refused instead of overwritten:
+
+```sh
+maia inbox settle inbox_0123456789abcdef0123456789abcdef --expected-revision 1
+maia inbox snooze inbox_0123456789abcdef0123456789abcdef --until 2026-12-01T09:00:00.000Z --expected-revision 1
+```
+
+A settled item leaves the open list. A snoozed item leaves it until the time you gave, then reads `open` again. A request settles when it is answered, and when it expires or its Session stops: you cannot settle it by hand, but you can snooze it.
+
+`session inbox` and `run inbox` are different: they are mailboxes that agents use to message each other.

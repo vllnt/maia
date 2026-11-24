@@ -39,6 +39,7 @@ import {
 } from "../harness/application/index.js";
 import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/index.js";
 import { executeHoldRequest } from "../hold/index.js";
+import { executeInboxRequest } from "../inbox/index.js";
 import {
   executeIntegrationAuthorizationRequest,
   type IntegrationAuthorizationApplication,
@@ -634,6 +635,12 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   harness: executeHarnessControlRequest,
   hold: executeHoldControlRequest,
+  inbox: (services, request, context) =>
+    executeInboxRequest(
+      { inbox: services.database.inbox, profile: services.profile },
+      request,
+      context.invocationCredential,
+    ),
   integrationAuthorization: (services, request, context) =>
     executeIntegrationControlRequest(services, request, context.commandId),
   interaction: executeInteractionControlRequest,

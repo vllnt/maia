@@ -33,14 +33,23 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 211;
+const REMOTE_LEAF_COUNT = 218;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, or a cross-field rule. */
-const GATED_LEAVES = { confirmation: 14, input: 14, person: 3, stdin: 7 };
+const GATED_LEAVES = { confirmation: 14, input: 14, person: 6, stdin: 7 };
 const NODE_NAME = "probe-node";
 const HEX = "0123456789abcdef0123456789abcdef";
 /** Examples whose generated placeholders the grammar leaves free but the command checks: an ID's shape, a vendor reference, an owner that equals its Run. */
 const EXAMPLES = new Map<string, string>([
   ["agents show", `agents show agent_${HEX}`],
+  ["inbox answer", `inbox answer inbox_${HEX} --text 'text'`],
+  ["inbox approve", `inbox approve inbox_${HEX}`],
+  ["inbox deny", `inbox deny inbox_${HEX}`],
+  ["inbox settle", `inbox settle inbox_${HEX} --expected-revision 1`],
+  ["inbox show", `inbox show inbox_${HEX}`],
+  [
+    "inbox snooze",
+    `inbox snooze inbox_${HEX} --until 2026-01-01T00:00:00Z --expected-revision 1`,
+  ],
   ["reference resolve", "reference resolve session fixbuild"],
   ["routine pause", `routine pause routine_${HEX} --expected-revision 1`],
   ["routine resume", `routine resume routine_${HEX} --expected-revision 1`],
@@ -95,7 +104,7 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 166;
+const REACHING_LEAF_COUNT = 170;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 
@@ -437,6 +446,7 @@ void test("only command-line/emit/output.ts and the listed writers call io.stdou
 /** The leaves that succeed against `accept`. Plain `login` stays out: without `--node` it lists this machine's accounts, and with it the command asks for a vendor (its own test below). */
 const SUCCEEDING_LEAVES = [
   "status",
+  "inbox list",
   "session approval list",
   "routine list",
   "project list",

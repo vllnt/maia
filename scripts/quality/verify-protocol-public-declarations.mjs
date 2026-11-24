@@ -89,18 +89,20 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * descriptors (execution, harness, runtime, hold, integration authorization,
  * invocation context and provider): they add seven files to the package entry
  * (208), and the feature registry now reaches those scopes' entries and
- * contracts (174 files).
+ * contracts (174 files). The inbox scope (entry, contract and descriptor) adds
+ * three more to both (211 and 177): its schemas reach the package entry and
+ * the feature registry through the scope entry, as the approval scope's do.
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 208,
+      ["."]: 211,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 174,
+      ["./feature-registry"]: 177,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

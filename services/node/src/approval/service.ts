@@ -9,6 +9,7 @@ import {
   type ApprovalRespondResult,
   approvalRespondResultSchema,
   type ApprovalShowResult,
+  type CommandReceipt,
   MAX_APPROVAL_SUMMARY_BYTES,
 } from "@maiaos/protocol";
 import {
@@ -46,8 +47,16 @@ import {
 import {
   type ApprovalAuthorization,
   type ApprovalResolution,
+  type ApprovalRespondMethod,
   respondToApproval,
 } from "./respond.js";
+
+/** A decision's outcome: the resolved request and the receipt that names it. */
+export type ApprovalAnswer = {
+  readonly approval: Approval;
+  readonly delivery: "duplicate" | "new";
+  readonly receipt: CommandReceipt;
+};
 
 /** Worker requests a person answers, and the waits of the workers that raised them. */
 export type ApprovalService = WorkerApprovals & {
@@ -56,6 +65,16 @@ export type ApprovalService = WorkerApprovals & {
   readonly list: (
     parameters: ApprovalListParameters,
   ) => Effect.Effect<ApprovalListResult, NodeRuntimeError>;
+  /**
+   * `respond` for a decision whose receipt carries another operation's method,
+   * as an inbox item's answer does: the same checks, commit and hand-off to the
+   * waiting worker.
+   */
+  readonly resolve: (
+    actorId: string,
+    parameters: ApprovalRespondParameters,
+    method: ApprovalRespondMethod,
+  ) => Effect.Effect<ApprovalAnswer, NodeRuntimeError>;
   /**
    * A decision: committed with a receipt, then handed to the waiting worker.
    * A person's needs no authorization; any other actor's carries the one that
@@ -284,54 +303,98 @@ const ask =
           Effect.catchDefect(() => Effect.succeed(deny(HOLD_FAILED))),
         );
 
-const respondResult = (
+const answerOf = (
   parameters: ApprovalRespondParameters,
   { approval, persisted }: ApprovalResolution,
+): Effect.Effect<ApprovalAnswer, NodeRuntimeError> =>
+  Effect.try({
+    catch: () =>
+      makeNodeRuntimeError(
+        "internal_error",
+        "The approval receipt is invalid.",
+      ),
+    try: () => ({
+      approval,
+      delivery: persisted.duplicate ? ("duplicate" as const) : ("new" as const),
+      receipt: commandReceiptFromPersisted(parameters.commandId, persisted),
+    }),
+  });
+
+const respondResult = (
+  parameters: ApprovalRespondParameters,
+  answer: ApprovalAnswer,
 ) =>
   Effect.try({
     catch: () =>
       makeNodeRuntimeError("internal_error", "The approval result is invalid."),
     try: () =>
       approvalRespondResultSchema.parse({
-        approval,
+        ...answer,
         commandId: parameters.commandId,
-        delivery: persisted.duplicate ? "duplicate" : "new",
         method: "approval.respond",
-        receipt: commandReceiptFromPersisted(parameters.commandId, persisted),
       }),
   });
 
-const respond =
-  (context: Context): ApprovalService["respond"] =>
-  (actorId, parameters, authorize) => {
-    const unreadable: string[] = [];
-    return write(context, (now) =>
-      respondToApproval(context.input.database, {
-        actorId,
-        ...(authorize === undefined ? {} : { authorize }),
-        now,
-        parameters,
-        unreadable: (error) => unreadable.push(error.message),
-      }),
-    ).pipe(
-      Effect.ensuring(
-        Effect.suspend(() =>
-          Effect.forEach(unreadable, (message) =>
-            Effect.logWarning(
-              `A coordinator's answer to ${parameters.approvalId} met an unreadable record: ${message}`,
-            ),
+type Resolving = {
+  readonly actorId: string;
+  readonly authorize?: ApprovalAuthorization;
+  readonly method: ApprovalRespondMethod;
+  readonly parameters: ApprovalRespondParameters;
+};
+
+/** Hands the decision to the worker that waits on the request, if one runs. */
+const wake = (context: Context, { approval }: ApprovalResolution) => {
+  const waiter = context.waiters.get(approval.approvalId);
+  return waiter === undefined
+    ? Effect.void
+    : Deferred.succeed(waiter, approval);
+};
+
+const resolve = (
+  context: Context,
+  { authorize, parameters, ...answering }: Resolving,
+): Effect.Effect<ApprovalAnswer, NodeRuntimeError> => {
+  const unreadable: string[] = [];
+  return write(context, (now) =>
+    respondToApproval(context.input.database, {
+      ...answering,
+      ...(authorize === undefined ? {} : { authorize }),
+      now,
+      parameters,
+      unreadable: (error) => unreadable.push(error.message),
+    }),
+  ).pipe(
+    Effect.ensuring(
+      Effect.suspend(() =>
+        Effect.forEach(unreadable, (message) =>
+          Effect.logWarning(
+            `A coordinator's answer to ${parameters.approvalId} met an unreadable record: ${message}`,
           ),
         ),
       ),
-      Effect.tap(({ approval }) => {
-        const waiter = context.waiters.get(approval.approvalId);
-        return waiter === undefined
-          ? Effect.void
-          : Deferred.succeed(waiter, approval);
+    ),
+    Effect.tap((resolution) => wake(context, resolution)),
+    Effect.flatMap((resolution) => answerOf(parameters, resolution)),
+  );
+};
+
+const respond =
+  (context: Context): ApprovalService["respond"] =>
+  (actorId, parameters, authorize) =>
+    Effect.flatMap(
+      resolve(context, {
+        actorId,
+        ...(authorize === undefined ? {} : { authorize }),
+        method: "approval.respond",
+        parameters,
       }),
-      Effect.flatMap((resolution) => respondResult(parameters, resolution)),
+      (answer) => respondResult(parameters, answer),
     );
-  };
+
+const resolver =
+  (context: Context): ApprovalService["resolve"] =>
+  (actorId, parameters, method) =>
+    resolve(context, { actorId, method, parameters });
 
 const cancelAbandoned = (context: Context) =>
   write(
@@ -368,6 +431,7 @@ export const makeApprovalService = (
         items: listApprovals(input.database, parameters),
         method: "approval.list" as const,
       })),
+    resolve: resolver(context),
     respond: respond(context),
     sessionOf: (approvalId) =>
       wrapStoreRead(() => approvalSessionId(input.database, approvalId)),

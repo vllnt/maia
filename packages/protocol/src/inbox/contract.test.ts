@@ -1,0 +1,256 @@
+import { describe, expect, it } from "vitest";
+
+import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { agentExposureOf } from "../feature/index.js";
+import {
+  localNodeRequestPayloadSchema,
+  RECEIPT_LIST_FILTER_METHODS,
+  RECEIPT_LIST_NON_FILTER_METHODS,
+} from "../local-node/index.js";
+
+import {
+  inboxItemSchema as itemSchema,
+  inboxListParametersSchema as list,
+  inboxListResultSchema as listResult,
+  inboxRespondParametersSchema as respond,
+  inboxRespondResultSchema as respondResult,
+  inboxSettleParametersSchema as settle,
+  inboxSettleResultSchema as settleResult,
+  inboxShowResultSchema as showResult,
+  inboxSnoozeParametersSchema as snooze,
+} from "./contract.js";
+
+const at = "2026-10-03T12:00:00.000Z";
+const itemId = `inbox_${"a".repeat(32)}`;
+const digest = `sha256:${"a".repeat(64)}`;
+const item = {
+  approvalId: "approval_01",
+  createdAt: at,
+  itemId,
+  kind: "approval",
+  principalId: "actor_local_user",
+  revision: "1",
+  schemaVersion: "maia.inbox/v1",
+  sessionId: "session_01",
+  state: "open",
+  turnId: "turn_01",
+  updatedAt: at,
+} as const;
+const settled = {
+  ...item,
+  revision: "2",
+  state: "settled",
+  updatedAt: "2026-10-03T12:01:00.000Z",
+} as const;
+const approval = {
+  approvalId: "approval_01",
+  createdAt: at,
+  executor: "codex-cli",
+  expiresAt: "2026-10-03T12:10:00.000Z",
+  forSessionOffered: true,
+  kind: "command",
+  requestDigest: digest,
+  revision: "1",
+  schemaVersion: "maia.approval/v1",
+  sessionId: "session_01",
+  status: "pending",
+  summary: "touch /tmp/outside",
+  turnId: "turn_01",
+  workspaceId: "workspace_01",
+} as const;
+const approved = {
+  ...approval,
+  resolution: {
+    actorId: "actor_local_user",
+    resolvedAt: "2026-10-03T12:01:00.000Z",
+  },
+  revision: "2",
+  status: "approved",
+} as const;
+const receipt = {
+  actorId: "actor_local_user",
+  aggregateRevision: "2",
+  commandId: "command_01",
+  createdAt: "2026-10-03T12:01:00.000Z",
+  eventCursor: "9",
+  method: "inbox.respond",
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "approval_01", type: "approval" },
+  updatedAt: "2026-10-03T12:01:00.000Z",
+} as const;
+
+describe("inbox items", () => {
+  it("accepts each kind with the ids it names", () => {
+    const finished = {
+      ...item,
+      approvalId: undefined,
+      kind: "finished_session",
+      turnId: undefined,
+    };
+    [
+      item,
+      { ...item, kind: "question" },
+      { ...finished },
+      { ...finished, kind: "failed_turn", turnId: "turn_01" },
+      { ...finished, kind: "confirmation", sessionId: undefined },
+      { ...item, snoozedUntil: "2026-10-03T13:00:00.000Z", state: "snoozed" },
+    ].forEach((value) => {
+      expect(itemSchema.safeParse(value).success).toBe(true);
+    });
+  });
+
+  it("refuses an inconsistent item", () => {
+    [
+      { ...item, approvalId: undefined },
+      { ...item, turnId: undefined },
+      { ...item, kind: "failed_turn" },
+      { ...item, kind: "finished_session", sessionId: undefined },
+      { ...item, snoozedUntil: at },
+      { ...item, state: "snoozed" },
+      { ...item, updatedAt: "2026-10-03T11:00:00.000Z" },
+      { ...item, itemId: "inbox_01" },
+      { ...item, text: "touch /tmp/outside" },
+    ].forEach((value) => {
+      expect(itemSchema.safeParse(value).success).toBe(false);
+    });
+  });
+});
+
+describe("inbox operations", () => {
+  it("bounds the list and names a state", () => {
+    expect(list.safeParse({ limit: 50 }).success).toBe(true);
+    expect(list.safeParse({ limit: 1, state: "snoozed" }).success).toBe(true);
+    expect(list.safeParse({ limit: 51 }).success).toBe(false);
+    expect(list.safeParse({ limit: 5, state: "all" }).success).toBe(false);
+  });
+
+  it("binds an answer to the digest read and to its own fields", () => {
+    const base = { commandId: "command_01", itemId, requestDigest: digest };
+    [
+      { ...base, decision: "approve" },
+      { ...base, decision: "deny", reason: "Not now." },
+      { ...base, answer: "SQLite", decision: "answer" },
+    ].forEach((value) => {
+      expect(respond.safeParse(value).success).toBe(true);
+    });
+    [
+      { ...base, decision: "answer" },
+      { ...base, answer: "yes", decision: "approve" },
+      { ...base, decision: "approve", reason: "fine" },
+      { commandId: "command_01", decision: "approve", itemId },
+      { ...base, approvalId: "approval_01", decision: "approve" },
+      { ...base, decision: "approve", itemId: "approval_01" },
+    ].forEach((value) => {
+      expect(respond.safeParse(value).success).toBe(false);
+    });
+  });
+
+  it("settles and snoozes an exact item at an exact revision", () => {
+    const base = { commandId: "command_01", expectedRevision: "1", itemId };
+    expect(settle.safeParse(base).success).toBe(true);
+    expect(snooze.safeParse({ ...base, until: at }).success).toBe(true);
+    [
+      { commandId: "command_01", itemId },
+      { ...base, itemId: "all" },
+      { ...base, until: at },
+    ].forEach((value) => {
+      expect(settle.safeParse(value).success).toBe(false);
+    });
+    expect(snooze.safeParse(base).success).toBe(false);
+  });
+
+  it("checks results against the item and its receipt", () => {
+    expect(
+      listResult.safeParse({ items: [item], method: "inbox.list" }).success,
+    ).toBe(true);
+    expect(
+      listResult.safeParse({ items: [item, item], method: "inbox.list" })
+        .success,
+    ).toBe(false);
+    expect(
+      showResult.safeParse({ approval, item, method: "inbox.show" }).success,
+    ).toBe(true);
+    [
+      { item, method: "inbox.show" },
+      { approval: { ...approval, approvalId: "approval_02" }, item },
+      {
+        approval,
+        item: { ...item, approvalId: undefined, kind: "failed_turn" },
+      },
+    ].forEach((value) => {
+      expect(
+        showResult.safeParse({ method: "inbox.show", ...value }).success,
+      ).toBe(false);
+    });
+
+    const answered = {
+      approval: approved,
+      commandId: "command_01",
+      delivery: "new",
+      item: settled,
+      method: "inbox.respond",
+      receipt,
+    } as const;
+    expect(respondResult.parse(answered)).toEqual(answered);
+    [
+      { ...answered, approval },
+      { ...answered, item },
+      { ...answered, receipt: { ...receipt, actorId: "actor_other" } },
+      { ...answered, receipt: { ...receipt, method: "approval.respond" } },
+      {
+        ...answered,
+        receipt: { ...receipt, target: { id: itemId, type: "inbox_item" } },
+      },
+    ].forEach((value) => {
+      expect(respondResult.safeParse(value).success).toBe(false);
+    });
+
+    const settledResult = {
+      commandId: "command_02",
+      delivery: "new",
+      item: settled,
+      method: "inbox.settle",
+      receipt: {
+        ...receipt,
+        commandId: "command_02",
+        method: "inbox.settle",
+        target: { id: itemId, type: "inbox_item" },
+      },
+    } as const;
+    expect(settleResult.parse(settledResult)).toEqual(settledResult);
+    expect(
+      settleResult.safeParse({
+        ...settledResult,
+        receipt: {
+          ...settledResult.receipt,
+          target: { id: itemId, type: "approval" },
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps the answer human-only, with receipts for the three changes", () => {
+    expect(agentExposureOf("inbox.respond").access).toBe("human-only");
+    expect(agentExposureOf("inbox.settle").access).toBe("human-only");
+    expect(agentExposureOf("inbox.snooze").access).toBe("human-only");
+    expect(RECEIPT_LIST_FILTER_METHODS).toEqual(
+      expect.arrayContaining(["inbox.respond", "inbox.settle", "inbox.snooze"]),
+    );
+    expect(RECEIPT_LIST_NON_FILTER_METHODS).toEqual(
+      expect.arrayContaining(["inbox.list", "inbox.show"]),
+    );
+    expect(
+      COORDINATOR_TOOL_OPERATIONS.filter((method) =>
+        method.startsWith("inbox."),
+      ),
+    ).toEqual([]);
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "inbox.show",
+        parameters: { itemId },
+      }).success,
+    ).toBe(true);
+  });
+});

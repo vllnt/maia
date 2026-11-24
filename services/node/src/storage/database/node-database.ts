@@ -132,6 +132,7 @@ import {
   type HoldDatabaseOperations,
   makeHoldDatabaseOperations,
 } from "../../hold/index.js";
+import { type InboxService, makeInboxService } from "../../inbox/index.js";
 import {
   type InteractionDatabaseOperations,
   makeInteractionDatabaseOperations,
@@ -627,6 +628,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     ) => Effect.Effect<ReceiptGetResult, NodeRuntimeError>;
     /** Reads the connection now: a closed one is not healthy. */
     readonly health: (nowMs?: number) => DatabaseHealth;
+    /** What waits for each principal, answered, settled or snoozed (IN1). */
+    readonly inbox: InboxService;
     readonly interruptTurn: (
       turnId: string,
     ) => Effect.Effect<Turn, NodeRuntimeError>;
@@ -2397,26 +2400,30 @@ const resourceStores = (input: ResourceCoreInput) => ({
 const resourceCore = (
   input: ResourceCoreInput,
   observation: ObservationCommitResource,
-) => ({
-  ...resourceStores(input),
-  commit: makeCommit(input.database, input.semaphore),
-  findCommand: makeCommandReader(input.database),
-  getReceipt: makeReceiptReader(input.database),
-  health: (nowMs?: number) =>
-    databaseHealth(
+) => {
+  const stores = resourceStores(input);
+  return {
+    ...stores,
+    commit: makeCommit(input.database, input.semaphore),
+    findCommand: makeCommandReader(input.database),
+    getReceipt: makeReceiptReader(input.database),
+    health: (nowMs?: number) =>
+      databaseHealth(
+        input.database,
+        input.schemaVersion,
+        nowMs === undefined ? undefined : input.eventStatus.health(nowMs),
+      ),
+    inbox: makeInboxService({ ...input, approvals: stores.approvals }),
+    listObservationRecords: makeObservationRecordReader(input.database),
+    listReceipts: makeReceiptLister(input.database),
+    observationCommits: observation.signal,
+    readEventJournalSnapshot: makeEventJournalSnapshotReader(
       input.database,
-      input.schemaVersion,
-      nowMs === undefined ? undefined : input.eventStatus.health(nowMs),
+      input.semaphore,
     ),
-  listObservationRecords: makeObservationRecordReader(input.database),
-  listReceipts: makeReceiptLister(input.database),
-  observationCommits: observation.signal,
-  readEventJournalSnapshot: makeEventJournalSnapshotReader(
-    input.database,
-    input.semaphore,
-  ),
-  release: releaseResource(input, observation),
-});
+    release: releaseResource(input, observation),
+  };
+};
 
 /** Session storage stays the owner of each stop an emergency hold makes. */
 const makeEmergencyHoldOperations = (

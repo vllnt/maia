@@ -172,6 +172,18 @@ import type {
   HoldReleasePreviewResult,
 } from "../hold/index.js";
 import type {
+  InboxListParameters,
+  InboxListResult,
+  InboxRespondParameters,
+  InboxRespondResult,
+  InboxSettleParameters,
+  InboxSettleResult,
+  InboxShowParameters,
+  InboxShowResult,
+  InboxSnoozeParameters,
+  InboxSnoozeResult,
+} from "../inbox/index.js";
+import type {
   IntegrationApplyClaudeCodeParameters,
   IntegrationApplyCodexParameters,
   IntegrationApplyPiRpcParameters,
@@ -691,6 +703,11 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"hold.place.preview", HoldPlacePreviewParameters>
   | LocalNodeRequest<"hold.release.confirm", HoldReleaseConfirmParameters>
   | LocalNodeRequest<"hold.release.preview", HoldReleasePreviewParameters>
+  | LocalNodeRequest<"inbox.list", InboxListParameters>
+  | LocalNodeRequest<"inbox.respond", InboxRespondParameters>
+  | LocalNodeRequest<"inbox.settle", InboxSettleParameters>
+  | LocalNodeRequest<"inbox.show", InboxShowParameters>
+  | LocalNodeRequest<"inbox.snooze", InboxSnoozeParameters>
   | LocalNodeRequest<
       "integration.apply.claude-code",
       IntegrationApplyClaudeCodeParameters
@@ -1161,6 +1178,11 @@ export type LocalNodeSuccessResult =
   | HoldPlacePreviewResult
   | HoldReleaseConfirmResult
   | HoldReleasePreviewResult
+  | InboxListResult
+  | InboxRespondResult
+  | InboxSettleResult
+  | InboxShowResult
+  | InboxSnoozeResult
   | InstalledHarnessListResult
   | IntegrationAuthorizationResult
   | InteractionCancelResult

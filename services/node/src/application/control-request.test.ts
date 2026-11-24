@@ -1159,6 +1159,17 @@ const operatorRecordRequests = [
     },
     /^Approvals require/u,
   ],
+  ["inbox.list", { limit: 10 }, /^The inbox requires/u],
+  [
+    "inbox.respond",
+    {
+      commandId: "command_01",
+      decision: "approve",
+      itemId: `inbox_${"a".repeat(32)}`,
+      requestDigest: `sha256:${"a".repeat(64)}`,
+    },
+    /^The inbox requires/u,
+  ],
   ["connection.list", { limit: 10 }, /^Connections require/u],
   [
     "connection.show",

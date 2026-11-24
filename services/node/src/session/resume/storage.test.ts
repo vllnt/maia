@@ -447,6 +447,7 @@ describe("automatic resume after a hard stop", () => {
     );
     respondToApproval(database, {
       actorId,
+      method: "approval.respond",
       now: at(3),
       parameters: {
         approvalId: approval.approvalId,

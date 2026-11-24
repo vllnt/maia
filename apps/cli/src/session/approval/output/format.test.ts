@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { formatApprovalResult, isApprovalResult } from "./format.js";
+import {
+  formatApprovalResult,
+  formatInboxResult,
+  formatMergedInbox,
+  isApprovalResult,
+} from "./format.js";
 
 const answered = {
   approvalId: "approval_02",
@@ -46,4 +51,96 @@ void test("approval text shows the question, its options and who answered", () =
     }),
     "No worker waits on a person.\n",
   );
+});
+
+const at = "2026-10-03T12:00:00.000Z";
+const item = {
+  approvalId: "approval_01",
+  createdAt: at,
+  itemId: `inbox_${"a".repeat(32)}`,
+  kind: "approval",
+  principalId: "actor_local_user",
+  revision: "1",
+  schemaVersion: "maia.inbox/v1",
+  sessionId: "session_01",
+  state: "open",
+  turnId: "turn_01",
+  updatedAt: at,
+} as const;
+const request = {
+  approvalId: "approval_01",
+  createdAt: at,
+  executor: "codex-cli",
+  expiresAt: "2026-10-03T12:10:00.000Z",
+  forSessionOffered: false,
+  kind: "command",
+  requestDigest: `sha256:${"d".repeat(64)}`,
+  revision: "1",
+  schemaVersion: "maia.approval/v1",
+  sessionId: "session_01",
+  status: "pending",
+  summary: "touch /tmp/outside",
+  turnId: "turn_01",
+  workspaceId: "workspace_01",
+} as const;
+
+void test("inbox text shows the item, then the request it holds", () => {
+  assert.equal(
+    formatInboxResult({
+      command: "inbox.show",
+      result: { approval: request, item, method: "inbox.show" },
+    }),
+    `${item.itemId}\tapproval\topen\tsession_01\t1\t${at}\napproval_01\tcommand\tpending\tsession=session_01\tturn=turn_01\texpires=2026-10-03T12:10:00.000Z\n    touch /tmp/outside\n`,
+  );
+});
+
+void test("inbox text says when nothing waits and names when a snooze ends", () => {
+  assert.equal(
+    formatInboxResult({
+      command: "inbox.list",
+      result: { items: [], method: "inbox.list" },
+    }),
+    "Nothing waits for you.\n",
+  );
+  assert.match(
+    formatInboxResult({
+      command: "inbox.list",
+      result: {
+        items: [
+          {
+            ...item,
+            snoozedUntil: "2026-10-03T13:00:00.000Z",
+            state: "snoozed",
+          },
+        ],
+        method: "inbox.list",
+      },
+    }),
+    /snoozed until 2026-10-03T13:00:00.000Z/u,
+  );
+});
+
+void test("a merged inbox leads each row with its Node and ends with a Node that failed", () => {
+  const text = formatMergedInbox({
+    command: "inbox.list",
+    result: {
+      items: [{ ...item, node: "node-b" }],
+      method: "inbox.list",
+      nodes: [
+        { node: "node-b", reachability: "reachable" },
+        {
+          error: {
+            code: "node_unavailable",
+            message: "Node node-c is unreachable.",
+            retryable: true,
+          },
+          node: "node-c",
+          reachability: "unknown",
+        },
+      ],
+    },
+  });
+  assert.match(text, /^NODE\s+ITEM\s+KIND/u);
+  assert.match(text, /\nnode-b\s+inbox_a+\s+approval/u);
+  assert.match(text, /unknown: node-c: Node node-c is unreachable\.\n$/u);
 });

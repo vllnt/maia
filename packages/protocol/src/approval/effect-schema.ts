@@ -1,4 +1,7 @@
 export {
+  approvalDecisionConsistentEffectFilter,
+  approvalDecisionFieldsEffectSchema,
+  approvalEffectSchema,
   approvalKindEffectSchema,
   approvalPromptEffectSchema,
   approvalRequestEffectSchema,

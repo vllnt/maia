@@ -122,6 +122,9 @@ const PROBES: Readonly<
     dependencies.showApproval?.({ approvalId }) ??
     Effect.die(new Error("Missing approval client.")),
   command: (dependencies, id) => dependencies.getReceipt(id),
+  inbox: (dependencies, itemId) =>
+    dependencies.showInboxItem?.({ itemId }) ??
+    Effect.die(new Error("Missing inbox client.")),
   project: (dependencies, id) => dependencies.showProject(id),
   routine: (dependencies, routineId) =>
     dependencies.showRoutine?.({ routineId }) ??

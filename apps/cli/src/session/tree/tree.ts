@@ -9,7 +9,7 @@ const approval = () => import("../approval/index.js");
 const interaction = () => import("../interaction/index.js");
 const discovery = () => import("../../import/index.js");
 
-/** Sessions with their turns, approvals and questions, and session import. */
+/** Sessions with their turns, approvals and questions, the inbox over them, and session import. */
 export const SESSION_TREE: TreeFragment = {
   groups: [
     ["session", "Sessions: workers that run in a Workspace."],
@@ -21,6 +21,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session agent-permission", "Agent permission grants."],
     ["session turn", "Turns sent to a Session."],
     ["session approval", "What a worker waits on a person for."],
+    ["inbox", "What waits for you: approvals, questions and results."],
     ["session interaction", "Record-only questions to a person."],
     ["import", "Find sessions to adopt."],
   ],
@@ -420,6 +421,68 @@ export const SESSION_TREE: TreeFragment = {
         route: "<approval-id>",
         run: [approval, "runApprovalAnswer"],
       },
+    ],
+    [
+      "inbox list [--state <open|snoozed|settled>] [--limit <1..50>]",
+      1,
+      "inbox.list",
+      "List what waits for you on every Node.",
+      { example: "maia --json inbox list", run: [approval, "runInboxList"] },
+    ],
+    [
+      "inbox show <inbox-id>",
+      1,
+      "inbox.show",
+      "Show one inbox item and the request it holds.",
+      { route: "<inbox-id>", run: [approval, "runInboxShow"] },
+    ],
+    [
+      "inbox approve <inbox-id> [--for-session] [--command-id <id>]",
+      1,
+      "inbox.respond",
+      "Approve the request an inbox item holds.",
+      {
+        example: "maia inbox approve inbox_1 --command-id approve-1",
+        kind: "discriminant",
+        route: "<inbox-id>",
+        run: [approval, "runInboxApprove"],
+      },
+    ],
+    [
+      "inbox deny <inbox-id> [--reason <text>] [--command-id <id>]",
+      1,
+      "inbox.respond",
+      "Deny the request an inbox item holds.",
+      {
+        kind: "discriminant",
+        route: "<inbox-id>",
+        run: [approval, "runInboxDeny"],
+      },
+    ],
+    [
+      "inbox answer <inbox-id> (--text <answer> | --option <option-id>) [--command-id <id>]",
+      1,
+      "inbox.respond",
+      "Answer the question an inbox item holds.",
+      {
+        kind: "discriminant",
+        route: "<inbox-id>",
+        run: [approval, "runInboxAnswer"],
+      },
+    ],
+    [
+      "inbox settle <inbox-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "inbox.settle",
+      "Settle a result you have read; it leaves the open list.",
+      { route: "<inbox-id>", run: [approval, "runInboxSettle"] },
+    ],
+    [
+      "inbox snooze <inbox-id> --until <timestamp> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "inbox.snooze",
+      "Hide an item until a time; it reads open again then.",
+      { route: "<inbox-id>", run: [approval, "runInboxSnooze"] },
     ],
     [
       "session answer <session-id> <answer> --prompt <approval-id> [--as-coordinator] [--command-id <id>]",

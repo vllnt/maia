@@ -39,7 +39,7 @@ export type ToolAnswer =
       readonly result: unknown;
     };
 
-type ToolKind = Exclude<RouteKind, "terminal">;
+type ToolKind = Exclude<RouteKind, "inbox" | "terminal">;
 
 /**
  * How a tool reaches the Nodes: to the one Node that holds the exact IDs it

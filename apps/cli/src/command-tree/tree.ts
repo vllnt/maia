@@ -80,7 +80,7 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
 /** Root commands in help order, by section. */
 export const TREE_SECTIONS = [
   ["Start and sign in", ["setup", "login", "status"]],
-  ["Work", ["session", "run", "routine", "pr", "goal", "import"]],
+  ["Work", ["inbox", "session", "run", "routine", "pr", "goal", "import"]],
   [
     "Resources",
     [

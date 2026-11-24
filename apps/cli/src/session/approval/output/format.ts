@@ -3,9 +3,16 @@ import type {
   ApprovalListResult,
   ApprovalRespondResult,
   ApprovalShowResult,
+  InboxItem,
+  InboxListResult,
+  InboxRespondResult,
+  InboxSettleResult,
+  InboxShowResult,
+  InboxSnoozeResult,
 } from "@maiaos/sdk";
 
-import { nodeLines } from "../../../address-space/index.js";
+import { formatMerged, nodeLines } from "../../../address-space/index.js";
+import { formatRows } from "../../../command-line/emit/index.js";
 import type { ListedNode } from "../../../fleet/index.js";
 
 export type ApprovalCliResult =
@@ -72,4 +79,74 @@ export const formatMergedApprovals = ({
 export const formatApprovalResult = ({ result }: CliApprovalResult): string => {
   if (result.method === "approval.list") return formatList(result);
   return `${describeApproval(result.approval)}\n`;
+};
+
+export type InboxCliResult =
+  | InboxListResult
+  | InboxRespondResult
+  | InboxSettleResult
+  | InboxShowResult
+  | InboxSnoozeResult;
+
+/** JSON output is the lossless SDK result; text shows what a person acts on. */
+export type CliInboxResult = {
+  readonly command: InboxCliResult["method"];
+  readonly result: InboxCliResult;
+};
+
+const INBOX_HEADERS = [
+  "ITEM",
+  "KIND",
+  "STATE",
+  "SESSION",
+  "REVISION",
+  "CREATED",
+];
+
+const itemRow = (item: InboxItem): string =>
+  [
+    item.itemId,
+    item.kind,
+    item.snoozedUntil === undefined
+      ? item.state
+      : `${item.state} until ${item.snoozedUntil}`,
+    item.sessionId ?? "-",
+    item.revision,
+    item.createdAt,
+  ].join("\t");
+
+/** Every Node's items, each labeled with its Node, and each Node that failed. */
+export type CliMergedInbox = {
+  readonly command: "inbox.list";
+  readonly result: {
+    readonly items: readonly (InboxItem & { readonly node: string })[];
+    readonly method: "inbox.list";
+    readonly nodes: readonly ListedNode[];
+  };
+};
+
+const INBOX_TABLE = { empty: "Nothing waits for you.", headers: INBOX_HEADERS };
+
+/** A merged list leads with a NODE column and ends with each Node's failure. */
+export const formatMergedInbox = ({ result }: CliMergedInbox): string =>
+  formatMerged(result, itemRow, INBOX_TABLE);
+
+/** The item a person reads, then the request it holds. */
+const describeItem = (
+  item: InboxItem,
+  approval?: InboxShowResult["approval"],
+) =>
+  `${[itemRow(item), ...(approval === undefined ? [] : [describeApproval(approval)])].join("\n")}\n`;
+
+export const formatInboxResult = ({ result }: CliInboxResult): string => {
+  switch (result.method) {
+    case "inbox.list":
+      return formatRows(result.items, itemRow, INBOX_TABLE);
+    case "inbox.respond":
+    case "inbox.show":
+      return describeItem(result.item, result.approval);
+    case "inbox.settle":
+    case "inbox.snooze":
+      return describeItem(result.item);
+  }
 };

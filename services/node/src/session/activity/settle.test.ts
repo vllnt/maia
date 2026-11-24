@@ -544,6 +544,7 @@ describe("session activity settling", () => {
     const approval = ask("approval_a1", at(7));
     respondToApproval(database, {
       actorId,
+      method: "approval.respond",
       now: at(8),
       parameters: {
         approvalId: "approval_a1",
@@ -696,6 +697,13 @@ describe("session activity settling", () => {
     ]);
     expectSettled();
   });
+  const inboxItems = () =>
+    database
+      .prepare(
+        "SELECT kind, session_id AS sessionId, turn_id AS turnId, state FROM inbox_items ORDER BY created_at, kind",
+      )
+      .all();
+
   describe("status", () => {
     it("announces one event per change and names the prompt it waits on", () => {
       expect(statusTrail(database, sessionId)).toEqual(["null>idle"]);
@@ -793,6 +801,43 @@ describe("session activity settling", () => {
         at(5),
       );
       expect(liveStatus()?.status).toBe("idle");
+    });
+
+    it("posts the person's inbox item when a Session finishes or a turn fails", () => {
+      const turnId = running();
+      completeTurn(database, { responseText: "ok", turnId }, at(7));
+      expect(inboxItems()).toEqual([
+        { kind: "finished_session", sessionId, state: "open", turnId },
+      ]);
+      const refused = send("command_send_2", revision());
+      claimNextQueuedTurn(database, sessionId, at(8));
+      failTurn(
+        database,
+        { reason: "runtime_failed", state: "failed", turnId: refused },
+        at(9),
+      );
+      expect(inboxItems()).toEqual([
+        { kind: "finished_session", sessionId, state: "open", turnId },
+        {
+          kind: "failed_turn",
+          sessionId,
+          state: "open",
+          turnId: refused,
+        },
+      ]);
+    });
+
+    it("leaves a child's outcome to the Session that made it", () => {
+      insertSession(database, "session_parent");
+      database
+        .prepare(
+          "INSERT OR REPLACE INTO session_lineage(session_id, role, parent_session_id, depth) VALUES (?, 'worker', 'session_parent', 2)",
+        )
+        .run(sessionId);
+      const turnId = running();
+      completeTurn(database, { responseText: "ok", turnId }, at(7));
+      expect(liveStatus()?.status).toBe("done");
+      expect(inboxItems()).toEqual([]);
     });
 
     it("names the approval in the event and keeps every word of the prompt out of the journal", () => {

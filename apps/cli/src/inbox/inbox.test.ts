@@ -1,0 +1,503 @@
+/*
+ * The whole inbox scope, through the CLI: the leaves run from the approval
+ * module, which owns the decision code they share, and this folder holds the
+ * client they call.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type {
+  Approval,
+  InboxItem,
+  InboxRespondParameters,
+  InboxRespondResult,
+  RemoteNodeRecord,
+} from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+
+import {
+  type CliDependencies,
+  type CliDependencyResolver,
+  type CliIo,
+  makeCli,
+} from "../index.js";
+import type { CliNodeResult } from "../local-node/index.js";
+import { testEnvironment } from "../testing/cli.js";
+
+const at = "2026-10-03T12:00:00.000Z";
+const later = "2026-10-03T12:05:00.000Z";
+const digest = `sha256:${"d".repeat(64)}`;
+const principalId = "actor_local_user";
+const approvalId = `approval_${"b".repeat(32)}`;
+const approvalItemId = `inbox_${"b".repeat(32)}`;
+const finishedItemId = `inbox_${"a".repeat(32)}`;
+const strangerItemId = `inbox_${"c".repeat(32)}`;
+
+/** An approval that waits on Node B. */
+const approval = {
+  approvalId,
+  createdAt: at,
+  executor: "codex-cli",
+  expiresAt: "2026-10-03T12:10:00.000Z",
+  forSessionOffered: false,
+  kind: "command",
+  requestDigest: digest,
+  revision: "1",
+  schemaVersion: "maia.approval/v1",
+  sessionId: `session_${"b".repeat(32)}`,
+  status: "pending",
+  summary: "touch /tmp/outside",
+  turnId: `turn_${"b".repeat(32)}`,
+  workspaceId: `workspace_${"b".repeat(32)}`,
+} as const satisfies Approval;
+const approvalItem = {
+  approvalId,
+  createdAt: at,
+  itemId: approvalItemId,
+  kind: "approval",
+  principalId,
+  revision: "1",
+  schemaVersion: "maia.inbox/v1",
+  sessionId: approval.sessionId,
+  state: "open",
+  turnId: approval.turnId,
+  updatedAt: at,
+} as const satisfies InboxItem;
+/** A result that waits on Node A. */
+const finishedItem = {
+  createdAt: later,
+  itemId: finishedItemId,
+  kind: "finished_session",
+  principalId,
+  revision: "1",
+  schemaVersion: "maia.inbox/v1",
+  sessionId: `session_${"a".repeat(32)}`,
+  state: "open",
+  updatedAt: later,
+} as const satisfies InboxItem;
+
+const receiptOf = (
+  method: string,
+  commandId: string,
+  target: { readonly id: string; readonly type: string },
+) =>
+  ({
+    actorId: principalId,
+    aggregateRevision: "2",
+    commandId,
+    createdAt: later,
+    eventCursor: "4",
+    method,
+    receiptId: `receipt_${commandId}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target,
+    updatedAt: later,
+  }) as const;
+
+const refusal = (code: string, message: string) => ({
+  error: { code, message, retryable: false },
+  ok: false as const,
+});
+
+const record = (name: string): RemoteNodeRecord => ({
+  createdAt: at,
+  executors: [],
+  host: `ubuntu@${name}.example.com`,
+  launcherPath: "/home/u/.maia/profiles/default/bridge",
+  maiaVersion: "0.1.0-nightly.20261023.1",
+  name,
+  profile: "default",
+  releaseId: "0.1.0-nightly.20261023.1-abcdefabcdef",
+  revision: "1",
+  root: "/home/u/.maia",
+  schemaVersion: "maia.remote-node/v1",
+  state: "ready",
+  unitName: "maia-node-default.service",
+  updatedAt: at,
+});
+
+/** What the fleet's Nodes did: each call, each answer sent and each receipt written on a Node. */
+type Ledger = {
+  readonly answers: InboxRespondParameters[];
+  readonly calls: string[];
+  readonly receipts: string[];
+};
+
+const notFound = () =>
+  refusal("resource_not_found", "The inbox item was not found.");
+
+type TestNode = {
+  readonly ledger: Ledger;
+  readonly name: string;
+  readonly pending: readonly Approval[];
+  readonly seed: readonly InboxItem[];
+};
+
+/**
+ * One test Node's inbox of the one principal: a call changes this Node's
+ * items and no other Node's, an answer settles the item and writes one
+ * receipt here, and an item of another principal or another Node reads as
+ * not found.
+ */
+const testNode = ({
+  ledger,
+  name,
+  pending,
+  seed,
+}: TestNode): Partial<CliDependencies> => {
+  const items = new Map(seed.map((item) => [item.itemId, item]));
+  const reply = <TValue>(
+    operation: string,
+    result: () => CliNodeResult<TValue>,
+  ) =>
+    Effect.sync(() => {
+      ledger.calls.push(`${name} ${operation}`);
+      return result();
+    });
+  const held = (itemId: string) => items.get(itemId);
+  return {
+    listInbox: (input) =>
+      reply("inbox.list", () => ({
+        ok: true,
+        value: {
+          items: [...items.values()].filter(
+            ({ state }) => state === (input.state ?? "open"),
+          ),
+          method: "inbox.list",
+        },
+      })),
+    respondToInboxItem: (input) =>
+      reply(
+        `inbox.respond ${input.itemId}`,
+        (): CliNodeResult<InboxRespondResult> => {
+          ledger.answers.push(input);
+          const item = held(input.itemId);
+          const request = pending.find(
+            (candidate) => candidate.approvalId === item?.approvalId,
+          );
+          if (item === undefined || request === undefined) return notFound();
+          if (item.state === "settled")
+            return refusal("approval_closed", "The request is already closed.");
+          if (request.requestDigest !== input.requestDigest)
+            return refusal("approval_stale", "The request changed.");
+          const settled = {
+            ...item,
+            revision: "2",
+            state: "settled",
+            updatedAt: later,
+          } as const;
+          items.set(item.itemId, settled);
+          ledger.receipts.push(`${name} ${input.commandId}`);
+          return {
+            ok: true,
+            value: {
+              approval: {
+                ...request,
+                resolution: { actorId: principalId, resolvedAt: later },
+                revision: "2",
+                status: "approved",
+              },
+              commandId: input.commandId,
+              delivery: "new",
+              item: settled,
+              method: "inbox.respond",
+              receipt: receiptOf("inbox.respond", input.commandId, {
+                id: request.approvalId,
+                type: "approval",
+              }),
+            },
+          };
+        },
+      ),
+    settleInboxItem: (input) =>
+      reply(`inbox.settle ${input.itemId}`, () => {
+        const item = held(input.itemId);
+        if (item === undefined) return notFound();
+        const settled = {
+          ...item,
+          revision: "2",
+          state: "settled",
+          updatedAt: later,
+        } as const;
+        items.set(item.itemId, settled);
+        ledger.receipts.push(`${name} ${input.commandId}`);
+        return {
+          ok: true,
+          value: {
+            commandId: input.commandId,
+            delivery: "new",
+            item: settled,
+            method: "inbox.settle",
+            receipt: receiptOf("inbox.settle", input.commandId, {
+              id: item.itemId,
+              type: "inbox_item",
+            }),
+          },
+        };
+      }),
+    showInboxItem: ({ itemId }) =>
+      reply(`inbox.show ${itemId}`, () => {
+        const item = held(itemId);
+        if (item === undefined) return notFound();
+        const request = pending.find(
+          (candidate) => candidate.approvalId === item.approvalId,
+        );
+        return {
+          ok: true,
+          value: {
+            ...(request === undefined ? {} : { approval: request }),
+            item,
+            method: "inbox.show",
+          },
+        };
+      }),
+  };
+};
+
+/** Node A is this machine's Node; Node B registers on it. */
+const fleet = () => {
+  const ledger: Ledger = { answers: [], calls: [], receipts: [] };
+  const nodes = new Map<string, Partial<CliDependencies>>([
+    [
+      "local",
+      testNode({ ledger, name: "node-a", pending: [], seed: [finishedItem] }),
+    ],
+    [
+      "node-b",
+      testNode({
+        ledger,
+        name: "node-b",
+        pending: [approval],
+        seed: [approvalItem],
+      }),
+    ],
+  ]);
+  const resolver: CliDependencyResolver = (_profile, remote) =>
+    (remote === undefined
+      ? {
+          ...nodes.get("local"),
+          listRemoteNodes: () =>
+            Effect.succeed({
+              ok: true as const,
+              value: { method: "node.remote.list", nodes: [record("node-b")] },
+            }),
+        }
+      : (nodes.get(remote.name) ?? {})) as CliDependencies;
+  return { ledger, resolver };
+};
+
+/** Runs one invocation; `person` is the reply a terminal gives to a prompt, or none at a script. */
+const invoke = (
+  resolver: CliDependencyResolver,
+  argv: readonly string[],
+  person?: string,
+) => {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const io: CliIo = {
+    ...(person === undefined
+      ? {}
+      : { interactive: true, prompt: () => Effect.succeed(person) }),
+    stderr: (text) => stderr.push(text),
+    stdout: (text) => stdout.push(text),
+  };
+  return Effect.runPromise(
+    makeCli(resolver)(argv, "0.0.0", io).pipe(
+      Effect.provide(testEnvironment([])),
+      Effect.map((code) => ({
+        code,
+        stderr: stderr.join(""),
+        stdout: stdout.join(""),
+      })),
+    ),
+  );
+};
+
+const listed = (stdout: string): readonly (InboxItem & { node: string })[] =>
+  (
+    JSON.parse(stdout) as {
+      readonly result: {
+        readonly result: { readonly items: (InboxItem & { node: string })[] };
+      };
+    }
+  ).result.result.items;
+
+void test("inbox list merges every Node's open items, newest first, each labeled with its Node", async () => {
+  const { ledger, resolver } = fleet();
+  const output = await invoke(resolver, ["--json", "inbox", "list"]);
+  assert.equal(output.code, 0);
+  assert.deepEqual(
+    listed(output.stdout).map(({ itemId, node }) => [node, itemId]),
+    [
+      ["local", finishedItemId],
+      ["node-b", approvalItemId],
+    ],
+  );
+  assert.deepEqual(ledger.calls.toSorted(), [
+    "node-a inbox.list",
+    "node-b inbox.list",
+  ]);
+});
+
+void test("an approval created on Node B is answered with A and B connected: one receipt on B, none on A, and the settled item leaves the list", async () => {
+  const { ledger, resolver } = fleet();
+  const answered = await invoke(
+    resolver,
+    ["--json", "inbox", "approve", approvalItemId, "--command-id", "approve-1"],
+    "y",
+  );
+  assert.equal(answered.code, 0, answered.stderr);
+  assert.deepEqual(
+    ledger.calls.filter((call) => call.includes("inbox.respond")),
+    [`node-b inbox.respond ${approvalItemId}`],
+  );
+  assert.deepEqual(ledger.receipts, ["node-b approve-1"]);
+
+  const { stdout: openOutput } = await invoke(resolver, [
+    "--json",
+    "inbox",
+    "list",
+  ]);
+  const open = listed(openOutput);
+  assert.deepEqual(
+    open.map(({ itemId }) => itemId),
+    [finishedItemId],
+  );
+  const { stdout: settledOutput } = await invoke(resolver, [
+    "--json",
+    "inbox",
+    "list",
+    "--state",
+    "settled",
+  ]);
+  const settled = listed(settledOutput);
+  assert.deepEqual(
+    settled.map(({ itemId, node, state }) => [node, itemId, state]),
+    [["node-b", approvalItemId, "settled"]],
+  );
+});
+
+void test("an answer binds the digest of the request the person read", async () => {
+  const { ledger, resolver } = fleet();
+  const output = await invoke(
+    resolver,
+    [
+      "inbox",
+      "deny",
+      approvalItemId,
+      "--reason",
+      "Not now.",
+      "--command-id",
+      "deny-1",
+    ],
+    "n",
+  );
+  assert.equal(output.code, 0, output.stderr);
+  assert.match(output.stderr, /touch \/tmp\/outside/u);
+  assert.deepEqual(ledger.answers, [
+    {
+      commandId: "deny-1",
+      decision: "deny",
+      itemId: approvalItemId,
+      reason: "Not now.",
+      requestDigest: digest,
+    },
+  ]);
+  assert.deepEqual(ledger.receipts, ["node-b deny-1"]);
+});
+
+void test("approve refuses a script and answers nothing when the person declines", async () => {
+  const { ledger, resolver } = fleet();
+  const script = await invoke(resolver, [
+    "--json",
+    "inbox",
+    "approve",
+    approvalItemId,
+  ]);
+  assert.equal(script.code, 64);
+  assert.match(script.stderr, /Only a person can approve/u);
+  const declined = await invoke(
+    resolver,
+    ["--json", "inbox", "approve", approvalItemId],
+    "n",
+  );
+  assert.notEqual(declined.code, 0);
+  assert.deepEqual(
+    ledger.calls.filter((call) => call.includes("inbox.respond")),
+    [],
+  );
+  assert.deepEqual(ledger.receipts, []);
+});
+
+void test("an item no Node holds is refused on show and on answer, and nothing is sent", async () => {
+  const { ledger, resolver } = fleet();
+  const shown = await invoke(resolver, [
+    "--json",
+    "inbox",
+    "show",
+    strangerItemId,
+  ]);
+  assert.equal(shown.code, 66);
+  const answered = await invoke(
+    resolver,
+    ["--json", "inbox", "approve", strangerItemId],
+    "y",
+  );
+  assert.equal(answered.code, 66);
+  assert.deepEqual(
+    ledger.calls.filter((call) => call.includes("inbox.respond")),
+    [],
+  );
+  assert.deepEqual(ledger.receipts, []);
+});
+
+void test("a request that was already answered is refused with no second receipt", async () => {
+  const { ledger, resolver } = fleet();
+  const first = await invoke(
+    resolver,
+    ["--json", "inbox", "approve", approvalItemId, "--command-id", "approve-1"],
+    "y",
+  );
+  assert.equal(first.code, 0, first.stderr);
+  const second = await invoke(
+    resolver,
+    ["--json", "inbox", "approve", approvalItemId, "--command-id", "approve-2"],
+    "y",
+  );
+  assert.notEqual(second.code, 0);
+  assert.deepEqual(ledger.receipts, ["node-b approve-1"]);
+});
+
+void test("settle names the revision read and runs on the Node that holds the item", async () => {
+  const { ledger, resolver } = fleet();
+  const bare = await invoke(resolver, [
+    "--json",
+    "inbox",
+    "settle",
+    finishedItemId,
+  ]);
+  assert.equal(bare.code, 64);
+  const settled = await invoke(resolver, [
+    "--json",
+    "inbox",
+    "settle",
+    finishedItemId,
+    "--expected-revision",
+    "1",
+    "--command-id",
+    "settle-1",
+  ]);
+  assert.equal(settled.code, 0, settled.stderr);
+  assert.deepEqual(ledger.receipts, ["node-a settle-1"]);
+  const snooze = await invoke(resolver, [
+    "--json",
+    "inbox",
+    "snooze",
+    finishedItemId,
+    "--expected-revision",
+    "2",
+  ]);
+  assert.equal(snooze.code, 64);
+  assert.match(snooze.stderr, /--until/u);
+});

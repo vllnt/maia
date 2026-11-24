@@ -5,5 +5,12 @@ export {
   runApprovalDeny,
   runApprovalList,
   runApprovalShow,
+  runInboxAnswer,
+  runInboxApprove,
+  runInboxDeny,
+  runInboxList,
+  runInboxSettle,
+  runInboxShow,
+  runInboxSnooze,
   runSessionAnswer,
 } from "./commands.js";

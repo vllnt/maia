@@ -535,6 +535,7 @@ const loadPresentation = () => import("../presentation/index.js");
 const loadMcp = () => import("../mcp/index.js");
 const loadPortLease = () => import("../port-lease/index.js");
 const loadApproval = () => import("../session/approval/index.js");
+const loadInbox = () => import("../inbox/index.js");
 const loadRemoteNode = () => import("../remote-node/index.js");
 const loadRunLedger = () => import("../run-ledger/index.js");
 const loadProjectGuard = () => import("../project-guard/index.js");
@@ -882,6 +883,20 @@ const makeDefaultCliDependencies = (
     {
       ...binding,
       names: ["listApprovals", "respondToApproval", "showApproval"],
+    },
+  ),
+  ...lazyDependencies(
+    loadInbox,
+    (module, node) => module.makeInboxClient(node),
+    {
+      ...binding,
+      names: [
+        "listInbox",
+        "respondToInboxItem",
+        "settleInboxItem",
+        "showInboxItem",
+        "snoozeInboxItem",
+      ],
     },
   ),
   ...lazyDependencies(

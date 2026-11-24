@@ -150,6 +150,20 @@ export const readLatestTurnState = (
   return typeof row?.state === "string" ? row.state : undefined;
 };
 
+/** The newest attempt's turn, which a Session's outcome names. */
+export const readLatestTurnId = (
+  database: DatabaseSync,
+  sessionId: string,
+): string | undefined => {
+  const row = database
+    .prepare(
+      `SELECT turn_id AS turnId FROM session_turns WHERE session_id = ? AND ${ATTEMPT_FILTER}
+       ORDER BY sequence DESC LIMIT 1`,
+    )
+    .get(sessionId);
+  return typeof row?.turnId === "string" ? row.turnId : undefined;
+};
+
 /** The identity a checkpoint compares: the status and the prompt it names. */
 export const statusKey = (value: null | StatusValue | undefined): string =>
   value === null || value === undefined

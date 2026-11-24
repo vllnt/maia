@@ -23,6 +23,8 @@ import {
   writeApprovalRecord,
 } from "./records.js";
 
+export type ApprovalRespondMethod = "approval.respond" | "inbox.respond";
+
 const statusFor = (
   parameters: ApprovalRespondParameters,
 ): Approval["status"] => {
@@ -107,6 +109,8 @@ export type ApprovalAuthorization = (
 type RespondInput = {
   readonly actorId: string;
   readonly authorize?: ApprovalAuthorization;
+  /** The operation whose receipt names the decision: `approval.respond`, or `inbox.respond` through an inbox item. */
+  readonly method: ApprovalRespondMethod;
   readonly now: string;
   readonly parameters: ApprovalRespondParameters;
   /** Hears of a stored record it cannot read; an authorization refuses it like an unknown approval. */
@@ -184,13 +188,13 @@ export const respondToApproval = (
   database: DatabaseSync,
   input: RespondInput,
 ): ApprovalResolution => {
-  const { actorId, authorize, now, parameters } = input;
+  const { actorId, authorize, method, now, parameters } = input;
   const current = readForAnswer(database, input);
   const guardRevision = authorize?.(database, current);
   const command = {
     actorId,
     commandId: parameters.commandId,
-    method: "approval.respond",
+    method,
     requestDigest: respondDigest(parameters),
   };
   const replayed = findPersistedCommand(database, command);

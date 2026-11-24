@@ -185,22 +185,29 @@ export const approvalListParametersEffectSchema = Schema.Struct({
 export const approvalShowParametersEffectSchema = Schema.Struct({
   approvalId: id,
 });
-export const approvalRespondParametersEffectSchema = Schema.Struct({
+/** What a person decides about a request; an inbox answer repeats these fields. */
+export const approvalDecisionFieldsEffectSchema = {
   answer: Schema.optional(text(MAX_APPROVAL_ANSWER_BYTES)),
-  approvalId: id,
   commandId: id,
   decision: approvalDecisionEffectSchema,
   reason: Schema.optional(text(MAX_APPROVAL_REASON_BYTES)),
   /** The digest of the request the person read; the Node refuses any other. */
   requestDigest: approvalDigestEffectSchema,
-}).check(
-  Schema.makeFilter(
-    (value) =>
-      (value.answer !== undefined) === (value.decision === "answer") &&
-      (value.reason === undefined || value.decision === "deny"),
-    { expected: "an answer only to answer, a reason only to deny" },
-  ),
+};
+export const approvalDecisionConsistentEffectFilter = Schema.makeFilter(
+  (value: {
+    readonly answer?: string;
+    readonly decision: typeof approvalDecisionEffectSchema.Type;
+    readonly reason?: string;
+  }) =>
+    (value.answer !== undefined) === (value.decision === "answer") &&
+    (value.reason === undefined || value.decision === "deny"),
+  { expected: "an answer only to answer, a reason only to deny" },
 );
+export const approvalRespondParametersEffectSchema = Schema.Struct({
+  approvalId: id,
+  ...approvalDecisionFieldsEffectSchema,
+}).check(approvalDecisionConsistentEffectFilter);
 
 export const approvalRequestEffectSchema = Schema.Union([
   Schema.Struct({

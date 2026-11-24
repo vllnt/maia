@@ -10,6 +10,7 @@ import { GITHUB_FEATURE } from "../github/index.js";
 import { GOAL_FEATURE } from "../goal/index.js";
 import { HARNESS_INSTALLED_FEATURE } from "../harness/installed/index.js";
 import { HOLD_FEATURE } from "../hold/index.js";
+import { INBOX_FEATURE } from "../inbox/index.js";
 import { INTEGRATION_AUTHORIZATION_FEATURE } from "../integration-authorization/index.js";
 import { INTERACTION_FEATURE } from "../interaction/index.js";
 import { INVOCATION_CONTEXT_FEATURE } from "../invocation-context/index.js";
@@ -104,6 +105,7 @@ type RegisteredFeatures = readonly [
   typeof PROVIDER_FEATURE,
   typeof GITHUB_FEATURE,
   typeof GOAL_FEATURE,
+  typeof INBOX_FEATURE,
   typeof NODE_UPDATE_FEATURE,
   typeof SKILLS_SYNC_FEATURE,
 ];
@@ -143,6 +145,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PROVIDER_FEATURE,
   GITHUB_FEATURE,
   GOAL_FEATURE,
+  INBOX_FEATURE,
   NODE_UPDATE_FEATURE,
   SKILLS_SYNC_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];

@@ -1,0 +1,394 @@
+import { createHash } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+
+import {
+  INBOX_AGGREGATE_TYPE,
+  INBOX_SCHEMA_VERSION,
+  type InboxItem,
+  inboxItemSchema,
+  type InboxListParameters,
+  type InboxSettleParameters,
+  type InboxSnoozeParameters,
+} from "@maiaos/protocol";
+import { Schema } from "effect";
+
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  appendDerivedEvent,
+  commitCommandWithMutation,
+  findPersistedCommand,
+  type PersistedCommandResult,
+} from "../storage/journal/index.js";
+
+/** The one person a Node holds today: what waits for a person waits for them. */
+export { INVOCATION_CONTEXT_ACTOR_LOCAL_USER as INBOX_PERSON_PRINCIPAL } from "@maiaos/protocol";
+
+/** What waits for a principal, named by the IDs of its source. */
+export type InboxPosting = {
+  readonly approvalId?: string;
+  readonly kind: InboxItem["kind"];
+  readonly principalId: string;
+  readonly sessionId?: string;
+  readonly turnId?: string;
+};
+
+const hash = (value: unknown): string =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+/** One source makes one item, so a retried post finds the item it made. */
+const itemIdOf = ({
+  approvalId,
+  kind,
+  principalId,
+  sessionId,
+  turnId,
+}: InboxPosting): string =>
+  `inbox_${hash([kind, principalId, approvalId, sessionId, turnId]).slice(0, 32)}`;
+
+const rowSchema = Schema.Struct({
+  approvalId: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  itemId: Schema.String,
+  kind: Schema.String,
+  principalId: Schema.String,
+  revision: Schema.String,
+  sessionId: Schema.NullOr(Schema.String),
+  snoozedUntil: Schema.NullOr(Schema.String),
+  state: Schema.String,
+  turnId: Schema.NullOr(Schema.String),
+  updatedAt: Schema.String,
+});
+const decodeRow = Schema.decodeUnknownSync(rowSchema);
+
+const SELECT = `SELECT i.item_id AS itemId, i.principal_id AS principalId,
+    i.kind AS kind, i.state AS state, i.approval_id AS approvalId,
+    i.session_id AS sessionId, i.turn_id AS turnId,
+    i.snoozed_until AS snoozedUntil, i.created_at AS createdAt,
+    i.updated_at AS updatedAt, CAST(r.revision AS TEXT) AS revision
+  FROM inbox_items i
+  JOIN aggregate_revisions r
+    ON r.aggregate_type = '${INBOX_AGGREGATE_TYPE}' AND r.aggregate_id = i.item_id`;
+
+/** The fields a value holds, without the ones it leaves empty. */
+const present = (
+  fields: Readonly<Record<string, null | string | undefined>>,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(fields).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== null && entry[1] !== undefined,
+    ),
+  );
+
+/** The item a row stores; a snooze that has run out reads `open` again. */
+const itemOf = (raw: unknown, now: string): InboxItem => {
+  try {
+    const row = decodeRow(raw);
+    const woke = row.state === "snoozed" && (row.snoozedUntil ?? "") <= now;
+    return inboxItemSchema.parse({
+      ...present({
+        approvalId: row.approvalId,
+        sessionId: row.sessionId,
+        snoozedUntil: woke ? undefined : row.snoozedUntil,
+        turnId: row.turnId,
+      }),
+      createdAt: row.createdAt,
+      itemId: row.itemId,
+      kind: row.kind,
+      principalId: row.principalId,
+      revision: row.revision,
+      schemaVersion: INBOX_SCHEMA_VERSION,
+      state: woke ? "open" : row.state,
+      updatedAt: row.updatedAt,
+    });
+  } catch {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The stored inbox item is invalid.",
+    );
+  }
+};
+
+/** An empty text binds as the column's NULL. */
+const INSERT_ITEM = `INSERT OR IGNORE INTO inbox_items(
+    item_id, principal_id, kind, state, approval_id, session_id, turn_id,
+    created_at, updated_at
+  ) VALUES (?, ?, ?, 'open', NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, ?)`;
+
+/** Adds an item for a source that has none; a source that already has one adds nothing. */
+export const postInboxItem = (
+  database: DatabaseSync,
+  posting: InboxPosting,
+  now: string,
+): void => {
+  const itemId = itemIdOf(posting);
+  const { approvalId, kind, principalId, sessionId, turnId } = posting;
+  const { changes } = database
+    .prepare(INSERT_ITEM)
+    .run(
+      itemId,
+      principalId,
+      kind,
+      approvalId ?? "",
+      sessionId ?? "",
+      turnId ?? "",
+      now,
+      now,
+    );
+  if (changes === 0) return;
+  appendDerivedEvent(database, {
+    aggregateId: itemId,
+    aggregateType: INBOX_AGGREGATE_TYPE,
+    kind: "inbox.posted",
+    payloadJson: JSON.stringify(
+      present({ approvalId, kind, principalId, sessionId, turnId }),
+    ),
+    recordedAt: now,
+  });
+};
+
+/**
+ * Settles the item of a request that left `pending`, whoever resolved it: the
+ * person, a coordinator, the expiry or a stop. A settled item stays settled.
+ */
+export const settleInboxItemOfApproval = (
+  database: DatabaseSync,
+  approvalId: string,
+  now: string,
+): void => {
+  const row = database
+    .prepare(
+      "SELECT item_id AS itemId FROM inbox_items WHERE approval_id = ? AND state != 'settled'",
+    )
+    .get(approvalId);
+  if (row === undefined) return;
+  const itemId = String(row.itemId);
+  database
+    .prepare(
+      "UPDATE inbox_items SET state = 'settled', snoozed_until = NULL, updated_at = ? WHERE item_id = ?",
+    )
+    .run(now, itemId);
+  appendDerivedEvent(database, {
+    aggregateId: itemId,
+    aggregateType: INBOX_AGGREGATE_TYPE,
+    kind: "inbox.settled",
+    payloadJson: JSON.stringify({ approvalId, by: "resolution" }),
+    recordedAt: now,
+  });
+};
+
+export const readInboxItem = (
+  database: DatabaseSync,
+  itemId: string,
+  now: string,
+): InboxItem | undefined => {
+  const row = database.prepare(`${SELECT} WHERE i.item_id = ?`).get(itemId);
+  return row === undefined ? undefined : itemOf(row, now);
+};
+
+/** One principal's ask for one item, at the time of the ask. */
+export type InboxLookup = {
+  readonly itemId: string;
+  readonly now: string;
+  readonly principalId: string;
+};
+
+/** An item of this principal, or the refusal that reads the same for an unknown item and another principal's. */
+export const requireInboxItem = (
+  database: DatabaseSync,
+  { itemId, now, principalId }: InboxLookup,
+): InboxItem => {
+  const item = readInboxItem(database, itemId, now);
+  if (item?.principalId !== principalId)
+    throw makeNodeRuntimeError(
+      "resource_not_found",
+      "The inbox item was not found.",
+    );
+  return item;
+};
+
+/** The rows each state selects; a snooze that has run out counts as `open`. */
+const STATE_FILTERS = {
+  open: {
+    sql: "(i.state = 'open' OR (i.state = 'snoozed' AND i.snoozed_until <= ?))",
+    timed: true,
+  },
+  settled: { sql: "i.state = 'settled'", timed: false },
+  snoozed: {
+    sql: "(i.state = 'snoozed' AND i.snoozed_until > ?)",
+    timed: true,
+  },
+} as const;
+
+/** One principal's ask for a page of their items, at the time of the ask. */
+export type InboxListing = {
+  readonly now: string;
+  readonly parameters: InboxListParameters;
+  readonly principalId: string;
+};
+
+/** Newest first; the principal's own items in one state, `open` unless asked. */
+export const listInboxItems = (
+  database: DatabaseSync,
+  { now, parameters, principalId }: InboxListing,
+): readonly InboxItem[] => {
+  const filter = STATE_FILTERS[parameters.state ?? "open"];
+  return database
+    .prepare(
+      `${SELECT} WHERE i.principal_id = ? AND ${filter.sql}
+       ORDER BY i.created_at DESC, i.item_id DESC LIMIT ?`,
+    )
+    .all(principalId, ...(filter.timed ? [now] : []), parameters.limit)
+    .map((row) => itemOf(row, now));
+};
+
+type Change = {
+  readonly actorId: string;
+  readonly now: string;
+  readonly parameters: InboxSettleParameters | InboxSnoozeParameters;
+};
+
+const isSnooze = (
+  parameters: Change["parameters"],
+): parameters is InboxSnoozeParameters => "until" in parameters;
+
+/** What a change would leave: the item at the next revision. */
+const changedItem = (
+  current: InboxItem,
+  { now, parameters }: Change,
+): InboxItem => {
+  const { snoozedUntil: _until, ...rest } = current;
+  return inboxItemSchema.parse({
+    ...rest,
+    revision: String(BigInt(current.revision) + 1n),
+    ...(isSnooze(parameters)
+      ? { snoozedUntil: parameters.until, state: "snoozed" }
+      : { state: "settled" }),
+    updatedAt: now,
+  });
+};
+
+/** An item still to change, as the person read it, in a state the change allows. */
+const requireChangeable = (
+  current: InboxItem,
+  { now, parameters }: Change,
+): void => {
+  if (current.state === "settled")
+    throw makeNodeRuntimeError(
+      "approval_closed",
+      "The inbox item is already settled.",
+    );
+  if (current.revision !== parameters.expectedRevision)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The inbox item changed since you read it; show it again.",
+      true,
+    );
+  if (isSnooze(parameters) && parameters.until <= now)
+    throw makeNodeRuntimeError(
+      "frame_invalid",
+      "Snooze until a time that has not passed.",
+    );
+  if (!isSnooze(parameters) && current.approvalId !== undefined)
+    throw makeNodeRuntimeError(
+      "frame_invalid",
+      "A request settles when it is answered: answer it, or snooze it.",
+    );
+};
+
+export type InboxChange = {
+  readonly item: InboxItem;
+  readonly persisted: PersistedCommandResult;
+};
+
+const changeCommand = ({ actorId, parameters }: Change) => ({
+  actorId,
+  commandId: parameters.commandId,
+  method: isSnooze(parameters) ? "inbox.snooze" : "inbox.settle",
+  requestDigest: hash([
+    parameters.itemId,
+    parameters.expectedRevision,
+    isSnooze(parameters) ? parameters.until : undefined,
+  ]),
+});
+
+const storedJson = Schema.fromJsonString(Schema.Unknown);
+
+const parsedResult = (persisted: PersistedCommandResult): InboxItem => {
+  try {
+    return inboxItemSchema.parse(
+      Schema.decodeUnknownSync(storedJson)(persisted.resultJson),
+    );
+  } catch {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The stored inbox receipt is invalid.",
+    );
+  }
+};
+
+type Commit = {
+  readonly command: ReturnType<typeof changeCommand>;
+  readonly current: InboxItem;
+  readonly item: InboxItem;
+  readonly now: string;
+};
+
+/** Writes the item at its next revision with the command's receipt, in one commit. */
+const commitChange = (
+  database: DatabaseSync,
+  { command, current, item, now }: Commit,
+): PersistedCommandResult =>
+  commitCommandWithMutation({
+    database,
+    input: {
+      ...command,
+      aggregateId: item.itemId,
+      aggregateType: INBOX_AGGREGATE_TYPE,
+      eventPayloadJson: JSON.stringify({
+        by: "principal",
+        ...present({ snoozedUntil: item.snoozedUntil }),
+      }),
+      eventType: item.state === "settled" ? "inbox.settled" : "inbox.snoozed",
+      expectedRevision: BigInt(current.revision),
+      resultJson: JSON.stringify(item),
+      targetId: item.itemId,
+      targetType: INBOX_AGGREGATE_TYPE,
+    },
+    mutate: () => {
+      database
+        .prepare(
+          "UPDATE inbox_items SET state = ?, snoozed_until = NULLIF(?, ''), updated_at = ? WHERE item_id = ?",
+        )
+        .run(item.state, item.snoozedUntil ?? "", now, item.itemId);
+    },
+    recordedAt: now,
+  });
+
+/**
+ * Settles or snoozes one of the principal's items at the revision they read,
+ * with a receipt. It checks ownership first, so a refusal reveals nothing. A
+ * retry with the same command ID replays its receipt and the item as that
+ * receipt recorded it. Any other change to a settled item gets a refusal.
+ */
+export const changeInboxItem = (
+  database: DatabaseSync,
+  change: Change,
+): InboxChange => {
+  const { actorId, now, parameters } = change;
+  const current = requireInboxItem(database, {
+    itemId: parameters.itemId,
+    now,
+    principalId: actorId,
+  });
+  const command = changeCommand(change);
+  const replayed = findPersistedCommand(database, command);
+  if (replayed !== undefined)
+    return { item: parsedResult(replayed), persisted: replayed };
+  requireChangeable(current, change);
+  const item = changedItem(current, change);
+  return {
+    item,
+    persisted: commitChange(database, { command, current, item, now }),
+  };
+};

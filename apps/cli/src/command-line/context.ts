@@ -105,6 +105,7 @@ import type { GithubCliDependencies } from "../github/index.js";
 import type { GoalCliDependencies } from "../goal/index.js";
 import type { HoldCliDependencies } from "../hold/index.js";
 import type { DiscoveryCliDependencies } from "../import/index.js";
+import type { InboxCliDependencies } from "../inbox/index.js";
 import type { IntegrationCliDependencies } from "../integration/index.js";
 import type { CliNodeCall, CliNodeEffect } from "../local-node/index.js";
 import type { AgentProviderAccess } from "../login/index.js";
@@ -181,6 +182,7 @@ export type CliDependencies = Partial<
     GithubCliDependencies &
     GoalCliDependencies &
     HoldCliDependencies &
+    InboxCliDependencies &
     DiscoveryCliDependencies &
     IntegrationCliDependencies &
     PresentationCliDependencies &

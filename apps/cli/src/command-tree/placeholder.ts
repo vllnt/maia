@@ -21,4 +21,4 @@ export const REFERENCE_USAGE = new RegExp(
  * option such as `--project`. The kind is the first group.
  */
 export const ROUTE_ARGUMENT =
-  /^(?:--|<(?:[a-z]+-)*?)(approval|command|project|routine|session|terminal|turn|workspace)(?:-id(?:\|.+)?>)?$/u;
+  /^(?:--|<(?:[a-z]+-)*?)(approval|command|inbox|project|routine|session|terminal|turn|workspace)(?:-id(?:\|.+)?>)?$/u;
