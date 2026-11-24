@@ -1,14 +1,12 @@
 import { createHash } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
 import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
-import { seedSessionTestProject } from "../../testing/database.js";
+  makeMigratedTestDatabase,
+  seedSessionTestProject,
+} from "../../testing/database.js";
 
 import { readExecutionInstanceLaunchIdentity } from "./instance-storage.js";
 import {
@@ -38,9 +36,7 @@ const digest = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 const makeDatabase = (): DatabaseSync => {
-  const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
+  const database = makeMigratedTestDatabase(recordedAt);
   seedSessionTestProject(database, "project_worktree", {
     name: "Worktree",
     recordedAt,

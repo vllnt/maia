@@ -11,7 +11,10 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../storage/schema/index.js";
-import { seedSessionTestProject } from "../testing/database.js";
+import {
+  makeMigratedTestDatabase,
+  seedSessionTestProject,
+} from "../testing/database.js";
 
 import { makeProviderCredentialLeaseAuthority } from "./lease-authority.js";
 import type { PrivateProviderPoolFile } from "./pool-file.js";
@@ -88,13 +91,7 @@ describe("private provider credential lease authority", () => {
     });
 
   beforeEach(async () => {
-    database = new DatabaseSync(":memory:");
-    configureDatabase(database);
-    applyMigrations(
-      database,
-      LATEST_SCHEMA_VERSION,
-      new Date(now).toISOString(),
-    );
+    database = makeMigratedTestDatabase(new Date(now).toISOString());
     ["session_a", "session_b", "session_c"].forEach((id) => {
       insertSession(database, id);
     });

@@ -1,13 +1,9 @@
 import { createHash } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../../../testing/database.js";
 
 import {
   applyPiRpcIntegrationAuthorization,
@@ -38,10 +34,8 @@ const digest = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
 
 const makeDatabase = (): DatabaseSync => {
-  const database = new DatabaseSync(":memory:");
+  const database = makeMigratedTestDatabase(recordedAt);
   databases.push(database);
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
   return database;
 };
 

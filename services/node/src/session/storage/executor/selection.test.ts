@@ -1,20 +1,18 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import type { Connection } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../../storage/schema/index.js";
 import {
   grantTestConnection,
   grantTestConnections,
   poolTestConnections,
   seedTestConnection,
 } from "../../../testing/connection-access.js";
-import { seedSessionTestProject } from "../../../testing/database.js";
+import {
+  makeMigratedTestDatabase,
+  seedSessionTestProject,
+} from "../../../testing/database.js";
 
 import {
   type ExecutorCandidate,
@@ -181,9 +179,7 @@ describe("account selection under grants and pools", () => {
   const project = { id: "project_01", kind: "project" } as const;
   const workspace = { id: "container_01", kind: "workspace" } as const;
   const open = () => {
-    const database = new DatabaseSync(":memory:");
-    configureDatabase(database);
-    applyMigrations(database, LATEST_SCHEMA_VERSION, now);
+    const database = makeMigratedTestDatabase(now);
     seedSessionTestProject(database, project.id);
     seedSessionTestProject(database, "project_02");
     const [a, b, c] = ["codex-a", "codex-b", "codex-c"].map((name) =>
@@ -254,9 +250,7 @@ describe("account selection under grants and pools", () => {
 
 describe("executor placement without a Project", () => {
   const open = () => {
-    const database = new DatabaseSync(":memory:");
-    configureDatabase(database);
-    applyMigrations(database, LATEST_SCHEMA_VERSION, now);
+    const database = makeMigratedTestDatabase(now);
     return database;
   };
   const read = (database: DatabaseSync, kind = "codex-cli") =>

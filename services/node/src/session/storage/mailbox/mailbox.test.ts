@@ -11,7 +11,10 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
-import { seedSessionTestProject } from "../../../testing/database.js";
+import {
+  makeMigratedTestDatabase,
+  seedSessionTestProject,
+} from "../../../testing/database.js";
 
 import {
   acknowledgeSessionDelivery,
@@ -57,9 +60,7 @@ const seedSession = (input: {
 };
 
 const makeDatabase = (): DatabaseSync => {
-  const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
+  const database = makeMigratedTestDatabase(recordedAt);
   seedSession({ database, sessionId: "session_sender" });
   seedSession({ database, sessionId: "session_recipient" });
   return database;

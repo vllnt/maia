@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
 
 import type { NodeWS } from "@effect/platform-node-shared/NodeSocket";
 import {
@@ -13,11 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { appendEvent, makeJournalReader } from "../../../events/index.js";
 import { makeObservationCommitSignal } from "../../../storage/journal/index.js";
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../../../testing/database.js";
 import { NodeApiServer } from "../index.js";
 import { openWebSocket, token } from "../testing/observation-socket.js";
 import { input } from "../testing/server-fixture.js";
@@ -34,9 +29,7 @@ type TestNode = {
 const startNode = (sessionId: string): Promise<TestNode> =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const database = new DatabaseSync(":memory:");
-      configureDatabase(database);
-      applyMigrations(database, LATEST_SCHEMA_VERSION, at);
+      const database = makeMigratedTestDatabase(at);
       const journalReader = makeJournalReader({
         database,
         key: Effect.succeed(randomBytes(32)),

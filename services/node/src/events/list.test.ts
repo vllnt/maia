@@ -1,12 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../testing/database.js";
 
 import {
   appendEvent,
@@ -21,9 +17,7 @@ const at = (second: number): string =>
   new Date(start + second * 1000).toISOString();
 
 const journalWithEvents = (count: number): DatabaseSync => {
-  const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, at(0));
+  const database = makeMigratedTestDatabase(at(0));
   Array.from({ length: count }, (_, index) =>
     appendEvent(database, {
       aggregateId: "a",

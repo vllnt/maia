@@ -20,6 +20,7 @@ import {
   LATEST_SCHEMA_VERSION,
   sqlitePolicy,
 } from "../../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../../testing/database.js";
 import { appendEvent } from "../index.js";
 import { listObservationRecords, readEventJournalSnapshot } from "../index.js";
 import { readEvents } from "../index.js";
@@ -35,6 +36,7 @@ const start = Date.parse("2026-10-31T10:00:00.000Z");
 const at = (second: number): string =>
   new Date(start + second * 1000).toISOString();
 const openJournal = (path = ":memory:"): DatabaseSync => {
+  if (path === ":memory:") return makeMigratedTestDatabase(at(0));
   const database = new DatabaseSync(path);
   configureDatabase(database);
   applyMigrations(database, LATEST_SCHEMA_VERSION, at(0));

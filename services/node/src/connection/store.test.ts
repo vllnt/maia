@@ -1,14 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import { Effect, Semaphore } from "effect";
 import { expect } from "vitest";
 
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../testing/database.js";
 
 import type { ConnectionRequest } from "./contract.js";
 import { makeConnectionDatabaseOperations } from "./database-operations.js";
@@ -18,13 +14,7 @@ const connectionFixtureWith = (defaultAccountSessions?: number) =>
   Effect.gen(function* () {
     const database = yield* Effect.acquireRelease(
       Effect.sync(() => {
-        const value = new DatabaseSync(":memory:");
-        configureDatabase(value);
-        applyMigrations(
-          value,
-          LATEST_SCHEMA_VERSION,
-          "1970-01-01T00:00:00.000Z",
-        );
+        const value = makeMigratedTestDatabase("1970-01-01T00:00:00.000Z");
         return value;
       }),
       (value) =>

@@ -15,12 +15,9 @@ import {
   listObservationRecords,
   readEventJournalSnapshot,
 } from "../../events/index.js";
+import { makeMigratedTestDatabase } from "../../testing/database.js";
 import { isPrivateJournalRead } from "../../testing/journal-private-reads.js";
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../schema/index.js";
+import { applyMigrations, LATEST_SCHEMA_VERSION } from "../schema/index.js";
 
 import {
   appendFollowUpEventWithMutation,
@@ -33,9 +30,7 @@ const digest = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
 
 const makeSaturatedJournalDatabase = (): DatabaseSync => {
-  const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, "2026-08-12T00:00:00.000Z");
+  const database = makeMigratedTestDatabase("2026-08-12T00:00:00.000Z");
   database
     .prepare(
       `INSERT INTO aggregate_revisions(aggregate_type, aggregate_id, revision)
@@ -175,17 +170,11 @@ const rowsFor = (database: DatabaseSync, sql: string) =>
 
 describe("journal follow-up events inside an open transaction", () => {
   it("joins the caller's transaction and undoes only its own failed writes", () => {
-    const database = new DatabaseSync(":memory:");
+    const database = makeMigratedTestDatabase("2026-08-12T00:00:00.000Z");
     let mutations = 0;
     const countMutation = () => {
       mutations += 1;
     };
-    configureDatabase(database);
-    applyMigrations(
-      database,
-      LATEST_SCHEMA_VERSION,
-      "2026-08-12T00:00:00.000Z",
-    );
     commitCommandWithMutation({
       database,
       input: {

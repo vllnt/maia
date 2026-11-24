@@ -13,7 +13,10 @@ import {
   poolTestConnections,
   seedTestConnection,
 } from "../../testing/connection-access.js";
-import { seedSessionTestProject } from "../../testing/database.js";
+import {
+  makeMigratedTestDatabase,
+  seedSessionTestProject,
+} from "../../testing/database.js";
 
 import {
   findGrantRefusal,
@@ -26,9 +29,7 @@ const project = { id: "project_01", kind: "project" } as const;
 const workspace = { id: "container_01", kind: "workspace" } as const;
 
 const openNode = () => {
-  const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, "2026-10-01T00:00:00.000Z");
+  const database = makeMigratedTestDatabase("2026-10-01T00:00:00.000Z");
   seedSessionTestProject(database, project.id);
   seedSessionTestProject(database, "project_02");
   return database;

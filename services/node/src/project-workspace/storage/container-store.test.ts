@@ -1,15 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import { projectRegisterResultSchema } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../../testing/database.js";
 import type { ContainerRequest } from "../contract/index.js";
 
 import {
@@ -94,15 +90,13 @@ const actor = "actor_local_user";
 const withDatabase = (test: (db: DatabaseSync) => void) =>
   Effect.gen(function* () {
     const db = yield* Effect.acquireRelease(
-      Effect.sync(() => new DatabaseSync(":memory:")),
+      Effect.sync(() => makeMigratedTestDatabase(now)),
       (value) =>
         Effect.sync(() => {
           value.close();
         }),
     );
     yield* Effect.sync(() => {
-      configureDatabase(db);
-      applyMigrations(db, LATEST_SCHEMA_VERSION, now);
       test(db);
     });
   }).pipe(Effect.scoped);

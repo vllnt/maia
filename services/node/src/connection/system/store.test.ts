@@ -1,12 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
-
 import { describe, expect, it } from "vitest";
 
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../../testing/database.js";
 
 import {
   claimSetupPreview,
@@ -22,9 +16,7 @@ const binding = {
 };
 
 const openDatabase = () => {
-  const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, NOW);
+  const database = makeMigratedTestDatabase(NOW);
   return database;
 };
 

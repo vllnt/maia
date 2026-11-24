@@ -9,7 +9,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -18,11 +18,7 @@ import { ConfigProvider, Effect, Redacted, Semaphore } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ExecutorRuntimeService } from "../harness/conversation/index.js";
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../testing/database.js";
 import {
   steerUnsupported,
   testExecutorRegistry,
@@ -62,9 +58,7 @@ afterEach(async () => {
 const accountsDirectory = () => join(directory, "accounts");
 
 const openDatabase = () => {
-  const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, "1970-01-01T00:00:00.000Z");
+  const database = makeMigratedTestDatabase("1970-01-01T00:00:00.000Z");
   opened = database;
   return database;
 };

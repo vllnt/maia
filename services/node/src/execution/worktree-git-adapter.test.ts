@@ -9,7 +9,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
 import { Effect, Layer, Semaphore } from "effect";
@@ -22,11 +21,9 @@ import {
   ProcessResourceManager,
 } from "../runtime/process/resource/index.js";
 import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
-import { seedSessionTestProject } from "../testing/database.js";
+  makeMigratedTestDatabase,
+  seedSessionTestProject,
+} from "../testing/database.js";
 
 import { makeExecutionDatabaseOperations } from "./storage/index.js";
 import {
@@ -80,9 +77,7 @@ const makeRepository = async () => {
 };
 
 const makeDatabase = async (repository: string) => {
-  const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
+  const database = makeMigratedTestDatabase(recordedAt);
   const rootMetadata = await lstat(repository, { bigint: true });
   const common = join(repository, ".git");
   const commonMetadata = await lstat(common, { bigint: true });

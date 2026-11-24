@@ -1,16 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { markSessionActivity } from "../session/activity/index.js";
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
+import { makeMigratedTestDatabase } from "../testing/database.js";
 import {
   insertSession,
   setSessionState,
@@ -22,9 +18,7 @@ import { makeJournalReader } from "./reader.js";
 const at = "2026-10-30T10:00:00.250Z";
 
 const openJournal = (): DatabaseSync => {
-  const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, at);
+  const database = makeMigratedTestDatabase(at);
   return database;
 };
 

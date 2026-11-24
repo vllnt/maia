@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import {
   EVENT_KIND_REGISTRY,
@@ -8,11 +8,7 @@ import {
 } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../testing/database.js";
 
 import { appendEvent } from "./append.js";
 import { filterDigest, mintCursor } from "./cursor.js";
@@ -34,9 +30,7 @@ if (kindA === undefined || kindB === undefined || kindC === undefined)
   throw new Error("The registry needs three kinds.");
 
 const openJournal = (): DatabaseSync => {
-  const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, at);
+  const database = makeMigratedTestDatabase(at);
   return database;
 };
 

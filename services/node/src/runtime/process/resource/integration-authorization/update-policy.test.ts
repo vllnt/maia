@@ -1,12 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../../../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../../../../testing/database.js";
 import { NodeRuntimeError } from "../../../errors/index.js";
 
 import {
@@ -24,9 +20,7 @@ const policy = {
 } as const;
 
 const database = (): DatabaseSync => {
-  const opened = new DatabaseSync(":memory:");
-  configureDatabase(opened);
-  applyMigrations(opened, LATEST_SCHEMA_VERSION, "2026-10-23T00:00:00.000Z");
+  const opened = makeMigratedTestDatabase("2026-10-23T00:00:00.000Z");
   return opened;
 };
 

@@ -13,6 +13,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../testing/database.js";
 
 import { appendEvent, guardJournal } from "./append.js";
 import { decodeEventId } from "./event-id.js";
@@ -21,6 +22,7 @@ import { readEvents } from "./read.js";
 const at = "2026-10-30T10:00:00.250Z";
 
 const openJournal = (path = ":memory:"): DatabaseSync => {
+  if (path === ":memory:") return makeMigratedTestDatabase(at);
   const database = new DatabaseSync(path);
   configureDatabase(database);
   applyMigrations(database, LATEST_SCHEMA_VERSION, at);

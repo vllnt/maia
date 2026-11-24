@@ -10,6 +10,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../../../../testing/database.js";
 import { NodeRuntimeError } from "../../../errors/index.js";
 
 import {
@@ -76,6 +77,9 @@ const targetForPolicy = (
 });
 
 const createDatabase = (path = ":memory:"): DatabaseSync => {
+  if (path === ":memory:") {
+    return makeMigratedTestDatabase("2026-08-16T00:00:00.000Z");
+  }
   const database = new DatabaseSync(path);
   configureDatabase(database);
   applyMigrations(database, LATEST_SCHEMA_VERSION, "2026-08-16T00:00:00.000Z");
@@ -1518,9 +1522,7 @@ const target = (ownerKinds: readonly string[]) => ({
 });
 
 const openDatabase = (): DatabaseSync => {
-  const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, "2026-09-29T00:00:00.000Z");
+  const database = makeMigratedTestDatabase("2026-09-29T00:00:00.000Z");
   return database;
 };
 

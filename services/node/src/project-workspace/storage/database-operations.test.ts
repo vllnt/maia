@@ -1,15 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-
 import { it } from "@effect/vitest";
 import { Effect, Semaphore } from "effect";
 import { expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../../testing/database.js";
 import {
   parseContainerResult,
   parseProjectMetadataResult,
@@ -19,20 +13,12 @@ import { makeProjectWorkspaceDatabaseOperations } from "./database-operations.js
 
 const openOperations = Effect.gen(function* () {
   const database = yield* Effect.acquireRelease(
-    Effect.sync(() => new DatabaseSync(":memory:")),
+    Effect.sync(() => makeMigratedTestDatabase("1970-01-01T00:00:00.000Z")),
     (value) =>
       Effect.sync(() => {
         value.close();
       }),
   );
-  yield* Effect.sync(() => {
-    configureDatabase(database);
-    applyMigrations(
-      database,
-      LATEST_SCHEMA_VERSION,
-      "1970-01-01T00:00:00.000Z",
-    );
-  });
   return makeProjectWorkspaceDatabaseOperations(
     database,
     yield* Semaphore.make(1),
