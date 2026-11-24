@@ -521,6 +521,15 @@ setting, not a code change. It is off until these three hold:
 Then one pull request goes through the queue as a trial, and the queue stays
 on when `main` got the same commit the group's run tested.
 
+As of 24 November 2026 the three hold on `main`, and the repository's default
+squash message is the pull request's title and description. The queue rule
+itself stays off while the shared runner pool is capped. Each queued pull
+request adds one full run (about 30 runner-minutes) and turns the push to
+`main` into a light one (about 8). About half of the pushes to `main` are
+already light, so the queue costs about 15 runner-minutes more per merge, and
+each merge waits for one more run. The rule and the trial follow when the cap
+is lifted.
+
 ## Parallel worktrees
 
 One command gives a person or an agent an isolated checkout:
@@ -1047,7 +1056,7 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
                                    │
    ┌────────────┬─────────────┬────┴────────┬───────────────┬───────────────┬───────────────┐
  quality:     test: tooling  test: Node    client E2E     Linux process   macOS process   metrics
- format,      + packages     1/2 and 2/2   (client        host (native    host (Node      (size, health,
+ format,      + packages     in 3 shards   (client        host (native    host (Node      (size, health,
  policy, lint (tooling or    (Node         changed)       sources, CI)    changed)        startup; tooling
  typecheck,   any package)   changed)                                                     or any package)
  build (saves

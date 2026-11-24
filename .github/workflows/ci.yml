@@ -340,14 +340,16 @@ jobs:
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
     strategy:
-      # A pull request stops the other shard at the first failure; main runs both.
+      # A pull request stops the other shards at the first failure; main runs them all.
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
         include:
-          - shard: node 1/2
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=1/2
-          - shard: node 2/2
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/2
+          - shard: node 1/3
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=1/3
+          - shard: node 2/3
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/3
+          - shard: node 3/3
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=3/3
     steps:
       - name: Require the scope job
         env:

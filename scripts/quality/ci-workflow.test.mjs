@@ -466,7 +466,7 @@ void test("no gate cancels the run itself", () => {
   });
 });
 
-void test("a pull request stops the other shard at its first failure, main does not", () => {
+void test("a pull request stops the other shards at the first failure, main does not", () => {
   const strategy = requireRecord(workflowJob("test-node").strategy);
   assert.equal(
     strategy["fail-fast"],
@@ -1047,6 +1047,12 @@ void test("a tested tree skips a test job only when the scope job succeeded", ()
     const state = { ...scoped, tested: "true" };
     assert.equal(gateRuns(name, state), true, name);
   });
+});
+
+void test("the Node tests run in three shards, so the slowest job leaves room under ten minutes", () => {
+  // Two shards ran 7.0 and 8.3 minutes on 24 November: a pull request run
+  // with no queue wait ended after 9.2 to 9.9 minutes.
+  assert.equal(matrixEntries("test-node").length, 3);
 });
 
 void test("test shards together run exactly the pnpm test gate", () => {
