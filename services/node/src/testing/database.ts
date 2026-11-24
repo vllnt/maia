@@ -124,10 +124,73 @@ export const seedSessionTestPrimaryCheckout = (
   seedSessionTestCheckout(database, input);
 };
 
-export const makeSessionTestDatabase = (): DatabaseSync => {
-  const database = new DatabaseSync(":memory:");
+/**
+ * The byte copy of a database that the pinned Node runtime offers. The
+ * installed type definitions do not declare the two methods yet.
+ */
+type ByteCopies = DatabaseSync & {
+  readonly deserialize: (bytes: Uint8Array) => void;
+  readonly serialize: () => Uint8Array;
+};
+
+const openInMemory = (): ByteCopies =>
+  new DatabaseSync(":memory:") as ByteCopies;
+
+// Running every migration takes about a third of a second, and most storage
+// tests open a database per test. Vitest loads this module once per test
+// file, so one file migrates one database (per migration time) and every
+// caller opens its own copy of those bytes: no test sees another test's rows.
+const migrated = new Map<string, Uint8Array>();
+
+const migrate = (appliedAt: string): Uint8Array => {
+  const database = openInMemory();
   configureDatabase(database);
-  applyMigrations(database, LATEST_SCHEMA_VERSION, sessionTestRecordedAt);
+  applyMigrations(database, LATEST_SCHEMA_VERSION, appliedAt);
+  const bytes = database.serialize();
+  database.close();
+  migrated.set(appliedAt, bytes);
+  return bytes;
+};
+
+const nodeIdGuard = "event_journal_node_id_fixed";
+
+// Two migrations give a database its own identity: a random journal epoch
+// (v069) and a random node ID (v071). Copies must not share them, so each
+// copy draws new ones the way those migrations do. A trigger keeps the node
+// ID from changing; the copy gets the trigger back with the migration's text.
+const renewIdentity = (database: DatabaseSync): void => {
+  const guard = database
+    .prepare(
+      "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = ?",
+    )
+    .get(nodeIdGuard)?.sql;
+  if (typeof guard !== "string") {
+    throw new TypeError(
+      `The test database has no ${nodeIdGuard} trigger to restore.`,
+    );
+  }
+  database.exec(`
+    DROP TRIGGER ${nodeIdGuard};
+    UPDATE event_journal_meta SET
+      epoch = lower(hex(randomblob(16))),
+      node_id = 'node_' || lower(hex(randomblob(16)));
+    ${guard};
+  `);
+};
+
+/** A new in-memory database at the latest schema, as `applyMigrations` leaves an empty one. */
+export const makeMigratedTestDatabase = (appliedAt: string): DatabaseSync => {
+  const database = openInMemory();
+  database.deserialize(migrated.get(appliedAt) ?? migrate(appliedAt));
+  // The bytes do not hold a connection's settings; a Node that reopens its
+  // database sets them the same way.
+  configureDatabase(database);
+  renewIdentity(database);
+  return database;
+};
+
+export const makeSessionTestDatabase = (): DatabaseSync => {
+  const database = makeMigratedTestDatabase(sessionTestRecordedAt);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,

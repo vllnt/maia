@@ -15,7 +15,10 @@ import {
   LATEST_SCHEMA_VERSION,
 } from "../storage/schema/index.js";
 
-import { seedSessionTestProject } from "./database.js";
+import {
+  makeMigratedTestDatabase,
+  seedSessionTestProject,
+} from "./database.js";
 
 const seededAt = "2026-10-01T12:00:00.000Z";
 
@@ -26,6 +29,7 @@ export const operator: PortLeaseActor = {
 
 /** A migrated Node database, in memory unless the caller names a file. */
 export const openPortLeaseDatabase = (path = ":memory:"): DatabaseSync => {
+  if (path === ":memory:") return makeMigratedTestDatabase(seededAt);
   const database = new DatabaseSync(path);
   configureDatabase(database);
   applyMigrations(database, LATEST_SCHEMA_VERSION, seededAt);

@@ -7,6 +7,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
+import { makeMigratedTestDatabase } from "../../testing/database.js";
 import {
   type BootstrapBinding,
   bootstrapDigest,
@@ -58,6 +59,7 @@ export const bootstrapConfirmation: ConfirmationRecord = {
 };
 
 export const openBootstrapDatabase = (location = ":memory:"): DatabaseSync => {
+  if (location === ":memory:") return makeMigratedTestDatabase(RECORDED_AT);
   const database = new DatabaseSync(location);
   configureDatabase(database);
   applyMigrations(database, LATEST_SCHEMA_VERSION, RECORDED_AT);
