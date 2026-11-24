@@ -33,14 +33,35 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 220;
+const REMOTE_LEAF_COUNT = 230;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, or a cross-field rule. */
-const GATED_LEAVES = { confirmation: 14, input: 14, person: 6, stdin: 7 };
+const GATED_LEAVES = { confirmation: 14, input: 14, person: 6, stdin: 11 };
 const NODE_NAME = "probe-node";
 const HEX = "0123456789abcdef0123456789abcdef";
 /** Examples whose generated placeholders the grammar leaves free but the command checks: an ID's shape, a vendor reference, an owner that equals its Run. */
 const EXAMPLES = new Map<string, string>([
   ["agents show", `agents show agent_${HEX}`],
+  ["board tasks claim", "board tasks claim task_1 --expected-revision 1"],
+  [
+    "board tasks complete",
+    `board tasks complete task_1 --claim-token-stdin --expected-revision 1`,
+  ],
+  [
+    "board tasks create",
+    "board tasks create --workspace workspace_1 --path dev --text Fix",
+  ],
+  [
+    "board tasks fail",
+    `board tasks fail task_1 --reason Broke --claim-token-stdin --expected-revision 1`,
+  ],
+  [
+    "board tasks release",
+    `board tasks release task_1 --claim-token-stdin --expected-revision 1`,
+  ],
+  [
+    "board tasks renew",
+    `board tasks renew task_1 --claim-token-stdin --expected-revision 1`,
+  ],
   ["inbox answer", `inbox answer inbox_${HEX} --text 'text'`],
   ["inbox approve", `inbox approve inbox_${HEX}`],
   ["inbox deny", `inbox deny inbox_${HEX}`],
@@ -104,7 +125,7 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 172;
+const REACHING_LEAF_COUNT = 178;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 

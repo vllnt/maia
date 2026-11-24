@@ -12,6 +12,7 @@ import { Effect } from "effect";
 
 import { executeAgentsRequest } from "../agents/index.js";
 import { executeApprovalRequest } from "../approval/index.js";
+import { executeBoardRequest } from "../board/index.js";
 import {
   connectionAccountsDirectory,
   type ConnectionRequest,
@@ -620,6 +621,12 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executeAgentsRequest(services, request, context.invocationCredential),
   approval: (services, request, context) =>
     executeApprovalRequest(services, request, context.invocationCredential),
+  board: (services, request, context) =>
+    executeBoardRequest(
+      { board: services.database.board, profile: services.profile },
+      request,
+      context.invocationCredential,
+    ),
   connection: executeConnectionControlRequest,
   container: (services, request) =>
     executeProjectWorkspaceContainerRequest(services.database, request),

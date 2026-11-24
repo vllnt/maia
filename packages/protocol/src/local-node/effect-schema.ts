@@ -9,6 +9,10 @@ import {
   approvalResultEffectSchema,
 } from "../approval/effect-schema.js";
 import {
+  boardRequestEffectSchema,
+  boardResultEffectSchema,
+} from "../board/effect-schema.js";
+import {
   makeReceiptListParametersEffectSchema,
   receiptGetParametersEffectSchema,
   receiptGetResultEffectSchema,
@@ -239,6 +243,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   eventsRequestEffectSchema,
   pairingRequestEffectSchema,
   githubRequestEffectSchema,
+  boardRequestEffectSchema,
   goalRequestEffectSchema,
   nodeUpdateRequestEffectSchema,
   reachRequestEffectSchema,
@@ -589,6 +594,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof eventsReadResultEffectSchema,
   typeof pairingResultEffectSchema,
   typeof githubResultEffectSchema,
+  typeof boardResultEffectSchema,
   typeof goalResultEffectSchema,
   typeof nodeUpdateResultEffectSchema,
   typeof reachResultEffectSchema,
@@ -638,6 +644,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     eventsReadResultEffectSchema,
     pairingResultEffectSchema,
     githubResultEffectSchema,
+    boardResultEffectSchema,
     goalResultEffectSchema,
     nodeUpdateResultEffectSchema,
     reachResultEffectSchema,

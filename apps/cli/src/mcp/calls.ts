@@ -9,6 +9,14 @@ import {
   approvalListParametersSchema,
   approvalRespondParametersSchema,
   approvalShowParametersSchema,
+  boardTaskClaimParametersSchema,
+  boardTaskCompleteParametersSchema,
+  boardTaskCreateParametersSchema,
+  boardTaskFailParametersSchema,
+  boardTaskListParametersSchema,
+  boardTaskReleaseParametersSchema,
+  boardTaskRenewParametersSchema,
+  boardTaskShowParametersSchema,
   connectionDetectParametersSchema,
   connectionListParametersSchema,
   connectionModelsListParametersSchema,
@@ -500,6 +508,63 @@ export const callCoordinator =
       : call(node, input);
   };
 
+/** A Session's board tools: the Node names the Session as the claimant. */
+const BOARD_CALLS: readonly (readonly [
+  LocalNodeRequestMethod,
+  CoordinatorCall,
+])[] = [
+  [
+    "board.task.claim",
+    validated(boardTaskClaimParametersSchema, (client, parameters, options) =>
+      client.claimBoardTask(parameters, options),
+    ),
+  ],
+  [
+    "board.task.complete",
+    validated(
+      boardTaskCompleteParametersSchema,
+      (client, parameters, options) =>
+        client.completeBoardTask(parameters, options),
+    ),
+  ],
+  [
+    "board.task.create",
+    validated(boardTaskCreateParametersSchema, (client, parameters, options) =>
+      client.createBoardTask(parameters, options),
+    ),
+  ],
+  [
+    "board.task.fail",
+    validated(boardTaskFailParametersSchema, (client, parameters, options) =>
+      client.failBoardTask(parameters, options),
+    ),
+  ],
+  [
+    "board.task.list",
+    validated(boardTaskListParametersSchema, (client, parameters, options) =>
+      client.listBoardTasks(parameters, options),
+    ),
+  ],
+  [
+    "board.task.release",
+    validated(boardTaskReleaseParametersSchema, (client, parameters, options) =>
+      client.releaseBoardTask(parameters, options),
+    ),
+  ],
+  [
+    "board.task.renew",
+    validated(boardTaskRenewParametersSchema, (client, parameters, options) =>
+      client.renewBoardTask(parameters, options),
+    ),
+  ],
+  [
+    "board.task.show",
+    validated(boardTaskShowParametersSchema, (client, parameters, options) =>
+      client.showBoardTask(parameters, options),
+    ),
+  ],
+];
+
 /**
  * The calls of every Session role follow the protocol role table, including
  * the context read and the mailbox. The orchestrator's tools are a superset of
@@ -548,6 +613,9 @@ export const WORKER_CALLS: ReadonlyMap<
         client.sendSessionMessage(parameters, options),
     ),
   );
+  BOARD_CALLS.forEach(([operation, call]) => {
+    available.set(operation, call);
+  });
   return new Map(
     workerToolDefinitions("orchestrator").map(({ operation }) => {
       const call = available.get(operation);

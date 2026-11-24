@@ -50,6 +50,19 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   // Registered with the webhooks (D-203) with strict payloads.
   ["admission", ["refused"]],
   ["agent", ["created", "disabled", "revised"]],
+  [
+    "board",
+    [
+      "task.cancelled",
+      "task.claimed",
+      "task.completed",
+      "task.created",
+      "task.failed",
+      "task.released",
+      "task.renewed",
+      "task.reopened",
+    ],
+  ],
   ["approval", ["requested", "resolved"]],
   [
     "connection",

@@ -183,6 +183,7 @@ const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
   approvals: resources.database.approvals,
+  board: resources.database.board,
   createChild: (child, creator) =>
     executeChildSessionCreate(controlServices(resources), child, creator).pipe(
       Effect.provideService(RepositoryInspector, resources.inspector),

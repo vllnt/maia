@@ -15,7 +15,7 @@ const reviewedCopy = fileURLToPath(
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "5f49bcfaf8b483e0b12a64b60dc889500342f4dfb3a37ed127a5b881b08c148f";
+  "fa2f52f7bdf4061aed0d06e1a4fbdd7b9627079bc3fa6376d3f2aa528831a497";
 
 describe("the maia-worker Skill", () => {
   it("is the reviewed plugin copy, byte for byte, with its SHA-256 digest", () => {
@@ -58,13 +58,13 @@ describe("the maia-worker Skill", () => {
     expect(markdown).toMatch(/A worker does not create or steer Sessions/u);
   });
 
-  it("names its folder and stays within the 2 KiB budget", () => {
+  it("names its folder and stays within the 3 KiB budget", () => {
     expect(MAIA_WORKER_SKILL.markdown).toMatch(/^---\nname: maia-worker\n/u);
     expect(WORKER_SKILL_WORKTREE_PATH).toBe(
       `.agents/skills/${MAIA_WORKER_SKILL.name}/SKILL.md`,
     );
     expect(Buffer.byteLength(MAIA_WORKER_SKILL.markdown)).toBeLessThanOrEqual(
-      2048,
+      3072,
     );
   });
 });

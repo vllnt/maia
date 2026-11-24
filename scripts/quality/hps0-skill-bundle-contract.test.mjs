@@ -105,7 +105,7 @@ void test("every maia-worker MCP tool belongs to the worker role", () => {
   );
   assert.deepEqual(tools.toSorted(), allowed.toSorted());
   assert.deepEqual(extractSkillCommands(markdown), []);
-  assert.ok(Buffer.byteLength(markdown) <= 2048, "maia-worker exceeds 2 KiB");
+  assert.ok(Buffer.byteLength(markdown) <= 3072, "maia-worker exceeds 3 KiB");
 });
 
 /** @param {string} relativePath @returns {unknown} */

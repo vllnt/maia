@@ -3,4 +3,5 @@ export {
   type RunLedgerServices,
 } from "./application.js";
 export { isRunLedgerRequest, type RunLedgerRequest } from "./contract.js";
+export { readRunTaskStates } from "./records.js";
 export { makeRunLedgerStore, type RunLedgerStore } from "./store.js";

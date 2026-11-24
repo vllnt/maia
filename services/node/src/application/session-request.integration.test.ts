@@ -21,7 +21,7 @@ import { Crypto, Effect, Fiber } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import type { Scope } from "effect/Scope";
 import { TestClock } from "effect/testing";
-import { expect } from "vitest";
+import { describe, expect } from "vitest";
 
 import { coordinatorResponder } from "../approval/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
@@ -1502,3 +1502,219 @@ it.effect(
       expect(rows(served)).toEqual(before);
     }).pipe(Effect.scoped),
 );
+
+type Fixture = Effect.Success<typeof sessionPrincipalFixture>;
+
+/** A worker Session the operator created, running, with the credential its launch got. */
+const launchedWorker = (fixture: Fixture, commandId: string) =>
+  Effect.gen(function* () {
+    const created = yield* fixture.operator({
+      method: "session.create",
+      parameters: {
+        commandId,
+        expectedRevision: "0",
+        workspaceId: fixture.workspaceId,
+      },
+    });
+    const sessionId =
+      created.method === "session.create" ? created.session.id : "";
+    fixture.run(sessionId);
+    return { ...(yield* fixture.launch(sessionId)), sessionId };
+  });
+
+const errorOf = (effect: Effect.Effect<unknown, { readonly code: string }>) =>
+  effect.pipe(
+    Effect.flip,
+    Effect.map((error) => error.code),
+  );
+
+const BOARD_OPERATOR = { id: "actor_local_user", kind: "person" };
+
+const createBoardTask = (fixture: Fixture, commandId: string) =>
+  Effect.flatMap(
+    fixture.operator({
+      method: "board.task.create",
+      parameters: {
+        commandId,
+        path: "dev",
+        text: "Fix the login.",
+        workspaceId: fixture.workspaceId,
+      },
+    }),
+    (result) =>
+      result.method === "board.task.create"
+        ? Effect.succeed(result.task)
+        : Effect.die("Expected a created task."),
+  );
+
+const claimantSessionOf = (fixture: Fixture, taskId: string): unknown =>
+  fixture.raw
+    .prepare(
+      "SELECT IFNULL(claimant_session_id, '') AS sessionId FROM board_tasks WHERE thread_id = ?",
+    )
+    .get(taskId);
+
+describe("board tasks through a Session's own credential", () => {
+  it.effect(
+    "records the Session the credential names as the claimant, never one the request names",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const worker = yield* launchedWorker(fixture, "command_worker");
+        const task = yield* createBoardTask(fixture, "command_create");
+        const claimed = yield* fixture.asSession(worker.credential, {
+          method: "board.task.claim",
+          parameters: {
+            commandId: "command_claim",
+            expectedRevision: task.revision,
+            taskId: task.id,
+          },
+        });
+        expect(claimed).toMatchObject({
+          ok: true,
+          result: {
+            task: {
+              claim: {
+                claimant: {
+                  agent: "worker",
+                  kind: "session",
+                  sessionId: worker.sessionId,
+                  via: BOARD_OPERATOR,
+                },
+              },
+              state: "claimed",
+            },
+          },
+        });
+        expect(claimantSessionOf(fixture, task.id)).toEqual({
+          sessionId: worker.sessionId,
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "ignores a Session the request names: the credential's Session claims, and an operator names none",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const worker = yield* launchedWorker(fixture, "command_worker");
+        const other = yield* launchedWorker(fixture, "command_other");
+        const task = yield* createBoardTask(fixture, "command_create");
+        const forged = {
+          commandId: "command_forged",
+          expectedRevision: task.revision,
+          sessionId: other.sessionId,
+          taskId: task.id,
+        };
+        const claimed = yield* fixture.asSession(worker.credential, {
+          method: "board.task.claim",
+          parameters: forged,
+        });
+        expect(claimed).toMatchObject({
+          ok: true,
+          result: {
+            task: { claim: { claimant: { sessionId: worker.sessionId } } },
+          },
+        });
+        expect(claimantSessionOf(fixture, task.id)).toEqual({
+          sessionId: worker.sessionId,
+        });
+        const second = yield* createBoardTask(fixture, "command_create_second");
+        const named = {
+          as: "reviewer",
+          commandId: "command_operator",
+          expectedRevision: second.revision,
+          sessionId: other.sessionId,
+          taskId: second.id,
+        };
+        const operatorClaim = yield* fixture.operator({
+          method: "board.task.claim",
+          parameters: named,
+        });
+        expect(operatorClaim).toMatchObject({
+          task: {
+            claim: {
+              claimant: {
+                agent: "reviewer",
+                kind: "session",
+                via: BOARD_OPERATOR,
+              },
+            },
+          },
+        });
+        expect(
+          JSON.stringify(
+            operatorClaim.method === "board.task.claim"
+              ? operatorClaim.task.claim
+              : undefined,
+          ),
+        ).not.toContain(other.sessionId);
+        expect(claimantSessionOf(fixture, second.id)).toEqual({
+          sessionId: "",
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "lets a worker settle its own claim but never cancel or reopen",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const worker = yield* launchedWorker(fixture, "command_worker");
+        const task = yield* createBoardTask(fixture, "command_create");
+        expect(
+          yield* errorOf(
+            fixture.asSession(worker.credential, {
+              method: "board.task.cancel",
+              parameters: {
+                commandId: "command_cancel",
+                expectedRevision: task.revision,
+                taskId: task.id,
+              },
+            }),
+          ),
+        ).toBe("role_denied");
+        const claimed = yield* fixture.asSession(worker.credential, {
+          method: "board.task.claim",
+          parameters: {
+            commandId: "command_claim",
+            path: "dev",
+            workspaceId: fixture.workspaceId,
+          },
+        });
+        const token =
+          "result" in claimed &&
+          typeof claimed.result === "object" &&
+          claimed.result !== null &&
+          "claimToken" in claimed.result
+            ? claimed.result.claimToken
+            : "";
+        const completed = yield* fixture.asSession(worker.credential, {
+          method: "board.task.complete",
+          parameters: {
+            claimToken: token,
+            commandId: "command_complete",
+            expectedRevision: "2",
+            result: "Done.",
+            taskId: task.id,
+          },
+        });
+        expect(completed).toMatchObject({
+          ok: true,
+          result: { task: { result: "Done.", state: "completed" } },
+        });
+        expect(
+          yield* errorOf(
+            fixture.asSession(worker.credential, {
+              method: "board.task.reopen",
+              parameters: {
+                commandId: "command_reopen",
+                expectedRevision: "3",
+                taskId: task.id,
+              },
+            }),
+          ),
+        ).toBe("role_denied");
+      }).pipe(Effect.scoped),
+  );
+});

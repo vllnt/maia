@@ -44,6 +44,7 @@ const SOURCE_PATHS = {
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
   sdkAgents: "packages/sdk/src/agents/agents.ts",
   sdkApproval: "packages/sdk/src/approval/approval.ts",
+  sdkBoard: "packages/sdk/src/board/board.ts",
   sdkCall: "packages/sdk/src/call/call.ts",
   sdkConnection: "packages/sdk/src/connection/connection.ts",
   sdkContainer: "packages/sdk/src/container/container.ts",
@@ -116,6 +117,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/invocation-context/feature.ts",
   "packages/protocol/src/provider/feature.ts",
   "packages/protocol/src/github/feature.ts",
+  "packages/protocol/src/board/feature.ts",
   "packages/protocol/src/goal/feature.ts",
   "packages/protocol/src/inbox/feature.ts",
   "packages/protocol/src/node-update/feature.ts",
@@ -386,6 +388,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
  *   sdkWebhooks: RequiredSource;
+ *   sdkBoard: RequiredSource;
  *   sdkGithub: RequiredSource;
  *   sdkGoal: RequiredSource;
  *   sdkPairing: RequiredSource;
@@ -1885,6 +1888,7 @@ export const inspectTreeFragment = (path, source) => {
 
 /** @param {(path: string) => RequiredSource} read */
 const loadFeatureSdkSources = (read) => ({
+  sdkBoard: read(SOURCE_PATHS.sdkBoard),
   sdkGithub: read(SOURCE_PATHS.sdkGithub),
   sdkGoal: read(SOURCE_PATHS.sdkGoal),
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
@@ -2004,6 +2008,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkVoiceOrchestrator",
   "sdkVoicePiRelay",
   "sdkWebhooks",
+  "sdkBoard",
   "sdkGithub",
   "sdkGoal",
   "sdkPairing",
@@ -2100,6 +2105,7 @@ const finishInspection = (input) => {
  * @returns {ReadonlyArray<readonly [RequiredSource, string]>}
  */
 const featureSdkClients = (required) => [
+  [required.sdkBoard, "BoardClient"],
   [required.sdkGithub, "GithubClient"],
   [required.sdkGoal, "GoalClient"],
   [required.sdkPairing, "PairingClient"],

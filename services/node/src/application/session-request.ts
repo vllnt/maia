@@ -14,6 +14,11 @@ import { Effect } from "effect";
 
 import { type ApprovalService, isApprovalRequest } from "../approval/index.js";
 import {
+  type BoardStore,
+  executeSessionBoardRequest,
+  isBoardRequest,
+} from "../board/index.js";
+import {
   isPortLeaseRequest,
   type PortLeaseRequest,
   type PortLeaseService,
@@ -59,6 +64,7 @@ const isChildDriveRequest = (
 /** What a Session principal's operations reach; each one stays within the Session's scope. */
 export type SessionPrincipalServices = {
   readonly approvals: ApprovalService;
+  readonly board: BoardStore;
   readonly createChild: (
     request: ChildCreateRequest,
     creator: SessionCreator,
@@ -324,6 +330,22 @@ const readOrSuperviseChild = (
     : roleDenied(principal, `does not allow ${request.method}.`);
 };
 
+/** The Session's own mailbox, as the Session. */
+const executeOwnMailbox = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Parameters<typeof executeSessionMailboxRequest>[2],
+) =>
+  executeSessionMailboxRequest(
+    services.mailbox,
+    {
+      actorId: sessionActorId(principal),
+      sessionId: principal.sessionId,
+      workspaceId: principal.workspaceId,
+    },
+    request,
+  );
+
 /**
  * Runs one operation the role gate admitted, as the Session: its own
  * context, its own leases, its own Project's Sessions and guards, and
@@ -338,17 +360,15 @@ export const executeSessionPrincipalRequest = (
     return listProjectSessions(services, principal, request);
   if (request.method === "context.show") return showContext(principal);
   if (isSessionMailboxRequest(request))
-    return executeSessionMailboxRequest(
-      services.mailbox,
-      {
-        actorId: sessionActorId(principal),
-        sessionId: principal.sessionId,
-        workspaceId: principal.workspaceId,
-      },
-      request,
-    );
+    return executeOwnMailbox(services, principal, request);
   if (isPortLeaseRequest(request))
     return executePortLease(services, principal, request);
+  if (isBoardRequest(request))
+    return executeSessionBoardRequest(
+      services.board,
+      { ...principal, actorId: sessionActorId(principal) },
+      request,
+    );
   if (request.method === "project.guard.show")
     return showOwnProjectGuard(services, principal, request);
   if (request.method === "session.create")

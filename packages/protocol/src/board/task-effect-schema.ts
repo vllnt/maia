@@ -1,0 +1,363 @@
+import * as Schema from "effect/Schema";
+
+import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import {
+  aggregateRevisionEffectSchema,
+  protocolIdentifierEffectSchema as id,
+  recordedAtEffectSchema,
+} from "../envelope/effect-schema.js";
+
+import {
+  BOARD_SCHEMA_VERSION,
+  boardActorEffectSchema,
+  boardAgentNameEffectSchema,
+  boardLabelEffectSchema,
+  boardMessageEffectSchema,
+  boardPathEffectSchema,
+  boardTaskStateEffectSchema,
+  boardTextEffectSchema,
+  MAX_BOARD_LABELS,
+} from "./model-effect-schema.js";
+
+/** A claim lasts 5 minutes unless the claimant asks for 30 seconds to 1 hour. */
+export const DEFAULT_BOARD_LEASE_SECONDS = 300;
+export const MIN_BOARD_LEASE_SECONDS = 30;
+export const MAX_BOARD_LEASE_SECONDS = 3600;
+export const MAX_BOARD_TASK_PAGE_SIZE = 100;
+/** The bound on the messages a thread reads back; today a task has its root alone. */
+export const MAX_BOARD_THREAD_MESSAGES = 100;
+/** A task's title is the first line of its text, cut to this length in characters. */
+export const MAX_BOARD_TASK_TITLE_LENGTH = 120;
+export const MAX_BOARD_OUTCOME_BYTES = 8 * 1024;
+/** Receipts of task changes name this target type and the task's id. */
+export const BOARD_TASK_AGGREGATE_TYPE = "board_task";
+
+const utf8 = new TextEncoder();
+
+/** A task revision: the first is 1, and each change adds one. */
+const revisionEffectSchema = aggregateRevisionEffectSchema.check(
+  Schema.isPattern(/^[1-9]\d*$/u),
+);
+/** The secret a claim returns once; every settle of that claim carries it. */
+const claimTokenEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(16, 128),
+  Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
+);
+const outcomeEffectSchema = Schema.String.check(
+  Schema.makeFilter(
+    (value) => {
+      const length = utf8.encode(value).byteLength;
+      return (
+        length >= 1 &&
+        length <= MAX_BOARD_OUTCOME_BYTES &&
+        !value.includes("\0")
+      );
+    },
+    {
+      expected: `text encoded as 1 to ${String(MAX_BOARD_OUTCOME_BYTES)} UTF-8 bytes without NUL`,
+    },
+  ),
+  Schema.isMaxLength(MAX_BOARD_OUTCOME_BYTES),
+);
+const labelsEffectSchema = Schema.Array(boardLabelEffectSchema).check(
+  Schema.isMaxLength(MAX_BOARD_LABELS),
+);
+const leaseSecondsEffectSchema = Schema.Int.check(
+  Schema.isBetween({
+    maximum: MAX_BOARD_LEASE_SECONDS,
+    minimum: MIN_BOARD_LEASE_SECONDS,
+  }),
+);
+
+/** Who holds a claimed task, since when, and until when its lease runs. */
+export const boardClaimEffectSchema = Schema.Struct({
+  claimant: boardActorEffectSchema,
+  claimedAt: recordedAtEffectSchema,
+  leaseExpiresAt: recordedAtEffectSchema,
+});
+
+const summaryFields = {
+  author: Schema.optional(boardActorEffectSchema),
+  /** Present while a live claim holds the task. */
+  claim: Schema.optional(boardClaimEffectSchema),
+  createdAt: recordedAtEffectSchema,
+  id,
+  labels: labelsEffectSchema,
+  /** `run-ledger`: a Run ledger task, which reads here while `run.ledger.*` owns its changes. */
+  ownedBy: Schema.Literals(["board", "run-ledger"]),
+  path: boardPathEffectSchema,
+  /** Every change compares it; a Run ledger task shows its ledger revision. */
+  revision: revisionEffectSchema,
+  schemaVersion: Schema.Literal(BOARD_SCHEMA_VERSION),
+  state: boardTaskStateEffectSchema,
+  title: Schema.String.check(
+    Schema.isBetweenLength(1, MAX_BOARD_TASK_TITLE_LENGTH),
+  ),
+  updatedAt: recordedAtEffectSchema,
+  workspaceId: id,
+};
+
+type SummaryView = {
+  readonly claim?: unknown;
+  readonly ownedBy: string;
+  readonly state: string;
+};
+const claimMatchesState = (task: SummaryView): boolean =>
+  task.ownedBy === "run-ledger"
+    ? task.claim === undefined
+    : (task.state === "claimed") === (task.claim !== undefined);
+
+export const boardTaskSummaryEffectSchema = Schema.Struct(summaryFields).check(
+  Schema.makeFilter(claimMatchesState, {
+    expected: "a claim exactly on a claimed board task",
+  }),
+);
+
+export const boardTaskEffectSchema = Schema.Struct({
+  ...summaryFields,
+  /** Why a failed task failed. */
+  reason: Schema.optional(outcomeEffectSchema),
+  /** What a completed task produced, when its claimant said. */
+  result: Schema.optional(outcomeEffectSchema),
+  text: boardTextEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (task) =>
+      claimMatchesState(task) &&
+      (task.result === undefined || task.state === "completed") &&
+      (task.reason === undefined || task.state === "failed"),
+    {
+      expected:
+        "a claim on a claimed task, a result on a completed one and a reason on a failed one",
+    },
+  ),
+);
+
+/** The agent a principal's request acts as: `<agent> via <principal>`; it never adds access. */
+const asField = { as: Schema.optional(boardAgentNameEffectSchema) };
+const changeFields = { commandId: id, expectedRevision: revisionEffectSchema };
+
+export const boardTaskCreateParametersEffectSchema = Schema.Struct({
+  ...asField,
+  commandId: id,
+  labels: Schema.optional(labelsEffectSchema),
+  path: boardPathEffectSchema,
+  text: boardTextEffectSchema,
+  workspaceId: id,
+});
+
+/**
+ * One task by id at its revision, or the oldest ready task under `path`
+ * (whole segments) whose labels include every label given.
+ */
+export const boardTaskClaimParametersEffectSchema = Schema.Struct({
+  ...asField,
+  commandId: id,
+  expectedRevision: Schema.optional(revisionEffectSchema),
+  labels: Schema.optional(labelsEffectSchema),
+  leaseSeconds: Schema.optional(leaseSecondsEffectSchema),
+  path: Schema.optional(boardPathEffectSchema),
+  taskId: Schema.optional(id),
+  workspaceId: Schema.optional(id),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.taskId === undefined
+        ? value.expectedRevision === undefined &&
+          value.workspaceId !== undefined &&
+          value.path !== undefined
+        : value.expectedRevision !== undefined &&
+          value.workspaceId === undefined &&
+          value.path === undefined &&
+          value.labels === undefined,
+    {
+      expected:
+        "taskId with expectedRevision, or workspaceId with path and optional labels",
+    },
+  ),
+);
+
+const settleFields = {
+  ...asField,
+  ...changeFields,
+  claimToken: claimTokenEffectSchema,
+  taskId: id,
+};
+
+export const boardTaskRenewParametersEffectSchema = Schema.Struct({
+  ...settleFields,
+  leaseSeconds: Schema.optional(leaseSecondsEffectSchema),
+});
+export const boardTaskReleaseParametersEffectSchema =
+  Schema.Struct(settleFields);
+export const boardTaskCompleteParametersEffectSchema = Schema.Struct({
+  ...settleFields,
+  result: Schema.optional(outcomeEffectSchema),
+});
+export const boardTaskFailParametersEffectSchema = Schema.Struct({
+  ...settleFields,
+  reason: outcomeEffectSchema,
+});
+export const boardTaskCancelParametersEffectSchema = Schema.Struct({
+  ...asField,
+  ...changeFields,
+  taskId: id,
+});
+export const boardTaskReopenParametersEffectSchema =
+  boardTaskCancelParametersEffectSchema;
+
+export const boardTaskListParametersEffectSchema = Schema.Struct({
+  afterCursor: Schema.optional(id),
+  /** Every label given must be on the task. */
+  labels: Schema.optional(labelsEffectSchema),
+  limit: Schema.optional(
+    Schema.Int.check(
+      Schema.isBetween({ maximum: MAX_BOARD_TASK_PAGE_SIZE, minimum: 1 }),
+    ),
+  ),
+  /** The path and every path below it, on whole segments. */
+  path: Schema.optional(boardPathEffectSchema),
+  state: Schema.optional(boardTaskStateEffectSchema),
+  workspaceId: id,
+});
+export const boardTaskShowParametersEffectSchema = Schema.Struct({
+  taskId: id,
+});
+
+const mutation = {
+  commandId: id,
+  delivery: Schema.Literals(["duplicate", "new"]),
+  receipt: commandReceiptEffectSchema,
+  task: boardTaskEffectSchema,
+};
+
+type MutationView = {
+  readonly commandId: string;
+  readonly method: string;
+  readonly receipt: typeof commandReceiptEffectSchema.Type;
+  readonly task: { readonly id: string; readonly revision: string };
+};
+/** The receipt names the command, the task and the revision the change made. */
+const receiptBinds = (value: MutationView): boolean =>
+  value.receipt.commandId === value.commandId &&
+  value.receipt.method === value.method &&
+  value.receipt.target.type === BOARD_TASK_AGGREGATE_TYPE &&
+  value.receipt.target.id === value.task.id &&
+  value.receipt.aggregateRevision === value.task.revision;
+
+const mutationResult = <TMethod extends string>(
+  method: TMethod,
+  state: (task: typeof boardTaskEffectSchema.Type) => boolean,
+) =>
+  Schema.Struct({
+    ...mutation,
+    method: Schema.Literal(method),
+  }).check(
+    Schema.makeFilter((value) => receiptBinds(value) && state(value.task), {
+      expected: `a ${method} result bound to its receipt`,
+    }),
+  );
+
+const isState =
+  (expected: string) =>
+  (task: { readonly state: string }): boolean =>
+    task.state === expected;
+
+export const boardTaskCreateResultEffectSchema = mutationResult(
+  "board.task.create",
+  (task) => task.state === "ready" && task.revision === "1",
+);
+export const boardTaskClaimResultEffectSchema = Schema.Struct({
+  ...mutation,
+  claimToken: claimTokenEffectSchema,
+  method: Schema.Literal("board.task.claim"),
+}).check(
+  Schema.makeFilter(
+    (value) => receiptBinds(value) && value.task.claim !== undefined,
+    { expected: "a claimed task bound to its receipt" },
+  ),
+);
+export const boardTaskRenewResultEffectSchema = mutationResult(
+  "board.task.renew",
+  isState("claimed"),
+);
+export const boardTaskReleaseResultEffectSchema = mutationResult(
+  "board.task.release",
+  isState("ready"),
+);
+export const boardTaskCompleteResultEffectSchema = mutationResult(
+  "board.task.complete",
+  isState("completed"),
+);
+export const boardTaskFailResultEffectSchema = mutationResult(
+  "board.task.fail",
+  isState("failed"),
+);
+export const boardTaskCancelResultEffectSchema = mutationResult(
+  "board.task.cancel",
+  isState("cancelled"),
+);
+export const boardTaskReopenResultEffectSchema = mutationResult(
+  "board.task.reopen",
+  isState("ready"),
+);
+
+export const boardTaskListResultEffectSchema = Schema.Struct({
+  items: Schema.Array(boardTaskSummaryEffectSchema).check(
+    Schema.isMaxLength(MAX_BOARD_TASK_PAGE_SIZE),
+  ),
+  method: Schema.Literal("board.task.list"),
+  nextCursor: Schema.optional(id),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      new Set(value.items.map((task) => task.workspaceId)).size <= 1 &&
+      (value.nextCursor === undefined || value.items.length > 0),
+    { expected: "tasks of one Workspace and a cursor only after items" },
+  ),
+);
+export const boardTaskShowResultEffectSchema = Schema.Struct({
+  messages: Schema.Array(boardMessageEffectSchema).check(
+    Schema.isBetweenLength(1, MAX_BOARD_THREAD_MESSAGES),
+  ),
+  method: Schema.Literal("board.task.show"),
+  task: boardTaskEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.messages[0]?.id === value.task.id &&
+      value.messages.every((message) => message.threadId === value.task.id),
+    { expected: "the task's thread, root message first" },
+  ),
+);
+
+const request = <TMethod extends string, TParameters extends Schema.Top>(
+  method: TMethod,
+  parameters: TParameters,
+) => Schema.Struct({ method: Schema.Literal(method), parameters });
+
+export const boardRequestEffectSchema = Schema.Union([
+  request("board.task.cancel", boardTaskCancelParametersEffectSchema),
+  request("board.task.claim", boardTaskClaimParametersEffectSchema),
+  request("board.task.complete", boardTaskCompleteParametersEffectSchema),
+  request("board.task.create", boardTaskCreateParametersEffectSchema),
+  request("board.task.fail", boardTaskFailParametersEffectSchema),
+  request("board.task.list", boardTaskListParametersEffectSchema),
+  request("board.task.release", boardTaskReleaseParametersEffectSchema),
+  request("board.task.renew", boardTaskRenewParametersEffectSchema),
+  request("board.task.reopen", boardTaskReopenParametersEffectSchema),
+  request("board.task.show", boardTaskShowParametersEffectSchema),
+]);
+
+export const boardResultEffectSchema = Schema.Union([
+  boardTaskCancelResultEffectSchema,
+  boardTaskClaimResultEffectSchema,
+  boardTaskCompleteResultEffectSchema,
+  boardTaskCreateResultEffectSchema,
+  boardTaskFailResultEffectSchema,
+  boardTaskListResultEffectSchema,
+  boardTaskReleaseResultEffectSchema,
+  boardTaskRenewResultEffectSchema,
+  boardTaskReopenResultEffectSchema,
+  boardTaskShowResultEffectSchema,
+]);

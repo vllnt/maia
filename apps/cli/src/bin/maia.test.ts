@@ -96,7 +96,11 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-263: the registry's descriptors (P1-24 B2) need 583 KiB (596,551 bytes measured with the placement leaf).
 // D-279: the person inbox (IN1) needs 587 KiB (600,198 bytes measured with the Session parent filter).
 // PRJ-1a: the Project instructions leaves need 590 KiB (604,102 bytes measured with IN1).
-const PACKED_CEILING_BYTES = 590 * 1024;
+// BRD-1b: the board task leaves need 589 KiB (601,658 bytes measured with D-295, plus 500 for the CI run; +8,640 over main's recorded 593,018).
+// BRD-1b: with the placement leaf of main the board task leaves need 591 KiB (604,467 bytes measured, plus 500 for the CI run).
+// BRD-1b: with the registry's descriptors of main (P1-24 B2) the board task leaves need 593 KiB (605,935 bytes measured, plus 500 for the CI run; +9,384 over main's recorded 596,551).
+// BRD-1b: with the inbox and Project instructions leaves of main the board task leaves need 601 KiB (614,182 bytes measured, plus 500 for the CI run; +10,080 over main's recorded 604,102).
+const PACKED_CEILING_BYTES = 601 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -125,7 +129,12 @@ const PACKED_CEILING_BYTES = 590 * 1024;
 // D-263: the registry's descriptors (P1-24 B2) need 1806 KiB (1,848,750 bytes measured with the placement leaf).
 // D-279: the person inbox (IN1) needs 1830 KiB (1,873,217 bytes measured with the Session parent filter).
 // PRJ-1a: the Project instructions leaves need 1846 KiB (1,889,813 bytes measured with IN1).
-const UNPACKED_CEILING_BYTES = 1846 * 1024;
+// BRD-1b: the board task leaves, with the claim token read from standard input, need 1832 KiB (1,874,771 bytes measured with D-295, plus 450 for the CI run; +33,222 over main's recorded 1,841,549).
+// BRD-1b: one revision message and the path-form claim check need 1833 KiB (1,876,253 bytes measured with BRD-1b; CI packs about 450 bytes more).
+// BRD-1b: with the placement leaf of main the board task leaves need 1838 KiB (1,881,114 bytes measured, plus 450 for the CI run).
+// BRD-1b: with the registry's descriptors of main (P1-24 B2) the board task leaves need 1840 KiB (1,882,722 bytes measured, plus 450 for the CI run; +33,972 over main's recorded 1,848,750).
+// BRD-1b: with the inbox and Project instructions leaves of main the board task leaves need 1880 KiB (1,923,960 bytes measured, plus 450 for the CI run; +34,147 over main's recorded 1,889,813).
+const UNPACKED_CEILING_BYTES = 1880 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -148,7 +157,12 @@ const UNPACKED_CEILING_BYTES = 1846 * 1024;
 // D-263: the registry's descriptors (P1-24 B2) need 329 KiB (336,799 bytes counted with the placement leaf).
 // D-279: the person inbox (IN1) needs 331 KiB (338,790 bytes counted with the Session parent filter).
 // PRJ-1a: the Project instructions leaves need 333 KiB (340,559 bytes counted with IN1).
-const STANDALONE_CEILING_BYTES = 333 * 1024;
+// BRD-1b: the board task leaves need 332 KiB (339,456 bytes counted with D-295; +5,566 over DF-E's recorded 333,890).
+// BRD-1b: one revision message and the path-form claim check need 333 KiB (340,051 bytes counted with BRD-1b).
+// BRD-1b: with the placement leaf of main the board task leaves need 333 KiB (340,485 bytes counted).
+// BRD-1b: with the registry's descriptors of main (P1-24 B2) the board task leaves need 334 KiB (341,693 bytes counted; +4,894 over main's recorded 336,799).
+// BRD-1b: with the inbox and Project instructions leaves of main the board task leaves need 338 KiB (345,564 bytes counted; +5,005 over main's recorded 340,559).
+const STANDALONE_CEILING_BYTES = 338 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

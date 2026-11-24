@@ -96,6 +96,7 @@ import * as Effect from "effect/Effect";
 import { makeAgentPermissionOperations } from "../agent-permission/effect.js";
 import { makeAgentsOperations } from "../agents/effect.js";
 import { makeApprovalOperations } from "../approval/effect.js";
+import { makeBoardOperations } from "../board/effect.js";
 import { makeCallOperation } from "../call/effect.js";
 import type { LocalNodeEffectCallClient } from "../call/index.js";
 import { makeConnectionOperations } from "../connection/effect.js";
@@ -1100,6 +1101,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeWebhooksOperations(request),
   ...makePairingOperations(request),
   ...makeGithubOperations(request),
+  ...makeBoardOperations(request),
   ...makeGoalOperations(request),
   ...makeReachOperations(request),
   ...makeNodeUpdateOperations(request),

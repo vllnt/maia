@@ -104,6 +104,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "goal",
       "inbox",
       "node-update",
+      "board",
       "skills-sync",
     ],
   );
@@ -115,7 +116,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 260);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 270);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -436,6 +437,8 @@ test("keeps access setup and every method nobody reviewed for a paired client aw
     ),
   );
   [
+    "board.task.claim",
+    "board.task.list",
     "node.status",
     "session.list",
     "turn.cancel",

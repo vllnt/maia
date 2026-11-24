@@ -1,0 +1,621 @@
+import {
+  BOARD_TASK_AGGREGATE_TYPE,
+  type BoardActor,
+  boardMessageLimitRefusal,
+  type BoardTask,
+  boardTaskCancelResultSchema,
+  boardTaskClaimResultSchema,
+  boardTaskCompleteResultSchema,
+  boardTaskCreateResultSchema,
+  boardTaskFailResultSchema,
+  boardTaskReleaseResultSchema,
+  boardTaskRenewResultSchema,
+  boardTaskReopenResultSchema,
+  DEFAULT_BOARD_LEASE_SECONDS,
+  DEFAULT_BOARD_LIMITS,
+} from "@maiaos/protocol";
+import { Predicate, Schema } from "effect";
+
+import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  commitCommandInCurrentTransaction,
+  findPersistedCommand,
+  type PersistedCommandResult,
+} from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
+
+import {
+  boardActorOf,
+  type BoardCaller,
+  boardCommandIdentity,
+  type BoardMutationRequest,
+  type BoardResult,
+  claimTokenDigest,
+} from "./contract.js";
+import {
+  type BoardSource,
+  decodeTaskRows,
+  EFFECTIVE_STATE,
+  LABELS_MATCH,
+  makeLedgerStates,
+  PATH_MATCH,
+  projectTask,
+  readTaskBody,
+  readTaskRow,
+  TASK_SELECT,
+  type TaskRow,
+} from "./records.js";
+
+/** What mints a new task's ids and a claim's token; tests pass fixed ones. */
+export type BoardMint = {
+  readonly id: (prefix: string) => string;
+  readonly token: () => string;
+};
+
+type Context = BoardSource & {
+  readonly caller: BoardCaller;
+  readonly mint: BoardMint;
+  readonly now: string;
+};
+
+type Request<TMethod extends BoardMutationRequest["method"]> = Extract<
+  BoardMutationRequest,
+  { readonly method: TMethod }
+>;
+
+const parseResult = (
+  method: BoardMutationRequest["method"],
+  value: unknown,
+): BoardResult => {
+  switch (method) {
+    case "board.task.cancel":
+      return boardTaskCancelResultSchema.parse(value);
+    case "board.task.claim":
+      return boardTaskClaimResultSchema.parse(value);
+    case "board.task.complete":
+      return boardTaskCompleteResultSchema.parse(value);
+    case "board.task.create":
+      return boardTaskCreateResultSchema.parse(value);
+    case "board.task.fail":
+      return boardTaskFailResultSchema.parse(value);
+    case "board.task.release":
+      return boardTaskReleaseResultSchema.parse(value);
+    case "board.task.renew":
+      return boardTaskRenewResultSchema.parse(value);
+    case "board.task.reopen":
+      return boardTaskReopenResultSchema.parse(value);
+  }
+};
+
+const decodeJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Unknown),
+);
+
+/** What one command answered: its receipt and, on a claim's first answer alone, the token. */
+type Answer = {
+  readonly claimToken?: string;
+  readonly persisted: PersistedCommandResult;
+};
+
+/**
+ * A claim's token goes out once, in the first answer, and no receipt holds
+ * it: the Node refuses a retried claim with `claim_lost` rather than answer
+ * with a claim its caller could not settle.
+ */
+const requireAnswerable = (
+  request: BoardMutationRequest,
+  { claimToken, persisted }: Answer,
+): void => {
+  if (persisted.method !== request.method)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The command identifier was already used for another request.",
+    );
+  if (request.method === "board.task.claim" && claimToken === undefined)
+    throw makeNodeRuntimeError(
+      "claim_lost",
+      "This claim was recorded already, and its token went out once, in its first answer. A retry cannot return it; the task stays claimed until its lease ends.",
+    );
+};
+
+/** The recorded answer, with the task's text and labels read back from its root message. */
+const resultFromCommand = (
+  context: Context,
+  request: BoardMutationRequest,
+  answer: Answer,
+): BoardResult => {
+  requireAnswerable(request, answer);
+  const { claimToken, persisted } = answer;
+  const { commandId } = request.parameters;
+  const stored = decodeJson(persisted.resultJson);
+  const task =
+    Predicate.isObject(stored) && Predicate.isObject(stored.task)
+      ? stored.task
+      : {};
+  return parseResult(request.method, {
+    ...(claimToken === undefined ? {} : { claimToken }),
+    commandId,
+    delivery: persisted.duplicate ? "duplicate" : "new",
+    method: request.method,
+    receipt: commandReceiptFromPersisted(commandId, persisted),
+    task: { ...task, ...readTaskBody(context.database, persisted.targetId) },
+  });
+};
+
+type CommitEntry = {
+  readonly claimToken?: string;
+  readonly event: Readonly<Record<string, unknown>>;
+  readonly eventType: string;
+  readonly task: BoardTask;
+};
+
+/** What a receipt keeps of the task: everything but its text and labels, which its root message holds, so every valid task fits. */
+const recordedTask = ({
+  labels: _labels,
+  text: _text,
+  ...task
+}: BoardTask): Omit<BoardTask, "labels" | "text"> => task;
+
+/** The event names the task, its revision and state; never a token or the text. */
+const eventPayloadOf = ({ event, task }: CommitEntry): string =>
+  JSON.stringify({
+    ...event,
+    revision: task.revision,
+    state: task.state,
+    taskId: task.id,
+  });
+
+/** Records the change's receipt and event in the open transaction. */
+const commit = (
+  context: Context,
+  request: BoardMutationRequest,
+  entry: CommitEntry,
+): BoardResult =>
+  resultFromCommand(context, request, {
+    ...(entry.claimToken === undefined ? {} : { claimToken: entry.claimToken }),
+    persisted: commitCommandInCurrentTransaction(
+      context.database,
+      {
+        ...boardCommandIdentity(context.caller, request),
+        aggregateId: entry.task.id,
+        aggregateType: BOARD_TASK_AGGREGATE_TYPE,
+        eventPayloadJson: eventPayloadOf(entry),
+        eventType: entry.eventType,
+        resultJson: JSON.stringify({ task: recordedTask(entry.task) }),
+        targetId: entry.task.id,
+        targetType: BOARD_TASK_AGGREGATE_TYPE,
+      },
+      context.now,
+    ),
+  });
+
+const reread = (context: Context, taskId: string): BoardTask =>
+  projectTask(
+    readTaskRow(context.database, { now: context.now, taskId }),
+    makeLedgerStates(context.readLedgerRun),
+  );
+
+const scope = (context: Context) =>
+  context.caller.session === undefined
+    ? {}
+    : { workspaceId: context.caller.session.workspaceId };
+
+const requireWorkspaceScope = (context: Context, workspaceId: string) => {
+  if (
+    context.caller.session !== undefined &&
+    context.caller.session.workspaceId !== workspaceId
+  )
+    throw makeNodeRuntimeError(
+      "role_denied",
+      "A Session reaches its own Workspace's board only.",
+    );
+};
+
+/** A board task, at `now`; a Run ledger task stays the ledger's. */
+const requireBoardTask = (context: Context, taskId: string): TaskRow => {
+  const row = readTaskRow(context.database, {
+    now: context.now,
+    taskId,
+    ...scope(context),
+  });
+  if (row.runId !== null || row.revision === null)
+    throw makeNodeRuntimeError(
+      "board_ledger_owned",
+      "This task belongs to a Run ledger; change it with the run.ledger commands.",
+    );
+  return row;
+};
+
+const requireRevision = (row: TaskRow, expected: string): void => {
+  if (String(row.revision) !== expected)
+    throw makeNodeRuntimeError(
+      "board_revision_conflict",
+      `The task revision is ${String(row.revision)}, not ${expected}; read the task again before another change.`,
+    );
+};
+
+const effectiveState = (row: TaskRow): string =>
+  row.lapsed === 1 ? "ready" : (row.state ?? "");
+
+const requireState = (
+  row: TaskRow,
+  allowed: readonly string[],
+  change: string,
+): void => {
+  const state = effectiveState(row);
+  if (!allowed.includes(state))
+    throw makeNodeRuntimeError(
+      "board_state_conflict",
+      `The task is ${state}; ${change} needs ${allowed.join(" or ")}.`,
+    );
+};
+
+/** A settle holds the live claim's token: a lapsed lease, an ended Session or another claim refuses it. */
+const requireLiveClaim = (row: TaskRow, token: string): void => {
+  if (
+    effectiveState(row) !== "claimed" ||
+    row.tokenDigest !== claimTokenDigest(token)
+  )
+    throw makeNodeRuntimeError(
+      "claim_lost",
+      "This claim no longer holds the task: its lease ended, its Session ended or another claim took it.",
+    );
+};
+
+/** The columns one change sets, as SQL assignments and their named values. */
+type TaskWrite = {
+  readonly assignments: string;
+  /** A column that may clear binds `''` or `-1` and reads it back through `NULLIF`. */
+  readonly values: Readonly<Record<string, number | string>>;
+};
+
+/** One compare-and-set write on the task row; nothing else moved it in this transaction. */
+const writeTask = (
+  context: Context,
+  row: TaskRow,
+  { assignments, values }: TaskWrite,
+): void => {
+  const changed = context.database
+    .prepare(
+      `UPDATE board_tasks SET ${assignments}, revision = revision + 1,
+         updated_at = :now
+       WHERE thread_id = :taskId AND revision = :revision`,
+    )
+    .run({
+      ...values,
+      now: context.now,
+      revision: row.revision ?? 0,
+      taskId: row.id,
+    });
+  if (Number(changed.changes) !== 1)
+    throw makeNodeRuntimeError(
+      "board_revision_conflict",
+      "The task changed before this change was recorded.",
+    );
+};
+
+const CLEAR_CLAIM = `claimant = NULL, claimant_session_id = NULL,
+  claimant_session_ended = NULL, claim_token_digest = NULL,
+  claimed_at = NULL, lease_expires_at = NULL`;
+
+const leaseEnd = (now: string, seconds: number | undefined): string =>
+  new Date(
+    Date.parse(now) + (seconds ?? DEFAULT_BOARD_LEASE_SECONDS) * 1000,
+  ).toISOString();
+
+const requireWorkspace = (context: Context, workspaceId: string): void => {
+  const found = context.database
+    .prepare("SELECT 1 AS found FROM workspaces WHERE workspace_id = ?")
+    .get(workspaceId);
+  if (found === undefined)
+    throw makeNodeRuntimeError(
+      "resource_not_found",
+      "The Workspace was not found.",
+    );
+};
+
+const ensureBoard = (context: Context, workspaceId: string): string => {
+  context.database
+    .prepare(
+      `INSERT INTO boards(board_id, workspace_id, created_at)
+       SELECT ?, ?, ? WHERE NOT EXISTS (
+         SELECT 1 FROM boards WHERE workspace_id = ?)`,
+    )
+    .run(context.mint.id("board"), workspaceId, context.now, workspaceId);
+  const row = context.database
+    .prepare("SELECT board_id AS boardId FROM boards WHERE workspace_id = ?")
+    .get(workspaceId);
+  return Schema.decodeUnknownSync(Schema.Struct({ boardId: Schema.String }))(
+    row,
+  ).boardId;
+};
+
+const actorJson = (actor: BoardActor): string => JSON.stringify(actor);
+
+const INSERT_THREAD =
+  "INSERT INTO board_threads(thread_id, board_id, path, created_at) VALUES (?, ?, ?, ?)";
+const INSERT_ROOT = `INSERT INTO board_messages(message_id, thread_id, author, body, labels, created_at)
+  VALUES (?, ?, ?, ?, ?, ?)`;
+const INSERT_TASK = `INSERT INTO board_tasks(thread_id, state, revision, created_at, updated_at)
+  VALUES (?, 'ready', 1, ?, ?)`;
+
+/** The thread, its root message and its task row, all at once. */
+const insertTask = (
+  context: Context,
+  task: {
+    readonly author: BoardActor;
+    readonly boardId: string;
+    readonly labels: readonly unknown[];
+    readonly path: string;
+    readonly taskId: string;
+    readonly text: string;
+  },
+): void => {
+  const { database, now } = context;
+  const { author, boardId, labels, path, taskId, text } = task;
+  database.prepare(INSERT_THREAD).run(taskId, boardId, path, now);
+  database
+    .prepare(INSERT_ROOT)
+    .run(taskId, taskId, actorJson(author), text, JSON.stringify(labels), now);
+  database.prepare(INSERT_TASK).run(taskId, now, now);
+};
+
+const createTask = (
+  context: Context,
+  request: Request<"board.task.create">,
+) => {
+  const { as, labels = [], path, text, workspaceId } = request.parameters;
+  requireWorkspaceScope(context, workspaceId);
+  requireWorkspace(context, workspaceId);
+  const refusal = boardMessageLimitRefusal(
+    { labels, links: [], text },
+    DEFAULT_BOARD_LIMITS,
+  );
+  if (refusal !== undefined)
+    throw makeNodeRuntimeError("board_limit_exceeded", refusal);
+  const taskId = context.mint.id("task");
+  insertTask(context, {
+    author: boardActorOf(context.caller, as),
+    boardId: ensureBoard(context, workspaceId),
+    labels,
+    path,
+    taskId,
+    text,
+  });
+  return commit(context, request, {
+    event: { path },
+    eventType: "board.task.created",
+    task: reread(context, taskId),
+  });
+};
+
+const OLDEST_READY = `${TASK_SELECT} AND th.ledger_task_id IS NULL
+  AND b.workspace_id = :workspaceId AND ${EFFECTIVE_STATE} = 'ready'
+  AND ${PATH_MATCH} AND ${LABELS_MATCH}
+ORDER BY th.sequence LIMIT 1`;
+
+/** The oldest ready board task under the path whose labels include every label given. */
+const oldestReady = (
+  context: Context,
+  input: {
+    readonly labels: readonly unknown[];
+    readonly path: string;
+    readonly workspaceId: string;
+  },
+): TaskRow => {
+  const [ready] = decodeTaskRows(
+    context.database.prepare(OLDEST_READY).all({
+      labels: JSON.stringify(input.labels),
+      now: context.now,
+      path: input.path,
+      workspaceId: input.workspaceId,
+    }),
+  );
+  if (ready === undefined)
+    throw makeNodeRuntimeError(
+      "board_no_ready_task",
+      `No task under ${input.path} is ready to claim.`,
+      true,
+    );
+  return ready;
+};
+
+/** A Session claims while it lives; the Node refuses one that stopped, failed or no longer exists. */
+const requireLiveSession = (context: Context, sessionId: string): void => {
+  const row = context.database
+    .prepare(
+      `SELECT 1 AS live FROM sessions
+       WHERE session_id = ? AND state NOT IN ('stopped', 'failed')`,
+    )
+    .get(sessionId);
+  if (row === undefined)
+    throw makeNodeRuntimeError(
+      "role_denied",
+      "An ended Session cannot claim a task.",
+    );
+};
+
+const claimTarget = (
+  context: Context,
+  request: Request<"board.task.claim">,
+): TaskRow => {
+  const {
+    expectedRevision,
+    labels = [],
+    path,
+    taskId,
+    workspaceId,
+  } = request.parameters;
+  if (taskId === undefined) {
+    requireWorkspaceScope(context, workspaceId ?? "");
+    return oldestReady(context, {
+      labels,
+      path: path ?? "",
+      workspaceId: workspaceId ?? "",
+    });
+  }
+  const row = requireBoardTask(context, taskId);
+  requireRevision(row, expectedRevision ?? "");
+  requireState(row, ["ready"], "a claim");
+  return row;
+};
+
+const claimTask = (context: Context, request: Request<"board.task.claim">) => {
+  const sessionId = context.caller.session?.sessionId;
+  if (sessionId !== undefined) requireLiveSession(context, sessionId);
+  const row = claimTarget(context, request);
+  const claimant = boardActorOf(context.caller, request.parameters.as);
+  const token = context.mint.token();
+  const leaseExpiresAt = leaseEnd(context.now, request.parameters.leaseSeconds);
+  writeTask(context, row, {
+    assignments: `state = 'claimed', claimant = :claimant,
+     claimant_session_id = NULLIF(:sessionId, ''),
+     claimant_session_ended = NULLIF(:ended, -1),
+     claim_token_digest = :digest, claimed_at = :now,
+     lease_expires_at = :leaseExpiresAt, outcome = NULL`,
+    values: {
+      claimant: actorJson(claimant),
+      digest: claimTokenDigest(token),
+      ended: sessionId === undefined ? -1 : 0,
+      leaseExpiresAt,
+      sessionId: sessionId ?? "",
+    },
+  });
+  return commit(context, request, {
+    claimToken: token,
+    event: { claimant, leaseExpiresAt },
+    eventType: "board.task.claimed",
+    task: reread(context, row.id),
+  });
+};
+
+type SettleRequest = Request<
+  | "board.task.complete"
+  | "board.task.fail"
+  | "board.task.release"
+  | "board.task.renew"
+>;
+
+/** A settle that ends the claim with a state and its outcome. */
+const finish = (
+  state: "completed" | "failed",
+  outcome: string | undefined,
+): TaskWrite & { readonly eventType: string } => ({
+  assignments: `state = '${state}', outcome = NULLIF(:outcome, ''), ${CLEAR_CLAIM}`,
+  eventType: `board.task.${state}`,
+  values: { outcome: outcome ?? "" },
+});
+
+const settleWrite = (
+  request: SettleRequest,
+  now: string,
+): TaskWrite & { readonly eventType: string } => {
+  switch (request.method) {
+    case "board.task.renew":
+      return {
+        assignments: "lease_expires_at = :leaseExpiresAt",
+        eventType: "board.task.renewed",
+        values: {
+          leaseExpiresAt: leaseEnd(now, request.parameters.leaseSeconds),
+        },
+      };
+    case "board.task.release":
+      return {
+        assignments: `state = 'ready', ${CLEAR_CLAIM}`,
+        eventType: "board.task.released",
+        values: {},
+      };
+    case "board.task.complete":
+      return finish("completed", request.parameters.result);
+    case "board.task.fail":
+      return finish("failed", request.parameters.reason);
+  }
+};
+
+/** Renew, release, complete and fail: the live claim's token first, then the revision. */
+const settleTask = (context: Context, request: SettleRequest) => {
+  const { claimToken, expectedRevision, taskId } = request.parameters;
+  const row = requireBoardTask(context, taskId);
+  requireLiveClaim(row, claimToken);
+  requireRevision(row, expectedRevision);
+  const write = settleWrite(request, context.now);
+  writeTask(context, row, write);
+  return commit(context, request, {
+    event: { actor: boardActorOf(context.caller, request.parameters.as) },
+    eventType: write.eventType,
+    task: reread(context, taskId),
+  });
+};
+
+const CANCELLABLE = ["ready", "waiting", "claimed"] as const;
+const FINISHED = ["completed", "failed", "cancelled"] as const;
+
+/** Cancel ends a task that has not finished; reopen readies a finished one. */
+const cancelOrReopen = (
+  context: Context,
+  request: Request<"board.task.cancel" | "board.task.reopen">,
+) => {
+  const { expectedRevision, taskId } = request.parameters;
+  const row = requireBoardTask(context, taskId);
+  requireRevision(row, expectedRevision);
+  const cancel = request.method === "board.task.cancel";
+  requireState(
+    row,
+    cancel ? CANCELLABLE : FINISHED,
+    cancel ? "a cancel" : "a reopen",
+  );
+  writeTask(context, row, {
+    assignments: cancel
+      ? `state = 'cancelled', ${CLEAR_CLAIM}`
+      : `state = 'ready', outcome = NULL, ${CLEAR_CLAIM}`,
+    values: {},
+  });
+  return commit(context, request, {
+    event: { actor: boardActorOf(context.caller, request.parameters.as) },
+    eventType: cancel ? "board.task.cancelled" : "board.task.reopened",
+    task: reread(context, taskId),
+  });
+};
+
+const apply = (
+  context: Context,
+  request: BoardMutationRequest,
+): BoardResult => {
+  switch (request.method) {
+    case "board.task.create":
+      return createTask(context, request);
+    case "board.task.claim":
+      return claimTask(context, request);
+    case "board.task.cancel":
+    case "board.task.reopen":
+      return cancelOrReopen(context, request);
+    case "board.task.complete":
+    case "board.task.fail":
+    case "board.task.release":
+    case "board.task.renew":
+      return settleTask(context, request);
+  }
+};
+
+/**
+ * One immediate transaction per command: a command id already used returns
+ * its recorded answer and changes nothing; otherwise the change and its
+ * receipt commit together, or nothing does. The Node samples its clock once
+ * the transaction holds the database's write lock, so no other Node's change
+ * lands between the instant that judges a lease and the write.
+ */
+export const mutateBoard = (
+  context: Omit<Context, "now"> & { readonly sampleNow: () => string },
+  request: BoardMutationRequest,
+): BoardResult =>
+  inImmediateTransaction(context.database, () => {
+    const atLock = { ...context, now: context.sampleNow() };
+    const recorded = findPersistedCommand(
+      context.database,
+      boardCommandIdentity(context.caller, request),
+    );
+    return recorded === undefined
+      ? apply(atLock, request)
+      : resultFromCommand(atLock, request, { persisted: recorded });
+  });

@@ -98,6 +98,8 @@ export type OutputContext = {
 };
 
 type ErrorContext = OutputContext & {
+  /** The next step the leaf names for this refusal, written as `hint`. */
+  readonly hint?: string;
   readonly nodes?: readonly NodeHolding[];
   /** What a `resource_not_found` adds: names resolve on this Node while others exist. */
   readonly notFoundHint?: string;
@@ -146,15 +148,16 @@ const formatRecovery = ({ commandId, profile }: CliMutationRecovery): string =>
 
 const writeError = (error: ProtocolError, context: ErrorContext): void => {
   const { io, json, nodes, notFoundHint, recovery, usage: hint } = context;
-  const notFound =
-    error.code === "resource_not_found" ? notFoundHint : undefined;
+  const leafHint =
+    (error.code === "resource_not_found" ? notFoundHint : undefined) ??
+    context.hint;
   if (json) {
     const output: CliErrorOutput = {
       error,
       ok: false,
       ...(nodes === undefined ? {} : { nodes }),
       ...(recovery === undefined ? {} : { recovery }),
-      ...(notFound === undefined ? {} : { hint: notFound }),
+      ...(leafHint === undefined ? {} : { hint: leafHint }),
       ...hint,
     };
     io.stderr(jsonLine(output));
@@ -162,10 +165,8 @@ const writeError = (error: ProtocolError, context: ErrorContext): void => {
   }
   const usage = formatUsageHint(error, hint);
   const recoveryHint = recovery === undefined ? "" : formatRecovery(recovery);
-  const notFoundLine = notFound === undefined ? "" : `${notFound}\n`;
-  io.stderr(
-    `maia: ${cell(error.message)}\n${notFoundLine}${recoveryHint}${usage}`,
-  );
+  const hintLine = leafHint === undefined ? "" : `${leafHint}\n`;
+  io.stderr(`maia: ${cell(error.message)}\n${hintLine}${recoveryHint}${usage}`);
 };
 
 /**
@@ -245,7 +246,11 @@ export const exitCodeOf = (error: ProtocolError): number => {
 };
 
 /** How a leaf presents a Node value: its result, and that result for a person. */
+/** The next step a leaf names for a refusal, or none. */
+type RefusalHint = (error: ProtocolError) => string | undefined;
+
 export type NodeResultPresenter<TValue, TResult extends CliCommandOutput> = {
+  readonly refusalHint?: RefusalHint;
   readonly toResult: (value: TValue) => TResult;
   readonly toText: (result: TResult) => string;
 };
@@ -254,11 +259,13 @@ export type NodeResultPresenter<TValue, TResult extends CliCommandOutput> = {
 export const writeNodeResult = <TValue, TResult extends CliCommandOutput>(
   result: CliNodeResult<TValue>,
   context: OutputContext,
-  { toResult, toText }: NodeResultPresenter<TValue, TResult>,
+  { refusalHint, toResult, toText }: NodeResultPresenter<TValue, TResult>,
 ): number => {
   if (!result.ok) {
+    const hint = refusalHint?.(result.error);
     return reportError(result.error, {
       ...context,
+      ...(hint === undefined ? {} : { hint }),
       ...(result.recovery === undefined ? {} : { recovery: result.recovery }),
     });
   }

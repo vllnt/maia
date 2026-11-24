@@ -1,0 +1,771 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
+import { Effect, Ref } from "effect";
+
+import { leafExample, treeNodes } from "../command-tree/index.js";
+import { type CliIo, makeCli } from "../index.js";
+import {
+  scriptedConnection,
+  scriptedConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
+
+import { BOARD_TREE } from "./tree/index.js";
+
+const at = "2026-11-23T09:00:00.000Z";
+const operator = { id: "actor_local_user", kind: "person" } as const;
+const token = "t".repeat(43);
+const readyTask = {
+  createdAt: at,
+  id: "task_01",
+  labels: [{ key: "area", value: "auth" }],
+  ownedBy: "board",
+  path: "dev/api",
+  revision: "1",
+  schemaVersion: "maia.board/v1",
+  state: "ready",
+  text: "Fix the login.",
+  title: "Fix the login.",
+  updatedAt: at,
+  workspaceId: "workspace_01",
+} as const;
+const claimedTask = {
+  ...readyTask,
+  claim: {
+    claimant: { agent: "reviewer", kind: "session", via: operator },
+    claimedAt: at,
+    leaseExpiresAt: "2026-11-23T09:10:00.000Z",
+  },
+  revision: "2",
+  state: "claimed",
+} as const;
+const change = <
+  TTask extends { readonly id: string; readonly revision: string },
+>(
+  method: string,
+  task: TTask,
+) => ({
+  commandId: "command_01",
+  delivery: "new",
+  method,
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: task.revision,
+    commandId: "command_01",
+    createdAt: at,
+    eventCursor: "1",
+    method,
+    receiptId: "receipt_01",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: task.id, type: "board_task" },
+    updatedAt: at,
+  },
+  task,
+});
+const held = [
+  "--claim-token-stdin",
+  "--expected-revision",
+  "2",
+  "--command-id",
+  "command_01",
+] as const;
+
+const cases = [
+  {
+    argv: [
+      "create",
+      "--workspace",
+      "workspace_01",
+      "--path",
+      "dev/api",
+      "--text",
+      "Fix the login.",
+      "--label",
+      "area=auth",
+      "--command-id",
+      "command_01",
+    ],
+    parameters: {
+      commandId: "command_01",
+      labels: [{ key: "area", value: "auth" }],
+      path: "dev/api",
+      text: "Fix the login.",
+      workspaceId: "workspace_01",
+    },
+    result: change("board.task.create", readyTask),
+  },
+  {
+    argv: [
+      "claim",
+      "--workspace",
+      "workspace_01",
+      "--path",
+      "dev",
+      "--label",
+      "area=auth",
+      "--lease",
+      "10m",
+      "--as",
+      "reviewer",
+      "--command-id",
+      "command_01",
+    ],
+    parameters: {
+      as: "reviewer",
+      commandId: "command_01",
+      labels: [{ key: "area", value: "auth" }],
+      leaseSeconds: 600,
+      path: "dev",
+      workspaceId: "workspace_01",
+    },
+    result: { ...change("board.task.claim", claimedTask), claimToken: token },
+  },
+  {
+    argv: [
+      "claim",
+      "task_01",
+      "--expected-revision",
+      "1",
+      "--as",
+      "reviewer",
+      "--command-id",
+      "command_01",
+    ],
+    parameters: {
+      as: "reviewer",
+      commandId: "command_01",
+      expectedRevision: "1",
+      taskId: "task_01",
+    },
+    result: { ...change("board.task.claim", claimedTask), claimToken: token },
+  },
+  {
+    argv: ["renew", "task_01", "--lease", "1h", ...held],
+    parameters: {
+      claimToken: token,
+      commandId: "command_01",
+      expectedRevision: "2",
+      leaseSeconds: 3600,
+      taskId: "task_01",
+    },
+    result: change("board.task.renew", { ...claimedTask, revision: "3" }),
+  },
+  {
+    argv: ["complete", "task_01", "--result", "Done.", ...held],
+    parameters: {
+      claimToken: token,
+      commandId: "command_01",
+      expectedRevision: "2",
+      result: "Done.",
+      taskId: "task_01",
+    },
+    result: change("board.task.complete", {
+      ...readyTask,
+      result: "Done.",
+      revision: "3",
+      state: "completed",
+    }),
+  },
+  {
+    argv: ["fail", "task_01", "--reason", "The build broke.", ...held],
+    parameters: {
+      claimToken: token,
+      commandId: "command_01",
+      expectedRevision: "2",
+      reason: "The build broke.",
+      taskId: "task_01",
+    },
+    result: change("board.task.fail", {
+      ...readyTask,
+      reason: "The build broke.",
+      revision: "3",
+      state: "failed",
+    }),
+  },
+  {
+    argv: ["release", "task_01", ...held],
+    parameters: {
+      claimToken: token,
+      commandId: "command_01",
+      expectedRevision: "2",
+      taskId: "task_01",
+    },
+    result: change("board.task.release", { ...readyTask, revision: "3" }),
+  },
+  {
+    argv: [
+      "cancel",
+      "task_01",
+      "--expected-revision",
+      "2",
+      "--as",
+      "planner",
+      "--command-id",
+      "command_01",
+    ],
+    parameters: {
+      as: "planner",
+      commandId: "command_01",
+      expectedRevision: "2",
+      taskId: "task_01",
+    },
+    result: change("board.task.cancel", {
+      ...readyTask,
+      revision: "3",
+      state: "cancelled",
+    }),
+  },
+  {
+    argv: [
+      "reopen",
+      "task_01",
+      "--expected-revision",
+      "3",
+      "--command-id",
+      "command_01",
+    ],
+    parameters: {
+      commandId: "command_01",
+      expectedRevision: "3",
+      taskId: "task_01",
+    },
+    result: change("board.task.reopen", { ...readyTask, revision: "4" }),
+  },
+] as const;
+
+const { text: _text, ...claimedSummary } = claimedTask;
+const listResult = {
+  items: [claimedSummary],
+  method: "board.task.list",
+  nextCursor: "7",
+};
+const showResult = {
+  messages: [
+    {
+      author: operator,
+      createdAt: at,
+      id: "task_01",
+      labels: [],
+      links: [],
+      schemaVersion: "maia.board/v1",
+      text: "Fix the login.",
+      threadId: "task_01",
+    },
+  ],
+  method: "board.task.show",
+  task: claimedTask,
+};
+
+/** Reads: their parameters reach the Node without `--as`, which the CLI echoes beside the result. */
+const reads = [
+  {
+    argv: [
+      "list",
+      "--workspace",
+      "workspace_01",
+      "--path",
+      "dev",
+      "--state",
+      "claimed",
+      "--label",
+      "area=auth",
+      "--label",
+      "size=s",
+      "--limit",
+      "5",
+      "--after",
+      "3",
+      "--as",
+      "reviewer",
+    ],
+    parameters: {
+      afterCursor: "3",
+      labels: [
+        { key: "area", value: "auth" },
+        { key: "size", value: "s" },
+      ],
+      limit: 5,
+      path: "dev",
+      state: "claimed",
+      workspaceId: "workspace_01",
+    },
+    result: listResult,
+  },
+  {
+    argv: ["show", "task_01", "--as", "reviewer"],
+    parameters: { taskId: "task_01" },
+    result: showResult,
+  },
+] as const;
+
+type Answer =
+  | {
+      readonly error: {
+        readonly code: string;
+        readonly message: string;
+        readonly retryable: boolean;
+      };
+      readonly ok: false;
+    }
+  | { readonly ok: true; readonly result: unknown };
+
+const fixture = (answer: Answer, input = `${token}\n`) =>
+  Effect.gen(function* () {
+    const stdout = yield* Ref.make<readonly string[]>([]);
+    const stderr = yield* Ref.make<readonly string[]>([]);
+    const requests = yield* Ref.make<readonly unknown[]>([]);
+    const stdin = yield* Ref.make<readonly string[]>([]);
+    const io: CliIo = {
+      stderr: (text) => {
+        Effect.runSync(Ref.update(stderr, (values) => [...values, text]));
+      },
+      stdin: (request) =>
+        Ref.update(stdin, (labels) => [...labels, request.label]).pipe(
+          Effect.as(input),
+        ),
+      stdout: (text) => {
+        Effect.runSync(Ref.update(stdout, (values) => [...values, text]));
+      },
+    };
+    const transport = {
+      request: (envelope: {
+        readonly messageId: string;
+        readonly payload: unknown;
+      }) =>
+        Effect.runPromise(
+          Ref.update(requests, (values) => [...values, envelope.payload]).pipe(
+            Effect.as({
+              correlationId: envelope.messageId,
+              kind: "response" as const,
+              messageId: "response_01",
+              payload: answer,
+              protocolVersion: MAIA_PROTOCOL_VERSION,
+            }),
+          ),
+        ),
+    };
+    const cli = makeCli(
+      scriptedDependencies(scriptedConnector(scriptedConnection(transport))),
+    );
+    return {
+      requests,
+      run: (argv: readonly string[]) => cli(argv, "0.0.0", io),
+      stderr,
+      stdin,
+      stdout,
+    };
+  });
+
+cases.forEach((entry) => {
+  void test(`board tasks ${entry.argv.slice(0, 2).join(" ")} maps to one SDK operation`, () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const output = yield* fixture({ ok: true, result: entry.result });
+        assert.equal(
+          yield* output.run(["--json", "board", "tasks", ...entry.argv]),
+          0,
+        );
+        assert.deepEqual(yield* Ref.get(output.requests), [
+          { method: entry.result.method, parameters: entry.parameters },
+        ]);
+        assert.deepEqual(JSON.parse((yield* Ref.get(output.stdout)).join("")), {
+          ok: true,
+          result: { command: entry.result.method, result: entry.result },
+        });
+        assert.deepEqual(yield* Ref.get(output.stderr), []);
+        assert.deepEqual(
+          yield* Ref.get(output.stdin),
+          new Set<string>(entry.argv).has("--claim-token-stdin")
+            ? ["claim token"]
+            : [],
+        );
+      }),
+    ));
+});
+
+reads.forEach((entry) => {
+  void test(`board tasks ${entry.argv[0]} takes --as, echoes it and sends no agent to the Node`, () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const json = yield* fixture({ ok: true, result: entry.result });
+        assert.equal(
+          yield* json.run(["--json", "board", "tasks", ...entry.argv]),
+          0,
+        );
+        assert.deepEqual(yield* Ref.get(json.requests), [
+          { method: entry.result.method, parameters: entry.parameters },
+        ]);
+        assert.deepEqual(JSON.parse((yield* Ref.get(json.stdout)).join("")), {
+          ok: true,
+          result: {
+            as: "reviewer",
+            command: entry.result.method,
+            result: entry.result,
+          },
+        });
+        const text = yield* fixture({ ok: true, result: entry.result });
+        assert.equal(yield* text.run(["board", "tasks", ...entry.argv]), 0);
+        assert.match(
+          (yield* Ref.get(text.stdout)).join(""),
+          /task_01\s+claimed\s[\s\S]*\nas: reviewer\n$/u,
+        );
+      }),
+    ));
+});
+
+void test("board tasks claim prints the task, its claimant, its lease and the claim token", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({ ok: true, result: cases[1].result });
+      assert.equal(
+        yield* output.run([
+          "board",
+          "tasks",
+          "claim",
+          "--workspace",
+          "workspace_01",
+          "--path",
+          "dev",
+          "--as",
+          "reviewer",
+          "--command-id",
+          "command_01",
+        ]),
+        0,
+      );
+      assert.equal(
+        (yield* Ref.get(output.stdout)).join(""),
+        [
+          "task_01\tclaimed\trevision=2\tdev/api\tFix the login.",
+          "claimant: reviewer via actor_local_user",
+          "lease until: 2026-11-23T09:10:00.000Z",
+          `claim token: ${token}`,
+          "",
+        ].join("\n"),
+      );
+    }),
+  ));
+
+void test("board tasks prints the refusal's reason and the next command, in text and JSON", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const refusal = {
+        error: {
+          code: "claim_lost",
+          message: "The claim on this task ended.",
+          retryable: false,
+        },
+        ok: false,
+      } as const;
+      const argv = ["board", "tasks", "complete", "task_01", ...held];
+      const text = yield* fixture(refusal);
+      assert.equal(yield* text.run(argv), 70);
+      assert.equal(
+        (yield* Ref.get(text.stderr)).join(""),
+        "maia: The claim on this task ended.\nReason: claim_lost. Next: maia board tasks show task_01\n",
+      );
+      const json = yield* fixture(refusal);
+      assert.equal(yield* json.run(["--json", ...argv]), 70);
+      assert.deepEqual(JSON.parse((yield* Ref.get(json.stderr)).join("")), {
+        error: refusal.error,
+        hint: "Reason: claim_lost. Next: maia board tasks show task_01",
+        ok: false,
+      });
+    }),
+  ));
+
+void test("board tasks exits 75 when nothing is ready, and names the list to read", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({
+        error: {
+          code: "board_no_ready_task",
+          message: "No task under dev is ready to claim.",
+          retryable: true,
+        },
+        ok: false,
+      });
+      assert.equal(
+        yield* output.run([
+          "board",
+          "tasks",
+          "claim",
+          "--workspace",
+          "workspace_01",
+          "--path",
+          "dev",
+        ]),
+        75,
+      );
+      assert.equal(
+        (yield* Ref.get(output.stderr)).join(""),
+        "maia: No task under dev is ready to claim.\nReason: board_no_ready_task. Next: maia board tasks list --workspace <workspace-id> --state ready\n",
+      );
+    }),
+  ));
+
+const refusalOf = (code: string, retryable = false) =>
+  ({
+    error: { code, message: `Refused: ${code}.`, retryable },
+    ok: false,
+  }) as const;
+
+void test("board tasks names the reason of every refusal, and the next command where one helps", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const complete = ["board", "tasks", "complete", "task_01", ...held];
+      const create = [
+        "board",
+        "tasks",
+        "create",
+        "--workspace",
+        "workspace_01",
+        "--path",
+        "dev",
+        "--text",
+        "Fix.",
+        "--command-id",
+        "command_07",
+      ];
+      const cases = [
+        [
+          complete,
+          "board_revision_conflict",
+          70,
+          "Reason: board_revision_conflict. Next: maia board tasks show task_01",
+        ],
+        [
+          create,
+          "board_limit_exceeded",
+          70,
+          "Reason: board_limit_exceeded. Next: maia board tasks create --help",
+        ],
+        [
+          create,
+          "role_denied",
+          77,
+          "Reason: role_denied. Next: maia context show",
+        ],
+        [
+          create,
+          "storage_conflict",
+          70,
+          "Reason: storage_conflict. Next: maia receipt show command_07",
+        ],
+        [complete, "resource_not_found", 66, "Reason: resource_not_found."],
+      ] as const;
+      const seen = yield* Effect.forEach(cases, ([argv, code]) =>
+        Effect.gen(function* () {
+          const output = yield* fixture(refusalOf(code));
+          const exit = yield* output.run(argv);
+          const stderr = (yield* Ref.get(output.stderr)).join("");
+          return [exit, stderr.split("\n")[1]] as const;
+        }),
+      );
+      assert.deepEqual(
+        seen,
+        cases.map((entry) => [entry[2], entry[3]]),
+      );
+    }),
+  ));
+
+void test("board tasks takes a claim token on standard input alone, never as an argument", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({ ok: true, result: {} });
+      const exits = [
+        yield* output.run([
+          "board",
+          "tasks",
+          "complete",
+          "task_01",
+          "--claim-token",
+          token,
+          "--expected-revision",
+          "2",
+        ]),
+        yield* output.run([
+          "board",
+          "tasks",
+          "complete",
+          "task_01",
+          "--expected-revision",
+          "2",
+        ]),
+        yield* output.run([
+          "board",
+          "tasks",
+          "fail",
+          "task_01",
+          "--claim-token-stdin",
+          "--expected-revision",
+          "2",
+        ]),
+      ];
+      assert.deepEqual(exits, [64, 64, 64]);
+      assert.deepEqual(yield* Ref.get(output.stdin), []);
+      assert.deepEqual(yield* Ref.get(output.requests), []);
+    }),
+  ));
+
+void test("board tasks refuses a mixed claim, a bad lease and a bad state before any request", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({ ok: true, result: {} });
+      const exits = [
+        yield* output.run([
+          "board",
+          "tasks",
+          "claim",
+          "task_01",
+          "--expected-revision",
+          "1",
+          "--path",
+          "dev",
+        ]),
+        yield* output.run([
+          "board",
+          "tasks",
+          "claim",
+          "--workspace",
+          "workspace_01",
+          "--path",
+          "dev",
+          "--lease",
+          "2h",
+        ]),
+        yield* output.run([
+          "board",
+          "tasks",
+          "list",
+          "--workspace",
+          "workspace_01",
+          "--state",
+          "done",
+        ]),
+        yield* output.run(["board", "tasks", "renew", "task_01"]),
+      ];
+      assert.deepEqual(exits, [64, 64, 64, 64]);
+      assert.deepEqual(yield* Ref.get(output.requests), []);
+    }),
+  ));
+
+/** The words a person types after `maia` in an example, a quoted word kept whole. */
+const wordsOf = (example: string): readonly string[] =>
+  (example.replace(/^maia /u, "").match(/'[^']*'|\S+/gu) ?? []).map((word) =>
+    word.replace(/^'(.*)'$/u, "$1"),
+  );
+
+const boardLeaves = treeNodes().filter(
+  (node) => node.path[0] === "board" && node.forms.length > 0,
+);
+
+void test("every board leaf's help example is valid usage that reaches the Node", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      assert.equal(boardLeaves.length, BOARD_TREE.leaves.length);
+      const failures = yield* Effect.forEach(boardLeaves, (leaf) =>
+        Effect.gen(function* () {
+          const output = yield* fixture(refusalOf("resource_not_found"));
+          const example = leafExample(leaf) ?? "";
+          const exit = yield* output.run(wordsOf(example));
+          const sent = (yield* Ref.get(output.requests)).length;
+          return exit === 64 || sent !== 1
+            ? [
+                `${example}: exit ${String(exit)}, ${String(sent)} sent, ${(yield* Ref.get(output.stderr)).join("")}`,
+              ]
+            : [];
+        }),
+      );
+      assert.deepEqual(failures.flat(), []);
+    }),
+  ));
+
+const REVISION_LEAVES = [
+  ["claim", "task_01"],
+  ["renew", "task_01", "--claim-token-stdin"],
+  ["release", "task_01", "--claim-token-stdin"],
+  ["complete", "task_01", "--claim-token-stdin"],
+  ["fail", "task_01", "--claim-token-stdin", "--reason", "Broke."],
+  ["cancel", "task_01"],
+  ["reopen", "task_01"],
+] as const;
+
+void test("board tasks refuses --expected-revision 0 with its own message before any request or token read", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const seen = yield* Effect.forEach(REVISION_LEAVES, (leaf) =>
+        Effect.gen(function* () {
+          const output = yield* fixture({ ok: true, result: {} });
+          const exit = yield* output.run([
+            "board",
+            "tasks",
+            ...leaf,
+            "--expected-revision",
+            "0",
+          ]);
+          return [
+            exit,
+            (yield* Ref.get(output.stderr)).join("").split("\n")[0],
+            (yield* Ref.get(output.requests)).length,
+            (yield* Ref.get(output.stdin)).length,
+          ] as const;
+        }),
+      );
+      assert.deepEqual(
+        seen,
+        REVISION_LEAVES.map(() => [
+          64,
+          "maia: Option '--expected-revision' must be a positive signed 64-bit integer.",
+          0,
+          0,
+        ]),
+      );
+    }),
+  ));
+
+void test("board tasks claim gives every malformed revision one message and refuses a revision on the path form", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const cases = [
+        [["claim", "task_01", "--expected-revision", "abc"], "positive"],
+        [["claim", "task_01", "--expected-revision", "00"], "positive"],
+        [
+          [
+            "claim",
+            "--workspace",
+            "workspace_1",
+            "--path",
+            "dev",
+            "--expected-revision",
+            "7",
+          ],
+          "path",
+        ],
+      ] as const;
+      const seen = yield* Effect.forEach(cases, ([leaf]) =>
+        Effect.gen(function* () {
+          const output = yield* fixture({ ok: true, result: {} });
+          const exit = yield* output.run(["board", "tasks", ...leaf]);
+          return [
+            exit,
+            (yield* Ref.get(output.stderr)).join("").split("\n")[0],
+            (yield* Ref.get(output.requests)).length,
+          ] as const;
+        }),
+      );
+      assert.deepEqual(
+        seen,
+        cases.map(([, kind]) => [
+          64,
+          kind === "positive"
+            ? "maia: Option '--expected-revision' must be a positive signed 64-bit integer."
+            : "maia: Option '--expected-revision' goes with a task id; the oldest ready task under a path is claimed at its current revision.",
+          0,
+        ]),
+      );
+    }),
+  ));

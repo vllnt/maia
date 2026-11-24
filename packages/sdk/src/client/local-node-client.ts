@@ -161,6 +161,7 @@ import type {
 import type { AgentPermissionClient } from "../agent-permission/index.js";
 import type { AgentsClient } from "../agents/index.js";
 import type { ApprovalClient } from "../approval/index.js";
+import type { BoardClient } from "../board/index.js";
 import type { LocalNodeCallClient } from "../call/index.js";
 import type { ConnectionClient } from "../connection/index.js";
 import type { ContainerClient } from "../container/index.js";
@@ -206,6 +207,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   WebhooksClient &
   PairingClient &
   GithubClient &
+  BoardClient &
   GoalClient &
   ReachClient &
   NodeUpdateClient &

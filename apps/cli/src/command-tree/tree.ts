@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { AGENTS_TREE } from "../agents/tree/index.js";
+import { BOARD_TREE } from "../board/tree/index.js";
 import { CONNECTION_TREE } from "../connection/tree/index.js";
 import { EVENTS_TREE } from "../events/tree/index.js";
 import { EXECUTION_TREE } from "../execution/tree/index.js";
@@ -62,6 +63,7 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   CONNECTION_TREE,
   SESSION_TREE,
   RUN_TREE,
+  BOARD_TREE,
   ROUTINE_TREE,
   PROJECT_TREE,
   REFERENCE_TREE,
@@ -80,7 +82,10 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
 /** Root commands in help order, by section. */
 export const TREE_SECTIONS = [
   ["Start and sign in", ["setup", "login", "status"]],
-  ["Work", ["inbox", "session", "run", "routine", "pr", "goal", "import"]],
+  [
+    "Work",
+    ["inbox", "session", "run", "board", "routine", "pr", "goal", "import"],
+  ],
   [
     "Resources",
     [

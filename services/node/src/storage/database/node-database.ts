@@ -84,6 +84,7 @@ import {
   type ApprovalService,
   makeApprovalService,
 } from "../../approval/index.js";
+import { type BoardStore, makeBoardStore } from "../../board/index.js";
 import {
   listPersistedReceipts,
   receiptResultFromCommand,
@@ -194,6 +195,7 @@ import {
 } from "../../routine/index.js";
 import {
   makeRunLedgerStore,
+  readRunTaskStates,
   type RunLedgerStore,
 } from "../../run-ledger/index.js";
 import {
@@ -515,6 +517,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       },
       NodeRuntimeError
     >;
+    /** The Workspace boards' tasks with claim and lease (BRD-1b). */
+    readonly board: BoardStore;
     readonly cancelOrchestrationQuestion: (input: {
       readonly actorId: string;
       readonly parameters: OrchestrationQuestionCancelParameters;
@@ -2382,6 +2386,13 @@ const releaseResource = (
     Effect.andThen(releaseDatabase(input.database, input.paths.databasePath)),
   );
 
+/** The board reads a Run ledger task's state through the ledger's own derivation. */
+const boardStore = (input: ResourceCoreInput): BoardStore =>
+  makeBoardStore({
+    ...input,
+    readLedgerRun: (runId) => readRunTaskStates(input.database, runId),
+  });
+
 /** Stores that own a domain's tables and serialize writes on the Node semaphore. */
 const resourceStores = (input: ResourceCoreInput) => ({
   approvals: makeApprovalService({
@@ -2389,6 +2400,7 @@ const resourceStores = (input: ResourceCoreInput) => ({
     semaphore: input.semaphore,
     ...(input.stopping === undefined ? {} : { stopping: input.stopping }),
   }),
+  board: boardStore(input),
   makePortLeaseStore: (nodeEpoch: string) =>
     makePortLeaseStore({
       database: input.database,

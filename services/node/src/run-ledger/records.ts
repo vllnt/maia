@@ -275,3 +275,10 @@ export const projectRun = (records: LedgerRecords): RunLedgerRun => {
     workspaceId: records.run.workspaceId,
   };
 };
+
+/** Each Task's derived state in one Run, for a reader outside the ledger such as the board. */
+export const readRunTaskStates = (
+  database: DatabaseSync,
+  runId: string,
+): ReadonlyMap<string, TaskState> =>
+  deriveTaskStates(readLedgerRecords(database, runId));

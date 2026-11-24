@@ -18,10 +18,58 @@ import {
   MAX_BOARD_LINKS as maximumLinks,
   MAX_BOARD_MESSAGE_BYTES as maximumMessageBytes,
   MAX_BOARD_PATH_LENGTH as maximumPathLength,
-} from "./effect-schema.js";
+} from "./model-effect-schema.js";
+import {
+  BOARD_TASK_AGGREGATE_TYPE as taskAggregateType,
+  boardClaimEffectSchema,
+  boardTaskCancelParametersEffectSchema,
+  boardTaskCancelResultEffectSchema,
+  boardTaskClaimParametersEffectSchema,
+  boardTaskClaimResultEffectSchema,
+  boardTaskCompleteParametersEffectSchema,
+  boardTaskCompleteResultEffectSchema,
+  boardTaskCreateParametersEffectSchema,
+  boardTaskCreateResultEffectSchema,
+  boardTaskEffectSchema,
+  boardTaskFailParametersEffectSchema,
+  boardTaskFailResultEffectSchema,
+  boardTaskListParametersEffectSchema,
+  boardTaskListResultEffectSchema,
+  boardTaskReleaseParametersEffectSchema,
+  boardTaskReleaseResultEffectSchema,
+  boardTaskRenewParametersEffectSchema,
+  boardTaskRenewResultEffectSchema,
+  boardTaskReopenParametersEffectSchema,
+  boardTaskReopenResultEffectSchema,
+  boardTaskShowParametersEffectSchema,
+  boardTaskShowResultEffectSchema,
+  boardTaskSummaryEffectSchema,
+  DEFAULT_BOARD_LEASE_SECONDS as defaultLeaseSeconds,
+  MAX_BOARD_LEASE_SECONDS as maximumLeaseSeconds,
+  MAX_BOARD_OUTCOME_BYTES as maximumOutcomeBytes,
+  MAX_BOARD_TASK_PAGE_SIZE as maximumTaskPageSize,
+  MAX_BOARD_TASK_TITLE_LENGTH as maximumTitleLength,
+  MAX_BOARD_THREAD_MESSAGES as maximumThreadMessages,
+  MIN_BOARD_LEASE_SECONDS as minimumLeaseSeconds,
+} from "./task-effect-schema.js";
 
-/** Typed failures a board client can branch on. */
-export const BOARD_ERROR_CODES = ["board_limit_exceeded"] as const;
+/**
+ * Typed failures a board client can branch on. `claim_lost`: the lease ran
+ * out, the claimant's Session ended or another claim took the task, so the
+ * settle changed nothing. `board_revision_conflict`: the task moved past the
+ * revision the request named. `board_state_conflict`: the task is in a state
+ * the change does not start from. `board_no_ready_task`: nothing under the
+ * path is ready. `board_ledger_owned`: `run.ledger.*` owns a Run ledger
+ * task's changes.
+ */
+export const BOARD_ERROR_CODES = [
+  "board_limit_exceeded",
+  "board_ledger_owned",
+  "board_no_ready_task",
+  "board_revision_conflict",
+  "board_state_conflict",
+  "claim_lost",
+] as const;
 export type BoardErrorCode = (typeof BOARD_ERROR_CODES)[number];
 
 const make = makeEffectRuntimeSchema;
@@ -41,6 +89,131 @@ export type BoardActor = InferRuntimeSchema<typeof boardActorSchema>;
 export const boardLimitsSchema = make(boardLimitsEffectSchema);
 export type BoardLimits = InferRuntimeSchema<typeof boardLimitsSchema>;
 
+export const boardClaimSchema = make(boardClaimEffectSchema);
+export type BoardClaim = InferRuntimeSchema<typeof boardClaimSchema>;
+export const boardTaskSummarySchema = make(boardTaskSummaryEffectSchema);
+export type BoardTaskSummary = InferRuntimeSchema<
+  typeof boardTaskSummarySchema
+>;
+export const boardTaskSchema = make(boardTaskEffectSchema);
+export type BoardTask = InferRuntimeSchema<typeof boardTaskSchema>;
+
+export const boardTaskCreateParametersSchema = make(
+  boardTaskCreateParametersEffectSchema,
+);
+export type BoardTaskCreateParameters = InferRuntimeSchema<
+  typeof boardTaskCreateParametersSchema
+>;
+export const boardTaskClaimParametersSchema = make(
+  boardTaskClaimParametersEffectSchema,
+);
+export type BoardTaskClaimParameters = InferRuntimeSchema<
+  typeof boardTaskClaimParametersSchema
+>;
+export const boardTaskRenewParametersSchema = make(
+  boardTaskRenewParametersEffectSchema,
+);
+export type BoardTaskRenewParameters = InferRuntimeSchema<
+  typeof boardTaskRenewParametersSchema
+>;
+export const boardTaskReleaseParametersSchema = make(
+  boardTaskReleaseParametersEffectSchema,
+);
+export type BoardTaskReleaseParameters = InferRuntimeSchema<
+  typeof boardTaskReleaseParametersSchema
+>;
+export const boardTaskCompleteParametersSchema = make(
+  boardTaskCompleteParametersEffectSchema,
+);
+export type BoardTaskCompleteParameters = InferRuntimeSchema<
+  typeof boardTaskCompleteParametersSchema
+>;
+export const boardTaskFailParametersSchema = make(
+  boardTaskFailParametersEffectSchema,
+);
+export type BoardTaskFailParameters = InferRuntimeSchema<
+  typeof boardTaskFailParametersSchema
+>;
+export const boardTaskCancelParametersSchema = make(
+  boardTaskCancelParametersEffectSchema,
+);
+export type BoardTaskCancelParameters = InferRuntimeSchema<
+  typeof boardTaskCancelParametersSchema
+>;
+export const boardTaskReopenParametersSchema = make(
+  boardTaskReopenParametersEffectSchema,
+);
+export type BoardTaskReopenParameters = InferRuntimeSchema<
+  typeof boardTaskReopenParametersSchema
+>;
+export const boardTaskListParametersSchema = make(
+  boardTaskListParametersEffectSchema,
+);
+export type BoardTaskListParameters = InferRuntimeSchema<
+  typeof boardTaskListParametersSchema
+>;
+export const boardTaskShowParametersSchema = make(
+  boardTaskShowParametersEffectSchema,
+);
+export type BoardTaskShowParameters = InferRuntimeSchema<
+  typeof boardTaskShowParametersSchema
+>;
+
+export const boardTaskCreateResultSchema = make(
+  boardTaskCreateResultEffectSchema,
+);
+export type BoardTaskCreateResult = InferRuntimeSchema<
+  typeof boardTaskCreateResultSchema
+>;
+export const boardTaskClaimResultSchema = make(
+  boardTaskClaimResultEffectSchema,
+);
+export type BoardTaskClaimResult = InferRuntimeSchema<
+  typeof boardTaskClaimResultSchema
+>;
+export const boardTaskRenewResultSchema = make(
+  boardTaskRenewResultEffectSchema,
+);
+export type BoardTaskRenewResult = InferRuntimeSchema<
+  typeof boardTaskRenewResultSchema
+>;
+export const boardTaskReleaseResultSchema = make(
+  boardTaskReleaseResultEffectSchema,
+);
+export type BoardTaskReleaseResult = InferRuntimeSchema<
+  typeof boardTaskReleaseResultSchema
+>;
+export const boardTaskCompleteResultSchema = make(
+  boardTaskCompleteResultEffectSchema,
+);
+export type BoardTaskCompleteResult = InferRuntimeSchema<
+  typeof boardTaskCompleteResultSchema
+>;
+export const boardTaskFailResultSchema = make(boardTaskFailResultEffectSchema);
+export type BoardTaskFailResult = InferRuntimeSchema<
+  typeof boardTaskFailResultSchema
+>;
+export const boardTaskCancelResultSchema = make(
+  boardTaskCancelResultEffectSchema,
+);
+export type BoardTaskCancelResult = InferRuntimeSchema<
+  typeof boardTaskCancelResultSchema
+>;
+export const boardTaskReopenResultSchema = make(
+  boardTaskReopenResultEffectSchema,
+);
+export type BoardTaskReopenResult = InferRuntimeSchema<
+  typeof boardTaskReopenResultSchema
+>;
+export const boardTaskListResultSchema = make(boardTaskListResultEffectSchema);
+export type BoardTaskListResult = InferRuntimeSchema<
+  typeof boardTaskListResultSchema
+>;
+export const boardTaskShowResultSchema = make(boardTaskShowResultEffectSchema);
+export type BoardTaskShowResult = InferRuntimeSchema<
+  typeof boardTaskShowResultSchema
+>;
+
 // Keep public declarations independent of the private Effect schema module.
 export const BOARD_SCHEMA_VERSION: "maia.board/v1" = schemaVersion;
 export const BOARD_TASK_STATE_OF_LEDGER_STATE: Readonly<
@@ -51,6 +224,14 @@ export const MAX_BOARD_LABELS: number = maximumLabels;
 export const MAX_BOARD_LINKS: number = maximumLinks;
 export const MAX_BOARD_MESSAGE_BYTES: number = maximumMessageBytes;
 export const MAX_BOARD_PATH_LENGTH: number = maximumPathLength;
+export const BOARD_TASK_AGGREGATE_TYPE: "board_task" = taskAggregateType;
+export const DEFAULT_BOARD_LEASE_SECONDS: number = defaultLeaseSeconds;
+export const MIN_BOARD_LEASE_SECONDS: number = minimumLeaseSeconds;
+export const MAX_BOARD_LEASE_SECONDS: number = maximumLeaseSeconds;
+export const MAX_BOARD_OUTCOME_BYTES: number = maximumOutcomeBytes;
+export const MAX_BOARD_TASK_PAGE_SIZE: number = maximumTaskPageSize;
+export const MAX_BOARD_TASK_TITLE_LENGTH: number = maximumTitleLength;
+export const MAX_BOARD_THREAD_MESSAGES: number = maximumThreadMessages;
 type MessageDraft = {
   readonly labels: readonly unknown[];
   readonly links: readonly unknown[];

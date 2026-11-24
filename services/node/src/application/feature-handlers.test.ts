@@ -9,6 +9,7 @@ test("binds every registered feature handler to an authoritative Node executor",
   assert.deepEqual(Object.keys(NODE_FEATURE_HANDLERS), [
     "agents",
     "approval",
+    "board",
     "connection",
     "container",
     "discovery",

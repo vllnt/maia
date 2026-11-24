@@ -1,0 +1,158 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import type { BoardTaskClaimResult } from "@maiaos/protocol";
+import { Effect, Semaphore } from "effect";
+
+import { readRunTaskStates } from "../../run-ledger/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../../storage/schema/index.js";
+import type { BoardCaller, BoardRequest, BoardResult } from "../contract.js";
+import type { BoardMint } from "../mutations.js";
+import { type BoardStore, makeBoardStore } from "../store.js";
+
+export const AT = "2026-11-23T09:00:00.000Z";
+export const WORKSPACE = "workspace_01";
+export const OTHER_WORKSPACE = "workspace_02";
+
+export const OPERATOR: BoardCaller = {
+  actorId: "actor_local_user",
+  principal: { id: "actor_local_user", kind: "person" },
+};
+
+/** A worker Session's caller, as the Node builds it from the Session's credential. */
+export const sessionCaller = (
+  sessionId: string,
+  workspaceId = WORKSPACE,
+): BoardCaller => ({
+  actorId: `actor_${sessionId}`,
+  principal: OPERATOR.principal,
+  session: { agent: "worker", sessionId, workspaceId },
+});
+
+/** Fixed ids and tokens: `name` keeps two stores' ids apart. */
+export const countingMint = (name: string): BoardMint => {
+  let next = 0;
+  return {
+    id: (prefix) => {
+      next += 1;
+      return `${prefix}_${name}${String(next).padStart(6, "0")}`;
+    },
+    token: () => {
+      next += 1;
+      return `token${name}${String(next).padStart(16, "0")}`;
+    },
+  };
+};
+
+const seed = (database: DatabaseSync): void => {
+  [WORKSPACE, OTHER_WORKSPACE].forEach((workspaceId, index) => {
+    const projectId = `project_0${String(index + 1)}`;
+    const containerId = `container_0${String(index + 1)}`;
+    database
+      .prepare(
+        "INSERT INTO containers(container_id, name, revision, created_at, updated_at) VALUES (?, 'P', 1, ?, ?)",
+      )
+      .run(containerId, AT, AT);
+    database
+      .prepare(
+        "INSERT INTO projects(project_id, name, revision, created_at, updated_at, container_id) VALUES (?, 'P', 1, ?, ?, ?)",
+      )
+      .run(projectId, AT, AT, containerId);
+    database
+      .prepare(
+        `INSERT INTO workspaces(workspace_id, project_id, name, kind, state, revision, created_at, updated_at)
+         VALUES (?, ?, 'P', 'local-main', 'ready', 1, ?, ?)`,
+      )
+      .run(workspaceId, projectId, AT, AT);
+  });
+};
+
+export const insertSession = (
+  database: DatabaseSync,
+  sessionId: string,
+): void => {
+  database
+    .prepare(
+      `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime, profile, state, revision, created_at, updated_at)
+       VALUES (?, ?, 1, 'pi', 'pi-rpc', 'running', 1, ?, ?)`,
+    )
+    .run(sessionId, WORKSPACE, AT, AT);
+};
+
+/** A real migrated database file; `open` adds another connection to it, as a second Node would hold. */
+export const boardDatabase = () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-board-"));
+  const path = join(root, "node.sqlite");
+  const open = (): DatabaseSync => {
+    const database = new DatabaseSync(path);
+    configureDatabase(database);
+    database.exec("PRAGMA synchronous = OFF");
+    return database;
+  };
+  const database = open();
+  applyMigrations(database, LATEST_SCHEMA_VERSION, AT);
+  seed(database);
+  const opened = [database];
+  return {
+    close: () => {
+      opened.forEach((connection) => {
+        connection.close();
+      });
+      rmSync(root, { force: true, recursive: true });
+    },
+    database,
+    open: () => {
+      const connection = open();
+      opened.push(connection);
+      return connection;
+    },
+  };
+};
+
+/** A store over its own connection and its own writer lock, as one Node holds. */
+export const boardStore = (database: DatabaseSync, name: string): BoardStore =>
+  makeBoardStore({
+    database,
+    mint: countingMint(name),
+    readLedgerRun: (runId) => readRunTaskStates(database, runId),
+    semaphore: Semaphore.makeUnsafe(1),
+  });
+
+export const send = (
+  store: BoardStore,
+  caller: BoardCaller,
+  request: BoardRequest,
+): Effect.Effect<
+  BoardResult,
+  { readonly code: string; readonly retryable: boolean }
+> =>
+  request.method === "board.task.list" || request.method === "board.task.show"
+    ? store.read(caller, request)
+    : store.mutate(caller, request);
+
+export const expectMethod = <TMethod extends BoardResult["method"]>(
+  result: BoardResult,
+  method: TMethod,
+): Extract<BoardResult, { readonly method: TMethod }> => {
+  if (result.method !== method)
+    throw new Error(`Expected ${method}, got ${result.method}.`);
+  return result as Extract<BoardResult, { readonly method: TMethod }>;
+};
+
+export const claimResult = (result: BoardResult): BoardTaskClaimResult =>
+  expectMethod(result, "board.task.claim");
+
+export const codeOf = <TValue>(
+  effect: Effect.Effect<TValue, { readonly code: string }>,
+): Effect.Effect<string> =>
+  effect.pipe(
+    Effect.flip,
+    Effect.map((error) => error.code),
+    Effect.orElseSucceed(() => "succeeded"),
+  );

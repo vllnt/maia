@@ -1,0 +1,173 @@
+import type * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+
+import {
+  type OutputContext,
+  writeNodeResult,
+} from "../command-line/emit/index.js";
+import type { CliArgumentError } from "../command-line/input/index.js";
+import type { CliNodeEffect } from "../local-node/index.js";
+
+import type { BoardCliDependencies } from "./client.js";
+import {
+  type BoardRead,
+  readClaim,
+  readComplete,
+  readCreate,
+  readFail,
+  readList,
+  readRelease,
+  readRenew,
+  readShow,
+  readTaskChange,
+} from "./input.js";
+import {
+  type BoardCliResult,
+  boardRefusalHint,
+  formatBoardResult,
+} from "./output/index.js";
+
+/** What the board leaves need of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
+type CommandContext = OutputContext & {
+  readonly dependencies: Partial<BoardCliDependencies>;
+};
+
+type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+
+const stringField = (input: object, key: string): string | undefined => {
+  const value: unknown = Reflect.get(input, key);
+  return typeof value === "string" ? value : undefined;
+};
+
+/** One leaf: its parsed input to one SDK operation, `as` echoed for a read, a refusal with its reason and next step. */
+const run = <TInput extends object>(
+  operation: ((input: TInput) => CliNodeEffect<BoardCliResult>) | undefined,
+  input: Effect.Effect<BoardRead<TInput>, CliArgumentError, Crypto.Crypto>,
+  context: CommandContext,
+): CommandEffect => {
+  if (operation === undefined)
+    return Effect.die(new Error("Missing board client."));
+  return input.pipe(
+    Effect.flatMap(({ as, parameters }) =>
+      Effect.map(operation(parameters), (result) =>
+        writeNodeResult(result, context, {
+          refusalHint: (error) =>
+            boardRefusalHint(error.code, {
+              commandId: stringField(parameters, "commandId"),
+              taskId: stringField(parameters, "taskId"),
+            }),
+          toResult: (value) => ({
+            ...(as === undefined ? {} : { as }),
+            command: value.method,
+            result: value,
+          }),
+          toText: formatBoardResult,
+        }),
+      ),
+    ),
+  );
+};
+
+/** A change sends `--as` to the Node itself, so the CLI echoes nothing beside it. */
+const change = <TInput extends object>(
+  input: Effect.Effect<TInput, CliArgumentError, Crypto.Crypto>,
+): Effect.Effect<BoardRead<TInput>, CliArgumentError, Crypto.Crypto> =>
+  Effect.map(input, (parameters) => ({ parameters }));
+
+/** `maia board tasks create --workspace <workspace-id> --path <path> --text <text>`. */
+export const boardTasksCreate = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.createBoardTask,
+    change(readCreate(tokens)),
+    context,
+  );
+
+/** `maia board tasks claim (<task-id> --expected-revision <revision> | --workspace <workspace-id> --path <path>)`. */
+export const boardTasksClaim = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(context.dependencies.claimBoardTask, change(readClaim(tokens)), context);
+
+/** `maia board tasks renew <task-id> --claim-token-stdin --expected-revision <revision>`. */
+export const boardTasksRenew = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.renewBoardTask,
+    change(readRenew(tokens, context.io.stdin)),
+    context,
+  );
+
+/** `maia board tasks release <task-id> --claim-token-stdin --expected-revision <revision>`. */
+export const boardTasksRelease = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.releaseBoardTask,
+    change(readRelease(tokens, context.io.stdin)),
+    context,
+  );
+
+/** `maia board tasks complete <task-id> --claim-token-stdin --expected-revision <revision>`. */
+export const boardTasksComplete = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.completeBoardTask,
+    change(readComplete(tokens, context.io.stdin)),
+    context,
+  );
+
+/** `maia board tasks fail <task-id> --claim-token-stdin --expected-revision <revision> --reason <text>`. */
+export const boardTasksFail = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.failBoardTask,
+    change(readFail(tokens, context.io.stdin)),
+    context,
+  );
+
+/** `maia board tasks cancel <task-id> --expected-revision <revision>`. */
+export const boardTasksCancel = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.cancelBoardTask,
+    change(readTaskChange(tokens)),
+    context,
+  );
+
+/** `maia board tasks reopen <task-id> --expected-revision <revision>`. */
+export const boardTasksReopen = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.reopenBoardTask,
+    change(readTaskChange(tokens)),
+    context,
+  );
+
+/** `maia board tasks list --workspace <workspace-id>`. */
+export const boardTasksList = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(context.dependencies.listBoardTasks, readList(tokens), context);
+
+/** `maia board tasks show <task-id>`. */
+export const boardTasksShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(context.dependencies.showBoardTask, readShow(tokens), context);

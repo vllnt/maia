@@ -1,5 +1,6 @@
 import { AGENTS_FEATURE } from "../agents/index.js";
 import { APPROVAL_FEATURE } from "../approval/index.js";
+import { BOARD_FEATURE } from "../board/index.js";
 import { RECEIPT_FEATURE } from "../command-receipt/index.js";
 import { CONNECTION_FEATURE } from "../connection/index.js";
 import { PORTFOLIO_FEATURE } from "../container/index.js";
@@ -107,6 +108,7 @@ type RegisteredFeatures = readonly [
   typeof GOAL_FEATURE,
   typeof INBOX_FEATURE,
   typeof NODE_UPDATE_FEATURE,
+  typeof BOARD_FEATURE,
   typeof SKILLS_SYNC_FEATURE,
 ];
 
@@ -147,6 +149,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   GOAL_FEATURE,
   INBOX_FEATURE,
   NODE_UPDATE_FEATURE,
+  BOARD_FEATURE,
   SKILLS_SYNC_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 

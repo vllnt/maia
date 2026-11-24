@@ -56,8 +56,16 @@ const NODE_HELP_BUDGET_BYTES = 3264;
  * version; this review sets 90 KiB (D-279).
  * The Project instructions commands (PRJ-1a) on top of them reach 92,459 bytes
  * with a nightly version; this review sets 91 KiB (D-293).
+ * With the board task commands (BRD-1b) merged with those of DF-E the tree
+ * reaches 92,821 bytes with a nightly version; this review sets 91 KiB
+ * (decision in the pull request).
+ * With `session placement show` (N4) merged in, the tree reaches 93,310 bytes
+ * with a nightly version; this review sets 92 KiB (decision in the pull request).
+ * With the board task commands (BRD-1b) on top of the inbox and Project
+ * instructions commands, the tree reaches 96,433 bytes with a nightly version;
+ * this review sets 95 KiB (decision in the pull request).
  */
-const TREE_HELP_BUDGET_BYTES = 91 * 1024;
+const TREE_HELP_BUDGET_BYTES = 95 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

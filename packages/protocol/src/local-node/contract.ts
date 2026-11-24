@@ -19,6 +19,28 @@ import type {
   ApprovalShowResult,
 } from "../approval/index.js";
 import type {
+  BoardTaskCancelParameters,
+  BoardTaskCancelResult,
+  BoardTaskClaimParameters,
+  BoardTaskClaimResult,
+  BoardTaskCompleteParameters,
+  BoardTaskCompleteResult,
+  BoardTaskCreateParameters,
+  BoardTaskCreateResult,
+  BoardTaskFailParameters,
+  BoardTaskFailResult,
+  BoardTaskListParameters,
+  BoardTaskListResult,
+  BoardTaskReleaseParameters,
+  BoardTaskReleaseResult,
+  BoardTaskRenewParameters,
+  BoardTaskRenewResult,
+  BoardTaskReopenParameters,
+  BoardTaskReopenResult,
+  BoardTaskShowParameters,
+  BoardTaskShowResult,
+} from "../board/index.js";
+import type {
   ReceiptGetParameters,
   ReceiptGetResult,
   ReceiptListResult,
@@ -547,6 +569,16 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"approval.list", ApprovalListParameters>
   | LocalNodeRequest<"approval.respond", ApprovalRespondParameters>
   | LocalNodeRequest<"approval.show", ApprovalShowParameters>
+  | LocalNodeRequest<"board.task.cancel", BoardTaskCancelParameters>
+  | LocalNodeRequest<"board.task.claim", BoardTaskClaimParameters>
+  | LocalNodeRequest<"board.task.complete", BoardTaskCompleteParameters>
+  | LocalNodeRequest<"board.task.create", BoardTaskCreateParameters>
+  | LocalNodeRequest<"board.task.fail", BoardTaskFailParameters>
+  | LocalNodeRequest<"board.task.list", BoardTaskListParameters>
+  | LocalNodeRequest<"board.task.release", BoardTaskReleaseParameters>
+  | LocalNodeRequest<"board.task.renew", BoardTaskRenewParameters>
+  | LocalNodeRequest<"board.task.reopen", BoardTaskReopenParameters>
+  | LocalNodeRequest<"board.task.show", BoardTaskShowParameters>
   | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>
   | LocalNodeRequest<"connection.create", ConnectionCreateParameters>
   | LocalNodeRequest<"connection.detect", ConnectionDetectParameters>
@@ -1143,6 +1175,16 @@ export type LocalNodeSuccessResult =
   | ApprovalListResult
   | ApprovalRespondResult
   | ApprovalShowResult
+  | BoardTaskCancelResult
+  | BoardTaskClaimResult
+  | BoardTaskCompleteResult
+  | BoardTaskCreateResult
+  | BoardTaskFailResult
+  | BoardTaskListResult
+  | BoardTaskReleaseResult
+  | BoardTaskRenewResult
+  | BoardTaskReopenResult
+  | BoardTaskShowResult
   | ConnectionCapacitySetResult
   | ConnectionCreateResult
   | ConnectionDetectResult

@@ -538,6 +538,7 @@ const loadApproval = () => import("../session/approval/index.js");
 const loadInbox = () => import("../inbox/index.js");
 const loadRemoteNode = () => import("../remote-node/index.js");
 const loadRunLedger = () => import("../run-ledger/index.js");
+const loadBoard = () => import("../board/index.js");
 const loadProjectGuard = () => import("../project-guard/index.js");
 const loadProjectInstructions = () =>
   import("../project-instructions/index.js");
@@ -926,6 +927,25 @@ const makeDefaultCliDependencies = (
         "listRunLedgers",
         "settleRunLedgerTask",
         "showRunLedgerTask",
+      ],
+    },
+  ),
+  ...lazyDependencies(
+    loadBoard,
+    (module, node) => module.makeBoardClient(node),
+    {
+      ...binding,
+      names: [
+        "cancelBoardTask",
+        "claimBoardTask",
+        "completeBoardTask",
+        "createBoardTask",
+        "failBoardTask",
+        "listBoardTasks",
+        "releaseBoardTask",
+        "renewBoardTask",
+        "reopenBoardTask",
+        "showBoardTask",
       ],
     },
   ),

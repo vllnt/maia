@@ -32,7 +32,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:676316a4d6c92144828c87cadd3c4a36d464c996fdec1a986b8b382f1a168ce6";
+  "sha256:228e16a4344396eed17956dbc4187d7bdbae7e0d46b0f440bc6de5fed6989d3a";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -70,10 +70,12 @@ const LEAF_VERBS = new Set([
   "bootstrap",
   "cancel",
   "check",
+  "claim",
   "claude-code",
   "clear",
   "close",
   "codex",
+  "complete",
   "create",
   "deliveries",
   "deny",
@@ -83,6 +85,7 @@ const LEAF_VERBS = new Set([
   "disable",
   "dispatch",
   "enable",
+  "fail",
   "fork",
   "import",
   "install",
@@ -108,6 +111,7 @@ const LEAF_VERBS = new Set([
   "remove",
   "rename",
   "renew",
+  "reopen",
   "reply",
   "request",
   "resize",
@@ -178,6 +182,7 @@ const LIST_FILTERS = new Set([
   "--limit",
   "--method",
   "--parent",
+  "--path",
   "--ready",
   "--refresh",
   "--settled",
@@ -186,6 +191,8 @@ const LIST_FILTERS = new Set([
   "--status",
   "--until",
 ]);
+/** The agent a board leaf names as acting for its principal: echoed on a read, never a scope or a grant. */
+const ACTING_AGENT_FLAGS = new Set(["--as"]);
 const MAXIMUM_DEPTH = 4;
 const MAXIMUM_SUMMARY_LENGTH = 72;
 
@@ -375,7 +382,8 @@ void test("takes at most one positional reference, none on a list, scopes as fla
           (argument) =>
             argument.name.startsWith("--") &&
             !SCOPE_FLAGS.has(argument.name) &&
-            !LIST_FILTERS.has(argument.name),
+            !LIST_FILTERS.has(argument.name) &&
+            !ACTING_AGENT_FLAGS.has(argument.name),
         );
         return [
           ...(references.length > 1

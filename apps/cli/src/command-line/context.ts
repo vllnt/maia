@@ -91,6 +91,7 @@ import type * as Crypto from "effect/Crypto";
 import type * as Effect from "effect/Effect";
 
 import type { AgentsCliDependencies } from "../agents/index.js";
+import type { BoardCliDependencies } from "../board/index.js";
 import type {
   ConnectionCliDependencies,
   VendorLogin,
@@ -177,6 +178,7 @@ type TerminalClient = ReturnType<typeof makeTerminalClient>;
 export type CliDependencies = Partial<
   AgentsCliDependencies &
     ApprovalCliDependencies &
+    BoardCliDependencies &
     BootstrapCliDependencies &
     ConnectionCliDependencies &
     ContainerCliDependencies &
