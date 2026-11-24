@@ -1,8 +1,8 @@
+import { makeSignInStatus, type SignInState } from "@maiaos/sdk/browser/effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { SignInGate } from "./gate.js";
-import { makeSignInStatus, type SignInState } from "./status.js";
 
 const render = (state: SignInState) => {
   const status = makeSignInStatus();

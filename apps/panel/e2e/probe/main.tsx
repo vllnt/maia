@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 
+import { createBrowserTransport } from "@maiaos/sdk/browser";
 import { MaiaHost, useHost } from "@maiaos/web-ui";
 import { Schema } from "effect";
 import { createRoot } from "react-dom/client";
-
-import { createBrowserTransport } from "../../src/platform/browser/index.js";
 
 const Goal = Schema.Struct({ goal: Schema.String });
 

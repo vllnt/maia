@@ -104,6 +104,8 @@ const protocolModules = [
 ];
 /** @type {ReadonlyArray<FixtureModule>} */
 const sdkModules = [
+  { modulePath: "browser/index", subpath: "browser" },
+  { modulePath: "browser/effect", subpath: "browser/effect" },
   { modulePath: "executor/index", subpath: "executor" },
   { modulePath: "node/index", subpath: "node" },
   { modulePath: "node/effect", subpath: "node/effect" },

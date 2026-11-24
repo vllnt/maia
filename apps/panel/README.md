@@ -37,19 +37,19 @@ also fails when `apps/panel/dist` is missing.
 
 ## Entry points
 
-| Path                    | Responsibility                                                                                                        |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `src/bin/main.tsx`      | Starts the session, then mounts `MaiaHost` and `AppShell` with the browser transport behind the sign-in gate          |
-| `src/platform/browser`  | `createBrowserTransport` and `startSession`: the `#code=` sign-in and the operation path, in the Node API's HTTP form |
-| `src/sign-in`           | The sign-in state: the "Sign in again" notice with its field for the printed link or code, and the sign-out           |
-| `e2e/served.spec.ts`    | The proof against the Node's own `/panel/` route, signed in with `maia panel open --json`, at 1440x960 and 390x844    |
-| `e2e/records.spec.ts`   | The screens on a test Node through the relay, at 1440x960 and 390x844                                                 |
-| `e2e/node-name.spec.ts` | The Node's own name in the header, and a routine file's `host` checked against it, or refused while it is unnamed     |
-| `e2e/test-node/`        | Test infrastructure: the test Node, the served Node, the static site, the relay, the seed and the per-area seeds      |
+| Path                    | Responsibility                                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/bin/main.tsx`      | Starts the session, then mounts `MaiaHost` and `AppShell` with the browser transport behind the sign-in gate                                      |
+| `src/sign-in`           | The "Sign in again" notice with its field for the printed link or code; the sign-in state and the sign-out come from `@maiaos/sdk/browser/effect` |
+| `e2e/served.spec.ts`    | The proof against the Node's own `/panel/` route, signed in with `maia panel open --json`, at 1440x960 and 390x844                                |
+| `e2e/records.spec.ts`   | The screens on a test Node through the relay, at 1440x960 and 390x844                                                                             |
+| `e2e/node-name.spec.ts` | The Node's own name in the header, and a routine file's `host` checked against it, or refused while it is unnamed                                 |
+| `e2e/test-node/`        | Test infrastructure: the test Node, the served Node, the static site, the relay, the seed and the per-area seeds                                  |
 
 ## Browser transport
 
-The transport posts each envelope to `POST /panel/api/operations` on the
+The transport (`createBrowserTransport` in `@maiaos/sdk/browser`, shared with
+`@maiaos/web`) posts each envelope to `POST /panel/api/operations` on the
 page's origin with `credentials: "same-origin"`. The body and the response have
 the Node API's operation format; the path is the panel's own because the
 session cookie is scoped `Path=/panel/`, and a browser sends it to no other

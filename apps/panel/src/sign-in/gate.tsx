@@ -1,7 +1,8 @@
 import { type ReactNode, useId, useSyncExternalStore } from "react";
 
+import type { SignInState, SignInStatus } from "@maiaos/sdk/browser/effect";
+
 import { SignInForm } from "./form.js";
-import type { SignInState, SignInStatus } from "./status.js";
 
 type Unsigned = Exclude<SignInState, "signed-in">;
 

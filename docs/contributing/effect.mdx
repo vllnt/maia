@@ -300,7 +300,7 @@ behavior change needs the SDK and Node callers to pass those values.
 [D-068](https://maia-os.vllnt.com/en/docs/decisions#d-068)).** Both packages reach 0 in the
 `maia-effect` and `maia-test` baselines (the SDK 21 and 0, the CLI 230 and
 19). Every SDK operation is an Effect value behind the unchanged Promise API,
-and `@maiaos/sdk/node/effect` is the one public Effect entry. Every CLI command
+and `@maiaos/sdk/node/effect` is the one public Effect entry for Node clients; browser clients use `@maiaos/sdk/browser/effect`. Every CLI command
 runs as an Effect program on one runtime at the process entry, with `Config`,
 `Crypto`, `Stdio`, `FileSystem` and `ChildProcess` services; its tests build
 the real Effect SDK client over a scripted transport instead of 19 owned

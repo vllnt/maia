@@ -557,8 +557,11 @@ derives its block from its path. `pnpm dev:worktree list` and
 | ----------------- | -------------------------------------------------------------------- | --------------------------- |
 | first             | Desktop dev server (`pnpm dev:desktop`)                              | `--port`                    |
 | first + 1         | client E2E server                                                    | `MAIA_CLIENT_E2E_PORT`      |
+| first + 2         | web app's Next server (`pnpm --filter @maiaos/web dev`)              | none                        |
 | first + 3         | offline gateway of `pnpm dev:lab scenario stress`                    | none                        |
 | first + 4         | loopback sshd of `pnpm dev:lab up --ssh`                             | none                        |
+| first + 5         | web app's HTTPS front for the dev server                             | none                        |
+| first + 6, 7      | web app E2E: Next server, then its HTTPS front                       | none                        |
 | first + 10 – last | ports the worktree's dev Node leases to Sessions (`MAIA_PORT_RANGE`) | none; the block always wins |
 
 The Node's HTTP API listens on a loopback port it publishes in its runtime

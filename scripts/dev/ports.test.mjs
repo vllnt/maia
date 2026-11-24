@@ -19,6 +19,10 @@ void test("keeps every block apart and below the OS ephemeral ports", () => {
     last: 20_099,
     nodeLeaseRange: "20010-20099",
     slot: 0,
+    webDevelopment: 20_002,
+    webDevelopmentFront: 20_005,
+    webE2e: 20_006,
+    webE2eFront: 20_007,
   });
   const last = portBlock(portSlotCount - 1);
   assert.equal(last.last, 29_999);

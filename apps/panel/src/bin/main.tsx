@@ -1,22 +1,20 @@
 import "@maiaos/web-ui/styles.css";
 import "../sign-in/sign-in.css";
 
-import { AppShell, MaiaHost } from "@maiaos/web-ui";
-import { Effect } from "effect";
-import { createRoot } from "react-dom/client";
-
+import { createBrowserTransport } from "@maiaos/sdk/browser";
 import {
   clearSession,
-  createBrowserTransport,
-  readSession,
-  startSession,
-} from "../platform/browser/index.js";
-import {
   makeSignInStatus,
-  SignInGate,
+  readSession,
   signInWithPaste,
   signOut,
-} from "../sign-in/index.js";
+  startSession,
+} from "@maiaos/sdk/browser/effect";
+import { AppShell, MaiaHost } from "@maiaos/web-ui";
+import { Effect, Option } from "effect";
+import { createRoot } from "react-dom/client";
+
+import { SignInGate } from "../sign-in/index.js";
 
 /** The runtime requests the Node serves later, by issue, for the surfaces that name one. */
 const REFERENCES = { agents: ["#386"], routines: ["#386"] };
@@ -44,7 +42,7 @@ const transport = createBrowserTransport({
     status.set("signed-out");
   },
   origin: window.location.origin,
-  session: () => readSession(storage),
+  session: () => Option.getOrUndefined(readSession(storage)),
 });
 
 /** What a request to the Node's session path touches: this page's origin and its session storage. */

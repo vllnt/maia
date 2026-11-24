@@ -9,6 +9,7 @@ import {
   NODE_API_PANEL_SESSION_PATH,
 } from "@maiaos/protocol";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
+import { PANEL_SESSION_STORAGE_KEY } from "@maiaos/sdk/browser/effect";
 import {
   type APIRequestContext,
   type BrowserContext,
@@ -16,8 +17,6 @@ import {
   type Page,
   test,
 } from "@playwright/test";
-
-import { PANEL_SESSION_STORAGE_KEY } from "../src/platform/browser/index.js";
 
 import { collectErrors } from "./test-node/harness.js";
 import { SEEDED } from "./test-node/seed.js";

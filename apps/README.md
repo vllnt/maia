@@ -10,6 +10,9 @@ durable control-plane truth.
   native boundary.
 - [`panel`](./panel/README.md) — the local web panel: a static build of
   `@maiaos/web-ui` that a Node serves to a browser on its own origin.
+- [`web`](./web/README.md) — the Maia web app: a Next.js application on
+  `@vllnt/ui` that a person opens in a browser, signed in with the panel's
+  pairing code, reading the Node only through `@maiaos/sdk`.
 
 Desktop is the first graphical product. Mobile follows from the same
 `apps/client` application. The Expo web export is not a control application: it

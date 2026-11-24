@@ -46,6 +46,17 @@ and an optional `deadlineAt`, a `bigint` on your own `Clock.monotonicTimeNanos`
 for an in-process requester that bounds its waiting. The SDK's own requesters
 ignore `deadlineAt`.
 
+## Browser
+
+`@maiaos/sdk/browser` is the transport of a page that a Node serves at
+`/panel/`: it posts each request to the Node's panel operation path with the
+browser's own cookie and the session value in the Node's panel header, and
+tells the page when the Node ends the session. `@maiaos/sdk/browser/effect`
+holds the page's Effect programs: the `#code=` sign-in, the pasted link or
+code, and the sign-out. The local web panel,
+[`@maiaos/panel`](https://github.com/vllnt/maia/blob/main/apps/panel/README.md),
+is its first host.
+
 ## Status
 
 **Source candidate.** This is the only request boundary between product

@@ -1,0 +1,23 @@
+{
+  "extends": "@vllnt/typescript/nextjs.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "plugins": [{ "name": "next" }],
+    "types": ["node"]
+  },
+  "include": [
+    "app/**/*.tsx",
+    "e2e/**/*.ts",
+    "next-env.d.ts",
+    "next.config.ts",
+    "playwright.config.ts",
+    "postcss.config.mjs",
+    "scripts/**/*.ts",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "tailwind.config.ts",
+    ".next/types/**/*.ts"
+  ]
+}

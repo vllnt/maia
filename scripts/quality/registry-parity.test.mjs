@@ -996,6 +996,23 @@ void test("fail-closes when a scanned file exceeds the per-file bound", () => {
   });
 });
 
+void test("skips the build output of a web app and of the task runner", () => {
+  withTemporary((root) => {
+    [".next", ".turbo"].forEach((folder) => {
+      mkdirSync(join(root, "apps", "web", folder), { recursive: true });
+      writeFileSync(
+        join(root, "apps", "web", folder, "chunk.js"),
+        `${"x".repeat(MAXIMUM_SCAN_FILE_BYTES + 8)}\nHELP_USAGE.length === 42\n`,
+      );
+    });
+    const { findings } = inspectRegistryParity({ root });
+    assert.deepEqual(
+      findings.filter((finding) => finding.includes("apps/web/")),
+      [],
+    );
+  });
+});
+
 void test("inspects oversized area READMEs instead of skipping them", () => {
   withTemporary((root) => {
     mkdirSync(join(root, "apps"), { recursive: true });

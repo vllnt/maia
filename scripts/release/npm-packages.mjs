@@ -788,6 +788,8 @@ const protocolEntryPoints = Object.freeze(
 const sdkEntryPoints = Object.freeze(
   Object.fromEntries([
     [".", mainEntryPoint],
+    ["./browser", protocolEntryPoint("browser/index")],
+    ["./browser/effect", protocolEntryPoint("browser/effect")],
     ["./executor", protocolEntryPoint("executor/index")],
     ["./node", protocolEntryPoint("node/index")],
     ["./node/effect", protocolEntryPoint("node/effect")],
