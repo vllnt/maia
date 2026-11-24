@@ -10,6 +10,7 @@ import { RemoteCommand } from "./command/index.js";
 import { RemoteInstallError } from "./install/index.js";
 import {
   probeReply,
+  rollbackReply,
   rollbackSentence,
   supportedLine,
   updateExitCode,
@@ -404,5 +405,90 @@ describe("the manual rollback reply", () => {
 
     expect(sentence).toContain("back from 0.0.0-new to 0.0.0-old");
     expect(sentence).toContain("The database was not restored.");
+  });
+});
+
+describe("the manual rollback refusal", () => {
+  const PREVIOUS = "0.0.0-0123456789ab";
+  const ACTIVE = "0.0.1-ba9876543210";
+  const RUNTIME = "node-0123456789ab";
+  const BACKUP = `migration-v80-${"a".repeat(32)}.sqlite`;
+  const manifest = JSON.stringify({
+    active: ACTIVE,
+    createdRoot: true,
+    previous: PREVIOUS,
+    profile: "dev",
+    releases: [
+      { id: PREVIOUS, runtime: RUNTIME },
+      { id: ACTIVE, runtime: RUNTIME },
+    ],
+    schema: "maia.remote-install/v1",
+    unit: "maia-node-dev.service",
+  });
+  const installed = VPS_PROBE_OUTPUT.replace(
+    "root_state=absent",
+    `root_state=maia\nmanifest=${manifest}\nmanifest_lines=1`,
+  )
+    .replace("versions=\n", `versions=${PREVIOUS} ${ACTIVE}\n`)
+    .replace("runtimes=\n", `runtimes=${RUNTIME}\n`)
+    .replace("end=1", `current=versions/${ACTIVE}\nend=1`);
+  const checked = `state=p\nbackup=${BACKUP}\nrestore=unsafe\nreason=migrated\nmarked=80\nlive=81\n`;
+
+  /** The answer of a host whose database the newer release migrated, by the script asked. */
+  const answerTo = (script: string): string => {
+    if (script.includes("maia.remote-probe")) return installed;
+    return script.includes('"$live" -le') ? checked : "";
+  };
+
+  const migratedHost = Layer.succeed(
+    RemoteCommand,
+    RemoteCommand.of({
+      run: (script) =>
+        Effect.succeed({ exitCode: 0, stderr: "", stdout: answerTo(script) }),
+      spawn: () => Effect.die("The test host spawns nothing."),
+      target: "vps",
+    }),
+  );
+
+  const refused = () =>
+    Effect.runPromise(
+      rollbackReply({
+        host: "vps",
+        json: false,
+        profile: "dev",
+        root: { kind: "home", segments: [".maia-dev", "s10-probe"] },
+        rootText: "~/.maia-dev/s10-probe",
+      }).pipe(
+        Effect.provide(Layer.merge(migratedHost, platformLayer)),
+        Effect.flip,
+      ),
+    );
+
+  it("prints the schemas, the restore path and the command, and exits as another refused step does", async () => {
+    const failure = await refused();
+    const { io, written } = capture();
+
+    expect(writeFailure(io, false, failure)).toBe(75);
+
+    const text = written.join("");
+    expect(text).toContain(
+      `maia-node: The database is at schema 81, and the previous release ${PREVIOUS} last ran it at schema 80, so it would not start.`,
+    );
+    expect(text).toContain(`/state/maia/state/p/migration-backups/${BACKUP}.`);
+    expect(text).toContain("'maia node update rollback <node>'");
+    expect(text).toContain("never restores the database");
+  });
+
+  it("keeps the message and the restore path in the JSON failure", async () => {
+    const failure = await refused();
+    const { io, written } = capture();
+
+    writeFailure(io, true, failure);
+
+    expect(JSON.parse(written.join(""))).toMatchObject({
+      error: { code: "step_failed", message: failure.message },
+      ok: false,
+      remedy: failure.remedy,
+    });
   });
 });

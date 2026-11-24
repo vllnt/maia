@@ -90,6 +90,12 @@ A confirmation holds for 30 seconds and only for the Node and version the previe
 
 Confirming does not roll the Node back at once. It records the request, and the next update run carries it out: it restores the database backup the last update made, switches to the previous release and marks the version you left as rolled back. Data written since the update stays in a kept database, and the report lists it.
 
+## Roll back by hand
+
+`maia-node remote rollback (<ssh-host> | --local)` switches a Node that `maia-node remote install` installed back to its previous release. It never restores the database. Before it changes anything, it reads the schema version the previous release last ran the database at (from the restore point the last install left) and the schema version of the database now. It runs only when the database is not newer, or when no database exists. It refuses when the database is newer, because the previous release would not start on it, and when it cannot show the two match: no complete restore point, more than one profile database, or a version that does not answer.
+
+A refusal changes nothing: it does not stop or restart the unit, re-point the release or touch the manifest. It names the folder `state/maia/state/<state>/migration-backups/` below the unit's working directory and the backup file of the last update, and points at `maia node update rollback <node>`, which restores the backup and then switches.
+
 ## Agent tools
 
 An agent reaches the same updater through `maia mcp`: `node_update_show`, `node_update_pause` and `node_update_resume`. There is no rollback tool. A rollback needs a person to confirm it, so it stays on the command line.

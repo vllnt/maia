@@ -919,15 +919,17 @@ const stopUnit = (): readonly string[] => [
   "holds_lock",
 ];
 
+/** The restore's answer to no database: none to restore when the restore point saw none either. */
+const DATABASE_GONE = `if [ "$(sed -n 's/^databases=//p' "$marker" | head -n 1)" = 0 ]; then printf 'restore=none\\n'; else printf 'restore=unsafe\\nreason=database_gone\\n'; fi`;
+
 /**
  * The one profile state directory below the working directory. More than one
  * database is `restore=unsafe`: the restore cannot tell which the update
- * migrated. No database at all leaves nothing to restore when the restore
- * point saw none either; a database that went missing is `restore=unsafe`.
+ * migrated. `noDatabase` is the shell that answers when none exists.
  */
-const findStateDirectory = (): readonly string[] => [
+const findStateDirectory = (noDatabase = DATABASE_GONE): readonly string[] => [
   ...findDatabases(),
-  `if [ "$count" = 0 ]; then if [ "$(sed -n 's/^databases=//p' "$marker" | head -n 1)" = 0 ]; then printf 'restore=none\\n'; else printf 'restore=unsafe\\nreason=database_gone\\n'; fi; exit 0; fi`,
+  `if [ "$count" = 0 ]; then ${noDatabase}; exit 0; fi`,
   `if [ "$count" != 1 ]; then printf 'restore=unsafe\\nreason=many_databases\\n'; exit 0; fi`,
   'no_link "$dir" "$dir/maia.sqlite" "$dir/migration-backups"',
 ];
@@ -936,9 +938,13 @@ const findStateDirectory = (): readonly string[] => [
  * The schema version decides whether the update migrated: the same as at the
  * restore point leaves the database alone, whatever backups exist (a Node
  * that crashes on every start writes one each time). Any other version, or a
- * version that does not answer, needs a backup.
+ * version that does not answer, needs a backup. `unchanged` is the test that
+ * needs none.
  */
-const compareVersions = (runtime: string): readonly string[] => [
+const compareVersions = (
+  runtime: string,
+  unchanged: "-eq" | "-le" = "-eq",
+): readonly string[] => [
   `marked=$(sed -n 's/^version=//p' "$marker" | head -n 1)`,
   readVersion(runtime, {
     bound: DEFAULT_BUSY_BOUND,
@@ -946,8 +952,11 @@ const compareVersions = (runtime: string): readonly string[] => [
     variable: "live",
   }),
   `if [ -z "$marked" ] || [ -z "$live" ]; then printf 'restore=unsafe\\nreason=no_version\\n'; exit 0; fi`,
-  `if [ "$live" -eq "$marked" ]; then printf 'restore=none\\n'; exit 0; fi`,
+  `if [ "$live" ${unchanged} "$marked" ]; then printf 'restore=none\\n'; exit 0; fi`,
 ];
+
+/** The answer for a database the update migrated past the restore point's schema. */
+const MIGRATED = `printf 'restore=unsafe\\nreason=migrated\\nmarked=%s\\nlive=%s\\n' "$marked" "$live"`;
 
 /**
  * The backups this update made: those the marker does not list, taken at the
@@ -958,7 +967,7 @@ const compareVersions = (runtime: string): readonly string[] => [
 const pickBackup = (): readonly string[] => [
   'backup=""',
   `for f in "$dir"/migration-backups/${BACKUP_FILES}; do [ -f "$f" ] && [ ! -L "$f" ] || continue; grep -qxF -- "\${f##*/}" "$marker" && continue; v=\${f##*/migration-v}; v=\${v%%-*}; case $v in ''|*[!0-9]*) continue;; esac; [ "$v" -eq "$marked" ] || continue; if [ -z "$backup" ] || [ "$f" -ot "$backup" ]; then backup=$f; fi; done`,
-  `if [ -z "$backup" ]; then printf 'restore=unsafe\\nreason=migrated\\nmarked=%s\\nlive=%s\\n' "$marked" "$live"; exit 0; fi`,
+  `if [ -z "$backup" ]; then ${MIGRATED}; exit 0; fi`,
   `for f in "$dir"/migration-backups/${BACKUP_FILES}; do if [ -f "$f" ] && [ ! -L "$f" ] && [ "$f" != "$backup" ] && ! grep -qxF -- "\${f##*/}" "$marker"; then printf 'other=%s\\n' "\${f##*/}"; fi; done`,
   `printf 'backup=%s\\n' "\${backup##*/}"`,
 ];
@@ -1061,6 +1070,31 @@ export const renderRestoreStateScript = (
     ...undoOnExit(),
     ...prepareRestoreCopy(step.runtime),
     ...swapRestoredDatabase(step.runtime),
+  ].join("\n");
+
+/**
+ * Reads whether the previous release can open the database, for a rollback
+ * that does not restore. It stops no unit and writes or moves no file. No
+ * database, or one not above the restore point's schema, is `restore=none`;
+ * anything else is `restore=unsafe` with its `reason=` and the `state=` and
+ * `backup=` the refusal names.
+ */
+export const renderCheckDatabaseScript = (
+  step: LockedStep & {
+    readonly runtime: string;
+    readonly service: ServiceLocation;
+  },
+): string =>
+  [
+    ...lockedPrologue(step),
+    `wd=${shellQuote(step.service.workingDirectory)}`,
+    'no_link "$wd" "$wd/state"',
+    ...requireMarker(true),
+    ...findStateDirectory("printf 'restore=none\\n'"),
+    `printf 'state=%s\\n' "\${dir##*/}"`,
+    ...compareVersions(step.runtime, "-le"),
+    ...pickBackup(),
+    MIGRATED,
   ].join("\n");
 
 /**

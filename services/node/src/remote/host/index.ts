@@ -75,6 +75,7 @@ export {
   REMOTE_REFUSAL_EXIT,
   renderActivateScript,
   renderBridgeScript,
+  renderCheckDatabaseScript,
   renderCommitScript,
   renderCrashLedgerScript,
   renderLockScript,

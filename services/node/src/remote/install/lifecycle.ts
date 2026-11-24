@@ -20,7 +20,12 @@ import {
 } from "../host/index.js";
 
 import { RemoteInstallError } from "./error.js";
-import { afterRestore, restoreBeforeRollback } from "./restore.js";
+import {
+  afterRestore,
+  requireDatabaseOpens,
+  restoreBeforeRollback,
+  type RestoreTarget,
+} from "./restore.js";
 import {
   awaitNodeReady,
   keyValues,
@@ -214,21 +219,6 @@ export const checkNodeReady = (input: {
     return { instanceId: ready.hello.status.instanceId };
   });
 
-/**
- * Points the service back at the previous release (its files stay installed
- * and activation re-verifies them) and waits for that Node to be ready.
- * Rolling back across a database migration needs the RL4 backup restore;
- * the older Node then refuses the newer state and readiness fails closed.
- */
-export const rollbackRemoteNode = (
-  input: RollbackInput,
-): Effect.Effect<RollbackReport, RemoteInstallError, RemoteCommand> =>
-  probeInstalled(input).pipe(
-    Effect.flatMap((installed) =>
-      withInstallLock(lockOf(installed), (nonce) => rollbackHeld(input, nonce)),
-    ),
-  );
-
 /** Where the active release's unit, state and ledger live, and what the restore runs on. */
 const locationOf = ({ facts, manifest }: Installed) => ({
   runtime: manifest.releases.find(({ id }) => id === manifest.active)?.runtime,
@@ -238,6 +228,44 @@ const locationOf = ({ facts, manifest }: Installed) => ({
     root: facts.root,
   }),
 });
+
+/** What the restore and the database check run on. */
+const restoreTargetFor = (installed: Installed): RestoreTarget => {
+  const { runtime, service } = locationOf(installed);
+  return {
+    root: installed.facts.root,
+    runtimeDirectory: `${installed.facts.root}/runtime/${runtime ?? ""}`,
+    service,
+  };
+};
+
+/** Without a previous release the rollback itself says so. */
+const requirePreviousOpens = (installed: Installed, nonce: string) => {
+  const { previous } = installed.manifest;
+  return previous === undefined
+    ? Effect.void
+    : requireDatabaseOpens(restoreTargetFor(installed), nonce, previous);
+};
+
+/**
+ * Points the service back at the previous release (its files stay installed
+ * and activation re-verifies them) and waits for that Node to be ready. It
+ * never restores a database backup, so before it changes anything it refuses
+ * when the previous release cannot open the database.
+ */
+export const rollbackRemoteNode = (
+  input: RollbackInput,
+): Effect.Effect<RollbackReport, RemoteInstallError, RemoteCommand> =>
+  probeInstalled(input).pipe(
+    Effect.flatMap((installed) =>
+      withInstallLock(lockOf(installed), (nonce) =>
+        requireActive(installed, input.expectActive).pipe(
+          Effect.andThen(requirePreviousOpens(installed, nonce)),
+          Effect.andThen(rollbackHeld(input, nonce)),
+        ),
+      ),
+    ),
+  );
 
 type CrashInput = {
   readonly profile: string;
@@ -279,17 +307,11 @@ const restoreThenSwitch = (
   installed: Installed,
   nonce: string,
 ) => {
-  const { runtime, service } = locationOf(installed);
   const releases = {
     from: installed.manifest.active ?? "",
     to: installed.manifest.previous ?? "",
   };
-  const target = {
-    root: installed.facts.root,
-    runtimeDirectory: `${installed.facts.root}/runtime/${runtime ?? ""}`,
-    service,
-  };
-  return restoreBeforeRollback(target, nonce, true).pipe(
+  return restoreBeforeRollback(restoreTargetFor(installed), nonce, true).pipe(
     Effect.flatMap((restore) =>
       rollbackHeld({ ...input, expectActive: releases.from }, nonce).pipe(
         Effect.mapError((failure) => afterRestore(restore, failure, releases)),
