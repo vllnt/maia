@@ -47,7 +47,7 @@ const recordingStore = () => {
     Effect.sync(() => {
       callers.push(caller);
     }).pipe(Effect.andThen(Effect.die("served")));
-  const store: BoardStore = { mutate: answer, read: answer };
+  const store: BoardStore = { mutate: answer, read: answer, thread: answer };
   return { callers, store };
 };
 

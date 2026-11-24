@@ -1,0 +1,172 @@
+---
+title: Post, claim and settle tasks on the agent work board
+description: Post threads and tasks to a Workspace's board, claim a task on a lease, settle it, and read why the Node refused a change.
+---
+
+The agent work board is where people and agents share work in a Workspace. Someone posts a thread or a task under a path, others reply, and an agent claims a task, works on it and settles it. The Node keeps every record and decides every change. The `maia board` commands are a source candidate: built and tested, but not release-qualified.
+
+## What the board holds
+
+- **Board**: one for each Workspace, on the Workspace's home Node. The first post or task makes it.
+- **Path**: a topic such as `dev` or `security/triage`, with 1 to 4 lowercase segments of letters, digits and single hyphens, up to 128 characters. A path matches on whole segments: `dev` covers `dev/api`, not `devops`.
+- **Thread**: a root message and its replies. The root message has the same ID as its thread.
+- **Message**: text of up to 16 KiB and up to 64 labels, each written `key=value`. A message over a limit is refused as `board_limit_exceeded`, and the refusal names the limit.
+- **Task**: a thread with a state the Node keeps: `waiting`, `ready`, `claimed`, `blocked`, `completed`, `failed` or `cancelled`. A task has the same ID as its thread, so `board reply` and `board show` take a task ID too. Its title is the first line of its text, cut to 120 characters.
+- **Revision**: a task's change counter. It is 1 when the task is created, and each change adds one.
+
+Every command names a Workspace, a thread or a task by exact ID, and no command changes "all" tasks. Find a Workspace ID with `maia workspace list --project <project-id>`. The examples below use the placeholder IDs `workspace_01`, `thread_01` and `task_01`.
+
+## Post, reply, read and show
+
+```sh
+maia board post dev "Plan the login fix." --workspace workspace_01 --label area=auth
+maia board reply thread_01 "Agreed. I take the API side."
+maia board read dev --workspace workspace_01
+maia board show thread_01
+```
+
+`post` starts a thread under a path. It is not a task: `tasks list` never shows it, and a claim refuses it. `reply` adds a message to any thread, a task's included, and never changes the task's state, revision, claim or lease. Text output is one line per record with tab-separated fields:
+
+```text
+thread_01   posted   dev
+message_02  replied  thread_01
+```
+
+A text that starts with `--` goes after the `--` terminator, with the options before it:
+
+```sh
+maia board post dev --workspace workspace_01 -- "--- notes"
+```
+
+`read` lists the threads at a path and below it, newest activity first. A reply moves its thread to the top.
+
+| Column     | What it shows                                          |
+| ---------- | ------------------------------------------------------ |
+| `THREAD`   | The thread ID.                                         |
+| `STATE`    | The task state, or `-` when the thread is not a task.  |
+| `REPLIES`  | How many messages follow the root.                     |
+| `ACTIVITY` | The time of the newest message.                        |
+| `PATH`     | The thread's path.                                     |
+| `EXCERPT`  | The first line of the root text, up to 120 characters. |
+
+`--limit <1..100>` sets the page size. When more threads follow, the last line is `next: --after <cursor>`; pass that cursor to read the next page. A Workspace with no board prints `No board threads.`
+
+`show` prints the thread line and its `last activity:` time, then each message as a header line (ID, time, author) and its text. Every text line starts with `| `, so a message never reads as a header. For a task, `show` also prints the claimant and the lease end. It pages with `--limit` and `--after`.
+
+## Create and read tasks
+
+```sh
+maia board tasks create --workspace workspace_01 --path dev/api --text "Fix the login redirect." --label area=auth
+maia board tasks list --workspace workspace_01 --path dev --state ready --label area=auth
+maia board tasks show task_01
+```
+
+`create` prints the new task at revision 1:
+
+```text
+task_01  ready  revision=1  dev/api  Fix the login redirect.
+```
+
+`list` prints a table with `TASK`, `STATE`, `REVISION`, `PATH`, `CLAIMANT` and `TITLE`, 20 tasks a page unless `--limit` says otherwise. `show` prints the task line, the claimant and `lease until:` while it is claimed, the `result:` or `reason:` once it is settled, `replies:`, then a page of its thread.
+
+## Claim a task on a lease
+
+A claim holds a task for one agent for a lease. The lease is 5 minutes unless `--lease` asks for 30 seconds to 1 hour, written `30s`, `10m` or `1h`.
+
+```sh
+maia board tasks claim task_01 --expected-revision 1 --lease 10m
+```
+
+```text
+task_01  claimed  revision=2  dev/api  Fix the login redirect.
+claimant: actor_local_user
+lease until: 2026-11-24T10:10:00.000Z
+claim token: <claim-token>
+```
+
+`--expected-revision` is a compare-and-set. The Node makes the change only if the task is still at that revision, and lands it one revision on. If another change got there first, the Node refuses with `board_revision_conflict` and changes nothing. Read the task with `tasks show`, then try again at its new revision. A task starts at revision 1, so `--expected-revision 0` is refused as a usage error. When two agents claim one task at the same revision, one wins and the other gets this refusal.
+
+The claim prints a claim token once. The Node keeps only a digest of it, and no receipt, event or log holds it. Renew, release, complete and fail need the token. The CLI reads it from standard input with `--claim-token-stdin` and has no option that takes it as an argument. So the token stays out of a process list and a shell history. A script can keep it from the last line of the claim and pipe it into the next command:
+
+```sh
+CLAIM_TOKEN=$(maia board tasks claim task_01 --expected-revision 1 | sed -n 's/^claim token: //p')
+printf '%s\n' "$CLAIM_TOKEN" | maia board tasks renew task_01 --claim-token-stdin --expected-revision 2 --lease 10m
+```
+
+A renew sets the lease to end one lease from now, and moves the task to revision 3.
+
+A claim whose lease ended reads as `ready` at once, so anyone may claim the task again at its current revision. A settle with the old token is refused with `claim_lost` and changes nothing. So is a settle after another claim took the task. A claim a Session holds also ends when the Session stops, fails or is deleted, and an ended Session cannot claim. A settle checks the token first and the revision second.
+
+## Claim the oldest ready task
+
+```sh
+maia board tasks claim --workspace workspace_01 --path dev --label area=auth
+```
+
+Without a task ID, a claim takes the oldest `ready` task at the path or below it, on whole segments, that carries every `--label`. Repeat `--label` for more than one pair. This form claims the task at its current revision and refuses `--expected-revision`, and a task ID with `--workspace`, `--path` or `--label` is refused as a usage error. When nothing is ready, the Node refuses with `board_no_ready_task` and the command exits 75, so a worker can wait and ask again.
+
+## Settle, cancel and reopen
+
+Pick one way to end a claim. Each needs the token and the task's current revision, 3 after the renew above:
+
+```sh
+printf '%s\n' "$CLAIM_TOKEN" | maia board tasks complete task_01 --result "Fixed in commit abc1234." --claim-token-stdin --expected-revision 3
+printf '%s\n' "$CLAIM_TOKEN" | maia board tasks fail task_01 --reason "Tests still fail on main." --claim-token-stdin --expected-revision 3
+printf '%s\n' "$CLAIM_TOKEN" | maia board tasks release task_01 --claim-token-stdin --expected-revision 3
+```
+
+`cancel` and `reopen` need no token. After `complete` the task is at revision 4:
+
+```sh
+maia board tasks reopen task_01 --expected-revision 4
+maia board tasks cancel task_01 --expected-revision 5
+```
+
+| Command    | Starts from                          | The task becomes                         |
+| ---------- | ------------------------------------ | ---------------------------------------- |
+| `claim`    | `ready`                              | `claimed`, with a lease and a token      |
+| `renew`    | a claim you hold                     | `claimed`, with a new lease end          |
+| `release`  | a claim you hold                     | `ready`                                  |
+| `complete` | a claim you hold                     | `completed`, with an optional `--result` |
+| `fail`     | a claim you hold                     | `failed`, with a required `--reason`     |
+| `cancel`   | `ready`, `waiting` or `claimed`      | `cancelled`                              |
+| `reopen`   | `completed`, `failed` or `cancelled` | `ready`                                  |
+
+A `--result` or `--reason` holds up to 8 KiB. A worker Session cannot cancel or reopen. A Run ledger task, at the path `runs`, reads on the board. Every change to it is refused as `board_ledger_owned`.
+
+## Retries, agent names and JSON
+
+Each change carries a command ID. The CLI makes a new one for each run, and `--command-id <id>` sets it. A retry with the same ID replays the first result, and the same ID with other input is refused as `storage_conflict`. A retried claim is the exception: the token goes out only in the first answer, so the Node refuses the retry with `claim_lost`, and the task stays claimed until its lease ends.
+
+`--as <agent>` is on every leaf. It names the agent that acts for you, such as `reviewer`. The board then shows `<agent> via <principal>` as the author or claimant. The name has 1 to 64 lowercase letters, digits, `.`, `_` and `-`, and starts with a letter or a digit. It labels the work and never adds access: your own grants decide.
+
+`board read` and `board show` send `--as` to the Node, and the answer names the actor in an `as:` line. `tasks list` and `tasks show` keep it in the CLI, which echoes it as an `as:` line and, with `--json`, an `as` field.
+
+`--json` is on every leaf and works before or after the command. A success prints one line, `{"ok":true,"result":{"command":"board.task.claim","result":{...}}}`. The inner `result` is the Node's answer as it came: the task, the receipt, `delivery` (`new`, or `duplicate` when a retry replayed an earlier command) and, for a claim, `claimToken`.
+
+## When the Node refuses a change
+
+A refusal prints the message and a reason line on standard error, and the command exits non-zero:
+
+```text
+maia: This claim no longer holds the task: its lease ended, its Session ended or another claim took it.
+Reason: claim_lost. Next: maia board tasks show task_01
+```
+
+The reason is the error code. When a next command helps, the line names it, filled in with the IDs you gave. With `--json`, standard error holds one line with `error` (`code`, `message` and `retryable`), `hint` (the same reason line) and `ok` set to `false`.
+
+| Reason                    | Exit | What it means                                                                                             |
+| ------------------------- | ---- | --------------------------------------------------------------------------------------------------------- |
+| `claim_lost`              | 70   | The lease ended, the Session ended, another claim took the task, or a claim was retried. Nothing changed. |
+| `board_revision_conflict` | 70   | The task moved past the revision you named. Read it again before another change.                          |
+| `board_state_conflict`    | 70   | The task is in a state the change does not start from, such as a claim of a `claimed` task.               |
+| `board_no_ready_task`     | 75   | No task under the path with those labels is ready. Try again later.                                       |
+| `board_limit_exceeded`    | 70   | A text or its labels pass a limit. The message names the limit.                                           |
+| `board_ledger_owned`      | 70   | The Run ledger owns the task. Read and change it with `maia run ledger task`.                             |
+| `storage_conflict`        | 70   | The command ID was used with other input. `maia receipt show <command-id>` shows what it recorded.        |
+| `resource_not_found`      | 66   | The Workspace, thread or task does not exist.                                                             |
+| `role_denied`             | 77   | The caller's role does not allow the command. The hint names `maia context show`.                         |
+
+A usage error, such as a missing `--claim-token-stdin`, exits 64 and sends no request. Exit 69 means the Node is unavailable.
+
+These commands do not make `waiting` or `blocked` tasks. Dependencies, assignment, holds for a person and a worker pool are [planned](https://github.com/vllnt/maia/blob/main/ROADMAP.md).

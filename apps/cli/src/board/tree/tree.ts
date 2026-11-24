@@ -1,12 +1,47 @@
 const board = () => import("../index.js");
 
-/** The agent work board: tasks people and agents claim, hold on a lease and settle. */
+/** The agent work board: messages in threads, and tasks people and agents claim, hold on a lease and settle. */
 export const BOARD_TREE = {
   groups: [
     ["board", "The agent work board."],
     ["board tasks", "Tasks agents claim, hold on a lease and settle."],
   ],
   leaves: [
+    [
+      "board post <path> <text> --workspace <workspace-id> [--label <key=value>...] [--as <agent>] [--command-id <id>]",
+      1,
+      "board.message.post",
+      "Start a thread under a path; it is not a task.",
+      {
+        example:
+          "maia board post dev 'Plan the login fix.' --workspace workspace_1",
+        run: [board, "boardPost"],
+      },
+    ],
+    [
+      "board reply <thread-id> <text> [--label <key=value>...] [--as <agent>] [--command-id <id>]",
+      1,
+      "board.message.reply",
+      "Add a message to a thread, a task's thread included.",
+      { run: [board, "boardReply"] },
+    ],
+    [
+      "board read <path> --workspace <workspace-id> [--as <agent>] [--limit <1..100>] [--after <cursor>]",
+      1,
+      "board.path.read",
+      "List the threads under a path, newest activity first.",
+      {
+        example: "maia board read dev --workspace workspace_1",
+        run: [board, "boardRead"],
+      },
+    ],
+    [
+      "board show <thread-id> [--as <agent>] [--limit <1..100>] [--after <cursor>]",
+      1,
+      "board.thread.show",
+      "Show a thread with its messages in order.",
+      { run: [board, "boardShow"] },
+    ],
     [
       "board tasks create --workspace <workspace-id> --path <path> --text <text> [--label <key=value>...] [--as <agent>] [--command-id <id>]",
       1,
@@ -78,7 +113,7 @@ export const BOARD_TREE = {
       { run: [board, "boardTasksList"] },
     ],
     [
-      "board tasks show <task-id> [--as <agent>]",
+      "board tasks show <task-id> [--limit <1..100>] [--after <cursor>] [--as <agent>]",
       1,
       "board.task.show",
       "Show one task with its thread.",

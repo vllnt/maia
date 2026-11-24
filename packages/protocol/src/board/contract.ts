@@ -52,6 +52,19 @@ import {
   MAX_BOARD_THREAD_MESSAGES as maximumThreadMessages,
   MIN_BOARD_LEASE_SECONDS as minimumLeaseSeconds,
 } from "./task-effect-schema.js";
+import {
+  BOARD_THREAD_AGGREGATE_TYPE as threadAggregateType,
+  boardMessagePostParametersEffectSchema,
+  boardMessagePostResultEffectSchema,
+  boardMessageReplyParametersEffectSchema,
+  boardMessageReplyResultEffectSchema,
+  boardPathReadParametersEffectSchema,
+  boardPathReadResultEffectSchema,
+  boardThreadShowParametersEffectSchema,
+  boardThreadShowResultEffectSchema,
+  boardThreadSummaryEffectSchema,
+  MAX_BOARD_THREAD_PAGE_SIZE as maximumThreadPageSize,
+} from "./thread-effect-schema.js";
 
 /**
  * Typed failures a board client can branch on. `claim_lost`: the lease ran
@@ -214,6 +227,57 @@ export type BoardTaskShowResult = InferRuntimeSchema<
   typeof boardTaskShowResultSchema
 >;
 
+export const boardThreadSummarySchema = make(boardThreadSummaryEffectSchema);
+export type BoardThreadSummary = InferRuntimeSchema<
+  typeof boardThreadSummarySchema
+>;
+export const boardMessagePostParametersSchema = make(
+  boardMessagePostParametersEffectSchema,
+);
+export type BoardMessagePostParameters = InferRuntimeSchema<
+  typeof boardMessagePostParametersSchema
+>;
+export const boardMessageReplyParametersSchema = make(
+  boardMessageReplyParametersEffectSchema,
+);
+export type BoardMessageReplyParameters = InferRuntimeSchema<
+  typeof boardMessageReplyParametersSchema
+>;
+export const boardPathReadParametersSchema = make(
+  boardPathReadParametersEffectSchema,
+);
+export type BoardPathReadParameters = InferRuntimeSchema<
+  typeof boardPathReadParametersSchema
+>;
+export const boardThreadShowParametersSchema = make(
+  boardThreadShowParametersEffectSchema,
+);
+export type BoardThreadShowParameters = InferRuntimeSchema<
+  typeof boardThreadShowParametersSchema
+>;
+export const boardMessagePostResultSchema = make(
+  boardMessagePostResultEffectSchema,
+);
+export type BoardMessagePostResult = InferRuntimeSchema<
+  typeof boardMessagePostResultSchema
+>;
+export const boardMessageReplyResultSchema = make(
+  boardMessageReplyResultEffectSchema,
+);
+export type BoardMessageReplyResult = InferRuntimeSchema<
+  typeof boardMessageReplyResultSchema
+>;
+export const boardPathReadResultSchema = make(boardPathReadResultEffectSchema);
+export type BoardPathReadResult = InferRuntimeSchema<
+  typeof boardPathReadResultSchema
+>;
+export const boardThreadShowResultSchema = make(
+  boardThreadShowResultEffectSchema,
+);
+export type BoardThreadShowResult = InferRuntimeSchema<
+  typeof boardThreadShowResultSchema
+>;
+
 // Keep public declarations independent of the private Effect schema module.
 export const BOARD_SCHEMA_VERSION: "maia.board/v1" = schemaVersion;
 export const BOARD_TASK_STATE_OF_LEDGER_STATE: Readonly<
@@ -232,6 +296,8 @@ export const MAX_BOARD_OUTCOME_BYTES: number = maximumOutcomeBytes;
 export const MAX_BOARD_TASK_PAGE_SIZE: number = maximumTaskPageSize;
 export const MAX_BOARD_TASK_TITLE_LENGTH: number = maximumTitleLength;
 export const MAX_BOARD_THREAD_MESSAGES: number = maximumThreadMessages;
+export const BOARD_THREAD_AGGREGATE_TYPE: "board_thread" = threadAggregateType;
+export const MAX_BOARD_THREAD_PAGE_SIZE: number = maximumThreadPageSize;
 type MessageDraft = {
   readonly labels: readonly unknown[];
   readonly links: readonly unknown[];

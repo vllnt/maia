@@ -21,6 +21,7 @@ import {
   insertSession,
   OPERATOR,
   OTHER_WORKSPACE,
+  refusalOf,
   send,
   sessionCaller,
   WORKSPACE,
@@ -240,8 +241,12 @@ describe("board tasks", () => {
     Effect.gen(function* () {
       const fixture = setup();
       expect(
-        yield* codeOf(create(fixture.store, { text: "a".repeat(16_385) })),
-      ).toBe("board_limit_exceeded");
+        yield* refusalOf(create(fixture.store, { text: "a".repeat(16_385) })),
+      ).toEqual({
+        code: "board_limit_exceeded",
+        message:
+          "A board message passes its messageBytes limit of 16384 (got 16385).",
+      });
       expect(
         yield* codeOf(
           create(fixture.store, {

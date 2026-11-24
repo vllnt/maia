@@ -9,10 +9,9 @@ import {
   type BoardTaskSummary,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-
 import {
   type BoardSource,
+  cursorSequence,
   decodeTaskRows,
   EFFECTIVE_STATE,
   LABELS_MATCH,
@@ -20,25 +19,16 @@ import {
   PATH_MATCH,
   projectSummary,
   projectTask,
+  readMessagePage,
+  readReplyCount,
   readTaskRow,
-  readThreadMessages,
   TASK_SELECT,
   type TaskRow,
 } from "./records.js";
 
-const DEFAULT_PAGE_SIZE = 50;
+export const DEFAULT_PAGE_SIZE = 50;
 /** Rows read per scan step; a Run ledger task's state filters after SQL, so a page may take more than one step. */
 const SCAN_ROWS = 200;
-
-const cursorSequence = (afterCursor: string | undefined): number => {
-  if (afterCursor === undefined) return 0;
-  if (!/^(?:0|[1-9]\d{0,15})$/u.test(afterCursor))
-    throw makeNodeRuntimeError(
-      "resource_not_found",
-      "The board cursor is not one this Node issued.",
-    );
-  return Number(afterCursor);
-};
 
 const pageResult = (
   items: readonly BoardTaskSummary[],
@@ -128,20 +118,28 @@ export const listBoardTasks = (
   );
 };
 
-/** One task with its thread, root message first; `workspaceId` scopes a Session's read. */
+/**
+ * One task with a page of its thread's messages, paged as thread show pages
+ * them; `workspaceId` scopes a Session's read.
+ */
 export const showBoardTask = (
   { database, readLedgerRun }: BoardSource,
   input: {
+    readonly afterCursor?: string;
+    readonly limit?: number;
     readonly now: string;
     readonly taskId: string;
     readonly workspaceId?: string;
   },
-): BoardTaskShowResult =>
-  boardTaskShowResultSchema.parse({
-    messages: readThreadMessages(database, input.taskId),
+): BoardTaskShowResult => {
+  const task = projectTask(
+    readTaskRow(database, input),
+    makeLedgerStates(readLedgerRun),
+  );
+  return boardTaskShowResultSchema.parse({
+    ...readMessagePage(database, task.id, input),
     method: "board.task.show",
-    task: projectTask(
-      readTaskRow(database, input),
-      makeLedgerStates(readLedgerRun),
-    ),
+    replyCount: readReplyCount(database, task.id),
+    task,
   });
+};

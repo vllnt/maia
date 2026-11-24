@@ -37,3 +37,18 @@ export {
   boardTaskShowResultEffectSchema,
   boardTaskSummaryEffectSchema,
 } from "./task-effect-schema.js";
+export {
+  BOARD_THREAD_AGGREGATE_TYPE,
+  boardMessagePostParametersEffectSchema,
+  boardMessagePostResultEffectSchema,
+  boardMessageReplyParametersEffectSchema,
+  boardMessageReplyResultEffectSchema,
+  boardPathReadParametersEffectSchema,
+  boardPathReadResultEffectSchema,
+  boardThreadRequestEffectSchema,
+  boardThreadResultEffectSchema,
+  boardThreadShowParametersEffectSchema,
+  boardThreadShowResultEffectSchema,
+  boardThreadSummaryEffectSchema,
+  MAX_BOARD_THREAD_PAGE_SIZE,
+} from "./thread-effect-schema.js";

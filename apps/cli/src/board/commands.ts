@@ -16,15 +16,21 @@ import {
   readCreate,
   readFail,
   readList,
+  readPathRead,
+  readPost,
   readRelease,
   readRenew,
+  readReply,
   readShow,
   readTaskChange,
+  readThreadShow,
 } from "./input.js";
 import {
   type BoardCliResult,
   boardRefusalHint,
   formatBoardResult,
+  type MessageLeaf,
+  messageRefusalHint,
 } from "./output/index.js";
 
 /** What the board leaves need of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
@@ -39,34 +45,45 @@ const stringField = (input: object, key: string): string | undefined => {
   return typeof value === "string" ? value : undefined;
 };
 
-/** One leaf: its parsed input to one SDK operation, `as` echoed for a read, a refusal with its reason and next step. */
-const run = <TInput extends object>(
-  operation: ((input: TInput) => CliNodeEffect<BoardCliResult>) | undefined,
-  input: Effect.Effect<BoardRead<TInput>, CliArgumentError, Crypto.Crypto>,
-  context: CommandContext,
-): CommandEffect => {
-  if (operation === undefined)
-    return Effect.die(new Error("Missing board client."));
-  return input.pipe(
-    Effect.flatMap(({ as, parameters }) =>
-      Effect.map(operation(parameters), (result) =>
-        writeNodeResult(result, context, {
-          refusalHint: (error) =>
-            boardRefusalHint(error.code, {
-              commandId: stringField(parameters, "commandId"),
-              taskId: stringField(parameters, "taskId"),
+type Hint = (code: string, parameters: object) => string;
+
+/** One leaf: its parsed input to one SDK operation, `as` echoed for a task read, a refusal with its reason and next step. */
+const runWith =
+  (hint: Hint) =>
+  <TInput extends object>(
+    operation: ((input: TInput) => CliNodeEffect<BoardCliResult>) | undefined,
+    input: Effect.Effect<BoardRead<TInput>, CliArgumentError, Crypto.Crypto>,
+    context: CommandContext,
+  ): CommandEffect => {
+    if (operation === undefined)
+      return Effect.die(new Error("Missing board client."));
+    return input.pipe(
+      Effect.flatMap(({ as, parameters }) =>
+        Effect.map(operation(parameters), (result) =>
+          writeNodeResult(result, context, {
+            refusalHint: (error) => hint(error.code, parameters),
+            toResult: (value) => ({
+              ...(as === undefined ? {} : { as }),
+              command: value.method,
+              result: value,
             }),
-          toResult: (value) => ({
-            ...(as === undefined ? {} : { as }),
-            command: value.method,
-            result: value,
+            toText: formatBoardResult,
           }),
-          toText: formatBoardResult,
-        }),
+        ),
       ),
-    ),
-  );
-};
+    );
+  };
+
+const run = runWith((code, parameters) =>
+  boardRefusalHint(code, {
+    commandId: stringField(parameters, "commandId"),
+    taskId: stringField(parameters, "taskId"),
+  }),
+);
+
+/** A message leaf names its refusals itself: every code gets a reason, and some a next step. */
+const runMessage = (leaf: MessageLeaf) =>
+  runWith((code, parameters) => messageRefusalHint(leaf, code, parameters));
 
 /** A change sends `--as` to the Node itself, so the CLI echoes nothing beside it. */
 const change = <TInput extends object>(
@@ -171,3 +188,47 @@ export const boardTasksShow = (
   context: CommandContext,
 ): CommandEffect =>
   run(context.dependencies.showBoardTask, readShow(tokens), context);
+
+/** `maia board post <path> <text> --workspace <workspace-id>`. */
+export const boardPost = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  runMessage("post")(
+    context.dependencies.postBoardMessage,
+    change(readPost(tokens)),
+    context,
+  );
+
+/** `maia board reply <thread-id> <text>`. */
+export const boardReply = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  runMessage("reply")(
+    context.dependencies.replyToBoardMessage,
+    change(readReply(tokens)),
+    context,
+  );
+
+/** `maia board read <path> --workspace <workspace-id>`. */
+export const boardRead = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  runMessage("read")(
+    context.dependencies.readBoardPath,
+    change(readPathRead(tokens)),
+    context,
+  );
+
+/** `maia board show <thread-id>`. */
+export const boardShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  runMessage("show")(
+    context.dependencies.showBoardThread,
+    change(readThreadShow(tokens)),
+    context,
+  );

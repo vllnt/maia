@@ -24,7 +24,7 @@ export const DEFAULT_BOARD_LEASE_SECONDS = 300;
 export const MIN_BOARD_LEASE_SECONDS = 30;
 export const MAX_BOARD_LEASE_SECONDS = 3600;
 export const MAX_BOARD_TASK_PAGE_SIZE = 100;
-/** The bound on the messages a thread reads back; today a task has its root alone. */
+/** The most messages one page of a thread reads back, in `board.thread.show` and `board.task.show` alike. */
 export const MAX_BOARD_THREAD_MESSAGES = 100;
 /** A task's title is the first line of its text, cut to this length in characters. */
 export const MAX_BOARD_TASK_TITLE_LENGTH = 120;
@@ -59,7 +59,7 @@ const outcomeEffectSchema = Schema.String.check(
   ),
   Schema.isMaxLength(MAX_BOARD_OUTCOME_BYTES),
 );
-const labelsEffectSchema = Schema.Array(boardLabelEffectSchema).check(
+export const labelsEffectSchema = Schema.Array(boardLabelEffectSchema).check(
   Schema.isMaxLength(MAX_BOARD_LABELS),
 );
 const leaseSecondsEffectSchema = Schema.Int.check(
@@ -134,7 +134,7 @@ export const boardTaskEffectSchema = Schema.Struct({
 );
 
 /** The agent a principal's request acts as: `<agent> via <principal>`; it never adds access. */
-const asField = { as: Schema.optional(boardAgentNameEffectSchema) };
+export const asField = { as: Schema.optional(boardAgentNameEffectSchema) };
 const changeFields = { commandId: id, expectedRevision: revisionEffectSchema };
 
 export const boardTaskCreateParametersEffectSchema = Schema.Struct({
@@ -220,7 +220,21 @@ export const boardTaskListParametersEffectSchema = Schema.Struct({
   state: Schema.optional(boardTaskStateEffectSchema),
   workspaceId: id,
 });
+/** A page of a thread's messages: after a cursor, at most `limit`. A task's thread pages as any other thread does. */
+export const messagePageFields = {
+  afterCursor: Schema.optional(id),
+  limit: Schema.optional(
+    Schema.Int.check(
+      Schema.isBetween({ maximum: MAX_BOARD_THREAD_MESSAGES, minimum: 1 }),
+    ),
+  ),
+};
+/** A thread's replies: its messages after the root. */
+export const replyCountEffectSchema = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+);
 export const boardTaskShowParametersEffectSchema = Schema.Struct({
+  ...messagePageFields,
   taskId: id,
 });
 
@@ -316,22 +330,26 @@ export const boardTaskListResultEffectSchema = Schema.Struct({
     { expected: "tasks of one Workspace and a cursor only after items" },
   ),
 );
+/** One page of the task's thread, root first on the first page; `nextCursor` names where the next page starts. */
 export const boardTaskShowResultEffectSchema = Schema.Struct({
   messages: Schema.Array(boardMessageEffectSchema).check(
-    Schema.isBetweenLength(1, MAX_BOARD_THREAD_MESSAGES),
+    Schema.isMaxLength(MAX_BOARD_THREAD_MESSAGES),
   ),
   method: Schema.Literal("board.task.show"),
+  nextCursor: Schema.optional(id),
+  /** Every reply the thread has, on this page or not. */
+  replyCount: replyCountEffectSchema,
   task: boardTaskEffectSchema,
 }).check(
   Schema.makeFilter(
     (value) =>
-      value.messages[0]?.id === value.task.id &&
-      value.messages.every((message) => message.threadId === value.task.id),
-    { expected: "the task's thread, root message first" },
+      value.messages.every((message) => message.threadId === value.task.id) &&
+      (value.nextCursor === undefined || value.messages.length > 0),
+    { expected: "the task's own messages, and a cursor only after messages" },
   ),
 );
 
-const request = <TMethod extends string, TParameters extends Schema.Top>(
+export const request = <TMethod extends string, TParameters extends Schema.Top>(
   method: TMethod,
   parameters: TParameters,
 ) => Schema.Struct({ method: Schema.Literal(method), parameters });

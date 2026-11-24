@@ -19,6 +19,12 @@ import type {
   ApprovalShowResult,
 } from "../approval/index.js";
 import type {
+  BoardMessagePostParameters,
+  BoardMessagePostResult,
+  BoardMessageReplyParameters,
+  BoardMessageReplyResult,
+  BoardPathReadParameters,
+  BoardPathReadResult,
   BoardTaskCancelParameters,
   BoardTaskCancelResult,
   BoardTaskClaimParameters,
@@ -39,6 +45,8 @@ import type {
   BoardTaskReopenResult,
   BoardTaskShowParameters,
   BoardTaskShowResult,
+  BoardThreadShowParameters,
+  BoardThreadShowResult,
 } from "../board/index.js";
 import type {
   ReceiptGetParameters,
@@ -569,6 +577,9 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"approval.list", ApprovalListParameters>
   | LocalNodeRequest<"approval.respond", ApprovalRespondParameters>
   | LocalNodeRequest<"approval.show", ApprovalShowParameters>
+  | LocalNodeRequest<"board.message.post", BoardMessagePostParameters>
+  | LocalNodeRequest<"board.message.reply", BoardMessageReplyParameters>
+  | LocalNodeRequest<"board.path.read", BoardPathReadParameters>
   | LocalNodeRequest<"board.task.cancel", BoardTaskCancelParameters>
   | LocalNodeRequest<"board.task.claim", BoardTaskClaimParameters>
   | LocalNodeRequest<"board.task.complete", BoardTaskCompleteParameters>
@@ -579,6 +590,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"board.task.renew", BoardTaskRenewParameters>
   | LocalNodeRequest<"board.task.reopen", BoardTaskReopenParameters>
   | LocalNodeRequest<"board.task.show", BoardTaskShowParameters>
+  | LocalNodeRequest<"board.thread.show", BoardThreadShowParameters>
   | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>
   | LocalNodeRequest<"connection.create", ConnectionCreateParameters>
   | LocalNodeRequest<"connection.detect", ConnectionDetectParameters>
@@ -1175,6 +1187,9 @@ export type LocalNodeSuccessResult =
   | ApprovalListResult
   | ApprovalRespondResult
   | ApprovalShowResult
+  | BoardMessagePostResult
+  | BoardMessageReplyResult
+  | BoardPathReadResult
   | BoardTaskCancelResult
   | BoardTaskClaimResult
   | BoardTaskCompleteResult
@@ -1185,6 +1200,7 @@ export type LocalNodeSuccessResult =
   | BoardTaskRenewResult
   | BoardTaskReopenResult
   | BoardTaskShowResult
+  | BoardThreadShowResult
   | ConnectionCapacitySetResult
   | ConnectionCreateResult
   | ConnectionDetectResult

@@ -48,7 +48,7 @@ const decodeTaskRow = Schema.decodeUnknownSync(taskRowSchema);
  * claimed: stopped, failed or deleted, even if the Session resumed since.
  * Reads and claims treat a lapsed claim as ready, so no timer writes.
  */
-const LAPSED = `(t.state = 'claimed' AND (t.lease_expires_at <= :now
+export const LAPSED = `(t.state = 'claimed' AND (t.lease_expires_at <= :now
   OR t.claimant_session_ended = 1))`;
 
 /** The state a board task reads in now. */
@@ -134,11 +134,11 @@ export const readTaskBody = (
   return { labels: decodeLabels(decodeJson(labelsJson)), text };
 };
 
-const parseActor = (json: string): BoardActor =>
+export const parseActor = (json: string): BoardActor =>
   boardActorSchema.parse(decodeJson(json));
 
 /** The first line with text, cut to whole characters within the title bound in UTF-16 code units. */
-const titleOf = (text: string): string => {
+export const titleOf = (text: string): string => {
   const line = text
     .split("\n")
     .map((part) => part.trim())
@@ -177,7 +177,10 @@ export const makeLedgerStates = (readRun: LedgerRunStates): LedgerStates => {
   };
 };
 
-const taskState = (row: TaskRow, ledger: LedgerStates): BoardTaskState => {
+export const taskState = (
+  row: Pick<TaskRow, "id" | "lapsed" | "runId" | "state">,
+  ledger: LedgerStates,
+): BoardTaskState => {
   if (row.runId !== null) return ledger(row.runId, row.id);
   if (row.lapsed === 1) return "ready";
   return Schema.decodeUnknownSync(
@@ -261,35 +264,122 @@ const messageRowSchema = Schema.Struct({
   id: Schema.String,
   labelsJson: Schema.String,
   linksJson: Schema.String,
+  sequence: Schema.Number,
   text: Schema.String,
   threadId: Schema.String,
 });
 
-/** A thread's messages, root first, within the read bound. */
-export const readThreadMessages = (
+/** The columns a message row decodes from; `sequence` orders a thread and pages it. */
+export const MESSAGE_COLUMNS = `sequence, message_id AS id, thread_id AS threadId,
+  author AS authorJson, body AS text, labels AS labelsJson, links AS linksJson,
+  created_at AS createdAt`;
+
+/** A stored message and its place in the board's message order. */
+export const decodeMessageRow = (
+  row: unknown,
+): { readonly message: BoardMessage; readonly sequence: number } => {
+  const stored = Schema.decodeUnknownSync(messageRowSchema)(row);
+  return {
+    message: boardMessageSchema.parse({
+      ...(stored.authorJson === null
+        ? {}
+        : { author: decodeJson(stored.authorJson) }),
+      createdAt: stored.createdAt,
+      id: stored.id,
+      labels: decodeJson(stored.labelsJson),
+      links: decodeJson(stored.linksJson),
+      schemaVersion: BOARD_SCHEMA_VERSION,
+      text: stored.text,
+      threadId: stored.threadId,
+    }),
+    sequence: stored.sequence,
+  };
+};
+
+/** A cursor is the sequence of the last row of a page, kept as text; the Node refuses any other text. */
+export const cursorSequence = (afterCursor: string | undefined): number => {
+  if (afterCursor === undefined) return 0;
+  if (!/^(?:0|[1-9]\d{0,15})$/u.test(afterCursor))
+    throw makeNodeRuntimeError(
+      "resource_not_found",
+      "The board cursor is not one this Node issued.",
+    );
+  return Number(afterCursor);
+};
+
+/** The cursor of the last row on the page, when more rows follow it; `rows` holds one row more than the page. */
+export const cursorFields = <TRow>(
+  rows: readonly TRow[],
+  limit: number,
+  sequenceOf: (row: TRow) => number,
+): { readonly nextCursor?: string } => {
+  const last = rows.slice(0, limit).at(-1);
+  return rows.length > limit && last !== undefined
+    ? { nextCursor: String(sequenceOf(last)) }
+    : {};
+};
+
+/**
+ * One page of a thread's messages in order, root first: those after the
+ * cursor, at most `limit`, and the cursor of the last one when more follow.
+ * Thread show and task show both read a thread's messages through it.
+ */
+export const readMessagePage = (
   database: DatabaseSync,
   threadId: string,
-): readonly BoardMessage[] =>
-  database
+  {
+    afterCursor,
+    limit = MAX_BOARD_THREAD_MESSAGES,
+  }: { readonly afterCursor?: string; readonly limit?: number },
+): {
+  readonly messages: readonly BoardMessage[];
+  readonly nextCursor?: string;
+} => {
+  const rows = database
     .prepare(
-      `SELECT message_id AS id, thread_id AS threadId, author AS authorJson,
-         body AS text, labels AS labelsJson, links AS linksJson,
-         created_at AS createdAt
-       FROM board_messages WHERE thread_id = ? ORDER BY sequence LIMIT ?`,
+      `SELECT ${MESSAGE_COLUMNS} FROM board_messages
+       WHERE thread_id = :threadId AND sequence > :after
+       ORDER BY sequence LIMIT :limit`,
     )
-    .all(threadId, MAX_BOARD_THREAD_MESSAGES)
-    .map((row) => {
-      const message = Schema.decodeUnknownSync(messageRowSchema)(row);
-      return boardMessageSchema.parse({
-        ...(message.authorJson === null
-          ? {}
-          : { author: decodeJson(message.authorJson) }),
-        createdAt: message.createdAt,
-        id: message.id,
-        labels: decodeJson(message.labelsJson),
-        links: decodeJson(message.linksJson),
-        schemaVersion: BOARD_SCHEMA_VERSION,
-        text: message.text,
-        threadId: message.threadId,
-      });
-    });
+    .all({
+      after: cursorSequence(afterCursor),
+      limit: limit + 1,
+      threadId,
+    })
+    .map((row) => decodeMessageRow(row));
+  return {
+    messages: rows.slice(0, limit).map(({ message }) => message),
+    ...cursorFields(rows, limit, ({ sequence }) => sequence),
+  };
+};
+
+/** A thread's replies, counted for the thread row `th`: its messages after the root. */
+export const REPLY_COUNT = `(SELECT count(*) - 1 FROM board_messages r
+  WHERE r.thread_id = th.thread_id)`;
+
+export const readReplyCount = (
+  database: DatabaseSync,
+  threadId: string,
+): number =>
+  Schema.decodeUnknownSync(Schema.Struct({ replyCount: Schema.Number }))(
+    database
+      .prepare(
+        `SELECT ${REPLY_COUNT} AS replyCount FROM board_threads th
+         WHERE th.thread_id = ?`,
+      )
+      .get(threadId),
+  ).replyCount;
+
+export const requireWorkspace = (
+  database: DatabaseSync,
+  workspaceId: string,
+): void => {
+  const found = database
+    .prepare("SELECT 1 AS found FROM workspaces WHERE workspace_id = ?")
+    .get(workspaceId);
+  if (found === undefined)
+    throw makeNodeRuntimeError(
+      "resource_not_found",
+      "The Workspace was not found.",
+    );
+};

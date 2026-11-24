@@ -16,10 +16,14 @@ import type {
   BoardMutationRequest,
   BoardReadRequest,
   BoardResult,
+  BoardThreadRequest,
 } from "./contract.js";
+import { isBoardThreadReadRequest } from "./contract.js";
 import { type BoardMint, mutateBoard } from "./mutations.js";
 import { listBoardTasks, showBoardTask } from "./reads.js";
 import type { BoardSource } from "./records.js";
+import { mutateThread } from "./thread-mutations.js";
+import { readBoardThreads } from "./thread-reads.js";
 
 /** Board task authority over the Node database; every change takes the Node's writer lock. */
 export type BoardStore = {
@@ -30,6 +34,11 @@ export type BoardStore = {
   readonly read: (
     caller: BoardCaller,
     request: BoardReadRequest,
+  ) => Effect.Effect<BoardResult, NodeRuntimeError>;
+  /** Messages and threads (BRD-1m): a post and a reply write; a path read and a thread show read. */
+  readonly thread: (
+    caller: BoardCaller,
+    request: BoardThreadRequest,
   ) => Effect.Effect<BoardResult, NodeRuntimeError>;
 };
 
@@ -45,8 +54,8 @@ const readWith =
     const workspaceId = caller.session?.workspaceId;
     if (request.method === "board.task.show")
       return showBoardTask(source, {
+        ...request.parameters,
         now,
-        taskId: request.parameters.taskId,
         ...(workspaceId === undefined ? {} : { workspaceId }),
       });
     if (
@@ -60,16 +69,42 @@ const readWith =
     return listBoardTasks(source, request.parameters, now);
   };
 
+type BoardStoreInput = BoardSource & {
+  readonly mint?: BoardMint;
+  readonly semaphore: Semaphore.Semaphore;
+};
+
+/** A path read or thread show samples the clock once; a post or reply samples it inside the writer lock. */
+const threadWith =
+  (input: BoardStoreInput): BoardStore["thread"] =>
+  (caller, request) =>
+    isBoardThreadReadRequest(request)
+      ? Effect.flatMap(DateTime.now, (now) =>
+          wrapStoreRead(() =>
+            readBoardThreads(
+              { ...input, caller, now: DateTime.formatIso(now) },
+              request,
+            ),
+          ),
+        )
+      : wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) =>
+          mutateThread(
+            {
+              caller,
+              database: input.database,
+              mint: input.mint ?? randomMint,
+              readLedgerRun: input.readLedgerRun,
+            },
+            sampleNow,
+            request,
+          ),
+        );
+
 /**
  * `mint` is for tests that need fixed ids and tokens. The clock is Effect's,
  * so a lease runs on `TestClock` in tests.
  */
-export const makeBoardStore = (
-  input: BoardSource & {
-    readonly mint?: BoardMint;
-    readonly semaphore: Semaphore.Semaphore;
-  },
-): BoardStore => ({
+export const makeBoardStore = (input: BoardStoreInput): BoardStore => ({
   mutate: (caller, request) =>
     wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) =>
       mutateBoard(
@@ -89,4 +124,5 @@ export const makeBoardStore = (
         readWith(input, DateTime.formatIso(now))(caller, request),
       ),
     ),
+  thread: threadWith(input),
 });

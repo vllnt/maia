@@ -43,6 +43,7 @@ import {
   projectTask,
   readTaskBody,
   readTaskRow,
+  requireWorkspace,
   TASK_SELECT,
   type TaskRow,
 } from "./records.js";
@@ -53,7 +54,7 @@ export type BoardMint = {
   readonly token: () => string;
 };
 
-type Context = BoardSource & {
+export type Context = BoardSource & {
   readonly caller: BoardCaller;
   readonly mint: BoardMint;
   readonly now: string;
@@ -201,7 +202,10 @@ const scope = (context: Context) =>
     ? {}
     : { workspaceId: context.caller.session.workspaceId };
 
-const requireWorkspaceScope = (context: Context, workspaceId: string) => {
+export const requireWorkspaceScope = (
+  context: Context,
+  workspaceId: string,
+) => {
   if (
     context.caller.session !== undefined &&
     context.caller.session.workspaceId !== workspaceId
@@ -304,18 +308,7 @@ const leaseEnd = (now: string, seconds: number | undefined): string =>
     Date.parse(now) + (seconds ?? DEFAULT_BOARD_LEASE_SECONDS) * 1000,
   ).toISOString();
 
-const requireWorkspace = (context: Context, workspaceId: string): void => {
-  const found = context.database
-    .prepare("SELECT 1 AS found FROM workspaces WHERE workspace_id = ?")
-    .get(workspaceId);
-  if (found === undefined)
-    throw makeNodeRuntimeError(
-      "resource_not_found",
-      "The Workspace was not found.",
-    );
-};
-
-const ensureBoard = (context: Context, workspaceId: string): string => {
+export const ensureBoard = (context: Context, workspaceId: string): string => {
   context.database
     .prepare(
       `INSERT INTO boards(board_id, workspace_id, created_at)
@@ -333,32 +326,66 @@ const ensureBoard = (context: Context, workspaceId: string): string => {
 
 const actorJson = (actor: BoardActor): string => JSON.stringify(actor);
 
+/** A message a task or a thread takes in is within the limits, or refused with the limit it passes. */
+export const requireWithinLimits = (message: {
+  readonly labels: readonly unknown[];
+  readonly text: string;
+}): void => {
+  const refusal = boardMessageLimitRefusal(
+    { ...message, links: [] },
+    DEFAULT_BOARD_LIMITS,
+  );
+  if (refusal !== undefined)
+    throw makeNodeRuntimeError("board_limit_exceeded", refusal);
+};
+
 const INSERT_THREAD =
   "INSERT INTO board_threads(thread_id, board_id, path, created_at) VALUES (?, ?, ?, ?)";
-const INSERT_ROOT = `INSERT INTO board_messages(message_id, thread_id, author, body, labels, created_at)
+const INSERT_MESSAGE = `INSERT INTO board_messages(message_id, thread_id, author, body, labels, created_at)
   VALUES (?, ?, ?, ?, ?, ?)`;
 const INSERT_TASK = `INSERT INTO board_tasks(thread_id, state, revision, created_at, updated_at)
   VALUES (?, 'ready', 1, ?, ?)`;
 
-/** The thread, its root message and its task row, all at once. */
-const insertTask = (
+/** A message in a thread; a thread's root message takes the thread's id. */
+export const insertMessage = (
+  { database, now }: Context,
+  message: {
+    readonly author: BoardActor;
+    readonly id: string;
+    readonly labels: readonly unknown[];
+    readonly text: string;
+    readonly threadId: string;
+  },
+): void => {
+  database
+    .prepare(INSERT_MESSAGE)
+    .run(
+      message.id,
+      message.threadId,
+      actorJson(message.author),
+      message.text,
+      JSON.stringify(message.labels),
+      now,
+    );
+};
+
+/** A thread and its root message, which a post and a task both start from. */
+export const insertThread = (
   context: Context,
-  task: {
+  thread: {
     readonly author: BoardActor;
     readonly boardId: string;
     readonly labels: readonly unknown[];
     readonly path: string;
-    readonly taskId: string;
     readonly text: string;
+    readonly threadId: string;
   },
 ): void => {
-  const { database, now } = context;
-  const { author, boardId, labels, path, taskId, text } = task;
-  database.prepare(INSERT_THREAD).run(taskId, boardId, path, now);
-  database
-    .prepare(INSERT_ROOT)
-    .run(taskId, taskId, actorJson(author), text, JSON.stringify(labels), now);
-  database.prepare(INSERT_TASK).run(taskId, now, now);
+  const { author, boardId, labels, path, text, threadId } = thread;
+  context.database
+    .prepare(INSERT_THREAD)
+    .run(threadId, boardId, path, context.now);
+  insertMessage(context, { author, id: threadId, labels, text, threadId });
 };
 
 const createTask = (
@@ -367,22 +394,18 @@ const createTask = (
 ) => {
   const { as, labels = [], path, text, workspaceId } = request.parameters;
   requireWorkspaceScope(context, workspaceId);
-  requireWorkspace(context, workspaceId);
-  const refusal = boardMessageLimitRefusal(
-    { labels, links: [], text },
-    DEFAULT_BOARD_LIMITS,
-  );
-  if (refusal !== undefined)
-    throw makeNodeRuntimeError("board_limit_exceeded", refusal);
+  requireWorkspace(context.database, workspaceId);
+  requireWithinLimits({ labels, text });
   const taskId = context.mint.id("task");
-  insertTask(context, {
+  insertThread(context, {
     author: boardActorOf(context.caller, as),
     boardId: ensureBoard(context, workspaceId),
     labels,
     path,
-    taskId,
     text,
+    threadId: taskId,
   });
+  context.database.prepare(INSERT_TASK).run(taskId, context.now, context.now);
   return commit(context, request, {
     event: { path },
     eventType: "board.task.created",

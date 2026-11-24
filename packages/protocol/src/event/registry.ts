@@ -53,6 +53,8 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   [
     "board",
     [
+      "message.posted",
+      "message.replied",
       "task.cancelled",
       "task.claimed",
       "task.completed",

@@ -15,6 +15,7 @@ import {
   type BoardRequest,
   type BoardResult,
   isBoardReadRequest,
+  isBoardThreadRequest,
 } from "./contract.js";
 import type { BoardStore } from "./store.js";
 
@@ -34,10 +35,12 @@ const run = (
   store: BoardStore,
   caller: BoardCaller,
   request: BoardRequest,
-): Effect.Effect<BoardResult, NodeRuntimeError> =>
-  isBoardReadRequest(request)
+): Effect.Effect<BoardResult, NodeRuntimeError> => {
+  if (isBoardThreadRequest(request)) return store.thread(caller, request);
+  return isBoardReadRequest(request)
     ? store.read(caller, request)
     : store.mutate(caller, request);
+};
 
 /** The operator's caller, from the client context the Node resolved; the board refuses any attached or non-client context. */
 export const operatorCaller = (

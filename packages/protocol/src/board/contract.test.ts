@@ -355,6 +355,12 @@ describe("board schemas hold no unbounded field", () => {
         "boardTaskClaimParametersEffectSchema",
         "boardRequestEffectSchema",
         "boardResultEffectSchema",
+        "boardThreadSummaryEffectSchema",
+        "boardMessageReplyParametersEffectSchema",
+        "boardPathReadResultEffectSchema",
+        "boardThreadShowResultEffectSchema",
+        "boardThreadRequestEffectSchema",
+        "boardThreadResultEffectSchema",
       ]),
     );
   });

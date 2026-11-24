@@ -1718,3 +1718,133 @@ describe("board tasks through a Session's own credential", () => {
       }).pipe(Effect.scoped),
   );
 });
+
+const rootAuthorOf = (fixture: Fixture, threadId: string): unknown =>
+  fixture.raw
+    .prepare(
+      `SELECT m.author AS author
+       FROM board_threads th JOIN board_messages m ON m.message_id = th.thread_id
+       WHERE th.thread_id = ?`,
+    )
+    .get(threadId);
+
+describe("board messages through a Session's own credential", () => {
+  it.effect(
+    "posts and replies as the credential's Session, never as one the request names",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const worker = yield* launchedWorker(fixture, "command_worker");
+        const other = yield* launchedWorker(fixture, "command_other");
+        const forged = {
+          commandId: "command_post",
+          path: "dev",
+          sessionId: other.sessionId,
+          text: "Plan the release.",
+          workspaceId: fixture.workspaceId,
+        };
+        const posted = yield* fixture.asSession(worker.credential, {
+          method: "board.message.post",
+          parameters: forged,
+        });
+        expect(posted).toMatchObject({
+          ok: true,
+          result: {
+            message: {
+              author: {
+                agent: "worker",
+                kind: "session",
+                sessionId: worker.sessionId,
+                via: BOARD_OPERATOR,
+              },
+            },
+          },
+        });
+        const threadId =
+          "result" in posted &&
+          typeof posted.result === "object" &&
+          posted.result !== null &&
+          "thread" in posted.result &&
+          typeof posted.result.thread === "object" &&
+          posted.result.thread !== null &&
+          "id" in posted.result.thread &&
+          typeof posted.result.thread.id === "string"
+            ? posted.result.thread.id
+            : "";
+        expect(threadId).not.toBe("");
+        expect(JSON.stringify(rootAuthorOf(fixture, threadId))).not.toContain(
+          other.sessionId,
+        );
+        const answered = yield* fixture.asSession(other.credential, {
+          method: "board.message.reply",
+          parameters: {
+            as: "reviewer",
+            commandId: "command_reply",
+            text: "Ship on Friday.",
+            threadId,
+          },
+        });
+        expect(answered).toMatchObject({
+          ok: true,
+          result: {
+            message: {
+              author: {
+                agent: "reviewer",
+                kind: "session",
+                sessionId: other.sessionId,
+              },
+            },
+          },
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "lets a worker read and show a thread, as itself, with no more access for the name it gives",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const worker = yield* launchedWorker(fixture, "command_worker");
+        const task = yield* createBoardTask(fixture, "command_create");
+        const read = yield* fixture.asSession(worker.credential, {
+          method: "board.path.read",
+          parameters: {
+            as: "admin",
+            path: "dev",
+            workspaceId: fixture.workspaceId,
+          },
+        });
+        expect(read).toMatchObject({
+          ok: true,
+          result: {
+            actor: {
+              agent: "admin",
+              kind: "session",
+              sessionId: worker.sessionId,
+            },
+            items: [{ id: task.id, state: "ready" }],
+          },
+        });
+        const shown = yield* fixture.asSession(worker.credential, {
+          method: "board.thread.show",
+          parameters: { threadId: task.id },
+        });
+        expect(shown).toMatchObject({
+          ok: true,
+          result: { task: { id: task.id }, thread: { id: task.id } },
+        });
+        expect(
+          yield* errorOf(
+            fixture.asSession(worker.credential, {
+              method: "board.path.read",
+              parameters: {
+                as: "admin",
+                path: "dev",
+                workspaceId: "workspace_other",
+              },
+            }),
+          ),
+        ).toBe("role_denied");
+      }).pipe(Effect.scoped),
+  );
+});

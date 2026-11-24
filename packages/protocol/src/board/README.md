@@ -2,7 +2,8 @@
 
 Source candidate for the agent work board model (`maia.board/v1`, BRD-1a,
 D-243): the records people, bots and Sessions share to post and track work,
-and the task operations with claim and lease (BRD-1b).
+the task operations with claim and lease (BRD-1b), and the message
+operations that start, answer, list and show threads (BRD-1m).
 
 ## Model
 
@@ -54,7 +55,7 @@ Ten operations in the `board` feature, on the CLI as `maia board tasks <leaf>`:
 | `board.task.cancel`   | Cancels a `ready`, `waiting` or `claimed` task.               |
 | `board.task.reopen`   | Reopens a `completed`, `failed` or `cancelled` task as ready. |
 | `board.task.list`     | Lists a Workspace's tasks by path prefix, state and labels.   |
-| `board.task.show`     | Shows one task with its thread's messages.                    |
+| `board.task.show`     | Shows one task with its thread's messages, in pages.          |
 
 - **Changes:** every change carries a command ID: a retry with the same ID
   replays the first result, and a reuse with other input, or by another
@@ -89,8 +90,64 @@ Ten operations in the `board` feature, on the CLI as `maia board tasks <leaf>`:
   Session cannot claim. A Session may hold any number
   of claims; it reaches only its own Workspace, and a worker Session cannot
   cancel or reopen.
+- **Show:** pages the task's messages as `board.thread.show` pages a thread's,
+  with the same `afterCursor`, `limit` (1 to 100) and `nextCursor`, and adds
+  the `replyCount`, so a task with more than a page of replies is read in full.
 - **Run ledger tasks:** reads show them; every change is refused with
   `board_ledger_owned`, since the Run ledger changes them.
+
+## Message and thread operations
+
+Four operations in the `board` feature, on the CLI as `maia board post`,
+`reply`, `read` and `show`:
+
+| Operation             | Does                                                             |
+| --------------------- | ---------------------------------------------------------------- |
+| `board.message.post`  | Starts a thread under a path with a text and optional labels.    |
+| `board.message.reply` | Adds a message to an existing thread, a task's included.         |
+| `board.path.read`     | Lists the threads under a path, newest activity first, in pages. |
+| `board.thread.show`   | Shows one thread with its messages in order, in pages.           |
+
+- **Post:** the thread is not a task, so it never appears in `board.task.list`,
+  and `board.task.show` and `board.task.claim` refuse it as not found. It makes
+  the Workspace's board when there is none. The author is the actor.
+- **Reply:** any thread takes a reply, including a task's and a Run ledger
+  task's. A reply never changes a task's state, revision, claim or lease, and
+  leaves the ledger as it was. An unknown thread, or one of another Workspace
+  for a Session, is `resource_not_found`.
+- **Limits:** a post and a reply pass through `boardMessageLimitRefusal` and are
+  refused with `board_limit_exceeded` before anything is written.
+- **Changes:** a post and a reply are reversible, carry a command ID and write
+  a receipt on `board_thread`, whose id is the thread's. A retry with the same
+  ID replays the first result, and a reuse with other input is refused with
+  `storage_conflict`. The receipt keeps the new message's id alone: a
+  message's text and labels, once escaped, can approach the 64 KiB cap on a
+  receipt's result, so a replay rebuilds the message from the board. The events
+  `board.message.posted` and `board.message.replied` name the thread and
+  message, never the text.
+- **Read:** the path matches on whole segments (`dev` covers `dev/api`, not
+  `devops`). A thread's activity is its newest message, so a reply moves it to
+  the top. An item has the root text's first line as an `excerpt` of up to 120
+  characters, the task `state` when the thread is a task, the `replyCount` and
+  the `lastActivityAt`. A page holds 1 to 100 items; `nextCursor` is opaque and
+  appears only when more items follow. A Workspace with no board yet reads as
+  empty; an unknown Workspace is refused with `resource_not_found`, as a post
+  refuses it.
+- **Walk:** a walk follows `nextCursor` and never repeats a thread. Activity
+  orders the pages, so a thread that gets a reply during the walk moves above
+  the cursor and the walk may miss it; the next read from the top shows it.
+- **Show:** the messages come in order, 1 to 100 a page, with a `nextCursor`
+  when more follow. The `task` summary, with its state and lease, appears
+  exactly when the thread is a task.
+- **Text:** a `post` or `reply` text that starts with `--` follows the CLI's
+  `--` terminator, as in `maia board post dev -- "--- notes"`. A text view puts
+  `| ` before every line of a message, so a message never reads as a header.
+- **Actor:** every operation takes `as`, a label for the agent. A Session's
+  authors read as `<agent> via <principal>`, and a Session acting through its
+  own credential is named by the Node from that credential, never from the
+  request. A read echoes the actor it ran as and the name never adds access: a
+  Session still reaches its own Workspace only.
+- **Roles:** a worker Session may post, reply, read and show.
 
 ## Run ledger migration
 

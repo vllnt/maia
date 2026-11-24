@@ -100,7 +100,11 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // BRD-1b: with the placement leaf of main the board task leaves need 591 KiB (604,467 bytes measured, plus 500 for the CI run).
 // BRD-1b: with the registry's descriptors of main (P1-24 B2) the board task leaves need 593 KiB (605,935 bytes measured, plus 500 for the CI run; +9,384 over main's recorded 596,551).
 // BRD-1b: with the inbox and Project instructions leaves of main the board task leaves need 601 KiB (614,182 bytes measured, plus 500 for the CI run; +10,080 over main's recorded 604,102).
-const PACKED_CEILING_BYTES = 601 * 1024;
+// BRD-1m: the board post, reply, read and show leaves need 593 KiB (606,017 bytes measured with BRD-1b, plus 500 for the CI run; +4,359 over BRD-1b's recorded 601,658).
+// BRD-1m: with the placement leaf of main the board message leaves need 595 KiB (608,528 bytes measured, plus 500 for the CI run).
+// BRD-1m: with the registry's descriptors of main (P1-24 B2) the board message leaves need 597 KiB (610,016 bytes measured, plus 500 for the CI run; +4,081 over BRD-1b's recorded 605,935).
+// BRD-1m: with the inbox and Project instructions leaves of main the board message leaves need 604 KiB (617,046 bytes measured, plus 500 for the CI run; +2,864 over BRD-1b's recorded 614,182).
+const PACKED_CEILING_BYTES = 604 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -134,7 +138,12 @@ const PACKED_CEILING_BYTES = 601 * 1024;
 // BRD-1b: with the placement leaf of main the board task leaves need 1838 KiB (1,881,114 bytes measured, plus 450 for the CI run).
 // BRD-1b: with the registry's descriptors of main (P1-24 B2) the board task leaves need 1840 KiB (1,882,722 bytes measured, plus 450 for the CI run; +33,972 over main's recorded 1,848,750).
 // BRD-1b: with the inbox and Project instructions leaves of main the board task leaves need 1880 KiB (1,923,960 bytes measured, plus 450 for the CI run; +34,147 over main's recorded 1,889,813).
-const UNPACKED_CEILING_BYTES = 1880 * 1024;
+// BRD-1m: the board post, reply, read and show leaves need 1845 KiB (1,888,354 bytes measured with BRD-1b, plus 450 for the CI run; +13,583 over BRD-1b's recorded 1,874,771).
+// BRD-1m: the board leaves' help examples, merged with BRD-1b's, need 1846 KiB (1,889,645 bytes measured, plus 450 for the CI run; +14,347 over BRD-1b's recorded 1,875,298).
+// BRD-1m: with the placement leaf of main the board message leaves need 1851 KiB (1,894,885 bytes measured, plus 450 for the CI run).
+// BRD-1m: with the registry's descriptors of main (P1-24 B2) the board message leaves need 1853 KiB (1,896,693 bytes measured, plus 450 for the CI run; +13,971 over BRD-1b's recorded 1,882,722).
+// BRD-1m: with the inbox and Project instructions leaves of main the board message leaves need 1893 KiB (1,937,599 bytes measured, plus 450 for the CI run; +13,639 over BRD-1b's recorded 1,923,960).
+const UNPACKED_CEILING_BYTES = 1893 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -162,7 +171,11 @@ const UNPACKED_CEILING_BYTES = 1880 * 1024;
 // BRD-1b: with the placement leaf of main the board task leaves need 333 KiB (340,485 bytes counted).
 // BRD-1b: with the registry's descriptors of main (P1-24 B2) the board task leaves need 334 KiB (341,693 bytes counted; +4,894 over main's recorded 336,799).
 // BRD-1b: with the inbox and Project instructions leaves of main the board task leaves need 338 KiB (345,564 bytes counted; +5,005 over main's recorded 340,559).
-const STANDALONE_CEILING_BYTES = 338 * 1024;
+// BRD-1m: the board post, reply, read and show leaves need 334 KiB (341,331 bytes counted with BRD-1b; +1,875 over BRD-1b's recorded 339,456).
+// BRD-1m: with the placement leaf of main the board message leaves need 335 KiB (342,335 bytes counted).
+// BRD-1m: with the registry's descriptors of main (P1-24 B2) the board message leaves need 336 KiB (343,689 bytes counted; +1,996 over BRD-1b's recorded 341,693).
+// BRD-1m: with the inbox and Project instructions leaves of main the board message leaves need 340 KiB (347,313 bytes counted; +1,749 over BRD-1b's recorded 345,564).
+const STANDALONE_CEILING_BYTES = 340 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

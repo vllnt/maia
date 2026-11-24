@@ -18,6 +18,8 @@ import {
 export const RECEIPT_LIST_FILTER_METHODS = [
   "agents.change.confirm",
   "approval.respond",
+  "board.message.post",
+  "board.message.reply",
   "board.task.cancel",
   "board.task.claim",
   "board.task.complete",

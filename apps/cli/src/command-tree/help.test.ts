@@ -61,11 +61,17 @@ const NODE_HELP_BUDGET_BYTES = 3264;
  * (decision in the pull request).
  * With `session placement show` (N4) merged in, the tree reaches 93,310 bytes
  * with a nightly version; this review sets 92 KiB (decision in the pull request).
+ * With the board message commands (BRD-1m) merged with BRD-1b and DF-E the
+ * tree reaches 94,203 bytes with a nightly version; this review sets 93 KiB
+ * (decision in the pull request).
  * With the board task commands (BRD-1b) on top of the inbox and Project
  * instructions commands, the tree reaches 96,433 bytes with a nightly version;
  * this review sets 95 KiB (decision in the pull request).
+ * With the board message commands (BRD-1m) merged with those of BRD-1b, the
+ * inbox and the Project instructions, the tree reaches 97,834 bytes with a
+ * nightly version; this review sets 96 KiB (decision in the pull request).
  */
-const TREE_HELP_BUDGET_BYTES = 95 * 1024;
+const TREE_HELP_BUDGET_BYTES = 96 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

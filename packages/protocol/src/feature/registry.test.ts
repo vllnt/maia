@@ -116,7 +116,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 270);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 274);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -437,8 +437,10 @@ test("keeps access setup and every method nobody reviewed for a paired client aw
     ),
   );
   [
+    "board.message.post",
     "board.task.claim",
     "board.task.list",
+    "board.thread.show",
     "node.status",
     "session.list",
     "turn.cancel",

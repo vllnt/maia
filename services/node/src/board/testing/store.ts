@@ -12,7 +12,12 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
-import type { BoardCaller, BoardRequest, BoardResult } from "../contract.js";
+import {
+  type BoardCaller,
+  type BoardRequest,
+  type BoardResult,
+  isBoardThreadRequest,
+} from "../contract.js";
 import type { BoardMint } from "../mutations.js";
 import { type BoardStore, makeBoardStore } from "../store.js";
 
@@ -130,11 +135,18 @@ export const send = (
   request: BoardRequest,
 ): Effect.Effect<
   BoardResult,
-  { readonly code: string; readonly retryable: boolean }
-> =>
-  request.method === "board.task.list" || request.method === "board.task.show"
+  {
+    readonly code: string;
+    readonly message: string;
+    readonly retryable: boolean;
+  }
+> => {
+  if (isBoardThreadRequest(request)) return store.thread(caller, request);
+  return request.method === "board.task.list" ||
+    request.method === "board.task.show"
     ? store.read(caller, request)
     : store.mutate(caller, request);
+};
 
 export const expectMethod = <TMethod extends BoardResult["method"]>(
   result: BoardResult,
@@ -147,6 +159,19 @@ export const expectMethod = <TMethod extends BoardResult["method"]>(
 
 export const claimResult = (result: BoardResult): BoardTaskClaimResult =>
   expectMethod(result, "board.task.claim");
+
+/** The code and the message a refused request answers with. */
+export const refusalOf = <TValue>(
+  effect: Effect.Effect<
+    TValue,
+    { readonly code: string; readonly message: string }
+  >,
+): Effect.Effect<{ readonly code: string; readonly message: string }> =>
+  effect.pipe(
+    Effect.flip,
+    Effect.map(({ code, message }) => ({ code, message })),
+    Effect.orElseSucceed(() => ({ code: "succeeded", message: "" })),
+  );
 
 export const codeOf = <TValue>(
   effect: Effect.Effect<TValue, { readonly code: string }>,

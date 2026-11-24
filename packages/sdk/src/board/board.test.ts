@@ -110,6 +110,7 @@ const shown = {
     },
   ],
   method: "board.task.show",
+  replyCount: 0,
   task: claimedTask,
 };
 
@@ -209,6 +210,226 @@ void test("board SDK refuses a read that does not match its filter", async () =>
   );
   await assert.rejects(
     clientFor(shown).showBoardTask({ taskId: "task_02" }, options),
+    isInvalidResponse,
+  );
+});
+
+void test("board SDK pages a task's messages and refuses a page past the limit", async () => {
+  const page = {
+    ...shown,
+    messages: [
+      ...shown.messages,
+      { ...shown.messages[0], id: "message_02", text: "Noted." },
+    ],
+    nextCursor: "9",
+    replyCount: 5,
+  };
+  const seen: unknown[] = [];
+  const input = { afterCursor: "3", limit: 2, taskId: "task_01" };
+  assert.deepEqual(
+    await clientFor(page, seen).showBoardTask(input, options),
+    page,
+  );
+  assert.deepEqual(seen, [{ method: "board.task.show", parameters: input }]);
+  await assert.rejects(
+    clientFor(page).showBoardTask({ limit: 1, taskId: "task_01" }, options),
+    isInvalidResponse,
+  );
+});
+
+const threadAuthor = {
+  agent: "reviewer",
+  kind: "session",
+  via: operator,
+} as const;
+const rootMessage = {
+  author: threadAuthor,
+  createdAt: at,
+  id: "thread_01",
+  labels: [],
+  links: [],
+  schemaVersion: "maia.board/v1",
+  text: "Plan the release.",
+  threadId: "thread_01",
+} as const;
+const replyMessage = {
+  ...rootMessage,
+  id: "message_02",
+  text: "Ship on Friday.",
+} as const;
+const threadReceipt = (commandId: string, method: string) => ({
+  ...receipt(commandId, method, "1"),
+  target: { id: "thread_01", type: "board_thread" },
+});
+const postInput = {
+  as: "reviewer",
+  commandId: "command_post",
+  path: "dev/release",
+  text: "Plan the release.",
+  workspaceId: "workspace_01",
+};
+const posted = {
+  commandId: "command_post",
+  delivery: "new",
+  message: rootMessage,
+  method: "board.message.post",
+  receipt: threadReceipt("command_post", "board.message.post"),
+  thread: {
+    boardId: "board_01",
+    createdAt: at,
+    id: "thread_01",
+    path: "dev/release",
+    schemaVersion: "maia.board/v1",
+  },
+};
+const replyInput = {
+  commandId: "command_reply",
+  text: "Ship on Friday.",
+  threadId: "thread_01",
+};
+const replied = {
+  commandId: "command_reply",
+  delivery: "new",
+  message: replyMessage,
+  method: "board.message.reply",
+  receipt: threadReceipt("command_reply", "board.message.reply"),
+};
+const threadSummary = {
+  author: threadAuthor,
+  createdAt: at,
+  excerpt: "Plan the release.",
+  id: "thread_01",
+  lastActivityAt: at,
+  path: "dev/release",
+  replyCount: 1,
+  schemaVersion: "maia.board/v1",
+  workspaceId: "workspace_01",
+} as const;
+const readInput = {
+  as: "reviewer",
+  path: "dev",
+  workspaceId: "workspace_01",
+};
+const pathRead = {
+  actor: threadAuthor,
+  items: [threadSummary],
+  method: "board.path.read",
+};
+const threadShown = {
+  actor: threadAuthor,
+  messages: [rootMessage, replyMessage],
+  method: "board.thread.show",
+  thread: threadSummary,
+};
+
+void test("board SDK maps message operations losslessly", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(posted, seen).postBoardMessage(postInput, options),
+    posted,
+  );
+  assert.deepEqual(
+    await clientFor(replied, seen).replyToBoardMessage(replyInput, options),
+    replied,
+  );
+  assert.deepEqual(
+    await clientFor(pathRead, seen).readBoardPath(readInput, options),
+    pathRead,
+  );
+  const showInput = { as: "reviewer", threadId: "thread_01" };
+  assert.deepEqual(
+    await clientFor(threadShown, seen).showBoardThread(showInput, options),
+    threadShown,
+  );
+  assert.deepEqual(seen, [
+    { method: "board.message.post", parameters: postInput },
+    { method: "board.message.reply", parameters: replyInput },
+    { method: "board.path.read", parameters: readInput },
+    { method: "board.thread.show", parameters: showInput },
+  ]);
+});
+
+void test("board SDK treats a mismatched message echo as an unknown outcome", async () => {
+  await assert.rejects(
+    clientFor(posted).postBoardMessage({ ...postInput, path: "ops" }, options),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(posted).postBoardMessage(
+      { ...postInput, commandId: "command_other" },
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(posted).postBoardMessage(
+      { ...postInput, as: "planner" },
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(posted).postBoardMessage(
+      { ...postInput, text: "Another text." },
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(replied).replyToBoardMessage(
+      { ...replyInput, threadId: "thread_02" },
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(replied).replyToBoardMessage(
+      { ...replyInput, commandId: "command_other" },
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+});
+
+void test("board SDK refuses a message read that does not match its request", async () => {
+  await assert.rejects(
+    clientFor(pathRead).readBoardPath(
+      { ...readInput, workspaceId: "workspace_02" },
+      options,
+    ),
+    isInvalidResponse,
+  );
+  await assert.rejects(
+    clientFor(pathRead).readBoardPath({ ...readInput, path: "ops" }, options),
+    isInvalidResponse,
+  );
+  await assert.rejects(
+    clientFor(pathRead).readBoardPath({ ...readInput, as: "planner" }, options),
+    isInvalidResponse,
+  );
+  await assert.rejects(
+    clientFor({
+      ...pathRead,
+      items: [threadSummary, { ...threadSummary, id: "thread_02" }],
+    }).readBoardPath({ ...readInput, limit: 1 }, options),
+    isInvalidResponse,
+  );
+  await assert.rejects(
+    clientFor(threadShown).showBoardThread({ threadId: "thread_02" }, options),
+    isInvalidResponse,
+  );
+  await assert.rejects(
+    clientFor(threadShown).showBoardThread(
+      { as: "planner", threadId: "thread_01" },
+      options,
+    ),
+    isInvalidResponse,
+  );
+  await assert.rejects(
+    clientFor(threadShown).showBoardThread(
+      { limit: 1, threadId: "thread_01" },
+      options,
+    ),
     isInvalidResponse,
   );
 });

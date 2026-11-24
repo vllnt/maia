@@ -1,4 +1,11 @@
 import {
+  type BoardActor,
+  type BoardMessagePostParameters,
+  boardMessagePostResultSchema,
+  type BoardMessageReplyParameters,
+  boardMessageReplyResultSchema,
+  type BoardPathReadParameters,
+  boardPathReadResultSchema,
   type BoardTask,
   boardTaskCancelResultSchema,
   type BoardTaskClaimParameters,
@@ -14,6 +21,8 @@ import {
   boardTaskReopenResultSchema,
   type BoardTaskShowParameters,
   boardTaskShowResultSchema,
+  type BoardThreadShowParameters,
+  boardThreadShowResultSchema,
 } from "@maiaos/protocol";
 
 import {
@@ -121,11 +130,117 @@ const parseList = (value: unknown, input: BoardTaskListParameters) => {
 
 const parseShow = (value: unknown, input: BoardTaskShowParameters) => {
   const result = boardTaskShowResultSchema.parse(value);
-  requireMatch(result.task.id === input.taskId);
+  requireMatch(
+    result.task.id === input.taskId &&
+      result.messages.length <= (input.limit ?? result.messages.length),
+  );
   return result;
 };
 
-type BoardMutations = Omit<BoardClient, "listBoardTasks" | "showBoardTask">;
+/** The agent a request named acted: `<agent> via <principal>`, or anyone when it named none. */
+const actedAs = (
+  actor: BoardActor | undefined,
+  agent: string | undefined,
+): boolean =>
+  agent === undefined || (actor?.kind === "session" && actor.agent === agent);
+
+const parsePost = (value: unknown, input: BoardMessagePostParameters) => {
+  const result = boardMessagePostResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.thread.path === input.path &&
+      result.message.text === input.text &&
+      actedAs(result.message.author, input.as),
+  );
+  return result;
+};
+
+const parseReply = (value: unknown, input: BoardMessageReplyParameters) => {
+  const result = boardMessageReplyResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.message.threadId === input.threadId &&
+      result.message.text === input.text &&
+      actedAs(result.message.author, input.as),
+  );
+  return result;
+};
+
+const parseReadPath = (value: unknown, input: BoardPathReadParameters) => {
+  const result = boardPathReadResultSchema.parse(value);
+  requireMatch(
+    result.items.length <= (input.limit ?? result.items.length) &&
+      actedAs(result.actor, input.as) &&
+      result.items.every(
+        (thread) =>
+          thread.workspaceId === input.workspaceId &&
+          underPath(thread.path, input.path),
+      ),
+  );
+  return result;
+};
+
+const parseShowThread = (value: unknown, input: BoardThreadShowParameters) => {
+  const result = boardThreadShowResultSchema.parse(value);
+  requireMatch(
+    result.thread.id === input.threadId &&
+      result.messages.length <= (input.limit ?? result.messages.length) &&
+      actedAs(result.actor, input.as),
+  );
+  return result;
+};
+
+type BoardMutations = Omit<
+  BoardClient,
+  | "listBoardTasks"
+  | "postBoardMessage"
+  | "readBoardPath"
+  | "replyToBoardMessage"
+  | "showBoardTask"
+  | "showBoardThread"
+>;
+
+/** The changes that post a thread and reply to one. */
+const makeMessageMutations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<
+  Pick<BoardClient, "postBoardMessage" | "replyToBoardMessage">,
+  TError
+> => ({
+  postBoardMessage: (parameters, options) =>
+    request(
+      { method: "board.message.post", parameters },
+      { parse: (value) => parsePost(value, parameters) },
+      options,
+    ),
+  replyToBoardMessage: (parameters, options) =>
+    request(
+      { method: "board.message.reply", parameters },
+      { parse: (value) => parseReply(value, parameters) },
+      options,
+    ),
+});
+
+/** The reads of a path and of one thread. */
+const makeMessageReads = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<
+  Pick<BoardClient, "readBoardPath" | "showBoardThread">,
+  TError
+> => ({
+  readBoardPath: (parameters, options) =>
+    request(
+      { method: "board.path.read", parameters },
+      { parse: (value) => parseReadPath(value, parameters) },
+      options,
+    ),
+  showBoardThread: (parameters, options) =>
+    request(
+      { method: "board.thread.show", parameters },
+      { parse: (value) => parseShowThread(value, parameters) },
+      options,
+    ),
+});
 
 /** The changes that post and claim a task. */
 const makeClaimMutations = <TError>(
@@ -218,7 +333,7 @@ const makeLifecycleMutations = <TError>(
     ),
 });
 
-/** Board tasks: a change with an unknown outcome reports `outcome_unknown`. */
+/** Board tasks and messages: a change with an unknown outcome reports `outcome_unknown`. */
 export const makeBoardOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<BoardClient, MaiaClientError | TError> => {
@@ -231,6 +346,8 @@ export const makeBoardOperations = <TError>(
     ...makeClaimMutations(verified),
     ...makeHeldMutations(verified),
     ...makeLifecycleMutations(verified),
+    ...makeMessageMutations(verified),
+    ...makeMessageReads(request),
     listBoardTasks: (parameters, options) =>
       request(
         { method: "board.task.list", parameters },

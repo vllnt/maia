@@ -256,6 +256,7 @@ const showResult = {
     },
   ],
   method: "board.task.show",
+  replyCount: 0,
   task: claimedTask,
 };
 
@@ -295,8 +296,17 @@ const reads = [
     result: listResult,
   },
   {
-    argv: ["show", "task_01", "--as", "reviewer"],
-    parameters: { taskId: "task_01" },
+    argv: [
+      "show",
+      "task_01",
+      "--limit",
+      "50",
+      "--after",
+      "3",
+      "--as",
+      "reviewer",
+    ],
+    parameters: { afterCursor: "3", limit: 50, taskId: "task_01" },
     result: showResult,
   },
 ] as const;

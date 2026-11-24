@@ -9,6 +9,9 @@ import {
   approvalListParametersSchema,
   approvalRespondParametersSchema,
   approvalShowParametersSchema,
+  boardMessagePostParametersSchema,
+  boardMessageReplyParametersSchema,
+  boardPathReadParametersSchema,
   boardTaskClaimParametersSchema,
   boardTaskCompleteParametersSchema,
   boardTaskCreateParametersSchema,
@@ -17,6 +20,7 @@ import {
   boardTaskReleaseParametersSchema,
   boardTaskRenewParametersSchema,
   boardTaskShowParametersSchema,
+  boardThreadShowParametersSchema,
   connectionDetectParametersSchema,
   connectionListParametersSchema,
   connectionModelsListParametersSchema,
@@ -508,11 +512,31 @@ export const callCoordinator =
       : call(node, input);
   };
 
-/** A Session's board tools: the Node names the Session as the claimant. */
+/** A Session's board tools: the Node names the Session as the claimant or the author. */
 const BOARD_CALLS: readonly (readonly [
   LocalNodeRequestMethod,
   CoordinatorCall,
 ])[] = [
+  [
+    "board.message.post",
+    validated(boardMessagePostParametersSchema, (client, parameters, options) =>
+      client.postBoardMessage(parameters, options),
+    ),
+  ],
+  [
+    "board.message.reply",
+    validated(
+      boardMessageReplyParametersSchema,
+      (client, parameters, options) =>
+        client.replyToBoardMessage(parameters, options),
+    ),
+  ],
+  [
+    "board.path.read",
+    validated(boardPathReadParametersSchema, (client, parameters, options) =>
+      client.readBoardPath(parameters, options),
+    ),
+  ],
   [
     "board.task.claim",
     validated(boardTaskClaimParametersSchema, (client, parameters, options) =>
@@ -561,6 +585,12 @@ const BOARD_CALLS: readonly (readonly [
     "board.task.show",
     validated(boardTaskShowParametersSchema, (client, parameters, options) =>
       client.showBoardTask(parameters, options),
+    ),
+  ],
+  [
+    "board.thread.show",
+    validated(boardThreadShowParametersSchema, (client, parameters, options) =>
+      client.showBoardThread(parameters, options),
     ),
   ],
 ];

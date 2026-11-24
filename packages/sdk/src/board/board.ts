@@ -1,4 +1,10 @@
 import type {
+  BoardMessagePostParameters,
+  BoardMessagePostResult,
+  BoardMessageReplyParameters,
+  BoardMessageReplyResult,
+  BoardPathReadParameters,
+  BoardPathReadResult,
   BoardTaskCancelParameters,
   BoardTaskCancelResult,
   BoardTaskClaimParameters,
@@ -19,11 +25,16 @@ import type {
   BoardTaskReopenResult,
   BoardTaskShowParameters,
   BoardTaskShowResult,
+  BoardThreadShowParameters,
+  BoardThreadShowResult,
 } from "@maiaos/protocol";
 
 import type { LocalNodeRequestOptions } from "../request/index.js";
 
-/** Board tasks with claim and lease (BRD-1b): one method per `board.task.*` operation. */
+/**
+ * The agent work board: one method per `board.task.*` operation (BRD-1b, with
+ * claim and lease) and per message operation (BRD-1m).
+ */
 export type BoardClient = {
   readonly cancelBoardTask: (
     parameters: BoardTaskCancelParameters,
@@ -49,6 +60,14 @@ export type BoardClient = {
     parameters: BoardTaskListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<BoardTaskListResult>;
+  readonly postBoardMessage: (
+    parameters: BoardMessagePostParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<BoardMessagePostResult>;
+  readonly readBoardPath: (
+    parameters: BoardPathReadParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<BoardPathReadResult>;
   readonly releaseBoardTask: (
     parameters: BoardTaskReleaseParameters,
     options: LocalNodeRequestOptions,
@@ -61,8 +80,16 @@ export type BoardClient = {
     parameters: BoardTaskReopenParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<BoardTaskReopenResult>;
+  readonly replyToBoardMessage: (
+    parameters: BoardMessageReplyParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<BoardMessageReplyResult>;
   readonly showBoardTask: (
     parameters: BoardTaskShowParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<BoardTaskShowResult>;
+  readonly showBoardThread: (
+    parameters: BoardThreadShowParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<BoardThreadShowResult>;
 };

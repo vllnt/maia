@@ -11,6 +11,9 @@ import {
  * inverse (release, reopen), so it takes one step with a receipt and no
  * confirmation. A claim holds a task under a lease; renew, release, complete
  * and fail carry the claim's token, and a lost claim changes nothing.
+ *
+ * Board messages (BRD-1m): post starts a thread and reply adds to one, each
+ * with a command ID and a receipt; path read and thread show are reads.
  */
 export const BOARD_FEATURE_OPERATIONS = [
   {
@@ -292,6 +295,118 @@ export const BOARD_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "showBoardTask" },
+  },
+  {
+    method: "board.message.post",
+    nodeHandler: "board",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["message", "receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request board message changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "postBoardMessage" },
+  },
+  {
+    method: "board.message.reply",
+    nodeHandler: "board",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["message", "receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request board message changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "replyToBoardMessage" },
+  },
+  {
+    method: "board.path.read",
+    nodeHandler: "board",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["message", "read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request board reads yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "readBoardPath" },
+  },
+  {
+    method: "board.thread.show",
+    nodeHandler: "board",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["message", "read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request board reads yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "showBoardThread" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

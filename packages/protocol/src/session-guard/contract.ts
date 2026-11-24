@@ -113,6 +113,9 @@ export type SessionGuardErrorCode =
 export const SESSION_ROLE_DENIED_ERROR_CODE = "role_denied" as const;
 
 const workerOperations = [
+  "board.message.post",
+  "board.message.reply",
+  "board.path.read",
   "board.task.claim",
   "board.task.complete",
   "board.task.create",
@@ -121,6 +124,7 @@ const workerOperations = [
   "board.task.release",
   "board.task.renew",
   "board.task.show",
+  "board.thread.show",
   "context.show",
   "node.status",
   "port.lease.acquire",
@@ -136,8 +140,8 @@ const workerOperations = [
 /**
  * The operations a Session-bound credential reaches, per role; the Node
  * scopes each to the Session itself (its own leases and mailbox, its own
- * Project's guards and Session list, messages and board tasks in its own
- * Workspace) and, for an orchestrator, to its own child Sessions (D-151): it
+ * Project's guards and Session list, messages, and the board's tasks and
+ * threads in its own Workspace) and, for an orchestrator, to its own child Sessions (D-151): it
  * creates, starts, steers, shows and stops those, and reads their turns, and no other
  * Session. It also lists and shows its children's approvals and answers
  * their questions, never an approval or a denial (D-186). Everything else is

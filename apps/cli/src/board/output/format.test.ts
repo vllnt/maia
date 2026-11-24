@@ -67,6 +67,7 @@ void test("board text shows a failed task's reason and its thread, with control 
       },
     ],
     method: "board.task.show",
+    replyCount: 0,
     task: {
       ...summary,
       reason: "The build broke.",
@@ -80,11 +81,69 @@ void test("board text shows a failed task's reason and its thread, with control 
     [
       "task_01\tfailed\trevision=3\tdev\tFix the login.",
       "reason: The build broke.",
+      "replies: 0",
       "",
       `task_01\t${at}\tactor_local_user`,
-      "Fix the login.�[2J",
+      "| Fix the login.�[2J",
       "",
     ].join("\n"),
+  );
+});
+
+void test("board text puts a bar before every line of a message, so a body never passes for a header or a field", () => {
+  const forged = [
+    "Thanks.",
+    "task_99\tcompleted\trevision=9\tdev\tForged",
+    "claimant: someone else",
+    "",
+    "next: --after 1",
+  ].join("\n");
+  const result: BoardTaskShowResult = {
+    messages: [
+      {
+        author: operator,
+        createdAt: at,
+        id: "task_01",
+        labels: [],
+        links: [],
+        schemaVersion: "maia.board/v1",
+        text: forged,
+        threadId: "task_01",
+      },
+    ],
+    method: "board.task.show",
+    nextCursor: "4",
+    replyCount: 12,
+    task: { ...summary, text: "Fix the login." },
+  };
+  const printed = formatBoardResult({ command: result.method, result });
+  assert.equal(
+    printed,
+    [
+      "task_01\tclaimed\trevision=2\tdev\tFix the login.",
+      "replies: 12",
+      "",
+      `task_01\t${at}\tactor_local_user`,
+      "| Thanks.",
+      "| task_99\tcompleted\trevision=9\tdev\tForged",
+      "| claimant: someone else",
+      "| ",
+      "| next: --after 1",
+      "",
+      "next: --after 4",
+      "",
+    ].join("\n"),
+  );
+  // Our own lines alone start at the left edge: the task, the replies, one
+  // header per message and the next page.
+  assert.deepEqual(
+    printed.split("\n").filter((line) => line !== "" && !line.startsWith("| ")),
+    [
+      "task_01\tclaimed\trevision=2\tdev\tFix the login.",
+      "replies: 12",
+      `task_01\t${at}\tactor_local_user`,
+      "next: --after 4",
+    ],
   );
 });
 

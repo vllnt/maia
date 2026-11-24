@@ -2,6 +2,8 @@ import {
   type BoardTaskClaimParameters,
   type BoardTaskState,
   MAX_BOARD_LEASE_SECONDS,
+  MAX_BOARD_THREAD_MESSAGES,
+  MAX_BOARD_THREAD_PAGE_SIZE,
   MIN_BOARD_LEASE_SECONDS,
 } from "@maiaos/sdk";
 import type * as Crypto from "effect/Crypto";
@@ -26,17 +28,30 @@ import { commandIdentifier } from "../local-node/index.js";
 /** Every change names its command and may name the agent acting for the principal. */
 const CHANGE_OPTIONS = ["--as", "--command-id"] as const;
 
+/**
+ * The options and positionals of one leaf. As elsewhere in the CLI, a `--`
+ * ends the options and the tokens after it are positional, so
+ * `maia board post dev -- "--- notes"` posts a text that starts with `--`.
+ */
 const parse = (
   tokens: readonly string[],
   allowed: readonly string[],
   flags: readonly string[] = [],
 ): ParsedOptions => {
-  requireOneLabelPerOption(tokens);
-  return parseOptionsWith(tokens, {
+  const end = tokens.indexOf("--");
+  const head = end === -1 ? tokens : tokens.slice(0, end);
+  requireOneLabelPerOption(head);
+  const parsed = parseOptionsWith(head, {
     allowed: new Set(allowed),
     allowedFlags: new Set(flags),
     repeatable: LABEL_OPTION,
   });
+  return end === -1
+    ? parsed
+    : {
+        ...parsed,
+        positionals: [...parsed.positionals, ...tokens.slice(end + 1)],
+      };
 };
 
 const requireOption = (options: ParsedOptions["options"], name: string) => {
@@ -293,11 +308,89 @@ export const readList = (tokens: readonly string[]) => {
   });
 };
 
+/** A page of a thread's messages: `--after` and `--limit`, as `board show` and `board tasks show` both take them. */
+const readMessagePage = (options: ParsedOptions["options"]) => {
+  const after = options.get("--after");
+  const limit = options.get("--limit");
+  return {
+    ...(after === undefined ? {} : { afterCursor: readCursor(after) }),
+    ...(limit === undefined
+      ? {}
+      : { limit: readPageSize(limit, MAX_BOARD_THREAD_MESSAGES) }),
+  };
+};
+
 export const readShow = (tokens: readonly string[]) => {
-  const parsed = parse(tokens, ["--as"]);
-  requirePositionals(parsed.positionals, 1);
+  const { options, positionals } = parse(tokens, [
+    "--after",
+    "--as",
+    "--limit",
+  ]);
+  requirePositionals(positionals, 1);
   return Effect.succeed({
-    ...agentOf(parsed.options),
-    parameters: { taskId: parsed.positionals[0] ?? "" },
+    ...agentOf(options),
+    parameters: { ...readMessagePage(options), taskId: positionals[0] ?? "" },
+  });
+};
+
+/** `post <path> <text>`: a new thread, never a task. */
+export const readPost = (tokens: readonly string[]) => {
+  const parsed = parse(tokens, [...CHANGE_OPTIONS, "--label", "--workspace"]);
+  requirePositionals(parsed.positionals, 2);
+  const [path = "", text = ""] = parsed.positionals;
+  return change(parsed.options, {
+    ...labelsOf(parsed.options),
+    path,
+    text,
+    workspaceId: requireOption(parsed.options, "--workspace"),
+  });
+};
+
+/** `reply <thread-id> <text>`: a message in a thread, a task's thread included. */
+export const readReply = (tokens: readonly string[]) => {
+  const parsed = parse(tokens, [...CHANGE_OPTIONS, "--label"]);
+  requirePositionals(parsed.positionals, 2);
+  const [threadId = "", text = ""] = parsed.positionals;
+  return change(parsed.options, {
+    ...labelsOf(parsed.options),
+    text,
+    threadId,
+  });
+};
+
+/** `read <path>`: the threads under a path, newest activity first. */
+export const readPathRead = (tokens: readonly string[]) => {
+  const { options, positionals } = parse(tokens, [
+    "--after",
+    "--as",
+    "--limit",
+    "--workspace",
+  ]);
+  requirePositionals(positionals, 1);
+  const after = options.get("--after");
+  const limit = options.get("--limit");
+  return Effect.succeed({
+    ...(after === undefined ? {} : { afterCursor: readCursor(after) }),
+    ...agentOf(options),
+    ...(limit === undefined
+      ? {}
+      : { limit: readPageSize(limit, MAX_BOARD_THREAD_PAGE_SIZE) }),
+    path: positionals[0] ?? "",
+    workspaceId: requireOption(options, "--workspace"),
+  });
+};
+
+/** `show <thread-id>`: one thread with its messages in order. */
+export const readThreadShow = (tokens: readonly string[]) => {
+  const { options, positionals } = parse(tokens, [
+    "--after",
+    "--as",
+    "--limit",
+  ]);
+  requirePositionals(positionals, 1);
+  return Effect.succeed({
+    ...agentOf(options),
+    ...readMessagePage(options),
+    threadId: positionals[0] ?? "",
   });
 };

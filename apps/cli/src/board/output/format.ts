@@ -1,5 +1,9 @@
 import type {
   BoardActor,
+  BoardMessage,
+  BoardMessagePostResult,
+  BoardMessageReplyResult,
+  BoardPathReadResult,
   BoardTaskCancelResult,
   BoardTaskClaimResult,
   BoardTaskCompleteResult,
@@ -11,6 +15,8 @@ import type {
   BoardTaskReopenResult,
   BoardTaskShowResult,
   BoardTaskSummary,
+  BoardThreadShowResult,
+  BoardThreadSummary,
 } from "@maiaos/sdk";
 
 import {
@@ -21,6 +27,9 @@ import {
 } from "../../command-line/emit/index.js";
 
 export type BoardCliResult =
+  | BoardMessagePostResult
+  | BoardMessageReplyResult
+  | BoardPathReadResult
   | BoardTaskCancelResult
   | BoardTaskClaimResult
   | BoardTaskCompleteResult
@@ -30,7 +39,8 @@ export type BoardCliResult =
   | BoardTaskReleaseResult
   | BoardTaskRenewResult
   | BoardTaskReopenResult
-  | BoardTaskShowResult;
+  | BoardTaskShowResult
+  | BoardThreadShowResult;
 
 /** JSON output is the lossless SDK result; text keeps one line per task. A read echoes its `--as` agent. */
 export type CliBoardResult = {
@@ -73,24 +83,107 @@ const listLines = (result: BoardTaskListResult): readonly string[] => [
   ).trimEnd(),
 ];
 
-/** The task, its claim and outcome, then each message of its thread. */
+/**
+ * One message under its id, time and author. Every body line starts with
+ * `| `, so a peer's text can never pass for a header or a field of ours.
+ */
+const messageLines = (messages: readonly BoardMessage[]): readonly string[] =>
+  messages.flatMap((message) => [
+    "",
+    `${message.id}\t${message.createdAt}\t${message.author === undefined ? "-" : cell(actorText(message.author))}`,
+    ...block(message.text)
+      .split("\n")
+      .map((line) => `| ${line}`),
+  ]);
+
+/** Where the next page of messages starts, when there is one. */
+const nextPageLines = (nextCursor: string | undefined): readonly string[] =>
+  nextCursor === undefined ? [] : ["", `next: --after ${nextCursor}`];
+
+/** The task, its claim and outcome, then a page of the messages of its thread. */
 const showLines = ({
   messages,
+  nextCursor,
+  replyCount,
   task,
 }: BoardTaskShowResult): readonly string[] => [
   taskLine(task),
   ...claimLines(task),
   ...(task.result === undefined ? [] : [`result: ${cell(task.result)}`]),
   ...(task.reason === undefined ? [] : [`reason: ${cell(task.reason)}`]),
-  ...messages.flatMap((message) => [
-    "",
-    `${message.id}\t${message.createdAt}\t${message.author === undefined ? "-" : cell(actorText(message.author))}`,
-    block(message.text),
-  ]),
+  `replies: ${String(replyCount)}`,
+  ...messageLines(messages),
+  ...nextPageLines(nextCursor),
 ];
+
+const threadLine = (thread: BoardThreadSummary): string =>
+  `${thread.id}\t${thread.state ?? "thread"}\t${thread.path}\treplies=${String(thread.replyCount)}\t${cell(thread.excerpt)}`;
+
+const threadRow = (thread: BoardThreadSummary): string =>
+  `${thread.id}\t${thread.state ?? "-"}\t${String(thread.replyCount)}\t${thread.lastActivityAt}\t${thread.path}\t${cell(thread.excerpt)}`;
+
+/** A read for a Session's agent names the agent; a person's read needs no line. */
+const readerLines = (actor: BoardActor): readonly string[] =>
+  actor.kind === "session" ? [`as: ${cell(actorText(actor))}`] : [];
+
+const pathLines = (result: BoardPathReadResult): readonly string[] => [
+  ...readerLines(result.actor),
+  withNextPage(
+    formatRows(result.items, threadRow, {
+      empty: "No board threads.",
+      headers: ["THREAD", "STATE", "REPLIES", "ACTIVITY", "PATH", "EXCERPT"],
+    }),
+    result.nextCursor,
+  ).trimEnd(),
+];
+
+/** The thread, its task when the thread has one, then its messages and where the next page starts. */
+const threadShowLines = ({
+  actor,
+  messages,
+  nextCursor,
+  task,
+  thread,
+}: BoardThreadShowResult): readonly string[] => [
+  ...readerLines(actor),
+  threadLine(thread),
+  `last activity: ${thread.lastActivityAt}`,
+  ...(task === undefined ? [] : claimLines(task)),
+  ...messageLines(messages),
+  ...nextPageLines(nextCursor),
+];
+
+const messageResultLines = (
+  result: Extract<
+    BoardCliResult,
+    {
+      readonly method:
+        | "board.message.post"
+        | "board.message.reply"
+        | "board.path.read"
+        | "board.thread.show";
+    }
+  >,
+): readonly string[] => {
+  switch (result.method) {
+    case "board.message.post":
+      return [`${result.thread.id}\tposted\t${result.thread.path}`];
+    case "board.message.reply":
+      return [`${result.message.id}\treplied\t${result.message.threadId}`];
+    case "board.path.read":
+      return pathLines(result);
+    case "board.thread.show":
+      return threadShowLines(result);
+  }
+};
 
 const lines = (result: BoardCliResult): readonly string[] => {
   switch (result.method) {
+    case "board.message.post":
+    case "board.message.reply":
+    case "board.path.read":
+    case "board.thread.show":
+      return messageResultLines(result);
     case "board.task.claim":
       return [
         taskLine(result.task),
@@ -118,8 +211,15 @@ export const formatBoardResult = ({ as, result }: CliBoardResult): string =>
 
 const SHOW_TASK = "maia board tasks show <task-id>";
 
+/** The next step every board leaf shares: who the caller is, and what a reused command ID recorded. */
+const SHARED_NEXT_STEP = [
+  ["role_denied", "maia context show"],
+  ["storage_conflict", "maia receipt show <command-id>"],
+] as const;
+
 /** What to run after a refusal, so a person or an agent knows the next step. */
 const NEXT_STEP: ReadonlyMap<string, string> = new Map([
+  ...SHARED_NEXT_STEP,
   ["board_ledger_owned", "maia run ledger task show <task-id> --run <run-id>"],
   ["board_limit_exceeded", "maia board tasks create --help"],
   [
@@ -129,24 +229,63 @@ const NEXT_STEP: ReadonlyMap<string, string> = new Map([
   ["board_revision_conflict", SHOW_TASK],
   ["board_state_conflict", SHOW_TASK],
   ["claim_lost", SHOW_TASK],
-  ["role_denied", "maia context show"],
-  ["storage_conflict", "maia receipt show <command-id>"],
 ]);
 
-/** `Reason: <code>.` for every board refusal, then `Next: <command>` when the CLI knows a next step, with the ids the request named. */
+const PLACEHOLDERS = [
+  ["<command-id>", "commandId"],
+  ["<path>", "path"],
+  ["<task-id>", "taskId"],
+  ["<thread-id>", "threadId"],
+  ["<workspace-id>", "workspaceId"],
+] as const;
+
+/** `Reason: <code>.`, then `Next: <command>` when there is one, with the ids the request named filled in. */
+const refusalHint = (
+  code: string,
+  next: string | undefined,
+  request: object,
+): string => {
+  if (next === undefined) return `Reason: ${code}.`;
+  const command = PLACEHOLDERS.reduce((text, [placeholder, key]) => {
+    const value: unknown = Reflect.get(request, key);
+    return typeof value === "string" ? text.replace(placeholder, value) : text;
+  }, next);
+  return `Reason: ${code}. Next: ${command}`;
+};
+
+/** A task leaf's refusal hint, with the command and task ids the request named. */
 export const boardRefusalHint = (
   code: string,
   named: { readonly commandId?: string; readonly taskId?: string } = {},
-): string => {
-  const next = NEXT_STEP.get(code);
-  if (next === undefined) return `Reason: ${code}.`;
-  const command = [
-    ["<task-id>", named.taskId],
-    ["<command-id>", named.commandId],
-  ].reduce(
-    (text, [placeholder = "", id]) =>
-      id === undefined ? text : text.replace(placeholder, id),
-    next,
-  );
-  return `Reason: ${code}. Next: ${command}`;
+): string => refusalHint(code, NEXT_STEP.get(code), named);
+
+/** The leaves that start, answer, list and show threads; each names its own next steps. */
+export type MessageLeaf = "post" | "read" | "reply" | "show";
+
+const FIND_WORKSPACE = "maia workspace list --project <project-id>";
+const LIST_THREADS = "maia board read <path> --workspace <workspace-id>";
+
+/** What to run after a refusal, by leaf; a code with none still names its reason. */
+const MESSAGE_NEXT_STEP: Readonly<
+  Record<MessageLeaf, ReadonlyMap<string, string>>
+> = {
+  post: new Map([
+    ...SHARED_NEXT_STEP,
+    ["board_limit_exceeded", "maia board post --help"],
+    ["resource_not_found", FIND_WORKSPACE],
+  ]),
+  read: new Map([...SHARED_NEXT_STEP, ["resource_not_found", FIND_WORKSPACE]]),
+  reply: new Map([
+    ...SHARED_NEXT_STEP,
+    ["board_limit_exceeded", "maia board reply --help"],
+    ["resource_not_found", LIST_THREADS],
+  ]),
+  show: new Map([...SHARED_NEXT_STEP, ["resource_not_found", LIST_THREADS]]),
 };
+
+/** A message leaf's refusal hint, with the request's own ids filled in. */
+export const messageRefusalHint = (
+  leaf: MessageLeaf,
+  code: string,
+  request: object,
+): string => refusalHint(code, MESSAGE_NEXT_STEP[leaf].get(code), request);

@@ -1,4 +1,13 @@
 import {
+  type BoardMessagePostParameters,
+  boardMessagePostParametersSchema,
+  type BoardMessagePostResult,
+  type BoardMessageReplyParameters,
+  boardMessageReplyParametersSchema,
+  type BoardMessageReplyResult,
+  type BoardPathReadParameters,
+  boardPathReadParametersSchema,
+  type BoardPathReadResult,
   type BoardTaskCancelParameters,
   boardTaskCancelParametersSchema,
   type BoardTaskCancelResult,
@@ -29,6 +38,9 @@ import {
   type BoardTaskShowParameters,
   boardTaskShowParametersSchema,
   type BoardTaskShowResult,
+  type BoardThreadShowParameters,
+  boardThreadShowParametersSchema,
+  type BoardThreadShowResult,
 } from "@maiaos/sdk";
 
 import type { CliNodeEffect, CliNodeOperations } from "../local-node/index.js";
@@ -53,6 +65,12 @@ export type BoardCliDependencies = {
   readonly listBoardTasks: (
     input: BoardTaskListParameters,
   ) => CliNodeEffect<BoardTaskListResult>;
+  readonly postBoardMessage: (
+    input: BoardMessagePostParameters,
+  ) => CliNodeEffect<BoardMessagePostResult>;
+  readonly readBoardPath: (
+    input: BoardPathReadParameters,
+  ) => CliNodeEffect<BoardPathReadResult>;
   readonly releaseBoardTask: (
     input: BoardTaskReleaseParameters,
   ) => CliNodeEffect<BoardTaskReleaseResult>;
@@ -62,9 +80,15 @@ export type BoardCliDependencies = {
   readonly reopenBoardTask: (
     input: BoardTaskReopenParameters,
   ) => CliNodeEffect<BoardTaskReopenResult>;
+  readonly replyToBoardMessage: (
+    input: BoardMessageReplyParameters,
+  ) => CliNodeEffect<BoardMessageReplyResult>;
   readonly showBoardTask: (
     input: BoardTaskShowParameters,
   ) => CliNodeEffect<BoardTaskShowResult>;
+  readonly showBoardThread: (
+    input: BoardThreadShowParameters,
+  ) => CliNodeEffect<BoardThreadShowResult>;
 };
 
 /** Task changes carry their command id, so an unknown outcome names what to reconcile. */
@@ -144,6 +168,44 @@ const lifecycleClient = (node: CliNodeOperations) => ({
     ),
 });
 
+/** A message posted or replied to. */
+const messageWriteClient = (node: CliNodeOperations) => ({
+  postBoardMessage: (input: BoardMessagePostParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      boardMessagePostParametersSchema,
+      (client, parameters, options) =>
+        client.postBoardMessage(parameters, options),
+      { commandId: input.commandId },
+    ),
+  replyToBoardMessage: (input: BoardMessageReplyParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      boardMessageReplyParametersSchema,
+      (client, parameters, options) =>
+        client.replyToBoardMessage(parameters, options),
+      { commandId: input.commandId },
+    ),
+});
+
+/** A path or a thread read. */
+const messageReadClient = (node: CliNodeOperations) => ({
+  readBoardPath: (input: BoardPathReadParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      boardPathReadParametersSchema,
+      (client, parameters, options) =>
+        client.readBoardPath(parameters, options),
+    ),
+  showBoardThread: (input: BoardThreadShowParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      boardThreadShowParametersSchema,
+      (client, parameters, options) =>
+        client.showBoardThread(parameters, options),
+    ),
+});
+
 // Extends the invocation-owned CliNodeDiscovery Effect layer and SDK boundary.
 export const makeBoardClient = (
   node: CliNodeOperations,
@@ -151,6 +213,8 @@ export const makeBoardClient = (
   ...claimClient(node),
   ...heldClient(node),
   ...lifecycleClient(node),
+  ...messageReadClient(node),
+  ...messageWriteClient(node),
   listBoardTasks: (input: BoardTaskListParameters) =>
     node.runValidatedNodeOperation(
       input,

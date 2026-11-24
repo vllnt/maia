@@ -8,21 +8,45 @@ import type {
 
 export type BoardRequest = Extract<
   LocalNodeRequestPayload,
+  { readonly method: `board.${string}` }
+>;
+type BoardTaskRequest = Extract<
+  BoardRequest,
   { readonly method: `board.task.${string}` }
 >;
 export type BoardReadRequest = Extract<
-  BoardRequest,
+  BoardTaskRequest,
   { readonly method: "board.task.list" | "board.task.show" }
 >;
-export type BoardMutationRequest = Exclude<BoardRequest, BoardReadRequest>;
+export type BoardMutationRequest = Exclude<BoardTaskRequest, BoardReadRequest>;
+/** Messages and threads, which are not tasks: post, reply, path read and thread show. */
+export type BoardThreadRequest = Exclude<BoardRequest, BoardTaskRequest>;
+export type BoardThreadReadRequest = Extract<
+  BoardThreadRequest,
+  { readonly method: "board.path.read" | "board.thread.show" }
+>;
+export type BoardThreadMutationRequest = Exclude<
+  BoardThreadRequest,
+  BoardThreadReadRequest
+>;
 export type BoardResult = Extract<
   LocalNodeSuccessResult,
-  { readonly method: `board.task.${string}` }
+  { readonly method: `board.${string}` }
 >;
 
 export const isBoardRequest = (
   request: LocalNodeRequestPayload,
-): request is BoardRequest => request.method.startsWith("board.task.");
+): request is BoardRequest => request.method.startsWith("board.");
+
+export const isBoardThreadRequest = (
+  request: BoardRequest,
+): request is BoardThreadRequest => !request.method.startsWith("board.task.");
+
+export const isBoardThreadReadRequest = (
+  request: BoardThreadRequest,
+): request is BoardThreadReadRequest =>
+  request.method === "board.path.read" ||
+  request.method === "board.thread.show";
 
 export const isBoardReadRequest = (
   request: BoardRequest,
@@ -67,7 +91,9 @@ export const boardActorOf = (
 export type BoardCommandIdentity = {
   readonly actorId: string;
   readonly commandId: string;
-  readonly method: BoardMutationRequest["method"];
+  readonly method: (
+    BoardMutationRequest | BoardThreadMutationRequest
+  )["method"];
   readonly requestDigest: string;
 };
 
@@ -84,7 +110,7 @@ const sorted = (value: unknown): unknown => {
 /** Binds a command id to the actor, its Session, the method and the exact input: a retry replays, a reuse conflicts. */
 export const boardCommandIdentity = (
   caller: BoardCaller,
-  request: BoardMutationRequest,
+  request: BoardMutationRequest | BoardThreadMutationRequest,
 ): BoardCommandIdentity => ({
   actorId: caller.actorId,
   commandId: request.parameters.commandId,

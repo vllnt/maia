@@ -15,7 +15,7 @@ const reviewedCopy = fileURLToPath(
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "fa2f52f7bdf4061aed0d06e1a4fbdd7b9627079bc3fa6376d3f2aa528831a497";
+  "70bd70cba34228bf7daec206bc8921aa8fa7436d725789db34d70d1819041a11";
 
 describe("the maia-worker Skill", () => {
   it("is the reviewed plugin copy, byte for byte, with its SHA-256 digest", () => {

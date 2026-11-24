@@ -279,6 +279,10 @@ const inventoryRows = [
   [1, "board.task.reopen", "reopenBoardTask"],
   [1, "board.task.list", "listBoardTasks"],
   [1, "board.task.show", "showBoardTask"],
+  [1, "board.message.post", "postBoardMessage"],
+  [1, "board.message.reply", "replyToBoardMessage"],
+  [1, "board.path.read", "readBoardPath"],
+  [1, "board.thread.show", "showBoardThread"],
   [
     3,
     "integration.plan.pi-rpc",

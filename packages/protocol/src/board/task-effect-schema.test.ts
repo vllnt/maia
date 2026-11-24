@@ -13,10 +13,12 @@ import {
   boardTaskListResultSchema,
   boardTaskRenewParametersSchema,
   boardTaskSchema,
+  boardTaskShowParametersSchema,
   boardTaskShowResultSchema,
   boardTaskSummarySchema,
   DEFAULT_BOARD_LEASE_SECONDS,
   MAX_BOARD_LEASE_SECONDS,
+  MAX_BOARD_THREAD_MESSAGES,
   MIN_BOARD_LEASE_SECONDS,
 } from "./contract.js";
 
@@ -284,7 +286,7 @@ describe("board task results", () => {
     expect(accepts(boardTaskClaimResultSchema, withoutToken)).toBe(false);
   });
 
-  it("lists one Workspace and shows the thread root first", () => {
+  it("lists one Workspace and shows the thread's own messages", () => {
     const { text, ...summary } = task;
     expect(
       accepts(boardTaskListResultSchema, {
@@ -301,18 +303,72 @@ describe("board task results", () => {
       text,
       threadId: "task_01",
     };
+    const page = { method: "board.task.show", replyCount: 0, task } as const;
     expect(
-      accepts(boardTaskShowResultSchema, {
-        messages: [root],
-        method: "board.task.show",
-        task,
-      }),
+      accepts(boardTaskShowResultSchema, { ...page, messages: [root] }),
     ).toBe(true);
     expect(
       accepts(boardTaskShowResultSchema, {
-        messages: [{ ...root, id: "message_02" }],
+        ...page,
+        messages: [{ ...root, threadId: "task_02" }],
+      }),
+    ).toBe(false);
+  });
+
+  it("pages a task's thread as a thread's, with the reply count and the next cursor", () => {
+    expect(
+      accepts(boardTaskShowParametersSchema, {
+        afterCursor: "3",
+        limit: MAX_BOARD_THREAD_MESSAGES,
+        taskId: "task_01",
+      }),
+    ).toBe(true);
+    [0, MAX_BOARD_THREAD_MESSAGES + 1, 1.5].forEach((limit) => {
+      expect(
+        accepts(boardTaskShowParametersSchema, { limit, taskId: "task_01" }),
+      ).toBe(false);
+    });
+    const message = {
+      createdAt: at,
+      id: "message_02",
+      labels: [],
+      links: [],
+      schemaVersion: "maia.board/v1",
+      text: "Noted.",
+      threadId: "task_01",
+    };
+    const page = { method: "board.task.show", replyCount: 120, task } as const;
+    // A later page has no root, and says where the next one starts.
+    expect(
+      accepts(boardTaskShowResultSchema, {
+        ...page,
+        messages: [message],
+        nextCursor: "9",
+      }),
+    ).toBe(true);
+    // A cursor follows at least one message.
+    expect(
+      accepts(boardTaskShowResultSchema, {
+        ...page,
+        messages: [],
+        nextCursor: "9",
+      }),
+    ).toBe(false);
+    // The reply count is always there, and a page holds at most the bound.
+    expect(
+      accepts(boardTaskShowResultSchema, {
+        messages: [message],
         method: "board.task.show",
         task,
+      }),
+    ).toBe(false);
+    expect(
+      accepts(boardTaskShowResultSchema, {
+        ...page,
+        messages: Array.from(
+          { length: MAX_BOARD_THREAD_MESSAGES + 1 },
+          () => message,
+        ),
       }),
     ).toBe(false);
   });
