@@ -15,6 +15,7 @@ import { REFERENCE_TREE } from "../reference/tree/index.js";
 import { NODE_TREE } from "../remote-node/tree/index.js";
 import { ROUTINE_TREE } from "../routine/tree/index.js";
 import { SESSION_TREE } from "../session/tree/index.js";
+import { SKILLS_SYNC_TREE } from "../skills-sync/tree/index.js";
 import { TERMINAL_TREE } from "../terminal/tree/index.js";
 import { WEBHOOKS_TREE } from "../webhooks/tree/index.js";
 
@@ -76,6 +77,7 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   PR_TREE,
   GOAL_TREE,
   PANEL_TREE,
+  SKILLS_SYNC_TREE,
   LOCAL_TREE,
 ];
 
@@ -97,6 +99,7 @@ export const TREE_SECTIONS = [
       "port",
       "reference",
       "agents",
+      "skills",
       "webhooks",
     ],
   ],

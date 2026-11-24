@@ -9,7 +9,8 @@ import {
  * reads a Git commit, fans out to every Node it holds a credential for, and each
  * Node previews, then a person confirms, then that Node applies the set and
  * writes its own receipt. The plan lists a local edit and the Node never
- * overwrites it; the Node never reads a private skill. The CLI projection follows in a later slice.
+ * overwrites it; the Node never reads a private skill. The CLI names each Node
+ * it addresses; the SDK owns the fan-out.
  */
 export const SKILLS_SYNC_FEATURE_OPERATIONS = [
   {
@@ -31,7 +32,7 @@ export const SKILLS_SYNC_FEATURE_OPERATIONS = [
         access: "human-only",
         reason: "A Workspace's skills set is a person's to read.",
       },
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
@@ -59,7 +60,7 @@ export const SKILLS_SYNC_FEATURE_OPERATIONS = [
         access: "human-only",
         reason: "A person reviews a skills sync before confirming it.",
       },
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
@@ -87,7 +88,7 @@ export const SKILLS_SYNC_FEATURE_OPERATIONS = [
         access: "human-only",
         reason: "Only a person confirms a skills sync.",
       },
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,

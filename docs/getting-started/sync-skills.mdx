@@ -1,0 +1,78 @@
+---
+title: Sync skills across Nodes
+description: Preview, confirm and apply one digest-pinned skills set on each Node you name, with one receipt per Node, then roll every Node back.
+---
+
+A **skills set** is a folder of skills pinned by digest, one set per Workspace on each Node. `maia skills sync` carries the same set to the Nodes you name: it previews the change on each Node, waits for your confirmation, then every Node applies the set and writes its own receipt. Skills sync is a source candidate: built and tested, but not release-qualified.
+
+A Node never overwrites a skill you edited on it, and never reads a private skill.
+
+## Name the Nodes
+
+Every command names its Nodes, one to 16, by the names `maia node list` prints. There is no way to name every Node at once, and `--node` does not apply: the command opens a connection to each Node you name.
+
+```sh
+maia skills sync show alpha beta --workspace team
+```
+
+`show` asks each Node once and prints its state: `unpinned` before the first apply, `in_sync` when its skills match its pin, and `drift` when a skill was edited, added or removed since, or when the recorded pin no longer matches its own digests (the Node then builds nothing on that pin). A Node that does not answer is named on its own row, and the other Nodes are still listed.
+
+## The set file
+
+The set comes from a file, since the CLI holds no Git. The file is one JSON document:
+
+```json
+{
+  "digest": "sha256:...",
+  "skills": [
+    {
+      "digest": "sha256:...",
+      "files": [
+        {
+          "content": "IyBza2lsbA==",
+          "digest": "sha256:...",
+          "path": "SKILL.md"
+        }
+      ],
+      "name": "review"
+    }
+  ],
+  "source": { "commit": "0123456789abcdef0123456789abcdef01234567" }
+}
+```
+
+`content` is the file's bytes in base64, and `commit` is the Git commit the set was read from. Each file's digest is the SHA-256 of its bytes; a skill's digest covers its files' paths and digests in path order; the set's digest covers its skills' names and digests in name order. Every Node recomputes all of them and refuses a set that does not match its digest, before it writes anything. A set holds up to 64 skills and 192 files, at most 32 files and 128 KiB each per skill, and 384 KiB in all.
+
+## Preview, confirm, apply
+
+```sh
+maia skills sync apply alpha beta --workspace team --set set.json --dry-run
+```
+
+`--dry-run` asks each Node for its standing and its plan, and writes nothing. Every Node gets the same command ID (pass `--command-id` to choose it) and answers with its own proof. A Node is `ready` when no local edit stands in the way, and `conflict` when the set would overwrite one.
+
+Confirm the preview you read, in one of three ways:
+
+```sh
+maia skills sync apply alpha beta --workspace team --set set.json --yes
+maia --json skills sync apply alpha beta --workspace team --set set.json --dry-run > preview.json
+maia --json skills sync apply --set set.json --confirm-stdin < preview.json
+```
+
+At a terminal, the command without a flag shows the preview and asks you. `--yes` previews and confirms in one run. `--confirm-stdin` confirms a preview you piped back: the preview names the Nodes and the Workspace, so you name neither again, and the command refuses a preview made for another set.
+
+The fleet moves together or not at all. Each Node confirms with the proof it gave, and no Node receives a confirmation unless every Node is `ready`. If a Node holds a local edit, does not answer or shows a tampered pin, the command applies nothing, prints why each Node stood down and the next command to run, and exits 1. Under `--json` it reports `ok: false` with the first Node's error, or `configuration_conflict` for a local edit, and the full per-Node result.
+
+Every Node that applies writes one receipt of its own, and no Node writes another's. If the outcome on one Node is unknown, the command names that Node and prints the command that reads its receipt, `maia --node alpha receipt show` with the command ID. Retrying with the same command ID returns the first receipt and does nothing twice.
+
+## Resolve a conflict
+
+A local edit is never overwritten. Read `maia skills sync show` for the Node that holds it, then keep the edit or propose it upstream, commit the result and apply a new set, and preview again. A preview that shows a conflict on two Nodes means each holds its own edit of the same skill: neither edit is lost, and nothing is applied until you decide.
+
+## Roll back
+
+```sh
+maia skills sync rollback alpha beta --workspace team --yes
+```
+
+Rollback returns each named Node to the set it pinned before its current one, with a preview, a confirmation and a receipt of its own on each Node. A Node with nothing earlier to restore, a local edit in the way or a retained file that changed is refused, and the other Nodes get nothing.

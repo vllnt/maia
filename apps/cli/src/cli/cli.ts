@@ -549,6 +549,7 @@ const loadGithub = () => import("../github/index.js");
 const loadGoal = () => import("../goal/index.js");
 const loadPairing = () => import("../pairing/index.js");
 const loadNodeUpdate = () => import("../node-update/index.js");
+const loadSkillsSync = () => import("../skills-sync/index.js");
 const loadPanel = () => import("../panel/index.js");
 const loadReach = () => import("../reach/index.js");
 const loadLocalNode = () => import("../local-node/index.js");
@@ -1069,6 +1070,14 @@ const makeDefaultCliDependencies = (
         "resumeNodeUpdate",
         "showNodeUpdate",
       ],
+    },
+  ),
+  ...lazyDependencies(
+    loadSkillsSync,
+    (module, node) => module.makeSkillsSyncClient(node),
+    {
+      ...binding,
+      names: ["confirmSkillsSync", "previewSkillsSync", "showSkillsSync"],
     },
   ),
   ...lazyDependencies(

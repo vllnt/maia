@@ -5,6 +5,12 @@ import type { DatabaseSync } from "node:sqlite";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { SkillsSyncPreviewParameters } from "@maiaos/protocol";
 import {
+  confirmSkillsSyncFanOut,
+  previewSkillsSyncFanOut,
+  showSkillsSyncFanOut,
+  type SkillsSyncNode,
+} from "@maiaos/sdk/node/effect";
+import {
   Effect,
   FileSystem,
   PlatformError,
@@ -26,8 +32,9 @@ import { makeSkillsSyncDatabaseOperations } from "./database-operations.js";
 import { readLocalSkills } from "./files.js";
 
 // X1: two Nodes, each with its own journal, skills folder and proof key, take
-// the same set from the same commit. The client fan-out is a later slice, so
-// these tests play it: preview on each Node, a person's confirmation, apply.
+// the same set from the same commit. The SDK's fan-out is the client: it
+// previews on each Node, holds the fleet on any conflict, and confirms each
+// Node with its own proof.
 
 const ACTOR = "actor_local_user";
 const WORKSPACE = "team";
@@ -163,9 +170,66 @@ const applyChange = (node: Node, change: Change, commandId: string) =>
     Effect.flatMap((shown) => confirmShown(node, change, shown)),
   );
 
-/** The client's fan-out: the same change to each Node, each confirmed and receipted on its own. */
+type NodeFailure = { readonly code: string };
+
+/** A real Node's service as the SDK fan-out calls it: its own actor, its own errors. */
+const syncNodeOf = (name: string, node: Node): SkillsSyncNode<NodeFailure> => ({
+  confirm: (parameters) =>
+    Effect.map(node.sync.confirm(ACTOR, parameters), (receipt) => ({
+      ...receipt,
+      method: "skills.sync.confirm",
+    })),
+  node: name,
+  preview: (parameters) =>
+    Effect.map(node.sync.preview(ACTOR, parameters), (shown) => ({
+      ...shown,
+      method: "skills.sync.preview",
+    })),
+  show: ({ workspace }) =>
+    Effect.map(node.sync.show(workspace), (shown) => ({
+      ...shown,
+      method: "skills.sync.show",
+    })),
+});
+
+const NAMES = ["node-a", "node-b"] as const;
+const syncNodes = (nodes: readonly Node[]) =>
+  nodes.map((node, index) => syncNodeOf(NAMES[index] ?? "node-x", node));
+
+const fanOutPreview = (
+  nodes: readonly Node[],
+  change: Change,
+  commandId: string,
+) =>
+  previewSkillsSyncFanOut(syncNodes(nodes), {
+    change,
+    commandId,
+    workspace: WORKSPACE,
+  });
+
+/** The SDK's fan-out: the same change to each Node, each confirmed and receipted on its own. */
+const fanOutConfirm = (
+  nodes: readonly Node[],
+  change: Change,
+  commandId: string,
+) =>
+  Effect.gen(function* () {
+    const previewed = yield* fanOutPreview(nodes, change, commandId);
+    return yield* confirmSkillsSyncFanOut(syncNodes(nodes), {
+      change,
+      preview: previewed,
+    });
+  });
+
+/** Applies through the fan-out and returns the receipts, one per Node, or fails when a Node did not apply. */
 const fanOut = (nodes: readonly Node[], change: Change, commandId: string) =>
-  Effect.forEach(nodes, (node) => applyChange(node, change, commandId));
+  Effect.flatMap(fanOutConfirm(nodes, change, commandId), ({ nodes: sent }) =>
+    Effect.forEach(sent, (entry) =>
+      entry.outcome === "applied"
+        ? Effect.succeed(entry.receipt)
+        : Effect.die(new Error(`${entry.node} did not apply`)),
+    ),
+  );
 
 const codeOf = <TValue>(
   effect: Effect.Effect<TValue, { readonly code: string }>,
@@ -649,6 +713,139 @@ describe("a digest-pinned skills set on two Nodes", () => {
         Effect.provide(NodeFileSystem.layer),
         Effect.timeout("60 seconds"),
       ),
+    );
+  });
+});
+
+describe("the SDK fan-out over two Nodes", () => {
+  it("previews on each Node with its own proof and writes nothing, then applies with one receipt per Node", async () => {
+    await withNodes((a, b) =>
+      Effect.gen(function* () {
+        const previewed = yield* fanOutPreview(
+          [a, b],
+          apply(SET1),
+          "fan_set_1",
+        );
+        expect(previewed.ready).toBe(true);
+        expect(
+          previewed.nodes.map(({ node, outcome }) => [node, outcome]),
+        ).toEqual([
+          ["node-a", "ready"],
+          ["node-b", "ready"],
+        ]);
+        expect([receiptCount(a), receiptCount(b)]).toEqual([0, 0]);
+        expect(yield* folderDigests(a)).toEqual(new Map());
+        const confirmed = yield* confirmSkillsSyncFanOut(syncNodes([a, b]), {
+          change: apply(SET1),
+          preview: previewed,
+        });
+        expect(confirmed.applied).toBe(true);
+        expect([receiptCount(a), receiptCount(b)]).toEqual([1, 1]);
+        expect(yield* folderDigests(b)).toEqual(folderOf(SET1));
+      }),
+    );
+  });
+
+  it("holds both Nodes when edits on each conflict with the set, and applies nothing", async () => {
+    await withNodes((a, b) =>
+      Effect.gen(function* () {
+        yield* fanOut([a, b], apply(SET1), "fan_set_1");
+        yield* writeText(a, skillFile(a, "review"), "# review, edited on a\n");
+        yield* writeText(b, skillFile(b, "review"), "# review, edited on b\n");
+        const previewed = yield* fanOutPreview(
+          [a, b],
+          apply(SET2),
+          "fan_set_2",
+        );
+        expect(previewed.ready).toBe(false);
+        expect(previewed.nodes.map(({ outcome }) => outcome)).toEqual([
+          "conflict",
+          "conflict",
+        ]);
+        const confirmed = yield* confirmSkillsSyncFanOut(syncNodes([a, b]), {
+          change: apply(SET2),
+          preview: previewed,
+        });
+        expect(confirmed.applied).toBe(false);
+        expect(confirmed.nodes.map((entry) => entry.outcome)).toEqual([
+          "held",
+          "held",
+        ]);
+        expect([receiptCount(a), receiptCount(b)]).toEqual([1, 1]);
+        expect(yield* readText(a, "review")).toBe("# review, edited on a\n");
+        expect(yield* readText(b, "review")).toBe("# review, edited on b\n");
+      }),
+    );
+  });
+
+  it("reads a tampered pin on one Node as drift and holds the fleet, so the pin is not used", async () => {
+    await withNodes((a, b) =>
+      Effect.gen(function* () {
+        yield* fanOut([a, b], apply(SET1), "fan_set_1");
+        forgeRecordedPin(b, 1n);
+        const shown = yield* showSkillsSyncFanOut(syncNodes([a, b]), {
+          workspace: WORKSPACE,
+        });
+        expect(
+          shown.flatMap((entry) =>
+            entry.outcome === "shown"
+              ? [[entry.node, entry.shown.state, entry.shown.tampered]]
+              : [],
+          ),
+        ).toEqual([
+          ["node-a", "in_sync", false],
+          ["node-b", "drift", true],
+        ]);
+        const previewed = yield* fanOutPreview(
+          [a, b],
+          apply(SET2),
+          "fan_set_2",
+        );
+        expect(previewed.ready).toBe(false);
+        expect(
+          previewed.nodes.map((entry) =>
+            entry.outcome === "failed"
+              ? [entry.node, entry.outcome]
+              : [entry.node, entry.outcome, entry.standing, entry.tampered],
+          ),
+        ).toEqual([
+          ["node-a", "ready", "in_sync", false],
+          ["node-b", "conflict", "drift", true],
+        ]);
+        const confirmed = yield* confirmSkillsSyncFanOut(syncNodes([a, b]), {
+          change: apply(SET2),
+          preview: previewed,
+        });
+        expect(confirmed.applied).toBe(false);
+        expect([receiptCount(a), receiptCount(b)]).toEqual([1, 1]);
+        expect(yield* readText(a, "review")).toBe(REVIEW_TEXT.v1);
+      }),
+    );
+  });
+
+  it("rolls every Node back to its previous digest, each with its own receipt", async () => {
+    await withNodes((a, b) =>
+      Effect.gen(function* () {
+        yield* fanOut([a, b], apply(SET1), "fan_set_1");
+        yield* fanOut([a, b], apply(SET2), "fan_set_2");
+        const receipts = yield* fanOut([a, b], ROLLBACK, "fan_rollback");
+        expect(receipts).toMatchObject([
+          {
+            digest: SET1.digest,
+            kind: "rollback",
+            previousDigest: SET2.digest,
+          },
+          {
+            digest: SET1.digest,
+            kind: "rollback",
+            previousDigest: SET2.digest,
+          },
+        ]);
+        expect(receipts[0]?.receiptId).not.toBe(receipts[1]?.receiptId);
+        expect([receiptCount(a), receiptCount(b)]).toEqual([3, 3]);
+        expect(yield* folderDigests(a)).toEqual(folderOf(SET1));
+        expect(yield* folderDigests(b)).toEqual(folderOf(SET1));
+      }),
     );
   });
 });

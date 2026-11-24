@@ -5,6 +5,7 @@ import {
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
 
+import { SKILLS_SYNC_FEATURE_OPERATIONS } from "./feature.js";
 import {
   SKILLS_SYNC_LIMITS,
   skillsSyncConfirmParametersSchema,
@@ -293,5 +294,31 @@ describe("skills sync contract", () => {
         workspace: "team",
       }).success,
     ).toBe(true);
+  });
+
+  it("exposes every operation to the CLI and a paired client, and to no other surface", () => {
+    expect(
+      SKILLS_SYNC_FEATURE_OPERATIONS.map(({ method, projections }) => [
+        method,
+        projections.cli,
+        projections.paired,
+        projections.agent.access,
+        projections.coordinator,
+        projections.desktop,
+        projections.mobile,
+        projections.voice,
+      ]),
+    ).toEqual(
+      ["show", "preview", "confirm"].map((name) => [
+        `skills.sync.${name}`,
+        true,
+        true,
+        "human-only",
+        false,
+        false,
+        false,
+        false,
+      ]),
+    );
   });
 });

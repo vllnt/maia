@@ -74,6 +74,15 @@ export const readGlobalValue = (
   return value;
 };
 
+/** A Node named as an argument, spelled as `--node` takes it. */
+export const readNodeName = (value: string): string => {
+  if (!NODE_PATTERN.test(value))
+    throw new CliArgumentError(
+      "A Node name is lowercase letters, digits and hyphens, at most 63 characters.",
+    );
+  return value;
+};
+
 type GlobalScan = {
   readonly flags: Map<string, number>;
   readonly tokens: string[];

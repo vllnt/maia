@@ -48,7 +48,7 @@ export type LeafExtra = {
   readonly kind?: Exclude<TreeLeafKind, "operation">;
   /** A local leaf that still reaches a Node, so it admits `--profile` and `--node`. */
   readonly node?: true;
-  /** `--node` does not apply: the leaf manages this machine's Node registry. */
+  /** `--node` does not apply: the leaf manages this machine's Node registry, or names the Nodes it works on. */
   readonly remote?: false;
   /** The argument whose exact ID selects the one Node that holds it, without `--node` (D-175); alternatives route by the one given. */
   readonly route?: LeafRoute;

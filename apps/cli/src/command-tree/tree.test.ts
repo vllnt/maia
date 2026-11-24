@@ -32,8 +32,8 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:e3994bfd2e3524b81b50e1484057e916a27df007c701ca154cbfbb8431c55ed4";
-/** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
+  "sha256:666b13d062bcc904a2cadee07841f4eb5fdad6019e5db63644a3070fe33e88a8";
+/** Operations that create, revise and disable, or apply and roll back, share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
   "agents.change.preview",
@@ -41,6 +41,8 @@ const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "node.pairing.preview",
   "node.reach.confirm",
   "node.reach.preview",
+  "skills.sync.confirm",
+  "skills.sync.preview",
   "webhooks.change.confirm",
   "webhooks.change.preview",
 ]);

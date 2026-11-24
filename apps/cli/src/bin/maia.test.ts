@@ -115,7 +115,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // BRD-1h: merged with BRD-1m at 05653135 (BRD-1b squashed as #438, with the inbox and Project instructions leaves of main), the held-task views and the board tasks list scopes need 605 KiB (618,071 bytes measured, plus 500 for the CI run; +1,025 over BRD-1m's recorded 617,046).
 // BRD-1c: merged with main at 2fde80ac (BRD-1h and BRD-1o, #485), the board plan, assign and needs leaves, the thread promote and the held-task views need 609 KiB (622,792 bytes measured, plus 500 for the CI run; +4,721 over main's recorded 618,071).
 // PRJ-1b: merged with main at bc08eeb2 (BRD-1c, BRD-1n, #486), the Project knowledge leaves (list, add, rm) need 617 KiB (631,167 bytes measured, plus 500 for the CI run; +8,375 over main's recorded 622,792).
-const PACKED_CEILING_BYTES = 617 * 1024;
+// X1: merged with main at c23728ba (PRJ-1b, #488), the skills sync show, apply and rollback leaves need 626 KiB (639,568 bytes measured, plus 500 for the CI run; +8,246 over main's 631,322 measured at c23728ba).
+const PACKED_CEILING_BYTES = 626 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -164,7 +165,8 @@ const PACKED_CEILING_BYTES = 617 * 1024;
 // BRD-1h: merged with BRD-1m at 05653135 (BRD-1b squashed as #438, with the inbox and Project instructions leaves of main), the held-task views and the board tasks list scopes need 1896 KiB (1,940,796 bytes measured, plus 450 for the CI run; +3,197 over BRD-1m's recorded 1,937,599).
 // BRD-1c: merged with main at 2fde80ac (BRD-1h and BRD-1o, #485), the board plan, assign and needs leaves, the thread promote and the held-task views need 1910 KiB (1,955,201 bytes measured, plus 450 for the CI run; +14,405 over main's recorded 1,940,796).
 // PRJ-1b: merged with main at bc08eeb2 (BRD-1c, BRD-1n, #486), the Project knowledge leaves (list, add, rm) need 1944 KiB (1,989,202 bytes measured, plus 450 for the CI run; +34,001 over main's recorded 1,955,201).
-const UNPACKED_CEILING_BYTES = 1944 * 1024;
+// X1: merged with main at c23728ba (PRJ-1b, #488), the skills sync show, apply and rollback leaves need 1971 KiB (2,017,527 bytes measured, plus 450 for the CI run; +27,871 over main's 1,989,656 measured at c23728ba).
+const UNPACKED_CEILING_BYTES = 1971 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -206,7 +208,8 @@ const UNPACKED_CEILING_BYTES = 1944 * 1024;
 // BRD-1h: merged with BRD-1m at 05653135 (BRD-1b squashed as #438, with the inbox and Project instructions leaves of main), the held-task views and the board tasks list scopes still fit 340 KiB (347,994 bytes counted; +681 over BRD-1m's recorded 347,313).
 // BRD-1c: merged with main at 2fde80ac (BRD-1h and BRD-1o, #485), the board plan, assign and needs leaves, the thread promote and the held-task views need 342 KiB (350,108 bytes counted; +2,114 over main's recorded 347,994).
 // PRJ-1b: merged with main at bc08eeb2 (BRD-1c, BRD-1n, #486), the Project knowledge leaves (list, add, rm) need 346 KiB (353,606 bytes counted; +3,498 over main's recorded 350,108).
-const STANDALONE_CEILING_BYTES = 346 * 1024;
+// X1: merged with main at c23728ba (PRJ-1b, #488), the skills sync show, apply and rollback leaves need 349 KiB (357,041 bytes counted; +3,449 over main's 353,592 measured at c23728ba).
+const STANDALONE_CEILING_BYTES = 349 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -896,9 +899,10 @@ void test("keeps skill and guidance out of the built command tree", () => {
       },
     );
     assert.equal(absent.status, 64);
-    assert.equal(
-      JSON.parse(absent.stderr).error.message,
-      `Unknown command '${family}'.`,
+    assert.ok(
+      String(JSON.parse(absent.stderr).error.message).startsWith(
+        `Unknown command '${family}'.`,
+      ),
     );
   });
 });

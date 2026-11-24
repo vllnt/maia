@@ -9,6 +9,13 @@ export {
   type SessionCreationEffectClient,
 } from "../session-creation/effect.js";
 export {
+  confirmSkillsSyncFanOut,
+  previewSkillsSyncFanOut,
+  showSkillsSyncFanOut,
+  type SkillsSyncNode,
+  skillsSyncNodeOf,
+} from "../skills-sync/effect.js";
+export {
   attachSessionEffect,
   type SessionAttachEffectOptions,
 } from "./attach.js";

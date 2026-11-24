@@ -162,6 +162,7 @@ import type {
   SendTurnInput,
   WaitTurnsInput,
 } from "../session/turn/index.js";
+import type { SkillsSyncCliDependencies } from "../skills-sync/index.js";
 import type { BootstrapCliDependencies } from "../team-workspace/index.js";
 import type {
   CreateTerminalInput,
@@ -204,6 +205,7 @@ export type CliDependencies = Partial<
     RemoteNodeCliDependencies &
     RoutineCliDependencies &
     RunLedgerCliDependencies &
+    SkillsSyncCliDependencies &
     WebhooksCliDependencies
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (
