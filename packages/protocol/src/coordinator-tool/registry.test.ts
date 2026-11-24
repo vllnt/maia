@@ -217,6 +217,54 @@ describe("coordinator tool registry", () => {
   });
 });
 
+/** The Node SDK operation a descriptor binds, or `undefined` for a method with none. */
+const boundSdkOperation = (operation: string): string | undefined => {
+  const sdk = MAIA_FEATURE_OPERATIONS.find(
+    ({ method }) => method === operation,
+  )?.sdk;
+  return sdk === undefined || sdk === false || sdk.client !== "local-node"
+    ? undefined
+    : sdk.operation;
+};
+
+describe("MCP tools generated from the registry", () => {
+  it("makes a tool for every operation the registry exposes to MCP, and for no other", () => {
+    const exposed: readonly string[] = MAIA_FEATURE_OPERATIONS.filter(
+      ({ projections }) => projections.coordinator !== false,
+    ).map(({ method }) => method);
+    const tools: readonly string[] = coordinatorToolDefinitions().map(
+      ({ operation }) => operation,
+    );
+    expect({
+      missingTool: exposed.filter((operation) => !tools.includes(operation)),
+      toolWithoutExposure: tools.filter(
+        (operation) => !exposed.includes(operation),
+      ),
+    }).toEqual({ missingTool: [], toolWithoutExposure: [] });
+    expect(COORDINATOR_TOOL_OPERATIONS).toEqual(exposed);
+  });
+
+  it("binds every tool, coordinator and Session role, to the SDK operation of its descriptor", () => {
+    const tools = [
+      ...coordinatorToolDefinitions(),
+      ...workerToolDefinitions("orchestrator"),
+    ];
+    expect(
+      tools
+        .filter(
+          ({ operation, sdkOperation }) =>
+            boundSdkOperation(operation) !== sdkOperation,
+        )
+        .map(({ operation }) => operation),
+    ).toEqual([]);
+    expect(
+      Object.values(SESSION_ROLE_OPERATIONS)
+        .flat()
+        .filter((operation) => boundSdkOperation(operation) === undefined),
+    ).toEqual([]);
+  });
+});
+
 describe("worker MCP projection", () => {
   it("advertises exactly the worker role, with strict generated schemas", () => {
     const tools = workerToolDefinitions();

@@ -46,11 +46,29 @@ export type CoordinatorToolDefinition = {
   readonly name: string;
   readonly operation: CoordinatorToolOperation;
   readonly readOnly: boolean;
+  /**
+   * The SDK operation the operation's feature descriptor binds: a method of
+   * the Node client, or `call` for the typed call. The tool runs that operation.
+   */
+  readonly sdkOperation: string;
 };
 
 /** MCP tool names allow letters, digits, `_` and `-`: `session.events.list` → `session_events_list`. */
 export const coordinatorToolName = (operation: string): string =>
   operation.replaceAll(/[.-]/gu, "_");
+
+/**
+ * The Node SDK operation an operation's descriptor binds. A tool without one
+ * has no call to run, so the definition fails and names the operation.
+ */
+const sdkOperationOf = (operation: LocalNodeRequestMethod): string => {
+  const sdk = MAIA_FEATURE_OPERATIONS.find(
+    ({ method }) => method === operation,
+  )?.sdk;
+  if (sdk === undefined || sdk === false || sdk.client !== "local-node")
+    throw new Error(`No Node SDK operation for ${operation}.`);
+  return sdk.operation;
+};
 
 /** Tool definitions with input schemas generated from the protocol schemas. */
 export const coordinatorToolDefinitions =
@@ -67,6 +85,7 @@ export const coordinatorToolDefinitions =
         name: coordinatorToolName(method),
         operation: method,
         readOnly: projections.coordinator.readOnly,
+        sdkOperation: sdkOperationOf(method),
       };
     });
   };
@@ -221,6 +240,7 @@ const sessionMailboxToolDefinitions = (): readonly WorkerToolDefinition[] => {
         name: coordinatorToolName(operation),
         operation,
         readOnly: READ_ONLY_SESSION_TOOLS.has(operation),
+        sdkOperation: sdkOperationOf(operation),
       };
     },
   );
@@ -279,6 +299,7 @@ export const workerToolDefinitions = (
     name: "context_show",
     operation: "context.show",
     readOnly: true,
+    sdkOperation: sdkOperationOf("context.show"),
   });
   return SESSION_ROLE_OPERATIONS[role].map((operation) => {
     const tool = tools.get(operation);

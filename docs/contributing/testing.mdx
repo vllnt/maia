@@ -94,8 +94,11 @@ checks that the registry, SDK and CLI agree. Every request method has a
 feature descriptor in `packages/protocol`, and its `projections` field is the
 one exposure record for the CLI, MCP, Desktop, mobile, voice and Agent
 definitions; a method with no descriptor fails the registry test and the
-parity check. Assert outcomes (values, rows,
-receipts, events, bytes); keep call assertions for "must not happen" guards.
+parity check. Each MCP tool and its SDK call are generated from the
+descriptor (`projections.coordinator` and `sdk`), and the protocol and CLI
+tests fail and name any tool that lacks a definition or a call. Assert
+outcomes (values, rows, receipts, events, bytes); keep call assertions for
+"must not happen" guards.
 
 ## CLI leaf qualification
 

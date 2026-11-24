@@ -8,6 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  coordinatorToolDefinitions,
   INVOCATION_CONTEXT_SCHEMA_VERSION,
   workerToolDefinitions,
 } from "@maiaos/sdk";
@@ -172,6 +173,12 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
       Predicate.hasProperty(tool, "name") ? tool.name : undefined,
     );
     assert.equal(names.length, 54);
+    assert.deepEqual(
+      names.map(String).toSorted(),
+      coordinatorToolDefinitions()
+        .map(({ name }) => name)
+        .toSorted(),
+    );
     assert.ok(names.includes("agents_list"));
     assert.ok(names.includes("agents_show"));
     assert.ok(!names.includes("agents_change_preview"));

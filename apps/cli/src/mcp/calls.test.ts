@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import {
   COORDINATOR_TOOL_OPERATIONS,
+  coordinatorToolDefinitions,
   MaiaClientError,
   type MaiaTransport,
   workerToolDefinitions,
 } from "@maiaos/sdk";
+import { createLocalNodeEffectClient } from "@maiaos/sdk/node/effect";
+import { Predicate } from "effect";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -19,6 +23,7 @@ import { runWithCliServices, testEnvironment } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 import {
   answeringTransport,
+  exactReference,
   scriptedConnection,
   scriptedTransport,
 } from "../testing/scripted-node.js";
@@ -27,7 +32,7 @@ import {
   startSessionNode,
 } from "../testing/session-node.js";
 
-import { COORDINATOR_CALLS, WORKER_CALLS } from "./calls.js";
+import { bindSdkOperation, COORDINATOR_CALLS, WORKER_CALLS } from "./calls.js";
 import { toolResult } from "./server.js";
 
 /** Coordinator calls over the real SDK client and `transport`, counting discoveries. */
@@ -51,11 +56,147 @@ const call = (operation: (typeof COORDINATOR_TOOL_OPERATIONS)[number]) => {
   return found;
 };
 
-void test("every coordinator tool has exactly one SDK call", () => {
+/** What `actual` lacks of `expected`, and what it holds beyond it, by operation. */
+const differences = (expected: readonly string[], actual: Iterable<string>) => {
+  const found = new Set(actual);
+  return {
+    missing: expected.filter((operation) => !found.has(operation)),
+    unexpected: [...found].filter((operation) => !expected.includes(operation)),
+  };
+};
+
+void test("every MCP tool has exactly one SDK call, and every call has a tool", () => {
   assert.deepEqual(
-    [...COORDINATOR_CALLS.keys()].toSorted(),
-    [...COORDINATOR_TOOL_OPERATIONS].toSorted(),
+    differences([...COORDINATOR_TOOL_OPERATIONS], COORDINATOR_CALLS.keys()),
+    { missing: [], unexpected: [] },
   );
+  assert.deepEqual(
+    differences(
+      workerToolDefinitions("orchestrator").map(({ operation }) => operation),
+      WORKER_CALLS.keys(),
+    ),
+    { missing: [], unexpected: [] },
+  );
+});
+
+type RecordedCall = {
+  readonly args: readonly unknown[];
+  readonly name: string;
+};
+
+/** A client whose every operation records its call and keeps the arity of the SDK operation it stands for. */
+const recordingClient = (sdk: object, seen: RecordedCall[]): object =>
+  Object.fromEntries(
+    Object.entries(sdk).map(([name, operation]: [string, unknown]) => [
+      name,
+      Object.defineProperty(
+        (...arguments_: readonly unknown[]) => {
+          seen.push({ args: arguments_, name });
+          return Effect.succeed(name);
+        },
+        "length",
+        {
+          value: Predicate.hasProperty(operation, "length")
+            ? operation.length
+            : 0,
+        },
+      ),
+    ]),
+  );
+
+void test("every MCP tool runs the SDK operation its descriptor binds, with the arguments that operation takes", () => {
+  const sdk = createLocalNodeEffectClient(answeringTransport(NODE_STATUS));
+  const options = { messageId: "request_a" };
+  const parameters = { sentinel: true };
+  const tools = new Map(
+    [
+      ...coordinatorToolDefinitions(),
+      ...workerToolDefinitions("orchestrator"),
+    ].map((tool) => [tool.operation, tool]),
+  );
+  const mismatched = [...tools.values()]
+    .filter((tool) => {
+      const operation: unknown = Reflect.get(sdk, tool.sdkOperation);
+      if (typeof operation !== "function") return true;
+      const arguments_ = [
+        [],
+        [options],
+        [parameters, options],
+        [tool.operation, parameters, options],
+      ][operation.length];
+      const seen: RecordedCall[] = [];
+      Effect.runSync(
+        bindSdkOperation(tool)(recordingClient(sdk, seen), parameters, options),
+      );
+      return !isDeepStrictEqual(seen, [
+        { args: arguments_, name: tool.sdkOperation },
+      ]);
+    })
+    .map(({ operation }) => operation);
+  assert.deepEqual(mismatched, []);
+});
+
+void test("a descriptor that binds an operation the SDK client lacks is a defect that names the tool", () => {
+  assert.throws(
+    () =>
+      Effect.runSync(
+        bindSdkOperation({
+          operation: "agents.list",
+          sdkOperation: "listEverything",
+        })({}, {}, { messageId: "request_a" }),
+      ),
+    /listEverything for agents\.list/u,
+  );
+});
+
+void test("every MCP tool refuses an argument its schema lacks before Node discovery", async () => {
+  const { discoveries, node } = nodeWith(answeringTransport(NODE_STATUS));
+  const results = await runWithCliServices(
+    Effect.forEach(
+      [...COORDINATOR_CALLS, ...WORKER_CALLS],
+      ([operation, run]) =>
+        run(node, { notAnArgument: true }).pipe(
+          Effect.map((result) => [operation, result] as const),
+        ),
+    ),
+  );
+  assert.deepEqual(
+    results
+      .filter(
+        ([, result]) => result.ok || result.error.code !== "invalid_argument",
+      )
+      .map(([operation]) => operation),
+    [],
+  );
+  assert.deepEqual(discoveries, []);
+});
+
+void test("a tool that binds the typed call reaches its Node operation through it", async () => {
+  const seen: unknown[] = [];
+  const { node } = nodeWith(
+    scriptedTransport((payload) => {
+      seen.push(payload);
+      return (
+        exactReference(payload) ?? {
+          error: { code: "not_found", message: "No.", retryable: false },
+          ok: false,
+        }
+      );
+    }),
+  );
+  const result = await runWithCliServices(
+    call("reference.resolve")(node, {
+      kind: "session",
+      reference: "session_a",
+    }),
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(seen, [
+    {
+      method: "reference.resolve",
+      parameters: { kind: "session", reference: "session_a" },
+    },
+  ]);
 });
 
 const withNullConnection: unknown = JSON.parse(
@@ -296,13 +437,7 @@ void test("the Project knowledge search tool checks its arguments before the Nod
   assert.deepEqual(seen, [{ limit: 5, query: "alpha" }]);
 });
 
-void test("every worker and orchestrator tool has exactly one SDK call and no coordinator extras", () => {
-  assert.deepEqual(
-    [...WORKER_CALLS.keys()].toSorted(),
-    workerToolDefinitions("orchestrator")
-      .map(({ operation }) => operation)
-      .toSorted(),
-  );
+void test("every worker tool is an orchestrator tool", () => {
   const orchestrator = new Set(
     workerToolDefinitions("orchestrator").map(({ operation }) => operation),
   );
