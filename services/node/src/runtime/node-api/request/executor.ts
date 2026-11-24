@@ -246,6 +246,8 @@ export const mutatingControlMethods = new Set<
   "integration.remove.codex",
   "project.context.record",
   "project.instructions.change.confirm",
+  "project.knowledge.add.commit",
+  "project.knowledge.remove.confirm",
   "project.register",
   "session.archive",
   "session.create",

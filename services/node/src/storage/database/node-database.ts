@@ -169,6 +169,10 @@ import {
   type ProjectInstructionsDatabaseOperations,
 } from "../../project-instructions/index.js";
 import {
+  makeProjectKnowledgeDatabaseOperations,
+  type ProjectKnowledgeDatabaseOperations,
+} from "../../project-knowledge/index.js";
+import {
   makeProjectWorkspaceDatabaseOperations,
   type ProjectWorkspaceDatabaseOperations,
 } from "../../project-workspace/storage/index.js";
@@ -439,6 +443,7 @@ type PreviewProofOperations = { readonly previewProofs: PreviewProofs };
 export type NodeDatabaseResource = AgentsDatabaseOperations &
   GithubDatabaseOperations &
   GoalDatabaseOperations &
+  ProjectKnowledgeDatabaseOperations &
   PairingDatabaseOperations &
   NodeUpdateDatabaseOperations &
   ReachDatabaseOperations &
@@ -2505,6 +2510,7 @@ const makeProjectPolicyOperations = (
   ...makeAgentsDatabaseOperations(database, semaphore),
   ...makeGithubDatabaseOperations({ database, semaphore }),
   ...makeGoalDatabaseOperations({ database, semaphore }),
+  ...makeProjectKnowledgeDatabaseOperations({ database, semaphore }),
   ...makePairingDatabaseOperations(database, semaphore),
   ...makeReachDatabaseOperations(database, semaphore),
   ...makeNodeUpdateDatabaseOperations(database, semaphore),

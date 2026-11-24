@@ -316,6 +316,14 @@ import type {
   ProjectInstructionsChangeConfirmParameters,
   ProjectInstructionsChangePreviewParameters,
   ProjectInstructionsShowParameters,
+  ProjectKnowledgeAddChunkParameters,
+  ProjectKnowledgeAddCommitParameters,
+  ProjectKnowledgeAddConfirmParameters,
+  ProjectKnowledgeAddPreviewParameters,
+  ProjectKnowledgeListParameters,
+  ProjectKnowledgeRemoveConfirmParameters,
+  ProjectKnowledgeRemovePreviewParameters,
+  ProjectKnowledgeSearchParameters,
   ProjectListParameters,
   ProjectRegisterParameters,
   ProjectRenameConfirmParameters,
@@ -902,6 +910,35 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<
       "project.instructions.show",
       ProjectInstructionsShowParameters
+    >
+  | LocalNodeRequest<
+      "project.knowledge.add.chunk",
+      ProjectKnowledgeAddChunkParameters
+    >
+  | LocalNodeRequest<
+      "project.knowledge.add.commit",
+      ProjectKnowledgeAddCommitParameters
+    >
+  | LocalNodeRequest<
+      "project.knowledge.add.confirm",
+      ProjectKnowledgeAddConfirmParameters
+    >
+  | LocalNodeRequest<
+      "project.knowledge.add.preview",
+      ProjectKnowledgeAddPreviewParameters
+    >
+  | LocalNodeRequest<"project.knowledge.list", ProjectKnowledgeListParameters>
+  | LocalNodeRequest<
+      "project.knowledge.remove.confirm",
+      ProjectKnowledgeRemoveConfirmParameters
+    >
+  | LocalNodeRequest<
+      "project.knowledge.remove.preview",
+      ProjectKnowledgeRemovePreviewParameters
+    >
+  | LocalNodeRequest<
+      "project.knowledge.search",
+      ProjectKnowledgeSearchParameters
     >
   | LocalNodeRequest<"project.list", ProjectListParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>

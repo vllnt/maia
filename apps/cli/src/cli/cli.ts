@@ -542,6 +542,7 @@ const loadBoard = () => import("../board/index.js");
 const loadProjectGuard = () => import("../project-guard/index.js");
 const loadProjectInstructions = () =>
   import("../project-instructions/index.js");
+const loadProjectKnowledge = () => import("../project-knowledge/index.js");
 const loadAgents = () => import("../agents/index.js");
 const loadWebhooks = () => import("../webhooks/index.js");
 const loadGithub = () => import("../github/index.js");
@@ -974,6 +975,22 @@ const makeDefaultCliDependencies = (
         "confirmProjectInstructionsChange",
         "previewProjectInstructionsChange",
         "showProjectInstructions",
+      ],
+    },
+  ),
+  ...lazyDependencies(
+    loadProjectKnowledge,
+    (module, node) => module.makeProjectKnowledgeClient(node),
+    {
+      ...binding,
+      names: [
+        "commitProjectKnowledgeAdd",
+        "confirmProjectKnowledgeAdd",
+        "confirmProjectKnowledgeRemove",
+        "listProjectKnowledge",
+        "previewProjectKnowledgeAdd",
+        "previewProjectKnowledgeRemove",
+        "sendProjectKnowledgeChunk",
       ],
     },
   ),

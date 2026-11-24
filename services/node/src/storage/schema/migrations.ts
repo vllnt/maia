@@ -120,6 +120,7 @@ import {
   migrationNinetyEightSql,
   migrationNinetyFiveSql,
   migrationNinetyFourSql,
+  migrationNinetyNineSql,
   migrationNinetyOneSql,
   migrationNinetySevenSql,
   migrationNinetySixSql,
@@ -1369,6 +1370,12 @@ const migrations: readonly Migration[] = [
     name: "board-task-needs",
     sql: migrationNinetyEightSql,
     version: 98,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyNineSql),
+    name: "project-knowledge",
+    sql: migrationNinetyNineSql,
+    version: 99,
   },
 ];
 

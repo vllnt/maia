@@ -177,6 +177,7 @@ import type { PairingClient } from "../pairing/index.js";
 import type { PortLeaseClient } from "../port-lease/index.js";
 import type { PresentationClient } from "../presentation/index.js";
 import type { ProjectGuardClient } from "../project-guard/index.js";
+import type { ProjectKnowledgeClient } from "../project-knowledge/index.js";
 import type { ProjectWorkspaceClient } from "../project-workspace/index.js";
 import type { ProviderPoolClient } from "../provider-pool/index.js";
 import type { ReachClient } from "../reach/index.js";
@@ -225,6 +226,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   RoutineClient &
   RunLedgerClient &
   ProjectGuardClient &
+  ProjectKnowledgeClient &
   SessionMailboxClient &
   TeamWorkspaceClient &
   VoicePiRelayClient &

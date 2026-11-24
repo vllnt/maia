@@ -10,6 +10,10 @@ import {
 } from "../envelope/effect-schema.js";
 
 import {
+  projectKnowledgeRequestPayloadEffectSchemas,
+  projectKnowledgeSuccessResultEffectSchemas,
+} from "./knowledge-effect-schema.js";
+import {
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
   MAX_PROJECT_INSTRUCTIONS_BYTES,
   MAX_WORKSPACE_MEMBERSHIPS,
@@ -710,6 +714,7 @@ export const projectWorkspaceRequestPayloadEffectSchema = Schema.Union([
     method: Schema.Literal("project.rename.confirm"),
     parameters: projectRenameConfirmParametersEffectSchema,
   }),
+  ...projectKnowledgeRequestPayloadEffectSchemas,
   Schema.Struct({
     method: Schema.Literal("project.instructions.change.preview"),
     parameters: projectInstructionsChangePreviewParametersEffectSchema,
@@ -780,6 +785,7 @@ export const projectWorkspaceSuccessResultEffectSchema = Schema.Union([
   projectInstructionsChangePreviewResultEffectSchema,
   projectInstructionsChangeConfirmResultEffectSchema,
   projectInstructionsShowResultEffectSchema,
+  ...projectKnowledgeSuccessResultEffectSchemas,
   projectContextListResultEffectSchema,
   projectContextRecordResultEffectSchema,
   projectContextShowResultEffectSchema,

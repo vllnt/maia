@@ -40,6 +40,7 @@ import {
   portLeaseReleaseParametersSchema,
   portLeaseRenewParametersSchema,
   projectGuardShowParametersSchema,
+  projectKnowledgeSearchParametersSchema,
   projectListParametersSchema,
   projectShowParametersSchema,
   receiptGetParametersSchema,
@@ -646,6 +647,14 @@ export const WORKER_CALLS: ReadonlyMap<
   BOARD_CALLS.forEach(([operation, call]) => {
     available.set(operation, call);
   });
+  available.set(
+    "project.knowledge.search",
+    validated(
+      projectKnowledgeSearchParametersSchema,
+      (client, parameters, options) =>
+        client.searchProjectKnowledge(parameters, options),
+    ),
+  );
   return new Map(
     workerToolDefinitions("orchestrator").map(({ operation }) => {
       const call = available.get(operation);

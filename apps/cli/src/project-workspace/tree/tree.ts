@@ -3,6 +3,7 @@ import type { TreeFragment } from "../../command-tree/index.js";
 const project = () => import("../index.js");
 const guard = () => import("../../project-guard/index.js");
 const instructions = () => import("../../project-instructions/index.js");
+const knowledge = () => import("../../project-knowledge/index.js");
 const container = () => import("../../container/index.js");
 
 /** Projects, their Workspaces and containers. */
@@ -11,6 +12,7 @@ export const PROJECT_TREE: TreeFragment = {
     ["project", "Projects: registered repositories."],
     ["project guard", "A Project's guards."],
     ["project instructions", "A Project's instructions."],
+    ["project knowledge", "A Project's knowledge files."],
     ["project context", "A Project's context notes."],
     ["workspace", "Workspaces of a Project."],
     ["workspace context", "The active Workspace context."],
@@ -103,6 +105,45 @@ export const PROJECT_TREE: TreeFragment = {
         kind: "two-phase",
         route: "--project",
         run: [instructions, "runProjectInstructionsSet"],
+      },
+    ],
+    [
+      "project knowledge list --project <project-id>",
+      1,
+      "project.knowledge.list",
+      "List a Project's knowledge files.",
+      { route: "--project", run: [knowledge, "runProjectKnowledgeList"] },
+    ],
+    [
+      "project knowledge add <project-id> <path>... [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes | --confirm-stdin]",
+      1,
+      [
+        "project.knowledge.list",
+        "project.knowledge.add.preview",
+        "project.knowledge.add.confirm",
+        "project.knowledge.add.chunk",
+        "project.knowledge.add.commit",
+      ],
+      "Add files and folders to a Project's knowledge after a preview.",
+      {
+        kind: "composite",
+        route: "<project-id>",
+        run: [knowledge, "runProjectKnowledgeAdd"],
+      },
+    ],
+    [
+      "project knowledge rm <project-id> <knowledge-path>... [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes | --confirm-stdin]",
+      1,
+      [
+        "project.knowledge.list",
+        "project.knowledge.remove.preview",
+        "project.knowledge.remove.confirm",
+      ],
+      "Remove files from a Project's knowledge after a preview.",
+      {
+        kind: "composite",
+        route: "<project-id>",
+        run: [knowledge, "runProjectKnowledgeRemove"],
       },
     ],
     [

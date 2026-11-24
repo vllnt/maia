@@ -1,5 +1,8 @@
 import { goalChangedSchema } from "../goal/index.js";
-import { projectInstructionsChangedSchema } from "../project-workspace/index.js";
+import {
+  projectInstructionsChangedSchema,
+  projectKnowledgeChangedSchema,
+} from "../project-workspace/index.js";
 import type { RuntimeSchema } from "../runtime-schema/index.js";
 
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
@@ -161,6 +164,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "guard.changed",
       "context.recorded",
       "instructions.changed",
+      "knowledge.changed",
     ],
   ],
   ["pr", ["linked", "watch.changed"]],
@@ -291,6 +295,7 @@ const INSTRUCTIONS_PAYLOAD_BYTES = 512;
 const UPDATE_PAYLOAD_BYTES = 512;
 const LIFECYCLE_PAYLOAD_BYTES = 256;
 const WAITING_PAYLOAD_BYTES = 512;
+const KNOWLEDGE_PAYLOAD_BYTES = 512;
 
 /** The kinds that carry their own payload schema and a cap tighter than the journal's. */
 const OWN_PAYLOADS: ReadonlyMap<
@@ -369,6 +374,13 @@ const OWN_PAYLOADS: ReadonlyMap<
     {
       maxPayloadBytes: INSTRUCTIONS_PAYLOAD_BYTES,
       payloadSchema: projectInstructionsChangedSchema,
+    },
+  ],
+  [
+    "project.knowledge.changed",
+    {
+      maxPayloadBytes: KNOWLEDGE_PAYLOAD_BYTES,
+      payloadSchema: projectKnowledgeChangedSchema,
     },
   ],
   [

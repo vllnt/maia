@@ -6,6 +6,7 @@ import { describe, expect } from "vitest";
 
 import { defaultHeadroomConfig } from "../configuration/index.js";
 import { makeJournalReader } from "../events/index.js";
+import { projectKnowledgeDeliveryFor } from "../project-knowledge/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
   HostCapacity,
@@ -18,7 +19,11 @@ import {
   sessionStartRequestDigest,
 } from "../session/index.js";
 import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import {
+  makeSessionTestDatabase,
+  seedSessionTestProject,
+  sessionTestRecordedAt,
+} from "../testing/database.js";
 import { makeWebhooksDatabaseOperations } from "../webhooks/index.js";
 
 import { executeSessionPrincipalRequest } from "./session-request.js";
@@ -490,6 +495,274 @@ describe("memory pressure events in the monitoring stream", () => {
   );
 });
 
+/** A worker Session: created by the operator, running, with the credential its launch got. */
+const launchedWorker = (fixture: Fixture, commandId: string) =>
+  Effect.gen(function* () {
+    const created = yield* fixture.operator({
+      method: "session.create",
+      parameters: {
+        commandId,
+        expectedRevision: "0",
+        workspaceId: fixture.workspaceId,
+      },
+    });
+    const sessionId =
+      "session" in created && typeof created.session === "object"
+        ? (created.session as { readonly id: string }).id
+        : "";
+    fixture.run(sessionId);
+    return { ...(yield* fixture.launch(sessionId)), sessionId };
+  });
+
+const count = (fixture: Fixture, sql: string, ...values: string[]): number =>
+  Number(
+    (
+      fixture.raw.prepare(sql).get(...values) as {
+        readonly count: bigint | number;
+      }
+    ).count,
+  );
+
+const storeKnowledge = (
+  fixture: Fixture,
+  file: {
+    readonly content: string;
+    readonly path: string;
+    readonly projectId: string;
+  },
+) => {
+  fixture.raw
+    .prepare(
+      `INSERT INTO project_knowledge_files(project_id, path, bytes, sha256, content, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      file.projectId,
+      file.path,
+      Buffer.byteLength(file.content, "utf8"),
+      `sha256:${"0".repeat(64)}`,
+      file.content,
+      sessionTestRecordedAt,
+    );
+};
+
+/** The knowledge block the Session's next turn would carry, from the Node's own read. */
+const knowledgeInContext = (fixture: Fixture, sessionId: string) =>
+  fixture.database
+    .readSessionProjectKnowledge(sessionId)
+    .pipe(Effect.map((set) => projectKnowledgeDeliveryFor(set)?.block));
+
+describe("a worker Session and Project knowledge", () => {
+  it.effect(
+    "carries a fact of a set under the context size in its turn and finds it through search",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const worker = yield* launchedWorker(fixture, "command_worker");
+        storeKnowledge(fixture, {
+          content: "The launch code is Hawthorn.",
+          path: "ops/launch.md",
+          projectId: fixture.projectId,
+        });
+        expect(yield* knowledgeInContext(fixture, worker.sessionId)).toContain(
+          "The launch code is Hawthorn.",
+        );
+        expect(
+          yield* fixture.asSession(worker.credential, {
+            method: "project.knowledge.search",
+            parameters: { query: "hawthorn" },
+          }),
+        ).toMatchObject({
+          ok: true,
+          result: {
+            hits: [{ path: "ops/launch.md" }],
+            method: "project.knowledge.search",
+            projectId: fixture.projectId,
+          },
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "finds through search a fact beyond the context size, which its turn does not carry",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const worker = yield* launchedWorker(fixture, "command_worker");
+        storeKnowledge(fixture, {
+          content: "filler ".repeat(1200),
+          path: "ops/early.md",
+          projectId: fixture.projectId,
+        });
+        storeKnowledge(fixture, {
+          content: `${"filler ".repeat(1200)}\nThe vault code is Juniper.`,
+          path: "ops/late.md",
+          projectId: fixture.projectId,
+        });
+        expect(
+          yield* knowledgeInContext(fixture, worker.sessionId),
+        ).toBeUndefined();
+        expect(
+          yield* fixture.asSession(worker.credential, {
+            method: "project.knowledge.search",
+            parameters: { query: "juniper" },
+          }),
+        ).toMatchObject({
+          ok: true,
+          result: { hits: [{ path: "ops/late.md" }] },
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("finds a fact in the knowledge of its own Project", () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const worker = yield* launchedWorker(fixture, "command_worker");
+      storeKnowledge(fixture, {
+        content: "The launch code is Hawthorn.",
+        path: "ops/launch.md",
+        projectId: fixture.projectId,
+      });
+      expect(
+        yield* fixture.asSession(worker.credential, {
+          method: "project.knowledge.search",
+          parameters: { query: "hawthorn" },
+        }),
+      ).toMatchObject({
+        ok: true,
+        result: {
+          hits: [{ path: "ops/launch.md" }],
+          method: "project.knowledge.search",
+          projectId: fixture.projectId,
+        },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("gets no hit for a fact that only another Project holds", () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const worker = yield* launchedWorker(fixture, "command_worker");
+      seedSessionTestProject(fixture.raw, "project_elsewhere");
+      storeKnowledge(fixture, {
+        content: "The vault code is Juniper.",
+        path: "secret.md",
+        projectId: "project_elsewhere",
+      });
+      expect(
+        yield* fixture.asSession(worker.credential, {
+          method: "project.knowledge.search",
+          parameters: { query: "juniper" },
+        }),
+      ).toMatchObject({ ok: true, result: { hits: [] } });
+      expect(
+        yield* knowledgeInContext(fixture, worker.sessionId),
+      ).toBeUndefined();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a search that names another Project and accepts its own",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const worker = yield* launchedWorker(fixture, "command_worker");
+        storeKnowledge(fixture, {
+          content: "hawthorn grows",
+          path: "a.md",
+          projectId: fixture.projectId,
+        });
+        expect(
+          yield* errorOf(
+            fixture.asSession(worker.credential, {
+              method: "project.knowledge.search",
+              parameters: { projectId: "project_elsewhere", query: "hawthorn" },
+            }),
+          ),
+        ).toBe("role_denied");
+        expect(
+          yield* fixture.asSession(worker.credential, {
+            method: "project.knowledge.search",
+            parameters: { projectId: fixture.projectId, query: "hawthorn" },
+          }),
+        ).toMatchObject({ ok: true, result: { hits: [{ path: "a.md" }] } });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "leaves every operation that changes or lists knowledge to the operator",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const worker = yield* launchedWorker(fixture, "command_worker");
+        const { projectId } = fixture;
+        const sha256 = `sha256:${"a".repeat(64)}`;
+        const denied = yield* Effect.forEach(
+          [
+            { method: "project.knowledge.list", parameters: { projectId } },
+            {
+              method: "project.knowledge.add.preview",
+              parameters: {
+                commandId: "command_add",
+                expectedRevision: "0",
+                files: [{ bytes: 1, path: "a.md", sha256 }],
+                projectId,
+              },
+            },
+            {
+              method: "project.knowledge.add.chunk",
+              parameters: {
+                commandId: "command_add",
+                data: "YQ==",
+                offset: 0,
+                path: "a.md",
+                projectId,
+                sha256,
+              },
+            },
+            {
+              method: "project.knowledge.add.commit",
+              parameters: { commandId: "command_add", projectId },
+            },
+            {
+              method: "project.knowledge.remove.preview",
+              parameters: {
+                commandId: "command_remove",
+                expectedRevision: "0",
+                paths: ["a.md"],
+                projectId,
+              },
+            },
+          ] as const,
+          (payload) => errorOf(fixture.asSession(worker.credential, payload)),
+        );
+        expect(denied).toEqual(Array.from({ length: 5 }).fill("role_denied"));
+        expect(
+          count(
+            fixture,
+            "SELECT COUNT(*) AS count FROM project_knowledge_uploads",
+          ),
+        ).toBe(0);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "keeps the operator from searching as a Session of no Project",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        expect(
+          yield* errorOf(
+            fixture.operator({
+              method: "project.knowledge.search",
+              parameters: { query: "hawthorn" },
+            }),
+          ),
+        ).toBe("authentication_failed");
+      }).pipe(Effect.scoped),
+  );
+});
+
 const unused = () => Effect.die("This list touches no other service.");
 
 describe("a Session principal's Project list", () => {
@@ -529,6 +802,7 @@ describe("a Session principal's Project list", () => {
             driveChild: unused,
             mailbox: {} as never,
             readLineage: unused,
+            searchProjectKnowledge: unused,
             sessions: {
               heldTasks: (sessionIds) =>
                 Effect.succeed(new Map(sessionIds.map((id) => [id, held]))),

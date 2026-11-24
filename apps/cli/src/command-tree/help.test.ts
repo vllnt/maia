@@ -85,8 +85,11 @@ const NODE_HELP_BUDGET_BYTES = 3264;
  * With those merged with the board tasks list scopes (BRD-1h) of main at
  * 2fde80ac, the tree reaches 99,570 bytes with a nightly version and stays
  * within 98 KiB.
+ * The Project knowledge commands (PRJ-1b) on top of main at bc08eeb2 reach
+ * 100,939 bytes with a nightly version; this review sets 99 KiB (decision in
+ * the pull request).
  */
-const TREE_HELP_BUDGET_BYTES = 98 * 1024;
+const TREE_HELP_BUDGET_BYTES = 99 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

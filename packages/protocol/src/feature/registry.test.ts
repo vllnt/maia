@@ -116,7 +116,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 278);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 286);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -160,6 +160,8 @@ test("requires native confirmation exactly for consequential and destructive ris
       "session.agent-permission.confirm",
       "project.create.confirm",
       "project.instructions.change.confirm",
+      "project.knowledge.add.confirm",
+      "project.knowledge.remove.confirm",
       "project.rename.confirm",
       "connection.system.confirm",
       "connection.upkeep.confirm",
@@ -562,6 +564,13 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "project.instructions.change.confirm",
       "project.instructions.change.preview",
       "project.instructions.show",
+      "project.knowledge.add.chunk",
+      "project.knowledge.add.commit",
+      "project.knowledge.add.confirm",
+      "project.knowledge.add.preview",
+      "project.knowledge.list",
+      "project.knowledge.remove.confirm",
+      "project.knowledge.remove.preview",
       "project.list",
       "project.register",
       "project.show",

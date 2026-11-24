@@ -114,7 +114,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // BRD-1c: merged with BRD-1m at 05653135 (BRD-1b and main 23d8aca8 with the inbox and Project instructions leaves), the board plan, assign and needs leaves and the thread promote need 608 KiB (621,405 bytes measured, plus 500 for the CI run; +4,359 over the 617,046 above).
 // BRD-1h: merged with BRD-1m at 05653135 (BRD-1b squashed as #438, with the inbox and Project instructions leaves of main), the held-task views and the board tasks list scopes need 605 KiB (618,071 bytes measured, plus 500 for the CI run; +1,025 over BRD-1m's recorded 617,046).
 // BRD-1c: merged with main at 2fde80ac (BRD-1h and BRD-1o, #485), the board plan, assign and needs leaves, the thread promote and the held-task views need 609 KiB (622,792 bytes measured, plus 500 for the CI run; +4,721 over main's recorded 618,071).
-const PACKED_CEILING_BYTES = 609 * 1024;
+// PRJ-1b: merged with main at bc08eeb2 (BRD-1c, BRD-1n, #486), the Project knowledge leaves (list, add, rm) need 617 KiB (631,167 bytes measured, plus 500 for the CI run; +8,375 over main's recorded 622,792).
+const PACKED_CEILING_BYTES = 617 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -162,7 +163,8 @@ const PACKED_CEILING_BYTES = 609 * 1024;
 // BRD-1c: merged with BRD-1m at 05653135 (BRD-1b and main 23d8aca8 with the inbox and Project instructions leaves), the board plan, assign and needs leaves and the thread promote need 1907 KiB (1,952,088 bytes measured, plus 450 for the CI run; +14,489 over the 1,937,599 above).
 // BRD-1h: merged with BRD-1m at 05653135 (BRD-1b squashed as #438, with the inbox and Project instructions leaves of main), the held-task views and the board tasks list scopes need 1896 KiB (1,940,796 bytes measured, plus 450 for the CI run; +3,197 over BRD-1m's recorded 1,937,599).
 // BRD-1c: merged with main at 2fde80ac (BRD-1h and BRD-1o, #485), the board plan, assign and needs leaves, the thread promote and the held-task views need 1910 KiB (1,955,201 bytes measured, plus 450 for the CI run; +14,405 over main's recorded 1,940,796).
-const UNPACKED_CEILING_BYTES = 1910 * 1024;
+// PRJ-1b: merged with main at bc08eeb2 (BRD-1c, BRD-1n, #486), the Project knowledge leaves (list, add, rm) need 1944 KiB (1,989,202 bytes measured, plus 450 for the CI run; +34,001 over main's recorded 1,955,201).
+const UNPACKED_CEILING_BYTES = 1944 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -203,7 +205,8 @@ const UNPACKED_CEILING_BYTES = 1910 * 1024;
 // BRD-1c: merged with BRD-1m at 05653135 (BRD-1b and main 23d8aca8 with the inbox and Project instructions leaves), the board plan, assign and needs leaves and the thread promote need 342 KiB (349,490 bytes counted; +2,177 over the 347,313 above).
 // BRD-1h: merged with BRD-1m at 05653135 (BRD-1b squashed as #438, with the inbox and Project instructions leaves of main), the held-task views and the board tasks list scopes still fit 340 KiB (347,994 bytes counted; +681 over BRD-1m's recorded 347,313).
 // BRD-1c: merged with main at 2fde80ac (BRD-1h and BRD-1o, #485), the board plan, assign and needs leaves, the thread promote and the held-task views need 342 KiB (350,108 bytes counted; +2,114 over main's recorded 347,994).
-const STANDALONE_CEILING_BYTES = 342 * 1024;
+// PRJ-1b: merged with main at bc08eeb2 (BRD-1c, BRD-1n, #486), the Project knowledge leaves (list, add, rm) need 346 KiB (353,606 bytes counted; +3,498 over main's recorded 350,108).
+const STANDALONE_CEILING_BYTES = 346 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

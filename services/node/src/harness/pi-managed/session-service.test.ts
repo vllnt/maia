@@ -12,6 +12,10 @@ import { Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  projectKnowledgeDeliveryFor,
+  renderProjectKnowledge,
+} from "../../project-knowledge/index.js";
 import type {
   ProviderCredentialLease,
   ProviderCredentialLeaseAuthority,
@@ -1124,6 +1128,79 @@ describe("the turn context of a managed Pi Session", () => {
       '<instructions revision="1">\n\none',
       "two",
       '<instructions revision="1">\n\nagain',
+    ]);
+  });
+
+  it("leads a turn with the Project knowledge after the instructions, and again only when its revision changes", async () => {
+    const current = { revision: "1" };
+    const knowledge = {
+      files: [
+        { content: "The launch code is Hawthorn.", path: "ops/launch.md" },
+      ],
+      projectId: "project_managed",
+      revision: "1",
+    };
+    const prompts = await promptsOfPiSessions({
+      beforeClaim: (text) => {
+        if (text === "three") knowledge.revision = "2";
+      },
+      sessions: [["one", "two", "three"]],
+      sources: [
+        revisionSource(current),
+        {
+          name: "project-knowledge",
+          read: (delivered) =>
+            Effect.succeed(projectKnowledgeDeliveryFor(knowledge, delivered)),
+        },
+      ],
+    });
+    expect(prompts).toEqual([
+      `<instructions revision="1">\n\n${renderProjectKnowledge({ ...knowledge, revision: "1" })}\n\none`,
+      "two",
+      `${renderProjectKnowledge({ ...knowledge, revision: "2" })}\n\nthree`,
+    ]);
+  });
+
+  it("tells a worker that held the files once while the set stays without files, and sends the files when it fits again", async () => {
+    const launchFiles = [
+      { content: "The launch code is Hawthorn.", path: "ops/launch.md" },
+    ];
+    const vaultFiles = [
+      { content: "The vault code is Juniper.", path: "ops/vault.md" },
+    ];
+    const knowledge = {
+      files: launchFiles,
+      projectId: "project_managed",
+      revision: "1",
+    };
+    const change = (files: typeof launchFiles, revision: string) => {
+      knowledge.files = files;
+      knowledge.revision = revision;
+    };
+    const prompts = await promptsOfPiSessions({
+      beforeClaim: (text) => {
+        if (text === "two") change([], "2");
+        if (text === "three") change([], "3");
+        if (text === "four") change([], "5");
+        if (text === "five") change(vaultFiles, "6");
+      },
+      sessions: [["one", "two", "three", "four", "five"]],
+      sources: [
+        {
+          name: "project-knowledge",
+          read: (delivered) =>
+            Effect.succeed(projectKnowledgeDeliveryFor(knowledge, delivered)),
+        },
+      ],
+    });
+    expect(prompts).toEqual([
+      `${renderProjectKnowledge({ ...knowledge, files: launchFiles, revision: "1" })}\n\none`,
+      expect.stringMatching(
+        /^<maia-project-knowledge project="project_managed" revision="2" withdrawn="true">[\s\S]*<\/maia-project-knowledge>\n\ntwo$/u,
+      ),
+      "three",
+      "four",
+      `${renderProjectKnowledge({ ...knowledge, files: vaultFiles, revision: "6" })}\n\nfive`,
     ]);
   });
 

@@ -23,6 +23,7 @@ import {
   type PortLeaseRequest,
   type PortLeaseService,
 } from "../port-lease/index.js";
+import type { ProjectKnowledgeSearchResult } from "../project-knowledge/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -79,6 +80,10 @@ export type SessionPrincipalServices = {
   readonly readLineage: (
     sessionId: string,
   ) => Effect.Effect<SessionLineage, NodeRuntimeError>;
+  readonly searchProjectKnowledge: (
+    projectId: string,
+    parameters: { readonly limit?: number; readonly query: string },
+  ) => Effect.Effect<ProjectKnowledgeSearchResult, NodeRuntimeError>;
   readonly sessions: SessionListServices;
   readonly showProjectGuard: (
     projectId: string,
@@ -328,6 +333,24 @@ const showOwnProjectGuard = (
     ? services.showProjectGuard(principal.projectId)
     : roleDenied(principal, "reads its own Project's guards only.");
 
+/**
+ * A Session searches its own Project's knowledge files and no other's. The
+ * Project comes from the credential; a `projectId` parameter has to agree
+ * with it, and any other is `role_denied`.
+ */
+const searchOwnProjectKnowledge = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Extract<
+    SessionControlRequest,
+    { readonly method: "project.knowledge.search" }
+  >,
+) =>
+  request.parameters.projectId === undefined ||
+  request.parameters.projectId === principal.projectId
+    ? services.searchProjectKnowledge(principal.projectId, request.parameters)
+    : roleDenied(principal, "searches its own Project's knowledge only.");
+
 /** A child's turn or approval, read or answered by its orchestrator; any other operation is not the role's. */
 const readOrSuperviseChild = (
   services: SessionPrincipalServices,
@@ -382,6 +405,8 @@ export const executeSessionPrincipalRequest = (
     );
   if (request.method === "project.guard.show")
     return showOwnProjectGuard(services, principal, request);
+  if (request.method === "project.knowledge.search")
+    return searchOwnProjectKnowledge(services, principal, request);
   if (request.method === "session.create")
     return createChild(services, principal, request);
   if (isChildDriveRequest(request))

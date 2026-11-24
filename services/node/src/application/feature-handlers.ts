@@ -55,6 +55,7 @@ import { executePairingRequest } from "../pairing/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
 import { executePresentationRequest } from "../presentation/index.js";
 import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
+import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
 import {
   executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
@@ -674,6 +675,12 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
         client: showAuthenticatedClientContext(services.profile),
         database: services.database,
       },
+      request,
+      context.invocationCredential,
+    ),
+  projectKnowledge: (services, request, context) =>
+    executeProjectKnowledgeRequest(
+      { database: services.database, profile: services.profile },
       request,
       context.invocationCredential,
     ),

@@ -446,6 +446,10 @@ describe("session start provider selection", () => {
     );
 
     expect(captured).toHaveLength(1);
+    expect(captured[0]?.turnContext?.map(({ name }) => name)).toEqual([
+      "project-instructions",
+      "project-knowledge",
+    ]);
     expect(captured[0]?.provider).toEqual({
       model: "openai-codex/gpt-5.5",
       poolId: "pool_default",

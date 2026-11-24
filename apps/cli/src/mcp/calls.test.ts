@@ -250,6 +250,52 @@ void test("a worker's maia mcp acts as its Session: a call outside its role is a
   }
 });
 
+void test("the Project knowledge search tool checks its arguments before the Node, then sends the query and limit alone", async () => {
+  const search = WORKER_CALLS.get("project.knowledge.search");
+  if (search === undefined) throw new Error("No call for project knowledge.");
+  const invalid = nodeWith(answeringTransport(NODE_STATUS));
+  const refused = await runWithCliServices(
+    Effect.all([
+      search(invalid.node, { query: "x".repeat(257) }),
+      search(invalid.node, { limit: 21, query: "alpha" }),
+      search(invalid.node, { extra: true, query: "alpha" }),
+      search(invalid.node, {}),
+    ]),
+  );
+  refused.forEach((result) => {
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, "invalid_argument");
+  });
+  assert.deepEqual(invalid.discoveries, []);
+  const seen: unknown[] = [];
+  const hits = [{ path: "docs/a.md", snippet: "alpha" }];
+  const { node } = nodeWith(
+    scriptedTransport((payload) => {
+      if (
+        typeof payload !== "object" ||
+        payload === null ||
+        Reflect.get(payload, "method") !== "project.knowledge.search"
+      )
+        return { ok: true, result: NODE_STATUS };
+      seen.push(Reflect.get(payload, "parameters"));
+      return {
+        ok: true,
+        result: {
+          hits,
+          method: "project.knowledge.search",
+          projectId: "project_a",
+          revision: "3",
+        },
+      };
+    }),
+  );
+  const found = await runWithCliServices(
+    search(node, { limit: 5, query: "alpha" }),
+  );
+  assert.equal(found.ok, true);
+  assert.deepEqual(seen, [{ limit: 5, query: "alpha" }]);
+});
+
 void test("every worker and orchestrator tool has exactly one SDK call and no coordinator extras", () => {
   assert.deepEqual(
     [...WORKER_CALLS.keys()].toSorted(),

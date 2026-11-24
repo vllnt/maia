@@ -26,6 +26,7 @@ import {
   type ProjectInstructionsLaunch,
   projectInstructionsLaunchFor,
 } from "../../project-instructions/index.js";
+import { projectKnowledgeDeliveryFor } from "../../project-knowledge/index.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   failureDetailOf,
@@ -360,7 +361,7 @@ const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
     request,
     sessionId: activation.sessionId,
     stillWanted: launchStillWanted(services, activation),
-    turnContext: [projectInstructionsSource(services, activation.sessionId)],
+    turnContext: makeProjectTurnContext(services, activation.sessionId),
     turns: makePiTurnOperations(services, activation),
     workingDirectory: activation.workingDirectory,
     workspaceId: activation.workspaceId,
@@ -469,13 +470,34 @@ const projectInstructionsSource = (
   ...(launched === undefined ? {} : { launched }),
 });
 
-/** What each turn of a Claude Code or Codex Session may lead with, in order: its Project's instructions, then its goal. A Pi Session refuses a goal, so its list holds the instructions alone. */
-const makeExecutorTurnContext = (
+/** The Session's Project knowledge, the source after the Project instructions. A launch carries none of it, so the first turn does. */
+const projectKnowledgeSource = (
+  services: SessionActivationServices,
+  sessionId: string,
+): TurnContextSource =>
+  turnContextSource(
+    "project-knowledge",
+    services.database.readSessionProjectKnowledge(sessionId),
+    projectKnowledgeDeliveryFor,
+  );
+
+/** What every Session's turns lead with from its Project, in order: the instructions, then the knowledge. */
+const makeProjectTurnContext = (
   services: SessionActivationServices,
   sessionId: string,
   launched?: string,
 ): readonly TurnContextSource[] => [
   projectInstructionsSource(services, sessionId, launched),
+  projectKnowledgeSource(services, sessionId),
+];
+
+/** What each turn of a Claude Code or Codex Session may lead with, in order: its Project's instructions and knowledge, then its goal. A Pi Session refuses a goal, so its list holds the Project's sources alone. */
+const makeExecutorTurnContext = (
+  services: SessionActivationServices,
+  sessionId: string,
+  launched?: string,
+): readonly TurnContextSource[] => [
+  ...makeProjectTurnContext(services, sessionId, launched),
   turnContextSource(
     "goal",
     services.database.readSessionGoal(sessionId),

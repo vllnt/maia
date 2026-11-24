@@ -52,6 +52,26 @@ import {
   workspaceSystemPromptInputEffectSchema,
   workspaceSystemPromptMemberEffectSchema,
 } from "./effect-schema.js";
+import {
+  projectKnowledgeAddChunkParametersEffectSchema,
+  projectKnowledgeAddChunkResultEffectSchema,
+  projectKnowledgeAddCommitParametersEffectSchema,
+  projectKnowledgeAddCommitResultEffectSchema,
+  projectKnowledgeAddConfirmParametersEffectSchema,
+  projectKnowledgeAddConfirmResultEffectSchema,
+  projectKnowledgeAddPreviewParametersEffectSchema,
+  projectKnowledgeAddPreviewResultEffectSchema,
+  projectKnowledgeChangedEffectSchema,
+  projectKnowledgeFileEffectSchema,
+  projectKnowledgeListParametersEffectSchema,
+  projectKnowledgeListResultEffectSchema,
+  projectKnowledgeRemoveConfirmParametersEffectSchema,
+  projectKnowledgeRemoveConfirmResultEffectSchema,
+  projectKnowledgeRemovePreviewParametersEffectSchema,
+  projectKnowledgeRemovePreviewResultEffectSchema,
+  projectKnowledgeSearchParametersEffectSchema,
+  projectKnowledgeSearchResultEffectSchema,
+} from "./knowledge-effect-schema.js";
 
 export const projectCreatePreviewParametersSchema = makeEffectRuntimeSchema(
   projectCreatePreviewParametersEffectSchema,
@@ -367,6 +387,107 @@ export const projectInstructionsChangedSchema = makeEffectRuntimeSchema(
 export type ProjectInstructionsChanged = InferRuntimeSchema<
   typeof projectInstructionsChangedSchema
 >;
+export const projectKnowledgeFileSchema = makeEffectRuntimeSchema(
+  projectKnowledgeFileEffectSchema,
+);
+export type ProjectKnowledgeFile = InferRuntimeSchema<
+  typeof projectKnowledgeFileSchema
+>;
+export const projectKnowledgeListParametersSchema = makeEffectRuntimeSchema(
+  projectKnowledgeListParametersEffectSchema,
+);
+export type ProjectKnowledgeListParameters = InferRuntimeSchema<
+  typeof projectKnowledgeListParametersSchema
+>;
+export const projectKnowledgeListResultSchema = makeEffectRuntimeSchema(
+  projectKnowledgeListResultEffectSchema,
+);
+export type ProjectKnowledgeListResult = InferRuntimeSchema<
+  typeof projectKnowledgeListResultSchema
+>;
+export const projectKnowledgeAddPreviewParametersSchema =
+  makeEffectRuntimeSchema(projectKnowledgeAddPreviewParametersEffectSchema);
+export type ProjectKnowledgeAddPreviewParameters = InferRuntimeSchema<
+  typeof projectKnowledgeAddPreviewParametersSchema
+>;
+export const projectKnowledgeAddPreviewResultSchema = makeEffectRuntimeSchema(
+  projectKnowledgeAddPreviewResultEffectSchema,
+);
+export type ProjectKnowledgeAddPreviewResult = InferRuntimeSchema<
+  typeof projectKnowledgeAddPreviewResultSchema
+>;
+export const projectKnowledgeAddConfirmParametersSchema =
+  makeEffectRuntimeSchema(projectKnowledgeAddConfirmParametersEffectSchema);
+export type ProjectKnowledgeAddConfirmParameters = InferRuntimeSchema<
+  typeof projectKnowledgeAddConfirmParametersSchema
+>;
+export const projectKnowledgeAddConfirmResultSchema = makeEffectRuntimeSchema(
+  projectKnowledgeAddConfirmResultEffectSchema,
+);
+export type ProjectKnowledgeAddConfirmResult = InferRuntimeSchema<
+  typeof projectKnowledgeAddConfirmResultSchema
+>;
+export const projectKnowledgeAddChunkParametersSchema = makeEffectRuntimeSchema(
+  projectKnowledgeAddChunkParametersEffectSchema,
+);
+export type ProjectKnowledgeAddChunkParameters = InferRuntimeSchema<
+  typeof projectKnowledgeAddChunkParametersSchema
+>;
+export const projectKnowledgeAddChunkResultSchema = makeEffectRuntimeSchema(
+  projectKnowledgeAddChunkResultEffectSchema,
+);
+export type ProjectKnowledgeAddChunkResult = InferRuntimeSchema<
+  typeof projectKnowledgeAddChunkResultSchema
+>;
+export const projectKnowledgeAddCommitParametersSchema =
+  makeEffectRuntimeSchema(projectKnowledgeAddCommitParametersEffectSchema);
+export type ProjectKnowledgeAddCommitParameters = InferRuntimeSchema<
+  typeof projectKnowledgeAddCommitParametersSchema
+>;
+export const projectKnowledgeAddCommitResultSchema = makeEffectRuntimeSchema(
+  projectKnowledgeAddCommitResultEffectSchema,
+);
+export type ProjectKnowledgeAddCommitResult = InferRuntimeSchema<
+  typeof projectKnowledgeAddCommitResultSchema
+>;
+export const projectKnowledgeRemovePreviewParametersSchema =
+  makeEffectRuntimeSchema(projectKnowledgeRemovePreviewParametersEffectSchema);
+export type ProjectKnowledgeRemovePreviewParameters = InferRuntimeSchema<
+  typeof projectKnowledgeRemovePreviewParametersSchema
+>;
+export const projectKnowledgeRemovePreviewResultSchema =
+  makeEffectRuntimeSchema(projectKnowledgeRemovePreviewResultEffectSchema);
+export type ProjectKnowledgeRemovePreviewResult = InferRuntimeSchema<
+  typeof projectKnowledgeRemovePreviewResultSchema
+>;
+export const projectKnowledgeRemoveConfirmParametersSchema =
+  makeEffectRuntimeSchema(projectKnowledgeRemoveConfirmParametersEffectSchema);
+export type ProjectKnowledgeRemoveConfirmParameters = InferRuntimeSchema<
+  typeof projectKnowledgeRemoveConfirmParametersSchema
+>;
+export const projectKnowledgeRemoveConfirmResultSchema =
+  makeEffectRuntimeSchema(projectKnowledgeRemoveConfirmResultEffectSchema);
+export type ProjectKnowledgeRemoveConfirmResult = InferRuntimeSchema<
+  typeof projectKnowledgeRemoveConfirmResultSchema
+>;
+export const projectKnowledgeSearchParametersSchema = makeEffectRuntimeSchema(
+  projectKnowledgeSearchParametersEffectSchema,
+);
+export type ProjectKnowledgeSearchParameters = InferRuntimeSchema<
+  typeof projectKnowledgeSearchParametersSchema
+>;
+export const projectKnowledgeSearchResultSchema = makeEffectRuntimeSchema(
+  projectKnowledgeSearchResultEffectSchema,
+);
+export type ProjectKnowledgeSearchResult = InferRuntimeSchema<
+  typeof projectKnowledgeSearchResultSchema
+>;
+export const projectKnowledgeChangedSchema = makeEffectRuntimeSchema(
+  projectKnowledgeChangedEffectSchema,
+);
+export type ProjectKnowledgeChanged = InferRuntimeSchema<
+  typeof projectKnowledgeChangedSchema
+>;
 
 export type WorkspaceContextOperationResult =
   | WorkspaceContextShowResult
@@ -382,6 +503,14 @@ export type ProjectWorkspaceResult =
   | ProjectInstructionsChangeConfirmResult
   | ProjectInstructionsChangePreviewResult
   | ProjectInstructionsShowResult
+  | ProjectKnowledgeAddChunkResult
+  | ProjectKnowledgeAddCommitResult
+  | ProjectKnowledgeAddConfirmResult
+  | ProjectKnowledgeAddPreviewResult
+  | ProjectKnowledgeListResult
+  | ProjectKnowledgeRemoveConfirmResult
+  | ProjectKnowledgeRemovePreviewResult
+  | ProjectKnowledgeSearchResult
   | ProjectListResult
   | ProjectRegisterResult
   | ProjectRenameConfirmResult
@@ -394,10 +523,19 @@ export type ProjectWorkspaceResult =
 
 export type { CommandReceipt } from "../command-receipt/index.js";
 export {
+  DEFAULT_PROJECT_KNOWLEDGE_SEARCH_HITS,
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
   MAX_PROJECT_CONTEXT_NOTES_PER_PROJECT,
   MAX_PROJECT_INSTRUCTIONS_BYTES,
+  MAX_PROJECT_KNOWLEDGE_BYTES,
+  MAX_PROJECT_KNOWLEDGE_CHUNK_BYTES,
+  MAX_PROJECT_KNOWLEDGE_FILE_BYTES,
+  MAX_PROJECT_KNOWLEDGE_FILES,
+  MAX_PROJECT_KNOWLEDGE_SEARCH_HITS,
+  MAX_PROJECT_KNOWLEDGE_SNIPPET_BYTES,
   MAX_WORKSPACE_MEMBERSHIPS,
+  MIN_PROJECT_KNOWLEDGE_TERM_CHARACTERS,
+  PROJECT_KNOWLEDGE_CONTEXT_BYTES,
 } from "./policy.js";
 export {
   PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,

@@ -7,3 +7,22 @@ export const MAX_PROJECT_CONTEXT_NOTES_PER_PROJECT = 1024;
  */
 export const MAX_PROJECT_INSTRUCTIONS_BYTES = 16_384;
 export const MAX_WORKSPACE_MEMBERSHIPS = 32;
+
+/** The most UTF-8 bytes one knowledge file of a Project may hold (1 MiB). */
+export const MAX_PROJECT_KNOWLEDGE_FILE_BYTES = 1_048_576;
+/** The most knowledge files a Project may hold. */
+export const MAX_PROJECT_KNOWLEDGE_FILES = 256;
+/** The most UTF-8 bytes all knowledge files of a Project may hold together (16 MiB). */
+export const MAX_PROJECT_KNOWLEDGE_BYTES = 16_777_216;
+/** A set of up to 16 KiB rides in each Session's turn context; a larger set needs a search. */
+export const PROJECT_KNOWLEDGE_CONTEXT_BYTES = 16_384;
+/** The most raw bytes one upload chunk carries (512 KiB); its base64 form stays inside the Node API body bound. */
+export const MAX_PROJECT_KNOWLEDGE_CHUNK_BYTES = 524_288;
+/** The most hits one knowledge search returns. */
+export const MAX_PROJECT_KNOWLEDGE_SEARCH_HITS = 20;
+/** The hits a knowledge search returns when the caller omits `limit`. */
+export const DEFAULT_PROJECT_KNOWLEDGE_SEARCH_HITS = 5;
+/** The most UTF-8 bytes of file text one search hit shows. */
+export const MAX_PROJECT_KNOWLEDGE_SNIPPET_BYTES = 512;
+/** A search term needs at least three characters, the length of the runs the index matches. */
+export const MIN_PROJECT_KNOWLEDGE_TERM_CHARACTERS = 3;

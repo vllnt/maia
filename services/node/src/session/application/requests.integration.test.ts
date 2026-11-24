@@ -767,7 +767,7 @@ describe("the goal a recovered executor Session is launched with", () => {
 
 describe("the Project instructions a recovered executor Session is launched with", () => {
   it.each(["claude-code", "codex-cli"] as const)(
-    "reads the Session's Project instructions from the Node database at each turn on %s, ahead of the goal",
+    "reads the Session's Project instructions from the Node database at each turn on %s, ahead of its knowledge and goal",
     async (kind) => {
       await withDatabase(async (database) => {
         const workspaceId = await registerWorkspace(database);
@@ -792,6 +792,7 @@ describe("the Project instructions a recovered executor Session is launched with
         const [launch] = await recoverReady(database, kind, "disabled");
         expect(launch?.turnContext?.map(({ name }) => name)).toEqual([
           "project-instructions",
+          "project-knowledge",
           "goal",
         ]);
         const read = launch?.turnContext?.[0]?.read;

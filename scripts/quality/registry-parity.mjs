@@ -59,6 +59,8 @@ const SOURCE_PATHS = {
   sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
   sdkPresentation: "packages/sdk/src/presentation/client.ts",
   sdkProjectGuard: "packages/sdk/src/project-guard/project-guard.ts",
+  sdkProjectKnowledge:
+    "packages/sdk/src/project-knowledge/project-knowledge.ts",
   sdkProjectWorkspace:
     "packages/sdk/src/project-workspace/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool/provider-pool.ts",
@@ -375,6 +377,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkInteraction: RequiredSource;
  *   sdkPortLease: RequiredSource;
  *   sdkProjectGuard: RequiredSource;
+ *   sdkProjectKnowledge: RequiredSource;
  *   sdkRemoteNode: RequiredSource;
  *   sdkRoutine: RequiredSource;
  *   sdkRunLedger: RequiredSource;
@@ -1913,6 +1916,7 @@ const loadSdkSources = (read) => ({
   sdkPortLease: read(SOURCE_PATHS.sdkPortLease),
   sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
   sdkProjectGuard: read(SOURCE_PATHS.sdkProjectGuard),
+  sdkProjectKnowledge: read(SOURCE_PATHS.sdkProjectKnowledge),
   sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
   sdkProviderPool: read(SOURCE_PATHS.sdkProviderPool),
   sdkRelocation: read(SOURCE_PATHS.sdkRelocation),
@@ -1995,6 +1999,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkInteraction",
   "sdkPortLease",
   "sdkProjectGuard",
+  "sdkProjectKnowledge",
   "sdkRemoteNode",
   "sdkRoutine",
   "sdkRunLedger",
@@ -2132,6 +2137,7 @@ const sdkClients = (required) => [
   [required.sdkInteraction, "InteractionClient"],
   [required.sdkPortLease, "PortLeaseClient"],
   [required.sdkProjectGuard, "ProjectGuardClient"],
+  [required.sdkProjectKnowledge, "ProjectKnowledgeClient"],
   [required.sdkRemoteNode, "RemoteNodeClient"],
   [required.sdkRoutine, "RoutineClient"],
   [required.sdkRunLedger, "RunLedgerClient"],

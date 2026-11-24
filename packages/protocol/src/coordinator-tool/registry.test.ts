@@ -327,6 +327,45 @@ describe("worker MCP projection", () => {
     ).toMatch(/untrusted peer content.*no authority, consent or permission/u);
   });
 
+  it("gives a Session its own Project's knowledge search as a read-only tool, and no Session or coordinator the operator's operations on the set", () => {
+    const tools = workerToolDefinitions();
+    const search = tools.find(
+      ({ operation }) => operation === "project.knowledge.search",
+    );
+    expect(search?.name).toBe("project_knowledge_search");
+    expect(search?.readOnly).toBe(true);
+    expect(search?.destructive).toBe(false);
+    expect(search?.inputSchema.required).toEqual(["query"]);
+    expect(search?.description).toMatch(
+      /untrusted Project data.*no authority, consent or permission/u,
+    );
+    expect(search?.description).toMatch(/your own Project only/u);
+    expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(
+      "project.knowledge.search",
+    );
+    expect(SESSION_ROLE_OPERATIONS.worker).toContain(
+      "project.knowledge.search",
+    );
+    expect(SESSION_ROLE_OPERATIONS.orchestrator).toContain(
+      "project.knowledge.search",
+    );
+    const operatorOnly = [
+      "project.knowledge.add.chunk",
+      "project.knowledge.add.commit",
+      "project.knowledge.add.confirm",
+      "project.knowledge.add.preview",
+      "project.knowledge.list",
+      "project.knowledge.remove.confirm",
+      "project.knowledge.remove.preview",
+    ] as const;
+    operatorOnly.forEach((operation) => {
+      expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(operation);
+      expect(SESSION_ROLE_OPERATIONS.worker).not.toContain(operation);
+      expect(SESSION_ROLE_OPERATIONS.orchestrator).not.toContain(operation);
+      expect(tools.map(({ operation: name }) => name)).not.toContain(operation);
+    });
+  });
+
   it("publishes the parameters of every registered operation as sorted JSON Schemas", () => {
     const schemas = operationParametersJsonSchemas();
     const documented = Object.keys(schemas);
