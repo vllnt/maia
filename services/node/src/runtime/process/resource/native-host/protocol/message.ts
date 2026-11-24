@@ -562,15 +562,25 @@ const decodeWithOwnership = (
 ): DecodeWithReader =>
   ownership === "owned" ? decodeOwnedWithReader : decodeBorrowedWithReader;
 
-const decodeDataPayload = (payload: Uint8Array): Buffer => {
-  if (
-    payload.byteLength === 0 ||
-    payload.byteLength > processResourcePolicy.maximumDataChunkBytes
-  ) {
+const decodeDataPayload = (
+  payload: Uint8Array,
+  maximumBytes = processResourcePolicy.maximumDataChunkBytes,
+): Buffer => {
+  if (payload.byteLength === 0 || payload.byteLength > maximumBytes) {
     throw failProcessHostProtocol("message_invalid");
   }
   return Buffer.from(payload);
 };
+
+/**
+ * Decodes a helper's output chunk up to the largest size any tier launches
+ * with; the sequence applies the tier's own limit.
+ */
+const decodeOutputPayload = (payload: Uint8Array): Buffer =>
+  decodeDataPayload(
+    payload,
+    processResourcePolicy.maximumInteractiveDataChunkBytes,
+  );
 
 const decodeExitPayload = (
   reader: ProcessHostPayloadReader,
@@ -1018,7 +1028,7 @@ const decodeHostActiveMessagePayload = (
       }));
     case processHostMessageType.stderrData:
     case processHostMessageType.stdoutData:
-      return { body: decodeDataPayload(frame.payload), type: frame.type };
+      return { body: decodeOutputPayload(frame.payload), type: frame.type };
   }
 };
 

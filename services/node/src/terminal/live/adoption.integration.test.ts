@@ -10,6 +10,7 @@ import {
   Effect,
   FileSystem,
   Layer,
+  Logger,
   Option,
   type PlatformError,
   Schedule,
@@ -529,7 +530,7 @@ const programOutput = (text: string): string => {
 
 /** The flood's line numbers, in the order the text shows them. */
 const floodNumbers = (text: string): readonly number[] =>
-  [...text.matchAll(/^F(\d{5}) /gm)].map((match) => Number(match[1]));
+  [...text.matchAll(/^F(\d{5,}) /gm)].map((match) => Number(match[1]));
 
 const countsUp = (numbers: readonly number[]): boolean =>
   numbers.every(
@@ -544,6 +545,53 @@ const countsUp = (numbers: readonly number[]): boolean =>
  */
 const floodLines = (from: number, to: number): string =>
   `for n in $(seq ${String(from)} ${String(to)}); do printf 'F%05d %01000d\\n' $n 0; [ $((n % 8)) -eq 0 ] && sleep 0.05; done`;
+
+/** A log part as text: a log's details are a map, which `String` would hide. */
+const describedPart = (part: unknown): string =>
+  part instanceof Map ? JSON.stringify([...part]) : String(part);
+
+/** Types the second line a person sends after the Node took the Terminal back, waits for its answer, then closes the Terminal. `after` starts at the newest output. */
+const typeThenClose = Effect.fn("TerminalRestart.typeThenClose")(function* (
+  node: RunningNode,
+  after: Read,
+) {
+  const { controller, revision } = yield* takeControl(
+    node,
+    after.terminalId,
+    "unpaced",
+  );
+  const written = yield* node.runtime.write({
+    bytesBase64: Buffer.from("echo TYPED-$((6*7))\n").toString("base64"),
+    commandId: "command_unpaced_typed_write",
+    controller,
+    expectedTerminalRevision: revision,
+    inputId: "input_unpaced_2",
+    inputSequence: 2,
+    terminalId: after.terminalId,
+  });
+  if (written.outcome !== "acknowledged") {
+    return yield* Effect.die("The typed line was unknown.");
+  }
+  const answered = yield* readUntilShown(node.runtime, after, (text) =>
+    text.includes("TYPED-42"),
+  );
+  const closed = yield* node.runtime.close({
+    commandId: "command_unpaced_close",
+    controller,
+    expectedTerminalRevision: written.receipt.terminalRevision,
+    terminalId: after.terminalId,
+  });
+  return {
+    answered: answered.text.includes("TYPED-42"),
+    closed: closed.outcome,
+  };
+});
+
+/** The lines of the unpaced flood: more than the Node's scrollback holds, so the oldest lines have dropped out by the end. */
+const UNPACED_LINES = 200_000;
+
+/** A program that prints numbered lines as fast as the Terminal takes them, with no pause. */
+const unpacedFlood = `seq -f 'F%05.0f flood line' 1 ${String(UNPACED_LINES)}`;
 
 describeHost("A Terminal across restarts of its Node", () => {
   it.live(
@@ -786,6 +834,106 @@ describeHost("A Terminal across restarts of its Node", () => {
           gapReason: "cursor_expired",
           gapRecovery: "resync-required",
           gapStartsAtTheOldestChunk: true,
+          noHole: true,
+          reachesTheEnd: true,
+          serving: true,
+          startsAfterTheFirstLine: true,
+          state: "running",
+        });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "survives an unpaced flood a Node takes back: the Node holds the helper back, the Terminal runs on and answers",
+    () =>
+      Effect.gen(function* () {
+        const paths = yield* Effect.promise(prepareProfile);
+        const directory = yield* Effect.promise(() =>
+          mkdtemp(join(tmpdir(), "maia-flood-")),
+        );
+        roots.push(directory);
+        const gate = join(directory, "go");
+        /** The program waits for the gate, so the flood starts while the second Node holds the Terminal. */
+        const command = `echo READY-$((6*7)); while [ ! -e '${gate}' ]; do sleep 0.1; done; ${unpacedFlood}; echo END-$((6*7))\n`;
+
+        const first = yield* runNode(paths, (node) =>
+          Effect.gen(function* () {
+            const terminalId = yield* startLoop(node, "unpaced", command);
+            const reader = yield* readUntilShown(
+              node.runtime,
+              readerAfter(terminalId),
+              (text) => text.includes("READY-42"),
+            );
+            return { cursor: reader.cursor, terminalId };
+          }),
+        );
+
+        const logged: string[] = [];
+        const logger = Logger.make(({ message }) => {
+          logged.push(
+            Array.isArray(message)
+              ? message.map(describedPart).join(" ")
+              : String(message),
+          );
+        });
+        const outcome = yield* runNode(paths, (node) =>
+          Effect.gen(function* () {
+            yield* Effect.promise(() => writeFile(gate, ""));
+            /** A Terminal that ends under the flood ends the wait at once, with a different word. */
+            const flooded = yield* Effect.race(
+              newestChunksShow(node.runtime, first.terminalId, "END-42").pipe(
+                Effect.as("reached the end" as const),
+              ),
+              waitForDisconnected(node, first.terminalId).pipe(
+                Effect.as("disconnected" as const),
+              ),
+            );
+            const reader = yield* readFrom(
+              node.runtime,
+              readerAfter(first.terminalId, first.cursor),
+            );
+            const failed = yield* node.runtime.failure.pipe(
+              Effect.timeoutOption("500 millis"),
+            );
+            const { terminal } = yield* node.database.showTerminal(
+              first.terminalId,
+            );
+            const typed =
+              terminal.state === "running"
+                ? yield* typeThenClose(
+                    node,
+                    readerAfter(first.terminalId, reader.cursor),
+                  )
+                : { answered: false, closed: "not asked" };
+            return { ...typed, failed, flooded, reader, state: terminal.state };
+          }),
+        ).pipe(Effect.provide(Logger.layer([logger])));
+
+        const numbers = floodNumbers(outcome.reader.text);
+        expect({
+          answered: outcome.answered,
+          closed: outcome.closed,
+          flooded: outcome.flooded,
+          gapReason: outcome.reader.gap?.reason,
+          gapStartsAtTheOldestChunk:
+            outcome.reader.gap?.oldestAvailableCursor ===
+            outcome.reader.firstCursor,
+          helperLost: logged.filter((line) =>
+            line.includes("maia.node.terminal_helper_lost"),
+          ),
+          noHole: countsUp(numbers),
+          reachesTheEnd: numbers.at(-1) === UNPACED_LINES,
+          serving: Option.isNone(outcome.failed),
+          startsAfterTheFirstLine: (numbers[0] ?? 0) > 1,
+          state: outcome.state,
+        }).toEqual({
+          answered: true,
+          closed: "acknowledged",
+          flooded: "reached the end",
+          gapReason: "cursor_expired",
+          gapStartsAtTheOldestChunk: true,
+          helperLost: [],
           noHole: true,
           reachesTheEnd: true,
           serving: true,

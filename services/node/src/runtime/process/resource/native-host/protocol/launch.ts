@@ -436,6 +436,14 @@ const validResourceLimits = (limits: ProcessResourceLimits): boolean =>
   limits.maximumWallTimeMilliseconds <=
     processResourcePolicy.maximumWallTimeMilliseconds;
 
+/** Gives the largest data chunk a launch of this tier may ask a helper for. */
+export const maximumProcessHostDataChunkBytes = (
+  tier: ProcessContainmentTier | undefined,
+): number =>
+  tier === "local_user_interactive_terminal"
+    ? processResourcePolicy.maximumInteractiveDataChunkBytes
+    : processResourcePolicy.maximumDataChunkBytes;
+
 const validStreamLimits = (
   streamLimits: ProcessStreamLimits,
   tier: ProcessContainmentTier,
@@ -443,9 +451,7 @@ const validStreamLimits = (
   Number.isSafeInteger(streamLimits.maximumDataChunkBytes) &&
   streamLimits.maximumDataChunkBytes > 0 &&
   streamLimits.maximumDataChunkBytes <=
-    (tier === "local_user_interactive_terminal"
-      ? processResourcePolicy.maximumInteractiveDataChunkBytes
-      : processResourcePolicy.maximumDataChunkBytes) &&
+    maximumProcessHostDataChunkBytes(tier) &&
   Number.isSafeInteger(streamLimits.maximumPendingInputBytes) &&
   streamLimits.maximumPendingInputBytes > 0 &&
   streamLimits.maximumPendingInputBytes <=

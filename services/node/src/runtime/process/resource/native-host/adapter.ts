@@ -254,6 +254,7 @@ const buildConnection = Effect.fn("NativeProcessHostAdapter.buildConnection")(
   function* (input: ConnectionBuildInput) {
     const output = yield* makeNativeProcessHostOutput(
       input.request.streamLimits.maximumPendingOutputBytes,
+      input.request.owner.kind === "interactive-terminal" ? "wait" : "fail",
     );
     const inputAdmission = yield* Semaphore.make(
       input.request.streamLimits.maximumPendingInputBytes,

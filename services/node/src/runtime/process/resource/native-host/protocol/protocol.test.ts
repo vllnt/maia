@@ -603,6 +603,35 @@ describe("maia.process-host/v2 fixed binary protocol", () => {
     );
   });
 
+  it("takes helper output up to the chunk limit of its tier and rejects one byte more", () => {
+    const output = (bytes: number): Buffer =>
+      encodeProcessHostFrame({
+        nonce,
+        payload: Buffer.alloc(bytes, 0x20),
+        type: processHostMessageType.stdoutData,
+      });
+    const terminal = adoptedSequence(3);
+    const lesser = startRunningSequence();
+
+    expect(
+      [17_240, 32 * 1024].map((bytes) => terminal.accept(output(bytes)).type),
+    ).toEqual([
+      processHostMessageType.stdoutData,
+      processHostMessageType.stdoutData,
+    ]);
+    expect(lesser.accept(output(16 * 1024)).type).toBe(
+      processHostMessageType.stdoutData,
+    );
+    expectProtocolReason(
+      () => terminal.accept(output(32 * 1024 + 1)),
+      "message_invalid",
+    );
+    expectProtocolReason(
+      () => lesser.accept(output(16 * 1024 + 1)),
+      "message_invalid",
+    );
+  });
+
   it("rejects hostile Terminal resize dimensions in both codec directions", () => {
     [
       terminalResizeMessage(1, 24),

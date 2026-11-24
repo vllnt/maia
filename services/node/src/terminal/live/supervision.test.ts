@@ -359,9 +359,13 @@ const loseOneHelper = Effect.fn("LiveTerminalOutputTest.loseOneHelper")(
     });
     yield* Queue.offer(chunks, terminalOutputMarker);
     yield* Deferred.succeed(lose, true);
+    /**
+     * The settlement stores `disconnected` first, then removes the kept record
+     * and the active entry: wait for its last step, which the result reads.
+     */
     yield* waitUntil(
-      Effect.sync(() => storedTerminal(paths, terminalId)),
-      ({ state: stored }) => stored === "disconnected",
+      Effect.sync(() => state.active.has(terminalId)),
+      (active) => !active,
     );
     yield* Queue.offer(chunks, terminalOutputMarker);
     const { terminal } = yield* database.showTerminal(otherTerminalId);

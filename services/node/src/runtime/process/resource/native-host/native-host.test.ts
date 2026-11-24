@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect, Ref } from "effect";
+import { Effect, Fiber, Ref, Stream } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { processResourcePolicy } from "../contract/index.js";
@@ -80,6 +80,17 @@ const artifactFixture = async (): Promise<{
   };
 };
 
+/** Lets every fiber that can run do so, then says whether `fiber` has ended. */
+const endedAfterYielding = (
+  fiber: Fiber.Fiber<unknown, unknown>,
+): Effect.Effect<boolean> =>
+  Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, {
+    discard: true,
+  }).pipe(Effect.map(() => fiber.pollUnsafe() !== undefined));
+
+const textOf = (chunks: readonly Uint8Array[]): readonly string[] =>
+  chunks.map((chunk) => Buffer.from(chunk).toString("utf8"));
+
 afterEach(async () => {
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { force: true, recursive: true })),
@@ -146,6 +157,138 @@ describe("native process-host bounded output", () => {
         return yield* Effect.result(
           output.offer("stdout", Buffer.from("12345")),
         );
+      }),
+    );
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { code: "saturated" },
+    });
+  });
+
+  it("holds a Terminal's offer over the byte budget until the consumer takes a chunk", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const output = yield* makeNativeProcessHostOutput(4, "wait");
+          const pull = yield* Stream.toPull(output.standardOutput);
+          yield* output.offer("stdout", Buffer.from("123"));
+          const waiting = yield* Effect.forkChild(
+            output.offer("stdout", Buffer.from("45")),
+          );
+          const endedWhileFull = yield* endedAfterYielding(waiting);
+          const heldWhileFull = textOf(yield* pull);
+          yield* Fiber.join(waiting);
+          return {
+            endedWhileFull,
+            heldWhileFull,
+            next: textOf(yield* pull),
+          };
+        }),
+      ),
+    );
+    expect(result).toEqual({
+      endedWhileFull: false,
+      heldWhileFull: ["123"],
+      next: ["45"],
+    });
+  });
+
+  it("holds a Terminal's offer over the chunk budget until the consumer takes", async () => {
+    const limit = processResourcePolicy.maximumPendingOutputChunks;
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const output = yield* makeNativeProcessHostOutput(4096, "wait");
+          yield* Effect.forEach(
+            Array.from({ length: limit }),
+            () => output.offer("stdout", Buffer.from("x")),
+            { discard: true },
+          );
+          const waiting = yield* Effect.forkChild(
+            output.offer("stdout", Buffer.from("y")),
+          );
+          const endedWhileFull = yield* endedAfterYielding(waiting);
+          const taken = textOf(
+            yield* Stream.runCollect(
+              Stream.take(output.standardOutput, limit + 1),
+            ),
+          );
+          yield* Fiber.join(waiting);
+          return {
+            endedWhileFull,
+            last: taken.slice(-1),
+            takenCount: taken.length,
+          };
+        }),
+      ),
+    );
+    expect(result).toEqual({
+      endedWhileFull: false,
+      last: ["y"],
+      takenCount: limit + 1,
+    });
+  });
+
+  it("gives back nothing it did not take when a waiting offer is interrupted", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const output = yield* makeNativeProcessHostOutput(4, "wait");
+          const pull = yield* Stream.toPull(output.standardOutput);
+          yield* output.offer("stdout", Buffer.from("1234"));
+          const waiting = yield* Effect.forkChild(
+            output.offer("stdout", Buffer.from("5")),
+          );
+          const endedWhileFull = yield* endedAfterYielding(waiting);
+          yield* Fiber.interrupt(waiting);
+          const taken = textOf(yield* pull);
+          const whole = yield* Effect.forkChild(
+            output.offer("stdout", Buffer.from("6789")),
+          );
+          return {
+            endedWhileFull,
+            taken,
+            wholeBudgetFitsAgain: yield* endedAfterYielding(whole),
+          };
+        }),
+      ),
+    );
+    expect(result).toEqual({
+      endedWhileFull: false,
+      taken: ["1234"],
+      wholeBudgetFitsAgain: true,
+    });
+  });
+
+  it("fails a Terminal's chunk larger than the whole budget at once", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const output = yield* makeNativeProcessHostOutput(4, "wait");
+        const attempt = yield* Effect.forkChild(
+          Effect.result(output.offer("stdout", Buffer.from("12345"))),
+        );
+        return (yield* endedAfterYielding(attempt))
+          ? yield* Fiber.join(attempt)
+          : "waiting";
+      }),
+    );
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { code: "saturated" },
+    });
+  });
+
+  it("fails another owner's offer over the budget at once", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const output = yield* makeNativeProcessHostOutput(4);
+        yield* output.offer("stdout", Buffer.from("123"));
+        const attempt = yield* Effect.forkChild(
+          Effect.result(output.offer("stdout", Buffer.from("45"))),
+        );
+        return (yield* endedAfterYielding(attempt))
+          ? yield* Fiber.join(attempt)
+          : "waiting";
       }),
     );
     expect(result).toMatchObject({

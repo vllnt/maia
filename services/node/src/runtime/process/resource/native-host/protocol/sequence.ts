@@ -23,7 +23,10 @@ import {
   failProcessHostProtocol,
   processHostBytesEqual,
 } from "./frame.js";
-import { isLinuxProcessHostTarget } from "./launch.js";
+import {
+  isLinuxProcessHostTarget,
+  maximumProcessHostDataChunkBytes,
+} from "./launch.js";
 import {
   describeProcessHostLifecycle,
   type ProcessHostLifecycleEvent,
@@ -222,7 +225,19 @@ export class ProcessHostProtocolSequence {
   #validateBinding(message: ProcessHostMessage): void {
     this.#validatePreparationBinding(message);
     this.#validateLifecycleBinding(message);
+    this.#validateOutputBinding(message);
     this.#validateTerminalBinding(message);
+  }
+
+  #validateOutputBinding(message: ProcessHostMessage): void {
+    if (
+      (message.type === processHostMessageType.stderrData ||
+        message.type === processHostMessageType.stdoutData) &&
+      message.body.byteLength >
+        maximumProcessHostDataChunkBytes(this.#selectedTier)
+    ) {
+      throw failProcessHostProtocol("message_invalid");
+    }
   }
 
   #validatePreparationBinding(message: ProcessHostMessage): void {

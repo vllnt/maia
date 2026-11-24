@@ -1290,6 +1290,15 @@ of the lease, and the cursors then number above the bytes the helper wrote, as
 they did before. The restart test reads one program's output through two
 restarts with the cursor of the first Node and checks that it is whole.
 
+A Terminal a Node adopted holds its program back when the program prints faster
+than the Node takes the output (ZU1a-3e). The connection waits for room in the
+pending-output budget and stops reading the helper, so the helper stops reading
+the program's pty and nothing is lost, instead of ending the tree with
+`saturated`. The wait has no deadline and ends with the connection's scope. The
+output of any other owner over the budget still ends its tree. A held-back pty
+returns more than 16 KiB in one read, so the Node takes a Terminal's output
+chunk up to the 32 KiB its launch allows and any other owner's up to 16 KiB.
+
 A remote install writes a second systemd user unit, `maia-helpers-<profile>.service`,
 beside the Node's `maia-node-<profile>.service`. It owns a delegated cgroup, runs
 a placeholder in its `holder` subgroup and ends everything in it
