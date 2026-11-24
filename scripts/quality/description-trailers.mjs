@@ -34,7 +34,7 @@ const lastParagraph = (description) =>
 /**
  * The trailer lines the commits carry and the last paragraph of the
  * description lacks, one per distinct value, in key order. A last paragraph
- * with a line that is not a trailer has no trailers, as in a squash message.
+ * whose first line is not a trailer has no trailers, as in a squash message.
  * @param {string} log `git log -z --format=%B` of the change @param {string} description
  * @returns {ReadonlyArray<string>}
  */

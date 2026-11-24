@@ -503,8 +503,11 @@ that commit (event `merge_group`), and `main` moves to that same commit when
 and `main` does not move. So `main` only ever holds a commit that passed, also
 when two pull requests that each passed alone break together.
 
-Merging a pull request (`gh pr merge --squash`, or the button) adds it to the
-queue; nothing merges past it. Three things follow:
+Merging a pull request adds it to the queue; nothing merges past it. The
+button does that, and so does the GraphQL mutation `enqueuePullRequest` with
+the pull request's id and `expectedHeadOid`, the head commit that was checked.
+`gh pr merge` does not: it enqueues through auto-merge, which this repository
+leaves off. Three things follow:
 
 1. The ruleset on `main` requires `CI result` and the genericity check, and
    both workflows report on merge groups.
@@ -519,7 +522,11 @@ queue; nothing merges past it. Three things follow:
    description and rerun the job. It reads the description from the GitHub API,
    so a rerun after an edit sees the new text, and it fails when it cannot read
    the description. A pull request whose commits carry neither trailer makes no
-   API call.
+   API call. The queue wraps each line of the description at 72 characters with
+   plain line breaks, so a long trailer reaches `main` in several lines. The
+   checks read it as one: in a paragraph that starts with a `Key: value` line,
+   a line that starts no trailer continues the one above it. Write a trailer
+   on one line and leave the wrapping to the queue.
 3. A push to `main` does not test again the commits that the merge groups' runs
    passed, so the queue adds no third full run for each change: the scope job
    vouches for each commit since the green base by its merge group run or its

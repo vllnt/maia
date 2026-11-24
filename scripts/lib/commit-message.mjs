@@ -1,28 +1,71 @@
 const trailerLine = /^([\dA-Za-z-]+)[\t ]*:(.*)$/u;
 const continuationLine = /^[\t ]/u;
+const hyphenatedKey = /^[\dA-Za-z]+(?:-[\dA-Za-z]+)+$/u;
 const paragraphBreak = /\0|\n(?:[\t ]*\n)+/u;
+
+/**
+ * The merge queue writes a squash message from the pull request description
+ * and wraps each line at this width, word by word, with plain line breaks. A
+ * long trailer reaches main as two or more unindented lines.
+ */
+const wrapWidth = 72;
 
 /** @typedef {ReadonlyArray<readonly [string, string]>} Trailers */
 
 /**
- * Adds a paragraph's next line to its trailers: an indented line continues
- * the last value, and a line that is neither voids the paragraph.
+ * Whether the wrap could have moved `line` down from the line above it: that
+ * line fits the width, and the first word of `line` no longer fitted on it.
+ * @param {string} above @param {string} line
+ */
+const wrappedFrom = (above, line) =>
+  above.length <= wrapWidth &&
+  above.length + 1 + (line.split(/[\t ]/u)[0]?.length ?? 0) > wrapWidth;
+
+/**
+ * Adds a paragraph's next line to its trailers. The first line must be a
+ * `Key: value` line, or the paragraph is prose and holds none. A later
+ * `Key: value` line starts a trailer when its key has a hyphen
+ * (`Growth-Accepted`) or when the wrap cannot have put it there; any other
+ * line continues the value above it, indented or not. So the wrapped rest of
+ * a trailer that happens to start with a word and a colon (`steer: the ...`)
+ * stays part of that trailer.
  * @param {Trailers | undefined} trailers @param {string} line
+ * @param {string} above The line before `line` in the paragraph, or none.
  * @returns {Trailers | undefined}
  */
-const addLine = (trailers, line) => {
-  const last = trailers?.at(-1);
+const addLine = (trailers, line, above) => {
   if (trailers === undefined) return trailers;
-  if (last !== undefined && continuationLine.test(line)) {
-    return [
-      ...trailers.slice(0, -1),
-      [last[0], `${last[1]} ${line.trim()}`.trim()],
-    ];
-  }
-  const match = trailerLine.exec(line);
-  return match?.[1] === undefined || match[2] === undefined
+  const last = trailers.at(-1);
+  const match = continuationLine.test(line)
     ? undefined
-    : [...trailers, [match[1], match[2].trim()]];
+    : (trailerLine.exec(line) ?? undefined);
+  const key = match?.[1];
+  const value = match?.[2];
+  if (
+    key !== undefined &&
+    value !== undefined &&
+    (last === undefined || hyphenatedKey.test(key) || !wrappedFrom(above, line))
+  ) {
+    return [...trailers, [key, value.trim()]];
+  }
+  return last === undefined
+    ? undefined
+    : [...trailers.slice(0, -1), [last[0], `${last[1]} ${line.trim()}`.trim()]];
+};
+
+/**
+ * The trailers of one paragraph; a paragraph of prose has none.
+ * @param {string} paragraph @returns {Trailers}
+ */
+const paragraphTrailers = (paragraph) => {
+  const lines = paragraph.split("\n").filter((line) => line !== "");
+  return (
+    lines.reduce(
+      (trailers, line, index) =>
+        addLine(trailers, line, lines[index - 1] ?? ""),
+      /** @type {Trailers | undefined} */ ([]),
+    ) ?? []
+  );
 };
 
 /**
@@ -30,9 +73,9 @@ const addLine = (trailers, line) => {
  * prints. A squash merge stacks the message of each squashed commit, so the
  * trailers of any commit but the last land mid-message, where Git's trailer
  * parser no longer looks; this reads every paragraph. A trailer paragraph
- * holds nothing but `Key: value` lines and their indented continuations, as
- * in Git, and the key ignores case, so a key that starts a line of prose
- * counts for nothing.
+ * starts with a `Key: value` line; the lines after it are further trailers or
+ * the wrapped rest of the one above. The key ignores case, and a key that
+ * starts a later line of prose counts for nothing.
  * @param {string} log @param {string} key
  * @returns {ReadonlyArray<string>}
  */
@@ -40,16 +83,7 @@ export const trailerValues = (log, key) =>
   log
     .replaceAll("\r\n", "\n")
     .split(paragraphBreak)
-    .flatMap(
-      (paragraph) =>
-        paragraph
-          .split("\n")
-          .filter((line) => line !== "")
-          .reduce(
-            (trailers, line) => addLine(trailers, line),
-            /** @type {Trailers | undefined} */ ([]),
-          ) ?? [],
-    )
+    .flatMap((paragraph) => paragraphTrailers(paragraph))
     .flatMap(([name, value]) =>
       name.toLowerCase() === key.toLowerCase() && value !== "" ? [value] : [],
     );
