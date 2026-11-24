@@ -232,6 +232,10 @@ jobs:
     # small lane; the lanes share one capacity budget.
     runs-on: linux-2vcpu
     timeout-minutes: 5
+    # pull-requests: read reads the description of the pull request.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -252,6 +256,16 @@ jobs:
           else
             echo "::notice::No commit $GROWTH_BASE to measure growth against; skipped."
           fi
+      # The merge queue squashes with the pull request description, so a
+      # Growth-Accepted or Metrics-Accepted trailer that only a commit message
+      # carries is dropped and the merge group's run fails late. This fails
+      # the pull request first. It reads the description from the API on each
+      # run, so a rerun after an edit sees the new text.
+      - name: Check the acceptance trailers in the pull request description
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality/description-trailers.mjs --base HEAD^1
       # What the change adds, under the pre-commit hook's own rules: a
       # token-shaped string in an added line, and a file over 1 MiB. A merge
       # group is read from its base commit, so every queued commit counts. A

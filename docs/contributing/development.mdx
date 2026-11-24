@@ -469,6 +469,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | quality (every script)                                                             |
 | Tooling typecheck                                                                                              | -            | when a script changed | quality                                                                            |
 | Growth budget                                                                                                  | -            | yes                   | growth                                                                             |
+| Acceptance trailers of the commits repeated in the last paragraph of the pull request description              | -            | -                     | growth (pull requests)                                                             |
 | Lean-development check, changelog, benchmark stories                                                           | -            | -                     | quality                                                                            |
 | Tooling tests                                                                                                  | -            | -                     | test                                                                               |
 | Package lint, typecheck and build                                                                              | staged files | -                     | quality                                                                            |
@@ -494,7 +495,15 @@ setting, not a code change. It is off until these three hold:
 2. The squash message comes from the pull request: the queue writes the title
    and the description, not a message given at merge time. The
    `Growth-Accepted` and `Metrics-Accepted` trailers therefore sit in the last
-   paragraph of the pull request description, and a check reads them there.
+   paragraph of the pull request description. This holds: the `growth` job runs
+   `scripts/quality/description-trailers.mjs` on each pull request and fails it
+   when a commit carries one of these trailers that the last paragraph of the
+   description lacks (the key ignores case, and the value is compared after
+   collapsing whitespace). The job names each missing line; add it to the
+   description and rerun the job. It reads the description from the GitHub API,
+   so a rerun after an edit sees the new text, and it fails when it cannot read
+   the description. A pull request whose commits carry neither trailer makes no
+   API call.
 3. A push to `main` does not test again a tree that the merge group's run
    passed, so the queue adds no third full run for each change.
 

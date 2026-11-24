@@ -362,21 +362,16 @@ void test("a push to main checks every commit since the last passing run for sec
   );
 });
 
-void test("only the scope and metrics jobs may read workflow runs and artifacts", () => {
+void test("only the scope and metrics jobs may read workflow runs and artifacts, and only the scope and growth jobs may read pull requests", () => {
+  const granted = new Map([
+    // It reads the description of the pull request under test.
+    ["growth", { contents: "read", ["pull-requests"]: "read" }],
+    ["metrics", { actions: "read", contents: "read" }],
+    // It also reads the pull request a pushed commit came from.
+    ["scope", { actions: "read", contents: "read", ["pull-requests"]: "read" }],
+  ]);
   workflowJobs.forEach((name) => {
-    const permissions = workflowJob(name).permissions;
-    if (name === "scope") {
-      // It also reads the pull request a pushed commit came from.
-      assert.deepEqual(permissions, {
-        actions: "read",
-        contents: "read",
-        ["pull-requests"]: "read",
-      });
-    } else if (name === "metrics") {
-      assert.deepEqual(permissions, { actions: "read", contents: "read" });
-    } else {
-      assert.equal(permissions, undefined, name);
-    }
+    assert.deepEqual(workflowJob(name).permissions, granted.get(name), name);
   });
 });
 
@@ -758,6 +753,8 @@ void test("checks the growth budget in a job only the CI result job waits on", (
 const contentStepName =
   "Check the added lines for secrets and the files for size";
 const subjectStepName = "Check the subject that lands on main";
+const trailersStepName =
+  "Check the acceptance trailers in the pull request description";
 
 void test("the growth job also guards secrets and file sizes, from the base of each event", () => {
   const growth = workflowJob("growth");
@@ -767,6 +764,7 @@ void test("the growth job also guards secrets and file sizes, from the base of e
       "Check out source",
       "Install Node.js",
       "Check the growth budget",
+      trailersStepName,
       contentStepName,
       subjectStepName,
     ],
@@ -782,6 +780,29 @@ void test("the growth job also guards secrets and file sizes, from the base of e
     content.run,
     'node scripts/quality/change-guard.mjs content --base "$GUARD_BASE"',
   );
+});
+
+void test("a pull request's description repeats the acceptance trailers of its commits, read from the API with the job's token", () => {
+  const step = workflowStep(workflowJob("growth"), trailersStepName);
+  // A pull request has a description to read; a push and a merge group have
+  // none.
+  assert.equal(
+    step.if,
+    "${{ !cancelled() && github.event_name == 'pull_request' }}",
+  );
+  assert.deepEqual(step.env, { ["GITHUB_TOKEN"]: "${{ github.token }}" });
+  assert.equal(
+    step.run,
+    "node scripts/quality/description-trailers.mjs --base HEAD^1",
+  );
+  assert.equal(step["continue-on-error"], undefined);
+  workflowJobs.forEach((name) => {
+    assert.ok(
+      name === "growth" ||
+        !jobCommands(name).join("\n").includes("description-trailers.mjs"),
+      name,
+    );
+  });
 });
 
 void test("the growth job checks the subject, runs each guard unless cancelled and installs no dependency", () => {
