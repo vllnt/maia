@@ -274,8 +274,8 @@ void test("a pull request's newer push cancels its older run; main keeps its run
   );
 });
 
-/** Every workflow file a pull request starts, parsed. */
-const pullRequestWorkflows = () => {
+/** Every workflow file, parsed. */
+const workflowFiles = () => {
   const directory = `${repositoryRoot}/.github/workflows`;
   return readdirSync(directory)
     .filter((file) => /\.ya?ml$/u.test(file))
@@ -284,13 +284,16 @@ const pullRequestWorkflows = () => {
       parsed: requireRecord(
         parse(readFileSync(`${directory}/${file}`, "utf8")),
       ),
-    }))
-    .filter(({ parsed }) =>
-      Object.keys(requireRecord(parsed.on)).some((event) =>
-        event.startsWith("pull_request"),
-      ),
-    );
+    }));
 };
+
+/** Every workflow file a pull request starts, parsed. */
+const pullRequestWorkflows = () =>
+  workflowFiles().filter(({ parsed }) =>
+    Object.keys(requireRecord(parsed.on)).some((event) =>
+      event.startsWith("pull_request"),
+    ),
+  );
 
 void test("every workflow a pull request starts cancels that pull request's older run", () => {
   const started = pullRequestWorkflows();
@@ -914,6 +917,39 @@ void test("the CI result job fails on a failed or cancelled job, and says which"
     assert.match(failed.stdout, new RegExp(`^growth: ${result}$`, "mu"));
     assert.match(failed.stdout, /^quality: success$/mu);
     assert.match(failed.stdout, /^::error::/mu);
+  });
+});
+
+void test("the CI result job finds a failed job in more lines than a pipe holds", () => {
+  // The first job failed and the lines exceed a pipe's 64 KiB: a reader that
+  // stops at that first line cuts a piped writer off.
+  const needs = Object.fromEntries(
+    Array.from({ length: 110 }, (_, index) => [
+      `job-${String(index).padStart(3, "0")}-${"x".repeat(1000)}`,
+      { outputs: {}, result: index === 0 ? "failure" : "success" },
+    ]),
+  );
+  Array.from({ length: 20 }).forEach((_, run) => {
+    assert.equal(runResult(needs).status, 1, `run ${String(run)}`);
+  });
+});
+
+void test("no workflow step pipes into a reader that stops early", () => {
+  // A run step's shell sets pipefail. A reader that stops before the end
+  // breaks the writer's pipe, so the pipeline fails whatever the reader found.
+  const stopsEarly = /\|\s*(?:grep\s+-\w*q|head\b)/u;
+  const steps = workflowFiles().flatMap(({ file, parsed }) =>
+    Object.entries(requireRecord(parsed.jobs)).flatMap(([job, value]) =>
+      workflowSteps(requireRecord(value)).map((step) => ({ file, job, step })),
+    ),
+  );
+  assert.ok(steps.length > 0);
+  steps.forEach(({ file, job, step }) => {
+    assert.doesNotMatch(
+      String(step.run ?? ""),
+      stopsEarly,
+      `${file}, job ${job}, step "${String(step.name)}": give the reader its input as a here-string (<<<) or let it read to the end`,
+    );
   });
 });
 

@@ -697,7 +697,10 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$results"
-          if printf '%s\n' "$results" | grep -qvE ': (success|skipped)$'; then
+          # A here-string, never a pipe: grep stops at the first such line,
+          # and under pipefail a writer cut off by that stop fails the
+          # pipeline, which would read here as "every job passed".
+          if grep -qvE ': (success|skipped)$' <<< "$results"; then
             echo "::error::A job neither passed nor was skipped."
             exit 1
           fi
