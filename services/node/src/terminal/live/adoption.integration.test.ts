@@ -272,6 +272,24 @@ const outputOf = (
 ): Effect.Effect<string, NodeRuntimeError> =>
   outputFrom(runtime, { cursor: "0", terminalId, text: "" });
 
+type HeldCursors = { readonly head: bigint; readonly oldest: bigint };
+
+/** The newest cursor the Node issued for the Terminal, and the oldest output it holds. */
+const heldCursors = (
+  runtime: LiveTerminalRuntimeService,
+  terminalId: string,
+): Effect.Effect<HeldCursors, NodeRuntimeError> =>
+  runtime.read({ afterChunkCursor: "0", limit: 1, terminalId }).pipe(
+    Effect.map((page) => ({
+      head: BigInt(page.headChunkCursor),
+      oldest: BigInt(
+        page.gap?.oldestAvailableCursor ??
+          page.items[0]?.cursor ??
+          page.headChunkCursor,
+      ),
+    })),
+  );
+
 type TickLine = { readonly pid: string; readonly tick: number };
 
 /** The whole lines the loop printed. A Terminal ends a line with a carriage return and a line feed. */
@@ -382,8 +400,10 @@ describeHost("A Terminal across restarts of its Node", () => {
         const first = yield* runNode(paths, (node) =>
           Effect.gen(function* () {
             const terminalId = yield* startLoop(node, "restart");
+            const lines = yield* waitForTicks(node.runtime, terminalId, 2);
             return {
-              lines: yield* waitForTicks(node.runtime, terminalId, 2),
+              cursors: yield* heldCursors(node.runtime, terminalId),
+              lines,
               terminalId,
             };
           }),
@@ -407,8 +427,14 @@ describeHost("A Terminal across restarts of its Node", () => {
             const { terminal } = yield* node.database.showTerminal(
               first.terminalId,
             );
+            const lines = yield* waitForTicks(
+              node.runtime,
+              first.terminalId,
+              2,
+            );
             return {
-              lines: yield* waitForTicks(node.runtime, first.terminalId, 2),
+              cursors: yield* heldCursors(node.runtime, first.terminalId),
+              lines,
               state: terminal.state,
             };
           }),
@@ -417,9 +443,15 @@ describeHost("A Terminal across restarts of its Node", () => {
           newer: second.lines.every(
             (line) => line.tick > lastTick(first.lines),
           ),
+          numberedAbove: second.cursors.oldest > first.cursors.head,
           shellsSeen: shells(second.lines),
           state: second.state,
-        }).toEqual({ newer: true, shellsSeen: [shell], state: "running" });
+        }).toEqual({
+          newer: true,
+          numberedAbove: true,
+          shellsSeen: [shell],
+          state: "running",
+        });
 
         const closed = yield* runNode(paths, (node) =>
           Effect.gen(function* () {
@@ -428,6 +460,7 @@ describeHost("A Terminal across restarts of its Node", () => {
               first.terminalId,
               2,
             );
+            const cursors = yield* heldCursors(node.runtime, first.terminalId);
             const { controller, revision } = yield* takeControl(
               node,
               first.terminalId,
@@ -439,19 +472,21 @@ describeHost("A Terminal across restarts of its Node", () => {
               expectedTerminalRevision: revision,
               terminalId: first.terminalId,
             });
-            return { lines, result };
+            return { cursors, lines, result };
           }),
         );
         expect({
           newer: closed.lines.every(
             (line) => line.tick > lastTick(second.lines),
           ),
+          numberedAbove: closed.cursors.oldest > second.cursors.head,
           outcome: closed.result.outcome,
           recorded: yield* records.ids,
           shellGone: yield* goneWithin(shell, 50),
           shellsSeen: shells(closed.lines),
         }).toEqual({
           newer: true,
+          numberedAbove: true,
           outcome: "acknowledged",
           recorded: [],
           shellGone: true,

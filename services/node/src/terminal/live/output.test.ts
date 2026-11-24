@@ -440,13 +440,104 @@ describe("live Terminal output buffer", () => {
         const output = yield* makeLiveTerminalOutput(smallPolicy);
         expect((yield* page(output, exited, { after: "0" })).gap).toBe("100");
 
-        yield* output.open(exited.id, 1);
+        yield* output.open(exited.id, 1, 0n);
         expect(yield* page(output, exited, { after: "0" })).toEqual({
           gap: undefined,
           head: "0",
           items: [],
           next: undefined,
         });
+        database.close();
+      }),
+  );
+
+  it.effect(
+    "starts a Terminal taken back above the cursors an earlier Node issued and reports them lost",
+    () =>
+      Effect.gen(function* () {
+        const database = makeSessionTestDatabase();
+        const terminal = liveTerminal(database, "terminal_output_taken_back");
+        const later = liveTerminal(database, "terminal_output_taken_later");
+        const output = yield* makeLiveTerminalOutput(smallPolicy);
+        yield* output.open(terminal.id, 1, 11n);
+
+        expect(yield* page(output, terminal, { after: "11" })).toEqual({
+          gap: undefined,
+          head: "11",
+          items: [],
+          next: undefined,
+        });
+        expect(yield* page(output, terminal, { after: "7" })).toEqual({
+          gap: "11",
+          head: "11",
+          items: [],
+          next: undefined,
+        });
+        yield* append(output, terminal.id, "new\n");
+        yield* append(output, terminal.id, "newer\n");
+        const fresh = {
+          head: "13",
+          items: [
+            { cursor: "12", text: "new\n" },
+            { cursor: "13", text: "newer\n" },
+          ],
+          next: undefined,
+        };
+        expect(yield* page(output, terminal, { after: "0" })).toEqual({
+          ...fresh,
+          gap: "12",
+        });
+        expect(yield* page(output, terminal, { after: "7" })).toEqual({
+          ...fresh,
+          gap: "12",
+        });
+        expect(yield* page(output, terminal, { after: "11" })).toEqual({
+          ...fresh,
+          gap: undefined,
+        });
+
+        yield* output.open(later.id, 2, 5n);
+        yield* output.append({
+          bytes: Buffer.from("x", "utf8"),
+          generation: 2,
+          terminalId: later.id,
+        });
+        expect(yield* page(output, later, { after: "0" })).toEqual({
+          gap: "106",
+          head: "106",
+          items: [{ cursor: "106", text: "x" }],
+          next: undefined,
+        });
+        database.close();
+      }),
+  );
+
+  it.effect(
+    "fails closed when the cursors of earlier Nodes leave none in the generation",
+    () =>
+      Effect.gen(function* () {
+        const database = makeSessionTestDatabase();
+        const terminal = liveTerminal(database, "terminal_output_past_range");
+        const edge = liveTerminal(database, "terminal_output_last_cursor");
+        const output = yield* makeLiveTerminalOutput(smallPolicy);
+
+        expect(
+          yield* Effect.flip(output.open(terminal.id, 1, 150n)),
+        ).toMatchObject({ code: "saturated" });
+        expect(
+          yield* Effect.flip(output.open(terminal.id, 1, 100n)),
+        ).toMatchObject({ code: "saturated" });
+        expect(yield* page(output, terminal, { after: "0" })).toEqual({
+          gap: "100",
+          head: "100",
+          items: [],
+          next: undefined,
+        });
+
+        yield* output.open(edge.id, 1, 99n);
+        expect(
+          yield* Effect.flip(append(output, edge.id, "no cursor left")),
+        ).toMatchObject({ code: "saturated" });
         database.close();
       }),
   );

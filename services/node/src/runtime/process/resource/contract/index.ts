@@ -1,5 +1,6 @@
 export {
   type CodexLaunchAuthorization,
+  type ManagedAdoptedTerminalProcess,
   type ManagedInteractiveTerminalProcess,
   type ManagedOrdinaryProcess,
   type ManagedPiLaunchAuthorization,

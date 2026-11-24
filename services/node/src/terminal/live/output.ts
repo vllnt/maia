@@ -28,7 +28,11 @@ import {
  * Generation `g` owns the chunk cursors after `(g - 1) × generationCursors`
  * and before `g × generationCursors`. Recovery disconnects every generation
  * still running when a Node restarts, so a later Node process writes cursors
- * of later generations and never repeats one an earlier process issued.
+ * of later generations. A Terminal a Node takes back from its helper keeps its
+ * generation instead: the helper counts the output bytes it sent to earlier
+ * Nodes, and a Node issues at most one cursor per byte it receives, so the new
+ * process starts above the generation's floor by that byte count and never
+ * repeats a cursor an earlier process issued. It reports those cursors as lost.
  */
 export type LiveTerminalOutputPolicy = {
   readonly generationCursors: bigint;
@@ -92,10 +96,17 @@ export type LiveTerminalOutputService = {
   readonly append: (
     chunk: LiveTerminalOutputChunk,
   ) => Effect.Effect<void, NodeRuntimeError>;
-  /** Starts holding output for a generation this Node process launched. */
+  /**
+   * Starts holding output for a generation. `earlierCursors` is the most
+   * cursors an earlier Node process issued for it: the buffer starts above
+   * them, reports them lost, and fails with `saturated` when they leave no
+   * cursor in the generation's range. A Terminal this Node process launched
+   * passes 0n. A terminal this process already holds keeps its cursors.
+   */
   readonly open: (
     terminalId: string,
     generation: number,
+    earlierCursors: bigint,
   ) => Effect.Effect<void, NodeRuntimeError>;
   /** Serves `terminal.read` for an exact terminal record from memory. */
   readonly read: (
@@ -212,26 +223,34 @@ const evictOverGlobalBounds = (state: OutputState): void => {
 const lineCount = (bytes: Uint8Array): number =>
   bytes.reduce((count, byte) => count + (byte === 10 ? 1 : 0), 0);
 
-/** A terminal first seen at `generation` lost every cursor of earlier generations. */
+/**
+ * A terminal first seen lost every cursor up to `startCursor`: those of earlier
+ * generations and of earlier Node processes.
+ */
 const terminalOutput = (
   state: OutputState,
   terminalId: string,
-  generation: number,
+  startCursor: bigint,
 ): TerminalOutput => {
   const existing = state.terminals.get(terminalId);
   if (existing !== undefined) return existing;
-  const floor = generationFloor(state.policy, generation);
   const created: TerminalOutput = {
     appendedBytes: 0,
     appendedLines: 0,
     chunks: [],
-    head: floor,
-    lostThrough: floor,
+    head: startCursor,
+    lostThrough: startCursor,
     start: 0,
   };
   state.terminals.set(terminalId, created);
   return created;
 };
+
+const generationSaturated = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "saturated",
+    "The live Terminal generation has no output cursors left.",
+  );
 
 /** Moves the head into `generation`'s range if `count` more cursors fit there. */
 const enterGeneration = (
@@ -242,12 +261,7 @@ const enterGeneration = (
   const floor = generationFloor(state.policy, input.generation);
   const head = output.head > floor ? output.head : floor;
   if (head + BigInt(input.count) >= floor + state.policy.generationCursors) {
-    return Effect.fail(
-      makeNodeRuntimeError(
-        "saturated",
-        "The live Terminal generation has no output cursors left.",
-      ),
-    );
+    return Effect.fail(generationSaturated());
   }
   output.head = head;
   return Effect.void;
@@ -289,13 +303,21 @@ const pieces = (bytes: Uint8Array): readonly Uint8Array[] =>
   );
 
 const openOutput =
-  (state: OutputState) => (terminalId: string, generation: number) =>
-    Effect.suspend(() =>
-      enterGeneration(state, terminalOutput(state, terminalId, generation), {
-        count: 0,
-        generation,
-      }),
-    );
+  (state: OutputState): LiveTerminalOutputService["open"] =>
+  (terminalId, generation, earlierCursors) =>
+    earlierCursors >= state.policy.generationCursors
+      ? Effect.fail(generationSaturated())
+      : Effect.suspend(() =>
+          enterGeneration(
+            state,
+            terminalOutput(
+              state,
+              terminalId,
+              generationFloor(state.policy, generation) + earlierCursors,
+            ),
+            { count: 0, generation },
+          ),
+        );
 
 const appendOutput = (state: OutputState) =>
   Effect.fn("LiveTerminalOutput.append")(function* (
@@ -303,8 +325,12 @@ const appendOutput = (state: OutputState) =>
   ) {
     const recordedAt = DateTime.formatIso(yield* DateTime.now);
     const parts = pieces(chunk.bytes);
-    const output = terminalOutput(state, chunk.terminalId, chunk.generation);
-    const { generation } = chunk;
+    const { generation, terminalId } = chunk;
+    const output = terminalOutput(
+      state,
+      terminalId,
+      generationFloor(state.policy, generation),
+    );
     yield* enterGeneration(state, output, { count: parts.length, generation });
     parts.forEach((bytes) => {
       appendPiece(state, output, { bytes, generation, recordedAt });

@@ -6,7 +6,7 @@ import {
 } from "../../runtime/errors/index.js";
 import {
   hasAdoption,
-  type ManagedInteractiveTerminalProcess,
+  type ManagedAdoptedTerminalProcess,
   processResourceManagerAdopt,
 } from "../../runtime/process/resource/contract/index.js";
 import type { KeptTerminalRecord, KeptTerminalRecords } from "../kept/index.js";
@@ -24,7 +24,7 @@ const adoptProcess = (
   state: LiveTerminalRuntimeState,
   record: KeptTerminalRecord,
   point: LiveTerminalAdoptionPoint,
-): Effect.Effect<ManagedInteractiveTerminalProcess, NodeRuntimeError> => {
+): Effect.Effect<ManagedAdoptedTerminalProcess, NodeRuntimeError> => {
   const { manager, scope } = state;
   return hasAdoption(manager)
     ? manager[processResourceManagerAdopt]({
@@ -79,13 +79,14 @@ const adoptRecorded = Effect.fn("LiveTerminal.adoptRecorded")(function* (
   if (point === undefined) return yield* records.remove(terminalId);
   const record = yield* records.read(terminalId);
   const adopted = Option.isNone(record)
-    ? Option.none<ManagedInteractiveTerminalProcess>()
+    ? Option.none<ManagedAdoptedTerminalProcess>()
     : yield* adoptProcess(state, record.value, point).pipe(Effect.option);
   if (Option.isNone(adopted)) {
     yield* endNotAdopted(state, terminalId, point);
     return yield* records.remove(terminalId);
   }
   yield* superviseTerminalAtGeneration(state, {
+    earlierCursors: adopted.value.earlierOutputBytes,
     generation: point.generation,
     process: adopted.value,
     terminalId,
@@ -95,7 +96,9 @@ const adoptRecorded = Effect.fn("LiveTerminal.adoptRecorded")(function* (
 /**
  * Before the Node accepts requests: takes back each Terminal whose helper kept
  * its tree and the database still holds as running, and supervises it again. A
- * record whose Terminal is not running is stale and goes.
+ * record whose Terminal is not running is stale and goes. The new output
+ * starts above every cursor an earlier Node issued for the Terminal: the
+ * helper counted the output bytes it sent them, and a cursor takes one.
  */
 export const adoptKeptTerminals = (
   state: LiveTerminalRuntimeState,

@@ -178,8 +178,13 @@ const observeExit = (input: DrainInput) =>
     ),
   );
 
-/** A Terminal process and the generation the database holds for it. */
+/**
+ * A Terminal process and the generation the database holds for it.
+ * `earlierCursors` is the most output cursors an earlier Node process issued
+ * for that generation: 0n for a Terminal this Node launched.
+ */
 type SupervisedTerminal = {
+  readonly earlierCursors: bigint;
   readonly generation: number;
   readonly process: ManagedInteractiveTerminalProcess;
   readonly terminalId: string;
@@ -188,13 +193,18 @@ type SupervisedTerminal = {
 export const superviseTerminalAtGeneration = Effect.fn(
   "LiveTerminal.superviseProcess",
 )(function* (state: LiveTerminalRuntimeState, supervised: SupervisedTerminal) {
-  const { generation, process: process_, terminalId } = supervised;
+  const {
+    earlierCursors,
+    generation,
+    process: process_,
+    terminalId,
+  } = supervised;
   const entry: ActiveTerminal = {
     generation,
     mutationAdmission: yield* Semaphore.make(1),
     process: process_,
   };
-  yield* state.output.open(terminalId, entry.generation);
+  yield* state.output.open(terminalId, entry.generation, earlierCursors);
   const outputDone = yield* Deferred.make<
     DrainOutcome,
     ReturnType<typeof makeNodeRuntimeError>
@@ -212,6 +222,7 @@ export const superviseLiveTerminalProcess = (
   process_: ManagedInteractiveTerminalProcess,
 ): ReturnType<typeof superviseTerminalAtGeneration> =>
   superviseTerminalAtGeneration(state, {
+    earlierCursors: 0n,
     generation: 1,
     process: process_,
     terminalId,

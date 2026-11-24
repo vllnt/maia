@@ -97,6 +97,9 @@ const terminalCapability = processHostCapabilityBit.targetWallTimeLimit;
 
 const launchNonce = new Uint8Array(PROCESS_HOST_NONCE_BYTES).fill(7);
 
+/** The output bytes the fake helper says it had sent to earlier Nodes. */
+const earlierHelperOutputBytes = 4213n;
+
 const refused = (): NodeRuntimeError =>
   makeNodeRuntimeError(
     "transport_failed",
@@ -177,14 +180,17 @@ const makeHarness = Effect.fnUntraced(function* (): Effect.fn.Return<Harness> {
         if (mode.current === "refuse_after_registration") {
           return yield* Effect.fail(refused());
         }
-        return yield* fakeTerminal({
-          facts,
-          lease: {
-            keep: Ref.update(facts.kept, (count) => count + 1),
-            nonce: adoption.nonce,
-          },
-          treeId: registration.treeId,
-        });
+        return {
+          ...(yield* fakeTerminal({
+            facts,
+            lease: {
+              keep: Ref.update(facts.kept, (count) => count + 1),
+              nonce: adoption.nonce,
+            },
+            treeId: registration.treeId,
+          })),
+          earlierOutputBytes: earlierHelperOutputBytes,
+        };
       }),
     launch: (launch) =>
       Effect.gen(function* () {
@@ -477,7 +483,7 @@ describe("native ProcessResourceManager Terminal adoption", () => {
               adoption,
               request: adoptRequest,
             });
-            const { control, lease } = terminal;
+            const { control, earlierOutputBytes, lease } = terminal;
             if (lease === undefined) return yield* Effect.fail(refused());
             const keptBefore = yield* Ref.get(harness.facts.kept);
             yield* lease.keep;
@@ -485,6 +491,7 @@ describe("native ProcessResourceManager Terminal adoption", () => {
               active: yield* manager.activeCount,
               adoption: lease.adoption,
               control,
+              earlierOutputBytes,
               kept: (yield* Ref.get(harness.facts.kept)) - keptBefore,
             };
           }),
@@ -494,6 +501,7 @@ describe("native ProcessResourceManager Terminal adoption", () => {
     );
     expect(outcome.adopted.active).toBe(1);
     expect(outcome.adopted.control).toBe("interactive-terminal");
+    expect(outcome.adopted.earlierOutputBytes).toBe(earlierHelperOutputBytes);
     expect(outcome.adopted.kept).toBe(1);
     expect(outcome.adopted.adoption).toEqual(outcome.adoption);
     const taken = outcome.harness.adoptions.at(0);

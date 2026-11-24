@@ -21,7 +21,7 @@ import {
 } from "../../errors/index.js";
 
 import {
-  type ManagedInteractiveTerminalProcess,
+  type ManagedAdoptedTerminalProcess,
   type ManagedProcess,
   type ManagedProcessExit,
   type ManagedTerminalAdoption,
@@ -1527,7 +1527,7 @@ const adoptRegistered = Effect.fnUntraced(function* (input: {
   readonly restore: RestoreInterruptibility;
   readonly state: NativeManagerState;
 }): Effect.fn.Return<
-  ManagedInteractiveTerminalProcess,
+  ManagedAdoptedTerminalProcess,
   NodeRuntimeError,
   Scope.Scope
 > {
@@ -1546,7 +1546,7 @@ const adoptRegistered = Effect.fnUntraced(function* (input: {
     state,
   });
   return managed.control === "interactive-terminal"
-    ? managed
+    ? { ...managed, earlierOutputBytes: process_.earlierOutputBytes }
     : yield* Effect.fail(adoptionNotAdmitted());
 });
 
@@ -1557,7 +1557,7 @@ const adoptRegistered = Effect.fnUntraced(function* (input: {
 const adoptNative = Effect.fnUntraced(function* (
   input: AdoptNativeInput,
 ): Effect.fn.Return<
-  ManagedInteractiveTerminalProcess,
+  ManagedAdoptedTerminalProcess,
   NodeRuntimeError,
   Scope.Scope
 > {

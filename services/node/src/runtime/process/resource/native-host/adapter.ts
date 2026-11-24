@@ -33,6 +33,7 @@ import type {
 import { NativeProcessHostConnection } from "./connection.js";
 import type {
   NativeProcessHostAdapterService,
+  NativeProcessHostAdoptedProcess,
   NativeProcessHostAdoption,
   NativeProcessHostLaunch,
   NativeProcessHostPrepared,
@@ -274,6 +275,16 @@ const buildConnection = Effect.fn("NativeProcessHostAdapter.buildConnection")(
   },
 );
 
+/** Reads the helper's frames for the life of the scope, and cleans the connection up with it. */
+const superviseConnection = Effect.fnUntraced(function* (
+  runtime: NativeProcessHostAdapterRuntime,
+  connection: NativeProcessHostConnection,
+): Effect.fn.Return<void, never, Scope.Scope> {
+  const reader = yield* FiberSet.run(runtime.fibers, connection.runReader);
+  yield* Effect.addFinalizer(() => Fiber.interrupt(reader));
+  yield* Effect.addFinalizer(() => connection.scopeCleanup);
+});
+
 const openBootstrapTransport = (
   runtime: NativeProcessHostAdapterRuntime,
   input: NativeProcessHostLaunch,
@@ -309,9 +320,7 @@ const prepareConnection = Effect.fnUntraced(function* (
     runtime,
     transport,
   });
-  const reader = yield* FiberSet.run(runtime.fibers, connection.runReader);
-  yield* Effect.addFinalizer(() => Fiber.interrupt(reader));
-  yield* Effect.addFinalizer(() => connection.scopeCleanup);
+  yield* superviseConnection(runtime, connection);
   return { connection, permit, transport };
 });
 
@@ -432,17 +441,22 @@ const endAdoptedTree = (
       }),
   }).pipe(Effect.flatMap(write), Effect.ignore);
 
+type AttachedTransport = NativeProcessHostTransport & {
+  readonly earlierOutputBytes: bigint;
+};
+
 /**
  * The control connection to a helper that kept its tree, as the transport of
  * the adopted process. The helper's own process stays out of reach. A Terminal
  * this Node keeps again closes the connection, and the helper holds the tree
  * under its lease for a later Node. Any other close sends the helper a stop
  * frame at once and leaves the connection open until the fence closes it, so
- * the exit and cleanup of the tree reach this Node.
+ * the exit and cleanup of the tree reach this Node. It also carries the bytes
+ * of output, of both streams, the helper wrote to earlier connections.
  */
 const attachedTransport = Effect.fnUntraced(function* (
   adoption: NativeProcessHostAdoption,
-): Effect.fn.Return<NativeProcessHostTransport, NodeRuntimeError, Scope.Scope> {
+): Effect.fn.Return<AttachedTransport, NodeRuntimeError, Scope.Scope> {
   const socket = yield* Scope.fork(yield* Scope.Scope, "sequential");
   const attachment = yield* Scope.provide(socket)(
     attachNativeProcessHost({ nonce: adoption.nonce, token: adoption.token }),
@@ -456,6 +470,8 @@ const attachedTransport = Effect.fnUntraced(function* (
         isKept ? detach : endAdoptedTree(adoption.nonce, attachment.write),
       ),
     ),
+    earlierOutputBytes:
+      attachment.offsets.stdoutBytes + attachment.offsets.stderrBytes,
     exit: Effect.fail(
       adapterError(
         "transport_failed",
@@ -471,26 +487,32 @@ const attachedTransport = Effect.fnUntraced(function* (
 const adoptInScope = Effect.fnUntraced(function* (
   runtime: NativeProcessHostAdapterRuntime,
   adoption: NativeProcessHostAdoption,
-): Effect.fn.Return<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope> {
+): Effect.fn.Return<
+  NativeProcessHostAdoptedProcess,
+  NodeRuntimeError,
+  Scope.Scope
+> {
   const sequence = yield* adoptedSequence(runtime, adoption);
   const permit = yield* admissionFor(runtime.admission);
   yield* Effect.addFinalizer(() => permit.releaseUncommitted);
+  const transport = yield* attachedTransport(adoption);
   const connection = yield* buildConnection({
     continued: { nonce: adoption.nonce, sequence },
     permit,
     request: adoption.request,
     runtime,
-    transport: yield* attachedTransport(adoption),
+    transport,
   });
-  const reader = yield* FiberSet.run(runtime.fibers, connection.runReader);
-  yield* Effect.addFinalizer(() => Fiber.interrupt(reader));
-  yield* Effect.addFinalizer(() => connection.scopeCleanup);
+  yield* superviseConnection(runtime, connection);
   const treeId = yield* registerTree(
     adoption.registerPrepared,
     adoption.prepared,
   );
   yield* permit.fence;
-  return buildProcess(connection, adoption.prepared.capabilityBitmap, treeId);
+  return {
+    ...buildProcess(connection, adoption.prepared.capabilityBitmap, treeId),
+    earlierOutputBytes: transport.earlierOutputBytes,
+  };
 });
 
 const closeProcessScope = <TValue, TError, TRequirements>(
@@ -502,9 +524,11 @@ const closeProcessScope = <TValue, TError, TRequirements>(
 // The manager owns the standalone spawn span and this child scope owns one
 // standalone lifecycle span. Keep the internal resource phases untraced so
 // their stack/span ancestry is not retained by long-lived finalizers.
-const inLifecycleScope = Effect.fnUntraced(function* (
-  start: Effect.Effect<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope>,
-): Effect.fn.Return<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope> {
+const inLifecycleScope = Effect.fnUntraced(function* <
+  TProcess extends NativeProcessHostProcess,
+>(
+  start: Effect.Effect<TProcess, NodeRuntimeError, Scope.Scope>,
+): Effect.fn.Return<TProcess, NodeRuntimeError, Scope.Scope> {
   const parentScope = yield* Scope.Scope;
   const childScope = yield* Scope.fork(parentScope, "sequential");
   const process_ = yield* Scope.provide(childScope)(start).pipe(

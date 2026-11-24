@@ -419,7 +419,7 @@ describe.skipIf(process.platform !== "linux")(
               Effect.gen(function* () {
                 yield* call.write(
                   Buffer.concat([
-                    attached(nonce, 20n, 0n),
+                    attached(nonce, 20n, 5n),
                     encodeProcessHostMessage(nonce, {
                       body: Buffer.from("tick-4\n"),
                       type: processHostMessageType.stdoutData,
@@ -464,11 +464,13 @@ describe.skipIf(process.platform !== "linux")(
               terminalId,
             });
             expect({
+              earlierOutputBytes: adopted.earlierOutputBytes,
               output: Buffer.concat(output).toString("utf8"),
               registered: yield* Ref.get(registrations),
               resized: resized.operation,
               treeId: adopted.treeId,
             }).toEqual({
+              earlierOutputBytes: 25n,
               output: "tick-4\n",
               registered: 1,
               resized: "resize",

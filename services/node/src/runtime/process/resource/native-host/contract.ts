@@ -109,6 +109,15 @@ export type NativeProcessHostProcess = {
   readonly treeId: string;
 };
 
+/**
+ * The Terminal of a helper that kept its tree. `earlierOutputBytes` adds the
+ * bytes of both streams the helper wrote to earlier connections, as its
+ * ATTACHED answer says; this connection's output comes after them.
+ */
+export type NativeProcessHostAdoptedProcess = NativeProcessHostProcess & {
+  readonly earlierOutputBytes: bigint;
+};
+
 export type NativeProcessHostAdapterService = {
   readonly admissionAuthority: "adapter" | "process_resource_manager";
   /**
@@ -118,7 +127,11 @@ export type NativeProcessHostAdapterService = {
    */
   readonly adopt: (
     adoption: NativeProcessHostAdoption,
-  ) => Effect.Effect<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope>;
+  ) => Effect.Effect<
+    NativeProcessHostAdoptedProcess,
+    NodeRuntimeError,
+    Scope.Scope
+  >;
   readonly launch: (
     launch: NativeProcessHostLaunch,
   ) => Effect.Effect<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope>;

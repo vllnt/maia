@@ -4,7 +4,7 @@ import type { NodeRuntimeError } from "../../../errors/index.js";
 import type { VendorIntegration } from "../integration-authorization/index.js";
 
 import type {
-  ManagedInteractiveTerminalProcess,
+  ManagedAdoptedTerminalProcess,
   ManagedProcess,
   ManagedTerminalAdoption,
   ProcessLaunchAuthorization,
@@ -43,13 +43,14 @@ export const processResourceManagerVerifyInvocationAttachmentOwner = Symbol(
  * fails with `transport_failed` and registers nothing when no helper answers,
  * its lease ended or it refuses the token. `request`'s
  * `interactiveTerminal.nativeOperationSequence` is the last Terminal operation
- * the helper acknowledged.
+ * the helper acknowledged. The Terminal says how much output the helper had
+ * sent to earlier Nodes.
  */
 export type ProcessResourceManagerAdopt = (input: {
   readonly adoption: ManagedTerminalAdoption;
   readonly request: ProcessResourceLaunchRequest;
 }) => Effect.Effect<
-  ManagedInteractiveTerminalProcess,
+  ManagedAdoptedTerminalProcess,
   NodeRuntimeError,
   Scope.Scope
 >;

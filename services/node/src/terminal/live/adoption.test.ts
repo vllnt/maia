@@ -37,6 +37,7 @@ import { profilePaths } from "../../testing/live-terminal-workspace.js";
 import {
   runningTerminalProcess,
   terminalControlUnavailable,
+  terminalOutputMarker,
 } from "../../testing/terminal-process.js";
 import {
   keptTerminalDirectory,
@@ -44,7 +45,10 @@ import {
   makeKeptTerminalRecords,
 } from "../kept/index.js";
 
-import { makeLiveTerminalRuntime } from "./service.js";
+import {
+  type LiveTerminalRuntimeService,
+  makeLiveTerminalRuntime,
+} from "./service.js";
 
 type Recorded = "absent" | "unreadable" | "valid";
 
@@ -75,26 +79,31 @@ const managerAdopting = (
   [processResourceManagerAdopt]: adopt,
 });
 
-/** A helper that answers each adoption with a Terminal that prints once and runs on. */
-const helperAnswering = Effect.fn("LiveTerminalAdoptionTest.helper")(
-  function* () {
-    const printed = yield* Deferred.make<true>();
-    const adopted = yield* Ref.make<readonly Adopted[]>([]);
-    const adopt: ProcessResourceManagerAdopt = (input) =>
-      Ref.update(adopted, (all) => [
-        ...all,
-        {
-          generation: input.request.interactiveTerminal?.generation ?? -1,
-          nativeOperationSequence:
-            input.request.interactiveTerminal?.nativeOperationSequence ?? -1,
-          tokenIsRecorded: Buffer.from(input.adoption.token).equals(
-            Buffer.from(keptTerminalAdoption.token),
-          ),
-        },
-      ]).pipe(Effect.as(runningTerminalProcess(printed)));
-    return { adopt, adopted, printed };
-  },
-);
+/**
+ * A helper that answers each adoption with a Terminal that prints once and runs
+ * on. It says it had sent `earlierOutputBytes` bytes of output to earlier Nodes.
+ */
+const helperAnswering = Effect.fn("LiveTerminalAdoptionTest.helper")(function* (
+  earlierOutputBytes = 0n,
+) {
+  const printed = yield* Deferred.make<true>();
+  const adopted = yield* Ref.make<readonly Adopted[]>([]);
+  const adopt: ProcessResourceManagerAdopt = (input) =>
+    Ref.update(adopted, (all) => [
+      ...all,
+      {
+        generation: input.request.interactiveTerminal?.generation ?? -1,
+        nativeOperationSequence:
+          input.request.interactiveTerminal?.nativeOperationSequence ?? -1,
+        tokenIsRecorded: Buffer.from(input.adoption.token).equals(
+          Buffer.from(keptTerminalAdoption.token),
+        ),
+      },
+    ]).pipe(
+      Effect.as({ ...runningTerminalProcess(printed), earlierOutputBytes }),
+    );
+  return { adopt, adopted, printed };
+});
 
 /** A helper that has no answer: its lease ended, or it refuses the token. */
 const helperSilent: ProcessResourceManagerAdopt = () =>
@@ -293,6 +302,59 @@ it.live(
           expect(storedSessions(paths).map(({ state }) => state)).toEqual([
             "running",
           ]);
+        }),
+      ),
+    ),
+  30_000,
+);
+
+it.live(
+  "numbers the output of a Terminal taken back above every cursor the earlier Node issued and reports that output lost",
+  () =>
+    withTemporaryProfile((paths) =>
+      inProfile(
+        Effect.gen(function* () {
+          const markerBytes = BigInt(terminalOutputMarker.byteLength);
+          const earlier = yield* helperAnswering(0n);
+          const later = yield* helperAnswering(markerBytes);
+          yield* leaveTerminals(paths, [[keptId, "valid"]]);
+          const readAfter = (
+            runtime: LiveTerminalRuntimeService,
+            after: string,
+          ) =>
+            runtime.read({
+              afterChunkCursor: after,
+              limit: 8,
+              terminalId: keptId,
+            });
+
+          const before = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const node = yield* startNode(paths, earlier.adopt);
+              yield* Deferred.await(earlier.printed);
+              return yield* readAfter(node.runtime, "0");
+            }),
+          );
+          const after = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const node = yield* startNode(paths, later.adopt);
+              yield* Deferred.await(later.printed);
+              return yield* readAfter(node.runtime, before.headChunkCursor);
+            }),
+          );
+
+          expect({
+            earlierHead: before.headChunkCursor,
+            lostFrom: after.gap?.oldestAvailableCursor,
+            newCursors: after.items.map((chunk) => chunk.cursor),
+          }).toEqual({
+            earlierHead: "1",
+            lostFrom: String(markerBytes + 1n),
+            newCursors: [String(markerBytes + 1n)],
+          });
+          expect(BigInt(after.headChunkCursor)).toBeGreaterThan(
+            BigInt(before.headChunkCursor),
+          );
         }),
       ),
     ),

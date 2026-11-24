@@ -629,6 +629,17 @@ export type ManagedInteractiveTerminalProcess = ManagedProcessBase & {
   readonly terminate?: never;
 };
 
+/**
+ * A Terminal taken back from a helper that kept its tree. `earlierOutputBytes`
+ * counts the output bytes, of both streams, the helper had sent to earlier Node
+ * connections when this Node attached. Whoever numbers the output starts above
+ * that count: each number an earlier Node issued took at least one of the bytes.
+ */
+export type ManagedAdoptedTerminalProcess =
+  ManagedInteractiveTerminalProcess & {
+    readonly earlierOutputBytes: bigint;
+  };
+
 export type ManagedProcess =
   ManagedInteractiveTerminalProcess | ManagedOrdinaryProcess;
 
