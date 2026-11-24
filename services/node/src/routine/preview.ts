@@ -119,15 +119,17 @@ export const requireTemplateTargets = (
   servedExecutor(stored.connection, template);
 };
 
-/** The executor a template's Connection would run, when the template names one that exists. */
+/**
+ * The executor a fire would launch: the template's own executor when it names
+ * no Connection, or the one its Connection serves when that Connection exists.
+ * An Agent supplies its own route, so a template with one names none.
+ */
 export const templateExecutor = (
   database: DatabaseSync,
   template: RoutineTemplate,
 ): string | undefined => {
-  const stored =
-    template.connectionId === undefined
-      ? undefined
-      : findStoredConnection(database, template.connectionId);
+  if (template.connectionId === undefined) return template.executor;
+  const stored = findStoredConnection(database, template.connectionId);
   return stored === undefined
     ? undefined
     : servedExecutor(stored.connection, template);

@@ -6,7 +6,12 @@ import { appendEvent } from "../events/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
 import type { RoutineRequest } from "./contract.js";
-import { claimDueFires, settleFire } from "./fires.js";
+import {
+  claimDueFires,
+  failStaleLaunches,
+  recordRequestedFire,
+  settleFire,
+} from "./fires.js";
 import {
   claimFirst,
   completeTurn,
@@ -325,6 +330,51 @@ describe("routine store", () => {
         event.id,
         event.id,
       ]);
+    });
+
+    it("waits for a webhook fire to settle, and never claims its own event fire as a requested one", () => {
+      const { routine } = create(database, "command_event_webhook", {
+        schedule: eventSchedule,
+      });
+      const webhook = recordRequestedFire(database, {
+        expectedRevision: routine.revision,
+        fireId: `fire_${"7".repeat(32)}`,
+        kind: "webhook",
+        now: tick(),
+        routine,
+      });
+      const waiting = appendSessionEvent(database, "session_waiting");
+      expect(claimEvents(database).map((fire) => fire.fireId)).toEqual([
+        webhook.id,
+      ]);
+      expect(eventFires(database)).toEqual([]);
+      expect(cursorsAtHead(database)).toBe(0);
+      finishFire(database, webhook.id, "session_webhook");
+      const [eventFire] = claimEvents(database);
+      expect(eventFire).toMatchObject({ scheduledAt: waiting.recordedAt });
+      expect(claimDueFires(database, tick(), 32)).toEqual({
+        claimed: [],
+        failed: [],
+      });
+      const { routine: other } = create(database, "command_event_webhook_2");
+      const requested = recordRequestedFire(database, {
+        expectedRevision: other.revision,
+        fireId: `fire_${"8".repeat(32)}`,
+        kind: "webhook",
+        now: tick(),
+        routine: other,
+      });
+      expect(failStaleLaunches(database, tick())).toBe(1);
+      expect(eventFires(database)).toMatchObject([
+        { outcome: "failed", reason: "outcome_unknown" },
+      ]);
+      expect(
+        count(
+          database,
+          `SELECT COUNT(*) AS value FROM routine_fires WHERE fire_id = '${requested.id}'
+             AND outcome = 'launching' AND claimed_at IS NULL`,
+        ),
+      ).toBe(1);
     });
 
     it("reads nothing while paused, and a resume starts at the journal head without replaying the pause", () => {

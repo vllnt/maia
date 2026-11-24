@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 
 import type { RemoteNodeRecord, Routine } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
@@ -185,9 +185,20 @@ const fleet = (
 
 type Files = readonly (readonly [string, string])[];
 
+/** Every test folder lives under one root that the file removes when it ends. */
+let root = "";
+
+before(async () => {
+  root = await mkdtemp(join(tmpdir(), "maia-routine-import-"));
+});
+
+after(async () => {
+  await rm(root, { force: true, recursive: true });
+});
+
 /** A new folder holding the files, each at its path inside the folder. */
 const folder = async (files: Files): Promise<string> => {
-  const directory = await mkdtemp(join(tmpdir(), "maia-routine-import-"));
+  const directory = await mkdtemp(join(root, "case-"));
   await Promise.all(
     files.map(async ([path, text]) => {
       await mkdir(dirname(join(directory, path)), { recursive: true });

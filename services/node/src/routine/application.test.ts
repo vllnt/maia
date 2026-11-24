@@ -75,6 +75,54 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a routine preview naming a bare executor the Node cannot launch fails before anyone confirms it",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const database = makeSessionTestDatabase();
+      const operations = makeRoutineDatabaseOperations(
+        database,
+        yield* Semaphore.make(1),
+      );
+      const executors = yield* makeExecutorRegistry([
+        {
+          capabilities: declareCapabilities({ turnStart: true }),
+          id: "test-launchable",
+          runtime: "runtime",
+        },
+        {
+          capabilities: declareCapabilities({ turnStart: true }),
+          id: "test-spawn-only",
+        },
+      ]);
+      const preview = (executor: string) =>
+        executeRoutineRequest(
+          { database: operations, executors },
+          {
+            method: "routine.create.preview",
+            parameters: {
+              commandId: `command_routine_bare_${executor}`,
+              name: "Digest",
+              schedule: { expression: "*/15 * * * *", timezone: "UTC" },
+              template: { executor, projectId: "project_01", prompt: "Go." },
+            },
+          },
+        );
+      expect(yield* Effect.flip(preview("test-spawn-only"))).toMatchObject({
+        code: "command_not_implemented",
+        message: "The test-spawn-only executor has no runtime on this node.",
+      });
+      expect(yield* Effect.flip(preview("test-unknown"))).toMatchObject({
+        code: "command_not_implemented",
+        message: "The test-unknown executor is not registered on this node.",
+      });
+      expect((yield* preview("test-launchable")).method).toBe(
+        "routine.create.preview",
+      );
+    }),
+);
+
 /** A routine, then the requests that create a trigger on it; the store stays empty until the confirmation. */
 const triggerFixture = Effect.gen(function* () {
   yield* TestClock.setTime(Date.parse(at));
