@@ -1911,6 +1911,120 @@ void test("session list --all filters the whole Node by state and attention and 
   );
 });
 
+const heldTask = (index: number) => ({
+  claimedAt: `2026-08-10T08:0${String(index)}:00.000Z`,
+  id: `task_0${String(index)}`,
+  leaseExpiresAt: `2026-08-10T08:1${String(index)}:00.000Z`,
+  state: "claimed" as const,
+  title: `Task ${String(index)}`,
+});
+/** Sessions holding 0, 1 and 3 board tasks, the third with 2 more than listed. */
+const holders = [
+  { ...session, heldTaskCount: 0, heldTasks: [] },
+  { ...session, heldTaskCount: 1, heldTasks: [heldTask(1)], id: "session_02" },
+  {
+    ...session,
+    heldTaskCount: 5,
+    heldTasks: [heldTask(4), heldTask(3), heldTask(2)],
+    id: "session_03",
+  },
+];
+
+const runHeld = async (argv: readonly string[]) => {
+  const out: string[] = [];
+  const dependencies = scriptedDependencies(absentNodeConnector, {
+    ...NO_REMOTE_NODES,
+    listSessions: () =>
+      Effect.succeed({
+        ok: true as const,
+        value: { items: holders, method: "session.list" as const },
+      }),
+    showSession: (sessionId) =>
+      Effect.succeed({
+        ok: true as const,
+        value: {
+          method: "session.show" as const,
+          session: holders.find((held) => held.id === sessionId) ?? session,
+        },
+      }),
+  });
+  const code = await makeTestCli(dependencies)(argv, "0.0.0", {
+    stderr: (text) => out.push(text),
+    stdout: (text) => out.push(text),
+  });
+  return { code, output: out.join("") };
+};
+
+void test("session list --project and session show print the board tasks each Session holds", async () => {
+  const listed = await runHeld(["session", "list", "--project", "project_01"]);
+  assert.equal(listed.code, 0);
+  assert.equal(
+    listed.output,
+    [
+      "SESSION     STATE  ACTIVITY  STATUS  WORKSPACE     ATTENTION  CONTAINMENT  TITLE  LABELS  LAST ACTIVE               HELD",
+      "session_01  idle   -         -       workspace_01  -          -            -      -       2026-08-10T08:00:00.000Z  0",
+      "session_02  idle   -         -       workspace_01  -          -            -      -       2026-08-10T08:00:00.000Z  1",
+      "session_03  idle   -         -       workspace_01  -          -            -      -       2026-08-10T08:00:00.000Z  5",
+      "",
+      "SESSION     HELD TASK  STATE    CLAIMED                   LEASE UNTIL               TITLE",
+      "session_02  task_01    claimed  2026-08-10T08:01:00.000Z  2026-08-10T08:11:00.000Z  Task 1",
+      "session_03  task_04    claimed  2026-08-10T08:04:00.000Z  2026-08-10T08:14:00.000Z  Task 4",
+      "session_03  task_03    claimed  2026-08-10T08:03:00.000Z  2026-08-10T08:13:00.000Z  Task 3",
+      "session_03  task_02    claimed  2026-08-10T08:02:00.000Z  2026-08-10T08:12:00.000Z  Task 2",
+      "more held by session_03: maia board tasks list --session session_03",
+      "",
+    ].join("\n"),
+  );
+  const none = await runHeld(["session", "show", "session_01"]);
+  assert.match(none.output, /held-tasks:\s+0\n/u);
+  assert.doesNotMatch(none.output, /HELD TASK|more held/u);
+  const one = await runHeld(["session", "show", "session_02"]);
+  assert.match(
+    one.output,
+    /held-tasks:\s+1\nSESSION {5}HELD TASK {2}STATE {4}CLAIMED {19}LEASE UNTIL {15}TITLE\nsession_02 {2}task_01 {4}claimed {2}2026-08-10T08:01:00\.000Z {2}2026-08-10T08:11:00\.000Z {2}Task 1\n/u,
+  );
+  const three = await runHeld(["session", "show", "session_03"]);
+  assert.match(three.output, /held-tasks:\s+5\n/u);
+  assert.deepEqual(three.output.match(/task_0\d/gu), [
+    "task_04",
+    "task_03",
+    "task_02",
+  ]);
+  assert.match(
+    three.output,
+    /more held by session_03: maia board tasks list --session session_03\n/u,
+  );
+  const json = await Promise.all([
+    runHeld(["--json", "session", "list", "--project", "project_01"]),
+    runHeld(["--json", "session", "show", "session_03"]),
+  ]);
+  assert.deepEqual(
+    json.map(({ code, output }) => [code, JSON.parse(output) as unknown]),
+    [
+      [
+        0,
+        {
+          ok: true,
+          result: {
+            command: "session.list",
+            result: { items: holders, method: "session.list" },
+          },
+        },
+      ],
+      [
+        0,
+        {
+          ok: true,
+          result: {
+            command: "session.show",
+            result: { method: "session.show", session: holders[2] },
+          },
+        },
+      ],
+    ],
+  );
+});
+
 const startResult = {
   delivery: "new" as const,
   method: "session.start" as const,

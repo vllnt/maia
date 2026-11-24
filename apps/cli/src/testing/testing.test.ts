@@ -54,6 +54,7 @@ const EXAMPLES = new Map<string, string>([
     "board tasks fail",
     `board tasks fail task_1 --reason Broke --claim-token-stdin --expected-revision 1`,
   ],
+  ["board tasks list", "board tasks list --session session_1"],
   [
     "board tasks release",
     `board tasks release task_1 --claim-token-stdin --expected-revision 1`,

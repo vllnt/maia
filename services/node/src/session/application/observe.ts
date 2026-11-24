@@ -21,6 +21,8 @@ import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js"
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { SessionListAttentionContext } from "../storage/index.js";
 
+import { type ReadHeldTasks, withHeldTasks } from "./held.js";
+
 const MAX_OBSERVED_SESSIONS = 64;
 
 type RuntimeView = NonNullable<SessionObservation["runtime"]>;
@@ -221,11 +223,25 @@ export const observeSessions = Effect.fn("Session.observe")(function* (
 });
 
 export type SessionListServices = SessionObserveServices & {
+  readonly heldTasks: ReadHeldTasks;
   readonly listSessions: (
     parameters: SessionListParameters,
     attention: SessionListAttentionContext,
   ) => Effect.Effect<SessionListResult, NodeRuntimeError>;
 };
+
+/** The reads `session.list` takes from the Node database; every caller wires them here. */
+export const sessionListReads = (database: {
+  readonly board: { readonly heldTasks: ReadHeldTasks };
+  readonly listSessions: SessionListServices["listSessions"];
+  readonly runLedger: {
+    readonly attention: NonNullable<SessionListServices["attention"]>;
+  };
+}) => ({
+  attention: database.runLedger.attention,
+  heldTasks: database.board.heldTasks,
+  listSessions: database.listSessions,
+});
 
 /** Each live Session's health over the default stall window. */
 const liveHealth = (services: SessionObserveServices, now: number) =>
@@ -261,10 +277,13 @@ export const listSessionsWithAttention = Effect.fn("Session.list")(function* (
 ): Effect.fn.Return<SessionListResult, NodeRuntimeError> {
   const now = yield* Clock.currentTimeMillis;
   const health = yield* liveHealth(services, now);
-  const page = yield* services.listSessions(parameters, {
-    now: iso(now),
-    stalledSessionIds: stalledIn(health),
-  });
+  const page = yield* Effect.flatMap(
+    services.listSessions(parameters, {
+      now: iso(now),
+      stalledSessionIds: stalledIn(health),
+    }),
+    (stored) => withHeldTasks(services.heldTasks, stored),
+  );
   const facts =
     services.attention === undefined || page.items.length === 0
       ? new Map<string, SessionAttentionFacts>()

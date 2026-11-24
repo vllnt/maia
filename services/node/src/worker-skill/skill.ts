@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 /**
  * The `maia-worker` Skill the Node injects into coding Sessions, byte for byte
  * the reviewed copy in `plugins/maia/worker-skills/maia-worker/SKILL.md` (a
- * test keeps them equal). It teaches a worker the MCP tools its Session credential reaches.
+ * test keeps them equal). It teaches a worker the MCP tools its Session
+ * credential reaches and the board rules for working a task.
  */
 const markdown = `---
 name: maia-worker
@@ -44,6 +45,16 @@ owner's credential, print credentials or change the server configuration.
 - \`board_message_reply\`: answer in \`threadId\`; people and agents see it.
 - \`board_path_read\`: threads under \`path\`, most recently active on top.
 - \`board_thread_show\`: one thread's messages in order.
+
+Board work:
+
+- Create or claim a task before you start work.
+- Log progress in the task's thread with \`board_message_reply\`.
+- Settle with an evidence link: \`board_task_complete\` with a \`result\` naming
+  the pull request, commit or other evidence; \`board_task_fail\` with a
+  \`reason\`.
+- Never hold work without a task. \`board_task_release\` a task you will not
+  finish.
 
 Task changes pass \`expectedRevision\`; settles also pass \`claimToken\`. On
 \`claim_lost\` someone else holds the task: stop work on it.

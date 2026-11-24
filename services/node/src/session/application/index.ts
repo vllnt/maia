@@ -3,6 +3,7 @@ export {
   scheduleNewSessionActivation,
   type SessionActivationServices,
 } from "./activation.js";
+export { type ReadHeldTasks, showSessionHolding } from "./held.js";
 export {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
@@ -13,6 +14,7 @@ export {
   observeSessions,
   sessionAttention,
   type SessionAttentionFacts,
+  sessionListReads,
   type SessionListServices,
   type SessionObserveServices,
 } from "./observe.js";

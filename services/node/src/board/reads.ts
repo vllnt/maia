@@ -1,19 +1,24 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  type BoardHeldTask,
+  boardHeldTaskSchema,
   type BoardTaskListParameters,
   type BoardTaskListResult,
   boardTaskListResultSchema,
   type BoardTaskShowResult,
   boardTaskShowResultSchema,
   type BoardTaskSummary,
+  MAX_BOARD_HELD_TASKS,
 } from "@maiaos/protocol";
+import { Schema } from "effect";
 
 import {
   type BoardSource,
   cursorSequence,
   decodeTaskRows,
   EFFECTIVE_STATE,
+  HELD,
   LABELS_MATCH,
   makeLedgerStates,
   PATH_MATCH,
@@ -24,6 +29,7 @@ import {
   readTaskRow,
   TASK_SELECT,
   type TaskRow,
+  titleOf,
 } from "./records.js";
 
 export const DEFAULT_PAGE_SIZE = 50;
@@ -41,8 +47,16 @@ const pageResult = (
     ...(more ? { nextCursor: String(last) } : {}),
   });
 
-const LIST_SCAN = `${TASK_SELECT} AND b.workspace_id = :workspaceId AND th.sequence > :after
-  AND ${PATH_MATCH} AND ${LABELS_MATCH}
+/** Tasks a Session holds, by that Session or by any Session of a Project; `''` skips a filter. */
+const HOLDER_MATCH = `((:sessionId = '' AND :projectId = '') OR (${HELD}
+  AND (:sessionId = '' OR t.claimant_session_id = :sessionId)
+  AND (:projectId = '' OR t.claimant_session_id IN (
+    SELECT s.session_id FROM sessions s
+    JOIN workspaces w ON w.workspace_id = s.workspace_id
+    WHERE w.project_id = :projectId))))`;
+
+const LIST_SCAN = `${TASK_SELECT} AND (:workspaceId = '' OR b.workspace_id = :workspaceId)
+  AND th.sequence > :after AND ${PATH_MATCH} AND ${LABELS_MATCH} AND ${HOLDER_MATCH}
   AND (:state = '' OR th.ledger_task_id IS NOT NULL OR ${EFFECTIVE_STATE} = :state)
 ORDER BY th.sequence LIMIT :scan`;
 
@@ -86,21 +100,30 @@ const scanPage = (
 const scanRows =
   (database: DatabaseSync, parameters: BoardTaskListParameters, now: string) =>
   (after: number): readonly TaskRow[] => {
-    const { labels = [], path, state, workspaceId } = parameters;
+    const {
+      labels = [],
+      path,
+      projectId,
+      sessionId,
+      state,
+      workspaceId,
+    } = parameters;
     return decodeTaskRows(
       database.prepare(LIST_SCAN).all({
         after,
         labels: JSON.stringify(labels),
         now,
         path: path ?? "",
+        projectId: projectId ?? "",
         scan: SCAN_ROWS,
+        sessionId: sessionId ?? "",
         state: state ?? "",
-        workspaceId,
+        workspaceId: workspaceId ?? "",
       }),
     );
   };
 
-/** A Workspace's tasks, oldest first, filtered by path, state and labels at `now`. */
+/** A Workspace's tasks or the tasks Sessions hold, oldest first, filtered by path, state and labels at `now`. */
 export const listBoardTasks = (
   { database, readLedgerRun }: BoardSource,
   parameters: BoardTaskListParameters,
@@ -142,4 +165,79 @@ export const showBoardTask = (
     replyCount: readReplyCount(database, task.id),
     task,
   });
+};
+
+/** What a Session result says about the board tasks a Session holds. */
+export type SessionHeldTasks = {
+  readonly heldTaskCount: number;
+  readonly heldTasks: readonly BoardHeldTask[];
+};
+
+const heldRowSchema = Schema.Struct({
+  claimedAt: Schema.String,
+  heldTaskCount: Schema.Number,
+  id: Schema.String,
+  leaseExpiresAt: Schema.String,
+  sessionId: Schema.String,
+  text: Schema.String,
+});
+const decodeHeldRow = Schema.decodeUnknownSync(heldRowSchema);
+
+/**
+ * One query over the claimant Session index for every Session asked: each
+ * one's held count and its newest `MAX_BOARD_HELD_TASKS` claims at `now`.
+ */
+export const HELD_SELECT = `SELECT sessionId, id, text, claimedAt, leaseExpiresAt, heldTaskCount
+FROM (
+  SELECT t.claimant_session_id AS sessionId, t.thread_id AS id, m.body AS text,
+    t.claimed_at AS claimedAt, t.lease_expires_at AS leaseExpiresAt,
+    count(*) OVER (PARTITION BY t.claimant_session_id) AS heldTaskCount,
+    row_number() OVER (PARTITION BY t.claimant_session_id
+      ORDER BY t.claimed_at DESC, th.sequence DESC) AS position
+  FROM board_tasks t
+  JOIN board_threads th ON th.thread_id = t.thread_id
+  JOIN board_messages m ON m.message_id = t.thread_id
+  WHERE t.claimant_session_id IN (SELECT value FROM json_each(:sessionIds))
+    AND ${HELD})
+WHERE position <= :most
+ORDER BY sessionId, position`;
+
+const heldTaskOf = (row: typeof heldRowSchema.Type): BoardHeldTask =>
+  boardHeldTaskSchema.parse({
+    claimedAt: row.claimedAt,
+    id: row.id,
+    leaseExpiresAt: row.leaseExpiresAt,
+    state: "claimed",
+    title: titleOf(row.text),
+  });
+
+/** The board tasks each Session holds at `now`; a Session holding none holds 0. */
+export const readHeldTasks = (
+  database: DatabaseSync,
+  sessionIds: readonly string[],
+  now: string,
+): ReadonlyMap<string, SessionHeldTasks> => {
+  const rows =
+    sessionIds.length === 0
+      ? []
+      : database
+          .prepare(HELD_SELECT)
+          .all({
+            most: MAX_BOARD_HELD_TASKS,
+            now,
+            sessionIds: JSON.stringify(sessionIds),
+          })
+          .map((row) => decodeHeldRow(row));
+  return new Map(
+    sessionIds.map((sessionId) => {
+      const mine = rows.filter((row) => row.sessionId === sessionId);
+      return [
+        sessionId,
+        {
+          heldTaskCount: mine[0]?.heldTaskCount ?? 0,
+          heldTasks: mine.map(heldTaskOf),
+        },
+      ];
+    }),
+  );
 };

@@ -12,6 +12,7 @@ export {
 } from "./model-effect-schema.js";
 export {
   boardClaimEffectSchema,
+  boardHeldTaskEffectSchema,
   boardRequestEffectSchema,
   boardResultEffectSchema,
   boardTaskCancelParametersEffectSchema,
@@ -36,6 +37,7 @@ export {
   boardTaskShowParametersEffectSchema,
   boardTaskShowResultEffectSchema,
   boardTaskSummaryEffectSchema,
+  MAX_BOARD_HELD_TASKS,
 } from "./task-effect-schema.js";
 export {
   BOARD_THREAD_AGGREGATE_TYPE,

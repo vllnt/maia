@@ -214,6 +214,69 @@ void test("board SDK refuses a read that does not match its filter", async () =>
   );
 });
 
+void test("board SDK lists the tasks a Session or a Project holds and refuses any other", async () => {
+  const { text: _held, ...claimedSummary } = claimedTask;
+  const heldBy = (sessionId: string) => ({
+    ...claimedSummary,
+    claim: {
+      ...claimedSummary.claim,
+      claimant: { ...claimedSummary.claim.claimant, sessionId },
+    },
+  });
+  const page = (sessionId: string) => ({
+    items: [heldBy(sessionId)],
+    method: "board.task.list",
+  });
+  const filters = [
+    { sessionId: "session_01" },
+    { projectId: "project_01" },
+    { projectId: "project_01", sessionId: "session_01" },
+    { projectId: "project_01", workspaceId: "workspace_01" },
+  ];
+  const answers = await Promise.all(
+    filters.map(async (parameters) => {
+      const seen: unknown[] = [];
+      const result = await clientFor(page("session_01"), seen).listBoardTasks(
+        parameters,
+        options,
+      );
+      return { result, seen };
+    }),
+  );
+  assert.deepEqual(
+    answers,
+    filters.map((parameters) => ({
+      result: page("session_01"),
+      seen: [{ method: "board.task.list", parameters }],
+    })),
+  );
+  await assert.rejects(
+    clientFor(page("session_02")).listBoardTasks(
+      { sessionId: "session_01" },
+      options,
+    ),
+    isInvalidResponse,
+  );
+  await assert.rejects(
+    clientFor(listed).listBoardTasks({ projectId: "project_01" }, options),
+    isInvalidResponse,
+  );
+  await assert.rejects(
+    clientFor({
+      items: [claimedSummary],
+      method: "board.task.list",
+    }).listBoardTasks({ projectId: "project_01" }, options),
+    isInvalidResponse,
+  );
+  await assert.rejects(
+    clientFor(page("session_01")).listBoardTasks(
+      { sessionId: "session_01", workspaceId: "workspace_02" },
+      options,
+    ),
+    isInvalidResponse,
+  );
+});
+
 void test("board SDK pages a task's messages and refuses a page past the limit", async () => {
   const page = {
     ...shown,
@@ -431,5 +494,65 @@ void test("board SDK refuses a message read that does not match its request", as
       options,
     ),
     isInvalidResponse,
+  );
+});
+
+void test("session list and show carry the board tasks each Session holds", async () => {
+  const heldTask = {
+    claimedAt: at,
+    id: "task_01",
+    leaseExpiresAt: "2026-11-23T09:05:00.000Z",
+    state: "claimed",
+    title: "Fix the login.",
+  } as const;
+  const session = {
+    createdAt: at,
+    heldTaskCount: 1,
+    heldTasks: [heldTask],
+    id: "session_01",
+    projectId: "project_01",
+    revision: "2",
+    schemaVersion: 4,
+    state: "running",
+    updatedAt: at,
+    workspaceId: "workspace_01",
+    workspaceRevision: "1",
+  } as const;
+  const page = { items: [session], method: "session.list" } as const;
+  const one = { method: "session.show", session } as const;
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(page, seen).listSessions(
+      { projectId: "project_01" },
+      options,
+    ),
+    page,
+  );
+  assert.deepEqual(
+    await clientFor(one, seen).showSession(
+      { sessionId: "session_01" },
+      options,
+    ),
+    one,
+  );
+  assert.deepEqual(seen, [
+    { method: "session.list", parameters: { projectId: "project_01" } },
+    { method: "session.show", parameters: { sessionId: "session_01" } },
+  ]);
+  const mismatched = [
+    { ...session, heldTaskCount: 2 },
+    { ...session, heldTasks: [{ ...heldTask, state: "ready" }] },
+    { ...session, heldTasks: [] },
+  ];
+  await Promise.all(
+    mismatched.map((wrong) =>
+      assert.rejects(
+        clientFor({ method: "session.show", session: wrong }).showSession(
+          { sessionId: "session_01" },
+          options,
+        ),
+        isInvalidResponse,
+      ),
+    ),
   );
 });

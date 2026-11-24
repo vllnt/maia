@@ -25,6 +25,7 @@ import type { RoutinePrincipal } from "../../routine/runner/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeSessionCredentialRequestExecutor } from "../../runtime/node-api/request/index.js";
 import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/index.js";
+import { sessionListReads } from "../../session/application/index.js";
 import type { SessionWorktreeService } from "../../session/worktree/index.js";
 import { makeSessionCredentials } from "../../session-credential/index.js";
 import {
@@ -364,10 +365,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   mailbox: input.database,
   portLeases: input.portLeases,
   readLineage: input.database.readSessionLineage,
-  sessions: {
-    attention: input.database.runLedger.attention,
-    listSessions: input.database.listSessions,
-  },
+  sessions: sessionListReads(input.database),
   showProjectGuard: input.database.showProjectGuard,
   showTurn: input.database.showTurn,
 });

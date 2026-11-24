@@ -106,11 +106,14 @@ export const BOARD_TREE = {
       { run: [board, "boardTasksReopen"] },
     ],
     [
-      "board tasks list --workspace <workspace-id> [--path <path>] [--state <state>] [--label <key=value>...] [--limit <1..100>] [--after <cursor>] [--as <agent>]",
+      "board tasks list [--workspace <workspace-id>] [--session <session-id>] [--project <project-id>] [--path <path>] [--state <state>] [--label <key=value>...] [--limit <1..100>] [--after <cursor>] [--as <agent>]",
       1,
       "board.task.list",
-      "List a Workspace's board tasks.",
-      { run: [board, "boardTasksList"] },
+      "List a Workspace's tasks, or those a Session or a Project holds.",
+      {
+        example: "maia board tasks list --session session_1",
+        run: [board, "boardTasksList"],
+      },
     ],
     [
       "board tasks show <task-id> [--limit <1..100>] [--after <cursor>] [--as <agent>]",

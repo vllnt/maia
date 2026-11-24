@@ -1592,6 +1592,39 @@ describe("board tasks through a Session's own credential", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("appear as held on the claimant's own session.list entry", () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const worker = yield* launchedWorker(fixture, "command_worker");
+      const task = yield* createBoardTask(fixture, "command_create");
+      yield* fixture.asSession(worker.credential, {
+        method: "board.task.claim",
+        parameters: {
+          commandId: "command_claim",
+          expectedRevision: task.revision,
+          taskId: task.id,
+        },
+      });
+      const listed = yield* fixture.asSession(worker.credential, {
+        method: "session.list",
+        parameters: {},
+      });
+      expect(listed).toMatchObject({
+        ok: true,
+        result: {
+          items: [
+            {
+              heldTaskCount: 1,
+              heldTasks: [{ id: task.id }],
+              id: worker.sessionId,
+            },
+          ],
+          method: "session.list",
+        },
+      });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "ignores a Session the request names: the credential's Session claims, and an operator names none",
     () =>

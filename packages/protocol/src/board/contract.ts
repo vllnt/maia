@@ -22,6 +22,7 @@ import {
 import {
   BOARD_TASK_AGGREGATE_TYPE as taskAggregateType,
   boardClaimEffectSchema,
+  boardHeldTaskEffectSchema,
   boardTaskCancelParametersEffectSchema,
   boardTaskCancelResultEffectSchema,
   boardTaskClaimParametersEffectSchema,
@@ -45,6 +46,7 @@ import {
   boardTaskShowResultEffectSchema,
   boardTaskSummaryEffectSchema,
   DEFAULT_BOARD_LEASE_SECONDS as defaultLeaseSeconds,
+  MAX_BOARD_HELD_TASKS as maximumHeldTasks,
   MAX_BOARD_LEASE_SECONDS as maximumLeaseSeconds,
   MAX_BOARD_OUTCOME_BYTES as maximumOutcomeBytes,
   MAX_BOARD_TASK_PAGE_SIZE as maximumTaskPageSize,
@@ -104,6 +106,8 @@ export type BoardLimits = InferRuntimeSchema<typeof boardLimitsSchema>;
 
 export const boardClaimSchema = make(boardClaimEffectSchema);
 export type BoardClaim = InferRuntimeSchema<typeof boardClaimSchema>;
+export const boardHeldTaskSchema = make(boardHeldTaskEffectSchema);
+export type BoardHeldTask = InferRuntimeSchema<typeof boardHeldTaskSchema>;
 export const boardTaskSummarySchema = make(boardTaskSummaryEffectSchema);
 export type BoardTaskSummary = InferRuntimeSchema<
   typeof boardTaskSummarySchema
@@ -292,6 +296,7 @@ export const BOARD_TASK_AGGREGATE_TYPE: "board_task" = taskAggregateType;
 export const DEFAULT_BOARD_LEASE_SECONDS: number = defaultLeaseSeconds;
 export const MIN_BOARD_LEASE_SECONDS: number = minimumLeaseSeconds;
 export const MAX_BOARD_LEASE_SECONDS: number = maximumLeaseSeconds;
+export const MAX_BOARD_HELD_TASKS: number = maximumHeldTasks;
 export const MAX_BOARD_OUTCOME_BYTES: number = maximumOutcomeBytes;
 export const MAX_BOARD_TASK_PAGE_SIZE: number = maximumTaskPageSize;
 export const MAX_BOARD_TASK_TITLE_LENGTH: number = maximumTitleLength;

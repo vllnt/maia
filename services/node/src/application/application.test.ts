@@ -21,6 +21,7 @@ import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 import { makeWebhooksDatabaseOperations } from "../webhooks/index.js";
 
+import { executeSessionPrincipalRequest } from "./session-request.js";
 import {
   sessionPrincipalFixture,
   sessionPrincipalFixtureWithHeadroom,
@@ -484,6 +485,88 @@ describe("memory pressure events in the monitoring stream", () => {
             previousLevel: "refuse",
             thresholdPercent: 10,
           }),
+        ]);
+      }),
+  );
+});
+
+const unused = () => Effect.die("This list touches no other service.");
+
+describe("a Session principal's Project list", () => {
+  const held = {
+    heldTaskCount: 1,
+    heldTasks: [
+      {
+        claimedAt: "2026-11-23T09:00:00.000Z",
+        id: "task_01",
+        leaseExpiresAt: "2026-11-23T09:05:00.000Z",
+        state: "claimed" as const,
+        title: "Fix the login.",
+      },
+    ],
+  };
+  const listed = (id: string, workspaceId: string) => ({
+    createdAt: "2026-11-23T09:00:00.000Z",
+    id,
+    projectId: "project_01",
+    revision: "2",
+    schemaVersion: 4 as const,
+    state: "running" as const,
+    updatedAt: "2026-11-23T09:00:00.000Z",
+    workspaceId,
+    workspaceRevision: "1",
+  });
+
+  it.effect(
+    "carries the held tasks of its own Workspace's Sessions and of no other",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* executeSessionPrincipalRequest(
+          {
+            approvals: {} as never,
+            board: {} as never,
+            createChild: unused,
+            driveChild: unused,
+            mailbox: {} as never,
+            readLineage: unused,
+            sessions: {
+              heldTasks: (sessionIds) =>
+                Effect.succeed(new Map(sessionIds.map((id) => [id, held]))),
+              listSessions: () =>
+                Effect.succeed({
+                  items: [
+                    listed("session_mine", "workspace_01"),
+                    listed("session_sibling", "workspace_02"),
+                  ],
+                  method: "session.list" as const,
+                }),
+            },
+            showProjectGuard: unused,
+            showTurn: unused,
+          },
+          {
+            credentialId: "credential_01",
+            depth: 0,
+            expiresAt: "2026-11-23T10:00:00.000Z",
+            issuedAt: "2026-11-23T09:00:00.000Z",
+            projectId: "project_01",
+            role: "worker",
+            sessionId: "session_mine",
+            workspaceId: "workspace_01",
+          },
+          { method: "session.list", parameters: {} },
+        );
+        if (result.method !== "session.list")
+          return yield* Effect.die("Expected a Session list.");
+        expect(
+          result.items.map((session) => [
+            session.id,
+            session.heldTaskCount,
+            session.heldTasks?.length,
+          ]),
+        ).toEqual([
+          ["session_mine", 1, 1],
+          ["session_sibling", undefined, undefined],
         ]);
       }),
   );

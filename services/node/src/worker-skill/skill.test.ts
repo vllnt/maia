@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { workerToolDefinitions } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import { MAIA_WORKER_SKILL, WORKER_SKILL_WORKTREE_PATH } from "./skill.js";
@@ -15,7 +16,27 @@ const reviewedCopy = fileURLToPath(
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "70bd70cba34228bf7daec206bc8921aa8fa7436d725789db34d70d1819041a11";
+  "873d4fe712a49ae43d478b75d133d4746c770c3c0b88a1913331de615fd52773";
+
+/** The 4 board rules: each with the phrase of the Skill that carries it. */
+const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [
+  [
+    "create or claim a task before starting work",
+    "Create or claim a task before you start work.",
+  ],
+  [
+    "log progress in the task's thread",
+    "Log progress in the task's thread with `board_message_reply`.",
+  ],
+  [
+    "settle with an evidence link",
+    "Settle with an evidence link: `board_task_complete` with a `result` naming the pull request, commit or other evidence; `board_task_fail` with a `reason`.",
+  ],
+  [
+    "never hold work without a task",
+    "Never hold work without a task. `board_task_release` a task you will not finish.",
+  ],
+];
 
 describe("the maia-worker Skill", () => {
   it("is the reviewed plugin copy, byte for byte, with its SHA-256 digest", () => {
@@ -58,13 +79,33 @@ describe("the maia-worker Skill", () => {
     expect(markdown).toMatch(/A worker does not create or steer Sessions/u);
   });
 
-  it("names its folder and stays within the 3 KiB budget", () => {
+  it("teaches the 4 board rules, and a missing one is named", () => {
+    const text = MAIA_WORKER_SKILL.markdown.replaceAll(/\s+/gu, " ");
+    const missing = BOARD_RULES.filter(([, phrase]) => !text.includes(phrase));
+    expect(
+      missing.map(([rule]) => rule),
+      "board rules missing from the Skill",
+    ).toEqual([]);
+  });
+
+  it("names only board tools the worker MCP registers, and a stray one is named", () => {
+    const registered = new Set(workerToolDefinitions().map(({ name }) => name));
+    const named = new Set(
+      MAIA_WORKER_SKILL.markdown.match(/\bboard_[a-z_]+/gu) ?? [],
+    );
+    expect(
+      [...named].filter((tool) => !registered.has(tool)),
+      "board tools the Skill names but the worker MCP does not register",
+    ).toEqual([]);
+  });
+
+  it("names its folder and stays within the 4 KiB budget", () => {
     expect(MAIA_WORKER_SKILL.markdown).toMatch(/^---\nname: maia-worker\n/u);
     expect(WORKER_SKILL_WORKTREE_PATH).toBe(
       `.agents/skills/${MAIA_WORKER_SKILL.name}/SKILL.md`,
     );
     expect(Buffer.byteLength(MAIA_WORKER_SKILL.markdown)).toBeLessThanOrEqual(
-      3072,
+      4096,
     );
   });
 });

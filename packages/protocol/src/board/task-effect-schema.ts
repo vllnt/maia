@@ -29,6 +29,11 @@ export const MAX_BOARD_THREAD_MESSAGES = 100;
 /** A task's title is the first line of its text, cut to this length in characters. */
 export const MAX_BOARD_TASK_TITLE_LENGTH = 120;
 export const MAX_BOARD_OUTCOME_BYTES = 8 * 1024;
+/**
+ * The held tasks a Session result lists, newest claim first; past this
+ * bound, `board.task.list` with `sessionId` pages through every one.
+ */
+export const MAX_BOARD_HELD_TASKS = 10;
 /** Receipts of task changes name this target type and the task's id. */
 export const BOARD_TASK_AGGREGATE_TYPE = "board_task";
 
@@ -74,6 +79,21 @@ export const boardClaimEffectSchema = Schema.Struct({
   claimant: boardActorEffectSchema,
   claimedAt: recordedAtEffectSchema,
   leaseExpiresAt: recordedAtEffectSchema,
+});
+
+/**
+ * A task a Session holds: a live claim the Session made. A completed,
+ * released, lapsed or lost claim, and every claim of an ended Session, is not
+ * held.
+ */
+export const boardHeldTaskEffectSchema = Schema.Struct({
+  claimedAt: recordedAtEffectSchema,
+  id,
+  leaseExpiresAt: recordedAtEffectSchema,
+  state: Schema.Literal("claimed"),
+  title: Schema.String.check(
+    Schema.isBetweenLength(1, MAX_BOARD_TASK_TITLE_LENGTH),
+  ),
 });
 
 const summaryFields = {
@@ -206,6 +226,11 @@ export const boardTaskCancelParametersEffectSchema = Schema.Struct({
 export const boardTaskReopenParametersEffectSchema =
   boardTaskCancelParametersEffectSchema;
 
+/**
+ * A Workspace's tasks, the tasks a Session holds (`sessionId`), or the tasks
+ * any Session of a Project holds (`projectId`); filters given together
+ * intersect. A list by Project alone spans the Project's Workspaces.
+ */
 export const boardTaskListParametersEffectSchema = Schema.Struct({
   afterCursor: Schema.optional(id),
   /** Every label given must be on the task. */
@@ -217,9 +242,19 @@ export const boardTaskListParametersEffectSchema = Schema.Struct({
   ),
   /** The path and every path below it, on whole segments. */
   path: Schema.optional(boardPathEffectSchema),
+  projectId: Schema.optional(id),
+  sessionId: Schema.optional(id),
   state: Schema.optional(boardTaskStateEffectSchema),
-  workspaceId: id,
-});
+  workspaceId: Schema.optional(id),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.workspaceId !== undefined ||
+      value.sessionId !== undefined ||
+      value.projectId !== undefined,
+    { expected: "a workspaceId, sessionId or projectId" },
+  ),
+);
 /** A page of a thread's messages: after a cursor, at most `limit`. A task's thread pages as any other thread does. */
 export const messagePageFields = {
   afterCursor: Schema.optional(id),
@@ -316,6 +351,7 @@ export const boardTaskReopenResultEffectSchema = mutationResult(
   isState("ready"),
 );
 
+/** Oldest first; a list by Project alone may span its Workspaces. */
 export const boardTaskListResultEffectSchema = Schema.Struct({
   items: Schema.Array(boardTaskSummaryEffectSchema).check(
     Schema.isMaxLength(MAX_BOARD_TASK_PAGE_SIZE),
@@ -324,10 +360,8 @@ export const boardTaskListResultEffectSchema = Schema.Struct({
   nextCursor: Schema.optional(id),
 }).check(
   Schema.makeFilter(
-    (value) =>
-      new Set(value.items.map((task) => task.workspaceId)).size <= 1 &&
-      (value.nextCursor === undefined || value.items.length > 0),
-    { expected: "tasks of one Workspace and a cursor only after items" },
+    (value) => value.nextCursor === undefined || value.items.length > 0,
+    { expected: "a cursor only after items" },
   ),
 );
 /** One page of the task's thread, root first on the first page; `nextCursor` names where the next page starts. */

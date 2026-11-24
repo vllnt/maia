@@ -1020,6 +1020,55 @@ describe("Session latest turn", () => {
   });
 });
 
+const held = (index: number) => ({
+  claimedAt: "2026-08-10T08:00:00.000Z",
+  id: `task_${String(index)}`,
+  leaseExpiresAt: "2026-08-10T08:05:00.000Z",
+  state: "claimed",
+  title: `Task ${String(index)}`,
+});
+
+const holding = (count: number, listed = Math.min(count, 10)) => ({
+  ...session,
+  heldTaskCount: count,
+  heldTasks: Array.from({ length: listed }, (_, index) => held(index)),
+});
+
+describe("Session held board tasks", () => {
+  it("lists 0, 1 and 3 held tasks in session list and show, and the newest 10 past it", () => {
+    [0, 1, 3, 10, 25].forEach((count) => {
+      expect(sessionSchema.parse(holding(count))).toEqual(holding(count));
+    });
+    expect(
+      sessionListResultSchema.safeParse({
+        items: [holding(0), { ...holding(3), id: "session_02" }],
+        method: "session.list",
+      }).success,
+    ).toBe(true);
+    expect(
+      localNodeSuccessResultSchema.safeParse({
+        method: "session.show",
+        session: holding(1),
+      }).success,
+    ).toBe(true);
+  });
+
+  it("refuses held tasks without their count, past the bound or unclaimed", () => {
+    const { heldTaskCount: _count, ...uncounted } = holding(1);
+    const { heldTasks: _tasks, ...unlisted } = holding(1);
+    [
+      uncounted,
+      unlisted,
+      holding(3, 2),
+      holding(25, 11),
+      holding(-1, 0),
+      { ...holding(1), heldTasks: [{ ...held(1), state: "completed" }] },
+    ].forEach((value) => {
+      expect(sessionSchema.safeParse(value).success).toBe(false);
+    });
+  });
+});
+
 describe("Session titles", () => {
   const at = "2026-10-03T12:00:00.000Z";
   const receipt = {

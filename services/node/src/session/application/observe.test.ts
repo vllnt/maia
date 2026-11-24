@@ -286,6 +286,7 @@ describe("session.list attention", () => {
             executors: testExecutorRegistry({
               ["codex-cli"]: executor([live()]),
             }),
+            heldTasks: () => Effect.succeed(new Map()),
             listSessions: (_parameters, context) =>
               Effect.sync(() => {
                 contexts.push(context);

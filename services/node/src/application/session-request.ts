@@ -279,11 +279,22 @@ const superviseChildApproval = (
 /**
  * A Session principal lists its whole Project, but `approval.show` denies it
  * its siblings' and parent's prompts, so a listing carries each Session's
- * status and never the prompt behind it.
+ * status and never the prompt behind it. Its board is its own Workspace's,
+ * so a Session in another Workspace lists without its held tasks.
  */
-const withoutPrompts = (page: SessionListResult): SessionListResult => ({
+const withinReach = (
+  page: SessionListResult,
+  workspaceId: string,
+): SessionListResult => ({
   ...page,
-  items: page.items.map(({ prompt: _, ...session }) => session),
+  items: page.items.map(
+    ({ heldTaskCount, heldTasks, prompt: _, ...session }) =>
+      session.workspaceId === workspaceId &&
+      heldTaskCount !== undefined &&
+      heldTasks !== undefined
+        ? { ...session, heldTaskCount, heldTasks }
+        : session,
+  ),
 });
 
 const listProjectSessions = (
@@ -302,7 +313,7 @@ const listProjectSessions = (
   return listSessionsWithAttention(services.sessions, {
     ...request.parameters,
     projectId,
-  }).pipe(Effect.map(withoutPrompts));
+  }).pipe(Effect.map((page) => withinReach(page, principal.workspaceId)));
 };
 
 const showOwnProjectGuard = (

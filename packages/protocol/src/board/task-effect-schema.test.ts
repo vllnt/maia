@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BOARD_TASK_AGGREGATE_TYPE,
   boardActorSchema,
+  boardHeldTaskSchema,
   boardTaskClaimParametersSchema,
   boardTaskClaimResultSchema,
   boardTaskCompleteParametersSchema,
@@ -18,6 +19,7 @@ import {
   boardTaskSummarySchema,
   DEFAULT_BOARD_LEASE_SECONDS,
   MAX_BOARD_LEASE_SECONDS,
+  MAX_BOARD_TASK_TITLE_LENGTH,
   MAX_BOARD_THREAD_MESSAGES,
   MIN_BOARD_LEASE_SECONDS,
 } from "./contract.js";
@@ -252,6 +254,49 @@ describe("board task requests", () => {
       }),
     ).toBe(false);
   });
+
+  it("lists the tasks a Session or a Project's Sessions hold, alone or together", () => {
+    [
+      { sessionId: "session_01" },
+      { projectId: "project_01" },
+      { projectId: "project_01", sessionId: "session_01" },
+      { projectId: "project_01", workspaceId: "workspace_01" },
+    ].forEach((filter) => {
+      expect(accepts(boardTaskListParametersSchema, filter)).toBe(true);
+    });
+    [
+      {},
+      { path: "dev" },
+      { sessionId: "" },
+      { projectId: "p".repeat(129) },
+      { sessionId: "session_01", sessionIds: ["session_02"] },
+    ].forEach((filter) => {
+      expect(accepts(boardTaskListParametersSchema, filter)).toBe(false);
+    });
+  });
+});
+
+describe("board held tasks", () => {
+  const held = {
+    claimedAt: at,
+    id: "task_01",
+    leaseExpiresAt: later,
+    state: "claimed",
+    title: "Fix the login.",
+  } as const;
+
+  it("names a live claim by id, title, state and lease, and nothing else", () => {
+    expect(boardHeldTaskSchema.parse(held)).toEqual(held);
+    [
+      { ...held, state: "ready" },
+      { ...held, title: "" },
+      { ...held, title: "t".repeat(MAX_BOARD_TASK_TITLE_LENGTH + 1) },
+      { ...held, claimToken: token },
+      { ...held, leaseExpiresAt: undefined },
+    ].forEach((value) => {
+      expect(accepts(boardHeldTaskSchema, value)).toBe(false);
+    });
+  });
 });
 
 describe("board task results", () => {
@@ -286,12 +331,19 @@ describe("board task results", () => {
     expect(accepts(boardTaskClaimResultSchema, withoutToken)).toBe(false);
   });
 
-  it("lists one Workspace and shows the thread's own messages", () => {
+  it("lists a Project's tasks across its Workspaces and shows the thread's own messages", () => {
     const { text, ...summary } = task;
     expect(
       accepts(boardTaskListResultSchema, {
         items: [summary, { ...summary, workspaceId: "workspace_02" }],
         method: "board.task.list",
+      }),
+    ).toBe(true);
+    expect(
+      accepts(boardTaskListResultSchema, {
+        items: [],
+        method: "board.task.list",
+        nextCursor: "4",
       }),
     ).toBe(false);
     const root = {

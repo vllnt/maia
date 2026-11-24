@@ -103,6 +103,36 @@ const startedSession = (node: Effect.Success<typeof routineFixture>) =>
     return { own, revision: running.session.revision, sessionId };
   });
 
+/** The Session claims one new board task of the Workspace through its own credential, as a worker does; returns the task ID. */
+const holdTask = (
+  node: Effect.Success<typeof routineFixture>,
+  sessionId: string,
+) =>
+  Effect.gen(function* () {
+    const created = yield* node.operator({
+      method: "board.task.create",
+      parameters: {
+        commandId: "fire_a.board.create",
+        path: "dev",
+        text: "Fix the login.",
+        workspaceId: node.workspaceId,
+      },
+    });
+    if (created.method !== "board.task.create")
+      return yield* Effect.die("Expected a created board task.");
+    const { credential } = yield* node.launch(sessionId);
+    const claimed = yield* node.asSession(credential, {
+      method: "board.task.claim",
+      parameters: {
+        commandId: "fire_a.board.claim",
+        expectedRevision: created.task.revision,
+        taskId: created.task.id,
+      },
+    });
+    if (!claimed.ok) return yield* Effect.die("Expected a claimed board task.");
+    return created.task.id;
+  });
+
 describe("routine scheduler requests", () => {
   it.effect("record the routine as the actor, not the operator", () =>
     Effect.scoped(
@@ -135,6 +165,26 @@ describe("routine scheduler requests", () => {
           session: { state: "stopped" },
         });
         expect(node.actors("fire_a.stop.1")).toEqual([automationActor]);
+      }),
+    ),
+  );
+
+  it.effect("show its own Session with the board tasks it holds", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const node = yield* routineFixture;
+        node.run(node.created.id);
+        const taskId = yield* holdTask(node, node.created.id);
+        const shown = yield* node.asRoutine(node.own, {
+          method: "session.show",
+          parameters: { sessionId: node.created.id },
+        });
+        if (shown.method !== "session.show")
+          return yield* Effect.die("Expected the Session.");
+        expect([
+          shown.session.heldTaskCount,
+          shown.session.heldTasks?.map(({ id }) => id),
+        ]).toEqual([1, [taskId]]);
       }),
     ),
   );

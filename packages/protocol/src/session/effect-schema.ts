@@ -2,6 +2,10 @@ import * as Schema from "effect/Schema";
 
 import { agentDefinitionReferenceEffectSchema } from "../agent/effect-schema.js";
 import { approvalPromptEffectSchema } from "../approval/effect-schema.js";
+import {
+  boardHeldTaskEffectSchema,
+  MAX_BOARD_HELD_TASKS,
+} from "../board/effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
 import {
@@ -194,6 +198,16 @@ const promptMatchesStatus = (value: {
         value.prompt.options === undefined;
 };
 
+/** Held tasks come with their count: every one up to the bound, the bound's worth past it. */
+const heldTasksMatchCount = (value: {
+  readonly heldTaskCount?: number;
+  readonly heldTasks?: readonly unknown[];
+}): boolean =>
+  value.heldTasks === undefined || value.heldTaskCount === undefined
+    ? value.heldTasks === value.heldTaskCount
+    : value.heldTasks.length ===
+      Math.min(value.heldTaskCount, MAX_BOARD_HELD_TASKS);
+
 /**
  * Creation binds a vendor executor Session to one named account, once. A
  * Session on a gateway Connection may also fix the model the gateway serves,
@@ -226,6 +240,19 @@ export const sessionEffectSchema = Schema.Struct({
   executor: Schema.optional(sessionExecutorEffectSchema),
   /** Why the runtime of a failed Session failed, when Maia knows. */
   failure: Schema.optional(failureDetailEffectSchema),
+  /** The count of board tasks the Session holds now; present on `session.list`, `session.show` and `session.wait`, with `heldTasks`. */
+  heldTaskCount: Schema.optional(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  ),
+  /**
+   * The board tasks the Session holds now, newest claim first, at most
+   * `MAX_BOARD_HELD_TASKS`; `heldTaskCount` counts every one.
+   */
+  heldTasks: Schema.optional(
+    Schema.Array(boardHeldTaskEffectSchema).check(
+      Schema.isMaxLength(MAX_BOARD_HELD_TASKS),
+    ),
+  ),
   /** Set at creation; absent when the Session has no labels. */
   labels: Schema.optional(sessionLabelsEffectSchema),
   /** The Session's newest turn that ran (running or settled); a turn that never ran (queued, withdrawn or rejected) never counts; absent until one runs. */
@@ -270,10 +297,11 @@ export const sessionEffectSchema = Schema.Struct({
       (value.worktree === undefined || value.executor !== undefined) &&
       (value.failure === undefined || value.state === "failed") &&
       (value.recovery === undefined || value.state === "recovering") &&
-      promptMatchesStatus(value),
+      promptMatchesStatus(value) &&
+      heldTasksMatchCount(value),
     {
       expected:
-        "an executor Session without an Agent definition, a worktree only for an executor Session, a recovery reason only while recovering, and a prompt only with its status",
+        "an executor Session without an Agent definition, a worktree only for an executor Session, a recovery reason only while recovering, a prompt only with its status, and held tasks with their count",
     },
   ),
 );

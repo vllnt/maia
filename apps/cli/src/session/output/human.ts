@@ -28,6 +28,7 @@ import type { CliNodeResult } from "../../local-node/index.js";
 
 import { formatSessionDiff } from "./diff.js";
 import { formatFailure, formatSessionEvents } from "./failure.js";
+import { formatHeldTasks } from "./held.js";
 import { formatSessionObservation } from "./observe.js";
 import {
   activityLabel,
@@ -270,7 +271,8 @@ export const formatSessionShow = ({
       session.labels === undefined ? undefined : labelCells(session.labels),
     ],
     ["updated", session.updatedAt],
-  ])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}${formatFailure(session.recovery, "recovering")}`;
+    ["held-tasks", session.heldTaskCount?.toString()],
+  ])}${formatHeldTasks([session])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}${formatFailure(session.recovery, "recovering")}`;
 
 /** A started, stopped or resumed Session; one still starting names how to wait for it. */
 const formatLifecycle = ({

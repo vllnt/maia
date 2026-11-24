@@ -21,6 +21,7 @@ import {
   boardTaskReopenResultSchema,
   type BoardTaskShowParameters,
   boardTaskShowResultSchema,
+  type BoardTaskSummary,
   type BoardThreadShowParameters,
   boardThreadShowResultSchema,
 } from "@maiaos/protocol";
@@ -114,15 +115,31 @@ const parseFail = parseChange(boardTaskFailResultSchema);
 const parseCancel = parseChange(boardTaskCancelResultSchema);
 const parseReopen = parseChange(boardTaskReopenResultSchema);
 
+/** A held task's claim names a Session, the one the filter named when it named one. */
+const heldBy = (
+  task: BoardTaskSummary,
+  { projectId, sessionId }: BoardTaskListParameters,
+): boolean => {
+  if (projectId === undefined && sessionId === undefined) return true;
+  const claimant = task.claim?.claimant;
+  return (
+    claimant?.kind === "session" &&
+    claimant.sessionId !== undefined &&
+    (sessionId === undefined || claimant.sessionId === sessionId)
+  );
+};
+
 const parseList = (value: unknown, input: BoardTaskListParameters) => {
   const result = boardTaskListResultSchema.parse(value);
   requireMatch(
     result.items.length <= (input.limit ?? result.items.length) &&
       result.items.every(
         (task) =>
-          task.workspaceId === input.workspaceId &&
+          (input.workspaceId === undefined ||
+            task.workspaceId === input.workspaceId) &&
           (input.state === undefined || task.state === input.state) &&
-          (input.path === undefined || underPath(task.path, input.path)),
+          (input.path === undefined || underPath(task.path, input.path)) &&
+          heldBy(task, input),
       ),
   );
   return result;

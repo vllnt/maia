@@ -81,13 +81,14 @@ const seed = (database: DatabaseSync): void => {
 export const insertSession = (
   database: DatabaseSync,
   sessionId: string,
+  workspaceId = WORKSPACE,
 ): void => {
   database
     .prepare(
       `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime, profile, state, revision, created_at, updated_at)
        VALUES (?, ?, 1, 'pi', 'pi-rpc', 'running', 1, ?, ?)`,
     )
-    .run(sessionId, WORKSPACE, AT, AT);
+    .run(sessionId, workspaceId, AT, AT);
 };
 
 /** A real migrated database file; `open` adds another connection to it, as a second Node would hold. */

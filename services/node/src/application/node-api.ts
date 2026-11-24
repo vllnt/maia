@@ -50,6 +50,7 @@ import {
 } from "../runtime/node-api/request/index.js";
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
+import { sessionListReads } from "../session/application/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type { SessionWorktreeService } from "../session/index.js";
 import type { SessionCredentials } from "../session-credential/index.js";
@@ -173,9 +174,8 @@ const executeControlRequest = (
   );
 
 const sessionListServices = (resources: NodeApiResources) => ({
-  attention: resources.database.runLedger.attention,
+  ...sessionListReads(resources.database),
   executors: resources.executors,
-  listSessions: resources.database.listSessions,
   pi: resources.pi,
 });
 

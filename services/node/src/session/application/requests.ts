@@ -3,6 +3,7 @@ import type {
   LocalNodeRequestPayload,
   Session,
   SessionResult,
+  SessionWaitParameters,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS, MANAGER_EXISTS_ERROR_CODE } from "@maiaos/protocol";
 import { Clock, Effect, Option } from "effect";
@@ -52,7 +53,12 @@ import {
 } from "./activation.js";
 import { archiveSession, codingSessionsUnavailable } from "./archive.js";
 import { FORK_HANDOFF_TURN_LIMIT, forkDigest, forkHandoff } from "./fork.js";
-import { listSessionsWithAttention, observeSessions } from "./observe.js";
+import { showSessionHolding, withSessionHeldTasks } from "./held.js";
+import {
+  listSessionsWithAttention,
+  observeSessions,
+  sessionListReads,
+} from "./observe.js";
 import { type PlacementServices, showPlacement } from "./placement.js";
 import {
   isSameBinding,
@@ -1493,10 +1499,7 @@ const executeSessionRead = (
       return services.database.listSessionEvents(request.parameters);
     case "session.list":
       return listSessionsWithAttention(
-        {
-          ...withAttention(services),
-          listSessions: services.database.listSessions,
-        },
+        { ...services, ...sessionListReads(services.database) },
         request.parameters,
       );
     case "session.observe":
@@ -1504,9 +1507,18 @@ const executeSessionRead = (
     case "session.placement.show":
       return showPlacement(services, request.parameters);
     case "session.show":
-      return services.database.showSession(request.parameters.sessionId);
+      return showSessionHolding(services.database, request.parameters);
   }
 };
+
+/** A wait polls the stored Session; its answer reads the held tasks once, at the end. */
+const waitSessionHolding = (
+  database: NodeDatabaseResource,
+  parameters: SessionWaitParameters,
+) =>
+  Effect.flatMap(waitSession(database, parameters), (result) =>
+    withSessionHeldTasks(database.board.heldTasks, result),
+  );
 
 const renameSessionRequest = (
   services: SessionRequestServices,
@@ -1524,7 +1536,7 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
     request: SessionRequest,
   ): Effect.fn.Return<SessionResult, NodeRuntimeError> {
     if (request.method === "session.wait")
-      return yield* waitSession(services.database, request.parameters);
+      return yield* waitSessionHolding(services.database, request.parameters);
     if (isSessionReadRequest(request))
       return yield* executeSessionRead(services, request);
     switch (request.method) {
@@ -1562,7 +1574,7 @@ export const executeChildSessionRequest = (
 ): Effect.Effect<SessionResult, NodeRuntimeError> => {
   switch (request.method) {
     case "session.show":
-      return services.database.showSession(request.parameters.sessionId);
+      return showSessionHolding(services.database, request.parameters);
     case "session.start":
       return startSessionRequest(services, request, actorId);
     case "session.stop":

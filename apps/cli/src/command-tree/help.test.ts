@@ -70,6 +70,8 @@ const NODE_HELP_BUDGET_BYTES = 3264;
  * With the board message commands (BRD-1m) merged with those of BRD-1b, the
  * inbox and the Project instructions, the tree reaches 97,834 bytes with a
  * nightly version; this review sets 96 KiB (decision in the pull request).
+ * With the board tasks list scopes (BRD-1h) merged with the BRD-1m tip the tree
+ * reaches 97,915 bytes with a nightly version and stays within 96 KiB.
  */
 const TREE_HELP_BUDGET_BYTES = 96 * 1024;
 const ESCAPE = "\u001B";

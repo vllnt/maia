@@ -14,6 +14,7 @@ import {
 import {
   createSessionRequest,
   resumeSessionRequest,
+  showSessionHolding,
   startSessionRequest,
   stopSessionRequest,
 } from "../session/application/index.js";
@@ -121,7 +122,7 @@ const dispatch = Effect.fn("LocalControl.dispatchRoutine")(function* (
     case "session.resume":
       return yield* resumeSessionRequest(sessions, request, actorId);
     case "session.show":
-      return yield* services.database.showSession(request.parameters.sessionId);
+      return yield* showSessionHolding(services.database, request.parameters);
     case "session.start":
       return yield* startSessionRequest(sessions, request, actorId);
     case "session.stop":

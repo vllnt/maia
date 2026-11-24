@@ -13,6 +13,7 @@ import type { ListedNode } from "../../fleet/index.js";
 import type { CliSessionTaskItem } from "../creation/index.js";
 
 import { formatFailureCell } from "./failure.js";
+import { formatHeldTasks } from "./held.js";
 
 export type CliSessionTasksResult = {
   readonly items: readonly CliSessionTaskItem[];
@@ -96,17 +97,34 @@ export const activityLabel = (
     : (session.activity ?? "-");
 };
 
-/** A `SETTLED` column with the reason, present when the list filtered for settled Sessions. */
-const sessionHeaders = (items: readonly ListedSession[]): readonly string[] =>
-  items.some((session) => session.settledReason !== undefined)
-    ? [...SESSION_HEADERS, "SETTLED"]
-    : SESSION_HEADERS;
+/**
+ * A `SETTLED` column with the reason, present when the list filtered for
+ * settled Sessions, and a `HELD` column with the count of board tasks each
+ * Session holds, present when the Node reported them.
+ */
+const sessionHeaders = (items: readonly ListedSession[]): readonly string[] => [
+  ...SESSION_HEADERS,
+  ...(items.some((session) => session.settledReason !== undefined)
+    ? ["SETTLED"]
+    : []),
+  ...(items.some((session) => session.heldTaskCount !== undefined)
+    ? ["HELD"]
+    : []),
+];
 
 const settledCells = (
   session: ListedSession,
   headers: readonly string[],
-): readonly string[] =>
-  headers.length > SESSION_HEADERS.length ? [session.settledReason ?? "-"] : [];
+): readonly string[] => [
+  ...(headers.includes("SETTLED") ? [session.settledReason ?? "-"] : []),
+  ...(headers.includes("HELD")
+    ? [
+        session.heldTaskCount === undefined
+          ? "-"
+          : String(session.heldTaskCount),
+      ]
+    : []),
+];
 
 const sessionCells = (
   session: ListedSession,
@@ -130,8 +148,9 @@ export const formatSessionList = (result: SessionListResult): string => {
     (result.attention ?? []).map((item) => [item.sessionId, item.attention]),
   );
   const headers = sessionHeaders(result.items);
+  const held = formatHeldTasks(result.items);
   return withNextPage(
-    formatRows(
+    `${formatRows(
       result.items,
       (session) =>
         tab([
@@ -139,7 +158,7 @@ export const formatSessionList = (result: SessionListResult): string => {
           ...settledCells(session, headers),
         ]),
       { empty: "No Sessions.", headers },
-    ),
+    )}${held === "" ? "" : `\n${held}`}`,
     result.nextCursor,
   );
 };

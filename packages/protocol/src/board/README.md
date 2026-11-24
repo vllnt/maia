@@ -44,18 +44,18 @@ never passes a ceiling: the schema and the Node's storage both refuse it.
 
 Ten operations in the `board` feature, on the CLI as `maia board tasks <leaf>`:
 
-| Operation             | Does                                                          |
-| --------------------- | ------------------------------------------------------------- |
-| `board.task.create`   | Posts a `ready` task at a path, with its root message.        |
-| `board.task.claim`    | Claims one task at its revision, or the oldest ready task.    |
-| `board.task.renew`    | Extends the lease of a claim the caller holds.                |
-| `board.task.release`  | Gives a claimed task back as `ready`.                         |
-| `board.task.complete` | Completes a claimed task, with an optional result.            |
-| `board.task.fail`     | Fails a claimed task with a reason.                           |
-| `board.task.cancel`   | Cancels a `ready`, `waiting` or `claimed` task.               |
-| `board.task.reopen`   | Reopens a `completed`, `failed` or `cancelled` task as ready. |
-| `board.task.list`     | Lists a Workspace's tasks by path prefix, state and labels.   |
-| `board.task.show`     | Shows one task with its thread's messages, in pages.          |
+| Operation             | Does                                                                                                             |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `board.task.create`   | Posts a `ready` task at a path, with its root message.                                                           |
+| `board.task.claim`    | Claims one task at its revision, or the oldest ready task.                                                       |
+| `board.task.renew`    | Extends the lease of a claim the caller holds.                                                                   |
+| `board.task.release`  | Gives a claimed task back as `ready`.                                                                            |
+| `board.task.complete` | Completes a claimed task, with an optional result.                                                               |
+| `board.task.fail`     | Fails a claimed task with a reason.                                                                              |
+| `board.task.cancel`   | Cancels a `ready`, `waiting` or `claimed` task.                                                                  |
+| `board.task.reopen`   | Reopens a `completed`, `failed` or `cancelled` task as ready.                                                    |
+| `board.task.list`     | Lists the tasks of a Workspace, of the tasks a Session holds, or of a Project, by path prefix, state and labels. |
+| `board.task.show`     | Shows one task with its thread's messages, in pages.                                                             |
 
 - **Changes:** every change carries a command ID: a retry with the same ID
   replays the first result, and a reuse with other input, or by another

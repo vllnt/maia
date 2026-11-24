@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   mkdtemp,
   readFile,
@@ -194,6 +195,24 @@ it("gives a read-only orchestrator the worker MCP and Skill, and a read-only wor
   expect(orchestrator).toContain(
     `developer_instructions=${JSON.stringify(MAIA_WORKER_SKILL.instructions)}`,
   );
+  // The preparation names the reviewed copy's digest; Codex gets that copy's body.
+  const reviewed = await readFile(
+    fileURLToPath(
+      new URL(
+        "../../../../../plugins/maia/worker-skills/maia-worker/SKILL.md",
+        import.meta.url,
+      ),
+    ),
+  );
+  expect(createHash("sha256").update(reviewed).digest("hex")).toBe(
+    MAIA_WORKER_SKILL.digest,
+  );
+  const launched = orchestrator.find((value) =>
+    value.startsWith("developer_instructions="),
+  );
+  expect(
+    JSON.parse(launched?.slice("developer_instructions=".length) ?? "null"),
+  ).toBe(reviewed.toString("utf8").split("\n---\n")[1]?.trim());
   expect(worker.join(" ")).not.toContain(server);
   expect(worker.join(" ")).not.toContain("developer_instructions=");
 });

@@ -51,6 +51,10 @@ const decodeTaskRow = Schema.decodeUnknownSync(taskRowSchema);
 export const LAPSED = `(t.state = 'claimed' AND (t.lease_expires_at <= :now
   OR t.claimant_session_ended = 1))`;
 
+/** A claim a Session holds now: made by a Session, not lapsed. */
+export const HELD = `(t.state = 'claimed' AND t.claimant_session_id IS NOT NULL
+  AND NOT ${LAPSED})`;
+
 /** The state a board task reads in now. */
 export const EFFECTIVE_STATE = `CASE WHEN ${LAPSED} THEN 'ready' ELSE t.state END`;
 

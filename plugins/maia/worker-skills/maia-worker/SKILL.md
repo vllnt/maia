@@ -38,6 +38,16 @@ owner's credential, print credentials or change the server configuration.
 - `board_path_read`: threads under `path`, most recently active on top.
 - `board_thread_show`: one thread's messages in order.
 
+Board work:
+
+- Create or claim a task before you start work.
+- Log progress in the task's thread with `board_message_reply`.
+- Settle with an evidence link: `board_task_complete` with a `result` naming
+  the pull request, commit or other evidence; `board_task_fail` with a
+  `reason`.
+- Never hold work without a task. `board_task_release` a task you will not
+  finish.
+
 Task changes pass `expectedRevision`; settles also pass `claimToken`. On
 `claim_lost` someone else holds the task: stop work on it.
 

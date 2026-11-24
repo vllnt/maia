@@ -426,6 +426,92 @@ reads.forEach((entry) => {
     ));
 });
 
+/** A task a Session holds, for the `--session` and `--project` lists. */
+const heldBy = (sessionId: string) => ({
+  ...claimedSummary,
+  claim: {
+    ...claimedSummary.claim,
+    claimant: { ...claimedSummary.claim.claimant, sessionId },
+  },
+});
+
+void test("board tasks list --session and --project list held tasks, alone and together", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const result = {
+        items: [heldBy("session_01")],
+        method: "board.task.list",
+      };
+      const scopes = [
+        [["--session", "session_01"], { sessionId: "session_01" }],
+        [["--project", "project_01"], { projectId: "project_01" }],
+        [
+          ["--session", "session_01", "--project", "project_01"],
+          { projectId: "project_01", sessionId: "session_01" },
+        ],
+        [
+          ["--workspace", "workspace_01", "--session", "session_01"],
+          { sessionId: "session_01", workspaceId: "workspace_01" },
+        ],
+      ] as const;
+      yield* Effect.forEach(scopes, ([argv, parameters]) =>
+        Effect.gen(function* () {
+          const json = yield* fixture({ ok: true, result });
+          assert.equal(
+            yield* json.run(["--json", "board", "tasks", "list", ...argv]),
+            0,
+          );
+          assert.deepEqual(yield* Ref.get(json.requests), [
+            {
+              method: "board.task.list",
+              parameters: { ...parameters, limit: 20 },
+            },
+          ]);
+          assert.deepEqual(JSON.parse((yield* Ref.get(json.stdout)).join("")), {
+            ok: true,
+            result: { command: "board.task.list", result },
+          });
+          const text = yield* fixture({ ok: true, result });
+          assert.equal(yield* text.run(["board", "tasks", "list", ...argv]), 0);
+          assert.equal(
+            (yield* Ref.get(text.stdout)).join(""),
+            [
+              "TASK     STATE    REVISION  PATH     CLAIMANT                                    TITLE",
+              "task_01  claimed  2         dev/api  reviewer via actor_local_user (session_01)  Fix the login.",
+              "",
+            ].join("\n"),
+          );
+        }),
+      );
+      const unscoped = yield* fixture({ ok: true, result });
+      assert.equal(yield* unscoped.run(["board", "tasks", "list"]), 64);
+      assert.deepEqual(yield* Ref.get(unscoped.requests), []);
+      assert.match(
+        (yield* Ref.get(unscoped.stderr)).join(""),
+        /Name the tasks to list with --workspace, --session or --project\./u,
+      );
+      const other = yield* fixture({
+        ok: true,
+        result: { items: [heldBy("session_02")], method: "board.task.list" },
+      });
+      assert.notEqual(
+        yield* other.run([
+          "--json",
+          "board",
+          "tasks",
+          "list",
+          "--session",
+          "session_01",
+        ]),
+        0,
+      );
+      assert.doesNotMatch(
+        (yield* Ref.get(other.stdout)).join(""),
+        /session_02/u,
+      );
+    }),
+  ));
+
 void test("board tasks claim prints the task, its claimant, its lease and the claim token", () =>
   Effect.runPromise(
     Effect.gen(function* () {

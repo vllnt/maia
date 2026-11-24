@@ -161,7 +161,7 @@ const SESSION_BOARD_TOOLS = [
   },
   {
     description:
-      "List your Workspace's board tasks, oldest first: optional path (with the paths below it), state, labels, limit (at most 100) and afterCursor from the last nextCursor.",
+      "List your Workspace's board tasks, oldest first: workspaceId, sessionId (the tasks that Session holds) or projectId (the tasks its Sessions hold), optional path (with the paths below it), state, labels, limit (at most 100) and afterCursor from the last nextCursor.",
     operation: "board.task.list",
   },
   {

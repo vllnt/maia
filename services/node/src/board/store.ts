@@ -20,13 +20,22 @@ import type {
 } from "./contract.js";
 import { isBoardThreadReadRequest } from "./contract.js";
 import { type BoardMint, mutateBoard } from "./mutations.js";
-import { listBoardTasks, showBoardTask } from "./reads.js";
+import {
+  listBoardTasks,
+  readHeldTasks,
+  type SessionHeldTasks,
+  showBoardTask,
+} from "./reads.js";
 import type { BoardSource } from "./records.js";
 import { mutateThread } from "./thread-mutations.js";
 import { readBoardThreads } from "./thread-reads.js";
 
 /** Board task authority over the Node database; every change takes the Node's writer lock. */
 export type BoardStore = {
+  /** The board tasks each Session holds at the clock's now, in one query; a Session holding none holds 0. */
+  readonly heldTasks: (
+    sessionIds: readonly string[],
+  ) => Effect.Effect<ReadonlyMap<string, SessionHeldTasks>, NodeRuntimeError>;
   readonly mutate: (
     caller: BoardCaller,
     request: BoardMutationRequest,
@@ -58,15 +67,17 @@ const readWith =
         now,
         ...(workspaceId === undefined ? {} : { workspaceId }),
       });
+    if (workspaceId === undefined)
+      return listBoardTasks(source, request.parameters, now);
     if (
-      workspaceId !== undefined &&
+      request.parameters.workspaceId !== undefined &&
       request.parameters.workspaceId !== workspaceId
     )
       throw makeNodeRuntimeError(
         "role_denied",
         "A Session reaches its own Workspace's board only.",
       );
-    return listBoardTasks(source, request.parameters, now);
+    return listBoardTasks(source, { ...request.parameters, workspaceId }, now);
   };
 
 type BoardStoreInput = BoardSource & {
@@ -105,6 +116,12 @@ const threadWith =
  * so a lease runs on `TestClock` in tests.
  */
 export const makeBoardStore = (input: BoardStoreInput): BoardStore => ({
+  heldTasks: (sessionIds) =>
+    Effect.flatMap(DateTime.now, (now) =>
+      wrapStoreRead(() =>
+        readHeldTasks(input.database, sessionIds, DateTime.formatIso(now)),
+      ),
+    ),
   mutate: (caller, request) =>
     wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) =>
       mutateBoard(
