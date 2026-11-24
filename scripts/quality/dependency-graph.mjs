@@ -150,11 +150,29 @@ const loadOf = (node) => {
 };
 
 /**
- * Every module specifier of a source file with its edge kind.
+ * The specifiers of each file read so far, with the text they came from. The
+ * dependency graph, package ownership and reachable files each read every
+ * source file; parsing is most of that cost, and the list is small.
+ * @type {Map<string, Readonly<{ loads: ReadonlyArray<Load>; text: string }>>}
+ */
+const specifiersRead = new Map();
+
+/**
+ * Every module specifier of a source file with its edge kind, parsed once per
+ * path and text.
  * @param {string} path @param {string} text
- * @returns {Array<Load>}
+ * @returns {ReadonlyArray<Load>}
  */
 export const readSpecifiers = (path, text) => {
+  const known = specifiersRead.get(path);
+  if (known?.text === text) return known.loads;
+  const loads = parseSpecifiers(path, text);
+  specifiersRead.set(path, { loads, text });
+  return loads;
+};
+
+/** @param {string} path @param {string} text @returns {Array<Load>} */
+const parseSpecifiers = (path, text) => {
   /** @type {Array<Load>} */
   const found = [];
   /** @param {ts.Node} node */

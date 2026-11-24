@@ -81,6 +81,23 @@ const acyclic = [
 ];
 const pa = "packages/a/src";
 
+void test("reads a file's specifiers once per text and again when the text changes", () => {
+  const first = readSpecifiers(a, 'import { x } from "./first";');
+  assert.equal(readSpecifiers(a, 'import { x } from "./first";'), first);
+  assert.deepEqual(
+    readSpecifiers(a, 'import { x } from "./second";').map(
+      ({ specifier }) => specifier,
+    ),
+    ["./second"],
+  );
+  assert.deepEqual(
+    readSpecifiers("packages/a/src/other.ts", 'import "./first";').map(
+      ({ specifier }) => specifier,
+    ),
+    ["./first"],
+  );
+});
+
 void test("classifies static, type-only and lazy specifiers", () => {
   const kinds = readSpecifiers(
     a,
