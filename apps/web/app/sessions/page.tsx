@@ -1,6 +1,6 @@
-import { SessionsView } from "../../src/sessions";
+import { Workbench } from "../../src/workbench";
 
-/** The Sessions of the active Project, from `session.list`. */
-const SessionsPage = () => <SessionsView />;
+/** The Sessions of the active Project: its major Session, Threads and Details. */
+const SessionsPage = () => <Workbench />;
 
 export default SessionsPage;

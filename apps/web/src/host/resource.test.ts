@@ -25,7 +25,9 @@ const watch = <TValue, TFault>(resource: Resource<TValue, TFault>) => {
 
 describe("a resource", () => {
   it("is loading until its program answers, then ready with the value", async () => {
-    const resource = makeResource(runtime, Effect.succeed("answer"), "offline");
+    const resource = makeResource(runtime, Effect.succeed("answer"), {
+      onDefect: "offline",
+    });
     expect(resource.current()).toBe(LOADING);
     const { first, unsubscribe } = watch(resource);
     expect(await first).toStrictEqual({ status: "ready", value: "answer" });
@@ -33,18 +35,18 @@ describe("a resource", () => {
   });
 
   it("fails with the fault of its program", async () => {
-    const resource = makeResource(runtime, Effect.fail("denied"), "offline");
+    const resource = makeResource(runtime, Effect.fail("denied"), {
+      onDefect: "offline",
+    });
     const { first, unsubscribe } = watch(resource);
     expect(await first).toStrictEqual({ fault: "denied", status: "failed" });
     unsubscribe();
   });
 
   it("fails with the defect fault when its program dies, so no page waits on a dead read", async () => {
-    const resource = makeResource(
-      runtime,
-      Effect.die(new Error("a bug")),
-      "offline",
-    );
+    const resource = makeResource(runtime, Effect.die(new Error("a bug")), {
+      onDefect: "offline",
+    });
     const { first, unsubscribe } = watch(resource);
     expect(await first).toStrictEqual({ fault: "offline", status: "failed" });
     unsubscribe();
@@ -60,7 +62,7 @@ describe("a resource", () => {
       Effect.onInterrupt(() => Deferred.succeed(interrupted, "interrupted")),
       Effect.as("never"),
     );
-    const resource = makeResource(runtime, program, "offline");
+    const resource = makeResource(runtime, program, { onDefect: "offline" });
     const first = resource.subscribe(listener());
     const second = resource.subscribe(listener());
     await Effect.runPromise(Deferred.await(started));
@@ -71,8 +73,67 @@ describe("a resource", () => {
     expect(resource.current()).toBe(LOADING);
   });
 
+  it("reads again after each answer when it has an interval, and keeps the last value when a refresh fails", async () => {
+    let reads = 0;
+    const program = Effect.suspend(() => {
+      reads += 1;
+      return reads === 2
+        ? Effect.fail("offline" as const)
+        : Effect.succeed(reads);
+    });
+    const resource = makeResource(runtime, program, {
+      every: "5 millis",
+      onDefect: "offline",
+    });
+    const seen: number[] = [];
+    const done = Deferred.makeUnsafe<string>();
+    const unsubscribe = resource.subscribe(() => {
+      const now = resource.current();
+      if (now.status === "ready") seen.push(now.value);
+      if (now.status === "failed")
+        Deferred.doneUnsafe(done, Effect.die("blanked"));
+      if (seen.includes(3)) Deferred.doneUnsafe(done, Effect.succeed("done"));
+    });
+    await Effect.runPromise(Deferred.await(done));
+    unsubscribe();
+    // Read 2 failed, and the page kept read 1's value until read 3 answered.
+    expect(seen).toStrictEqual([1, 1, 3]);
+    const stopped = reads;
+    await Effect.runPromise(Effect.sleep("30 millis"));
+    expect(reads).toBe(stopped);
+  });
+
+  it("reads again at once when asked, and does nothing while nobody follows", async () => {
+    let reads = 0;
+    const program = Effect.sync(() => {
+      reads += 1;
+      return reads;
+    });
+    const resource = makeResource(runtime, program, { onDefect: "offline" });
+    resource.refresh();
+    expect(reads).toBe(0);
+    const seen: number[] = [];
+    const reachedTwo = Deferred.makeUnsafe<string>();
+    const unsubscribe = resource.subscribe(() => {
+      const now = resource.current();
+      if (now.status === "ready") seen.push(now.value);
+      if (seen.includes(2))
+        Deferred.doneUnsafe(reachedTwo, Effect.succeed("done"));
+    });
+    await Effect.runPromise(Effect.sleep("10 millis"));
+    resource.refresh();
+    await Effect.runPromise(Deferred.await(reachedTwo));
+    unsubscribe();
+    expect(seen).toStrictEqual([1, 2]);
+    resource.refresh();
+    await Effect.runPromise(Effect.sleep("10 millis"));
+    expect(reads).toBe(2);
+  });
+
   it("reads again for a listener that comes after the last one left", async () => {
-    const resource = makeResource(runtime, Effect.succeed("again"), "offline");
+    const resource = makeResource(runtime, Effect.succeed("again"), {
+      onDefect: "offline",
+    });
     const one = watch(resource);
     await one.first;
     one.unsubscribe();

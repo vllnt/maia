@@ -1,3 +1,6 @@
-export type { SessionRow, SessionTone } from "./sessions";
-export { listProjectSessions, listSessions, sessionRow } from "./sessions";
-export { SessionsView } from "./view";
+export type { SessionsScopeValue } from "./scope";
+export { SessionsScope, useSessionsScope } from "./scope";
+export type { ProjectSessions } from "./sessions";
+export { entriesOf, listProjectSessions, listSessions } from "./sessions";
+export type { Selection } from "./use-selection";
+export { useSelection } from "./use-selection";

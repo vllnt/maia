@@ -7,4 +7,7 @@ export {
 } from "./context";
 export type { Loaded, Resource } from "./resource";
 export { LOADING, makeResource } from "./resource";
-export { useResource } from "./use-resource";
+export type { Command, CommandState } from "./use-command";
+export { useCommand } from "./use-command";
+export type { Followed } from "./use-resource";
+export { useFollowed, useResource } from "./use-resource";

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { HostProvider } from "../host";
 import { ProjectScope } from "../projects";
+import { SessionsScope } from "../sessions";
 import { SignInGate } from "../sign-in";
 
 /** What the server render and the hydration pass show: the page has no window to connect yet. */
@@ -21,15 +22,17 @@ const Starting = () => (
 /**
  * Everything the app stands on, outermost first: the theme (dark until a
  * person picks another), tooltips, the
- * page's connection to the Node, the sign-in gate, and the Project the page
- * works in. Nothing below the gate renders without a session.
+ * page's connection to the Node, the sign-in gate, the Project the page
+ * works in, and the Sessions it follows. Nothing below the gate renders without a session.
  */
 export const Providers = ({ children }: { readonly children: ReactNode }) => (
   <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
     <TooltipProvider>
       <HostProvider fallback={<Starting />}>
         <SignInGate>
-          <ProjectScope>{children}</ProjectScope>
+          <ProjectScope>
+            <SessionsScope>{children}</SessionsScope>
+          </ProjectScope>
         </SignInGate>
       </HostProvider>
     </TooltipProvider>

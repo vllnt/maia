@@ -127,6 +127,18 @@ export const refused = (sent: Sent): Response =>
     401,
   );
 
+/** The Node refuses the request with its own code and text. */
+export const failedWith = (
+  sent: Sent,
+  error: { readonly code: string; readonly message: string },
+  status = 409,
+): Response =>
+  envelopeFor(
+    sent,
+    { error: { ...error, retryable: false }, ok: false },
+    status,
+  );
+
 const AT = "2026-11-23T08:00:00.000Z";
 
 /** A Project as `project.list` answers it. */
@@ -139,21 +151,18 @@ export const projectRecord = (id: string, name: string) => ({
   updatedAt: AT,
 });
 
-/** A Session as `session.list` answers it. */
-export const sessionRecord = (
-  id: string,
-  fields: { readonly state?: string; readonly title?: string } = {},
-) => ({
+/** A Session as `session.list` answers it, with the fields a test sets on top. */
+export const sessionRecord = (id: string, fields: object = {}) => ({
   createdAt: AT,
   id,
   projectId: "project_one",
   revision: "1",
   schemaVersion: 4,
-  state: fields.state ?? "running",
-  ...(fields.title === undefined ? {} : { title: fields.title }),
+  state: "running",
   updatedAt: AT,
   workspaceId: "workspace_one",
   workspaceRevision: "1",
+  ...fields,
 });
 
 /** The Node answers a list: the operation's method names the result. */

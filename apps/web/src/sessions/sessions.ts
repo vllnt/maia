@@ -1,65 +1,25 @@
-import type { Session } from "@maiaos/sdk";
-import { Effect } from "effect";
+import type { SessionListResult } from "@maiaos/sdk";
+import { Clock, Effect } from "effect";
 
 import { readNode } from "../connection";
-
-/** How a state reads at a glance: the colour of its dot. */
-export type SessionTone = "danger" | "neutral" | "success" | "warning";
-
-/** What the Sessions page shows of a Session. */
-export type SessionRow = {
-  readonly id: string;
-  readonly state: string;
-  readonly title: string;
-  readonly tone: SessionTone;
-  /** The ISO instant, for the `datetime` attribute. */
-  readonly updatedAt: string;
-  /** The same instant in words a person reads: UTC, so the server and the browser agree. */
-  readonly updatedLabel: string;
-};
-
-const UNTITLED = "Untitled Session";
-
-const MINUTE_LENGTH = "2026-11-23T08:00".length;
-
-/** `2026-11-23T08:00:00.000Z` as `2026-11-23 08:00 UTC`; a value of another shape stays as given. */
-const instantLabel = (instant: string): string =>
-  instant.endsWith("Z")
-    ? `${instant.slice(0, MINUTE_LENGTH).replace("T", " ")} UTC`
-    : instant;
-
-/** `waiting-approval` as `Waiting approval`. */
-const stateLabel = (state: string): string =>
-  `${state.charAt(0).toUpperCase()}${state.slice(1).replaceAll("-", " ")}`;
-
-const STATE_TONES: Readonly<Record<Session["state"], SessionTone>> = {
-  failed: "danger",
-  idle: "neutral",
-  interrupted: "warning",
-  recovering: "warning",
-  running: "success",
-  starting: "warning",
-  stopped: "neutral",
-  stopping: "warning",
-  ["waiting-approval"]: "warning",
-};
-
-export const sessionRow = ({
-  id,
-  state,
-  title,
-  updatedAt,
-}: Session): SessionRow => ({
-  id,
-  state: stateLabel(state),
-  title: title ?? UNTITLED,
-  tone: STATE_TONES[state],
-  updatedAt,
-  updatedLabel: instantLabel(updatedAt),
-});
+import type { SessionEntry } from "../session-state";
 
 /** The largest page the Node serves for a list. */
 const PAGE_SIZE = 100;
+
+/** The Sessions of a page, each with the attention flag the Node listed it with. */
+export const entriesOf = ({
+  attention,
+  items,
+}: Pick<SessionListResult, "attention" | "items">): readonly SessionEntry[] => {
+  const flagged = new Map(
+    (attention ?? []).map((flag) => [flag.sessionId, flag.attention]),
+  );
+  return items.map((session) => {
+    const flag = flagged.get(session.id);
+    return flag === undefined ? { session } : { attention: flag, session };
+  });
+};
 
 /**
  * The first page of the Node's Sessions, from `session.list`: those of one
@@ -71,19 +31,27 @@ export const listSessions = (projectId?: string) =>
       { limit: PAGE_SIZE, ...(projectId === undefined ? {} : { projectId }) },
       options,
     ),
-  ).pipe(
-    Effect.map(({ items }): readonly SessionRow[] => items.map(sessionRow)),
-  );
+  ).pipe(Effect.map(entriesOf));
+
+/** The Sessions of each Project, and the instant of the read: ages count from it. */
+export type ProjectSessions = {
+  readonly byProject: ReadonlyMap<string, readonly SessionEntry[]>;
+  /** The clock at the read, in milliseconds. */
+  readonly readAt: number;
+};
 
 /** The Sessions of each Project, by Project id: one read per Project, four at a time. */
 export const listProjectSessions = (projectIds: readonly string[]) =>
-  Effect.forEach(
-    projectIds,
-    (projectId) =>
-      Effect.map(listSessions(projectId), (rows) => [projectId, rows] as const),
-    { concurrency: 4 },
-  ).pipe(
-    Effect.map(
-      (entries): ReadonlyMap<string, readonly SessionRow[]> => new Map(entries),
-    ),
-  );
+  Effect.gen(function* () {
+    const byProject = yield* Effect.forEach(
+      projectIds,
+      (projectId) =>
+        Effect.map(
+          listSessions(projectId),
+          (entries) => [projectId, entries] as const,
+        ),
+      { concurrency: 4 },
+    );
+    const readAt = yield* Clock.currentTimeMillis;
+    return { byProject: new Map(byProject), readAt } satisfies ProjectSessions;
+  });

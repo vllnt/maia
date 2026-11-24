@@ -1,0 +1,74 @@
+import { Effect, Layer } from "effect";
+import { describe, expect, it } from "vitest";
+
+import { Connection, makeConnection } from "../connection";
+import { failedWith, fakePage } from "../testing/fake-page";
+
+import {
+  archiveSession,
+  renameSession,
+  type SessionTarget,
+  stopSession,
+} from "./session-commands";
+
+const TARGET: SessionTarget = { revision: "4", sessionId: "session_one" };
+
+/** Runs a command against a Node that refuses it with its own text, and returns the request and the failure text. */
+const refusedRun = async (
+  command: (
+    target: SessionTarget,
+  ) => Effect.Effect<unknown, { readonly text: string }, Connection>,
+) => {
+  const page = fakePage((sent) =>
+    failedWith(sent, {
+      code: "storage_conflict",
+      message: "The Session has a newer revision.",
+    }),
+  );
+  const failure = await Effect.runPromise(
+    command(TARGET).pipe(
+      Effect.flip,
+      Effect.provide(Layer.succeed(Connection, makeConnection(page.platform))),
+    ),
+  );
+  const body = page.sent[0]?.body ?? "{}";
+  return {
+    body,
+    failure,
+    payload: JSON.parse(body) as { payload?: { parameters?: object } },
+  };
+};
+
+describe("Session commands", () => {
+  it("renames with the title and the revision the page read", async () => {
+    const { body, failure, payload } = await refusedRun((target) =>
+      renameSession(target, "Fix the flaky test"),
+    );
+    expect(body).toContain("session.rename");
+    expect(payload.payload?.parameters).toMatchObject({
+      expectedRevision: "4",
+      sessionId: "session_one",
+      title: "Fix the flaky test",
+    });
+    expect(failure.text).toBe("The Session has a newer revision.");
+  });
+
+  it("stops with the revision the page read", async () => {
+    const { body, payload } = await refusedRun(stopSession);
+    expect(body).toContain("session.stop");
+    expect(payload.payload?.parameters).toMatchObject({
+      expectedRevision: "4",
+      sessionId: "session_one",
+    });
+  });
+
+  it("archives with the revision the page read", async () => {
+    const { body, failure, payload } = await refusedRun(archiveSession);
+    expect(body).toContain("session.archive");
+    expect(payload.payload?.parameters).toMatchObject({
+      expectedRevision: "4",
+      sessionId: "session_one",
+    });
+    expect(failure.text).toBe("The Session has a newer revision.");
+  });
+});

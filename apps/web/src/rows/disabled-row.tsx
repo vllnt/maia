@@ -2,10 +2,12 @@
 
 import { type ReactNode, useId } from "react";
 
-import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@vllnt/ui";
+import { Button, cn, Tooltip, TooltipContent, TooltipTrigger } from "@vllnt/ui";
 
-import { LATER_VERSION_HINT } from "./copy";
 import { FOCUS } from "./row-styles";
+
+/** Why a row, or an icon, does nothing yet. */
+export const LATER_VERSION_HINT = "Arrives in a later version.";
 
 /**
  * A row of the sidebar whose screen a later version builds. It uses
@@ -44,6 +46,48 @@ export const DisabledRow = ({
           </button>
         </TooltipTrigger>
         <TooltipContent>{LATER_VERSION_HINT}</TooltipContent>
+      </Tooltip>
+    </>
+  );
+};
+
+/**
+ * An icon button whose action a later version builds, with the same
+ * `aria-disabled` treatment as `DisabledRow`: it takes focus and hover, shows
+ * its hint in a tooltip, and a press does nothing.
+ */
+export const DisabledIconButton = ({
+  children,
+  className,
+  hint = LATER_VERSION_HINT,
+  label,
+}: {
+  readonly children: ReactNode;
+  readonly className?: string;
+  readonly hint?: string;
+  /** What the button would do, as its accessible name. */
+  readonly label: string;
+}) => {
+  const hintId = useId();
+  return (
+    <>
+      <span className="sr-only" id={hintId}>
+        {hint}
+      </span>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            aria-describedby={hintId}
+            aria-disabled="true"
+            aria-label={label}
+            className={cn("size-7 shrink-0 cursor-not-allowed", className)}
+            size="icon"
+            variant="ghost"
+          >
+            {children}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{hint}</TooltipContent>
       </Tooltip>
     </>
   );

@@ -2,7 +2,13 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { Connection, makeConnection } from "../connection";
-import { fakePage, listed, refused, sessionRecord } from "../testing/fake-page";
+import {
+  fakePage,
+  listed,
+  refused,
+  sessionRecord,
+  succeeded,
+} from "../testing/fake-page";
 
 import { listProjectSessions, listSessions } from "./sessions";
 
@@ -17,31 +23,25 @@ const run = <TValue, TFault>(
   );
 
 describe("the Sessions of the Node", () => {
-  it("lists the Sessions of one Project as title, state and the time in UTC", async () => {
+  it("lists the Sessions of one Project with the attention the Node flagged", async () => {
     const page = fakePage((sent) =>
-      listed(sent, "session.list", [
-        sessionRecord("session_one", { title: "Fix the flaky test" }),
-        sessionRecord("session_two", { state: "waiting-approval" }),
-      ]),
+      succeeded(sent, {
+        attention: [{ attention: "stalled", sessionId: "session_two" }],
+        items: [
+          sessionRecord("session_one", { title: "Fix the flaky test" }),
+          sessionRecord("session_two", { status: "working" }),
+        ],
+        method: "session.list",
+      }),
     );
-    const rows = await run(page, listSessions("project_one"));
-    expect(rows).toStrictEqual([
-      {
-        id: "session_one",
-        state: "Running",
-        title: "Fix the flaky test",
-        tone: "success",
-        updatedAt: "2026-11-23T08:00:00.000Z",
-        updatedLabel: "2026-11-23 08:00 UTC",
-      },
-      {
-        id: "session_two",
-        state: "Waiting approval",
-        title: "Untitled Session",
-        tone: "warning",
-        updatedAt: "2026-11-23T08:00:00.000Z",
-        updatedLabel: "2026-11-23 08:00 UTC",
-      },
+    const entries = await run(page, listSessions("project_one"));
+    expect(entries.map(({ attention }) => attention)).toStrictEqual([
+      undefined,
+      "stalled",
+    ]);
+    expect(entries.map(({ session }) => session.title)).toStrictEqual([
+      "Fix the flaky test",
+      undefined,
     ]);
     expect(page.sent[0]?.body).toContain('"projectId":"project_one"');
   });
@@ -52,7 +52,7 @@ describe("the Sessions of the Node", () => {
     expect(page.sent[0]?.body).not.toContain("projectId");
   });
 
-  it("reads the Sessions of each Project on its own, keyed by Project", async () => {
+  it("reads the Sessions of each Project on its own, keyed by Project, with the instant of the read", async () => {
     const page = fakePage((sent) =>
       listed(
         sent,
@@ -62,16 +62,17 @@ describe("the Sessions of the Node", () => {
           : [],
       ),
     );
-    const byProject = await run(
+    const { byProject, readAt } = await run(
       page,
       listProjectSessions(["project_one", "project_two"]),
     );
     expect([...byProject.keys()]).toStrictEqual(["project_one", "project_two"]);
     expect(
-      byProject.get("project_one")?.map(({ title }) => title),
+      byProject.get("project_one")?.map(({ session }) => session.title),
     ).toStrictEqual(["One"]);
     expect(byProject.get("project_two")).toStrictEqual([]);
     expect(page.sent).toHaveLength(2);
+    expect(readAt).toBeGreaterThan(0);
   });
 
   it("fails as denied when the Node refuses the read", async () => {

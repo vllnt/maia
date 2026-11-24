@@ -36,6 +36,13 @@ export const sectionOf = (pathname: string): Section | undefined => {
   return SECTIONS.find(({ id }) => id === first);
 };
 
-/** The Sessions page of a Project: where its sidebar rows and its breadcrumb lead. */
+/** The address parameter that names the Session drilled into. */
+export const SESSION_PARAMETER = "session";
+
+/** The Sessions page of a Project: it opens on the Project's major Session. */
 export const projectHref = (projectId: string): string =>
   `/sessions?${PROJECT_PARAMETER}=${encodeURIComponent(projectId)}`;
+
+/** The Sessions page drilled into one Session of a Project. */
+export const sessionHref = (projectId: string, sessionId: string): string =>
+  `${projectHref(projectId)}&${SESSION_PARAMETER}=${encodeURIComponent(sessionId)}`;

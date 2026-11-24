@@ -1,0 +1,311 @@
+"use client";
+
+import { useCallback, useMemo, useState } from "react";
+
+import {
+  Button,
+  cn,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Input,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@vllnt/ui";
+import { ChevronRight, ListFilter, Plus } from "lucide-react";
+import Link from "next/link";
+
+import { projectSlug } from "../navigation";
+import type { ProjectSummary } from "../projects";
+import { FOCUS, ROW } from "../rows";
+import type { SessionEntry, SessionMark } from "../session-state";
+import { treeOf, type TreeProject, type TreeSession } from "../tree";
+
+import { NEW_SESSION_HINT } from "./copy";
+
+/** What a mark says, in the glyph a row shows and the words a screen reader reads. */
+const MARKS: Readonly<
+  Record<
+    SessionMark,
+    { readonly glyph: string; readonly label: string; readonly tone: string }
+  >
+> = {
+  blocked: { glyph: "!", label: "Blocked", tone: "text-destructive" },
+  input: { glyph: "?", label: "Needs your input", tone: "text-warning" },
+};
+
+/** A set of ids a person toggles one at a time, such as the folded Projects. */
+const useToggled = () => {
+  const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
+  const toggle = useCallback((id: string) => {
+    setIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }, []);
+  return [ids, toggle] as const;
+};
+
+/** One sub-session: a single truncated line, then its mark and its age on the right. */
+const SessionRow = ({
+  onNavigate,
+  session,
+}: {
+  readonly onNavigate: () => void;
+  readonly session: TreeSession;
+}) => {
+  const mark = session.mark === undefined ? undefined : MARKS[session.mark];
+  return (
+    <li>
+      <Link
+        aria-current={session.current ? "page" : undefined}
+        className={cn(
+          ROW,
+          FOCUS,
+          "gap-2 pl-7 pr-2",
+          session.current && "bg-accent text-foreground",
+        )}
+        href={session.href}
+        onClick={onNavigate}
+        title={session.title}
+      >
+        <span aria-hidden="true" className="w-2 shrink-0" data-slot="kind" />
+        <span className="min-w-0 flex-1 truncate">{session.title}</span>
+        {mark === undefined ? null : (
+          <>
+            <span
+              aria-hidden="true"
+              className={cn(
+                "w-3 shrink-0 text-center font-semibold",
+                mark.tone,
+              )}
+              data-mark={session.mark}
+            >
+              {mark.glyph}
+            </span>
+            <span className="sr-only">{mark.label}</span>
+          </>
+        )}
+        <span className="w-8 shrink-0 text-right text-[11px] tabular-nums">
+          {session.age}
+        </span>
+      </Link>
+    </li>
+  );
+};
+
+/** The row of a Project: a chevron that folds its Sessions, the link that opens its major Session, and the quiet count of what waits on a person while folded. */
+const ProjectHeader = ({
+  collapsed,
+  onNavigate,
+  project,
+}: {
+  readonly collapsed: boolean;
+  readonly onNavigate: () => void;
+  readonly project: TreeProject;
+}) => {
+  const slug = projectSlug(project.name);
+  return (
+    <div
+      className={cn(
+        ROW,
+        "gap-1 pr-2",
+        project.current && "bg-accent text-foreground",
+      )}
+    >
+      <CollapsibleTrigger
+        aria-label={`Sessions of ${slug}`}
+        className={cn(
+          "group flex size-6 shrink-0 items-center justify-center rounded-md",
+          FOCUS,
+        )}
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className="size-3 transition-transform group-data-[state=open]:rotate-90"
+        />
+      </CollapsibleTrigger>
+      <Link
+        aria-current={project.current ? "true" : undefined}
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-1 rounded-md py-1",
+          FOCUS,
+        )}
+        href={project.href}
+        onClick={onNavigate}
+        title={project.name}
+      >
+        <span aria-hidden="true">#</span>
+        <span className="truncate">{slug}</span>
+      </Link>
+      {collapsed && project.needsYou > 0 ? (
+        <span
+          className="shrink-0 text-[11px] tabular-nums"
+          data-count="needs-you"
+        >
+          {project.needsYou}
+          <span className="sr-only"> need you</span>
+        </span>
+      ) : null}
+    </div>
+  );
+};
+
+const ProjectRows = ({
+  collapsed,
+  onNavigate,
+  onToggle,
+  project,
+}: {
+  readonly collapsed: boolean;
+  readonly onNavigate: () => void;
+  readonly onToggle: () => void;
+  readonly project: TreeProject;
+}) => (
+  <li>
+    <Collapsible onOpenChange={onToggle} open={!collapsed}>
+      <ProjectHeader
+        collapsed={collapsed}
+        onNavigate={onNavigate}
+        project={project}
+      />
+      <CollapsibleContent>
+        {project.sessions.length === 0 ? null : (
+          <ul aria-label={`Sessions of ${projectSlug(project.name)}`}>
+            {project.sessions.map((session) => (
+              <SessionRow
+                key={session.id}
+                onNavigate={onNavigate}
+                session={session}
+              />
+            ))}
+          </ul>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  </li>
+);
+
+/**
+ * "New Session" waits for a later slice. It uses `aria-disabled` and not
+ * `disabled`: a `disabled` button takes neither focus nor hover, so its
+ * tooltip would stay out of reach of the keyboard and the pointer. It has no
+ * click handler, so a press does nothing.
+ */
+const NewSession = () => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <Button
+        aria-disabled="true"
+        aria-label="New Session"
+        className="size-6 shrink-0 cursor-not-allowed"
+        size="icon"
+        variant="ghost"
+      >
+        <Plus aria-hidden="true" className="size-4" />
+      </Button>
+    </TooltipTrigger>
+    <TooltipContent>{NEW_SESSION_HINT}</TooltipContent>
+  </Tooltip>
+);
+
+/** The header of the group: its name, the filter toggle and "+". */
+const SectionHeader = ({
+  filtering,
+  onFilter,
+}: {
+  readonly filtering: boolean;
+  readonly onFilter: () => void;
+}) => (
+  <div className="flex h-7 items-center justify-between pl-1 pr-0">
+    <h2
+      className="text-[11px] font-normal uppercase tracking-wider text-muted-foreground"
+      id="projects-heading"
+    >
+      Projects
+    </h2>
+    <div className="flex items-center">
+      <Button
+        aria-label="Filter projects"
+        aria-pressed={filtering}
+        className={cn("size-6 shrink-0", filtering && "bg-accent")}
+        onClick={onFilter}
+        size="icon"
+        variant="ghost"
+      >
+        <ListFilter aria-hidden="true" className="size-3.5" />
+      </Button>
+      <NewSession />
+    </div>
+  </div>
+);
+
+/**
+ * The PROJECTS group: a quiet header with a filter and "+", then each
+ * Project with its sub-sessions. The filter runs in the page over the names
+ * the Node listed; it never asks the Node.
+ */
+export const ProjectsSection = ({
+  activeId,
+  focusedId,
+  now,
+  onNavigate,
+  projects,
+  sessions,
+}: {
+  readonly activeId?: string;
+  readonly focusedId?: string;
+  readonly now: number;
+  readonly onNavigate: () => void;
+  readonly projects: readonly ProjectSummary[];
+  readonly sessions: ReadonlyMap<string, readonly SessionEntry[]>;
+}) => {
+  const [filtering, setFiltering] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [folded, fold] = useToggled();
+  const tree = useMemo(
+    () => treeOf({ activeId, filter, focusedId, now, projects, sessions }),
+    [activeId, filter, focusedId, now, projects, sessions],
+  );
+  const toggleFilter = useCallback(() => {
+    setFiltering((on) => !on);
+    setFilter("");
+  }, []);
+  return (
+    <section aria-labelledby="projects-heading">
+      <SectionHeader filtering={filtering} onFilter={toggleFilter} />
+      {filtering ? (
+        <Input
+          aria-label="Filter projects"
+          className="mb-1 h-7 rounded-md font-mono text-xs"
+          onChange={(event) => {
+            setFilter(event.target.value);
+          }}
+          placeholder="Filter projects"
+          type="search"
+          value={filter}
+        />
+      ) : null}
+      <ul>
+        {tree.map((project) => (
+          <ProjectRows
+            collapsed={folded.has(project.id)}
+            key={project.id}
+            onNavigate={onNavigate}
+            onToggle={() => {
+              fold(project.id);
+            }}
+            project={project}
+          />
+        ))}
+      </ul>
+      {tree.length === 0 ? (
+        <p className="px-1 py-1 text-muted-foreground">
+          {filter === "" ? "No Projects" : "No Project matches"}
+        </p>
+      ) : null}
+    </section>
+  );
+};

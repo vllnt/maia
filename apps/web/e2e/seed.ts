@@ -5,20 +5,32 @@ import { promisify } from "node:util";
 
 import type { LocalNodeClient } from "@maiaos/sdk";
 
+import {
+  FIXTURES,
+  type ProjectKey,
+  PROJECTS,
+  type SessionKey,
+} from "./fixture.ts";
+
 const run = promisify(execFile);
 
-/** The names the seeded records carry, so a spec can look for them. */
-export const SEEDED = {
-  project: "Web fixture",
-  session: "Check the web app",
-} as const;
+/** The ids of the seeded records, by the keys the specs use. */
+export type Seeded = {
+  readonly projects: Readonly<Record<ProjectKey, string>>;
+  readonly sessions: ReadonlyMap<SessionKey, string>;
+};
 
-/** A one-commit repository the Node can register as a Project. */
-const createRepository = async (root: string): Promise<string> => {
-  const repository = join(root, "repository");
-  await mkdir(repository);
-  await writeFile(join(repository, "README.md"), "# Web fixture\n");
-  const git = (...arguments_: readonly string[]) =>
+/** The id the Node gave a seeded Session. */
+export const idOf = ({ sessions }: Seeded, key: SessionKey): string => {
+  const id = sessions.get(key);
+  if (id === undefined) throw new Error(`Session ${key} was not seeded.`);
+  return id;
+};
+
+/** Runs Git in a repository with no user or system configuration and no hooks. */
+const gitIn =
+  (repository: string, root: string) =>
+  (...arguments_: readonly string[]) =>
     run("git", ["-c", "core.hooksPath=/dev/null", ...arguments_], {
       cwd: repository,
       env: {
@@ -29,6 +41,16 @@ const createRepository = async (root: string): Promise<string> => {
         ["PATH"]: "/usr/bin:/bin",
       },
     });
+
+/** A one-commit repository the Node can register as a Project. */
+const createRepository = async (
+  root: string,
+  name: string,
+): Promise<string> => {
+  const repository = join(root, "repositories", name);
+  await mkdir(repository, { recursive: true });
+  await writeFile(join(repository, "README.md"), `# ${name}\n`);
+  const git = gitIn(repository, root);
   await git("init", "-b", "main");
   await git("add", "README.md");
   await git(
@@ -38,42 +60,81 @@ const createRepository = async (root: string): Promise<string> => {
     "user.email=fixture@example.invalid",
     "commit",
     "-m",
-    "Create the web fixture",
+    `Create ${name}`,
   );
   return repository;
 };
 
 const options = (name: string) => ({ messageId: `request_web_${name}` });
 
-/**
- * Registers a Project and creates one Session in its Workspace through the
- * SDK. The test Node has no qualified host to start a process, so the Session
- * is a record the Node lists and does not run.
- */
-export const seedNode = async (client: LocalNodeClient, root: string) => {
+/** Registers a Project and returns its id and the id of its first Workspace. */
+const registerProject = async (
+  client: LocalNodeClient,
+  root: string,
+  key: ProjectKey,
+) => {
+  const { name } = PROJECTS[key];
   const { project } = await client.registerProject(
     {
-      commandId: "command_web_project",
+      commandId: `command_web_project_${key}`,
       expectedRevision: "0",
-      name: SEEDED.project,
-      rootPath: await createRepository(root),
+      name,
+      rootPath: await createRepository(root, key),
     },
-    options("project"),
+    options(`project_${key}`),
   );
   const { items } = await client.listWorkspaces(
     { afterCursor: "0", limit: 20, projectId: project.id },
-    options("workspaces"),
+    options(`workspaces_${key}`),
   );
   const [workspace] = items;
   if (workspace === undefined)
-    throw new Error(`Project ${SEEDED.project} has no Workspace.`);
-  await client.createSession(
-    {
-      commandId: "command_web_session",
-      expectedRevision: "0",
-      title: SEEDED.session,
-      workspaceId: workspace.id,
+    throw new Error(`Project ${name} has no Workspace.`);
+  return { projectId: project.id, workspaceId: workspace.id };
+};
+
+type Registered = Awaited<ReturnType<typeof registerProject>>;
+
+/** Creates each fixture Session in its Project's Workspace, one after the other, so the creation order is the order of `FIXTURES`. */
+const createSessions = (
+  client: LocalNodeClient,
+  registered: Readonly<Record<ProjectKey, Registered>>,
+) =>
+  FIXTURES.reduce<Promise<ReadonlyMap<SessionKey, string>>>(
+    async (previous, { key, project, title }) => {
+      const done = await previous;
+      const { session } = await client.createSession(
+        {
+          commandId: `command_web_session_${key}`,
+          expectedRevision: "0",
+          title,
+          workspaceId: registered[project].workspaceId,
+        },
+        options(`session_${key}`),
+      );
+      return new Map([...done, [key, session.id]]);
     },
-    options("session"),
+    Promise.resolve(new Map<SessionKey, string>()),
   );
+
+/**
+ * Registers the two Projects and creates every fixture Session through the
+ * SDK. The test Node has no qualified host to start a process, so each
+ * Session is a record the Node lists and does not run.
+ */
+export const seedNode = async (
+  client: LocalNodeClient,
+  root: string,
+): Promise<Seeded> => {
+  const registered = {
+    docs: await registerProject(client, root, "docs"),
+    web: await registerProject(client, root, "web"),
+  };
+  return {
+    projects: {
+      docs: registered.docs.projectId,
+      web: registered.web.projectId,
+    },
+    sessions: await createSessions(client, registered),
+  };
 };
