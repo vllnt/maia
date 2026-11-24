@@ -42,6 +42,7 @@ import {
   sessionWaitResultEffectSchema,
 } from "./effect-schema.js";
 import type { SessionObserveResult } from "./observation-contract.js";
+import type { SessionPlacementShowResult } from "./placement/index.js";
 import type {
   SessionResumeResult,
   SessionStopResult,
@@ -240,6 +241,7 @@ export type SessionResult =
   | SessionListResult
   | SessionMessageSendResult
   | SessionObserveResult
+  | SessionPlacementShowResult
   | SessionRenameResult
   | SessionResumeResult
   | SessionShowResult

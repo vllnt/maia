@@ -20,6 +20,7 @@ export {
   makeConnectionDatabaseOperations,
   type SystemSetupOperations,
 } from "./database-operations.js";
+export { loginState } from "./executors.js";
 export {
   type GatewayAccess,
   gatewayHttpClientLayer,

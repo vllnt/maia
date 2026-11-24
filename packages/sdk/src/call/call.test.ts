@@ -235,6 +235,41 @@ void test("the typed call returns a switch preview, which names its command and 
   );
 });
 
+void test("the typed call reads a Node's placement for one executor, and refuses an answer with no reason for a refusal", async () => {
+  const placement = {
+    capacity: { activeSessions: 0, maximumActiveSessions: 8 },
+    executor: { accounts: 0, id: "codex-cli", registered: true },
+    login: "signed-out",
+    method: "session.placement.show",
+    ready: false,
+    reason: "Every codex-cli account is disabled or signed out.",
+  } as const;
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(placement, seen).call(
+      "session.placement.show",
+      { executor: "codex-cli" },
+      options,
+    ),
+    placement,
+  );
+  assert.deepEqual(seen, [
+    {
+      method: "session.placement.show",
+      parameters: { executor: "codex-cli" },
+    },
+  ]);
+  const { reason: _reason, ...silent } = placement;
+  await assert.rejects(
+    clientFor(silent).call(
+      "session.placement.show",
+      { executor: "codex-cli" },
+      options,
+    ),
+    hasCode("invalid_response"),
+  );
+});
+
 void test("the typed call returns a steer preview and verifies the receipt of the turn the confirmation sent", async () => {
   const steerTurn = {
     createdAt: at,
@@ -353,6 +388,7 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.fork.confirm",
     "session.switch.preview",
     "session.switch.confirm",
+    "session.placement.show",
     "session.rename",
     "turn.steer.preview",
     "turn.steer.confirm",

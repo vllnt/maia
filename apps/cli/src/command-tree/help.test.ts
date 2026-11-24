@@ -19,10 +19,11 @@ import { findNode, treeNodes } from "./tree.js";
  * sets 2,688 (2.625 KiB). `session move` takes it to 2,831 bytes; this review
  * sets 2,880 (2.8125 KiB). `session fork` (H1b) takes it to 2,995 bytes; this
  * review sets 3,008 (2.9375 KiB). `session switch` (H6-CLI) takes it to 3,162
- * bytes; this review sets 3,200 (3.125 KiB) (D-252).
+ * bytes; this review sets 3,200 (3.125 KiB) (D-252). `session placement`
+ * (N4) takes it to 3,247 bytes; this review sets 3,264 (3.1875 KiB) (D-272).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 3200;
+const NODE_HELP_BUDGET_BYTES = 3264;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -49,8 +50,10 @@ const NODE_HELP_BUDGET_BYTES = 3200;
  * nightly version, together with the Session fork, the turn attachments and the
  * update state of main; this review sets 87 KiB (D-276).
  * The routine runs and import commands (DF-E) take it to 88,881 bytes; the 87 KiB budget holds.
+ * `session placement show` (N4) takes it to 89,336 bytes with a nightly
+ * version; this review sets 88 KiB (D-272).
  */
-const TREE_HELP_BUDGET_BYTES = 87 * 1024;
+const TREE_HELP_BUDGET_BYTES = 88 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

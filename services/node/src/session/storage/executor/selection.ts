@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import {
   type ConnectionChoice,
   listStoredExecutorConnections,
+  loginState,
   readStoredConnection,
   resolveConnectionChoice,
 } from "../../../connection/index.js";
@@ -18,6 +19,7 @@ import { findActiveHold, heldError } from "../../../hold/index.js";
 import {
   makeNodeRuntimeError,
   makeSaturatedError,
+  NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
 
 import type { SessionExecutor } from "./binding.js";
@@ -248,14 +250,15 @@ const unheldConnections = (
     readonly kind: SessionExecutor["kind"];
     readonly systemDefault: boolean;
   },
-  choice: ConnectionChoice,
+  choice?: ConnectionChoice,
 ): readonly Connection[] => {
   const connections = listStoredExecutorConnections(
     database,
     input.kind,
   ).filter(
     (connection) =>
-      choice.connectionIds.has(connection.connectionId) &&
+      (choice === undefined ||
+        choice.connectionIds.has(connection.connectionId)) &&
       (!input.systemDefault || connection.configRoot.kind === "system-default"),
   );
   const holds = connections.map((connection) =>
@@ -269,13 +272,36 @@ const unheldConnections = (
 };
 
 /** An id with no vendor account has none to pick: a gateway account serves it, named with `--connection`. */
-const requireVendor = (kind: string): VendorExecutorKind => {
-  if (isVendorExecutor(kind)) return kind;
-  throw makeNodeRuntimeError(
+const notVendorError = (kind: string) =>
+  makeNodeRuntimeError(
     "configuration_invalid",
     `The ${kind} executor has no vendor account to pick: name a gateway account that serves it with '--connection'.`,
   );
+
+const requireVendor = (kind: string): VendorExecutorKind => {
+  if (isVendorExecutor(kind)) return kind;
+  throw notVendorError(kind);
 };
+
+/** The unheld accounts of an executor, each with its load; a Project's choice narrows them. */
+const candidatesOf = (
+  database: DatabaseSync,
+  input: {
+    readonly kind: VendorExecutorKind;
+    readonly recordedAt: string;
+    readonly systemDefault: boolean;
+  },
+  choice?: ConnectionChoice,
+): readonly ExecutorCandidate[] =>
+  unheldConnections(database, input, choice).map((connection) => ({
+    connection,
+    live: liveExecutorSessions(database, connection.connectionId),
+    pending: pendingSessions(
+      database,
+      connection.connectionId,
+      input.recordedAt,
+    ),
+  }));
 
 /**
  * Picks the account a new executor Session of a Project binds to, among the
@@ -295,16 +321,11 @@ export const selectExecutorConnection = (
   const { projectId, recordedAt } = input;
   const kind = requireVendor(input.kind);
   const systemDefault = input.systemDefault === true;
-  const choice = resolveConnectionChoice(database, projectId);
-  const candidates = unheldConnections(
+  const candidates = candidatesOf(
     database,
-    { kind, systemDefault },
-    choice,
-  ).map((connection) => ({
-    connection,
-    live: liveExecutorSessions(database, connection.connectionId),
-    pending: pendingSessions(database, connection.connectionId, recordedAt),
-  }));
+    { kind, recordedAt, systemDefault },
+    resolveConnectionChoice(database, projectId),
+  );
   if (candidates.length === 0)
     throw missingGrant(kind, projectId, systemDefault);
   const chosen = pickExecutorCandidate(candidates, recordedAt);
@@ -328,4 +349,84 @@ export const requireHostAccount = (
       "configuration_invalid",
       `A host-authority Session runs on the user's own ${executor.kind} configuration: bind a system-default account, not '${bound.name}'.`,
     );
+};
+
+/** What a Node says of one executor's accounts, with no Project to narrow them. */
+export type ExecutorPlacement = {
+  /** The accounts that can take a Session now. */
+  readonly accounts: number;
+  /** Any enabled account's last usage read answered (`signed-in`); else one never read (`unknown`); else none or all refused for lack of a login. */
+  readonly login: "signed-in" | "signed-out" | "unknown";
+  /** What a create would refuse with, in its words; absent when an account can take the Session. */
+  readonly refusal?: string;
+};
+
+const accountsLogin = (
+  connections: readonly Connection[],
+): ExecutorPlacement["login"] => {
+  const logins = new Set(
+    connections
+      .filter((connection) => connection.state === "enabled")
+      .map(loginState),
+  );
+  if (logins.has("signed-in")) return "signed-in";
+  return logins.has("unknown") ? "unknown" : "signed-out";
+};
+
+const missingAccount = (kind: VendorExecutorKind) =>
+  makeNodeRuntimeError(
+    "resource_not_found",
+    `No ${kind} account exists on this node: sign one in with 'maia login ${VENDOR_FACTS[kind].command} --name <name>'.`,
+  );
+
+/** The accounts that can take a Session now, or the refusal a create gives for lack of one. */
+const readAccounts = (
+  database: DatabaseSync,
+  kind: VendorExecutorKind,
+  recordedAt: string,
+): Pick<ExecutorPlacement, "accounts" | "refusal"> => {
+  try {
+    const candidates = candidatesOf(database, {
+      kind,
+      recordedAt,
+      systemDefault: false,
+    });
+    const accounts = candidates.filter(
+      (candidate) => executorExclusion(candidate, recordedAt) === undefined,
+    ).length;
+    if (accounts > 0) return { accounts };
+    const error =
+      candidates.length === 0
+        ? missingAccount(kind)
+        : noCandidate(kind, candidates, recordedAt);
+    return { accounts, refusal: error.message };
+  } catch (error) {
+    // Every account held: the hold's own words, as a create gives them.
+    if (error instanceof NodeRuntimeError)
+      return { accounts: 0, refusal: error.message };
+    throw error;
+  }
+};
+
+/**
+ * The account side of a Session create for an executor, read without writing:
+ * the same candidates and exclusions `selectExecutorConnection` decides with,
+ * over every unheld account because no Project narrows them. The create still
+ * needs the Project's grant.
+ */
+export const readExecutorPlacement = (
+  database: DatabaseSync,
+  input: { readonly kind: string; readonly recordedAt: string },
+): ExecutorPlacement => {
+  const { kind, recordedAt } = input;
+  if (!isVendorExecutor(kind))
+    return {
+      accounts: 0,
+      login: "unknown",
+      refusal: notVendorError(kind).message,
+    };
+  return {
+    ...readAccounts(database, kind, recordedAt),
+    login: accountsLogin(listStoredExecutorConnections(database, kind)),
+  };
 };

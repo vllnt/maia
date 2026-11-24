@@ -6,6 +6,7 @@ import { listUpdates, updatesSelectingThisNode } from "../release/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import {
   type HostCapacity,
+  type HostPlacement,
   makeSessionHeadroom,
 } from "../session/admission/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
@@ -68,17 +69,25 @@ export const journalRefusals = (
     ),
   );
 
-/** The host checks a new Session and a new turn pass, each refusal journaled under its own scope. */
+/**
+ * The host checks a new Session and a new turn pass, each refusal journaled
+ * under its own scope. The peek passes through: it answers and journals nothing.
+ */
 export const journalHeadrooms = (
   checks: {
     readonly memory: Effect.Effect<void, NodeRuntimeError>;
+    readonly peek: Effect.Effect<HostPlacement>;
     readonly session: Effect.Effect<void, NodeRuntimeError>;
   },
   database: RefusalJournal,
 ) => ({
   headroom: journalRefusals(checks.session, "session.headroom", database),
+  hostPlacement: checks.peek,
   memoryHeadroom: journalRefusals(checks.memory, "turn.headroom", database),
 });
+
+/** What `journalHeadrooms` answers with. */
+export type Headrooms = ReturnType<typeof journalHeadrooms>;
 
 /** The checks of `journalHeadrooms` over `host`: the live host, or the host Layer a test gives. */
 export const makeJournaledHeadrooms = (

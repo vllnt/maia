@@ -3,7 +3,11 @@ import { Effect } from "effect";
 import type { HeadroomConfig } from "../../configuration/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
-import { HostCapacity, type HostResource } from "./host.js";
+import {
+  HostCapacity,
+  type HostCapacityFacts,
+  type HostResource,
+} from "./host.js";
 
 type Limit = {
   readonly maximum: boolean;
@@ -13,6 +17,9 @@ type Limit = {
   readonly setting: string;
   readonly unit: string;
 };
+
+const refusalText = (limit: Limit, measured: "unavailable" | number) =>
+  `Host ${limit.resource} headroom refused: measured ${String(measured)} ${limit.unit}; required ${limit.maximum ? "<=" : ">="} ${String(limit.required)} ${limit.unit} (${limit.setting}).`;
 
 const refuse = (limit: Limit, measured: "unavailable" | number) =>
   Effect.logWarning(
@@ -26,11 +33,7 @@ const refuse = (limit: Limit, measured: "unavailable" | number) =>
   ).pipe(
     Effect.andThen(
       Effect.fail(
-        makeNodeRuntimeError(
-          "saturated",
-          `Host ${limit.resource} headroom refused: measured ${String(measured)} ${limit.unit}; required ${limit.maximum ? "<=" : ">="} ${String(limit.required)} ${limit.unit} (${limit.setting}).`,
-          true,
-        ),
+        makeNodeRuntimeError("saturated", refusalText(limit, measured), true),
       ),
     ),
   );
@@ -59,16 +62,30 @@ const limitsFor = (config: HeadroomConfig): Record<HostResource, Limit> => ({
   },
 });
 
-const requireResourceHeadroom = (limit: Limit, measured: number) => {
+/** The reading that breaks the limit, or none when the resource has headroom. */
+const breachOf = (limit: Limit, measured: number) => {
   const valid =
     Number.isFinite(measured) &&
     measured >= 0 &&
     (limit.resource === "cpu" || measured <= 100);
-  return valid &&
-    (limit.maximum ? measured <= limit.required : measured >= limit.required)
-    ? Effect.void
-    : refuse(limit, valid ? measured : "unavailable");
+  if (!valid) return "unavailable" as const;
+  const within = limit.maximum
+    ? measured <= limit.required
+    : measured >= limit.required;
+  return within ? undefined : measured;
 };
+
+const requireResourceHeadroom = (limit: Limit, measured: number) => {
+  const breach = breachOf(limit, measured);
+  return breach === undefined ? Effect.void : refuse(limit, breach);
+};
+
+const readingsOf = (facts: HostCapacityFacts) =>
+  [
+    ["cpu", facts.loadPerCpu],
+    ["memory", facts.memoryAvailablePercent],
+    ["disk", facts.diskFreePercent],
+  ] as const;
 
 export type HeadroomOptions = {
   /** Sees each memory reading before the thresholds apply, so a caller can report level changes. */
@@ -91,15 +108,63 @@ export const requireHostHeadroom = (
     );
     yield* onMemory?.(facts.memoryAvailablePercent) ?? Effect.void;
     yield* Effect.forEach(
-      (
-        [
-          ["cpu", facts.loadPerCpu],
-          ["memory", facts.memoryAvailablePercent],
-          ["disk", facts.diskFreePercent],
-        ] as const
-      ).filter(([resource]) => resources.includes(resource)),
+      readingsOf(facts).filter(([resource]) => resources.includes(resource)),
       ([resource, measured]) =>
         requireResourceHeadroom(limits[resource], measured),
       { discard: true },
+    );
+  });
+
+/** What a Session create finds on the host now, read without a create's effects. */
+export type HostPlacement = {
+  /** The readings; absent when the host cannot read one of them as a number. */
+  readonly facts?: HostCapacityFacts;
+  /** The first threshold a reading breaks, in the words a create refuses with. */
+  readonly refusal?: string;
+};
+
+const placementOf = (
+  config: HeadroomConfig,
+  facts: HostCapacityFacts,
+): HostPlacement => {
+  const limits = limitsFor(config);
+  const checked = readingsOf(facts).map(([resource, measured]) => ({
+    breach: breachOf(limits[resource], measured),
+    limit: limits[resource],
+  }));
+  const first = config.enabled
+    ? checked.find(({ breach }) => breach !== undefined)
+    : undefined;
+  return {
+    ...(checked.some(({ breach }) => breach === "unavailable")
+      ? {}
+      : { facts }),
+    ...(first?.breach === undefined
+      ? {}
+      : { refusal: refusalText(first.limit, first.breach) }),
+  };
+};
+
+/**
+ * The check a create passes, as an answer: no log, no memory record and no
+ * failure, so a preview that asks writes nothing.
+ */
+export const peekHostHeadroom = (config: HeadroomConfig) =>
+  Effect.gen(function* () {
+    const host = yield* HostCapacity;
+    return yield* host.read.pipe(
+      Effect.map((facts) => placementOf(config, facts)),
+      Effect.catch((error) =>
+        Effect.succeed<HostPlacement>(
+          config.enabled
+            ? {
+                refusal: refusalText(
+                  limitsFor(config)[error.resource],
+                  "unavailable",
+                ),
+              }
+            : {},
+        ),
+      ),
     );
   });

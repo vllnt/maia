@@ -228,6 +228,7 @@ import {
   listSessionEvents,
   makeSessionLifecycleDatabaseOperations,
   makeSessionWorktreeStore,
+  readPlacement,
   readSessionActivation,
   type SessionActivationFailureReason,
   type SessionLifecycleDatabaseOperations,
@@ -731,6 +732,11 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       ReturnType<typeof readLiveTerminalSession>,
       NodeRuntimeError
     >;
+    /** What this Node says of taking one more Session of an executor; it writes nothing. */
+    readonly readPlacement: (input: {
+      readonly executor: string;
+      readonly recordedAt: string;
+    }) => Effect.Effect<ReturnType<typeof readPlacement>, NodeRuntimeError>;
     readonly readSessionIdentity: (
       sessionId: string,
     ) => Effect.Effect<PersistedSessionIdentity, NodeRuntimeError>;
@@ -1687,6 +1693,7 @@ type SessionLedgerOperations = Pick<
   | "listSessionEvents"
   | "listSessions"
   | "readForkTurn"
+  | "readPlacement"
   | "readSessionIdentity"
   | "sendSessionMessage"
   | "sendTurn"
@@ -1752,6 +1759,19 @@ const makeSessionStartOperation =
         ),
     );
 
+const makeSessionPlacementOperation =
+  (
+    database: DatabaseSync,
+    caps: AdmissionCaps,
+  ): SessionLedgerOperations["readPlacement"] =>
+  (input) =>
+    wrapSessionRead(() =>
+      readPlacement(database, {
+        ...input,
+        maximumActiveSessions: caps.maximumActiveSessions,
+      }),
+    );
+
 const makeSessionLedgerOperations: (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -1769,6 +1789,7 @@ const makeSessionLedgerOperations: (
       "The Maia session could not be persisted.",
       (recordedAt) => createSession(database, input, recordedAt),
     ),
+  readPlacement: makeSessionPlacementOperation(database, caps),
   sendTurn: (input) =>
     withSessionWrite(
       semaphore,

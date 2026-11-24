@@ -126,6 +126,9 @@ export const sessionRequestServices = (
 ): SessionRequestServices => ({
   ...adoptionGuardOf(services.discovery, services.database),
   ...(services.headroom === undefined ? {} : { headroom: services.headroom }),
+  ...(services.hostPlacement === undefined
+    ? {}
+    : { hostPlacement: services.hostPlacement }),
   database: services.database,
   inspector,
   runtime: sessionRuntime(services),

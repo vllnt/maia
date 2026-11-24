@@ -43,6 +43,19 @@ export type ListedNode = PagedNode<ProtocolError> & {
   readonly reachability: "reachable" | "unknown";
 };
 
+/**
+ * Whether a reading taken at `observedAt` still reads live at `now` (epoch
+ * milliseconds, the clock of this client): within the ask deadline. An older
+ * reading, or a time no one can read, is stale.
+ */
+export const freshnessOf = (
+  observedAt: string,
+  now: number,
+): "live" | "stale" =>
+  now - Date.parse(observedAt) <= Duration.toMillis(ASK_DEADLINE)
+    ? "live"
+    : "stale";
+
 /** The ID a request targets and its kind. */
 export type HeldId = { readonly id: string; readonly kind: RouteKind };
 

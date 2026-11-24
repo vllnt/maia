@@ -38,9 +38,7 @@ import { coordinatorAnswers } from "../approval/index.js";
 import { defaultAdmissionCaps } from "../configuration/index.js";
 import {
   connectionAccountsDirectory,
-  type ConnectionUsageService,
   gatewayHttpClientLayer,
-  type GatewayModelsService,
   makeConnectionUsageService,
   makeGatewayFileSecretStore,
   makeGatewayModelsService,
@@ -146,11 +144,7 @@ import {
   NodeApiServer,
   type NodeApiServerResource,
 } from "../runtime/node-api/index.js";
-import {
-  makeLocalNodeRequestExecutor,
-  makeSessionCredentialRequestExecutor,
-  type NodeRequestExecutorInput,
-} from "../runtime/node-api/request/index.js";
+import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 import {
   processResourceLayer,
   ProcessResourceManager,
@@ -216,28 +210,23 @@ import {
   type VoiceOrchestratorService,
 } from "../voice/index.js";
 
-import {
-  executeChildSessionCreate,
-  executeChildSessionDrive,
-  executeLocalControlRequest,
-  type LocalControlCommandContext,
-} from "./control-request.js";
 import { startGithubWatcher } from "./github-watch.js";
 import {
   announceReady,
+  type Headrooms,
   makeJournaledHeadrooms,
   untilStopped,
 } from "./lifecycle-events.js";
 import {
+  controlServices,
   createConnectionDescriptor,
   createReadyRecord,
-} from "./node-api-records.js";
+  makeNodeRequestExecutorInput,
+  makeSessionRequestExecutor,
+  type NodeApiResources,
+} from "./node-api.js";
 import { configuredStatus, nodeExecutorHost } from "./node-status.js";
 import { executeRoutinePrincipalRequest } from "./routine-request.js";
-import {
-  executeSessionPrincipalRequest,
-  type SessionPrincipalServices,
-} from "./session-request.js";
 import { acquireTeamWorkspaceBootstrap } from "./team-workspace.js";
 
 export type DesktopNodeIo = {
@@ -332,11 +321,10 @@ type LocalRuntimeResources = {
   readonly discovery?: Omit<DiscoveryServices, "database">;
   readonly execution: ExecutionSelection["Service"];
   readonly executors: ExecutorRegistry;
-  readonly headroom: Effect.Effect<void, NodeRuntimeError>;
+  readonly headrooms: Headrooms;
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
   readonly manager: ProcessResourceManager["Service"];
-  readonly memoryHeadroom: Effect.Effect<void, NodeRuntimeError>;
   readonly monitor: AdminMonitorService;
   readonly nodeApi: NodeApiServerResource;
   readonly pi: PiManagedRuntimeService;
@@ -640,171 +628,6 @@ const acquireCredential = Effect.fn("DesktopNode.acquireCredential")(function* (
   );
 });
 
-type NodeApiResources = {
-  readonly availability: UpdateAvailability;
-  readonly codex: CodexRuntimeProbeService;
-  readonly connectionUsage?: ConnectionUsageService;
-  readonly database: NodeDatabaseResource;
-  readonly discovery?: Omit<DiscoveryServices, "database">;
-  readonly execution: ExecutionSelection["Service"];
-  readonly executionCommand?: ExecutionCommandRunner["Service"];
-  readonly executionFileReader?: ExecutionFileReader["Service"];
-  readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
-  readonly executors: ExecutorRegistry;
-  readonly gatewayModels?: GatewayModelsService;
-  readonly headroom: Effect.Effect<void, NodeRuntimeError>;
-  readonly input: RuntimeInput;
-  readonly inspector: RepositoryInspector["Service"];
-  readonly installedHarnesses: InstalledHarnessScanner["Service"];
-  readonly manager: ProcessResourceManager["Service"];
-  readonly memoryHeadroom: Effect.Effect<void, NodeRuntimeError>;
-  readonly monitor: AdminMonitorService;
-  readonly pi: PiManagedRuntimeService;
-  readonly portLeases: PortLeaseService;
-  readonly providerPools: ProviderPoolService;
-  readonly reach: ReachService;
-  readonly remoteNodes: RemoteNodeJobs;
-  readonly secret: LocalCredentialResource;
-  readonly secrets: SecretStoreService;
-  readonly sessionCredentials: SessionCredentials;
-  readonly sessionWorktrees: SessionWorktreeService;
-  readonly skillsList: SkillsListService;
-  readonly skillsSync: SkillsSyncService;
-  readonly teamWorkspace: TeamWorkspaceBootstrapService;
-  readonly terminal: LiveTerminalRuntimeService;
-  readonly vendorCli: VendorCliService;
-  readonly voiceOrchestrator: VoiceOrchestratorService;
-};
-
-const optionalControlServices = (resources: NodeApiResources) => ({
-  approvals: resources.database.approvals,
-  availability: resources.availability,
-  headroom: resources.headroom,
-  hostAuthority: resources.input.options.hostAuthority,
-  memoryHeadroom: resources.memoryHeadroom,
-  reach: resources.reach,
-  secrets: resources.secrets,
-  skillsList: resources.skillsList,
-  skillsSync: resources.skillsSync,
-  teamWorkspace: resources.teamWorkspace,
-  vendorCli: resources.vendorCli,
-  ...(resources.discovery === undefined
-    ? {}
-    : { discovery: resources.discovery }),
-  ...(resources.input.options.definitions === undefined
-    ? {}
-    : { definitions: resources.input.options.definitions }),
-  ...(resources.executionCommand === undefined
-    ? {}
-    : { executionCommand: resources.executionCommand }),
-  ...(resources.executionFileReader === undefined
-    ? {}
-    : { executionFileReader: resources.executionFileReader }),
-});
-
-const controlServices = (resources: NodeApiResources) =>
-  ({
-    codex: resources.codex,
-    connectionUsage: resources.connectionUsage,
-    database: resources.database,
-    execution: resources.execution,
-    executionWorktree: resources.executionWorktree,
-    executors: resources.executors,
-    gatewayModels: resources.gatewayModels,
-    installedHarnesses: resources.installedHarnesses,
-    maiaVersion: resources.input.options.version ?? "0.0.0",
-    manager: resources.manager,
-    monitor: resources.monitor,
-    pi: resources.pi,
-    portLeases: resources.portLeases,
-    profile: resources.input.paths.profile,
-    providerPools: resources.providerPools,
-    remoteNodes: resources.remoteNodes,
-    runtimeDirectory: resources.input.paths.runtimeDirectory,
-    sessionWorktrees: resources.sessionWorktrees,
-    stateDirectory: resources.input.paths.stateDirectory,
-    status: configuredStatus(
-      resources.input,
-      resources.database,
-      resources.manager,
-    )(),
-    terminal: resources.terminal,
-    voiceOrchestrator: resources.voiceOrchestrator,
-    ...optionalControlServices(resources),
-  }) as const;
-
-const executeControlRequest = (
-  resources: NodeApiResources,
-  request: Parameters<typeof executeLocalControlRequest>[1],
-  context: LocalControlCommandContext,
-) =>
-  executeLocalControlRequest(controlServices(resources), request, context).pipe(
-    Effect.provideService(RepositoryInspector, resources.inspector),
-  );
-
-const sessionListServices = (resources: NodeApiResources) => ({
-  attention: resources.database.runLedger.attention,
-  executors: resources.executors,
-  listSessions: resources.database.listSessions,
-  pi: resources.pi,
-});
-
-const sessionPrincipalServices = (
-  resources: NodeApiResources,
-): SessionPrincipalServices => ({
-  approvals: resources.database.approvals,
-  createChild: (child, creator) =>
-    executeChildSessionCreate(controlServices(resources), child, creator).pipe(
-      Effect.provideService(RepositoryInspector, resources.inspector),
-    ),
-  driveChild: (child, actorId) =>
-    executeChildSessionDrive(controlServices(resources), child, actorId).pipe(
-      Effect.provideService(RepositoryInspector, resources.inspector),
-    ),
-  mailbox: resources.database,
-  portLeases: resources.portLeases,
-  readLineage: resources.database.readSessionLineage,
-  sessions: sessionListServices(resources),
-  showProjectGuard: resources.database.showProjectGuard,
-  showTurn: resources.database.showTurn,
-});
-
-/**
- * Requests a Session authenticates with its own credential: the role gate,
- * then the operation scoped to that Session, under the same inspector.
- */
-const makeSessionRequestExecutor = (resources: NodeApiResources) =>
-  makeSessionCredentialRequestExecutor({
-    execute: (principal, request) =>
-      executeSessionPrincipalRequest(
-        sessionPrincipalServices(resources),
-        principal,
-        request,
-      ),
-    resolve: resources.sessionCredentials.resolve,
-    status: configuredStatus(
-      resources.input,
-      resources.database,
-      resources.manager,
-    ),
-  });
-
-const makeNodeRequestExecutorInput = (
-  resources: NodeApiResources,
-): NodeRequestExecutorInput => ({
-  executeControlRequest: (request, commandId, invocationCredential) =>
-    executeControlRequest(resources, request, {
-      commandId,
-      ...(invocationCredential === undefined ? {} : { invocationCredential }),
-    }),
-  localCredential: resources.secret.token,
-  status: configuredStatus(
-    resources.input,
-    resources.database,
-    resources.manager,
-  ),
-});
-
 const acquireRuntimeServices = Effect.fn("DesktopNode.acquireRuntimeServices")(
   function* () {
     const nodeApiServer = yield* NodeApiServer;
@@ -1030,7 +853,7 @@ const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
     yield* Effect.forkScoped(
       portLeases.runReconciliation(sessionAdmission.activeSessions),
     );
-    return { ...headrooms, portLeases, sessionAdmission, sessionCredentials };
+    return { headrooms, portLeases, sessionAdmission, sessionCredentials };
   },
 );
 
@@ -1543,8 +1366,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       ...base.storage,
       ...extensions,
       execution: base.execution,
-      headroom: base.headroom,
-      memoryHeadroom: base.memoryHeadroom,
+      headrooms: base.headrooms,
       portLeases: base.portLeases,
       reach,
       secrets: base.secrets,

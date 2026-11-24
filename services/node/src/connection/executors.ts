@@ -46,7 +46,7 @@ export type ExecutorsReportServices = {
  * signed-in, a probe the vendor refused for lack of a login means signed-out,
  * and anything else, a record never read included, means unknown.
  */
-const loginState = ({
+export const loginState = ({
   usage,
 }: Connection): ExecutorEntry["connections"][number]["login"] => {
   if (usage === undefined) return "unknown";

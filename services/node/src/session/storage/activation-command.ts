@@ -26,7 +26,10 @@ import { markSessionActivity } from "../activity/index.js";
 import { sessionRuntimePolicy } from "../runtime/index.js";
 
 import type { SessionPiProviderSelection } from "./activation-record.js";
-import { requireExecutorCapacity } from "./executor/index.js";
+import {
+  readExecutorPlacement,
+  requireExecutorCapacity,
+} from "./executor/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
@@ -123,25 +126,57 @@ const makeStartCommand = (input: {
   targetType: SESSION_AGGREGATE_TYPE,
 });
 
+/** Sessions holding or acquiring a runtime: what the Node's active limit bounds. */
+const countActiveActivations = (database: DatabaseSync): number =>
+  Schema.decodeUnknownSync(Schema.Struct({ value: Schema.Number }))(
+    database
+      .prepare(
+        `SELECT count(*) AS value FROM session_runtime_activations
+         WHERE status IN ('queued', 'launching', 'recovering', 'ready')`,
+      )
+      .get(),
+  ).value;
+
+const ACTIVE_CAPACITY_EXHAUSTED = "The active session capacity is exhausted.";
+
+/**
+ * What this Node's ledger says of taking one more Session of an executor: the
+ * accounts that can run it and the room under the Node's active limit. It
+ * reads and writes nothing; the refusal is the first one a create or a start
+ * would give.
+ */
+export const readPlacement = (
+  database: DatabaseSync,
+  input: {
+    readonly executor: string;
+    readonly maximumActiveSessions: number;
+    readonly recordedAt: string;
+  },
+) => {
+  const accounts = readExecutorPlacement(database, {
+    kind: input.executor,
+    recordedAt: input.recordedAt,
+  });
+  const activeSessions = countActiveActivations(database);
+  const refusal =
+    accounts.refusal ??
+    (activeSessions >= input.maximumActiveSessions
+      ? ACTIVE_CAPACITY_EXHAUSTED
+      : undefined);
+  return {
+    ...accounts,
+    activeSessions,
+    maximumActiveSessions: input.maximumActiveSessions,
+    ...(refusal === undefined ? {} : { refusal }),
+  };
+};
+
 const requireActivationCapacity = (
   database: DatabaseSync,
   maximumActiveSessions: number,
 ): void => {
-  const row = database
-    .prepare(
-      `SELECT count(*) AS value FROM session_runtime_activations
-       WHERE status IN ('queued', 'launching', 'recovering', 'ready')`,
-    )
-    .get();
-  const value = Schema.decodeUnknownSync(
-    Schema.Struct({ value: Schema.Number }),
-  )(row).value;
-  if (value >= maximumActiveSessions) {
-    throw makeNodeRuntimeError(
-      "saturated",
-      "The active session capacity is exhausted.",
-      true,
-    );
+  if (countActiveActivations(database) >= maximumActiveSessions) {
+    throw makeNodeRuntimeError("saturated", ACTIVE_CAPACITY_EXHAUSTED, true);
   }
 };
 

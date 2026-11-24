@@ -53,6 +53,7 @@ import {
 import { archiveSession, codingSessionsUnavailable } from "./archive.js";
 import { FORK_HANDOFF_TURN_LIMIT, forkDigest, forkHandoff } from "./fork.js";
 import { listSessionsWithAttention, observeSessions } from "./observe.js";
+import { type PlacementServices, showPlacement } from "./placement.js";
 import {
   isSameBinding,
   SWITCH_PREVIEW_TTL_MS,
@@ -75,6 +76,7 @@ type SessionRequest = Extract<
       | "session.fork.preview"
       | "session.list"
       | "session.observe"
+      | "session.placement.show"
       | "session.rename"
       | "session.resume"
       | "session.show"
@@ -98,6 +100,8 @@ export type SessionRequestServices = {
   readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
   /** The Node's kill switch for host-authority Sessions; absent means disabled. */
   readonly hostAuthority?: HostAuthoritySetting;
+  /** The host check a create passes, as an answer a placement read carries. */
+  readonly hostPlacement?: PlacementServices["hostPlacement"];
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
@@ -1455,6 +1459,7 @@ type SessionReadRequest = Extract<
       | "session.events.list"
       | "session.list"
       | "session.observe"
+      | "session.placement.show"
       | "session.show";
   }
 >;
@@ -1466,7 +1471,14 @@ const isSessionReadRequest = (
   request.method === "session.events.list" ||
   request.method === "session.list" ||
   request.method === "session.observe" ||
+  request.method === "session.placement.show" ||
   request.method === "session.show";
+
+/** The services a Session read joins with the Node's attention ledger. */
+const withAttention = (services: SessionRequestServices) => ({
+  ...services,
+  attention: services.database.runLedger.attention,
+});
 
 const executeSessionRead = (
   services: SessionRequestServices,
@@ -1482,17 +1494,15 @@ const executeSessionRead = (
     case "session.list":
       return listSessionsWithAttention(
         {
-          ...services,
-          attention: services.database.runLedger.attention,
+          ...withAttention(services),
           listSessions: services.database.listSessions,
         },
         request.parameters,
       );
     case "session.observe":
-      return observeSessions(
-        { ...services, attention: services.database.runLedger.attention },
-        request.parameters,
-      );
+      return observeSessions(withAttention(services), request.parameters);
+    case "session.placement.show":
+      return showPlacement(services, request.parameters);
     case "session.show":
       return services.database.showSession(request.parameters.sessionId);
   }

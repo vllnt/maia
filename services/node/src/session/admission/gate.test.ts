@@ -1,10 +1,13 @@
 import { it } from "@effect/vitest";
-import { Effect, Layer, Ref } from "effect";
+import { Effect, Layer, Logger, Ref } from "effect";
 import { describe, expect } from "vitest";
 
-import { defaultHeadroomConfig } from "../../configuration/index.js";
+import {
+  defaultHeadroomConfig,
+  type HeadroomConfig,
+} from "../../configuration/index.js";
 
-import { requireHostHeadroom } from "./gate.js";
+import { peekHostHeadroom, requireHostHeadroom } from "./gate.js";
 import {
   HostCapacity,
   type HostCapacityFacts,
@@ -200,4 +203,96 @@ describe("host headroom admission", () => {
       }),
     );
   });
+});
+
+const peek = (
+  read: Effect.Effect<HostCapacityFacts, HostCapacityUnavailable>,
+  config: HeadroomConfig = defaultHeadroomConfig,
+) =>
+  peekHostHeadroom(config).pipe(
+    Effect.provide(Layer.succeed(HostCapacity, { read })),
+  );
+
+describe("host headroom peek", () => {
+  lowHeadroom.forEach(([resource, facts]) => {
+    it.effect(
+      `answers low ${resource} in the words the gate refuses with`,
+      () =>
+        Effect.gen(function* () {
+          const refused = yield* Effect.flip(check(facts));
+          expect(yield* peek(Effect.succeed(facts))).toEqual({
+            facts,
+            refusal: refused.message,
+          });
+        }),
+    );
+  });
+  it.effect(
+    "answers the readings, and no refusal, when the host has room",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* peek(Effect.succeed(threshold))).toEqual({
+          facts: threshold,
+        });
+      }),
+  );
+  (
+    ["cpu", "memory", "disk"] as const satisfies readonly HostResource[]
+  ).forEach((resource) => {
+    it.effect(`answers an unreadable ${resource} as the gate refuses it`, () =>
+      Effect.gen(function* () {
+        const read = Effect.fail(new HostCapacityUnavailable({ resource }));
+        const refused = yield* Effect.flip(
+          requireHostHeadroom(defaultHeadroomConfig).pipe(
+            Effect.provide(Layer.succeed(HostCapacity, { read })),
+          ),
+        );
+        expect(yield* peek(read)).toEqual({ refusal: refused.message });
+      }),
+    );
+  });
+  it.effect(
+    "withholds readings that are not numbers in range, and refuses on them",
+    () =>
+      Effect.gen(function* () {
+        const facts = { ...threshold, loadPerCpu: Number.NaN };
+        const refused = yield* Effect.flip(check(facts));
+        expect(yield* peek(Effect.succeed(facts))).toEqual({
+          refusal: refused.message,
+        });
+      }),
+  );
+  it.effect(
+    "shows the readings but never refuses when admission is disabled",
+    () =>
+      Effect.gen(function* () {
+        const disabled = { ...defaultHeadroomConfig, enabled: false };
+        const busy = { ...threshold, loadPerCpu: 9 };
+        expect(yield* peek(Effect.succeed(busy), disabled)).toEqual({
+          facts: busy,
+        });
+        expect(
+          yield* peek(
+            Effect.fail(new HostCapacityUnavailable({ resource: "disk" })),
+            disabled,
+          ),
+        ).toEqual({});
+      }),
+  );
+  it.effect("logs nothing when it finds a refusal", () =>
+    Effect.gen(function* () {
+      const logged: unknown[] = [];
+      const logger = Logger.make(({ message }) => {
+        logged.push(message);
+      });
+      yield* peek(Effect.succeed({ ...threshold, loadPerCpu: 2 })).pipe(
+        Effect.provide(Logger.layer([logger])),
+      );
+      expect(logged).toEqual([]);
+      yield* Effect.flip(check({ ...threshold, loadPerCpu: 2 })).pipe(
+        Effect.provide(Logger.layer([logger])),
+      );
+      expect(logged).not.toEqual([]);
+    }),
+  );
 });

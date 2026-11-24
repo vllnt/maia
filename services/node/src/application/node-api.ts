@@ -1,0 +1,298 @@
+/**
+ * What the Node API runs with: the readiness record and the connection
+ * descriptor a running Node states, and the services its requests run with,
+ * built from the Node's resources: a control request, and a request a Session
+ * authenticates with its own credential.
+ */
+import {
+  MAIA_PROTOCOL_VERSION,
+  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OPERATION_PATH,
+  NODE_API_SCHEMA_VERSION,
+  type NodeApiConnectionDescriptor,
+  nodeApiConnectionDescriptorSchema,
+  type NodeApiReadyRecord,
+  nodeApiReadyRecordSchema,
+} from "@maiaos/protocol";
+import { Effect } from "effect";
+
+import type { AdminMonitorService } from "../admin-monitor/index.js";
+import type { AgentDefinitionResolver } from "../agent/index.js";
+import type { SkillsListService } from "../agents/index.js";
+import type {
+  ConnectionUsageService,
+  GatewayModelsService,
+  UpdateAvailability,
+  VendorCliService,
+} from "../connection/index.js";
+import type { DiscoveryServices } from "../discovery/index.js";
+import type {
+  ExecutionCommandRunner,
+  ExecutionFileReader,
+  ExecutionSelection,
+  ExecutionWorktreeGitAdapter,
+} from "../execution/index.js";
+import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
+import type { ExecutorRegistry } from "../harness/conversation/index.js";
+import type { InstalledHarnessScanner } from "../harness/installed/index.js";
+import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
+import type { PortLeaseService } from "../port-lease/index.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import type { ProviderPoolService } from "../provider/index.js";
+import type { ReachService } from "../reach/index.js";
+import type { RemoteNodeJobs } from "../remote/registry/index.js";
+import type { LocalCredentialResource } from "../runtime/index.js";
+import type { NodeApiServerResource } from "../runtime/node-api/index.js";
+import {
+  makeSessionCredentialRequestExecutor,
+  type NodeRequestExecutorInput,
+} from "../runtime/node-api/request/index.js";
+import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
+import type { SecretStoreService } from "../secret-store/index.js";
+import type { HostAuthoritySetting } from "../session/host-authority/index.js";
+import type { SessionWorktreeService } from "../session/index.js";
+import type { SessionCredentials } from "../session-credential/index.js";
+import type { SkillsSyncService } from "../skills-sync/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
+import type { TeamWorkspaceBootstrapService } from "../team-workspace/index.js";
+import type { LiveTerminalRuntimeService } from "../terminal/live/index.js";
+import type { VoiceOrchestratorService } from "../voice/index.js";
+
+import {
+  executeChildSessionCreate,
+  executeChildSessionDrive,
+  executeLocalControlRequest,
+  type LocalControlCommandContext,
+} from "./control-request.js";
+import type { Headrooms } from "./lifecycle-events.js";
+import { configuredStatus, type StatusInput } from "./node-status.js";
+import {
+  executeSessionPrincipalRequest,
+  type SessionPrincipalServices,
+} from "./session-request.js";
+
+export type NodeApiResources = {
+  readonly availability: UpdateAvailability;
+  readonly codex: CodexRuntimeProbeService;
+  readonly connectionUsage?: ConnectionUsageService;
+  readonly database: NodeDatabaseResource;
+  readonly discovery?: Omit<DiscoveryServices, "database">;
+  readonly execution: ExecutionSelection["Service"];
+  readonly executionCommand?: ExecutionCommandRunner["Service"];
+  readonly executionFileReader?: ExecutionFileReader["Service"];
+  readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
+  readonly executors: ExecutorRegistry;
+  readonly gatewayModels?: GatewayModelsService;
+  readonly headrooms: Headrooms;
+  readonly input: NodeApiInput;
+  readonly inspector: RepositoryInspector["Service"];
+  readonly installedHarnesses: InstalledHarnessScanner["Service"];
+  readonly manager: ProcessResourceManager["Service"];
+  readonly monitor: AdminMonitorService;
+  readonly pi: PiManagedRuntimeService;
+  readonly portLeases: PortLeaseService;
+  readonly providerPools: ProviderPoolService;
+  readonly reach: ReachService;
+  readonly remoteNodes: RemoteNodeJobs;
+  readonly secret: LocalCredentialResource;
+  readonly secrets: SecretStoreService;
+  readonly sessionCredentials: SessionCredentials;
+  readonly sessionWorktrees: SessionWorktreeService;
+  readonly skillsList: SkillsListService;
+  readonly skillsSync: SkillsSyncService;
+  readonly teamWorkspace: TeamWorkspaceBootstrapService;
+  readonly terminal: LiveTerminalRuntimeService;
+  readonly vendorCli: VendorCliService;
+  readonly voiceOrchestrator: VoiceOrchestratorService;
+};
+
+const optionalControlServices = (resources: NodeApiResources) => ({
+  approvals: resources.database.approvals,
+  availability: resources.availability,
+  ...resources.headrooms,
+  hostAuthority: resources.input.options.hostAuthority,
+  reach: resources.reach,
+  secrets: resources.secrets,
+  skillsList: resources.skillsList,
+  skillsSync: resources.skillsSync,
+  teamWorkspace: resources.teamWorkspace,
+  vendorCli: resources.vendorCli,
+  ...(resources.discovery === undefined
+    ? {}
+    : { discovery: resources.discovery }),
+  ...(resources.input.options.definitions === undefined
+    ? {}
+    : { definitions: resources.input.options.definitions }),
+  ...(resources.executionCommand === undefined
+    ? {}
+    : { executionCommand: resources.executionCommand }),
+  ...(resources.executionFileReader === undefined
+    ? {}
+    : { executionFileReader: resources.executionFileReader }),
+});
+
+export const controlServices = (resources: NodeApiResources) =>
+  ({
+    codex: resources.codex,
+    connectionUsage: resources.connectionUsage,
+    database: resources.database,
+    execution: resources.execution,
+    executionWorktree: resources.executionWorktree,
+    executors: resources.executors,
+    gatewayModels: resources.gatewayModels,
+    installedHarnesses: resources.installedHarnesses,
+    maiaVersion: resources.input.options.version ?? "0.0.0",
+    manager: resources.manager,
+    monitor: resources.monitor,
+    pi: resources.pi,
+    portLeases: resources.portLeases,
+    profile: resources.input.paths.profile,
+    providerPools: resources.providerPools,
+    remoteNodes: resources.remoteNodes,
+    runtimeDirectory: resources.input.paths.runtimeDirectory,
+    sessionWorktrees: resources.sessionWorktrees,
+    stateDirectory: resources.input.paths.stateDirectory,
+    status: configuredStatus(
+      resources.input,
+      resources.database,
+      resources.manager,
+    )(),
+    terminal: resources.terminal,
+    voiceOrchestrator: resources.voiceOrchestrator,
+    ...optionalControlServices(resources),
+  }) as const;
+
+const executeControlRequest = (
+  resources: NodeApiResources,
+  request: Parameters<typeof executeLocalControlRequest>[1],
+  context: LocalControlCommandContext,
+) =>
+  executeLocalControlRequest(controlServices(resources), request, context).pipe(
+    Effect.provideService(RepositoryInspector, resources.inspector),
+  );
+
+const sessionListServices = (resources: NodeApiResources) => ({
+  attention: resources.database.runLedger.attention,
+  executors: resources.executors,
+  listSessions: resources.database.listSessions,
+  pi: resources.pi,
+});
+
+const sessionPrincipalServices = (
+  resources: NodeApiResources,
+): SessionPrincipalServices => ({
+  approvals: resources.database.approvals,
+  createChild: (child, creator) =>
+    executeChildSessionCreate(controlServices(resources), child, creator).pipe(
+      Effect.provideService(RepositoryInspector, resources.inspector),
+    ),
+  driveChild: (child, actorId) =>
+    executeChildSessionDrive(controlServices(resources), child, actorId).pipe(
+      Effect.provideService(RepositoryInspector, resources.inspector),
+    ),
+  mailbox: resources.database,
+  portLeases: resources.portLeases,
+  readLineage: resources.database.readSessionLineage,
+  sessions: sessionListServices(resources),
+  showProjectGuard: resources.database.showProjectGuard,
+  showTurn: resources.database.showTurn,
+});
+
+/**
+ * Requests a Session authenticates with its own credential: the role gate,
+ * then the operation scoped to that Session, under the same inspector.
+ */
+export const makeSessionRequestExecutor = (resources: NodeApiResources) =>
+  makeSessionCredentialRequestExecutor({
+    execute: (principal, request) =>
+      executeSessionPrincipalRequest(
+        sessionPrincipalServices(resources),
+        principal,
+        request,
+      ),
+    resolve: resources.sessionCredentials.resolve,
+    status: configuredStatus(
+      resources.input,
+      resources.database,
+      resources.manager,
+    ),
+  });
+
+export const makeNodeRequestExecutorInput = (
+  resources: NodeApiResources,
+): NodeRequestExecutorInput => ({
+  executeControlRequest: (request, commandId, invocationCredential) =>
+    executeControlRequest(resources, request, {
+      commandId,
+      ...(invocationCredential === undefined ? {} : { invocationCredential }),
+    }),
+  localCredential: resources.secret.token,
+  status: configuredStatus(
+    resources.input,
+    resources.database,
+    resources.manager,
+  ),
+});
+
+/** What the request services read of the Node's start: its options, paths and lifecycle. */
+export type NodeApiInput = StatusInput & {
+  readonly options: {
+    readonly definitions?: AgentDefinitionResolver["Service"];
+    readonly hostAuthority?: HostAuthoritySetting;
+    readonly version?: string;
+  };
+  readonly paths: {
+    readonly profile: string;
+    readonly runtimeDirectory: string;
+    readonly stateDirectory: string;
+  };
+};
+
+/** What the readiness record and the connection descriptor state about a running Node. */
+export type NodeApiRecordInput = {
+  readonly context: { readonly instanceId: string };
+  readonly nodeApi: NodeApiServerResource;
+  readonly paths: { readonly credentialPath: string; readonly profile: string };
+  readonly startedAt: string;
+};
+
+const nodeApiEndpoint = (origin: string) => ({
+  observationPath: NODE_API_OBSERVATION_PATH,
+  operationPath: NODE_API_OPERATION_PATH,
+  origin,
+  transport: "http-websocket" as const,
+});
+
+export const createReadyRecord = (
+  input: NodeApiRecordInput,
+): NodeApiReadyRecord =>
+  nodeApiReadyRecordSchema.parse({
+    endpoint: nodeApiEndpoint(input.nodeApi.origin),
+    instanceId: input.context.instanceId,
+    kind: "maia.node-api.ready",
+    lifecycle: "ready",
+    pid: process.pid,
+    profile: input.paths.profile,
+    protocolVersion: MAIA_PROTOCOL_VERSION,
+    schemaVersion: NODE_API_SCHEMA_VERSION,
+    startedAt: input.startedAt,
+  });
+
+export const createConnectionDescriptor = (
+  input: NodeApiRecordInput,
+): NodeApiConnectionDescriptor =>
+  nodeApiConnectionDescriptorSchema.parse({
+    credentialPath: input.paths.credentialPath,
+    descriptorVersion: NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+    endpoint: nodeApiEndpoint(input.nodeApi.origin),
+    instanceId: input.context.instanceId,
+    kind: "maia.node-api.connection",
+    lifecycle: "ready",
+    lifecycleOwner: "desktop",
+    pid: process.pid,
+    profile: input.paths.profile,
+    protocolVersion: MAIA_PROTOCOL_VERSION,
+    schemaVersion: NODE_API_SCHEMA_VERSION,
+    startedAt: input.startedAt,
+  });

@@ -7,7 +7,11 @@ import {
 } from "../../configuration/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 
-import { type HeadroomOptions, requireHostHeadroom } from "./gate.js";
+import {
+  type HeadroomOptions,
+  peekHostHeadroom,
+  requireHostHeadroom,
+} from "./gate.js";
 import { HostCapacity } from "./host.js";
 import { makeMemoryWatch, type MemoryCrossing } from "./memory-pressure.js";
 
@@ -33,6 +37,8 @@ export const makeHeadroom = Effect.fn("SessionAdmission.headroom")(function* (
   return {
     /** Before a turn queues: memory refuses, and a busy CPU or disk never stops a running Session's next turn. */
     memory: check({ resources: ["memory"] }),
+    /** What `session` would find, as an answer that logs, records and refuses nothing. */
+    peek: peekHostHeadroom(config).pipe(Effect.provide(capacity)),
     /** Before a Session starts, resumes or gets created: every resource. */
     session: check({}),
   };

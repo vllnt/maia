@@ -38,6 +38,7 @@ import type { ProcessResourceManagerService } from "../runtime/process/resource/
 import type { SecretStoreService } from "../secret-store/index.js";
 import type {
   HostAuthoritySetting,
+  SessionRequestServices,
   SessionWorktreeService,
 } from "../session/index.js";
 import type { SkillsSyncService } from "../skills-sync/index.js";
@@ -81,6 +82,8 @@ export type ControlServices = {
   readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
   /** The Node's kill switch for host-authority Sessions; absent means disabled. */
   readonly hostAuthority?: HostAuthoritySetting;
+  /** The host check a new Session passes, as an answer; a placement read carries it. */
+  readonly hostPlacement?: SessionRequestServices["hostPlacement"];
   readonly installedHarnesses: InstalledHarnessScannerService;
   readonly invocationAttachment?: InvocationAttachmentResolver;
   readonly invocationAttachmentContext?: InvocationAttachmentContextResolver;

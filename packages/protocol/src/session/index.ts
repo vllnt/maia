@@ -99,6 +99,12 @@ export {
   sessionObserveResultSchema,
 } from "./observation-contract.js";
 export {
+  type SessionPlacementShowParameters,
+  sessionPlacementShowParametersSchema,
+  type SessionPlacementShowResult,
+  sessionPlacementShowResultSchema,
+} from "./placement/index.js";
+export {
   DEFAULT_SESSION_INBOX_CHECK_LIMIT,
   DEFAULT_SESSION_LIST_PAGE_SIZE,
   DEFAULT_SESSION_SETTLED_IDLE_SECONDS,

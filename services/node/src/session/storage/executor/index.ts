@@ -13,4 +13,9 @@ export {
   withEffort,
 } from "./binding.js";
 export { requireExecutorCapacity } from "./capacity.js";
-export { requireHostAccount, selectExecutorConnection } from "./selection.js";
+export {
+  type ExecutorPlacement,
+  readExecutorPlacement,
+  requireHostAccount,
+  selectExecutorConnection,
+} from "./selection.js";

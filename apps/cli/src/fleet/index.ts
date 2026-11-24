@@ -4,6 +4,7 @@ export {
   type Fleet,
   type FleetNode,
   fleetNodes,
+  freshnessOf,
   type HeldId,
   holderIn,
   type ListedNode,

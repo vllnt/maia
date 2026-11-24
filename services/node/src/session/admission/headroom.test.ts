@@ -216,6 +216,24 @@ describe("memory pressure guard", () => {
       expect(yield* host.crossings).toMatchObject([{ level: "refuse" }]);
     }),
   );
+  it.effect(
+    "a placement peek answers what a Session check refuses and records no crossing",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* fixture;
+        yield* host.setMemory(5);
+        const refused = yield* Effect.flip(host.checks.session);
+        expect(yield* host.checks.peek).toMatchObject({
+          refusal: refused.message,
+        });
+        expect(yield* host.crossings).toHaveLength(1);
+        yield* host.setMemory(60);
+        expect(yield* host.checks.peek).toEqual({
+          facts: { ...calm, memoryAvailablePercent: 60 },
+        });
+        expect(yield* host.crossings).toHaveLength(1);
+      }),
+  );
   it.effect("a failed record is logged and never changes the verdict", () =>
     Effect.gen(function* () {
       const { memory } = yield* makeHeadroom(

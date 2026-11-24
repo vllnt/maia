@@ -1,4 +1,5 @@
 import type {
+  LocalNodeCallResult,
   SessionCreateResult,
   SessionInboxAckResult,
   SessionInboxCheckResult,
@@ -23,13 +24,16 @@ import {
   sessionEffortLevels,
   sessionExecutorKindSchema,
 } from "@maiaos/sdk";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 
-import { listEach, writeMerged } from "../address-space/index.js";
+import { formatMerged, listEach, writeMerged } from "../address-space/index.js";
 import {
+  cell,
   CliArgumentError,
+  type CliDependencies,
   type CommandContext,
   type CommandEffect,
+  formatRows,
   LABEL_OPTION,
   type ParsedOptions,
   parseOptions,
@@ -47,8 +51,8 @@ import {
   requirePositionals,
   writeNodeResult,
 } from "../command-line/index.js";
-import { mergeLists, type NodeAnswer } from "../fleet/index.js";
-import type { CliNodeResult } from "../local-node/index.js";
+import { freshnessOf, mergeLists, type NodeAnswer } from "../fleet/index.js";
+import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 
 import type {
   CreateSessionInput,
@@ -649,6 +653,128 @@ const writeMergedSessions = (
     { command: "session.list" as const, result },
     formatMergedSessions,
   );
+};
+
+/** One Node's placement and whether its host reading is still live (N1's reading states; a Node that gave none is `unknown`, never listed here). */
+type Placed = LocalNodeCallResult<"session.placement.show"> & {
+  readonly reading: "live" | "stale";
+};
+
+const PLACEMENT_TABLE = {
+  empty: "No Nodes answered.",
+  headers: [
+    "EXECUTOR",
+    "READY",
+    "LOGIN",
+    "ACCOUNTS",
+    "ACTIVE",
+    "LOAD/CPU",
+    "MEM FREE",
+    "DISK FREE",
+    "READING",
+    "REASON",
+  ],
+};
+
+const percentCell = (value: number | undefined): string =>
+  value === undefined ? "-" : `${value.toFixed(0)}%`;
+
+const placementRow = ({
+  capacity,
+  executor,
+  login,
+  reading,
+  ready,
+  reason,
+}: Placed): string =>
+  [
+    executor.id,
+    ready ? "yes" : "no",
+    login,
+    String(executor.accounts),
+    `${String(capacity.activeSessions)}/${String(capacity.maximumActiveSessions)}`,
+    capacity.host?.loadPerCpu.toFixed(2) ?? "-",
+    percentCell(capacity.host?.memoryAvailablePercent),
+    percentCell(capacity.host?.diskFreePercent),
+    reading,
+    cell(reason ?? "-"),
+  ].join("\t");
+
+/** What one Node says of taking a Session of the executor, its host reading dated by this client's clock. */
+const readPlacement = (
+  { call }: CliDependencies,
+  executor: string,
+): CliNodeEffect<Placed> =>
+  call === undefined
+    ? Effect.die(new Error("Missing the typed Node call."))
+    : Effect.gen(function* () {
+        const result = yield* call("session.placement.show", { executor });
+        if (!result.ok) return result;
+        const now = yield* Clock.currentTimeMillis;
+        const { host } = result.value.capacity;
+        return {
+          ok: true as const,
+          value: {
+            ...result.value,
+            reading:
+              host === undefined ? "live" : freshnessOf(host.observedAt, now),
+          },
+        };
+      });
+
+/** Every Node's placement, a row per Node, and each Node that did not answer as `unknown` beside the rows. */
+const writeMergedPlacements = (
+  context: CommandContext,
+  answers: readonly NodeAnswer<Placed>[],
+): number => {
+  const { items, nodes } = mergeLists(
+    answers.map(({ node, result }) => ({
+      node,
+      result: result.ok
+        ? { ok: true as const, value: { items: [result.value] } }
+        : result,
+    })),
+  );
+  return writeMerged(
+    context,
+    {
+      command: "session.placement.show" as const,
+      result: { items, method: "session.placement.show" as const, nodes },
+    },
+    ({ result }) => formatMerged(result, placementRow, PLACEMENT_TABLE),
+  );
+};
+
+/**
+ * `maia session placement show --harness <executor-id>`: what each Node says
+ * of running a Session of that executor, so a person picks the Node with
+ * `session create --node <name>`. It asks every Node, or the one `--node`
+ * names, and writes nothing. Maia never places a Session itself, and a Node
+ * that did not answer is `unknown`, never ready.
+ */
+export const runSessionPlacementShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  const parsed = parseOptions(tokens, new Set(["--harness"]));
+  requirePositionals(parsed.positionals, 0);
+  const executor = readExecutorKind(parsed.options.get("--harness"));
+  if (executor === undefined)
+    throw new CliArgumentError("Option '--harness' is required.");
+  return listEach<Placed>(context, {
+    merged: (answers) => writeMergedPlacements(context, answers),
+    paged: false,
+    read: (dependencies) => readPlacement(dependencies, executor),
+    sole: (result) =>
+      writeNodeResult(result, context, {
+        toResult: (value) => ({
+          command: "session.placement.show" as const,
+          result: value,
+        }),
+        toText: ({ result }) =>
+          formatRows([result], placementRow, PLACEMENT_TABLE),
+      }),
+  });
 };
 
 export const runSessionShow = (

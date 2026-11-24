@@ -52,6 +52,7 @@ filters to Sessions that need attention.
 These work from a source build only. Use them when the caller accepts that.
 
 ```sh
+maia --json session placement show --harness <executor-id>
 maia --json session start <session-id> --expected-revision <revision> --wait
 maia --json session wait <session-id> --until running --timeout 5m
 maia --json session turn queue <session-id>
@@ -60,6 +61,13 @@ maia --json session approval list --session <session-id>
 
 Send prompt text on stdin with `--prompt-stdin`, never on the command line.
 Exit code 74 means a wait reached its deadline.
+
+`session placement show` asks every Node (or the one `--node` names) whether it
+can take a Session of an executor: `ready`, `login`, `reason` and capacity. A
+Node that did not answer is `unknown`, never ready. Maia never places a Session
+for you: read the answers, pick one Node, and pass `--node <name>` to
+`session create`. A create on a Node without the executor signed in is refused
+with the reason, and no other Node takes it instead.
 
 ## Do not
 

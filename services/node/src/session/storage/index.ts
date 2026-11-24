@@ -13,6 +13,7 @@ export {
   setRecoveryExhausted,
 } from "./activation.js";
 export {
+  readPlacement,
   sessionStartResultFromCommand,
   startSession,
 } from "./activation-command.js";

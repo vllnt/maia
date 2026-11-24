@@ -15,6 +15,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session", "Sessions: workers that run in a Workspace."],
     ["session events", "A Session's events."],
     ["session history", "Session transcripts."],
+    ["session placement", "Where a Session can run."],
     ["session inbox", "This Session's inbox."],
     ["session message", "Messages between Sessions."],
     ["session agent-permission", "Agent permission grants."],
@@ -80,6 +81,16 @@ export const SESSION_TREE: TreeFragment = {
         kind: "two-phase",
         route: "<session-id>",
         run: [fork, "runSessionFork"],
+      },
+    ],
+    [
+      "session placement show --harness <executor-id>",
+      1,
+      "session.placement.show",
+      "Show each Node's placement for an executor; you pick the Node.",
+      {
+        example: "maia --json session placement show --harness codex-cli",
+        run: [session, "runSessionPlacementShow"],
       },
     ],
     [

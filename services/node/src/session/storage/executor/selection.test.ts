@@ -20,6 +20,7 @@ import {
   type ExecutorCandidate,
   executorExclusion,
   pickExecutorCandidate,
+  readExecutorPlacement,
   selectExecutorConnection,
   usagePressure,
 } from "./selection.js";
@@ -248,5 +249,93 @@ describe("account selection under grants and pools", () => {
        WHERE connection_id = '${b}'`,
     );
     expect(() => pick(database)).toThrow(/disabled or signed out/u);
+  });
+});
+
+describe("executor placement without a Project", () => {
+  const open = () => {
+    const database = new DatabaseSync(":memory:");
+    configureDatabase(database);
+    applyMigrations(database, LATEST_SCHEMA_VERSION, now);
+    return database;
+  };
+  const read = (database: DatabaseSync, kind = "codex-cli") =>
+    readExecutorPlacement(database, { kind, recordedAt: now });
+  const usage = (database: DatabaseSync, connectionId: string, json: unknown) =>
+    database
+      .prepare(
+        "INSERT INTO connection_usage(connection_id, checked_at, usage_json) VALUES (?, ?, ?)",
+      )
+      .run(connectionId, now, JSON.stringify(json));
+  const signedOut = {
+    checkedAt: now,
+    unavailable: { reason: "signed_out" },
+    windows: [],
+  };
+
+  it("says signed-out and names the sign-in step when no account exists", () => {
+    expect(read(open())).toEqual({
+      accounts: 0,
+      login: "signed-out",
+      refusal:
+        "No codex-cli account exists on this node: sign one in with 'maia login codex --name <name>'.",
+    });
+  });
+
+  it("counts the accounts that can take a Session and reports the best sign-in", () => {
+    const database = open();
+    const [a, b, c] = ["codex-a", "codex-b", "codex-c"].map((name) =>
+      seedTestConnection(database, name),
+    );
+    if (a === undefined || b === undefined || c === undefined)
+      throw new Error("Three accounts were expected.");
+    expect(read(database)).toEqual({ accounts: 3, login: "unknown" });
+    usage(database, a, signedOut);
+    usage(database, b, { checkedAt: now, windows: [] });
+    expect(read(database)).toEqual({ accounts: 2, login: "signed-in" });
+    database.exec(
+      `UPDATE connections SET state = 'disabled', revision = 2, updated_at = '${now}'
+       WHERE connection_id = '${b}'`,
+    );
+    expect(read(database)).toEqual({ accounts: 1, login: "unknown" });
+  });
+
+  it("refuses in the create's words when every account is signed out, and as signed-out", () => {
+    const database = open();
+    const id = seedTestConnection(database, "codex-a");
+    usage(database, id, signedOut);
+    const placement = read(database);
+    expect(placement).toMatchObject({ accounts: 0, login: "signed-out" });
+    expect(placement.refusal).toBe(
+      "Every codex-cli account is disabled or signed out: sign one in with 'maia login codex --name <name>', or reread its usage with 'maia connection usage show <name> --refresh'.",
+    );
+  });
+
+  it("names the hold when every account is held", () => {
+    const database = open();
+    const id = seedTestConnection(database, "codex-a");
+    const holdId = `hold_${"a".repeat(32)}`;
+    database.exec(`
+      INSERT INTO holds(hold_id, reason, running, state, revision, created_at, updated_at)
+      VALUES ('${holdId}', 'Drill', 'keep', 'active', 1, '${now}', '${now}');
+      INSERT INTO hold_targets(hold_id, target_kind, target_id, position)
+      VALUES ('${holdId}', 'connection', '${id}', 0);
+    `);
+    expect(read(database)).toEqual({
+      accounts: 0,
+      login: "unknown",
+      refusal: `Account ${id} is held by ${holdId}; release the hold to admit new work.`,
+    });
+  });
+
+  it("reads an id with no vendor account as unknown, naming the gateway step", () => {
+    const database = open();
+    seedTestConnection(database, "codex-a");
+    expect(read(database, "test-echo")).toEqual({
+      accounts: 0,
+      login: "unknown",
+      refusal:
+        "The test-echo executor has no vendor account to pick: name a gateway account that serves it with '--connection'.",
+    });
   });
 });

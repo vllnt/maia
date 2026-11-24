@@ -57,7 +57,7 @@ const SKILL_COPIES = [
   },
   {
     bundle: "maia-sessions",
-    digest: "b934e89b2f66e1c5fa86d8b309480eb6eed29919c9253438e13b9edeeb768ab7",
+    digest: "a7586ce0919a7f0af795c0777e3954a82abc912431b7af6bb5211d80d6326392",
   },
 ] as const;
 // The HPS0 contract fixtures cover these bundles; the others pin a digest here.
@@ -92,7 +92,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // DF-E: the routine runs and import leaves need 578 KiB (591,849 bytes measured with D-276).
 // D-286: the Session branch option (DF row D) needs 579 KiB (592,551 bytes measured with DF-E).
 // D-295: the panel --origin option (D-294) needs 580 KiB (593,018 bytes measured by CI with D-286).
-const PACKED_CEILING_BYTES = 580 * 1024;
+// D-272: the placement leaf (P1-11 N4) needs 582 KiB (595,206 bytes measured with D-295).
+const PACKED_CEILING_BYTES = 582 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -117,7 +118,8 @@ const PACKED_CEILING_BYTES = 580 * 1024;
 // DF-E: the routine runs and import leaves need 1796 KiB (1,838,518 bytes measured with D-276).
 // D-286: the Session branch option (DF row D) needs 1798 KiB (1,840,198 bytes measured with DF-E).
 // D-295: the panel --origin option (D-294) needs 1799 KiB (1,841,549 bytes measured with D-286).
-const UNPACKED_CEILING_BYTES = 1799 * 1024;
+// D-272: the placement leaf (P1-11 N4) needs 1804 KiB (1,846,850 bytes measured with D-295).
+const UNPACKED_CEILING_BYTES = 1804 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -136,7 +138,8 @@ const UNPACKED_CEILING_BYTES = 1799 * 1024;
 // D-275: the skills sync protocol scope (X1, slice 1) needs 320 KiB (327,276 bytes counted with S8).
 // D-276: the routine trigger leaves (B5) need 323 KiB (329,815 bytes: main's 327,276 plus the +2,539 of this change; the CI size run is the exact check).
 // DF-E: the routine runs and import leaves need 327 KiB (333,890 bytes counted with D-276).
-const STANDALONE_CEILING_BYTES = 327 * 1024;
+// D-272: the placement leaf (P1-11 N4) needs 328 KiB (335,374 bytes counted with D-295).
+const STANDALONE_CEILING_BYTES = 328 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

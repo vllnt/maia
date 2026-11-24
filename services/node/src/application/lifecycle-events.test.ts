@@ -147,7 +147,11 @@ describe("journalHeadrooms", () => {
   it("journals a refused Session and a refused turn under their own scopes", async () => {
     const { database, scopes } = journaling();
     const { headroom, memoryHeadroom } = journalHeadrooms(
-      { memory: Effect.fail(refusal), session: Effect.fail(refusal) },
+      {
+        memory: Effect.fail(refusal),
+        peek: Effect.succeed({}),
+        session: Effect.fail(refusal),
+      },
       database,
     );
     expect(await Effect.runPromise(Effect.flip(headroom))).toBe(refusal);
@@ -158,7 +162,7 @@ describe("journalHeadrooms", () => {
   it("journals nothing for an admitted command", async () => {
     const { database, scopes } = journaling();
     const { headroom, memoryHeadroom } = journalHeadrooms(
-      { memory: Effect.void, session: Effect.void },
+      { memory: Effect.void, peek: Effect.succeed({}), session: Effect.void },
       database,
     );
     await Effect.runPromise(Effect.all([headroom, memoryHeadroom]));

@@ -36,6 +36,7 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["session.fork.confirm", "command-id"],
   ["session.switch.preview", "none"],
   ["session.switch.confirm", "command-id"],
+  ["session.placement.show", "none"],
   ["session.rename", "command-id"],
   ["turn.steer.preview", "none"],
   ["turn.steer.confirm", "command-id"],

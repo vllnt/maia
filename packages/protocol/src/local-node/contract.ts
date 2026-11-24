@@ -376,6 +376,7 @@ import type {
   SessionListParameters,
   SessionMessageSendParameters,
   SessionObserveParameters,
+  SessionPlacementShowParameters,
   SessionRenameParameters,
   SessionResult,
   SessionResumeParameters,
@@ -891,6 +892,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.list", SessionListParameters>
   | LocalNodeRequest<"session.message.send", SessionMessageSendParameters>
   | LocalNodeRequest<"session.observe", SessionObserveParameters>
+  | LocalNodeRequest<"session.placement.show", SessionPlacementShowParameters>
   | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
