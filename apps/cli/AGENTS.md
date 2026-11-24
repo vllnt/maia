@@ -73,6 +73,14 @@ the [CLI README](./README.md) and the
   for imagined future agents; require a real use case and measure subprocess,
   byte, token, latency, and package-size cost. Convenience aliases must map to
   the same typed operation without introducing another semantic path.
+- A leaf that the bot recipe, the quick start or the cutover uses is listed in
+  `qualified-leaves.json` with what uses it; the change that adds its command
+  adds it there, and the list never shrinks below the floor that
+  `scripts/quality/cli-qualification.mjs` names. That check (run by
+  `pnpm check:static`, `pnpm check:changed` and its tooling test) fails a listed leaf that no CLI
+  test runs with its whole path in a call to the CLI, and
+  `src/command-tree/command-tree.test.ts` fails one whose `--help --json`
+  differs from its record in `maia help --json`.
 - Unit-test syntax and presentation through injected SDK operations. Every
   activated node-facing command must also run through the exact built CLI and
   built node at a real authenticated boundary, with raw latency/output-byte

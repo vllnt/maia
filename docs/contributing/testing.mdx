@@ -97,6 +97,39 @@ definitions; a method with no descriptor fails the registry test and the
 parity check. Assert outcomes (values, rows,
 receipts, events, bytes); keep call assertions for "must not happen" guards.
 
+## CLI leaf qualification
+
+Status: Source candidate. The `maia` leaves that the bot recipe, the quick
+start and the cutover use are listed, with what uses each, in
+[`apps/cli/qualified-leaves.json`](https://github.com/vllnt/maia/blob/main/apps/cli/qualified-leaves.json).
+A change that adds a command one of them uses adds its leaf there. Two tests
+hold the list, and each fails naming the leaf or the rule:
+
+- `scripts/quality/cli-qualification.test.mjs`, in `pnpm test:tooling`, over
+  `scripts/quality/cli-qualification.mjs`, which `pnpm check:static` (so CI)
+  and `pnpm check:changed` (so the pre-push hook, as `cli qualification`) also
+  run. It fails when a listed leaf
+  is not in the command tree or no CLI test runs it, when the list is shorter
+  than the 46 leaves it named on 24 November, and when it lacks a leaf that the
+  roadmap row of B7 names (start, send, read, queue, interrupt, resume,
+  archive, diff). A CLI test runs a leaf when a test file calls the CLI (a call
+  to the CLI test support, a helper that makes one, or the built executable)
+  with an argument list that spells the whole leaf path, after any global
+  options. The check reads the file as TypeScript, so a commented-out call, a
+  `skip` or `todo` test, a call that no live test reaches (outside a test, or
+  in a helper that only skipped tests call), a `--help` probe, a list of words
+  that no call passes to the CLI, and a test of a longer or different leaf
+  (`node pair list` for `node pair`) do not count. What the test asserts is for review.
+- `apps/cli/src/command-tree/command-tree.test.ts`, in
+  `pnpm --filter @maiaos/cli test`: a listed leaf's `--help --json` differs from
+  its record in `maia help --json`, the source of the `cli-help.json` release
+  asset. The tooling check fails if that test no longer reads the list, no
+  longer runs both help calls, or is skipped.
+
+`node scripts/quality/cli-qualification.mjs --log` prints the qualification
+log: the commit, and for each leaf what uses it and the tests that run it. Its
+pass at the recorded commit is the CLI qualification of the roadmap's B7 slice.
+
 ## Fixtures, snapshots and flakes
 
 Third-party fixtures are recorded from the real API, redacted, committed with

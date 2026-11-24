@@ -239,6 +239,7 @@ const policyScripts = [
   ["documentation-contract.mjs", "documentation contract"],
   ["registry-parity.mjs", "registry parity"],
   ["cli-grammar.mjs", "cli grammar"],
+  ["cli-qualification.mjs", "cli qualification"],
   ["environment-variables.mjs", "environment variables"],
   ["add-harness.mjs", "add harness"],
   ["test-quarantine.mjs", "test quarantine"],

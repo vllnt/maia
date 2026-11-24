@@ -93,7 +93,7 @@ const optionsOf = (usage) => [
 ];
 
 /** The leading path words of a usage, as a person types them. @param {string} usage */
-const commandOf = (usage) => {
+export const commandOf = (usage) => {
   const words = usage.split(" ");
   const end = words.findIndex((word) => !pathWord.test(word));
   return ["maia", ...words.slice(0, end === -1 ? words.length : end)].join(" ");
