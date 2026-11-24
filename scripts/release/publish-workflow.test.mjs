@@ -165,7 +165,7 @@ void test("builds once, tests the tarballs, then publishes those bytes", () => {
 
 void test("compiles the Linux process host from the release commit on the Linux pool", () => {
   const job = workflowJob("linux-host");
-  assert.equal(job["runs-on"], "linux-4vcpu");
+  assert.equal(job["runs-on"], "linux-2vcpu");
   assert.equal(job.needs, "plan");
   assert.equal(job.if, "needs.plan.outputs.publish == 'true'");
   const compile = stepRunning("linux-host", /build-linux-process-host\.mjs/u);
@@ -214,7 +214,7 @@ void test("compiles the macOS process host only on a configured self-hosted macO
 
 void test("builds the tarballs on the Linux pool, with the macOS host only when it was built", () => {
   const job = workflowJob("build");
-  assert.equal(job["runs-on"], "linux-4vcpu");
+  assert.equal(job["runs-on"], "linux-2vcpu");
   // A skipped macOS job leaves a package with the linux-x64 host alone; a
   // failed one stops the build.
   assert.equal(
@@ -272,7 +272,7 @@ void test("builds without test hooks and scans the packed tarballs for them befo
 
 void test("tests the packed tarballs on Linux before anything publishes", () => {
   const job = workflowJob("test-linux");
-  assert.equal(job["runs-on"], "linux-4vcpu");
+  assert.equal(job["runs-on"], "linux-2vcpu");
   assert.deepEqual(job.needs, ["plan", "build"]);
   assert.deepEqual(
     requireRecord(stepUsing("test-linux", "download-artifact").with),
@@ -605,6 +605,14 @@ void test("runs on a hosted runner only the job that moves latest over OIDC", ()
 
 void test("publishes from the self-hosted pool, on the small lane", () => {
   assert.equal(workflowJob("publish")["runs-on"], "linux-2vcpu");
+});
+
+void test("the jobs that run before a publish stay off the 4-vCPU lane", () => {
+  // They follow every green push to main and take about a minute each; the
+  // 4-vCPU lane is the one the CI tests wait for.
+  ["plan", "linux-host", "build", "test-linux"].forEach((name) => {
+    assert.equal(workflowJob(name)["runs-on"], "linux-2vcpu", name);
+  });
 });
 
 void test("scopes the publish job to the npm-publish environment and gives it no OIDC token", () => {

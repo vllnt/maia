@@ -60,7 +60,10 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
-    runs-on: linux-4vcpu
+    # This job and the three after it follow every green push to main and take
+    # about a minute each, so they run on the small lane: the 4-vCPU lane is
+    # the one the CI tests wait for.
+    runs-on: linux-2vcpu
     timeout-minutes: 10
     permissions:
       actions: read
@@ -112,7 +115,7 @@ jobs:
     if: needs.plan.outputs.publish == 'true'
     # The Node package also carries a linux-x64 process host, compiled here
     # from the release commit and embedded by the build below.
-    runs-on: linux-4vcpu
+    runs-on: linux-2vcpu
     timeout-minutes: 15
     steps:
       - name: Check out the release commit
@@ -191,7 +194,7 @@ jobs:
       (needs.darwin-host.result == 'success' || needs.darwin-host.result == 'skipped')
     # The Node package carries the linux-x64 process host built above, and
     # the darwin-arm64 one when the macOS job ran.
-    runs-on: linux-4vcpu
+    runs-on: linux-2vcpu
     timeout-minutes: 30
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
@@ -324,7 +327,7 @@ jobs:
     # The same bytes the build tested must run again on a fresh runner, from
     # the uploaded artifact, where the Node reports hard containment. No
     # id-token here: the install runs the packages' third-party code.
-    runs-on: linux-4vcpu
+    runs-on: linux-2vcpu
     timeout-minutes: 15
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm

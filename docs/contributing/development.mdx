@@ -1171,7 +1171,7 @@ is free sooner, and the job stays within its 10 minutes. Every job runs on a sel
 on the self-hosted macOS runner whose label the repository variable
 `MAIA_MACOS_RUNNER` names, and installs only the Node's dependencies; while
 the variable is empty, the macOS job is skipped, never passed, and the scope
-job warns that macOS did not run. Publishing builds on the Linux pool and
+job warns that macOS did not run. Publishing builds on the Linux pool's small lane and
 ships the darwin-arm64 process host only when the same variable names a
 macOS runner; the publish job runs on the self-hosted pool with a token that
 only the `npm-publish` environment holds, and publishes without provenance;
