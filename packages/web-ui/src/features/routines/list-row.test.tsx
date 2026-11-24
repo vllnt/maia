@@ -65,6 +65,21 @@ describe("the label of a schedule", () => {
       "On event interaction.answered",
     );
   });
+
+  it("names the instant of a once schedule", () => {
+    expect(scheduleLabel({ at: "2026-10-05T09:00:00.000Z" })).toBe(
+      "Once at 2026-10-05T09:00:00.000Z",
+    );
+  });
+
+  it("names the step and the start of an interval schedule", () => {
+    expect(
+      scheduleLabel({
+        everyMinutes: 90,
+        startsAt: "2026-10-01T06:00:00.000Z",
+      }),
+    ).toBe("Every 90 min from 2026-10-01T06:00:00.000Z");
+  });
 });
 
 describe("the executor of a Routine", () => {
@@ -140,6 +155,25 @@ describe("a Routine row", () => {
     });
     expect(html).toContain("On event interaction.answered");
     expect(html).not.toContain("(UTC)");
+  });
+
+  it("names a once and an interval schedule by their instants", () => {
+    expect(
+      rowHtml({
+        routine: {
+          ...activeRoutine(),
+          schedule: { at: "2026-10-05T09:00:00.000Z" },
+        },
+      }),
+    ).toContain("Once at 2026-10-05T09:00:00.000Z");
+    expect(
+      rowHtml({
+        routine: {
+          ...activeRoutine(),
+          schedule: { everyMinutes: 90, startsAt: "2026-10-01T06:00:00.000Z" },
+        },
+      }),
+    ).toContain("Every 90 min from 2026-10-01T06:00:00.000Z");
   });
 
   it("shows no next fire for a Routine that is not active", () => {

@@ -42,7 +42,7 @@ import {
   ROUTINE_AGGREGATE_TYPE,
   updateRoutineState,
 } from "./record.js";
-import { admitSchedule, nextSlot, parseSchedule } from "./schedule.js";
+import { admitSchedule } from "./schedule.js";
 
 export type TransitionRequest = Extract<
   RoutineRequest,
@@ -274,7 +274,8 @@ const requireTransitionable = (
 
 /**
  * Pause and disable drop the next fire; resume schedules the next one after
- * now. An event routine has no next fire to drop or schedule.
+ * now, and refuses a once routine whose instant has passed. An event routine
+ * has no next fire to drop or schedule.
  */
 const transitioned = (
   context: RoutineStoreContext,
@@ -284,11 +285,13 @@ const transitioned = (
   const { to } = transitionOf(request.method);
   const { nextFireAt: _previous, ...rest } = current;
   requireTransitionable(context, current, request);
+  const [nextFireAt] =
+    to === "active" && !("event" in current.schedule)
+      ? admitSchedule(current.schedule, context.now, 1)
+      : [];
   return routineSchema.parse({
     ...rest,
-    ...(to === "active" && !("event" in current.schedule)
-      ? { nextFireAt: nextSlot(parseSchedule(current.schedule), context.now) }
-      : {}),
+    ...(nextFireAt === undefined ? {} : { nextFireAt }),
     revision: advanceSignedSqliteInteger(BigInt(current.revision)).toString(),
     state: to,
     updatedAt: context.now,

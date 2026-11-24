@@ -37,7 +37,7 @@ import {
   routineFromRow,
   sequenceOfCursor,
 } from "./record.js";
-import { dueSlot, parseSchedule } from "./schedule.js";
+import { type DueSlot, dueSlot, parseSchedule } from "./schedule.js";
 
 type FireReason = NonNullable<RoutineFire["reason"]>;
 
@@ -365,6 +365,30 @@ const launchOf = (
     : [];
 
 /**
+ * Moves a routine past the slot it fired. A routine with no slot left, a once
+ * routine that fired, disables itself, which keeps its fire as the record and
+ * frees its place among the Project's live routines.
+ */
+const moveToNextSlot = (
+  database: DatabaseSync,
+  target: { readonly id: string; readonly now: string },
+  due: DueSlot,
+): void => {
+  const { id, now } = target;
+  if (due.next === undefined)
+    database
+      .prepare(
+        `UPDATE routines SET state = 'disabled', next_fire_at = NULL,
+           updated_at = ? WHERE routine_id = ?`,
+      )
+      .run(now, id);
+  else
+    database
+      .prepare("UPDATE routines SET next_fire_at = ? WHERE routine_id = ?")
+      .run(due.next, id);
+};
+
+/**
  * Records the due routine's one fire and moves it to its next slot, inside the
  * caller's transaction. The caller launches a fire that comes back launching.
  */
@@ -386,9 +410,7 @@ const claimOne = (
     triggerKind: "cron",
     verdict,
   });
-  database
-    .prepare("UPDATE routines SET next_fire_at = ? WHERE routine_id = ?")
-    .run(due.next, id);
+  moveToNextSlot(database, { id, now }, due);
   return launchOf(verdict, {
     fireId,
     routineId: id,

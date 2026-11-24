@@ -33,10 +33,13 @@ const decodeRoutineRow = Schema.decodeUnknownSync(
     executor: nullable,
     expression: nullable,
     id: Schema.String,
+    intervalMinutes: Schema.NullOr(Schema.BigInt),
+    intervalStart: nullable,
     mode: Schema.String,
     model: nullable,
     name: Schema.String,
     nextFireAt: nullable,
+    onceAt: nullable,
     projectId: Schema.String,
     prompt: Schema.String,
     revision: Schema.BigInt,
@@ -49,14 +52,27 @@ const decodeRoutineRow = Schema.decodeUnknownSync(
 
 export const ROUTINE_ROW_SELECT = `SELECT sequence, routine_id AS id, name,
   cron_expression AS expression, time_zone AS timezone, project_id AS projectId,
-  event_kind AS eventKind, agent_id AS agentId, connection_id AS connectionId,
-  executor, mode, model, prompt, state, next_fire_at AS nextFireAt,
-  confirmed_by AS confirmedBy, revision, created_at AS createdAt,
-  updated_at AS updatedAt FROM routines`;
+  event_kind AS eventKind, once_at AS onceAt, interval_minutes AS intervalMinutes,
+  interval_start AS intervalStart, agent_id AS agentId,
+  connection_id AS connectionId, executor, mode, model, prompt, state,
+  next_fire_at AS nextFireAt, confirmed_by AS confirmedBy, revision,
+  created_at AS createdAt, updated_at AS updatedAt FROM routines`;
 
 /** A column holds NULL for an absent field, and the protocol omits that field. */
 const present = (key: string, value: null | string) =>
   value === null ? {} : { [key]: value };
+
+/** The schedule a row's columns hold; a row with no kind reads as a cron schedule and fails closed. */
+const scheduleOfRow = (value: ReturnType<typeof decodeRoutineRow>) => {
+  if (value.eventKind !== null) return { event: value.eventKind };
+  if (value.onceAt !== null) return { at: value.onceAt };
+  if (value.intervalMinutes !== null)
+    return {
+      everyMinutes: Number(value.intervalMinutes),
+      startsAt: value.intervalStart,
+    };
+  return { expression: value.expression, timezone: value.timezone };
+};
 
 /** Decodes one `routines` row; a malformed row fails closed. */
 export const routineFromRow = (row: unknown): Routine => {
@@ -68,10 +84,7 @@ export const routineFromRow = (row: unknown): Routine => {
     name: value.name,
     ...present("nextFireAt", value.nextFireAt),
     revision: value.revision.toString(),
-    schedule:
-      value.eventKind === null
-        ? { expression: value.expression, timezone: value.timezone }
-        : { event: value.eventKind },
+    schedule: scheduleOfRow(value),
     schemaVersion: ROUTINE_SCHEMA_VERSION,
     state: value.state,
     template: {
@@ -104,18 +117,43 @@ export const readRoutine = (
   return routineFromRow(row);
 };
 
+/** The schedule's columns, in INSERT order. */
+type ScheduleValues = readonly [
+  expression: string,
+  timezone: string,
+  eventKind: string,
+  eventCursor: bigint,
+  onceAt: string,
+  intervalMinutes: bigint,
+  intervalStart: string,
+];
+
 /**
  * The schedule's columns: cron expression, time zone, event kind and event
- * cursor. An event routine starts at the journal's head, so the history before
- * its create never fires it. An empty string and -1 stand for an absent column.
+ * cursor, the instant of a once schedule, and the step and start of an
+ * interval schedule. An event routine starts at the journal's head, so the
+ * history before its create never fires it. An empty string, -1 for the cursor
+ * and 0 for the step stand for an absent column.
  */
 const scheduleValues = (
   database: DatabaseSync,
   schedule: RoutineSchedule,
-): readonly [string, string, string, bigint] =>
-  "event" in schedule
-    ? ["", "", schedule.event, journalHead(database)]
-    : [schedule.expression, schedule.timezone, "", -1n];
+): ScheduleValues => {
+  if ("event" in schedule)
+    return ["", "", schedule.event, journalHead(database), "", 0n, ""];
+  if ("at" in schedule) return ["", "", "", -1n, schedule.at, 0n, ""];
+  if ("everyMinutes" in schedule)
+    return [
+      "",
+      "",
+      "",
+      -1n,
+      "",
+      BigInt(schedule.everyMinutes),
+      schedule.startsAt,
+    ];
+  return [schedule.expression, schedule.timezone, "", -1n, "", 0n, ""];
+};
 
 /** Column values in INSERT order; an empty string stands for an absent column that `NULLIF` stores as NULL. */
 const insertValues = (
@@ -147,12 +185,13 @@ export const insertRoutine = (
   database
     .prepare(
       `INSERT INTO routines(routine_id, name, cron_expression, time_zone,
-         event_kind, event_cursor, project_id, agent_id, connection_id, executor,
-         mode, model, prompt, state, next_fire_at, confirmed_by, revision,
-         created_at, updated_at)
+         event_kind, event_cursor, once_at, interval_minutes, interval_start,
+         project_id, agent_id, connection_id, executor, mode, model, prompt,
+         state, next_fire_at, confirmed_by, revision, created_at, updated_at)
        VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, -1),
-         ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?,
-         NULLIF(?, ''), ?, ?, ?, ?)`,
+         NULLIF(?, ''), NULLIF(?, 0), NULLIF(?, ''), ?, NULLIF(?, ''),
+         NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''),
+         ?, ?, ?, ?)`,
     )
     .run(...insertValues(database, routine));
 };

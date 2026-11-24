@@ -4,6 +4,7 @@ import {
   MAX_LIVE_ROUTINES_PER_PROJECT,
   MAX_ROUTINE_PREVIEW_FIRES,
   type RoutineCreatePreviewResult,
+  type RoutineSchedule,
   type RoutineTemplate,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
@@ -43,6 +44,15 @@ type CreateInput = (CreateConfirmRequest | CreatePreviewRequest)["parameters"];
 const routineIdOf = (actorId: string, commandId: string): string =>
   `routine_${hash(`routine|${actorId}|${commandId}`).slice(0, 32)}`;
 
+/** A schedule's fields in a fixed order, so the digest never depends on the order a client sent them. */
+const scheduleBinding = (schedule: RoutineSchedule) => {
+  if ("event" in schedule) return { event: schedule.event };
+  if ("at" in schedule) return { at: schedule.at };
+  if ("everyMinutes" in schedule)
+    return { everyMinutes: schedule.everyMinutes, startsAt: schedule.startsAt };
+  return { expression: schedule.expression, timezone: schedule.timezone };
+};
+
 /** The exact intent a create confirmation must repeat. */
 export const createBinding = (
   actorId: string,
@@ -57,10 +67,7 @@ export const createBinding = (
     name,
     paused: paused === true,
     routineId,
-    schedule:
-      "event" in schedule
-        ? { event: schedule.event }
-        : { expression: schedule.expression, timezone: schedule.timezone },
+    schedule: scheduleBinding(schedule),
     template: {
       agentId: template.agentId,
       connectionId: template.connectionId,

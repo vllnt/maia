@@ -6,6 +6,7 @@ import {
   useRoutines,
 } from "../../records/index.js";
 import { Heading, Meta, Moment } from "../../screens/index.js";
+import { scheduleLabel } from "../routines/index.js";
 
 const LATEST_RUNS = 3;
 
@@ -25,12 +26,6 @@ const Runs = ({ record }: { readonly record: RoutineRecord }) => {
     </ol>
   );
 };
-
-/** A Routine's schedule in words: a cron expression with its time zone, or the kind of event it follows. */
-const scheduleLabel = (schedule: RoutineRecord["routine"]["schedule"]) =>
-  "event" in schedule
-    ? `On event ${schedule.event}`
-    : `${schedule.expression} (${schedule.timezone})`;
 
 const RoutineRow = ({ record }: { readonly record: RoutineRecord }) => {
   const { routine } = record;

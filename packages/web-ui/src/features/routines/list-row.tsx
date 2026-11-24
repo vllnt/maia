@@ -56,11 +56,14 @@ export type AgentNames = ReadonlyMap<string, string>;
 /** The names of no Agent: a row then shows identifiers. */
 export const NO_NAMES: AgentNames = new Map();
 
-/** The schedule of a Routine in words: a cron expression with its time zone, or the kind of event it follows. */
-export const scheduleLabel = (schedule: RoutineScheduleInput): string =>
-  "event" in schedule
-    ? `On event ${schedule.event}`
-    : `${schedule.expression} (${schedule.timezone})`;
+/** The schedule of a Routine in words: its one instant, its step and start, its cron expression with the time zone, or the kind of event it follows. */
+export const scheduleLabel = (schedule: RoutineScheduleInput): string => {
+  if ("event" in schedule) return `On event ${schedule.event}`;
+  if ("at" in schedule) return `Once at ${schedule.at}`;
+  if ("everyMinutes" in schedule)
+    return `Every ${String(schedule.everyMinutes)} min from ${schedule.startsAt}`;
+  return `${schedule.expression} (${schedule.timezone})`;
+};
 
 /**
  * The executor that runs a Routine's fires, as a fact of its row: none when an

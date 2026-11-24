@@ -444,6 +444,8 @@ type SetupConfig = {
     operations: RoutineDatabaseOperations,
   ) => Launches;
   readonly schedule: RoutineSchedule;
+  /** The Clock time the Node starts at; the default is `START`. */
+  readonly start?: string;
   readonly stopMode: StopMode;
   readonly storeOf: (
     operations: RoutineDatabaseOperations,
@@ -454,11 +456,12 @@ const setupWith = ({
   before,
   launcher,
   schedule,
+  start = START,
   stopMode,
   storeOf,
 }: SetupConfig) =>
   Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse(START));
+    yield* TestClock.setTime(Date.parse(start));
     const database = makeSessionTestDatabase();
     yield* before(database);
     const operations = makeRoutineDatabaseOperations(
@@ -527,6 +530,46 @@ const setupEvents = (
     stopMode: "record",
     storeOf: (operations) => operations,
   });
+
+/** A Node with a routine on `schedule` running, from `start`. */
+const setupSchedule = (
+  schedule: RoutineSchedule,
+  launcher: SetupConfig["launcher"],
+  start?: string,
+) =>
+  setupWith({
+    before: () => Effect.void,
+    launcher,
+    schedule,
+    ...(start === undefined ? {} : { start }),
+    stopMode: "record",
+    storeOf: (operations) => operations,
+  });
+
+/** The routine's next slot, as a person lists it. */
+const nextSlotOf = (operations: RoutineDatabaseOperations) =>
+  Effect.map(
+    operations.executeRoutineRequest(actorId, {
+      method: "routine.list",
+      parameters: { limit: 10 },
+    }),
+    (listed) =>
+      listed.method === "routine.list"
+        ? {
+            nextFireAt: listed.items[0]?.nextFireAt,
+            state: listed.items[0]?.state,
+          }
+        : {},
+  );
+
+/** What each fire folded in, oldest first; an empty column reads as zero. */
+const foldedSlots = (database: DatabaseSync): readonly number[] =>
+  database
+    .prepare(
+      "SELECT COALESCE(missed, 0) AS missed FROM routine_fires ORDER BY sequence",
+    )
+    .all()
+    .map((row) => Number(row.missed));
 
 describe("routine scheduler", () => {
   it.effect(
@@ -1495,6 +1538,185 @@ const kinds = (database: DatabaseSync) =>
        FROM routine_fires ORDER BY sequence`,
     )
     .all();
+
+describe("routine schedule kinds", () => {
+  const ONCE_AT = "2026-10-03T10:20:00.000Z";
+  const EVERY_HALF_HOUR: RoutineSchedule = {
+    everyMinutes: 30,
+    startsAt: "2026-10-03T09:45:00.000Z",
+  };
+
+  it.effect(
+    "fires a once routine at its instant, then disables it and never fires it again",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, operations, routine, scheduler } =
+            yield* setupSchedule({ at: ONCE_AT }, (db) =>
+              recordingLauncher(db, "completed"),
+            );
+          expect(routine).toMatchObject({
+            nextFireAt: ONCE_AT,
+            state: "active",
+          });
+          yield* TestClock.adjust("19 minutes");
+          yield* TestClock.adjust("59 seconds");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(0);
+          yield* TestClock.adjust("1 minute");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          expect(fires(database).map((fire) => fire.scheduledAt)).toEqual([
+            ONCE_AT,
+          ]);
+          expect(yield* nextSlotOf(operations)).toEqual({
+            nextFireAt: undefined,
+            state: "disabled",
+          });
+          yield* TestClock.adjust("2 hours");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          expect(fires(database)).toHaveLength(1);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect(
+    "runs one bounded catch-up for an interval routine after downtime, and no duplicate after another restart",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, operations, scheduler } =
+            yield* setupSchedule(
+              { everyMinutes: 15, startsAt: "2026-10-03T09:45:00.000Z" },
+              (db) => recordingLauncher(db, "completed"),
+            );
+          yield* Fiber.interrupt(loop);
+          yield* TestClock.adjust("3 hours");
+          yield* TestClock.adjust("7 minutes");
+          const restarted = yield* Effect.forkChild(scheduler.run);
+          yield* TestClock.adjust("10 seconds");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          expect(fires(database).map((fire) => fire.scheduledAt)).toEqual([
+            "2026-10-03T13:00:00.000Z",
+          ]);
+          expect(foldedSlots(database)).toEqual([11]);
+          expect(yield* nextSlotOf(operations)).toMatchObject({
+            nextFireAt: "2026-10-03T13:15:00.000Z",
+          });
+          yield* Fiber.interrupt(restarted);
+          const again = yield* Effect.forkChild(scheduler.run);
+          yield* TestClock.adjust("10 seconds");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          yield* Fiber.interrupt(again);
+        }),
+      ),
+  );
+
+  it.effect(
+    "skips an interval step after a restart while the previous run is still going, and fires again once it ends",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, operations, scheduler } =
+            yield* setupSchedule(EVERY_HALF_HOUR, (db) =>
+              recordingLauncher(db, "running"),
+            );
+          yield* TestClock.adjust("16 minutes");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          yield* Fiber.interrupt(loop);
+          const restarted = yield* makeRoutineScheduler({
+            launch: launches.launch,
+            stop: () => Effect.void,
+            store: operations,
+          });
+          const loopAfterRestart = yield* Effect.forkChild(restarted.run);
+          yield* TestClock.adjust("30 minutes");
+          yield* restarted.idle;
+          expect(launches.count()).toBe(1);
+          expect(
+            fires(database).map(({ outcome, reason }) => [outcome, reason]),
+          ).toEqual([
+            ["started", ""],
+            ["skipped", "overlap"],
+          ]);
+          completeAllTurns(database);
+          yield* TestClock.adjust("30 minutes");
+          yield* restarted.idle;
+          expect(launches.count()).toBe(2);
+          yield* Fiber.interrupt(loopAfterRestart);
+        }),
+      ),
+  );
+
+  type ClockCase = {
+    readonly advance: Duration.Input;
+    readonly name: string;
+    readonly next: string;
+    readonly schedule: RoutineSchedule;
+    readonly slot: string;
+    readonly start: string;
+  };
+
+  const CLOCK_CASES: readonly ClockCase[] = [
+    {
+      advance: "1 hour",
+      name: "a weekday time on a Friday and moves it to Monday",
+      next: "2026-10-12T07:00:00.000Z",
+      schedule: { expression: "0 9 * * 1-5", timezone: "Europe/Paris" },
+      slot: "2026-10-09T07:00:00.000Z",
+      start: "2026-10-09T06:00:00.000Z",
+    },
+    {
+      advance: "40 minutes",
+      name: "a time the clock skips once, shifted by the change",
+      next: "2026-03-30T00:30:00.000Z",
+      schedule: { expression: "30 2 * * *", timezone: "Europe/Paris" },
+      slot: "2026-03-29T01:30:00.000Z",
+      start: "2026-03-29T00:59:00.000Z",
+    },
+    {
+      advance: "80 minutes",
+      name: "a time the clock repeats once, at its first pass",
+      next: "2026-10-26T01:30:00.000Z",
+      schedule: { expression: "30 2 * * *", timezone: "Europe/Paris" },
+      slot: "2026-10-25T00:30:00.000Z",
+      start: "2026-10-25T00:25:00.000Z",
+    },
+  ];
+
+  CLOCK_CASES.forEach(({ advance, name, next, schedule, slot, start }) => {
+    it.effect(
+      `fires ${name}`,
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { database, launches, loop, operations, scheduler } =
+              yield* setupSchedule(
+                schedule,
+                (db) => recordingLauncher(db, "completed"),
+                start,
+              );
+            yield* TestClock.adjust(advance);
+            yield* scheduler.idle;
+            expect(launches.count()).toBe(1);
+            expect(fires(database).map((fire) => fire.scheduledAt)).toEqual([
+              slot,
+            ]);
+            expect(yield* nextSlotOf(operations)).toMatchObject({
+              nextFireAt: next,
+            });
+            yield* Fiber.interrupt(loop);
+          }),
+        ),
+      { timeout: 30_000 },
+    );
+  });
+});
 
 describe("manual routine fire", () => {
   const SLOT = "2026-10-03T10:15:00.000Z";

@@ -34,6 +34,7 @@ import {
   validateDraft,
   withListedAgent,
 } from "./create-draft.js";
+import { scheduleLabel } from "./list-row.js";
 import {
   confirmCreate,
   type Created,
@@ -566,7 +567,7 @@ const ScheduleSummary = ({ preview }: { readonly preview: CreatePreview }) => {
   const { schedule } = preview;
   return "event" in schedule
     ? `Fires on each ${schedule.event} event`
-    : `${schedule.expression} (${schedule.timezone})`;
+    : scheduleLabel(schedule);
 };
 
 const NextFires = ({ preview }: { readonly preview: CreatePreview }) =>

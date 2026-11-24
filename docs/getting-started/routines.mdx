@@ -1,18 +1,22 @@
 ---
 title: Schedule routines and import routine files
-description: Fire a Session on a cron schedule or when an event happens, read what each routine fired, and import routine files after a preview.
+description: Fire a Session once, on an interval, at a weekday time or when an event happens, read what each routine fired, and import routine files after a preview.
 ---
 
 A routine is a stored Session template and a schedule. The Node fires it, and each fire starts one Session of a Project with the template's prompt. The `maia routine` commands create, list, pause, resume, run and disable routines on one Node. Every change previews first and takes an explicit confirmation.
 
 ## Schedules
 
-A routine has one of two schedules:
+A routine has one of four schedules:
 
-- **Cron**: a five-field cron expression and a time zone, such as `*/15 * * * *` in `UTC`.
+- **Cron**: a five-field cron expression and a time zone, such as `*/15 * * * *` in `UTC`. A time on some weekdays is a cron schedule: `30 7 * * 1-5` in `Europe/Paris` fires at 07:30 Paris time from Monday to Friday.
+- **Once**: one instant, `at`, such as `2026-12-05T09:00:00.000Z`. The routine fires once and then disables itself.
+- **Interval**: a step in minutes, `everyMinutes`, and the instant it counts from, `startsAt`. It fires at `startsAt` and every step after it.
 - **Event**: an event kind. The routine fires when the Node journals an event of that kind. The Node refuses a create with a kind it does not register.
 
-Create a routine with `maia routine create --input-stdin`, which reads one JSON document. An event routine names the kind in place of a cron expression:
+An instant is a UTC time with milliseconds, such as `2026-12-05T09:00:00.000Z`. The Node refuses a once instant that has passed, and a cron or interval schedule that fires more often than every 15 minutes (`routine_interval_too_short`). The longest step is 527,040 minutes, 366 days.
+
+Create a routine with `maia routine create --input-stdin`, which reads one JSON document. The `schedule` holds one of the four shapes. An event routine names the kind:
 
 ```json
 {
@@ -27,7 +31,17 @@ Create a routine with `maia routine create --input-stdin`, which reads one JSON 
 }
 ```
 
-`routine list` and `routine show` print an event schedule as `on event session.stopped`. An event routine has no next fire time, so its `NEXT FIRE` cell is `-`.
+A once or interval routine takes the same document with its own `schedule`:
+
+```json
+{ "at": "2026-12-05T09:00:00.000Z" }
+```
+
+```json
+{ "everyMinutes": 90, "startsAt": "2026-12-01T06:00:00.000Z" }
+```
+
+`routine list` and `routine show` print a schedule as `*/15 * * * * UTC`, `once at 2026-12-05T09:00:00.000Z`, `every 90 min from 2026-12-01T06:00:00.000Z` or `on event session.stopped`. The preview lists the next fires of a cron or interval schedule, up to three, and the one fire of a once schedule. An event routine has no next fire time, so its `NEXT FIRE` cell is `-`, and so is that of a once routine that has fired.
 
 How an event routine fires:
 
@@ -37,6 +51,20 @@ How an event routine fires:
 - An event about a Session one of the routine's own fires started never fires it, whether the event's subject or its payload names that Session.
 - The fire carries the event's ID, not its content. The prompt is the template's prompt; a Session that needs the event reads it from the Node's events.
 - Each routine runs one fire at a time, but two event routines whose Sessions trigger each other can chain, one fire after another. Pick event kinds that the routine's own work does not produce.
+
+## How a time schedule fires
+
+Cron, once and interval routines fire at slots, the instants their schedule names. The scheduler checks every 5 seconds.
+
+- **Time zone**: a cron expression reads in its time zone, so `30 7 * * *` in `Europe/Paris` is 06:30 UTC in winter and 05:30 UTC in summer. A once or interval instant is UTC and has no zone.
+- **A time the clock skips**: when clocks go forward, a local time inside the skipped hour fires once, shifted by the change. `30 2 * * *` in `Europe/Paris` on 29 March 2026 fires at 03:30 Paris time, and the next day at 02:30 again. A routine created or resumed after the change but before the shifted time first fires the next day.
+- **A time the clock repeats**: when clocks go back, a local time inside the repeated hour fires once, at its first pass, and not again at the second. `30 2 * * *` in `Europe/Paris` on 25 October 2026 fires at 02:30 summer time and not at the 02:30 an hour later.
+- **Interval anchoring**: the slots are `startsAt`, `startsAt` plus one step, plus two steps, and so on, counted from `startsAt` and never from the last run. A run that starts late or is skipped does not move the next slot. A step is a real number of minutes, so a clock change does not move it. A `startsAt` in the past is fine: the first fire is the next slot after now.
+- **Catch-up after downtime**: when the Node was down or stopped over slots, it records one fire at the latest missed slot, and `MISSED` counts the earlier slots it folds in, up to 1000. It never records one fire per missed slot, and a restart never records the same slot twice.
+- **A run that is still going**: when a slot comes while the routine's previous fire is still launching or its turn still runs, the fire is recorded as `skipped` with reason `overlap` and the slot is not run later. The scheduler reads this from the database, so a restart in the middle of a run still skips.
+- **Once**: the scheduler disables the routine when it claims the fire. A Node that was down at the instant fires it once on the next start, and a restart never fires it again. A paused once routine whose instant has passed cannot resume: `routine resume` is refused with `routine_schedule_invalid`. Create a new routine for a new instant.
+
+A precheck script that decides whether a fire runs is **Planned**.
 
 ## Read what a routine fired
 
@@ -48,17 +76,17 @@ maia routine runs [<routine-id>] [--limit <1..100>] [--after <cursor>]
 
 Text output is one line per fire, in padded columns:
 
-| Column      | What it shows                                                                           |
-| ----------- | --------------------------------------------------------------------------------------- |
-| `ROUTINE`   | The routine that fired.                                                                 |
-| `SCHEDULED` | The slot, the run time or the time of the journaled event the fire consumed.            |
-| `TRIGGER`   | `cron`, `manual`, or `event:<event-id>` for the newest journal event an event consumed. |
-| `OUTCOME`   | `launching`, `started`, `skipped` or `failed`.                                          |
-| `REASON`    | Why a fire was skipped or failed, or `-`.                                               |
-| `SESSION`   | The Session the fire started, or `-`.                                                   |
-| `TURN`      | The state of the first turn, or `-`.                                                    |
-| `MISSED`    | How many earlier slots or events this fire folded in.                                   |
-| `CAUSE`     | The failure the runtime reported, or `-`.                                               |
+| Column      | What it shows                                                                                                                          |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `ROUTINE`   | The routine that fired.                                                                                                                |
+| `SCHEDULED` | The slot, the run time or the time of the journaled event the fire consumed.                                                           |
+| `TRIGGER`   | `cron` for any time slot, including once and interval, `manual`, or `event:<event-id>` for the newest journal event an event consumed. |
+| `OUTCOME`   | `launching`, `started`, `skipped` or `failed`.                                                                                         |
+| `REASON`    | Why a fire was skipped or failed, or `-`.                                                                                              |
+| `SESSION`   | The Session the fire started, or `-`.                                                                                                  |
+| `TURN`      | The state of the first turn, or `-`.                                                                                                   |
+| `MISSED`    | How many earlier slots or events this fire folded in.                                                                                  |
+| `CAUSE`     | The failure the runtime reported, or `-`.                                                                                              |
 
 `--json` prints the fires as the Node returned them. A routine ID the Node does not hold exits with code 66 and names `resource_not_found`.
 

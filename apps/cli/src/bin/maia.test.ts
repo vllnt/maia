@@ -166,7 +166,8 @@ const PACKED_CEILING_BYTES = 626 * 1024;
 // BRD-1c: merged with main at 2fde80ac (BRD-1h and BRD-1o, #485), the board plan, assign and needs leaves, the thread promote and the held-task views need 1910 KiB (1,955,201 bytes measured, plus 450 for the CI run; +14,405 over main's recorded 1,940,796).
 // PRJ-1b: merged with main at bc08eeb2 (BRD-1c, BRD-1n, #486), the Project knowledge leaves (list, add, rm) need 1944 KiB (1,989,202 bytes measured, plus 450 for the CI run; +34,001 over main's recorded 1,955,201).
 // X1: merged with main at c23728ba (PRJ-1b, #488), the skills sync show, apply and rollback leaves need 1971 KiB (2,017,527 bytes measured, plus 450 for the CI run; +27,871 over main's 1,989,656 measured at c23728ba).
-const UNPACKED_CEILING_BYTES = 1971 * 1024;
+// A6: merged with main at 780628cb (X1 slice 2, #514), the once and interval schedule kinds in the protocol and the routine text need 1973 KiB (2,019,259 bytes measured, plus 450 for the CI run; +1,732 over X1's recorded 2,017,527).
+const UNPACKED_CEILING_BYTES = 1973 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.

@@ -350,6 +350,13 @@ describe("whether a Routine already holds a definition", () => {
       { schedule: { expression: "30 7,19 * * *", timezone: "UTC" } },
     ],
     ["the kind of schedule", { schedule: { event: "session.stopped" } }],
+    ["a once schedule", { schedule: { at: "2026-10-05T09:00:00.000Z" } }],
+    [
+      "an interval schedule",
+      {
+        schedule: { everyMinutes: 90, startsAt: "2026-10-01T06:00:00.000Z" },
+      },
+    ],
     [
       "the prompt",
       { template: { ...DRAFT.template, prompt: "Something else." } },

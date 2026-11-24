@@ -1056,37 +1056,42 @@ void test("routine runs for a routine the Node does not hold exits 66 and names 
   );
 });
 
-void test("routine create passes an event schedule through to the Node unchanged", async () => {
-  const eventInput = {
-    ...createInput,
-    schedule: { event: "session.completed" },
-  };
-  const calls: unknown[] = [];
-  const output = capture(eventInput);
-  const cli = makeCli(
-    dependencies("previewRoutineCreate", (input) =>
-      Effect.sync(() => {
-        calls.push(input);
-        return {
-          ok: true,
-          value: {
-            ...eventInput,
-            ...issued,
-            method: "routine.create.preview",
-            nextFires: [],
-            routineId,
-          },
-        };
-      }),
-    ),
-  );
-  const code = await Effect.runPromise(
-    cli(
-      ["--json", "routine", "create", "--input-stdin", "--dry-run"],
-      "0.0.0",
-      output.io,
-    ),
-  );
-  assert.equal(code, 0);
-  assert.deepEqual(calls, [eventInput]);
+(
+  [
+    ["an event", { event: "session.completed" }],
+    ["a once", { at: "2026-10-05T09:00:00.000Z" }],
+    ["an interval", { everyMinutes: 90, startsAt: "2026-10-01T06:00:00.000Z" }],
+  ] as const
+).forEach(([kind, schedule]) => {
+  void test(`routine create passes ${kind} schedule through to the Node unchanged`, async () => {
+    const scheduledInput = { ...createInput, schedule };
+    const calls: unknown[] = [];
+    const output = capture(scheduledInput);
+    const cli = makeCli(
+      dependencies("previewRoutineCreate", (input) =>
+        Effect.sync(() => {
+          calls.push(input);
+          return {
+            ok: true,
+            value: {
+              ...scheduledInput,
+              ...issued,
+              method: "routine.create.preview",
+              nextFires: [],
+              routineId,
+            },
+          };
+        }),
+      ),
+    );
+    const code = await Effect.runPromise(
+      cli(
+        ["--json", "routine", "create", "--input-stdin", "--dry-run"],
+        "0.0.0",
+        output.io,
+      ),
+    );
+    assert.equal(code, 0);
+    assert.deepEqual(calls, [scheduledInput]);
+  });
 });

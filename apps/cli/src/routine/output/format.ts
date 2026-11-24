@@ -41,10 +41,13 @@ export const isRoutineResult = (result: {
   readonly command: string;
 }): result is CliRoutineResult => result.command.startsWith("routine.");
 
-const scheduleText = ({ schedule }: Routine): string =>
-  "event" in schedule
-    ? `on event ${schedule.event}`
-    : `${schedule.expression} ${schedule.timezone}`;
+const scheduleText = ({ schedule }: Routine): string => {
+  if ("event" in schedule) return `on event ${schedule.event}`;
+  if ("at" in schedule) return `once at ${schedule.at}`;
+  if ("everyMinutes" in schedule)
+    return `every ${String(schedule.everyMinutes)} min from ${schedule.startsAt}`;
+  return `${schedule.expression} ${schedule.timezone}`;
+};
 
 const routineRow = (routine: Routine): string =>
   [

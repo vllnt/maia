@@ -14,8 +14,10 @@ import {
   routineEffectSchema,
   routineEventScheduleEffectSchema,
   routineFireEffectSchema,
+  routineIntervalScheduleEffectSchema,
   routineListParametersEffectSchema,
   routineListResultEffectSchema,
+  routineOnceScheduleEffectSchema,
   routinePauseResultEffectSchema,
   routineResumeResultEffectSchema,
   routineRunConfirmParametersEffectSchema,
@@ -61,6 +63,18 @@ export const routineEventScheduleSchema = makeEffectRuntimeSchema(
 );
 export type RoutineEventSchedule = InferRuntimeSchema<
   typeof routineEventScheduleSchema
+>;
+export const routineOnceScheduleSchema = makeEffectRuntimeSchema(
+  routineOnceScheduleEffectSchema,
+);
+export type RoutineOnceSchedule = InferRuntimeSchema<
+  typeof routineOnceScheduleSchema
+>;
+export const routineIntervalScheduleSchema = makeEffectRuntimeSchema(
+  routineIntervalScheduleEffectSchema,
+);
+export type RoutineIntervalSchedule = InferRuntimeSchema<
+  typeof routineIntervalScheduleSchema
 >;
 export const routineTemplateSchema = makeEffectRuntimeSchema(
   routineTemplateEffectSchema,
@@ -251,6 +265,7 @@ export {
   DEFAULT_ROUTINE_TRIGGER_RATE_PER_MINUTE,
   MAX_ACTIVE_ROUTINE_TRIGGERS,
   MAX_LIVE_ROUTINES_PER_PROJECT,
+  MAX_ROUTINE_INTERVAL_MINUTES,
   MAX_ROUTINE_PAGE_SIZE,
   MAX_ROUTINE_PREVIEW_FIRES,
   MAX_ROUTINE_SHOWN_FIRES,

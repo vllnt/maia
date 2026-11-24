@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { RoutineSchedule } from "@maiaos/protocol";
 import { expect } from "vitest";
 
 import type { RoutineRequest, RoutineResult } from "../contract.js";
@@ -37,24 +38,26 @@ export const preview = (
   database: DatabaseSync,
   commandId: string,
   overrides: {
+    readonly now?: string;
     readonly paused?: boolean;
-    readonly schedule?:
-      | typeof schedule
-      | { event: string }
-      | { expression: string; timezone: string };
+    readonly schedule?: RoutineSchedule;
     readonly template?: Record<string, string> | typeof template;
   } = {},
 ) => {
-  const result = run(database, {
-    method: "routine.create.preview",
-    parameters: {
-      commandId,
-      name: "Morning digest",
-      ...(overrides.paused === undefined ? {} : { paused: overrides.paused }),
-      schedule: overrides.schedule ?? schedule,
-      template: (overrides.template ?? template) as typeof template,
+  const result = run(
+    database,
+    {
+      method: "routine.create.preview",
+      parameters: {
+        commandId,
+        name: "Morning digest",
+        ...(overrides.paused === undefined ? {} : { paused: overrides.paused }),
+        schedule: overrides.schedule ?? schedule,
+        template: (overrides.template ?? template) as typeof template,
+      },
     },
-  });
+    overrides.now,
+  );
   if (result.method !== "routine.create.preview") throw new Error("preview");
   return result;
 };

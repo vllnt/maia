@@ -93,6 +93,23 @@ describe("the Routines list", () => {
     expect(html).toContain("On event interaction.answered");
   });
 
+  it("shows the instant of a once Routine and the step of an interval Routine", () => {
+    const html = (schedule: RoutineRecord["routine"]["schedule"]) =>
+      inHost(
+        <RoutineList
+          state={available([
+            { fires: [], routine: { ...makeRoutine(1), schedule } },
+          ])}
+        />,
+      );
+    expect(html({ at: "2026-10-05T09:00:00.000Z" })).toContain(
+      "Once at 2026-10-05T09:00:00.000Z",
+    );
+    expect(
+      html({ everyMinutes: 90, startsAt: "2026-10-01T06:00:00.000Z" }),
+    ).toContain("Every 90 min from 2026-10-01T06:00:00.000Z");
+  });
+
   it("shows only the three latest runs", () => {
     const html = inHost(
       <RoutineList

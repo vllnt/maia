@@ -74,6 +74,22 @@ const EVENT_PREVIEW: CreatePreview = {
   schedule: { event: "session.stopped" },
 };
 
+const ONCE_PREVIEW: CreatePreview = {
+  ...CRON_PREVIEW,
+  nextFires: ["2026-12-05T09:00:00.000Z"],
+  schedule: { at: "2026-12-05T09:00:00.000Z" },
+};
+
+const INTERVAL_PREVIEW: CreatePreview = {
+  ...CRON_PREVIEW,
+  nextFires: [
+    "2026-12-01T06:00:00.000Z",
+    "2026-12-01T07:30:00.000Z",
+    "2026-12-01T09:00:00.000Z",
+  ],
+  schedule: { everyMinutes: 90, startsAt: "2026-12-01T06:00:00.000Z" },
+};
+
 const CREATED: Created = {
   delivery: "new",
   method: "routine.create.confirm",
@@ -611,4 +627,41 @@ describe("the confirmation request", () => {
       template: TEMPLATE,
     });
   });
+});
+
+describe("the preview of a once and an interval schedule", () => {
+  it.each([
+    [
+      "a once Routine by its instant",
+      ONCE_PREVIEW,
+      "Once at 2026-12-05T09:00:00.000Z",
+    ],
+    [
+      "an interval Routine by its step and start",
+      INTERVAL_PREVIEW,
+      "Every 90 min from 2026-12-01T06:00:00.000Z",
+    ],
+  ])("names %s and lists its next fires", (_label, preview, text) => {
+    const html = view({ state: { preview, status: "previewed" } });
+    expect(html).toContain(text);
+    expect(html).toContain('aria-label="Next fires"');
+    expect(html.match(/<time /gu)?.length).toBeGreaterThanOrEqual(
+      preview.nextFires.length,
+    );
+  });
+
+  it.each([
+    ["a once", ONCE_PREVIEW],
+    ["an interval", INTERVAL_PREVIEW],
+  ])(
+    "reads back a preview of %s schedule unchanged",
+    async (_label, wanted) => {
+      const { request } = nodeFor(wanted);
+      const preview = await routineCreateRun(request).preview(
+        draftOf(CRON_FORM),
+        CALL,
+      );
+      expect(preview).toEqual(wanted);
+    },
+  );
 });

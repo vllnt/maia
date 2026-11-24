@@ -161,7 +161,7 @@ export type LiveRoutine = Pick<Routine, "template"> & {
   readonly schedule: RoutineScheduleInput;
 };
 
-type Fields = Readonly<Record<string, string | undefined>>;
+type Fields = Readonly<Record<string, number | string | undefined>>;
 
 /** Whether two records hold the same fields; an absent field equals an undefined one. */
 const sameFields = (left: Fields, right: Fields): boolean =>

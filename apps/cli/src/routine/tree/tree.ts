@@ -2,10 +2,10 @@ import type { TreeFragment } from "../../command-tree/index.js";
 
 const routine = () => import("../index.js");
 
-/** Scheduled Sessions: fired by a cron schedule or an event, or run on demand, from a stored template. */
+/** Scheduled Sessions: fired once, on an interval, at a weekday time or on an event, or run on demand, from a stored template. */
 export const ROUTINE_TREE: TreeFragment = {
   groups: [
-    ["routine", "Cron- and event-scheduled Sessions on exact Projects."],
+    ["routine", "Time- and event-scheduled Sessions on exact Projects."],
     ["routine trigger", "Signed webhook calls that fire a routine."],
   ],
   leaves: [

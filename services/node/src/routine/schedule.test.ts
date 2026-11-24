@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  admitSchedule,
   dueSlot,
   nextSlot,
   nextSlots,
@@ -156,7 +157,10 @@ describe("routine schedule", () => {
           new Date(Date.parse(around) + (minute - 240) * 60_000).toISOString(),
         );
         expect(
-          starts.filter((start) => nextSlot(cron, start) <= start),
+          starts.filter((start) => {
+            const slot = nextSlot(cron, start);
+            return slot === undefined || slot <= start;
+          }),
         ).toEqual([]);
       },
     );
@@ -233,6 +237,36 @@ describe("routine schedule", () => {
       });
     });
 
+    describe("on the day the clock skips the slot", () => {
+      const skipped = parseSchedule({
+        expression: "30 2 * * *",
+        timezone: "Europe/Paris",
+      });
+      const shifted = "2026-03-29T01:30:00.000Z";
+      const nextDay = "2026-03-30T00:30:00.000Z";
+
+      it.each([
+        ["on time", "2026-03-29T01:30:05.000Z"],
+        ["hours late", "2026-03-29T20:00:00.000Z"],
+        ["a minute before the next day's slot", "2026-03-30T00:29:00.000Z"],
+      ])("runs the shifted slot once when it is %s", (_label, now) => {
+        expect(dueSlot(skipped, shifted, now)).toEqual({
+          next: nextDay,
+          slot: shifted,
+        });
+      });
+
+      it("folds the day before into the shifted slot after downtime", () => {
+        expect(
+          dueSlot(
+            skipped,
+            "2026-03-28T01:30:00.000Z",
+            "2026-03-29T05:00:00.000Z",
+          ),
+        ).toEqual({ missed: 1, next: nextDay, slot: shifted });
+      });
+    });
+
     it("counts a long outage up to a bound and still lands on the latest slot", () => {
       const result = dueSlot(
         cron,
@@ -244,6 +278,150 @@ describe("routine schedule", () => {
         next: "2026-10-01T10:15:00.000Z",
         slot: "2026-10-01T10:00:00.000Z",
       });
+    });
+  });
+
+  describe("weekday times", () => {
+    it("fires at one local time on the listed weekdays and skips the weekend", () => {
+      expect(
+        nextSlots(paris("0 9 * * 1-5"), "2026-10-23T08:00:00.000Z", 3),
+      ).toEqual([
+        "2026-10-26T08:00:00.000Z",
+        "2026-10-27T08:00:00.000Z",
+        "2026-10-28T08:00:00.000Z",
+      ]);
+    });
+
+    it("follows the local clock across a change, so the same local time moves in UTC", () => {
+      expect(
+        nextSlots(paris("0 9 * * 1,3,5"), "2026-10-21T00:00:00.000Z", 3),
+      ).toEqual([
+        "2026-10-21T07:00:00.000Z",
+        "2026-10-23T07:00:00.000Z",
+        "2026-10-26T08:00:00.000Z",
+      ]);
+    });
+  });
+
+  describe("once schedule", () => {
+    const at = "2026-12-01T09:00:00.000Z";
+    const once = { at };
+
+    it("has one slot, strictly after the instant it is asked from", () => {
+      const slots = validateSchedule(once);
+      expect(nextSlots(slots, "2026-12-01T08:59:59.999Z", 3)).toEqual([at]);
+      expect(nextSlot(slots, at)).toBeUndefined();
+      expect(nextSlot(slots, "2026-12-01T09:00:00.001Z")).toBeUndefined();
+    });
+
+    it("runs its slot as itself however late the claim is, with no slot after it", () => {
+      const slots = parseSchedule(once);
+      expect(dueSlot(slots, at, at)).toEqual({ slot: at });
+      expect(dueSlot(slots, at, "2027-03-01T00:00:00.000Z")).toEqual({
+        slot: at,
+      });
+    });
+
+    it("is admitted with its one slot, and refused once the instant has passed", () => {
+      expect(admitSchedule(once, "2026-11-30T00:00:00.000Z", 3)).toEqual([at]);
+      expect(() => admitSchedule(once, at, 3)).toThrow(
+        expect.objectContaining({ code: "routine_schedule_invalid" }),
+      );
+    });
+  });
+
+  describe("interval schedule", () => {
+    const startsAt = "2026-12-01T09:00:00.000Z";
+    const every90 = validateSchedule({ everyMinutes: 90, startsAt });
+
+    it("fires at its start and every step after it", () => {
+      expect(nextSlots(every90, "2026-12-01T08:00:00.000Z", 3)).toEqual([
+        "2026-12-01T09:00:00.000Z",
+        "2026-12-01T10:30:00.000Z",
+        "2026-12-01T12:00:00.000Z",
+      ]);
+    });
+
+    it("returns the slot strictly after an instant on the grid and one between two slots", () => {
+      expect(nextSlot(every90, "2026-12-01T09:00:00.000Z")).toBe(
+        "2026-12-01T10:30:00.000Z",
+      );
+      expect(nextSlot(every90, "2026-12-01T10:31:00.000Z")).toBe(
+        "2026-12-01T12:00:00.000Z",
+      );
+      expect(nextSlot(every90, "2027-12-01T09:00:00.000Z")).toBe(
+        "2027-12-01T10:30:00.000Z",
+      );
+    });
+
+    it("counts from its start and never from the last run, however late a run is", () => {
+      expect(
+        dueSlot(
+          every90,
+          "2026-12-01T10:30:00.000Z",
+          "2026-12-01T10:37:00.000Z",
+        ),
+      ).toEqual({
+        next: "2026-12-01T12:00:00.000Z",
+        slot: "2026-12-01T10:30:00.000Z",
+      });
+    });
+
+    it("folds an outage into one fire at the latest step on the grid", () => {
+      expect(
+        dueSlot(
+          every90,
+          "2026-12-01T10:30:00.000Z",
+          "2026-12-01T15:20:00.000Z",
+        ),
+      ).toEqual({
+        missed: 3,
+        next: "2026-12-01T16:30:00.000Z",
+        slot: "2026-12-01T15:00:00.000Z",
+      });
+    });
+
+    it("bounds the folded count and still lands on the grid after a long outage", () => {
+      const every15 = validateSchedule({ everyMinutes: 15, startsAt });
+      expect(dueSlot(every15, startsAt, "2027-06-01T10:07:00.000Z")).toEqual({
+        missed: 1000,
+        next: "2027-06-01T10:15:00.000Z",
+        slot: "2027-06-01T10:00:00.000Z",
+      });
+    });
+
+    it("counts real minutes, so a clock change moves no slot", () => {
+      const daily = validateSchedule({
+        everyMinutes: 1440,
+        startsAt: "2026-03-27T08:00:00.000Z",
+      });
+      expect(nextSlots(daily, "2026-03-27T08:00:00.000Z", 3)).toEqual([
+        "2026-03-28T08:00:00.000Z",
+        "2026-03-29T08:00:00.000Z",
+        "2026-03-30T08:00:00.000Z",
+      ]);
+    });
+
+    it("starts at a start in the past on the next step, and at a start in the future on that start", () => {
+      expect(
+        nextSlot(
+          validateSchedule({
+            everyMinutes: 60,
+            startsAt: "2020-01-01T00:30:00.000Z",
+          }),
+          "2026-12-01T09:00:00.000Z",
+        ),
+      ).toBe("2026-12-01T09:30:00.000Z");
+      expect(nextSlot(every90, "2026-01-01T00:00:00.000Z")).toBe(startsAt);
+    });
+
+    it("refuses a step below the minimum interval", () => {
+      expect(() => validateSchedule({ everyMinutes: 14, startsAt })).toThrow(
+        expect.objectContaining({ code: "routine_interval_too_short" }),
+      );
+      expect(() =>
+        validateSchedule({ everyMinutes: 15, startsAt }),
+      ).not.toThrow();
     });
   });
 });

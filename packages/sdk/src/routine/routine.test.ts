@@ -421,6 +421,68 @@ void test("routine SDK previews and creates an event routine with no next fire",
   );
 });
 
+void test("routine SDK previews and creates once and interval routines", async () => {
+  const once = { at: "2026-12-01T09:00:00.000Z" } as const;
+  const interval = {
+    everyMinutes: 90,
+    startsAt: "2026-12-01T09:00:00.000Z",
+  } as const;
+  await Promise.all(
+    [once, interval].map(async (schedule) => {
+      const timedCreate = { ...create, schedule };
+      const timedPreview = {
+        ...preview,
+        nextFires: [once.at],
+        schedule,
+      };
+      const timedConfirmed = {
+        ...confirmed,
+        routine: { ...routine, nextFireAt: once.at, schedule },
+      };
+      assert.deepEqual(
+        await clientFor(timedPreview).previewRoutineCreate(
+          timedCreate,
+          options,
+        ),
+        timedPreview,
+      );
+      assert.deepEqual(
+        await clientFor(timedConfirmed).confirmRoutineCreate(
+          { ...timedCreate, inputDigest: digest, proof },
+          options,
+        ),
+        timedConfirmed,
+      );
+    }),
+  );
+  const unreachable = createLocalNodeClient({
+    request: () => Promise.reject(new Error("unreachable")),
+  });
+  await Promise.all(
+    [
+      { ...once, at: "2026-12-01T09:00:00Z" },
+      { ...once, at: "2026-12-01" },
+      { ...interval, everyMinutes: 0 },
+      { ...interval, everyMinutes: 1.5 },
+      { ...interval, everyMinutes: 366 * 24 * 60 + 1 },
+      { ...interval, startsAt: "tomorrow" },
+      { ...interval, expression: "*/15 * * * *" },
+    ].map((schedule) =>
+      assert.rejects(
+        unreachable.previewRoutineCreate({ ...create, schedule }, options),
+      ),
+    ),
+  );
+  await assert.rejects(
+    clientFor({
+      ...preview,
+      nextFires: [once.at],
+      schedule: once,
+    }).previewRoutineCreate({ ...create, schedule: interval }, options),
+    code("invalid_response"),
+  );
+});
+
 void test("routine SDK validates input before transport", async () => {
   let calls = 0;
   const client = clientFor(preview, () => {

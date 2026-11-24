@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { RoutineSchedule } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { appendEvent } from "../events/index.js";
@@ -158,6 +159,20 @@ const finishFire = (
     },
   });
 };
+
+const at = "2026-10-03T12:00:00.000Z";
+const once: RoutineSchedule = { at };
+const everyHalfHour: RoutineSchedule = {
+  everyMinutes: 30,
+  startsAt: "2026-10-01T09:30:00.000Z",
+};
+
+const routineState = (database: DatabaseSync) =>
+  database
+    .prepare(
+      "SELECT state, COALESCE(next_fire_at, '') AS next, updated_at AS updatedAt FROM routines",
+    )
+    .get();
 
 describe("routine store", () => {
   let database: DatabaseSync;
@@ -403,6 +418,334 @@ describe("routine store", () => {
       expect(eventFires(database)).toMatchObject([
         { eventId: later.id, missed: 0 },
       ]);
+    });
+  });
+
+  describe("once schedule", () => {
+    it("previews its one fire, creates an active routine and keeps the schedule on read", () => {
+      expect(
+        preview(database, "command_once", { schedule: once }),
+      ).toMatchObject({ nextFires: [at], schedule: once });
+      const created = create(database, "command_once_create", {
+        schedule: once,
+      });
+      expect(created.routine).toMatchObject({
+        nextFireAt: at,
+        schedule: once,
+        state: "active",
+      });
+      expect(
+        run(database, {
+          method: "routine.show",
+          parameters: { routineId: created.routine.id },
+        }),
+      ).toMatchObject({ routine: { nextFireAt: at, schedule: once } });
+    });
+
+    it("fires once at its instant and then disables itself, however often it is claimed", () => {
+      const created = create(database, "command_once_fire", {
+        schedule: once,
+      });
+      expect(
+        claimDueFires(database, "2026-10-03T11:59:59.999Z", 32).claimed,
+      ).toEqual([]);
+      expect(claimFirst(database, at).scheduledAt).toBe(at);
+      expect(routineState(database)).toMatchObject({
+        next: "",
+        state: "disabled",
+      });
+      expect(
+        claimDueFires(database, "2026-10-04T00:00:00.000Z", 32).claimed,
+      ).toEqual([]);
+      expect(firesRecorded(database)).toBe(1);
+      expect(
+        run(database, {
+          method: "routine.show",
+          parameters: { routineId: created.routine.id },
+        }),
+      ).toMatchObject({
+        fires: [{ scheduledAt: at }],
+        routine: { state: "disabled" },
+      });
+    });
+
+    it("fires once, late, when the Node was down at its instant", () => {
+      create(database, "command_once_late", { schedule: once });
+      const [fire, ...rest] = claimDueFires(
+        database,
+        "2026-10-05T08:00:00.000Z",
+        32,
+      ).claimed;
+      expect(fire?.scheduledAt).toBe(at);
+      expect(rest).toEqual([]);
+      expect(
+        claimDueFires(database, "2026-10-05T08:00:05.000Z", 32).claimed,
+      ).toEqual([]);
+      expect(firesRecorded(database)).toBe(1);
+    });
+
+    it("still fires once when a manual run is unsettled, as a skipped overlap", () => {
+      const created = create(database, "command_once_overlap", {
+        schedule: once,
+      });
+      database
+        .prepare(
+          `INSERT INTO routine_fires(fire_id, routine_id, trigger_kind,
+             scheduled_at, outcome, recorded_at, claimed_at, updated_at)
+           VALUES (?, ?, 'manual', ?, 'launching', ?, ?, ?)`,
+        )
+        .run(
+          `fire_${"9".repeat(32)}`,
+          created.routine.id,
+          "2026-10-03T11:00:00.000Z",
+          "2026-10-03T11:00:00.000Z",
+          "2026-10-03T11:00:00.000Z",
+          "2026-10-03T11:00:00.000Z",
+        );
+      expect(claimDueFires(database, at, 32).claimed).toEqual([]);
+      expect(
+        database
+          .prepare(
+            "SELECT outcome, reason FROM routine_fires WHERE trigger_kind = 'cron'",
+          )
+          .all(),
+      ).toEqual([{ outcome: "skipped", reason: "overlap" }]);
+      expect(routineState(database)).toMatchObject({ state: "disabled" });
+    });
+
+    it("refuses at preview an instant that has passed", () => {
+      expect(() =>
+        preview(database, "command_once_past", {
+          schedule: { at: "2026-10-01T08:00:00.000Z" },
+        }),
+      ).toThrow(expect.objectContaining({ code: "routine_schedule_invalid" }));
+    });
+
+    it("refuses a confirmation after the instant passed, and creates nothing", () => {
+      const previewed = preview(database, "command_once_expired", {
+        now: "2026-10-01T09:00:00.000Z",
+        schedule: { at: "2026-10-01T09:01:00.000Z" },
+      });
+      expect(() =>
+        run(database, confirmRequest(previewed), "2026-10-01T09:01:30.000Z"),
+      ).toThrow(expect.objectContaining({ code: "routine_schedule_invalid" }));
+      expect(
+        run(database, { method: "routine.list", parameters: { limit: 10 } }),
+      ).toMatchObject({ items: [] });
+    });
+
+    it("refuses to resume a paused routine whose instant passed, and keeps it paused", () => {
+      const created = create(database, "command_once_paused", {
+        paused: true,
+        schedule: { at: "2026-10-01T09:30:00.000Z" },
+      });
+      expect(() =>
+        run(
+          database,
+          {
+            method: "routine.resume",
+            parameters: {
+              commandId: "command_once_resume_late",
+              expectedRevision: "1",
+              routineId: created.routine.id,
+            },
+          },
+          "2026-10-01T09:31:00.000Z",
+        ),
+      ).toThrow(expect.objectContaining({ code: "routine_schedule_invalid" }));
+      expect(routineState(database)).toMatchObject({
+        next: "",
+        state: "paused",
+      });
+    });
+
+    it("resumes a paused routine whose instant is ahead, on that instant", () => {
+      const created = create(database, "command_once_resume", {
+        paused: true,
+        schedule: once,
+      });
+      expect(
+        transition(database, "routine.resume", {
+          commandId: "command_once_resume_ok",
+          expectedRevision: "1",
+          routineId: created.routine.id,
+        }).routine,
+      ).toMatchObject({ nextFireAt: at, state: "active" });
+    });
+
+    it("binds the instant to the confirmation", () => {
+      const request = confirmRequest(
+        preview(database, "command_once_bound", { schedule: once }),
+      );
+      if (request.method !== "routine.create.confirm") throw new Error("shape");
+      expect(() =>
+        run(database, {
+          ...request,
+          parameters: {
+            ...request.parameters,
+            schedule: { at: "2026-10-03T13:00:00.000Z" },
+          },
+        }),
+      ).toThrow(conflict);
+      expect(firesRecorded(database)).toBe(0);
+    });
+  });
+
+  describe("interval schedule", () => {
+    it("previews the next three steps from its start", () => {
+      expect(
+        preview(database, "command_interval", { schedule: everyHalfHour }),
+      ).toMatchObject({
+        nextFires: [
+          "2026-10-01T09:30:00.000Z",
+          "2026-10-01T10:00:00.000Z",
+          "2026-10-01T10:30:00.000Z",
+        ],
+        schedule: everyHalfHour,
+      });
+    });
+
+    it("keeps to its start's grid when a fire runs late, and never fires a slot twice", () => {
+      create(database, "command_interval_grid", { schedule: everyHalfHour });
+      expect(nextFireAt(database)).toBe("2026-10-01T09:30:00.000Z");
+      expect(claimFirst(database, "2026-10-01T09:37:00.000Z")).toMatchObject({
+        scheduledAt: "2026-10-01T09:30:00.000Z",
+      });
+      expect(nextFireAt(database)).toBe("2026-10-01T10:00:00.000Z");
+      expect(
+        claimDueFires(database, "2026-10-01T09:37:05.000Z", 32).claimed,
+      ).toEqual([]);
+      expect(firesRecorded(database)).toBe(1);
+    });
+
+    it("folds a long outage into one fire at the latest step, then moves on the grid", () => {
+      create(database, "command_interval_outage", {
+        schedule: everyHalfHour,
+      });
+      const [fire, ...rest] = claimDueFires(
+        database,
+        "2026-10-02T09:20:00.000Z",
+        32,
+      ).claimed;
+      expect(fire?.scheduledAt).toBe("2026-10-02T09:00:00.000Z");
+      expect(rest).toEqual([]);
+      expect(nextFireAt(database)).toBe("2026-10-02T09:30:00.000Z");
+      expect(
+        database.prepare("SELECT missed FROM routine_fires").get(),
+      ).toEqual({ missed: 47 });
+    });
+
+    it("skips a step while the previous fire still runs, and fires again once it settles", () => {
+      const created = create(database, "command_interval_busy", {
+        schedule: everyHalfHour,
+      });
+      const first = claimFirst(database, "2026-10-01T09:30:00.000Z");
+      database
+        .prepare(
+          "UPDATE routine_fires SET outcome = 'started', session_id = 'session_busy', turn_id = 'turn_busy' WHERE fire_id = ?",
+        )
+        .run(first.fireId);
+      seedTurn(database, {
+        sessionId: "session_busy",
+        state: "running",
+        turnId: "turn_busy",
+      });
+      expect(
+        claimDueFires(database, "2026-10-01T10:00:00.000Z", 32).claimed,
+      ).toEqual([]);
+      expect(
+        database
+          .prepare(
+            "SELECT outcome, COALESCE(reason, '') AS reason FROM routine_fires ORDER BY sequence",
+          )
+          .all(),
+      ).toEqual([
+        { outcome: "started", reason: "" },
+        { outcome: "skipped", reason: "overlap" },
+      ]);
+      expect(nextFireAt(database)).toBe("2026-10-01T10:30:00.000Z");
+      database.exec(
+        "UPDATE session_turns SET state = 'completed', response_text = 'Done.'",
+      );
+      expect(
+        claimDueFires(database, "2026-10-01T10:30:00.000Z", 32).claimed,
+      ).toHaveLength(1);
+      expect(created.routine.state).toBe("active");
+    });
+
+    it("pauses and resumes on its grid, without catching up the pause", () => {
+      const created = create(database, "command_interval_pause", {
+        schedule: everyHalfHour,
+      });
+      const paused = transition(database, "routine.pause", {
+        commandId: "command_interval_pause_hold",
+        expectedRevision: "1",
+        routineId: created.routine.id,
+      });
+      const resumed = run(
+        database,
+        {
+          method: "routine.resume",
+          parameters: {
+            commandId: "command_interval_pause_resume",
+            expectedRevision: paused.routine.revision,
+            routineId: created.routine.id,
+          },
+        },
+        "2026-10-01T10:10:00.000Z",
+      );
+      expect(resumed).toMatchObject({
+        routine: { nextFireAt: "2026-10-01T10:30:00.000Z", state: "active" },
+      });
+    });
+
+    it("refuses a step below the minimum interval", () => {
+      expect(() =>
+        preview(database, "command_interval_fast", {
+          schedule: { everyMinutes: 14, startsAt: everyHalfHour.startsAt },
+        }),
+      ).toThrow(
+        expect.objectContaining({ code: "routine_interval_too_short" }),
+      );
+    });
+
+    it("binds the step and the start to the confirmation", () => {
+      const request = confirmRequest(
+        preview(database, "command_interval_bound", {
+          schedule: everyHalfHour,
+        }),
+      );
+      if (request.method !== "routine.create.confirm") throw new Error("shape");
+      const forged: readonly RoutineSchedule[] = [
+        { ...everyHalfHour, everyMinutes: 45 },
+        { ...everyHalfHour, startsAt: "2026-10-01T09:45:00.000Z" },
+      ];
+      forged.forEach((schedule) => {
+        expect(() =>
+          run(database, {
+            ...request,
+            parameters: { ...request.parameters, schedule },
+          }),
+        ).toThrow(conflict);
+      });
+      expect(firesRecorded(database)).toBe(0);
+    });
+  });
+
+  describe("weekday schedule", () => {
+    it("claims a weekday time on a weekday and moves a Friday fire to Monday", () => {
+      const weekdays: RoutineSchedule = {
+        expression: "0 9 * * 1-5",
+        timezone: "Europe/Paris",
+      };
+      create(database, "command_weekdays", { schedule: weekdays });
+      database.exec(
+        "UPDATE routines SET next_fire_at = '2026-10-09T07:00:00.000Z'",
+      );
+      expect(claimFirst(database, "2026-10-09T07:00:00.000Z")).toMatchObject({
+        scheduledAt: "2026-10-09T07:00:00.000Z",
+      });
+      expect(nextFireAt(database)).toBe("2026-10-12T07:00:00.000Z");
     });
   });
 

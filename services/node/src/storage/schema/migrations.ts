@@ -128,6 +128,7 @@ import {
   migrationNinetyThreeSql,
   migrationNinetyTwoSql,
 } from "../migrations/v090-v099/index.js";
+import { migrationOneHundredSql } from "../migrations/v100-v109/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1376,6 +1377,12 @@ const migrations: readonly Migration[] = [
     name: "project-knowledge",
     sql: migrationNinetyNineSql,
     version: 99,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredSql),
+    name: "routine-schedule-kinds",
+    sql: migrationOneHundredSql,
+    version: 100,
   },
 ];
 

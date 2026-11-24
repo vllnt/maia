@@ -22,15 +22,33 @@ export type CronSchedule = {
 };
 /** An event schedule: a fire each time the Node journals an event of this kind. */
 export type EventSchedule = { readonly event: string };
-/** A cron schedule or an event schedule; narrow with `"event" in schedule`. */
-export type RoutineScheduleInput = CronSchedule | EventSchedule;
+/** A once schedule: one fire at an instant. */
+export type OnceSchedule = { readonly at: string };
+/** An interval schedule: a fire at its start and every number of minutes after it. */
+export type IntervalSchedule = {
+  readonly everyMinutes: number;
+  readonly startsAt: string;
+};
+/** A cron, event, once or interval schedule; narrow with `"event" in schedule`, `"at" in schedule` and `"everyMinutes" in schedule`. */
+export type RoutineScheduleInput =
+  CronSchedule | EventSchedule | IntervalSchedule | OnceSchedule;
 
 const cronSchedule = Schema.Struct({
   expression: Schema.String,
   timezone: Schema.String,
 });
 const eventSchedule = Schema.Struct({ event: Schema.String });
-const scheduleSchema = Schema.Union([cronSchedule, eventSchedule]);
+const onceSchedule = Schema.Struct({ at: Schema.String });
+const intervalSchedule = Schema.Struct({
+  everyMinutes: Schema.Number,
+  startsAt: Schema.String,
+});
+const scheduleSchema = Schema.Union([
+  cronSchedule,
+  eventSchedule,
+  onceSchedule,
+  intervalSchedule,
+]);
 
 /** One fire (run) of a Routine, as `routine.runs` lists it. */
 export const routineRunSchema = Schema.Struct({
@@ -94,7 +112,7 @@ const createPreview = Schema.Struct({
   inputDigest: Schema.String,
   method: Schema.Literal("routine.create.preview"),
   name: Schema.String,
-  /** One to three for a cron schedule, none for an event schedule. */
+  /** One to three for a cron or interval schedule, one for a once schedule, none for an event schedule. */
   nextFires: Schema.Array(Schema.String),
   proof: Schema.String,
   routineId: Schema.String,

@@ -21,6 +21,7 @@ import {
 } from "../turn/effect-schema.js";
 
 import {
+  MAX_ROUTINE_INTERVAL_MINUTES,
   MAX_ROUTINE_PAGE_SIZE,
   MAX_ROUTINE_PREVIEW_FIRES,
   MAX_ROUTINE_SHOWN_FIRES,
@@ -50,10 +51,40 @@ const timezoneEffectSchema = Schema.String.check(
   Schema.isMaxLength(64),
 );
 
-/** Fires at the slots of a cron expression in a time zone. */
+/** A UTC instant to the millisecond, as `Date#toISOString` writes it, so two instants compare as text. */
+const instantEffectSchema = recordedAtEffectSchema.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u),
+);
+
+/**
+ * Fires at the slots of a cron expression in a time zone. A fixed time on some
+ * weekdays is one: `30 7 * * 1-5` in `Europe/Paris` fires at 07:30 local time
+ * on weekdays. A local time the zone skips fires once, shifted forward by the
+ * change; one it repeats fires once, at its first pass.
+ */
 export const routineCronScheduleEffectSchema = Schema.Struct({
   expression: cronExpressionEffectSchema,
   timezone: timezoneEffectSchema,
+});
+/**
+ * Fires once, at an instant. The Node refuses an instant that is not in the
+ * future, records the fire and disables the routine, so the fire stays in its
+ * runs and the routine frees its slot.
+ */
+export const routineOnceScheduleEffectSchema = Schema.Struct({
+  at: instantEffectSchema,
+});
+/**
+ * Fires every `everyMinutes` real minutes, counted from `startsAt`, the first
+ * fire: the slots are `startsAt` plus a whole number of intervals, whenever a
+ * run starts or ends. A `startsAt` in the past keeps the same grid. An
+ * interval ignores the clock changes of a time zone.
+ */
+export const routineIntervalScheduleEffectSchema = Schema.Struct({
+  everyMinutes: Schema.Int.check(
+    Schema.isBetween({ maximum: MAX_ROUTINE_INTERVAL_MINUTES, minimum: 1 }),
+  ),
+  startsAt: instantEffectSchema,
 });
 /**
  * Fires when the Node journals an event of this kind. The Node checks the kind
@@ -62,10 +93,15 @@ export const routineCronScheduleEffectSchema = Schema.Struct({
 export const routineEventScheduleEffectSchema = Schema.Struct({
   event: eventKindEffectSchema,
 });
-/** A cron schedule or an event schedule; narrow with `"event" in schedule`. */
+/**
+ * A cron, once, interval or event schedule; narrow with `"event" in schedule`,
+ * `"at" in schedule` and `"everyMinutes" in schedule`.
+ */
 export const routineScheduleEffectSchema = Schema.Union([
   routineCronScheduleEffectSchema,
   routineEventScheduleEffectSchema,
+  routineOnceScheduleEffectSchema,
+  routineIntervalScheduleEffectSchema,
 ]);
 
 /**
@@ -114,7 +150,7 @@ export const routineEffectSchema = Schema.Struct({
   createdAt: recordedAtEffectSchema,
   id: routineIdentifier,
   name: displayNameEffectSchema,
-  /** Present while a cron schedule is active; an event schedule has none. */
+  /** Present while a cron, once or interval routine is active; an event routine has none. */
   nextFireAt: Schema.optional(recordedAtEffectSchema),
   revision,
   schedule: routineScheduleEffectSchema,
@@ -130,7 +166,7 @@ export const routineEffectSchema = Schema.Struct({
       Date.parse(value.createdAt) <= Date.parse(value.updatedAt),
     {
       expected:
-        "a next fire exactly while a cron routine is active, and none for an event routine",
+        "a next fire exactly while a time-scheduled routine is active, and none for an event routine",
     },
   ),
 );
@@ -142,7 +178,8 @@ export const routineEffectSchema = Schema.Struct({
  * the earlier slots a Node outage folded into this catch-up fire, or, for an
  * event fire, the earlier matching events it folded in. A manual or webhook
  * fire's `scheduledAt` is when the Node recorded it; an event fire's is when
- * the Node journaled the event it consumed.
+ * the Node journaled the event it consumed. The trigger kind `cron` names a
+ * slot of any time schedule: a cron expression, a once instant or an interval.
  */
 export const routineFireEffectSchema = Schema.Struct({
   /** The newest journal event an event fire consumed; an event fire carries it, no other does. */
@@ -281,7 +318,8 @@ const expiresAfterIssue = Schema.makeFilter(
 
 /**
  * The preview shows the id and the first fires the confirmation binds: one to
- * three for a cron schedule, none for an event schedule.
+ * three for a time schedule (one for a once schedule), none for an event
+ * schedule.
  */
 export const routineCreatePreviewResultEffectSchema = Schema.Struct({
   ...create,
@@ -297,7 +335,7 @@ export const routineCreatePreviewResultEffectSchema = Schema.Struct({
     (value) => "event" in value.schedule === (value.nextFires.length === 0),
     {
       expected:
-        "one to three next fires for a cron schedule and none for an event schedule",
+        "one to three next fires for a time schedule and none for an event schedule",
     },
   ),
 );

@@ -258,6 +258,32 @@ void test("routine list and show text say an event routine runs on its event kin
   );
 });
 
+void test("routine list and show text name a once and an interval schedule by their instants", () => {
+  const once = {
+    ...routine,
+    schedule: { at: "2026-10-05T09:00:00.000Z" },
+  };
+  const interval = {
+    ...routine,
+    schedule: { everyMinutes: 90, startsAt: "2026-10-01T06:00:00.000Z" },
+  };
+  const list: RoutineListResult = {
+    items: [once, interval],
+    method: "routine.list",
+  };
+  const text = formatRoutineResult({ command: list.method, result: list });
+  assert.match(text, / once at 2026-10-05T09:00:00\.000Z +Triage/u);
+  assert.match(text, / every 90 min from 2026-10-01T06:00:00\.000Z +Triage/u);
+  assert.match(
+    showText(once),
+    /\nschedule\tonce at 2026-10-05T09:00:00\.000Z\n/u,
+  );
+  assert.match(
+    showText(interval),
+    /\nschedule\tevery 90 min from 2026-10-01T06:00:00\.000Z\n/u,
+  );
+});
+
 const eventFire = {
   eventId,
   id: `fire_${"a".repeat(32)}`,
