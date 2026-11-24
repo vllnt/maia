@@ -689,7 +689,7 @@ describe("session activity settling", () => {
       Effect.gen(function* () {
         const semaphore = yield* Semaphore.make(1);
         const service = makeApprovalService({ database, semaphore });
-        return yield* service.cancelAbandoned;
+        return yield* service.reconcileAtStart(new Set());
       }),
     );
     expect(trail(database, sessionId).slice(-1)).toEqual([

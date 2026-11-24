@@ -140,6 +140,26 @@ const startWork = (minute: number): string => {
   return turn.id;
 };
 
+/** A person's message to a busy Session: it queues behind the turn the runtime holds. */
+const queueFollowUp = (minute: number): string => {
+  commands += 1;
+  const parameters = {
+    commandId: `command_follow_up_${String(commands)}`,
+    expectedRevision: revisionOf(),
+    input: { text: "Also update the docs.", type: "text" },
+    sessionId,
+  } as const;
+  return sendTurn(
+    database,
+    {
+      actorId,
+      parameters,
+      requestDigest: turnSendRequestDigest(parameters),
+    },
+    at(minute),
+  ).turn.id;
+};
+
 /** The runtime takes the oldest queued turn, as it does after a start. */
 const takeUp = (minute: number): void => {
   claimNextQueuedTurn(database, sessionId, at(minute));
@@ -203,6 +223,11 @@ const turnCount = (): number =>
       ?.value,
   );
 
+const approvalStatus = (approvalId: string): unknown =>
+  database
+    .prepare("SELECT status FROM session_approvals WHERE approval_id = ?")
+    .get(approvalId)?.status;
+
 const opening = (turnId: string, approvalId: string) => ({
   approvalId,
   executor: EXECUTOR_IDS.claudeCode,
@@ -218,6 +243,12 @@ const opening = (turnId: string, approvalId: string) => ({
 const resumed = (turnId: string, resumeTurnId: string): AutoResumeOutcome => ({
   outcome: "resumed",
   resumeTurnId,
+  sessionId,
+  turnId,
+});
+
+const queuedBehind = (turnId: string): AutoResumeOutcome => ({
+  outcome: "queued_behind",
   sessionId,
   turnId,
 });
@@ -240,7 +271,12 @@ describe("automatic resume after a hard stop", () => {
     expect(turnRow(outcome.resumeTurnId)).toEqual({
       commandId: autoResumeCommandId(cutId),
       state: "queued",
-      text: resumeNote({ actions: [], limit: LIMIT, resumeNumber: 1 }),
+      text: resumeNote({
+        actions: [],
+        limit: LIMIT,
+        resumeNumber: 1,
+        waiting: [],
+      }),
     });
     expect(
       database
@@ -252,13 +288,13 @@ describe("automatic resume after a hard stop", () => {
   });
 
   it("resumes a turn the stop cut once, however often the check runs", () => {
-    startWork(1);
+    const cutId = startWork(1);
     restart(5);
     const turns = turnCount();
 
     const again = queueAt(5);
 
-    expect(again).toEqual([]);
+    expect(again).toEqual([queuedBehind(cutId)]);
     expect(turnCount()).toBe(turns);
   });
 
@@ -345,29 +381,39 @@ describe("automatic resume after a hard stop", () => {
     expect(queueAt(5)).toEqual([]);
   });
 
-  it("does not resume when a person already queued a later turn", () => {
-    startWork(1);
-    commands += 1;
-    const parameters = {
-      commandId: `command_follow_up_${String(commands)}`,
-      expectedRevision: revisionOf(),
-      input: { text: "Also update the docs.", type: "text" },
-      sessionId,
-    } as const;
-    sendTurn(
-      database,
-      {
-        actorId,
-        parameters,
-        requestDigest: turnSendRequestDigest(parameters),
-      },
-      at(2),
-    );
+  it("sends no note when a person already queued a later turn, and reports that the Session goes on", () => {
+    const cutId = startWork(1);
+    queueFollowUp(2);
 
     const outcomes = restart(5);
 
-    expect(outcomes).toEqual([]);
+    expect(outcomes).toEqual([queuedBehind(cutId)]);
     expect(turnCount()).toBe(2);
+  });
+
+  it("reports a queued turn behind a cut turn that waits for a person, and leaves the request pending", () => {
+    const cutId = startWork(1);
+    openApproval(database, opening(cutId, "approval_pending_02"), {
+      expiresAt: at(120),
+      now: at(2),
+    });
+    queueFollowUp(3);
+
+    expect(restart(5)).toEqual([queuedBehind(cutId)]);
+    expect(turnCount()).toBe(2);
+    expect(approvalStatus("approval_pending_02")).toBe("pending");
+  });
+
+  it("leaves a cut turn alone when a later turn is not queued", () => {
+    startWork(1);
+    const laterId = queueFollowUp(2);
+    database
+      .prepare(
+        "UPDATE session_turns SET state = 'failed', failure_reason = 'runtime_failed' WHERE turn_id = ?",
+      )
+      .run(laterId);
+
+    expect(restart(5)).toEqual([]);
   });
 
   it("does not resume after another write to the Session since the cut", () => {
@@ -409,14 +455,42 @@ describe("automatic resume after a hard stop", () => {
     expect(restart(5)).toEqual([skipped(cutId, "written_since")]);
   });
 
-  it("does not resume while a request waits for a person", () => {
+  it("resumes while a request still waits for a person and says so in the note", () => {
     const cutId = startWork(1);
     openApproval(database, opening(cutId, "approval_pending_01"), {
       expiresAt: at(120),
       now: at(2),
     });
 
-    expect(restart(5)).toEqual([skipped(cutId, "waiting_on_person")]);
+    const [outcome] = restart(5);
+
+    if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
+    const text = String(turnRow(outcome.resumeTurnId)?.text);
+    expect(text).toBe(
+      resumeNote({
+        actions: [],
+        limit: LIMIT,
+        resumeNumber: 1,
+        waiting: [{ kind: "command", summary: "git push origin feature" }],
+      }),
+    );
+    expect(text).toContain("request the same action again, unchanged");
+    expect(approvalStatus("approval_pending_01")).toBe("pending");
+  });
+
+  it("leaves a request that expired before the check out of the note", () => {
+    const cutId = startWork(1);
+    openApproval(database, opening(cutId, "approval_expired_01"), {
+      expiresAt: at(4),
+      now: at(2),
+    });
+
+    const [outcome] = restart(5);
+
+    if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
+    expect(turnRow(outcome.resumeTurnId)?.text).toBe(
+      resumeNote({ actions: [], limit: LIMIT, resumeNumber: 1, waiting: [] }),
+    );
   });
 
   it("does not resume when the Node cancelled the request nobody was there to answer", () => {
@@ -466,6 +540,7 @@ describe("automatic resume after a hard stop", () => {
         actions: [{ kind: "command", summary: "git push origin feature" }],
         limit: LIMIT,
         resumeNumber: 1,
+        waiting: [],
       }),
     );
     expect(text).toContain("may or may not have finished");

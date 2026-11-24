@@ -37,6 +37,7 @@ import type { SessionItemSink } from "../session/stream/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 
 import {
+  approvalRequestDigest,
   approvalSessionId,
   closeApproval,
   listApprovals,
@@ -60,11 +61,24 @@ export type ApprovalAnswer = {
 
 /** Worker requests a person answers, and the waits of the workers that raised them. */
 export type ApprovalService = WorkerApprovals & {
-  /** Denies every request a previous Node run left open; nobody waits on them. */
-  readonly cancelAbandoned: Effect.Effect<number, NodeRuntimeError>;
+  /**
+   * Runs until a worker's ask claims, or the clock expires, every request kept
+   * at start. Fork it in the Node's scope after `reconcileAtStart`.
+   */
+  readonly expireKept: Effect.Effect<void>;
   readonly list: (
     parameters: ApprovalListParameters,
   ) => Effect.Effect<ApprovalListResult, NodeRuntimeError>;
+  /**
+   * Settles what a previous Node run left open, once the start has chosen the
+   * Sessions that go on. A request on a cut turn in `continuingTurnIds`, whose
+   * Session the start resumed or left a message queued behind that turn, stays
+   * pending for its worker's next ask, or closes `expired` if its expiry has
+   * passed. The others close `cancelled`, as nobody waits on them.
+   */
+  readonly reconcileAtStart: (
+    continuingTurnIds: ReadonlySet<string>,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /**
    * `respond` for a decision whose receipt carries another operation's method,
    * as an inbox item's answer does: the same checks, commit and hand-off to the
@@ -97,11 +111,24 @@ export type ApprovalService = WorkerApprovals & {
 export type ApprovalServiceInput = {
   readonly database: DatabaseSync;
   readonly semaphore: Semaphore.Semaphore;
+  /** Reads the Node's stop request; a wait that ends during a stop leaves its request pending. */
+  readonly stopping?: Effect.Effect<boolean>;
   readonly ttlMilliseconds?: number;
+};
+
+/** A request a previous Node left pending, with the wait that decisions reach. */
+type Kept = {
+  readonly approval: Approval;
+  readonly waiter: Deferred.Deferred<Approval>;
 };
 
 type Context = {
   readonly input: ApprovalServiceInput;
+  /**
+   * Requests kept at start that no worker has claimed. An entry leaves when a
+   * worker claims it or at expiry; a decision before the claim waits in `waiter`.
+   */
+  readonly kept: Map<string, Kept>;
   readonly ttl: number;
   readonly waiters: Map<string, Deferred.Deferred<Approval>>;
 };
@@ -178,6 +205,11 @@ const report = (
   });
 };
 
+const EXPIRED = {
+  reason: "No person answered in time.",
+  status: "expired",
+} as const;
+
 /** Waits for whatever the row records first: a decision, else the expiry. */
 const wait = Effect.fn("Approval.wait")(function* (
   context: Context,
@@ -191,36 +223,81 @@ const wait = Effect.fn("Approval.wait")(function* (
   );
   return Option.isSome(decided)
     ? decided.value
-    : yield* close(context, approval.approvalId, {
-        reason: "No person answered in time.",
-        status: "expired",
-      });
+    : yield* close(context, approval.approvalId, EXPIRED);
 });
 
-/** An interrupted wait (stop, turn end) denies, with a receipt. */
-const cancelOnInterrupt = (
+/** An interrupted wait denies, with a receipt, unless the Node is stopping: a stop is no answer. */
+const endInterrupted = (
   context: Context,
   approvalId: string,
   items: SessionItemSink | undefined,
 ) =>
-  close(context, approvalId, {
-    reason: "The Session or turn ended before a person answered.",
-    status: "cancelled",
-  }).pipe(
-    Effect.tap((closed) =>
-      Effect.sync(() => {
-        report(items, closed, outcomeOf(closed));
-      }),
-    ),
-    Effect.ignore,
+  Effect.flatMap(context.input.stopping ?? Effect.succeed(false), (stopping) =>
+    stopping
+      ? Effect.void
+      : close(context, approvalId, {
+          reason: "The Session or turn ended before a person answered.",
+          status: "cancelled",
+        }).pipe(
+          Effect.tap((closed) =>
+            Effect.sync(() => {
+              report(items, closed, outcomeOf(closed));
+            }),
+          ),
+          Effect.ignore,
+        ),
   );
 
-const register = (context: Context, approvalId: string) =>
+/**
+ * Takes the unexpired kept request this ask repeats unchanged: its digest, under
+ * the kept request's own id and turn, is the row's. A claim leaves the entry.
+ */
+const claimKept = (
+  context: Context,
+  request: WorkerApprovalAsk,
+  now: number,
+): Kept | undefined => {
+  const claimed = [...context.kept.values()].find(
+    ({ approval }) =>
+      approval.sessionId === request.sessionId &&
+      Date.parse(approval.expiresAt) > now &&
+      approvalRequestDigest({
+        ...request,
+        approvalId: approval.approvalId,
+        turnId: approval.turnId,
+      }) === approval.requestDigest,
+  );
+  if (claimed !== undefined) context.kept.delete(claimed.approval.approvalId);
+  return claimed;
+};
+
+/** What a hold waits on: the kept request its ask repeats, else a fresh id. */
+type Held = {
+  readonly approvalId: string;
+  readonly kept?: Approval;
+  readonly waiter: Deferred.Deferred<Approval>;
+};
+
+const register = (context: Context, request: WorkerApprovalAsk) =>
   Effect.acquireRelease(
-    Effect.tap(Deferred.make<Approval>(), (waiter) =>
-      Effect.sync(() => context.waiters.set(approvalId, waiter)),
-    ),
-    () =>
+    Effect.gen(function* (): Effect.fn.Return<Held> {
+      const claimed = claimKept(
+        context,
+        request,
+        yield* Clock.currentTimeMillis,
+      );
+      if (claimed !== undefined)
+        return {
+          approvalId: claimed.approval.approvalId,
+          kept: claimed.approval,
+          waiter: claimed.waiter,
+        };
+      const approvalId = yield* newApprovalId;
+      const waiter = yield* Deferred.make<Approval>();
+      context.waiters.set(approvalId, waiter);
+      return { approvalId, waiter };
+    }),
+    ({ approvalId }) =>
       Effect.sync(() => {
         context.waiters.delete(approvalId);
       }),
@@ -243,31 +320,26 @@ const open = (
   );
 
 /**
- * Records the request, then waits; once recorded, no interruption can skip
- * the denial that closes it.
+ * Waits on the kept request this ask repeats, else records a new one and
+ * waits; once held, no interruption can skip the denial that closes it.
  */
 const hold = Effect.fn("Approval.hold")(function* (
   context: Context,
   request: WorkerApprovalAsk,
   items: SessionItemSink | undefined,
 ): Effect.fn.Return<WorkerApprovalOutcome, NodeRuntimeError, Scope.Scope> {
-  const approvalId = yield* newApprovalId;
-  const waiter = yield* register(context, approvalId);
   const decided = yield* Effect.uninterruptibleMask((restore) =>
-    open(context, request, approvalId).pipe(
-      Effect.tap((approval) =>
-        Effect.sync(() => {
-          report(items, approval);
-        }),
-      ),
-      Effect.flatMap((approval) =>
-        restore(wait(context, approval, waiter)).pipe(
-          Effect.onInterrupt(() =>
-            cancelOnInterrupt(context, approvalId, items),
-          ),
+    Effect.gen(function* () {
+      const held = yield* register(context, request);
+      const approval =
+        held.kept ?? (yield* open(context, request, held.approvalId));
+      report(items, approval);
+      return yield* restore(wait(context, approval, held.waiter)).pipe(
+        Effect.onInterrupt(() =>
+          endInterrupted(context, held.approvalId, items),
         ),
-      ),
-    ),
+      );
+    }),
   );
   const outcome = outcomeOf(decided);
   report(items, decided, outcome);
@@ -396,41 +468,87 @@ const resolver =
   (actorId, parameters, method) =>
     resolve(context, { actorId, method, parameters });
 
-const cancelAbandoned = (context: Context) =>
-  write(
-    context,
-    (now) =>
-      pendingApprovalIds(context.input.database).map((approvalId) =>
+const RESTARTED = {
+  reason: "The Node restarted before a person answered.",
+  status: "cancelled",
+} as const;
+
+const reconcileAtStart =
+  (context: Context): ApprovalService["reconcileAtStart"] =>
+  (continuingTurnIds) =>
+    write(context, (now) =>
+      pendingApprovalIds(context.input.database).flatMap((approvalId) => {
+        const approval = readApproval(context.input.database, approvalId);
+        const continues = continuingTurnIds.has(approval.turnId);
+        if (continues && Date.parse(approval.expiresAt) > Date.parse(now))
+          return [approval];
         closeApproval(context.input.database, {
           approvalId,
           now,
-          reason: "The Node restarted before a person answered.",
-          status: "cancelled",
+          ...(continues ? EXPIRED : RESTARTED),
+        });
+        return [];
+      }),
+    ).pipe(
+      Effect.tap((kept) =>
+        Effect.sync(() => {
+          kept.forEach((approval) => {
+            const waiter = Deferred.makeUnsafe<Approval>();
+            context.kept.set(approval.approvalId, { approval, waiter });
+            context.waiters.set(approval.approvalId, waiter);
+          });
         }),
-      ).length,
+      ),
+      Effect.asVoid,
+    );
+
+/** Closes a kept request nobody claimed by its expiry, and forgets it and any decision it holds. */
+const expireUnclaimed = Effect.fn("Approval.expireKept")(function* (
+  context: Context,
+  approval: Approval,
+): Effect.fn.Return<void> {
+  const now = yield* Clock.currentTimeMillis;
+  yield* Effect.sleep(
+    Duration.millis(Math.max(0, Date.parse(approval.expiresAt) - now)),
+  );
+  if (!context.kept.delete(approval.approvalId)) return;
+  context.waiters.delete(approval.approvalId);
+  yield* Effect.ignore(close(context, approval.approvalId, EXPIRED));
+});
+
+const expireKept = (context: Context): Effect.Effect<void> =>
+  Effect.suspend(() =>
+    Effect.forEach(
+      Array.from(context.kept.values(), ({ approval }) => approval),
+      (approval) => expireUnclaimed(context, approval),
+      { concurrency: "unbounded", discard: true },
+    ),
   );
 
 /**
  * Durable approvals over the Node database plus the in-memory waits of
  * running workers. The database decides: a wait ends with whatever its row
- * records first, a person's decision, the expiry or a stop.
+ * records first, a person's decision, the expiry or the end of its turn. A
+ * Node stop is none of them: the row stays pending for the next start.
  */
 export const makeApprovalService = (
   input: ApprovalServiceInput,
 ): ApprovalService => {
   const context: Context = {
     input,
+    kept: new Map(),
     ttl: input.ttlMilliseconds ?? APPROVAL_TTL_MILLISECONDS,
     waiters: new Map(),
   };
   return {
     ask: ask(context),
-    cancelAbandoned: cancelAbandoned(context),
+    expireKept: expireKept(context),
     list: (parameters) =>
       wrapStoreRead(() => ({
         items: listApprovals(input.database, parameters),
         method: "approval.list" as const,
       })),
+    reconcileAtStart: reconcileAtStart(context),
     resolve: resolver(context),
     respond: respond(context),
     sessionOf: (approvalId) =>

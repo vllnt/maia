@@ -298,11 +298,328 @@ describe("worker approvals", () => {
           database,
           semaphore: yield* Semaphore.make(1),
         });
-        expect(yield* restarted.cancelAbandoned).toBe(1);
-        expect(
-          (yield* restarted.show(pending.approvalId)).approval.status,
-        ).toBe("cancelled");
+        yield* restarted.reconcileAtStart(new Set());
+        const cancelled = (yield* restarted.show(pending.approvalId)).approval;
+        expect(cancelled.status).toBe("cancelled");
+        expect(cancelled.resolution).toMatchObject({
+          actorId: "node",
+          reason: "The Node restarted before a person answered.",
+        });
         yield* Fiber.interrupt(asked);
+      }),
+  );
+});
+
+/**
+ * A Node whose stop leaves a waiting request pending, the request it left,
+ * and the Node that starts next on the same database. A second Session exists
+ * so a test can ask from the wrong one.
+ */
+const keptAcrossStop = (ask: WorkerApprovalAsk = command) =>
+  Effect.gen(function* () {
+    const database = openPortLeaseDatabase();
+    insertSession(database, "session_01");
+    insertSession(database, "session_02");
+    const stopped = makeApprovalService({
+      database,
+      semaphore: yield* Semaphore.make(1),
+      stopping: Effect.succeed(true),
+    });
+    const asked = yield* Effect.forkChild(stopped.ask(ask));
+    const kept = yield* pendingOf(stopped);
+    yield* Fiber.interrupt(asked);
+    const restarted = makeApprovalService({
+      database,
+      semaphore: yield* Semaphore.make(1),
+    });
+    return { database, kept, restarted };
+  });
+
+/** The cut turn of a Session that goes on, resumed or with a message queued behind it. */
+const CONTINUING_TURN = new Set(["turn_01"]);
+
+/** The same ask from the resumed turn: its own turn id differs from the kept request's. */
+const askAgain: WorkerApprovalAsk = { ...command, turnId: "turn_02" };
+
+const methodsOf = (database: DatabaseSync, approvalId: string) =>
+  receiptActors(database, approvalId).map(({ method }) => method);
+
+/** The requests waiting for a person, once `count` of them exist. */
+const pendingAtLeast = (
+  approvals: ReturnType<typeof makeApprovalService>,
+  count: number,
+) =>
+  Effect.gen(function* () {
+    yield* Effect.yieldNow;
+    const { items } = yield* approvals.list({ limit: 50 });
+    if (items.length < count) return yield* Effect.fail("not yet");
+    return items;
+  }).pipe(Effect.eventually);
+
+describe("a request kept across a Node restart", () => {
+  it.effect("stays pending when the Node stops while it waits", () =>
+    Effect.gen(function* () {
+      const { database, kept, restarted } = yield* keptAcrossStop();
+      expect((yield* restarted.show(kept.approvalId)).approval).toEqual(kept);
+      expect(methodsOf(database, kept.approvalId)).toEqual([
+        "approval.request",
+      ]);
+    }),
+  );
+
+  it.effect(
+    "is claimed by the same ask, once, and answered once without a second request",
+    () =>
+      Effect.gen(function* () {
+        const { database, kept, restarted } = yield* keptAcrossStop();
+        yield* restarted.reconcileAtStart(CONTINUING_TURN);
+        expect((yield* restarted.show(kept.approvalId)).approval).toEqual(kept);
+
+        const asked = yield* Effect.forkChild(restarted.ask(askAgain));
+        yield* Effect.yieldNow;
+        expect((yield* restarted.list({ limit: 10 })).items).toEqual([kept]);
+        const second = yield* Effect.forkChild(restarted.ask(askAgain));
+        const listed = yield* pendingAtLeast(restarted, 2);
+        expect(listed).toHaveLength(2);
+        expect(
+          listed.filter(({ approvalId }) => approvalId === kept.approvalId),
+        ).toEqual([kept]);
+        expect(methodsOf(database, kept.approvalId)).toEqual([
+          "approval.request",
+        ]);
+
+        const respond = {
+          approvalId: kept.approvalId,
+          commandId: "command_approve_kept",
+          decision: "approve",
+          requestDigest: kept.requestDigest,
+        } as const;
+        expect(
+          yield* failureCode(
+            restarted.respond(OPERATOR, {
+              ...respond,
+              requestDigest: `sha256:${"0".repeat(64)}`,
+            }),
+          ),
+        ).toBe("approval_request_changed");
+        yield* restarted.respond(OPERATOR, respond);
+        expect(yield* Fiber.join(asked)).toEqual({
+          decision: "approve",
+          forSession: false,
+        });
+        expect(methodsOf(database, kept.approvalId)).toEqual([
+          "approval.request",
+          "approval.respond",
+        ]);
+        yield* Fiber.interrupt(second);
+      }),
+  );
+
+  it.effect("opens a new request for any ask that is not the exact one", () =>
+    Effect.gen(function* () {
+      const { kept, restarted } = yield* keptAcrossStop();
+      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      const differing: readonly WorkerApprovalAsk[] = [
+        { ...askAgain, summary: `${command.summary} --force` },
+        { ...askAgain, reason: "Needs more network." },
+        { ...askAgain, forSessionOffered: false },
+        { ...askAgain, kind: "file_change" },
+        { ...askAgain, sessionId: "session_02" },
+      ];
+      const asks = yield* Effect.forEach(differing, (ask) =>
+        Effect.forkChild(restarted.ask(ask)),
+      );
+      const listed = yield* pendingAtLeast(restarted, differing.length + 1);
+      expect(listed).toHaveLength(differing.length + 1);
+      expect((yield* restarted.show(kept.approvalId)).approval).toEqual(kept);
+      yield* Effect.forEach(asks, (fiber) => Fiber.interrupt(fiber));
+    }),
+  );
+
+  it.effect("compares the options of a question, label by label", () =>
+    Effect.gen(function* () {
+      const { kept, restarted } = yield* keptAcrossStop(question);
+      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      const relabeled = yield* Effect.forkChild(
+        restarted.ask({
+          ...question,
+          options: [
+            { label: "Postgres", optionId: "option_1" },
+            { label: "MySQL", optionId: "option_2" },
+          ],
+          turnId: "turn_02",
+        }),
+      );
+      yield* pendingAtLeast(restarted, 2);
+      const exact = yield* Effect.forkChild(
+        restarted.ask({ ...question, turnId: "turn_02" }),
+      );
+      yield* Effect.yieldNow;
+      expect((yield* restarted.list({ limit: 10 })).items).toHaveLength(2);
+      yield* restarted.respond(OPERATOR, {
+        answer: "SQLite",
+        approvalId: kept.approvalId,
+        commandId: "command_answer_kept",
+        decision: "answer",
+        requestDigest: kept.requestDigest,
+      });
+      expect(yield* Fiber.join(exact)).toEqual({
+        answer: "SQLite",
+        decision: "answer",
+      });
+      yield* Fiber.interrupt(relabeled);
+    }),
+  );
+
+  it.effect(
+    "hands an answer given before the ask to the first exact ask only",
+    () =>
+      Effect.gen(function* () {
+        const { kept, restarted } = yield* keptAcrossStop();
+        yield* restarted.reconcileAtStart(CONTINUING_TURN);
+        yield* restarted.respond(OPERATOR, {
+          approvalId: kept.approvalId,
+          commandId: "command_early",
+          decision: "approve_for_session",
+          requestDigest: kept.requestDigest,
+        });
+
+        expect(yield* restarted.ask(askAgain)).toEqual({
+          decision: "approve",
+          forSession: true,
+        });
+        expect((yield* restarted.list({ limit: 10 })).items).toEqual([]);
+
+        const again = yield* Effect.forkChild(restarted.ask(askAgain));
+        const opened = yield* pendingOf(restarted);
+        expect(opened.approvalId).not.toBe(kept.approvalId);
+        yield* Fiber.interrupt(again);
+      }),
+  );
+
+  it.effect("hands no remembered answer to an ask past the expiry", () =>
+    Effect.gen(function* () {
+      const { kept, restarted } = yield* keptAcrossStop();
+      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* restarted.respond(OPERATOR, {
+        approvalId: kept.approvalId,
+        commandId: "command_early",
+        decision: "approve",
+        requestDigest: kept.requestDigest,
+      });
+      yield* TestClock.adjust("10 minutes");
+
+      const again = yield* Effect.forkChild(restarted.ask(askAgain));
+      const opened = yield* pendingOf(restarted);
+      expect(opened.approvalId).not.toBe(kept.approvalId);
+      yield* Fiber.interrupt(again);
+    }),
+  );
+
+  it.effect("expires when no ask claims it by its expiry", () =>
+    Effect.gen(function* () {
+      const { database, kept, restarted } = yield* keptAcrossStop();
+      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* Effect.forkChild(restarted.expireKept);
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("9 minutes");
+      expect((yield* restarted.show(kept.approvalId)).approval.status).toBe(
+        "pending",
+      );
+
+      yield* TestClock.adjust("1 minute");
+      expect((yield* restarted.show(kept.approvalId)).approval).toMatchObject({
+        resolution: { actorId: "node", reason: "No person answered in time." },
+        status: "expired",
+      });
+      expect(methodsOf(database, kept.approvalId)).toContain("approval.expire");
+      expect(
+        yield* failureCode(
+          restarted.respond(OPERATOR, {
+            approvalId: kept.approvalId,
+            commandId: "command_late",
+            decision: "approve",
+            requestDigest: kept.requestDigest,
+          }),
+        ),
+      ).toBe("approval_closed");
+    }),
+  );
+
+  it.effect("leaves a claimed request to the wait that claimed it", () =>
+    Effect.gen(function* () {
+      const { database, kept, restarted } = yield* keptAcrossStop();
+      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* Effect.forkChild(restarted.expireKept);
+      yield* Effect.yieldNow;
+      const asked = yield* Effect.forkChild(restarted.ask(askAgain));
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("10 minutes");
+      expect(yield* Fiber.join(asked)).toEqual({
+        decision: "deny",
+        reason: "No person answered in time.",
+      });
+      expect(
+        methodsOf(database, kept.approvalId).filter(
+          (method) => method === "approval.expire",
+        ),
+      ).toHaveLength(1);
+    }),
+  );
+
+  it.effect("is closed expired at start once its expiry has passed", () =>
+    Effect.gen(function* () {
+      const { database, kept, restarted } = yield* keptAcrossStop();
+      yield* TestClock.adjust("11 minutes");
+      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      expect((yield* restarted.show(kept.approvalId)).approval).toMatchObject({
+        resolution: { actorId: "node", reason: "No person answered in time." },
+        status: "expired",
+      });
+      expect(methodsOf(database, kept.approvalId)).toContain("approval.expire");
+    }),
+  );
+
+  it.effect(
+    "is denied at start when its Session does not go on after that turn",
+    () =>
+      Effect.gen(function* () {
+        const { database, kept, restarted } = yield* keptAcrossStop();
+        yield* restarted.reconcileAtStart(new Set(["turn_other"]));
+        expect((yield* restarted.show(kept.approvalId)).approval).toMatchObject(
+          {
+            resolution: {
+              actorId: "node",
+              reason: "The Node restarted before a person answered.",
+            },
+            status: "cancelled",
+          },
+        );
+        expect(methodsOf(database, kept.approvalId)).toContain(
+          "approval.cancel",
+        );
+        const again = yield* Effect.forkChild(restarted.ask(askAgain));
+        const opened = yield* pendingOf(restarted);
+        expect(opened.approvalId).not.toBe(kept.approvalId);
+        yield* Fiber.interrupt(again);
+      }),
+  );
+
+  it.effect(
+    "is denied when its turn ends again and the Node is not stopping",
+    () =>
+      Effect.gen(function* () {
+        const { database, kept, restarted } = yield* keptAcrossStop();
+        yield* restarted.reconcileAtStart(CONTINUING_TURN);
+        const asked = yield* Effect.forkChild(restarted.ask(askAgain));
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(asked);
+        expect((yield* restarted.show(kept.approvalId)).approval.status).toBe(
+          "cancelled",
+        );
+        expect(methodsOf(database, kept.approvalId)).toContain(
+          "approval.cancel",
+        );
       }),
   );
 });

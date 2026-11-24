@@ -1,6 +1,6 @@
 import { MAX_NOTE_ACTION_CHARACTERS, MAX_NOTE_ACTIONS } from "./policy.js";
 
-/** An action a person approved in the cut turn: it may or may not have run. */
+/** A request of the cut turn: approved, so it may or may not have run, or still waiting for a person. */
 export type UncertainAction = {
   readonly kind: string;
   readonly summary: string;
@@ -13,6 +13,8 @@ export type ResumeNoteInput = {
   readonly limit: number;
   /** This resume's place in the rolling hour, from 1. */
   readonly resumeNumber: number;
+  /** Requests of the cut turn that still wait for a person, at most one more than the note lists. */
+  readonly waiting: readonly UncertainAction[];
 };
 
 const oneLine = (text: string): string => {
@@ -26,19 +28,42 @@ const oneLine = (text: string): string => {
     : `${characters.slice(0, MAX_NOTE_ACTION_CHARACTERS).join("")}...`;
 };
 
+const listLines = (
+  heading: string,
+  actions: readonly UncertainAction[],
+  more: string,
+): readonly string[] => [
+  heading,
+  ...actions
+    .slice(0, MAX_NOTE_ACTIONS)
+    .map((action) => `- ${action.kind}: ${oneLine(action.summary)}`),
+  ...(actions.length > MAX_NOTE_ACTIONS ? [more] : []),
+];
+
 const actionLines = (actions: readonly UncertainAction[]): readonly string[] =>
   actions.length === 0
     ? [
         "Maia has no record of an approved action in that turn. Actions that needed no approval are not recorded, so check those too.",
       ]
-    : [
+    : listLines(
         "Approved actions that may or may not have finished:",
-        ...actions
-          .slice(0, MAX_NOTE_ACTIONS)
-          .map((action) => `- ${action.kind}: ${oneLine(action.summary)}`),
-        ...(actions.length > MAX_NOTE_ACTIONS
-          ? ["- and more approved actions in that turn"]
-          : []),
+        actions,
+        "- and more approved actions in that turn",
+      );
+
+const waitingLines = (
+  waiting: readonly UncertainAction[],
+): readonly string[] =>
+  waiting.length === 0
+    ? []
+    : [
+        "",
+        ...listLines(
+          "Actions you asked a person about that are still waiting for the answer:",
+          waiting,
+          "- and more actions waiting for an answer in that turn",
+        ),
+        "If you still need one of them, request the same action again, unchanged. Maia connects your request to the one that is already open, so the person is not asked twice. Any change makes it a new request.",
       ];
 
 /**
@@ -57,6 +82,7 @@ export const resumeNote = (input: ResumeNoteInput): string =>
     "- Do not repeat an action that changes something outside this Session, such as a push, a deploy, a message or a payment, until you have confirmed that it did not already happen.",
     "",
     ...actionLines(input.actions),
+    ...waitingLines(input.waiting),
     "",
     "Then continue the work of your previous turn.",
   ].join("\n");

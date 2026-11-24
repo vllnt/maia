@@ -29,6 +29,8 @@ const cutTurnSchema = Schema.Struct({
   commandId: Schema.String,
   /** The Session revision when the stop cut the turn. */
   cutRevision: Schema.BigInt,
+  /** The turns behind the cut one, all queued: the query drops any other turn. */
+  laterTurns: Schema.BigInt,
   sessionId: Schema.String,
   /** The Session revision now. */
   sessionRevision: Schema.BigInt,
@@ -48,8 +50,9 @@ const decodeActions = Schema.decodeUnknownSync(Schema.Array(actionSchema));
 
 /**
  * The newest turn of each Session that this start cut: its runtime ended and
- * its outcome is unknown. A turn cut by an earlier start, or one with a later
- * turn behind it, is not a candidate.
+ * its outcome is unknown, with the turns queued behind it counted. A turn cut
+ * by an earlier start, or one with a later turn that is not queued, is not a
+ * candidate.
  */
 const listCutTurns = (
   database: DatabaseSync,
@@ -58,7 +61,10 @@ const listCutTurns = (
   const statement = database.prepare(
     `SELECT turn.turn_id AS turnId, turn.session_id AS sessionId,
        turn.command_id AS commandId, turn.session_revision AS cutRevision,
-       session.revision AS sessionRevision
+       session.revision AS sessionRevision,
+       (SELECT count(*) FROM session_turns AS later
+         WHERE later.session_id = turn.session_id AND later.sequence > turn.sequence
+       ) AS laterTurns
      FROM session_turns AS turn
      JOIN sessions AS session ON session.session_id = turn.session_id
      WHERE turn.state = 'outcome-unknown' AND turn.failure_reason = 'runtime_exited'
@@ -66,6 +72,7 @@ const listCutTurns = (
        AND NOT EXISTS (
          SELECT 1 FROM session_turns AS later
          WHERE later.session_id = turn.session_id AND later.sequence > turn.sequence
+           AND later.state != 'queued'
        )
      ORDER BY turn.sequence LIMIT ?`,
   );
@@ -89,15 +96,15 @@ const writtenSince = (database: DatabaseSync, cut: CutTurn): boolean =>
     .get(cut.turnId, cut.commandId) !== undefined;
 
 /**
- * The cut turn still waits for a person when a request on the turn stays
- * pending, or when the Node cancelled the request at this start because
- * nobody could answer.
+ * The cut turn still waits for a person when the Node cancelled a request on
+ * it, because nobody could answer. A request that stays pending does not
+ * block: the resumed worker asks again, and the note says so.
  */
 const waitedOnPerson = (database: DatabaseSync, turnId: string): boolean =>
   database
     .prepare(
       `SELECT 1 AS found FROM session_approvals
-       WHERE turn_id = ? AND status IN ('pending', 'cancelled') LIMIT 1`,
+       WHERE turn_id = ? AND status = 'cancelled' LIMIT 1`,
     )
     .get(turnId) !== undefined;
 
@@ -138,6 +145,23 @@ const approvedActions = (
       .all(turnId, MAX_NOTE_ACTIONS + 1),
   );
 
+/** Requests of the cut turn that stay open for the worker's next ask. */
+const waitingActions = (
+  database: DatabaseSync,
+  turnId: string,
+  now: string,
+): readonly UncertainAction[] =>
+  decodeActions(
+    database
+      .prepare(
+        `SELECT kind, json_extract(record_json, '$.summary') AS summary
+         FROM session_approvals
+         WHERE turn_id = ? AND status = 'pending' AND expires_at > ?
+         ORDER BY created_at, approval_id LIMIT ?`,
+      )
+      .all(turnId, now, MAX_NOTE_ACTIONS + 1),
+  );
+
 const skipped = (
   cut: CutTurn,
   reason: AutoResumeSkip,
@@ -150,8 +174,16 @@ const skipped = (
   turnId: cut.turnId,
 });
 
+/** A turn queued behind the cut one carries the Session on; it needs no note. */
+const queuedBehind = (cut: CutTurn): AutoResumeOutcome => ({
+  outcome: "queued_behind",
+  sessionId: cut.sessionId,
+  turnId: cut.turnId,
+});
+
 type ResumeContext = {
   readonly limit: number;
+  readonly now: string;
   readonly send: ResumeSender;
   readonly windowStart: string;
 };
@@ -172,7 +204,7 @@ const blockedBy = (
 const resumeRequest = (
   database: DatabaseSync,
   cut: CutTurn,
-  { earlier, limit }: { readonly earlier: number; readonly limit: number },
+  { earlier, limit, now }: ResumeContext & { readonly earlier: number },
 ): Parameters<ResumeSender>[0] => ({
   commandId: autoResumeCommandId(cut.turnId),
   expectedRevision: cut.sessionRevision.toString(),
@@ -181,6 +213,7 @@ const resumeRequest = (
     actions: approvedActions(database, cut.turnId),
     limit,
     resumeNumber: earlier + 1,
+    waiting: waitingActions(database, cut.turnId, now),
   }),
 });
 
@@ -195,10 +228,7 @@ const resumeOne = (
   if (earlier >= context.limit) return skipped(cut, "limit_reached");
   try {
     const resumeTurnId = context.send(
-      resumeRequest(database, cut, {
-        earlier,
-        limit: context.limit,
-      }),
+      resumeRequest(database, cut, { ...context, earlier }),
     );
     return {
       outcome: "resumed",
@@ -217,9 +247,12 @@ const resumeOne = (
 
 /**
  * Queues a resume note behind each Session whose turn this start cut (turns
- * changed at or after `since`), when nobody wrote since, no request waits for a
- * person and the Session has had fewer than `limit` automatic resumes in the
- * rolling hour. It reads durable state alone, so it needs no surviving helper.
+ * changed at or after `since`), when nobody wrote since, the Node cancelled no
+ * request on the turn and the Session has had fewer than `limit` automatic
+ * resumes in the rolling hour. A request still pending on the turn goes into
+ * the note. A Session with a turn queued behind the cut one gets no note: the
+ * person's message runs as written, and the outcome says so. It reads durable
+ * state alone, so it needs no surviving helper.
  */
 export const queueResumesAfterStop = (
   database: DatabaseSync,
@@ -234,6 +267,13 @@ export const queueResumesAfterStop = (
     Date.parse(input.recordedAt) - AUTO_RESUME_WINDOW_MILLISECONDS,
   ).toISOString();
   return listCutTurns(database, input.since).map((cut) =>
-    resumeOne(database, cut, { limit: input.limit, send, windowStart }),
+    cut.laterTurns > 0n
+      ? queuedBehind(cut)
+      : resumeOne(database, cut, {
+          limit: input.limit,
+          now: input.recordedAt,
+          send,
+          windowStart,
+        }),
   );
 };

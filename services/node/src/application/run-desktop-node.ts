@@ -608,7 +608,9 @@ const acquireDatabase = Effect.fn("DesktopNode.acquireDatabase")(function* (
     measureStartupPhase(
       input.startupTimings,
       "database",
-      databaseService.acquire(input.paths),
+      databaseService.acquire(input.paths, {
+        stopping: Deferred.isDone(input.context.stopped),
+      }),
     ),
     (resource) => releaseDatabase(resource, input.lockReleaseGate),
   );
@@ -1453,11 +1455,10 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
     yield* failClosedTestReconciliationIfRequested();
     // No runtime survived the previous Node, so neither does its credential.
     yield* resources.sessionCredentials.revokeAtStart;
-    // Nobody waits on a request the previous Node held: deny it.
-    yield* resources.database.approvals.cancelAbandoned;
     yield* reconcileSessionActivations(
       sessionActivationServices(input, resources),
     );
+    yield* Effect.forkScoped(resources.database.approvals.expireKept);
     yield* Effect.logInfo("maia.node.session_activations_reconciled");
     yield* resources.portLeases.reconcileAtStart;
   },

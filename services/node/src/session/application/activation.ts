@@ -954,6 +954,11 @@ const scheduleQueuedActivations = Effect.fn(
   );
 });
 
+/**
+ * Settles cut turns and launches, takes back the resumable Sessions, settles
+ * the open requests of the Sessions that go on, then starts the workers, so a
+ * worker that asks again finds its open request.
+ */
 export const reconcileSessionActivations = Effect.fn(
   "Session.reconcileActivations",
 )(function* (
@@ -962,7 +967,8 @@ export const reconcileSessionActivations = Effect.fn(
   const resume = yield* planAutoResume();
   yield* failUncertainTurns(services.database);
   yield* failUncertainLaunches(services.database);
-  yield* resumeSessionsCut(services.database, resume);
+  const continuingTurnIds = yield* resumeSessionsCut(services.database, resume);
+  yield* services.database.approvals.reconcileAtStart(continuingTurnIds);
   yield* scheduleRecoverableActivations(services);
   yield* scheduleQueuedActivations(services);
 });

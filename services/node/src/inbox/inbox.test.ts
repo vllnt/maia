@@ -84,6 +84,27 @@ const ofKind = (items: readonly InboxItem[], kind: InboxItem["kind"]) => {
   return found;
 };
 
+/**
+ * A Node that stopped while a worker's request waited, and the Node that
+ * starts next on the same database, before it settles what the stop left.
+ */
+const afterRestart = Effect.gen(function* () {
+  const database = openPortLeaseDatabase();
+  insertSession(database, "session_01");
+  const semaphore = yield* Semaphore.make(1);
+  const stopped = makeApprovalService({
+    database,
+    semaphore,
+    stopping: Effect.succeed(true),
+  });
+  const cut = yield* Effect.forkChild(stopped.ask(command));
+  const kept = yield* pendingOf(stopped);
+  yield* Fiber.interrupt(cut);
+  const approvals = makeApprovalService({ database, semaphore });
+  const inbox = makeInboxService({ approvals, database, semaphore });
+  return { approvals, database, inbox, kept };
+});
+
 describe("person inbox: a worker's request", () => {
   it.effect(
     "posts an item for the request, shows it, and answers it once with one receipt that settles the item",
@@ -214,6 +235,62 @@ describe("person inbox: a worker's request", () => {
           .get(),
       ).toEqual({ count: 0 });
     }),
+  );
+
+  it.effect(
+    "keeps the item of a request a Node stop left pending, and hands its answer to the worker that asks again",
+    () =>
+      Effect.gen(function* () {
+        const { approvals, database, inbox, kept } = yield* afterRestart;
+        yield* approvals.reconcileAtStart(new Set(["turn_01"]));
+        const item = only((yield* inbox.list(PERSON, { limit: 10 })).items);
+        expect(item).toMatchObject({
+          approvalId: kept.approvalId,
+          revision: "1",
+          state: "open",
+        });
+
+        const asked = yield* Effect.forkChild(
+          approvals.ask({ ...command, turnId: "turn_02" }),
+        );
+        yield* Effect.yieldNow;
+        expect(only((yield* inbox.list(PERSON, { limit: 10 })).items)).toEqual(
+          item,
+        );
+
+        const result = yield* inbox.respond(PERSON, {
+          commandId: "command_answer_kept",
+          decision: "approve",
+          itemId: item.itemId,
+          requestDigest: kept.requestDigest,
+        });
+        expect(result).toMatchObject({
+          approval: { approvalId: kept.approvalId, status: "approved" },
+          delivery: "new",
+          item: { itemId: item.itemId, revision: "2", state: "settled" },
+        });
+        expect(yield* Fiber.join(asked)).toEqual({
+          decision: "approve",
+          forSession: false,
+        });
+        expect(receiptMethods(database, kept.approvalId)).toEqual([
+          "approval.request",
+          "inbox.respond",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "settles the item of a request a Node stop left pending when its Session does not go on",
+    () =>
+      Effect.gen(function* () {
+        const { approvals, inbox, kept } = yield* afterRestart;
+        yield* approvals.reconcileAtStart(new Set());
+        expect((yield* inbox.list(PERSON, { limit: 10 })).items).toEqual([]);
+        expect(
+          (yield* inbox.list(PERSON, { limit: 10, state: "settled" })).items,
+        ).toMatchObject([{ approvalId: kept.approvalId, state: "settled" }]);
+      }),
   );
 
   it.effect("posts a question as a question and answers it with the text", () =>

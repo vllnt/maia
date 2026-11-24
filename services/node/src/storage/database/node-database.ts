@@ -2356,7 +2356,16 @@ const databaseHealth = (
   schemaVersion,
 });
 
-type ResourceCoreInput = {
+/** What the Node that opens the resource tells it about itself. */
+type AcquireOptions = {
+  /** Reads the Node's stop request; absent, the Node never stops. */
+  readonly stopping?: Effect.Effect<boolean>;
+};
+
+/** The schema version a resource opens at, with what the Node tells it. */
+type OpenTarget = AcquireOptions & { readonly schemaVersion: number };
+
+type ResourceCoreInput = AcquireOptions & {
   readonly database: DatabaseSync;
   readonly eventStatus: EventJournalStatus;
   readonly paths: ResolvedProfilePaths;
@@ -2378,6 +2387,7 @@ const resourceStores = (input: ResourceCoreInput) => ({
   approvals: makeApprovalService({
     database: input.database,
     semaphore: input.semaphore,
+    ...(input.stopping === undefined ? {} : { stopping: input.stopping }),
   }),
   makePortLeaseStore: (nodeEpoch: string) =>
     makePortLeaseStore({
@@ -2562,7 +2572,7 @@ const makeEngineStore = (
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
-  schemaVersion: number,
+  { schemaVersion, ...options }: OpenTarget,
 ) {
   const settings = yield* readSessionSettings;
   const semaphore = yield* Semaphore.make(1);
@@ -2577,7 +2587,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   const eventStatus = makeEventJournalStatus(database);
   return {
     ...resourceCore(
-      { database, eventStatus, paths, schemaVersion, semaphore },
+      { ...options, database, eventStatus, paths, schemaVersion, semaphore },
       observation,
     ),
     admissionCaps: settings.caps,
@@ -2592,8 +2602,9 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
 const initializeDatabase = Effect.fn("NodeDatabase.initialize")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
-  targetVersion: number,
+  target: OpenTarget,
 ): Effect.fn.Return<NodeDatabaseResource, NodeRuntimeError> {
+  const targetVersion = target.schemaVersion;
   const appliedAt = DateTime.formatIso(yield* DateTime.now);
   const currentVersion = yield* configureAndInspect(database);
   yield* backUpIfRequired({
@@ -2613,7 +2624,7 @@ const initializeDatabase = Effect.fn("NodeDatabase.initialize")(function* (
       },
     });
   }
-  return yield* makeResource(database, paths, targetVersion);
+  return yield* makeResource(database, paths, target);
 });
 
 const closeAfterFailedInitialization = (database: DatabaseSync) =>
@@ -2660,23 +2671,25 @@ const makeAcquireAtVersion = (
   Effect.fn("NodeDatabase.acquireAtVersion")(function* (
     paths: ResolvedProfilePaths,
     targetVersion: number,
+    options: AcquireOptions = {},
   ): Effect.fn.Return<NodeDatabaseResource, NodeRuntimeError> {
     yield* validateTargetVersion(targetVersion);
     yield* prepareDatabase(paths, prepareDatabaseFile);
     yield* requireCompatibleStorage(paths.databasePath, targetVersion);
     yield* prepareDatabase(paths, ensureOwnedRegularFile);
     const database = yield* openDatabase(paths.databasePath);
-    return yield* initializeDatabase(database, paths, targetVersion).pipe(
-      Effect.onError(() => closeAfterFailedInitialization(database)),
-    );
+    return yield* initializeDatabase(database, paths, {
+      ...options,
+      schemaVersion: targetVersion,
+    }).pipe(Effect.onError(() => closeAfterFailedInitialization(database)));
   });
 
 const makeNodeDatabase = Effect.gen(function* () {
   const load = yield* Effect.cached(loadSqliteModule);
   const acquireAtVersion = makeAcquireAtVersion(makeOpenDatabase(load));
   const acquire = Effect.fn("NodeDatabase.acquire")(
-    (paths: ResolvedProfilePaths) =>
-      acquireAtVersion(paths, LATEST_SCHEMA_VERSION),
+    (paths: ResolvedProfilePaths, options?: AcquireOptions) =>
+      acquireAtVersion(paths, LATEST_SCHEMA_VERSION, options),
   );
   return {
     acquire,
@@ -2690,6 +2703,7 @@ export class NodeDatabase extends Context.Service<
   {
     readonly acquire: (
       paths: ResolvedProfilePaths,
+      options?: AcquireOptions,
     ) => Effect.Effect<NodeDatabaseResource, NodeRuntimeError>;
     readonly preload: Effect.Effect<void, NodeRuntimeError>;
   }
@@ -2705,10 +2719,14 @@ export class NodeDatabase extends Context.Service<
 }
 
 export const nodeDatabaseInternals = {
-  acquireAtVersion: (paths: ResolvedProfilePaths, targetVersion: number) =>
+  acquireAtVersion: (
+    paths: ResolvedProfilePaths,
+    targetVersion: number,
+    options?: AcquireOptions,
+  ) =>
     makeNodeDatabase.pipe(
       Effect.flatMap(({ acquireAtVersion }) =>
-        acquireAtVersion(paths, targetVersion),
+        acquireAtVersion(paths, targetVersion, options),
       ),
     ),
   databaseHealth,
