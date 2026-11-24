@@ -49,6 +49,13 @@ export type NativeProcessHostLaunch = {
    * (`attachNativeProcessHost`). Without it the helper ends the tree at once.
    */
   readonly lease?: ProcessHostLease;
+  /**
+   * The cgroup a Linux helper joins before the Node sends it a frame, so that
+   * the service manager that ends the Node's cgroup leaves the helper running
+   * (`HelperPlacement`). A launch whose helper cannot join fails closed.
+   * Without it the helper stays in the cgroup it started in.
+   */
+  readonly placement?: string;
   readonly registerPrepared: (
     prepared: NativeProcessHostPrepared,
   ) => Effect.Effect<NativeProcessHostRegistration, NodeRuntimeError>;

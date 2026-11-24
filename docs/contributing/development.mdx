@@ -1185,10 +1185,10 @@ the record. Restart recovery spares a recorded running Terminal that has no
 unfinished mutation and still disconnects one that has. A Terminal that a Node
 adopted and does not keep ends with the scope that holds it, as a launched one
 does (ZU1a-3b-2b in the
-[roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). The opt-in is
-the start-up option `keepTerminals`. The restart test turns it on; a Node you
-install leaves it off, so its Terminals still end with it, until a launched
-helper lives in the helper unit (ZU1a-3c).
+[roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). The start-up
+option `keepTerminals` forces a lease for every Terminal; the restart test turns
+it on and a Node you install leaves it off. An installed Node keeps a Terminal
+exactly when its helper can live in the helper unit (ZU1a-3c, below).
 
 A remote install writes a second systemd user unit, `maia-helpers-<profile>.service`,
 beside the Node's `maia-node-<profile>.service`. It owns a delegated cgroup, runs
@@ -1196,9 +1196,41 @@ a placeholder in its `holder` subgroup and ends everything in it
 (`KillMode=control-group`) when it stops. Neither unit requires or orders the
 other, so a Node restart or a release switch leaves the helper unit running, and
 the install only starts it when it is not running. A rollback's database restore
-and an uninstall stop it, after the Node unit. No helper a Node launches runs in
-it yet: such a helper stays in the Node unit's cgroup, which systemd ends with
-the Node, so an installed Node does not keep its Terminals yet (ZU1a-3c).
+and an uninstall stop it, after the Node unit.
+
+A helper that a Node launches for a Terminal lives in the helper unit. The Node
+derives that unit's cgroup from its own (`/proc/self/cgroup`): the Node unit's
+`node` subgroup names the sibling `maia-helpers-<profile>.service`, and the
+helper joins its `holder` subgroup. The Node writes the new helper's process ID
+to that subgroup's `cgroup.procs` before it sends the helper anything, and reads
+the helper's cgroup back; a move that fails fails the launch and ends the
+helper. For every Terminal launch the Node first checks that the unit exists, is
+delegated to its user as the Node unit's own delegation is, and that it may
+write `cgroup.procs` in `holder` and in the common ancestor. A Node that
+passes keeps the Terminal under the lease. A Node that does not (a login
+session, a lab unit, a missing or undelegated helper unit) launches the Terminal
+without a lease, writes one log line with the reason and lets the Terminal end
+with the Node, as before.
+
+A stop of the helper unit ends the helpers and trees in it at once
+(`KillMode=control-group` with `KillSignal=SIGKILL`). A helper ignores the
+terminating signal, because its Node alone tells it what to do, so the default
+signal would hold the stop for 30 seconds and leave the unit failed. The kill
+is the stop's own, so the unit counts it as a clean exit, and `Restart=always`
+brings the placeholder back when anything else ends it. The next install or
+update of an existing install rewrites the helper unit and reloads the service
+manager; it does not restart the unit, and the running unit takes the new stop
+settings from the reload. A Node installed before the helper unit existed gets
+it from that install too, and keeps Terminals from then on.
+
+Stop the Node unit before the helper unit, as the rollback restore and the
+uninstall do. A Node whose Terminal helper is killed under it exits and is
+started again by its unit.
+
+No automated test runs two real user units yet. The check was run by hand on an
+installed Node: after a restart of the Node unit, and after a switch to another
+release, the Terminal kept its shell and took new input; a stop of the helper
+unit ended it (ZU1a-3c).
 
 ## Agent gates (planned)
 

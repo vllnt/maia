@@ -37,6 +37,7 @@ import type {
   NativeProcessHostHelperExit,
   NativeProcessHostTransport,
 } from "./bootstrap.js";
+import { joinHelperCgroup } from "./cgroup-delegation.js";
 
 type PosixHelper = ChildProcessByStdio<Writable, Readable, null>;
 
@@ -466,6 +467,8 @@ type VouchedHelperInput = {
   readonly artifact: NativeProcessHostArtifactLease;
   readonly authorization?: ProcessLaunchAuthorization;
   readonly options: PosixNativeProcessHostOptions;
+  /** The cgroup the helper joins before the Node sends it a frame. */
+  readonly placement?: string;
   readonly request: RegisteredProcessResourceLaunchRequest;
 };
 
@@ -535,14 +538,25 @@ const openHelper = Effect.fnUntraced(function* (
       }),
   );
   yield* verifyArtifactBinding(input.artifact);
+  if (input.placement !== undefined) {
+    yield* joinHelperCgroup(child.pid, input.placement).pipe(
+      Effect.provide(NodeFileSystem.layer),
+    );
+  }
   return helperTransport(child, input, keep);
 });
 
 export const makePosixNativeProcessHostBootstrap = (
   options: PosixNativeProcessHostOptions,
 ): NativeProcessHostBootstrap => ({
-  open: (artifact, request, authorization) =>
-    openHelper({ artifact, authorization, options, request }),
+  open: (artifact, request, launch) =>
+    openHelper({
+      artifact,
+      authorization: launch?.authorization,
+      options,
+      placement: launch?.placement,
+      request,
+    }),
 });
 
 /** Kernel ABI numbers are short; a longer answer is not the helper's. */

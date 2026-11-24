@@ -1,5 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  rmdir,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -25,6 +32,8 @@ import type { NodeRuntimeError } from "../../../../errors/index.js";
 import type { RegisteredProcessResourceLaunchRequest } from "../../contract/index.js";
 import type { DarwinVouchedTargetExpectation } from "../../launch/index.js";
 import {
+  CGROUP_ROOT,
+  delegationParent,
   makePosixNativeProcessHostBootstrap,
   NativeProcessHostAdapter,
   nativeProcessHostAdapterLayer,
@@ -222,7 +231,74 @@ const goneWithin = (pid: number, attempts: number): Effect.Effect<boolean> =>
     Effect.orElseSucceed(() => false),
   );
 
+/**
+ * A stand-in for a helper unit: a cgroup beside the test's own, as a service
+ * manager makes for the unit, with the `holder` subgroup a helper joins.
+ */
+const makeHelperUnitStandIn = async (): Promise<string> => {
+  const parent = delegationParent(await readFile("/proc/self/cgroup", "utf8"));
+  if (parent === undefined) {
+    throw new TypeError("The test runs outside a delegated cgroup.");
+  }
+  await writeFile(
+    `${CGROUP_ROOT}${parent}/cgroup.subtree_control`,
+    "+cpu +memory +pids",
+  );
+  const unit = `${parent}/maia-placed-${randomBytes(4).toString("hex")}`;
+  await mkdir(`${CGROUP_ROOT}${unit}/holder`, { recursive: true });
+  return unit;
+};
+
+/** Removes the stand-in once its helper and trees have gone, which takes a moment. */
+const removeHelperUnitStandIn = (unit: string) =>
+  Effect.tryPromise({
+    catch: (error) => error,
+    try: async () => {
+      await rmdir(`${CGROUP_ROOT}${unit}/holder`);
+      await rmdir(`${CGROUP_ROOT}${unit}`);
+    },
+  }).pipe(
+    Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 50 }),
+    Effect.ignore,
+  );
+
 describeHost("A Terminal kept by its helper when its Node shuts down", () => {
+  it.live(
+    "runs in the cgroup its helper was given, beside the helper",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const unit = yield* Effect.acquireRelease(
+            Effect.promise(makeHelperUnitStandIn),
+            removeHelperUnitStandIn,
+          );
+          const adapter = yield* startAdapter;
+          const request = yield* Effect.promise(terminalRequest);
+          const seen = yield* Ref.make("");
+          const membership = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const process_ = yield* adapter.launch({
+                placement: `${unit}/holder`,
+                registerPrepared: () =>
+                  Effect.succeed({ treeId: "process_placed" }),
+                request,
+                targetTriple: "linux-x64",
+              });
+              yield* readUntil(process_.standardOutput, seen, (text) =>
+                ticks(text).includes(1),
+              );
+              const shell = /tick-1 pid-(\d+)/.exec(yield* Ref.get(seen))?.[1];
+              return yield* Effect.promise(() =>
+                readFile(`/proc/${String(shell)}/cgroup`, "utf8"),
+              );
+            }),
+          );
+          expect(membership.startsWith(`0::${unit}/maia-tree-`)).toBe(true);
+        }),
+      ),
+    TIMEOUT_MILLISECONDS,
+  );
+
   it.live(
     "survives the close of the scope that holds it and is adopted with the same shell",
     () =>

@@ -6,10 +6,19 @@ export {
 export { type NativeProcessHostBootstrap } from "./bootstrap.js";
 export { nativeHostCapability, nativeHostTargetSource } from "./capability.js";
 export {
+  CGROUP_ROOT,
   CgroupDelegation,
   cgroupDelegationLayer,
   type CgroupDelegationState,
+  delegationParent,
+  HELPER_UNIT_SUBGROUP,
+  HelperPlacement,
+  helperPlacementLayer,
+  type HelperPlacementRefusal,
+  type HelperPlacementState,
+  helperUnitCgroupFor,
   makeCgroupDelegation,
+  NODE_UNIT_SUBGROUP,
 } from "./cgroup-delegation.js";
 export {
   type NativeProcessHostAdapterService,

@@ -420,6 +420,49 @@ describe("Effect NativeProcessHost adapter", () => {
     await expect(access(sentinel)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("hands the cgroup a helper must join to its bootstrap, and none when there is none", async () => {
+    const artifact = await makeArtifact();
+    const opened: (string | undefined)[] = [];
+    const inner = fixtureBootstrap("normal");
+    const bootstrap: NativeProcessHostBootstrap = {
+      open: (file, launchRequest, launch) => {
+        opened.push(launch?.placement);
+        return inner.open(file, launchRequest, launch);
+      },
+    };
+    const launch = (placement?: string) =>
+      Effect.runPromise(
+        Effect.result(
+          Effect.scoped(
+            NativeProcessHostAdapter.use((adapter) =>
+              adapter.launch({
+                ...(placement === undefined ? {} : { placement }),
+                registerPrepared: () =>
+                  Effect.fail(
+                    makeNodeRuntimeError("storage_failed", "injected failure"),
+                  ),
+                request: request(),
+                targetTriple: "darwin-arm64",
+              }),
+            ),
+          ).pipe(
+            Effect.provide(
+              nativeProcessHostAdapterLayer({
+                artifact: artifact.expectation,
+                bootstrap,
+              }),
+            ),
+          ),
+        ),
+      );
+    await launch("/user.slice/maia-helpers-dev.service/holder");
+    await launch();
+    expect(opened).toEqual([
+      "/user.slice/maia-helpers-dev.service/holder",
+      undefined,
+    ]);
+  });
+
   it("never sends START when durable registration fails", async () => {
     const artifact = await makeArtifact();
     const sentinel = join(artifact.root, "must-not-start");

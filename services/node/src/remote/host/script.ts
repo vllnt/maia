@@ -647,8 +647,8 @@ const writeUnit = (
 
 /**
  * Writes the helper unit when it differs. A new or changed helper unit never
- * marks a restart: the Node unit stays unchanged, and a running helper unit
- * keeps the text it started with until an explicit stop.
+ * marks a restart: the Node unit stays unchanged, and the reload gives a
+ * running helper unit its new stop settings without stopping it.
  */
 const writeHelperUnit = (
   service: ServiceDefinition,

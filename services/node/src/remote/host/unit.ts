@@ -43,17 +43,27 @@ const SERVICE_DIRECTIVES = [
 
 /**
  * Directives for the helper unit. It owns a delegated cgroup and runs nothing
- * but a placeholder in its `holder` subgroup, so the helpers that later live
- * in that cgroup stay beside it. `KillMode=control-group` ends them all
- * when the unit stops. The Node unit neither requires nor orders it, so a
- * restart of the Node leaves it running (the ZU0 spike's sibling layout).
+ * but a placeholder in its `holder` subgroup. A Node moves the helper of each
+ * Terminal it launches into that subgroup (`HelperPlacement`), so the helper
+ * and the tree cgroups it creates beside itself live in the unit's cgroup.
+ * `KillMode=control-group` ends them all when the unit stops, and it ends them
+ * with `KillSignal=SIGKILL`: a helper ignores the terminating signal, because
+ * its Node alone tells it what to do, so the default signal would hold a stop
+ * for the whole `TimeoutStopSec` and leave the unit failed. That kill is the
+ * stop's own, so it counts as a clean exit (`SuccessExitStatus`), and
+ * `Restart=always` brings the placeholder back when anything else ends it. The
+ * Node unit neither requires nor orders it, so a restart of the Node leaves it
+ * running (the ZU0 spike's sibling layout). The names of both units' subgroups
+ * are the ones the Node derives its helper unit from.
  */
 const HELPER_DIRECTIVES = [
   "Type=simple",
-  "Restart=on-failure",
+  "Restart=always",
   "RestartSec=5",
   "TimeoutStopSec=30",
   "KillMode=control-group",
+  "KillSignal=SIGKILL",
+  "SuccessExitStatus=SIGKILL",
   "Delegate=yes",
   "DelegateSubgroup=holder",
   ...HARDENING,

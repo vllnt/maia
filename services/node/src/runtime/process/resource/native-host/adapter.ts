@@ -285,11 +285,10 @@ const openBootstrapTransport = (
         openNativeProcessHostArtifact(runtime.options.artifact),
       ).pipe(
         Effect.flatMap((artifact) =>
-          runtime.options.bootstrap.open(
-            artifact,
-            input.request,
-            input.authorization,
-          ),
+          runtime.options.bootstrap.open(artifact, input.request, {
+            authorization: input.authorization,
+            placement: input.placement,
+          }),
         ),
       ),
     (artifactScope, exit) => Scope.close(artifactScope, exit),

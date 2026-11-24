@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import type { NodeRuntimeError } from "../../errors/index.js";
 
 import type { NativeProcessHostReleaseIdentity } from "./native-host/artifact/index.js";
+import { helperPlacementLayer } from "./native-host/index.js";
 import { KeepTerminals } from "./native-manager.js";
 import { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 import { ProcessResourceManager } from "./service.js";
@@ -12,9 +13,11 @@ import { makeWindowsSourceCandidateLayer } from "./windows-source-candidate-laye
 /** What a Node start-up decides about its process manager. */
 export type ProcessResourceLayerOptions = {
   /**
-   * True when a helper this Node launches outlives the Node. A service unit
-   * that ends its whole cgroup with the Node ends the helper too, so an
-   * installed Node leaves this off, and its Terminals end with it as before.
+   * Forces every Terminal to launch under a lease, which suits a host where
+   * nothing ends the helper with the Node. The product composition leaves it
+   * off: an installed Node keeps a Terminal when its helper can live in the
+   * helper unit (`helperPlacementLayer`) and not otherwise, and a Node anywhere
+   * else ends its Terminals with it.
    */
   readonly keepTerminals?: boolean;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
@@ -38,7 +41,9 @@ const productionProcessResourceLayer = (
   if (identity.targetTriple === "win32-x64") {
     return makeWindowsSourceCandidateLayer({ identity, nodeExecutablePath });
   }
-  return makePosixSourceCandidateLayer({ identity, nodeExecutablePath });
+  return makePosixSourceCandidateLayer({ identity, nodeExecutablePath }).pipe(
+    Layer.provide(helperPlacementLayer),
+  );
 };
 
 /**

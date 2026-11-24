@@ -2,7 +2,15 @@ import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Deferred, Effect, Layer, Ref, type Scope, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  Layer,
+  Logger,
+  Ref,
+  type Scope,
+  Stream,
+} from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -26,6 +34,8 @@ import {
 } from "./contract/index.js";
 import {
   CgroupDelegation,
+  HelperPlacement,
+  type HelperPlacementState,
   LandlockAbi,
   type NativeProcessHostAdapterService,
   type NativeProcessHostAdoption,
@@ -574,5 +584,123 @@ describe("native ProcessResourceManager Terminal adoption", () => {
       "Failure",
     ]);
     expect(refusals.adopted).toBe(0);
+  });
+});
+
+const placed: HelperPlacementState = {
+  cgroup: "/app.slice/maia-helpers-main.service/holder",
+  state: "placed",
+};
+
+/**
+ * Launches one Terminal, or the given request, on a manager whose placement
+ * answers `state`, and returns what the launch asked of its helper and the
+ * lines the manager logged.
+ */
+const launchWithPlacement = async (input: {
+  /** The fake host admits a Terminal alone, so a launch of another owner ends refused after the host saw it. */
+  readonly hostRefuses?: boolean;
+  readonly keepTerminals: boolean;
+  readonly request?: ProcessResourceLaunchRequest;
+  readonly state: HelperPlacementState;
+}) => {
+  const request = input.request ?? (await terminalRequest());
+  const lines: string[] = [];
+  const logger = Logger.make(({ message }) => {
+    lines.push(String(message));
+  });
+  const harness = await Effect.runPromise(
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* withManager(harness, input.keepTerminals, (manager) =>
+        input.hostRefuses === true
+          ? Effect.ignore(manager.spawn(request))
+          : Effect.asVoid(manager.spawn(request)),
+      ).pipe(
+        Effect.provideService(HelperPlacement, Effect.succeed(input.state)),
+        Effect.provide(Logger.layer([logger])),
+      );
+      return harness;
+    }),
+  );
+  return { launch: harness.launches.at(0), lines };
+};
+
+describe("native ProcessResourceManager Terminal placement", () => {
+  it("launches a Terminal under a lease, placed in the helper unit, where its helper can live there", async () => {
+    const { launch, lines } = await launchWithPlacement({
+      keepTerminals: false,
+      state: placed,
+    });
+    expect({
+      lease: launch?.lease?.milliseconds,
+      placement: launch?.placement,
+    }).toEqual({
+      lease: processResourcePolicy.helperLeaseDefaultMilliseconds,
+      placement: placed.cgroup,
+    });
+    expect(lines).toEqual([]);
+  });
+
+  it("launches a Terminal without a lease or a placement, and says why once, where its helper cannot live in the helper unit", async () => {
+    const reasons = [
+      "not_two_unit_layout",
+      "helper_unit_absent",
+      "helper_unit_not_delegated",
+    ] as const;
+    const outcomes = await Promise.all(
+      reasons.map((reason) =>
+        launchWithPlacement({
+          keepTerminals: false,
+          state: { reason, state: "unavailable" },
+        }),
+      ),
+    );
+    expect(
+      outcomes.map(({ launch, lines }) => ({
+        lease: launch?.lease,
+        lines: lines.length,
+        placement: launch?.placement,
+      })),
+    ).toEqual(
+      reasons.map(() => ({ lease: undefined, lines: 1, placement: undefined })),
+    );
+    expect(
+      outcomes.map(({ lines }, index) =>
+        lines.every((line) => line.includes(reasons[index] ?? "")),
+      ),
+    ).toEqual([true, true, true]);
+  });
+
+  it("forces a lease, and asks for no placement, where a test turns keeping on", async () => {
+    const { launch, lines } = await launchWithPlacement({
+      keepTerminals: true,
+      state: { reason: "not_two_unit_layout", state: "unavailable" },
+    });
+    expect({
+      lease: launch?.lease !== undefined,
+      placement: launch?.placement,
+    }).toEqual({ lease: true, placement: undefined });
+    expect(lines).toEqual([]);
+  });
+
+  it("places nothing but a Terminal's helper in the helper unit", async () => {
+    const { launch, lines } = await launchWithPlacement({
+      hostRefuses: true,
+      keepTerminals: false,
+      request: gitRequest(),
+      state: placed,
+    });
+    expect({
+      launched: launch !== undefined,
+      lease: launch?.lease,
+      lines,
+      placement: launch?.placement,
+    }).toEqual({
+      launched: true,
+      lease: undefined,
+      lines: [],
+      placement: undefined,
+    });
   });
 });

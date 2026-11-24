@@ -5,6 +5,12 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import {
+  HELPER_UNIT_SUBGROUP,
+  helperUnitCgroupFor,
+  NODE_UNIT_SUBGROUP,
+} from "../../runtime/process/resource/index.js";
+
 import { MANAGED_HEADER } from "./facts.js";
 import { type ServiceDefinition, serviceDefinition } from "./plan.js";
 import { helperUnitNameFor, UNIT_NAME_PATTERN, unitNameFor } from "./quote.js";
@@ -139,10 +145,12 @@ describe("helper unit", () => {
       "WorkingDirectory=/home/ubuntu/.maia/profiles/dev-s10",
       "ExecStart=/bin/sleep infinity",
       "Type=simple",
-      "Restart=on-failure",
+      "Restart=always",
       "RestartSec=5",
       "TimeoutStopSec=30",
       "KillMode=control-group",
+      "KillSignal=SIGKILL",
+      "SuccessExitStatus=SIGKILL",
       "Delegate=yes",
       "DelegateSubgroup=holder",
       "UMask=0077",
@@ -182,6 +190,19 @@ describe("helper unit", () => {
       expect(UNIT_NAME_PATTERN.test(helperUnitNameFor(profile))).toBe(false);
       expect(helperUnitNameFor(profile)).not.toBe(unitNameFor(profile));
     });
+  });
+
+  it("names the units and subgroups a Node derives its helper unit's cgroup from", () => {
+    const node = renderUnit(service, "Maia Node dev-s10").split("\n");
+    expect(node).toContain(`DelegateSubgroup=${NODE_UNIT_SUBGROUP}`);
+    expect(helper.split("\n")).toContain(
+      `DelegateSubgroup=${HELPER_UNIT_SUBGROUP}`,
+    );
+    expect(
+      helperUnitCgroupFor(
+        `0::/app.slice/${service.unitName}/${NODE_UNIT_SUBGROUP}\n`,
+      ),
+    ).toBe(`/app.slice/${service.helperUnitName}`);
   });
 
   it("leaves a restart of the Node alone: neither unit requires, orders or binds the other", () => {

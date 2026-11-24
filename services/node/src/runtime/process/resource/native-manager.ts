@@ -73,6 +73,9 @@ import {
 import {
   CgroupDelegation,
   type CgroupDelegationState,
+  HelperPlacement,
+  type HelperPlacementRefusal,
+  type HelperPlacementState,
   LandlockAbi,
   type LandlockScopedState,
   nativeHostCapability,
@@ -95,11 +98,13 @@ import { skillsAuthorizationForRequest } from "./skills-authority.js";
 import { recordActiveTrees, recordProcessOutcome } from "./tree/index.js";
 
 /**
- * Whether a Terminal on a Linux helper launches under a lease: the helper keeps
+ * Forces a Terminal on a Linux helper to launch under a lease: the helper keeps
  * its tree when this Node goes away, and a later Node takes it back through
- * `processResourceManagerAdopt`. Off by default, so nothing keeps a tree before
- * a Node adopts it; a composition that adopts at start-up turns it on, and a
- * test turns it on to see the lease.
+ * `processResourceManagerAdopt`. Off by default, and the product composition
+ * leaves it off: there a Terminal launches under a lease when its helper can
+ * live in the helper unit (`HelperPlacement`) and not otherwise, because a
+ * helper left in the Node unit's cgroup ends with the Node. A test turns it on
+ * to see the lease.
  */
 export class KeepTerminals extends Context.Reference<boolean>(
   "@maiaos/node/runtime/process/resource/KeepTerminals",
@@ -134,10 +139,12 @@ type NativeManagerState = {
   readonly cgroupDelegation: Effect.Effect<CgroupDelegationState>;
   readonly entries: Map<string, NativeManagerEntry>;
   readonly fibers: FiberSet.FiberSet;
-  /** Whether a Terminal launches under a lease, on a target that can hold one. */
+  /** Whether a Terminal launches under a lease even where its helper cannot live in the helper unit. */
   readonly keepTerminals: boolean;
   /** The Linux launch prerequisite on the kernel; other targets never read it. */
   readonly landlockScoped: Effect.Effect<LandlockScopedState>;
+  /** Where a Terminal's helper can live to outlive the Node; read at each Terminal launch. */
+  readonly placement: Effect.Effect<HelperPlacementState>;
   readonly targetTriple: ProcessHostTargetTriple;
 };
 
@@ -1282,18 +1289,48 @@ const verifyAttachmentManagerOwnership = (
     : Effect.void;
 };
 
-/** A Terminal on a Linux helper keeps its tree for the policy's lease when its Node goes away. */
-const terminalLeaseFor = (
+/** What a Terminal's launch asks of its helper to keep the tree: a lease, and where the helper must live. */
+type TerminalKeep = {
+  readonly lease?: ProcessHostLease;
+  readonly placement?: string;
+};
+
+/** Says that a Terminal ends with its Node, and why. */
+const logTerminalEndsWithNode = (reason: HelperPlacementRefusal) => {
+  const line = `maia.node.terminal.keep_unavailable: ${reason}; this Terminal ends with the Node`;
+  return reason === "not_two_unit_layout"
+    ? Effect.logInfo(line)
+    : Effect.logWarning(line);
+};
+
+/**
+ * A Terminal on a Linux helper keeps its tree for the policy's lease when its
+ * Node goes away, where the helper can live in the helper unit's cgroup (the
+ * service manager then leaves it running) or where a test forces the lease.
+ * Without either the Terminal ends with the Node, as it did before.
+ */
+const terminalKeepFor = Effect.fnUntraced(function* (
   input: NativeLaunchInput,
-): ProcessHostLease | undefined =>
-  input.state.keepTerminals &&
-  input.request.owner.kind === "interactive-terminal" &&
-  isLinuxProcessHostTarget(input.state.targetTriple)
-    ? {
-        milliseconds: processResourcePolicy.helperLeaseDefaultMilliseconds,
-        token: randomBytes(PROCESS_HOST_LEASE_TOKEN_BYTES),
-      }
-    : undefined;
+): Effect.fn.Return<TerminalKeep> {
+  if (
+    input.request.owner.kind !== "interactive-terminal" ||
+    !isLinuxProcessHostTarget(input.state.targetTriple)
+  ) {
+    return {};
+  }
+  const placement = yield* input.state.placement;
+  if (placement.state === "unavailable" && !input.state.keepTerminals) {
+    yield* logTerminalEndsWithNode(placement.reason);
+    return {};
+  }
+  return {
+    lease: {
+      milliseconds: processResourcePolicy.helperLeaseDefaultMilliseconds,
+      token: randomBytes(PROCESS_HOST_LEASE_TOKEN_BYTES),
+    },
+    ...(placement.state === "placed" ? { placement: placement.cgroup } : {}),
+  };
+});
 
 /** The lease the helper holds, when the launch asked for one and the adapter took it. */
 const heldTerminalLease = (
@@ -1330,13 +1367,14 @@ const launchNativeProcess = Effect.fnUntraced(function* (
     );
     yield* verifyAttachmentManagerOwnership(input.state, attachment);
   }
-  const asked = terminalLeaseFor(input);
+  const { lease: asked, placement } = yield* terminalKeepFor(input);
   const process_ = yield* input.state.adapter
     .launch({
       ...(input.authorization === undefined
         ? {}
         : { authorization: input.authorization }),
       ...(asked === undefined ? {} : { lease: asked }),
+      ...(placement === undefined ? {} : { placement }),
       registerPrepared: (prepared) => registerNativePrepared(input, prepared),
       request: input.request,
       targetTriple: input.state.targetTriple,
@@ -1718,6 +1756,7 @@ const makeNativeManagerState = Effect.fnUntraced(function* (
     fibers: yield* FiberSet.make(),
     keepTerminals: yield* KeepTerminals,
     landlockScoped: (yield* LandlockAbi).state,
+    placement: yield* HelperPlacement,
     targetTriple,
   };
 });

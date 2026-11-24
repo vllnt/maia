@@ -66,10 +66,13 @@ export {
   validateNativeProcessHostReleaseIdentity,
 } from "./native-host/artifact/index.js";
 export {
+  HELPER_UNIT_SUBGROUP,
+  helperUnitCgroupFor,
   makePosixNativeProcessHostBootstrap,
   nativeHostCapability,
   type NativeProcessHostAdapterService,
   type NativeProcessHostProcess,
+  NODE_UNIT_SUBGROUP,
   SCOPED_LANDLOCK_ABI,
 } from "./native-host/index.js";
 export {

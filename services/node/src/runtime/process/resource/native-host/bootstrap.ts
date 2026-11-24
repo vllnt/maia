@@ -46,10 +46,20 @@ export type NativeProcessHostTransport = {
   readonly write: (bytes: Uint8Array) => Effect.Effect<void, NodeRuntimeError>;
 };
 
+/** What a launch adds to the start of its helper. */
+export type NativeProcessHostOpenOptions = {
+  readonly authorization?: ProcessLaunchAuthorization;
+  /**
+   * The cgroup a Linux helper joins before anything reaches it. A bootstrap
+   * fails the launch when the helper cannot join; another target ignores it.
+   */
+  readonly placement?: string;
+};
+
 export type NativeProcessHostBootstrap = {
   readonly open: (
     artifact: NativeProcessHostArtifactLease,
     request: RegisteredProcessResourceLaunchRequest,
-    authorization?: ProcessLaunchAuthorization,
+    options?: NativeProcessHostOpenOptions,
   ) => Effect.Effect<NativeProcessHostTransport, NodeRuntimeError, Scope.Scope>;
 };
