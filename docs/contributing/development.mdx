@@ -262,6 +262,47 @@ asset, a file the index does not list or a byte difference fails the job
 before it creates the release. `check` takes `--directory`, `--sha` and
 `--version`, so it also runs on a downloaded release.
 
+The web app is one more file of the release, not an npm package
+([D-311](https://maia-os.vllnt.com/en/docs/decisions#d-311)). The build job
+builds it with the release commit as the build ID (`MAIA_SOURCE_REVISION`,
+read by `apps/web/next.config.ts`). Two builds of one commit still differ in
+four generated key values that Next.js draws at random on every build (the
+three preview-mode keys and the server action key, in four files of
+`.next/standalone/apps/web/.next`), and so in the archive's digest. The app
+uses neither feature, and a fixed key would be public, so the build leaves
+them random: the digest file belongs to the one archive the build job made.
+A full rerun of the workflow builds another archive and so another Node
+package, and once npm holds the version the publish step refuses those other
+bytes. Rerun only the failed jobs: they keep the first build's files.
+Then `scripts/release/web-release.mjs pack` turns `.next/standalone` into
+`maia-web-<version>.tgz` and writes `maia-web.release.digest.json`: the
+archive's name, size and SHA-256. Every entry sits below one top folder,
+`package/`, as in an npm tarball, because the Node's unpacker takes no other
+path. Unpacking with the first path segment stripped, as
+`tar -xzf <archive> --strip-components=1` does, gives the release folder that
+`maia-web-swap` takes: the standalone files plus `maia-web.release.json`. The
+archive is deterministic.
+Entries are sorted by path and carry one fixed time, owner and group 0, and
+mode 0644, 0755 or 0777 (a link), never a setuid, setgid or sticky bit. The
+gzip header holds no time and no name. A link stays a link, because a copy
+would load one library from two places, and it must point inside the folder;
+an absolute link or one that climbs out is refused, and so is a link to
+anything but a file or a folder of the archive (a missing path, another link),
+because the Node's unpacker follows no link. `pack` also refuses a path
+the unpacker refuses (more than 64 segments below `package/`, a segment over
+255 bytes or with a control byte, a backslash or DEL), and names it.
+
+The build copies the digest file into the Node package, at
+`dist/bin/maia-web.release.digest.json`, before it packs that package, so the
+package npm signs vouches for the archive. `web-release.mjs verify` fails
+unless that package holds the same digest file byte for byte and the archive
+has the size and SHA-256 in it. The build runs it after packing, and the
+release job runs it again on the downloaded files. A second list,
+`maia-web.SHA256SUMS`, covers the archive and its digest file; `SHA256SUMS`
+stays the list of the npm tarballs, so the jobs that download only those still
+check it with `--strict`. The release job attaches the web files under the
+same rule as the others: a published asset is never replaced.
+
 ## Git hooks
 
 `pnpm install` (its `prepare` script), `pnpm dev:setup` and

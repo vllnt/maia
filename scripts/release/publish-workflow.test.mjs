@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -31,6 +32,7 @@ import {
   REFERENCE_INDEX_NAME,
 } from "./reference-assets.mjs";
 import { mayPublish } from "./release-plan.mjs";
+import { archiveOf } from "./web-release.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflowPath = `${repositoryRoot}/.github/workflows/publish.yml`;
@@ -377,6 +379,74 @@ void test("covers the tarballs and the install lockfile by one digest list, afte
     commandsOf("build").join("\n"),
     /sha(?:256sum|sum -a 256) -- \*\.tgz > SHA256SUMS/u,
   );
+});
+
+const WEB_BUILD = /^pnpm --filter @maiaos\/web build$/u;
+const WEB_PACK =
+  /^node scripts\/release\/web-release\.mjs pack --standalone apps\/web\/\.next\/standalone --version "\$VERSION" --directory "\$WEB"$/u;
+const WEB_DIGEST_COPY =
+  /^cp "\$WEB\/maia-web\.release\.digest\.json" services\/node\/dist\/bin\/$/u;
+const NODE_PACK =
+  /pnpm --dir "\$DIRECTORY" pack --pack-destination "\$ARTIFACTS"/u;
+const WEB_VERIFY =
+  /^node scripts\/release\/web-release\.mjs verify --directory "\$WEB" --node-tarball "\$ARTIFACTS\/maiaos-node-\$VERSION\.tgz" --version "\$VERSION"$/u;
+const WEB_SUMS =
+  /^\(cd "\$WEB" && sha256sum -- "maia-web-\$VERSION\.tgz" maia-web\.release\.digest\.json > maia-web\.SHA256SUMS\)$/u;
+
+void test("builds the web app, packs it, and puts its digest in the Node package before that package is packed", () => {
+  const order = [
+    stepIndex("build", /pnpm --filter @maiaos\/node\.\.\./u),
+    stepIndex("build", WEB_BUILD),
+    stepIndex("build", WEB_PACK),
+    stepIndex("build", WEB_DIGEST_COPY),
+    stepIndex("build", NODE_PACK),
+    stepIndex("build", WEB_VERIFY),
+  ];
+  assert.ok(
+    order.every((position, index) => position > (order[index - 1] ?? -1)),
+    `the build runs the web steps in order: ${order.join(" < ")}`,
+  );
+  assert.ok(
+    stepIndex("build", WEB_BUILD) <
+      stepIndex("build", /npm-packages\.mjs prepare --version/u),
+    "pnpm refuses to run scripts once the manifests change",
+  );
+  assert.ok(
+    stepIndex("build", WEB_VERIFY) <
+      stepIndex("build", /installed-lifecycle\.mjs [^\n]*--lifecycle/u),
+  );
+});
+
+void test("fixes the web build identifier to the release commit and lets no web step be skipped", () => {
+  assert.deepEqual(requireRecord(stepRunning("build", WEB_BUILD).env), {
+    ["MAIA_SOURCE_REVISION"]: "${{ env.RELEASE_SHA }}",
+  });
+  [WEB_BUILD, WEB_PACK, WEB_DIGEST_COPY, WEB_VERIFY, WEB_SUMS].forEach(
+    (pattern) => {
+      const step = stepRunning("build", pattern);
+      assert.equal(step.if, undefined, String(pattern));
+      assert.equal(step["continue-on-error"], undefined, String(pattern));
+    },
+  );
+});
+
+void test("keeps the web archive out of the npm tarball directory and covers it by a second digest list", () => {
+  [workflowJob("build"), workflowJob("release")].forEach((job) => {
+    const environment = requireRecord(job.env);
+    assert.equal(environment.WEB, "${{ github.workspace }}/.artifacts/web");
+    assert.ok(!environment.WEB.startsWith(String(environment.ARTIFACTS)));
+  });
+  assert.ok(
+    stepIndex("build", WEB_PACK) < stepIndex("build", WEB_SUMS),
+    "the second list covers the packed archive",
+  );
+  ["test-linux", "publish"].forEach((job) => {
+    assert.match(
+      commandsOf(job).join("\n"),
+      /sha256sum --check --strict SHA256SUMS/u,
+    );
+    assert.doesNotMatch(commandsOf(job).join("\n"), /maia-web/u, job);
+  });
 });
 
 void test("bounds every publish step so its setup and the script's budget fit the job", () => {
@@ -904,6 +974,12 @@ const REFERENCE_ASSETS = {
   [DOCS_BUNDLE_NAME]: "bundle",
   [REFERENCE_INDEX_NAME]: "index",
 };
+// The web archive, its digest file and its digest list, as the build leaves them.
+const WEB_ASSETS = {
+  [`maia-web-${RELEASE_VERSION}.tgz`]: "web",
+  ["maia-web.release.digest.json"]: "digest",
+  ["maia-web.SHA256SUMS"]: "web sums",
+};
 
 /** @param {string} directory @param {Record<string, string>} files */
 const writeFiles = (directory, files) => {
@@ -921,6 +997,7 @@ const writeFiles = (directory, files) => {
 const prepareRelease = (work, published) => {
   writeFiles(join(work, "artifacts"), LOCAL_ASSETS);
   writeFiles(join(work, "references"), REFERENCE_ASSETS);
+  writeFiles(join(work, "web"), WEB_ASSETS);
   writeFiles(join(work, "release", "assets"), published ?? {});
   if (published !== undefined)
     writeFileSync(join(work, "release", "exists"), "");
@@ -952,6 +1029,7 @@ const releaseStepEnvironment = (work) => ({
   ["REFERENCES"]: join(work, "references"),
   ["RELEASE_SHA"]: "0".repeat(40),
   ["VERSION"]: RELEASE_VERSION,
+  ["WEB"]: join(work, "web"),
 });
 
 /**
@@ -981,6 +1059,130 @@ const runReleaseStep = (input) => {
   }
 };
 
+const webReleaseScript = fileURLToPath(
+  new URL("web-release.mjs", import.meta.url),
+);
+
+/**
+ * Lays out a scratch checkout with a small built standalone folder and the
+ * Node package's `dist/bin` folder, and returns its paths and the step
+ * environment.
+ * @param {string} work
+ */
+const scratchCheckout = (work) => {
+  const repo = join(work, "repo");
+  const bin = join(repo, "services", "node", "dist", "bin");
+  const standalone = join(repo, "apps", "web", ".next", "standalone");
+  const artifacts = join(work, "artifacts");
+  mkdirSync(join(standalone, "apps", "web", ".next", "static"), {
+    recursive: true,
+  });
+  writeFileSync(join(standalone, "apps", "web", "server.js"), "server");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "maia-node.mjs"), "node");
+  mkdirSync(artifacts);
+  const environment = {
+    ["ARTIFACTS"]: artifacts,
+    ["PATH"]: process.env.PATH ?? "/usr/bin:/bin",
+    ["VERSION"]: RELEASE_VERSION,
+    ["WEB"]: join(work, "web"),
+  };
+  return { artifacts, bin, environment, repo };
+};
+
+/**
+ * @typedef {{
+ *   artifacts: string;
+ *   bin: string;
+ *   environment: NodeJS.ProcessEnv;
+ *   repo: string;
+ * }} Checkout
+ */
+
+/**
+ * Runs the build step that matches `pattern` as written, with the repository
+ * script at its real path.
+ * @param {Checkout} checkout @param {RegExp} pattern
+ */
+const runBuildStep = (checkout, pattern) =>
+  spawnSync(
+    "sh",
+    [
+      "-e",
+      "-c",
+      String(stepRunning("build", pattern).run).replace(
+        "scripts/release/web-release.mjs",
+        webReleaseScript,
+      ),
+    ],
+    { cwd: checkout.repo, encoding: "utf8", env: checkout.environment },
+  );
+
+/**
+ * Packs the Node package from its `dist/bin` folder with the repository's
+ * archive writer in place of pnpm.
+ * @param {Checkout} checkout
+ */
+const packNodePackage = ({ artifacts, bin }) => {
+  writeFileSync(
+    join(artifacts, `maiaos-node-${RELEASE_VERSION}.tgz`),
+    archiveOf([
+      { mode: 0o755, path: "package/dist", type: "directory" },
+      { mode: 0o755, path: "package/dist/bin", type: "directory" },
+      {
+        content: Buffer.from("{}"),
+        mode: 0o644,
+        path: "package/package.json",
+        type: "file",
+      },
+      ...readdirSync(bin).map((name) => ({
+        content: readFileSync(join(bin, name)),
+        mode: 0o644,
+        path: `package/dist/bin/${name}`,
+        type: /** @type {const} */ ("file"),
+      })),
+    ]),
+  );
+};
+
+/**
+ * Runs the build job's web steps as written in a scratch checkout: the pack
+ * step, the copy of the digest file into the Node package (skipped when
+ * `copyDigest` is false), the Node package's pack and the verify step.
+ * @param {{ copyDigest: boolean }} input
+ */
+const runWebSteps = ({ copyDigest }) => {
+  const work = mkdtempSync(join(tmpdir(), "maia-web-steps-"));
+  try {
+    const checkout = scratchCheckout(work);
+    const packed = runBuildStep(checkout, WEB_PACK);
+    const copied = copyDigest
+      ? runBuildStep(checkout, WEB_DIGEST_COPY)
+      : undefined;
+    packNodePackage(checkout);
+    return { copied, packed, verified: runBuildStep(checkout, WEB_VERIFY) };
+  } finally {
+    rmSync(work, { force: true, recursive: true });
+  }
+};
+
+void test("packs the web app, hands its digest to the Node package, and verifies the pair", () => {
+  const { copied, packed, verified } = runWebSteps({ copyDigest: true });
+  assert.equal(packed.status, 0, packed.stderr);
+  assert.equal(copied?.status, 0, copied?.stderr);
+  assert.equal(verified.status, 0, verified.stderr);
+});
+
+void test("fails the build when the Node package lacks the web archive's digest", () => {
+  const { packed, verified } = runWebSteps({ copyDigest: false });
+  assert.equal(packed.status, 0, packed.stderr);
+  assert.notEqual(verified.status, 0);
+  assert.match(
+    verified.stderr,
+    /The Node package holds no dist\/bin\/maia-web\.release\.digest\.json\./u,
+  );
+});
+
 void test("attaches only the missing assets to an existing release and replaces none", () => {
   const published = {
     [`maiaos-cli-${RELEASE_VERSION}.tgz`]: "cli",
@@ -996,6 +1198,7 @@ void test("attaches only the missing assets to an existing release and replaces 
       `maiaos-cli-${RELEASE_VERSION}.tgz`,
       `maiaos-node-${RELEASE_VERSION}.tgz`,
       ...Object.keys(REFERENCE_ASSETS),
+      ...Object.keys(WEB_ASSETS),
     ].sort(),
   );
   assert.equal(
@@ -1021,7 +1224,11 @@ void test("creates the release with every asset when none exists", () => {
   const result = runReleaseStep({});
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.log.some((line) => line.startsWith("release create")));
-  assert.deepEqual(result.kept, { ...LOCAL_ASSETS, ...REFERENCE_ASSETS });
+  assert.deepEqual(result.kept, {
+    ...LOCAL_ASSETS,
+    ...REFERENCE_ASSETS,
+    ...WEB_ASSETS,
+  });
 });
 
 void test("refuses to replace a published reference whose bytes differ", () => {
@@ -1030,6 +1237,31 @@ void test("refuses to replace a published reference whose bytes differ", () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /differs/u);
   assert.deepEqual(result.kept, published);
+});
+
+void test("refuses to replace a published web archive whose bytes differ", () => {
+  const published = { [`maia-web-${RELEASE_VERSION}.tgz`]: "other bytes" };
+  const result = runReleaseStep({ published });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /differs/u);
+  assert.deepEqual(result.kept, published);
+  assert.equal(
+    result.log.some((line) => /^release (upload|edit)/u.test(line)),
+    false,
+  );
+});
+
+void test("checks the web archive against both digests before the release is created", () => {
+  const names = stepsOf("release").map((step) => step.name);
+  const download = names.indexOf("Download the web archive");
+  const check = names.indexOf(
+    "Check the web archive against its digests and the Node package",
+  );
+  const create = names.indexOf("Create the GitHub pre-release");
+  assert.ok(download >= 0 && download < check && check < create);
+  const run = String(stepsOf("release")[check]?.run);
+  assert.match(run, /sha256sum --check --strict maia-web\.SHA256SUMS/u);
+  assert.match(run, /web-release\.mjs verify /u);
 });
 
 void test("checks that a second run writes the same references before they ship", () => {
@@ -1059,6 +1291,7 @@ void test("writes the references after the lifecycle and ships them as a separat
     [
       "npm-${{ needs.plan.outputs.version }}",
       "reference-${{ needs.plan.outputs.version }}",
+      "web-${{ needs.plan.outputs.version }}",
     ],
   );
   const downloads = stepsOf("release").filter((step) =>
@@ -1069,6 +1302,7 @@ void test("writes the references after the lifecycle and ships them as a separat
     [
       "npm-${{ needs.plan.outputs.version }}",
       "reference-${{ needs.plan.outputs.version }}",
+      "web-${{ needs.plan.outputs.version }}",
     ],
   );
 });

@@ -136,6 +136,15 @@ browser assets that `pnpm build` copies) plus `maia-web.release.json`, which
 holds `{"version": "<version>"}` (letters, digits and `.+_-`). Nothing in the
 swap deletes a release folder.
 
+A release folder comes from a canary GitHub release: its file
+`maia-web-<version>.tgz` holds the folder below one top folder, `package/`, so
+unpack it with the first path segment stripped
+(`tar -xzf maia-web-<version>.tgz --strip-components=1 -C <folder>`). The file
+`maia-web.release.digest.json` names the archive's size and SHA-256, and the
+same file sits in the Node package at `dist/bin/`, which npm signs. To make the
+same archive from a local build, run
+`node scripts/release/web-release.mjs pack --standalone apps/web/.next/standalone --version <version> --directory <out>`.
+
 **The state folder** is `~/.maia/web-state` (`MAIA_WEB_STATE` moves it for the
 programs; a unit cannot read that variable, so a moved folder needs a drop-in
 that sets `WorkingDirectory=` too):

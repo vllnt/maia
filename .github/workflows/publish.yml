@@ -199,6 +199,7 @@ jobs:
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
       VERSION: ${{ needs.plan.outputs.version }}
+      WEB: ${{ github.workspace }}/.artifacts/web
     steps:
       - name: Check out the release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -255,6 +256,28 @@ jobs:
           MAIA_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
         run: pnpm --filter @maiaos/node... --filter @maiaos/client-core... --filter @maiaos/cli... build
+      # The web app is one more file of the release (D-311), not an npm
+      # package. It embeds no version: the version names the archive and goes
+      # in its release file. The build above built every package it uses, with
+      # the release flags, so only the app builds here (a rebuild of those
+      # packages without MAIA_RELEASE_BUILD could bring a test hook back).
+      # MAIA_SOURCE_REVISION fixes the build identifier (next.config.ts). Two
+      # builds of one commit still differ in keys the framework draws at
+      # random, so a second build gives another archive and another Node
+      # package: once npm holds the version, rerun the failed jobs only (they
+      # keep this build's files); the publish step refuses a rebuilt package.
+      - name: Build the web app
+        env:
+          MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
+        run: pnpm --filter @maiaos/web build
+      # The archive goes in a directory of its own: the npm checks, the publish
+      # step and the upload glob treat every *.tgz in the npm directory as an
+      # npm package. Its digest travels in the Node package, which npm signs,
+      # so the copy runs before that package is packed.
+      - name: Pack the web app into a release file
+        run: node scripts/release/web-release.mjs pack --standalone apps/web/.next/standalone --version "$VERSION" --directory "$WEB"
+      - name: Put the web archive's digest in the Node package
+        run: cp "$WEB/maia-web.release.digest.json" services/node/dist/bin/
       - name: Set the release version in every manifest
         run: node scripts/release/npm-packages.mjs prepare --version "$VERSION"
       - name: Pack and verify the tarballs
@@ -265,6 +288,8 @@ jobs:
             pnpm --dir "$DIRECTORY" pack --pack-destination "$ARTIFACTS"
           done
           node scripts/release/npm-packages.mjs verify --directory "$ARTIFACTS" --version "$VERSION"
+      - name: Check that the Node package carries the web archive's digest
+        run: node scripts/release/web-release.mjs verify --directory "$WEB" --node-tarball "$ARTIFACTS/maiaos-node-$VERSION.tgz" --version "$VERSION"
       # The Desktop app is not built here, so the scan covers the packed CLI
       # and Node; its native test hooks are test-only code that never compiles
       # into the shipped binary.
@@ -286,6 +311,11 @@ jobs:
             "$(command -v node)" scripts/release/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle
       - name: Record the digests of the tarballs and the install lockfile
         run: (cd "$ARTIFACTS" && sha256sum -- *.tgz maia-install.json > SHA256SUMS)
+      # A second list, so the jobs that download the npm tarballs alone keep
+      # checking theirs with --strict, which fails on a listed file that is
+      # not there.
+      - name: Record the digests of the web archive
+        run: (cd "$WEB" && sha256sum -- "maia-web-$VERSION.tgz" maia-web.release.digest.json > maia-web.SHA256SUMS)
       # The references are a separate artifact, so the tarballs' digest list and
       # every check of it stay as they are. The release job lists their digests
       # in the index, once it has added the docs bundle and the changelog.
@@ -308,6 +338,13 @@ jobs:
           if-no-files-found: error
           name: reference-${{ needs.plan.outputs.version }}
           path: .artifacts/reference/
+          retention-days: 14
+      - name: Upload the web archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          if-no-files-found: error
+          name: web-${{ needs.plan.outputs.version }}
+          path: .artifacts/web/
           retention-days: 14
       - name: Upload the tarballs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -511,6 +548,7 @@ jobs:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
       REFERENCES: ${{ github.workspace }}/.artifacts/reference
       VERSION: ${{ needs.plan.outputs.version }}
+      WEB: ${{ github.workspace }}/.artifacts/web
     steps:
       # This job pushes the tag, so the checkout keeps its credentials. It runs
       # the release scripts of the release commit and no third-party code.
@@ -536,6 +574,11 @@ jobs:
         with:
           name: reference-${{ needs.plan.outputs.version }}
           path: .artifacts/reference
+      - name: Download the web archive
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: web-${{ needs.plan.outputs.version }}
+          path: .artifacts/web
       # Main is protected, so this workflow cannot push to it. The canary gets
       # one release commit on top of the commit it published, with CHANGELOG.md
       # as its only change: the entry for this version, built from the pull
@@ -590,6 +633,12 @@ jobs:
           node scripts/release/documentation-bundle.mjs write --directory "$again" --sha "$RELEASE_SHA" --version "$VERSION"
           diff -r "$REFERENCES" "$again"
           node scripts/release/documentation-bundle.mjs check --directory "$REFERENCES" --sha "$RELEASE_SHA" --version "$VERSION"
+      # The web archive travelled as an artifact: it must still be the bytes
+      # the build checked against the Node package that npm now serves.
+      - name: Check the web archive against its digests and the Node package
+        run: |
+          (cd "$WEB" && sha256sum --check --strict maia-web.SHA256SUMS)
+          node scripts/release/web-release.mjs verify --directory "$WEB" --node-tarball "$ARTIFACTS/maiaos-node-$VERSION.tgz" --version "$VERSION"
       - name: Create the GitHub pre-release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -598,7 +647,7 @@ jobs:
             # A published version never changes: an existing asset must match the build, and only a missing one is attached.
             published="$(mktemp -d)"
             missing=""
-            for file in "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/*; do
+            for file in "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/* "$WEB"/*; do
               name="$(basename "$file")"
               if gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$published" > /dev/null 2>&1; then
                 [ "$(sha256sum < "$file")" = "$(sha256sum < "$published/$name")" ] || { echo "Refusing to replace $name of v$VERSION: the published asset differs from this build." >&2; exit 1; }
@@ -609,7 +658,7 @@ jobs:
             [ -z "$missing" ] || gh release upload "v$VERSION" $missing --repo "$GITHUB_REPOSITORY"
             gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --draft=false --prerelease
           else
-            gh release create "v$VERSION" "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/* \
+            gh release create "v$VERSION" "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/* "$WEB"/* \
               --repo "$GITHUB_REPOSITORY" --verify-tag \
               --prerelease --generate-notes --title "v$VERSION"
           fi

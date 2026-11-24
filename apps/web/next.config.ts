@@ -42,7 +42,21 @@ const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
 ];
 
+const revision = process.env.MAIA_SOURCE_REVISION;
+
+/**
+ * A release build names its build after the release commit, so a build of one
+ * commit always has the same name: Next's own name is random on every build,
+ * and it reaches the asset paths and the build manifests. Without the variable
+ * (development, a plain build) the config sets none and Next picks its own.
+ */
+const buildId =
+  revision === undefined || revision === ""
+    ? {}
+    : { generateBuildId: () => revision };
+
 const config: NextConfig = {
+  ...buildId,
   allowedDevOrigins: ["127.0.0.1"],
   headers: () =>
     Promise.resolve([{ headers: securityHeaders, source: "/:path*" }]),
