@@ -11,13 +11,13 @@ import {
   type CliNodeResult,
   commandIdentifier,
 } from "../local-node/index.js";
+import { readTextInput } from "../text-input/index.js";
 
 import type { GoalCliDependencies } from "./client.js";
 import {
   readGoalClear,
   readGoalSet,
   readGoalShow,
-  readGoalText,
   readGoalUpdate,
 } from "./input.js";
 import { formatGoalResult, type GoalResult } from "./output/index.js";
@@ -92,7 +92,7 @@ export const runGoalSet = (
     const set = context.dependencies.setGoal;
     if (set === undefined) return yield* unavailable();
     const input = readGoalSet(tokens);
-    const text = yield* readGoalText(input.file, context.io);
+    const text = yield* readTextInput(input.file, context.io, "goal");
     const commandId = yield* commandIdentifier(input.commandId);
     return write(context)(
       yield* set({ commandId, sessionId: input.sessionId, text }),
@@ -119,7 +119,7 @@ export const runGoalUpdate = (
     const { showGoal: show, updateGoal: update } = context.dependencies;
     if (show === undefined || update === undefined) return yield* unavailable();
     const input = readGoalUpdate(tokens);
-    const text = yield* readGoalText(input.file, context.io);
+    const text = yield* readTextInput(input.file, context.io, "goal");
     const expected = yield* revisionToReplace(
       show,
       input.sessionId,

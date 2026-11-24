@@ -132,12 +132,13 @@ const withConversation = <TValue>(
 const launchArguments = async (
   access: ExecutorSessionActivationInput["access"],
   preparation?: ActivationPreparation,
+  extra: Partial<ExecutorSessionActivationInput> = {},
 ): Promise<string[]> => {
   const { dependencies, harness } = await setup("mcp");
   await Effect.runPromise(
     Effect.scoped(
       openCodexConversation({
-        activation: { ...activation(harness.root), access },
+        activation: { ...activation(harness.root), access, ...extra },
         dependencies,
         ...(preparation === undefined ? {} : { preparation }),
       }),
@@ -164,6 +165,10 @@ const turnStartParameters = (effort?: "ultra") =>
     .then((messages) =>
       messages.find((message) => message.method === "turn/start"),
     );
+
+/** The developer instructions a launch's arguments set, one `-c` value for each. */
+const developerInstructionsOf = (argv: readonly string[]) =>
+  argv.filter((value) => value.startsWith("developer_instructions="));
 
 describe("Codex app-server Session conversation", () => {
   it("launches the account's app-server and settles a turn with the final message", async () => {
@@ -319,6 +324,35 @@ describe("Codex app-server Session conversation", () => {
         argv.filter((value) => value.startsWith("developer_instructions=")),
       ),
     ).toEqual([]);
+  });
+
+  it("gives the Project's instructions as developer instructions ahead of the Agent's, and alone for a Session without an Agent instruction", async () => {
+    const project =
+      '<maia-project-instructions project="project_01" revision="2">\nRun the tests.\n</maia-project-instructions>';
+    const executor = {
+      connectionId: "connection_codex",
+      instruction: "Report only defects.",
+      kind: "codex-cli",
+    } as const;
+    const [both, alone, agentOnly, neither] = await Promise.all([
+      launchArguments("read", undefined, {
+        executor,
+        projectInstructions: project,
+      }),
+      launchArguments("read", undefined, { projectInstructions: project }),
+      launchArguments("read", undefined, { executor }),
+      launchArguments("read"),
+    ]);
+    expect(developerInstructionsOf(both)).toEqual([
+      `developer_instructions=${JSON.stringify(`${project}\n\nReport only defects.`)}`,
+    ]);
+    expect(developerInstructionsOf(alone)).toEqual([
+      `developer_instructions=${JSON.stringify(project)}`,
+    ]);
+    expect(developerInstructionsOf(agentOnly)).toEqual([
+      `developer_instructions=${JSON.stringify("Report only defects.")}`,
+    ]);
+    expect(developerInstructionsOf(neither)).toEqual([]);
   });
 
   it("grants a coding worker its cache folder and the Git metadata its preparation allowed", async () => {

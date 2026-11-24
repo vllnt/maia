@@ -222,6 +222,7 @@ export const mutatingControlMethods = new Set<
   "integration.remove.claude-code",
   "integration.remove.codex",
   "project.context.record",
+  "project.instructions.change.confirm",
   "project.register",
   "session.archive",
   "session.create",

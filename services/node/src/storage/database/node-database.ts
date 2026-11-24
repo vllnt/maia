@@ -164,6 +164,10 @@ import {
   type PortLeaseStore,
 } from "../../port-lease/index.js";
 import {
+  makeProjectInstructionsDatabaseOperations,
+  type ProjectInstructionsDatabaseOperations,
+} from "../../project-instructions/index.js";
+import {
   makeProjectWorkspaceDatabaseOperations,
   type ProjectWorkspaceDatabaseOperations,
 } from "../../project-workspace/storage/index.js";
@@ -447,6 +451,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   InteractionDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &
   PlacementDatabaseOperations &
+  ProjectInstructionsDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
   ProjectGuardDatabaseOperations &
   RoutineDatabaseOperations &
@@ -2450,6 +2455,23 @@ const makeSessionStorageOperations = (
   previewProofs: makePreviewProofs(),
 });
 
+/** Project instructions confirm with the Session storage's one set of preview proofs: a second set would retire its open previews. */
+const makeSessionContextOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+  settings: SessionSettings,
+) => {
+  const session = makeSessionStorageOperations(database, semaphore, settings);
+  return {
+    ...session,
+    ...makeProjectInstructionsDatabaseOperations({
+      database,
+      previewProofs: session.previewProofs,
+      semaphore,
+    }),
+  };
+};
+
 /** Guards, holds, routines and Agent definitions: what a Project allows and schedules. */
 const makeProjectPolicyOperations = (
   database: DatabaseSync,
@@ -2494,7 +2516,7 @@ const makeContextOperations = (
     semaphore,
   }),
   ...makeOrchestrationOperations(database, semaphore),
-  ...makeSessionStorageOperations(database, semaphore, settings),
+  ...makeSessionContextOperations(database, semaphore, settings),
   sessionWorktrees: makeSessionWorktreeStore(database, semaphore),
   ...makeAgentPermissionDatabaseOperations(database, semaphore),
   ...makeTeamWorkspaceDatabaseOperations(database, semaphore),

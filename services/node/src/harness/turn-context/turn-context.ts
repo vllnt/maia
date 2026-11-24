@@ -1,0 +1,75 @@
+import { Effect } from "effect";
+
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+
+/** A block a turn leads with and the revision of what it carries. */
+export type TurnContextBlock = {
+  readonly block: string;
+  readonly revision: string;
+};
+
+/**
+ * One thing a turn may lead with, such as the Project's instructions or the
+ * Session's goal. `name` keys the revision a live conversation last received
+ * from the source. `launched` is the revision the launch itself already
+ * carries, which counts as received. `read` takes the received revision at the
+ * start of a turn and answers the block now due, or nothing when the
+ * conversation is current.
+ */
+export type TurnContextSource = {
+  readonly launched?: string;
+  readonly name: string;
+  readonly read: (
+    delivered?: string,
+  ) => Effect.Effect<TurnContextBlock | undefined, NodeRuntimeError>;
+};
+
+/**
+ * What a new live conversation has received, by source name: what its launch
+ * carries. Every activation starts its own, so a new activation receives each
+ * block again.
+ */
+export const openTurnContext = (
+  sources: readonly TurnContextSource[] = [],
+): Map<string, string> =>
+  new Map(
+    sources.flatMap(({ launched, name }) =>
+      launched === undefined ? [] : [[name, launched] as const],
+    ),
+  );
+
+/**
+ * Sends one turn led by the block of each source that has one due, in the
+ * sources' order and ahead of the turn's text. Each source reads once, before
+ * the send, so a change made while the turn runs reaches the next turn. A
+ * revision counts as received when `send` succeeds, never before: a refused
+ * prompt leaves the block due.
+ */
+export const sendWithTurnContext = Effect.fn("TurnContext.send")(function* <
+  TSent,
+  TError,
+  TRequirements,
+>(input: {
+  readonly delivered: Map<string, string>;
+  readonly send: (
+    message: string,
+  ) => Effect.Effect<TSent, TError, TRequirements>;
+  readonly sources: readonly TurnContextSource[];
+  readonly text: string;
+}) {
+  const read = yield* Effect.forEach(input.sources, (source) =>
+    source
+      .read(input.delivered.get(source.name))
+      .pipe(Effect.map((block) => ({ block, name: source.name }))),
+  );
+  const due = read.flatMap(({ block, name }) =>
+    block === undefined ? [] : [{ ...block, name }],
+  );
+  const sent = yield* input.send(
+    [...due.map(({ block }) => block), input.text].join("\n\n"),
+  );
+  due.forEach(({ name, revision }) => {
+    input.delivered.set(name, revision);
+  });
+  return sent;
+});

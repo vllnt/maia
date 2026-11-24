@@ -539,6 +539,8 @@ const loadInbox = () => import("../inbox/index.js");
 const loadRemoteNode = () => import("../remote-node/index.js");
 const loadRunLedger = () => import("../run-ledger/index.js");
 const loadProjectGuard = () => import("../project-guard/index.js");
+const loadProjectInstructions = () =>
+  import("../project-instructions/index.js");
 const loadAgents = () => import("../agents/index.js");
 const loadWebhooks = () => import("../webhooks/index.js");
 const loadGithub = () => import("../github/index.js");
@@ -933,6 +935,18 @@ const makeDefaultCliDependencies = (
     {
       ...binding,
       names: ["confirmProjectGuard", "previewProjectGuard", "showProjectGuard"],
+    },
+  ),
+  ...lazyDependencies(
+    loadProjectInstructions,
+    (module, node) => module.makeProjectInstructionsClient(node),
+    {
+      ...binding,
+      names: [
+        "confirmProjectInstructionsChange",
+        "previewProjectInstructionsChange",
+        "showProjectInstructions",
+      ],
     },
   ),
   ...lazyDependencies(

@@ -42,6 +42,7 @@ import type {
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
 } from "../pi-managed/index.js";
+import { openTurnContext, sendWithTurnContext } from "../turn-context/index.js";
 
 import type {
   ConversationObservation,
@@ -77,19 +78,6 @@ export type ConversationActivation = Omit<
   PiManagedSessionActivationInput,
   "provider"
 > & {
-  /**
-   * What the next turn carries of the Session's goal. It receives the goal
-   * revision this live conversation last received and answers the block to
-   * send ahead of the turn's text, or nothing when the conversation is current.
-   */
-  readonly goalDelivery?: (delivered?: string) => Effect.Effect<
-    | undefined
-    | {
-        readonly block: string;
-        readonly revision: string;
-      },
-    NodeRuntimeError
-  >;
   readonly prepare?: Effect.Effect<ActivationPreparation, NodeRuntimeError>;
 };
 
@@ -253,8 +241,8 @@ type SchedulerState = {
 type TurnContext = {
   readonly activation: ConversationActivation;
   readonly conversation: SessionConversation;
-  /** The goal revision this live conversation last received; a new activation starts with none. */
-  readonly goal: { delivered?: string };
+  /** The revision this live conversation last received from each turn-context source; a new activation starts with none. */
+  readonly delivered: Map<string, string>;
   readonly ingest?: SessionStreamIngest;
   readonly requestIdFor: (turnId: string) => string;
   readonly state: SchedulerState;
@@ -502,34 +490,32 @@ const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
 });
 
 /**
- * Sends the turn to the runtime with the files it carries, led by the goal
- * block when the conversation has not received the goal's current revision.
- * The stored turn does not change, and the revision counts as received when the
- * runtime takes the prompt.
+ * Sends the turn to the runtime with the files it carries, led by the block of
+ * each turn-context source that has one due. The stored turn stays unchanged.
+ * One send carries both, so the files reach the runtime as on every turn, and
+ * a revision counts as received after the runtime takes the prompt.
  */
-const promptWithGoal = Effect.fn("Conversation.promptWithGoal")(function* (
-  context: TurnContext,
-  turn: Turn,
-) {
-  const { goalDelivery, turns } = context.activation;
-  const goal =
-    goalDelivery === undefined
-      ? undefined
-      : yield* goalDelivery(context.goal.delivered);
-  const attachments = yield* turns.readAttachments?.(turn.id) ??
-    Effect.succeed([]);
-  const prompt = yield* context.conversation.prompt({
-    ...(attachments.length === 0 ? {} : { attachments }),
-    message:
-      goal === undefined
-        ? turn.input.text
-        : `${goal.block}\n\n${turn.input.text}`,
-    requestId: context.requestIdFor(turn.id),
-    turnId: turn.id,
-  });
-  if (goal !== undefined) context.goal.delivered = goal.revision;
-  return prompt;
-});
+const promptWithContext = Effect.fn("Conversation.promptWithContext")(
+  function* (context: TurnContext, turn: Turn) {
+    const { turnContext, turns } = context.activation;
+    return yield* sendWithTurnContext({
+      delivered: context.delivered,
+      send: (message) =>
+        Effect.gen(function* () {
+          const attachments = yield* turns.readAttachments?.(turn.id) ??
+            Effect.succeed([]);
+          return yield* context.conversation.prompt({
+            ...(attachments.length === 0 ? {} : { attachments }),
+            message,
+            requestId: context.requestIdFor(turn.id),
+            turnId: turn.id,
+          });
+        }),
+      sources: turnContext ?? [],
+      text: turn.input.text,
+    });
+  },
+);
 
 const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
   context: TurnContext,
@@ -538,7 +524,7 @@ const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
   yield* streamTurn(context, (ingest) => {
     ingest.turnStarted(turn.id);
   });
-  const opened = yield* Effect.result(promptWithGoal(context, turn));
+  const opened = yield* Effect.result(promptWithContext(context, turn));
   if (opened._tag === "Failure") {
     if (yield* endedByStop(context.state, opened.failure)) return;
     yield* streamTurn(context, (ingest) => {
@@ -610,7 +596,7 @@ const runActivation = Effect.fn("Conversation.runActivation")(function* (
       {
         activation: run.activation,
         conversation,
-        goal: {},
+        delivered: openTurnContext(run.activation.turnContext),
         ...(run.ingest === undefined ? {} : { ingest: run.ingest }),
         requestIdFor: run.plan.requestIdFor,
         state: run.state,

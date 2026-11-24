@@ -17,6 +17,15 @@ import type {
   PiManagedSessionBinding,
   PiManagedTurnOperations,
 } from "../../harness/pi-managed/index.js";
+import type {
+  TurnContextBlock,
+  TurnContextSource,
+} from "../../harness/turn-context/index.js";
+import {
+  projectInstructionsDeliveryFor,
+  type ProjectInstructionsLaunch,
+  projectInstructionsLaunchFor,
+} from "../../project-instructions/index.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   failureDetailOf,
@@ -351,6 +360,7 @@ const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
     request,
     sessionId: activation.sessionId,
     stillWanted: launchStillWanted(services, activation),
+    turnContext: [projectInstructionsSource(services, activation.sessionId)],
     turns: makePiTurnOperations(services, activation),
     workingDirectory: activation.workingDirectory,
     workspaceId: activation.workspaceId,
@@ -428,13 +438,91 @@ const nodeDirectories = (services: SessionActivationServices) => ({
   runtimeDirectory: services.runtime.runtimeDirectory,
 });
 
-/** The goal block each turn of a Claude Code or Codex Session may carry; the goal store decides when. */
-const makeGoalDelivery =
-  (services: SessionActivationServices, sessionId: string) =>
-  (delivered?: string) =>
-    services.database
-      .readSessionGoal(sessionId)
-      .pipe(Effect.map((record) => goalDeliveryFor(record, delivered)));
+/** One turn-context source: the store's current record for the Session, and what of it the conversation is due. */
+const turnContextSource = <TRecord>(
+  name: string,
+  read: Effect.Effect<TRecord | undefined, NodeRuntimeError>,
+  deliveryFor: (
+    record: TRecord | undefined,
+    delivered?: string,
+  ) => TurnContextBlock | undefined,
+): TurnContextSource => ({
+  name,
+  read: (delivered) =>
+    read.pipe(Effect.map((record) => deliveryFor(record, delivered))),
+});
+
+/**
+ * The Session's Project instructions, first in every turn-context list. The
+ * revision a launch carried counts as received; `launched` is that revision.
+ */
+const projectInstructionsSource = (
+  services: SessionActivationServices,
+  sessionId: string,
+  launched?: string,
+): TurnContextSource => ({
+  ...turnContextSource(
+    "project-instructions",
+    services.database.readSessionProjectInstructions(sessionId),
+    projectInstructionsDeliveryFor,
+  ),
+  ...(launched === undefined ? {} : { launched }),
+});
+
+/** What each turn of a Claude Code or Codex Session may lead with, in order: its Project's instructions, then its goal. A Pi Session refuses a goal, so its list holds the instructions alone. */
+const makeExecutorTurnContext = (
+  services: SessionActivationServices,
+  sessionId: string,
+  launched?: string,
+): readonly TurnContextSource[] => [
+  projectInstructionsSource(services, sessionId, launched),
+  turnContextSource(
+    "goal",
+    services.database.readSessionGoal(sessionId),
+    goalDeliveryFor,
+  ),
+];
+
+/**
+ * The Project instructions revision an executor launch counts as received. A
+ * resumed thread counts none: the engine keeps what an earlier launch gave it,
+ * and the Node cannot tell whether the text it gives now replaced that, so the
+ * first turn after a resume carries the block again.
+ */
+const receivedAtLaunch = (
+  launch: ProjectInstructionsLaunch | undefined,
+  request: PiActivationRequest,
+): string | undefined =>
+  request.kind === "start" ? launch?.revision : undefined;
+
+/**
+ * What an executor launch carries of the Project instructions and what its
+ * turns lead with, both from one read of them: the text the launch carries
+ * counts as received, so the first turn does not repeat it.
+ */
+const executorInstructionsInput = Effect.fn(
+  "Session.executorInstructionsInput",
+)(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  request: PiActivationRequest,
+) {
+  const launch = projectInstructionsLaunchFor(
+    yield* services.database.readSessionProjectInstructions(
+      activation.sessionId,
+    ),
+  );
+  return {
+    ...(launch?.block === undefined
+      ? {}
+      : { projectInstructions: launch.block }),
+    turnContext: makeExecutorTurnContext(
+      services,
+      activation.sessionId,
+      receivedAtLaunch(launch, request),
+    ),
+  };
+});
 
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
@@ -452,11 +540,11 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       activationAttemptId: `${activation.status}:${activation.updatedAt}`,
       commandId: activation.commandId,
       executor,
-      goalDelivery: makeGoalDelivery(services, activation.sessionId),
       ...hostAuthorityField(activation),
       ...nodeDirectories(services),
       ...activationCallbacks(services, activation),
       ...(yield* launchPreparation(services, activation)),
+      ...(yield* executorInstructionsInput(services, activation, request)),
       request,
       sessionId: activation.sessionId,
       ...(startDirectory === undefined ? {} : { startDirectory }),

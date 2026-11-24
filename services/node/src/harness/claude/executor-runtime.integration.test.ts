@@ -7,11 +7,12 @@ import type {
   SDKMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { Connection, Turn } from "@maiaos/protocol";
+import type { Connection, ProjectInstructions, Turn } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
+import { projectInstructionsDeliveryFor } from "../../project-instructions/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
@@ -227,7 +228,10 @@ const setup = async (received: string[]) => {
  * is the goal the Session holds when the runtime claims its turn. Returns the
  * prompts the Agent SDK received.
  */
-const promptsWith = async (goals: readonly (GoalRecord | undefined)[]) => {
+const promptsWith = async (
+  goals: readonly (GoalRecord | undefined)[],
+  instructions?: ProjectInstructions,
+) => {
   const received: string[] = [];
   const { dependencies, root } = await setup(received);
   const pending = goals.map((record, index) => ({
@@ -242,8 +246,20 @@ const promptsWith = async (goals: readonly (GoalRecord | undefined)[]) => {
         const runtime = yield* makeClaudeExecutorRuntime(dependencies);
         yield* runtime.activateSession({
           ...activation(root),
-          goalDelivery: (delivered) =>
-            Effect.sync(() => goalDeliveryFor(current, delivered)),
+          turnContext: [
+            {
+              name: "project-instructions",
+              read: (delivered) =>
+                Effect.sync(() =>
+                  projectInstructionsDeliveryFor(instructions, delivered),
+                ),
+            },
+            {
+              name: "goal",
+              read: (delivered) =>
+                Effect.sync(() => goalDeliveryFor(current, delivered)),
+            },
+          ],
           turns: {
             beforeDispatch: () => Effect.void,
             claimNext: () =>
@@ -288,6 +304,25 @@ describe("goal delivery to a Claude Code activation", () => {
   it("leaves the turn text unchanged for a Session that never had a goal", async () => {
     expect(await promptsWith([undefined, undefined])).toEqual([
       "review the diff",
+      "review the diff",
+    ]);
+  });
+});
+
+describe("Project instructions delivery to a Claude Code activation", () => {
+  it("hands the Agent SDK the Project instructions ahead of the goal with the first turn, and neither again", async () => {
+    const prompts = await promptsWith(
+      [goalRecord("1", "Ship the slice."), goalRecord("1", "Ship the slice.")],
+      {
+        digest: `sha256:${"b".repeat(64)}`,
+        projectId: "project_01",
+        revision: "1",
+        text: "Run the tests.",
+        updatedAt: "2026-11-23T10:00:00.000Z",
+      },
+    );
+    expect(prompts).toEqual([
+      '<maia-project-instructions project="project_01" revision="1">\nRun the tests.\n</maia-project-instructions>\n\n<maia-goal revision="1">\nShip the slice.\n</maia-goal>\n\nreview the diff',
       "review the diff",
     ]);
   });

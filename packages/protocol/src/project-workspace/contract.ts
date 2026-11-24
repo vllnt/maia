@@ -14,6 +14,14 @@ import {
   projectCreatePreviewParametersEffectSchema,
   projectCreatePreviewResultEffectSchema,
   projectEffectSchema,
+  projectInstructionsChangeConfirmParametersEffectSchema,
+  projectInstructionsChangeConfirmResultEffectSchema,
+  projectInstructionsChangedEffectSchema,
+  projectInstructionsChangePreviewParametersEffectSchema,
+  projectInstructionsChangePreviewResultEffectSchema,
+  projectInstructionsEffectSchema,
+  projectInstructionsShowParametersEffectSchema,
+  projectInstructionsShowResultEffectSchema,
   projectListParametersEffectSchema,
   projectListResultEffectSchema,
   projectRegisterParametersEffectSchema,
@@ -311,6 +319,55 @@ export type WorkspaceRepositoryAttachResult = InferRuntimeSchema<
   typeof workspaceRepositoryAttachResultSchema
 >;
 
+export const projectInstructionsSchema = makeEffectRuntimeSchema(
+  projectInstructionsEffectSchema,
+);
+export type ProjectInstructions = InferRuntimeSchema<
+  typeof projectInstructionsSchema
+>;
+export const projectInstructionsShowParametersSchema = makeEffectRuntimeSchema(
+  projectInstructionsShowParametersEffectSchema,
+);
+export type ProjectInstructionsShowParameters = InferRuntimeSchema<
+  typeof projectInstructionsShowParametersSchema
+>;
+export const projectInstructionsShowResultSchema = makeEffectRuntimeSchema(
+  projectInstructionsShowResultEffectSchema,
+);
+export type ProjectInstructionsShowResult = InferRuntimeSchema<
+  typeof projectInstructionsShowResultSchema
+>;
+export const projectInstructionsChangePreviewParametersSchema =
+  makeEffectRuntimeSchema(
+    projectInstructionsChangePreviewParametersEffectSchema,
+  );
+export type ProjectInstructionsChangePreviewParameters = InferRuntimeSchema<
+  typeof projectInstructionsChangePreviewParametersSchema
+>;
+export const projectInstructionsChangePreviewResultSchema =
+  makeEffectRuntimeSchema(projectInstructionsChangePreviewResultEffectSchema);
+export type ProjectInstructionsChangePreviewResult = InferRuntimeSchema<
+  typeof projectInstructionsChangePreviewResultSchema
+>;
+export const projectInstructionsChangeConfirmParametersSchema =
+  makeEffectRuntimeSchema(
+    projectInstructionsChangeConfirmParametersEffectSchema,
+  );
+export type ProjectInstructionsChangeConfirmParameters = InferRuntimeSchema<
+  typeof projectInstructionsChangeConfirmParametersSchema
+>;
+export const projectInstructionsChangeConfirmResultSchema =
+  makeEffectRuntimeSchema(projectInstructionsChangeConfirmResultEffectSchema);
+export type ProjectInstructionsChangeConfirmResult = InferRuntimeSchema<
+  typeof projectInstructionsChangeConfirmResultSchema
+>;
+export const projectInstructionsChangedSchema = makeEffectRuntimeSchema(
+  projectInstructionsChangedEffectSchema,
+);
+export type ProjectInstructionsChanged = InferRuntimeSchema<
+  typeof projectInstructionsChangedSchema
+>;
+
 export type WorkspaceContextOperationResult =
   | WorkspaceContextShowResult
   | WorkspaceMembershipAttachResult
@@ -322,6 +379,9 @@ export type ProjectWorkspaceResult =
   | ProjectContextShowResult
   | ProjectCreateConfirmResult
   | ProjectCreatePreviewResult
+  | ProjectInstructionsChangeConfirmResult
+  | ProjectInstructionsChangePreviewResult
+  | ProjectInstructionsShowResult
   | ProjectListResult
   | ProjectRegisterResult
   | ProjectRenameConfirmResult
@@ -336,6 +396,7 @@ export type { CommandReceipt } from "../command-receipt/index.js";
 export {
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
   MAX_PROJECT_CONTEXT_NOTES_PER_PROJECT,
+  MAX_PROJECT_INSTRUCTIONS_BYTES,
   MAX_WORKSPACE_MEMBERSHIPS,
 } from "./policy.js";
 export {

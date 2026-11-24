@@ -472,3 +472,69 @@ describe("Claude coding sandbox", () => {
     expect(options.sandbox).toBeUndefined();
   });
 });
+
+/** The options of a sandboxed Session whose activation carries `extra`. */
+const worker = (extra: Partial<ExecutorSessionActivationInput>) =>
+  claudeSessionOptions({
+    activation: { ...sandboxedActivation, ...extra },
+    environment: {},
+    executable: "/usr/bin/claude",
+    guard: () => Promise.resolve({}),
+    sessionUuid: SESSION,
+    spawn: () => {
+      throw new Error("not spawned");
+    },
+  });
+
+/** The options of a host-authority Session whose activation carries `extra`. */
+const host = (extra: Partial<ExecutorSessionActivationInput>) =>
+  claudeHostOptions({
+    activation: activation(extra),
+    canUseTool: () => Promise.resolve({ behavior: "deny", message: "no" }),
+    environment: {},
+    executable: "/usr/bin/claude",
+    sessionUuid: SESSION,
+    spawn: () => {
+      throw new Error("not spawned");
+    },
+  });
+
+describe("the system prompt of a Claude Session", () => {
+  const PROJECT_BLOCK =
+    '<maia-project-instructions project="project_01" revision="2">\nRun the tests.\n</maia-project-instructions>';
+  const AGENT = "Report only defects.";
+  const agentExecutor = {
+    connectionId: "connection_claude",
+    instruction: AGENT,
+    kind: "claude-code",
+  } as const;
+  it("puts the Project's instructions ahead of the Agent's instruction, in a sandboxed and a host-authority Session", () => {
+    const given = {
+      executor: agentExecutor,
+      projectInstructions: PROJECT_BLOCK,
+    };
+    expect(worker(given).systemPrompt).toBe(`${PROJECT_BLOCK}\n\n${AGENT}`);
+    expect(host(given).systemPrompt).toBe(`${PROJECT_BLOCK}\n\n${AGENT}`);
+  });
+
+  it("appends the Project's instructions to the engine's default prompt for a Session without an Agent instruction", () => {
+    const given = { projectInstructions: PROJECT_BLOCK };
+    const appended = {
+      append: PROJECT_BLOCK,
+      preset: "claude_code",
+      type: "preset",
+    };
+    expect(worker(given).systemPrompt).toEqual(appended);
+    expect(host(given).systemPrompt).toEqual(appended);
+  });
+
+  it("keeps the Agent's instruction as the whole prompt when the Project has no instructions", () => {
+    expect(worker({ executor: agentExecutor }).systemPrompt).toBe(AGENT);
+    expect(host({ executor: agentExecutor }).systemPrompt).toBe(AGENT);
+  });
+
+  it("leaves a Session with neither on the SDK default", () => {
+    expect(worker({})).not.toHaveProperty("systemPrompt");
+    expect(host({})).not.toHaveProperty("systemPrompt");
+  });
+});

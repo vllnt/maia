@@ -38,6 +38,7 @@ import {
   waitForCapacity,
 } from "../../session/runtime/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import { openTurnContext, sendWithTurnContext } from "../turn-context/index.js";
 
 import type {
   PiManagedRuntimeService,
@@ -226,6 +227,8 @@ const persistPromptTerminal = Effect.fn("ManagedPi.persistPromptTerminal")(
 
 type TurnExecutionContext = {
   readonly activation: PiManagedSessionActivationInput;
+  /** What this live worker has received from each turn-context source. */
+  readonly delivered: Map<string, string>;
   readonly state: SchedulerState;
   readonly turn: Turn;
   readonly worker: ManagedPiWorkerSession;
@@ -250,11 +253,17 @@ const openTurnRequest = Effect.fn("ManagedPi.openTurn")(function* (
 ) {
   const runtimeTurnId = promptRequestId(context.turn.id);
   const opened = yield* Effect.result(
-    context.worker.openRequest({
-      requestId: runtimeTurnId,
+    sendWithTurnContext({
+      delivered: context.delivered,
+      send: (text) =>
+        context.worker.openRequest({
+          requestId: runtimeTurnId,
+          text,
+          turnId: context.turn.id,
+          type: "prompt",
+        }),
+      sources: context.activation.turnContext ?? [],
       text: context.turn.input.text,
-      turnId: context.turn.id,
-      type: "prompt",
     }),
   );
   if (opened._tag === "Failure") {
@@ -401,6 +410,7 @@ const executeTurn = Effect.fn("ManagedPi.executeTurn")(function* (
 
 type TurnWorkerContext = {
   readonly activation: PiManagedSessionActivationInput;
+  readonly delivered: Map<string, string>;
   readonly state: SchedulerState;
   readonly worker: ManagedPiWorkerSession;
 };
@@ -626,7 +636,15 @@ const runLeasedActivation = Effect.fn("ManagedPi.runLeasedActivation")(
     });
     yield* Queue.offer(wake, true);
     yield* Effect.raceFirst(
-      runTurnWorker({ activation, state, worker }, wake),
+      runTurnWorker(
+        {
+          activation,
+          delivered: openTurnContext(activation.turnContext),
+          state,
+          worker,
+        },
+        wake,
+      ),
       worker.failure,
     );
   },

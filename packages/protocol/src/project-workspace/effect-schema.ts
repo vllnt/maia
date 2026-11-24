@@ -11,6 +11,7 @@ import {
 
 import {
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
+  MAX_PROJECT_INSTRUCTIONS_BYTES,
   MAX_WORKSPACE_MEMBERSHIPS,
 } from "./policy.js";
 import {
@@ -311,6 +312,118 @@ export const projectRenameConfirmResultEffectSchema = Schema.Struct({
   ),
 );
 
+const sha256Digest = Schema.String.check(
+  Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
+);
+
+const instructionsOverTheCap = {
+  expected: `instructions text of at most ${String(MAX_PROJECT_INSTRUCTIONS_BYTES)} UTF-8 bytes`,
+};
+
+/**
+ * A Project's instructions as a person writes them. Empty text clears them. A
+ * UTF-16 length never exceeds the UTF-8 byte length, so the first bound is a
+ * cheap guard that runs before the byte count; both name the cap.
+ */
+const projectInstructionsTextEffectSchema = Schema.String.check(
+  Schema.isMaxLength(MAX_PROJECT_INSTRUCTIONS_BYTES, instructionsOverTheCap),
+  Schema.makeFilter((value) => !value.includes("\0"), {
+    expected: "instructions text without NUL characters",
+  }),
+  Schema.makeFilter(
+    (value) => utf8.encode(value).byteLength <= MAX_PROJECT_INSTRUCTIONS_BYTES,
+    instructionsOverTheCap,
+  ),
+);
+
+/**
+ * The instructions every Session of a Project receives ahead of the Agent
+ * prompt. `revision` counts the Project's instructions record: the first
+ * write is 1 and every change advances it by one. `digest` is the SHA-256 of
+ * the UTF-8 text.
+ */
+export const projectInstructionsEffectSchema = Schema.Struct({
+  digest: sha256Digest,
+  projectId: protocolIdentifierEffectSchema,
+  revision: persistedRevisionEffectSchema,
+  text: projectInstructionsTextEffectSchema,
+  updatedAt: recordedAtEffectSchema,
+});
+
+/** `revision` 0 names a Project whose instructions were never written. */
+const projectInstructionsChange = {
+  commandId: protocolIdentifierEffectSchema,
+  expectedRevision: revisionEffectSchema,
+  projectId: protocolIdentifierEffectSchema,
+  text: projectInstructionsTextEffectSchema,
+};
+const projectInstructionsConfirmation = {
+  inputDigest: sha256Digest,
+  proof: projectMetadataConfirmation.proof,
+  validUntil: recordedAtEffectSchema,
+};
+
+export const projectInstructionsShowParametersEffectSchema = Schema.Struct({
+  projectId: protocolIdentifierEffectSchema,
+});
+/** `instructions` is null until the first write; clearing keeps the record with empty text. */
+export const projectInstructionsShowResultEffectSchema = Schema.Struct({
+  instructions: Schema.NullOr(projectInstructionsEffectSchema),
+  method: Schema.Literal("project.instructions.show"),
+  projectId: protocolIdentifierEffectSchema,
+});
+
+export const projectInstructionsChangePreviewParametersEffectSchema =
+  Schema.Struct(projectInstructionsChange);
+export const projectInstructionsChangeConfirmParametersEffectSchema =
+  Schema.Struct({
+    ...projectInstructionsChange,
+    ...projectInstructionsConfirmation,
+  });
+export const projectInstructionsChangePreviewResultEffectSchema = Schema.Struct(
+  {
+    ...projectInstructionsChange,
+    ...projectInstructionsConfirmation,
+    actorId: protocolIdentifierEffectSchema,
+    method: Schema.Literal("project.instructions.change.preview"),
+  },
+);
+/** The receipt names the revision written; the text stays out of it, as `show` is the one place that reads it back. */
+export const projectInstructionsChangeConfirmResultEffectSchema = Schema.Struct(
+  {
+    actorId: protocolIdentifierEffectSchema,
+    commandId: protocolIdentifierEffectSchema,
+    delivery: Schema.Literals(["new", "duplicate"]),
+    digest: sha256Digest,
+    expectedRevision: revisionEffectSchema,
+    inputDigest: sha256Digest,
+    method: Schema.Literal("project.instructions.change.confirm"),
+    projectId: protocolIdentifierEffectSchema,
+    receipt: commandReceiptEffectSchema,
+    revision: persistedRevisionEffectSchema,
+  },
+).check(
+  Schema.makeFilter(
+    (value) =>
+      value.receipt.actorId === value.actorId &&
+      value.receipt.commandId === value.commandId &&
+      value.receipt.method === value.method &&
+      value.receipt.target.type === "project-instructions" &&
+      value.receipt.target.id === value.projectId &&
+      value.receipt.aggregateRevision === value.revision &&
+      BigInt(value.revision) === BigInt(value.expectedRevision) + 1n,
+    { expected: "a confirmed change bound to its Project and receipt" },
+  ),
+);
+
+/** What a `project.instructions.changed` event says: the digest and the revision, never the text. */
+export const projectInstructionsChangedEffectSchema = Schema.Struct({
+  digest: sha256Digest,
+  previousRevision: revisionEffectSchema,
+  projectId: protocolIdentifierEffectSchema,
+  revision: persistedRevisionEffectSchema,
+});
+
 export const projectRegisterParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
   expectedRevision: Schema.Literal("0"),
@@ -598,6 +711,18 @@ export const projectWorkspaceRequestPayloadEffectSchema = Schema.Union([
     parameters: projectRenameConfirmParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("project.instructions.change.preview"),
+    parameters: projectInstructionsChangePreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.instructions.change.confirm"),
+    parameters: projectInstructionsChangeConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.instructions.show"),
+    parameters: projectInstructionsShowParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("project.context.list"),
     parameters: projectContextListParametersEffectSchema,
   }),
@@ -652,6 +777,9 @@ export const projectWorkspaceSuccessResultEffectSchema = Schema.Union([
   projectCreateConfirmResultEffectSchema,
   projectRenamePreviewResultEffectSchema,
   projectRenameConfirmResultEffectSchema,
+  projectInstructionsChangePreviewResultEffectSchema,
+  projectInstructionsChangeConfirmResultEffectSchema,
+  projectInstructionsShowResultEffectSchema,
   projectContextListResultEffectSchema,
   projectContextRecordResultEffectSchema,
   projectContextShowResultEffectSchema,

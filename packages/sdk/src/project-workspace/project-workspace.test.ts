@@ -547,3 +547,209 @@ void test("routes typed multi-project Workspace operations", async () => {
       error instanceof MaiaClientError && error.code === "invalid_response",
   );
 });
+
+const AT = "2026-11-23T10:00:00.000Z";
+const DIGEST = `sha256:${"a".repeat(64)}`;
+const NONE: unknown = JSON.parse("null");
+
+const change = {
+  commandId: "command_01",
+  expectedRevision: "0",
+  projectId: "project_01",
+  text: "Run the tests before you finish.",
+} as const;
+const instructionsConfirmation = {
+  inputDigest: DIGEST,
+  proof: "p".repeat(43),
+  validUntil: "2026-11-23T10:00:30.000Z",
+} as const;
+const previewResult = {
+  ...change,
+  ...instructionsConfirmation,
+  actorId: "actor_local_user",
+  method: "project.instructions.change.preview",
+} as const;
+const confirmResult = {
+  actorId: "actor_local_user",
+  commandId: "command_01",
+  delivery: "new",
+  digest: DIGEST,
+  expectedRevision: "0",
+  inputDigest: DIGEST,
+  method: "project.instructions.change.confirm",
+  projectId: "project_01",
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: "1",
+    commandId: "command_01",
+    createdAt: AT,
+    eventCursor: "7",
+    method: "project.instructions.change.confirm",
+    receiptId: "receipt_01",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "project_01", type: "project-instructions" },
+    updatedAt: AT,
+  },
+  revision: "1",
+} as const;
+const showResult = {
+  instructions: {
+    digest: DIGEST,
+    projectId: "project_01",
+    revision: "1",
+    text: change.text,
+    updatedAt: AT,
+  },
+  method: "project.instructions.show",
+  projectId: "project_01",
+} as const;
+
+const instructionsClient = (result: unknown, seen: unknown[] = []) =>
+  createLocalNodeClient({
+    request: (envelope) => {
+      seen.push(envelope.payload);
+      return Effect.runPromise(
+        Effect.succeed({
+          correlationId: envelope.messageId,
+          kind: "response" as const,
+          messageId: "response_01",
+          payload: { ok: true as const, result },
+          protocolVersion: MAIA_PROTOCOL_VERSION,
+        }),
+      );
+    },
+  });
+const failsWith = (code: string) => (error: unknown) =>
+  error instanceof MaiaClientError && error.code === code;
+
+void test("Project instructions SDK maps its three operations to their methods and parameters losslessly", async () => {
+  const seen: unknown[] = [];
+  const confirm = { ...change, ...instructionsConfirmation };
+  assert.deepEqual(
+    await instructionsClient(showResult, seen).showProjectInstructions(
+      { projectId: "project_01" },
+      options,
+    ),
+    showResult,
+  );
+  assert.deepEqual(
+    await instructionsClient(
+      previewResult,
+      seen,
+    ).previewProjectInstructionsChange(change, options),
+    previewResult,
+  );
+  assert.deepEqual(
+    await instructionsClient(
+      confirmResult,
+      seen,
+    ).confirmProjectInstructionsChange(confirm, options),
+    confirmResult,
+  );
+  assert.deepEqual(seen, [
+    {
+      method: "project.instructions.show",
+      parameters: { projectId: "project_01" },
+    },
+    { method: "project.instructions.change.preview", parameters: change },
+    { method: "project.instructions.change.confirm", parameters: confirm },
+  ]);
+});
+
+void test("show decodes a Project that never had instructions and one whose instructions were cleared", async () => {
+  const never = { ...showResult, instructions: NONE };
+  assert.deepEqual(
+    await instructionsClient(never).showProjectInstructions(
+      { projectId: "project_01" },
+      options,
+    ),
+    never,
+  );
+  const cleared = {
+    ...showResult,
+    instructions: { ...showResult.instructions, revision: "2", text: "" },
+  };
+  assert.deepEqual(
+    await instructionsClient(cleared).showProjectInstructions(
+      { projectId: "project_01" },
+      options,
+    ),
+    cleared,
+  );
+});
+
+void test("a request the schema refuses never leaves the client", async () => {
+  const seen: unknown[] = [];
+  const client = instructionsClient(previewResult, seen);
+  await Promise.all([
+    assert.rejects(
+      client.previewProjectInstructionsChange(
+        { ...change, text: "é".repeat(32_769) },
+        options,
+      ),
+      failsWith("invalid_request"),
+    ),
+    assert.rejects(
+      client.previewProjectInstructionsChange(
+        { ...change, expectedRevision: "01" },
+        options,
+      ),
+      failsWith("invalid_request"),
+    ),
+    assert.rejects(
+      client.confirmProjectInstructionsChange(
+        { ...change, ...instructionsConfirmation, proof: "short" },
+        options,
+      ),
+      failsWith("invalid_request"),
+    ),
+  ]);
+  assert.deepEqual(seen, []);
+});
+
+void test("a preview or a show that answers for other input is refused", async () => {
+  await Promise.all(
+    [
+      { ...previewResult, text: "Other text." },
+      { ...previewResult, projectId: "project_02" },
+      { ...previewResult, expectedRevision: "3" },
+      { ...previewResult, commandId: "command_02" },
+    ].map((result) =>
+      assert.rejects(
+        instructionsClient(result).previewProjectInstructionsChange(
+          change,
+          options,
+        ),
+        MaiaClientError,
+      ),
+    ),
+  );
+  await assert.rejects(
+    instructionsClient({
+      ...showResult,
+      projectId: "project_02",
+    }).showProjectInstructions({ projectId: "project_01" }, options),
+    MaiaClientError,
+  );
+});
+
+void test("a confirmation whose result differs from its request is an unknown outcome", async () => {
+  const confirm = { ...change, ...instructionsConfirmation };
+  await Promise.all(
+    [
+      { ...confirmResult, commandId: "command_02" },
+      { ...confirmResult, projectId: "project_02" },
+      { ...confirmResult, inputDigest: `sha256:${"b".repeat(64)}` },
+      { ...confirmResult, expectedRevision: "1", revision: "2" },
+    ].map((result) =>
+      assert.rejects(
+        instructionsClient(result).confirmProjectInstructionsChange(
+          confirm,
+          options,
+        ),
+        failsWith("outcome_unknown"),
+      ),
+    ),
+  );
+});

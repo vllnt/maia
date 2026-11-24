@@ -12,7 +12,13 @@ const developerInstructions = (argv: readonly string[]) =>
   argv.filter((value) => value.startsWith("developer_instructions="));
 
 describe("Codex worker instructions", () => {
-  it("joins the injected Skill's instructions and the Agent's in that order, and omits absent ones", () => {
+  it("joins the injected Skill's instructions, the Project's and the Agent's in that order, and omits absent ones", () => {
+    expect(codexInstructions(["Skill.", "Project.", "Agent."])).toEqual({
+      instructions: "Skill.\n\nProject.\n\nAgent.",
+    });
+    expect(codexInstructions([undefined, "Project.", undefined])).toEqual({
+      instructions: "Project.",
+    });
     expect(codexInstructions(["Skill.", "Agent."])).toEqual({
       instructions: "Skill.\n\nAgent.",
     });

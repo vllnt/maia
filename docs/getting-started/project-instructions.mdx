@@ -1,0 +1,67 @@
+---
+title: Give a Project instructions
+description: Set and show the one instructions document every Session of a Project receives ahead of the Agent's prompt, from the maia command or the SDK.
+---
+
+A Project has one instructions document. Every Claude Code, Codex or Pi Session of the Project receives it ahead of the Agent's prompt, so a person writes a rule once and each Session of the Project follows it. The Node keeps the document with the Project, so it survives a Node restart. The instructions are text only and grant no access. These commands are a source candidate: built and tested, but not release-qualified.
+
+## Set and show
+
+```sh
+maia project instructions set --project <project-id> --file INSTRUCTIONS.md
+cat INSTRUCTIONS.md | maia project instructions set --project <project-id>
+maia project instructions show --project <project-id>
+```
+
+The text comes from `--file <path>`, from `--file -` or from piped standard input. `maia` never prompts for it: on a terminal with no `--file`, it exits 64 and names the two ways to give it. The document holds up to 16 KiB (16,384 bytes) of UTF-8 text, the same cap as an Agent's instruction. A longer text is refused and names the cap. Add `--json` to either command for the full result.
+
+`show` prints the text with its revision and digest. A Project that has none says so.
+
+## Preview, then confirm
+
+Setting instructions changes what every Session of the Project is told, so it takes a preview and a confirmation:
+
+```sh
+maia project instructions set --project <project-id> --file INSTRUCTIONS.md --dry-run
+maia project instructions set --project <project-id> --file INSTRUCTIONS.md --yes
+```
+
+`--dry-run` prints the change and writes nothing. `--yes` previews, then confirms with the digest that preview returned. A script that confirms later pipes the preview's JSON into `--confirm-stdin`. The confirmation is bound to the Project, the text's digest, the revision it replaces, the person who asked and a short expiry (`validUntil`, 30 seconds). A confirmation after the expiry, or after a Node restart, is refused: preview again.
+
+## Revisions and conflicts
+
+Each change moves the revision on by one. `set` reads the current revision and replaces the document only at that revision. If someone else changed it in between, the Node refuses with a conflict (exit 75), names the revision the instructions stand at and changes nothing. Run `maia project instructions show` and try again. To replace an exact revision, pass `--expected-revision <revision>`.
+
+A retry with `--command-id` also needs the `--expected-revision` of its first attempt. Repeat a command with the same `--command-id` and the Node returns the same receipt instead of acting twice.
+
+## Clear
+
+Set empty text to clear the instructions:
+
+```sh
+printf '' | maia project instructions set --project <project-id> --yes
+```
+
+Clearing keeps counting revisions, so a revision is never reused. Sessions are told once, on their next turn, that the instructions were cleared.
+
+## Where it applies
+
+A Session receives the instructions in two ways, so a change reaches it without waiting for a new Session.
+
+**When the Session opens.** A Claude Code Session gets the instructions in its system instructions and a Codex Session in its developer instructions, ahead of the Agent's prompt. A Session whose Agent has no instruction gets the instructions alone, added to the engine's default prompt, which stays in place; an Agent's instruction replaces that default, as it does without Project instructions. That counts as delivery, so the first turn does not repeat them. A Pi Session takes no system prompt from the Node, so its first turn leads with the instructions instead.
+
+**After a change.** The next turn after an edit leads with one labelled block, once. The block carries the revision it stands for:
+
+```text
+<maia-project-instructions project="<project-id>" revision="3">
+…the instructions…
+</maia-project-instructions>
+```
+
+A turn that is already running keeps the instructions it started with, and the change applies from the next turn. A turn leads with the instructions first and the goal second when the Session has both. The stored turn stays as you wrote it.
+
+A Session of another Project never receives them. A Session that is activated anew, for example after a Node restart, starts again from what it is given at that opening. When a stopped Claude Code or Codex Session resumes, its first turn carries the block again: the Node cannot see what the executor kept from the earlier launch, so it repeats the block rather than risk a Session that lacks it.
+
+## Receipts and events
+
+Each change prints a receipt and emits a `project.instructions.changed` event with the revision and digest, never the text. A client reads the text with `maia project instructions show` or the SDK's `showProjectInstructions`.

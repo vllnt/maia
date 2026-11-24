@@ -74,6 +74,10 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
   ],
   ["node.started", '{"previousShutdown":"clean"}'],
   ["node.stopping", '{"reason":"stop"}'],
+  [
+    "project.instructions.changed",
+    `{"digest":"sha256:${"a".repeat(64)}","previousRevision":"0","projectId":"project_1","revision":"1"}`,
+  ],
   ["session.status.changed", '{"from":null,"to":"idle"}'],
   ["update.done", '{"to":"1.2.0","updateId":"update_1"}'],
   [

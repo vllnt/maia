@@ -1,4 +1,5 @@
 import { goalChangedSchema } from "../goal/index.js";
+import { projectInstructionsChangedSchema } from "../project-workspace/index.js";
 import type { RuntimeSchema } from "../runtime-schema/index.js";
 
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
@@ -133,7 +134,14 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   ],
   [
     "project",
-    ["created", "registered", "renamed", "guard.changed", "context.recorded"],
+    [
+      "created",
+      "registered",
+      "renamed",
+      "guard.changed",
+      "context.recorded",
+      "instructions.changed",
+    ],
   ],
   ["pr", ["linked", "watch.changed"]],
   ["question", ["opened", "answered", "cancelled"]],
@@ -259,6 +267,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
 
 const ACTIVITY_PAYLOAD_BYTES = 256;
 const GOAL_PAYLOAD_BYTES = 512;
+const INSTRUCTIONS_PAYLOAD_BYTES = 512;
 const UPDATE_PAYLOAD_BYTES = 512;
 const LIFECYCLE_PAYLOAD_BYTES = 256;
 const WAITING_PAYLOAD_BYTES = 512;
@@ -333,6 +342,13 @@ const OWN_PAYLOADS: ReadonlyMap<
     {
       maxPayloadBytes: LIFECYCLE_PAYLOAD_BYTES,
       payloadSchema: nodeStoppingSchema,
+    },
+  ],
+  [
+    "project.instructions.changed",
+    {
+      maxPayloadBytes: INSTRUCTIONS_PAYLOAD_BYTES,
+      payloadSchema: projectInstructionsChangedSchema,
     },
   ],
   [

@@ -5,12 +5,17 @@ import { it } from "@effect/vitest";
 import { Effect, Exit, Ref } from "effect";
 import { expect } from "vitest";
 
-import type { ExecutorRegistry } from "../../harness/conversation/index.js";
+import type {
+  ExecutorRegistry,
+  ExecutorSessionActivationInput,
+} from "../../harness/conversation/index.js";
+import { openTurnContext } from "../../harness/turn-context/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   steerUnsupported,
   vendorExecutorRegistry,
 } from "../../testing/executor-registry.js";
+import { setProjectInstructions } from "../../testing/project-instructions.js";
 import { sessionGrantFixture } from "../../testing/session-grants.js";
 
 import {
@@ -230,4 +235,144 @@ it.effect("revoke then send: a new turn is refused", () =>
     );
     expect(refusal.code).toBe("configuration_invalid");
   }).pipe(Effect.scoped),
+);
+
+/** Executors that record the input of each launch. */
+const recordingExecutors = (
+  launched: Ref.Ref<readonly ExecutorSessionActivationInput[]>,
+): ExecutorRegistry =>
+  vendorExecutorRegistry({
+    activateSession: (input) =>
+      Ref.update(launched, (earlier) => [...earlier, input]),
+    interruptRunningTurn: () => Effect.die("No turn is live."),
+    observeSessions: Effect.succeed([]),
+    steerRunningTurn: steerUnsupported,
+    stopSession: () => Effect.succeed(false),
+    wakeSession: () => Effect.void,
+  });
+
+/** One executor Session on a Project the operator writes instructions for, and what each launch of it receives. */
+const instructionsFixture = Effect.gen(function* () {
+  const fixture = yield* sessionGrantFixture;
+  const connectionId = yield* fixture.connect("codex-instructions");
+  const { session } = yield* fixture.create({ connectionId });
+  const launched = yield* Ref.make<readonly ExecutorSessionActivationInput[]>(
+    [],
+  );
+  const write = (expectedRevision: string, text: string) =>
+    setProjectInstructions(fixture.database, "actor_local_user", {
+      commandId: `command_instructions_${expectedRevision}`,
+      expectedRevision,
+      projectId: fixture.projectId,
+      text,
+    });
+  return {
+    ...fixture,
+    launches: Ref.get(launched),
+    services: {
+      database: fixture.database,
+      executors: recordingExecutors(launched),
+      inspector,
+      runtime: { maiaVersion: "0.0.0-test", runtimeDirectory: fixture.root },
+    },
+    sessionId: session.id,
+    write,
+  };
+});
+
+/** The first launch a fixture recorded. */
+const firstLaunch = (launches: readonly ExecutorSessionActivationInput[]) => {
+  const [launch] = launches;
+  if (launch === undefined) throw new Error("No launch was recorded.");
+  return launch;
+};
+
+const labelledAt = (projectId: string, revision: string, text: string) =>
+  `<maia-project-instructions project="${projectId}" revision="${revision}">\n${text}\n</maia-project-instructions>`;
+
+it.effect(
+  "a start launches with the instructions and counts that revision as received, so only a later change reaches a turn",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* instructionsFixture;
+      yield* fixture.write("0", "Run the tests.");
+      yield* fixture.start(fixture.sessionId);
+      yield* scheduleNewSessionActivation(fixture.services, fixture.sessionId);
+      const launch = firstLaunch(yield* fixture.launches);
+      expect(launch.request.kind).toBe("start");
+      expect(launch.projectInstructions).toBe(
+        labelledAt(fixture.projectId, "1", "Run the tests."),
+      );
+      const received = openTurnContext(launch.turnContext);
+      const source = launch.turnContext?.[0];
+      if (source === undefined) throw new Error("No instructions source.");
+      expect(received.get(source.name)).toBe("1");
+      expect(yield* source.read(received.get(source.name))).toBeUndefined();
+      yield* fixture.write("1", "Run the tests and the linter.");
+      expect(yield* source.read(received.get(source.name))).toEqual({
+        block: labelledAt(
+          fixture.projectId,
+          "2",
+          "Run the tests and the linter.",
+        ),
+        revision: "2",
+      });
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a resume launches with the instructions and counts none as received, so its first turn carries them again",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* instructionsFixture;
+      yield* fixture.write("0", "Run the tests.");
+      yield* fixture.start(fixture.sessionId);
+      yield* fixture.ready(fixture.sessionId);
+      const shown = yield* fixture.database.showSession(fixture.sessionId);
+      yield* fixture.send(fixture.sessionId, shown.session.revision);
+      yield* reconcileSessionActivations(fixture.services);
+      const launch = firstLaunch(yield* fixture.launches);
+      expect(launch.request.kind).toBe("resume");
+      expect(launch.projectInstructions).toBe(
+        labelledAt(fixture.projectId, "1", "Run the tests."),
+      );
+      const received = openTurnContext(launch.turnContext);
+      const source = launch.turnContext?.[0];
+      if (source === undefined) throw new Error("No instructions source.");
+      expect(received.has(source.name)).toBe(false);
+      expect(yield* source.read(received.get(source.name))).toEqual({
+        block: labelledAt(fixture.projectId, "1", "Run the tests."),
+        revision: "1",
+      });
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a start for a Project without instructions carries no text and receives nothing",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* instructionsFixture;
+      yield* fixture.start(fixture.sessionId);
+      yield* scheduleNewSessionActivation(fixture.services, fixture.sessionId);
+      const launch = firstLaunch(yield* fixture.launches);
+      expect("projectInstructions" in launch).toBe(false);
+      expect(openTurnContext(launch.turnContext).size).toBe(0);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a start after the instructions were cleared carries no text, and counts the cleared revision as received",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* instructionsFixture;
+      yield* fixture.write("0", "Run the tests.");
+      yield* fixture.write("1", "");
+      yield* fixture.start(fixture.sessionId);
+      yield* scheduleNewSessionActivation(fixture.services, fixture.sessionId);
+      const launch = firstLaunch(yield* fixture.launches);
+      expect("projectInstructions" in launch).toBe(false);
+      expect(
+        openTurnContext(launch.turnContext).get("project-instructions"),
+      ).toBe("2");
+    }).pipe(Effect.scoped),
 );

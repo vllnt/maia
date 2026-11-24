@@ -9,6 +9,12 @@ import type {
   ProjectCreateConfirmResult,
   ProjectCreatePreviewParameters,
   ProjectCreatePreviewResult,
+  ProjectInstructionsChangeConfirmParameters,
+  ProjectInstructionsChangeConfirmResult,
+  ProjectInstructionsChangePreviewParameters,
+  ProjectInstructionsChangePreviewResult,
+  ProjectInstructionsShowParameters,
+  ProjectInstructionsShowResult,
   ProjectListParameters,
   ProjectListResult,
   ProjectRegisterParameters,
@@ -54,6 +60,10 @@ export type ProjectWorkspaceClient = {
     parameters: ProjectCreateConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ProjectCreateConfirmResult>;
+  readonly confirmProjectInstructionsChange: (
+    parameters: ProjectInstructionsChangeConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectInstructionsChangeConfirmResult>;
   readonly confirmProjectRename: (
     parameters: ProjectRenameConfirmParameters,
     options: LocalNodeRequestOptions,
@@ -74,6 +84,10 @@ export type ProjectWorkspaceClient = {
     parameters: ProjectCreatePreviewParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ProjectCreatePreviewResult>;
+  readonly previewProjectInstructionsChange: (
+    parameters: ProjectInstructionsChangePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectInstructionsChangePreviewResult>;
   readonly previewProjectRename: (
     parameters: ProjectRenamePreviewParameters,
     options: LocalNodeRequestOptions,
@@ -98,6 +112,10 @@ export type ProjectWorkspaceClient = {
     parameters: ProjectContextShowParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ProjectContextShowResult>;
+  readonly showProjectInstructions: (
+    parameters: ProjectInstructionsShowParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectInstructionsShowResult>;
   readonly showWorkspace: (
     parameters: WorkspaceShowParameters,
     options: LocalNodeRequestOptions,

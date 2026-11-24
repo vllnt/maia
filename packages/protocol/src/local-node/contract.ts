@@ -275,6 +275,9 @@ import type {
   ProjectContextShowParameters,
   ProjectCreateConfirmParameters,
   ProjectCreatePreviewParameters,
+  ProjectInstructionsChangeConfirmParameters,
+  ProjectInstructionsChangePreviewParameters,
+  ProjectInstructionsShowParameters,
   ProjectListParameters,
   ProjectRegisterParameters,
   ProjectRenameConfirmParameters,
@@ -829,6 +832,18 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"project.guard.confirm", ProjectGuardConfirmParameters>
   | LocalNodeRequest<"project.guard.preview", ProjectGuardPreviewParameters>
   | LocalNodeRequest<"project.guard.show", ProjectGuardShowParameters>
+  | LocalNodeRequest<
+      "project.instructions.change.confirm",
+      ProjectInstructionsChangeConfirmParameters
+    >
+  | LocalNodeRequest<
+      "project.instructions.change.preview",
+      ProjectInstructionsChangePreviewParameters
+    >
+  | LocalNodeRequest<
+      "project.instructions.show",
+      ProjectInstructionsShowParameters
+    >
   | LocalNodeRequest<"project.list", ProjectListParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
   | LocalNodeRequest<"project.rename.confirm", ProjectRenameConfirmParameters>

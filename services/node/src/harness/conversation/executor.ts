@@ -43,6 +43,12 @@ export type ExecutorSessionActivationInput = ConversationActivation & {
    * is the vendor permission mode or approval policy the caller passed.
    */
   readonly hostAuthority?: { readonly permission?: string };
+  /**
+   * The labelled Project instructions the launch carries in the executor's
+   * system or developer instructions, ahead of the Agent's instruction; none
+   * when the Session's Project has none.
+   */
+  readonly projectInstructions?: string;
   /** An absent role is a worker. */
   readonly role?: SessionRole;
   /** The profile's runtime directory; the Session's temporary folder sits beside it. */

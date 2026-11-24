@@ -991,7 +991,7 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
     }),
   );
 
-/** The injected worker Skill's instructions for a coding worker or an orchestrator, then its Agent's. */
+/** The injected worker Skill's instructions for a coding worker or an orchestrator, then its Project's, then its Agent's. */
 const workerInstructions = (
   input: OpenInput,
 ): Pick<CodexWorkerProfile, "instructions"> =>
@@ -1000,6 +1000,7 @@ const workerInstructions = (
     workerSkillInjected(input.preparation?.skills ?? [])
       ? MAIA_WORKER_SKILL.instructions
       : undefined,
+    input.activation.projectInstructions,
     input.activation.executor.instruction,
   ]);
 

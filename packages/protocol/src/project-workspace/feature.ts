@@ -4,7 +4,12 @@ import {
   type MaiaOperationsFeature,
 } from "../feature/descriptor/index.js";
 
-/** Project registration, metadata creation and Workspace context. */
+/**
+ * Project registration, metadata creation, Workspace context and a Project's
+ * instructions (PRJ-1a): the one document every Session of the Project
+ * receives ahead of the Agent prompt. A person changes it in two phases, and
+ * an agent never changes it, so every instructions operation needs a person.
+ */
 export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
   {
     method: "project.list",
@@ -154,6 +159,98 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmProjectCreate" },
+  },
+  {
+    method: "project.instructions.show",
+    nodeHandler: "projectInstructions",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "Sessions receive the Project instructions in their context; a person reads them.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "showProjectInstructions" },
+  },
+  {
+    method: "project.instructions.change.preview",
+    nodeHandler: "projectInstructions",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person reviews a Project instructions change before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: {
+      client: "local-node",
+      operation: "previewProjectInstructionsChange",
+    },
+  },
+  {
+    method: "project.instructions.change.confirm",
+    nodeHandler: "projectInstructions",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms Project instructions changes.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: {
+      client: "local-node",
+      operation: "confirmProjectInstructionsChange",
+    },
   },
   {
     method: "workspace.context.show",

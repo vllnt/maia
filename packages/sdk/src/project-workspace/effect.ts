@@ -6,6 +6,9 @@ import {
   projectContextShowResultSchema,
   projectCreateConfirmResultSchema,
   projectCreatePreviewResultSchema,
+  projectInstructionsChangeConfirmResultSchema,
+  projectInstructionsChangePreviewResultSchema,
+  projectInstructionsShowResultSchema,
   projectListResultSchema,
   projectRegisterResultSchema,
   projectRenameConfirmResultSchema,
@@ -320,6 +323,82 @@ const makeProjectRenameConfirmation = <TError>(
     ),
 });
 
+const makeProjectInstructionsPreview = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
+  "previewProjectInstructionsChange"
+> => ({
+  previewProjectInstructionsChange: (parameters, options) =>
+    context
+      .request(
+        { method: "project.instructions.change.preview", parameters },
+        projectInstructionsChangePreviewResultSchema,
+        options,
+      )
+      .pipe(
+        Effect.flatMap((result) =>
+          matchedResult(
+            context,
+            result,
+            result.commandId === parameters.commandId &&
+              result.projectId === parameters.projectId &&
+              result.expectedRevision === parameters.expectedRevision &&
+              result.text === parameters.text,
+          ),
+        ),
+      ),
+});
+const makeProjectInstructionsShow = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
+  "showProjectInstructions"
+> => ({
+  showProjectInstructions: (parameters, options) =>
+    context
+      .request(
+        { method: "project.instructions.show", parameters },
+        projectInstructionsShowResultSchema,
+        options,
+      )
+      .pipe(
+        Effect.flatMap((result) =>
+          matchedResult(
+            context,
+            result,
+            result.projectId === parameters.projectId &&
+              (result.instructions === null ||
+                result.instructions.projectId === parameters.projectId),
+          ),
+        ),
+      ),
+});
+const makeProjectInstructionsConfirmation = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
+  "confirmProjectInstructionsChange"
+> => ({
+  confirmProjectInstructionsChange: (parameters, options) =>
+    context.request(
+      { method: "project.instructions.change.confirm", parameters },
+      {
+        parse: (value) => {
+          const result =
+            projectInstructionsChangeConfirmResultSchema.parse(value);
+          return result.commandId === parameters.commandId &&
+            result.projectId === parameters.projectId &&
+            result.expectedRevision === parameters.expectedRevision &&
+            result.inputDigest === parameters.inputDigest
+            ? result
+            : context.invalidResponse();
+        },
+      },
+      options,
+    ),
+});
+
 /** Confirmations whose rejected acknowledgement reports an unknown outcome. */
 const confirmationContextOf = <TError>(
   context: ProjectWorkspaceRequestContext<TError>,
@@ -340,6 +419,9 @@ export const makeProjectWorkspaceOperations = <TError>(
     ...makeProjectRenamePreview(context),
     ...makeProjectCreateConfirmation(confirmationContext),
     ...makeProjectRenameConfirmation(confirmationContext),
+    ...makeProjectInstructionsPreview(context),
+    ...makeProjectInstructionsShow(context),
+    ...makeProjectInstructionsConfirmation(confirmationContext),
     ...makeProjectOperations(context),
     ...makeProjectContextOperations(context),
     ...makeWorkspaceReadOperations(request),

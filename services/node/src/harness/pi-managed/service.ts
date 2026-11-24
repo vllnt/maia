@@ -7,6 +7,7 @@ import type {
   ConversationAttachment,
   RuntimeSessionObservation,
 } from "../conversation/index.js";
+import type { TurnContextSource } from "../turn-context/index.js";
 
 export type PiManagedSessionBinding = {
   readonly executableVersion: string;
@@ -115,6 +116,12 @@ export type PiManagedSessionActivationInput = {
    * the registered fiber; the runtime never opens for a Session that ended.
    */
   readonly stillWanted?: Effect.Effect<boolean, NodeRuntimeError>;
+  /**
+   * What each turn may lead with, in block order: each source tracks its own
+   * delivered revision in the live worker or conversation, and a turn with
+   * nothing due goes out unchanged.
+   */
+  readonly turnContext?: readonly TurnContextSource[];
   readonly turns: PiManagedTurnOperations;
   readonly workingDirectory: string;
   readonly workspaceId: string;

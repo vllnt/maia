@@ -95,7 +95,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-272: the placement leaf (P1-11 N4) needs 582 KiB (595,206 bytes measured with D-295).
 // D-263: the registry's descriptors (P1-24 B2) need 583 KiB (596,551 bytes measured with the placement leaf).
 // D-279: the person inbox (IN1) needs 587 KiB (600,198 bytes measured with the Session parent filter).
-const PACKED_CEILING_BYTES = 587 * 1024;
+// PRJ-1a: the Project instructions leaves need 590 KiB (604,102 bytes measured with IN1).
+const PACKED_CEILING_BYTES = 590 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -123,7 +124,8 @@ const PACKED_CEILING_BYTES = 587 * 1024;
 // D-272: the placement leaf (P1-11 N4) needs 1804 KiB (1,846,850 bytes measured with D-295).
 // D-263: the registry's descriptors (P1-24 B2) need 1806 KiB (1,848,750 bytes measured with the placement leaf).
 // D-279: the person inbox (IN1) needs 1830 KiB (1,873,217 bytes measured with the Session parent filter).
-const UNPACKED_CEILING_BYTES = 1830 * 1024;
+// PRJ-1a: the Project instructions leaves need 1846 KiB (1,889,813 bytes measured with IN1).
+const UNPACKED_CEILING_BYTES = 1846 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -145,7 +147,8 @@ const UNPACKED_CEILING_BYTES = 1830 * 1024;
 // D-272: the placement leaf (P1-11 N4) needs 328 KiB (335,374 bytes counted with D-295).
 // D-263: the registry's descriptors (P1-24 B2) need 329 KiB (336,799 bytes counted with the placement leaf).
 // D-279: the person inbox (IN1) needs 331 KiB (338,790 bytes counted with the Session parent filter).
-const STANDALONE_CEILING_BYTES = 331 * 1024;
+// PRJ-1a: the Project instructions leaves need 333 KiB (340,559 bytes counted with IN1).
+const STANDALONE_CEILING_BYTES = 333 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

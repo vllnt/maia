@@ -4,10 +4,12 @@ import { Deferred, Effect, Fiber, Ref } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
+import { projectInstructionsDeliveryFor } from "../../project-instructions/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import type { TurnContextSource } from "../turn-context/index.js";
 
 import type { ExecutorSessionActivationInput } from "./executor.js";
 import {
@@ -54,13 +56,60 @@ const block = (revision: string, text: string) =>
 const cleared = (revision: string) =>
   `<maia-goal revision="${revision}" cleared="true"></maia-goal>`;
 
-/** The goal hook of a Session whose goal this reference holds. */
-const goalHook =
-  (
-    goal: Ref.Ref<GoalRecord | undefined>,
-  ): NonNullable<ExecutorSessionActivationInput["goalDelivery"]> =>
-  (delivered) =>
-    Effect.map(Ref.get(goal), (record) => goalDeliveryFor(record, delivered));
+/** The goal source of a Session whose goal this reference holds. */
+const goalSource = (
+  goal: Ref.Ref<GoalRecord | undefined>,
+): TurnContextSource => ({
+  name: "goal",
+  read: (delivered) =>
+    Effect.map(Ref.get(goal), (record) => goalDeliveryFor(record, delivered)),
+});
+
+type InstructionsRecord = Parameters<typeof projectInstructionsDeliveryFor>[0];
+
+const instructionsRecord = (
+  revision: string,
+  text: string,
+): NonNullable<InstructionsRecord> => ({
+  digest: `sha256:${"b".repeat(64)}`,
+  projectId: "project_01",
+  revision,
+  text,
+  updatedAt: "2026-11-23T10:00:00.000Z",
+});
+
+const instructionsBlock = (revision: string, text: string) =>
+  `<maia-project-instructions project="project_01" revision="${revision}">\n${text}\n</maia-project-instructions>`;
+const instructionsCleared = (revision: string) =>
+  `<maia-project-instructions project="project_01" revision="${revision}" cleared="true"></maia-project-instructions>`;
+
+/**
+ * The Project instructions source of a Project whose instructions this
+ * reference holds. `launched` is the revision the launch already carries.
+ */
+const instructionsSource = (
+  instructions: Ref.Ref<InstructionsRecord>,
+  launched?: string,
+): TurnContextSource => ({
+  ...(launched === undefined ? {} : { launched }),
+  name: "project-instructions",
+  read: (delivered) =>
+    Effect.map(Ref.get(instructions), (record) =>
+      projectInstructionsDeliveryFor(record, delivered),
+    ),
+});
+
+/** A hook that reads the goal replaces the reference, as a test of a source that fails needs. */
+const goalSources = (
+  hook: TurnContextSource["read"] | undefined,
+  goal: Ref.Ref<GoalRecord | undefined> | undefined,
+): readonly TurnContextSource[] => {
+  if (hook !== undefined) return [{ name: "goal", read: hook }];
+  if (goal === undefined) return [];
+  return [goalSource(goal)];
+};
+
+const NO_INSTRUCTIONS: InstructionsRecord = undefined;
 
 type GoalRun = {
   readonly callbacks: readonly string[];
@@ -76,8 +125,13 @@ type GoalRun = {
 const runTurns = (input: {
   readonly executor?: "claude-code" | "codex-cli";
   readonly goal?: Ref.Ref<GoalRecord | undefined>;
-  readonly hook?: NonNullable<ExecutorSessionActivationInput["goalDelivery"]>;
+  readonly hook?: TurnContextSource["read"];
+  readonly instructions?: Ref.Ref<InstructionsRecord>;
+  /** The instructions revision the activation's launch already carries. */
+  readonly launched?: string;
   readonly prompt?: (message: string) => Effect.Effect<void, NodeRuntimeError>;
+  /** The whole turn-context list, in place of the goal and the instructions. */
+  readonly sources?: readonly TurnContextSource[];
   readonly steps: readonly Effect.Effect<void>[];
 }): Effect.Effect<GoalRun, NodeRuntimeError> =>
   Effect.scoped(
@@ -94,9 +148,12 @@ const runTurns = (input: {
       );
       const pending = [...turns];
       const steps = [...input.steps];
-      const goalDelivery =
-        input.hook ??
-        (input.goal === undefined ? undefined : goalHook(input.goal));
+      const turnContext: readonly TurnContextSource[] = input.sources ?? [
+        ...(input.instructions === undefined
+          ? []
+          : [instructionsSource(input.instructions, input.launched)]),
+        ...goalSources(input.hook, input.goal),
+      ];
       const prompted = (message: string) =>
         (input.prompt?.(message) ?? Effect.void).pipe(
           Effect.tap(() => Effect.sync(() => messages.push(message))),
@@ -132,7 +189,7 @@ const runTurns = (input: {
           connectionId: "connection_01",
           kind: input.executor ?? "codex-cli",
         },
-        ...(goalDelivery === undefined ? {} : { goalDelivery }),
+        ...(turnContext.length === 0 ? {} : { turnContext }),
         nodePrivateRoot: "/private/maia",
         onFailed: (reason) => record(`activation.failed:${reason}`),
         onStarted: (binding) =>
@@ -301,6 +358,233 @@ describe("the goal block of a turn", () => {
         `${block("2", "Ship the slice.")}\n\nreview the diff`,
       );
     }),
+  );
+});
+
+describe("the Project instructions block of a turn", () => {
+  effectIt.effect(
+    "leads the first turn ahead of the goal, then only a changed revision, then one cleared block",
+    () =>
+      Effect.gen(function* () {
+        const instructions = yield* Ref.make<InstructionsRecord>(
+          instructionsRecord("1", "Run the tests."),
+        );
+        const goal = yield* Ref.make<GoalRecord | undefined>(
+          goalRecord("1", "Ship the slice."),
+        );
+        const change = (record: NonNullable<InstructionsRecord>) =>
+          Ref.set(instructions, record);
+        const run = yield* runTurns({
+          goal,
+          instructions,
+          steps: [
+            Effect.void,
+            Effect.void,
+            change(instructionsRecord("2", "Run the tests and the linter.")),
+            Effect.void,
+            change(instructionsRecord("3", "")),
+            Effect.void,
+          ],
+        });
+        expect(run.messages).toEqual([
+          `${instructionsBlock("1", "Run the tests.")}\n\n${block("1", "Ship the slice.")}\n\nreview the diff`,
+          "review the diff",
+          `${instructionsBlock("2", "Run the tests and the linter.")}\n\nreview the diff`,
+          "review the diff",
+          `${instructionsCleared("3")}\n\nreview the diff`,
+          "review the diff",
+        ]);
+        expect(run.turns.map((stored) => stored.input.text)).toEqual(
+          Array.from({ length: 6 }, () => "review the diff"),
+        );
+      }),
+  );
+
+  effectIt.effect(
+    "tracks each source's own revision, so equal numbers never hide a change",
+    () =>
+      Effect.gen(function* () {
+        const instructions = yield* Ref.make<InstructionsRecord>(
+          instructionsRecord("3", "Run the tests."),
+        );
+        const goal = yield* Ref.make<GoalRecord | undefined>(
+          goalRecord("1", "Ship the slice."),
+        );
+        const run = yield* runTurns({
+          goal,
+          instructions,
+          steps: [
+            Effect.void,
+            Ref.set(goal, goalRecord("3", "Ship the slice and its docs.")),
+          ],
+        });
+        expect(run.messages).toEqual([
+          `${instructionsBlock("3", "Run the tests.")}\n\n${block("1", "Ship the slice.")}\n\nreview the diff`,
+          `${block("3", "Ship the slice and its docs.")}\n\nreview the diff`,
+        ]);
+      }),
+  );
+
+  effectIt.effect(
+    "applies a change made while a turn runs from the next turn, never to the running one",
+    () =>
+      Effect.gen(function* () {
+        const instructions = yield* Ref.make<InstructionsRecord>(
+          instructionsRecord("1", "Run the tests."),
+        );
+        let running = true;
+        const run = yield* runTurns({
+          instructions,
+          prompt: () =>
+            Effect.suspend(() => {
+              if (!running) return Effect.void;
+              running = false;
+              return Ref.set(
+                instructions,
+                instructionsRecord("2", "Run the linter."),
+              );
+            }),
+          steps: [Effect.void, Effect.void, Effect.void],
+        });
+        expect(run.messages).toEqual([
+          `${instructionsBlock("1", "Run the tests.")}\n\nreview the diff`,
+          `${instructionsBlock("2", "Run the linter.")}\n\nreview the diff`,
+          "review the diff",
+        ]);
+      }),
+  );
+
+  effectIt.effect("carries the instructions again on a new activation", () =>
+    Effect.gen(function* () {
+      const instructions = yield* Ref.make<InstructionsRecord>(
+        instructionsRecord("2", "Run the tests."),
+      );
+      const first = yield* runTurns({
+        instructions,
+        steps: [Effect.void, Effect.void],
+      });
+      const second = yield* runTurns({ instructions, steps: [Effect.void] });
+      expect(first.messages).toEqual([
+        `${instructionsBlock("2", "Run the tests.")}\n\nreview the diff`,
+        "review the diff",
+      ]);
+      expect(second.messages).toEqual([first.messages[0]]);
+    }),
+  );
+
+  effectIt.effect(
+    "repeats nothing the launch carries, then carries a later edit on the next turn once",
+    () =>
+      Effect.gen(function* () {
+        const instructions = yield* Ref.make<InstructionsRecord>(
+          instructionsRecord("1", "Run the tests."),
+        );
+        const run = yield* runTurns({
+          instructions,
+          launched: "1",
+          steps: [
+            Effect.void,
+            Effect.void,
+            Ref.set(instructions, instructionsRecord("2", "Run the linter.")),
+            Effect.void,
+          ],
+        });
+        expect(run.messages).toEqual([
+          "review the diff",
+          "review the diff",
+          `${instructionsBlock("2", "Run the linter.")}\n\nreview the diff`,
+          "review the diff",
+        ]);
+      }),
+  );
+
+  effectIt.effect(
+    "carries an edit made between the launch and the first turn on that turn",
+    () =>
+      Effect.gen(function* () {
+        const instructions = yield* Ref.make<InstructionsRecord>(
+          instructionsRecord("2", "Run the linter."),
+        );
+        const run = yield* runTurns({
+          instructions,
+          launched: "1",
+          steps: [Effect.void],
+        });
+        expect(run.messages).toEqual([
+          `${instructionsBlock("2", "Run the linter.")}\n\nreview the diff`,
+        ]);
+      }),
+  );
+
+  effectIt.effect(
+    "sends the turn text unchanged when the Project has no instructions",
+    () =>
+      Effect.gen(function* () {
+        const instructions =
+          yield* Ref.make<InstructionsRecord>(NO_INSTRUCTIONS);
+        const run = yield* runTurns({
+          instructions,
+          steps: [Effect.void, Effect.void],
+        });
+        expect(run.messages).toEqual(["review the diff", "review the diff"]);
+      }),
+  );
+
+  effectIt.effect(
+    "counts the instructions as delivered only once the runtime accepted the prompt",
+    () =>
+      Effect.gen(function* () {
+        const instructions = yield* Ref.make<InstructionsRecord>(
+          instructionsRecord("1", "Run the tests."),
+        );
+        let refusals = 1;
+        const run = yield* runTurns({
+          instructions,
+          prompt: () =>
+            Effect.suspend(() =>
+              refusals-- > 0
+                ? Effect.fail(
+                    makeNodeRuntimeError("command_not_implemented", "Refused."),
+                  )
+                : Effect.void,
+            ),
+          steps: [Effect.void, Effect.void],
+        });
+        expect(run.callbacks).toContain("turn.failed:turn_rejected:failed");
+        expect(run.messages).toEqual([
+          `${instructionsBlock("1", "Run the tests.")}\n\nreview the diff`,
+        ]);
+      }),
+  );
+
+  effectIt.effect(
+    "fails the turn, and sends nothing, when the instructions cannot be read",
+    () =>
+      Effect.gen(function* () {
+        const goal = yield* Ref.make<GoalRecord | undefined>(
+          goalRecord("1", "Ship the slice."),
+        );
+        const run = yield* runTurns({
+          sources: [
+            {
+              name: "project-instructions",
+              read: () =>
+                Effect.fail(
+                  makeNodeRuntimeError(
+                    "storage_failed",
+                    "The Project instructions are unreadable.",
+                  ),
+                ),
+            },
+            goalSource(goal),
+          ],
+          steps: [Effect.void],
+        });
+        expect(run.messages).toEqual([]);
+        expect(run.callbacks).toContain(
+          "turn.failed:runtime_exited:outcome-unknown",
+        );
+      }),
   );
 });
 

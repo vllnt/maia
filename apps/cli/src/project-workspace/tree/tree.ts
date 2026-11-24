@@ -2,6 +2,7 @@ import type { TreeFragment } from "../../command-tree/index.js";
 
 const project = () => import("../index.js");
 const guard = () => import("../../project-guard/index.js");
+const instructions = () => import("../../project-instructions/index.js");
 const container = () => import("../../container/index.js");
 
 /** Projects, their Workspaces and containers. */
@@ -9,6 +10,7 @@ export const PROJECT_TREE: TreeFragment = {
   groups: [
     ["project", "Projects: registered repositories."],
     ["project guard", "A Project's guards."],
+    ["project instructions", "A Project's instructions."],
     ["project context", "A Project's context notes."],
     ["workspace", "Workspaces of a Project."],
     ["workspace context", "The active Workspace context."],
@@ -77,6 +79,30 @@ export const PROJECT_TREE: TreeFragment = {
         kind: "two-phase",
         route: "<project-id>",
         run: [guard, "runProjectGuardSet"],
+      },
+    ],
+    [
+      "project instructions show --project <project-id>",
+      1,
+      "project.instructions.show",
+      "Show a Project's instructions.",
+      {
+        route: "--project",
+        run: [instructions, "runProjectInstructionsShow"],
+      },
+    ],
+    [
+      "project instructions set (--project <project-id> [--file <path>] [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      [
+        "project.instructions.change.preview",
+        "project.instructions.change.confirm",
+      ],
+      "Set a Project's instructions from a file or standard input.",
+      {
+        kind: "two-phase",
+        route: "--project",
+        run: [instructions, "runProjectInstructionsSet"],
       },
     ],
     [

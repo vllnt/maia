@@ -21,6 +21,8 @@ import type { ProcessResourceManagerService } from "../../runtime/process/resour
 import { inspectManagedPiWorkerArtifact } from "../../runtime/process/resource/launch/index.js";
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import { sessionGrantFixture } from "../../testing/session-grants.js";
+import type { TurnContextSource } from "../turn-context/index.js";
 
 import type { PiManagedSessionActivationInput } from "./service.js";
 import type {
@@ -1000,5 +1002,134 @@ describe("managed Pi session scheduler", () => {
 
   it("ignores the wait of a refused resume once a newer resume is running", async () => {
     expect(await resumeUnderRefusal(1, "supersede")).toEqual([]);
+  });
+});
+
+/** A source whose block names its current revision and stays due until the worker has received that revision. */
+const revisionSource = (current: { revision: string }): TurnContextSource => ({
+  name: "project-instructions",
+  read: (delivered) =>
+    Effect.succeed(
+      delivered === current.revision
+        ? undefined
+        : {
+            block: `<instructions revision="${current.revision}">`,
+            revision: current.revision,
+          },
+    ),
+});
+
+/**
+ * Activates one managed Pi Session for each entry of `sessions`, one after the
+ * other in one service, each with the turns named by its texts, and answers
+ * the prompt text each turn reached its worker with. `beforeClaim` runs before
+ * the service claims each turn, as an edit between two turns would.
+ */
+const promptsOfPiSessions = (input: {
+  readonly beforeClaim?: (text: string) => void;
+  readonly sessions: readonly (readonly string[])[];
+  readonly sources: readonly TurnContextSource[];
+}) =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* Effect.promise(privateRoot);
+        const { database } = yield* sessionGrantFixture;
+        const commands: ManagedPiWorkerCommand[] = [];
+        const service = yield* makePiManagedRuntimeService(
+          {
+            artifact,
+            database,
+            manager: unusedManager,
+            providerLeases: providerLeases(),
+          },
+          { openWorkerForTest: () => Effect.succeed(fakeWorker(commands)) },
+        );
+        yield* Effect.forEach(input.sessions, (texts, index) =>
+          Effect.gen(function* () {
+            const pending = texts.map((text, turn): Turn => ({
+              ...queuedTurn,
+              id: `turn_${String(index)}_${String(turn)}`,
+              input: { ...queuedTurn.input, text },
+            }));
+            const completed = yield* Deferred.make<true>();
+            let remaining = pending.length;
+            yield* service.activateSession({
+              activationAttemptId: `launching:attempt_${String(index)}`,
+              commandId: `command_${String(index)}`,
+              nodePrivateRoot: root,
+              onFailed: () => Effect.void,
+              onStarted: () => Effect.void,
+              provider,
+              request: { kind: "start" },
+              sessionId: `session_managed_${String(index)}`,
+              turnContext: input.sources,
+              turns: {
+                beforeDispatch: () => Effect.void,
+                claimNext: () =>
+                  Effect.sync(() => {
+                    const next = pending.shift();
+                    if (next !== undefined)
+                      input.beforeClaim?.(next.input.text);
+                    return next;
+                  }),
+                onCompleted: () => {
+                  remaining -= 1;
+                  return remaining === 0
+                    ? Deferred.succeed(completed, true).pipe(Effect.asVoid)
+                    : Effect.void;
+                },
+                onFailed: () => Effect.void,
+                onInterrupted: () => Effect.void,
+                onStarted: () => Effect.void,
+              },
+              workingDirectory: root,
+              workspaceId: "workspace_managed",
+            });
+            yield* Deferred.await(completed).pipe(Effect.timeout("5 seconds"));
+          }),
+        );
+        return commands.flatMap((command) =>
+          command.type === "prompt" ? [command.text] : [],
+        );
+      }),
+    ),
+  );
+
+describe("the turn context of a managed Pi Session", () => {
+  it("leads the first turn of a live worker with the Project instructions, then only a changed revision", async () => {
+    const current = { revision: "1" };
+    const prompts = await promptsOfPiSessions({
+      beforeClaim: (text) => {
+        if (text === "three") current.revision = "2";
+      },
+      sessions: [["one", "two", "three", "four"]],
+      sources: [revisionSource(current)],
+    });
+    expect(prompts).toEqual([
+      '<instructions revision="1">\n\none',
+      "two",
+      '<instructions revision="2">\n\nthree',
+      "four",
+    ]);
+  });
+
+  it("keeps one received revision for each live worker, so a new worker receives the block again", async () => {
+    const current = { revision: "1" };
+    const prompts = await promptsOfPiSessions({
+      sessions: [["one", "two"], ["again"]],
+      sources: [revisionSource(current)],
+    });
+    expect(prompts).toEqual([
+      '<instructions revision="1">\n\none',
+      "two",
+      '<instructions revision="1">\n\nagain',
+    ]);
+  });
+
+  it("sends the turn text unchanged when no source has a block", async () => {
+    expect(
+      await promptsOfPiSessions({ sessions: [["one", "two"]], sources: [] }),
+    ).toEqual(["one", "two"]);
   });
 });

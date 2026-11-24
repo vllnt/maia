@@ -232,6 +232,17 @@ const inventoryRows = [
   [1, "project.guard.show", "showProjectGuard"],
   [1, "project.guard.preview", "previewProjectGuard"],
   [1, "project.guard.confirm", "confirmProjectGuard"],
+  [1, "project.instructions.show", "showProjectInstructions"],
+  [
+    1,
+    "project.instructions.change.preview",
+    "previewProjectInstructionsChange",
+  ],
+  [
+    1,
+    "project.instructions.change.confirm",
+    "confirmProjectInstructionsChange",
+  ],
   [0, "project.list", "listProjects"],
   [0, "project.show", "showProject"],
   [0, "project.context.record", "recordProjectContext"],

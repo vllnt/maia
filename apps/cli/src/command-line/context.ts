@@ -117,6 +117,7 @@ import type { PanelCliDependencies } from "../panel/index.js";
 import type { PortLeaseCliDependencies } from "../port-lease/index.js";
 import type { PresentationCliDependencies } from "../presentation/index.js";
 import type { ProjectGuardCliDependencies } from "../project-guard/index.js";
+import type { ProjectInstructionsCliDependencies } from "../project-instructions/index.js";
 import type {
   AttachRepositoryInput,
   AttachWorkspaceMembershipInput,
@@ -193,6 +194,7 @@ export type CliDependencies = Partial<
     PanelCliDependencies &
     PortLeaseCliDependencies &
     ProjectGuardCliDependencies &
+    ProjectInstructionsCliDependencies &
     ProjectMetadataCliDependencies &
     ReachCliDependencies &
     RemoteNodeCliDependencies &

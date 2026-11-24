@@ -20,6 +20,7 @@ import {
   steerUnsupported,
   testExecutorRegistry,
 } from "../../testing/executor-registry.js";
+import { setProjectInstructions } from "../../testing/project-instructions.js";
 import {
   denyHostTurn,
   requirePermissionForExecutor,
@@ -601,9 +602,9 @@ describe("startup recovery of host-authority Sessions", () => {
 });
 
 type RecoveredLaunch = {
-  readonly goalDelivery?: ExecutorSessionActivationInput["goalDelivery"];
   readonly hostAuthority?: { readonly permission?: string };
   readonly sessionId: string;
+  readonly turnContext?: ExecutorSessionActivationInput["turnContext"];
 };
 
 /** Recovers every ready Session on a fake executor of `kind`, recording what each relaunch asked for. */
@@ -723,8 +724,10 @@ describe("the goal a recovered executor Session is launched with", () => {
         );
         await activateStored(database, session.id);
         const [launch] = await recoverReady(database, kind, "disabled");
-        const goalDelivery = launch?.goalDelivery;
-        if (goalDelivery === undefined) throw new Error("No goal hook.");
+        const goalDelivery = launch?.turnContext?.find(
+          ({ name }) => name === "goal",
+        )?.read;
+        if (goalDelivery === undefined) throw new Error("No goal source.");
         expect(await run(goalDelivery())).toBeUndefined();
 
         await run(
@@ -757,6 +760,55 @@ describe("the goal a recovered executor Session is launched with", () => {
           block: '<maia-goal revision="2" cleared="true"></maia-goal>',
           revision: "2",
         });
+      });
+    },
+  );
+});
+
+describe("the Project instructions a recovered executor Session is launched with", () => {
+  it.each(["claude-code", "codex-cli"] as const)(
+    "reads the Session's Project instructions from the Node database at each turn on %s, ahead of the goal",
+    async (kind) => {
+      await withDatabase(async (database) => {
+        const workspaceId = await registerWorkspace(database);
+        const connection = await createConnection(database, {
+          executor: kind,
+          name: `instructions-${kind}`,
+        });
+        const parameters = {
+          commandId: "command_instructions_session",
+          connectionId: connection.connectionId,
+          expectedRevision: "0" as const,
+          workspaceId,
+        };
+        const { session } = await run(
+          database.createSession({
+            actorId,
+            parameters,
+            requestDigest: sessionCreateRequestDigest(parameters),
+          }),
+        );
+        await activateStored(database, session.id);
+        const [launch] = await recoverReady(database, kind, "disabled");
+        expect(launch?.turnContext?.map(({ name }) => name)).toEqual([
+          "project-instructions",
+          "goal",
+        ]);
+        const read = launch?.turnContext?.[0]?.read;
+        if (read === undefined) throw new Error("No instructions source.");
+        expect(await run(read())).toBeUndefined();
+
+        await run(
+          setProjectInstructions(database, actorId, {
+            commandId: "command_instructions_set",
+            expectedRevision: "0",
+            projectId: session.projectId,
+            text: "Run the tests.",
+          }),
+        );
+        const block = `<maia-project-instructions project="${session.projectId}" revision="1">\nRun the tests.\n</maia-project-instructions>`;
+        expect(await run(read())).toEqual({ block, revision: "1" });
+        expect(await run(read("1"))).toBeUndefined();
       });
     },
   );

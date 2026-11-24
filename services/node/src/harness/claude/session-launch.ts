@@ -323,18 +323,43 @@ export const claudeEffort = (effort: ExecutorEffort | undefined) =>
   SESSION_EFFORT_LEVELS["claude-code"].find((level) => level === effort);
 
 /**
- * The Session's effort, and an Agent's instruction as its system prompt; a
- * Session without an instruction keeps the SDK default.
+ * The Session's system prompt. The Agent's instruction replaces the engine's
+ * default prompt, and the Project's instructions go ahead of it. Without an
+ * Agent instruction the default stays, and the engine's own append form carries
+ * the Project's instructions after it.
+ */
+const systemPromptOf = (
+  projectInstructions: string | undefined,
+  agentInstruction: string | undefined,
+): Options["systemPrompt"] => {
+  if (agentInstruction === undefined)
+    return projectInstructions === undefined
+      ? undefined
+      : { append: projectInstructions, preset: "claude_code", type: "preset" };
+  return projectInstructions === undefined
+    ? agentInstruction
+    : `${projectInstructions}\n\n${agentInstruction}`;
+};
+
+/**
+ * The Session's effort and its system prompt. A Session with neither an Agent
+ * instruction nor Project instructions keeps the SDK default.
  */
 export const executorOptions = (
-  executor: ExecutorSessionActivationInput["executor"],
+  activation: Pick<
+    ExecutorSessionActivationInput,
+    "executor" | "projectInstructions"
+  >,
 ): Pick<Options, "effort" | "systemPrompt"> => {
+  const { executor, projectInstructions } = activation;
   const level = claudeEffort(executor.effort);
+  const systemPrompt = systemPromptOf(
+    projectInstructions,
+    executor.instruction,
+  );
   return {
     ...(level === undefined ? {} : { effort: level }),
-    ...(executor.instruction === undefined
-      ? {}
-      : { systemPrompt: executor.instruction }),
+    ...(systemPrompt === undefined ? {} : { systemPrompt }),
   };
 };
 
@@ -395,7 +420,7 @@ export const claudeSessionOptions = (
     ? { canUseTool: input.canUseTool }
     : {}),
   cwd: launchDirectory(input.activation),
-  ...executorOptions(input.activation.executor),
+  ...executorOptions(input.activation),
   env: input.environment,
   hooks: Object.fromEntries([
     ["PreToolUse", [{ hooks: [input.guard], timeout: GUARD_TIMEOUT_SECONDS }]],
@@ -844,7 +869,7 @@ export const claudeHostOptions = (input: {
   return {
     canUseTool: input.canUseTool,
     cwd: launchDirectory(input.activation),
-    ...executorOptions(input.activation.executor),
+    ...executorOptions(input.activation),
     env: input.environment,
     ...streamOptions,
     pathToClaudeCodeExecutable: input.executable,
