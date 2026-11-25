@@ -69,6 +69,7 @@ const SOURCE_PATHS = {
   sdkRemoteNode: "packages/sdk/src/remote-node/remote-node.ts",
   sdkRoutine: "packages/sdk/src/routine/routine.ts",
   sdkRunLedger: "packages/sdk/src/run-ledger/run-ledger.ts",
+  sdkSecret: "packages/sdk/src/secret/secret.ts",
   sdkSessionMailbox: "packages/sdk/src/session/mailbox.ts",
   sdkSkillsSync: "packages/sdk/src/skills-sync/skills-sync.ts",
   sdkTeamWorkspace: "packages/sdk/src/team-workspace/team-workspace.ts",
@@ -122,6 +123,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/board/feature.ts",
   "packages/protocol/src/goal/feature.ts",
   "packages/protocol/src/inbox/feature.ts",
+  "packages/protocol/src/secret/feature.ts",
   "packages/protocol/src/node-update/feature.ts",
   "packages/protocol/src/skills-sync/feature.ts",
 ];
@@ -374,6 +376,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkDiscovery: RequiredSource;
  *   sdkHold: RequiredSource;
  *   sdkInbox: RequiredSource;
+ *   sdkSecret: RequiredSource;
  *   sdkInteraction: RequiredSource;
  *   sdkPortLease: RequiredSource;
  *   sdkProjectGuard: RequiredSource;
@@ -1923,6 +1926,7 @@ const loadSdkSources = (read) => ({
   sdkRemoteNode: read(SOURCE_PATHS.sdkRemoteNode),
   sdkRoutine: read(SOURCE_PATHS.sdkRoutine),
   sdkRunLedger: read(SOURCE_PATHS.sdkRunLedger),
+  sdkSecret: read(SOURCE_PATHS.sdkSecret),
   sdkSessionMailbox: read(SOURCE_PATHS.sdkSessionMailbox),
   sdkTeamWorkspace: read(SOURCE_PATHS.sdkTeamWorkspace),
   sdkVoiceManagedTurn: read(SOURCE_PATHS.sdkVoiceManagedTurn),
@@ -1996,6 +2000,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkDiscovery",
   "sdkHold",
   "sdkInbox",
+  "sdkSecret",
   "sdkInteraction",
   "sdkPortLease",
   "sdkProjectGuard",
@@ -2115,6 +2120,7 @@ const featureSdkClients = (required) => [
   [required.sdkGoal, "GoalClient"],
   [required.sdkPairing, "PairingClient"],
   [required.sdkReach, "ReachClient"],
+  [required.sdkSecret, "SecretClient"],
   [required.sdkNodeUpdate, "NodeUpdateClient"],
   [required.sdkSkillsSync, "SkillsSyncClient"],
 ];

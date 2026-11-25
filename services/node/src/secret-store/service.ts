@@ -10,7 +10,7 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 export type SecretRef = {
   readonly id: string;
   readonly name: string;
-  readonly scope: "connection" | "store" | "trigger";
+  readonly scope: "connection" | "named" | "store" | "trigger";
 };
 
 /** `stored` created the secret; `kept` found one and left it unchanged. */
@@ -58,4 +58,15 @@ export const githubKeyRef = (connectionId: string): SecretRef => ({
   id: connectionId,
   name: "github-app-key",
   scope: "connection",
+});
+
+/**
+ * The custody name of a secret a person sets by its name (SEC). Names are
+ * one list for the whole Node, so a Session that asks for a name and the
+ * person who sets it meet in the same place.
+ */
+export const namedSecretRef = (name: string): SecretRef => ({
+  id: name,
+  name: "value",
+  scope: "named",
 });

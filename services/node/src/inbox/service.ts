@@ -4,6 +4,7 @@ import {
   type ApprovalRespondParameters,
   type ApprovalShowResult,
   type CommandReceipt,
+  type InboxItem,
   type InboxListParameters,
   type InboxListResult,
   type InboxRespondParameters,
@@ -95,21 +96,41 @@ const readItem = (input: InboxServiceInput, actorId: string, itemId: string) =>
     ),
   );
 
+/**
+ * The approval a person can answer. A secret request has none by design: its
+ * answer is the CLI set operation, so this refuses before it reads any answer.
+ */
+const answerableApprovalId = (
+  item: InboxItem,
+): Effect.Effect<string, NodeRuntimeError> => {
+  if (item.kind === "secret_request")
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "secret_answer_refused",
+        "A person sets a secret with the secret command, never with an inbox answer; the answer was not read.",
+      ),
+    );
+  return item.approvalId === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "frame_invalid",
+          "This item holds no request to answer; settle it.",
+        ),
+      )
+    : Effect.succeed(item.approvalId);
+};
+
 const respond =
   (input: InboxServiceInput): InboxService["respond"] =>
   (actorId, { itemId, ...decision }) =>
     Effect.gen(function* () {
-      const item = yield* readItem(input, actorId, itemId);
-      if (item.approvalId === undefined)
-        return yield* Effect.fail(
-          makeNodeRuntimeError(
-            "frame_invalid",
-            "This item holds no request to answer; settle it.",
-          ),
-        );
+      const approvalId = yield* Effect.flatMap(
+        readItem(input, actorId, itemId),
+        answerableApprovalId,
+      );
       const answer = yield* input.approvals.resolve(
         actorId,
-        { ...decision, approvalId: item.approvalId },
+        { ...decision, approvalId },
         "inbox.respond",
       );
       const settled = yield* readItem(input, actorId, itemId);

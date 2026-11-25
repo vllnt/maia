@@ -803,6 +803,7 @@ describe("a Session principal's Project list", () => {
             mailbox: {} as never,
             readLineage: unused,
             searchProjectKnowledge: unused,
+            secretRecords: {} as never,
             sessions: {
               heldTasks: (sessionIds) =>
                 Effect.succeed(new Map(sessionIds.map((id) => [id, held]))),

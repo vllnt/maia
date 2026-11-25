@@ -11,6 +11,7 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema as at,
 } from "../envelope/effect-schema.js";
+import { secretNameEffectSchema } from "../secret/effect-schema.js";
 
 export const INBOX_SCHEMA_VERSION = "maia.inbox/v1";
 export const INBOX_AGGREGATE_TYPE = "inbox_item";
@@ -19,13 +20,17 @@ export const MAX_INBOX_PAGE_SIZE = 50;
 export const inboxItemIdEffectSchema = id.check(
   Schema.isPattern(/^inbox_[a-f0-9]{32}$/u),
 );
-/** What waits for a person; `confirmation` items come from bot confirmation routing (B4). */
+/**
+ * What waits for a person; `confirmation` items come from bot confirmation
+ * routing (B4), and `secret_request` is a secret a Session asks for by name.
+ */
 export const inboxKindEffectSchema = Schema.Literals([
   "approval",
   "confirmation",
   "failed_turn",
   "finished_session",
   "question",
+  "secret_request",
 ]);
 const stateEffectSchema = Schema.Literals(["open", "settled", "snoozed"]);
 
@@ -35,7 +40,9 @@ const isPrompt = (kind: string): boolean =>
 /**
  * One thing that waits for one person. It names its source by ID and carries
  * no text: `inbox.show` returns the request a person reads. `snoozed` holds
- * until `snoozedUntil`, then the item reads `open` again.
+ * until `snoozedUntil`, then the item reads `open` again. A `secret_request`
+ * item names the secret and the Session that asks, and nothing else: a person
+ * answers it by setting the value in the secret store, never in the inbox.
  */
 export const inboxItemEffectSchema = Schema.Struct({
   approvalId: Schema.optional(id),
@@ -45,6 +52,7 @@ export const inboxItemEffectSchema = Schema.Struct({
   principalId: id,
   revision,
   schemaVersion: Schema.Literal(INBOX_SCHEMA_VERSION),
+  secretName: Schema.optional(secretNameEffectSchema),
   sessionId: Schema.optional(id),
   snoozedUntil: Schema.optional(at),
   state: stateEffectSchema,
@@ -62,6 +70,9 @@ export const inboxItemEffectSchema = Schema.Struct({
       (value.kind !== "failed_turn" && value.kind !== "finished_session"
         ? true
         : value.sessionId !== undefined) &&
+      (value.kind === "secret_request"
+        ? value.secretName !== undefined && value.sessionId !== undefined
+        : value.secretName === undefined) &&
       Date.parse(value.createdAt) <= Date.parse(value.updatedAt),
     { expected: "a consistent inbox item" },
   ),

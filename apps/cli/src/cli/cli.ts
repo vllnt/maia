@@ -542,6 +542,7 @@ const loadBoard = () => import("../board/index.js");
 const loadProjectGuard = () => import("../project-guard/index.js");
 const loadProjectInstructions = () =>
   import("../project-instructions/index.js");
+const loadSecret = () => import("../secret/index.js");
 const loadProjectKnowledge = () => import("../project-knowledge/index.js");
 const loadAgents = () => import("../agents/index.js");
 const loadWebhooks = () => import("../webhooks/index.js");
@@ -978,6 +979,11 @@ const makeDefaultCliDependencies = (
         "showProjectInstructions",
       ],
     },
+  ),
+  ...lazyDependencies(
+    loadSecret,
+    (module, node) => module.makeSecretClient(node),
+    { ...binding, names: ["confirmSecretSet", "previewSecretSet"] },
   ),
   ...lazyDependencies(
     loadProjectKnowledge,

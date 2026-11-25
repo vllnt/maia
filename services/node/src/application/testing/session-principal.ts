@@ -37,6 +37,7 @@ import {
   steerUnsupported,
   testExecutorRegistry,
 } from "../../testing/executor-registry.js";
+import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import {
   type ControlServices,
   executeChildSessionCreate,
@@ -220,7 +221,7 @@ const controlServices = (
   root: string,
   provided: Pick<
     ControlServices,
-    "executors" | "headroom" | "portLeases" | "sessionWorktrees"
+    "executors" | "headroom" | "portLeases" | "secrets" | "sessionWorktrees"
   >,
 ): ControlServices => ({
   ...provided,
@@ -255,14 +256,17 @@ const makeFakeServices = (input: {
 }) => {
   const { executors, ...recorded } = makeFakeExecutors();
   const worktrees = makeFakeWorktrees(input.workspaceId);
+  const secrets = makeMemorySecretStore();
   const services = controlServices(input.database, input.root, {
     executors,
     headroom: input.headroom,
     portLeases: input.portLeases,
+    secrets,
     sessionWorktrees: worktrees.service,
   });
   return {
     executors: recorded,
+    secrets,
     services,
     worktrees: {
       created: worktrees.created,
@@ -366,6 +370,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   portLeases: input.portLeases,
   readLineage: input.database.readSessionLineage,
   searchProjectKnowledge: input.database.searchProjectKnowledge,
+  secretRecords: input.database.secretRecords,
   sessions: sessionListReads(input.database),
   showProjectGuard: input.database.showProjectGuard,
   showTurn: input.database.showTurn,
@@ -510,8 +515,8 @@ export const sessionPrincipalFixtureWithHeadroom = (
 ) =>
   Effect.gen(function* () {
     const context = yield* acquirePrincipalContext;
-    const { database, projectId, raw, workspaceId } = context;
-    const { executors, services, worktrees } = makeFakeServices({
+    const { database, projectId, raw, root, workspaceId } = context;
+    const { executors, secrets, services, worktrees } = makeFakeServices({
       ...context,
       headroom,
     });
@@ -526,6 +531,8 @@ export const sessionPrincipalFixtureWithHeadroom = (
       executors,
       projectId,
       raw,
+      root,
+      secrets,
       sessionExecutor: execute,
       workspaceId,
       worktrees,

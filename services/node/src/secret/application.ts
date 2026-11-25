@@ -1,0 +1,236 @@
+import { Buffer } from "node:buffer";
+
+import {
+  type InvocationContextShowResult,
+  type LocalNodeRequestPayload,
+  SECRET_PREVIEW_TTL_MILLISECONDS,
+  type SecretSetConfirmParameters,
+  type SecretSetConfirmResult,
+  type SecretSetPreviewParameters,
+  type SecretSetPreviewResult,
+  secretSetPreviewResultSchema,
+} from "@maiaos/protocol";
+import { Clock, Effect, Redacted } from "effect";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
+import {
+  namedSecretRef,
+  type SecretStoreService,
+} from "../secret-store/index.js";
+
+import type { SecretRecords } from "./records.js";
+import { secretAlreadySet, secretSetInputDigest } from "./store.js";
+
+export type SecretRequest = Extract<
+  LocalNodeRequestPayload,
+  { readonly method: `secret.${string}` }
+>;
+
+export const isSecretRequest = (
+  request: LocalNodeRequestPayload,
+): request is SecretRequest => request.method.startsWith("secret.");
+
+type SecretResult = SecretSetConfirmResult | SecretSetPreviewResult;
+
+/**
+ * What the handler runs on: the journal side, the Node's secret store and the
+ * read of the authenticated client's invocation context that the Node composes
+ * from its profile. A Node built without a secret store holds no values.
+ */
+export type SecretRequestServices = {
+  readonly client: Effect.Effect<InvocationContextShowResult, NodeRuntimeError>;
+  readonly records: SecretRecords;
+  readonly store?: SecretStoreService;
+};
+
+const operatorRequired = () =>
+  makeNodeRuntimeError(
+    "authentication_failed",
+    "Setting a secret requires an authenticated person without an Invocation attachment.",
+  );
+
+const sessionOnly = () =>
+  makeNodeRuntimeError(
+    "authentication_failed",
+    "A Session asks for a secret with its own credential; a person sets one with the secret command.",
+  );
+
+const requireStore = (
+  services: SecretRequestServices,
+): Effect.Effect<SecretStoreService, NodeRuntimeError> =>
+  services.store === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "This Node has no secret store.",
+        ),
+      )
+    : Effect.succeed(services.store);
+
+const requireUnset = (services: SecretRequestServices, name: string) =>
+  services.records
+    .revision(name)
+    .pipe(
+      Effect.flatMap((revision) =>
+        revision === "0" ? Effect.void : Effect.fail(secretAlreadySet(name)),
+      ),
+    );
+
+/** Names the secret and when the confirmation runs out; the preview holds no value. */
+const preview = Effect.fn("Secret.preview")(function* (
+  services: SecretRequestServices,
+  actorId: string,
+  { name }: SecretSetPreviewParameters,
+): Effect.fn.Return<SecretSetPreviewResult, NodeRuntimeError> {
+  yield* requireStore(services);
+  yield* requireUnset(services, name);
+  const issued = yield* Clock.currentTimeMillis;
+  const expiresAt = new Date(
+    issued + SECRET_PREVIEW_TTL_MILLISECONDS,
+  ).toISOString();
+  return yield* Effect.try({
+    catch: () =>
+      makeNodeRuntimeError("internal_error", "The secret preview is invalid."),
+    try: () =>
+      secretSetPreviewResultSchema.parse({
+        actorId,
+        expectedRevision: "0",
+        expiresAt,
+        inputDigest: secretSetInputDigest({ actorId, expiresAt, name }),
+        issuedAt: new Date(issued).toISOString(),
+        method: "secret.set.preview",
+        name,
+      }),
+  });
+});
+
+const previewExpired = () =>
+  makeNodeRuntimeError(
+    "secret_preview_expired",
+    "The secret preview ran out; preview again before confirming.",
+  );
+
+const previewChanged = () =>
+  makeNodeRuntimeError(
+    "secret_preview_changed",
+    "The confirmation does not match a preview of this Node; preview again before confirming.",
+  );
+
+/**
+ * The confirmation must be the one a preview of this Node gives: the digest
+ * binds the actor, the name, revision `0` and the expiry, and the expiry sits
+ * inside the window a preview allows.
+ */
+const requireFreshPreview = (
+  actorId: string,
+  parameters: SecretSetConfirmParameters,
+  at: number,
+): Effect.Effect<void, NodeRuntimeError> => {
+  const expires = Date.parse(parameters.expiresAt);
+  if (expires <= at) return Effect.fail(previewExpired());
+  const matches =
+    parameters.expectedRevision === "0" &&
+    expires <= at + SECRET_PREVIEW_TTL_MILLISECONDS &&
+    parameters.inputDigest ===
+      secretSetInputDigest({
+        actorId,
+        expiresAt: parameters.expiresAt,
+        name: parameters.name,
+      });
+  return matches ? Effect.void : Effect.fail(previewChanged());
+};
+
+/**
+ * Finishes a set a stopped attempt left half done: the store keeps a value for
+ * the name, and the journal does not record it yet. The confirmation completes
+ * the set when it carries that value and fails when it carries another. A
+ * replay never reads the store, so no retry learns anything about a stored
+ * value.
+ */
+const requireKeptValue = (
+  store: SecretStoreService,
+  { name, secretValue }: SecretSetConfirmParameters,
+) =>
+  store
+    .get(namedSecretRef(name))
+    .pipe(
+      Effect.flatMap((held) =>
+        Redacted.value(held) === secretValue
+          ? Effect.void
+          : Effect.fail(secretAlreadySet(name)),
+      ),
+    );
+
+/** The Node refuses a value over the byte limit of its store before the store keeps anything. */
+const requireFitsStore = (store: SecretStoreService, secretValue: string) =>
+  Buffer.byteLength(secretValue) > store.maximumBytes
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          `The secret is over the ${String(store.maximumBytes)}-byte limit of this Node's secret store.`,
+        ),
+      )
+    : Effect.void;
+
+/**
+ * Stores the value a person typed and records that the name holds one. The
+ * receipt, the event and the result carry the name; the value reaches the
+ * secret store alone. A retry with the same command ID replays the receipt
+ * whatever value it carries, so a retry is no way to test a guess against the
+ * stored value. A store that kept a value from an attempt that stopped before
+ * its record takes the same value, and refuses a different one.
+ */
+const confirm = Effect.fn("Secret.confirm")(function* (
+  services: SecretRequestServices,
+  actorId: string,
+  parameters: SecretSetConfirmParameters,
+): Effect.fn.Return<SecretSetConfirmResult, NodeRuntimeError> {
+  const store = yield* requireStore(services);
+  const { name, secretValue } = parameters;
+  yield* requireFitsStore(store, secretValue);
+  const replayed = yield* services.records.findSet(actorId, parameters);
+  if (replayed !== undefined) return replayed;
+  yield* requireUnset(services, name);
+  yield* requireFreshPreview(
+    actorId,
+    parameters,
+    yield* Clock.currentTimeMillis,
+  );
+  const custody = yield* store.put(
+    namedSecretRef(name),
+    Redacted.make(secretValue),
+  );
+  if (custody === "kept") yield* requireKeptValue(store, parameters);
+  return yield* services.records.recordSet(actorId, parameters);
+});
+
+/**
+ * Precondition: the Node transport authenticated a client and refused
+ * coordinators and Session credentials. A person previews and confirms; a
+ * Session asks by name through its own credential, never here.
+ */
+export const executeSecretRequest = Effect.fn("Secret.executeRequest")(
+  function* (
+    services: SecretRequestServices,
+    request: SecretRequest,
+    invocationCredential?: Uint8Array,
+  ): Effect.fn.Return<SecretResult, NodeRuntimeError> {
+    if (invocationCredential !== undefined)
+      return yield* Effect.fail(operatorRequired());
+    const client = yield* services.client;
+    if (client.attachmentUsed) return yield* Effect.fail(operatorRequired());
+    switch (request.method) {
+      case "secret.request":
+        return yield* Effect.fail(sessionOnly());
+      case "secret.set.confirm":
+        return yield* confirm(services, client.actorId, request.parameters);
+      case "secret.set.preview":
+        return yield* preview(services, client.actorId, request.parameters);
+      default:
+        return request satisfies never;
+    }
+  },
+);

@@ -3,7 +3,7 @@ title: Answer what waits for you
 description: Read your inbox, approve or deny a worker's request, answer its question, and settle or snooze results across every Node you connect.
 ---
 
-Your **inbox** holds what waits for you. A worker that asks to run a command, a worker that asks a question, a Session that finished and a turn that failed each put one item in your inbox on the Node that holds them. The inbox is a source candidate: built and tested, but not release-qualified.
+Your **inbox** holds what waits for you. A worker that asks to run a command, a worker that asks a question, a worker that asks for a secret by name, a Session that finished and a turn that failed each put one item in your inbox on the Node that holds them. The inbox is a source candidate: built and tested, but not release-qualified.
 
 An item names its source by ID and holds no text. `maia inbox show` reads the request itself from the Node.
 
@@ -27,6 +27,10 @@ maia inbox answer inbox_0123456789abcdef0123456789abcdef --option option_2
 The command finds the Node that holds the item, shows you the exact request, asks you to confirm an approval at the terminal and answers with the digest of what you read. If the request changed since you read it, the Node refuses the answer. A script, a pipe or an agent's shell cannot answer: only a person at an interactive terminal can.
 
 Every answer has a command ID. Pass `--command-id` to choose it. Retrying with the same command ID returns the first receipt and does nothing twice. Answering a request that is already answered, with a new command ID, is refused and writes no second receipt. The one receipt lives on the Node that holds the item, and no other Node gets one.
+
+## Set a secret an agent asked for
+
+A secret request names the secret and holds no value. You cannot approve, deny or answer it: an answer cannot carry a value, and the CLI stops with the command that does. [Give an agent a secret by name](./secrets.mdx) shows how to set it with `maia secret set <name>`.
 
 ## Settle or snooze a result
 

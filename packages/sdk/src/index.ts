@@ -777,6 +777,23 @@ export {
   type RunLedgerTaskSummary,
 } from "./run-ledger/index.js";
 export {
+  MAX_SECRET_VALUE_LENGTH,
+  SECRET_ERROR_CODES,
+  type SecretClient,
+  type SecretErrorCode,
+  type SecretName,
+  secretNameSchema,
+  type SecretRequestParameters,
+  secretRequestParametersSchema,
+  type SecretRequestResult,
+  type SecretSetConfirmParameters,
+  secretSetConfirmParametersSchema,
+  type SecretSetConfirmResult,
+  type SecretSetPreviewParameters,
+  secretSetPreviewParametersSchema,
+  type SecretSetPreviewResult,
+} from "./secret/index.js";
+export {
   awaitSessionRunning,
   createSessions,
   MAX_SESSION_CREATION_TASKS,

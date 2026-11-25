@@ -430,6 +430,14 @@ import type {
   RuntimeSchema,
 } from "../runtime-schema/index.js";
 import type {
+  SecretRequestParameters,
+  SecretRequestResult,
+  SecretSetConfirmParameters,
+  SecretSetConfirmResult,
+  SecretSetPreviewParameters,
+  SecretSetPreviewResult,
+} from "../secret/index.js";
+import type {
   AgentPermissionConfirmParameters,
   AgentPermissionConfirmResult,
   AgentPermissionPreviewParameters,
@@ -1019,6 +1027,9 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"run.task.list", OrchestrationTaskListParameters>
   | LocalNodeRequest<"run.task.show", OrchestrationTaskShowParameters>
   | LocalNodeRequest<"runtime.probe", RuntimeProbeParameters>
+  | LocalNodeRequest<"secret.request", SecretRequestParameters>
+  | LocalNodeRequest<"secret.set.confirm", SecretSetConfirmParameters>
+  | LocalNodeRequest<"secret.set.preview", SecretSetPreviewParameters>
   | LocalNodeRequest<"session.adopt.confirm", SessionAdoptConfirmParameters>
   | LocalNodeRequest<"session.adopt.preview", SessionAdoptPreviewParameters>
   | LocalNodeRequest<
@@ -1412,6 +1423,9 @@ export type LocalNodeSuccessResult =
   | RunLedgerTaskSettleResult
   | RunLedgerTaskShowResult
   | RuntimeProbeResult
+  | SecretRequestResult
+  | SecretSetConfirmResult
+  | SecretSetPreviewResult
   | SessionAdoptAlreadyAdopted
   | SessionAdoptConfirmResult
   | SessionAdoptPreviewResult

@@ -1515,6 +1515,28 @@ export {
   type RuntimeSchemaSuccess,
 } from "./runtime-schema/index.js";
 export {
+  MAX_SECRET_VALUE_LENGTH,
+  SECRET_AGGREGATE_TYPE,
+  SECRET_ERROR_CODES,
+  SECRET_PREVIEW_TTL_MILLISECONDS,
+  SECRET_SCHEMA_VERSION,
+  type SecretErrorCode,
+  type SecretName,
+  secretNameSchema,
+  type SecretRequestParameters,
+  secretRequestParametersSchema,
+  type SecretRequestResult,
+  secretRequestResultSchema,
+  type SecretSetConfirmParameters,
+  secretSetConfirmParametersSchema,
+  type SecretSetConfirmResult,
+  secretSetConfirmResultSchema,
+  type SecretSetPreviewParameters,
+  secretSetPreviewParametersSchema,
+  type SecretSetPreviewResult,
+  secretSetPreviewResultSchema,
+} from "./secret/index.js";
+export {
   type AgentPermissionConfirmParameters,
   agentPermissionConfirmParametersSchema,
   type AgentPermissionConfirmResult,

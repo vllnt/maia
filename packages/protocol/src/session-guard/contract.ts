@@ -132,6 +132,7 @@ const workerOperations = [
   "port.lease.release",
   "port.lease.renew",
   "project.knowledge.search",
+  "secret.request",
   "session.inbox.ack",
   "session.inbox.check",
   "session.list",
@@ -141,9 +142,9 @@ const workerOperations = [
 /**
  * The operations a Session-bound credential reaches, per role; the Node
  * scopes each to the Session itself (its own leases and mailbox, its own
- * Project's guards, Session list and knowledge search, messages, and the
- * board's tasks and threads in its own Workspace) and, for an orchestrator,
- * to its own child Sessions (D-151): it
+ * Project's guards, Session list and knowledge search, messages, secret
+ * requests by name, and the board's tasks and threads in its own Workspace)
+ * and, for an orchestrator, to its own child Sessions (D-151): it
  * creates, starts, steers, shows and stops those, and reads their turns, and no other
  * Session. It also lists and shows its children's approvals and answers
  * their questions, never an approval or a denial (D-186). Everything else is

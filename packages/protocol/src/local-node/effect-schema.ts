@@ -141,6 +141,10 @@ import {
   runtimeRequestPayloadEffectSchema,
 } from "../runtime/effect-schema.js";
 import {
+  secretOperationRequestEffectSchema,
+  secretOperationResultEffectSchema,
+} from "../secret/effect-schema.js";
+import {
   agentPermissionRequestEffectSchema,
   agentPermissionResultEffectSchema,
   sessionRequestPayloadEffectSchema,
@@ -264,6 +268,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   projectWorkspaceRequestPayloadEffectSchema,
   providerRequestPayloadEffectSchema,
   runtimeRequestPayloadEffectSchema,
+  secretOperationRequestEffectSchema,
   sessionRequestPayloadEffectSchema,
   sessionPlacementShowRequestEffectSchema,
   agentPermissionRequestEffectSchema,
@@ -618,6 +623,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof projectWorkspaceSuccessResultEffectSchema,
   typeof providerPoolListResultEffectSchema,
   typeof runtimeProbeResultEffectSchema,
+  typeof secretOperationResultEffectSchema,
   typeof sessionSuccessResultEffectSchema,
   typeof sessionPlacementShowResultEffectSchema,
   typeof agentPermissionResultEffectSchema,
@@ -671,6 +677,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     projectWorkspaceSuccessResultEffectSchema,
     providerPoolListResultEffectSchema,
     runtimeProbeResultEffectSchema,
+    secretOperationResultEffectSchema,
     sessionSuccessResultEffectSchema,
     sessionPlacementShowResultEffectSchema,
     agentPermissionResultEffectSchema,

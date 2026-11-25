@@ -439,6 +439,53 @@ void test("the Project knowledge search tool checks its arguments before the Nod
   assert.deepEqual(seen, [{ limit: 5, query: "alpha" }]);
 });
 
+void test("the secret request tool takes a name and a command ID and no value field", async () => {
+  const request = WORKER_CALLS.get("secret.request");
+  if (request === undefined) throw new Error("No call for secret requests.");
+  const invalid = nodeWith(answeringTransport(NODE_STATUS));
+  const refused = await runWithCliServices(
+    Effect.all([
+      request(invalid.node, { commandId: "command_a", name: "1token" }),
+      request(invalid.node, { commandId: "command_a", name: "has space" }),
+      request(invalid.node, {
+        commandId: "command_a",
+        name: "deploy_key",
+        secretValue: "not-a-real-secret-0000",
+      }),
+      request(invalid.node, { name: "deploy_key" }),
+    ]),
+  );
+  refused.forEach((result) => {
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, "invalid_argument");
+  });
+  assert.deepEqual(invalid.discoveries, []);
+  const seen: unknown[] = [];
+  const { node } = nodeWith(
+    scriptedTransport((payload) => {
+      if (
+        typeof payload !== "object" ||
+        payload === null ||
+        Reflect.get(payload, "method") !== "secret.request"
+      )
+        return { ok: true, result: NODE_STATUS };
+      seen.push(Reflect.get(payload, "parameters"));
+      return {
+        error: {
+          code: "resource_not_found",
+          message: "Unscripted.",
+          retryable: false,
+        },
+        ok: false,
+      };
+    }),
+  );
+  await runWithCliServices(
+    request(node, { commandId: "command_a", name: "deploy_key" }),
+  );
+  assert.deepEqual(seen, [{ commandId: "command_a", name: "deploy_key" }]);
+});
+
 void test("every worker tool is an orchestrator tool", () => {
   const orchestrator = new Set(
     workerToolDefinitions("orchestrator").map(({ operation }) => operation),

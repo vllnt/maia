@@ -4,6 +4,7 @@ import {
   projectKnowledgeChangedSchema,
 } from "../project-workspace/index.js";
 import type { RuntimeSchema } from "../runtime-schema/index.js";
+import { secretRequestedSchema, secretSetSchema } from "../secret/index.js";
 
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
 import {
@@ -202,6 +203,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "ledger.task.settled",
     ],
   ],
+  ["secret", ["requested", "set"]],
   [
     "session",
     [
@@ -296,6 +298,7 @@ const GOAL_PAYLOAD_BYTES = 512;
 const INSTRUCTIONS_PAYLOAD_BYTES = 512;
 const UPDATE_PAYLOAD_BYTES = 512;
 const LIFECYCLE_PAYLOAD_BYTES = 256;
+const SECRET_PAYLOAD_BYTES = 512;
 const WAITING_PAYLOAD_BYTES = 512;
 const KNOWLEDGE_PAYLOAD_BYTES = 512;
 
@@ -384,6 +387,17 @@ const OWN_PAYLOADS: ReadonlyMap<
       maxPayloadBytes: KNOWLEDGE_PAYLOAD_BYTES,
       payloadSchema: projectKnowledgeChangedSchema,
     },
+  ],
+  [
+    "secret.requested",
+    {
+      maxPayloadBytes: SECRET_PAYLOAD_BYTES,
+      payloadSchema: secretRequestedSchema,
+    },
+  ],
+  [
+    "secret.set",
+    { maxPayloadBytes: SECRET_PAYLOAD_BYTES, payloadSchema: secretSetSchema },
   ],
   [
     "session.activity.changed",

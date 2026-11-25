@@ -65,6 +65,22 @@ const fromInteraction = (event: SourceEvent): HookDraft | undefined => {
       });
 };
 
+/**
+ * A Session asked for a secret by name: an inbox item waits for a person. The
+ * hook names the item and its kind, so a receiver reads the card with
+ * `inbox.show`; the secret's name and any value stay on the Node.
+ */
+const fromSecret = (event: SourceEvent): HookDraft | undefined => {
+  const itemId = idOf(event.payload.itemId);
+  if (itemId === undefined) return undefined;
+  const session = idOf(event.payload.sessionId);
+  return draft(event, {
+    data: { itemId, itemKind: "secret_request" },
+    kind: "inbox.item.created",
+    ...(session === undefined ? {} : { sessionId: session }),
+  });
+};
+
 /** The host's memory level crossed a threshold: the Node's health as a level, never a measurement. */
 const fromMemory = (event: SourceEvent): HookDraft | undefined => {
   const to = classOf(event.payload.level);
@@ -77,11 +93,11 @@ const fromMemory = (event: SourceEvent): HookDraft | undefined => {
 };
 
 /**
- * Projects an approval, an interaction or a Node health change onto its hook
- * event. A journal event feeds one hook kind per webhook, so the engine tries
- * this projection before `projectHookEvent`, whose `session.blocked` an
- * approval request also feeds. Fields are IDs and class codes: no summary,
- * question or answer text crosses.
+ * Projects an approval, an interaction, a secret request or a Node health
+ * change onto its hook event. A journal event feeds one hook kind per
+ * webhook, so the engine tries this projection before `projectHookEvent`,
+ * whose `session.blocked` an approval request also feeds. Fields are IDs and
+ * class codes: no summary, question, answer text or secret name crosses.
  */
 export const projectFleetHookEvent = (
   event: SourceEvent,
@@ -96,6 +112,8 @@ export const projectFleetHookEvent = (
       return fromInteraction(event);
     case "node.memory.changed":
       return fromMemory(event);
+    case "secret.requested":
+      return fromSecret(event);
     default:
       return undefined;
   }

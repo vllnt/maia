@@ -14,6 +14,7 @@ import { PROJECT_TREE } from "../project-workspace/tree/index.js";
 import { REFERENCE_TREE } from "../reference/tree/index.js";
 import { NODE_TREE } from "../remote-node/tree/index.js";
 import { ROUTINE_TREE } from "../routine/tree/index.js";
+import { SECRET_TREE } from "../secret/tree/index.js";
 import { SESSION_TREE } from "../session/tree/index.js";
 import { SKILLS_SYNC_TREE } from "../skills-sync/tree/index.js";
 import { TERMINAL_TREE } from "../terminal/tree/index.js";
@@ -72,6 +73,7 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   TERMINAL_TREE,
   EXECUTION_TREE,
   SAFETY_TREE,
+  SECRET_TREE,
   AGENTS_TREE,
   WEBHOOKS_TREE,
   PR_TREE,
@@ -107,7 +109,7 @@ export const TREE_SECTIONS = [
     "Accounts and Nodes",
     ["connection", "executors", "integration", "provider", "node"],
   ],
-  ["Safety and audit", ["hold", "receipt", "events", "context"]],
+  ["Safety and audit", ["hold", "secret", "receipt", "events", "context"]],
   [
     "Clients and local",
     [

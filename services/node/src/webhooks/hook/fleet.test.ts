@@ -106,6 +106,28 @@ describe("projectFleetHookEvent", () => {
     expect(JSON.stringify(bodyOf(created))).not.toContain("CANARY");
   });
 
+  it("sends a secret request as an inbox item, without its name or any value", () => {
+    const secretRequested = event(
+      "secret.requested",
+      {
+        itemId: `inbox_${"a".repeat(32)}`,
+        name: "deploy_key",
+        sessionId: "session_1",
+      },
+      { id: `inbox_${"a".repeat(32)}`, type: "inbox_item" },
+    );
+    expect(projectFleetHookEvent(secretRequested)).toMatchObject({
+      data: { itemId: `inbox_${"a".repeat(32)}`, itemKind: "secret_request" },
+      kind: "inbox.item.created",
+      sessionId: "session_1",
+    });
+    const body = JSON.stringify(bodyOf(secretRequested));
+    expect(body).not.toContain("deploy_key");
+    expect(
+      projectFleetHookEvent(event("secret.requested", { name: "deploy_key" })),
+    ).toBeUndefined();
+  });
+
   it("sends a memory level change as Node health, with the level and no measurement", () => {
     expect(projectFleetHookEvent(memory)).toMatchObject({
       data: { scope: "memory", to: "refuse" },

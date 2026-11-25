@@ -23,11 +23,16 @@ import {
 /** The one person a Node holds today: what waits for a person waits for them. */
 export { INVOCATION_CONTEXT_ACTOR_LOCAL_USER as INBOX_PERSON_PRINCIPAL } from "@maiaos/protocol";
 
-/** What waits for a principal, named by the IDs of its source. */
+/**
+ * What waits for a principal, named by the IDs of its source. A secret request
+ * names the secret and the command that asked, and never a value.
+ */
 export type InboxPosting = {
   readonly approvalId?: string;
   readonly kind: InboxItem["kind"];
   readonly principalId: string;
+  readonly requestId?: string;
+  readonly secretName?: string;
   readonly sessionId?: string;
   readonly turnId?: string;
 };
@@ -35,15 +40,25 @@ export type InboxPosting = {
 const hash = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
-/** One source makes one item, so a retried post finds the item it made. */
-const itemIdOf = ({
+/**
+ * One source makes one item, so a retried post finds the item it made. A
+ * secret request has the command that asked for its source; the other kinds
+ * keep the sources they had.
+ */
+export const inboxItemIdOf = ({
   approvalId,
   kind,
   principalId,
+  requestId,
+  secretName,
   sessionId,
   turnId,
 }: InboxPosting): string =>
-  `inbox_${hash([kind, principalId, approvalId, sessionId, turnId]).slice(0, 32)}`;
+  `inbox_${hash(
+    secretName === undefined
+      ? [kind, principalId, approvalId, sessionId, turnId]
+      : [kind, principalId, sessionId, secretName, requestId],
+  ).slice(0, 32)}`;
 
 const rowSchema = Schema.Struct({
   approvalId: Schema.NullOr(Schema.String),
@@ -52,6 +67,7 @@ const rowSchema = Schema.Struct({
   kind: Schema.String,
   principalId: Schema.String,
   revision: Schema.String,
+  secretName: Schema.NullOr(Schema.String),
   sessionId: Schema.NullOr(Schema.String),
   snoozedUntil: Schema.NullOr(Schema.String),
   state: Schema.String,
@@ -62,7 +78,7 @@ const decodeRow = Schema.decodeUnknownSync(rowSchema);
 
 const SELECT = `SELECT i.item_id AS itemId, i.principal_id AS principalId,
     i.kind AS kind, i.state AS state, i.approval_id AS approvalId,
-    i.session_id AS sessionId, i.turn_id AS turnId,
+    i.secret_name AS secretName, i.session_id AS sessionId, i.turn_id AS turnId,
     i.snoozed_until AS snoozedUntil, i.created_at AS createdAt,
     i.updated_at AS updatedAt, CAST(r.revision AS TEXT) AS revision
   FROM inbox_items i
@@ -88,6 +104,7 @@ const itemOf = (raw: unknown, now: string): InboxItem => {
     return inboxItemSchema.parse({
       ...present({
         approvalId: row.approvalId,
+        secretName: row.secretName,
         sessionId: row.sessionId,
         snoozedUntil: woke ? undefined : row.snoozedUntil,
         turnId: row.turnId,
@@ -112,8 +129,21 @@ const itemOf = (raw: unknown, now: string): InboxItem => {
 /** An empty text binds as the column's NULL. */
 const INSERT_ITEM = `INSERT OR IGNORE INTO inbox_items(
     item_id, principal_id, kind, state, approval_id, session_id, turn_id,
-    created_at, updated_at
-  ) VALUES (?, ?, ?, 'open', NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, ?)`;
+    secret_name, created_at, updated_at
+  ) VALUES (?, ?, ?, 'open', NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, ?)`;
+
+/** The event of a new item: the IDs of its source, no text. */
+const postedPayload = ({
+  approvalId,
+  kind,
+  principalId,
+  secretName,
+  sessionId,
+  turnId,
+}: InboxPosting): string =>
+  JSON.stringify(
+    present({ approvalId, kind, principalId, secretName, sessionId, turnId }),
+  );
 
 /** Adds an item for a source that has none; a source that already has one adds nothing. */
 export const postInboxItem = (
@@ -121,8 +151,9 @@ export const postInboxItem = (
   posting: InboxPosting,
   now: string,
 ): void => {
-  const itemId = itemIdOf(posting);
-  const { approvalId, kind, principalId, sessionId, turnId } = posting;
+  const itemId = inboxItemIdOf(posting);
+  const { approvalId, kind, principalId, secretName, sessionId, turnId } =
+    posting;
   const { changes } = database
     .prepare(INSERT_ITEM)
     .run(
@@ -132,6 +163,7 @@ export const postInboxItem = (
       approvalId ?? "",
       sessionId ?? "",
       turnId ?? "",
+      secretName ?? "",
       now,
       now,
     );
@@ -140,11 +172,54 @@ export const postInboxItem = (
     aggregateId: itemId,
     aggregateType: INBOX_AGGREGATE_TYPE,
     kind: "inbox.posted",
-    payloadJson: JSON.stringify(
-      present({ approvalId, kind, principalId, sessionId, turnId }),
-    ),
+    payloadJson: postedPayload(posting),
     recordedAt: now,
   });
+};
+
+/** Secret requests a Session holds that no one has settled yet. */
+export const countOpenSecretRequests = (
+  database: DatabaseSync,
+  sessionId: string,
+): number =>
+  Schema.decodeUnknownSync(Schema.Struct({ open: Schema.Number }))(
+    database
+      .prepare(
+        "SELECT count(*) AS open FROM inbox_items WHERE kind = 'secret_request' AND state <> 'settled' AND session_id = ?",
+      )
+      .get(sessionId),
+  ).open;
+
+/**
+ * Settles every unsettled request for a secret once it holds a value, whoever
+ * asked and whoever set it. The card carries the name and no text, so
+ * settling it reveals nothing more.
+ */
+export const settleInboxItemsOfSecret = (
+  database: DatabaseSync,
+  secretName: string,
+  now: string,
+): void => {
+  database
+    .prepare(
+      "SELECT item_id AS itemId FROM inbox_items WHERE kind = 'secret_request' AND state <> 'settled' AND secret_name = ?",
+    )
+    .all(secretName)
+    .forEach((row) => {
+      const itemId = String(row.itemId);
+      database
+        .prepare(
+          "UPDATE inbox_items SET state = 'settled', snoozed_until = NULL, updated_at = ? WHERE item_id = ?",
+        )
+        .run(now, itemId);
+      appendDerivedEvent(database, {
+        aggregateId: itemId,
+        aggregateType: INBOX_AGGREGATE_TYPE,
+        kind: "inbox.settled",
+        payloadJson: JSON.stringify({ by: "secret", secretName }),
+        recordedAt: now,
+      });
+    });
 };
 
 /**

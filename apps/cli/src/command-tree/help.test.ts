@@ -100,8 +100,11 @@ const NODE_HELP_BUDGET_BYTES = 3520;
  * sets 102 KiB (D-317).
  * The update apply command (WU3-2) merged with A7 reaches 104,295 bytes with a
  * nightly version, which still fits 102 KiB.
+ * The secret set leaf (SEC, D-314) on top of those, with main at c579f6e5,
+ * reaches 104,771 bytes with a nightly version; this review sets 103 KiB
+ * (decision in the pull request).
  */
-const TREE_HELP_BUDGET_BYTES = 102 * 1024;
+const TREE_HELP_BUDGET_BYTES = 103 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

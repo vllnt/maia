@@ -196,6 +196,7 @@ const sessionPrincipalServices = (
   portLeases: resources.portLeases,
   readLineage: resources.database.readSessionLineage,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
+  secretRecords: resources.database.secretRecords,
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,
   showTurn: resources.database.showTurn,

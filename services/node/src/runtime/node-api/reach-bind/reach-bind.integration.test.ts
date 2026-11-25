@@ -57,6 +57,58 @@ const holdPort = (port: number): Effect.Effect<Server, never, Scope.Scope> =>
       }),
   );
 
+type Posted = { readonly method: string; readonly parameters: unknown };
+
+/**
+ * Posts each payload to a loopback listener and to a reach listener of one
+ * Node whose executor records the requests it receives, and reports each
+ * listener's statuses with the IDs of the requests that reached the executor.
+ */
+const postToBothListeners = async (payloads: readonly Posted[]) => {
+  const reached: string[] = [];
+  const probe = {
+    ...input(),
+    executeRequest: (request: { readonly messageId: string }) => {
+      reached.push(request.messageId);
+      return Effect.succeed({
+        response: response(request.messageId),
+        stop: false,
+      });
+    },
+  };
+  const statuses = (origin: string, prefix: string) =>
+    Effect.forEach(payloads, ({ method, parameters }) =>
+      Effect.promise(() =>
+        post(origin, {
+          body: JSON.stringify({
+            kind: "request",
+            messageId: `${prefix}_${method}`,
+            payload: { method, parameters },
+            protocolVersion: MAIA_PROTOCOL_VERSION,
+          }),
+        }).then(({ status }) => status),
+      ),
+    );
+  const [onLoopback, onReach] = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* NodeApiServer;
+        const port = yield* Effect.promise(() => freePort(REACH_ADDRESS));
+        const loopback = yield* service.acquire(probe);
+        const reach = yield* service.acquireReach(probe, {
+          address: REACH_ADDRESS,
+          port,
+        });
+        return [
+          yield* statuses(loopback.origin, "loopback"),
+          yield* statuses(reach.origin, "reach"),
+        ] as const;
+      }),
+    ).pipe(Effect.provide(NodeApiServer.layer)),
+  );
+  return { onLoopback, onReach, reached };
+};
+
 describe.skipIf(process.platform !== "linux")(
   "the private-network listener beyond its policy",
   () => {
@@ -135,18 +187,7 @@ describe.skipIf(process.platform !== "linux")(
     });
 
     it("serves node.reach.show on the reach listener and refuses a preview and a confirmation, which loopback serves", async () => {
-      const reached: string[] = [];
-      const probe = {
-        ...input(),
-        executeRequest: (request: { readonly messageId: string }) => {
-          reached.push(request.messageId);
-          return Effect.succeed({
-            response: response(request.messageId),
-            stop: false,
-          });
-        },
-      };
-      const payloads = [
+      const { onLoopback, onReach, reached } = await postToBothListeners([
         { method: "node.reach.show", parameters: {} },
         {
           method: "node.reach.preview",
@@ -163,37 +204,7 @@ describe.skipIf(process.platform !== "linux")(
             validUntil: "2026-11-19T10:00:30.000Z",
           },
         },
-      ];
-      const statuses = (origin: string, prefix: string) =>
-        Effect.forEach(payloads, ({ method, parameters }) =>
-          Effect.promise(() =>
-            post(origin, {
-              body: JSON.stringify({
-                kind: "request",
-                messageId: `${prefix}_${method}`,
-                payload: { method, parameters },
-                protocolVersion: MAIA_PROTOCOL_VERSION,
-              }),
-            }).then(({ status }) => status),
-          ),
-        );
-      const [onLoopback, onReach] = await Effect.runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const service = yield* NodeApiServer;
-            const port = yield* Effect.promise(() => freePort(REACH_ADDRESS));
-            const loopback = yield* service.acquire(probe);
-            const reach = yield* service.acquireReach(probe, {
-              address: REACH_ADDRESS,
-              port,
-            });
-            return [
-              yield* statuses(loopback.origin, "loopback"),
-              yield* statuses(reach.origin, "reach"),
-            ] as const;
-          }),
-        ).pipe(Effect.provide(NodeApiServer.layer)),
-      );
+      ]);
       expect(onLoopback).toEqual([200, 200, 200]);
       expect(onReach).toEqual([200, 403, 403]);
       expect(reached).toEqual([
@@ -201,6 +212,29 @@ describe.skipIf(process.platform !== "linux")(
         "loopback_node.reach.preview",
         "loopback_node.reach.confirm",
         "reach_node.reach.show",
+      ]);
+    });
+
+    it("refuses a secret preview and a secret confirmation on the reach listener, so a value never crosses the private network", async () => {
+      const { onLoopback, onReach, reached } = await postToBothListeners([
+        { method: "secret.set.preview", parameters: { name: "deploy_key" } },
+        {
+          method: "secret.set.confirm",
+          parameters: {
+            commandId: "command_secret",
+            expectedRevision: "0",
+            expiresAt: "2026-11-24T10:05:00.000Z",
+            inputDigest: `sha256:${"a".repeat(64)}`,
+            name: "deploy_key",
+            secretValue: "fake-value-not-real",
+          },
+        },
+      ]);
+      expect(onLoopback).toEqual([200, 200]);
+      expect(onReach).toEqual([403, 403]);
+      expect(reached).toEqual([
+        "loopback_secret.set.preview",
+        "loopback_secret.set.confirm",
       ]);
     });
 

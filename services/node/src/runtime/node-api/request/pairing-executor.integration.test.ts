@@ -52,8 +52,28 @@ const write = {
   },
 } as const;
 const showPairings = { method: "node.pairing.show", parameters: {} } as const;
+const previewSecret = {
+  method: "secret.set.preview",
+  parameters: { name: "deploy_key" },
+} as const;
+const confirmSecret = {
+  method: "secret.set.confirm",
+  parameters: {
+    commandId: "command_secret",
+    expectedRevision: "0",
+    expiresAt: "2026-11-24T10:05:00.000Z",
+    inputDigest: `sha256:${"a".repeat(64)}`,
+    name: "deploy_key",
+    secretValue: "fake-value-not-real",
+  },
+} as const;
 
-type Payload = typeof read | typeof showPairings | typeof write;
+type Payload =
+  | typeof confirmSecret
+  | typeof previewSecret
+  | typeof read
+  | typeof showPairings
+  | typeof write;
 /** The operation, then any extra headers to send beside the authorization. */
 type SendRequest = readonly [
   payload: Payload,
@@ -350,6 +370,37 @@ describe.skipIf(process.platform !== "linux")(
             );
             expect(setupOnLoopback.error?.code).toBe("role_denied");
             expect(node.delegated).toEqual([]);
+          }),
+        ),
+      ));
+
+    it("refuses an operator credential a secret preview and a secret confirmation, which stay with a person on the Node", () =>
+      run(
+        withNode((node) =>
+          Effect.gen(function* () {
+            const files = yield* FileSystem.FileSystem;
+            const directory = yield* temporaryDirectory;
+            const { code } = yield* node.mintCode("operator", "command_pair_1");
+            yield* redeemToFile(node, code, `${directory}/credential`);
+            const credential = (yield* files.readFileString(
+              `${directory}/credential`,
+            )).trim();
+            const before = storedText(node.database);
+            const sent = yield* Effect.forEach(
+              [previewSecret, confirmSecret],
+              (payload) =>
+                node.send(node.loopback, pairing(credential), payload),
+            );
+            expect(sent).toMatchObject([
+              { error: { code: "role_denied" }, status: 403 },
+              { error: { code: "role_denied" }, status: 403 },
+            ]);
+            expect(sent[0]?.error?.message).toBe(
+              "The operator role of this pairing credential does not allow secret.set.preview.",
+            );
+            expect(node.delegated).toEqual([]);
+            expect(storedText(node.database)).toBe(before);
+            expect(node.bodies.join("\n")).not.toContain("fake-value-not-real");
           }),
         ),
       ));

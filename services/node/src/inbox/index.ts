@@ -9,7 +9,10 @@ export {
   makeInboxService,
 } from "./service.js";
 export {
+  countOpenSecretRequests,
   INBOX_PERSON_PRINCIPAL,
+  inboxItemIdOf,
   postInboxItem,
   settleInboxItemOfApproval,
+  settleInboxItemsOfSecret,
 } from "./store.js";

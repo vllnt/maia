@@ -131,6 +131,7 @@ import {
 } from "../request/index.js";
 import { makeRoutineOperations } from "../routine/effect.js";
 import { makeRunLedgerOperations } from "../run-ledger/effect.js";
+import { makeSecretOperations } from "../secret/effect.js";
 import { makeSessionMailboxOperations } from "../session/effect.js";
 import { makeSkillsSyncOperations } from "../skills-sync/effect.js";
 import { makeTeamWorkspaceOperations } from "../team-workspace/effect.js";
@@ -1108,6 +1109,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeReachOperations(request),
   ...makeNodeUpdateOperations(request),
   ...makeSkillsSyncOperations(request),
+  ...makeSecretOperations(request),
 });
 
 /** Run records, their mailbox, questions and dispatch settlement. */

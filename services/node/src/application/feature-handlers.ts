@@ -76,6 +76,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { executeSecretRequest } from "../secret/index.js";
 import {
   endStoppedSessionRuntime,
   executeSessionMailboxRequest,
@@ -699,6 +700,16 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executeOrchestrationRequest(services.database, request),
   runLedger: (services, request, context) =>
     executeRunLedgerRequest(services, request, context.invocationCredential),
+  secret: (services, request, context) =>
+    executeSecretRequest(
+      {
+        client: showAuthenticatedClientContext(services.profile),
+        records: services.database.secretRecords,
+        ...(services.secrets === undefined ? {} : { store: services.secrets }),
+      },
+      request,
+      context.invocationCredential,
+    ),
   session: executeSessionControlRequest,
   sessionAgentPermission: executeSessionAgentPermissionControlRequest,
   sessionMailbox: executeSessionMailboxControlRequest,

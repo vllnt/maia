@@ -94,6 +94,35 @@ void test("inbox text shows the item, then the request it holds", () => {
   );
 });
 
+void test("inbox text names the secret a request asks for and the command that sets it", () => {
+  const request = {
+    createdAt: at,
+    itemId: `inbox_${"b".repeat(32)}`,
+    kind: "secret_request",
+    principalId: "actor_local_user",
+    revision: "1",
+    schemaVersion: "maia.inbox/v1",
+    secretName: "deploy_key",
+    sessionId: "session_01",
+    state: "open",
+    updatedAt: at,
+  } as const;
+  assert.equal(
+    formatInboxResult({
+      command: "inbox.show",
+      result: { item: request, method: "inbox.show" },
+    }),
+    `${request.itemId}\tsecret_request deploy_key\topen\tsession_01\t1\t${at}\nSet it with 'maia secret set deploy_key'.\n`,
+  );
+  assert.match(
+    formatInboxResult({
+      command: "inbox.list",
+      result: { items: [request], method: "inbox.list" },
+    }),
+    /secret_request deploy_key/u,
+  );
+});
+
 void test("inbox text says when nothing waits and names when a snooze ends", () => {
   assert.equal(
     formatInboxResult({

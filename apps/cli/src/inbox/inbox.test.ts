@@ -501,3 +501,44 @@ void test("settle names the revision read and runs on the Node that holds the it
   assert.equal(snooze.code, 64);
   assert.match(snooze.stderr, /--until/u);
 });
+
+void test("an answer to a secret request is refused with the command that sets the secret, and nothing is sent", async () => {
+  const secretItemId = `inbox_${"e".repeat(32)}`;
+  const ledger: Ledger = { answers: [], calls: [], receipts: [] };
+  const local = testNode({
+    ledger,
+    name: "node-a",
+    pending: [],
+    seed: [
+      {
+        createdAt: at,
+        itemId: secretItemId,
+        kind: "secret_request",
+        principalId,
+        revision: "1",
+        schemaVersion: "maia.inbox/v1",
+        secretName: "deploy_key",
+        sessionId: `session_${"e".repeat(32)}`,
+        state: "open",
+        updatedAt: at,
+      },
+    ],
+  });
+  const resolver: CliDependencyResolver = () => local as CliDependencies;
+  const outputs = await Promise.all(
+    [["approve"], ["deny"], ["answer", "--text", "not-a-real-secret-0000"]].map(
+      ([verb = "", ...rest]) =>
+        invoke(resolver, ["--json", "inbox", verb, secretItemId, ...rest], "y"),
+    ),
+  );
+  outputs.forEach((output) => {
+    assert.equal(output.code, 64, output.stderr);
+    assert.match(output.stderr, /maia secret set deploy_key/u);
+  });
+  assert.deepEqual(
+    ledger.calls.filter((call) => call.includes("inbox.respond")),
+    [],
+  );
+  assert.deepEqual(ledger.answers, []);
+  assert.deepEqual(ledger.receipts, []);
+});

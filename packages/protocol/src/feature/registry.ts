@@ -32,6 +32,7 @@ import { REMOTE_NODE_FEATURE } from "../remote-node/index.js";
 import { ROUTINE_FEATURE } from "../routine/index.js";
 import { RUN_LEDGER_FEATURE } from "../run-ledger/index.js";
 import { RUNTIME_FEATURE } from "../runtime/index.js";
+import { SECRET_FEATURE } from "../secret/index.js";
 import { SESSION_FEATURE } from "../session/index.js";
 import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
 import { SKILLS_SYNC_FEATURE } from "../skills-sync/index.js";
@@ -110,6 +111,7 @@ type RegisteredFeatures = readonly [
   typeof NODE_UPDATE_FEATURE,
   typeof BOARD_FEATURE,
   typeof SKILLS_SYNC_FEATURE,
+  typeof SECRET_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -151,6 +153,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   NODE_UPDATE_FEATURE,
   BOARD_FEATURE,
   SKILLS_SYNC_FEATURE,
+  SECRET_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

@@ -103,10 +103,14 @@ const INBOX_HEADERS = [
   "CREATED",
 ];
 
+/** A secret request names its secret beside its kind, so a person sees what to set. */
+const kindCell = (item: InboxItem): string =>
+  item.secretName === undefined ? item.kind : `${item.kind} ${item.secretName}`;
+
 const itemRow = (item: InboxItem): string =>
   [
     item.itemId,
-    item.kind,
+    kindCell(item),
     item.snoozedUntil === undefined
       ? item.state
       : `${item.state} until ${item.snoozedUntil}`,
@@ -131,12 +135,18 @@ const INBOX_TABLE = { empty: "Nothing waits for you.", headers: INBOX_HEADERS };
 export const formatMergedInbox = ({ result }: CliMergedInbox): string =>
   formatMerged(result, itemRow, INBOX_TABLE);
 
+/** How a person answers a secret request: with the secret command, never an inbox answer. */
+const secretHint = (item: InboxItem): readonly string[] =>
+  item.secretName === undefined
+    ? []
+    : [`Set it with 'maia secret set ${item.secretName}'.`];
+
 /** The item a person reads, then the request it holds. */
 const describeItem = (
   item: InboxItem,
   approval?: InboxShowResult["approval"],
 ) =>
-  `${[itemRow(item), ...(approval === undefined ? [] : [describeApproval(approval)])].join("\n")}\n`;
+  `${[itemRow(item), ...(approval === undefined ? [] : [describeApproval(approval)]), ...secretHint(item)].join("\n")}\n`;
 
 export const formatInboxResult = ({ result }: CliInboxResult): string => {
   switch (result.method) {

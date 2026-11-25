@@ -240,6 +240,7 @@ export const SOURCE_KINDS: readonly string[] = [
   "node.memory.changed",
   "node.started",
   "node.stopping",
+  "secret.requested",
   "session.activity.changed",
   "session.archived",
   "session.created",

@@ -4,6 +4,7 @@ import {
   invocationContextShowResultSchema,
   type LocalNodeSuccessResult,
   type ProjectGuardShowResult,
+  type SecretRequestParameters,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_ROLE_OPERATIONS,
   type SessionCreateResult,
@@ -29,6 +30,7 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import type { SessionControlRequest } from "../runtime/node-api/request/index.js";
+import type { SecretRecords } from "../secret/index.js";
 import {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
@@ -84,6 +86,8 @@ export type SessionPrincipalServices = {
     projectId: string,
     parameters: { readonly limit?: number; readonly query: string },
   ) => Effect.Effect<ProjectKnowledgeSearchResult, NodeRuntimeError>;
+  /** Cards a Session posts to ask a person for a secret by name. */
+  readonly secretRecords: SecretRecords;
   readonly sessions: SessionListServices;
   readonly showProjectGuard: (
     projectId: string,
@@ -380,6 +384,17 @@ const executeOwnMailbox = (
     request,
   );
 
+/** A card that asks a person for a secret by name, posted as the Session. */
+const requestOwnSecret = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  parameters: SecretRequestParameters,
+) =>
+  services.secretRecords.request(
+    { actorId: sessionActorId(principal), sessionId: principal.sessionId },
+    parameters,
+  );
+
 /**
  * Runs one operation the role gate admitted, as the Session: its own
  * context, its own leases, its own Project's Sessions and guards, and
@@ -403,6 +418,8 @@ export const executeSessionPrincipalRequest = (
       { ...principal, actorId: sessionActorId(principal) },
       request,
     );
+  if (request.method === "secret.request")
+    return requestOwnSecret(services, principal, request.parameters);
   if (request.method === "project.guard.show")
     return showOwnProjectGuard(services, principal, request);
   if (request.method === "project.knowledge.search")

@@ -144,6 +144,7 @@ import type {
 } from "../remote-node/index.js";
 import type { RoutineCliDependencies } from "../routine/index.js";
 import type { RunLedgerCliDependencies } from "../run-ledger/index.js";
+import type { SecretCliDependencies } from "../secret/index.js";
 import type { ApprovalCliDependencies } from "../session/approval/index.js";
 import type {
   ArchiveSessionInput,
@@ -205,6 +206,7 @@ export type CliDependencies = Partial<
     RemoteNodeCliDependencies &
     RoutineCliDependencies &
     RunLedgerCliDependencies &
+    SecretCliDependencies &
     SkillsSyncCliDependencies &
     WebhooksCliDependencies
 > & {

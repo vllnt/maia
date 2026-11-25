@@ -215,6 +215,7 @@ import type {
   CodexIntegrationPlanTarget,
   CodexPolicyRevisionSnapshot,
 } from "../../runtime/process/resource/integration-authorization/index.js";
+import { makeSecretRecords, type SecretRecords } from "../../secret/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
 import {
   makePreviewProofs,
@@ -832,6 +833,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly resumeCutSessions: AutoResumeOperation;
     /** The Run ledger over executor Sessions (S19). */
     readonly runLedger: RunLedgerStore;
+    /** Secret requests and the record that a person set a value, never the value (SEC). */
+    readonly secretRecords: SecretRecords;
     readonly sendTurn: (input: {
       readonly actorId: string;
       readonly parameters: TurnSendParameters;
@@ -2454,6 +2457,7 @@ const resourceCore = (
       input.semaphore,
     ),
     release: releaseResource(input, observation),
+    secretRecords: makeSecretRecords(input),
   };
 };
 

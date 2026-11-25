@@ -134,13 +134,15 @@ const SESSION_PREFIX = `${NODE_API_SESSION_CREDENTIAL_SCHEME} `;
 const PAIRING_PREFIX = `${NODE_API_PAIRING_SCHEME} `;
 // A pairing code or credential is 32 bytes in canonical base64url: 43 characters.
 const PAIRING_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
-// Who sets up access does so from loopback or over SSH, never across the private network.
+// Who sets up access or sets a secret does so from loopback or over SSH, never across the private network.
 const LOOPBACK_ONLY_METHODS: ReadonlySet<string> = new Set([
   "node.pairing.confirm",
   "node.pairing.preview",
   "node.pairing.show",
   "node.reach.confirm",
   "node.reach.preview",
+  "secret.set.confirm",
+  "secret.set.preview",
 ]);
 // Preserve a leading BOM for JSON rejection; never replace malformed bytes.
 const bodyDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -401,6 +403,11 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["routine_busy", 429],
   ["routine_not_active", 409],
   ["saturated", 429],
+  ["secret_already_set", 409],
+  ["secret_answer_refused", 422],
+  ["secret_preview_changed", 409],
+  ["secret_preview_expired", 409],
+  ["secret_request_limit", 429],
   ["storage_conflict", 409],
   ["turn_attachment_refused", 422],
   ["turn_not_queued", 409],
@@ -742,7 +749,7 @@ const requireOperatorBearerAlone = (request: IncomingMessage) =>
         ),
       );
 
-/** Reach and pairing changes come from loopback or over SSH: a request that crossed the private network cannot widen where the Node listens or mint access to it. */
+/** Reach and pairing changes and secret values come from loopback or over SSH: a request that crossed the private network cannot widen where the Node listens, mint access to it or carry a value in. */
 const requireLoopbackForAccess = (bind: ListenerBind, method: string) =>
   bind.reach && LOOPBACK_ONLY_METHODS.has(method)
     ? Effect.fail(

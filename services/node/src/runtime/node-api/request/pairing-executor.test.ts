@@ -42,6 +42,23 @@ const accessSetup = [
   envelope({ method: "node.pairing.show", parameters: {} }),
   envelope({ method: "node.reach.show", parameters: {} }),
 ];
+const secretSetting = [
+  envelope({
+    method: "secret.set.preview",
+    parameters: { name: "deploy_key" },
+  }),
+  envelope({
+    method: "secret.set.confirm",
+    parameters: {
+      commandId: "command_03",
+      expectedRevision: "0",
+      expiresAt: "2026-11-24T10:05:00.000Z",
+      inputDigest: `sha256:${"a".repeat(64)}`,
+      name: "deploy_key",
+      secretValue: "fake-value-not-real",
+    },
+  }),
+];
 
 const reader: PairingSecretPrincipal = {
   clientId: "laptop",
@@ -130,12 +147,12 @@ describe("pairing credential request executor", () => {
     expect(calls.delegate).toEqual(["node.status", "workspace.context.show"]);
   });
 
-  it("lets an operator run registered operations, never access setup or an unregistered one", async () => {
+  it("lets an operator run registered operations, never access setup, a secret set or an unregistered one", async () => {
     const { calls, refused, run } = fixture(operator);
     await run(read);
     await run(write);
     const errors = await Promise.all(
-      [...accessSetup, shutdown, redeem].map(refused),
+      [...accessSetup, ...secretSetting, shutdown, redeem].map(refused),
     );
     errors.forEach((error) => {
       expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);

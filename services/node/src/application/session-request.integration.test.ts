@@ -71,6 +71,22 @@ const serve = Effect.gen(function* () {
 
 const contextShow = { method: "context.show", parameters: {} } as const;
 
+/** A person sets a secret from the CLI; a Session or a coordinator never does. */
+const secretSetting = [
+  { method: "secret.set.preview", parameters: { name: "deploy_key" } },
+  {
+    method: "secret.set.confirm",
+    parameters: {
+      commandId: "command_secret",
+      expectedRevision: "0",
+      expiresAt: "2026-11-24T10:05:00.000Z",
+      inputDigest: `sha256:${"a".repeat(64)}`,
+      name: "deploy_key",
+      secretValue: "fake-value-not-real",
+    },
+  },
+];
+
 /** The HTTP status the Node answers a raw operation request with. */
 const post = (
   origin: string,
@@ -225,6 +241,15 @@ it.effect(
           parameters: { afterCursor: "0", limit: 10 },
         }),
       ).toBe(403);
+      expect(
+        yield* Effect.forEach(secretSetting, (payload) =>
+          post(
+            origin,
+            [["authorization", `Maia-Session ${credential}`]],
+            payload,
+          ),
+        ),
+      ).toEqual([403, 403]);
     }).pipe(Effect.scoped),
 );
 
@@ -542,7 +567,7 @@ it.effect(
           },
         },
       ];
-      const refused = [...runRoutine, ...reach];
+      const refused = [...runRoutine, ...reach, ...secretSetting];
       expect(
         yield* Effect.forEach(refused, (request) =>
           postFor(origin, [bearer, coordinator], request),

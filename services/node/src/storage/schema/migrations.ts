@@ -131,6 +131,7 @@ import {
 import {
   migrationOneHundredOneSql,
   migrationOneHundredSql,
+  migrationOneHundredTwoSql,
 } from "../migrations/v100-v109/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1392,6 +1393,12 @@ const migrations: readonly Migration[] = [
     name: "session-delegation",
     sql: migrationOneHundredOneSql,
     version: 101,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwoSql),
+    name: "secret-requests",
+    sql: migrationOneHundredTwoSql,
+    version: 102,
   },
 ];
 

@@ -3,6 +3,7 @@ export { loginKeychainPath, secretStoreLayer } from "./select.js";
 export {
   gatewayKeyRef,
   githubKeyRef,
+  namedSecretRef,
   type SecretCustody,
   type SecretRef,
   SecretStore,

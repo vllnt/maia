@@ -147,6 +147,22 @@ const SESSION_MAILBOX_TOOLS: readonly {
 ];
 
 /**
+ * A Session asks for a secret by name (SEC): the person finds one inbox card
+ * and sets the value in the Node's secret store, so no value passes through
+ * an agent, a message or an answer.
+ */
+const SESSION_SECRET_TOOLS = [
+  {
+    description:
+      "Ask your user for a secret by name only: name (a letter first, then letters, digits, _ . -, up to 64) and a unique commandId reused only to retry. Your user finds one inbox card and sets the value in this Node's secret store; never put a value in a message, answer or tool call. 16 open requests a Session.",
+    operation: "secret.request",
+  },
+] as const satisfies readonly {
+  readonly description: string;
+  readonly operation: LocalNodeRequestMethod;
+}[];
+
+/**
  * Board tools of a Session credential (BRD-1b, BRD-1m): the Node records the
  * Session itself as the claimant or author, `<agent> via <principal>`, and
  * keeps every call to the Session's own Workspace. Cancel and reopen stay
@@ -228,22 +244,24 @@ const READ_ONLY_SESSION_TOOLS: ReadonlySet<LocalNodeRequestMethod> = new Set([
 
 const sessionMailboxToolDefinitions = (): readonly WorkerToolDefinition[] => {
   const parameters = requestParametersEffectSchemas();
-  return [...SESSION_MAILBOX_TOOLS, ...SESSION_BOARD_TOOLS].map(
-    ({ description, operation }) => {
-      const schema = parameters.get(operation);
-      if (schema === undefined)
-        throw new Error(`No request schema for ${operation}.`);
-      return {
-        description,
-        destructive: false,
-        inputSchema: inputSchemaFor(schema),
-        name: coordinatorToolName(operation),
-        operation,
-        readOnly: READ_ONLY_SESSION_TOOLS.has(operation),
-        sdkOperation: sdkOperationOf(operation),
-      };
-    },
-  );
+  return [
+    ...SESSION_MAILBOX_TOOLS,
+    ...SESSION_SECRET_TOOLS,
+    ...SESSION_BOARD_TOOLS,
+  ].map(({ description, operation }) => {
+    const schema = parameters.get(operation);
+    if (schema === undefined)
+      throw new Error(`No request schema for ${operation}.`);
+    return {
+      description,
+      destructive: false,
+      inputSchema: inputSchemaFor(schema),
+      name: coordinatorToolName(operation),
+      operation,
+      readOnly: READ_ONLY_SESSION_TOOLS.has(operation),
+      sdkOperation: sdkOperationOf(operation),
+    };
+  });
 };
 
 /** Operations an orchestrator aims at its own child Sessions, never at others. */

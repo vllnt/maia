@@ -554,11 +554,24 @@ type InboxAnswering = {
   readonly show: NonNullable<CommandContext["dependencies"]["showInboxItem"]>;
 };
 
-const holdsNoRequest = (context: CommandContext, itemId: string): number =>
+/**
+ * An item with no request to answer. A secret request names the command that
+ * does answer it, since an answer cannot carry a value.
+ */
+const holdsNoRequest = (
+  context: CommandContext,
+  {
+    itemId,
+    secretName,
+  }: { readonly itemId: string; readonly secretName?: string },
+): number =>
   reportError(
     {
       code: "invalid_argument",
-      message: `${itemId} holds no request to answer: settle it or snooze it.`,
+      message:
+        secretName === undefined
+          ? `${itemId} holds no request to answer: settle it or snooze it.`
+          : `${itemId} asks for the secret ${secretName}, which an answer cannot carry: run 'maia secret set ${secretName}'.`,
       retryable: false,
     },
     context,
@@ -576,8 +589,8 @@ const answerInbox = (
   Effect.gen(function* () {
     const shown = yield* show({ itemId });
     if (!shown.ok) return writeInbox(context)(shown);
-    const { approval } = shown.value;
-    if (approval === undefined) return holdsNoRequest(context, itemId);
+    const { approval, item } = shown.value;
+    if (approval === undefined) return holdsNoRequest(context, item);
     const decision = resolveAnswer(approval, requested);
     if (
       !(yield* confirmed(context, { approval, asCoordinator: false, decision }))

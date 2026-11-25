@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { it } from "@effect/vitest";
 import {
@@ -7,17 +9,24 @@ import {
 } from "@maiaos/protocol";
 import type { MaiaClientError } from "@maiaos/sdk";
 import { createNodeApiClient } from "@maiaos/sdk/node";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Redacted, Schema } from "effect";
 import { expect } from "vitest";
 
 import { NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
+import { namedSecretRef } from "../secret-store/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
 } from "../session/storage/record/index.js";
 import { turnSendRequestDigest } from "../session/turn/storage/index.js";
+import {
+  buildHookBody,
+  projectFleetHookEvent,
+  type SourceEvent,
+} from "../webhooks/index.js";
 
+import { errorOf, launchedWorker } from "./testing/board-session.js";
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
 const actorId = "actor_local_user";
@@ -347,6 +356,344 @@ it.effect(
         ),
       );
       expect(unknown.remoteError).toMatchObject({ code: "resource_not_found" });
+    }).pipe(Effect.scoped),
+  HANG_GUARD_MS,
+);
+
+const FAKE_VALUE = "not-a-real-secret-0000";
+const SECRET_NAME = "deploy_key";
+
+/** Every row of every table, as the text a scan reads. */
+const rowsOf = (fixture: Fixture): string =>
+  fixture.raw
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    )
+    .all()
+    .map((table) =>
+      JSON.stringify(
+        fixture.raw.prepare(`SELECT * FROM "${String(table.name)}"`).all(),
+        (_key, value: unknown) =>
+          typeof value === "bigint" ? value.toString() : value,
+      ),
+    )
+    .join("\n");
+
+/** Every file under the Node's state, database and write-ahead log included. */
+const filesOf = (fixture: Fixture): string =>
+  readdirSync(fixture.root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      readFileSync(join(entry.parentPath, entry.name)).toString("latin1"),
+    )
+    .join("\n");
+
+/** What a scan for a value reads: the records and the files. A name shows that the scan reads real data. */
+const everythingOf = (fixture: Fixture): string =>
+  `${rowsOf(fixture)}\n${filesOf(fixture)}`;
+
+const payloadOf = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
+const journalEvents = (fixture: Fixture, kind: string): SourceEvent[] =>
+  fixture.raw
+    .prepare(
+      `SELECT event_id AS id, event_type AS kind, aggregate_id AS subjectId,
+              aggregate_type AS subjectType, payload_json AS payload, recorded_at AS ts
+       FROM domain_events WHERE event_type = ? ORDER BY global_sequence`,
+    )
+    .all(kind)
+    .map((row) => ({
+      id: String(row.id),
+      kind: String(row.kind),
+      node: "node_1",
+      payload: payloadOf(String(row.payload)),
+      subject: { id: String(row.subjectId), type: String(row.subjectType) },
+      ts: String(row.ts),
+    }));
+
+const requestAs = (
+  fixture: Fixture,
+  agent: Effect.Success<ReturnType<typeof launchedWorker>>,
+  commandId: string,
+) =>
+  fixture.asSession(agent.credential, {
+    method: "secret.request",
+    parameters: { commandId, name: SECRET_NAME },
+  });
+
+const previewOf = (fixture: Fixture) =>
+  Effect.flatMap(
+    fixture.operator({
+      method: "secret.set.preview",
+      parameters: { name: SECRET_NAME },
+    }),
+    (result) =>
+      result.method === "secret.set.preview"
+        ? Effect.succeed(result)
+        : Effect.die("Expected a preview."),
+  );
+
+const cardOf = (fixture: Fixture, itemId: string) =>
+  Effect.flatMap(
+    fixture.operator({ method: "inbox.show", parameters: { itemId } }),
+    (result) =>
+      result.method === "inbox.show"
+        ? Effect.succeed(result.item)
+        : Effect.die("Expected an inbox item."),
+  );
+
+const openCardOf = (fixture: Fixture) =>
+  Effect.flatMap(
+    fixture.operator({ method: "inbox.list", parameters: { limit: 10 } }),
+    (result) => {
+      const [card, ...others] =
+        result.method === "inbox.list" ? result.items : [];
+      return card !== undefined && others.length === 0
+        ? Effect.succeed(card)
+        : Effect.die("Expected one inbox item.");
+    },
+  );
+
+it.effect(
+  "carries a name from the Session's request to the person's command, and no value into any record, event, hook or file",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const agent = yield* launchedWorker(fixture, "command_agent");
+
+      const asked = yield* requestAs(fixture, agent, "command_ask");
+      expect(asked).toMatchObject({
+        ok: true,
+        result: {
+          delivery: "new",
+          method: "secret.request",
+          name: SECRET_NAME,
+          receipt: {
+            actorId: `actor_${agent.sessionId}`,
+            method: "secret.request",
+          },
+        },
+      });
+
+      const card = yield* openCardOf(fixture);
+      expect(card).toMatchObject({
+        kind: "secret_request",
+        secretName: SECRET_NAME,
+        sessionId: agent.sessionId,
+        state: "open",
+      });
+      expect(Object.keys(card).toSorted()).toEqual([
+        "createdAt",
+        "itemId",
+        "kind",
+        "principalId",
+        "revision",
+        "schemaVersion",
+        "secretName",
+        "sessionId",
+        "state",
+        "updatedAt",
+      ]);
+
+      const preview = yield* previewOf(fixture);
+      const confirmed = yield* fixture.operator({
+        method: "secret.set.confirm",
+        parameters: {
+          commandId: "command_set",
+          expectedRevision: preview.expectedRevision,
+          expiresAt: preview.expiresAt,
+          inputDigest: preview.inputDigest,
+          name: SECRET_NAME,
+          secretValue: FAKE_VALUE,
+        },
+      });
+      expect(confirmed).toMatchObject({
+        delivery: "new",
+        method: "secret.set.confirm",
+        name: SECRET_NAME,
+        receipt: {
+          aggregateRevision: "1",
+          method: "secret.set.confirm",
+          target: { id: SECRET_NAME, type: "secret" },
+        },
+      });
+
+      expect(
+        Redacted.value(yield* fixture.secrets.get(namedSecretRef(SECRET_NAME))),
+      ).toBe(FAKE_VALUE);
+      expect(yield* cardOf(fixture, card.itemId)).toMatchObject({
+        state: "settled",
+      });
+
+      const requested = journalEvents(fixture, "secret.requested");
+      const set = journalEvents(fixture, "secret.set");
+      expect(requested.map(({ payload }) => payload)).toEqual([
+        {
+          itemId: card.itemId,
+          name: SECRET_NAME,
+          sessionId: agent.sessionId,
+        },
+      ]);
+      expect(set.map(({ payload }) => payload)).toEqual([
+        { actorId: "actor_local_user", name: SECRET_NAME },
+      ]);
+
+      const hooks = requested.flatMap((event) => {
+        const draft = projectFleetHookEvent(event);
+        return draft === undefined
+          ? []
+          : [
+              JSON.stringify(
+                buildHookBody({
+                  context: {},
+                  deliveryId: "delivery_1",
+                  draft,
+                }),
+              ),
+            ];
+      });
+      expect(hooks).toHaveLength(1);
+      expect(hooks[0]).toContain("inbox.item.created");
+      expect(hooks[0]).toContain("secret_request");
+
+      const everything = everythingOf(fixture);
+      expect(everything).toContain(SECRET_NAME);
+      expect(everything).not.toContain(FAKE_VALUE);
+      expect(hooks.join("\n")).not.toContain(FAKE_VALUE);
+      expect(hooks.join("\n")).not.toContain(SECRET_NAME);
+    }).pipe(Effect.scoped),
+  HANG_GUARD_MS,
+);
+
+it.effect(
+  "refuses an inbox answer to a secret request without reading it, and keeps the card open",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const agent = yield* launchedWorker(fixture, "command_agent");
+      yield* requestAs(fixture, agent, "command_ask");
+      const card = yield* openCardOf(fixture);
+
+      const refused = yield* Effect.flip(
+        fixture.operator({
+          method: "inbox.respond",
+          parameters: {
+            answer: FAKE_VALUE,
+            commandId: "command_answer",
+            decision: "answer",
+            itemId: card.itemId,
+            requestDigest: `sha256:${"0".repeat(64)}`,
+          },
+        }),
+      );
+      expect(refused.code).toBe("secret_answer_refused");
+      expect(refused.message).not.toContain(FAKE_VALUE);
+
+      expect(yield* cardOf(fixture, card.itemId)).toMatchObject({
+        state: "open",
+      });
+      expect(
+        fixture.raw
+          .prepare(
+            "SELECT count(*) AS total FROM command_receipts WHERE method = 'inbox.respond'",
+          )
+          .get(),
+      ).toEqual({ total: 0 });
+      const exit = yield* Effect.exit(
+        fixture.secrets.get(namedSecretRef(SECRET_NAME)),
+      );
+      expect(exit._tag).toBe("Failure");
+      expect(everythingOf(fixture)).not.toContain(FAKE_VALUE);
+    }).pipe(Effect.scoped),
+  HANG_GUARD_MS,
+);
+
+it.effect(
+  "gives a Session the request and nothing that sets or answers",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const agent = yield* launchedWorker(fixture, "command_agent");
+      yield* requestAs(fixture, agent, "command_ask");
+      const card = yield* openCardOf(fixture);
+      const digest = `sha256:${"0".repeat(64)}`;
+
+      const codes = yield* Effect.forEach(
+        [
+          { method: "secret.set.preview", parameters: { name: SECRET_NAME } },
+          {
+            method: "secret.set.confirm",
+            parameters: {
+              commandId: "command_forged",
+              expectedRevision: "0",
+              expiresAt: "2026-11-24T10:05:00.000Z",
+              inputDigest: digest,
+              name: SECRET_NAME,
+              secretValue: FAKE_VALUE,
+            },
+          },
+          {
+            method: "inbox.respond",
+            parameters: {
+              answer: FAKE_VALUE,
+              commandId: "command_forged_answer",
+              decision: "answer",
+              itemId: card.itemId,
+              requestDigest: digest,
+            },
+          },
+          { method: "inbox.list", parameters: { limit: 10 } },
+        ] as const,
+        (request) => errorOf(fixture.asSession(agent.credential, request)),
+      );
+      expect(codes).toEqual([
+        "role_denied",
+        "role_denied",
+        "role_denied",
+        "role_denied",
+      ]);
+      expect(yield* cardOf(fixture, card.itemId)).toMatchObject({
+        state: "open",
+      });
+      expect(everythingOf(fixture)).not.toContain(FAKE_VALUE);
+    }).pipe(Effect.scoped),
+  HANG_GUARD_MS,
+);
+
+it.effect(
+  "lets a person settle a secret request by hand, which leaves the secret unset and frees the Session's place",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const agent = yield* launchedWorker(fixture, "command_agent");
+      yield* requestAs(fixture, agent, "command_ask");
+      const card = yield* openCardOf(fixture);
+
+      const settled = yield* fixture.operator({
+        method: "inbox.settle",
+        parameters: {
+          commandId: "command_dismiss",
+          expectedRevision: card.revision,
+          itemId: card.itemId,
+        },
+      });
+      expect(settled).toMatchObject({
+        item: { itemId: card.itemId, kind: "secret_request", state: "settled" },
+        method: "inbox.settle",
+      });
+      expect(
+        fixture.raw
+          .prepare(
+            "SELECT count(*) AS open FROM inbox_items WHERE kind = 'secret_request' AND state <> 'settled'",
+          )
+          .get(),
+      ).toEqual({ open: 0 });
+      const exit = yield* Effect.exit(
+        fixture.secrets.get(namedSecretRef(SECRET_NAME)),
+      );
+      expect(exit._tag).toBe("Failure");
     }).pipe(Effect.scoped),
   HANG_GUARD_MS,
 );
