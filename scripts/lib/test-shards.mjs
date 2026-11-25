@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from "node:util";
+
 /**
  * Splits the test files of a package into shards of near-equal run time (the
  * rules and the refresh are in docs/contributing/testing.mdx#test-shards). A
@@ -58,7 +60,7 @@ export const assignShards = (files, weights, count) => {
   return shards.map(({ files: assigned }) => assigned.sort(byPath));
 };
 
-/** `✓ src/a.test.ts (3 tests) 1234ms`, after any prefix, as the default reporter prints it. */
+/** `✓ src/a.test.ts (3 tests) 1234ms`, after any prefix, as the default reporter prints it, without its colour codes. */
 const reportLine = /(\S+\.(?:spec|test)\.[cm]?[jt]sx?) \([^)]*\) (\d+)ms$/u;
 
 /**
@@ -73,7 +75,7 @@ export const slowFileWeights = (reports, threshold = 2) => {
   /** @type {Map<string, Array<number>>} */
   const runs = new Map();
   reports
-    .flatMap((report) => report.split(/\r?\n/u))
+    .flatMap((report) => stripVTControlCharacters(report).split(/\r?\n/u))
     .forEach((line) => {
       const [, file, milliseconds] = reportLine.exec(line.trimEnd()) ?? [];
       if (file !== undefined && milliseconds !== undefined) {

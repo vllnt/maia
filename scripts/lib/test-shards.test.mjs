@@ -179,6 +179,18 @@ void test("slow files and their mean time come from reporter lines, sorted by pa
   assert.deepEqual(slowFileWeights(["no report line here"]), {});
 });
 
+void test("a log saved with its colour codes reads like one saved without", () => {
+  const escape = String.fromCodePoint(27);
+  const coloured = [
+    `2026-11-24T21:33:12.1Z  ${escape}[32m✓${escape}[39m src/slow.test.ts ${escape}[2m(${escape}[22m${escape}[2m38 tests${escape}[22m${escape}[2m)${escape}[22m${escape}[33m 4000${escape}[2mms${escape}[22m${escape}[39m`,
+    `2026-11-24T21:33:13.2Z  ${escape}[32m✓${escape}[39m src/quick.test.ts ${escape}[2m(${escape}[22m${escape}[2m3 tests${escape}[22m${escape}[2m)${escape}[22m${escape}[32m 150${escape}[2mms${escape}[22m${escape}[39m`,
+  ].join("\r\n");
+  assert.deepEqual(
+    slowFileWeights([coloured]),
+    weightsOf([["src/slow.test.ts", 4]]),
+  );
+});
+
 void test("a file at the threshold takes the default, and a lower threshold lists more", () => {
   assert.deepEqual(
     slowFileWeights([first], 1),
