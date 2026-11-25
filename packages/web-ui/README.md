@@ -261,6 +261,9 @@ open for a person, newest first, and the answer to each.
   every 10 seconds and at once after an answer. The Session that asked shows
   by its title (`session.show`), or by its identifier when the Node does not
   show it. A full page says the Node may hold more.
+- `AppShell` mounts `InboxWatch` around every screen. It reads `approval.list`
+  once for the whole panel, so the Inbox and the notifications below share one
+  read, and a new request notifies while any screen is open.
 - A request's detail reads `approval.show` once, when it opens.
 - An answer is `approval.respond` through `useCommand`: the operation has no
   preview, so the digest of the request the person read binds the answer. A
@@ -270,6 +273,21 @@ open for a person, newest first, and the answer to each.
   while it was open (`approval_closed`, `approval_expired`,
   `approval_request_changed`). The screen says so in words and reads the
   request again; it never shows the answer as recorded.
+
+- A request the Node starts to hold shows one browser notification. The first
+  read only records what is waiting, so the requests that waited before the
+  panel looked do not notify, and a request notifies once, even if it leaves
+  the list and returns. The notification carries ids and no text: a fixed title
+  (`A request waits in the Inbox`), the request's identifier as its `tag` (so
+  several tabs show one) and as its `data`, and no body. A click focuses the
+  window and opens that request in the Inbox.
+- The Inbox shows `Turn on notifications` while the browser's permission is
+  `default`; the browser is asked from that click and no other. When the
+  browser refuses, it says notifications are off in the browser's settings.
+  When they are on, or the browser has no Notification API, it shows nothing.
+  The browser API is the `BrowserNotifications` Effect service in
+  `notifications/browser.ts`, and its layer is the one place that touches
+  `Notification`.
 
 `PENDING(#389)`: the list reads on a timer until the panel gets an observation
 stream.

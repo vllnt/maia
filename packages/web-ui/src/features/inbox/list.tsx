@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { Approval } from "@maiaos/sdk";
 
@@ -8,6 +8,7 @@ import { Heading, Moment } from "../../screens/index.js";
 
 import { ApprovalDetail } from "./detail.js";
 import { useFocusWhen } from "./focus.js";
+import { NotificationPrompt } from "./notifications/index.js";
 import {
   askersOf,
   nameOf,
@@ -18,8 +19,8 @@ import {
   type ApprovalsState,
   INBOX_LIMIT,
   INBOX_POLL_SECONDS,
-  useApprovals,
 } from "./use-approvals.js";
+import { useWatch } from "./watch.js";
 import { kindLabel, STATUS_LABEL } from "./words.js";
 
 const STALE_TEXT: Readonly<Record<Fault, string>> = {
@@ -134,12 +135,23 @@ export const ApprovalListView = ({
 
 const NOTHING: readonly Approval[] = [];
 
-/** The Inbox screen: what the workers of the Node wait on a person for, newest first, and a way to read and answer each. */
+/**
+ * The Inbox screen: what the workers of the Node wait on a person for, newest
+ * first, and a way to read and answer each. The panel's `InboxWatch` reads the
+ * list and opens the request a notification names.
+ */
 export const InboxScreen = () => {
-  const { refresh, state } = useApprovals();
+  const { refresh, requested, settleRequest, state } = useWatch();
   const [opened, setOpened] = useState<Approval | undefined>();
   const [returnedId, setReturnedId] = useState<string | undefined>();
   const listed = state.status === "ready" ? state.value.items : NOTHING;
+  if (requested !== undefined && requested !== opened) {
+    setReturnedId(undefined);
+    setOpened(requested);
+  }
+  useEffect(() => {
+    if (requested !== undefined) settleRequest();
+  }, [requested, settleRequest]);
   const labels = useSessionLabels(
     askersOf(opened === undefined ? listed : [...listed, opened]),
   );
@@ -149,6 +161,7 @@ export const InboxScreen = () => {
         summary={`What the workers of this Node wait on a person for, read again every ${String(INBOX_POLL_SECONDS)} seconds.`}
         title="Inbox"
       />
+      <NotificationPrompt />
       <div
         className="inbox-layout"
         data-view={opened === undefined ? "list" : "detail"}

@@ -38,13 +38,16 @@ const go = (screen: ScreenId) =>
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
 
+const navigate = (screen: ScreenId) => {
+  launchEffect(go(screen));
+};
+
 /**
  * The screen the address names, kept in the query string so the browser's back
- * and forward buttons and a copied address work. It holds no state of its own.
+ * and forward buttons and a copied address work. It holds no state of its own,
+ * so `navigate` is one function for every render.
  */
 export const useScreen = () => ({
-  navigate: (screen: ScreenId) => {
-    launchEffect(go(screen));
-  },
+  navigate,
   screen: useSyncExternalStore(subscribe, current, initial),
 });

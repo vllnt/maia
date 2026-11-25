@@ -37,6 +37,14 @@
   justify-self: start;
 }
 
+.inbox-notify {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
 .inbox-row {
   display: grid;
   gap: var(--space-1);

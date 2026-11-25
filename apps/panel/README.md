@@ -156,6 +156,10 @@ A screen's spec builds on two conventions, so a new area edits no shared file:
   empty stubs for the two areas, and `seed-inbox.ts` is one too: the test Node
   starts no worker, so it holds no approval, and `inbox.spec.ts` answers the
   approval methods at the relay with the faked Node of `seed-inbox.ts`.
+  `notifications.spec.ts` reuses that faked Node and replaces the page's
+  `Notification` before the panel loads with one that records what the panel
+  asks it to show, so the spec asserts the notification's title, tag and data
+  and that none of the request's text is in them.
 - `overrideMethod(page, method, handler)` (in `relay.ts`) answers one method in
   place of the Node and leaves every other method to the relay. `handler`
   receives the request's parameters and the call's number, counted from 0, and

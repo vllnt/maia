@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 
+import { InboxWatch } from "../features/inbox/index.js";
 import { useHost } from "../host/index.js";
 
 import { Navigation } from "./navigation.js";
@@ -18,8 +19,10 @@ const Screen = ({ id }: { readonly id: ScreenId }) => {
 /**
  * The panel: the Node's name, the navigation and the screen the address
  * names. A Node that refuses this page's protocol version replaces the screen
- * with the reload notice. A host that can sign the page out passes `signOut`,
- * and the header shows a Sign out control; without it, the header has none.
+ * with the reload notice. `InboxWatch` reads the requests that wait on a
+ * person for every screen, so a new one notifies while any screen is open. A
+ * host that can sign the page out passes `signOut`, and the header shows a Sign
+ * out control; without it, the header has none.
  */
 export const AppShell = ({ signOut }: { readonly signOut?: SignOut }) => {
   const { identity, skewed } = useHost();
@@ -57,7 +60,13 @@ export const AppShell = ({ signOut }: { readonly signOut?: SignOut }) => {
         open={open}
       />
       <main className="shell-main" id="main" tabIndex={-1}>
-        {skewed ? <SkewNotice /> : <Screen id={screen} />}
+        {skewed ? (
+          <SkewNotice />
+        ) : (
+          <InboxWatch navigate={navigate}>
+            <Screen id={screen} />
+          </InboxWatch>
+        )}
       </main>
     </div>
   );
