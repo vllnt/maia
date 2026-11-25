@@ -6,14 +6,18 @@ import { useSidebar } from "@vllnt/ui";
 import { useRouter } from "next/navigation";
 
 import { sessionHref } from "../navigation";
-import { type Created, NewSessionDialog, type Opening } from "../new-session";
+import {
+  NewSessionDialog,
+  type Opening,
+  type StartedSession,
+} from "../new-session";
 import type { ProjectSummary } from "../projects";
 import { useSessionsScope } from "../sessions";
 
 /**
- * The New Session dialog in the shell. A created Session closes the dialog
- * and the sidebar overlay, reads the Sessions again and opens the new one in
- * the centre.
+ * The New Session dialog in the shell. A started Session, or one a person
+ * opens after a step failed, closes the dialog and the sidebar overlay, reads
+ * the Sessions again and opens in the centre.
  */
 export const ShellNewSession = ({
   onClose,
@@ -27,8 +31,8 @@ export const ShellNewSession = ({
   const router = useRouter();
   const { refresh } = useSessionsScope();
   const { setOpen } = useSidebar();
-  const onCreated = useCallback(
-    ({ projectId, sessionId }: Created) => {
+  const onStarted = useCallback(
+    ({ projectId, sessionId }: StartedSession) => {
       onClose();
       setOpen(false);
       refresh();
@@ -39,7 +43,7 @@ export const ShellNewSession = ({
   return (
     <NewSessionDialog
       onClose={onClose}
-      onCreated={onCreated}
+      onStarted={onStarted}
       {...(opening === undefined ? {} : { opening })}
       projects={projects}
     />

@@ -11,7 +11,7 @@ import {
   execFile,
   spawn,
 } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
@@ -45,19 +45,63 @@ export type TestNode = {
   readonly stop: () => Promise<void>;
 };
 
+/** What a run adds to the test Node. */
+export type NodeOptions = {
+  /**
+   * The source of a stand-in for the Codex app-server. The run writes it as
+   * a program under the root and names it to the Node as its Codex
+   * (`MAIA_NODE_TEST_CODEX_EXECUTABLE` with its digest and version, and
+   * `MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION`), so a Session can start
+   * and take a turn. Without it the Node starts no process.
+   */
+  readonly codexDriver?: string;
+};
+
+/** Where the stand-in for the Codex app-server lives: inside the root, as the Node requires of a test executable. */
+const driverPathOf = (root: string) => join(root, "bin", "codex");
+
+/** The stand-in as a program the Node can run by its path: this Node.js runs the source. */
+const executableOf = (source: string) => `#!${process.execPath}\n${source}`;
+
+/**
+ * Where the Node looks programs up. The stand-in's folder comes first when a
+ * run has one: without it the Node fails the Session's start with "The test
+ * process target is not admitted.".
+ */
+const pathOf = (root: string, { codexDriver }: NodeOptions) =>
+  [
+    ...(codexDriver === undefined ? [] : [dirname(driverPathOf(root))]),
+    dirname(process.execPath),
+    "/usr/bin",
+    "/bin",
+  ].join(":");
+
 /** Next's types make `NODE_ENV` a required key of every environment. */
-const environmentOf = (root: string): NodeJS.ProcessEnv => ({
+const environmentOf = (
+  root: string,
+  options: NodeOptions,
+): NodeJS.ProcessEnv => ({
   ["HOME"]: root,
   ["MAIA_CLI_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_HOME"]: join(root, "maia-home"),
   ["MAIA_NODE_HEADROOM_ENABLED"]: "false",
+  ...(options.codexDriver === undefined
+    ? {}
+    : {
+        ["MAIA_NODE_TEST_CODEX_EXECUTABLE"]: driverPathOf(root),
+        ["MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256"]: createHash("sha256")
+          .update(executableOf(options.codexDriver))
+          .digest("hex"),
+        ["MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION"]: "0.153.4",
+        ["MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION"]: "1",
+      }),
   // The test hook that lets a test-mode Linux Node run Git for a Project.
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
   ["MAIA_NODE_TEST_PANEL_DIRECTORY"]: join(root, "panel"),
   ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_TEST_MODE"]: "1",
   ["NODE_ENV"]: "test",
-  ["PATH"]: `${dirname(process.execPath)}:/usr/bin:/bin`,
+  ["PATH"]: pathOf(root, options),
   ["TMPDIR"]: root,
   ["USERPROFILE"]: root,
   ["XDG_RUNTIME_DIR"]: join(root, "run"),
@@ -69,7 +113,11 @@ const environmentOf = (root: string): NodeJS.ProcessEnv => ({
  * front's origin, and a stand-in page for the `/panel/` route, which the Node
  * mounts when an asset folder exists. The web app serves no page there.
  */
-const prepare = async (root: string, panelOrigin: string) => {
+const prepare = async (
+  root: string,
+  panelOrigin: string,
+  { codexDriver }: NodeOptions,
+) => {
   await Promise.all(
     ["maia-home", "panel", "run", "state"].map((name) =>
       mkdir(join(root, name), { mode: 0o700, recursive: true }),
@@ -83,6 +131,12 @@ const prepare = async (root: string, panelOrigin: string) => {
     join(root, "panel", "index.html"),
     "<!doctype html><title>Maia</title>\n",
   );
+  if (codexDriver === undefined) return;
+  // The Node takes an executable that is its owner's alone, so no one else may write it.
+  await mkdir(dirname(driverPathOf(root)), { mode: 0o700 });
+  await writeFile(driverPathOf(root), executableOf(codexDriver), {
+    mode: 0o700,
+  });
 };
 
 /** The last bytes a stream wrote, as text, kept up to date while the process runs. */
@@ -147,10 +201,13 @@ const waitForExit = (child: ChildProcess) =>
  * Starts the built Node in test mode under a fresh root and connects the SDK
  * to it. Build the Node first: `pnpm --filter "@maiaos/node..." build`.
  */
-export const startNode = async (panelOrigin: string): Promise<TestNode> => {
+export const startNode = async (
+  panelOrigin: string,
+  options: NodeOptions = {},
+): Promise<TestNode> => {
   const root = await mkdtemp("/tmp/m-web-");
-  const environment = environmentOf(root);
-  await prepare(root, panelOrigin);
+  const environment = environmentOf(root, options);
+  await prepare(root, panelOrigin, options);
   const child = await launch(root, environment).catch(
     async (error: unknown) => {
       await rm(root, { force: true, recursive: true });

@@ -1,10 +1,27 @@
+import type { SessionCreationOutcome } from "@maiaos/sdk";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { Connection, FAULT_MESSAGES, makeConnection } from "../connection";
-import { failedWith, fakePage, listed, type Sent } from "../testing/fake-page";
+import { Connection, makeConnection } from "../connection";
+import {
+  failedWith,
+  fakePage,
+  listed,
+  type Sent,
+  sessionRecord,
+  succeeded,
+} from "../testing/fake-page";
 
-import { attemptFor, createSession, NO_WORKSPACE } from "./commands";
+import { type RunEnd, startSession } from "./commands";
+import {
+  FAILED_STEP,
+  type NewSessionInput,
+  type NextRun,
+  nextRun,
+  runningStep,
+  sessionMayExist,
+  type Step,
+} from "./form";
 
 const AT = "2026-11-23T08:00:00.000Z";
 
@@ -24,116 +41,356 @@ const workspace = (
   updatedAt: AT,
 });
 
-const methodOf = (sent: Sent): unknown =>
-  Reflect.get(Reflect.get(JSON.parse(sent.body), "payload"), "method");
+const receipt = (commandId: unknown, method: string, target: string) => ({
+  actorId: "actor_panel",
+  aggregateRevision: "1",
+  commandId,
+  createdAt: AT,
+  eventCursor: "1",
+  method,
+  receiptId: `receipt_${String(commandId)}`,
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: target, type: method.startsWith("turn") ? "turn" : "session" },
+  updatedAt: AT,
+});
 
-/** A Node that lists `workspaces`, then refuses the create with its own words. */
-const node = (workspaces: readonly object[]) =>
-  fakePage((sent) =>
-    methodOf(sent) === "workspace.list"
-      ? listed(sent, "workspace.list", workspaces)
-      : failedWith(
-          sent,
-          {
-            code: "command_not_implemented",
-            message: "The harness-a executor is not registered on this node.",
+const payloadOf = (sent: Sent): object =>
+  Reflect.get(JSON.parse(sent.body), "payload") as object;
+const methodOf = (sent: Sent): string =>
+  String(Reflect.get(payloadOf(sent), "method"));
+const parametersOf = (sent: Sent): Record<string, unknown> =>
+  Reflect.get(payloadOf(sent), "parameters") as Record<string, unknown>;
+
+type Refusal = {
+  readonly code: string;
+  readonly message: string;
+  readonly status: number;
+};
+
+const NOT_REGISTERED: Refusal = {
+  code: "command_not_implemented",
+  message: "The harness-a executor is not registered on this node.",
+  status: 404,
+};
+
+/** A Session of the fake Node in a state, with the failure a failed one records. */
+const session = (id: string, revision: string, state: string) =>
+  sessionRecord(id, {
+    ...(state === "failed"
+      ? {
+          failure: {
+            code: "worker_start_failed",
+            message: "The executor would not start.",
           },
-          404,
-        ),
-  );
+        }
+      : {}),
+    revision,
+    state,
+    workspaceId: "workspace_main",
+  });
 
-const run = (page: ReturnType<typeof fakePage>, commandId = "command_one") =>
-  Effect.runPromise(
-    createSession(
-      { executor: "harness-a", projectId: "project_one", title: "Fix" },
-      commandId,
-    ).pipe(
-      Effect.flip,
-      Effect.provide(Layer.succeed(Connection, makeConnection(page.platform))),
+/**
+ * A Node in memory behind the page's fetch. It keeps the idempotency of the
+ * real one: a `session.create` command it already answered returns the same
+ * Session. A started Session runs at its first `session.show`, or fails under
+ * `failing`. Each method refuses once per entry queued in `refusals`.
+ */
+const makeNode = (
+  workspaces: readonly object[] = [
+    workspace("workspace_tree", "git-worktree"),
+    workspace("workspace_gone", "local-main", "removing"),
+    workspace("workspace_main", "local-main"),
+  ],
+) => {
+  const sessions = new Map<string, string>();
+  const turns = new Set<string>();
+  const refusals = new Map<string, Refusal[]>();
+  const settings = { failing: false };
+  const answers: Record<string, (sent: Sent) => Response> = {
+    ["session.create"]: (sent) => {
+      const { commandId } = parametersOf(sent);
+      const known = sessions.get(String(commandId));
+      const id = known ?? `session_${String(sessions.size + 1)}`;
+      sessions.set(String(commandId), id);
+      return succeeded(sent, {
+        delivery: known === undefined ? "new" : "duplicate",
+        method: "session.create",
+        receipt: receipt(commandId, "session.create", id),
+        session: session(id, "1", "idle"),
+      });
+    },
+    ["session.show"]: (sent) =>
+      succeeded(sent, {
+        method: "session.show",
+        session: session(
+          String(parametersOf(sent).sessionId),
+          "3",
+          settings.failing ? "failed" : "running",
+        ),
+      }),
+    ["session.start"]: (sent) => {
+      const { commandId, sessionId } = parametersOf(sent);
+      return succeeded(sent, {
+        delivery: "new",
+        method: "session.start",
+        receipt: receipt(commandId, "session.start", String(sessionId)),
+        session: session(String(sessionId), "2", "starting"),
+      });
+    },
+    ["turn.send"]: (sent) => {
+      const { commandId, input, sessionId } = parametersOf(sent);
+      turns.add(String(commandId));
+      return succeeded(sent, {
+        delivery: "new",
+        method: "turn.send",
+        receipt: receipt(commandId, "turn.send", "turn_one"),
+        turn: {
+          createdAt: AT,
+          id: "turn_one",
+          input,
+          revision: "1",
+          schemaVersion: 1,
+          sessionId,
+          sessionRevision: "4",
+          state: "queued",
+          updatedAt: AT,
+        },
+      });
+    },
+    ["workspace.list"]: (sent) => listed(sent, "workspace.list", workspaces),
+  };
+  const page = fakePage((sent) => {
+    const method = methodOf(sent);
+    const refusal = refusals.get(method)?.shift();
+    if (refusal !== undefined) {
+      const { status, ...error } = refusal;
+      return failedWith(sent, error, status);
+    }
+    const answer = answers[method];
+    return answer === undefined
+      ? failedWith(sent, { code: "unknown", message: `No ${method}.` }, 404)
+      : answer(sent);
+  });
+  return {
+    methods: () => page.sent.map(methodOf),
+    page,
+    refuse: (method: string, refusal: Refusal) => {
+      refusals.set(method, [...(refusals.get(method) ?? []), refusal]);
+    },
+    sent: (method: string) =>
+      page.sent.filter((sent) => methodOf(sent) === method).map(parametersOf),
+    sessions,
+    settings,
+    turns,
+  };
+};
+
+const INPUT: NewSessionInput = {
+  projectId: "project_one",
+  session: { executor: "harness-a", title: "Fix" },
+  split: "whole",
+  text: "Fix the build",
+};
+
+const run = async (
+  node: ReturnType<typeof makeNode>,
+  next?: NextRun,
+): Promise<{ readonly end: RunEnd; readonly steps: readonly Step[] }> => {
+  const outcomes: SessionCreationOutcome[] = [];
+  const end = await Effect.runPromise(
+    startSession(next ?? { input: INPUT }, (outcome) => {
+      outcomes.push(outcome);
+    }).pipe(
+      Effect.provide(
+        Layer.succeed(Connection, makeConnection(node.page.platform)),
+      ),
     ),
   );
+  const steps = outcomes.map((outcome) => runningStep(outcome));
+  return {
+    end,
+    steps: steps.filter((step, index) => step !== steps[index - 1]),
+  };
+};
 
-const parametersOf = (sent: Sent | undefined): unknown =>
-  Reflect.get(
-    Reflect.get(JSON.parse(sent?.body ?? "{}"), "payload"),
-    "parameters",
-  );
+/** The attempt a failed run keeps, as the next press picks it up. */
+const retryOf = (end: RunEnd, input: NewSessionInput = INPUT): NextRun => {
+  if (end.status !== "failed") throw new Error("The run did not fail.");
+  const next = nextRun(end.attempt, input);
+  if (next === undefined) throw new Error("Nothing to run.");
+  return next;
+};
 
-describe("creating a Session", () => {
-  it("reads the Project's Workspaces, then creates in the ready main one under the command ID", async () => {
-    const page = node([
-      workspace("workspace_tree", "git-worktree"),
-      workspace("workspace_gone", "local-main", "removing"),
-      workspace("workspace_main", "local-main"),
-    ]);
-    const failure = await run(page);
-    expect(page.sent.map(methodOf)).toStrictEqual([
+const failureOf = (end: RunEnd) => {
+  if (end.status !== "failed") throw new Error("The run did not fail.");
+  return end.failure;
+};
+
+describe("starting a Session with its first message", () => {
+  it("reads the Workspace, creates, starts, waits and sends the message, in that order", async () => {
+    const node = makeNode();
+    const { end, steps } = await run(node);
+    expect(node.methods()).toStrictEqual([
       "workspace.list",
       "session.create",
+      "session.start",
+      "session.show",
+      "turn.send",
     ]);
-    expect(parametersOf(page.sent[0])).toMatchObject({
+    expect(node.sent("workspace.list")[0]).toMatchObject({
       projectId: "project_one",
     });
-    expect(parametersOf(page.sent[1])).toStrictEqual({
-      commandId: "command_one",
+    const [create] = node.sent("session.create");
+    expect(create).toStrictEqual({
+      commandId: create?.commandId,
       executor: "harness-a",
       expectedRevision: "0",
       title: "Fix",
       workspaceId: "workspace_main",
     });
-    expect(failure.text).toBe(
-      "The harness-a executor is not registered on this node.",
-    );
+    expect(create?.commandId).toMatch(/^command_[0-9a-f]{32}$/u);
+    expect(node.sent("session.start")[0]).toMatchObject({
+      expectedRevision: "1",
+      sessionId: "session_1",
+    });
+    expect(node.sent("turn.send")[0]).toMatchObject({
+      expectedRevision: "3",
+      input: { text: "Fix the build", type: "text" },
+      sessionId: "session_1",
+    });
+    expect(end).toStrictEqual({
+      session: { projectId: "project_one", sessionId: "session_1" },
+      status: "started",
+    });
+    expect(steps).toStrictEqual(["creating", "starting", "waiting", "sending"]);
   });
 
-  it("sends a retry under the same command ID", async () => {
-    const page = node([workspace("workspace_main", "local-main")]);
-    await run(page, "command_retry");
-    await run(page, "command_retry");
-    const creates = page.sent.filter(
-      (sent) => methodOf(sent) === "session.create",
+  it("keeps the Node's words and names the step when the create is refused, with no Session", async () => {
+    const node = makeNode();
+    node.refuse("session.create", NOT_REGISTERED);
+    const { end } = await run(node);
+    expect(failureOf(end)).toStrictEqual({
+      step: FAILED_STEP["session.create"],
+      text: "The harness-a executor is not registered on this node.",
+    });
+    expect(node.methods()).toStrictEqual(["workspace.list", "session.create"]);
+    expect(node.sessions.size).toBe(0);
+    expect(end.status === "failed" && sessionMayExist(end.attempt)).toBe(false);
+  });
+
+  it("retries a refused create under the same command ID, without reading the Workspace again", async () => {
+    const node = makeNode();
+    node.refuse("session.create", NOT_REGISTERED);
+    const first = await run(node);
+    const second = await run(node, retryOf(first.end));
+    expect(second.end.status).toBe("started");
+    expect(node.sent("workspace.list")).toHaveLength(1);
+    const [refused, accepted] = node.sent("session.create");
+    expect(accepted).toStrictEqual(refused);
+    expect(second.steps[0]).toBe("resuming");
+    expect(node.sessions.size).toBe(1);
+  });
+
+  it("says the Session exists when the start is refused, and a retry makes no second one", async () => {
+    const node = makeNode();
+    node.refuse("session.start", {
+      code: "configuration_invalid",
+      message: "Exactly one default Maia provider pool is required.",
+      status: 409,
+    });
+    const first = await run(node);
+    expect(failureOf(first.end)).toStrictEqual({
+      session: { projectId: "project_one", sessionId: "session_1" },
+      step: FAILED_STEP["session.start"],
+      text: "Exactly one default Maia provider pool is required.",
+    });
+    expect(
+      first.end.status === "failed" && sessionMayExist(first.end.attempt),
+    ).toBe(true);
+    // The form changed since: the run that may have made a Session runs again unchanged.
+    const second = await run(
+      node,
+      retryOf(first.end, { ...INPUT, text: "Another task" }),
     );
-    expect(creates.map(parametersOf)).toMatchObject([
-      { commandId: "command_retry" },
-      { commandId: "command_retry" },
-    ]);
+    expect(second.end).toStrictEqual({
+      session: { projectId: "project_one", sessionId: "session_1" },
+      status: "started",
+    });
+    expect(node.sessions.size).toBe(1);
+    const creates = node.sent("session.create");
+    expect(creates).toHaveLength(2);
+    expect(creates[1]).toStrictEqual(creates[0]);
+    const starts = node.sent("session.start");
+    expect(starts[1]).toStrictEqual(starts[0]);
+    expect(node.sent("turn.send")[0]).toMatchObject({
+      input: { text: "Fix the build", type: "text" },
+    });
+  });
+
+  it("shows why a Session that never ran failed", async () => {
+    const node = makeNode();
+    node.settings.failing = true;
+    const { end } = await run(node);
+    expect(failureOf(end)).toStrictEqual({
+      session: { projectId: "project_one", sessionId: "session_1" },
+      step: FAILED_STEP["session.show"],
+      text: "The executor would not start.",
+    });
+    expect(node.sent("turn.send")).toHaveLength(0);
+  });
+
+  it("keeps the Node's words when the first message is refused, and sends the same turn once on retry", async () => {
+    const node = makeNode();
+    node.refuse("turn.send", {
+      code: "role_denied",
+      message: "The panel role may not send turns.",
+      status: 403,
+    });
+    const first = await run(node);
+    expect(failureOf(first.end)).toStrictEqual({
+      session: { projectId: "project_one", sessionId: "session_1" },
+      step: FAILED_STEP["turn.send"],
+      text: "The panel role may not send turns.",
+    });
+    const second = await run(node, retryOf(first.end));
+    expect(second.end.status).toBe("started");
+    const sends = node.sent("turn.send");
+    expect(sends).toHaveLength(2);
+    expect(sends[1]).toStrictEqual(sends[0]);
+    expect(node.turns.size).toBe(1);
+    expect(node.sessions.size).toBe(1);
+    // The Node saw the turn once already, so the retry does not wait again.
+    expect(node.sent("session.show")).toHaveLength(1);
+    expect(second.steps).not.toContain("waiting");
   });
 
   it("says so and creates nothing when the Project has no ready Workspace", async () => {
-    const page = node([workspace("workspace_gone", "local-main", "failed")]);
-    const failure = await run(page);
-    expect(failure.text).toBe(NO_WORKSPACE);
-    expect(page.sent.map(methodOf)).toStrictEqual(["workspace.list"]);
+    const node = makeNode([
+      workspace("workspace_gone", "local-main", "failed"),
+    ]);
+    const { end } = await run(node);
+    expect(end).toStrictEqual({
+      failure: {
+        step: FAILED_STEP["workspace.list"],
+        text: "The Project has no ready execution Workspace by that ID.",
+      },
+      status: "failed",
+    });
+    expect(node.methods()).toStrictEqual(["workspace.list"]);
   });
 
-  it("shows the read's fault when the Node refuses the Workspace list", async () => {
-    const failure = await run(
-      fakePage((sent) =>
-        failedWith(
-          sent,
-          { code: "role_denied", message: "The reader role may not do this." },
-          403,
-        ),
-      ),
-    );
-    expect(failure.text).toBe(FAULT_MESSAGES.denied);
-  });
-});
-
-describe("the attempt of a send", () => {
-  const request = { projectId: "project_one" };
-
-  it("keeps the command ID it is given", async () => {
-    const attempt = await Effect.runPromise(
-      attemptFor(request, "command_kept"),
-    );
-    expect(attempt).toStrictEqual({ commandId: "command_kept", request });
-  });
-
-  it("mints a fresh command ID otherwise", async () => {
-    const first = await Effect.runPromise(attemptFor(request));
-    const second = await Effect.runPromise(attemptFor(request));
-    expect(first.commandId).toMatch(/^command_[0-9a-f]{32}$/u);
-    expect(second.commandId).not.toBe(first.commandId);
+  it("shows the Node's words when it refuses the Workspace list", async () => {
+    const node = makeNode();
+    node.refuse("workspace.list", {
+      code: "role_denied",
+      message: "The reader role may not do this.",
+      status: 403,
+    });
+    const { end } = await run(node);
+    expect(failureOf(end)).toStrictEqual({
+      step: FAILED_STEP["workspace.list"],
+      text: "The reader role may not do this.",
+    });
   });
 });

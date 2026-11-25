@@ -55,12 +55,16 @@ no parent field.
 ## New Session
 
 The "+" of the `PROJECTS` header, or of a Project's row, opens a dialog in
-which a person creates a Session in a Project. Closing it (Cancel, Escape or the
-close button) gives focus back to the "+" that opened it. It has three fields,
-each fed from the Node:
+which a person starts a Session in a Project with its first message. Closing
+it (Cancel, Escape or the close button) gives focus back to the "+" that
+opened it. It has four fields, each fed from the Node:
 
 - **Project** (required): the Projects the app read. The header's "+" chooses
   none; a row's "+" chooses its Project.
+- **First message** (required, several lines): the Session's first turn.
+  Surrounding spaces go. Its bound is the SDK's `MAX_TURN_INPUT_BYTES`
+  (16384 UTF-8 bytes), the one `turn.send` takes. Ctrl+Enter or Cmd+Enter
+  sends.
 - **Title** (optional): surrounding spaces go, an empty title is left out, and
   `session.create`'s own schema checks any other before the page sends it
   (one line of 1 to 80 characters).
@@ -70,16 +74,35 @@ each fed from the Node:
   the Node picks the executor. The Node offers no model or effort for an
   installed harness, so neither field appears.
 
-Create Session reads the Project's Workspaces (`workspace.list`, the first
-ready one in the SDK's `orderExecutionWorkspaces` order) and sends
-`session.create`, which records a Session in a Workspace (`confirmation:
-none`, `risk: reversible`). `session.spawn` starts a child of a parent Session,
-so it does not fit. A send of the same request as the last one reuses its
-command ID, so the Node answers a retry as the same command; a changed request
-takes a new one. On success the dialog closes and the centre opens the new
-Session; on a refusal the input stays and the dialog shows the Node's words.
-`newSessionForm` (`src/new-session`) is the one pure function behind the
-fields' problems and the request.
+Start Session runs the SDK's session-creation flow, the one
+`@maiaos/client-core` wraps, and adds no request of its own:
+`planSessionCreation` reads the Project's Workspaces (`workspace.list`, the
+first ready one) and mints the command IDs, then `createSessions` with
+`split: "whole"` sends `session.create` and `session.start`, reads
+`session.show` until the Session runs, and sends the message as `turn.send`.
+`src/new-session/commands.ts` lifts the two Promise forms into one Effect.
+
+While the flow runs the dialog stays open, holds its fields and names the
+step: creating, starting, waiting, sending. Closing the dialog stops the run;
+what the Node already made stays. When the first turn went, the dialog closes
+and the centre opens the Session.
+
+When a step fails the input stays, and the dialog names the step and shows
+the Node's words for it. When the Session exists by then, the dialog says so
+and links to it. Retry runs the same plan with the outcome of the last run,
+so every request goes under its first command ID and the Node answers with
+the same Session and turn: a retry makes no second one. After a run that may
+have made a Session the fields stay held, so Retry cannot ask for another.
+
+`session.create` and `session.start` are `confirmation: none`. `turn.send` is
+`trusted-client-required`: the person who typed the message and pressed
+Start Session confirmed it, as with Send in the composer, so the dialog adds
+no second prompt.
+
+The pure functions of `src/new-session/form.ts` decide all of it:
+`newSessionForm` (the fields' problems and the flow's input), `nextRun` (a
+new run or a retry), `runningStep` (the step of an outcome) and `failureOf`
+(the failed step, the Node's words and the Session that exists).
 
 ## Updates
 
@@ -356,7 +379,7 @@ decision for a slice that already renders per request.
 | `src/stream`        | One Session's transcript and running turn, and the transcript view                                      |
 | `src/composer`      | The composer: its field, the harness line, Send, and the queue, steer and send commands                 |
 | `src/threads`       | The right pane: Threads, Details and the Rename, Stop and Archive commands                              |
-| `src/new-session`   | The New Session dialog: its form, its state and the `session.create` command                            |
+| `src/new-session`   | The New Session dialog: its form, its state and the command that starts a Session with its first turn   |
 | `src/session-state` | Pure Session logic: buckets, marks, the major Session, threads and ages                                 |
 | `src/sessions`      | The Sessions read, shared by the panes, and the Session the address names                               |
 | `src/projects`      | The Projects read and the active Project                                                                |
@@ -424,9 +447,14 @@ title`, the right-pane toggle, Details, the confirmations, the composer
   states and Rename that survives a reload. It also takes the screenshots.
 - `e2e/new-session.spec.ts`: New Session from the header's "+" with the
   keyboard and from a row's "+", a refused create that keeps the input and
-  gives focus back, the selector without the harness list, and the new
-  Session open in the centre. It takes the dialog's screenshots (empty,
-  filled, refused).
+  gives focus back, a refused start that says the Session exists, links to it
+  and makes no second one on Retry (the spec counts the Node's Sessions), and
+  the selector without the harness list. It takes the dialog's screenshots
+  (empty, filled, refused, Session exists).
+- `e2e/session-start.spec.ts`: on a Node that runs a stand-in Codex, Start
+  Session with a first message, the step shown while `session.start` waits,
+  and the Session open in the centre with its first turn and the answer. It
+  takes the screenshots of the running step and the landed Session.
 - `e2e/updates.spec.ts`: Updates from the Node row, the version and the state,
   the channel, the running version, a release to install and "Up to date",
   each policy set and kept across a reload, the conflict of a stale revision,
@@ -439,14 +467,25 @@ zero axe violations, in dark and in light. The screenshots go to
 `WEB_SHOTS_DIR`, or to `.artifacts/web`, which Git ignores, as does the
 Playwright output (`.artifacts/playwright/web`).
 
-**What is real and what is laid over.** The test Node starts no process, so
-every Session it holds is an idle record. The projects, the Sessions, their
-titles and revisions, and every command (Rename above all) are the Node's own.
+**What is real and what is laid over.** The test Node of every spec but one
+starts no process, so every Session it holds is an idle record. The projects,
+the Sessions, their titles and revisions, and every command (Rename above all)
+are the Node's own.
 `e2e/faked.ts` lays the rest over what the page reads, so the panes show every
 state: the status, age, harness, model, effort and worktree of each Session in
 `session.list`, and the transcript and the running turn (`session.history.read`
 and `turn.queue.list`). Nothing else is changed, and every command reaches the
 Node.
+
+The session-start spec starts its own test Node with a stand-in for the Codex
+app-server (`e2e/codex-driver.ts`), through the Node's test hooks
+(`MAIA_NODE_TEST_CODEX_EXECUTABLE` and its digest and version). `e2e/codex.ts`
+then applies the Codex integration, creates a Connection and grants it to the
+two Projects through the SDK, as a person does once. The Session, its start,
+its first turn and the transcript the centre shows are the Node's own. The
+spec changes one thing on the way: the page's `session.create` names the
+harness `codex`, and the spec writes the executor kind `codex-cli` in its
+place (see [Limits](#limits)).
 
 The Updates spec lays nothing over `node.update.*`. `e2e/updater.ts` writes
 the updater's files (its pause flag and `update-state.json`, with the release
@@ -463,14 +502,15 @@ the same `session.list` overlay as the other specs.
 
 ## Limits
 
-- `session.create` records a Session and does not start it, and the dialog
-  has no first message: `session.create` takes none, and `turn.send` needs a
-  running Session, which `session.start` admits. The new Session opens idle,
-  and its transcript read is refused ("no native session yet") until it runs.
-  The test Node starts no process, so the specs stop at the created record.
+- A Session with no harness chosen runs the Node's own agent, which needs one
+  default provider pool. On a Node without one, `session.start` fails
+  ("Exactly one default Maia provider pool is required."), and the dialog
+  shows it with the Session that exists.
 - The harness ids of `harness.installed.list` (such as `codex`) are not the
   executor kinds `session.create` takes (such as `codex-cli`), and the Node
-  refuses one it does not know; no read maps one to the other yet.
+  refuses one it does not know; no read maps one to the other yet. A harness
+  chosen in the dialog therefore fails at `session.create` today, with the
+  Node's words.
 - The Node status is one read when the page loads. It does not follow the
   Node's events yet, so a Node that stops later shows "Connected" until a
   reload (`PENDING`: the observation stream, as in the panel).

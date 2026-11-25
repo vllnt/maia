@@ -1,77 +1,201 @@
 import { nextCompactId } from "@maiaos/client-core/id-generator";
-import { orderExecutionWorkspaces } from "@maiaos/sdk";
+import {
+  createSessions,
+  type LocalNodeClient,
+  MaiaClientError,
+  type NewIdentifier,
+  planSessionCreation,
+  type SessionCreationClient,
+  type SessionCreationOperation,
+  type SessionCreationOutcome,
+} from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import {
-  type Connection,
+  Connection,
+  failureText,
   FAULT_MESSAGES,
-  readNode,
-  type WriteFailure,
-  writeNode,
+  faultOf,
 } from "../connection";
 
-import { type Attempt, createParameters, type NewSessionRequest } from "./form";
+import {
+  type Attempt,
+  failureOf,
+  type NextRun,
+  planFailure,
+  type StartedSession,
+  type StartFailure,
+  stoppedRun,
+} from "./form";
 
-/** The largest page the Node serves for a list. */
-const PAGE_SIZE = 100;
+/** How a run ended: the Session runs with its first turn, or a step stopped it and the attempt stays for a retry. */
+export type RunEnd =
+  | {
+      readonly attempt?: Attempt;
+      readonly failure: StartFailure;
+      readonly status: "failed";
+    }
+  | { readonly session: StartedSession; readonly status: "started" };
 
-/** Said when the Project has no Workspace to create a Session in. */
-export const NO_WORKSPACE =
-  "The Project has no ready Workspace to create a Session in.";
+/** The last refusal of each step, as the Node sent it: the SDK's outcome keeps its kind and drops its words. */
+type Refusals = Map<SessionCreationOperation, unknown>;
 
-/** The Workspace a new Session of the Project belongs to: the one the SDK orders first among the ready ones. */
-const projectWorkspace = (projectId: string) =>
-  readNode((client, options) =>
-    client.listWorkspaces(
-      { afterCursor: "0", limit: PAGE_SIZE, projectId },
-      options,
-    ),
-  ).pipe(
-    Effect.mapError((fault): WriteFailure => ({ text: FAULT_MESSAGES[fault] })),
-    Effect.flatMap(({ items }) => {
-      const [first] = orderExecutionWorkspaces(items);
-      return first === undefined
-        ? Effect.fail<WriteFailure>({ text: NO_WORKSPACE })
-        : Effect.succeed(first.id);
-    }),
+/** Follows one request: a refusal stays under its operation, an answer forgets the one before. */
+const noted = <TResult>(
+  refusals: Refusals,
+  operation: SessionCreationOperation,
+  answer: Promise<TResult>,
+): Promise<TResult> => {
+  void answer.then(
+    () => refusals.delete(operation),
+    (error: unknown) => refusals.set(operation, error),
   );
+  return answer;
+};
 
-/** A new Session the Node created, and where it belongs. */
-export type Created = {
-  readonly projectId: string;
-  readonly sessionId: string;
+/** The five operations the SDK's flow composes, on the page's client, with each step's refusal kept. */
+const observed = (
+  client: LocalNodeClient,
+  refusals: Refusals,
+): SessionCreationClient => ({
+  createSession: (parameters, options) =>
+    noted(
+      refusals,
+      "session.create",
+      client.createSession(parameters, options),
+    ),
+  listWorkspaces: (parameters, options) =>
+    client.listWorkspaces(parameters, options),
+  sendTurn: (parameters, options) =>
+    noted(refusals, "turn.send", client.sendTurn(parameters, options)),
+  showSession: (parameters, options) =>
+    noted(refusals, "session.show", client.showSession(parameters, options)),
+  startSession: (parameters, options) =>
+    noted(refusals, "session.start", client.startSession(parameters, options)),
+});
+
+/**
+ * The SDK's flow mints command and request IDs through a synchronous call.
+ * This one draws each from the page's `IdGenerator`, like every other request
+ * of the app, so a test that provides one sees the same IDs.
+ */
+const newIdentifier: Effect.Effect<NewIdentifier> = Effect.map(
+  Effect.context(),
+  (context) => (prefix) => Effect.runSyncWith(context)(nextCompactId(prefix)),
+);
+
+/** Why the plan was not made: the SDK's own sentence for an input it refuses, else the Node's words for the read. */
+const planText = (error: unknown): string => {
+  if (!(error instanceof MaiaClientError))
+    return FAULT_MESSAGES[faultOf(error)];
+  if (error.remoteError !== undefined) return error.remoteError.message;
+  return error.code === "invalid_request"
+    ? error.message
+    : FAULT_MESSAGES[faultOf(error)];
+};
+
+type Run = {
+  readonly client: LocalNodeClient;
+  readonly newId: NewIdentifier;
+};
+
+/** The plan of an input: `workspace.list` names the Project's Workspace and the SDK mints the three command IDs once. */
+const planOf = ({ client, newId }: Run, { input }: NextRun) =>
+  Effect.tryPromise({
+    catch: (error): StartFailure => planFailure(planText(error)),
+    try: (signal) =>
+      planSessionCreation(observed(client, new Map()), input, {
+        newId,
+        signal,
+      }),
+  });
+
+/** One run of a plan through the SDK's flow, with the steps' refusals. A previous outcome replays its requests. */
+const runPlan = (
+  { client, newId }: Run,
+  { outcome: previous, plan }: Pick<Attempt, "outcome" | "plan">,
+  onProgress: (outcome: SessionCreationOutcome) => void,
+) => {
+  const refusals: Refusals = new Map();
+  return Effect.tryPromise({
+    catch: (error): string => failureText(error),
+    try: (signal) =>
+      createSessions(observed(client, refusals), plan, {
+        newId,
+        onProgress: ([outcome]) => {
+          if (outcome !== undefined) onProgress(outcome);
+        },
+        ...(previous === undefined ? {} : { previous: [previous] }),
+        signal,
+      }),
+  }).pipe(Effect.map(([outcome]) => ({ outcome, refusals })));
+};
+
+/** The Node's words for the step an outcome stopped at, when the Node refused that request. */
+const nodeText = (
+  outcome: SessionCreationOutcome,
+  refusals: Refusals,
+): string | undefined => {
+  const refusal =
+    outcome.error === undefined
+      ? undefined
+      : refusals.get(outcome.error.operationId);
+  return refusal === undefined ? undefined : failureText(refusal);
+};
+
+/** How a run of `attempt` ended, from the one outcome of its one Session. */
+const endOf = (
+  attempt: Attempt,
+  outcome: SessionCreationOutcome | undefined,
+  refusals: Refusals,
+): RunEnd => {
+  if (outcome === undefined)
+    return { attempt, failure: stoppedRun(), status: "failed" };
+  const { projectId } = attempt.input;
+  return outcome.stage === "sent" && outcome.sessionId !== undefined
+    ? {
+        session: { projectId, sessionId: outcome.sessionId },
+        status: "started",
+      }
+    : {
+        attempt: { ...attempt, outcome },
+        failure: failureOf(attempt.input, outcome, nodeText(outcome, refusals)),
+        status: "failed",
+      };
 };
 
 /**
- * Creates a Session in a Project: `workspace.list` names the Workspace, then
- * `session.create` records the Session under `commandId`; nothing starts it. Pass the command ID
- * of the last attempt to retry it, so the Node answers the same command once.
+ * Starts a Session with its first message through the SDK's session-creation
+ * flow: `planSessionCreation` reads the Project's Workspace, then
+ * `createSessions` sends `session.create` and `session.start`, waits until
+ * the Session runs and sends the message as `turn.send`. `onProgress` gets
+ * each outcome the flow publishes. A run that picks an attempt up keeps its
+ * plan and passes its outcome on, so the Node answers the same commands and
+ * makes no second Session or turn. Every failure is an end the dialog shows;
+ * interruption alone fails the program.
  */
-export const createSession = (
-  request: NewSessionRequest,
-  commandId: string,
-): Effect.Effect<Created, WriteFailure, Connection> =>
+export const startSession = (
+  next: NextRun,
+  onProgress: (outcome: SessionCreationOutcome) => void,
+): Effect.Effect<RunEnd, never, Connection> =>
   Effect.gen(function* () {
-    const workspaceId = yield* projectWorkspace(request.projectId);
-    const { session } = yield* writeNode(
-      (client, call) =>
-        client.createSession(
-          createParameters(request, workspaceId, call.commandId),
-          call.options,
-        ),
-      commandId,
+    const { client } = yield* Connection;
+    const run: Run = { client, newId: yield* newIdentifier };
+    const { input, resume } = next;
+    const plan = resume?.plan ?? (yield* planOf(run, next));
+    const attempt: Attempt = { ...resume, input, plan };
+    return yield* runPlan(run, attempt, onProgress).pipe(
+      Effect.map(({ outcome, refusals }) => endOf(attempt, outcome, refusals)),
+      Effect.catch((error) =>
+        Effect.succeed<RunEnd>({
+          attempt,
+          failure: stoppedRun(error),
+          status: "failed",
+        }),
+      ),
     );
-    return { projectId: request.projectId, sessionId: session.id };
-  });
-
-/** The attempt to send: the last one's command ID for the same request, else a fresh one. */
-export const attemptFor = (
-  request: NewSessionRequest,
-  reused?: string,
-): Effect.Effect<Attempt> =>
-  reused === undefined
-    ? Effect.map(nextCompactId("command"), (commandId) => ({
-        commandId,
-        request,
-      }))
-    : Effect.succeed({ commandId: reused, request });
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.succeed<RunEnd>({ failure: error, status: "failed" }),
+    ),
+  );
