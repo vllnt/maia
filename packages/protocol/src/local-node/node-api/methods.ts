@@ -235,6 +235,8 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "session.resume",
   "session.show",
   "session.spawn",
+  "session.spawn.confirm",
+  "session.spawn.preview",
   "session.start",
   "session.stop",
   "session.switch.confirm",

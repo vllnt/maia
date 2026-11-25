@@ -34,6 +34,7 @@ import {
 import {
   type CreateSessionWorktree,
   sessionCreateResultFromCommand,
+  type SessionDelegation,
   sessionSpawnResultFromCommand,
   sessionStartResultFromCommand,
 } from "../storage/index.js";
@@ -52,6 +53,12 @@ import {
   type SessionActivationServices,
 } from "./activation.js";
 import { archiveSession, codingSessionsUnavailable } from "./archive.js";
+import {
+  requireDelegationAdmission,
+  spawnCreateRequest,
+  spawnDelegation,
+  spawnDigest,
+} from "./delegate.js";
 import { FORK_HANDOFF_TURN_LIMIT, forkDigest, forkHandoff } from "./fork.js";
 import { showSessionHolding, withSessionHeldTasks } from "./held.js";
 import {
@@ -87,6 +94,8 @@ type SessionRequest = Extract<
       | "session.resume"
       | "session.show"
       | "session.spawn"
+      | "session.spawn.confirm"
+      | "session.spawn.preview"
       | "session.start"
       | "session.stop"
       | "session.switch.confirm"
@@ -199,9 +208,10 @@ const spawnSessionRequest = Effect.fn("Session.spawn")(function* (
   });
 });
 
-/** Who creates: the operator, or a Session's own credential creating a child. */
+/** Who creates: the operator, or a Session's own credential creating a child. A spawn names its parent through `delegation`, which may live on another Node. */
 export type SessionCreator = {
   readonly actorId: string;
+  readonly delegation?: SessionDelegation;
   readonly parentSessionId?: string;
 };
 
@@ -544,6 +554,16 @@ const persistSessionCreation = Effect.fn("Session.persistCreation")(function* (
   );
 });
 
+/** A create's digest names the parent it stamps or delegates under, so a retry under another parent is a conflict. */
+const creationDigest = (
+  parameters: CreateParameters,
+  creator: SessionCreator,
+): string =>
+  sessionCreateRequestDigest(
+    parameters,
+    creator.parentSessionId ?? creator.delegation?.parentSessionId,
+  );
+
 export const createSessionRequest = Effect.fn("Session.create")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
@@ -557,10 +577,7 @@ export const createSessionRequest = Effect.fn("Session.create")(function* (
       return yield* Effect.fail(hostAuthorityDeniedToSessions());
     yield* requireHostAuthorityEnabled(services.hostAuthority);
   }
-  const requestDigest = sessionCreateRequestDigest(
-    request.parameters,
-    creator.parentSessionId,
-  );
+  const requestDigest = creationDigest(request.parameters, creator);
   const receipted = yield* receiptedCreation(services, request, {
     creator,
     requestDigest,
@@ -814,7 +831,42 @@ type PreviewConfirmation = {
   readonly validUntil: string;
 };
 
-/** A new confirmation carries what this Node's preview minted for this actor, within its expiry, for the Session revision it saw. */
+type MintedPreview = Pick<
+  PreviewConfirmation,
+  "inputDigest" | "proof" | "validUntil"
+>;
+
+type PreviewOperation = "fork" | "spawn" | "switch";
+
+/** A new confirmation carries what this Node's preview minted for this actor, within its expiry. */
+const requireMintedPreview = Effect.fn("Session.requireMintedPreview")(
+  function* (
+    services: SessionRequestServices,
+    input: {
+      readonly digest: string;
+      readonly operation: PreviewOperation;
+      readonly parameters: MintedPreview;
+    },
+  ) {
+    const { digest, operation, parameters } = input;
+    const minted =
+      parameters.inputDigest === digest &&
+      services.database.previewProofs.matches(
+        switchProofBinding(digest, parameters.validUntil),
+        parameters.proof,
+      );
+    if (
+      !minted ||
+      (yield* Clock.currentTimeMillis) >= Date.parse(parameters.validUntil)
+    )
+      return yield* switchConflict(
+        `The ${operation} confirmation no longer matches its preview or has expired.`,
+        false,
+      );
+  },
+);
+
+/** A new confirmation also sees the Session at the revision its preview saw. */
 const requireConfirmation = Effect.fn("Session.requireConfirmation")(function* (
   services: SessionRequestServices,
   source: Session,
@@ -824,24 +876,10 @@ const requireConfirmation = Effect.fn("Session.requireConfirmation")(function* (
     readonly parameters: PreviewConfirmation;
   },
 ) {
-  const { digest, operation, parameters } = input;
-  const minted =
-    parameters.inputDigest === digest &&
-    services.database.previewProofs.matches(
-      switchProofBinding(digest, parameters.validUntil),
-      parameters.proof,
-    );
-  if (
-    !minted ||
-    (yield* Clock.currentTimeMillis) >= Date.parse(parameters.validUntil)
-  )
+  yield* requireMintedPreview(services, input);
+  if (source.revision !== input.parameters.expectedRevision)
     return yield* switchConflict(
-      `The ${operation} confirmation no longer matches its preview or has expired.`,
-      false,
-    );
-  if (source.revision !== parameters.expectedRevision)
-    return yield* switchConflict(
-      `The Session changed since the ${operation} preview.`,
+      `The Session changed since the ${input.operation} preview.`,
       true,
     );
 });
@@ -1002,24 +1040,128 @@ const forkConfirmRequest = Effect.fn("Session.forkConfirm")(function* (
   return { ...successor, method: "session.fork.confirm" as const };
 });
 
-const successorSessionRequest = (
+/** What a spawn will do, refused here when the child's grant exceeds its parent's or this Node cannot admit it; nothing persists until the confirmation. */
+const spawnPreviewRequest = Effect.fn("Session.spawnPreview")(function* (
   services: SessionRequestServices,
   request: Extract<
     SessionRequest,
-    {
-      readonly method:
-        | "session.fork.confirm"
-        | "session.fork.preview"
-        | "session.switch.confirm"
-        | "session.switch.preview";
-    }
+    { readonly method: "session.spawn.preview" }
   >,
+) {
+  yield* requireDelegationAdmission(services, request.parameters);
+  const validUntil = yield* switchDeadline;
+  const bound = { ...request.parameters, expectedRevision: "0" as const };
+  const inputDigest = spawnDigest(LOCAL_USER_ACTOR_ID, bound);
+  return {
+    ...bound,
+    inputDigest,
+    method: "session.spawn.preview" as const,
+    proof: services.database.previewProofs.seal(
+      switchProofBinding(inputDigest, validUntil),
+    ),
+    validUntil,
+  };
+});
+
+type SpawnConfirmation = Extract<
+  SessionRequest,
+  { readonly method: "session.spawn.confirm" }
+>["parameters"];
+
+/** The create a spawn sends and who it names as the creator: the operator, delegating under the parent. */
+const spawnCreation = (parameters: SpawnConfirmation) => {
+  const create = spawnCreateRequest(parameters);
+  const creator: SessionCreator = {
+    actorId: LOCAL_USER_ACTOR_ID,
+    delegation: spawnDelegation(parameters),
+  };
+  return {
+    command: {
+      creator,
+      requestDigest: creationDigest(create.parameters, creator),
+    },
+    create,
+    creator,
+  };
+};
+
+/** A new spawn is a preview this Node minted, and this Node admits it again: it checks the grant ceiling here instead of trusting the preview. */
+const requireNewSpawn = Effect.fn("Session.requireNewSpawn")(function* (
+  services: SessionRequestServices,
+  parameters: SpawnConfirmation,
+) {
+  yield* requireMintedPreview(services, {
+    digest: spawnDigest(LOCAL_USER_ACTOR_ID, parameters),
+    operation: "spawn",
+    parameters,
+  });
+  yield* requireDelegationAdmission(services, parameters);
+});
+
+/**
+ * A spawn creates an executor Session under a create receipt, so a retry
+ * replays it even after the preview expires. The child links to its parent in
+ * the create transaction.
+ */
+const spawnConfirmRequest = Effect.fn("Session.spawnConfirm")(function* (
+  services: SessionRequestServices,
+  request: Extract<
+    SessionRequest,
+    { readonly method: "session.spawn.confirm" }
+  >,
+) {
+  const { parameters } = request;
+  const { command, create, creator } = spawnCreation(parameters);
+  const prior = yield* receiptedCreation(services, create, command);
+  if (prior === undefined) yield* requireNewSpawn(services, parameters);
+  const created =
+    prior ?? (yield* createSessionRequest(services, create, creator));
+  return {
+    delivery: created.delivery,
+    method: "session.spawn.confirm" as const,
+    parentSessionId: parameters.parent.sessionId,
+    receipt: created.receipt,
+    session: created.session,
+  };
+});
+
+type PreviewedRequest = Extract<
+  SessionRequest,
+  {
+    readonly method:
+      | "session.fork.confirm"
+      | "session.fork.preview"
+      | "session.spawn.confirm"
+      | "session.spawn.preview"
+      | "session.switch.confirm"
+      | "session.switch.preview";
+  }
+>;
+
+const isPreviewedRequest = (
+  request: SessionRequest,
+): request is PreviewedRequest =>
+  request.method === "session.fork.confirm" ||
+  request.method === "session.fork.preview" ||
+  request.method === "session.spawn.confirm" ||
+  request.method === "session.spawn.preview" ||
+  request.method === "session.switch.confirm" ||
+  request.method === "session.switch.preview";
+
+/** A fork, a spawn or a switch previews what it will create, then creates it on a confirmation. */
+const previewedSessionRequest = (
+  services: SessionRequestServices,
+  request: PreviewedRequest,
 ) => {
   switch (request.method) {
     case "session.fork.confirm":
       return forkConfirmRequest(services, request);
     case "session.fork.preview":
       return forkPreviewRequest(services, request);
+    case "session.spawn.confirm":
+      return spawnConfirmRequest(services, request);
+    case "session.spawn.preview":
+      return spawnPreviewRequest(services, request);
     case "session.switch.confirm":
       return switchConfirmRequest(services, request);
     case "session.switch.preview":
@@ -1539,16 +1681,13 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
       return yield* waitSessionHolding(services.database, request.parameters);
     if (isSessionReadRequest(request))
       return yield* executeSessionRead(services, request);
+    if (isPreviewedRequest(request))
+      return yield* previewedSessionRequest(services, request);
     switch (request.method) {
       case "session.archive":
         return yield* archiveSessionRequest(services, request);
       case "session.create":
         return yield* createSessionRequest(services, request);
-      case "session.fork.confirm":
-      case "session.fork.preview":
-      case "session.switch.confirm":
-      case "session.switch.preview":
-        return yield* successorSessionRequest(services, request);
       case "session.rename":
         return yield* renameSessionRequest(services, request);
       case "session.resume":

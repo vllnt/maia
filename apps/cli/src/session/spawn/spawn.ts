@@ -1,0 +1,330 @@
+import {
+  type LocalNodeCallParameters,
+  type LocalNodeCallResult,
+  type Session,
+  type SessionShowResult,
+  sessionSpawnConfirmParametersSchema,
+  sessionSpawnPreviewParametersSchema,
+} from "@maiaos/sdk";
+import type * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+
+import {
+  fields,
+  type NodeResultPresenter,
+  type OutputContext,
+  writeNodeResult,
+} from "../../command-line/emit/index.js";
+import {
+  CliArgumentError,
+  LOCAL_NODE,
+  type OptionSpec,
+  type ParsedOptions,
+  parseOptionsWith,
+  requirePositionals,
+} from "../../command-line/input/index.js";
+import {
+  confirmParameters,
+  readTwoPhaseMode,
+  runTwoPhase,
+  TWO_PHASE_FLAGS,
+} from "../../command-line/two-phase/index.js";
+import {
+  type CliNodeCall,
+  type CliNodeEffect,
+  type CliNodeResult,
+  commandIdentifier,
+} from "../../local-node/index.js";
+
+type Child = LocalNodeCallParameters<"session.spawn.preview">;
+type Confirmed = LocalNodeCallResult<"session.spawn.confirm">;
+type Preview = LocalNodeCallResult<"session.spawn.preview">;
+
+/** What `session spawn` asks of a Node; naming it keeps the command out of the command-tree cycle. */
+export type SpawnDependencies = {
+  readonly call?: CliNodeCall;
+  readonly showSession: (sessionId: string) => CliNodeEffect<SessionShowResult>;
+};
+
+/** The part of the CLI's context the spawn reads: where it writes, the Node it addresses and the Nodes it can bind. */
+export type SpawnContext = OutputContext & {
+  readonly bindNode?: (name: string) => SpawnDependencies;
+  readonly dependencies: SpawnDependencies;
+  readonly node?: string;
+};
+
+/** The Node that creates the child, and how to call it. */
+type Destination = { readonly call: CliNodeCall; readonly node: string };
+
+/** What a spawn reports: the child, the Node that holds it and the parent it answers to. */
+type Spawned = {
+  readonly delivery: Confirmed["delivery"];
+  readonly executor?: string;
+  readonly node: string;
+  readonly parentSessionId: string;
+  readonly receiptId: string;
+  readonly sessionId: string;
+  readonly state: string;
+};
+
+const SPAWN_OPTIONS: OptionSpec = {
+  allowed: new Set([
+    "--command-id",
+    "--harness",
+    "--permission",
+    "--to-node",
+    "--workspace",
+  ]),
+  allowedFlags: new Set([...TWO_PHASE_FLAGS, "--host-authority"]),
+  repeatable: new Set(),
+};
+
+/** A Session in one of these states is over; it spawns no more children (the Node checks a parent it holds the same way). */
+const ENDED_STATES: ReadonlySet<Session["state"]> = new Set([
+  "failed",
+  "stopped",
+]);
+
+const requireOption = (
+  options: ReadonlyMap<string, string>,
+  name: `--${string}`,
+): string => {
+  const value = options.get(name);
+  if (value === undefined)
+    throw new CliArgumentError(`Option '${name}' is required.`);
+  return value;
+};
+
+/**
+ * The child the options describe, checked by the protocol schema before any
+ * request leaves this machine. The parent and, without `--command-id`, the
+ * command ID are placeholders that the run replaces.
+ */
+const readChild = ({ flags, options }: ParsedOptions): Child => {
+  const permission = options.get("--permission");
+  const hostAuthority = flags.has("--host-authority");
+  if (permission !== undefined && !hostAuthority)
+    throw new CliArgumentError(
+      "Option '--permission' needs '--host-authority'.",
+    );
+  const checked = sessionSpawnPreviewParametersSchema.safeParse({
+    commandId: options.get("--command-id") ?? "command_validate",
+    executor: requireOption(options, "--harness"),
+    ...(hostAuthority ? { hostAuthority: true } : {}),
+    parent: { sessionId: "session_validate" },
+    ...(permission === undefined ? {} : { permission }),
+    workspaceId: requireOption(options, "--workspace"),
+  });
+  if (!checked.success)
+    throw new CliArgumentError(
+      "Option '--harness' must be an executor id, '--workspace' an ID, and '--permission' a permission mode that harness defines.",
+    );
+  return checked.data;
+};
+
+/** The Node `--to-node` names, else the Node this command addresses, which holds the parent. */
+const destinationOf = (
+  context: SpawnContext,
+  toNode: string | undefined,
+): Destination => {
+  const own = context.node ?? LOCAL_NODE;
+  const node = toNode ?? own;
+  const bound = node === own ? context.dependencies : context.bindNode?.(node);
+  if (bound === undefined)
+    throw new CliArgumentError("Spawning on another Node is unavailable here.");
+  if (bound.call === undefined)
+    throw new CliArgumentError("Session spawn is unavailable.");
+  return { call: bound.call, node };
+};
+
+/** The host authority and permission mode a Session holds, as a request carries them. */
+const grantOf = (session: Session): Child["parent"] => ({
+  sessionId: session.id,
+  ...(session.containment === "none"
+    ? {
+        hostAuthority: true as const,
+        ...(session.permission === undefined
+          ? {}
+          : { permission: session.permission }),
+      }
+    : {}),
+});
+
+/**
+ * The grant the parent holds, read from the Node that holds the parent. A
+ * destination Node that does not hold the parent cannot read it, so the
+ * request carries it and that Node applies it as the ceiling.
+ */
+const parentGrant = (
+  dependencies: SpawnDependencies,
+  sessionId: string,
+): CliNodeEffect<Child["parent"]> =>
+  Effect.map(dependencies.showSession(sessionId), (shown) => {
+    if (!shown.ok) return shown;
+    const { session } = shown.value;
+    return ENDED_STATES.has(session.state)
+      ? ({
+          error: {
+            code: "storage_conflict",
+            message: `Session ${session.id} is ${session.state}; a Session that has ended cannot spawn children.`,
+            retryable: false,
+          },
+          ok: false,
+        } as const)
+      : ({ ok: true, value: grantOf(session) } as const);
+  });
+
+const previewSpawn = (
+  context: SpawnContext,
+  destination: Destination,
+  parsed: ParsedOptions,
+): CliNodeEffect<Preview> => {
+  requirePositionals(parsed.positionals, 1);
+  const child = readChild(parsed);
+  const sessionId = parsed.positionals[0] ?? "";
+  return Effect.gen(function* () {
+    const commandId = yield* commandIdentifier(
+      parsed.options.get("--command-id"),
+    );
+    const parent = yield* parentGrant(context.dependencies, sessionId);
+    if (!parent.ok) return parent;
+    return yield* destination.call("session.spawn.preview", {
+      ...child,
+      commandId,
+      parent: parent.value,
+    });
+  });
+};
+
+/** Creates the child on the destination Node, which checks the grant against the parent's again. */
+const confirmSpawn = (
+  destination: Destination,
+  preview: object,
+): Effect.Effect<CliNodeResult<Spawned>, CliArgumentError, Crypto.Crypto> =>
+  Effect.flatMap(
+    confirmParameters(sessionSpawnConfirmParametersSchema, preview),
+    (confirmation) =>
+      Effect.map(
+        destination.call("session.spawn.confirm", confirmation),
+        (created) =>
+          created.ok
+            ? { ok: true, value: spawned(destination.node, created.value) }
+            : created,
+      ),
+  );
+
+const spawned = (
+  node: string,
+  { delivery, parentSessionId, receipt, session }: Confirmed,
+): Spawned => ({
+  delivery,
+  node,
+  parentSessionId,
+  receiptId: receipt.receiptId,
+  sessionId: session.id,
+  state: session.state,
+  ...(session.executor === undefined
+    ? {}
+    : { executor: session.executor.kind }),
+});
+
+const grantText = ({
+  hostAuthority,
+  permission,
+}: {
+  readonly hostAuthority?: true;
+  readonly permission?: string;
+}): string =>
+  hostAuthority === true
+    ? `host authority${permission === undefined ? "" : `, ${permission}`}`
+    : "sandbox";
+
+/** What a person reads before confirming; the proof stays out of human text and in `--json`, for the confirmation. */
+const previewText = (preview: Preview, node: string): string =>
+  fields([
+    ["Parent", preview.parent.sessionId],
+    ["Parent grant", grantText(preview.parent)],
+    ["Harness", preview.executor],
+    ["Node", node],
+    ["Workspace", preview.workspaceId],
+    ["Child grant", grantText(preview)],
+    ["Command", preview.commandId],
+    ["Valid until", preview.validUntil],
+  ]);
+
+const spawnedText = (result: Spawned): string =>
+  fields([
+    ["Session", result.sessionId],
+    ["Parent", result.parentSessionId],
+    ["Harness", result.executor],
+    ["Node", result.node],
+    ["State", result.state],
+    ["Receipt", result.receiptId],
+    ["Delivery", result.delivery],
+  ]);
+
+const previewed = (
+  node: string,
+): NodeResultPresenter<
+  Preview,
+  { readonly command: "session.spawn.preview"; readonly result: Preview }
+> => ({
+  toResult: (value) => ({ command: "session.spawn.preview", result: value }),
+  toText: ({ result }) => previewText(result, node),
+});
+
+const confirmed: NodeResultPresenter<
+  Spawned,
+  { readonly command: "session.spawn.confirm"; readonly result: Spawned }
+> = {
+  toResult: (value) => ({ command: "session.spawn.confirm", result: value }),
+  toText: ({ result }) => spawnedText(result),
+};
+
+/** A piped preview carries the parent, harness, Workspace, grant and command ID; the Node to confirm on is the one thing to give again. */
+const requirePipedNodeOnly = ({
+  flags,
+  options,
+  positionals,
+}: ParsedOptions): void => {
+  if (
+    positionals.length > 0 ||
+    [...options.keys()].some((name) => name !== "--to-node") ||
+    [...flags].some((flag) => flag !== "--confirm-stdin")
+  )
+    throw new CliArgumentError(
+      "A piped preview carries its parent, harness, Workspace, grant and command ID: give '--confirm-stdin' with '--to-node' alone.",
+    );
+};
+
+/**
+ * `maia session spawn <session-id> --harness <executor-id> --workspace <id>
+ * [--to-node <name>] [--host-authority [--permission <mode>]]`: a preview,
+ * then a confirmation that creates a child Session on the executor in a
+ * Workspace of the destination Node, linked to its parent. The child holds no
+ * more host authority and no wider permission mode than the parent; the
+ * destination Node checks that itself, against the grant read from the
+ * parent's own Node. Nodes hold no credentials to each other (D-236).
+ */
+export const runSessionSpawn = (
+  tokens: readonly string[],
+  context: SpawnContext,
+): Effect.Effect<number, CliArgumentError, Crypto.Crypto> => {
+  const parsed = parseOptionsWith(tokens, SPAWN_OPTIONS);
+  const mode = readTwoPhaseMode(parsed.flags, context);
+  if (mode === "confirm-stdin") requirePipedNodeOnly(parsed);
+  const destination = destinationOf(context, parsed.options.get("--to-node"));
+  return runTwoPhase({
+    confirm: (preview) => confirmSpawn(destination, preview),
+    context,
+    mode,
+    preview: () => previewSpawn(context, destination, parsed),
+    prompt: {
+      describe: (preview) => previewText(preview, destination.node),
+      question: `Spawn this child Session on Node ${destination.node}?`,
+    },
+    writeConfirm: (result) => writeNodeResult(result, context, confirmed),
+    writePreview: (result) =>
+      writeNodeResult(result, context, previewed(destination.node)),
+  });
+};

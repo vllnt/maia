@@ -20,7 +20,7 @@ describe("receipt list method partition", () => {
       [...RECEIPT_LIST_FILTER_METHODS].toSorted(),
     );
     expect(RECEIPT_LIST_FILTER_METHODS).toHaveLength(130);
-    expect(RECEIPT_LIST_NON_FILTER_METHODS).toHaveLength(159);
+    expect(RECEIPT_LIST_NON_FILTER_METHODS).toHaveLength(161);
     expect(
       [
         ...RECEIPT_LIST_FILTER_METHODS,
@@ -59,6 +59,7 @@ describe("receipt list method partition", () => {
       "session.fork.confirm",
       "session.switch.confirm",
       "turn.steer.confirm",
+      "session.spawn.confirm",
       "connection.system.confirm",
     ]);
   });

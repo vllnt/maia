@@ -28,6 +28,7 @@ export {
   type CreateSessionInput,
   type CreateSessionWorktree,
   sessionCreateResultFromCommand,
+  type SessionDelegation,
 } from "./create.js";
 export { listSessionEvents } from "./events.js";
 export {

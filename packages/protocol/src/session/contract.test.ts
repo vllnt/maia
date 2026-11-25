@@ -25,6 +25,10 @@ import {
   sessionRenameParametersSchema,
   sessionRenameResultSchema,
   sessionSchema,
+  sessionSpawnConfirmParametersSchema,
+  sessionSpawnConfirmResultSchema,
+  sessionSpawnPreviewParametersSchema,
+  sessionSpawnPreviewResultSchema,
   sessionStartParametersSchema,
   sessionSwitchConfirmParametersSchema,
   sessionSwitchConfirmResultSchema,
@@ -1437,6 +1441,197 @@ describe("session.switch contract", () => {
     });
     expect(policyOf("session.switch.confirm")).toMatchObject({
       confirmation: "trusted-client-required",
+      ownReceipt: false,
+      receipt: "required",
+      receiptMethod: "session.create",
+      revisionGuard: true,
+      risk: "consequential",
+    });
+  });
+});
+
+describe("session.spawn executor preview and confirmation", () => {
+  const at = "2026-11-24T12:00:00.000Z";
+
+  const preview = {
+    commandId: "command_spawn",
+    executor: EXECUTOR_IDS.codex,
+    parent: { sessionId: "session_parent" },
+    workspaceId: "workspace_01",
+  } as const;
+
+  const hostPreview = {
+    ...preview,
+    hostAuthority: true,
+    parent: {
+      hostAuthority: true,
+      permission: "default",
+      sessionId: "session_parent",
+    },
+    permission: "untrusted",
+  } as const;
+
+  const confirmationOf = <T extends object>(value: T) => ({
+    ...value,
+    expectedRevision: "0",
+    inputDigest: "a".repeat(64),
+    proof: "B".repeat(43),
+    validUntil: at,
+  });
+
+  const child = {
+    createdAt: at,
+    executor: { connectionId: "connection_02", kind: EXECUTOR_IDS.codex },
+    id: "session_child",
+    parentSessionId: "session_parent",
+    projectId: "project_01",
+    revision: "1",
+    schemaVersion: 4,
+    state: "idle",
+    updatedAt: at,
+    workspaceId: "workspace_01",
+    workspaceRevision: "2",
+  } as const;
+
+  const spawned = {
+    delivery: "new",
+    method: "session.spawn.confirm",
+    parentSessionId: "session_parent",
+    receipt: {
+      actorId: "actor_local_user",
+      aggregateRevision: "1",
+      commandId: preview.commandId,
+      createdAt: at,
+      eventCursor: "7",
+      method: "session.create",
+      receiptId: "receipt_spawn",
+      schemaVersion: 1,
+      state: "succeeded",
+      target: { id: "session_child", type: "session" },
+      updatedAt: at,
+    },
+    session: child,
+  } as const;
+
+  it("previews a sandboxed child or a host-authority child under a parent grant, and nothing else", () => {
+    expect(
+      [preview, hostPreview].map(
+        (value) => sessionSpawnPreviewParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, true]);
+    const { parent: _parent, ...parentless } = preview;
+    expect(
+      [
+        parentless,
+        { ...preview, extra: true },
+        { ...preview, executor: "Codex CLI" },
+        { ...preview, workspaceId: "" },
+        { ...preview, parent: { sessionId: "" } },
+        { ...preview, parent: { extra: true, sessionId: "session_parent" } },
+      ].map(
+        (value) => sessionSpawnPreviewParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([false, false, false, false, false, false]);
+  });
+
+  it("allows a permission mode only with host authority and only one the executor kind defines", () => {
+    expect(
+      [
+        { ...preview, permission: "untrusted" },
+        { ...hostPreview, permission: "plan" },
+        { ...hostPreview, permission: "bogus" },
+        {
+          ...preview,
+          parent: { permission: "default", sessionId: "session_parent" },
+        },
+      ].map(
+        (value) => sessionSpawnPreviewParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([false, false, false, false]);
+  });
+
+  it("makes the confirmation the preview plus its revision, digest, proof and expiry", () => {
+    const confirmation = confirmationOf(hostPreview);
+    expect(
+      sessionSpawnConfirmParametersSchema.safeParse(confirmation).success,
+    ).toBe(true);
+    expect(
+      sessionSpawnPreviewResultSchema.safeParse({
+        ...confirmation,
+        method: "session.spawn.preview",
+      }).success,
+    ).toBe(true);
+    const { parent: _parent, ...unbound } = confirmation;
+    [
+      unbound,
+      { ...confirmation, expectedRevision: "1" },
+      { ...confirmation, proof: "short" },
+      { ...confirmation, inputDigest: "z".repeat(64) },
+      { ...confirmation, extra: true },
+    ].forEach((invalid) => {
+      expect(
+        sessionSpawnConfirmParametersSchema.safeParse(invalid).success,
+      ).toBe(false);
+    });
+  });
+
+  it("keeps a command ID within the room its derived IDs need", () => {
+    expect(
+      [122, 123].map(
+        (length) =>
+          sessionSpawnPreviewParametersSchema.safeParse({
+            ...preview,
+            commandId: "c".repeat(length),
+          }).success,
+      ),
+    ).toEqual([true, false]);
+  });
+
+  it("returns the child under a create receipt that names its parent, and no other", () => {
+    expect(sessionSpawnConfirmResultSchema.safeParse(spawned).success).toBe(
+      true,
+    );
+    expect(localNodeSuccessResultSchema.safeParse(spawned).success).toBe(true);
+    const { executor: _executor, ...sandboxed } = child;
+    [
+      { ...spawned, parentSessionId: "session_other" },
+      { ...spawned, session: sandboxed },
+      {
+        ...spawned,
+        receipt: { ...spawned.receipt, target: { id: "x", type: "session" } },
+      },
+      { ...spawned, receipt: { ...spawned.receipt, method: "session.spawn" } },
+    ].forEach((invalid) => {
+      expect(sessionSpawnConfirmResultSchema.safeParse(invalid).success).toBe(
+        false,
+      );
+    });
+  });
+
+  it("is a request the Node API accepts", () => {
+    expect(
+      [
+        { method: "session.spawn.preview", parameters: hostPreview },
+        {
+          method: "session.spawn.confirm",
+          parameters: confirmationOf(hostPreview),
+        },
+      ].map(
+        (request) => localNodeRequestPayloadSchema.safeParse(request).success,
+      ),
+    ).toEqual([true, true]);
+  });
+
+  it("describes the preview as reversible and the confirmation as consequential with a create receipt", () => {
+    expect(policyOf("session.spawn.preview")).toMatchObject({
+      confirmation: "none",
+      receipt: "none",
+      revisionGuard: true,
+      risk: "reversible",
+    });
+    expect(policyOf("session.spawn.confirm")).toMatchObject({
+      confirmation: "trusted-client-required",
+      idempotency: "command-id",
       ownReceipt: false,
       receipt: "required",
       receiptMethod: "session.create",

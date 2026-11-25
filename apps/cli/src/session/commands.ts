@@ -26,13 +26,19 @@ import {
 } from "@maiaos/sdk";
 import { Clock, Effect } from "effect";
 
-import { formatMerged, listEach, writeMerged } from "../address-space/index.js";
+import {
+  everyNode,
+  formatMerged,
+  listEach,
+  writeMerged,
+} from "../address-space/index.js";
 import {
   cell,
   CliArgumentError,
   type CliDependencies,
   type CommandContext,
   type CommandEffect,
+  exitCodeOf,
   formatRows,
   LABEL_OPTION,
   type ParsedOptions,
@@ -50,6 +56,7 @@ import {
   requireOneLabelPerOption,
   requirePositionals,
   writeNodeResult,
+  writeSuccess,
 } from "../command-line/index.js";
 import { freshnessOf, mergeLists, type NodeAnswer } from "../fleet/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
@@ -66,9 +73,11 @@ import {
 } from "./create-tasks.js";
 import {
   formatMergedSessions,
+  formatSessionResult,
   formatSessionShow,
   writeSessionResult,
 } from "./output/index.js";
+import { type ChildStop, stopChildren } from "./spawn/index.js";
 
 const EXIT_DEADLINE = 74;
 
@@ -950,21 +959,52 @@ const waitUntilRunning = (
       : EXIT_STILL_STARTING;
   });
 
-/** Ends a Session's runtime: queued turns fail and in-flight turns settle unknown. */
+const summarizeSessionStop = (
+  result: SessionStopResult,
+  children?: readonly ChildStop[],
+) => ({
+  command: "session.stop" as const,
+  result: {
+    ...summarizeSessionLifecycle(result),
+    ...(children === undefined ? {} : { children }),
+  },
+});
+
+/**
+ * Ends a Session's runtime: queued turns fail and in-flight turns settle
+ * unknown. With `--children`, once the Session has stopped and so spawns no
+ * more, its running children on every Node stop too. A Node that gives no
+ * answer fails the command and the result shows its error.
+ */
 export const runSessionStop = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const { input } = parseSessionLifecycle("stop", tokens);
+    const { flags, input } = parseSessionLifecycle(
+      "stop",
+      tokens,
+      new Set(["--children"]),
+    );
     const { stopSession } = context.dependencies;
     if (stopSession === undefined)
       throw new CliArgumentError("Session stop is unavailable.");
     const result = yield* stopSession(input);
-    return writeSessionResult(result, context, (value) => ({
-      command: "session.stop",
-      result: summarizeSessionLifecycle(value),
-    }));
+    if (!flags.has("--children") || !result.ok)
+      return writeSessionResult(result, context, (value) =>
+        summarizeSessionStop(value),
+      );
+    const children = yield* stopChildren(everyNode(context), input.sessionId);
+    const failed = children.find(({ error }) => error !== undefined)?.error;
+    writeSuccess(
+      summarizeSessionStop(result.value, children),
+      {
+        ...context,
+        ...(failed === undefined ? {} : { error: failed, ok: false }),
+      },
+      formatSessionResult,
+    );
+    return failed === undefined ? 0 : exitCodeOf(failed);
   });
 
 /** Relaunches a stopped or failed Session, on its recorded thread when it has one. */

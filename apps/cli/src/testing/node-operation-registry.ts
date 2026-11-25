@@ -469,6 +469,8 @@ const inventoryRows = [
   [1, "session.fork.confirm", "call"],
   [1, "session.switch.preview", "call"],
   [1, "session.switch.confirm", "call"],
+  [1, "session.spawn.preview", "call"],
+  [1, "session.spawn.confirm", "call"],
   [1, "session.placement.show", "call"],
   [1, "session.rename", "call"],
   [1, "turn.steer.preview", "call"],

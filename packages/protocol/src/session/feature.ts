@@ -925,6 +925,63 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     sdk: { client: "local-node", operation: "spawnSession" },
   },
+  {
+    method: "session.spawn.preview",
+    nodeHandler: "session",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews this session change before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "session.spawn.confirm",
+    nodeHandler: "session",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "required",
+      receiptMethod: "session.create",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms session changes.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
 export const SESSION_FEATURE: MaiaOperationsFeature<

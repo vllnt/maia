@@ -33,7 +33,7 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 243;
+const REMOTE_LEAF_COUNT = 244;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, or a cross-field rule. */
 const GATED_LEAVES = { confirmation: 14, input: 15, person: 6, stdin: 11 };
 const NODE_NAME = "probe-node";
@@ -126,7 +126,7 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 190;
+const REACHING_LEAF_COUNT = 191;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 
@@ -696,7 +696,7 @@ const PREVIEWS_FIRST = new Set([
 ]);
 /** The reads a leaf makes to name its target before it reads its confirmation mode. */
 const LOOKUPS = new Set(["node.remote.list", "reference.resolve"]);
-/** Examples whose placeholders the grammar leaves free but the command checks: a Session adopts by a native ID in a Workspace, a grant names a connection ID. */
+/** Examples whose placeholders the grammar leaves free but the command checks: a Session adopts by a native ID in a Workspace, a grant names a connection ID, a spawn names an executor. */
 const CONFIRM_EXAMPLES = new Map([
   [
     "connection grant set",
@@ -705,6 +705,10 @@ const CONFIRM_EXAMPLES = new Map([
   [
     "session adopt",
     "session adopt claude:00000000-0000-4000-8000-000000000001 --workspace workspace_1",
+  ],
+  [
+    "session spawn",
+    "session spawn session_1 --harness codex-cli --workspace workspace_1",
   ],
 ]);
 
@@ -757,8 +761,8 @@ const confirmationRun = async (
 };
 
 void test("every two-phase usage in the tree is covered by the confirmation contract", () => {
-  assert.equal(TWO_PHASE_USAGES.length, 44);
-  assert.equal(new Set(TWO_PHASE_USAGES.map(({ usage }) => usage)).size, 44);
+  assert.equal(TWO_PHASE_USAGES.length, 45);
+  assert.equal(new Set(TWO_PHASE_USAGES.map(({ usage }) => usage)).size, 45);
 });
 
 TWO_PHASE_USAGES.forEach(({ path, usage }) => {

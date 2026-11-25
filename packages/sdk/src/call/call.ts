@@ -40,6 +40,8 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["session.rename", "command-id"],
   ["turn.steer.preview", "none"],
   ["turn.steer.confirm", "command-id"],
+  ["session.spawn.preview", "none"],
+  ["session.spawn.confirm", "command-id"],
   ["connection.executors.list", "none"],
   ["connection.executors.show", "none"],
   ["reference.resolve", "none"],

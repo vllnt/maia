@@ -116,7 +116,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 289);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 291);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -158,6 +158,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "turn.send",
       "turn.steer.confirm",
       "session.agent-permission.confirm",
+      "session.spawn.confirm",
       "project.create.confirm",
       "project.instructions.change.confirm",
       "project.knowledge.add.confirm",
@@ -621,6 +622,8 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.rename",
       "session.resume",
       "session.show",
+      "session.spawn.confirm",
+      "session.spawn.preview",
       "session.start",
       "session.stop",
       "session.switch.confirm",

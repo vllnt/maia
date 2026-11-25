@@ -1,0 +1,61 @@
+---
+title: Spawn a child Session
+description: Start a child Session on another executor and another Node, bound by its parent's permissions, and stop the children with the parent.
+---
+
+A parent Session can hand work to a child Session on any executor and any Node you have registered. A Claude Code parent on one machine can spawn a Codex child on another. The child is an ordinary Session: it has its own id, state and receipts, and it names its parent. These commands are a source candidate: built and tested, but not release-qualified.
+
+## Spawn
+
+```sh
+maia session spawn <parent-session-id> --harness codex-cli --workspace <workspace-id> --to-node worker
+```
+
+The command previews first and asks you to confirm. It prints the parent, the parent's grant, the child's executor, Node, Workspace and grant, and the command id. Then it creates the child on the Node you named. Without `--to-node`, the child runs on the Node that holds the parent.
+
+| Flag                      | Meaning                                                                          |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| `--harness <executor-id>` | The executor of the child, for example `codex-cli` or `claude-code`.             |
+| `--workspace <id>`        | The Workspace on the destination Node that holds the child.                      |
+| `--to-node <name>`        | The Node that runs the child. `local` names this machine.                        |
+| `--host-authority`        | Give the child host authority. It needs a parent that holds it.                  |
+| `--permission <mode>`     | The permission mode of a host-authority child, from its executor's modes.        |
+| `--command-id <id>`       | Names the spawn. A retry with the same id returns the first child, not a second. |
+| `--dry-run`, `--yes`      | Preview only, or confirm without a prompt.                                       |
+| `--confirm-stdin`         | Confirm a preview piped in as JSON; add `--to-node` to name the Node.            |
+
+The confirmation is tied to the preview: the exact parent, child and grant, the actor, an expiry of 30 seconds and a proof the destination Node sealed. A changed request, a forged proof or an expired preview is refused. The result is a `session.create` receipt for the child.
+
+## The child never holds more than its parent
+
+A child cannot hold more host authority, or a wider permission mode, than its parent. A child without host authority runs in the Maia sandbox and is always allowed. A host-authority child needs a host-authority parent and a mode no higher than the parent's. Maia ranks the modes of both executors on one scale, from the most asked of a person to the least:
+
+| Tier | Modes                       |
+| ---- | --------------------------- |
+| 1    | `plan`                      |
+| 2    | `default`, `untrusted`      |
+| 3    | `acceptEdits`, `on-request` |
+| 4    | `dontAsk`, `never`          |
+| 5    | `bypassPermissions`         |
+
+A mode left unnamed is the vendor default, which Maia does not rank. In a child it counts as the highest tier, and in a parent as the lowest, so the check errs toward a refusal. Maia compares modes and never translates one executor's mode into another's. The tiers are Maia's own reading, not an observation of either vendor CLI.
+
+A refusal is the error `session_spawn_wider`, exit code 77. The preview refuses it, and so does the confirmation, so nothing is created.
+
+## Across Nodes
+
+Nodes hold no credentials to each other. `maia` reads the parent's grant from the parent's own Node and carries it in the request to the destination Node. The destination Node checks the grant itself, at the preview and again at the confirmation, and fails closed when it cannot verify it. When the destination Node holds the parent, its own record of the parent wins over the claim, and a parent that has stopped or failed cannot spawn.
+
+## Stop a parent and its children
+
+```sh
+maia session stop <parent-session-id> --expected-revision <revision> --children
+```
+
+`--children` stops the parent first, so it spawns no more. It then lists the running children of that parent on this machine's Node and on every registered Node, and stops each one. The result names each child with its Node and state. A Node that does not answer, or a child that does not stop, is named with its error and the exit code of that error. Maia never reports a child as stopped without an answer from its Node.
+
+Without `--children`, a stop leaves the children running.
+
+## Not yet built
+
+Retrying a cancel to a Node that was unreachable, and marking such a child orphaned, are planned as D-SPAWN ([D-236](https://maia-os.vllnt.com/en/docs/decisions#d-236)). Until then, an unreachable destination refuses the spawn, and `--children` reports the Node as unreachable.

@@ -49,6 +49,7 @@ import {
   type RoutineTriggerCallOutcome,
   SESSION_GUARD_ERROR_CODES,
   SESSION_ROLE_DENIED_ERROR_CODE,
+  SESSION_SPAWN_WIDER_ERROR_CODE,
   TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
 } from "@maiaos/protocol";
 import { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "@maiaos/protocol/invocation-context-candidate";
@@ -413,6 +414,7 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   [SESSION_GUARD_ERROR_CODES.maxLiveChildren, 429],
   [SESSION_GUARD_ERROR_CODES.maxMessagesPerMinute, 429],
   [SESSION_ROLE_DENIED_ERROR_CODE, 403],
+  [SESSION_SPAWN_WIDER_ERROR_CODE, 403],
   [TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE, 403],
 ]);
 

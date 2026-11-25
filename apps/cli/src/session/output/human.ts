@@ -25,6 +25,7 @@ import {
   writeNodeResult,
 } from "../../command-line/index.js";
 import type { CliNodeResult } from "../../local-node/index.js";
+import type { ChildStop } from "../spawn/index.js";
 
 import { formatSessionDiff } from "./diff.js";
 import { formatFailure, formatSessionEvents } from "./failure.js";
@@ -141,6 +142,8 @@ export type CliSessionResult =
   | {
       readonly command: "session.resume" | "session.start" | "session.stop";
       readonly result: {
+        /** What `session stop --children` did to each child, or why it could not. */
+        readonly children?: readonly ChildStop[];
         readonly delivery: SessionStartResult["delivery"];
         readonly receipt: SessionStartResult["receipt"];
         readonly revision: string;
@@ -274,8 +277,25 @@ export const formatSessionShow = ({
     ["held-tasks", session.heldTaskCount?.toString()],
   ])}${formatHeldTasks([session])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}${formatFailure(session.recovery, "recovering")}`;
 
+/** One child that `session stop --children` reached: its Node and state, or the reason it kept running. */
+const formatChildStop = ({
+  error,
+  node,
+  sessionId,
+  state,
+}: ChildStop): string =>
+  `${tab([
+    "child",
+    node,
+    sessionId ?? "-",
+    error === undefined
+      ? (state ?? "-")
+      : `not stopped: ${cell(error.message)}`,
+  ])}\n`;
+
 /** A started, stopped or resumed Session; one still starting names how to wait for it. */
 const formatLifecycle = ({
+  children = [],
   revision,
   sessionId,
   state,
@@ -287,7 +307,7 @@ const formatLifecycle = ({
     ["session", sessionId],
     ["state", state],
     ["revision", revision],
-  ])}${state === "starting" ? `next: maia session start ${sessionId} --expected-revision ${revision} --wait returns once it runs; maia session show ${sessionId} shows it now\n` : ""}`;
+  ])}${children.map(formatChildStop).join("")}${state === "starting" ? `next: maia session start ${sessionId} --expected-revision ${revision} --wait returns once it runs; maia session show ${sessionId} shows it now\n` : ""}`;
 
 type SessionResultOf<TCommand extends CliSessionResult["command"]> = Extract<
   CliSessionResult,

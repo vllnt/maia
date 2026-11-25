@@ -80,6 +80,34 @@ const readEach = <TValue>(
   );
 
 /**
+ * One read on this machine's Node and every registered remote Node, whatever
+ * `--node` chose: a Session's children live wherever it delegated them
+ * (D-236). Each answer names its Node.
+ */
+export const everyNode =
+  ({ bindNode, dependencies }: CommandContext) =>
+  <TValue>(
+    read: (dependencies: CliDependencies) => CliNodeEffect<TValue>,
+  ): CliNodeEffect<readonly NodeAnswer<TValue>[]> => {
+    const local = bindNode?.(LOCAL_NODE) ?? dependencies;
+    return Effect.flatMap(
+      fleetNodes({
+        bind: bindNode,
+        chosen: false,
+        listRemoteNodes: local.listRemoteNodes,
+        local: { node: LOCAL_NODE, reach: local },
+      }),
+      (nodes): CliNodeEffect<readonly NodeAnswer<TValue>[]> =>
+        nodes.ok
+          ? Effect.map(askEach(nodes.value, read), (value) => ({
+              ok: true as const,
+              value,
+            }))
+          : Effect.succeed(nodes),
+    );
+  };
+
+/**
  * The command bound to the Node a name addresses: this machine's `local` or a
  * registered remote Node; undefined when no known Node has the name.
  */

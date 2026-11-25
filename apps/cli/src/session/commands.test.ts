@@ -1011,39 +1011,6 @@ void test("rejects partial, malformed, duplicate, and unknown selection flags be
   );
 });
 
-void test("session spawn fails closed for every harness without dispatch", () =>
-  Effect.runPromise(
-    Effect.forEach(["maia-agent", "pi", "codex"], (harness) =>
-      Effect.gen(function* () {
-        const capture = createIo();
-        const exitCode = yield* Effect.promise(() =>
-          makeTestCli(makeDependencies())(
-            [
-              "session",
-              "spawn",
-              "session_parent",
-              "--workspace",
-              "workspace_01",
-              "--harness",
-              harness,
-              "--json",
-            ],
-            "0.0.0",
-            capture.io,
-          ),
-        );
-        assert.equal(exitCode, 64);
-        assert.deepEqual(capture.stdout, []);
-        const error = JSON.parse(capture.stderr.join("")).error as {
-          code: string;
-          message: string;
-        };
-        assert.equal(error.code, "invalid_argument");
-        assert.match(error.message, /Unknown command 'spawn'/u);
-      }),
-    ).pipe(Effect.asVoid),
-  ));
-
 void test("parses compact durable session commands", async () => {
   let createInput: unknown;
   let eventInput: unknown;

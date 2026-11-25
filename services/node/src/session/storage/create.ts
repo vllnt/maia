@@ -71,11 +71,20 @@ export type CreateSessionWorktree = NewSessionWorktree & {
   readonly workspaceId: string;
 };
 
+/** A delegated child's parent and the grant ceiling the parent's caller named. */
+export type SessionDelegation = {
+  readonly boundHostAuthority: boolean;
+  readonly boundPermission?: string;
+  readonly parentSessionId: string;
+};
+
 export type CreateSessionInput = {
   readonly actorId: string;
   /** The revision of `parameters.agentId` the Node checked the executor for. */
   readonly checkedAgentRevision?: string;
   readonly definitionSnapshot?: AgentDefinitionSnapshot;
+  /** The parent a caller named for an executor Session, which may live on another Node, and the grant ceiling the Node admitted the child under. */
+  readonly delegation?: SessionDelegation;
   readonly parameters: SessionCreateParameters;
   /** Stamped by the Node when a Session's own credential creates a child. */
   readonly parentSessionId?: string;
@@ -410,9 +419,32 @@ const insertExecutorBindingIfAny = (
   });
 };
 
+/** A delegated child links to the parent its caller named, which may live on another Node. */
+const insertSessionDelegation = (
+  database: DatabaseSync,
+  session: StoredSession,
+  delegation: SessionDelegation | undefined,
+): void => {
+  if (delegation === undefined) return;
+  database
+    .prepare(
+      `INSERT INTO session_delegations(
+        child_session_id, parent_session_id, bound_host_authority,
+        bound_permission_mode, created_at
+      ) VALUES (?, ?, ?, NULLIF(?, ''), ?)`,
+    )
+    .run(
+      session.id,
+      delegation.parentSessionId,
+      delegation.boundHostAuthority ? 1 : 0,
+      delegation.boundPermission ?? "",
+      session.createdAt,
+    );
+};
+
 type PersistInput = Pick<
   CreateSessionInput,
-  "parameters" | "parentSessionId"
+  "delegation" | "parameters" | "parentSessionId"
 > & {
   readonly recordedAt: string;
   readonly session: StoredSession;
@@ -423,7 +455,7 @@ export const persistSessionAndMailbox = (
   database: DatabaseSync,
   input: PersistInput,
 ): void => {
-  const { parameters, recordedAt, session, worktree } = input;
+  const { delegation, parameters, recordedAt, session, worktree } = input;
   requireUnchangedWorkspace(database, session);
   requireSessionAdmission(database, session);
   const lineage = admitLineage(database, input);
@@ -435,6 +467,7 @@ export const persistSessionAndMailbox = (
   insertExecutorBindingIfAny(database, session, recordedAt);
   insertSession(database, session, parameters);
   insertSessionLineage(database, session.id, lineage);
+  insertSessionDelegation(database, session, delegation);
   if (worktree !== undefined)
     insertSessionWorktree(database, {
       recordedAt,
@@ -651,7 +684,7 @@ export const withManagerTitle = (
 
 type PrepareInput = Pick<
   CreateSessionInput,
-  "parameters" | "parentSessionId"
+  "delegation" | "parameters" | "parentSessionId"
 > & {
   readonly checkedAgentRevision?: string;
   readonly recordedAt: string;
@@ -662,7 +695,8 @@ const prepareSession = (
   database: DatabaseSync,
   input: PrepareInput,
 ): { readonly agent?: AgentRecord; readonly session: StoredSession } => {
-  const { parentSessionId, recordedAt, worktree } = input;
+  const { delegation, recordedAt, worktree } = input;
+  const parentSessionId = input.parentSessionId ?? delegation?.parentSessionId;
   const workspace = workspaceFor(database, input);
   const { projectId } = workspace;
   const parameters = withManagerTitle(database, input, projectId);

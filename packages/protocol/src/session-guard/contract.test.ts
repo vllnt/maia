@@ -348,6 +348,14 @@ describe("registration", () => {
     );
   });
 
+  it("keeps a delegated spawn, which may carry host authority, from every Session role", () => {
+    ["session.spawn.confirm", "session.spawn.preview"].forEach((operation) => {
+      Object.values(SESSION_ROLE_OPERATIONS).forEach((operations) => {
+        expect(operations).not.toContain(operation);
+      });
+    });
+  });
+
   it("lets session.create name a role and context.show report it only for a Session", () => {
     const create = {
       commandId: "command_01",

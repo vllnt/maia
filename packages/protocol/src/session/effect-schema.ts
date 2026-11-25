@@ -725,6 +725,65 @@ export const sessionSwitchConfirmParametersEffectSchema = Schema.Struct(
   sessionSwitchConfirmation,
 );
 
+/**
+ * The grant a child's parent holds: host authority and the permission mode it
+ * passes to its vendor CLI. The caller read it from the parent's own Node. A
+ * Node that holds the parent checks it against the parent's record, and one
+ * that does not cannot, so it applies the grant as given.
+ */
+const sessionSpawnParentEffectSchema = Schema.Struct({
+  hostAuthority: Schema.optional(Schema.Literal(true)),
+  permission: Schema.optional(sessionPermissionEffectSchema),
+  sessionId: protocolIdentifierEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) => value.permission === undefined || value.hostAuthority === true,
+    { expected: "a permission mode only with host authority" },
+  ),
+);
+
+/**
+ * An executor Session spawned under a parent that may live on another Node:
+ * the Workspace on this Node, the executor kind, and the grant the child asks
+ * for, which may not be wider than the parent's.
+ */
+const sessionSpawnChild = {
+  commandId: sessionSuccessorCommandIdEffectSchema,
+  executor: sessionExecutorKindEffectSchema,
+  hostAuthority: Schema.optional(Schema.Literal(true)),
+  parent: sessionSpawnParentEffectSchema,
+  permission: Schema.optional(sessionPermissionEffectSchema),
+  workspaceId: protocolIdentifierEffectSchema,
+};
+
+const sessionSpawnGrantAllowed = (value: {
+  readonly executor: string;
+  readonly hostAuthority?: true;
+  readonly permission?: string;
+}): boolean =>
+  value.permission === undefined ||
+  (value.hostAuthority === true &&
+    supportsPermission(value.executor, value.permission));
+
+const sessionSpawnGrantFilter = Schema.makeFilter(sessionSpawnGrantAllowed, {
+  expected:
+    "a permission mode only with host authority, at a value the executor kind supports",
+});
+
+/** What a person repeats to confirm a spawn: the preview's digest and proof, bound to the child, its grant and its parent. */
+const sessionSpawnConfirmation = {
+  ...sessionSpawnChild,
+  expectedRevision: Schema.Literal("0"),
+  ...sessionPreviewProof,
+};
+
+export const sessionSpawnPreviewParametersEffectSchema = Schema.Struct(
+  sessionSpawnChild,
+).check(sessionSpawnGrantFilter);
+export const sessionSpawnConfirmParametersEffectSchema = Schema.Struct(
+  sessionSpawnConfirmation,
+).check(sessionSpawnGrantFilter);
+
 /** A new title at the Session's current revision. */
 export const sessionRenameParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
@@ -946,6 +1005,35 @@ export const sessionSwitchConfirmResultEffectSchema = Schema.Struct({
   ...sessionSuccessorEffectFields,
   method: Schema.Literal("session.switch.confirm"),
 });
+
+/** What a spawn will do: the child, its grant and its parent, sealed for the confirmation. */
+export const sessionSpawnPreviewResultEffectSchema = Schema.Struct({
+  ...sessionSpawnConfirmation,
+  method: Schema.Literal("session.spawn.preview"),
+}).check(sessionSpawnGrantFilter);
+
+/** The child Session, created under a create receipt, and the parent it names. */
+export const sessionSpawnConfirmResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.spawn.confirm"),
+  parentSessionId: protocolIdentifierEffectSchema,
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.receipt.method === "session.create" &&
+      value.receipt.state === "succeeded" &&
+      value.receipt.target.type === "session" &&
+      value.receipt.target.id === value.session.id &&
+      value.session.executor !== undefined &&
+      value.session.parentSessionId === value.parentSessionId,
+    {
+      expected:
+        "a spawned executor Session whose create receipt and parent match",
+    },
+  ),
+);
 
 const sessionSpawnResultStructEffectSchema = Schema.Struct({
   delivery: Schema.Literals(["new", "duplicate"]),
@@ -1177,6 +1265,14 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     method: Schema.Literal("session.switch.confirm"),
     parameters: sessionSwitchConfirmParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("session.spawn.preview"),
+    parameters: sessionSpawnPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.spawn.confirm"),
+    parameters: sessionSpawnConfirmParametersEffectSchema,
+  }),
 ]);
 
 export const sessionSuccessResultEffectSchema = Schema.Union([
@@ -1200,6 +1296,8 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionForkConfirmResultEffectSchema,
   sessionSwitchPreviewResultEffectSchema,
   sessionSwitchConfirmResultEffectSchema,
+  sessionSpawnPreviewResultEffectSchema,
+  sessionSpawnConfirmResultEffectSchema,
 ]);
 
 export {

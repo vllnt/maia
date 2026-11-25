@@ -4,6 +4,7 @@ const session = () => import("../index.js");
 const move = () => import("../move/index.js");
 const fork = () => import("../fork/index.js");
 const switchSession = () => import("../switch/index.js");
+const spawn = () => import("../spawn/index.js");
 const turn = () => import("../turn/index.js");
 const approval = () => import("../approval/index.js");
 const interaction = () => import("../interaction/index.js");
@@ -108,6 +109,19 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session spawn (<session-id> --harness <executor-id> --workspace <workspace-id> [--to-node <name>] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin [--to-node <name>])",
+      1,
+      ["session.spawn.preview", "session.spawn.confirm"],
+      "Spawn a child Session on any Node and executor after a preview.",
+      {
+        example:
+          "maia --json session spawn session_1 --harness codex-cli --workspace workspace_2 --to-node worker-2 --dry-run",
+        kind: "two-phase",
+        route: "<session-id>",
+        run: [spawn, "runSessionSpawn"],
+      },
+    ],
+    [
       "session rename <session-id> --title <text> --expected-revision <revision> [--command-id <id>]",
       1,
       "session.rename",
@@ -132,10 +146,10 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session stop <session-id> --expected-revision <revision> [--command-id <id>]",
+      "session stop <session-id> --expected-revision <revision> [--command-id <id>] [--children]",
       1,
       "session.stop",
-      "Stop a Session.",
+      "Stop a Session; --children also stops its children on every Node.",
       {
         example:
           "maia --json session stop session_1 --expected-revision 2 --command-id stop-1",

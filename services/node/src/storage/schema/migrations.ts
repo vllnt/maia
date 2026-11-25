@@ -128,7 +128,10 @@ import {
   migrationNinetyThreeSql,
   migrationNinetyTwoSql,
 } from "../migrations/v090-v099/index.js";
-import { migrationOneHundredSql } from "../migrations/v100-v109/index.js";
+import {
+  migrationOneHundredOneSql,
+  migrationOneHundredSql,
+} from "../migrations/v100-v109/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1383,6 +1386,12 @@ const migrations: readonly Migration[] = [
     name: "routine-schedule-kinds",
     sql: migrationOneHundredSql,
     version: 100,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredOneSql),
+    name: "session-delegation",
+    sql: migrationOneHundredOneSql,
+    version: 101,
   },
 ];
 

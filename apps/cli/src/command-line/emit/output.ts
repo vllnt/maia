@@ -185,6 +185,8 @@ const TEMPORARY_ERROR_CODES: ReadonlySet<string> = new Set([
 
 /**
  * `role_denied`: a Session credential asked for an operation outside its role.
+ * `session_spawn_wider`: a child asked for more host authority or a wider
+ * permission mode than its parent holds.
  * `terminal_program_not_admitted`: the Node's Terminal policy does not list
  * the shell or program.
  */
@@ -192,6 +194,7 @@ const PERMISSION_ERROR_CODES: ReadonlySet<string> = new Set([
   "authentication_failed",
   "context_override_forbidden",
   "role_denied",
+  "session_spawn_wider",
   "terminal_program_not_admitted",
 ]);
 

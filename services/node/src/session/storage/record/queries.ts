@@ -117,7 +117,12 @@ const parentClauses = (
 ): readonly Clause[] =>
   parentSessionId === undefined
     ? []
-    : [{ sql: childOfSql, values: [parentSessionId, parentSessionId] }];
+    : [
+        {
+          sql: childOfSql,
+          values: [parentSessionId, parentSessionId, parentSessionId],
+        },
+      ];
 
 const listClauses = (
   parameters: SessionListParameters,

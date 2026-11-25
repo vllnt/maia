@@ -57,6 +57,7 @@ import {
   migrationSeventyTwoSql,
 } from "../../storage/migrations/v070-v079/index.js";
 import { migrationEightySql } from "../../storage/migrations/v080-v089/index.js";
+import { migrationOneHundredOneSql } from "../../storage/migrations/v100-v109/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
@@ -522,7 +523,8 @@ describe("session activation application recovery", () => {
               migrationSeventyEightSql +
               migrationSeventyNineSql +
               migrationEightySql +
-              addSessionStatusColumnsSql,
+              addSessionStatusColumnsSql +
+              migrationOneHundredOneSql,
           );
         } finally {
           fixtureSchema.close();
@@ -566,6 +568,7 @@ describe("session activation application recovery", () => {
       DROP INDEX session_messages_sender_created;
       DROP TABLE project_guard_previews;
       DROP TABLE project_session_guards;
+      DROP TABLE session_delegations;
       DROP TABLE session_lineage;
       DROP TABLE session_spawns;
       DROP TABLE session_credentials;

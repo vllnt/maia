@@ -256,6 +256,7 @@ export const mutatingControlMethods = new Set<
   "session.message.send",
   "session.resume",
   "session.spawn",
+  "session.spawn.confirm",
   "session.start",
   "session.stop",
   "session.switch.confirm",

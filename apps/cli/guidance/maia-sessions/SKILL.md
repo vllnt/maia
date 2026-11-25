@@ -53,6 +53,8 @@ These work from a source build only. Use them when the caller accepts that.
 
 ```sh
 maia --json session placement show --harness <executor-id>
+maia --json session spawn <session-id> --harness <executor-id> --workspace <workspace-id> --to-node <name> --yes
+maia --json session stop <session-id> --expected-revision <revision> --children
 maia --json session start <session-id> --expected-revision <revision> --wait
 maia --json session wait <session-id> --until running --timeout 5m
 maia --json session turn queue <session-id>
@@ -68,6 +70,14 @@ Node that did not answer is `unknown`, never ready. Maia never places a Session
 for you: read the answers, pick one Node, and pass `--node <name>` to
 `session create`. A create on a Node without the executor signed in is refused
 with the reason, and no other Node takes it instead.
+
+`session spawn` starts a child of one of your Sessions on any executor and any
+Node, after a preview (`--dry-run` shows it, `--yes` confirms). The child never
+holds more host authority or a wider permission mode than its parent; a wider
+request is refused with `session_spawn_wider` (exit 77), and nothing is
+created. `session stop --children` stops the parent, then its running children
+on every Node; a child on a Node that did not answer is named with its error,
+never counted as stopped.
 
 ## Do not
 

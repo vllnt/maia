@@ -33,6 +33,7 @@ import {
   migrationSeventyTwoSql,
 } from "../storage/migrations/v070-v079/index.js";
 import { migrationEightySql } from "../storage/migrations/v080-v089/index.js";
+import { migrationOneHundredOneSql } from "../storage/migrations/v100-v109/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
@@ -186,7 +187,8 @@ const writerRelationsSql =
   migrationSeventyEightSql +
   migrationSeventyNineSql +
   migrationEightySql +
-  addSessionStatusColumnsSql;
+  addSessionStatusColumnsSql +
+  migrationOneHundredOneSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -216,7 +218,7 @@ const restoreSessionTables = (path: string) =>
     DROP INDEX session_messages_sender_created;
     DROP TABLE project_guard_previews;
     DROP TABLE project_session_guards;
-    DROP TABLE session_lineage; DROP TABLE session_spawns;
+    DROP TABLE session_delegations; DROP TABLE session_lineage; DROP TABLE session_spawns;
     DROP TABLE session_credentials;
     ${dropRuntimeFailureColumnsSql}
     ${dropSessionTitleColumnSql}

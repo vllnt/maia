@@ -101,6 +101,66 @@ export const SESSION_PERMISSION_MODES = {
   [EXECUTOR_IDS.codex]: ["untrusted", "on-request", "never"],
 } as const;
 
+type SessionPermissionMode =
+  (typeof SESSION_PERMISSION_MODES)[keyof typeof SESSION_PERMISSION_MODES][number];
+
+/**
+ * Permission modes grouped by how little they ask a person: the first group
+ * asks for the most, the last for the least. A delegated child's mode may not
+ * rank above its parent's, even when the two run on different executors. Maia
+ * ranks a vendor mode to compare it and never translates one kind's value into
+ * another's. A mode whose vendor behavior is ambiguous takes the higher tier,
+ * so the comparison errs toward a refusal. The tiers are Maia's own reading,
+ * not an observation of either CLI.
+ */
+export const SESSION_PERMISSION_TIERS: readonly (readonly SessionPermissionMode[])[] =
+  [
+    ["plan"],
+    ["default", "untrusted"],
+    ["acceptEdits", "on-request"],
+    ["dontAsk", "never"],
+    ["bypassPermissions"],
+  ];
+
+const HIGHEST_PERMISSION_TIER = SESSION_PERMISSION_TIERS.length - 1;
+
+const permissionTier = (mode: SessionPermissionMode): number =>
+  SESSION_PERMISSION_TIERS.findIndex((modes) => modes.includes(mode));
+
+/** What a Session holds beyond the Maia sandbox: host authority and the permission mode it passes to its vendor CLI. */
+export type SessionGrant = {
+  readonly hostAuthority: boolean;
+  readonly permission?: SessionPermissionMode;
+};
+
+/**
+ * Whether a delegated child's grant stays inside its parent's. A sandboxed
+ * child is inside any parent's. A host-authority child needs a parent with
+ * host authority, and a mode ranked no higher than the parent's. A mode left
+ * unnamed is the vendor default, which Maia does not rank: in a child it
+ * counts as the highest tier, and as the lowest in the parent that bounds it.
+ */
+export const sessionGrantWithin = (
+  child: SessionGrant,
+  parent: SessionGrant,
+): boolean => {
+  if (!child.hostAuthority) return true;
+  if (!parent.hostAuthority) return false;
+  const ceiling =
+    parent.permission === undefined ? 0 : permissionTier(parent.permission);
+  const asked =
+    child.permission === undefined
+      ? HIGHEST_PERMISSION_TIER
+      : permissionTier(child.permission);
+  return asked <= ceiling;
+};
+
+/**
+ * A Node refuses to spawn a child whose grant is wider than its parent's
+ * ([D-236](https://maia-os.vllnt.com/en/docs/decisions#d-236)): see `sessionGrantWithin`.
+ */
+export const SESSION_SPAWN_WIDER_ERROR_CODE = "session_spawn_wider" as const;
+
 /**
  * The effort levels each vendor CLI documents for an executor Session: Claude
  * Code 2.1.309 (`--effort`) and the Codex 0.163.0 model catalog (the union of

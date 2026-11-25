@@ -57,7 +57,7 @@ const SKILL_COPIES = [
   },
   {
     bundle: "maia-sessions",
-    digest: "a7586ce0919a7f0af795c0777e3954a82abc912431b7af6bb5211d80d6326392",
+    digest: "70b0b87822a6b8dab9751cb94c3f219bb9e62881d3230a0882a16c237bb8fc67",
   },
 ] as const;
 // The HPS0 contract fixtures cover these bundles; the others pin a digest here.
@@ -117,7 +117,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // PRJ-1b: merged with main at bc08eeb2 (BRD-1c, BRD-1n, #486), the Project knowledge leaves (list, add, rm) need 617 KiB (631,167 bytes measured, plus 500 for the CI run; +8,375 over main's recorded 622,792).
 // X1: merged with main at c23728ba (PRJ-1b, #488), the skills sync show, apply and rollback leaves need 626 KiB (639,568 bytes measured, plus 500 for the CI run; +8,246 over main's 631,322 measured at c23728ba).
 // WU3-1: merged with main at c025c572 (B1, #494, and A6, #505), the update check and policy leaves still fit 626 KiB (638,567 bytes measured, plus 500 for the CI run).
-const PACKED_CEILING_BYTES = 626 * 1024;
+// D-317: merged with main at b5aecd3d (WU3-1, #516), the session spawn leaf and `session stop --children` (A7) need 630 KiB (643,898 bytes measured, plus 500 for the CI run; +5,331 over WU3-1's recorded 638,567).
+const PACKED_CEILING_BYTES = 630 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -169,7 +170,8 @@ const PACKED_CEILING_BYTES = 626 * 1024;
 // X1: merged with main at c23728ba (PRJ-1b, #488), the skills sync show, apply and rollback leaves need 1971 KiB (2,017,527 bytes measured, plus 450 for the CI run; +27,871 over main's 1,989,656 measured at c23728ba).
 // A6: merged with main at 780628cb (X1 slice 2, #514), the once and interval schedule kinds in the protocol and the routine text need 1973 KiB (2,019,259 bytes measured, plus 450 for the CI run; +1,732 over X1's recorded 2,017,527).
 // WU3-1: merged with main at c025c572 (B1, #494, and A6, #505), the update check and policy leaves still fit 1973 KiB (2,011,090 bytes measured, plus 450 for the CI run).
-const UNPACKED_CEILING_BYTES = 1973 * 1024;
+// D-317: merged with main at b5aecd3d (WU3-1, #516), the session spawn leaf and `session stop --children` (A7) need 1979 KiB (2,025,869 bytes measured, plus 450 for the CI run; +14,779 over WU3-1's recorded 2,011,090).
+const UNPACKED_CEILING_BYTES = 1979 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -213,7 +215,8 @@ const UNPACKED_CEILING_BYTES = 1973 * 1024;
 // PRJ-1b: merged with main at bc08eeb2 (BRD-1c, BRD-1n, #486), the Project knowledge leaves (list, add, rm) need 346 KiB (353,606 bytes counted; +3,498 over main's recorded 350,108).
 // X1: merged with main at c23728ba (PRJ-1b, #488), the skills sync show, apply and rollback leaves need 349 KiB (357,041 bytes counted; +3,449 over main's 353,592 measured at c23728ba).
 // WU3-1: merged with main at c025c572 (B1, #494, and A6, #505), the update check and policy leaves still fit 349 KiB (356,990 bytes counted).
-const STANDALONE_CEILING_BYTES = 349 * 1024;
+// D-317: merged with main at b5aecd3d (WU3-1, #516), the session spawn leaf and `session stop --children` (A7) need 351 KiB (358,782 bytes counted; +1,792 over WU3-1's recorded 356,990).
+const STANDALONE_CEILING_BYTES = 351 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

@@ -1,0 +1,121 @@
+import type {
+  ProtocolError,
+  Session,
+  SessionListResult,
+  SessionStopResult,
+} from "@maiaos/sdk";
+import type * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+
+import { LOCAL_NODE } from "../../command-line/input/index.js";
+import type { CliNodeEffect, CliNodeResult } from "../../local-node/index.js";
+
+/** What stopping the children of a Session asks of one Node. */
+export type ChildrenDependencies = {
+  readonly listSessions: (input: {
+    readonly afterCursor?: string;
+    readonly limit: number;
+    readonly parentSessionId: string;
+    readonly states: readonly string[];
+  }) => CliNodeEffect<SessionListResult>;
+  readonly stopSession?: (input: {
+    readonly expectedRevision: string;
+    readonly sessionId: string;
+  }) => CliNodeEffect<SessionStopResult>;
+};
+
+/** One read on this machine's Node and every registered remote Node, each answer labeled with its Node. */
+export type EveryNode = <TValue>(
+  read: (dependencies: ChildrenDependencies) => CliNodeEffect<TValue>,
+) => CliNodeEffect<
+  readonly {
+    readonly node: string;
+    readonly result: CliNodeResult<TValue>;
+  }[]
+>;
+
+/** What the fan-out found for one child, or for a Node that gave no answer: the error comes with its Node, and no child counts as stopped without that answer. */
+export type ChildStop = {
+  readonly error?: ProtocolError;
+  readonly node: string;
+  readonly sessionId?: string;
+  readonly state?: string;
+};
+
+/** A child in one of these states holds a runtime that a stop ends. */
+const RUNNING_STATES = ["recovering", "running", "starting"];
+
+const PAGE = 100;
+
+/** Every running direct child of the Session on one Node, across pages. */
+const runningChildren = (
+  dependencies: ChildrenDependencies,
+  parentSessionId: string,
+  afterCursor?: string,
+): CliNodeEffect<readonly Session[]> =>
+  Effect.gen(function* () {
+    const page = yield* dependencies.listSessions({
+      ...(afterCursor === undefined ? {} : { afterCursor }),
+      limit: PAGE,
+      parentSessionId,
+      states: RUNNING_STATES,
+    });
+    if (!page.ok) return page;
+    const { items, nextCursor } = page.value;
+    if (nextCursor === undefined) return { ok: true, value: items };
+    const rest = yield* runningChildren(
+      dependencies,
+      parentSessionId,
+      nextCursor,
+    );
+    return rest.ok ? { ok: true, value: [...items, ...rest.value] } : rest;
+  });
+
+const stopChild = (
+  dependencies: ChildrenDependencies,
+  node: string,
+  { id, revision }: Session,
+): Effect.Effect<ChildStop, never, Crypto.Crypto> =>
+  Effect.map(
+    dependencies.stopSession?.({ expectedRevision: revision, sessionId: id }) ??
+      Effect.succeed({
+        error: {
+          code: "command_not_implemented",
+          message: "Session stop is unavailable.",
+          retryable: false,
+        },
+        ok: false as const,
+      }),
+    (stopped): ChildStop =>
+      stopped.ok
+        ? { node, sessionId: id, state: stopped.value.session.state }
+        : { error: stopped.error, node, sessionId: id },
+  );
+
+/**
+ * Stops every running child of a Session on every Node. A Node that gives no
+ * answer, or a child that will not stop, comes back with its error; no child
+ * counts as stopped without the answer of its Node.
+ */
+export const stopChildren = (
+  everyNode: EveryNode,
+  parentSessionId: string,
+): Effect.Effect<readonly ChildStop[], never, Crypto.Crypto> =>
+  Effect.gen(function* () {
+    const asked = yield* everyNode((reach) =>
+      Effect.map(runningChildren(reach, parentSessionId), (listed) =>
+        listed.ok
+          ? { ok: true as const, value: { children: listed.value, reach } }
+          : listed,
+      ),
+    );
+    if (!asked.ok) return [{ error: asked.error, node: LOCAL_NODE }];
+    const stopped = yield* Effect.forEach(asked.value, ({ node, result }) =>
+      result.ok
+        ? Effect.forEach(result.value.children, (child) =>
+            stopChild(result.value.reach, node, child),
+          )
+        : Effect.succeed<readonly ChildStop[]>([{ error: result.error, node }]),
+    );
+    return stopped.flat();
+  });

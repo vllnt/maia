@@ -235,6 +235,75 @@ void test("the typed call returns a switch preview, which names its command and 
   );
 });
 
+void test("the typed call previews an executor spawn on a Node and accepts the create receipt of the child, and no other target", async () => {
+  const previewed = {
+    commandId: "command_spawn",
+    executor: "codex-cli",
+    expectedRevision: "0",
+    inputDigest: "a".repeat(64),
+    method: "session.spawn.preview",
+    parent: { sessionId: "session_parent" },
+    proof: "B".repeat(43),
+    validUntil: at,
+    workspaceId: "workspace_01",
+  } as const;
+  const { method: _method, ...confirmation } = previewed;
+  assert.deepEqual(
+    await clientFor(previewed).call(
+      "session.spawn.preview",
+      {
+        commandId: previewed.commandId,
+        executor: previewed.executor,
+        parent: previewed.parent,
+        workspaceId: previewed.workspaceId,
+      },
+      options,
+    ),
+    previewed,
+  );
+  const spawned = {
+    delivery: "new",
+    method: "session.spawn.confirm",
+    parentSessionId: confirmation.parent.sessionId,
+    receipt: {
+      ...renamed.receipt,
+      commandId: confirmation.commandId,
+      method: "session.create",
+    },
+    session: {
+      ...session,
+      executor: { connectionId: "connection_02", kind: "codex-cli" },
+      parentSessionId: confirmation.parent.sessionId,
+    },
+  } as const;
+  assert.deepEqual(
+    await clientFor(spawned).call(
+      "session.spawn.confirm",
+      confirmation,
+      options,
+    ),
+    spawned,
+  );
+  await assert.rejects(
+    clientFor({
+      ...spawned,
+      receipt: {
+        ...spawned.receipt,
+        target: { id: "session_other", type: "session" },
+      },
+    }).call("session.spawn.confirm", confirmation, options),
+    hasCode("outcome_unknown"),
+  );
+  await assert.rejects(
+    clientFor(spawned).call(
+      "session.spawn.confirm",
+      { ...confirmation, commandId: "command_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the typed call reads a Node's placement for one executor, and refuses an answer with no reason for a refusal", async () => {
   const placement = {
     capacity: { activeSessions: 0, maximumActiveSessions: 8 },
@@ -392,6 +461,8 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.rename",
     "turn.steer.preview",
     "turn.steer.confirm",
+    "session.spawn.preview",
+    "session.spawn.confirm",
     "connection.executors.list",
     "connection.executors.show",
     "reference.resolve",
