@@ -1,6 +1,10 @@
 import {
+  nodeUpdateCheckResultSchema,
   type NodeUpdatePauseParameters,
   nodeUpdatePauseResultSchema,
+  nodeUpdatePolicyGetResultSchema,
+  type NodeUpdatePolicySetParameters,
+  nodeUpdatePolicySetResultSchema,
   nodeUpdateResumeResultSchema,
   type NodeUpdateRollbackConfirmParameters,
   nodeUpdateRollbackConfirmResultSchema,
@@ -29,6 +33,18 @@ const requireMatch = (matches: boolean): void => {
 const parsePause = (value: unknown, input: NodeUpdatePauseParameters) => {
   const result = nodeUpdatePauseResultSchema.parse(value);
   requireMatch(result.reason === input.reason);
+  return result;
+};
+
+const parsePolicySet = (
+  value: unknown,
+  input: NodeUpdatePolicySetParameters,
+) => {
+  const result = nodeUpdatePolicySetResultSchema.parse(value);
+  requireMatch(
+    result.value === input.value &&
+      BigInt(result.revision) === BigInt(input.revision) + 1n,
+  );
   return result;
 };
 
@@ -115,10 +131,41 @@ const pauseOperations = <TError>(
     ),
 });
 
+/** The check of what the updater found, and the update policy it applies. */
+const policyOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<
+  Operations<TError>,
+  "checkNodeUpdate" | "getNodeUpdatePolicy" | "setNodeUpdatePolicy"
+> => ({
+  checkNodeUpdate: (options) =>
+    request(
+      { method: "node.update.check", parameters: {} },
+      nodeUpdateCheckResultSchema,
+      options,
+    ),
+  getNodeUpdatePolicy: (options) =>
+    request(
+      { method: "node.update.policy.get", parameters: {} },
+      nodeUpdatePolicyGetResultSchema,
+      options,
+    ),
+  setNodeUpdatePolicy: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "node.update.policy.set", parameters },
+        { parse: (value) => parsePolicySet(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+});
+
 /** The updater on the Node's machine; a mutation with an unknown outcome reports `outcome_unknown`. */
 export const makeNodeUpdateOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): Operations<TError> => ({
   ...pauseOperations(request),
+  ...policyOperations(request),
   ...rollbackOperations(request),
 });

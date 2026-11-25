@@ -13,6 +13,7 @@ import {
   type UpdaterConfig,
   type UpdaterNode,
 } from "./config.js";
+import { policyPathOf, readPolicy, type UpdatePolicy } from "./policy.js";
 import {
   type NodeState,
   readState,
@@ -29,9 +30,13 @@ import {
 
 const MINUTE_MS = 60_000;
 
-/** What one updater run did to a Node. `busy` covers a drain that timed out and a pause set mid-run. */
+/**
+ * What one updater run did to a Node. `busy` covers a drain that timed out and
+ * a pause set mid-run. `available` means the Node needs the release and the
+ * update policy leaves its install to a person.
+ */
 export type NodeOutcome =
-  "busy" | "current" | "failed" | "held" | "updated" | "waiting";
+  "available" | "busy" | "current" | "failed" | "held" | "updated" | "waiting";
 
 export type NodeReport = {
   readonly detail?: string;
@@ -137,6 +142,8 @@ type Environment<TContext> = {
   readonly idleWait: Duration.Duration;
   readonly nodes: readonly UpdaterNode[];
   readonly operations: UpdateOperations<TContext>;
+  /** What the run does with a release a Node needs: install it, or leave it for a person. */
+  readonly policy: UpdatePolicy;
   readonly soakMs: number;
   readonly staged: Effect.Effect<
     string,
@@ -339,6 +346,7 @@ const probe = <TContext>(
 
 type Timing = {
   readonly now: number;
+  readonly policy: UpdatePolicy;
   readonly soakMs: number;
   readonly target: string;
 };
@@ -389,7 +397,29 @@ export const movesBackOrUnclear = (
   }
 };
 
-/** The step a Node that needs no install gets, or undefined when it needs one. */
+/**
+ * The step of a Node that needs the release while the update policy leaves
+ * the install to a person. It changes nothing and does not end the run, so the
+ * Nodes after it still get their crash watch.
+ */
+const withheld = (
+  { node, state }: Position,
+  { policy, target }: Timing,
+): Step => ({
+  report: {
+    detail: `${target} is available; the update policy is ${policy}, so nothing installs by itself`,
+    name: node.name,
+    outcome: "available",
+  },
+  state,
+  stop: false,
+});
+
+/**
+ * The step a Node gets that needs no install now, or undefined when it needs
+ * one: it runs the target, the release does not follow its own, the policy
+ * leaves the install to a person, or the Node before it has not soaked yet.
+ */
 const settle = (
   position: Position,
   installed: string | undefined,
@@ -407,6 +437,7 @@ const settle = (
       `${timing.target} does not follow the installed ${installed} on one channel; use remote rollback or install by hand`,
     );
   }
+  if (timing.policy !== "automatic") return withheld(position, timing);
   return previous === undefined || soakOpen(position, timing)
     ? undefined
     : stopped(
@@ -628,7 +659,7 @@ const stepNode = <TContext>(
 ) =>
   Effect.gen(function* () {
     const { node } = position;
-    const { operations, soakMs, target } = environment;
+    const { operations, policy, soakMs, target } = environment;
     const probed = yield* probe(node, operations);
     if ("error" in probed) {
       return stopped(position, "failed", describeError(probed.error));
@@ -644,7 +675,8 @@ const stepNode = <TContext>(
     }
     const watched = yield* watchCrashes(settled, probed.version, environment);
     if ("report" in watched) return watched;
-    const quiet = settle(watched, probed.version, { now, soakMs, target });
+    const timing = { now, policy, soakMs, target };
+    const quiet = settle(watched, probed.version, timing);
     if (quiet !== undefined) return quiet;
     return (
       (yield* gate(watched, environment)) ??
@@ -956,6 +988,21 @@ const endedBeforeRelease = <TContext>(
     return (yield* isPaused(operations)) ? endedReport([], true) : undefined;
   });
 
+/** Writes the release the channel named, and when, into the state; the run walks from the state it gives back. */
+const recordAvailable = (
+  stateFile: string,
+  state: UpdaterState,
+  found: { readonly channel: string; readonly version: string },
+) =>
+  Effect.gen(function* () {
+    const checked = {
+      ...state,
+      available: { ...found, checkedAt: yield* Clock.currentTimeMillis },
+    };
+    yield* writeState(stateFile, checked);
+    return checked;
+  });
+
 /**
  * One updater tick. Nodes go in config order. A Node already on the target
  * gets recorded; a Node behind it waits until the Node before has run the
@@ -964,6 +1011,12 @@ const endedBeforeRelease = <TContext>(
  * fails, so a bad release never reaches the next Node. A Node that stays busy
  * for `busyRestartMinutes` since the first run that deferred the release is
  * restarted anyway, and the report gives the count of busy Sessions it cut.
+ *
+ * A run that resolves a release records it with the time in the state, under
+ * every update policy. The policy file (`update-policy`, beside the state) is
+ * read after the pause check, so a pause wins. Under `notify` and `manual` the
+ * run installs nothing: a Node that needs the release gets the `available`
+ * outcome, while the crash watch and the rollbacks go on as under `automatic`.
  */
 export const runUpdate = <TContext>(input: UpdateInput<TContext>) =>
   Effect.gen(function* () {
@@ -975,6 +1028,8 @@ export const runUpdate = <TContext>(input: UpdateInput<TContext>) =>
     const target = yield* operations
       .resolve(channel)
       .pipe(Effect.tap((version) => requireChannel(version, channel)));
+    const found = { channel, version: target };
+    const checked = yield* recordAvailable(stateFile, state, found);
     const environment = {
       busyRestartMs:
         (config.busyRestartMinutes ?? DEFAULT_BUSY_RESTART_MINUTES) * MINUTE_MS,
@@ -984,11 +1039,12 @@ export const runUpdate = <TContext>(input: UpdateInput<TContext>) =>
       ),
       nodes: config.nodes,
       operations,
+      policy: (yield* readPolicy(policyPathOf(stateFile))).policy,
       soakMs: (config.soakMinutes ?? DEFAULT_SOAK_MINUTES) * MINUTE_MS,
       staged: yield* Effect.cached(operations.stage(target)),
       stateFile,
       target,
     };
-    const nodes = yield* walk(0, { reports: [], state }, environment);
+    const nodes = yield* walk(0, { reports: [], state: checked }, environment);
     return { nodes, paused: false, target } satisfies UpdateReport;
   }).pipe(Effect.scoped);

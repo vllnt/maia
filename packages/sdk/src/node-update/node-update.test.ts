@@ -50,6 +50,38 @@ const confirmResult = {
   revision: "3",
 } as const;
 
+const nil: null = JSON.parse("null");
+
+const checkResult = {
+  available: "0.1.0-c",
+  channel: "canary",
+  checkedAt: "2026-11-21T09:00:00.000Z",
+  current: "0.1.0-b",
+  method: "node.update.check",
+  node: "node-a",
+  paused: nil,
+  policy: { revision: "1", value: "notify" },
+  revision: "0",
+  web: nil,
+} as const;
+const policyGetResult = {
+  method: "node.update.policy.get",
+  revision: "1",
+  value: "notify",
+} as const;
+const policySetInput = {
+  commandId: "command_04",
+  revision: "1",
+  value: "manual",
+} as const;
+const policySetResult = {
+  method: "node.update.policy.set",
+  receiptId: "receipt_04",
+  replayed: false,
+  revision: "2",
+  value: "manual",
+} as const;
+
 const clientFor = (result: unknown, seen: unknown[] = []) =>
   createLocalNodeClient({
     request: (envelope) => {
@@ -98,6 +130,21 @@ void test("Node update SDK maps each operation losslessly", async () => {
     confirmResult,
   );
   assert.deepEqual(
+    await clientFor(checkResult, seen).checkNodeUpdate(options),
+    checkResult,
+  );
+  assert.deepEqual(
+    await clientFor(policyGetResult, seen).getNodeUpdatePolicy(options),
+    policyGetResult,
+  );
+  assert.deepEqual(
+    await clientFor(policySetResult, seen).setNodeUpdatePolicy(
+      policySetInput,
+      options,
+    ),
+    policySetResult,
+  );
+  assert.deepEqual(
     seen.map((payload) => String(Reflect.get(new Object(payload), "method"))),
     [
       "node.update.show",
@@ -105,7 +152,25 @@ void test("Node update SDK maps each operation losslessly", async () => {
       "node.update.resume",
       "node.update.rollback.preview",
       "node.update.rollback.confirm",
+      "node.update.check",
+      "node.update.policy.get",
+      "node.update.policy.set",
     ],
+  );
+});
+
+void test("a policy change that differs from its request is an unknown outcome", async () => {
+  await Promise.all(
+    [{ value: "automatic" }, { revision: "3" }, { revision: "1" }].map(
+      (patch) =>
+        assert.rejects(
+          clientFor({ ...policySetResult, ...patch }).setNodeUpdatePolicy(
+            policySetInput,
+            options,
+          ),
+          failsWith("outcome_unknown"),
+        ),
+    ),
   );
 });
 

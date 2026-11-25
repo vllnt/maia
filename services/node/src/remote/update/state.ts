@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 
-import { Effect, FileSystem, Schema } from "effect";
+import { Effect, FileSystem, type PlatformError, Schema } from "effect";
 
 import { DEFAULT_INSTALL_ROOT } from "../host/index.js";
 import { defaultPauseFile, RemoteInstallError } from "../install/index.js";
@@ -45,6 +45,18 @@ const nodeStateSchema = Schema.Struct({
  */
 export const updaterStateSchema = Schema.Struct({
   attempts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /**
+   * The release the channel named at the last run that resolved one, and when
+   * (epoch milliseconds). Every run records it, whatever the update policy;
+   * `node.update.check` reads it.
+   */
+  available: Schema.optionalKey(
+    Schema.Struct({
+      channel: Schema.String,
+      checkedAt: Schema.Number,
+      version: Schema.String,
+    }),
+  ),
   nodes: Schema.Record(Schema.String, nodeStateSchema),
 });
 
@@ -100,23 +112,28 @@ export const readState = (
   );
 
 /**
- * Writes through a temporary file and a rename, so a crash never leaves half
- * a file. The file belongs to its owner alone whatever the umask.
+ * Writes a text through a temporary file and a rename, so a crash never leaves
+ * half a file. The file belongs to its owner alone whatever the umask.
  */
-export const writeState = (
+export const writePrivateFile = (
   file: string,
-  state: UpdaterState,
-): Effect.Effect<void, RemoteInstallError, FileSystem.FileSystem> =>
+  text: string,
+): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     yield* fileSystem.makeDirectory(dirname(file), { recursive: true });
     const temporary = `${file}.${String(process.pid)}.tmp`;
-    yield* fileSystem.writeFileString(temporary, `${encodeState(state)}\n`, {
-      mode: STATE_MODE,
-    });
+    yield* fileSystem.writeFileString(temporary, text, { mode: STATE_MODE });
     yield* fileSystem.chmod(temporary, STATE_MODE);
     yield* fileSystem.rename(temporary, file);
-  }).pipe(
+  });
+
+/** Replaces the updater's state file whole, as `writePrivateFile` writes. */
+export const writeState = (
+  file: string,
+  state: UpdaterState,
+): Effect.Effect<void, RemoteInstallError, FileSystem.FileSystem> =>
+  writePrivateFile(file, `${encodeState(state)}\n`).pipe(
     Effect.catchTag("PlatformError", () =>
       Effect.fail(unusable("cannot be written")),
     ),

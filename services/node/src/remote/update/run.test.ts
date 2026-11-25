@@ -1491,3 +1491,185 @@ describe("updater state file", () => {
       ),
   );
 });
+
+const setPolicy = (text: string) =>
+  Effect.promise(() => writeFile(join(directory, "update-policy"), text));
+
+/** What the state file says the last run found. */
+const savedAvailable = (): unknown => {
+  const saved: unknown = JSON.parse(savedState());
+  return Reflect.get(new Object(saved), "available");
+};
+
+describe("update policy", () => {
+  it.effect.each([{ policy: "notify" }, { policy: "manual" }])(
+    "installs nothing under $policy and reports the release as available",
+    ({ policy }) =>
+      Effect.gen(function* () {
+        yield* setPolicy(policy);
+        const { calls, installed, operations } = fake({ a: OLD });
+        const report = yield* tick(operations, ["a"]);
+        expect(outcomes(report)).toEqual(["a:available"]);
+        expect(report.nodes[0]?.detail).toContain(`${TARGET} is available`);
+        expect(report.nodes[0]?.detail).toContain(`policy is ${policy}`);
+        expect(calls).toEqual(["resolve", "probe a"]);
+        expect(installed.get("a")).toBe(OLD);
+        expect(savedAvailable()).toEqual({
+          channel: "canary",
+          checkedAt: 0,
+          version: TARGET,
+        });
+        expect(savedState()).not.toContain("attempts");
+        expect(savedState()).not.toContain("watch");
+      }),
+  );
+
+  it.effect("reports every Node that needs it, with no soak wait", () =>
+    Effect.gen(function* () {
+      yield* setPolicy("manual");
+      const { calls, operations } = fake({ a: OLD, b: OLD });
+      const report = yield* tick(operations, ["a", "b"]);
+      expect(outcomes(report)).toEqual(["a:available", "b:available"]);
+      expect(calls.some((call) => /^(install|stage|ready)/u.test(call))).toBe(
+        false,
+      );
+    }),
+  );
+
+  it.effect("reports a Node already on the release as current", () =>
+    Effect.gen(function* () {
+      yield* setPolicy("notify");
+      const { calls, operations } = fake({ a: TARGET, b: OLD });
+      const report = yield* tick(operations, ["a", "b"]);
+      expect(outcomes(report)).toEqual(["a:current", "b:available"]);
+      expect(calls.some((call) => /^(install|stage)/u.test(call))).toBe(false);
+    }),
+  );
+
+  it.effect("records the release under automatic and installs it", () =>
+    Effect.gen(function* () {
+      const { operations } = fake({ a: OLD });
+      expect(outcomes(yield* tick(operations, ["a"]))).toEqual(["a:updated"]);
+      expect(savedAvailable()).toEqual({
+        channel: "canary",
+        checkedAt: 0,
+        version: TARGET,
+      });
+    }),
+  );
+
+  it.effect("records each newer release and the time it was found", () =>
+    Effect.gen(function* () {
+      yield* setPolicy("notify");
+      yield* tick(fake({ a: OLD }).operations, ["a"]);
+      yield* TestClock.adjust(5 * MINUTE);
+      yield* tick(fake({ a: OLD }, {}, NEXT).operations, ["a"]);
+      expect(savedAvailable()).toEqual({
+        channel: "canary",
+        checkedAt: 5 * MINUTE,
+        version: NEXT,
+      });
+    }),
+  );
+
+  it.effect("installs on the next run once the policy is automatic again", () =>
+    Effect.gen(function* () {
+      yield* setPolicy("manual");
+      const { installed, operations } = fake({ a: OLD });
+      expect(outcomes(yield* tick(operations, ["a"]))).toEqual(["a:available"]);
+      yield* setPolicy("automatic");
+      expect(outcomes(yield* tick(operations, ["a"]))).toEqual(["a:updated"]);
+      expect(installed.get("a")).toBe(TARGET);
+    }),
+  );
+
+  it.effect.each([
+    { name: "an unknown word", text: "sometimes" },
+    { name: "an empty file", text: "" },
+    { name: "two words", text: "automatic notify" },
+  ])("treats $name as manual and installs nothing", ({ text }) =>
+    Effect.gen(function* () {
+      yield* setPolicy(text);
+      const { calls, installed, operations } = fake({ a: OLD });
+      const report = yield* tick(operations, ["a"]);
+      expect(outcomes(report)).toEqual(["a:available"]);
+      expect(report.nodes[0]?.detail).toContain("policy is manual");
+      expect(calls).toEqual(["resolve", "probe a"]);
+      expect(installed.get("a")).toBe(OLD);
+    }),
+  );
+
+  it.effect("lets a pause win: nothing is resolved or recorded", () =>
+    Effect.gen(function* () {
+      yield* setPolicy("notify");
+      const { calls, operations } = fake({ a: OLD }, { paused: true });
+      const report = yield* tick(operations, ["a"]);
+      expect(report).toEqual({ nodes: [], paused: true });
+      expect(calls).toEqual([]);
+      expect(savedState()).not.toContain("available");
+    }),
+  );
+
+  it.effect("runs a confirmed rollback under manual while paused", () =>
+    Effect.gen(function* () {
+      yield* seedRequest();
+      yield* setPolicy("manual");
+      const { calls, installed, operations } = fake(
+        { a: TARGET },
+        { paused: true },
+      );
+      const report = yield* tick(operations, ["a"]);
+      expect(outcomes(report)).toEqual(["a:held"]);
+      expect(calls).toEqual(["probe a", "rollback a"]);
+      expect(installed.get("a")).toBe(OLD);
+      expect(savedState()).toContain(`"failed":"${TARGET}"`);
+    }),
+  );
+
+  it.effect("still rolls a Node back after a crash loop under manual", () =>
+    Effect.gen(function* () {
+      const { calls, crashes, installed, operations } = yield* updatedFake();
+      yield* setPolicy("manual");
+      crashes.push(10, 200, 590);
+      const report = yield* tick(operations, ["a"]);
+      expect(outcomes(report)).toEqual(["a:failed"]);
+      expect(report.nodes[0]?.detail).toContain(
+        `Rolled back ${TARGET} to ${OLD} after 3 crashes in 10 min`,
+      );
+      expect(calls).toEqual(["resolve", "probe a", "crashes a", "rollback a"]);
+      expect(installed.get("a")).toBe(OLD);
+      expect(savedState()).toContain(`"failed":"${TARGET}"`);
+    }),
+  );
+
+  it.effect("keeps watching a fresh install while a newer release waits", () =>
+    Effect.gen(function* () {
+      yield* updatedFake();
+      yield* setPolicy("notify");
+      const newer = fake({ a: TARGET }, {}, NEXT);
+      newer.crashes.push(0, 60);
+      const report = yield* tick(newer.operations, ["a"]);
+      expect(outcomes(report)).toEqual(["a:available"]);
+      expect(newer.calls).toEqual(["resolve", "probe a", "crashes a"]);
+      expect(savedState()).toContain(`"watch":"${TARGET}"`);
+    }),
+  );
+
+  it.effect("rolls back a crash-looping install while a newer one waits", () =>
+    Effect.gen(function* () {
+      yield* updatedFake();
+      yield* setPolicy("notify");
+      const newer = fake({ a: TARGET }, {}, NEXT);
+      newer.crashes.push(10, 200, 590);
+      const report = yield* tick(newer.operations, ["a"]);
+      expect(outcomes(report)).toEqual(["a:failed"]);
+      expect(newer.calls).toEqual([
+        "resolve",
+        "probe a",
+        "crashes a",
+        "rollback a",
+      ]);
+      expect(newer.installed.get("a")).toBe(OLD);
+    }),
+  );
+});

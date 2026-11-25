@@ -9,6 +9,7 @@ import { platformLayer } from "../testing/host.js";
 
 import {
   pauseWith,
+  readCheck,
   readHostListing,
   readListing,
   readOverview,
@@ -24,6 +25,13 @@ const VERSION = "1.0.0-canary.9";
 const KEY_A = "a|local|~/.maia|default";
 const KEY_B = "b|local|~/.maia-b|default";
 const KEY_OTHER = "a|local|~/.maia-other|default";
+const KEY_WORK = "c|local|~/.maia|work";
+const KEY_SSH = "d|ssh:host|~/.maia|default";
+const AVAILABLE = {
+  channel: "stable",
+  checkedAt: Date.UTC(2026, 10, 24, 8, 30, 0),
+  version: "1.0.0-canary.10",
+};
 
 let directory: string;
 let files: UpdaterFiles;
@@ -110,6 +118,14 @@ describe("updater overview", () => {
         },
         { installing: "1.0.0-canary.10", name: "b" },
       ],
+      paused: false,
+    });
+  });
+
+  it("leaves what the last run found to the check", async () => {
+    await seed({ available: AVAILABLE, nodes: {} });
+    expect(await run(readOverview(files))).toEqual({
+      nodes: [],
       paused: false,
     });
   });
@@ -372,5 +388,87 @@ describe("updater listing", () => {
       code: "blocked",
       message: "HOME is not set, so the updater's files cannot be found.",
     });
+  });
+});
+
+const policyFile = () => join(directory, "state", "update-policy");
+
+describe("updater check", () => {
+  it("follows canary and installs by itself before the updater has recorded anything", async () => {
+    const check = await run(readCheck(files, "default"));
+    expect(check).toEqual({
+      channel: "canary",
+      paused: false,
+      policy: { policy: "automatic" },
+    });
+  });
+
+  it("reports what the last run found, with its time as ISO text and its channel", async () => {
+    await seed({ available: AVAILABLE, nodes: {} });
+    expect(await run(readCheck(files, "default"))).toMatchObject({
+      available: {
+        channel: "stable",
+        checkedAt: "2026-11-24T08:30:00.000Z",
+        version: "1.0.0-canary.10",
+      },
+      channel: "stable",
+    });
+  });
+
+  it("names the one local record that carries this Node's profile", async () => {
+    await seed({
+      nodes: {
+        [KEY_A]: { version: VERSION },
+        [KEY_SSH]: { version: VERSION },
+        [KEY_WORK]: { version: VERSION },
+      },
+    });
+    expect(await run(readCheck(files, "default"))).toMatchObject({ node: "a" });
+    expect(await run(readCheck(files, "work"))).toMatchObject({ node: "c" });
+  });
+
+  it.each([
+    {
+      name: "two local records carry the profile",
+      nodes: { [KEY_A]: { version: VERSION }, [KEY_B]: { version: VERSION } },
+    },
+    {
+      name: "no record carries the profile",
+      nodes: { [KEY_WORK]: { version: VERSION } },
+    },
+    {
+      name: "the only record is on another machine",
+      nodes: { [KEY_SSH]: { version: VERSION } },
+    },
+    {
+      name: "a record has no identity",
+      nodes: { legacy: { version: VERSION } },
+    },
+  ])("names no Node when $name", async ({ nodes }) => {
+    await seed({ nodes });
+    expect(await run(readCheck(files, "default"))).not.toHaveProperty("node");
+  });
+
+  it("carries the pause with its reason", async () => {
+    await run(pauseWith(files, "demo freeze"));
+    expect(await run(readCheck(files, "default"))).toMatchObject({
+      paused: true,
+      reason: "demo freeze",
+    });
+  });
+
+  it("reads the policy beside the state file", async () => {
+    await seed({ nodes: {} });
+    await writeFile(policyFile(), "notify");
+    expect(await run(readCheck(files, "default"))).toMatchObject({
+      policy: { policy: "notify" },
+    });
+  });
+
+  it("reads a policy it cannot understand as manual and unreadable", async () => {
+    await seed({ nodes: {} });
+    await writeFile(policyFile(), "sometimes");
+    const { policy } = await run(readCheck(files, "default"));
+    expect(policy).toEqual({ policy: "manual", unreadable: true });
   });
 });

@@ -270,6 +270,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "reach.changed",
       "memory.changed",
       "update.paused",
+      "update.policy-set",
       "update.resumed",
       "update.rollback-requested",
     ],

@@ -865,10 +865,18 @@ export {
   machinePrincipalSchema,
 } from "./machine-principal/index.js";
 export {
+  type NodeUpdateCheckResult,
+  nodeUpdateCheckResultSchema,
   type NodeUpdatePauseParameters,
   nodeUpdatePauseParametersSchema,
   type NodeUpdatePauseResult,
   nodeUpdatePauseResultSchema,
+  type NodeUpdatePolicyGetResult,
+  nodeUpdatePolicyGetResultSchema,
+  type NodeUpdatePolicySetParameters,
+  nodeUpdatePolicySetParametersSchema,
+  type NodeUpdatePolicySetResult,
+  nodeUpdatePolicySetResultSchema,
   type NodeUpdateResumeParameters,
   nodeUpdateResumeParametersSchema,
   type NodeUpdateResumeResult,

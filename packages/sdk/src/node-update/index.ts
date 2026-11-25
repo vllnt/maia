@@ -1,8 +1,13 @@
 export { type NodeUpdateClient } from "./node-update.js";
 export {
+  type NodeUpdateCheckResult,
   type NodeUpdatePauseParameters,
   nodeUpdatePauseParametersSchema,
   type NodeUpdatePauseResult,
+  type NodeUpdatePolicyGetResult,
+  type NodeUpdatePolicySetParameters,
+  nodeUpdatePolicySetParametersSchema,
+  type NodeUpdatePolicySetResult,
   type NodeUpdateResumeParameters,
   nodeUpdateResumeParametersSchema,
   type NodeUpdateResumeResult,

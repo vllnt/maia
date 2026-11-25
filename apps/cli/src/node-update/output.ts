@@ -1,5 +1,8 @@
 import type {
+  NodeUpdateCheckResult,
   NodeUpdatePauseResult,
+  NodeUpdatePolicyGetResult,
+  NodeUpdatePolicySetResult,
   NodeUpdateResumeResult,
   NodeUpdateRollbackConfirmResult,
   NodeUpdateRollbackPreviewResult,
@@ -9,7 +12,10 @@ import type {
 import { cell, fields, formatRows, tab } from "../command-line/emit/index.js";
 
 export type NodeUpdateResult =
+  | NodeUpdateCheckResult
   | NodeUpdatePauseResult
+  | NodeUpdatePolicyGetResult
+  | NodeUpdatePolicySetResult
   | NodeUpdateResumeResult
   | NodeUpdateRollbackConfirmResult
   | NodeUpdateRollbackPreviewResult
@@ -97,6 +103,41 @@ const stateChangeText = (
     ["Revision", result.revision],
   ]);
 
+/** The policy as a person reads it; a file the machine cannot read holds every update back. */
+const policyWords = ({
+  unreadable,
+  value,
+}: Pick<NodeUpdatePolicyGetResult, "unreadable" | "value">): string =>
+  unreadable === true
+    ? `${value} (the policy file is unreadable, so nothing installs by itself)`
+    : value;
+
+const checkText = (result: NodeUpdateCheckResult): string =>
+  fields([
+    ["Running", result.current],
+    ["Channel", result.channel],
+    ["Available", result.available ?? "none recorded yet"],
+    ["Checked", result.checkedAt ?? undefined],
+    ["Policy", policyWords(result.policy)],
+    ["Updates", result.paused === null ? "running" : "paused"],
+    ["Reason", result.paused?.reason],
+    ["Node", result.node ?? undefined],
+    ["Revision", result.revision],
+  ]);
+
+const policyText = (result: NodeUpdatePolicyGetResult): string =>
+  fields([
+    ["Policy", policyWords(result)],
+    ["Revision", result.revision],
+  ]);
+
+const policySetText = (result: NodeUpdatePolicySetResult): string =>
+  fields([
+    ["Policy", result.value],
+    ["Receipt", result.receiptId],
+    ["Revision", result.revision],
+  ]);
+
 /** Human text never carries the preview proof; `--json` does, for confirmation. */
 export const formatNodeUpdateResult = ({
   result,
@@ -104,6 +145,12 @@ export const formatNodeUpdateResult = ({
   switch (result.method) {
     case "node.update.show":
       return showText(result);
+    case "node.update.check":
+      return checkText(result);
+    case "node.update.policy.get":
+      return policyText(result);
+    case "node.update.policy.set":
+      return policySetText(result);
     case "node.update.pause":
     case "node.update.resume":
       return stateChangeText(result);

@@ -253,8 +253,12 @@ import type {
   InvocationContextShowParameters,
 } from "../invocation-context/index.js";
 import type {
+  NodeUpdateCheckResult,
   NodeUpdatePauseParameters,
   NodeUpdatePauseResult,
+  NodeUpdatePolicyGetResult,
+  NodeUpdatePolicySetParameters,
+  NodeUpdatePolicySetResult,
   NodeUpdateResumeParameters,
   NodeUpdateResumeResult,
   NodeUpdateRollbackConfirmParameters,
@@ -860,7 +864,10 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
   | LocalNodeRequest<"node.status", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"node.update.check", Readonly<Record<string, never>>>
   | LocalNodeRequest<"node.update.pause", NodeUpdatePauseParameters>
+  | LocalNodeRequest<"node.update.policy.get", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"node.update.policy.set", NodeUpdatePolicySetParameters>
   | LocalNodeRequest<"node.update.resume", NodeUpdateResumeParameters>
   | LocalNodeRequest<
       "node.update.rollback.confirm",
@@ -1323,7 +1330,10 @@ export type LocalNodeSuccessResult =
   | LocalNodeShutdownResult
   | LocalNodeStatusResult
   | MonitorBootstrapCreateResult
+  | NodeUpdateCheckResult
   | NodeUpdatePauseResult
+  | NodeUpdatePolicyGetResult
+  | NodeUpdatePolicySetResult
   | NodeUpdateResumeResult
   | NodeUpdateRollbackConfirmResult
   | NodeUpdateRollbackPreviewResult

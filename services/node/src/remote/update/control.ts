@@ -9,6 +9,13 @@ import {
 
 import { lockPathOf, withUpdateLock } from "./lock.js";
 import {
+  policyPathOf,
+  type PolicyReading,
+  readPolicy,
+  type UpdatePolicy,
+  writePolicy,
+} from "./policy.js";
+import {
   defaultStateFile,
   identityOfKey,
   type NodeIdentity,
@@ -59,8 +66,16 @@ export type UpdaterNodeEntry = {
   readonly view: UpdaterNodeView;
 };
 
+/** The release the updater's last run found on its channel, and when (ISO time). */
+export type UpdaterAvailable = {
+  readonly channel: string;
+  readonly checkedAt: string;
+  readonly version: string;
+};
+
 /** Every record of the updater, which an overview cuts to its bound. */
 export type UpdaterListing = {
+  readonly available?: UpdaterAvailable;
   readonly nodes: readonly UpdaterNodeEntry[];
   readonly paused: boolean;
   readonly reason?: string;
@@ -127,17 +142,84 @@ export const readListing = (
         ...Object.keys(state.attempts ?? {}),
       ]),
     ].toSorted();
-    return { ...pause, nodes: keys.map((key) => entryOf(state, key)) };
+    const { available } = state;
+    return {
+      ...pause,
+      ...(available === undefined
+        ? {}
+        : {
+            available: {
+              ...available,
+              checkedAt: DateTime.formatIso(
+                DateTime.makeUnsafe(available.checkedAt),
+              ),
+            },
+          }),
+      nodes: keys.map((key) => entryOf(state, key)),
+    };
   });
 
 /** The pause flag and, for each Node the updater has a record of (the first 64 by name), what it remembers. */
 export const readOverview = (
   files: UpdaterFiles,
 ): Effect.Effect<UpdaterOverview, RemoteInstallError, FileSystem.FileSystem> =>
-  Effect.map(readListing(files), ({ nodes, ...rest }) => ({
+  Effect.map(readListing(files), ({ available: _found, nodes, ...rest }) => ({
     ...rest,
     nodes: nodes.slice(0, NODE_LIMIT).map(({ view }) => view),
   }));
+
+/** The update policy the updater applies on this machine. */
+export const readPolicyWith = (
+  files: UpdaterFiles,
+): Effect.Effect<PolicyReading, never, FileSystem.FileSystem> =>
+  readPolicy(policyPathOf(files.state));
+
+/** Writes the update policy the updater reads at its next run. */
+export const setPolicyWith = (
+  files: UpdaterFiles,
+  policy: UpdatePolicy,
+): Effect.Effect<void, RemoteInstallError, FileSystem.FileSystem> =>
+  writePolicy(policyPathOf(files.state), policy);
+
+/**
+ * What `node.update.check` reports from the updater's files: what the last
+ * run found, the channel it follows (canary until a run has recorded one), the
+ * policy it applies, the pause and this machine's own Node in the updater's
+ * records (`node`), which is the one `local` record that carries `profile`, and
+ * none when no record or more than one fits.
+ */
+export type UpdaterCheck = {
+  readonly available?: UpdaterAvailable;
+  readonly channel: string;
+  readonly node?: string;
+  readonly paused: boolean;
+  readonly policy: PolicyReading;
+  readonly reason?: string;
+};
+
+export const readCheck = (
+  files: UpdaterFiles,
+  profile: string,
+): Effect.Effect<UpdaterCheck, RemoteInstallError, FileSystem.FileSystem> =>
+  Effect.zipWith(
+    readListing(files),
+    readPolicyWith(files),
+    ({ nodes, ...listing }, policy) => {
+      const own = nodes.filter(
+        ({ identity }) =>
+          identity?.transport === "local" && identity.profile === profile,
+      );
+      const [entry] = own;
+      return {
+        ...listing,
+        channel: listing.available?.channel ?? "canary",
+        ...(own.length === 1 && entry !== undefined
+          ? { node: entry.view.name }
+          : {}),
+        policy,
+      };
+    },
+  );
 
 /**
  * The updater's records on this machine, read from its default files. A

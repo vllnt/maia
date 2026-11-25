@@ -7,11 +7,15 @@ import { makeSessionTestDatabase } from "../testing/database.js";
 
 import {
   commitPause,
+  commitPolicy,
   commitRollback,
   findPauseReceipt,
+  findPolicyReceipt,
   findRollbackReceipt,
   type NodeUpdateStoreContext,
+  type PolicyCommand,
   previewRollback,
+  readPolicyRevision,
   readUpdateRevision,
   type RollbackConfirmation,
 } from "./store.js";
@@ -263,5 +267,124 @@ describe("pause and resume receipts", () => {
     const shown = preview();
     commitPause(contextAt(), pause);
     expect(confirm(contextAt(), shown).duplicate).toBe(false);
+  });
+});
+
+/** What the Node's writer does for a change: match a retry, then commit. */
+const apply = (context: NodeUpdateStoreContext, command: PolicyCommand) =>
+  findPolicyReceipt(context, command) ?? commitPolicy(context, command);
+
+describe("policy receipts", () => {
+  const change = {
+    commandId: "command_policy_1",
+    revision: "0",
+    value: "notify",
+  } as const;
+
+  it("starts at revision 0 and counts each change, the same value again included", () => {
+    expect(readPolicyRevision(database)).toBe("0");
+    apply(contextAt(), change);
+    expect(readPolicyRevision(database)).toBe("1");
+    apply(contextAt(), {
+      commandId: "command_policy_2",
+      revision: "1",
+      value: "notify",
+    });
+    expect(readPolicyRevision(database)).toBe("2");
+  });
+
+  it("keeps the policy's revision apart from the pause's", () => {
+    apply(contextAt(), change);
+    expect(readUpdateRevision(database)).toBe("0");
+    commitPause(contextAt(), {
+      commandId: "command_pause_1",
+      method: "node.update.pause",
+    });
+    expect(readPolicyRevision(database)).toBe("1");
+    expect(
+      apply(contextAt(), {
+        commandId: "command_policy_2",
+        revision: "1",
+        value: "manual",
+      }).duplicate,
+    ).toBe(false);
+  });
+
+  it("stores the value in the receipt and in an event on its own stream", () => {
+    apply(contextAt(), change);
+    expect(receipts("node.update.policy.set")).toEqual([
+      { resultJson: JSON.stringify({ value: "notify" }) },
+    ]);
+    expect(
+      database
+        .prepare(
+          "SELECT event_type AS eventType, aggregate_id AS aggregateId, payload_json AS payloadJson FROM domain_events",
+        )
+        .all(),
+    ).toEqual([
+      {
+        aggregateId: "update-policy",
+        eventType: "node.update.policy-set",
+        payloadJson: JSON.stringify({ value: "notify" }),
+      },
+    ]);
+  });
+
+  it("replays an exact retry as the same receipt, even after the revision moved on", () => {
+    const first = apply(contextAt(), change);
+    apply(contextAt(), {
+      commandId: "command_policy_2",
+      revision: "1",
+      value: "manual",
+    });
+    const again = apply(contextAt(), change);
+    expect(again).toMatchObject({
+      duplicate: true,
+      receiptId: first.receiptId,
+    });
+    expect(receipts("node.update.policy.set")).toHaveLength(2);
+  });
+
+  it("refuses a revision that is not the current one, before anything is applied", () => {
+    apply(contextAt(), change);
+    const stale = { ...change, commandId: "command_policy_2" };
+    expect(refused(() => findPolicyReceipt(contextAt(), stale))).toBe(
+      "storage_conflict",
+    );
+    expect(refused(() => apply(contextAt(), stale))).toBe("storage_conflict");
+    expect(
+      refused(() =>
+        findPolicyReceipt(contextAt(), {
+          ...stale,
+          revision: "5",
+        }),
+      ),
+    ).toBe("storage_conflict");
+    expect(receipts("node.update.policy.set")).toHaveLength(1);
+  });
+
+  it("refuses the commit when the revision moved between the lookup and the commit", () => {
+    apply(contextAt(), change);
+    expect(
+      refused(() =>
+        commitPolicy(contextAt(), { ...change, commandId: "command_policy_2" }),
+      ),
+    ).toBe("storage_conflict");
+    expect(receipts("node.update.policy.set")).toHaveLength(1);
+  });
+
+  it("refuses a reused command ID with another value", () => {
+    apply(contextAt(), change);
+    expect(
+      refused(() => apply(contextAt(), { ...change, value: "manual" })),
+    ).toBe("storage_conflict");
+    expect(receipts("node.update.policy.set")).toHaveLength(1);
+  });
+
+  it("keeps one actor's receipt from answering another's command", () => {
+    apply(contextAt(), change);
+    expect(refused(() => apply(contextAt(NOW, "actor_other"), change))).toBe(
+      "storage_conflict",
+    );
   });
 });

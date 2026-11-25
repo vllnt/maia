@@ -1,7 +1,12 @@
 import {
+  type NodeUpdateCheckResult,
   type NodeUpdatePauseParameters,
   nodeUpdatePauseParametersSchema,
   type NodeUpdatePauseResult,
+  type NodeUpdatePolicyGetResult,
+  type NodeUpdatePolicySetParameters,
+  nodeUpdatePolicySetParametersSchema,
+  type NodeUpdatePolicySetResult,
   type NodeUpdateResumeParameters,
   nodeUpdateResumeParametersSchema,
   type NodeUpdateResumeResult,
@@ -67,12 +72,35 @@ const pauseOperations = (node: CliNodeOperations) => ({
     ),
 });
 
+/** What the updater found and what it may do about it: two reads and one change, which carries its command ID and the policy revision it read. */
+const policyOperations = (node: CliNodeOperations) => ({
+  checkNodeUpdate: (): CliNodeEffect<NodeUpdateCheckResult> =>
+    node.runNodeClientOperation((client, options) =>
+      client.checkNodeUpdate(options),
+    ),
+  getNodeUpdatePolicy: (): CliNodeEffect<NodeUpdatePolicyGetResult> =>
+    node.runNodeClientOperation((client, options) =>
+      client.getNodeUpdatePolicy(options),
+    ),
+  setNodeUpdatePolicy: (
+    input: NodeUpdatePolicySetParameters,
+  ): CliNodeEffect<NodeUpdatePolicySetResult> =>
+    node.runValidatedNodeOperation(
+      input,
+      nodeUpdatePolicySetParametersSchema,
+      (client, parameters, options) =>
+        client.setNodeUpdatePolicy(parameters, options),
+      { commandId: input.commandId },
+    ),
+});
+
 /**
  * The updater on the Node's machine. Each change carries its command ID, so
  * an unknown outcome names what to reconcile.
  */
 export const makeNodeUpdateClient = (node: CliNodeOperations) => ({
   ...pauseOperations(node),
+  ...policyOperations(node),
   ...rollbackOperations(node),
 });
 

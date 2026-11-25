@@ -90,8 +90,11 @@ const NODE_HELP_BUDGET_BYTES = 3264;
  * the pull request).
  * The `skills sync` commands (X1) on top of those reach 102,264 bytes with a
  * nightly version; this review sets 100 KiB (decision in the pull request).
+ * The update check and policy commands (WU3-1) on top of main at c025c572 reach
+ * 103,288 bytes with a nightly version; this review sets 101 KiB (decision in
+ * the pull request).
  */
-const TREE_HELP_BUDGET_BYTES = 100 * 1024;
+const TREE_HELP_BUDGET_BYTES = 101 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

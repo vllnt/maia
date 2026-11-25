@@ -1,6 +1,10 @@
 import type {
+  NodeUpdateCheckResult,
   NodeUpdatePauseParameters,
   NodeUpdatePauseResult,
+  NodeUpdatePolicyGetResult,
+  NodeUpdatePolicySetParameters,
+  NodeUpdatePolicySetResult,
   NodeUpdateResumeParameters,
   NodeUpdateResumeResult,
   NodeUpdateRollbackConfirmParameters,
@@ -13,10 +17,16 @@ import type {
 import type { LocalNodeRequestOptions } from "../request/index.js";
 
 export type NodeUpdateClient = {
+  readonly checkNodeUpdate: (
+    options: LocalNodeRequestOptions,
+  ) => Promise<NodeUpdateCheckResult>;
   readonly confirmNodeUpdateRollback: (
     parameters: NodeUpdateRollbackConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<NodeUpdateRollbackConfirmResult>;
+  readonly getNodeUpdatePolicy: (
+    options: LocalNodeRequestOptions,
+  ) => Promise<NodeUpdatePolicyGetResult>;
   readonly pauseNodeUpdate: (
     parameters: NodeUpdatePauseParameters,
     options: LocalNodeRequestOptions,
@@ -29,6 +39,10 @@ export type NodeUpdateClient = {
     parameters: NodeUpdateResumeParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<NodeUpdateResumeResult>;
+  readonly setNodeUpdatePolicy: (
+    parameters: NodeUpdatePolicySetParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<NodeUpdatePolicySetResult>;
   readonly showNodeUpdate: (
     options: LocalNodeRequestOptions,
   ) => Promise<NodeUpdateShowResult>;

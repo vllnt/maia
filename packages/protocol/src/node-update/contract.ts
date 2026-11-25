@@ -2,8 +2,12 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  nodeUpdateCheckResultEffectSchema,
   nodeUpdatePauseParametersEffectSchema,
   nodeUpdatePauseResultEffectSchema,
+  nodeUpdatePolicyGetResultEffectSchema,
+  nodeUpdatePolicySetParametersEffectSchema,
+  nodeUpdatePolicySetResultEffectSchema,
   nodeUpdateResumeParametersEffectSchema,
   nodeUpdateResumeResultEffectSchema,
   nodeUpdateRollbackConfirmParametersEffectSchema,
@@ -20,6 +24,33 @@ export const nodeUpdateShowResultSchema = make(
 );
 export type NodeUpdateShowResult = InferRuntimeSchema<
   typeof nodeUpdateShowResultSchema
+>;
+
+export const nodeUpdateCheckResultSchema = make(
+  nodeUpdateCheckResultEffectSchema,
+);
+export type NodeUpdateCheckResult = InferRuntimeSchema<
+  typeof nodeUpdateCheckResultSchema
+>;
+
+export const nodeUpdatePolicyGetResultSchema = make(
+  nodeUpdatePolicyGetResultEffectSchema,
+);
+export type NodeUpdatePolicyGetResult = InferRuntimeSchema<
+  typeof nodeUpdatePolicyGetResultSchema
+>;
+
+export const nodeUpdatePolicySetParametersSchema = make(
+  nodeUpdatePolicySetParametersEffectSchema,
+);
+export type NodeUpdatePolicySetParameters = InferRuntimeSchema<
+  typeof nodeUpdatePolicySetParametersSchema
+>;
+export const nodeUpdatePolicySetResultSchema = make(
+  nodeUpdatePolicySetResultEffectSchema,
+);
+export type NodeUpdatePolicySetResult = InferRuntimeSchema<
+  typeof nodeUpdatePolicySetResultSchema
 >;
 
 export const nodeUpdatePauseParametersSchema = make(

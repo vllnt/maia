@@ -447,10 +447,15 @@ export {
   watchNodeChanges,
 } from "./node-changes/index.js";
 export {
+  type NodeUpdateCheckResult,
   type NodeUpdateClient,
   type NodeUpdatePauseParameters,
   nodeUpdatePauseParametersSchema,
   type NodeUpdatePauseResult,
+  type NodeUpdatePolicyGetResult,
+  type NodeUpdatePolicySetParameters,
+  nodeUpdatePolicySetParametersSchema,
+  type NodeUpdatePolicySetResult,
   type NodeUpdateResumeParameters,
   nodeUpdateResumeParametersSchema,
   type NodeUpdateResumeResult,

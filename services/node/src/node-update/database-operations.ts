@@ -15,7 +15,10 @@ import {
 import {
   type PauseCommand,
   pauseReceipt,
+  type PolicyCommand,
+  policyReceipt,
   previewRollback,
+  readPolicyRevision,
   readUpdateRevision,
   type Receipt,
   type RollbackConfirmation,
@@ -68,6 +71,24 @@ const recorderOf =
       }),
     );
 
+/** The policy's revision and receipts, on a stream of their own beside the pause's. */
+const policyOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+  recorded: ReturnType<typeof recorderOf>,
+) => ({
+  readNodeUpdatePolicyRevision: wrapStoreWriteAtLock(
+    semaphore,
+    Effect.void,
+    () => readPolicyRevision(database),
+  ),
+  recordNodeUpdatePolicy: <TError, TContext>(
+    actorId: string,
+    command: PolicyCommand,
+    apply: Effect.Effect<void, TError, TContext>,
+  ) => recorded(actorId, policyReceipt(command), apply),
+});
+
 /** Update requests share the Node's single writer, so a read sees each committed change. */
 export const makeNodeUpdateDatabaseOperations = (
   database: DatabaseSync,
@@ -84,6 +105,7 @@ export const makeNodeUpdateDatabaseOperations = (
       wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
         previewRollback({ actorId, database, proofKey, sampleNow }, input),
       ),
+    ...policyOperations(database, semaphore, recorded),
     readNodeUpdateRevision: wrapStoreWriteAtLock(semaphore, Effect.void, () =>
       readUpdateRevision(database),
     ),

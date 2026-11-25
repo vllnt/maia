@@ -16,6 +16,30 @@ const version = Schema.String.check(
 );
 const reason = Schema.String.check(Schema.isMaxLength(256));
 const REPAIR_TEXT_LIMIT = 2048;
+/** A release channel as the updater's config names it. */
+const channel = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u),
+);
+
+/**
+ * What the updater does with a release it finds. `automatic` installs it;
+ * `notify` and `manual` install nothing by themselves and leave the release
+ * for a person. The updater treats the last two alike: they differ in what a
+ * client shows.
+ */
+const updatePolicy = Schema.Literals(["automatic", "notify", "manual"]);
+
+/**
+ * The update policy as the updater would apply it. `unreadable` is present
+ * when its file fails to open or holds anything but one policy word: the
+ * updater then installs nothing, so `value` is `manual`. `revision` is the
+ * revision of the policy's own stream, which `node.update.policy.set` checks.
+ */
+const policyState = {
+  revision,
+  unreadable: Schema.optional(Schema.Literal(true)),
+  value: updatePolicy,
+};
 
 /**
  * What the updater on this machine remembers about one Node it maintains:
@@ -78,6 +102,45 @@ export const nodeUpdateShowResultEffectSchema = Schema.Struct({
   revision,
 });
 
+/**
+ * What the updater last found, read from its own files without a network call.
+ * `available` and `checkedAt` are what its last run recorded, `null` before
+ * one did. `node` is this Node's entry in the updater's records, `null` when
+ * it has none. `paused` is `null` or carries the reason as `node.update.show`
+ * does. `web` is `null` until a later slice describes the web build. `revision`
+ * is the stream revision `node.update.show` gives.
+ */
+export const nodeUpdateCheckResultEffectSchema = Schema.Struct({
+  available: Schema.NullOr(version),
+  channel,
+  checkedAt: Schema.NullOr(recordedAtEffectSchema),
+  current: version,
+  method: Schema.Literal("node.update.check"),
+  node: Schema.NullOr(nodeName),
+  paused: Schema.NullOr(Schema.Struct({ reason: Schema.optional(reason) })),
+  policy: Schema.Struct(policyState),
+  revision,
+  web: Schema.Null,
+});
+
+export const nodeUpdatePolicyGetResultEffectSchema = Schema.Struct({
+  ...policyState,
+  method: Schema.Literal("node.update.policy.get"),
+});
+
+export const nodeUpdatePolicySetParametersEffectSchema = Schema.Struct({
+  commandId: id,
+  revision,
+  value: updatePolicy,
+});
+export const nodeUpdatePolicySetResultEffectSchema = Schema.Struct({
+  method: Schema.Literal("node.update.policy.set"),
+  receiptId: id,
+  replayed: Schema.Boolean,
+  revision,
+  value: updatePolicy,
+});
+
 export const nodeUpdatePauseParametersEffectSchema = Schema.Struct({
   commandId: id,
   reason: Schema.optional(reason),
@@ -128,6 +191,18 @@ export const nodeUpdateRequestEffectSchema = Schema.Union([
     parameters: nodeUpdateShowParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("node.update.check"),
+    parameters: nodeUpdateShowParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("node.update.policy.get"),
+    parameters: nodeUpdateShowParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("node.update.policy.set"),
+    parameters: nodeUpdatePolicySetParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("node.update.pause"),
     parameters: nodeUpdatePauseParametersEffectSchema,
   }),
@@ -146,6 +221,9 @@ export const nodeUpdateRequestEffectSchema = Schema.Union([
 ]);
 export const nodeUpdateResultEffectSchema = Schema.Union([
   nodeUpdateShowResultEffectSchema,
+  nodeUpdateCheckResultEffectSchema,
+  nodeUpdatePolicyGetResultEffectSchema,
+  nodeUpdatePolicySetResultEffectSchema,
   nodeUpdatePauseResultEffectSchema,
   nodeUpdateResumeResultEffectSchema,
   nodeUpdateRollbackPreviewResultEffectSchema,

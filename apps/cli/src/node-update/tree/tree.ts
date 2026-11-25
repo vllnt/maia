@@ -2,7 +2,10 @@ const update = () => import("../index.js");
 
 /** The updater on the Node's machine. These `node update` rows join `NODE_TREE`, which owns the `node` root command. */
 export const NODE_UPDATE_TREE = {
-  groups: [["node update", "The updater on the Node's machine."]],
+  groups: [
+    ["node update", "The updater on the Node's machine."],
+    ["node update policy", "What the updater does with a release it finds."],
+  ],
   leaves: [
     [
       "node update show",
@@ -10,6 +13,27 @@ export const NODE_UPDATE_TREE = {
       "node.update.show",
       "Show whether updates are paused and each Node's update state.",
       { run: [update, "runNodeUpdateShow"] },
+    ],
+    [
+      "node update check",
+      1,
+      "node.update.check",
+      "Show the running version, the last release found and the update policy.",
+      { run: [update, "runNodeUpdateCheck"] },
+    ],
+    [
+      "node update policy show",
+      1,
+      "node.update.policy.get",
+      "Show whether the updater installs a release it finds by itself.",
+      { run: [update, "runNodeUpdatePolicyShow"] },
+    ],
+    [
+      "node update policy set <automatic|notify|manual> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "node.update.policy.set",
+      "Choose what the updater does with a release it finds.",
+      { run: [update, "runNodeUpdatePolicySet"] },
     ],
     [
       "node update pause [--reason <text>] [--command-id <id>]",

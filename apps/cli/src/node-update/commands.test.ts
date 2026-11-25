@@ -231,6 +231,198 @@ void test("node update pause and resume mint a command ID when none is given, an
   assert.match(resume.stdout.join(""), /Receipt: +receipt_resume/u);
 });
 
+const nil: null = JSON.parse("null");
+
+const checked = {
+  available: "1.0.0-canary.9",
+  channel: "canary",
+  checkedAt: validUntil,
+  current: "1.0.0-canary.8",
+  method: "node.update.check",
+  node: "node-a",
+  paused: { reason: "release freeze" },
+  policy: { revision: "3", value: "notify" },
+  revision: "5",
+  web: nil,
+} as const;
+
+void test("node update check prints what is running, what was found, the policy and the pause", async () => {
+  const output = answering(checked);
+  assert.equal(await output.run(["node", "update", "check"]), 0);
+  assert.deepEqual(output.requests, [
+    { method: "node.update.check", parameters: {} },
+  ]);
+  const text = output.stdout.join("");
+  assert.match(text, /Running: +1\.0\.0-canary\.8/u);
+  assert.match(text, /Channel: +canary/u);
+  assert.match(text, /Available: +1\.0\.0-canary\.9/u);
+  assert.match(text, /Checked: +2026-11-19T10:00:30\.000Z/u);
+  assert.match(text, /Policy: +notify/u);
+  assert.match(text, /Updates: +paused/u);
+  assert.match(text, /Reason: +release freeze/u);
+  assert.match(text, /Node: +node-a/u);
+  const json = answering(checked);
+  assert.equal(await json.run(["--json", "node", "update", "check"]), 0);
+  assert.deepEqual(JSON.parse(json.stdout.join("")), {
+    ok: true,
+    result: { command: "node.update.check", result: checked },
+  });
+});
+
+void test("node update check says so when no update run has found a release, and shows a running updater", async () => {
+  const output = answering({
+    ...checked,
+    available: nil,
+    checkedAt: nil,
+    node: nil,
+    paused: nil,
+    policy: { revision: "0", unreadable: true, value: "manual" },
+  });
+  assert.equal(await output.run(["node", "update", "check"]), 0);
+  const text = output.stdout.join("");
+  assert.match(text, /Available: +none recorded yet/u);
+  assert.match(text, /Policy: +manual \(the policy file is unreadable/u);
+  assert.match(text, /Updates: +running/u);
+  assert.doesNotMatch(text, /Checked:|Reason:|Node:/u);
+});
+
+void test("node update policy show prints the word and the revision a change must repeat", async () => {
+  const output = answering({
+    method: "node.update.policy.get",
+    revision: "3",
+    value: "notify",
+  });
+  assert.equal(await output.run(["node", "update", "policy", "show"]), 0);
+  assert.deepEqual(output.requests, [
+    { method: "node.update.policy.get", parameters: {} },
+  ]);
+  assert.match(output.stdout.join(""), /Policy: +notify/u);
+  assert.match(output.stdout.join(""), /Revision: +3/u);
+  const unreadable = answering({
+    method: "node.update.policy.get",
+    revision: "0",
+    unreadable: true,
+    value: "manual",
+  });
+  assert.equal(
+    await unreadable.run(["--json", "node", "update", "policy", "show"]),
+    0,
+  );
+  assert.deepEqual(JSON.parse(unreadable.stdout.join("")), {
+    ok: true,
+    result: {
+      command: "node.update.policy.get",
+      result: {
+        method: "node.update.policy.get",
+        revision: "0",
+        unreadable: true,
+        value: "manual",
+      },
+    },
+  });
+});
+
+void test("node update policy set sends the word, the revision it read and its command ID, and prints the receipt", async () => {
+  const output = answering({
+    method: "node.update.policy.set",
+    receiptId: "receipt_policy",
+    replayed: false,
+    revision: "4",
+    value: "manual",
+  });
+  assert.equal(
+    await output.run([
+      "node",
+      "update",
+      "policy",
+      "set",
+      "manual",
+      "--expected-revision",
+      "3",
+      "--command-id",
+      "command_policy",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "node.update.policy.set",
+      parameters: {
+        commandId: "command_policy",
+        revision: "3",
+        value: "manual",
+      },
+    },
+  ]);
+  assert.match(output.stdout.join(""), /Policy: +manual/u);
+  assert.match(output.stdout.join(""), /Receipt: +receipt_policy/u);
+  assert.match(output.stdout.join(""), /Revision: +4/u);
+});
+
+void test("node update policy set mints a command ID when none is given", async () => {
+  const output = answering({
+    method: "node.update.policy.set",
+    receiptId: "receipt_policy",
+    replayed: false,
+    revision: "1",
+    value: "automatic",
+  });
+  assert.equal(
+    await output.run([
+      "node",
+      "update",
+      "policy",
+      "set",
+      "automatic",
+      "--expected-revision",
+      "0",
+    ]),
+    0,
+  );
+  assert.match(
+    String(
+      Reflect.get(new Object(output.requests[0]?.parameters), "commandId"),
+    ),
+    /^[A-Za-z0-9_.:-]+$/u,
+  );
+});
+
+void test("node update policy set refuses a missing revision, an unknown word and a stray argument before any request", async () => {
+  const output = answering({});
+  const codes = await Promise.all(
+    [
+      ["node", "update", "policy", "set", "manual"],
+      [
+        "node",
+        "update",
+        "policy",
+        "set",
+        "sometimes",
+        "--expected-revision",
+        "0",
+      ],
+      ["node", "update", "policy", "set", "--expected-revision", "0"],
+      [
+        "node",
+        "update",
+        "policy",
+        "set",
+        "manual",
+        "notify",
+        "--expected-revision",
+        "0",
+      ],
+      ["node", "update", "policy", "set", "manual", "--expected-revision", "x"],
+      ["node", "update", "policy", "show", "manual"],
+      ["node", "update", "check", "node-a"],
+    ].map((argv) => output.run(argv)),
+  );
+  codes.forEach((code) => {
+    assert.equal(code, 64);
+  });
+  assert.deepEqual(output.requests, []);
+});
+
 void test("the update leaves refuse a stray positional and an unknown option before any request", async () => {
   const output = answering({});
   const codes = await Promise.all(

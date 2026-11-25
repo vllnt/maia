@@ -6,8 +6,13 @@ import {
 } from "../local-node/index.js";
 
 import {
+  NODE_UPDATE_FEATURE,
+  nodeUpdateCheckResultSchema,
   nodeUpdatePauseParametersSchema,
   nodeUpdatePauseResultSchema,
+  nodeUpdatePolicyGetResultSchema,
+  nodeUpdatePolicySetParametersSchema,
+  nodeUpdatePolicySetResultSchema,
   nodeUpdateResumeParametersSchema,
   nodeUpdateResumeResultSchema,
   nodeUpdateRollbackConfirmParametersSchema,
@@ -26,6 +31,181 @@ const confirmation = {
   revision: "0",
   validUntil: "2026-11-21T10:00:30.000Z",
 };
+
+const nil: null = JSON.parse("null");
+
+const check = {
+  available: "0.1.0-c",
+  channel: "canary",
+  checkedAt: "2026-11-21T09:00:00.000Z",
+  current: "0.1.0-b",
+  method: "node.update.check",
+  node: "node-a",
+  paused: { reason: "freeze" },
+  policy: { revision: "2", value: "notify" },
+  revision: "3",
+  web: nil,
+};
+
+describe("node update policy and check contract", () => {
+  it("accepts only the three policy words, with the revision the caller saw, to set the policy", () => {
+    ["automatic", "notify", "manual"].forEach((value) => {
+      expect(
+        nodeUpdatePolicySetParametersSchema.safeParse({
+          commandId: "cmd-1",
+          revision: "0",
+          value,
+        }).success,
+      ).toBe(true);
+    });
+    [
+      { value: "Automatic" },
+      { value: "" },
+      { value: "off" },
+      { revision: "-1" },
+      { revision: undefined },
+      { commandId: undefined },
+      { extra: true },
+    ].forEach((patch) => {
+      expect(
+        nodeUpdatePolicySetParametersSchema.safeParse({
+          commandId: "cmd-1",
+          revision: "0",
+          value: "manual",
+          ...patch,
+        }).success,
+      ).toBe(false);
+    });
+  });
+
+  it("answers a get with the policy the updater applies, flagging a file it cannot read", () => {
+    const get = {
+      method: "node.update.policy.get",
+      revision: "0",
+      value: "automatic",
+    };
+    expect(nodeUpdatePolicyGetResultSchema.safeParse(get).success).toBe(true);
+    expect(
+      nodeUpdatePolicyGetResultSchema.safeParse({
+        ...get,
+        unreadable: true,
+        value: "manual",
+      }).success,
+    ).toBe(true);
+    expect(
+      nodeUpdatePolicyGetResultSchema.safeParse({ ...get, unreadable: false })
+        .success,
+    ).toBe(false);
+    expect(
+      nodeUpdatePolicyGetResultSchema.safeParse({ ...get, value: "off" })
+        .success,
+    ).toBe(false);
+  });
+
+  it("answers a set with the policy it wrote and its receipt", () => {
+    const set = {
+      method: "node.update.policy.set",
+      receiptId: "receipt-1",
+      replayed: false,
+      revision: "1",
+      value: "notify",
+    };
+    expect(nodeUpdatePolicySetResultSchema.safeParse(set).success).toBe(true);
+    expect(
+      nodeUpdatePolicySetResultSchema.safeParse({ ...set, value: "off" })
+        .success,
+    ).toBe(false);
+  });
+
+  it("answers a check with what the last run found, beside the policy and the pause", () => {
+    expect(nodeUpdateCheckResultSchema.safeParse(check).success).toBe(true);
+    expect(
+      nodeUpdateCheckResultSchema.safeParse({
+        ...check,
+        available: nil,
+        checkedAt: nil,
+        node: nil,
+        paused: nil,
+      }).success,
+    ).toBe(true);
+    [
+      { web: {} },
+      { channel: "Canary" },
+      { current: nil },
+      { available: "../1" },
+      { policy: "notify" },
+      { policy: { revision: "2", value: "off" } },
+      { paused: { reason: "x".repeat(257) } },
+      { extra: true },
+    ].forEach((patch) => {
+      expect(
+        nodeUpdateCheckResultSchema.safeParse({ ...check, ...patch }).success,
+      ).toBe(false);
+    });
+    expect(
+      nodeUpdateCheckResultSchema.safeParse({ ...check, paused: {} }).success,
+    ).toBe(true);
+  });
+
+  it("joins the local Node request and result unions", () => {
+    [
+      { method: "node.update.check", parameters: {} },
+      { method: "node.update.policy.get", parameters: {} },
+      {
+        method: "node.update.policy.set",
+        parameters: { commandId: "cmd-1", revision: "0", value: "manual" },
+      },
+    ].forEach((request) => {
+      expect(localNodeRequestPayloadSchema.safeParse(request).success).toBe(
+        true,
+      );
+    });
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "node.update.policy.set",
+        parameters: { commandId: "cmd-1", value: "manual" },
+      }).success,
+    ).toBe(false);
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "node.update.check",
+        parameters: { extra: true },
+      }).success,
+    ).toBe(false);
+    expect(localNodeSuccessResultSchema.safeParse(check).success).toBe(true);
+  });
+
+  it("describes the policy change as a reversible receipt with a revision guard, and the two reads as plain reads", () => {
+    const byMethod = new Map(
+      NODE_UPDATE_FEATURE.operations.map((operation) => [
+        operation.method,
+        operation,
+      ]),
+    );
+    const set = byMethod.get("node.update.policy.set");
+    const pause = byMethod.get("node.update.pause");
+    expect(set?.policy).toEqual({ ...pause?.policy, revisionGuard: true });
+    expect(set?.projections).toMatchObject({
+      agent: { access: "unsupported" },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    });
+    const reads = ["node.update.check", "node.update.policy.get"] as const;
+    reads.forEach((method) => {
+      const read = byMethod.get(method);
+      expect(read?.policy).toEqual(byMethod.get("node.update.show")?.policy);
+      expect(read?.projections).toMatchObject({
+        cli: true,
+        coordinator: false,
+        paired: true,
+      });
+    });
+  });
+});
 
 describe("node update contract", () => {
   it("shows what the updater remembers about each Node it maintains", () => {

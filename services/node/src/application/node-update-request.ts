@@ -3,7 +3,7 @@ import type {
   LocalNodeRequestPayload,
   LocalNodeSuccessResult,
 } from "@maiaos/protocol";
-import { Effect, type FileSystem, type Layer, Schema } from "effect";
+import { Effect, type FileSystem, type Layer, Option, Schema } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import type {
@@ -13,10 +13,17 @@ import type {
 import {
   defaultUpdaterFiles,
   pauseWith,
+  type PolicyReading,
+  readCheck,
   readOverview,
+  readPolicyWith,
   requestRollback,
   resumeWith,
   rollbackSource,
+  setPolicyWith,
+  type UpdatePolicy,
+  updatePolicySchema,
+  type UpdaterCheck,
   type UpdaterFiles,
 } from "../remote/update/index.js";
 import {
@@ -34,6 +41,9 @@ const decodeRollback = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({ from: Schema.String, node: Schema.String }),
   ),
+);
+const decodePolicyChange = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ value: updatePolicySchema })),
 );
 
 const receiptOf = (stored: PersistedCommandResult) => ({
@@ -143,20 +153,101 @@ const resumeOf =
       (stored) => ({ paused: false as const, ...receiptOf(stored) }),
     );
 
+/** The policy word as clients read it, with the revision of its stream; a file the machine cannot read shows as `manual` and `unreadable`. */
+const policyView = (
+  revision: string,
+  { policy, unreadable }: PolicyReading,
+) => ({
+  revision,
+  ...(unreadable === undefined ? {} : { unreadable }),
+  value: policy,
+});
+
+/** The JSON null a result carries for a value it does not have yet. */
+const nil = Option.getOrNull(Option.none());
+
+const orNil = <TValue>(value: TValue | undefined) =>
+  Option.getOrNull(Option.fromUndefinedOr(value));
+
+/** The pause as `check` reports it: null when updates run, else an object that holds the reason when there is one. */
+const pausedView = ({ paused, reason }: UpdaterCheck) => {
+  if (!paused) return nil;
+  return reason === undefined ? {} : { reason };
+};
+
+const policyReadOf = (database: NodeUpdateDatabaseOperations, onHost: OnHost) =>
+  Effect.zipWith(
+    database.readNodeUpdatePolicyRevision,
+    onHost(readPolicyWith),
+    policyView,
+  );
+
+const policySetOf =
+  (database: NodeUpdateDatabaseOperations, onHost: OnHost) =>
+  (
+    actorId: string,
+    input: {
+      readonly commandId: string;
+      readonly revision: string;
+      readonly value: UpdatePolicy;
+    },
+  ) =>
+    Effect.map(
+      database.recordNodeUpdatePolicy(
+        actorId,
+        input,
+        onHost((files) => setPolicyWith(files, input.value)),
+      ),
+      (stored) => ({
+        ...decodePolicyChange(stored.resultJson),
+        ...receiptOf(stored),
+      }),
+    );
+
+/** What the updater's last run found, with what a client needs to judge it: the version running, the policy and the pause. `web` stays null until a web artifact exists. */
+const checkOf = (
+  database: NodeUpdateDatabaseOperations,
+  onHost: OnHost,
+  identity: { readonly current: string; readonly profile: string },
+) =>
+  Effect.zipWith(
+    Effect.all([
+      database.readNodeUpdateRevision,
+      database.readNodeUpdatePolicyRevision,
+    ]),
+    onHost((files) => readCheck(files, identity.profile)),
+    ([revision, policyRevision], seen: UpdaterCheck) => ({
+      available: orNil(seen.available?.version),
+      channel: seen.channel,
+      checkedAt: orNil(seen.available?.checkedAt),
+      current: identity.current,
+      node: orNil(seen.node),
+      paused: pausedView(seen),
+      policy: policyView(policyRevision, seen.policy),
+      revision,
+      web: nil,
+    }),
+  );
+
 /**
- * The updater on this Node's machine: its pause flag and state live in the
- * home state directory, the same files `maia-node remote pause` and the timer
- * use, so a request here and a command in a shell act on one updater.
+ * The updater on this Node's machine: its pause flag, policy and state live in
+ * the home state directory, the same files `maia-node remote pause` and the
+ * timer use, so a request here and a command in a shell act on one updater.
+ * `current` is the version this Node runs and `profile` the one it serves.
  */
 export const makeNodeUpdate = (
   database: NodeUpdateDatabaseOperations,
+  identity: { readonly current: string; readonly profile: string },
   host: Layer.Layer<FileSystem.FileSystem> = NodeFileSystem.layer,
 ) => {
   const onHost = hostOn(host);
   return {
     ...rollbackOperations(database, onHost),
+    check: checkOf(database, onHost, identity),
     pause: pauseOf(database, onHost),
+    policy: policyReadOf(database, onHost),
     resume: resumeOf(database, onHost),
+    setPolicy: policySetOf(database, onHost),
     show: Effect.zipWith(
       database.readNodeUpdateRevision,
       onHost(readOverview),
@@ -171,6 +262,8 @@ export type NodeUpdateRequestServices = {
   readonly database: NodeUpdateDatabaseOperations;
   /** The files the updater reads and writes; the Node's own home unless a test supplies one. */
   readonly host?: Layer.Layer<FileSystem.FileSystem>;
+  /** The version this Node runs, which `node.update.check` reports as current. */
+  readonly maiaVersion: string;
   readonly profile: string;
 };
 
@@ -185,7 +278,8 @@ type NodeUpdateResult = Extract<
 
 const tagged =
   <TMethod extends string>(method: TMethod) =>
-  <TResult extends object>(result: TResult) => ({ ...result, method });
+  <TResult extends object>(effect: Effect.Effect<TResult, NodeRuntimeError>) =>
+    Effect.map(effect, (result) => ({ ...result, method }));
 
 const run = (
   update: NodeUpdateService,
@@ -194,26 +288,26 @@ const run = (
 ): Effect.Effect<NodeUpdateResult, NodeRuntimeError> => {
   switch (request.method) {
     case "node.update.show":
-      return Effect.map(update.show, tagged(request.method));
+      return tagged(request.method)(update.show);
+    case "node.update.check":
+      return tagged(request.method)(update.check);
+    case "node.update.policy.get":
+      return tagged(request.method)(update.policy);
+    case "node.update.policy.set":
+      return tagged(request.method)(
+        update.setPolicy(actorId, request.parameters),
+      );
     case "node.update.pause":
-      return Effect.map(
-        update.pause(actorId, request.parameters),
-        tagged(request.method),
-      );
+      return tagged(request.method)(update.pause(actorId, request.parameters));
     case "node.update.resume":
-      return Effect.map(
-        update.resume(actorId, request.parameters),
-        tagged(request.method),
-      );
+      return tagged(request.method)(update.resume(actorId, request.parameters));
     case "node.update.rollback.preview":
-      return Effect.map(
+      return tagged(request.method)(
         update.previewRollback(actorId, request.parameters),
-        tagged(request.method),
       );
     case "node.update.rollback.confirm":
-      return Effect.map(
+      return tagged(request.method)(
         update.confirmRollback(actorId, request.parameters),
-        tagged(request.method),
       );
   }
 };
@@ -236,12 +330,16 @@ export const executeNodeUpdateRequest = Effect.fn("NodeUpdate.executeRequest")(
     request: NodeUpdateRequest,
     invocationCredential?: Uint8Array,
   ): Effect.fn.Return<NodeUpdateResult, NodeRuntimeError> {
-    const { database, host, profile } = services;
+    const { database, host, maiaVersion, profile } = services;
     if (invocationCredential !== undefined)
       return yield* Effect.fail(operatorRequired());
     const client = yield* showAuthenticatedClientContext(profile);
     if (client.attachmentUsed || client.principal.kind !== "client")
       return yield* Effect.fail(operatorRequired());
-    return yield* run(makeNodeUpdate(database, host), client.actorId, request);
+    return yield* run(
+      makeNodeUpdate(database, { current: maiaVersion, profile }, host),
+      client.actorId,
+      request,
+    );
   },
 );

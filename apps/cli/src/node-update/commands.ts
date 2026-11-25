@@ -11,11 +11,12 @@ import {
   writeNodeResult,
 } from "../command-line/emit/index.js";
 import {
-  type CliArgumentError,
+  CliArgumentError,
   type OptionSpec,
   type ParsedOptions,
   parseOptions,
   parseOptionsWith,
+  readExpectedRevision,
   requirePositionals,
 } from "../command-line/input/index.js";
 import {
@@ -65,6 +66,61 @@ export const runNodeUpdateShow = (
     const { showNodeUpdate } = context.dependencies;
     if (showNodeUpdate === undefined) return yield* missingClient();
     return write(context)(yield* showNodeUpdate());
+  });
+
+/** `maia node update check`. */
+export const runNodeUpdateCheck = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    requirePositionals(parseOptions(tokens, new Set()).positionals, 0);
+    const { checkNodeUpdate } = context.dependencies;
+    if (checkNodeUpdate === undefined) return yield* missingClient();
+    return write(context)(yield* checkNodeUpdate());
+  });
+
+/** `maia node update policy show`. */
+export const runNodeUpdatePolicyShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    requirePositionals(parseOptions(tokens, new Set()).positionals, 0);
+    const { getNodeUpdatePolicy } = context.dependencies;
+    if (getNodeUpdatePolicy === undefined) return yield* missingClient();
+    return write(context)(yield* getNodeUpdatePolicy());
+  });
+
+const POLICY_SET_OPTIONS = new Set(["--command-id", "--expected-revision"]);
+const POLICIES = ["automatic", "notify", "manual"] as const;
+
+/** The policy word the person typed, narrowed to the protocol's three values. */
+const readPolicyWord = (word: string | undefined) => {
+  const policy = POLICIES.find((candidate) => candidate === word);
+  if (policy === undefined)
+    throw new CliArgumentError(
+      "The update policy must be 'automatic', 'notify' or 'manual'.",
+    );
+  return policy;
+};
+
+/** `maia node update policy set <automatic|notify|manual> --expected-revision <revision>`. */
+export const runNodeUpdatePolicySet = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { options, positionals } = parseOptions(tokens, POLICY_SET_OPTIONS);
+    requirePositionals(positionals, 1);
+    const { setNodeUpdatePolicy } = context.dependencies;
+    if (setNodeUpdatePolicy === undefined) return yield* missingClient();
+    const value = readPolicyWord(positionals[0]);
+    const revision = readExpectedRevision(options.get("--expected-revision"));
+    const commandId = yield* commandIdentifier(options.get("--command-id"));
+    return write(context)(
+      yield* setNodeUpdatePolicy({ commandId, revision, value }),
+    );
   });
 
 const PAUSE_OPTIONS = new Set(["--command-id", "--reason"]);

@@ -1064,10 +1064,13 @@ const makeDefaultCliDependencies = (
     {
       ...binding,
       names: [
+        "checkNodeUpdate",
         "confirmNodeUpdateRollback",
+        "getNodeUpdatePolicy",
         "pauseNodeUpdate",
         "previewNodeUpdateRollback",
         "resumeNodeUpdate",
+        "setNodeUpdatePolicy",
         "showNodeUpdate",
       ],
     },

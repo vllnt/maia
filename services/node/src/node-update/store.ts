@@ -14,12 +14,19 @@ import {
 
 // Pause and resume share one stream, whose revision `show` reports. Each
 // Node's rollback has a stream of its own, so a pause never stales a preview
-// and a confirmed rollback stales the previews that came before it.
+// and a confirmed rollback stales the previews that came before it. The update
+// policy has its own stream too, so a policy change and a pause or rollback
+// never stale each other.
 const UPDATE_STREAM = { aggregateId: "update", aggregateType: "node" } as const;
+const POLICY_STREAM = {
+  aggregateId: "update-policy",
+  aggregateType: "node",
+} as const;
 const PREVIEW_TTL_MS = 30_000;
 
 export type PauseMethod = "node.update.pause" | "node.update.resume";
 const ROLLBACK_METHOD = "node.update.rollback.confirm";
+const POLICY_METHOD = "node.update.policy.set";
 
 /** What a person repeats to confirm a rollback: the Node, the version it leaves, the revision the preview saw and the proof of the Node's preview. */
 export type RollbackConfirmation = {
@@ -115,6 +122,69 @@ export const commitPause = (
       ),
       targetId: UPDATE_STREAM.aggregateId,
       targetType: UPDATE_STREAM.aggregateType,
+    },
+    context.sampleNow(),
+  );
+};
+
+/** The revision of the policy stream, 0 before the first change. */
+export const readPolicyRevision = (database: DatabaseSync): string =>
+  getAggregateRevision(database, POLICY_STREAM) ?? "0";
+
+/** A policy change: the word, and the revision of the policy stream the caller read. */
+export type PolicyCommand = {
+  readonly commandId: string;
+  readonly revision: string;
+  readonly value: string;
+};
+
+const policyIdentity = (
+  context: NodeUpdateStoreContext,
+  { commandId, revision, value }: PolicyCommand,
+) =>
+  identityOf(context, {
+    commandId,
+    input: { revision, value },
+    method: POLICY_METHOD,
+  });
+
+/** The receipt a retry replays. A new change must start from the stream's current revision, so a stale one fails before the file changes. */
+export const findPolicyReceipt = (
+  context: NodeUpdateStoreContext,
+  command: PolicyCommand,
+): PersistedCommandResult | undefined => {
+  const prior = findPersistedCommand(
+    context.database,
+    policyIdentity(context, command),
+  );
+  if (
+    prior === undefined &&
+    command.revision !== readPolicyRevision(context.database)
+  )
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The update policy changed after this revision was read; read it again.",
+    );
+  return prior;
+};
+
+/** Commits the receipt of a policy change the caller has applied; the commit is the compare-and-set on the revision the caller read. */
+export const commitPolicy = (
+  context: NodeUpdateStoreContext,
+  command: PolicyCommand,
+): PersistedCommandResult => {
+  const result = JSON.stringify({ value: command.value });
+  return commitCommand(
+    context.database,
+    {
+      ...policyIdentity(context, command),
+      ...POLICY_STREAM,
+      eventPayloadJson: result,
+      eventType: "node.update.policy-set",
+      expectedRevision: BigInt(command.revision),
+      resultJson: result,
+      targetId: POLICY_STREAM.aggregateId,
+      targetType: POLICY_STREAM.aggregateType,
     },
     context.sampleNow(),
   );
@@ -240,6 +310,11 @@ export const commitRollback = (
 export const pauseReceipt = (command: PauseCommand): Receipt => ({
   commit: (context) => commitPause(context, command),
   find: (context) => findPauseReceipt(context, command),
+});
+
+export const policyReceipt = (command: PolicyCommand): Receipt => ({
+  commit: (context) => commitPolicy(context, command),
+  find: (context) => findPolicyReceipt(context, command),
 });
 
 export const rollbackReceipt = (request: RollbackConfirmation): Receipt => ({

@@ -1,9 +1,9 @@
 ---
 title: Pause, resume and roll back updates
-description: Read the updater's state, pause and resume it, and take a Node back to its last good release, from the maia command or an agent's tools.
+description: Check for a release, choose whether the updater installs it, pause and resume it, and roll a Node back, from the maia command or an agent's tools.
 ---
 
-The updater keeps each Node on the newest release. On the machine where it runs, four commands read and steer it. They are a source candidate: built and tested, but not release-qualified.
+The updater keeps each Node on the newest release. On the machine where it runs, seven commands read and steer it. They are a source candidate: built and tested, but not release-qualified.
 
 ## Read the state
 
@@ -18,6 +18,41 @@ The answer says whether updates are paused and why, then lists each Node the upd
 - `rolled back`: the version a rollback took out. The updater never installs it again.
 - `rollback requested`: a confirmed rollback waits for the next update run.
 - `repair open`: an update or rollback failed and needs a person. An open repair holds every update, and its text prints under the table.
+
+## Check for a release
+
+```sh
+maia node update check
+```
+
+The check makes no network call and starts nothing. It reports what the updater already knows:
+
+- `Running`: the version this Node runs now.
+- `Channel`: the channel the updater follows.
+- `Available` and `Checked`: the newest release the updater's last run found on that channel, and when it found it. Until a run has found one, `Available` says `none recorded yet`. A run records the release it finds under every policy, so a Node that installs nothing by itself still shows what is waiting.
+- `Policy`, `Updates` and `Reason`: what the updater does with a release (see below) and whether updates are paused.
+- `Node`: this machine's Node in the updater's records, when exactly one record fits.
+
+`--json` carries the same fields, with `available`, `checkedAt` and `node` set to `null` when there is nothing to say. Its `web` field is `null` today.
+
+## Choose what the updater does with a release
+
+```sh
+maia node update policy show
+maia node update policy set notify --expected-revision 0
+```
+
+`policy show` prints the policy and its revision. `policy set` takes the revision you read as `--expected-revision`, so a policy someone changed after you read it is refused and nothing is written. The updater reads the policy at its next run: an update that is already installing finishes or rolls back first.
+
+- `automatic`: installs the release. This is the default, and it behaves as the updater always has.
+- `notify`: installs nothing. The run records the release and reports the Node as `available`.
+- `manual`: installs nothing, as `notify` does. The two differ only in what a client shows a person.
+
+A policy that holds an update holds only the install of a new release. A confirmed rollback still runs, and the updater still watches a fresh install for crashes and rolls it back when the Node crash-loops. A pause wins over every policy.
+
+The policy is one word in the file `update-policy`, beside the updater's other state files and readable by its owner alone. No file means `automatic`. A file the machine cannot read, or one that holds anything but one of the three words, reads as `manual` and `unreadable`: nothing installs by itself until a person writes the policy again. `policy show` and `check` say so, in text and in `--json` as `"unreadable": true`.
+
+Each change prints a receipt. Repeat a command with the same `--command-id` and the Node returns the same receipt instead of acting twice. Setting the policy it already has is accepted and records a receipt of its own.
 
 ## See every Node at once
 
@@ -98,4 +133,4 @@ A refusal changes nothing: it does not stop or restart the unit, re-point the re
 
 ## Agent tools
 
-An agent reaches the same updater through `maia mcp`: `node_update_show`, `node_update_pause` and `node_update_resume`. There is no rollback tool. A rollback needs a person to confirm it, so it stays on the command line.
+An agent reaches the same updater through `maia mcp`: `node_update_show`, `node_update_pause` and `node_update_resume`. There is no tool for the check, the policy or a rollback. The check and the policy stay on the command line, which keeps the list of tools every agent reads short. A rollback needs a person to confirm it, so it stays there too.
