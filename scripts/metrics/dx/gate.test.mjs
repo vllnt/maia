@@ -47,6 +47,20 @@ const measured = (name, values, changes = {}) => {
   };
 };
 
+/** The same report with the local loop time not recorded. @param {Report} report @returns {Report} */
+const withoutLoopTime = (report) =>
+  /** @type {Report} */ ({
+    ...report,
+    metrics: {
+      ...report.metrics,
+      localLoop: {
+        ...metricOf(report, "localLoop"),
+        reason: "not timed",
+        status: "unmeasured",
+      },
+    },
+  });
+
 void test("a report equal to its baseline passes, unmeasured against unmeasured included", () => {
   const { failures, table } = gateReport(baseline, baseline);
   assert.deepEqual(failures, []);
@@ -155,4 +169,30 @@ void test("a phase-exit report that improves a metric passes", () => {
   const { failures, table } = gateReport(faster, baseline);
   assert.deepEqual(failures, []);
   assert.match(table, /prCiTime\.p90\s+improved\s+13 -> 9 minutes/u);
+});
+
+void test("a phase-exit report without a measured loop time fails and names it", () => {
+  const unmeasured = "localLoop.median is unmeasured in a phase-exit report";
+  const faster = measured("prCiTime", { median: 9, p90: 9 });
+  const exit = withoutLoopTime({ ...faster, phaseExit: true });
+  // Against a baseline that never measured it, nothing regressed and a metric
+  // improved: the missing measurement is the one failure.
+  assert.deepEqual(gateReport(exit, withoutLoopTime(baseline)).failures, [
+    unmeasured,
+  ]);
+  // An accepted exception excuses the regression, never the measurement.
+  const accepted = {
+    ...exit,
+    acceptedExceptions: [{ metric: "localLoop", reference }],
+  };
+  assert.deepEqual(gateReport(accepted, baseline).failures, [unmeasured]);
+  assert.deepEqual(gateReport(exit, baseline).failures, [
+    "localLoop.median regressed",
+    unmeasured,
+  ]);
+  // Between phase exits the loop time may stay unrecorded.
+  assert.deepEqual(
+    gateReport(withoutLoopTime(faster), withoutLoopTime(baseline)).failures,
+    [],
+  );
 });

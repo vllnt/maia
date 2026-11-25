@@ -14,6 +14,7 @@ import { readReport } from "./report.mjs";
 const here = fileURLToPath(new URL(".", import.meta.url));
 const entry = join(here, "dx.mjs");
 const baseline = join(here, "reports", "2026-11-18-baseline.json");
+const phaseExit = join(here, "reports", "2026-11-18-phase-0-exit.json");
 const runsFile = join(here, "fixtures", "runs.json");
 const collectArguments = [
   "--window=2026-11-11..2026-11-18",
@@ -94,4 +95,48 @@ void test("the command exits 1 and names the metric when a report regressed", ()
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /prCiTime\.p90 regressed/u);
+});
+
+/**
+ * Gates a phase-exit report that follows the committed one: faster CI, and the
+ * local loop metric as given.
+ * @param {string} name @param {object} localLoop @param {object} [changes]
+ */
+const gateNextExit = (name, localLoop, changes = {}) => {
+  const exit = readReport(phaseExit);
+  const path = join(directory, name);
+  const metrics = {
+    ...exit.metrics,
+    localLoop: { ...exit.metrics.localLoop, ...localLoop },
+    prCiTime: { ...exit.metrics.prCiTime, values: { median: 5, p90: 9 } },
+  };
+  writeFileSync(path, JSON.stringify({ ...exit, ...changes, metrics }));
+  return run(["gate", path, "--against", phaseExit]);
+};
+
+void test("the committed phase-exit report passes, and the next one keeps the loop time within 10% of its 181 s", () => {
+  assert.equal(run(["gate", phaseExit, "--against", baseline]).exitCode, 0);
+  const within = gateNextExit("199.json", { values: { median: 199 } });
+  assert.equal(within.exitCode, 0, within.output);
+  const slower = gateNextExit("200.json", { values: { median: 200 } });
+  assert.equal(slower.exitCode, 1);
+  assert.match(slower.output, /- localLoop\.median regressed/u);
+});
+
+void test("a phase-exit report with no loop time exits 1 naming it, even with an accepted exception", () => {
+  const unrecorded = gateNextExit(
+    "unrecorded.json",
+    { reason: "not timed", status: "unmeasured" },
+    {
+      acceptedExceptions: [
+        { metric: "localLoop", reference: "https://example.test/issues/1" },
+      ],
+    },
+  );
+  assert.equal(unrecorded.exitCode, 1);
+  assert.match(
+    unrecorded.output,
+    /- localLoop\.median is unmeasured in a phase-exit report/u,
+  );
+  assert.doesNotMatch(unrecorded.output, /- localLoop\.median regressed/u);
 });

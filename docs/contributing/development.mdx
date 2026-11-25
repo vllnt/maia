@@ -1104,7 +1104,10 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   `acceptedExceptions` for that metric. The gate cannot tell who accepted it;
   the reference is what a reviewer checks.
 - **Phase exit.** A report with `"phaseExit": true` also fails when it improves
-  no number.
+  no number, and when its local loop time is `unmeasured`: a phase exit records
+  `pnpm check:changed` on its change set with `collect --gate-seconds`, and no
+  accepted exception stands in for that measurement. The gate then exits 1 with
+  `localLoop.median is unmeasured in a phase-exit report`.
 
 ## CI
 

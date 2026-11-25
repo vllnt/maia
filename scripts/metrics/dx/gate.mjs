@@ -4,12 +4,16 @@ import { metricTable } from "./report.mjs";
  * Compares a report with the baseline or the last accepted report, number by
  * number, by the tolerances of `metricTable`. Dropping a measured number
  * regresses; a number against `unmeasured` is new, never an improvement.
+ * A phase exit records the local loop time, so a phase-exit report without it
+ * fails whatever the baseline holds, and no accepted exception stands in for
+ * the measurement.
  *
  * @typedef {import("./report.mjs").Report} Report
  * @typedef {Readonly<{ key: string; metric: string; tolerance: number; unit: string; value: number | undefined }>} Point
  */
 
 const slack = 1e-9; // absorbs floating-point error at a tolerance's edge
+const loopTime = "localLoop.median";
 
 /** @param {Report} report @returns {ReadonlyArray<Point>} */
 const pointsOf = (report) =>
@@ -43,14 +47,15 @@ const rowOf = (point, was, reference) => {
     improved: verdict === "improved",
     line: `${name.padEnd(34)}${verdict.padEnd(10)}${change}${note}`,
     name,
+    unmeasured: point.value === undefined,
   };
 };
 
 /**
  * Prints each number's verdict and lists what fails: a regression the report
  * does not accept in `acceptedExceptions` (the gate cannot tell who accepted;
- * the reference is what a reviewer checks), and a phase-exit report that
- * improves nothing.
+ * the reference is what a reviewer checks), a phase-exit report without a
+ * measured local loop time, and a phase-exit report that improves nothing.
  * @param {Report} report @param {Report} baseline
  * @returns {Readonly<{ failures: ReadonlyArray<string>; table: string }>}
  */
@@ -67,6 +72,10 @@ export const gateReport = (report, baseline) => {
       ...rows
         .filter((row) => row.failing)
         .map((row) => `${row.name} regressed`),
+      ...(report.phaseExit &&
+      rows.some((row) => row.name === loopTime && row.unmeasured)
+        ? [`${loopTime} is unmeasured in a phase-exit report`]
+        : []),
       ...(report.phaseExit && !rows.some((row) => row.improved)
         ? ["a phase-exit report must improve at least one metric"]
         : []),
