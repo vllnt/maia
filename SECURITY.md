@@ -25,7 +25,7 @@ target is not a remediation guarantee.
 In scope today: the local Maia Node, the `maia` CLI and its `maia mcp` server,
 the Desktop app built from source, and Codex CLI and Claude Code executor
 workers. Not yet supported or qualified: remote Node access and enrollment,
-A2A ingress, external MCP ingress, telemetry export, voice tool proposals and
+A2A ingress, external MCP ingress beyond the bot endpoint below, telemetry export, voice tool proposals and
 any deployment beyond loopback and the private-network reach below. Do not
 expose a Node outside `127.0.0.1` except through that reach.
 
@@ -70,6 +70,26 @@ expose a Node outside `127.0.0.1` except through that reach.
   a decision marks it. A
   credential file is not yet in a keychain: the keychain-backed client store is
   a follow-up.
+- **Bot principals and the remote MCP endpoint (B3, source candidate).** The
+  loopback listener alone serves `/mcp`, over Streamable HTTP in the stateless
+  `2026-07-28` revision; the reach listener answers 404. A person runs
+  `maia principal add bot <name> --role <operator|reader>`; a preview, an
+  explicit confirmation and a receipt create one bot and show its token once,
+  to that person. The token is 256 bits from the Node's random source. The
+  Node keeps its SHA-256 digest, never the value, and no listing, receipt,
+  event, log or error carries it. Every call authenticates its own token
+  against the store before the Node reads the body, comparing digests in
+  constant time, so a token revoked between two calls fails the next one. An
+  unknown, malformed, missing or revoked token, the operator's bearer, and a
+  bot token beside a Session, coordinator or Invocation credential all fail
+  with `authentication_failed`. A bot lists only the tools of its role. A tool
+  that reads runs as the Node's operator and is not narrowed to a Project or
+  Workspace yet. A tool that would change something never runs for a bot: it
+  answers with a confirmation request for a person and holds no receipt, and a
+  bot holds no confirmation grant. A batch and `subscriptions/listen` are
+  refused, so a bot holds no stream open. Tokens do not expire;
+  `maia principal revoke <principal-id>` ends one bot by its exact ID after a
+  preview and confirmation.
 - **Local web panel (APP-2.3r, source candidate).** The loopback listener alone
   serves `/panel/`; the reach listener refuses it. Its files carry a strict
   content policy (own origin, no inline script, no framing), `nosniff`, no

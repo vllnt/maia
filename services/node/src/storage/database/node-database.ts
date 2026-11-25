@@ -165,6 +165,10 @@ import {
   type PortLeaseStore,
 } from "../../port-lease/index.js";
 import {
+  makePrincipalDatabaseOperations,
+  type PrincipalDatabaseOperations,
+} from "../../principal/index.js";
+import {
   makeProjectInstructionsDatabaseOperations,
   type ProjectInstructionsDatabaseOperations,
 } from "../../project-instructions/index.js";
@@ -446,6 +450,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   GoalDatabaseOperations &
   ProjectKnowledgeDatabaseOperations &
   PairingDatabaseOperations &
+  PrincipalDatabaseOperations &
   NodeUpdateDatabaseOperations &
   ReachDatabaseOperations &
   SkillsSyncDatabaseOperations &
@@ -2516,6 +2521,7 @@ const makeProjectPolicyOperations = (
   ...makeGoalDatabaseOperations({ database, semaphore }),
   ...makeProjectKnowledgeDatabaseOperations({ database, semaphore }),
   ...makePairingDatabaseOperations(database, semaphore),
+  ...makePrincipalDatabaseOperations(database, semaphore),
   ...makeReachDatabaseOperations(database, semaphore),
   ...makeNodeUpdateDatabaseOperations(database, semaphore),
   ...makeSkillsSyncDatabaseOperations(database, semaphore),

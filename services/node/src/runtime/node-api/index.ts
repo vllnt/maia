@@ -2,6 +2,7 @@ export {
   type LoopbackPortStore,
   makeLoopbackPortStore,
 } from "./loopback-port.js";
+export { type BotMcpEndpoint, makeBotMcp } from "./mcp/index.js";
 export {
   installedPanelDirectory,
   makePanelAssets,

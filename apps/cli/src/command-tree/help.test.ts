@@ -106,8 +106,11 @@ const NODE_HELP_BUDGET_BYTES = 3584;
  * (decision in the pull request).
  * `session setup apply` (D8-RT) on top of main at a1832fe7 reaches 105,262
  * bytes with a nightly version and stays within 103 KiB.
+ * The `principal` commands (B3) on top of those, with main at 9ec3c9f3, reach
+ * 106,419 bytes with a nightly version; this review sets 104 KiB (decision in
+ * the pull request).
  */
-const TREE_HELP_BUDGET_BYTES = 103 * 1024;
+const TREE_HELP_BUDGET_BYTES = 104 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

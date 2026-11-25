@@ -1,0 +1,81 @@
+---
+title: Give a bot access over MCP
+description: Add a bot principal with one role and its own token, connect an MCP client to the Node over Streamable HTTP, and revoke the bot when it is done.
+---
+
+A **bot principal** is an agent or service that is not a person: it has a name, one role and one token of its own. A bot reaches the Node's MCP endpoint at `/mcp` over Streamable HTTP and sees only the tools its role allows. The endpoint is a source candidate: built and tested, but not release-qualified.
+
+A bot proposes and a person confirms. A tool that would change something never runs for a bot: it answers with a request for a person to confirm, and the bot never holds a confirmation grant.
+
+## Add a bot
+
+```sh
+maia principal add bot front-desk --role reader --dry-run
+maia principal add bot front-desk --role reader --yes
+```
+
+A name is 1 to 32 lowercase letters, digits and hyphens, starting with a letter. The role is `reader` or `operator`, the same two words that name the role of a paired client ([serve the panel](./serve-the-panel.mdx) pairs one). Every command that changes something follows the same preview and confirmation as the rest of the CLI:
+
+- `--dry-run` previews the change and writes nothing.
+- `--yes` previews and confirms in one run.
+- `--confirm-stdin` confirms a preview piped back from `maia --json principal add bot ... --dry-run`, and the command refuses a preview of another change.
+- At a terminal, the command without a flag shows the preview and asks you.
+
+The confirmation prints the bot's token **once**. The Node keeps only its SHA-256 digest, so a lost token needs a new bot. Retrying with the same `--command-id` returns the first receipt and never shows the token again. The token is 256 bits from the Node's random source. The CLI, the Node's logs, receipts and errors never print it: give it to the bot over a private channel.
+
+```sh
+maia principal list
+```
+
+`list` shows each bot's ID, name, role, state and creation time, and never a token. A name belongs to one active bot at a time; the name of a revoked bot is free again.
+
+## Roles decide the tools
+
+| Role       | Tools it lists                                                                         |
+| ---------- | -------------------------------------------------------------------------------------- |
+| `reader`   | The read-only tools.                                                                   |
+| `operator` | The read-only tools, and the tools that change something, which only propose a change. |
+
+A bot lists no tool outside its role, and a call to a tool it was not listed fails. A read tool runs as the Node's operator and returns its result. The Node answers an `operator` bot's call to a tool that changes something with a confirmation request:
+
+```json
+{
+  "status": "confirmation_required",
+  "operation": "turn.cancel",
+  "confirmation": { "by": "person" },
+  "preview": {
+    "input": { "turnId": "turn_01" },
+    "inputDigest": "9f2c..."
+  },
+  "principalId": "principal_3"
+}
+```
+
+Nothing ran, nothing was written and there is no receipt. The `inputDigest` is the SHA-256 of the exact input, and `principalId` names the bot that asked. Routing that request to a person's inbox follows in a later slice (B4); until then, a person runs the operation from the CLI.
+
+## Connect a client
+
+The endpoint is `/mcp` on the Node's loopback address, on the same port as the Node API. It speaks the stateless `2026-07-28` MCP revision.
+
+- Send `Authorization: Bearer <token>` with every request. The token is the bot's alone: a request that also carries a Session credential, a coordinator mark or an Invocation attachment is refused, and the Node's own operator token does not work here.
+- Each request is one JSON-RPC message in a POST body, with `Content-Type: application/json`, `Accept: application/json, text/event-stream` and the `mcp-protocol-version: 2026-07-28` and `mcp-method` headers. A `tools/call` also carries `mcp-name`.
+- The Node answers each message once. It refuses a batch and `subscriptions/listen`, so a bot holds no stream open, and a GET answers 405.
+
+The private-network listener serves no MCP endpoint ([D-230](https://maia-os.vllnt.com/en/docs/decisions#d-230): it serves the operator's bearer alone). A bot on another machine reaches the loopback port through a port forward that you run yourself.
+
+## Revoke a bot
+
+```sh
+maia principal revoke principal_3 --yes
+```
+
+A revocation ends the bot by its exact ID, after a preview and with a receipt. The record stays, with its state `revoked`. The Node checks the token against its store on every call, so a token revoked between two calls fails the next call, even inside a client's open session. A revoked, unknown, malformed or missing token fails with `401` before the Node reads the request body.
+
+A token has no expiry: it works until you revoke the bot.
+
+## Where it stops
+
+- **Loopback only.** The endpoint is never on the private-network listener, and the Node never binds a wildcard or public address for it.
+- **Stateless revision only.** A client must speak the `2026-07-28` revision. The Node keeps no MCP session.
+- **No confirmation by a bot.** Confirming belongs to a person. Routing a bot's request to a person is not built yet.
+- **Dependency.** The endpoint uses the MCP server of the Effect library the Node already ships, so it adds no dependency ([D-231](https://maia-os.vllnt.com/en/docs/decisions#d-231) allowed one).

@@ -117,6 +117,7 @@ import type { PairingCliDependencies } from "../pairing/index.js";
 import type { PanelCliDependencies } from "../panel/index.js";
 import type { PortLeaseCliDependencies } from "../port-lease/index.js";
 import type { PresentationCliDependencies } from "../presentation/index.js";
+import type { PrincipalCliDependencies } from "../principal/index.js";
 import type { ProjectGuardCliDependencies } from "../project-guard/index.js";
 import type { ProjectInstructionsCliDependencies } from "../project-instructions/index.js";
 import type { ProjectKnowledgeCliDependencies } from "../project-knowledge/index.js";
@@ -198,6 +199,7 @@ export type CliDependencies = Partial<
     PairingCliDependencies &
     PanelCliDependencies &
     PortLeaseCliDependencies &
+    PrincipalCliDependencies &
     ProjectGuardCliDependencies &
     ProjectInstructionsCliDependencies &
     ProjectKnowledgeCliDependencies &

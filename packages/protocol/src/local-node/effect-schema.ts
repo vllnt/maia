@@ -108,6 +108,10 @@ import {
   presentationResultEffectSchema,
 } from "../presentation/effect-schema.js";
 import {
+  principalRequestEffectSchema,
+  principalResultEffectSchema,
+} from "../principal/effect-schema.js";
+import {
   projectWorkspaceRequestPayloadEffectSchema,
   projectWorkspaceSuccessResultEffectSchema,
 } from "../project-workspace/effect-schema.js";
@@ -252,6 +256,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   portLeaseRequestEffectSchema,
   eventsRequestEffectSchema,
   pairingRequestEffectSchema,
+  principalRequestEffectSchema,
   githubRequestEffectSchema,
   boardRequestEffectSchema,
   boardPlanRequestEffectSchema,
@@ -607,6 +612,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof portLeaseResultEffectSchema,
   typeof eventsReadResultEffectSchema,
   typeof pairingResultEffectSchema,
+  typeof principalResultEffectSchema,
   typeof githubResultEffectSchema,
   typeof boardResultEffectSchema,
   typeof boardTaskPlanResultEffectSchema,
@@ -661,6 +667,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     portLeaseResultEffectSchema,
     eventsReadResultEffectSchema,
     pairingResultEffectSchema,
+    principalResultEffectSchema,
     githubResultEffectSchema,
     boardResultEffectSchema,
     boardTaskPlanResultEffectSchema,

@@ -58,6 +58,7 @@ const SOURCE_PATHS = {
   sdkPairing: "packages/sdk/src/pairing/pairing.ts",
   sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
   sdkPresentation: "packages/sdk/src/presentation/client.ts",
+  sdkPrincipal: "packages/sdk/src/principal/principal.ts",
   sdkProjectGuard: "packages/sdk/src/project-guard/project-guard.ts",
   sdkProjectKnowledge:
     "packages/sdk/src/project-knowledge/project-knowledge.ts",
@@ -112,6 +113,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/webhooks/feature.ts",
   "packages/protocol/src/reach/feature.ts",
   "packages/protocol/src/pairing/feature.ts",
+  "packages/protocol/src/principal/feature.ts",
   "packages/protocol/src/execution/feature.ts",
   "packages/protocol/src/harness/installed/feature.ts",
   "packages/protocol/src/runtime/feature.ts",
@@ -398,6 +400,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkGithub: RequiredSource;
  *   sdkGoal: RequiredSource;
  *   sdkPairing: RequiredSource;
+ *   sdkPrincipal: RequiredSource;
  *   sdkSkillsSync: RequiredSource;
  *   sdkReach: RequiredSource;
  *   sdkNodeUpdate: RequiredSource;
@@ -1899,6 +1902,7 @@ const loadFeatureSdkSources = (read) => ({
   sdkGoal: read(SOURCE_PATHS.sdkGoal),
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
+  sdkPrincipal: read(SOURCE_PATHS.sdkPrincipal),
   sdkReach: read(SOURCE_PATHS.sdkReach),
   sdkSkillsSync: read(SOURCE_PATHS.sdkSkillsSync),
 });
@@ -2022,6 +2026,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkGithub",
   "sdkGoal",
   "sdkPairing",
+  "sdkPrincipal",
   "sdkReach",
   "sdkNodeUpdate",
   "sdkSkillsSync",
@@ -2119,6 +2124,7 @@ const featureSdkClients = (required) => [
   [required.sdkGithub, "GithubClient"],
   [required.sdkGoal, "GoalClient"],
   [required.sdkPairing, "PairingClient"],
+  [required.sdkPrincipal, "PrincipalClient"],
   [required.sdkReach, "ReachClient"],
   [required.sdkSecret, "SecretClient"],
   [required.sdkNodeUpdate, "NodeUpdateClient"],

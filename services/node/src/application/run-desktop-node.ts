@@ -140,6 +140,7 @@ import {
   type StartupPhase,
 } from "../runtime/index.js";
 import {
+  makeBotMcp,
   makeLoopbackPortStore,
   NodeApiServer,
   type NodeApiServerResource,
@@ -674,6 +675,25 @@ const coordinatorServices = (
   ...coordinatorAnswers(database, options),
 });
 
+/** What a remote caller reaches: a paired client's pairing proof and a bot's MCP endpoint, both over the Node's own operator executor. */
+const accessServices = Effect.fn("DesktopNode.accessServices")(function* (
+  input: RuntimeInput,
+  resources: LocalRuntimePrerequisites,
+  executeRequest: ReturnType<typeof makeLocalNodeRequestExecutor>,
+) {
+  const { database, secret } = resources;
+  const delegate: Parameters<typeof pairedClientServices>[1] = (request) =>
+    executeRequest(request, secret.token);
+  return {
+    mcp: yield* makeBotMcp({
+      delegate,
+      resolve: database.resolveBotToken,
+      version: input.options.version ?? "0.0.0",
+    }),
+    ...(yield* pairedClientServices(database, delegate)),
+  };
+});
+
 const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
   function* (input: RuntimeInput, resources: LocalRuntimePrerequisites) {
     const scope = { ...resources, input };
@@ -696,9 +716,7 @@ const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
       executeTriggerCall: triggerExecutor(resources),
       instanceId: input.context.instanceId,
       localCredential: resources.secret.token,
-      ...(yield* pairedClientServices(resources.database, (request) =>
-        executeRequest(request, resources.secret.token),
-      )),
+      ...(yield* accessServices(input, resources, executeRequest)),
       requestForce: input.context.requestForce,
       requestStop: input.context.requestStop,
       ...coordinatorServices(resources.database, input.options),

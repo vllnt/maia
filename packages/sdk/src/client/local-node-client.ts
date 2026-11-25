@@ -176,6 +176,7 @@ import type { NodeUpdateClient } from "../node-update/index.js";
 import type { PairingClient } from "../pairing/index.js";
 import type { PortLeaseClient } from "../port-lease/index.js";
 import type { PresentationClient } from "../presentation/index.js";
+import type { PrincipalClient } from "../principal/index.js";
 import type { ProjectGuardClient } from "../project-guard/index.js";
 import type { ProjectKnowledgeClient } from "../project-knowledge/index.js";
 import type { ProjectWorkspaceClient } from "../project-workspace/index.js";
@@ -208,6 +209,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   AgentsClient &
   WebhooksClient &
   PairingClient &
+  PrincipalClient &
   GithubClient &
   BoardClient &
   GoalClient &

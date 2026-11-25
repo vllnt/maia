@@ -5,13 +5,17 @@ import { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
+  botToolDefinitions,
   MAIA_PROTOCOL_VERSION,
+  NODE_API_MCP_PATH,
   NODE_API_OPERATION_PATH,
   NODE_API_SCHEMA_VERSION,
   NODE_API_WEBSOCKET_CLOSE_CODES,
   nodeApiConnectionDescriptorSchema,
   type NodeApiObservationFrame,
   nodeApiReadyRecordSchema,
+  type PrincipalPreviewParameters,
+  projectListResultSchema,
   type ReachConfirmParameters,
   type ReachPreviewParameters,
   type ReachPreviewResult,
@@ -1568,3 +1572,132 @@ describe.skipIf(process.platform !== "linux")(
     }, 90_000);
   },
 );
+
+const PROTOCOL_META = Object.fromEntries([
+  ["io.modelcontextprotocol/clientCapabilities", {}],
+  ["io.modelcontextprotocol/protocolVersion", "2026-07-28"],
+]);
+
+type McpCall = {
+  readonly input?: object;
+  readonly method: "tools/call" | "tools/list";
+  readonly name?: string;
+};
+
+/** One stateless MCP call, as a remote client sends it, with the bot's token as the bearer. */
+const mcpCall = (origin: string, bearer: string, message: McpCall) =>
+  call((signal) =>
+    fetch(`${origin}${NODE_API_MCP_PATH}`, {
+      body: JSON.stringify({
+        id: 1,
+        jsonrpc: "2.0",
+        method: message.method,
+        params: {
+          ...(message.name === undefined
+            ? {}
+            : { arguments: message.input ?? {}, name: message.name }),
+          _meta: PROTOCOL_META,
+        },
+      }),
+      headers: [
+        ["accept", "application/json, text/event-stream"],
+        ["authorization", `Bearer ${bearer}`],
+        ["content-type", "application/json"],
+        ["mcp-method", message.method],
+        ["mcp-protocol-version", "2026-07-28"],
+        ...(message.name === undefined
+          ? []
+          : [["mcp-name", message.name] as [string, string]]),
+      ],
+      method: "POST",
+      signal,
+    }),
+  );
+
+/** A person on the started Node previews and confirms a change to the bots, as the CLI does. */
+const changeBots = (
+  client: ReturnType<typeof createNodeApiClient>,
+  change: PrincipalPreviewParameters["change"],
+  commandId: string,
+) =>
+  call(async (signal) => {
+    const shown = await client.previewPrincipal(
+      { change, commandId },
+      { messageId: `preview_${commandId}`, signal },
+    );
+    return client.confirmPrincipal(
+      {
+        change: shown.change,
+        commandId: shown.commandId,
+        inputDigest: shown.inputDigest,
+        proof: shown.proof,
+        revision: shown.revision,
+        validUntil: shown.validUntil,
+      },
+      { messageId: `confirm_${commandId}`, signal },
+    );
+  });
+
+describe("the bot MCP endpoint on a full start", () => {
+  // The adapter's own tests use a fake operator executor. This one starts the
+  // Node, so the endpoint reaches its real operator executor and its real
+  // principal store through `accessServices`, the way a remote bot does.
+  it("lists a reader's tools, runs project_list through the Node's own executor and store, and refuses a revoked token and the operator's credential", async () => {
+    await runReachTest((root) =>
+      Effect.gen(function* () {
+        const node = yield* startFixture(root);
+        const { origin } = node.ready.endpoint;
+        const { client, credential } = yield* operatorOf(node);
+        const added = yield* changeBots(
+          client,
+          { kind: "create", name: "front-desk", role: "reader" },
+          "command_bot_wiring_add",
+        );
+        const token = added.token ?? "";
+        expect(token).not.toBe("");
+
+        const listed = yield* mcpCall(origin, token, { method: "tools/list" });
+        expect(listed.status).toBe(200);
+        const names = (
+          (yield* call(() => listed.json())) as {
+            readonly result: { readonly tools: readonly { name: string }[] };
+          }
+        ).result.tools.map(({ name }) => name);
+        expect(names).toEqual(
+          botToolDefinitions("reader").map(({ name }) => name),
+        );
+
+        const read = yield* mcpCall(origin, token, {
+          input: { limit: 1 },
+          method: "tools/call",
+          name: "project_list",
+        });
+        expect(read.status).toBe(200);
+        const { content } = (
+          (yield* call(() => read.json())) as {
+            readonly result: {
+              readonly content: readonly { readonly text: string }[];
+            };
+          }
+        ).result;
+        // A fresh Node holds no Project: the answer comes from its store.
+        expect(
+          projectListResultSchema.parse(JSON.parse(content[0]?.text ?? "{}")),
+        ).toMatchObject({ items: [], method: "project.list" });
+
+        expect(
+          (yield* mcpCall(origin, credential, { method: "tools/list" })).status,
+        ).toBe(401);
+
+        yield* changeBots(
+          client,
+          { kind: "revoke", principalId: added.principalId },
+          "command_bot_wiring_revoke",
+        );
+        expect(
+          (yield* mcpCall(origin, token, { method: "tools/list" })).status,
+        ).toBe(401);
+      }),
+    );
+  }, 20_000);
+});

@@ -26,6 +26,7 @@ import {
   NODE_API_INVOCATION_CREDENTIAL_HEADER,
   NODE_API_JSON_CONTENT_TYPE,
   NODE_API_LOOPBACK_HOST,
+  NODE_API_MCP_PATH,
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
   NODE_API_PAIRING_SCHEME,
@@ -76,11 +77,13 @@ import {
   hasSafeHeaders,
   makeNodeApiHeaderDeadline,
   makeNodeApiPipelineRejectionHandler,
+  readNodeApiHttpBody,
   rejectNodeApiUpgrade,
   singleHeader,
   writeNodeApiHttpBody,
 } from "./http/index.js";
 import type { LoopbackPortStore } from "./loopback-port.js";
+import { type BotMcpEndpoint, executeBotMcp } from "./mcp/index.js";
 import {
   makeNodeApiObservationWebSocket,
   type NodeApiObservationInput,
@@ -119,7 +122,6 @@ import {
 } from "./request/index.js";
 import { makeNodeApiWorkers } from "./workers.js";
 
-const REQUEST_DEADLINE = "5 seconds";
 const GRACEFUL_CLOSE_DEADLINE = "7 seconds";
 const FORCED_CLOSE_DEADLINE = "2 seconds";
 const MAX_CONNECTIONS = 10;
@@ -139,6 +141,9 @@ const LOOPBACK_ONLY_METHODS: ReadonlySet<string> = new Set([
   "node.pairing.confirm",
   "node.pairing.preview",
   "node.pairing.show",
+  "node.principal.confirm",
+  "node.principal.preview",
+  "node.principal.show",
   "node.reach.confirm",
   "node.reach.preview",
   "secret.set.confirm",
@@ -173,6 +178,8 @@ export type NodeApiServerInput = {
   readonly localCredential: string;
   /** Where the loopback listener keeps its port, so a restarted Node serves from the same origin; absent, every start takes a free port. */
   readonly loopbackPort?: LoopbackPortStore;
+  /** The MCP endpoint of bot principals, on the loopback listener alone; absent, `/mcp` answers 404. */
+  readonly mcp?: BotMcpEndpoint;
   /** The local web panel (#389), served on the loopback listener alone; absent, `/panel/` answers 404. */
   readonly panel?: NodeApiPanelInput;
   readonly requestForce: Effect.Effect<void>;
@@ -300,95 +307,6 @@ const invocationCredential = (
   return bytes;
 };
 
-type BodyResume = (effect: Effect.Effect<Buffer, NodeRuntimeError>) => void;
-
-class HttpBodyReader {
-  private readonly chunks: Buffer[] = [];
-  private settled = false;
-  private total = 0;
-
-  readonly onAborted = (): void => {
-    this.finish(
-      Effect.fail(
-        makeNodeRuntimeError(
-          "transport_failed",
-          "The Node API request was aborted.",
-          true,
-        ),
-      ),
-    );
-  };
-
-  readonly onData = (chunk: Buffer): void => {
-    this.total += chunk.byteLength;
-    if (this.total <= MAX_NODE_API_BODY_BYTES) {
-      this.chunks.push(chunk);
-      return;
-    }
-    this.finish(
-      Effect.fail(
-        makeNodeRuntimeError(
-          "frame_too_large",
-          "The Node API request exceeds its body limit.",
-        ),
-      ),
-    );
-    this.request.pause();
-  };
-
-  readonly onEnd = (): void => {
-    this.finish(Effect.succeed(Buffer.concat(this.chunks)));
-  };
-
-  readonly onError = (error: Error): void => {
-    this.finish(
-      Effect.fail(
-        asNodeRuntimeError(
-          error,
-          "transport_failed",
-          "The Node API request body could not be read.",
-        ),
-      ),
-    );
-  };
-
-  constructor(
-    private readonly request: IncomingMessage,
-    private readonly resume: BodyResume,
-  ) {}
-
-  register(): Effect.Effect<unknown> {
-    this.request.on("aborted", this.onAborted);
-    this.request.on("data", this.onData);
-    this.request.on("end", this.onEnd);
-    this.request.on("error", this.onError);
-    return Effect.sync(() => {
-      this.cleanup();
-    });
-  }
-
-  private cleanup(): void {
-    this.request.off("aborted", this.onAborted);
-    this.request.off("data", this.onData);
-    this.request.off("end", this.onEnd);
-    this.request.off("error", this.onError);
-  }
-
-  private finish(effect: Effect.Effect<Buffer, NodeRuntimeError>): void {
-    if (this.settled) return;
-    this.settled = true;
-    this.cleanup();
-    this.resume(effect);
-  }
-}
-
-const readBody = (
-  request: IncomingMessage,
-): Effect.Effect<Buffer, NodeRuntimeError> =>
-  Effect.callback<Buffer, NodeRuntimeError>((resume) =>
-    new HttpBodyReader(request, resume).register(),
-  );
-
 const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["approval_closed", 409],
   ["approval_expired", 409],
@@ -478,25 +396,10 @@ const writeError = (
     statusCode(error.code),
   );
 
-const readRequestBytes = (request: IncomingMessage) =>
-  readBody(request).pipe(
-    Effect.timeoutOrElse({
-      duration: REQUEST_DEADLINE,
-      orElse: () =>
-        Effect.fail(
-          makeNodeRuntimeError(
-            "deadline_exceeded",
-            "The Node API request body deadline expired before dispatch.",
-            true,
-          ),
-        ),
-    }),
-  );
-
 const readJsonRequest = Effect.fn("NodeApiServer.readRequest")(function* (
   request: IncomingMessage,
 ) {
-  const bytes = yield* readRequestBytes(request);
+  const bytes = yield* readNodeApiHttpBody(request);
   return yield* Effect.try({
     catch: invalidFrame,
     try: () => JSON.parse(bodyDecoder.decode(bytes)) as unknown,
@@ -976,7 +879,7 @@ const triggerNotServed = () =>
     ),
   );
 
-const triggerAdmissionFull = () =>
+const ordinaryAdmissionFull = () =>
   Effect.fail(
     makeSaturatedError(
       "admission",
@@ -1027,7 +930,7 @@ const executeTrigger = Effect.fn("NodeApiServer.executeTrigger")(function* (
   yield* withAdmission(
     admission.nonControl,
     Effect.gen(function* () {
-      const body = yield* readRequestBytes(request);
+      const body = yield* readNodeApiHttpBody(request);
       const outcome = yield* execute(triggerCallOf(request, triggerId, body));
       yield* writeJson(
         response,
@@ -1035,7 +938,7 @@ const executeTrigger = Effect.fn("NodeApiServer.executeTrigger")(function* (
         outcome.outcome === "fired" ? 202 : 200,
       );
     }),
-    triggerAdmissionFull(),
+    ordinaryAdmissionFull(),
   );
 });
 
@@ -1267,8 +1170,27 @@ const servePanel = Effect.fn("NodeApiServer.servePanel")(function* (
   ).pipe(Effect.annotateLogs(matched), Effect.annotateSpans(matched));
 });
 
-/** An ordinary operation call, or a signed trigger call when the path names a trigger. */
+/** A bot's MCP call. */
+const executeMcp = ({
+  admission,
+  bind,
+  input,
+  request,
+  response,
+}: RequestContext) =>
+  executeBotMcp({
+    admit: (work) =>
+      withAdmission(admission.nonControl, work, ordinaryAdmissionFull()),
+    bearer: bearerToken(request),
+    endpoint: input.mcp,
+    reach: bind.reach,
+    request,
+    response,
+  });
+
+/** An MCP call, an ordinary operation call, or a signed trigger call when the path names a trigger. */
 const executeRoute = (context: RequestContext) => {
+  if (context.request.url === NODE_API_MCP_PATH) return executeMcp(context);
   const triggerId = triggerRouteId(context.request.url);
   return triggerId === undefined
     ? executeOperation(context)

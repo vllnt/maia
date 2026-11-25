@@ -1,0 +1,347 @@
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import {
+  type BotConfirmationRequired,
+  botConfirmationRequiredSchema,
+  type BotRole,
+  botToolDefinitions,
+  type CoordinatorToolDefinition,
+  type LocalNodeRequestEnvelope,
+  MAIA_PROTOCOL_VERSION,
+  NODE_API_MCP_PATH,
+  nodeApiHttpRequestSchema,
+} from "@maiaos/protocol";
+import { Context, Crypto, Effect, Layer, Predicate, Schema } from "effect";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import type * as HttpServerResponse from "effect/http/HttpServerResponse";
+
+import { canonicalJson, hash } from "../../../canonical-json/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+  toProtocolError,
+} from "../../errors/index.js";
+import {
+  invalidFrame,
+  type LocalNodeRequestExecutor,
+} from "../request/index.js";
+
+/** The bot a token names, as the Node's store resolves it. */
+export type BotCaller = {
+  readonly name: string;
+  readonly principalId: string;
+  readonly role: BotRole;
+};
+
+export type BotMcpInput = {
+  /** Runs a read operation as the Node's operator. A bot never reaches an operation that changes something. */
+  readonly delegate: (
+    request: LocalNodeRequestEnvelope,
+  ) => ReturnType<LocalNodeRequestExecutor>;
+  /** The bot an active token names; an unknown, malformed or revoked token fails with `authentication_failed`. */
+  readonly resolve: (
+    token: string,
+  ) => Effect.Effect<BotCaller, NodeRuntimeError>;
+  readonly version: string;
+};
+
+/** One call as the HTTP listener read it, without the bearer: the token never reaches a handler. */
+export type BotMcpCall = {
+  readonly body: Uint8Array;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly method: string;
+};
+
+export type BotMcpAnswer = {
+  readonly body: Uint8Array;
+  readonly contentType?: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly status: number;
+};
+
+/** What the Node API serves at `/mcp`. */
+export type BotMcpEndpoint = {
+  /** The bot a token names, checked against the store on every call. */
+  readonly authenticate: (
+    token: string,
+  ) => Effect.Effect<BotCaller, NodeRuntimeError>;
+  readonly serve: (
+    caller: BotCaller,
+    call: BotMcpCall,
+  ) => Effect.Effect<BotMcpAnswer, NodeRuntimeError>;
+};
+
+class CurrentBot extends Context.Service<CurrentBot, BotCaller>()(
+  "@maiaos/node/runtime/mcp/CurrentBot",
+) {}
+
+const SUBSCRIPTION_METHOD = "subscriptions/listen";
+const decodeMessage = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Unknown),
+);
+
+const newMessageId = Effect.gen(function* () {
+  const crypto = yield* Crypto.Crypto;
+  const id = yield* Effect.orDie(crypto.randomUUIDv4);
+  return `request_${id.replaceAll("-", "")}`;
+}).pipe(Effect.provide(NodeCrypto.layer));
+
+const textResult = (value: unknown, isError = false) =>
+  new McpSchema.CallToolResult({
+    content: [{ text: JSON.stringify(value), type: "text" }],
+    ...(isError ? { isError } : {}),
+  });
+
+const failure = (error: NodeRuntimeError) =>
+  textResult({ error: toProtocolError(error) }, true);
+
+const toolFor = (definition: CoordinatorToolDefinition): McpSchema.Tool =>
+  new McpSchema.Tool({
+    annotations: {
+      destructiveHint: definition.destructive,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: definition.readOnly,
+    },
+    description: definition.description,
+    inputSchema: definition.inputSchema,
+    name: definition.name,
+  });
+
+/** One tool call as the Node operation it names, checked against the operation's schema. */
+const parseCall = (operation: string, parameters: unknown) =>
+  newMessageId.pipe(
+    Effect.flatMap((messageId) =>
+      Effect.try({
+        catch: invalidFrame,
+        try: () =>
+          nodeApiHttpRequestSchema.parse({
+            kind: "request",
+            messageId,
+            payload: { method: operation, parameters },
+            protocolVersion: MAIA_PROTOCOL_VERSION,
+          }),
+      }),
+    ),
+  );
+
+/** The bot a request runs for. Without one, the tool fails closed. */
+const currentBot = Effect.withFiber<BotCaller | undefined>((fiber) =>
+  Effect.succeed(Context.getOrUndefined(fiber.context, CurrentBot)),
+);
+
+/**
+ * The answer to a tool that would change something. The operation did not run
+ * and holds no receipt. The preview names the exact input, its digest and the
+ * bot, so a person can confirm the change or refuse it.
+ */
+const confirmationRequired = (
+  caller: BotCaller,
+  operation: string,
+  input: unknown,
+): BotConfirmationRequired =>
+  botConfirmationRequiredSchema.parse({
+    confirmation: { by: "person" },
+    operation,
+    preview: {
+      input: Predicate.isObject(input) ? input : {},
+      inputDigest: hash(canonicalJson(input)),
+    },
+    principalId: caller.principalId,
+    status: "confirmation_required",
+  });
+
+const proposeChange = (
+  caller: BotCaller,
+  operation: string,
+  parameters: unknown,
+) =>
+  Effect.logInfo("maia.node.bot_mcp.confirmation_required", {
+    operation,
+    principalId: caller.principalId,
+  }).pipe(
+    Effect.as(textResult(confirmationRequired(caller, operation, parameters))),
+  );
+
+const runRead = (input: BotMcpInput, request: LocalNodeRequestEnvelope) =>
+  input.delegate(request).pipe(
+    Effect.map(({ response: { payload } }) =>
+      payload.ok
+        ? textResult(payload.result)
+        : textResult({ error: payload.error }, true),
+    ),
+    Effect.catch((error) => Effect.succeed(failure(error))),
+  );
+
+const toolHandler =
+  (input: BotMcpInput, definition: CoordinatorToolDefinition) =>
+  (payload: unknown) =>
+    Effect.gen(function* () {
+      const caller = yield* currentBot;
+      if (caller === undefined)
+        return textResult({ error: "No bot made this call." }, true);
+      const { operation, readOnly } = definition;
+      const parsed = yield* Effect.result(parseCall(operation, payload ?? {}));
+      if (parsed._tag === "Failure") return failure(parsed.failure);
+      return yield* readOnly
+        ? runRead(input, parsed.success)
+        : proposeChange(caller, operation, parsed.success.payload.parameters);
+    });
+
+const registerTools = (
+  input: BotMcpInput,
+  definitions: readonly CoordinatorToolDefinition[],
+) =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    yield* Effect.forEach(
+      definitions,
+      (definition) =>
+        server.addTool({
+          annotations: Context.empty(),
+          handle: toolHandler(input, definition),
+          tool: toolFor(definition),
+        }),
+      { discard: true },
+    );
+  });
+
+/** One MCP server for one role: it lists the tools of that role and no others. */
+const makeRoleHandler = (input: BotMcpInput, role: BotRole) =>
+  HttpRouter.toHttpEffect(
+    Layer.effectDiscard(registerTools(input, botToolDefinitions(role))).pipe(
+      Layer.provide(
+        McpServer.layerHttp({
+          name: "maia",
+          path: NODE_API_MCP_PATH,
+          protocols: [McpProtocol.v2026_07_28],
+          version: input.version,
+        }),
+      ),
+    ),
+  ).pipe(
+    Effect.mapError(() =>
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The bot MCP endpoint could not be built.",
+      ),
+    ),
+  );
+
+type RoleHandlers = Readonly<
+  Record<BotRole, Effect.Success<ReturnType<typeof makeRoleHandler>>>
+>;
+
+const answerOf = (
+  response: HttpServerResponse.HttpServerResponse,
+): Effect.Effect<BotMcpAnswer, NodeRuntimeError> => {
+  const { body, headers, status } = response;
+  if (body._tag !== "Uint8Array" && body._tag !== "Empty")
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "transport_failed",
+        "The bot MCP endpoint answers one complete message, never a stream.",
+      ),
+    );
+  return Effect.succeed({
+    body: body._tag === "Empty" ? new Uint8Array() : body.body,
+    ...(body._tag === "Uint8Array" && body.contentType !== undefined
+      ? { contentType: body.contentType }
+      : {}),
+    headers: Object.fromEntries(
+      Object.entries(headers).filter(
+        ([name]) => name !== "content-length" && name !== "content-type",
+      ),
+    ),
+    status,
+  });
+};
+
+const refused = (message: string) =>
+  makeNodeRuntimeError("frame_invalid", message);
+
+const isSingleCall = (message: unknown) =>
+  !Array.isArray(message) &&
+  !(
+    Predicate.hasProperty(message, "method") &&
+    message.method === SUBSCRIPTION_METHOD
+  );
+
+/**
+ * A call is one JSON-RPC message with one answer. A batch and a long-lived
+ * subscription fail before any handler runs, so a bot holds no stream open on
+ * the Node.
+ */
+const requireSingleCall = ({ body, method }: BotMcpCall) =>
+  method === "POST"
+    ? decodeMessage(new TextDecoder().decode(body)).pipe(
+        Effect.mapError(() =>
+          refused("The MCP request body must be one JSON message."),
+        ),
+        Effect.filterOrFail(isSingleCall, () =>
+          refused("A bot sends one MCP message per request, with no stream."),
+        ),
+        Effect.asVoid,
+      )
+    : Effect.void;
+
+const webRequestOf = ({ body, headers, method }: BotMcpCall) =>
+  HttpServerRequest.fromWeb(
+    new Request(`http://node.invalid${NODE_API_MCP_PATH}`, {
+      body: method === "POST" ? body : undefined,
+      headers,
+      method,
+    }),
+  );
+
+const serveCall = (
+  handlers: RoleHandlers,
+  caller: BotCaller,
+  call: BotMcpCall,
+) =>
+  requireSingleCall(call).pipe(
+    Effect.andThen(() =>
+      handlers[caller.role].pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          webRequestOf(call),
+        ),
+        Effect.provideService(CurrentBot, caller),
+        Effect.scoped,
+        Effect.mapError(() =>
+          makeNodeRuntimeError(
+            "transport_failed",
+            "The bot MCP request could not be served.",
+          ),
+        ),
+      ),
+    ),
+    Effect.flatMap(answerOf),
+    Effect.annotateLogs({
+      botPrincipalId: caller.principalId,
+      botRole: caller.role,
+    }),
+  );
+
+/**
+ * The remote MCP endpoint for bot principals (B3). Every call authenticates
+ * its own token, so a token revoked between two calls fails the next one and
+ * no call reads another call's bot. A tool that reads runs as the Node's
+ * operator through `delegate`. A tool that would change something answers with
+ * a confirmation request for a person and runs nothing.
+ */
+export const makeBotMcp = Effect.fn("BotMcp.make")(function* (
+  input: BotMcpInput,
+) {
+  const handlers: RoleHandlers = {
+    operator: yield* makeRoleHandler(input, "operator"),
+    reader: yield* makeRoleHandler(input, "reader"),
+  };
+  return {
+    authenticate: input.resolve,
+    serve: (caller, call) => serveCall(handlers, caller, call),
+  } satisfies BotMcpEndpoint;
+});

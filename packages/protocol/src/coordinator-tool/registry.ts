@@ -3,6 +3,7 @@ import {
   type MaiaRegisteredFeatureOperation,
 } from "../feature/index.js";
 import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
+import type { BotRole } from "../principal/index.js";
 import { inputSchemaFor } from "../runtime-schema/effect-schema.js";
 import { DEFAULT_SESSION_LIST_PAGE_SIZE } from "../session/index.js";
 import {
@@ -56,6 +57,33 @@ export type CoordinatorToolDefinition = {
 /** MCP tool names allow letters, digits, `_` and `-`: `session.events.list` → `session_events_list`. */
 export const coordinatorToolName = (operation: string): string =>
   operation.replaceAll(/[.-]/gu, "_");
+
+/** The operations whose own policy says they read. A tool's `readOnly` hint is a label; this is the policy the Node enforces. */
+const READ_RISK_OPERATIONS: ReadonlySet<string> = new Set(
+  COORDINATOR_OPERATIONS.filter(({ policy }) => policy.risk === "read").map(
+    ({ method }) => method,
+  ),
+);
+
+/**
+ * The tools a bot lists (B3): a `reader` lists the coordinator tools that
+ * read, and an `operator` lists every one. A bot never runs a tool that
+ * changes something: the Node answers it with a confirmation request for a
+ * person, so the role bounds what a bot may propose, never what it executes.
+ * A tool counts as a read when its hint and its operation's policy risk both
+ * say read. A tool whose hint says read but whose policy says otherwise
+ * counts as one that changes something, for both roles.
+ */
+export const botToolDefinitions = (
+  role: BotRole,
+): readonly CoordinatorToolDefinition[] =>
+  coordinatorToolDefinitions()
+    .map((definition) => ({
+      ...definition,
+      readOnly:
+        definition.readOnly && READ_RISK_OPERATIONS.has(definition.operation),
+    }))
+    .filter(({ readOnly }) => role === "operator" || readOnly);
 
 /**
  * The Node SDK operation an operation's descriptor binds. A tool without one

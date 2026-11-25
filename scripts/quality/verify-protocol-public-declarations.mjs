@@ -96,18 +96,19 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * scope was already there, and the board entry, contract and descriptor add
  * three to the feature registry. Together with the inbox scope, measured (212
  * and 180). The secret scope (entry, contract and descriptor) adds three files
- * to both (215 and 183).
+ * to both (215 and 183). The principal scope (entry, contract and descriptor)
+ * adds three more to both, measured (218 and 186).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 215,
+      ["."]: 218,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 183,
+      ["./feature-registry"]: 186,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

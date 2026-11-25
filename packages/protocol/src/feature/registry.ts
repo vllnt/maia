@@ -24,6 +24,7 @@ import { RUN_FEATURE } from "../orchestration/index.js";
 import { PAIRING_FEATURE } from "../pairing/index.js";
 import { PORT_LEASE_FEATURE } from "../port-lease/index.js";
 import { PRESENTATION_FEATURE } from "../presentation/index.js";
+import { PRINCIPAL_FEATURE } from "../principal/index.js";
 import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
 import { PROVIDER_FEATURE } from "../provider/index.js";
 import { REACH_FEATURE } from "../reach/index.js";
@@ -98,6 +99,7 @@ type RegisteredFeatures = readonly [
   typeof WEBHOOKS_FEATURE,
   typeof REACH_FEATURE,
   typeof PAIRING_FEATURE,
+  typeof PRINCIPAL_FEATURE,
   typeof EXECUTION_FEATURE,
   typeof HARNESS_INSTALLED_FEATURE,
   typeof RUNTIME_FEATURE,
@@ -140,6 +142,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   WEBHOOKS_FEATURE,
   REACH_FEATURE,
   PAIRING_FEATURE,
+  PRINCIPAL_FEATURE,
   EXECUTION_FEATURE,
   HARNESS_INSTALLED_FEATURE,
   RUNTIME_FEATURE,

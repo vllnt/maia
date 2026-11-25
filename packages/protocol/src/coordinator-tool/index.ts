@@ -3,6 +3,7 @@ export type {
   CoordinatorToolOperation,
 } from "./registry.js";
 export {
+  botToolDefinitions,
   COORDINATOR_TOOL_OPERATIONS,
   coordinatorToolDefinitions,
   coordinatorToolName,

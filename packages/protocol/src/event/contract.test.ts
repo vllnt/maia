@@ -263,6 +263,12 @@ describe("event kind registry", () => {
       source: "node",
     });
   });
+  it("registers the principal change as an internal node kind", () => {
+    expect(findEventKind("node.principal.changed")).toMatchObject({
+      exposure: "internal",
+      source: "node",
+    });
+  });
   it("registers the reach change as an internal node kind", () => {
     expect(findEventKind("node.reach.changed")).toMatchObject({
       exposure: "internal",

@@ -549,6 +549,7 @@ const loadWebhooks = () => import("../webhooks/index.js");
 const loadGithub = () => import("../github/index.js");
 const loadGoal = () => import("../goal/index.js");
 const loadPairing = () => import("../pairing/index.js");
+const loadPrincipal = () => import("../principal/index.js");
 const loadNodeUpdate = () => import("../node-update/index.js");
 const loadSkillsSync = () => import("../skills-sync/index.js");
 const loadPanel = () => import("../panel/index.js");
@@ -1062,6 +1063,14 @@ const makeDefaultCliDependencies = (
         "redeemPairing",
         "showPairings",
       ],
+    },
+  ),
+  ...lazyDependencies(
+    loadPrincipal,
+    (module, node) => module.makePrincipalClient(node),
+    {
+      ...binding,
+      names: ["confirmPrincipal", "previewPrincipal", "showPrincipals"],
     },
   ),
   ...lazyDependencies(

@@ -17,7 +17,8 @@
       "getting-started/inbox",
       "getting-started/secrets",
       "getting-started/board",
-      "getting-started/sync-skills"
+      "getting-started/sync-skills",
+      "getting-started/bots"
     ],
     "title": "Getting started"
   },

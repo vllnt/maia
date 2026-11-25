@@ -358,6 +358,7 @@ export {
   containerShowResultSchema,
 } from "./container/index.js";
 export {
+  botToolDefinitions,
   COORDINATOR_TOOL_OPERATIONS,
   type CoordinatorToolDefinition,
   coordinatorToolDefinitions,
@@ -791,6 +792,7 @@ export {
   NODE_API_INVOCATION_CREDENTIAL_HEADER,
   NODE_API_JSON_CONTENT_TYPE,
   NODE_API_LOOPBACK_HOST,
+  NODE_API_MCP_PATH,
   NODE_API_OBSERVATION_HEARTBEAT_MS,
   NODE_API_OBSERVATION_MAX_MISSED_HEARTBEATS,
   NODE_API_OBSERVATION_PATH,
@@ -1086,6 +1088,21 @@ export {
   presentationSessionSpecSchema,
   presentationSpecSchema,
 } from "./presentation/index.js";
+export {
+  type BotConfirmationRequired,
+  botConfirmationRequiredSchema,
+  type BotRole,
+  type PrincipalConfirmParameters,
+  principalConfirmParametersSchema,
+  type PrincipalConfirmResult,
+  principalConfirmResultSchema,
+  type PrincipalPreviewParameters,
+  principalPreviewParametersSchema,
+  type PrincipalPreviewResult,
+  principalPreviewResultSchema,
+  type PrincipalShowResult,
+  principalShowResultSchema,
+} from "./principal/index.js";
 export {
   DEFAULT_PROJECT_KNOWLEDGE_SEARCH_HITS,
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,

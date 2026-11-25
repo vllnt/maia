@@ -7,6 +7,12 @@ export const NODE_API_CONNECTION_DESCRIPTOR_VERSION = 1;
 
 export const NODE_API_LOOPBACK_HOST = "127.0.0.1";
 export const NODE_API_OPERATION_PATH = "/api/v1/operations";
+/**
+ * The remote MCP endpoint (B3): Streamable HTTP on the loopback listener
+ * alone, never on the private-network listener (D-230). `Authorization:
+ * Bearer <token>` names a bot principal; no other credential reaches it.
+ */
+export const NODE_API_MCP_PATH = "/mcp";
 export const NODE_API_OBSERVATION_PATH = "/api/v1/observations";
 export const NODE_API_HTTP_METHOD = "POST";
 export const NODE_API_JSON_CONTENT_TYPE = "application/json";

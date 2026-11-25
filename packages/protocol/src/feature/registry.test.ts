@@ -93,6 +93,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "webhooks",
       "reach",
       "pairing",
+      "principal",
       "execution",
       "harness-installed",
       "runtime",
@@ -117,7 +118,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 298);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 301);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -194,6 +195,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "webhooks.change.confirm",
       "node.reach.confirm",
       "node.pairing.confirm",
+      "node.principal.confirm",
       "execution.command.run",
       "execution.relocation.apply",
       "execution.worktree.remove.apply",
@@ -464,6 +466,9 @@ test("keeps access setup and every method nobody reviewed for a paired client aw
     "node.pairing.preview",
     "node.pairing.redeem",
     "node.pairing.show",
+    "node.principal.confirm",
+    "node.principal.preview",
+    "node.principal.show",
     "node.reach.confirm",
     "node.reach.preview",
     "node.reach.show",

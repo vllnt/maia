@@ -1,3 +1,4 @@
+export { readNodeApiHttpBody } from "./body.js";
 export { makeNodeApiHeaderDeadline } from "./header-deadline.js";
 export { hasSafeHeaders, singleHeader } from "./headers.js";
 export { makeNodeApiPipelineRejectionHandler } from "./pipeline.js";

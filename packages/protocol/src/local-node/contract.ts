@@ -316,6 +316,13 @@ import type {
   PresentationSessionListResult,
 } from "../presentation/index.js";
 import type {
+  PrincipalConfirmParameters,
+  PrincipalConfirmResult,
+  PrincipalPreviewParameters,
+  PrincipalPreviewResult,
+  PrincipalShowResult,
+} from "../principal/index.js";
+import type {
   ProjectContextListParameters,
   ProjectContextRecordParameters,
   ProjectContextShowParameters,
@@ -850,6 +857,9 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"node.pairing.preview", PairingPreviewParameters>
   | LocalNodeRequest<"node.pairing.redeem", PairingRedeemParameters>
   | LocalNodeRequest<"node.pairing.show", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"node.principal.confirm", PrincipalConfirmParameters>
+  | LocalNodeRequest<"node.principal.preview", PrincipalPreviewParameters>
+  | LocalNodeRequest<"node.principal.show", Readonly<Record<string, never>>>
   | LocalNodeRequest<"node.reach.confirm", ReachConfirmParameters>
   | LocalNodeRequest<"node.reach.preview", ReachPreviewParameters>
   | LocalNodeRequest<"node.reach.show", Readonly<Record<string, never>>>
@@ -1384,6 +1394,9 @@ export type LocalNodeSuccessResult =
   | PresentationDirectoryResult
   | PresentationProjectListResult
   | PresentationSessionListResult
+  | PrincipalConfirmResult
+  | PrincipalPreviewResult
+  | PrincipalShowResult
   | PrLinkResult
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult

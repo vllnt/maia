@@ -73,6 +73,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "interaction.respond",
   "node.pairing.confirm",
   "node.pairing.redeem",
+  "node.principal.confirm",
   "node.reach.confirm",
   "node.remote.install.confirm",
   "node.remote.register.confirm",

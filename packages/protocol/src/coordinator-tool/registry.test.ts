@@ -10,12 +10,17 @@ import { SESSION_ROLE_OPERATIONS } from "../session-guard/index.js";
 
 import { requestParametersEffectSchemas } from "./input-schema.js";
 import {
+  botToolDefinitions,
   COORDINATOR_TOOL_OPERATIONS,
   coordinatorToolDefinitions,
   coordinatorToolName,
   operationParametersJsonSchemas,
   workerToolDefinitions,
 } from "./registry.js";
+
+const riskOf = (operation: string): string | undefined =>
+  MAIA_FEATURE_OPERATIONS.find(({ method }) => method === operation)?.policy
+    .risk;
 
 const exposure = (operation: string): string | undefined =>
   MAIA_FEATURE_OPERATIONS.find(({ method }) => method === operation)
@@ -424,5 +429,56 @@ describe("worker MCP projection", () => {
     expect(JSON.stringify(schemas)).toBe(
       JSON.stringify(operationParametersJsonSchemas()),
     );
+  });
+});
+
+describe("bot tool registry", () => {
+  const all = coordinatorToolDefinitions();
+  const mutating = all.filter(({ readOnly }) => !readOnly);
+
+  it("lists no tool that changes something for a reader", () => {
+    const reader = botToolDefinitions("reader");
+    expect(reader.length).toBeGreaterThan(0);
+    expect(reader.filter(({ readOnly }) => !readOnly)).toEqual([]);
+    expect(reader.map(({ operation }) => operation)).toEqual(
+      all.filter(({ readOnly }) => readOnly).map(({ operation }) => operation),
+    );
+  });
+
+  it("marks a tool read-only only when its operation's policy risk is read", () => {
+    const hinted = all.filter(({ readOnly }) => readOnly);
+    expect(hinted.length).toBeGreaterThan(0);
+    expect(
+      hinted.filter(({ operation }) => riskOf(operation) !== "read"),
+    ).toEqual([]);
+  });
+
+  it("lists a reader only tools whose policy risk is read, and runs none other for an operator", () => {
+    expect(
+      botToolDefinitions("reader").filter(
+        ({ operation }) => riskOf(operation) !== "read",
+      ),
+    ).toEqual([]);
+    expect(
+      botToolDefinitions("operator")
+        .filter(({ readOnly }) => readOnly)
+        .filter(({ operation }) => riskOf(operation) !== "read"),
+    ).toEqual([]);
+  });
+
+  it("lists every coordinator tool, in registry order, for an operator", () => {
+    expect(botToolDefinitions("operator")).toEqual(all);
+    expect(mutating.length).toBeGreaterThan(0);
+  });
+
+  it("never lists a tool outside the coordinator allowlist or a Session-only tool", () => {
+    ["operator", "reader"].forEach((role) => {
+      botToolDefinitions(role as "operator" | "reader").forEach(
+        ({ name, operation }) => {
+          expect(COORDINATOR_TOOL_OPERATIONS).toContain(operation);
+          expect(name).not.toMatch(/^(context_show|session_inbox_|board_)/u);
+        },
+      );
+    });
   });
 });

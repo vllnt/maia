@@ -54,6 +54,7 @@ import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePairingRequest } from "../pairing/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
 import { executePresentationRequest } from "../presentation/index.js";
+import { executePrincipalRequest } from "../principal/index.js";
 import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
 import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
 import {
@@ -668,6 +669,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executePortLeaseRequest(services, request, context.invocationCredential),
   presentation: (services, request, context) =>
     executePresentationRequest(services, request, context.invocationCredential),
+  principal: (services, request, context) =>
+    executePrincipalRequest(services, request, context.invocationCredential),
   projectGuard: (services, request) =>
     executeProjectGuardRequest(services.database, request),
   projectInstructions: (services, request, context) =>

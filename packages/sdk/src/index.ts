@@ -544,6 +544,16 @@ export {
   presentationSpecSchema,
 } from "./presentation/index.js";
 export {
+  type PrincipalClient,
+  type PrincipalConfirmParameters,
+  principalConfirmParametersSchema,
+  type PrincipalConfirmResult,
+  type PrincipalPreviewParameters,
+  principalPreviewParametersSchema,
+  type PrincipalPreviewResult,
+  type PrincipalShowResult,
+} from "./principal/index.js";
+export {
   type ApprovalGrants,
   COORDINATOR_APPROVAL_GRANTS,
   DEFAULT_APPROVAL_GRANTS,
