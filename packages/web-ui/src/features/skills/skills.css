@@ -1,0 +1,162 @@
+/*
+ * The Skills screen. Every value comes from a custom property that tokens.ts
+ * generates from @vllnt/ui-core. A skill's state is always said in words; the
+ * border color only repeats it.
+ */
+
+.skills-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.skills-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--font-size-body-sm);
+}
+
+.skills-field input {
+  width: 20rem;
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+}
+
+.skills-hint,
+.skills-status {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.skills-error {
+  color: var(--destructive);
+  font-size: var(--font-size-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.skills-form button {
+  align-self: flex-end;
+}
+
+.skills-set,
+.skills-rollback,
+.skills-steps,
+.skills-preview {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-bottom: var(--space-6);
+}
+
+.skills-set h2,
+.skills-rollback h2,
+.skills-steps h2 {
+  font-size: var(--font-size-h5);
+  font-weight: var(--font-weight-heading);
+  overflow-wrap: anywhere;
+}
+
+.skills-preview {
+  margin-bottom: 0;
+}
+
+.skills-preview h3,
+.skill-name {
+  margin: 0;
+  font-size: var(--font-size-h6);
+  font-weight: var(--font-weight-heading);
+  overflow-wrap: anywhere;
+}
+
+.skills-standing {
+  font-weight: var(--font-weight-label);
+}
+
+.skill-list > li {
+  border-left-width: 4px;
+}
+
+.skill-list > li[data-state="in_sync"] {
+  border-left-color: var(--success);
+}
+
+.skill-list > li[data-state="edited"],
+.skill-list > li[data-state="added"] {
+  border-left-color: var(--warning);
+}
+
+.skill-list > li[data-state="missing"] {
+  border-left-color: var(--destructive);
+}
+
+.skill-state {
+  font-weight: var(--font-weight-label);
+}
+
+.skill-files {
+  font-size: var(--font-size-body-sm);
+}
+
+.skill-files summary {
+  cursor: pointer;
+}
+
+.skill-files ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}
+
+.skill-files li {
+  overflow-wrap: anywhere;
+}
+
+.skills-changes,
+.skills-conflicts {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.skills-changes li,
+.skills-conflicts li {
+  overflow-wrap: anywhere;
+}
+
+.skills-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.skills-status[data-status="failed"] {
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--destructive);
+  color: var(--foreground);
+}
+
+.notice[data-state="tampered"],
+.notice[data-state="blocked"] {
+  border-left-color: var(--destructive);
+}
+
+@media (max-width: 720px) {
+  .skills-field,
+  .skills-field input {
+    width: 100%;
+  }
+}

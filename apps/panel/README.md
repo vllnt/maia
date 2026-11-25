@@ -3,8 +3,9 @@
 The local web panel of Maia OS: a static single-page build of
 [`@maiaos/web-ui`](../../packages/web-ui/README.md) that a Node serves to a
 browser on the same origin (D-278, local web panel first). It lists the Node's
-Agents, Sessions, Routines and Interactions, and the Inbox of requests that wait
-on a person, each approved, denied or answered there. A Session shows its branch, its
+Agents, Sessions, Routines and Interactions, the Inbox of requests that wait
+on a person, each approved, denied or answered there, and the skills a
+Workspace pins. A Session shows its branch, its
 live transcript and its goal, and takes a message or a steer of its running
 turn; an Agent's persona is edited through a preview, and Chat opens a Session
 of that Agent.
@@ -44,6 +45,7 @@ also fails when `apps/panel/dist` is missing.
 | `src/sign-in`           | The "Sign in again" notice with its field for the printed link or code; the sign-in state and the sign-out come from `@maiaos/sdk/browser/effect` |
 | `e2e/served.spec.ts`    | The proof against the Node's own `/panel/` route, signed in with `maia panel open --json`, at 1440x960 and 390x844                                |
 | `e2e/records.spec.ts`   | The screens on a test Node through the relay, at 1440x960 and 390x844                                                                             |
+| `e2e/skills.spec.ts`    | The Skills screen on a test Node: the pinned set and its drift, a rollback after its preview, and the two steps it names as unavailable           |
 | `e2e/node-name.spec.ts` | The Node's own name in the header, and a routine file's `host` checked against it, or refused while it is unnamed                                 |
 | `e2e/test-node/`        | Test infrastructure: the test Node, the served Node, the static site, the relay, the seed and the per-area seeds                                  |
 

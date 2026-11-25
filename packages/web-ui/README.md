@@ -1,7 +1,7 @@
 # @maiaos/web-ui
 
 Shared web screens for Maia OS: an app shell and the Agents, Sessions,
-Routines and Interactions screens, rendered over
+Routines, Interactions and Skills screens, rendered over
 [`@maiaos/client-core`](../client-core/README.md) records for any host that
 supplies an [`@maiaos/sdk`](../sdk/README.md) transport. The local web panel,
 [`@maiaos/panel`](../../apps/panel/README.md), is its first host (D-278).
@@ -68,9 +68,9 @@ takes a transport.
 
 A screen belongs to one feature area: a folder `src/features/<area>/` with an
 export-only `index.ts`, a `screens.ts` that exports
-`screens: readonly ScreenEntry[]`, and a colocated test. Four areas exist:
-`records` (Agents, Routines, Interactions), `routines`, `sessions` and `inbox`.
-`src/shell/registry.ts` composes the four lists in that order into the
+`screens: readonly ScreenEntry[]`, and a colocated test. Five areas exist:
+`records` (Agents, Routines, Interactions), `routines`, `sessions`, `inbox` and
+`skills`. `src/shell/registry.ts` composes the five lists in that order into the
 shell's navigation; the shell, the address (`?screen=<id>`) and the history
 need no edit.
 
@@ -273,6 +273,32 @@ open for a person, newest first, and the answer to each.
 
 `PENDING(#389)`: the list reads on a timer until the panel gets an observation
 stream.
+
+## Skills screen
+
+`src/features/skills/` adds one screen, `skills`, scoped to one Workspace. A
+Workspace key is a lowercase slug the person types: the Node has no operation
+that lists keys yet, so the screen names that and checks the key against the
+protocol's own rule before it asks.
+
+| Step                       | State       | What the screen shows                                                                                                                                                   |
+| -------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browse                     | live        | `skills.sync.show`: the pinned set, its source commit and revision, each skill with the files its pin holds, and how this Node's folder stands against it               |
+| Roll back                  | live        | `skills.sync.preview`, then an explicit confirm, then the receipt, through `usePreviewConfirm`; a refused confirm shows the Node's reason and is never swallowed        |
+| Sync a new set             | unavailable | Names what it needs: a Git commit's files reach the Node through `skills.sync.preview` with an apply change, and a browser cannot read a commit; the CLI has no command |
+| Attach a skill to an Agent | unavailable | Names what it needs: a skills list on the Agent spec (SKL-1e)                                                                                                           |
+
+A skill reads `In sync`, `Edited here` or `Added here` (this Node's folder
+differs from the pin) or `Missing here` (the pin holds a skill this Node's
+folder lacks), in words and never by color alone. With no pinned set the
+screen says so. A Node without the three operations shows `Not on this Node
+yet` and names them.
+
+The Node never overwrites a local edit: it refuses to confirm a rollback while
+any skill the earlier set would replace or remove differs from the pin. The
+preview therefore lists every such skill as blocking, with the reason, and
+offers `Preview again` in place of `Confirm rollback`; a confirm the Node
+refuses because an edit appeared after the preview shows the Node's reason.
 
 ## States
 
