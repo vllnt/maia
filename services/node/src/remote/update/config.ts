@@ -19,6 +19,8 @@ export const DEFAULT_SOAK_MINUTES = 60;
 export const DEFAULT_CRASH_LIMIT = 3;
 export const DEFAULT_CRASH_WINDOW_MINUTES = 10;
 export const DEFAULT_IDLE_WAIT_MINUTES = 10;
+/** The longest idle wait, in minutes: the config's bound and the install contract's. */
+export const MAX_IDLE_WAIT_MINUTES = 60;
 export const DEFAULT_BUSY_RESTART_MINUTES = 30;
 
 const nodeFields = {
@@ -27,6 +29,11 @@ const nodeFields = {
     Schema.String.check(Schema.isPattern(PROFILE_PATTERN)),
   ),
   root: Schema.optionalKey(Schema.String),
+  /**
+   * The Node.js that runs the installed release. The updater also runs the
+   * staged release's installer with it, so it must run on the machine that
+   * runs the updater as well as on the Node's host.
+   */
   runtime: Schema.optionalKey(Schema.String),
 };
 
@@ -81,7 +88,7 @@ export const updaterConfigSchema = Schema.Struct({
   idleWaitMinutes: Schema.optionalKey(
     Schema.Number.check(
       Schema.isInt(),
-      Schema.isBetween({ maximum: 60, minimum: 0 }),
+      Schema.isBetween({ maximum: MAX_IDLE_WAIT_MINUTES, minimum: 0 }),
     ),
   ),
   nodes: Schema.Array(nodeSchema).check(

@@ -6,7 +6,6 @@ import {
   releaseSourceLayer,
 } from "../../release/index.js";
 import {
-  LOCAL_HOST,
   localEnvironment,
   localRemoteCommand,
   type RemoteCommand,
@@ -26,6 +25,7 @@ import {
   checkNodeReady,
   defaultPauseFile,
   installRemoteNode,
+  type InstallReport,
   probeHost,
   readCrashes,
   readReleaseArtifacts,
@@ -41,17 +41,16 @@ import {
   type UpdaterNode,
 } from "./config.js";
 import {
+  contractArguments,
+  runTargetInstaller,
+  type UpdateDrain,
+} from "./contract.js";
+import {
   fetchVerifiedRelease,
   NPM_REGISTRY,
   resolveChannelVersion,
 } from "./fetch.js";
-import {
-  type InstalledProcess,
-  movesBackOrUnclear,
-  type ProcessInfo,
-  type StagedInstall,
-  type UpdateOperations,
-} from "./run.js";
+import { movesBackOrUnclear, type UpdateOperations } from "./run.js";
 import { runWebStep } from "./web.js";
 
 const KEEP_RELEASES = 3;
@@ -83,7 +82,7 @@ const channelOf = (
     : localRemoteCommand(environment);
 
 type Install = {
-  readonly environment: Readonly<Record<string, string>>;
+  readonly drain: UpdateDrain;
   readonly manifest: string;
   readonly node: UpdaterNode;
   /** The version the registry check covered; the staged release must carry it. */
@@ -114,7 +113,7 @@ export const forwardOnly =
       : Effect.void;
   };
 
-/** The install an update runs; a test replaces it to see what the update asks for. */
+/** The install `installForUpdate` runs in the release an update installs; a test replaces it to see what the update asks for. */
 export class NodeInstaller extends Context.Reference<typeof installRemoteNode>(
   "@maiaos/node/remote/update/NodeInstaller",
   {
@@ -122,12 +121,17 @@ export class NodeInstaller extends Context.Reference<typeof installRemoteNode>(
   },
 ) {}
 
-const installOn = ({ environment, manifest, node, version }: Install) =>
+/**
+ * Checks the staged release, then hands the install to that release's own
+ * installer, so the units on the host are the ones the installed release
+ * renders (ZU1a-2b).
+ */
+const installOn = ({ drain, manifest, node, version }: Install) =>
   Effect.gen(function* () {
-    const root = yield* rootOf(node);
+    const runtime = node.runtime ?? process.execPath;
     const artifacts = yield* readReleaseArtifacts({
       releaseManifest: manifest,
-      runtime: node.runtime ?? process.execPath,
+      runtime,
     });
     if (artifacts.maiaVersion !== version) {
       return yield* Effect.fail(
@@ -137,29 +141,29 @@ const installOn = ({ environment, manifest, node, version }: Install) =>
         }),
       );
     }
-    const install = yield* Effect.service(NodeInstaller);
-    const report = yield* install({
-      accept: forwardOnly(version),
-      artifacts,
-      request: {
-        host: "host" in node ? node.host : LOCAL_HOST,
-        keepReleases: KEEP_RELEASES,
-        profile: nodeProfile(node),
-      },
-      root,
+    return yield* runTargetInstaller({
+      call: contractArguments({
+        drain,
+        keep: KEEP_RELEASES,
+        manifest,
+        node,
+        runtime,
+      }),
+      manifest,
+      runtime,
+      version,
     });
-    return { instanceId: report.ready.hello.status.instanceId };
-  }).pipe(Effect.provide(channelOf(node, environment)));
+  });
 
 /**
  * Runs an install whose drain gives a busy Node `idleWait` to go idle, or
- * restarts it while busy when `restartBusy` is true. The answer then gives the
+ * restarts it while busy when `restartBusy` is true. The answer comes with the
  * count of Sessions that were busy when the drain went ahead.
  */
-export const withDrain = <TError, TContext>(
-  install: Effect.Effect<ProcessInfo, TError, TContext>,
-  { idleWait, restartBusy }: Pick<StagedInstall, "idleWait" | "restartBusy">,
-): Effect.Effect<InstalledProcess, TError, TContext> =>
+export const withDrain = <TValue, TError, TContext>(
+  install: Effect.Effect<TValue, TError, TContext>,
+  { idleWait, restartBusy }: UpdateDrain,
+): Effect.Effect<readonly [TValue, number], TError, TContext> =>
   Effect.gen(function* () {
     const cut = yield* Ref.make(0);
     const answered = yield* install.pipe(
@@ -169,8 +173,29 @@ export const withDrain = <TError, TContext>(
         restartBusy ? { cut } : undefined,
       ),
     );
-    const busySessions = yield* Ref.get(cut);
-    return busySessions === 0 ? answered : { ...answered, busySessions };
+    return [answered, yield* Ref.get(cut)] as const;
+  });
+
+/**
+ * The install an update hands to the release it installs, run by that
+ * release's own code: the plan must still move forward from the release the
+ * host runs, and the drain is the update's.
+ */
+export const installForUpdate = (
+  input: Omit<Parameters<typeof installRemoteNode>[0], "accept">,
+  drain: UpdateDrain,
+): Effect.Effect<
+  { readonly busySessions: number; readonly report: InstallReport },
+  RemoteInstallError,
+  ChildProcessSpawner | FileSystem.FileSystem | RemoteCommand
+> =>
+  Effect.gen(function* () {
+    const install = yield* Effect.service(NodeInstaller);
+    const [report, busySessions] = yield* withDrain(
+      install({ ...input, accept: forwardOnly(input.artifacts.maiaVersion) }),
+      drain,
+    );
+    return { busySessions, report };
   });
 
 /** The version of the release a probe found active; undefined when none is. */
@@ -276,7 +301,7 @@ export const liveOperations = (
       assertNotPaused: assertNotPaused(pauseFile),
       crashes: (node) => crashesOn(node, environment),
       install: (node, { manifest, version, ...drain }) =>
-        withDrain(installOn({ environment, manifest, node, version }), drain),
+        installOn({ drain, manifest, node, version }),
       installedVersion: (node) => versionOn(node, environment),
       ready: (node, version) => readyOn(node, version, environment),
       resolve: (channel) =>

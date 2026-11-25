@@ -2,18 +2,23 @@ import { Data } from "effect";
 
 import type { Blocker, HostFacts } from "../host/index.js";
 
+/** Every code a remote install failure carries; an updater reads them back from the installer of another release. */
+export const REMOTE_INSTALL_ERROR_CODES = [
+  "artifacts_invalid",
+  "blocked",
+  "busy",
+  "not_installed",
+  "not_ready",
+  "paused",
+  "plan_changed",
+  "probe_failed",
+  "reboot_unsafe",
+  "rolled_back",
+  "step_failed",
+] as const;
+
 export type RemoteInstallErrorCode =
-  | "artifacts_invalid"
-  | "blocked"
-  | "busy"
-  | "not_installed"
-  | "not_ready"
-  | "paused"
-  | "plan_changed"
-  | "probe_failed"
-  | "reboot_unsafe"
-  | "rolled_back"
-  | "step_failed";
+  (typeof REMOTE_INSTALL_ERROR_CODES)[number];
 
 /** Every remote install, rollback and uninstall failure, with its evidence. */
 export class RemoteInstallError extends Data.TaggedError("RemoteInstallError")<{

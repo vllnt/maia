@@ -48,14 +48,18 @@ const manifestFor = (
     schemaVersion: "maia.release-manifest/v1",
   });
 
-/** A minimal linux-x64 stage: launcher, bundle, CLI, helper, manifest and the agent package. */
+/**
+ * A minimal linux-x64 stage: launcher, bundle, CLI, helper, manifest and the
+ * agent package. `launcher` is the script the stage runs as `maia-node.mjs`.
+ */
 export const writeReleaseStage = async (
   directory: string,
   version = "0.0.0",
+  launcher = "console.log('bundle');\n",
 ): Promise<string> => {
   await writeAgentPackage(directory);
   const files = {
-    bundle: "console.log('bundle');\n",
+    bundle: launcher,
     helper: "helper\n",
     main: "console.log('main');\n",
   };

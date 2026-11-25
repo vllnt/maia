@@ -2,7 +2,14 @@ import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChild
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import * as NodeStdio from "@effect/platform-node-shared/NodeStdio";
-import { Effect, type FileSystem, Layer, Logger, type Stdio } from "effect";
+import {
+  Duration,
+  Effect,
+  type FileSystem,
+  Layer,
+  Logger,
+  type Stdio,
+} from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { serveBridge } from "./bridge/index.js";
@@ -11,6 +18,7 @@ import {
   DEFAULT_INSTALL_PROFILE as DEFAULT_PROFILE,
   DEFAULT_INSTALL_ROOT as DEFAULT_ROOT,
   DEFAULT_KEEP_RELEASES,
+  jsonLine,
   MAX_KEEP_RELEASES,
   MIN_KEEP_RELEASES,
   parseRootSpec,
@@ -29,14 +37,22 @@ import {
   writeFailure,
   writeReply,
 } from "./output.js";
+import {
+  INSTALL_CONTRACT,
+  MAX_IDLE_WAIT_MINUTES,
+  type UpdateDrain,
+} from "./update/index.js";
 
 const EXIT_SOFTWARE = 70;
-const MAX_ARGUMENTS = 16;
+/** Room for the longest call an updater makes: `remote install` in the install contract (18 arguments). */
+const MAX_ARGUMENTS = 20;
 const MAX_ARGUMENT_LENGTH = 1024;
 
 export type RemoteCommandLine =
   | (RemoteTarget & {
       readonly command: "install";
+      /** Set when an updater hands the install over in the install contract; the updater alone sends these flags. */
+      readonly contract?: UpdateDrain;
       readonly keep: number;
       readonly release: string;
       readonly runtime: string;
@@ -81,6 +97,8 @@ type ReadOptions = {
 
 const VALUE_OPTIONS = new Set([
   "--config",
+  "--contract",
+  "--idle-wait",
   "--keep",
   "--node-runtime",
   "--profile",
@@ -89,7 +107,12 @@ const VALUE_OPTIONS = new Set([
   "--repaired",
   "--root",
 ]);
-const FLAG_OPTIONS = new Set(["--json", "--local", "--purge"]);
+const FLAG_OPTIONS = new Set([
+  "--json",
+  "--local",
+  "--purge",
+  "--restart-busy",
+]);
 
 const EMPTY_READ: ReadOptions = { options: new Map(), positional: [] };
 
@@ -172,12 +195,15 @@ const parseTarget = (read: ReadOptions): RemoteTarget | string => {
 
 const COMMAND_OPTIONS = {
   install: [
+    "--contract",
+    "--idle-wait",
     "--json",
     "--keep",
     "--local",
     "--node-runtime",
     "--profile",
     "--release",
+    "--restart-busy",
     "--root",
   ],
   probe: [
@@ -208,17 +234,53 @@ const parseKeep = (options: Options): number | string => {
     : `--keep must be ${String(MIN_KEEP_RELEASES)}-${String(MAX_KEEP_RELEASES)}.`;
 };
 
+/**
+ * The drain an updater asks for in the install contract; undefined for an
+ * install by hand. The updater alone sends `--contract`, `--idle-wait` and
+ * `--restart-busy` (`contractArguments`), so the usage leaves them out. This
+ * release answers contract 1 alone, so an updater that asks for another fails
+ * here, before the install reads the host.
+ */
+const parseContract = (options: Options): string | undefined | UpdateDrain => {
+  const contract = text(options, "--contract");
+  if (contract === undefined) {
+    return options.has("--idle-wait") || options.has("--restart-busy")
+      ? "--idle-wait and --restart-busy need --contract."
+      : undefined;
+  }
+  if (contract !== String(INSTALL_CONTRACT)) {
+    return `This release answers install contract ${String(INSTALL_CONTRACT)} only.`;
+  }
+  const raw = text(options, "--idle-wait") ?? "0";
+  const minutes = /^\d{1,2}$/u.test(raw) ? Number(raw) : Number.NaN;
+  return minutes <= MAX_IDLE_WAIT_MINUTES
+    ? {
+        idleWait: Duration.minutes(minutes),
+        restartBusy: options.has("--restart-busy"),
+      }
+    : `--idle-wait must be 0-${String(MAX_IDLE_WAIT_MINUTES)} minutes.`;
+};
+
 const parseInstall = (
   target: RemoteTarget,
   options: Options,
 ): RemoteCommandLine | string => {
   const keep = parseKeep(options);
+  const contract = parseContract(options);
   const release = text(options, "--release");
   const runtime = text(options, "--node-runtime");
   if (typeof keep === "string") return keep;
+  if (typeof contract === "string") return contract;
   return release === undefined || runtime === undefined
     ? "remote install needs --release and --node-runtime."
-    : { ...target, command: "install", keep, release, runtime };
+    : {
+        ...target,
+        command: "install",
+        ...(contract === undefined ? {} : { contract }),
+        keep,
+        release,
+        runtime,
+      };
 };
 
 const parseProbe = (
@@ -367,15 +429,40 @@ const replyFor = (command: TargetCommand) => {
   }
 };
 
+/**
+ * In the install contract the first stdout line names the contract before the
+ * install reads the host; the answer, success or failure, follows it as one
+ * JSON line, and the step log stays on stderr.
+ */
+const streamsOf = (command: TargetCommand, io: RemoteCliIo) => {
+  const contract =
+    command.command === "install" && command.contract !== undefined;
+  return {
+    announce: contract
+      ? Effect.sync(() => {
+          io.stdout(jsonLine({ contract: INSTALL_CONTRACT }));
+        })
+      : Effect.void,
+    failures: contract ? { ...io, stderr: io.stdout } : io,
+    json: contract || command.json,
+  };
+};
+
 const runTarget = (
   command: TargetCommand,
   io: RemoteCliIo,
-): Effect.Effect<number, never, ChildProcessSpawner | FileSystem.FileSystem> =>
-  replyFor(command).pipe(
+): Effect.Effect<
+  number,
+  never,
+  ChildProcessSpawner | FileSystem.FileSystem
+> => {
+  const { announce, failures, json } = streamsOf(command, io);
+  return announce.pipe(
+    Effect.andThen(replyFor(command)),
     Effect.provide(remoteCommandFor(command.host)),
-    Effect.map((reply) => writeReply(io, command.json, reply)),
+    Effect.map((reply) => writeReply(io, json, reply)),
     Effect.catchTag("RemoteInstallError", (error) =>
-      Effect.sync(() => writeFailure(io, command.json, error)),
+      Effect.sync(() => writeFailure(failures, json, error)),
     ),
     Effect.catchDefect((defect) =>
       Effect.sync(() => {
@@ -386,6 +473,7 @@ const runTarget = (
       }),
     ),
   );
+};
 
 const runSwitch = (
   command: Extract<RemoteCommandLine, { command: "pause" | "resume" }>,

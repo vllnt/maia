@@ -94,4 +94,32 @@ describe("the built remote command's streams", () => {
       /^\d{4}-\d\d-\d\dT[\d:.]+Z step=probe state=start$/mu,
     );
   });
+
+  it("names the install contract, then answers, on stdout, and keeps the step log on stderr", async () => {
+    const run = await install("--contract", "1", "--idle-wait", "7");
+
+    expect(run.code).not.toBe(0);
+    expect(
+      run.stdout
+        .trim()
+        .split("\n")
+        .map((line): unknown => JSON.parse(line)),
+    ).toMatchObject([
+      { contract: 1 },
+      { error: { code: "blocked" }, ok: false },
+    ]);
+    expect(run.stderr).toMatch(
+      /^\d{4}-\d\d-\d\dT[\d:.]+Z step=probe state=start$/mu,
+    );
+    expect(run.stderr).not.toContain('"ok"');
+  });
+
+  it("refuses an install contract it does not answer before it reads the host", async () => {
+    const run = await install("--contract", "2");
+
+    expect(run.code).toBe(64);
+    expect(run.stdout).toBe("");
+    expect(run.stderr).toContain("answers install contract 1 only");
+    expect(run.stderr).not.toContain("step=");
+  });
 });

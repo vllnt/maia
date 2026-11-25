@@ -1,6 +1,10 @@
 export { hashFile, readReleaseArtifacts } from "./artifacts.js";
 export { BusyRestartRequest, NodeDrain, withIdleWait } from "./drain.js";
-export { RemoteInstallError, type RemoteInstallErrorCode } from "./error.js";
+export {
+  REMOTE_INSTALL_ERROR_CODES,
+  RemoteInstallError,
+  type RemoteInstallErrorCode,
+} from "./error.js";
 export {
   activateRelease,
   installRemoteNode,

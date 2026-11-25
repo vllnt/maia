@@ -1,4 +1,14 @@
-export { readUpdaterConfig, type UpdaterConfig } from "./config.js";
+export {
+  MAX_IDLE_WAIT_MINUTES,
+  readUpdaterConfig,
+  type UpdaterConfig,
+} from "./config.js";
+export {
+  contractAnswer,
+  contractArguments,
+  INSTALL_CONTRACT,
+  type UpdateDrain,
+} from "./contract.js";
 export {
   applySource,
   defaultUpdaterFiles,
@@ -22,7 +32,12 @@ export {
   NPM_REGISTRY,
   resolveChannelVersion,
 } from "./fetch.js";
-export { liveOperations, type LivePlatform } from "./live.js";
+export {
+  installForUpdate,
+  liveOperations,
+  type LivePlatform,
+  NodeInstaller,
+} from "./live.js";
 export { lockPathOf, withUpdateLock } from "./lock.js";
 export {
   type PolicyReading,

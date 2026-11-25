@@ -10,6 +10,7 @@ import {
   type InstallPlan,
   jsonLine,
   planInstall,
+  type ReleaseArtifacts,
   type RootSpec,
   withoutTerminalControls,
 } from "./host/index.js";
@@ -30,12 +31,15 @@ import {
 import { factsSummary, planSummary } from "./registry/index.js";
 import {
   clearRepair,
+  contractAnswer,
   defaultStateFile,
+  installForUpdate,
   liveOperations,
   type LivePlatform,
   lockPathOf,
   readUpdaterConfig,
   runUpdate,
+  type UpdateDrain,
   type UpdaterConfig,
   type UpdateReport,
   withUpdateLock,
@@ -215,32 +219,49 @@ export const installResult = (
   timings: report.timings,
 });
 
-export const installReply = (
-  command: RemoteTarget & {
-    readonly keep: number;
-    readonly release: string;
-    readonly runtime: string;
-  },
-): ReplyEffect =>
+type InstallCommand = RemoteTarget & {
+  readonly contract?: UpdateDrain;
+  readonly keep: number;
+  readonly release: string;
+  readonly runtime: string;
+};
+
+/**
+ * In the install contract this release runs the install an updater hands
+ * over (`installForUpdate`); by hand it installs as asked.
+ */
+const installFor = (command: InstallCommand, artifacts: ReleaseArtifacts) => {
+  const input = {
+    artifacts,
+    request: {
+      host: command.host,
+      keepReleases: command.keep,
+      profile: command.profile,
+    },
+    root: command.root,
+  };
+  return command.contract === undefined
+    ? installRemoteNode(input).pipe(
+        Effect.map((report) => ({ busySessions: 0, report })),
+      )
+    : installForUpdate(input, command.contract);
+};
+
+export const installReply = (command: InstallCommand): ReplyEffect =>
   readReleaseArtifacts({
     releaseManifest: command.release,
     runtime: command.runtime,
   }).pipe(
-    Effect.flatMap((artifacts) =>
-      installRemoteNode({
-        artifacts,
-        request: {
-          host: command.host,
-          keepReleases: command.keep,
-          profile: command.profile,
-        },
-        root: command.root,
-      }),
-    ),
-    Effect.map((report) => ({
+    Effect.flatMap((artifacts) => installFor(command, artifacts)),
+    Effect.map(({ busySessions, report }) => ({
       code: EXIT_OK,
       human: installSummary(command.host, report),
-      result: installResult(command.host, command.keep, report),
+      result: {
+        ...installResult(command.host, command.keep, report),
+        ...(command.contract === undefined
+          ? {}
+          : contractAnswer(busySessions, report.ready.hello.status.instanceId)),
+      },
     })),
   );
 
