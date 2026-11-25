@@ -364,7 +364,7 @@ export const updateReply = (
     if (command.repaired !== undefined) {
       return yield* repairedReply(config, stateFile, command.repaired);
     }
-    const operations = yield* operationsFor(config);
+    const operations = yield* operationsFor(config, command.config);
     const report = yield* withUpdateLock(
       lockPathOf(stateFile),
       runUpdate({ config, operations, stateFile }),

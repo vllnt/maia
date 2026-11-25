@@ -1,12 +1,14 @@
 import { existsSync } from "node:fs";
 import {
   lstat,
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
   readlink,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -89,6 +91,8 @@ const link = (name: string, linkname: string): TarEntry => ({
 
 const LEAVES =
   "leaves the package or names no file or folder the archive holds";
+const ASCII = "in ASCII alone";
+const LOOP = "names a folder that holds it";
 
 describe("unpackArchive", () => {
   it("writes regular files and directories below package/ with normalized modes", async () => {
@@ -398,7 +402,44 @@ const REFUSED_LINKS = [
       link("package/café", "dist"),
       { data: "x", name: "package/café/evil" },
     ],
-    "passes through a link",
+    ASCII,
+  ],
+  [
+    "a path outside ASCII beside a link",
+    [
+      ...GOOD,
+      { data: "x", name: "package/x\u03C3" },
+      link("package/l", "package.json"),
+    ],
+    ASCII,
+  ],
+  [
+    "a link target outside ASCII",
+    [...GOOD, { data: "x", name: "package/s" }, link("package/l", "\u017F")],
+    ASCII,
+  ],
+  [
+    "a link to the folder that holds it",
+    [...GOOD, link("package/dist/l", "../dist")],
+    LOOP,
+  ],
+  [
+    "a link to a folder two levels above it",
+    [
+      ...GOOD,
+      { name: "package/dist/sub/", type: "5" },
+      link("package/dist/sub/l", "../../dist"),
+    ],
+    LOOP,
+  ],
+  [
+    "a link to a folder above it spelled in another case",
+    [
+      ...GOOD,
+      { name: "package/DIST/", type: "5" },
+      link("package/dist/l", "../DIST"),
+    ],
+    LOOP,
   ],
   [
     "a link over a file",
@@ -549,6 +590,40 @@ describe("unpackArchive with the link rule on", () => {
     expect(await readFile(join(root, "out/package.json"), "utf8")).toBe(
       "second",
     );
+  });
+
+  it("keeps unpacking a path outside ASCII with the link rule off", async () => {
+    const archive = tarOf([...GOOD, { data: "x", name: "package/caf\u00E9" }]);
+    expect(await failureOf(archive)).toBe("");
+    expect(await readFile(join(root, "out/caf\u00E9"), "utf8")).toBe("x");
+  });
+
+  it("refuses a link whose folder resolves through a link on the disk", async () => {
+    await mkdir(join(root, "elsewhere"));
+    await mkdir(join(root, "out"));
+    await symlink(join(root, "elsewhere"), join(root, "out/lib"));
+    const archive = tarOf([
+      { data: "x", name: "package/a" },
+      link("package/lib/b", "../a"),
+    ]);
+    expect(await failureOf(archive, WITH_LINKS)).toBe(
+      "An archive link would resolve through a link on the disk.",
+    );
+    expect(await readdir(join(root, "elsewhere"))).toEqual([]);
+  });
+
+  it("refuses a link whose target resolves through a link on the disk", async () => {
+    await mkdir(join(root, "elsewhere"));
+    await mkdir(join(root, "out"));
+    await symlink(join(root, "elsewhere"), join(root, "out/d"));
+    const archive = tarOf([
+      { data: "x", name: "package/d/f" },
+      link("package/l", "d/f"),
+    ]);
+    expect(await failureOf(archive, WITH_LINKS)).toBe(
+      "An archive link would resolve through a link on the disk.",
+    );
+    expect(existsSync(join(root, "out/l"))).toBe(false);
   });
 
   it("counts links as entries", async () => {

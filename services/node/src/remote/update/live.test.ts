@@ -64,6 +64,9 @@ afterEach(async () => {
 
 const node = { local: true, name: "a" } as const;
 
+/** The config file the operations come from; the web step alone reads it, and these tests run no web step. */
+const CONFIG_FILE = "/unused/updater.json";
+
 const SERVICE: ServiceDefinition = {
   entryPath: "/srv/maia/current/bin/maia-node.mjs",
   environment: [],
@@ -117,10 +120,13 @@ describe("liveOperations", () => {
     };
     const outcome = await Effect.runPromise(
       Effect.gen(function* () {
-        const operations = yield* liveOperations({
-          channel: "canary",
-          nodes: [{ local: true, name: "a" }],
-        });
+        const operations = yield* liveOperations(
+          {
+            channel: "canary",
+            nodes: [{ local: true, name: "a" }],
+          },
+          CONFIG_FILE,
+        );
         return yield* operations.resolve("canary");
       }).pipe(
         Effect.provideService(FetchHttpClient.Fetch, transport),
@@ -148,10 +154,13 @@ describe("liveOperations", () => {
     };
     const outcome = await Effect.runPromise(
       Effect.gen(function* () {
-        const operations = yield* liveOperations({
-          channel: "canary",
-          nodes: [node],
-        });
+        const operations = yield* liveOperations(
+          {
+            channel: "canary",
+            nodes: [node],
+          },
+          CONFIG_FILE,
+        );
         return yield* operations.stage("1.0.0-canary.1");
       }).pipe(
         Effect.scoped,
@@ -195,10 +204,13 @@ describe("liveOperations", () => {
     const manifest = await writeReleaseStage(stage);
     const failure = await Effect.runPromise(
       Effect.gen(function* () {
-        const operations = yield* liveOperations({
-          channel: "canary",
-          nodes: [node],
-        });
+        const operations = yield* liveOperations(
+          {
+            channel: "canary",
+            nodes: [node],
+          },
+          CONFIG_FILE,
+        );
         return yield* operations.install(node, {
           idleWait: Duration.zero,
           manifest,
@@ -415,10 +427,13 @@ describe("liveOperations", () => {
 
       const outcome = await Effect.runPromise(
         Effect.gen(function* () {
-          const operations = yield* liveOperations({
-            channel: "canary",
-            nodes: [crashed],
-          });
+          const operations = yield* liveOperations(
+            {
+              channel: "canary",
+              nodes: [crashed],
+            },
+            CONFIG_FILE,
+          );
           const crashes = yield* operations.crashes(crashed);
           const rolledBack = yield* operations.rollBackCrashed(crashed);
           return { crashes, rolledBack };
@@ -530,10 +545,13 @@ line(${JSON.stringify({ ok: true, result: { command: "remote.install", pid: 7, .
     } as const;
     const outcome = await Effect.runPromise(
       Effect.gen(function* () {
-        const operations = yield* liveOperations({
-          channel: "canary",
-          nodes: [target],
-        });
+        const operations = yield* liveOperations(
+          {
+            channel: "canary",
+            nodes: [target],
+          },
+          CONFIG_FILE,
+        );
         return yield* operations.install(target, {
           idleWait: Duration.minutes(7),
           manifest,

@@ -1,4 +1,4 @@
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import {
   Duration,
@@ -17,6 +17,7 @@ import { RemoteInstallError } from "../install/index.js";
 
 import { type ArchiveLimits, unpackArchive } from "./archive.js";
 import type { UpdaterWeb } from "./config.js";
+import { requireTrustedPath, type TrustedPath } from "./lock.js";
 import type { WebState } from "./state.js";
 
 /** The digest file the Node package of a release carries beside its manifest. */
@@ -24,6 +25,8 @@ const DIGEST_FILE = "maia-web.release.digest.json";
 /** The file that marks a release folder as a web release; the swap program reads it. */
 const RELEASE_FILE = "maia-web.release.json";
 const STAGING_PREFIX = ".staging-";
+/** The releases folder: its owner writes it, and the web app's units read it. */
+const RELEASES_MODE = 0o755;
 const MAX_DIGEST_BYTES = 4096;
 /** The longest sentence a failure keeps: the protocol's bound for a reason, so a client always reads it whole. */
 const MAX_TEXT_LENGTH = 256;
@@ -82,6 +85,8 @@ export type WebRequest = {
 };
 
 export type WebInput<TContext> = WebRequest & {
+  /** The updater config that named the web step, which must be as private as the program it names. */
+  readonly configFile: string;
   /**
    * Stages the release the local Node runs and gives the path of its manifest.
    * The staging checked the registry signature and integrity of that package,
@@ -173,19 +178,53 @@ const fetchArchive = (digest: Digest, version: string) =>
   );
 
 /**
+ * Fails unless the path is a real file or folder owned by this user that no
+ * one else can write: the updater runs the swap program the config names and
+ * trusts what the releases folder holds.
+ */
+const requireTrusted = (trusted: TrustedPath) =>
+  requireTrustedPath(trusted).pipe(
+    Effect.catchTag("PlatformError", () =>
+      Effect.fail(
+        failure(
+          `${trusted.label} ${trusted.path} is missing or cannot be read.`,
+        ),
+      ),
+    ),
+  );
+
+/** Makes a missing releases folder and checks the folder as `requireTrusted` does. */
+const trustedReleases = (web: UpdaterWeb) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const releases = resolve(web.releases);
+    yield* fileSystem
+      .makeDirectory(releases, { mode: RELEASES_MODE, recursive: true })
+      .pipe(
+        Effect.mapError(() =>
+          failure(`The web releases folder ${releases} cannot be made.`),
+        ),
+      );
+    yield* requireTrusted({
+      label: "The web releases folder",
+      path: releases,
+      type: "Directory",
+    });
+    return releases;
+  });
+
+/**
  * Unpacks the archive into a private staging folder inside `releases` and
  * renames it to the release's name in one step, so a folder with that name
  * always holds a whole release. A failure removes the staging folder.
  */
 const installRelease = (
-  web: UpdaterWeb,
+  releases: string,
   version: string,
   archive: Uint8Array,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const releases = resolve(web.releases);
-    yield* fileSystem.makeDirectory(releases, { recursive: true });
     const staging = yield* fileSystem.makeTempDirectory({
       directory: releases,
       prefix: STAGING_PREFIX,
@@ -283,22 +322,48 @@ const isOurs = (path: string, name: string) =>
   }).pipe(Effect.orElseSucceed(() => false));
 
 /**
- * Removes the release folders directly under `releases` that `keep` does not
- * name, and the staging folders. A removal never follows a link, and a failure
- * leaves the folder for the next swap: the swap itself succeeded.
+ * Removes a folder of `releases`. A release folder first takes a staging
+ * name, so a removal cut short leaves a staging folder, which the next tidy
+ * removes, and never part of a release under the release's name.
  */
-const tidy = (web: UpdaterWeb, keep: ReadonlySet<string>) =>
+const removeFolder = (releases: string, name: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const releases = resolve(web.releases);
+    const path = join(releases, name);
+    if (name.startsWith(STAGING_PREFIX)) {
+      return yield* fileSystem.remove(path, { force: true, recursive: true });
+    }
+    const doomed = yield* fileSystem.makeTempDirectory({
+      directory: releases,
+      prefix: STAGING_PREFIX,
+    });
+    yield* fileSystem.rename(path, doomed);
+    yield* fileSystem.remove(doomed, { force: true, recursive: true });
+  });
+
+/**
+ * Removes the release folders directly under `releases` but the live one and
+ * the one before it, and the staging folders. The swap program reports the
+ * one before by its real path; a path outside the releases folder keeps
+ * nothing. A removal never follows a link, and a failure leaves the folder
+ * for the next swap: the swap itself succeeded.
+ */
+const tidy = (releases: string, version: string, previous: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const folders = [releases, yield* fileSystem.realPath(releases)];
+    const keep = new Set(
+      folders.includes(dirname(previous))
+        ? [version, basename(previous)]
+        : [version],
+    );
     const names = yield* fileSystem.readDirectory(releases);
     yield* Effect.forEach(
       names.filter((name) => !keep.has(name)),
       (name) =>
         Effect.gen(function* () {
-          const path = join(releases, name);
-          if (yield* isOurs(path, name)) {
-            yield* fileSystem.remove(path, { force: true, recursive: true });
+          if (yield* isOurs(join(releases, name), name)) {
+            yield* removeFolder(releases, name);
           }
         }),
       { discard: true },
@@ -394,9 +459,14 @@ const named = (version: string): string =>
 const swapTo = (request: WebRequest, digest: Digest) =>
   Effect.gen(function* () {
     const { previous, version, web } = request;
-    const folder = join(resolve(web.releases), version);
+    const releases = yield* trustedReleases(web);
+    const folder = join(releases, version);
     if (!(yield* hasFolder(folder))) {
-      yield* installRelease(web, version, yield* fetchArchive(digest, version));
+      yield* installRelease(
+        releases,
+        version,
+        yield* fetchArchive(digest, version),
+      );
     }
     const swapped = yield* askSwap(web, [folder]);
     if (Option.isNone(swapped)) return busy(previous);
@@ -407,18 +477,28 @@ const swapTo = (request: WebRequest, digest: Digest) =>
         ),
       );
     }
-    yield* tidy(web, new Set([version, swapped.value.previous]));
+    yield* tidy(releases, version, swapped.value.previous);
     return liveNow(request, "swapped");
   });
 
 const stepFor = <TContext>(input: WebInput<TContext>) =>
   Effect.gen(function* () {
-    const { previous, stage, version, web } = input;
+    const { configFile, previous, stage, version, web } = input;
     if (!RELEASE_NAME.test(version)) {
       return yield* Effect.fail(
         failure("The release version is not a name a folder can carry."),
       );
     }
+    yield* requireTrusted({
+      label: "The updater config",
+      path: configFile,
+      type: "File",
+    });
+    yield* requireTrusted({
+      label: "The swap program",
+      path: web.swap,
+      type: "File",
+    });
     const live = yield* askSwap(web, ["--status"]);
     if (Option.isNone(live)) return busy(previous);
     if (live.value.version === version) return liveNow(input, "current");
@@ -430,7 +510,9 @@ const stepFor = <TContext>(input: WebInput<TContext>) =>
   });
 
 /**
- * The web step for the release the local Node runs: asks the swap program
+ * The web step for the release the local Node runs: checks that this user
+ * owns the config, the swap program and the releases folder and that no one
+ * else can write them, asks the swap program
  * which release is live and, when that is another release, reads the web
  * digest of the release, fetches the archive, checks its size and SHA-256,
  * unpacks it into `<releases>/<version>` and swaps to it. Every failure ends

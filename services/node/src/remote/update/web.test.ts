@@ -2,11 +2,13 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   access,
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
   readFile,
   readlink,
+  realpath,
   rm,
   stat,
   symlink,
@@ -16,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, FileSystem, Layer, PlatformError } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
@@ -45,6 +47,7 @@ import { type TarEntry, tarOf } from "./testing/tar.js";
 import {
   arrange,
   assetOf,
+  configPath,
   entriesOf,
   operationsOf,
   packRelease,
@@ -53,6 +56,7 @@ import {
   swapCalls,
   swapMode,
   swapPath,
+  type WebFileSystem,
 } from "./testing/web-fixture.js";
 
 beforeEach(async () => {
@@ -131,14 +135,39 @@ const webConfig = (): UpdaterConfig => ({
   web: { releases: releasesPath(), swap: swapPath() },
 });
 
+/** A file system whose recursive removals fail, as a removal cut short leaves its folder. */
+const cutRemovals = Layer.effect(
+  FileSystem.FileSystem,
+  FileSystem.FileSystem.use((real) =>
+    Effect.succeed<FileSystem.FileSystem>({
+      ...real,
+      remove: (path, options) =>
+        options?.recursive === true
+          ? Effect.fail(
+              PlatformError.systemError({
+                _tag: "PermissionDenied",
+                method: "remove",
+                module: "FileSystem",
+                pathOrDescriptor: path,
+              }),
+            )
+          : real.remove(path, options),
+    }),
+  ),
+);
+
 const tickWeb = (
   host: Fake,
   source: World["source"],
-  options: { readonly config?: UpdaterConfig; readonly state?: string } = {},
+  options: {
+    readonly config?: UpdaterConfig;
+    readonly fileSystem?: WebFileSystem;
+    readonly state?: string;
+  } = {},
 ) =>
   runUpdate({
     config: options.config ?? webConfig(),
-    operations: operationsOf(host, source),
+    operations: operationsOf(host, source, options.fileSystem),
     stateFile: scratchPath(options.state ?? "state.json"),
   }).pipe(Effect.provide(platformLayer));
 
@@ -162,6 +191,7 @@ const savedJson = (): unknown => JSON.parse(savedState());
 const releaseFolder = (name: string, marker = true) =>
   Effect.promise(async () => {
     await mkdir(join(releasesPath(), name), { recursive: true });
+    await chmod(releasesPath(), 0o755);
     await writeFile(join(releasesPath(), name, "server.js"), name);
     if (marker) {
       await writeFile(
@@ -222,6 +252,26 @@ const MISMATCHES: readonly ServedCase[] = [
     "a digest of other bytes",
     archiveOf(TARGET),
     `${JSON.stringify({ ...digestFields(TARGET), sha256: "0".repeat(64) })}\n`,
+  ],
+];
+
+/** A path the web step trusts, how its failure names it, and how a test lets the group write it. */
+type LoosePath = readonly [
+  label: string,
+  path: () => string,
+  loosen: (path: string) => Promise<void>,
+];
+
+const LOOSE_PATHS: readonly LoosePath[] = [
+  ["The updater config", configPath, (path) => chmod(path, 0o664)],
+  ["The swap program", swapPath, (path) => chmod(path, 0o775)],
+  [
+    "The web releases folder",
+    releasesPath,
+    async (path) => {
+      await mkdir(path);
+      await chmod(path, 0o775);
+    },
   ],
 ];
 
@@ -544,7 +594,9 @@ describe("web step", () => {
       yield* Effect.promise(() => rm(swapPath()));
       const report = yield* tickWeb(host, source);
       expect(report.web?.outcome).toBe("failed");
-      expect(report.web?.detail).toContain("Could not run maia-web-swap");
+      expect(report.web?.detail).toBe(
+        `The swap program ${swapPath()} is missing or cannot be read.`,
+      );
       expect(fetched).toEqual([]);
     }),
   );
@@ -723,6 +775,72 @@ describe("web step", () => {
         expect(
           yield* Effect.promise(() => entriesOf(scratchPath("outside"))),
         ).toEqual(["maia-web.release.json"]);
+      }),
+  );
+
+  it.effect(
+    "keeps the release the swap before made live, which the swap program reports by its real path",
+    () =>
+      Effect.gen(function* () {
+        const { source } = yield* world([TARGET, NEXT], OLD);
+        const first = yield* tickWeb(fake({ a: TARGET }), source);
+        expect(first.web?.outcome).toBe("swapped");
+        const second = yield* tickWeb(fake({ a: TARGET }, {}, NEXT), source);
+        expect(second.web?.outcome).toBe("swapped");
+        expect(
+          yield* Effect.promise(() => readText(scratchPath("swap.previous"))),
+        ).toBe(
+          join(yield* Effect.promise(() => realpath(releasesPath())), TARGET),
+        );
+        expect(yield* Effect.promise(() => entriesOf(releasesPath()))).toEqual(
+          [NEXT, TARGET].toSorted(),
+        );
+      }),
+  );
+
+  it.effect(
+    "leaves a removal cut short under a staging name, never under the release's own",
+    () =>
+      Effect.gen(function* () {
+        const host = fake({ a: TARGET });
+        const { source } = yield* world([TARGET], OLD);
+        yield* releaseFolder("0.8.0");
+        const report = yield* tickWeb(host, source, {
+          fileSystem: cutRemovals,
+        });
+        expect(report.web?.outcome).toBe("swapped");
+        const names = yield* Effect.promise(() => entriesOf(releasesPath()));
+        expect(names).not.toContain("0.8.0");
+        expect(names).toContain(TARGET);
+        expect(
+          names.filter((name) => name.startsWith(".staging-")),
+        ).toHaveLength(1);
+      }),
+  );
+
+  it.effect.each(LOOSE_PATHS)(
+    "fails before it runs the swap when the group can write %s, and the Nodes still update",
+    ([label, path, loosen]) =>
+      Effect.gen(function* () {
+        const host = fake({ a: TARGET });
+        const { fetched, source } = yield* world([TARGET], OLD);
+        yield* Effect.promise(() => loosen(path()));
+        const report = yield* tickWeb(host, source);
+        expect(outcomes(report)).toEqual(["a:current"]);
+        expect(report.web?.outcome).toBe("failed");
+        expect(report.web?.detail).toContain(
+          `${label} ${path()} must be a real`,
+        );
+        expect(report.web?.detail).toContain(`chmod go-w ${path()}`);
+        expect(fetched).toEqual([]);
+        expect(
+          (yield* Effect.promise(() => swapCalls())).filter(
+            (call) => call !== "--status",
+          ),
+        ).toEqual([]);
+        expect(
+          yield* Effect.promise(() => readText(scratchPath("swap.live"))),
+        ).toBe(OLD);
       }),
   );
 

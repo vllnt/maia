@@ -9,7 +9,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Effect, type Layer } from "effect";
+import { Effect, type FileSystem, type Layer } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { expect } from "vitest";
 
@@ -27,8 +27,9 @@ const PACK_SCRIPT = fileURLToPath(
 
 /**
  * A stand-in for the swap program, a small shell script. It keeps the live
- * and the previous release in two files beside it, logs every call in
- * `swap.log`, and acts as `swap.mode` says: `ok` (default), `busy` (exit 75
+ * and the previous release in two files beside it and, as the real program
+ * does, reports the previous release of a swap by its real path. It logs
+ * every call in `swap.log`, and acts as `swap.mode` says: `ok` (default), `busy` (exit 75
  * on every call), `busy-swap` (exit 75 on a swap), `fail` (a swap ends with
  * status 1 and a line on stderr), `wrong` (a swap reports another release
  * live), `hang` (every call waits, after it wrote `swap.started`).
@@ -52,13 +53,17 @@ case "$mode" in
   fail) echo "no space left on device" >&2; exit 1 ;;
   wrong) printf 'version=other\nprevious=%s\n' "$live"; exit 0 ;;
 esac
-printf '%s' "$live" > "$here/swap.previous"
+real="$(cd "$(dirname "$1")" && pwd -P)"
+was=""
+[ -z "$live" ] || was="$real/$live"
+printf '%s' "$was" > "$here/swap.previous"
 printf '%s' "$(basename "$1")" > "$here/swap.live"
-printf 'version=%s\nprevious=%s\n' "$(basename "$1")" "$live"
+printf 'version=%s\nprevious=%s\n' "$(basename "$1")" "$was"
 `;
 
 export const releasesPath = (): string => scratchPath("releases");
 export const swapPath = (): string => scratchPath("swap");
+export const configPath = (): string => scratchPath("updater.json");
 export const stagedManifest = (version: string): string =>
   scratchPath(join("staged", version, "maia-node.release.json"));
 export const assetOf = (version: string): string => `maia-web-${version}.tgz`;
@@ -83,9 +88,14 @@ export const entriesOf = async (path: string): Promise<string[]> => {
   }
 };
 
-/** Puts the swap program and what it reports live in the test's folder. */
+/**
+ * Puts the updater config, the swap program and what it reports live in the
+ * test's folder, with modes set whatever the umask.
+ */
 export const arrange = (live: string, previous: string) =>
   Effect.promise(async () => {
+    await writeFile(configPath(), "{}");
+    await chmod(configPath(), 0o600);
     await writeFile(swapPath(), SWAP);
     await chmod(swapPath(), 0o755);
     await writeFile(scratchPath("swap.live"), live);
@@ -105,10 +115,21 @@ export const stageDigest = (version: string, text: string) =>
     );
   });
 
-/** The stood-in Node operations with the real web step on top, fed by the release source. */
+/** A file system a test puts under the web step in place of the host's. */
+export type WebFileSystem = Layer.Layer<
+  FileSystem.FileSystem,
+  never,
+  FileSystem.FileSystem
+>;
+
+/**
+ * The stood-in Node operations with the real web step on top, fed by the
+ * release source; `fileSystem`, when given, stands under the web step alone.
+ */
 export const operationsOf = (
   host: Fake,
   source: Layer.Layer<ReleaseSource>,
+  fileSystem?: WebFileSystem,
 ): UpdateOperations<LivePlatform> => {
   const stage = (version: string) =>
     Effect.suspend(() => {
@@ -118,10 +139,16 @@ export const operationsOf = (
   return {
     ...host.operations,
     stage,
-    web: (request) =>
-      runWebStep({ ...request, stage: stage(request.version) }).pipe(
-        Effect.provide(source),
-      ),
+    web: (request) => {
+      const step = runWebStep({
+        ...request,
+        configFile: configPath(),
+        stage: stage(request.version),
+      }).pipe(Effect.provide(source));
+      return fileSystem === undefined
+        ? step
+        : step.pipe(Effect.provide(fileSystem));
+    },
   };
 };
 

@@ -275,15 +275,17 @@ const webSource = releaseSourceLayer.pipe(
 const webStep =
   (
     stage: UpdateOperations<LivePlatform>["stage"],
+    configFile: string,
   ): NonNullable<UpdateOperations<LivePlatform>["web"]> =>
   (request) =>
-    runWebStep({ ...request, stage: stage(request.version) }).pipe(
+    runWebStep({ ...request, configFile, stage: stage(request.version) }).pipe(
       Effect.provide(webSource),
     );
 
-/** The operations on a real machine and the real registry. */
+/** The operations on a real machine and the real registry, for the config read from `configFile`. */
 export const liveOperations = (
   config: UpdaterConfig,
+  configFile: string,
 ): Effect.Effect<
   UpdateOperations<LivePlatform>,
   never,
@@ -308,6 +310,6 @@ export const liveOperations = (
         resolveChannelVersion(registry, channel).pipe(onlyManualRedirects),
       rollBackCrashed: (node) => rollbackOn(node, environment),
       stage,
-      web: webStep(stage),
+      web: webStep(stage, configFile),
     };
   });

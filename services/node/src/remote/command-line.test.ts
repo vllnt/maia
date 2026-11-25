@@ -521,10 +521,13 @@ describe("the install contract from the installer's writer to the updater's read
       );
       const installed = await Effect.runPromise(
         Effect.gen(function* () {
-          const operations = yield* liveOperations({
-            channel: "canary",
-            nodes: [node],
-          });
+          const operations = yield* liveOperations(
+            {
+              channel: "canary",
+              nodes: [node],
+            },
+            "/unused/updater.json",
+          );
           return yield* operations.install(node, {
             idleWait: Duration.zero,
             manifest: replayed,

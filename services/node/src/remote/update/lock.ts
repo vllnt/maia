@@ -6,6 +6,7 @@ import {
   Effect,
   FileSystem,
   Option,
+  type PlatformError,
   Random,
   Schema,
 } from "effect";
@@ -107,33 +108,57 @@ const claim = (
     );
 };
 
-const unsafeDirectory = (directory: string) =>
+/** A path the updater trusts: how a failure names it, and the kind it must be. */
+export type TrustedPath = {
+  /** How a failure names the path, such as `The updater directory`. */
+  readonly label: string;
+  readonly path: string;
+  readonly type: "Directory" | "File";
+};
+
+const untrusted = ({ label, path, type }: TrustedPath) =>
   new RemoteInstallError({
     code: "blocked",
-    message: `The updater directory ${directory} must be a real directory that you own and no one else can write; if you own it, fix it with 'chmod go-w ${directory}'.`,
+    message: `${label} ${path} must be a real ${type === "Directory" ? "directory" : "file"} that you own and no one else can write; if you own it, fix it with 'chmod go-w ${path}'.`,
   });
 
-/** Fails `blocked` unless `directory` is a real directory, owned by this user, that the group and others cannot write. */
-const requireSafeDirectory = (
-  fileSystem: FileSystem.FileSystem,
-  directory: string,
-) =>
+/**
+ * Fails `blocked` unless `path` is no link, has its `type`, belongs to this
+ * user and the group and others cannot write it. A path the check cannot read
+ * fails with the platform error, for the caller to name.
+ */
+export const requireTrustedPath = (
+  trusted: TrustedPath,
+): Effect.Effect<
+  void,
+  PlatformError.PlatformError | RemoteInstallError,
+  FileSystem.FileSystem
+> =>
   Effect.gen(function* () {
-    const linked = yield* fileSystem.readLink(directory).pipe(
+    const fileSystem = yield* FileSystem.FileSystem;
+    const { path, type } = trusted;
+    const linked = yield* fileSystem.readLink(path).pipe(
       Effect.as(true),
       Effect.orElseSucceed(() => false),
     );
-    const info = yield* fileSystem.stat(directory);
+    const info = yield* fileSystem.stat(path);
     const owner = Option.getOrUndefined(info.uid);
     const mine = process.getuid === undefined || owner === process.getuid();
     if (
       linked ||
-      info.type !== "Directory" ||
+      info.type !== type ||
       !mine ||
       (info.mode & GROUP_OTHER_WRITE) !== 0
     ) {
-      return yield* Effect.fail(unsafeDirectory(directory));
+      return yield* Effect.fail(untrusted(trusted));
     }
+  });
+
+const requireSafeDirectory = (directory: string) =>
+  requireTrustedPath({
+    label: "The updater directory",
+    path: directory,
+    type: "Directory",
   });
 
 /**
@@ -150,8 +175,8 @@ const secureDirectory = (fileSystem: FileSystem.FileSystem, path: string) =>
       mode: LOCK_DIRECTORY_MODE,
       recursive: true,
     });
-    yield* requireSafeDirectory(fileSystem, dirname(directory));
-    yield* requireSafeDirectory(fileSystem, directory);
+    yield* requireSafeDirectory(dirname(directory));
+    yield* requireSafeDirectory(directory);
     yield* fileSystem.chmod(directory, LOCK_DIRECTORY_MODE);
   });
 
