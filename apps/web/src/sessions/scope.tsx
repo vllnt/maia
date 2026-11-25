@@ -38,7 +38,9 @@ export const SessionsScope = ({
     [projects],
   );
   const program = useMemo(() => listProjectSessions(ids), [ids]);
-  const { refresh, state } = useFollowed(program, "offline", TREE_EVERY);
+  const { refresh, state } = useFollowed(program, "offline", {
+    every: TREE_EVERY,
+  });
   const value = useMemo(
     (): SessionsScopeValue => ({ refresh, sessions: state }),
     [refresh, state],

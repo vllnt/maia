@@ -1,4 +1,4 @@
-export { relativeAge } from "./age";
+export { relativeAge, spanText } from "./age";
 export {
   bucketOf,
   IDLE_REASON,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { relativeAge } from "./age";
+import { relativeAge, spanText } from "./age";
 
 const NOW = Date.parse("2026-11-23T12:00:00.000Z");
 
@@ -35,5 +35,19 @@ describe("relativeAge", () => {
   it("reads a value that is not an instant as empty", () => {
     expect(relativeAge("", NOW)).toBe("");
     expect(relativeAge("yesterday", NOW)).toBe("");
+  });
+});
+
+describe("spanText", () => {
+  it.each([
+    [-5 * MINUTE, "now"],
+    [0, "now"],
+    [59_999, "now"],
+    [MINUTE, "1m"],
+    [3 * HOUR, "3h"],
+    [2 * DAY, "2d"],
+    [15 * DAY, "2w"],
+  ])("reads %i ms as %s", (span, label) => {
+    expect(spanText(span)).toBe(label);
   });
 });

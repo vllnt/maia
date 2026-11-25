@@ -99,7 +99,7 @@ export const Workbench = () => {
   const { refresh: refreshStream, state: stream } = useFollowed(
     program,
     "offline",
-    TRANSCRIPT_EVERY,
+    { every: TRANSCRIPT_EVERY },
   );
   const harnesses = useResource(listHarnesses, "offline");
   const reload = useCallback(() => {

@@ -1,4 +1,4 @@
-import { Deferred, Effect, Layer, ManagedRuntime } from "effect";
+import { Deferred, Effect, Layer, ManagedRuntime, Stream } from "effect";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { type Loaded, LOADING, makeResource, type Resource } from "./resource";
@@ -141,5 +141,51 @@ describe("a resource", () => {
     const two = watch(resource);
     expect(await two.first).toStrictEqual({ status: "ready", value: "again" });
     two.unsubscribe();
+  });
+
+  it("also reads again at each event of its wake stream, without waiting for the interval, and stops listening with the last listener", async () => {
+    const listeners = new Set<(event: unknown) => void>();
+    const listening = Deferred.makeUnsafe<string>();
+    const left = Deferred.makeUnsafe<string>();
+    const target: Stream.EventListener = {
+      addEventListener: (_type, listener) => {
+        listeners.add(listener);
+        Deferred.doneUnsafe(listening, Effect.succeed("listening"));
+      },
+      removeEventListener: (_type, listener) => {
+        listeners.delete(listener);
+        Deferred.doneUnsafe(left, Effect.succeed("left"));
+      },
+    };
+    let reads = 0;
+    const resource = makeResource(
+      runtime,
+      Effect.sync(() => {
+        reads += 1;
+        return reads;
+      }),
+      {
+        every: "1 hour",
+        onDefect: "offline",
+        wake: Stream.fromEventListener(target, "focus"),
+      },
+    );
+    const seen: number[] = [];
+    const reachedTwo = Deferred.makeUnsafe<string>();
+    const unsubscribe = resource.subscribe(() => {
+      const now = resource.current();
+      if (now.status === "ready") seen.push(now.value);
+      if (seen.includes(2))
+        Deferred.doneUnsafe(reachedTwo, Effect.succeed("done"));
+    });
+    await Effect.runPromise(Deferred.await(listening));
+    listeners.forEach((listener) => {
+      listener({});
+    });
+    await Effect.runPromise(Deferred.await(reachedTwo));
+    expect(seen.at(-1)).toBe(2);
+    unsubscribe();
+    await Effect.runPromise(Deferred.await(left));
+    expect(listeners.size).toBe(0);
   });
 });

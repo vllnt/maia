@@ -18,6 +18,7 @@ import { Scrim } from "../overlay";
 import type { ProjectSummary } from "../projects";
 import { DisabledRow, FOCUS, ROW } from "../rows";
 import type { SessionEntry } from "../session-state";
+import { type UsageDisplay, UsageMeters } from "../usage";
 
 import { THEME_DICTIONARY } from "./copy";
 import { ProjectsSection } from "./projects-section";
@@ -75,18 +76,30 @@ const NodeRow = ({
   </div>
 );
 
-/** The room for the usage meters of a later slice: nothing renders in it yet. */
-const UsageMeters = () => null;
+const NO_USAGE: readonly UsageDisplay[] = [];
 
-/** The bottom of the sidebar: the Node, the rows that wait for a later version, and the account. */
+/** The usage the Node reports, under its own heading; with none, the slot renders nothing at all. */
+const UsageSlot = ({ usage }: { readonly usage: readonly UsageDisplay[] }) =>
+  usage.length === 0 ? null : (
+    <section aria-labelledby="usage-heading" data-testid="usage">
+      <h2 className={cn(GROUP_TITLE, "pl-1")} id="usage-heading">
+        Usage
+      </h2>
+      <UsageMeters usage={usage} />
+    </section>
+  );
+
+/** The bottom of the sidebar: the Node, the rows that wait for a later version, the usage and the account. */
 const SidebarFooter = ({
   node,
   onSignOut,
   updates,
+  usage,
 }: {
   readonly node: NodeStatusView;
   readonly onSignOut: () => void;
   readonly updates: UpdatesLink;
+  readonly usage: readonly UsageDisplay[];
 }) => (
   <div className="shrink-0 space-y-1 border-t border-border p-2">
     <section aria-labelledby="nodes-heading">
@@ -97,7 +110,7 @@ const SidebarFooter = ({
     </section>
     <DisabledRow>{AGENTS_ROW}</DisabledRow>
     <DisabledRow>Settings</DisabledRow>
-    <UsageMeters />
+    <UsageSlot usage={usage} />
     <div className="flex items-center gap-1 pl-2">
       <span className="min-w-0 flex-1 truncate text-muted-foreground">
         Account
@@ -119,12 +132,27 @@ const SidebarFooter = ({
   </div>
 );
 
+/** The operations that have no screen yet, as rows that wait for a later version. */
+const OperationsSection = () => (
+  <section aria-labelledby="operations-heading">
+    <h2 className={cn(GROUP_TITLE, "pl-1")} id="operations-heading">
+      Operations
+    </h2>
+    <ul>
+      {OPERATIONS.map((operation) => (
+        <li key={operation}>
+          <DisabledRow>{operation}</DisabledRow>
+        </li>
+      ))}
+    </ul>
+  </section>
+);
+
 /**
  * The sidebar: the PROJECTS tree, the operations that have no screen yet, and
- * at the bottom the Node, "Your agents", "Settings", the usage meters' room
- * and the account row. From `lg` up it sits beside the page; below that it
- * covers the page, under the top bar, until its toggle or a tap beside it
- * closes it.
+ * at the bottom the Node, "Your agents", "Settings", the usage meters and the
+ * account row. From `lg` up it sits beside the page; below that it covers the
+ * page, under the top bar, until its toggle or a tap beside it closes it.
  */
 export const AppSidebar = ({
   activeId,
@@ -135,6 +163,7 @@ export const AppSidebar = ({
   projects,
   sessions,
   updates = NO_UPDATES,
+  usage = NO_USAGE,
 }: {
   readonly activeId?: string;
   readonly focusedId?: string;
@@ -146,6 +175,7 @@ export const AppSidebar = ({
   readonly sessions: ReadonlyMap<string, readonly SessionEntry[]>;
   /** What the Node row shows of the Updates page it opens. */
   readonly updates?: UpdatesLink;
+  readonly usage?: readonly UsageDisplay[];
 }) => {
   const { open, setOpen } = useSidebar();
   const close = useCallback(() => {
@@ -174,20 +204,14 @@ export const AppSidebar = ({
             projects={projects}
             sessions={sessions}
           />
-          <section aria-labelledby="operations-heading">
-            <h2 className={cn(GROUP_TITLE, "pl-1")} id="operations-heading">
-              Operations
-            </h2>
-            <ul>
-              {OPERATIONS.map((operation) => (
-                <li key={operation}>
-                  <DisabledRow>{operation}</DisabledRow>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <OperationsSection />
         </nav>
-        <SidebarFooter node={node} onSignOut={onSignOut} updates={updates} />
+        <SidebarFooter
+          node={node}
+          onSignOut={onSignOut}
+          updates={updates}
+          usage={usage}
+        />
       </aside>
     </>
   );

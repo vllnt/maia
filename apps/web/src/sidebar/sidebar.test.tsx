@@ -6,6 +6,13 @@ import { AGENTS_ROW, OPERATIONS } from "../navigation";
 import type { NodeStatusView } from "../node-status";
 import { LATER_VERSION_HINT } from "../rows";
 import { entryOf } from "../testing/session-fixtures";
+import {
+  NOW as USAGE_NOW,
+  snapshotOf,
+  usageResult,
+  windowOf,
+} from "../testing/usage-fixtures";
+import { displayUsage } from "../usage";
 
 import { AppSidebar } from "./app-sidebar";
 import { NEW_SESSION_HINT, THEME_DICTIONARY } from "./copy";
@@ -63,27 +70,30 @@ const ENTRIES = [
   }),
 ];
 
-const sidebar = (
-  node: NodeStatusView = CONNECTED,
-  focusedId?: string,
-  updates?: { readonly current: boolean; readonly version?: string },
-) =>
+type Props = Partial<Parameters<typeof AppSidebar>[0]>;
+
+const render = (props: Props) =>
   renderToStaticMarkup(
     <SidebarProvider>
       <TooltipProvider>
         <AppSidebar
           activeId={ONE.id}
-          focusedId={focusedId}
-          node={node}
+          node={CONNECTED}
           now={NOW}
           onSignOut={ignore}
           projects={[ONE, TWO]}
           sessions={new Map([[ONE.id, ENTRIES]])}
-          updates={updates}
+          {...props}
         />
       </TooltipProvider>
     </SidebarProvider>,
   );
+
+const sidebar = (
+  node: NodeStatusView = CONNECTED,
+  focusedId?: string,
+  updates?: { readonly current: boolean; readonly version?: string },
+) => render({ focusedId, node, updates });
 
 describe("the projects group", () => {
   const markup = sidebar();
@@ -228,5 +238,40 @@ describe("the rest of the sidebar", () => {
     expect(markup).toContain("Account");
     expect(markup).toContain('aria-label="Sign out"');
     expect(Object.values(THEME_DICTIONARY.theme).every(Boolean)).toBe(true);
+  });
+});
+
+describe("the usage meters", () => {
+  const usage = displayUsage({
+    readAt: USAGE_NOW,
+    results: [
+      usageResult(
+        "connection-a",
+        snapshotOf([windowOf({ usedPercent: 42, windowMinutes: 300 })]),
+      ),
+    ],
+  });
+
+  it("renders no usage block, heading or frame while the Node reports no usage", () => {
+    [sidebar(), render({ usage: [] })].forEach((markup) => {
+      expect(markup).not.toContain("Usage");
+      expect(markup).not.toContain("usage-heading");
+      expect(markup).not.toContain('data-testid="usage');
+      expect(markup).not.toContain('role="meter"');
+    });
+  });
+
+  it("shows the accounts under a Usage heading, between Settings and the account row", () => {
+    const markup = render({ usage });
+    expect(markup).toMatch(
+      /<section[^>]*aria-labelledby="usage-heading"[^>]*><h2[^>]*uppercase[^>]*id="usage-heading">Usage<\/h2>/u,
+    );
+    expect(markup).toContain(">connection-a</p>");
+    expect(markup).toContain('aria-valuenow="42"');
+    const order = ["Settings", 'id="usage-heading"', "Account"].map((text) =>
+      markup.indexOf(text),
+    );
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect(order).toStrictEqual([...order].sort((a, b) => a - b));
   });
 });

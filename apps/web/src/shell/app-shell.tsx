@@ -10,6 +10,7 @@ import { useProjectScope } from "../projects";
 import { useSelection, useSessionsScope } from "../sessions";
 import { AppSidebar } from "../sidebar";
 import { currentVersion, useUpdatesScope } from "../updater";
+import { useUsage } from "../usage";
 
 const NO_PROJECTS: readonly never[] = [];
 const NO_SESSIONS = new Map<never, never>();
@@ -27,6 +28,7 @@ export const AppShell = ({ children }: { readonly children: ReactNode }) => {
   const node = useNodeStatus();
   const pathname = usePathname();
   const { view } = useUpdatesScope();
+  const usage = useUsage();
   const version =
     view.status === "ready" ? currentVersion(view.show.nodes) : undefined;
   return (
@@ -46,6 +48,7 @@ export const AppShell = ({ children }: { readonly children: ReactNode }) => {
             current: pathname === "/updates",
             ...(version === undefined ? {} : { version }),
           }}
+          usage={usage}
         />
         {children}
       </div>

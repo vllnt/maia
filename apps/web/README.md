@@ -18,8 +18,8 @@ Sessions page is three panes in a dark monochrome workbench:
   quiet count of the Sessions that need you. Below: the `Operations` rows
   (routines, inbox, skills), the connected Node with its health and, when the
   updater recorded one, its version in muted mono (the row opens
-  [Updates](#updates)), "Your agents", "Settings", the account row with the
-  theme toggle and sign out. Rows whose
+  [Updates](#updates)), "Your agents", "Settings", the [usage meters](#usage-meters)
+  and the account row with the theme toggle and sign out. Rows whose
   screen a later version builds are `aria-disabled` buttons that say "Arrives
   in a later version."
 - **Centre.** A 40 px top bar: the Project's name, or `#project › title` when a
@@ -79,6 +79,27 @@ the page is open), `node.update.pause`, `node.update.resume`, and
   reads again on success, and shows the plain error after the minute. An answer
   of the Node, such as `role_denied`, is never a restart: the section shows
   "Updates are not available to this session" with the Node's text.
+
+## Usage meters
+
+The sidebar shows the usage of each account under the "Settings" row, and every
+figure comes from `connection.usage.show` through `@maiaos/sdk`. The page reads
+`connection.list` for the account ids (the first 100, and not a gateway, which
+the Node refuses), then `connection.usage.show` for each, never with `refresh`,
+so the page never makes the Node read a vendor. It reads again 60 seconds
+after each answer (an Effect schedule) and whenever the window regains focus.
+
+The Node gives a percent per window (`usedPercent`, 0 to 100, with an optional
+`resetsAt` and `windowMinutes`) and no used or limit count, so a meter row is
+the window's name (its length, `5h` or `7d`, else its kind), a 1 px bar filled
+to the Node's percent, the figure and, when the Node gave one, the reset time
+(`in 3h`, `2h ago`). `displayUsage` (`src/usage`) is the one pure function
+behind it, total over every variant of an answer. It adds no limit, total or
+percent. An account the Node says has no usage shows the Node's own message,
+or the reason in plain words, and no meter. An account with neither windows
+nor a reason is left out, and with no account at all the sidebar renders no
+Usage block. A read the Node refuses (`role_denied`) or does not answer shows
+nothing, and a refresh that fails keeps what the sidebar already shows.
 
 ## Serving model
 

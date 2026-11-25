@@ -4,6 +4,7 @@ import {
   Exit,
   type ManagedRuntime,
   Schedule,
+  Stream,
 } from "effect";
 
 /** What a page shows of one read of the Node. */
@@ -17,6 +18,11 @@ export type Settings<TFault> = {
   /** The wait after each answer before the read runs again; absent, the read runs once. */
   readonly every?: Duration.Input;
   readonly onDefect: TFault;
+  /**
+   * Events that make the read run again at once, such as the page regaining
+   * focus. The wait of `every` does not restart when one arrives.
+   */
+  readonly wake?: Stream.Stream<unknown>;
 };
 
 /** One read of the Node that React subscribes to with `useSyncExternalStore`. */
@@ -101,6 +107,21 @@ const stepOf = <TValue, TFault, TContext>(
     ),
   );
 
+/** The reads of a resource: its schedule, and the events of `wake` that run it again at once. */
+const readsOf = <TContext>(
+  step: Effect.Effect<void, never, TContext>,
+  { every, wake }: Pick<Settings<unknown>, "every" | "wake">,
+) => {
+  const scheduled =
+    every === undefined ? step : Effect.repeat(step, Schedule.spaced(every));
+  return wake === undefined
+    ? scheduled
+    : Effect.all([scheduled, Stream.runForEach(wake, () => step)], {
+        concurrency: 2,
+        discard: true,
+      });
+};
+
 /**
  * A read as a resource: its program starts when the first listener
  * subscribes and stops when the last one leaves, so a component that
@@ -108,25 +129,23 @@ const stepOf = <TValue, TFault, TContext>(
  * with the program's own fault; a defect (a bug, not a failure of the Node)
  * becomes `failed` with `onDefect`, so a page never waits on a read that died.
  * With `every`, the program runs again that long after each answer, until the
- * last listener leaves; a refresh that fails keeps the last value.
+ * last listener leaves; a refresh that fails keeps the last value. With
+ * `wake`, it also runs again at each event of that stream.
  */
 export const makeResource = <TValue, TFault, TContext>(
   runtime: ManagedRuntime.ManagedRuntime<TContext, never>,
   program: Effect.Effect<TValue, TFault, TContext>,
-  { every, onDefect }: Settings<TFault>,
+  { onDefect, ...repeat }: Settings<TFault>,
 ): Resource<TValue, TFault> => {
   let step: Effect.Effect<void, never, TContext> = Effect.void;
   const cell = store<Loaded<TValue, TFault>>(LOADING, (put) => {
     step = stepOf(program, put);
-    return runtime.runCallback(
-      every === undefined ? step : Effect.repeat(step, Schedule.spaced(every)),
-      {
-        onExit: (exit) => {
-          if (Exit.isFailure(exit) && !Exit.hasInterrupts(exit))
-            put(() => ({ fault: onDefect, status: "failed" }));
-        },
+    return runtime.runCallback(readsOf(step, repeat), {
+      onExit: (exit) => {
+        if (Exit.isFailure(exit) && !Exit.hasInterrupts(exit))
+          put(() => ({ fault: onDefect, status: "failed" }));
       },
-    );
+    });
   });
   return {
     current: cell.current,
