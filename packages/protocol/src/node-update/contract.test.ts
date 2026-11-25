@@ -7,6 +7,10 @@ import {
 
 import {
   NODE_UPDATE_FEATURE,
+  nodeUpdateApplyConfirmParametersSchema,
+  nodeUpdateApplyConfirmResultSchema,
+  nodeUpdateApplyPreviewParametersSchema,
+  nodeUpdateApplyPreviewResultSchema,
   nodeUpdateCheckResultSchema,
   nodeUpdatePauseParametersSchema,
   nodeUpdatePauseResultSchema,
@@ -43,9 +47,12 @@ const check = {
   node: "node-a",
   paused: { reason: "freeze" },
   policy: { revision: "2", value: "notify" },
+  requested: nil,
   revision: "3",
   web: nil,
 };
+
+const applyConfirmation = { ...confirmation, to: "0.1.0-c" };
 
 describe("node update policy and check contract", () => {
   it("accepts only the three policy words, with the revision the caller saw, to set the policy", () => {
@@ -128,7 +135,23 @@ describe("node update policy and check contract", () => {
         paused: nil,
       }).success,
     ).toBe(true);
+    expect(
+      nodeUpdateCheckResultSchema.safeParse({
+        ...check,
+        requested: { at: "2026-11-21T09:05:00.000Z", version: "0.1.0-c" },
+      }).success,
+    ).toBe(true);
     [
+      { requested: undefined },
+      { requested: { version: "0.1.0-c" } },
+      { requested: { at: "tomorrow", version: "0.1.0-c" } },
+      {
+        requested: {
+          at: "2026-11-21T09:05:00.000Z",
+          extra: true,
+          version: "0.1.0-c",
+        },
+      },
       { web: {} },
       { channel: "Canary" },
       { current: nil },
@@ -394,5 +417,135 @@ describe("node update contract", () => {
         parameters: { commandId: "cmd-1", node: "node-a" },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("node update apply contract", () => {
+  it("names one Node to preview an update of, never a pattern or a path", () => {
+    expect(
+      nodeUpdateApplyPreviewParametersSchema.safeParse({
+        commandId: "cmd-1",
+        node: "node-a",
+      }).success,
+    ).toBe(true);
+    ["*", "node-a/../b", "Node-A", "", "-a", "node-a,node-b"].forEach(
+      (node) => {
+        expect(
+          nodeUpdateApplyPreviewParametersSchema.safeParse({
+            commandId: "cmd-1",
+            node,
+          }).success,
+        ).toBe(false);
+      },
+    );
+  });
+
+  it("carries the version to install from the preview into the confirmation", () => {
+    expect(
+      nodeUpdateApplyPreviewResultSchema.safeParse({
+        ...applyConfirmation,
+        method: "node.update.apply.preview",
+      }).success,
+    ).toBe(true);
+    expect(
+      nodeUpdateApplyConfirmParametersSchema.safeParse(applyConfirmation)
+        .success,
+    ).toBe(true);
+    [
+      { proof: "short" },
+      { inputDigest: "sha256:abc" },
+      { validUntil: "tomorrow" },
+      { revision: "-1" },
+      { from: "" },
+      { to: "" },
+      { to: undefined },
+      { node: "node a" },
+      { extra: true },
+    ].forEach((patch) => {
+      expect(
+        nodeUpdateApplyConfirmParametersSchema.safeParse({
+          ...applyConfirmation,
+          ...patch,
+        }).success,
+      ).toBe(false);
+    });
+    expect(
+      nodeUpdateApplyConfirmParametersSchema.safeParse(confirmation).success,
+    ).toBe(false);
+  });
+
+  it("answers a confirmation with the versions it moves between and a receipt", () => {
+    const result = {
+      from: "0.1.0-b",
+      method: "node.update.apply.confirm",
+      node: "node-a",
+      receiptId: "receipt-1",
+      replayed: false,
+      revision: "1",
+      to: "0.1.0-c",
+    };
+    expect(nodeUpdateApplyConfirmResultSchema.safeParse(result).success).toBe(
+      true,
+    );
+    expect(
+      nodeUpdateApplyConfirmResultSchema.safeParse({ ...result, to: undefined })
+        .success,
+    ).toBe(false);
+  });
+
+  it("joins the local Node request and result unions", () => {
+    [
+      {
+        method: "node.update.apply.preview",
+        parameters: { commandId: "cmd-1", node: "node-a" },
+      },
+      { method: "node.update.apply.confirm", parameters: applyConfirmation },
+    ].forEach((request) => {
+      expect(localNodeRequestPayloadSchema.safeParse(request).success).toBe(
+        true,
+      );
+    });
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "node.update.apply.confirm",
+        parameters: confirmation,
+      }).success,
+    ).toBe(false);
+    expect(
+      localNodeSuccessResultSchema.safeParse({
+        ...applyConfirmation,
+        method: "node.update.apply.preview",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("describes the pair like the rollback pair: a person confirms, a paired client may call it, no tool", () => {
+    const byMethod = new Map(
+      NODE_UPDATE_FEATURE.operations.map((operation) => [
+        operation.method,
+        operation,
+      ]),
+    );
+    (["preview", "confirm"] as const).forEach((step) => {
+      const apply = byMethod.get(`node.update.apply.${step}`);
+      const rollback = byMethod.get(`node.update.rollback.${step}`);
+      expect(apply?.policy).toEqual(rollback?.policy);
+      expect(apply?.primitives).toEqual(rollback?.primitives);
+      expect(apply?.projections).toMatchObject({
+        agent: { access: "human-only" },
+        cli: true,
+        coordinator: false,
+        desktop: false,
+        mobile: false,
+        paired: true,
+        voice: false,
+      });
+    });
+    expect(byMethod.get("node.update.apply.confirm")?.policy).toMatchObject({
+      confirmation: "trusted-client-required",
+      receipt: "required",
+      revisionGuard: true,
+      risk: "consequential",
+    });
   });
 });

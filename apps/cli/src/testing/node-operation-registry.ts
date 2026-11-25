@@ -121,6 +121,8 @@ const inventoryRows = [
   [1, "node.update.resume", "resumeNodeUpdate"],
   [1, "node.update.rollback.preview", "previewNodeUpdateRollback"],
   [1, "node.update.rollback.confirm", "confirmNodeUpdateRollback"],
+  [1, "node.update.apply.preview", "previewNodeUpdateApply"],
+  [1, "node.update.apply.confirm", "confirmNodeUpdateApply"],
   [1, "skills.sync.show", "showSkillsSync"],
   [1, "skills.sync.preview", "previewSkillsSync"],
   [1, "skills.sync.confirm", "confirmSkillsSync"],

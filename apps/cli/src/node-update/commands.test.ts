@@ -242,6 +242,7 @@ const checked = {
   node: "node-a",
   paused: { reason: "release freeze" },
   policy: { revision: "3", value: "notify" },
+  requested: nil,
   revision: "5",
   web: nil,
 } as const;
@@ -283,7 +284,26 @@ void test("node update check says so when no update run has found a release, and
   assert.match(text, /Available: +none recorded yet/u);
   assert.match(text, /Policy: +manual \(the policy file is unreadable/u);
   assert.match(text, /Updates: +running/u);
-  assert.doesNotMatch(text, /Checked:|Reason:|Node:/u);
+  assert.doesNotMatch(text, /Checked:|Reason:|Node:|Requested:/u);
+});
+
+void test("node update check shows the release a person asked this Node to install", async () => {
+  const requested = { at: validUntil, version: "1.0.0-canary.9" };
+  const output = answering({ ...checked, requested });
+  assert.equal(await output.run(["node", "update", "check"]), 0);
+  assert.match(
+    output.stdout.join(""),
+    /Requested: +1\.0\.0-canary\.9 since 2026-11-19T10:00:30\.000Z/u,
+  );
+  const json = answering({ ...checked, requested });
+  assert.equal(await json.run(["--json", "node", "update", "check"]), 0);
+  assert.deepEqual(JSON.parse(json.stdout.join("")), {
+    ok: true,
+    result: {
+      command: "node.update.check",
+      result: { ...checked, requested },
+    },
+  });
 });
 
 void test("node update policy show prints the word and the revision a change must repeat", async () => {
@@ -434,6 +454,9 @@ void test("the update leaves refuse a stray positional and an unknown option bef
       ["node", "update", "rollback", "--dry-run"],
       ["node", "update", "rollback", "node-a", "node-b", "--dry-run"],
       ["node", "update", "rollback", "node-a", "--dry-run", "--yes"],
+      ["node", "update", "apply", "--dry-run"],
+      ["node", "update", "apply", "node-a", "node-b", "--dry-run"],
+      ["node", "update", "apply", "node-a", "--dry-run", "--yes"],
     ].map((argv) => output.run(argv)),
   );
   codes.forEach((code) => {
@@ -547,4 +570,151 @@ void test("node update rollback reports a Node that refuses the preview or the c
   assert.notEqual(await refusedConfirm.run([...ROLLBACK, ...WITH_ID]), 0);
   assert.match(refusedConfirm.stderr.join(""), /A repair is open\./u);
   assert.match(refusedConfirm.stderr.join(""), /command_rollback/u);
+});
+
+const applyPreview = {
+  ...preview,
+  commandId: "command_apply",
+  method: "node.update.apply.preview",
+  to: "1.5.0",
+} as const;
+const applyConfirmation = {
+  ...confirmation,
+  commandId: "command_apply",
+  to: "1.5.0",
+} as const;
+const applied = {
+  ...confirmed,
+  method: "node.update.apply.confirm",
+  receiptId: "receipt_apply",
+  to: "1.5.0",
+} as const;
+const APPLY = ["node", "update", "apply", "node-a"] as const;
+const APPLY_ID = ["--command-id", "command_apply"] as const;
+
+/** A Node that answers an update's preview, then its confirmation. */
+const applyNode = (options?: Parameters<typeof fixture>[1]) =>
+  fixture(
+    (method) => ({
+      ok: true,
+      result: method === "node.update.apply.preview" ? applyPreview : applied,
+    }),
+    options,
+  );
+
+void test("node update apply --dry-run previews, writes nothing and keeps the proof out of text", async () => {
+  const json = answering(applyPreview);
+  assert.equal(
+    await json.run(["--json", ...APPLY, ...APPLY_ID, "--dry-run"]),
+    0,
+  );
+  assert.deepEqual(json.requests, [
+    {
+      method: "node.update.apply.preview",
+      parameters: { commandId: "command_apply", node: "node-a" },
+    },
+  ]);
+  assert.ok(json.stdout.join("").includes(proof));
+  const text = answering(applyPreview);
+  assert.equal(await text.run([...APPLY, ...APPLY_ID, "--dry-run"]), 0);
+  assert.equal(text.stdout.join("").includes(proof), false);
+  assert.match(
+    text.stdout.join(""),
+    /install 1\.5\.0 on node-a, which runs 1\.4\.0, at the next update run/u,
+  );
+  assert.match(text.stdout.join(""), /still names that release/u);
+  assert.deepEqual(text.methods(), ["node.update.apply.preview"]);
+});
+
+void test("node update apply asks first, then confirms the preview it showed", async () => {
+  const output = applyNode({ prompt: "y" });
+  assert.equal(await output.run([...APPLY, ...APPLY_ID]), 0);
+  assert.deepEqual(output.methods(), [
+    "node.update.apply.preview",
+    "node.update.apply.confirm",
+  ]);
+  assert.deepEqual(output.requests[1]?.parameters, applyConfirmation);
+  assert.match(output.stdout.join(""), /Receipt: +receipt_apply/u);
+  assert.match(
+    output.stdout.join(""),
+    /install 1\.5\.0 on node-a, which runs 1\.4\.0; the next update run carries it out unless updates are paused/u,
+  );
+});
+
+void test("node update apply changes nothing when the person declines", async () => {
+  const output = applyNode({ prompt: "n" });
+  assert.equal(await output.run([...APPLY, ...APPLY_ID]), 1);
+  assert.deepEqual(output.methods(), ["node.update.apply.preview"]);
+});
+
+void test("node update apply --yes confirms the digest, proof and release the preview returned", async () => {
+  const output = applyNode();
+  assert.equal(await output.run([...APPLY, ...APPLY_ID, "--yes"]), 0);
+  assert.deepEqual(output.methods(), [
+    "node.update.apply.preview",
+    "node.update.apply.confirm",
+  ]);
+  assert.deepEqual(output.requests[1]?.parameters, applyConfirmation);
+});
+
+void test("node update apply --confirm-stdin confirms the piped preview and previews nothing", async () => {
+  const output = answering(applied, { input: applyPreview });
+  assert.equal(
+    await output.run(["node", "update", "apply", "--confirm-stdin"]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    { method: "node.update.apply.confirm", parameters: applyConfirmation },
+  ]);
+});
+
+void test("node update apply refuses a piped rollback preview and a preview without its release", async () => {
+  const rollback = answering(applied, { input: preview });
+  assert.equal(
+    await rollback.run(["node", "update", "apply", "--confirm-stdin"]),
+    64,
+  );
+  const unnamed = answering(applied, {
+    input: { ...applyPreview, to: undefined },
+  });
+  assert.equal(
+    await unnamed.run(["node", "update", "apply", "--confirm-stdin"]),
+    64,
+  );
+  assert.deepEqual([...rollback.requests, ...unnamed.requests], []);
+});
+
+void test("node update apply without a confirmation flag and without a person is refused before any request", async () => {
+  const output = applyNode();
+  assert.equal(await output.run([...APPLY, ...APPLY_ID]), 64);
+  assert.match(output.stderr.join(""), NO_PERSON);
+  const json = applyNode({ prompt: "y" });
+  assert.equal(await json.run(["--json", ...APPLY, ...APPLY_ID]), 64);
+  assert.match(json.stderr.join(""), NO_PERSON);
+  assert.deepEqual([...output.requests, ...json.requests], []);
+});
+
+void test("node update apply reports a Node that refuses the preview or the confirmation", async () => {
+  const refusal = {
+    error: {
+      code: "storage_conflict",
+      message: "Updates are paused; resume updates first.",
+      retryable: false,
+    },
+    ok: false,
+  } as const;
+  const refusedPreview = fixture(() => refusal, { prompt: "y" });
+  assert.notEqual(await refusedPreview.run([...APPLY, ...APPLY_ID]), 0);
+  assert.match(refusedPreview.stderr.join(""), /resume updates first/u);
+  assert.deepEqual(refusedPreview.methods(), ["node.update.apply.preview"]);
+  const refusedConfirm = fixture(
+    (method) =>
+      method === "node.update.apply.preview"
+        ? { ok: true, result: applyPreview }
+        : refusal,
+    { prompt: "y" },
+  );
+  assert.notEqual(await refusedConfirm.run([...APPLY, ...APPLY_ID]), 0);
+  assert.match(refusedConfirm.stderr.join(""), /resume updates first/u);
+  assert.match(refusedConfirm.stderr.join(""), /command_apply/u);
 });

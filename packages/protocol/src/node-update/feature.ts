@@ -16,6 +16,12 @@ import {
  * is never installed again. A coordinator reads the state and pauses or
  * resumes; confirming a rollback stays with a person, so it has no tool.
  *
+ * Installing the release the updater found follows the same two steps. The
+ * confirmation records one request for that Node and release in the updater's
+ * state and commits its receipt; the updater installs it on its next run, which
+ * a path unit starts at once, when the channel still names that release. The
+ * Node installs nothing itself.
+ *
  * The update policy is the one standing setting: `automatic` installs a new
  * release, `notify` and `manual` leave it for a person (they differ in what a
  * client shows). A check reads what the last updater run found beside
@@ -264,6 +270,62 @@ export const NODE_UPDATE_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmNodeUpdateRollback" },
+  },
+  {
+    method: "node.update.apply.preview",
+    nodeHandler: "nodeUpdate",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews a Node update before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "previewNodeUpdateApply" },
+  },
+  {
+    method: "node.update.apply.confirm",
+    nodeHandler: "nodeUpdate",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "external-uncertain",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms a Node update.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmNodeUpdateApply" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

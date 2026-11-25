@@ -6,18 +6,20 @@ import { NodeRuntimeError } from "../runtime/errors/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
 import {
+  type ApplyConfirmation,
+  applyReceipt,
   commitPause,
   commitPolicy,
-  commitRollback,
   findPauseReceipt,
   findPolicyReceipt,
-  findRollbackReceipt,
   type NodeUpdateStoreContext,
   type PolicyCommand,
+  previewApply,
   previewRollback,
   readPolicyRevision,
   readUpdateRevision,
   type RollbackConfirmation,
+  rollbackReceipt,
 } from "./store.js";
 
 const PROOF_KEY = new Uint8Array(32).fill(7);
@@ -47,7 +49,27 @@ const preview = (node = "node-a", commandId = "command_update_1") =>
 const confirm = (
   context: NodeUpdateStoreContext,
   request: RollbackConfirmation,
-) => findRollbackReceipt(context, request) ?? commitRollback(context, request);
+) => {
+  const receipt = rollbackReceipt(request);
+  return receipt.find(context) ?? receipt.commit(context);
+};
+
+const previewUpdate = (node = "node-a", commandId = "command_apply_1") =>
+  previewApply(contextAt(), {
+    commandId,
+    from: "1.0.0-canary.9",
+    node,
+    to: "1.0.0-canary.10",
+  });
+
+/** The same lookup-then-commit for an update confirmation. */
+const confirmUpdate = (
+  context: NodeUpdateStoreContext,
+  request: ApplyConfirmation,
+) => {
+  const receipt = applyReceipt(request);
+  return receipt.find(context) ?? receipt.commit(context);
+};
 
 const refused = (action: () => unknown): string => {
   try {
@@ -182,7 +204,7 @@ describe("rollback confirmation", () => {
     confirm(contextAt(), preview());
     expect(refused(() => confirm(contextAt(), stale))).toBe("storage_conflict");
     // The Node applies the request between the lookup and the commit, so the lookup alone must refuse.
-    expect(refused(() => findRollbackReceipt(contextAt(), stale))).toBe(
+    expect(refused(() => rollbackReceipt(stale).find(contextAt()))).toBe(
       "storage_conflict",
     );
     const rewritten = { ...stale, revision: "1" };
@@ -205,6 +227,123 @@ describe("rollback confirmation", () => {
     expect(refused(() => confirm(contextAt(), reused))).toBe(
       "storage_conflict",
     );
+  });
+});
+
+describe("update preview and confirmation", () => {
+  it("binds the Node, both versions, the revision and a short expiry, and writes nothing", () => {
+    const shown = previewUpdate();
+    expect(shown).toMatchObject({
+      commandId: "command_apply_1",
+      from: "1.0.0-canary.9",
+      node: "node-a",
+      revision: "0",
+      to: "1.0.0-canary.10",
+      validUntil: "2026-11-21T09:00:30.000Z",
+    });
+    expect(shown.proof).toHaveLength(43);
+    expect(receipts("node.update.apply.confirm")).toEqual([]);
+    expect(
+      database.prepare("SELECT count(*) AS count FROM domain_events").get(),
+    ).toEqual({ count: 0 });
+  });
+
+  it("writes one receipt and one event on the Node's update stream", () => {
+    const receipt = confirmUpdate(contextAt(), previewUpdate());
+    expect(receipt.duplicate).toBe(false);
+    expect(receipts("node.update.apply.confirm")).toEqual([
+      {
+        resultJson: JSON.stringify({
+          from: "1.0.0-canary.9",
+          node: "node-a",
+          to: "1.0.0-canary.10",
+        }),
+      },
+    ]);
+    expect(
+      database
+        .prepare(
+          "SELECT event_type AS eventType, aggregate_id AS aggregateId FROM domain_events",
+        )
+        .all(),
+    ).toEqual([
+      {
+        aggregateId: "update-apply-node-a",
+        eventType: "node.update.apply-requested",
+      },
+    ]);
+  });
+
+  it("replays an exact retry as the same receipt, even after the preview expired", () => {
+    const shown = previewUpdate();
+    const first = confirmUpdate(contextAt(), shown);
+    const again = confirmUpdate(contextAt(PAST_EXPIRY), shown);
+    expect(again).toMatchObject({
+      duplicate: true,
+      receiptId: first.receiptId,
+    });
+    expect(receipts("node.update.apply.confirm")).toHaveLength(1);
+  });
+
+  it("binds the version to install: another version, a forged proof and a rollback's proof are refused", () => {
+    const shown = previewUpdate();
+    const rolledBack = previewRollback(contextAt(), {
+      commandId: "command_apply_1",
+      from: "1.0.0-canary.9",
+      node: "node-a",
+    });
+    const refusals = [
+      { ...shown, to: "1.0.0-canary.11" },
+      { ...shown, proof: "forged".padEnd(43, "x") },
+      { ...shown, ...rolledBack, to: shown.to },
+    ].map((request) => refused(() => confirmUpdate(contextAt(), request)));
+    expect(refusals).toEqual(
+      Array.from({ length: 3 }).fill("storage_conflict"),
+    );
+    expect(receipts("node.update.apply.confirm")).toEqual([]);
+  });
+
+  it("refuses an expired preview with a message that names the update", () => {
+    expect(() =>
+      confirmUpdate(contextAt(PAST_EXPIRY), previewUpdate()),
+    ).toThrow(
+      "The update confirmation no longer matches its preview, has expired or follows a newer update",
+    );
+  });
+
+  it("refuses a stale revision, before and at the commit", () => {
+    const stale = previewUpdate("node-a", "command_apply_2");
+    confirmUpdate(contextAt(), previewUpdate());
+    expect(refused(() => applyReceipt(stale).find(contextAt()))).toBe(
+      "storage_conflict",
+    );
+    expect(refused(() => applyReceipt(stale).commit(contextAt()))).toBe(
+      "storage_conflict",
+    );
+    expect(receipts("node.update.apply.confirm")).toHaveLength(1);
+  });
+
+  it("keeps each Node's updates, and rollbacks, on streams of their own", () => {
+    const sameNode = previewUpdate("node-a", "command_apply_2");
+    const otherNode = previewUpdate("node-b", "command_apply_3");
+    confirmUpdate(contextAt(), previewUpdate());
+    confirm(contextAt(), preview("node-a", "command_update_1"));
+    expect(confirmUpdate(contextAt(), otherNode).duplicate).toBe(false);
+    expect(refused(() => confirmUpdate(contextAt(), sameNode))).toBe(
+      "storage_conflict",
+    );
+    expect(
+      confirm(contextAt(), preview("node-a", "command_update_2")).duplicate,
+    ).toBe(false);
+  });
+
+  it("does not stale an update preview with a pause", () => {
+    const shown = previewUpdate();
+    commitPause(contextAt(), {
+      commandId: "command_pause_1",
+      method: "node.update.pause",
+    });
+    expect(confirmUpdate(contextAt(), shown).duplicate).toBe(false);
   });
 });
 

@@ -2,6 +2,10 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  nodeUpdateApplyConfirmParametersEffectSchema,
+  nodeUpdateApplyConfirmResultEffectSchema,
+  nodeUpdateApplyPreviewParametersEffectSchema,
+  nodeUpdateApplyPreviewResultEffectSchema,
   nodeUpdateCheckResultEffectSchema,
   nodeUpdatePauseParametersEffectSchema,
   nodeUpdatePauseResultEffectSchema,
@@ -103,4 +107,30 @@ export const nodeUpdateRollbackConfirmResultSchema = make(
 );
 export type NodeUpdateRollbackConfirmResult = InferRuntimeSchema<
   typeof nodeUpdateRollbackConfirmResultSchema
+>;
+
+export const nodeUpdateApplyPreviewParametersSchema = make(
+  nodeUpdateApplyPreviewParametersEffectSchema,
+);
+export type NodeUpdateApplyPreviewParameters = InferRuntimeSchema<
+  typeof nodeUpdateApplyPreviewParametersSchema
+>;
+export const nodeUpdateApplyPreviewResultSchema = make(
+  nodeUpdateApplyPreviewResultEffectSchema,
+);
+export type NodeUpdateApplyPreviewResult = InferRuntimeSchema<
+  typeof nodeUpdateApplyPreviewResultSchema
+>;
+
+export const nodeUpdateApplyConfirmParametersSchema = make(
+  nodeUpdateApplyConfirmParametersEffectSchema,
+);
+export type NodeUpdateApplyConfirmParameters = InferRuntimeSchema<
+  typeof nodeUpdateApplyConfirmParametersSchema
+>;
+export const nodeUpdateApplyConfirmResultSchema = make(
+  nodeUpdateApplyConfirmResultEffectSchema,
+);
+export type NodeUpdateApplyConfirmResult = InferRuntimeSchema<
+  typeof nodeUpdateApplyConfirmResultSchema
 >;

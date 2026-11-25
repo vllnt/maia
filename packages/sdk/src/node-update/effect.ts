@@ -1,4 +1,8 @@
 import {
+  type NodeUpdateApplyConfirmParameters,
+  nodeUpdateApplyConfirmResultSchema,
+  type NodeUpdateApplyPreviewParameters,
+  nodeUpdateApplyPreviewResultSchema,
   nodeUpdateCheckResultSchema,
   type NodeUpdatePauseParameters,
   nodeUpdatePauseResultSchema,
@@ -72,10 +76,59 @@ const parseConfirm = (
   return result;
 };
 
+const parseApplyPreview = (
+  value: unknown,
+  input: NodeUpdateApplyPreviewParameters,
+) => {
+  const result = nodeUpdateApplyPreviewResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId && result.node === input.node,
+  );
+  return result;
+};
+
+const parseApplyConfirm = (
+  value: unknown,
+  input: NodeUpdateApplyConfirmParameters,
+) => {
+  const result = nodeUpdateApplyConfirmResultSchema.parse(value);
+  requireMatch(
+    result.node === input.node &&
+      result.from === input.from &&
+      result.to === input.to &&
+      BigInt(result.revision) === BigInt(input.revision) + 1n,
+  );
+  return result;
+};
+
 type Operations<TError> = EffectClient<
   NodeUpdateClient,
   MaiaClientError | TError
 >;
+
+/** The update a person previews, then confirms: the updater installs the release it found on the next run. */
+const applyOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<
+  Operations<TError>,
+  "confirmNodeUpdateApply" | "previewNodeUpdateApply"
+> => ({
+  confirmNodeUpdateApply: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "node.update.apply.confirm", parameters },
+        { parse: (value) => parseApplyConfirm(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+  previewNodeUpdateApply: (parameters, options) =>
+    request(
+      { method: "node.update.apply.preview", parameters },
+      { parse: (value) => parseApplyPreview(value, parameters) },
+      options,
+    ),
+});
 
 /** The rollback a person previews, then confirms, and the read of what the updater holds. */
 const rollbackOperations = <TError>(
@@ -165,6 +218,7 @@ const policyOperations = <TError>(
 export const makeNodeUpdateOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): Operations<TError> => ({
+  ...applyOperations(request),
   ...pauseOperations(request),
   ...policyOperations(request),
   ...rollbackOperations(request),

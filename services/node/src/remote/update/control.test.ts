@@ -1,18 +1,27 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { ConfigProvider, Effect, type FileSystem } from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { platformLayer } from "../testing/host.js";
 
 import {
+  applySource,
   pauseWith,
   readCheck,
   readHostListing,
   readListing,
   readOverview,
+  requestApply,
   requestRollback,
   resumeWith,
   rollbackSource,
@@ -54,6 +63,8 @@ const seed = async (state: unknown) => {
 };
 
 const savedState = async () => readFile(files.state, "utf8");
+
+const policyFile = () => join(directory, "state", "update-policy");
 
 const exit = <TValue, TError>(
   effect: Effect.Effect<TValue, TError, FileSystem.FileSystem>,
@@ -277,6 +288,270 @@ describe("rollback request", () => {
   });
 });
 
+const FOUND = AVAILABLE.version;
+const doorbellPath = () => join(directory, "state", "update-requested");
+
+describe("update source", () => {
+  it("names the version a Node runs and the release the updater found", async () => {
+    await seed({
+      available: AVAILABLE,
+      nodes: { [KEY_A]: { version: VERSION } },
+    });
+    expect(await run(applySource(files, "a"))).toEqual({
+      from: VERSION,
+      to: FOUND,
+    });
+  });
+
+  it.each([
+    {
+      code: "not_installed",
+      message: "no record of a Node named a",
+      nodes: {},
+      title: "a Node it has no record of",
+    },
+    {
+      code: "not_installed",
+      message: "not recorded a version",
+      nodes: { [KEY_A]: { reachedAt: 1 } },
+      title: "a Node it recorded no version for",
+    },
+    {
+      code: "blocked",
+      message: "open repair",
+      nodes: { [KEY_A]: { repair: { text: "fix it" }, version: VERSION } },
+      title: "a Node with an open repair",
+    },
+    {
+      code: "blocked",
+      message: "more than one record named a",
+      nodes: {
+        [KEY_A]: { version: VERSION },
+        [KEY_OTHER]: { version: VERSION },
+      },
+      title: "two records under one name",
+    },
+    {
+      code: "blocked",
+      message: `already runs ${FOUND}`,
+      nodes: { [KEY_A]: { version: FOUND } },
+      title: "a Node that already runs the release",
+    },
+    {
+      code: "blocked",
+      message: `rolled ${FOUND} back earlier`,
+      nodes: { [KEY_A]: { failed: FOUND, version: VERSION } },
+      title: "a release the Node rolled back",
+    },
+    {
+      code: "blocked",
+      message: "A rollback of Node a waits for the next updater run",
+      nodes: { [KEY_A]: { rollback: { from: VERSION }, version: VERSION } },
+      title: "a Node whose confirmed rollback has not run yet",
+    },
+    {
+      code: "blocked",
+      message: `${FOUND} does not follow the 1.0.0-canary.11 that Node a runs`,
+      nodes: { [KEY_A]: { version: "1.0.0-canary.11" } },
+      title: "a Node that runs a newer build than the release",
+    },
+    {
+      code: "blocked",
+      message: `${FOUND} does not follow the 1.0.0 that Node a runs`,
+      nodes: { [KEY_A]: { version: "1.0.0" } },
+      title: "a Node on another channel than the release",
+    },
+  ])("refuses $title", async ({ code, message, nodes }) => {
+    await seed({ available: AVAILABLE, nodes });
+    const failure = await refusal(applySource(files, "a"));
+    expect(failure?.code).toBe(code);
+    expect(failure?.message).toContain(message);
+  });
+
+  it("refuses a Node with an install under way", async () => {
+    await seed({
+      attempts: { [KEY_A]: FOUND },
+      available: AVAILABLE,
+      nodes: { [KEY_A]: { version: VERSION } },
+    });
+    const failure = await refusal(applySource(files, "a"));
+    expect(failure?.code).toBe("blocked");
+    expect(failure?.message).toContain("install is under way");
+  });
+
+  it("refuses when the updater has recorded no release", async () => {
+    await seed({ nodes: { [KEY_A]: { version: VERSION } } });
+    const failure = await refusal(applySource(files, "a"));
+    expect(failure?.code).toBe("blocked");
+    expect(failure?.message).toContain("has not recorded a release yet");
+  });
+
+  it("refuses while updates are paused, before it looks at the Node", async () => {
+    await seed({ available: AVAILABLE, nodes: {} });
+    await run(pauseWith(files, "demo freeze"));
+    const failure = await refusal(applySource(files, "a"));
+    expect(failure?.code).toBe("blocked");
+    expect(failure?.message).toBe("Updates are paused; resume updates first.");
+  });
+
+  it("refuses while the policy file cannot be read", async () => {
+    await seed({
+      available: AVAILABLE,
+      nodes: { [KEY_A]: { version: VERSION } },
+    });
+    await writeFile(policyFile(), "sometimes");
+    const failure = await refusal(applySource(files, "a"));
+    expect(failure?.code).toBe("blocked");
+    expect(failure?.message).toContain("policy file cannot be read");
+  });
+});
+
+describe("update request", () => {
+  const request = { from: VERSION, to: FOUND };
+  const seeded = {
+    available: AVAILABLE,
+    nodes: { [KEY_A]: { reachedAt: 5, version: VERSION } },
+  };
+
+  it("records the release and the time on the Node's record and keeps the rest", async () => {
+    await seed(seeded);
+    const before = Date.now();
+    await run(requestApply(files, "a", request));
+    const saved = await savedState();
+    expect(JSON.parse(saved)).toEqual({
+      available: AVAILABLE,
+      nodes: {
+        [KEY_A]: {
+          reachedAt: 5,
+          requested: { at: expect.any(Number), version: FOUND },
+          version: VERSION,
+        },
+      },
+    });
+    const at = Number(/"at":(\d+)/u.exec(saved)?.[1]);
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(at).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("rings the doorbell with the time, for the owner alone", async () => {
+    await seed(seeded);
+    await run(requestApply(files, "a", request));
+    const saved = await savedState();
+    const at = /"at":(\d+)/u.exec(saved)?.[1];
+    expect(await readFile(doorbellPath(), "utf8")).toBe(`${String(at)}\n`);
+    const { mode } = await stat(doorbellPath());
+    expect(mode & 0o777).toBe(0o600);
+  });
+
+  it("rings only after it released the updater lock, so the run the ring starts can take it", async () => {
+    await seed(seeded);
+    const heldAtRing: boolean[] = [];
+    const watching = Layer.effect(
+      FileSystem.FileSystem,
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        return {
+          ...fileSystem,
+          rename: (from: string, to: string) =>
+            to === doorbellPath()
+              ? fileSystem.exists(lockPathOf(files.state)).pipe(
+                  Effect.tap((held) =>
+                    Effect.sync(() => {
+                      heldAtRing.push(held);
+                    }),
+                  ),
+                  Effect.andThen(fileSystem.rename(from, to)),
+                )
+              : fileSystem.rename(from, to),
+        };
+      }),
+    ).pipe(Layer.provide(platformLayer));
+    await Effect.runPromise(
+      requestApply(files, "a", request).pipe(Effect.provide(watching)),
+    );
+    expect(heldAtRing).toEqual([false]);
+    expect(await savedState()).toContain('"requested"');
+  });
+
+  it("keeps the request when the doorbell cannot be rung, for the timer to find", async () => {
+    await seed(seeded);
+    await mkdir(doorbellPath());
+    await run(requestApply(files, "a", request));
+    expect(await savedState()).toContain(`"version":"${FOUND}"`);
+    expect(await savedState()).toContain('"requested"');
+  });
+
+  it("is one request when repeated", async () => {
+    await seed(seeded);
+    await run(requestApply(files, "a", request));
+    await run(requestApply(files, "a", request));
+    const saved = await savedState();
+    expect(saved.match(/"requested"/gu)).toHaveLength(1);
+  });
+
+  it.each([
+    {
+      message: "preview the update again",
+      nodes: { [KEY_A]: { version: "1.0.0-canary.8" } },
+      title: "a Node that no longer runs the version the person saw",
+    },
+    {
+      message: "already runs",
+      nodes: { [KEY_A]: { version: FOUND } },
+      title: "a Node that reached the release meanwhile",
+    },
+    {
+      message: "open repair",
+      nodes: { [KEY_A]: { repair: { text: "fix it" }, version: VERSION } },
+      title: "a Node with an open repair",
+    },
+  ])("refuses $title and writes nothing", async ({ message, nodes }) => {
+    await seed({ available: AVAILABLE, nodes });
+    const before = await savedState();
+    const failure = await refusal(requestApply(files, "a", request));
+    expect(failure?.code).toBe("blocked");
+    expect(failure?.message).toContain(message);
+    expect(await savedState()).toBe(before);
+    await expect(stat(doorbellPath())).rejects.toThrow();
+  });
+
+  it("refuses a release the channel moved past since the preview, and writes nothing", async () => {
+    await seed({
+      available: { ...AVAILABLE, version: "1.0.0-canary.11" },
+      nodes: { [KEY_A]: { version: VERSION } },
+    });
+    const before = await savedState();
+    const failure = await refusal(requestApply(files, "a", request));
+    expect(failure?.message).toContain("preview the update again");
+    expect(await savedState()).toBe(before);
+    await expect(stat(doorbellPath())).rejects.toThrow();
+  });
+
+  it("refuses once updates are paused, and writes nothing", async () => {
+    await seed(seeded);
+    await run(pauseWith(files, "demo freeze"));
+    const before = await savedState();
+    const failure = await refusal(requestApply(files, "a", request));
+    expect(failure?.message).toBe("Updates are paused; resume updates first.");
+    expect(await savedState()).toBe(before);
+    await expect(stat(doorbellPath())).rejects.toThrow();
+  });
+
+  it("refuses while an update run holds the lock, and writes nothing", async () => {
+    await seed(seeded);
+    const before = await savedState();
+    const failure = await run(
+      withUpdateLock(
+        lockPathOf(files.state),
+        Effect.flip(requestApply(files, "a", request)),
+      ),
+    );
+    expect(failure.code).toBe("busy");
+    expect(await savedState()).toBe(before);
+    await expect(stat(doorbellPath())).rejects.toThrow();
+  });
+});
+
 describe("state key identity", () => {
   it("reads back the transport, root and profile `stateKey` wrote", () => {
     expect(
@@ -391,8 +666,6 @@ describe("updater listing", () => {
   });
 });
 
-const policyFile = () => join(directory, "state", "update-policy");
-
 describe("updater check", () => {
   it("follows canary and installs by itself before the updater has recorded anything", async () => {
     const check = await run(readCheck(files, "default"));
@@ -470,5 +743,65 @@ describe("updater check", () => {
     await writeFile(policyFile(), "sometimes");
     const { policy } = await run(readCheck(files, "default"));
     expect(policy).toEqual({ policy: "manual", unreadable: true });
+  });
+
+  it("reports the release a person asked this Node to install, with its time as ISO text", async () => {
+    const at = Date.now() - 60_000;
+    await seed({
+      available: AVAILABLE,
+      nodes: {
+        [KEY_A]: { requested: { at, version: FOUND }, version: VERSION },
+      },
+    });
+    expect(await run(readCheck(files, "default"))).toMatchObject({
+      node: "a",
+      requested: { at: new Date(at).toISOString(), version: FOUND },
+    });
+  });
+
+  it.each([
+    {
+      available: AVAILABLE,
+      requested: { at: Date.now() - 24 * 60 * 60_000, version: FOUND },
+      title: "a day old",
+    },
+    {
+      available: { ...AVAILABLE, version: "1.0.0-canary.11" },
+      requested: { at: Date.now(), version: FOUND },
+      title: "for a release the updater no longer names",
+    },
+    {
+      available: undefined,
+      requested: { at: Date.now(), version: FOUND },
+      title: "left without a recorded release",
+    },
+  ])(
+    "leaves out a request that is $title, as the next run would drop it",
+    async ({ available, requested }) => {
+      await seed({
+        ...(available === undefined ? {} : { available }),
+        nodes: { [KEY_A]: { requested, version: VERSION } },
+      });
+      const check = await run(readCheck(files, "default"));
+      expect(check).toMatchObject({ node: "a" });
+      expect(check).not.toHaveProperty("requested");
+    },
+  );
+
+  it("reports no request for a Node without one, or when no one Node is named", async () => {
+    await seed({ nodes: { [KEY_A]: { version: VERSION } } });
+    expect(await run(readCheck(files, "default"))).not.toHaveProperty(
+      "requested",
+    );
+    const requested = { at: 1, version: FOUND };
+    await seed({
+      nodes: {
+        [KEY_A]: { requested, version: VERSION },
+        [KEY_B]: { requested, version: VERSION },
+      },
+    });
+    expect(await run(readCheck(files, "default"))).not.toHaveProperty(
+      "requested",
+    );
   });
 });

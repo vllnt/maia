@@ -23,12 +23,16 @@ import {
   withNode,
   withoutAttempt,
   withoutBusy,
+  withoutRequest,
   withoutRollback,
   withoutWatch,
   writeState,
 } from "./state.js";
 
 const MINUTE_MS = 60_000;
+
+/** A request to install a release now holds for a day; after that the run drops it and the person asks again. */
+const REQUEST_LIFETIME_MS = 24 * 60 * MINUTE_MS;
 
 /**
  * What one updater run did to a Node. `busy` covers a drain that timed out and
@@ -347,6 +351,8 @@ const probe = <TContext>(
 type Timing = {
   readonly now: number;
   readonly policy: UpdatePolicy;
+  /** True while a person's request to install the target on this Node holds; it lifts the policy's hold and nothing else. */
+  readonly requested: boolean;
   readonly soakMs: number;
   readonly target: string;
 };
@@ -418,7 +424,8 @@ const withheld = (
 /**
  * The step a Node gets that needs no install now, or undefined when it needs
  * one: it runs the target, the release does not follow its own, the policy
- * leaves the install to a person, or the Node before it has not soaked yet.
+ * leaves the install to a person who has not asked for it, or the Node before
+ * it has not soaked yet.
  */
 const settle = (
   position: Position,
@@ -437,7 +444,8 @@ const settle = (
       `${timing.target} does not follow the installed ${installed} on one channel; use remote rollback or install by hand`,
     );
   }
-  if (timing.policy !== "automatic") return withheld(position, timing);
+  if (timing.policy !== "automatic" && !timing.requested)
+    return withheld(position, timing);
   return previous === undefined || soakOpen(position, timing)
     ? undefined
     : stopped(
@@ -653,17 +661,81 @@ const watchCrashes = <TContext>(
       : position;
   });
 
+/** The Node's request to install a release now, as this run finds it: the position without a request that no longer holds, and what the report says about it. */
+type Heard = {
+  readonly note?: string;
+  readonly position: Position;
+  /** True while the request names the target and is under a day old. */
+  readonly requested: boolean;
+};
+
+/** Why a request no longer holds: the channel names another release, or a day has passed. */
+export const staleBecause = (
+  request: { readonly at: number; readonly version: string },
+  target: string,
+  now: number,
+): string | undefined => {
+  if (request.version !== target) return `the channel now names ${target}`;
+  return now - request.at >= REQUEST_LIFETIME_MS
+    ? "it is older than a day"
+    : undefined;
+};
+
+const hear = (position: Position, target: string, now: number): Heard => {
+  const key = stateKey(position.node);
+  const request = position.state.nodes[key]?.requested;
+  if (request === undefined) return { position, requested: false };
+  const reason = staleBecause(request, target, now);
+  return reason === undefined
+    ? { position, requested: true }
+    : {
+        note: `the request to install ${request.version} was dropped: ${reason}`,
+        position: { ...position, state: withoutRequest(position.state, key) },
+        requested: false,
+      };
+};
+
+/** Outcomes that end a request: the Node reached the release, the run failed for the Node (before or after the install began) or rolled the install back, or the release stays back. A request is one attempt; after a failure a person reads the report and asks again. A Node that waits, is busy or still needs a person's go keeps it. */
+const ENDS_REQUEST: ReadonlySet<NodeOutcome> = new Set([
+  "current",
+  "failed",
+  "held",
+  "updated",
+]);
+
+/** The step with the request ended when its outcome ends it, and the note of a request the run dropped added to its report. */
+const afterRequest = (
+  step: Step,
+  key: string,
+  note: string | undefined,
+): Step => {
+  const { detail, outcome } = step.report;
+  return {
+    ...step,
+    report:
+      note === undefined
+        ? step.report
+        : {
+            ...step.report,
+            detail: detail === undefined ? note : `${detail}; ${note}`,
+          },
+    state: ENDS_REQUEST.has(outcome)
+      ? withoutRequest(step.state, key)
+      : step.state,
+  };
+};
+
 const stepNode = <TContext>(
   position: Position,
   environment: Environment<TContext>,
+  requested: boolean,
 ) =>
   Effect.gen(function* () {
     const { node } = position;
     const { operations, policy, soakMs, target } = environment;
     const probed = yield* probe(node, operations);
-    if ("error" in probed) {
+    if ("error" in probed)
       return stopped(position, "failed", describeError(probed.error));
-    }
     const now = yield* Clock.currentTimeMillis;
     const settled = reconcile(position, probed.version, now);
     if (settled.state.nodes[stateKey(node)]?.failed === target) {
@@ -675,7 +747,7 @@ const stepNode = <TContext>(
     }
     const watched = yield* watchCrashes(settled, probed.version, environment);
     if ("report" in watched) return watched;
-    const timing = { now, policy, soakMs, target };
+    const timing = { now, policy, requested, soakMs, target };
     const quiet = settle(watched, probed.version, timing);
     if (quiet !== undefined) return quiet;
     return (
@@ -700,12 +772,18 @@ const walk = <TContext>(
   FileSystem.FileSystem | Scope.Scope | TContext
 > =>
   Effect.gen(function* () {
-    const { nodes, stateFile } = environment;
+    const { nodes, stateFile, target } = environment;
     const node = nodes[index];
     if (node === undefined) return progress.reports;
-    const step = yield* stepNode(
+    const heard = hear(
       { node, previous: nodes[index - 1], state: progress.state },
-      environment,
+      target,
+      yield* Clock.currentTimeMillis,
+    );
+    const step = afterRequest(
+      yield* stepNode(heard.position, environment, heard.requested),
+      stateKey(node),
+      heard.note,
     );
     yield* writeState(stateFile, step.state);
     const reports = [...progress.reports, step.report];
@@ -928,13 +1006,10 @@ const carryOutRollbacks = <TContext>(
       from,
       environment,
     );
-    yield* writeState(stateFile, step.state);
+    const state = withoutRequest(step.state, stateKey(node));
+    yield* writeState(stateFile, state);
     const reports = [...progress.reports, step.report];
-    return yield* carryOutRollbacks(
-      index + 1,
-      { reports, state: step.state },
-      environment,
-    );
+    return yield* carryOutRollbacks(index + 1, { reports, state }, environment);
   });
 
 const isPaused = <TContext>(operations: UpdateOperations<TContext>) =>
@@ -1017,6 +1092,17 @@ const recordAvailable = (
  * read after the pause check, so a pause wins. Under `notify` and `manual` the
  * run installs nothing: a Node that needs the release gets the `available`
  * outcome, while the crash watch and the rollbacks go on as under `automatic`.
+ *
+ * A person's request to install a release now (`requested` in the Node's
+ * record) lifts the policy's hold on that Node for its one install, and no
+ * other rule: the pause, the order of Nodes and their soak, the refusal of a
+ * release that does not follow, the drain and busy rules, the health check, the
+ * crash watch and the rollbacks all stay. It holds while it names the release
+ * the channel names at this run and is under a day old; otherwise the run
+ * drops it and the Node's report says so, so a version the person never saw
+ * never installs. It ends when the Node reaches the release, an install fails
+ * or rolls back, or a rollback runs; a Node that waits or is busy keeps it.
+ * Under `automatic` it changes nothing and ends the same way.
  */
 export const runUpdate = <TContext>(input: UpdateInput<TContext>) =>
   Effect.gen(function* () {

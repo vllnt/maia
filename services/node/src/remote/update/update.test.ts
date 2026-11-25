@@ -1,0 +1,295 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { it } from "@effect/vitest";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { afterEach, beforeEach, describe, expect } from "vitest";
+
+import { stateKey } from "./state.js";
+import {
+  fake,
+  KEY_A,
+  MINUTE,
+  NEXT,
+  node,
+  OLD,
+  outcomes,
+  savedState,
+  scratch,
+  scratchPath,
+  setPolicy,
+  TARGET,
+  tick,
+} from "./testing/fake-updater.js";
+
+beforeEach(async () => {
+  scratch.directory = await mkdtemp(join(tmpdir(), "maia-run-request-"));
+});
+
+afterEach(async () => {
+  await rm(scratch.directory, { force: true, recursive: true });
+});
+
+const DAY = 24 * 60 * MINUTE;
+
+/** The state file of a person's request, made at test time 0, to install `version` on each named Node. */
+const seedAsk = (names: readonly string[], version = TARGET) =>
+  Effect.promise(() =>
+    writeFile(
+      scratchPath("state.json"),
+      JSON.stringify({
+        nodes: Object.fromEntries(
+          names.map((name) => [
+            stateKey(node(name)),
+            { requested: { at: 0, version } },
+          ]),
+        ),
+      }),
+    ),
+  );
+
+describe("requested update", () => {
+  it.effect(
+    "installs the Node a person asked for under manual, leaves the others available and ends the request",
+    () =>
+      Effect.gen(function* () {
+        yield* setPolicy("manual");
+        yield* seedAsk(["a"]);
+        const { calls, installed, operations } = fake({ a: OLD, b: OLD });
+        const report = yield* tick(operations, ["a", "b"]);
+        expect(outcomes(report)).toEqual(["a:updated", "b:available"]);
+        expect(calls.filter((call) => call.startsWith("install"))).toEqual([
+          `install a ${TARGET}`,
+        ]);
+        expect(installed.get("a")).toBe(TARGET);
+        expect(installed.get("b")).toBe(OLD);
+        expect(savedState()).not.toContain("requested");
+        const next = yield* tick(operations, ["a", "b"]);
+        expect(outcomes(next)).toEqual(["a:current", "b:available"]);
+      }),
+  );
+
+  it.effect(
+    "changes nothing under automatic: the Node waits out the soak as before, and the request ends once it installs",
+    () =>
+      Effect.gen(function* () {
+        yield* seedAsk(["b"]);
+        const { installed, operations } = fake({ a: OLD, b: OLD });
+        const first = yield* tick(operations, ["a", "b"]);
+        expect(outcomes(first)).toEqual(["a:updated", "b:waiting"]);
+        expect(installed.get("b")).toBe(OLD);
+        expect(savedState()).toContain("requested");
+        yield* TestClock.adjust(61 * MINUTE);
+        const later = yield* tick(operations, ["a", "b"]);
+        expect(outcomes(later)).toEqual(["a:current", "b:updated"]);
+        expect(savedState()).not.toContain("requested");
+      }),
+  );
+
+  it.effect("still makes a requested second Node wait out the soak", () =>
+    Effect.gen(function* () {
+      yield* setPolicy("manual");
+      yield* seedAsk(["a", "b"]);
+      const { calls, installed, operations } = fake({ a: OLD, b: OLD });
+      const first = yield* tick(operations, ["a", "b"]);
+      expect(outcomes(first)).toEqual(["a:updated", "b:waiting"]);
+      expect(installed.get("b")).toBe(OLD);
+      expect(calls.filter((call) => call.startsWith("install"))).toEqual([
+        `install a ${TARGET}`,
+      ]);
+      expect(savedState()).toContain("requested");
+      yield* TestClock.adjust(61 * MINUTE);
+      const later = yield* tick(operations, ["a", "b"]);
+      expect(outcomes(later)).toEqual(["a:current", "b:updated"]);
+      expect(savedState()).not.toContain("requested");
+    }),
+  );
+
+  it.effect(
+    "does not lift the hold of the Node before it: a requested second Node waits for a first that was not asked for",
+    () =>
+      Effect.gen(function* () {
+        yield* setPolicy("manual");
+        yield* seedAsk(["b"]);
+        const { calls, installed, operations } = fake({ a: OLD, b: OLD });
+        const report = yield* tick(operations, ["a", "b"]);
+        expect(outcomes(report)).toEqual(["a:available", "b:waiting"]);
+        expect(installed.get("b")).toBe(OLD);
+        expect(calls.some((call) => /^(install|stage)/u.test(call))).toBe(
+          false,
+        );
+        expect(savedState()).toContain("requested");
+      }),
+  );
+
+  it.effect("yields to a pause, and is carried out once updates resume", () =>
+    Effect.gen(function* () {
+      yield* setPolicy("manual");
+      yield* seedAsk(["a"]);
+      const paused = fake({ a: OLD }, { paused: true });
+      const held = yield* tick(paused.operations, ["a"]);
+      expect(held).toEqual({ nodes: [], paused: true });
+      expect(paused.calls).toEqual([]);
+      expect(savedState()).toContain("requested");
+      const resumed = fake({ a: OLD });
+      expect(outcomes(yield* tick(resumed.operations, ["a"]))).toEqual([
+        "a:updated",
+      ]);
+      expect(savedState()).not.toContain("requested");
+    }),
+  );
+
+  it.effect(
+    "keeps the request while the Node is busy and installs on a later run",
+    () =>
+      Effect.gen(function* () {
+        yield* setPolicy("manual");
+        yield* seedAsk(["a"]);
+        const busy = fake({ a: OLD }, { installFails: { a: "busy" } });
+        expect(outcomes(yield* tick(busy.operations, ["a"]))).toEqual([
+          "a:busy",
+        ]);
+        expect(savedState()).toContain("requested");
+        const free = fake({ a: OLD });
+        expect(outcomes(yield* tick(free.operations, ["a"]))).toEqual([
+          "a:updated",
+        ]);
+        expect(savedState()).not.toContain("requested");
+      }),
+  );
+
+  it.effect(
+    "ends the request when the install rolls back, and never tries again",
+    () =>
+      Effect.gen(function* () {
+        yield* setPolicy("manual");
+        yield* seedAsk(["a"]);
+        const failing = fake(
+          { a: OLD },
+          { installFails: { a: "rolled_back" } },
+        );
+        expect(outcomes(yield* tick(failing.operations, ["a"]))).toEqual([
+          "a:failed",
+        ]);
+        expect(savedState()).not.toContain("requested");
+        const next = fake({ a: OLD });
+        expect(outcomes(yield* tick(next.operations, ["a"]))).toEqual([
+          "a:held",
+        ]);
+        expect(next.calls.some((call) => call.startsWith("install"))).toBe(
+          false,
+        );
+      }),
+  );
+
+  it.effect.each([
+    { fault: { stageFails: true }, name: "the release cannot be staged" },
+    { fault: { probeFails: "a" }, name: "the Node cannot be checked" },
+  ])(
+    "ends the request when $name: a request is one attempt, even when no install began",
+    ({ fault }) =>
+      Effect.gen(function* () {
+        yield* setPolicy("manual");
+        yield* seedAsk(["a"]);
+        const failing = fake({ a: OLD }, fault);
+        expect(outcomes(yield* tick(failing.operations, ["a"]))).toEqual([
+          "a:failed",
+        ]);
+        expect(failing.installed.get("a")).toBe(OLD);
+        expect(failing.calls.some((call) => call.startsWith("install"))).toBe(
+          false,
+        );
+        expect(savedState()).not.toContain("requested");
+        const next = fake({ a: OLD });
+        expect(outcomes(yield* tick(next.operations, ["a"]))).toEqual([
+          "a:available",
+        ]);
+      }),
+  );
+
+  it.effect("ends the request of a Node that already runs the release", () =>
+    Effect.gen(function* () {
+      yield* setPolicy("manual");
+      yield* seedAsk(["a"]);
+      const { calls, operations } = fake({ a: TARGET });
+      expect(outcomes(yield* tick(operations, ["a"]))).toEqual(["a:current"]);
+      expect(calls.some((call) => /^(install|stage)/u.test(call))).toBe(false);
+      expect(savedState()).not.toContain("requested");
+    }),
+  );
+
+  it.effect(
+    "drops a request for a release the channel no longer names, installs nothing and says so",
+    () =>
+      Effect.gen(function* () {
+        yield* setPolicy("manual");
+        yield* seedAsk(["a"]);
+        const moved = fake({ a: OLD }, {}, NEXT);
+        const report = yield* tick(moved.operations, ["a"]);
+        expect(outcomes(report)).toEqual(["a:available"]);
+        expect(report.nodes[0]?.detail).toContain(
+          `the request to install ${TARGET} was dropped: the channel now names ${NEXT}`,
+        );
+        expect(moved.installed.get("a")).toBe(OLD);
+        expect(moved.calls.some((call) => /^(install|stage)/u.test(call))).toBe(
+          false,
+        );
+        expect(savedState()).not.toContain("requested");
+        const again = fake({ a: OLD }, {}, NEXT);
+        expect(outcomes(yield* tick(again.operations, ["a"]))).toEqual([
+          "a:available",
+        ]);
+        expect(again.calls.some((call) => call.startsWith("install"))).toBe(
+          false,
+        );
+      }),
+  );
+
+  it.effect.each([
+    { age: DAY - 1, name: "just under a day", outcome: "a:updated" },
+    { age: DAY, name: "a day", outcome: "a:available" },
+  ])("acts on a request that is $name old: $outcome", ({ age, outcome }) =>
+    Effect.gen(function* () {
+      yield* setPolicy("manual");
+      yield* seedAsk(["a"]);
+      yield* TestClock.adjust(age);
+      const { installed, operations } = fake({ a: OLD });
+      const report = yield* tick(operations, ["a"]);
+      expect(outcomes(report)).toEqual([outcome]);
+      expect(installed.get("a")).toBe(outcome === "a:updated" ? TARGET : OLD);
+      if (outcome === "a:available")
+        expect(report.nodes[0]?.detail).toContain(
+          `the request to install ${TARGET} was dropped: it is older than a day`,
+        );
+      expect(savedState()).not.toContain("requested");
+    }),
+  );
+
+  it.effect(
+    "ends the request when a person's rollback of the Node is carried out",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          writeFile(
+            scratchPath("state.json"),
+            JSON.stringify({
+              nodes: {
+                [KEY_A]: {
+                  requested: { at: 0, version: TARGET },
+                  rollback: { from: TARGET },
+                  version: TARGET,
+                },
+              },
+            }),
+          ),
+        );
+        const { installed, operations } = fake({ a: TARGET });
+        expect(outcomes(yield* tick(operations, ["a"]))).toEqual(["a:held"]);
+        expect(installed.get("a")).toBe(OLD);
+        expect(savedState()).not.toContain("requested");
+        expect(savedState()).toContain(`"failed":"${TARGET}"`);
+      }),
+  );
+});

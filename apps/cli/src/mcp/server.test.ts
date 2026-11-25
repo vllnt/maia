@@ -205,6 +205,7 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     assert.ok(names.includes("node_update_pause"));
     assert.ok(names.includes("node_update_resume"));
     assert.ok(!names.some((name) => String(name).includes("rollback")));
+    assert.ok(!names.includes("node_update_apply"));
     const contents: unknown[] = Array.isArray(status.content)
       ? status.content
       : [];

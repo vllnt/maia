@@ -1,11 +1,13 @@
 export { readUpdaterConfig, type UpdaterConfig } from "./config.js";
 export {
+  applySource,
   defaultUpdaterFiles,
   pauseWith,
   readCheck,
   readHostListing,
   readOverview,
   readPolicyWith,
+  requestApply,
   requestRollback,
   resumeWith,
   rollbackSource,

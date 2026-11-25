@@ -17,7 +17,8 @@ const STATE_MODE = 0o600;
  * tries twice. `watch` names the update whose crashes still count. `repair` is a failed install that left the Node possibly down:
  * the target and the failure with its remedy, kept until the Node is ready.
  * `rollback` is a person's confirmed request to take the Node back from
- * `from`; the next run carries it out and closes it.
+ * `from`; the next run carries it out and closes it. `requested` is a person's
+ * confirmed request to install a release now.
  */
 const nodeStateSchema = Schema.Struct({
   /**
@@ -32,6 +33,16 @@ const nodeStateSchema = Schema.Struct({
   instanceId: Schema.optionalKey(Schema.String),
   reachedAt: Schema.optionalKey(Schema.Number),
   repair: Schema.optionalKey(Schema.Struct({ text: Schema.String })),
+  /**
+   * The release a person asked to install now and when, in epoch
+   * milliseconds. It lifts the update policy's hold on this Node for that one
+   * install, and no other rule. It ends when the Node reaches the release, a
+   * run fails for the Node or rolls the install back, the channel names another
+   * release, or a day has passed.
+   */
+  requested: Schema.optionalKey(
+    Schema.Struct({ at: Schema.Number, version: Schema.String }),
+  ),
   rollback: Schema.optionalKey(Schema.Struct({ from: Schema.String })),
   version: Schema.optionalKey(Schema.String),
   /** The version an update put there, until its soak ends clean or it rolls back after a crash loop. */
@@ -236,6 +247,17 @@ export const withoutRollback = (
 ): UpdaterState => {
   const { rollback: _closed, ...rest } = state.nodes[key] ?? {};
   return { ...state, nodes: { ...state.nodes, [key]: rest } };
+};
+
+/** The state without the Node's request to install a release now; the state itself when the Node has none. */
+export const withoutRequest = (
+  state: UpdaterState,
+  key: string,
+): UpdaterState => {
+  const { requested, ...rest } = state.nodes[key] ?? {};
+  return requested === undefined
+    ? state
+    : { ...state, nodes: { ...state.nodes, [key]: rest } };
 };
 
 /** The state without the Node's busy record: the count of its busy deferrals starts over. */

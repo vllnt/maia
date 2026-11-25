@@ -90,6 +90,9 @@ const confirmation = {
   validUntil: recordedAtEffectSchema,
 };
 
+/** The exact action an update confirmation repeats: one Node moves from the version the preview saw to the release it named. */
+const applyConfirmation = { ...confirmation, to: version };
+
 export const nodeUpdateShowParametersEffectSchema = Schema.Record(
   Schema.String,
   Schema.Never,
@@ -107,8 +110,11 @@ export const nodeUpdateShowResultEffectSchema = Schema.Struct({
  * `available` and `checkedAt` are what its last run recorded, `null` before
  * one did. `node` is this Node's entry in the updater's records, `null` when
  * it has none. `paused` is `null` or carries the reason as `node.update.show`
- * does. `web` is `null` until a later slice describes the web build. `revision`
- * is the stream revision `node.update.show` gives.
+ * does. `requested` is `null`, or the release a person asked the updater to
+ * install on `node` and when; the updater drops it once the Node reaches the
+ * release, the install fails, the channel names another release, or a day
+ * passes. `web` is `null` until a later slice describes the web build.
+ * `revision` is the stream revision `node.update.show` gives.
  */
 export const nodeUpdateCheckResultEffectSchema = Schema.Struct({
   available: Schema.NullOr(version),
@@ -119,6 +125,9 @@ export const nodeUpdateCheckResultEffectSchema = Schema.Struct({
   node: Schema.NullOr(nodeName),
   paused: Schema.NullOr(Schema.Struct({ reason: Schema.optional(reason) })),
   policy: Schema.Struct(policyState),
+  requested: Schema.NullOr(
+    Schema.Struct({ at: recordedAtEffectSchema, version }),
+  ),
   revision,
   web: Schema.Null,
 });
@@ -185,6 +194,25 @@ export const nodeUpdateRollbackConfirmResultEffectSchema = Schema.Struct({
   revision,
 });
 
+export const nodeUpdateApplyPreviewParametersEffectSchema =
+  nodeUpdateRollbackPreviewParametersEffectSchema;
+export const nodeUpdateApplyPreviewResultEffectSchema = Schema.Struct({
+  ...applyConfirmation,
+  method: Schema.Literal("node.update.apply.preview"),
+});
+
+export const nodeUpdateApplyConfirmParametersEffectSchema =
+  Schema.Struct(applyConfirmation);
+export const nodeUpdateApplyConfirmResultEffectSchema = Schema.Struct({
+  from: version,
+  method: Schema.Literal("node.update.apply.confirm"),
+  node: nodeName,
+  receiptId: id,
+  replayed: Schema.Boolean,
+  revision,
+  to: version,
+});
+
 export const nodeUpdateRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("node.update.show"),
@@ -218,6 +246,14 @@ export const nodeUpdateRequestEffectSchema = Schema.Union([
     method: Schema.Literal("node.update.rollback.confirm"),
     parameters: nodeUpdateRollbackConfirmParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("node.update.apply.preview"),
+    parameters: nodeUpdateApplyPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("node.update.apply.confirm"),
+    parameters: nodeUpdateApplyConfirmParametersEffectSchema,
+  }),
 ]);
 export const nodeUpdateResultEffectSchema = Schema.Union([
   nodeUpdateShowResultEffectSchema,
@@ -228,4 +264,6 @@ export const nodeUpdateResultEffectSchema = Schema.Union([
   nodeUpdateResumeResultEffectSchema,
   nodeUpdateRollbackPreviewResultEffectSchema,
   nodeUpdateRollbackConfirmResultEffectSchema,
+  nodeUpdateApplyPreviewResultEffectSchema,
+  nodeUpdateApplyConfirmResultEffectSchema,
 ]);

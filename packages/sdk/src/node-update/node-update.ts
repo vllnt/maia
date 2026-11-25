@@ -1,4 +1,8 @@
 import type {
+  NodeUpdateApplyConfirmParameters,
+  NodeUpdateApplyConfirmResult,
+  NodeUpdateApplyPreviewParameters,
+  NodeUpdateApplyPreviewResult,
   NodeUpdateCheckResult,
   NodeUpdatePauseParameters,
   NodeUpdatePauseResult,
@@ -20,6 +24,10 @@ export type NodeUpdateClient = {
   readonly checkNodeUpdate: (
     options: LocalNodeRequestOptions,
   ) => Promise<NodeUpdateCheckResult>;
+  readonly confirmNodeUpdateApply: (
+    parameters: NodeUpdateApplyConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<NodeUpdateApplyConfirmResult>;
   readonly confirmNodeUpdateRollback: (
     parameters: NodeUpdateRollbackConfirmParameters,
     options: LocalNodeRequestOptions,
@@ -31,6 +39,10 @@ export type NodeUpdateClient = {
     parameters: NodeUpdatePauseParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<NodeUpdatePauseResult>;
+  readonly previewNodeUpdateApply: (
+    parameters: NodeUpdateApplyPreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<NodeUpdateApplyPreviewResult>;
   readonly previewNodeUpdateRollback: (
     parameters: NodeUpdateRollbackPreviewParameters,
     options: LocalNodeRequestOptions,

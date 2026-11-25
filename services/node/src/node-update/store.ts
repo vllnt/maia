@@ -13,10 +13,11 @@ import {
 } from "../storage/journal/index.js";
 
 // Pause and resume share one stream, whose revision `show` reports. Each
-// Node's rollback has a stream of its own, so a pause never stales a preview
-// and a confirmed rollback stales the previews that came before it. The update
-// policy has its own stream too, so a policy change and a pause or rollback
-// never stale each other.
+// Node's rollback and each Node's update request have a stream of their own,
+// so a pause never stales a preview and a confirmed request stales the
+// previews of its kind that came before it. The update policy has its own
+// stream too, so a policy change and a pause or request never stale each
+// other.
 const UPDATE_STREAM = { aggregateId: "update", aggregateType: "node" } as const;
 const POLICY_STREAM = {
   aggregateId: "update-policy",
@@ -25,7 +26,6 @@ const POLICY_STREAM = {
 const PREVIEW_TTL_MS = 30_000;
 
 export type PauseMethod = "node.update.pause" | "node.update.resume";
-const ROLLBACK_METHOD = "node.update.rollback.confirm";
 const POLICY_METHOD = "node.update.policy.set";
 
 /** What a person repeats to confirm a rollback: the Node, the version it leaves, the revision the preview saw and the proof of the Node's preview. */
@@ -38,6 +38,14 @@ export type RollbackConfirmation = {
   readonly revision: string;
   readonly validUntil: string;
 };
+
+/** What a person repeats to confirm an update: a rollback's, plus the version to install. */
+export type ApplyConfirmation = RollbackConfirmation & {
+  readonly to: string;
+};
+
+/** Either confirmation: a rollback has no version to install. */
+type Confirmation = RollbackConfirmation & { readonly to?: string };
 
 /** `proofKey` keys the proofs; the Node makes it once and never stores it. */
 export type NodeUpdateStoreContext = {
@@ -55,18 +63,44 @@ export type Receipt = {
   ) => ReturnType<typeof findPersistedCommand>;
 };
 
-const rollbackStream = (node: string) =>
-  ({
-    aggregateId: `update-rollback-${node}`,
-    aggregateType: "node",
-  }) as const;
+/** What sets the two requests a person confirms for a Node apart: the stream, the receipt's method, the event and the noun a refusal uses. */
+type Kind = {
+  readonly eventType: string;
+  readonly method: string;
+  readonly noun: string;
+  readonly stream: string;
+};
+
+const ROLLBACK: Kind = {
+  eventType: "node.update.rollback-requested",
+  method: "node.update.rollback.confirm",
+  noun: "rollback",
+  stream: "update-rollback",
+};
+
+const APPLY: Kind = {
+  eventType: "node.update.apply-requested",
+  method: "node.update.apply.confirm",
+  noun: "update",
+  stream: "update-apply",
+};
+
+const streamOf = (kind: Kind, node: string) =>
+  ({ aggregateId: `${kind.stream}-${node}`, aggregateType: "node" }) as const;
 
 /** The revision of the pause stream, 0 before the first pause or resume. */
 export const readUpdateRevision = (database: DatabaseSync): string =>
   getAggregateRevision(database, UPDATE_STREAM) ?? "0";
 
-const readRollbackRevision = (database: DatabaseSync, node: string): string =>
-  getAggregateRevision(database, rollbackStream(node)) ?? "0";
+const readRevision = (
+  database: DatabaseSync,
+  kind: Kind,
+  node: string,
+): string => getAggregateRevision(database, streamOf(kind, node)) ?? "0";
+
+/** The version to install, which an update carries and a rollback does not. */
+const versionOf = ({ to }: { readonly to?: string }) =>
+  to === undefined ? {} : { to };
 
 const identityOf = (
   context: NodeUpdateStoreContext,
@@ -190,19 +224,21 @@ export const commitPolicy = (
   );
 };
 
-/** The digest and proof a preview mints: the digest binds the operation, actor, command, Node, version and revision; the proof adds the expiry. */
+/** The digest and proof a preview mints: the digest binds the operation, actor, command, Node, versions and revision; the proof adds the expiry. */
 const seal = (
   context: NodeUpdateStoreContext,
-  input: Omit<RollbackConfirmation, "inputDigest" | "proof">,
+  kind: Kind,
+  input: Omit<Confirmation, "inputDigest" | "proof">,
 ) => {
   const inputDigest = hash(
     canonicalJson({
       actorId: context.actorId,
       commandId: input.commandId,
       from: input.from,
-      method: ROLLBACK_METHOD,
+      method: kind.method,
       node: input.node,
       revision: input.revision,
+      ...versionOf(input),
     }),
   );
   const proof = createHmac("sha256", context.proofKey)
@@ -212,51 +248,52 @@ const seal = (
 };
 
 /** Nothing persists: the Node verifies the proof again when the confirmation arrives. */
-export const previewRollback = (
+const preview = <
+  TInput extends Pick<Confirmation, "commandId" | "from" | "node" | "to">,
+>(
   context: NodeUpdateStoreContext,
-  input: {
-    readonly commandId: string;
-    readonly from: string;
-    readonly node: string;
-  },
-): RollbackConfirmation => {
+  kind: Kind,
+  input: TInput,
+) => {
   const bound = {
     ...input,
-    revision: readRollbackRevision(context.database, input.node),
+    revision: readRevision(context.database, kind, input.node),
     validUntil: DateTime.formatIso(
       DateTime.add(DateTime.makeUnsafe(context.sampleNow()), {
         milliseconds: PREVIEW_TTL_MS,
       }),
     ),
   };
-  return { ...bound, ...seal(context, bound) };
+  return { ...bound, ...seal(context, kind, bound) };
 };
 
-const staleConfirmation = () =>
+const staleConfirmation = ({ noun }: Kind) =>
   makeNodeRuntimeError(
     "storage_conflict",
-    "The rollback confirmation no longer matches its preview, has expired or follows a newer rollback; preview it again.",
+    `The ${noun} confirmation no longer matches its preview, has expired or follows a newer ${noun}; preview it again.`,
   );
 
 /** A new confirmation must carry what a preview mints for this actor, must not have expired and must start from the Node's current revision. */
 const requireMatch = (
   context: NodeUpdateStoreContext,
-  request: RollbackConfirmation,
+  kind: Kind,
+  request: Confirmation,
 ): void => {
-  const sealed = seal(context, request);
+  const sealed = seal(context, kind, request);
   if (
     request.inputDigest !== sealed.inputDigest ||
     request.proof.length !== sealed.proof.length ||
     !timingSafeEqual(Buffer.from(request.proof), Buffer.from(sealed.proof)) ||
     context.sampleNow() >= request.validUntil ||
-    request.revision !== readRollbackRevision(context.database, request.node)
+    request.revision !== readRevision(context.database, kind, request.node)
   )
-    throw staleConfirmation();
+    throw staleConfirmation(kind);
 };
 
-const rollbackIdentity = (
+const requestIdentity = (
   context: NodeUpdateStoreContext,
-  request: RollbackConfirmation,
+  kind: Kind,
+  request: Confirmation,
 ) =>
   identityOf(context, {
     commandId: request.commandId,
@@ -267,37 +304,44 @@ const rollbackIdentity = (
       proof: request.proof,
       revision: request.revision,
       validUntil: request.validUntil,
+      ...versionOf(request),
     },
-    method: ROLLBACK_METHOD,
+    method: kind.method,
   });
 
 /** The receipt a retry replays, even after the proof expires. A new confirmation must match its preview. */
-export const findRollbackReceipt = (
+const findRequestReceipt = (
   context: NodeUpdateStoreContext,
-  request: RollbackConfirmation,
+  kind: Kind,
+  request: Confirmation,
 ): PersistedCommandResult | undefined => {
   const prior = findPersistedCommand(
     context.database,
-    rollbackIdentity(context, request),
+    requestIdentity(context, kind, request),
   );
-  if (prior === undefined) requireMatch(context, request);
+  if (prior === undefined) requireMatch(context, kind, request);
   return prior;
 };
 
-/** Commits the receipt of a rollback request the caller has applied; the commit is the compare-and-set on the preview's revision. */
-export const commitRollback = (
+/** Commits the receipt of a request the caller has applied; the commit is the compare-and-set on the preview's revision. */
+const commitRequest = (
   context: NodeUpdateStoreContext,
-  request: RollbackConfirmation,
+  kind: Kind,
+  request: Confirmation,
 ): PersistedCommandResult => {
-  const stream = rollbackStream(request.node);
-  const result = JSON.stringify({ from: request.from, node: request.node });
+  const stream = streamOf(kind, request.node);
+  const result = JSON.stringify({
+    from: request.from,
+    node: request.node,
+    ...versionOf(request),
+  });
   return commitCommand(
     context.database,
     {
-      ...rollbackIdentity(context, request),
+      ...requestIdentity(context, kind, request),
       ...stream,
       eventPayloadJson: result,
-      eventType: "node.update.rollback-requested",
+      eventType: kind.eventType,
       expectedRevision: BigInt(request.revision),
       resultJson: result,
       targetId: stream.aggregateId,
@@ -306,6 +350,32 @@ export const commitRollback = (
     context.sampleNow(),
   );
 };
+
+const receiptOf = (kind: Kind, request: Confirmation): Receipt => ({
+  commit: (context) => commitRequest(context, kind, request),
+  find: (context) => findRequestReceipt(context, kind, request),
+});
+
+/** A rollback preview: the Node, the version it leaves, the revision of its rollback stream and the proof. */
+export const previewRollback = (
+  context: NodeUpdateStoreContext,
+  input: {
+    readonly commandId: string;
+    readonly from: string;
+    readonly node: string;
+  },
+): RollbackConfirmation => preview(context, ROLLBACK, input);
+
+/** An update preview: a rollback preview's fields and the version to install, on the update stream of the Node. */
+export const previewApply = (
+  context: NodeUpdateStoreContext,
+  input: {
+    readonly commandId: string;
+    readonly from: string;
+    readonly node: string;
+    readonly to: string;
+  },
+): ApplyConfirmation => preview(context, APPLY, input);
 
 export const pauseReceipt = (command: PauseCommand): Receipt => ({
   commit: (context) => commitPause(context, command),
@@ -317,7 +387,8 @@ export const policyReceipt = (command: PolicyCommand): Receipt => ({
   find: (context) => findPolicyReceipt(context, command),
 });
 
-export const rollbackReceipt = (request: RollbackConfirmation): Receipt => ({
-  commit: (context) => commitRollback(context, request),
-  find: (context) => findRollbackReceipt(context, request),
-});
+export const rollbackReceipt = (request: RollbackConfirmation): Receipt =>
+  receiptOf(ROLLBACK, request);
+
+export const applyReceipt = (request: ApplyConfirmation): Receipt =>
+  receiptOf(APPLY, request);

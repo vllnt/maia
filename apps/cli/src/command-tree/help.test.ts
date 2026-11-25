@@ -98,6 +98,8 @@ const NODE_HELP_BUDGET_BYTES = 3520;
  * With `session spawn` (A7) merged with those on main at b5aecd3d (WU3-1,
  * #516), the tree reaches 103,925 bytes with a nightly version; this review
  * sets 102 KiB (D-317).
+ * The update apply command (WU3-2) merged with A7 reaches 104,295 bytes with a
+ * nightly version, which still fits 102 KiB.
  */
 const TREE_HELP_BUDGET_BYTES = 102 * 1024;
 const ESCAPE = "\u001B";

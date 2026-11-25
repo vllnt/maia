@@ -271,6 +271,7 @@ describe("event kind registry", () => {
   });
   it("registers the update controls as internal node kinds", () => {
     [
+      "node.update.apply-requested",
       "node.update.paused",
       "node.update.policy-set",
       "node.update.resumed",

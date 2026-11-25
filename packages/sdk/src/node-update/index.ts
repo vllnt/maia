@@ -1,5 +1,11 @@
 export { type NodeUpdateClient } from "./node-update.js";
 export {
+  type NodeUpdateApplyConfirmParameters,
+  nodeUpdateApplyConfirmParametersSchema,
+  type NodeUpdateApplyConfirmResult,
+  type NodeUpdateApplyPreviewParameters,
+  nodeUpdateApplyPreviewParametersSchema,
+  type NodeUpdateApplyPreviewResult,
   type NodeUpdateCheckResult,
   type NodeUpdatePauseParameters,
   nodeUpdatePauseParametersSchema,

@@ -1,209 +1,44 @@
-import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
-import { Duration, Effect } from "effect";
+import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
-import {
-  RemoteInstallError,
-  type RemoteInstallErrorCode,
-} from "../install/index.js";
 import { platformLayer } from "../testing/host.js";
 
 import type { UpdaterConfig, UpdaterNode } from "./config.js";
 import { crashLoop, runUpdate, type UpdateOperations } from "./run.js";
 import { clearRepair, stateKey } from "./state.js";
-
-const MINUTE = 60_000;
-const TARGET = "1.0.0-canary.9";
-const OLD = "1.0.0-canary.8";
-const NEXT = "1.0.0-canary.10";
-
-let directory: string;
+import {
+  fake,
+  type Faults,
+  KEY_A,
+  MINUTE,
+  NEXT,
+  node,
+  OLD,
+  outcomes,
+  repair,
+  savedState,
+  scratch,
+  scratchPath,
+  seedRepair,
+  setPolicy,
+  TARGET,
+  tick,
+  tickOn,
+} from "./testing/fake-updater.js";
 
 beforeEach(async () => {
-  directory = await mkdtemp(join(tmpdir(), "maia-run-"));
+  scratch.directory = await mkdtemp(join(tmpdir(), "maia-run-"));
 });
 
 afterEach(async () => {
-  await rm(directory, { force: true, recursive: true });
+  await rm(scratch.directory, { force: true, recursive: true });
 });
-
-const failure = (code: RemoteInstallErrorCode, remedy?: string) =>
-  new RemoteInstallError({
-    code,
-    message: `fake ${code}`,
-    ...(remedy === undefined ? {} : { remedy }),
-  });
-
-type Fake = {
-  /** The Sessions that keep the Node busy; a test sets it to 0 to let the Node go idle. */
-  readonly busy: { sessions: number };
-  readonly calls: string[];
-  /** The epoch seconds of the crashes the host recorded; a test appends to it. */
-  readonly crashes: number[];
-  /** The idle wait, in milliseconds, that each install carried. */
-  readonly idleWaits: number[];
-  /** The version each Node reports; an install moves it to the target. */
-  readonly installed: Map<string, string | undefined>;
-  /** The process each Node answers with; change one to simulate a restart. */
-  readonly instances: Map<string, string>;
-  readonly operations: UpdateOperations;
-  /** Whether each install restarted the Node while busy, in order. */
-  readonly restarts: boolean[];
-};
-
-type Faults = {
-  /** The Sessions that keep the Node busy: an install defers `busy` unless it restarts the Node anyway, then reports them. */
-  readonly busy?: number;
-  readonly crashesFail?: boolean;
-  readonly installFails?: Readonly<Record<string, RemoteInstallErrorCode>>;
-  /** An install that fails with this remedy, as a rollback that could not run does. */
-  readonly installRemedy?: string;
-  readonly notReady?: string;
-  readonly paused?: boolean;
-  readonly probeFails?: string;
-  /** What a rollback that restored the database reports; absent when it left it alone. */
-  readonly restore?: string;
-  readonly rollbackFails?: boolean;
-  readonly stageFails?: boolean;
-};
-
-/** The state file's text right now. */
-const savedState = (): string => {
-  try {
-    return readFileSync(join(directory, "state.json"), "utf8");
-  } catch {
-    return "none";
-  }
-};
-
-const fake = (
-  versions: Readonly<Record<string, string | undefined>>,
-  faults: Faults = {},
-  target = TARGET,
-): Fake => {
-  const busy = { sessions: faults.busy ?? 0 };
-  const calls: string[] = [];
-  const crashes: number[] = [];
-  const idleWaits: number[] = [];
-  const restarts: boolean[] = [];
-  const installed = new Map(Object.entries(versions));
-  const instances = new Map(
-    Object.keys(versions).map((name) => [name, "instance-100"]),
-  );
-  const operations: UpdateOperations = {
-    assertNotPaused: faults.paused
-      ? Effect.fail(failure("paused"))
-      : Effect.void,
-    crashes: (node) => {
-      calls.push(`crashes ${node.name}`);
-      return faults.crashesFail
-        ? Effect.fail(failure("probe_failed"))
-        : Effect.succeed([...crashes]);
-    },
-    install: (node, { idleWait, restartBusy, version }) => {
-      calls.push(`install ${node.name} ${version}`);
-      calls.push(`state ${savedState()}`);
-      idleWaits.push(Duration.toMillis(idleWait));
-      restarts.push(restartBusy);
-      const code = faults.installFails?.[node.name];
-      if (code !== undefined)
-        return Effect.fail(failure(code, faults.installRemedy));
-      if (busy.sessions > 0 && !restartBusy)
-        return Effect.fail(failure("busy"));
-      installed.set(node.name, target);
-      instances.set(node.name, "instance-200");
-      return Effect.succeed({
-        instanceId: "instance-200",
-        ...(busy.sessions > 0 ? { busySessions: busy.sessions } : {}),
-      });
-    },
-    installedVersion: (node) => {
-      calls.push(`probe ${node.name}`);
-      return faults.probeFails === node.name
-        ? Effect.fail(failure("probe_failed"))
-        : Effect.succeed(installed.get(node.name));
-    },
-    ready: (node) => {
-      calls.push(`ready ${node.name}`);
-      return faults.notReady === node.name
-        ? Effect.fail(failure("not_ready"))
-        : Effect.succeed({ instanceId: instances.get(node.name) ?? "none" });
-    },
-    resolve: () => {
-      calls.push("resolve");
-      return Effect.succeed(target);
-    },
-    rollBackCrashed: (node) => {
-      calls.push(`rollback ${node.name}`);
-      if (faults.rollbackFails) return Effect.fail(failure("not_ready"));
-      installed.set(node.name, OLD);
-      return Effect.succeed({
-        from: `${target}-aaaaaaaaaaaa`,
-        ...(faults.restore === undefined ? {} : { restore: faults.restore }),
-        to: `${OLD}-bbbbbbbbbbbb`,
-      });
-    },
-    stage: (version) =>
-      Effect.suspend(() => {
-        calls.push(`stage ${version}`);
-        return faults.stageFails
-          ? Effect.fail(failure("artifacts_invalid"))
-          : Effect.succeed("/staged/maia-node.release.json");
-      }),
-  };
-  return {
-    busy,
-    calls,
-    crashes,
-    idleWaits,
-    installed,
-    instances,
-    operations,
-    restarts,
-  };
-};
-
-const node = (name: string): UpdaterNode => ({ local: true, name });
-const KEY_A = stateKey(node("a"));
-const repair = (text: string) => ({ repair: { text } });
-const config = (...names: readonly string[]): UpdaterConfig => ({
-  nodes: names.map(node),
-  soakMinutes: 60,
-});
-
-const tick = (operations: UpdateOperations, names: readonly string[]) =>
-  runUpdate({
-    config: config(...names),
-    operations,
-    stateFile: join(directory, "state.json"),
-  }).pipe(Effect.provide(platformLayer));
-
-const outcomes = (report: {
-  readonly nodes: readonly {
-    readonly name: string;
-    readonly outcome: string;
-  }[];
-}) => report.nodes.map(({ name, outcome }) => `${name}:${outcome}`);
-
-const tickOn = (nodes: UpdaterConfig["nodes"], operations: UpdateOperations) =>
-  runUpdate({
-    config: { nodes, soakMinutes: 60 },
-    operations,
-    stateFile: join(directory, "state.json"),
-  }).pipe(Effect.provide(platformLayer));
-const seedRepair = (node: UpdaterNode) =>
-  Effect.promise(() =>
-    writeFile(
-      join(directory, "state.json"),
-      JSON.stringify({ nodes: { [stateKey(node)]: repair("fix it") } }),
-    ),
-  );
 
 describe("updater run", () => {
   it.effect("does nothing while updates are paused", () =>
@@ -251,7 +86,7 @@ describe("updater run", () => {
       yield* runUpdate({
         config: { nodes: [node("a"), node("b")], soakMinutes: 0 },
         operations,
-        stateFile: join(directory, "state.json"),
+        stateFile: scratchPath("state.json"),
       }).pipe(Effect.provide(platformLayer));
       expect(calls.filter((call) => call.startsWith("stage"))).toHaveLength(1);
       expect(calls.filter((call) => call.startsWith("install"))).toEqual([
@@ -267,7 +102,7 @@ describe("updater run", () => {
       yield* runUpdate({
         config: { nodes: [node("a"), node("b")], soakMinutes: 0 },
         operations,
-        stateFile: join(directory, "state.json"),
+        stateFile: scratchPath("state.json"),
       }).pipe(Effect.provide(platformLayer));
       expect(idleWaits).toEqual([10 * MINUTE, 10 * MINUTE]);
     }),
@@ -285,7 +120,7 @@ describe("updater run", () => {
             soakMinutes: 0,
           },
           operations,
-          stateFile: join(directory, "state.json"),
+          stateFile: scratchPath("state.json"),
         }).pipe(Effect.provide(platformLayer));
         expect(idleWaits).toEqual([
           idleWaitMinutes * MINUTE,
@@ -398,7 +233,7 @@ describe("updater run", () => {
       Effect.gen(function* () {
         yield* Effect.promise(() =>
           writeFile(
-            join(directory, "state.json"),
+            scratchPath("state.json"),
             JSON.stringify({
               attempts: { b: TARGET },
               nodes: { a: { failed: TARGET } },
@@ -464,7 +299,7 @@ describe("updater run", () => {
         const was: UpdaterNode = { host: "worker.example", name: "a" };
         yield* Effect.promise(() =>
           writeFile(
-            join(directory, "state.json"),
+            scratchPath("state.json"),
             JSON.stringify({
               attempts: { [stateKey(was)]: TARGET },
               nodes: {},
@@ -486,7 +321,7 @@ describe("updater run", () => {
 
   it.effect("closes one destination's repair and not a lookalike's", () =>
     Effect.gen(function* () {
-      const stateFile = join(directory, "state.json");
+      const stateFile = scratchPath("state.json");
       const upper: UpdaterNode = { host: "CaseUser@worker.example", name: "a" };
       const lower: UpdaterNode = { host: "caseuser@worker.example", name: "a" };
       yield* Effect.promise(() =>
@@ -529,7 +364,7 @@ describe("updater run", () => {
 
   it.effect("closes the repair of one Node only, on an explicit request", () =>
     Effect.gen(function* () {
-      const stateFile = join(directory, "state.json");
+      const stateFile = scratchPath("state.json");
       yield* Effect.promise(() =>
         writeFile(
           stateFile,
@@ -597,7 +432,7 @@ describe("updater run", () => {
       yield* tick(operations, ["a", "b"]);
       const saved: unknown = JSON.parse(
         yield* Effect.promise(() =>
-          readFile(join(directory, "state.json"), "utf8"),
+          readFile(scratchPath("state.json"), "utf8"),
         ),
       );
       expect(saved).toMatchObject({
@@ -625,7 +460,7 @@ describe("updater run", () => {
       Effect.gen(function* () {
         yield* Effect.promise(() =>
           writeFile(
-            join(directory, "state.json"),
+            scratchPath("state.json"),
             JSON.stringify({ attempts: { [KEY_A]: TARGET }, nodes: {} }),
           ),
         );
@@ -642,7 +477,7 @@ describe("updater run", () => {
       Effect.gen(function* () {
         yield* Effect.promise(() =>
           writeFile(
-            join(directory, "state.json"),
+            scratchPath("state.json"),
             JSON.stringify({
               attempts: { [KEY_A]: TARGET },
               nodes: {
@@ -765,7 +600,7 @@ const crashTick = (
   runUpdate({
     config: { nodes: [node("a")], soakMinutes: 60, ...rule },
     operations,
-    stateFile: join(directory, "state.json"),
+    stateFile: scratchPath("state.json"),
   }).pipe(Effect.provide(platformLayer));
 
 /** Puts Node a on the target through the updater, which starts its watch, then lets a minute pass. */
@@ -903,7 +738,7 @@ describe("crash loop", () => {
       Effect.gen(function* () {
         yield* Effect.promise(() =>
           writeFile(
-            join(directory, "state.json"),
+            scratchPath("state.json"),
             JSON.stringify({
               nodes: {
                 [KEY_A]: {
@@ -929,7 +764,7 @@ describe("crash loop", () => {
       Effect.gen(function* () {
         yield* Effect.promise(() =>
           writeFile(
-            join(directory, "state.json"),
+            scratchPath("state.json"),
             JSON.stringify({ attempts: { [KEY_A]: TARGET }, nodes: {} }),
           ),
         );
@@ -959,7 +794,7 @@ describe("crash loop", () => {
         expect(next.nodes[0]?.detail).toContain("task.created:2");
         expect(held.calls).toEqual([]);
         const closed = yield* clearRepair(
-          join(directory, "state.json"),
+          scratchPath("state.json"),
           node("a"),
         ).pipe(Effect.provide(platformLayer));
         expect(closed).toContain("task.created:2");
@@ -1007,7 +842,7 @@ describe("crash loop", () => {
 const seedRequest = (from = TARGET) =>
   Effect.promise(() =>
     writeFile(
-      join(directory, "state.json"),
+      scratchPath("state.json"),
       JSON.stringify({
         nodes: { [KEY_A]: { rollback: { from }, version: TARGET } },
       }),
@@ -1124,7 +959,7 @@ describe("requested rollback", () => {
           "a:failed",
         ]);
         expect(held.calls).toEqual([]);
-        yield* clearRepair(join(directory, "state.json"), node("a")).pipe(
+        yield* clearRepair(scratchPath("state.json"), node("a")).pipe(
           Effect.provide(platformLayer),
         );
         const after = yield* tick(held.operations, ["a"]);
@@ -1174,7 +1009,7 @@ const busyTick = (
   runUpdate({
     config: { nodes: [node("a")], soakMinutes: 60, ...rule },
     operations,
-    stateFile: join(directory, "state.json"),
+    stateFile: scratchPath("state.json"),
   }).pipe(Effect.provide(platformLayer));
 
 /** The state file's text for a busy record. */
@@ -1389,7 +1224,7 @@ describe("a Node that stays busy", () => {
     Effect.gen(function* () {
       yield* Effect.promise(() =>
         writeFile(
-          join(directory, "state.json"),
+          scratchPath("state.json"),
           JSON.stringify({
             nodes: {
               [KEY_A]: { busy: { since: 60 * MINUTE, version: TARGET } },
@@ -1411,7 +1246,7 @@ describe("a Node that stays busy", () => {
     Effect.gen(function* () {
       yield* Effect.promise(() =>
         writeFile(
-          join(directory, "state.json"),
+          scratchPath("state.json"),
           JSON.stringify({
             nodes: { [KEY_A]: { reachedAt: 0, version: OLD } },
           }),
@@ -1430,7 +1265,7 @@ describe("updater soak identity", () => {
     Effect.gen(function* () {
       yield* Effect.promise(() =>
         writeFile(
-          join(directory, "state.json"),
+          scratchPath("state.json"),
           JSON.stringify({
             nodes: { [KEY_A]: { reachedAt: 0, version: TARGET } },
           }),
@@ -1460,15 +1295,25 @@ describe("updater state file", () => {
         nodes: { [KEY_A]: { busy: { since: "now", version: TARGET } } },
       }),
     ],
+    [
+      "a request without its version",
+      JSON.stringify({ nodes: { [KEY_A]: { requested: { at: 1 } } } }),
+    ],
+    [
+      "a request with a text time",
+      JSON.stringify({
+        nodes: { [KEY_A]: { requested: { at: "now", version: TARGET } } },
+      }),
+    ],
   ])("stops the run when the file is %s", ([, text]) =>
     Effect.gen(function* () {
       yield* Effect.promise(() =>
-        writeFile(join(directory, "state.json"), text ?? ""),
+        writeFile(scratchPath("state.json"), text ?? ""),
       );
       const { calls, operations } = fake({ a: OLD });
       const error = yield* tick(operations, ["a"]).pipe(Effect.flip);
       expect(error.message).toContain("state file");
-      expect(error.message).not.toContain(directory);
+      expect(error.message).not.toContain(scratch.directory);
       expect(calls.some((call) => call.startsWith("install"))).toBe(false);
     }),
   );
@@ -1483,7 +1328,7 @@ describe("updater state file", () => {
             const { operations } = fake({ a: OLD });
             yield* tick(operations, ["a"]);
             const info = yield* Effect.promise(() =>
-              stat(join(directory, "state.json")),
+              stat(scratchPath("state.json")),
             );
             expect(info.mode & 0o777).toBe(0o600);
           }),
@@ -1491,9 +1336,6 @@ describe("updater state file", () => {
       ),
   );
 });
-
-const setPolicy = (text: string) =>
-  Effect.promise(() => writeFile(join(directory, "update-policy"), text));
 
 /** What the state file says the last run found. */
 const savedAvailable = (): unknown => {

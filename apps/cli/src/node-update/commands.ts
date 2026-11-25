@@ -1,6 +1,7 @@
 import {
+  nodeUpdateApplyConfirmParametersSchema,
+  type NodeUpdateApplyPreviewResult,
   nodeUpdateRollbackConfirmParametersSchema,
-  type NodeUpdateRollbackPreviewParameters,
   type NodeUpdateRollbackPreviewResult,
 } from "@maiaos/sdk";
 import type * as Crypto from "effect/Crypto";
@@ -162,11 +163,18 @@ export const runNodeUpdateResume = (
     return write(context)(yield* resumeNodeUpdate({ commandId }));
   });
 
-const ROLLBACK_OPTIONS: OptionSpec = {
+const TWO_PHASE_OPTIONS: OptionSpec = {
   allowed: new Set(["--command-id"]),
   allowedFlags: new Set(TWO_PHASE_FLAGS),
   repeatable: new Set(),
 };
+
+/** The command ID and the Node a person named: what a rollback preview and an update preview both take. */
+const previewInput = (parsed: ParsedOptions) =>
+  Effect.map(
+    commandIdentifier(parsed.options.get("--command-id")),
+    (commandId) => ({ commandId, node: parsed.positionals[0] ?? "" }),
+  );
 
 const ROLLBACK_PROMPT = {
   describe: (preview: NodeUpdateRollbackPreviewResult): string =>
@@ -174,9 +182,20 @@ const ROLLBACK_PROMPT = {
   question: "Roll this Node back to its last good release?",
 };
 
+const APPLY_PROMPT = {
+  describe: (preview: NodeUpdateApplyPreviewResult): string =>
+    formatNodeUpdateResult({ command: preview.method, result: preview }),
+  question: "Ask the updater to install this release on this Node?",
+};
+
 type RollbackClient = Pick<
   NodeUpdateCliDependencies,
   "confirmNodeUpdateRollback" | "previewNodeUpdateRollback"
+>;
+
+type ApplyClient = Pick<
+  NodeUpdateCliDependencies,
+  "confirmNodeUpdateApply" | "previewNodeUpdateApply"
 >;
 
 /** The rollback's two calls: the preview of the Node and ID named, and the confirmation of a preview. */
@@ -187,16 +206,18 @@ const rollbackCalls = (client: RollbackClient, parsed: ParsedOptions) => ({
       client.confirmNodeUpdateRollback,
     ),
   preview: () =>
+    Effect.flatMap(previewInput(parsed), client.previewNodeUpdateRollback),
+});
+
+/** The update's two calls, shaped like the rollback's. */
+const applyCalls = (client: ApplyClient, parsed: ParsedOptions) => ({
+  confirm: (preview: object) =>
     Effect.flatMap(
-      Effect.map(
-        commandIdentifier(parsed.options.get("--command-id")),
-        (commandId): NodeUpdateRollbackPreviewParameters => ({
-          commandId,
-          node: parsed.positionals[0] ?? "",
-        }),
-      ),
-      client.previewNodeUpdateRollback,
+      confirmParameters(nodeUpdateApplyConfirmParametersSchema, preview),
+      client.confirmNodeUpdateApply,
     ),
+  preview: () =>
+    Effect.flatMap(previewInput(parsed), client.previewNodeUpdateApply),
 });
 
 /** `maia node update rollback <node>`: preview, confirm, and the next update run takes the Node back. */
@@ -205,7 +226,7 @@ export const runNodeUpdateRollback = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptionsWith(tokens, ROLLBACK_OPTIONS);
+    const parsed = parseOptionsWith(tokens, TWO_PHASE_OPTIONS);
     const mode = readTwoPhaseMode(parsed.flags, context);
     requirePositionals(parsed.positionals, mode === "confirm-stdin" ? 0 : 1);
     const { confirmNodeUpdateRollback, previewNodeUpdateRollback } =
@@ -221,6 +242,33 @@ export const runNodeUpdateRollback = (
       context,
       mode,
       prompt: ROLLBACK_PROMPT,
+      writeConfirm: write(context),
+      writePreview: write(context),
+    });
+  });
+
+/** `maia node update apply <node>`: preview, confirm, and the next update run installs the release it found. */
+export const runNodeUpdateApply = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptionsWith(tokens, TWO_PHASE_OPTIONS);
+    const mode = readTwoPhaseMode(parsed.flags, context);
+    requirePositionals(parsed.positionals, mode === "confirm-stdin" ? 0 : 1);
+    const { confirmNodeUpdateApply, previewNodeUpdateApply } =
+      context.dependencies;
+    if (
+      confirmNodeUpdateApply === undefined ||
+      previewNodeUpdateApply === undefined
+    )
+      return yield* missingClient();
+    const client = { confirmNodeUpdateApply, previewNodeUpdateApply };
+    return yield* runTwoPhase({
+      ...applyCalls(client, parsed),
+      context,
+      mode,
+      prompt: APPLY_PROMPT,
       writeConfirm: write(context),
       writePreview: write(context),
     });

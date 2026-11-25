@@ -1,9 +1,9 @@
 ---
 title: Pause, resume and roll back updates
-description: Check for a release, choose whether the updater installs it, pause and resume it, and roll a Node back, from the maia command or an agent's tools.
+description: Check for a release, set the update policy, install it on a Node now, pause and resume the updater, and roll a Node back, with maia or an agent's tools.
 ---
 
-The updater keeps each Node on the newest release. On the machine where it runs, seven commands read and steer it. They are a source candidate: built and tested, but not release-qualified.
+The updater keeps each Node on the newest release. On the machine where it runs, eight commands read and steer it. They are a source candidate: built and tested, but not release-qualified.
 
 ## Read the state
 
@@ -32,8 +32,9 @@ The check makes no network call and starts nothing. It reports what the updater 
 - `Available` and `Checked`: the newest release the updater's last run found on that channel, and when it found it. Until a run has found one, `Available` says `none recorded yet`. A run records the release it finds under every policy, so a Node that installs nothing by itself still shows what is waiting.
 - `Policy`, `Updates` and `Reason`: what the updater does with a release (see below) and whether updates are paused.
 - `Node`: this machine's Node in the updater's records, when exactly one record fits.
+- `Requested`: the release a person asked the updater to install on this Node now, and when (see below). The line is absent when no request is pending.
 
-`--json` carries the same fields, with `available`, `checkedAt` and `node` set to `null` when there is nothing to say. Its `web` field is `null` today.
+`--json` carries the same fields, with `available`, `checkedAt`, `node` and `requested` set to `null` when there is nothing to say. `requested` is `{ "at": <time>, "version": <release> }` while a request is pending. Its `web` field is `null` today.
 
 ## Choose what the updater does with a release
 
@@ -53,6 +54,49 @@ A policy that holds an update holds only the install of a new release. A confirm
 The policy is one word in the file `update-policy`, beside the updater's other state files and readable by its owner alone. No file means `automatic`. A file the machine cannot read, or one that holds anything but one of the three words, reads as `manual` and `unreadable`: nothing installs by itself until a person writes the policy again. `policy show` and `check` say so, in text and in `--json` as `"unreadable": true`.
 
 Each change prints a receipt. Repeat a command with the same `--command-id` and the Node returns the same receipt instead of acting twice. Setting the policy it already has is accepted and records a receipt of its own.
+
+## Install a release now
+
+Under `notify` or `manual` the updater installs nothing by itself. To install the release it found on one Node, ask for it. Like a rollback, it changes a running Node, so it follows preview, confirm, receipt:
+
+```sh
+maia node update apply node-a --dry-run
+maia node update apply node-a
+```
+
+Name the Node as `maia node update show` lists it. The flags work as they do for a rollback: `--dry-run` previews and changes nothing, `--yes` previews and confirms in one run, and `--confirm-stdin` confirms a preview you piped in. A confirmation holds for 30 seconds and only for the Node, the version it runs and the release the preview named. A newer confirmation for the same Node outdates an older one.
+
+The preview names the Node, the version it runs and the release to install, which is the `Available` release of `maia node update check`. It refuses, with one sentence that says why, when:
+
+- updates are paused (resume them first);
+- the policy file is unreadable (set the policy again first);
+- the updater has recorded no release yet (wait for its next run);
+- the updater has no record of a Node by that name, or has recorded no version for it;
+- the Node already runs the release, or rolled that release back earlier;
+- the release does not follow the version the Node runs on one channel (the updater would refuse it);
+- a rollback you confirmed for the Node has not run yet (the next run carries it out first);
+- the Node has an open repair, or an install is under way.
+
+Confirming does not install at once. It writes one request, the release and the time, into the updater's state and prints a receipt; the updater carries it out in its next run. The request lifts only the policy's hold on that Node, once. Everything else still applies: a pause, the order of Nodes and the soak wait, a release that does not follow the Node's own, a busy Node, the health check and the crash watch with its rollback. The updater installs only when the channel still names the release the request named. Otherwise it drops the request, and the run's report says why.
+
+A request is one attempt. It ends when the Node reaches the release, when the updater's run fails for that Node (even before the install began) or rolls the install back, when a confirmed rollback of the Node runs, when the channel names another release and after 24 hours. After a failure, read the run's report and ask again. A request stays while the Node is busy, while it waits for the Node before it, and while updates are paused: a pause set after the confirmation holds the request, and the updater carries it out when updates resume within the 24 hours.
+
+The updater keeps its order of Nodes. Under `notify` or `manual`, a request for a Node waits until every Node before it runs the release, so ask for those Nodes first.
+
+Under `automatic` a request changes nothing: the updater installs the release anyway, and the request ends the same way. `maia node update check` shows a pending request as `Requested`, and leaves it out once it is a day old or the updater has recorded another release.
+
+### Start the updater at once
+
+The updater runs on a timer, so a request waits for the next run. To start a run as soon as a person confirms, the Node also creates the file `update-requested` beside the updater's state, and the repository ships a systemd path unit that watches it. These files are static templates in `scripts/update/`: the repository installs nothing, so you copy them yourself.
+
+```sh
+cp scripts/update/maia-update.{service,timer,path} ~/.config/systemd/user/
+systemctl --user enable --now maia-update.timer maia-update.path
+```
+
+`maia-update.path` starts `maia-update.service` while the file exists, and the service removes it as it starts, so one request starts one run. The state file itself cannot be watched, because every run rewrites it. Without the path unit, or when the Node cannot create the file, nothing is lost: the timer's next run finds the request.
+
+Copy the service unit together with the path unit. A service unit from before this change never removes the file: systemd then starts the service 5 times in a row and stops the path unit with `unit-start-limit-hit`, until you run `systemctl --user reset-failed maia-update.path maia-update.service` and start the path unit again.
 
 ## See every Node at once
 
@@ -133,4 +177,4 @@ A refusal changes nothing: it does not stop or restart the unit, re-point the re
 
 ## Agent tools
 
-An agent reaches the same updater through `maia mcp`: `node_update_show`, `node_update_pause` and `node_update_resume`. There is no tool for the check, the policy or a rollback. The check and the policy stay on the command line, which keeps the list of tools every agent reads short. A rollback needs a person to confirm it, so it stays there too.
+An agent reaches the same updater through `maia mcp`: `node_update_show`, `node_update_pause` and `node_update_resume`. There is no tool for the check, the policy, an install or a rollback. The check and the policy stay on the command line, which keeps the list of tools every agent reads short. An install and a rollback each need a person to confirm them, so they stay there too.

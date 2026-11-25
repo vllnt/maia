@@ -12,6 +12,7 @@ import {
   type Scope,
   Semaphore,
 } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeUpdateDatabaseOperations } from "../node-update/index.js";
@@ -70,6 +71,8 @@ type Node = {
   readonly files: Effect.Success<typeof defaultUpdaterFiles>;
   /** The Nodes the updater installed and rolled back, in order. */
   readonly moved: string[];
+  /** Makes the channel name `version`, which the next updater run resolves. */
+  readonly release: (version: string) => void;
   readonly request: (
     request: Request,
   ) => ReturnType<typeof executeNodeUpdateRequest>;
@@ -113,6 +116,7 @@ const withNode = async (
             profile: PROFILE,
           };
           const moved: string[] = [];
+          let channel = TARGET;
           let running = OLD;
           const operations: UpdateOperations<FileSystem.FileSystem> = {
             assertNotPaused: assertNotPaused(files.pause),
@@ -124,7 +128,7 @@ const withNode = async (
             },
             installedVersion: () => Effect.succeed(running),
             ready: () => Effect.succeed({ instanceId: "instance-100" }),
-            resolve: () => Effect.succeed(TARGET),
+            resolve: () => Effect.succeed(channel),
             rollBackCrashed: (node) => {
               moved.push(`rollback ${node.name}`);
               running = OLD;
@@ -139,6 +143,9 @@ const withNode = async (
             database,
             files,
             moved,
+            release: (version) => {
+              channel = version;
+            },
             request: (request) => executeNodeUpdateRequest(services, request),
             services,
             tick: runUpdate({
@@ -199,6 +206,62 @@ const confirmationOf = (node: Node) =>
       return yield* Effect.die(new Error("A preview was expected."));
     const { method: _method, ...parameters } = preview;
     return { method: "node.update.rollback.confirm", parameters } as const;
+  });
+
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
+
+const applyPreview = (commandId = "command_apply", node = "a") =>
+  ({
+    method: "node.update.apply.preview",
+    parameters: { commandId, node },
+  }) as const;
+
+/** A confirmation no preview issued: well formed, and refused for lack of a proof it can match. */
+const FORGED_APPLY = {
+  method: "node.update.apply.confirm",
+  parameters: {
+    commandId: "command_apply_forged",
+    from: OLD,
+    inputDigest: "0".repeat(64),
+    node: "a",
+    proof: "x".repeat(43),
+    revision: "0",
+    to: TARGET,
+    validUntil: "2026-11-24T10:00:30.000Z",
+  },
+} as const;
+
+/** The file an update confirmation creates to wake the updater, beside its state. */
+const doorbellPath = (node: Node): string =>
+  join(dirname(node.files.state), "update-requested");
+
+const doorbellExists = (node: Node) =>
+  Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+    fileSystem.exists(doorbellPath(node)),
+  );
+
+/** The confirmation a preview of an update of Node a hands the person. */
+const applyConfirmationOf = (node: Node, commandId = "command_apply") =>
+  Effect.gen(function* () {
+    const preview = yield* node.request(applyPreview(commandId));
+    if (preview.method !== "node.update.apply.preview")
+      return yield* Effect.die(new Error("A preview was expected."));
+    const { method: _method, ...parameters } = preview;
+    return { method: "node.update.apply.confirm", parameters } as const;
+  });
+
+/**
+ * Node a recorded on the release it runs, the channel on a newer one and a
+ * manual policy that leaves the install to a person: what a person asks to
+ * update from.
+ */
+const awaitingUpdate = (node: Node) =>
+  Effect.gen(function* () {
+    node.release(OLD);
+    yield* node.tick;
+    node.release(TARGET);
+    yield* node.request(policySet("command_policy_a", "0", "manual"));
+    yield* node.tick;
   });
 
 describe("update requests", () => {
@@ -412,6 +475,8 @@ describe("update requests", () => {
           RESUME,
           PREVIEW,
           yield* confirmationOf(node),
+          applyPreview(),
+          FORGED_APPLY,
         ] as const;
         const refusals = yield* Effect.forEach(requests, (request) =>
           executeNodeUpdateRequest(node.services, request, ATTACHMENT).pipe(
@@ -432,6 +497,285 @@ describe("update requests", () => {
           value: "automatic",
         });
         expect(yield* policyFileExists(node)).toBe(false);
+        expect(receiptsOf(node.database, "node.update.apply.confirm")).toBe(0);
+        expect(yield* doorbellExists(node)).toBe(false);
+      }),
+    );
+  });
+});
+
+describe("update requests to install a release now", () => {
+  it("previews the update of a Node: the release it runs and the release found, and writes nothing", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        yield* awaitingUpdate(node);
+        expect(yield* node.request(applyPreview())).toMatchObject({
+          commandId: "command_apply",
+          from: OLD,
+          method: "node.update.apply.preview",
+          node: "a",
+          revision: "0",
+          to: TARGET,
+        });
+        expect(receiptsOf(node.database, "node.update.apply.confirm")).toBe(0);
+        expect(yield* node.request(CHECK)).toMatchObject({ requested: nil });
+        expect(yield* doorbellExists(node)).toBe(false);
+      }),
+    );
+  });
+
+  type Refusal = {
+    readonly code: "resource_not_found" | "storage_conflict";
+    readonly message: RegExp;
+    readonly name: string;
+    readonly node: string;
+    readonly setup: (
+      node: Node,
+    ) => Effect.Effect<unknown, unknown, FileSystem.FileSystem>;
+  };
+
+  const REFUSALS: readonly Refusal[] = [
+    {
+      code: "storage_conflict",
+      message: /has not recorded a release yet/u,
+      name: "no release is recorded",
+      node: "a",
+      setup: () => Effect.void,
+    },
+    {
+      code: "storage_conflict",
+      message: /Node a already runs 1\.0\.0-canary\.9\./u,
+      name: "the Node already runs the release",
+      node: "a",
+      setup: (node) => node.tick,
+    },
+    {
+      code: "resource_not_found",
+      message: /no record of a Node named b/u,
+      name: "the Node is not in the updater's records",
+      node: "b",
+      setup: awaitingUpdate,
+    },
+    {
+      code: "storage_conflict",
+      message: /Updates are paused; resume updates first\./u,
+      name: "updates are paused",
+      node: "a",
+      setup: (node) =>
+        Effect.gen(function* () {
+          yield* awaitingUpdate(node);
+          yield* node.request(PAUSE);
+        }),
+    },
+    {
+      code: "storage_conflict",
+      message: /policy file cannot be read/u,
+      name: "the policy file is unreadable",
+      node: "a",
+      setup: (node) =>
+        Effect.gen(function* () {
+          yield* awaitingUpdate(node);
+          const fileSystem = yield* FileSystem.FileSystem;
+          yield* fileSystem.writeFileString(policyPath(node), "sometimes");
+        }),
+    },
+  ];
+
+  it.each(REFUSALS)(
+    "refuses to preview when $name, with a reason, and writes nothing",
+    async ({ code, message, node: name, setup }) => {
+      await withNode((node) =>
+        Effect.gen(function* () {
+          yield* setup(node);
+          const error = yield* node
+            .request(applyPreview("command_apply", name))
+            .pipe(Effect.flip);
+          expect(error).toMatchObject({ code });
+          expect(error.message).toMatch(message);
+          expect(receiptsOf(node.database, "node.update.apply.confirm")).toBe(
+            0,
+          );
+          expect(yield* doorbellExists(node)).toBe(false);
+        }),
+      );
+    },
+  );
+
+  it("writes the request, one receipt and one event on a confirmation, and rings the doorbell", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        yield* awaitingUpdate(node);
+        const confirmation = yield* applyConfirmationOf(node);
+        expect(confirmation.parameters).toMatchObject({
+          commandId: "command_apply",
+          from: OLD,
+          node: "a",
+          to: TARGET,
+        });
+        const confirmed = yield* node.request(confirmation);
+        expect(confirmed).toMatchObject({
+          from: OLD,
+          method: "node.update.apply.confirm",
+          node: "a",
+          replayed: false,
+          revision: "1",
+          to: TARGET,
+        });
+        expect(receiptsOf(node.database, "node.update.apply.confirm")).toBe(1);
+        expect(eventsOf(node.database, "node.update.apply-requested")).toBe(1);
+        expect(yield* node.request(CHECK)).toMatchObject({
+          node: "a",
+          requested: { at: expect.stringMatching(ISO), version: TARGET },
+        });
+        expect(yield* doorbellExists(node)).toBe(true);
+      }),
+    );
+  });
+
+  it("is carried out by the next run under a manual policy, which then ends the request", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        yield* awaitingUpdate(node);
+        expect(node.moved).toEqual([]);
+        yield* node.request(yield* applyConfirmationOf(node));
+        const report = yield* node.tick;
+        expect(report.nodes.map(({ outcome }) => outcome)).toEqual(["updated"]);
+        expect(node.moved).toEqual(["install a"]);
+        expect(yield* node.request(CHECK)).toMatchObject({
+          requested: nil,
+        });
+        expect(yield* node.request(SHOW)).toMatchObject({
+          nodes: [{ name: "a", version: TARGET }],
+        });
+      }),
+    );
+  });
+
+  it("replays a retried confirmation as the same receipt and rings nothing again", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        yield* awaitingUpdate(node);
+        const confirmation = yield* applyConfirmationOf(node);
+        const first = yield* node.request(confirmation);
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* fileSystem.remove(doorbellPath(node));
+        const again = yield* node.request(confirmation);
+        expect(again).toMatchObject({
+          receiptId: "receiptId" in first ? first.receiptId : "",
+          replayed: true,
+          revision: "1",
+        });
+        expect(yield* doorbellExists(node)).toBe(false);
+        expect(receiptsOf(node.database, "node.update.apply.confirm")).toBe(1);
+        expect(eventsOf(node.database, "node.update.apply-requested")).toBe(1);
+      }),
+    );
+  });
+
+  it("refuses a confirmation that does not match a preview, and writes nothing", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        yield* awaitingUpdate(node);
+        const confirmation = yield* applyConfirmationOf(node);
+        const refusals = yield* Effect.forEach(
+          [
+            { ...confirmation.parameters, proof: "x".repeat(43) },
+            { ...confirmation.parameters, to: "1.0.0-canary.10" },
+            { ...confirmation.parameters, from: TARGET },
+            { ...confirmation.parameters, inputDigest: "0".repeat(64) },
+          ],
+          (parameters) =>
+            node
+              .request({ method: confirmation.method, parameters })
+              .pipe(Effect.flip),
+        );
+        expect(refusals.map(({ code }) => code)).toEqual(
+          Array.from({ length: refusals.length }).fill("storage_conflict"),
+        );
+        expect(receiptsOf(node.database, "node.update.apply.confirm")).toBe(0);
+        expect(yield* node.request(CHECK)).toMatchObject({ requested: nil });
+        expect(yield* doorbellExists(node)).toBe(false);
+        const report = yield* node.tick;
+        expect(report.nodes.map(({ outcome }) => outcome)).toEqual([
+          "available",
+        ]);
+        expect(node.moved).toEqual([]);
+      }),
+    );
+  });
+
+  it("refuses a confirmation that a newer one has outdated, and changes nothing", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        yield* awaitingUpdate(node);
+        const first = yield* applyConfirmationOf(node, "command_apply_a");
+        const second = yield* applyConfirmationOf(node, "command_apply_b");
+        expect(yield* node.request(first)).toMatchObject({
+          replayed: false,
+          revision: "1",
+        });
+        const asked = yield* node.request(CHECK);
+        const error = yield* node.request(second).pipe(Effect.flip);
+        expect(error).toMatchObject({ code: "storage_conflict" });
+        expect(error.message).toMatch(/preview it again/u);
+        expect(receiptsOf(node.database, "node.update.apply.confirm")).toBe(1);
+        expect(eventsOf(node.database, "node.update.apply-requested")).toBe(1);
+        expect(yield* node.request(CHECK)).toEqual(asked);
+      }),
+    );
+  });
+
+  it("refuses an expired preview, and writes nothing", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        yield* awaitingUpdate(node);
+        const error = yield* Effect.gen(function* () {
+          const confirmation = yield* applyConfirmationOf(node);
+          yield* TestClock.adjust("31 seconds");
+          return yield* node.request(confirmation).pipe(Effect.flip);
+        }).pipe(Effect.provide(TestClock.layer()));
+        expect(error).toMatchObject({ code: "storage_conflict" });
+        expect(error.message).toMatch(/has expired/u);
+        expect(receiptsOf(node.database, "node.update.apply.confirm")).toBe(0);
+        expect(yield* node.request(CHECK)).toMatchObject({ requested: nil });
+        expect(yield* doorbellExists(node)).toBe(false);
+      }),
+    );
+  });
+
+  it("refuses to confirm once updates are paused, then accepts the same confirmation after a resume", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        yield* awaitingUpdate(node);
+        const confirmation = yield* applyConfirmationOf(node);
+        yield* node.request(PAUSE);
+        const error = yield* node.request(confirmation).pipe(Effect.flip);
+        expect(error).toMatchObject({ code: "storage_conflict" });
+        expect(error.message).toMatch(/resume updates first/u);
+        expect(receiptsOf(node.database, "node.update.apply.confirm")).toBe(0);
+        expect(yield* node.request(CHECK)).toMatchObject({ requested: nil });
+        expect(yield* doorbellExists(node)).toBe(false);
+        yield* node.request(RESUME);
+        expect(yield* node.request(confirmation)).toMatchObject({
+          replayed: false,
+        });
+        expect(receiptsOf(node.database, "node.update.apply.confirm")).toBe(1);
+      }),
+    );
+  });
+
+  it("refuses to confirm after the channel named another release, and writes nothing", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        yield* awaitingUpdate(node);
+        const confirmation = yield* applyConfirmationOf(node);
+        node.release("1.0.0-canary.10");
+        yield* node.tick;
+        const error = yield* node.request(confirmation).pipe(Effect.flip);
+        expect(error).toMatchObject({ code: "storage_conflict" });
+        expect(error.message).toMatch(/preview the update again/u);
+        expect(receiptsOf(node.database, "node.update.apply.confirm")).toBe(0);
+        expect(yield* node.request(CHECK)).toMatchObject({ requested: nil });
       }),
     );
   });
@@ -621,6 +965,7 @@ describe("update check requests", () => {
           node: nil,
           paused: nil,
           policy: { revision: "0", value: "automatic" },
+          requested: nil,
           revision: "0",
           web: nil,
         });
@@ -642,6 +987,7 @@ describe("update check requests", () => {
           node: nil,
           paused: nil,
           policy: { revision: "1", value: "manual" },
+          requested: nil,
           revision: "0",
           web: nil,
         });

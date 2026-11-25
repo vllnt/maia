@@ -7,16 +7,19 @@ import { Effect, type FileSystem, type Layer, Option, Schema } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import type {
+  ApplyConfirmation,
   NodeUpdateDatabaseOperations,
   RollbackConfirmation,
 } from "../node-update/index.js";
 import {
+  applySource,
   defaultUpdaterFiles,
   pauseWith,
   type PolicyReading,
   readCheck,
   readOverview,
   readPolicyWith,
+  requestApply,
   requestRollback,
   resumeWith,
   rollbackSource,
@@ -40,6 +43,15 @@ const decodePause = Schema.decodeUnknownSync(
 const decodeRollback = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({ from: Schema.String, node: Schema.String }),
+  ),
+);
+const decodeApply = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      from: Schema.String,
+      node: Schema.String,
+      to: Schema.String,
+    }),
   ),
 );
 const decodePolicyChange = Schema.decodeUnknownSync(
@@ -114,6 +126,34 @@ const rollbackOperations = (
     onHost((files) => rollbackSource(files, input.node)).pipe(
       Effect.flatMap((from) =>
         database.previewNodeUpdateRollback(actorId, { ...input, from }),
+      ),
+    ),
+});
+
+/** An update asks the updater to install the release it found on one Node; the updater does it on its next run. */
+const applyOperations = (
+  database: NodeUpdateDatabaseOperations,
+  onHost: OnHost,
+) => ({
+  confirmApply: (actorId: string, request: ApplyConfirmation) =>
+    Effect.map(
+      database.recordNodeUpdateApply(
+        actorId,
+        request,
+        onHost((files) => requestApply(files, request.node, request)),
+      ),
+      (stored) => ({
+        ...decodeApply(stored.resultJson),
+        ...receiptOf(stored),
+      }),
+    ),
+  previewApply: (
+    actorId: string,
+    input: { readonly commandId: string; readonly node: string },
+  ) =>
+    onHost((files) => applySource(files, input.node)).pipe(
+      Effect.flatMap((versions) =>
+        database.previewNodeUpdateApply(actorId, { ...input, ...versions }),
       ),
     ),
 });
@@ -224,6 +264,7 @@ const checkOf = (
       node: orNil(seen.node),
       paused: pausedView(seen),
       policy: policyView(policyRevision, seen.policy),
+      requested: orNil(seen.requested),
       revision,
       web: nil,
     }),
@@ -242,6 +283,7 @@ export const makeNodeUpdate = (
 ) => {
   const onHost = hostOn(host);
   return {
+    ...applyOperations(database, onHost),
     ...rollbackOperations(database, onHost),
     check: checkOf(database, onHost, identity),
     pause: pauseOf(database, onHost),
@@ -281,6 +323,40 @@ const tagged =
   <TResult extends object>(effect: Effect.Effect<TResult, NodeRuntimeError>) =>
     Effect.map(effect, (result) => ({ ...result, method }));
 
+type NodeUpdateChange = Extract<
+  NodeUpdateRequest,
+  {
+    readonly method:
+      `node.update.apply.${string}` | `node.update.rollback.${string}`;
+  }
+>;
+
+/** The two-phase changes: a rollback and an install, each a preview then a confirmation. */
+const runChange = (
+  update: NodeUpdateService,
+  actorId: string,
+  request: NodeUpdateChange,
+): Effect.Effect<NodeUpdateResult, NodeRuntimeError> => {
+  switch (request.method) {
+    case "node.update.rollback.preview":
+      return tagged(request.method)(
+        update.previewRollback(actorId, request.parameters),
+      );
+    case "node.update.rollback.confirm":
+      return tagged(request.method)(
+        update.confirmRollback(actorId, request.parameters),
+      );
+    case "node.update.apply.preview":
+      return tagged(request.method)(
+        update.previewApply(actorId, request.parameters),
+      );
+    case "node.update.apply.confirm":
+      return tagged(request.method)(
+        update.confirmApply(actorId, request.parameters),
+      );
+  }
+};
+
 const run = (
   update: NodeUpdateService,
   actorId: string,
@@ -302,13 +378,10 @@ const run = (
     case "node.update.resume":
       return tagged(request.method)(update.resume(actorId, request.parameters));
     case "node.update.rollback.preview":
-      return tagged(request.method)(
-        update.previewRollback(actorId, request.parameters),
-      );
     case "node.update.rollback.confirm":
-      return tagged(request.method)(
-        update.confirmRollback(actorId, request.parameters),
-      );
+    case "node.update.apply.preview":
+    case "node.update.apply.confirm":
+      return runChange(update, actorId, request);
   }
 };
 

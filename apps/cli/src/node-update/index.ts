@@ -3,6 +3,7 @@ export {
   type NodeUpdateCliDependencies,
 } from "./client.js";
 export {
+  runNodeUpdateApply,
   runNodeUpdateCheck,
   runNodeUpdatePause,
   runNodeUpdatePolicySet,

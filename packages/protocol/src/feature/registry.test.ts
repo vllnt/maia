@@ -116,7 +116,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 291);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 293);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -205,6 +205,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "integration.apply.pi-rpc",
       "inbox.respond",
       "node.update.rollback.confirm",
+      "node.update.apply.confirm",
       "skills.sync.confirm",
     ],
   );
@@ -543,6 +544,8 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "interaction.show",
       "node.remote.list",
       "node.status",
+      "node.update.apply.confirm",
+      "node.update.apply.preview",
       "node.update.check",
       "node.update.pause",
       "node.update.policy.get",

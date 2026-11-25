@@ -1,4 +1,6 @@
 import type {
+  NodeUpdateApplyConfirmResult,
+  NodeUpdateApplyPreviewResult,
   NodeUpdateCheckResult,
   NodeUpdatePauseResult,
   NodeUpdatePolicyGetResult,
@@ -12,6 +14,8 @@ import type {
 import { cell, fields, formatRows, tab } from "../command-line/emit/index.js";
 
 export type NodeUpdateResult =
+  | NodeUpdateApplyConfirmResult
+  | NodeUpdateApplyPreviewResult
   | NodeUpdateCheckResult
   | NodeUpdatePauseResult
   | NodeUpdatePolicyGetResult
@@ -93,6 +97,31 @@ const confirmText = (result: NodeUpdateRollbackConfirmResult): string =>
     ["Revision", result.revision],
   ]);
 
+const applyPreviewText = (preview: NodeUpdateApplyPreviewResult): string =>
+  fields([
+    [
+      "Change",
+      `install ${preview.to} on ${preview.node}, which runs ${preview.from}, at the next update run`,
+    ],
+    [
+      "Effect",
+      "installs only if the channel still names that release then; pause, Node order, the soak wait, busy sessions and the health check still apply, and the request lapses after a day",
+    ],
+    ["Command", preview.commandId],
+    ["Revision", preview.revision],
+    ["Valid until", preview.validUntil],
+  ]);
+
+const applyConfirmText = (result: NodeUpdateApplyConfirmResult): string =>
+  fields([
+    [
+      "Requested",
+      `install ${result.to} on ${result.node}, which runs ${result.from}; the next update run carries it out unless updates are paused`,
+    ],
+    ["Receipt", result.receiptId],
+    ["Revision", result.revision],
+  ]);
+
 const stateChangeText = (
   result: NodeUpdatePauseResult | NodeUpdateResumeResult,
 ): string =>
@@ -122,6 +151,12 @@ const checkText = (result: NodeUpdateCheckResult): string =>
     ["Updates", result.paused === null ? "running" : "paused"],
     ["Reason", result.paused?.reason],
     ["Node", result.node ?? undefined],
+    [
+      "Requested",
+      result.requested === null
+        ? undefined
+        : `${result.requested.version} since ${result.requested.at}`,
+    ],
     ["Revision", result.revision],
   ]);
 
@@ -158,5 +193,9 @@ export const formatNodeUpdateResult = ({
       return previewText(result);
     case "node.update.rollback.confirm":
       return confirmText(result);
+    case "node.update.apply.preview":
+      return applyPreviewText(result);
+    case "node.update.apply.confirm":
+      return applyConfirmText(result);
   }
 };

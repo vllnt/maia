@@ -13,10 +13,13 @@ import {
 } from "../storage/journal/index.js";
 
 import {
+  type ApplyConfirmation,
+  applyReceipt,
   type PauseCommand,
   pauseReceipt,
   type PolicyCommand,
   policyReceipt,
+  previewApply,
   previewRollback,
   readPolicyRevision,
   readUpdateRevision,
@@ -89,6 +92,28 @@ const policyOperations = (
   ) => recorded(actorId, policyReceipt(command), apply),
 });
 
+/** The two previews, which sign a proof with the wrapper's key. */
+const previewOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+  proofKey: Uint8Array,
+) => ({
+  previewNodeUpdateApply: (
+    actorId: string,
+    input: Parameters<typeof previewApply>[1],
+  ) =>
+    wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
+      previewApply({ actorId, database, proofKey, sampleNow }, input),
+    ),
+  previewNodeUpdateRollback: (
+    actorId: string,
+    input: Parameters<typeof previewRollback>[1],
+  ) =>
+    wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
+      previewRollback({ actorId, database, proofKey, sampleNow }, input),
+    ),
+});
+
 /** Update requests share the Node's single writer, so a read sees each committed change. */
 export const makeNodeUpdateDatabaseOperations = (
   database: DatabaseSync,
@@ -98,17 +123,16 @@ export const makeNodeUpdateDatabaseOperations = (
   const proofKey = randomBytes(32);
   const recorded = recorderOf(database, semaphore, proofKey);
   return {
-    previewNodeUpdateRollback: (
-      actorId: string,
-      input: Parameters<typeof previewRollback>[1],
-    ) =>
-      wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
-        previewRollback({ actorId, database, proofKey, sampleNow }, input),
-      ),
+    ...previewOperations(database, semaphore, proofKey),
     ...policyOperations(database, semaphore, recorded),
     readNodeUpdateRevision: wrapStoreWriteAtLock(semaphore, Effect.void, () =>
       readUpdateRevision(database),
     ),
+    recordNodeUpdateApply: <TError, TContext>(
+      actorId: string,
+      request: ApplyConfirmation,
+      apply: Effect.Effect<void, TError, TContext>,
+    ) => recorded(actorId, applyReceipt(request), apply),
     recordNodeUpdatePause: <TError, TContext>(
       actorId: string,
       command: PauseCommand,

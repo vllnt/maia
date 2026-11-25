@@ -1,4 +1,12 @@
 export {
+  type NodeUpdateApplyConfirmParameters,
+  nodeUpdateApplyConfirmParametersSchema,
+  type NodeUpdateApplyConfirmResult,
+  nodeUpdateApplyConfirmResultSchema,
+  type NodeUpdateApplyPreviewParameters,
+  nodeUpdateApplyPreviewParametersSchema,
+  type NodeUpdateApplyPreviewResult,
+  nodeUpdateApplyPreviewResultSchema,
   type NodeUpdateCheckResult,
   nodeUpdateCheckResultSchema,
   type NodeUpdatePauseParameters,

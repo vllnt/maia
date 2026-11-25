@@ -56,5 +56,12 @@ export const NODE_UPDATE_TREE = {
       "Roll a Node back to its last good release at the next update run.",
       { kind: "two-phase", run: [update, "runNodeUpdateRollback"] },
     ],
+    [
+      "node update apply (<node> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["node.update.apply.preview", "node.update.apply.confirm"],
+      "Install the release the updater found on a Node at the next run.",
+      { kind: "two-phase", run: [update, "runNodeUpdateApply"] },
+    ],
   ],
 } as const;

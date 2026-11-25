@@ -50,6 +50,29 @@ const confirmResult = {
   revision: "3",
 } as const;
 
+const applyInput = { commandId: "command_05", node: "node-a" } as const;
+const applyPreviewResult = {
+  commandId: "command_05",
+  from: "0.1.0-b",
+  inputDigest: "d".repeat(64),
+  method: "node.update.apply.preview",
+  node: "node-a",
+  proof: "r".repeat(43),
+  revision: "0",
+  to: "0.1.0-c",
+  validUntil: "2026-11-21T10:00:30.000Z",
+} as const;
+const { method: _applyMethod, ...applyConfirmInput } = applyPreviewResult;
+const applyConfirmResult = {
+  from: "0.1.0-b",
+  method: "node.update.apply.confirm",
+  node: "node-a",
+  receiptId: "receipt_05",
+  replayed: false,
+  revision: "1",
+  to: "0.1.0-c",
+} as const;
+
 const nil: null = JSON.parse("null");
 
 const checkResult = {
@@ -61,6 +84,7 @@ const checkResult = {
   node: "node-a",
   paused: nil,
   policy: { revision: "1", value: "notify" },
+  requested: nil,
   revision: "0",
   web: nil,
 } as const;
@@ -130,6 +154,20 @@ void test("Node update SDK maps each operation losslessly", async () => {
     confirmResult,
   );
   assert.deepEqual(
+    await clientFor(applyPreviewResult, seen).previewNodeUpdateApply(
+      applyInput,
+      options,
+    ),
+    applyPreviewResult,
+  );
+  assert.deepEqual(
+    await clientFor(applyConfirmResult, seen).confirmNodeUpdateApply(
+      applyConfirmInput,
+      options,
+    ),
+    applyConfirmResult,
+  );
+  assert.deepEqual(
     await clientFor(checkResult, seen).checkNodeUpdate(options),
     checkResult,
   );
@@ -152,10 +190,27 @@ void test("Node update SDK maps each operation losslessly", async () => {
       "node.update.resume",
       "node.update.rollback.preview",
       "node.update.rollback.confirm",
+      "node.update.apply.preview",
+      "node.update.apply.confirm",
       "node.update.check",
       "node.update.policy.get",
       "node.update.policy.set",
     ],
+  );
+});
+
+void test("a check carries the update a person requested", async () => {
+  const requested = { at: "2026-11-21T09:05:00.000Z", version: "0.1.0-c" };
+  assert.deepEqual(
+    await clientFor({ ...checkResult, requested }).checkNodeUpdate(options),
+    { ...checkResult, requested },
+  );
+  await assert.rejects(
+    clientFor({
+      ...checkResult,
+      requested: { at: "tomorrow", version: "0.1.0-c" },
+    }).checkNodeUpdate(options),
+    failsWith("invalid_response"),
   );
 });
 
@@ -183,6 +238,39 @@ void test("a preview for another Node or command is invalid", async () => {
           options,
         ),
         failsWith("invalid_response"),
+      ),
+    ),
+  );
+});
+
+void test("an update preview for another Node or command is invalid", async () => {
+  await Promise.all(
+    [{ node: "node-b" }, { commandId: "command_09" }].map((patch) =>
+      assert.rejects(
+        clientFor({ ...applyPreviewResult, ...patch }).previewNodeUpdateApply(
+          applyInput,
+          options,
+        ),
+        failsWith("invalid_response"),
+      ),
+    ),
+  );
+});
+
+void test("an update confirmation that differs from its request is an unknown outcome", async () => {
+  await Promise.all(
+    [
+      { node: "node-b" },
+      { from: "0.1.0-c" },
+      { to: "0.1.0-d" },
+      { revision: "4" },
+    ].map((patch) =>
+      assert.rejects(
+        clientFor({ ...applyConfirmResult, ...patch }).confirmNodeUpdateApply(
+          applyConfirmInput,
+          options,
+        ),
+        failsWith("outcome_unknown"),
       ),
     ),
   );

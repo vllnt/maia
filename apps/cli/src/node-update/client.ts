@@ -1,4 +1,10 @@
 import {
+  type NodeUpdateApplyConfirmParameters,
+  nodeUpdateApplyConfirmParametersSchema,
+  type NodeUpdateApplyConfirmResult,
+  type NodeUpdateApplyPreviewParameters,
+  nodeUpdateApplyPreviewParametersSchema,
+  type NodeUpdateApplyPreviewResult,
   type NodeUpdateCheckResult,
   type NodeUpdatePauseParameters,
   nodeUpdatePauseParametersSchema,
@@ -20,6 +26,29 @@ import {
 } from "@maiaos/sdk";
 
 import type { CliNodeEffect, CliNodeOperations } from "../local-node/index.js";
+
+/** An update a person previews, then confirms; the confirmation carries its command ID. */
+const applyOperations = (node: CliNodeOperations) => ({
+  confirmNodeUpdateApply: (
+    input: NodeUpdateApplyConfirmParameters,
+  ): CliNodeEffect<NodeUpdateApplyConfirmResult> =>
+    node.runValidatedNodeOperation(
+      input,
+      nodeUpdateApplyConfirmParametersSchema,
+      (client, parameters, options) =>
+        client.confirmNodeUpdateApply(parameters, options),
+      { commandId: input.commandId },
+    ),
+  previewNodeUpdateApply: (
+    input: NodeUpdateApplyPreviewParameters,
+  ): CliNodeEffect<NodeUpdateApplyPreviewResult> =>
+    node.runValidatedNodeOperation(
+      input,
+      nodeUpdateApplyPreviewParametersSchema,
+      (client, parameters, options) =>
+        client.previewNodeUpdateApply(parameters, options),
+    ),
+});
 
 /** A rollback a person previews, then confirms; the confirmation carries its command ID. */
 const rollbackOperations = (node: CliNodeOperations) => ({
@@ -99,6 +128,7 @@ const policyOperations = (node: CliNodeOperations) => ({
  * an unknown outcome names what to reconcile.
  */
 export const makeNodeUpdateClient = (node: CliNodeOperations) => ({
+  ...applyOperations(node),
   ...pauseOperations(node),
   ...policyOperations(node),
   ...rollbackOperations(node),

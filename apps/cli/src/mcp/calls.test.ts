@@ -327,7 +327,9 @@ void test("the update tools show, pause and resume; a rollback has no tool", asy
     },
   ]);
   assert.deepEqual(
-    [...COORDINATOR_CALLS.keys()].filter((name) => name.includes("rollback")),
+    [...COORDINATOR_CALLS.keys()].filter((name) =>
+      /rollback|^node\.update\.apply/u.test(name),
+    ),
     [],
   );
 });

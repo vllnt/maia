@@ -447,6 +447,12 @@ export {
   watchNodeChanges,
 } from "./node-changes/index.js";
 export {
+  type NodeUpdateApplyConfirmParameters,
+  nodeUpdateApplyConfirmParametersSchema,
+  type NodeUpdateApplyConfirmResult,
+  type NodeUpdateApplyPreviewParameters,
+  nodeUpdateApplyPreviewParametersSchema,
+  type NodeUpdateApplyPreviewResult,
   type NodeUpdateCheckResult,
   type NodeUpdateClient,
   type NodeUpdatePauseParameters,

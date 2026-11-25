@@ -1,4 +1,6 @@
-import { DateTime, Effect, FileSystem } from "effect";
+import { dirname, join } from "node:path";
+
+import { Clock, DateTime, Effect, FileSystem } from "effect";
 
 import {
   defaultPauseFile,
@@ -15,13 +17,16 @@ import {
   type UpdatePolicy,
   writePolicy,
 } from "./policy.js";
+import { movesBackOrUnclear, staleBecause } from "./run.js";
 import {
   defaultStateFile,
   identityOfKey,
   type NodeIdentity,
+  type NodeState,
   readState,
   type UpdaterState,
   withNode,
+  writePrivateFile,
   writeState,
 } from "./state.js";
 
@@ -60,9 +65,16 @@ export type UpdaterOverview = {
   readonly reason?: string;
 };
 
-/** One record of the updater with the identity its state key carries; a key `stateKey` did not write has none. */
+/** A person's request to install a release now: the release and when the person asked (ISO time). */
+export type UpdaterRequest = {
+  readonly at: string;
+  readonly version: string;
+};
+
+/** One record of the updater with the identity its state key carries (a key `stateKey` did not write has none) and the request to install a release now, which the views leave out. */
 export type UpdaterNodeEntry = {
   readonly identity?: NodeIdentity;
+  readonly requested?: UpdaterRequest;
   readonly view: UpdaterNodeView;
 };
 
@@ -121,8 +133,17 @@ const viewOf = (state: UpdaterState, key: string): UpdaterNodeView => {
 
 const entryOf = (state: UpdaterState, key: string): UpdaterNodeEntry => {
   const identity = identityOfKey(key);
+  const request = state.nodes[key]?.requested;
   return {
     ...(identity === undefined ? {} : { identity }),
+    ...(request === undefined
+      ? {}
+      : {
+          requested: {
+            at: DateTime.formatIso(DateTime.makeUnsafe(request.at)),
+            version: request.version,
+          },
+        }),
     view: viewOf(state, key),
   };
 };
@@ -186,7 +207,9 @@ export const setPolicyWith = (
  * run found, the channel it follows (canary until a run has recorded one), the
  * policy it applies, the pause and this machine's own Node in the updater's
  * records (`node`), which is the one `local` record that carries `profile`, and
- * none when no record or more than one fits.
+ * none when no record or more than one fits. `requested` is that Node's request
+ * to install a release now, left out once the next run would drop it: a day
+ * has passed, or the updater has recorded another release.
  */
 export type UpdaterCheck = {
   readonly available?: UpdaterAvailable;
@@ -195,31 +218,50 @@ export type UpdaterCheck = {
   readonly paused: boolean;
   readonly policy: PolicyReading;
   readonly reason?: string;
+  readonly requested?: UpdaterRequest;
 };
+
+/** True while the next run would still act on the request: it names the release the updater recorded and is under a day old. */
+const stillHolds = (
+  request: UpdaterRequest,
+  release: string | undefined,
+  now: number,
+): boolean =>
+  release !== undefined &&
+  staleBecause(
+    {
+      at: DateTime.toEpochMillis(DateTime.makeUnsafe(request.at)),
+      version: request.version,
+    },
+    release,
+    now,
+  ) === undefined;
 
 export const readCheck = (
   files: UpdaterFiles,
   profile: string,
 ): Effect.Effect<UpdaterCheck, RemoteInstallError, FileSystem.FileSystem> =>
-  Effect.zipWith(
-    readListing(files),
-    readPolicyWith(files),
-    ({ nodes, ...listing }, policy) => {
-      const own = nodes.filter(
-        ({ identity }) =>
-          identity?.transport === "local" && identity.profile === profile,
-      );
-      const [entry] = own;
-      return {
-        ...listing,
-        channel: listing.available?.channel ?? "canary",
-        ...(own.length === 1 && entry !== undefined
-          ? { node: entry.view.name }
-          : {}),
-        policy,
-      };
-    },
-  );
+  Effect.gen(function* () {
+    const { nodes, ...listing } = yield* readListing(files);
+    const policy = yield* readPolicyWith(files);
+    const now = yield* Clock.currentTimeMillis;
+    const own = nodes.filter(
+      ({ identity }) =>
+        identity?.transport === "local" && identity.profile === profile,
+    );
+    const entry = own.length === 1 ? own[0] : undefined;
+    const requested = entry?.requested;
+    return {
+      ...listing,
+      channel: listing.available?.channel ?? "canary",
+      ...(entry === undefined ? {} : { node: entry.view.name }),
+      policy,
+      ...(requested !== undefined &&
+      stillHolds(requested, listing.available?.version, now)
+        ? { requested }
+        : {}),
+    };
+  });
 
 /**
  * The updater's records on this machine, read from its default files. A
@@ -257,8 +299,12 @@ const refused = (
   code: "blocked" | "not_installed" = "blocked",
 ) => Effect.fail(new RemoteInstallError({ code, message }));
 
-/** The state key of the one Node record that carries `name`, with the version it leaves. */
-const candidateOf = (state: UpdaterState, name: string) => {
+/** The state key of the one Node record that carries `name`, with the version it leaves. `what` names the change a refusal is about. */
+const candidateOf = (
+  state: UpdaterState,
+  name: string,
+  what: "an update" | "a rollback",
+) => {
   const keys = Object.keys(state.nodes).filter((key) => nameOf(key) === name);
   const [key] = keys;
   if (key === undefined)
@@ -278,7 +324,7 @@ const candidateOf = (state: UpdaterState, name: string) => {
     );
   if (node.repair !== undefined)
     return refused(
-      `Node ${name} has an open repair; resolve it before a rollback.`,
+      `Node ${name} has an open repair; resolve it before ${what}.`,
     );
   if (state.attempts?.[key] !== undefined)
     return refused(`An install is under way on Node ${name}.`);
@@ -291,7 +337,7 @@ export const rollbackSource = (
   name: string,
 ): Effect.Effect<string, RemoteInstallError, FileSystem.FileSystem> =>
   readState(files.state).pipe(
-    Effect.flatMap((state) => candidateOf(state, name)),
+    Effect.flatMap((state) => candidateOf(state, name, "a rollback")),
     Effect.map(({ from }) => from),
   );
 
@@ -310,7 +356,7 @@ export const requestRollback = (
     lockPathOf(files.state),
     Effect.gen(function* () {
       const state = yield* readState(files.state);
-      const found = yield* candidateOf(state, name);
+      const found = yield* candidateOf(state, name, "a rollback");
       if (found.from !== from)
         return yield* refused(
           `Node ${name} runs ${found.from} now, not ${from}; preview the rollback again.`,
@@ -320,4 +366,115 @@ export const requestRollback = (
         withNode(state, found.key, { rollback: { from } }),
       );
     }),
+  );
+
+/**
+ * The file a request creates beside the state to wake the updater. A path unit
+ * watches it and the updater's service removes it as it starts; the state file
+ * cannot serve, because every run rewrites it.
+ */
+export const doorbellPathOf = (stateFile: string): string =>
+  join(dirname(stateFile), "update-requested");
+
+/** What an update of one Node moves between: the version it runs and the release the updater found. */
+export type UpdaterApply = {
+  readonly from: string;
+  readonly to: string;
+};
+
+/** Why the Node cannot make the move from `from` to the release `to` now, or nothing when it can. */
+const unfitBecause = (
+  record: NodeState | undefined,
+  name: string,
+  { from, to }: UpdaterApply,
+): string | undefined => {
+  if (record?.rollback !== undefined)
+    return `A rollback of Node ${name} waits for the next updater run; ask for the update after it.`;
+  if (from === to) return `Node ${name} already runs ${to}.`;
+  if (movesBackOrUnclear(to, from))
+    return `${to} does not follow the ${from} that Node ${name} runs on one channel, so the updater will not install it.`;
+  return record?.failed === to
+    ? `Node ${name} rolled ${to} back earlier, so the updater will not install it again.`
+    : undefined;
+};
+
+/**
+ * The update a Node can take now, or the reason it cannot. A pause wins, so
+ * the check starts there. It then refuses when it cannot read the policy file,
+ * the updater has recorded no release, the updater has no usable record of the
+ * Node, a confirmed rollback of the Node waits for the next run (that run
+ * would carry the rollback out and drop the request), the Node already runs
+ * that release, the release does not follow the Node's own on one channel (the
+ * run would refuse it), or the Node rolled that release back earlier.
+ */
+const applyTargetOf = (
+  files: UpdaterFiles,
+  state: UpdaterState,
+  name: string,
+) =>
+  Effect.gen(function* () {
+    if ((yield* readPause(files.pause)).paused)
+      return yield* refused("Updates are paused; resume updates first.");
+    if ((yield* readPolicyWith(files)).unreadable === true)
+      return yield* refused(
+        "The update policy file cannot be read; set the policy again first.",
+      );
+    const { available, nodes } = state;
+    if (available === undefined)
+      return yield* refused(
+        "The updater has not recorded a release yet; wait for its next run.",
+      );
+    const found = yield* candidateOf(state, name, "an update");
+    const move = { from: found.from, to: available.version };
+    const unfit = unfitBecause(nodes[found.key], name, move);
+    return unfit === undefined
+      ? { ...move, key: found.key }
+      : yield* refused(unfit);
+  });
+
+/** The versions an update of `name` moves between. Fails for a Node the updater cannot update now. */
+export const applySource = (
+  files: UpdaterFiles,
+  name: string,
+): Effect.Effect<UpdaterApply, RemoteInstallError, FileSystem.FileSystem> =>
+  readState(files.state).pipe(
+    Effect.flatMap((state) => applyTargetOf(files, state, name)),
+    Effect.map(({ from, to }) => ({ from, to })),
+  );
+
+/**
+ * Records the request to install `to` on `name`, which the next updater run
+ * carries out, and rings the doorbell. It writes under the updater's lock, so a
+ * run in progress never overwrites it, and it refuses once the Node, the
+ * release or the pause no longer match what the person saw. It rings after it
+ * released the lock, so the run the ring starts can take it. The same request
+ * twice is the request once; a failed ring leaves the request for the timer.
+ */
+export const requestApply = (
+  files: UpdaterFiles,
+  name: string,
+  { from, to }: UpdaterApply,
+): Effect.Effect<void, RemoteInstallError, FileSystem.FileSystem> =>
+  withUpdateLock(
+    lockPathOf(files.state),
+    Effect.gen(function* () {
+      const state = yield* readState(files.state);
+      const found = yield* applyTargetOf(files, state, name);
+      if (found.from !== from || found.to !== to)
+        return yield* refused(
+          `Node ${name} runs ${found.from} and the updater found ${found.to}, not ${from} and ${to}; preview the update again.`,
+        );
+      const at = yield* Clock.currentTimeMillis;
+      yield* writeState(
+        files.state,
+        withNode(state, found.key, { requested: { at, version: to } }),
+      );
+      return at;
+    }),
+  ).pipe(
+    Effect.flatMap((at) =>
+      writePrivateFile(doorbellPathOf(files.state), `${String(at)}\n`).pipe(
+        Effect.ignore,
+      ),
+    ),
   );
