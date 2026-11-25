@@ -3,7 +3,8 @@
 The local web panel of Maia OS: a static single-page build of
 [`@maiaos/web-ui`](../../packages/web-ui/README.md) that a Node serves to a
 browser on the same origin (D-278, local web panel first). It lists the Node's
-Agents, Sessions, Routines and Interactions. A Session shows its branch, its
+Agents, Sessions, Routines and Interactions, and the Inbox of requests that wait
+on a person, each approved, denied or answered there. A Session shows its branch, its
 live transcript and its goal, and takes a message or a steer of its running
 turn; an Agent's persona is edited through a preview, and Chat opens a Session
 of that Agent.
@@ -150,7 +151,9 @@ A screen's spec builds on two conventions, so a new area edits no shared file:
   after the base seed, in name order, with the SDK `client`, the seeded
   `projectId` and the test Node's temporary `root`, and lists the areas that
   seeded in `Harness.seeded`. `seed-routines.ts` and `seed-sessions.ts` are
-  empty stubs for the two areas.
+  empty stubs for the two areas, and `seed-inbox.ts` is one too: the test Node
+  starts no worker, so it holds no approval, and `inbox.spec.ts` answers the
+  approval methods at the relay with the faked Node of `seed-inbox.ts`.
 - `overrideMethod(page, method, handler)` (in `relay.ts`) answers one method in
   place of the Node and leaves every other method to the relay. `handler`
   receives the request's parameters and the call's number, counted from 0, and

@@ -1,0 +1,316 @@
+import type { Approval, ApprovalRespondResult, Session } from "@maiaos/sdk";
+import type { Page } from "@playwright/test";
+
+import type { AreaSeed } from "./areas.js";
+import { type Override, overrideMethod } from "./relay.js";
+import { SESSION_ID, type SessionPlace } from "./seed-sessions.js";
+
+/**
+ * The Inbox area's seed: it runs after the base seed. A worker raises a
+ * request and the test Node starts none (it has no qualified host for a
+ * process), so it holds none and seeds nothing: the empty Inbox comes from the
+ * real Node. A spec for requests answers the approval methods at the relay
+ * (`overrideMethod`) with `fakeInbox` below. The SDK's types describe the
+ * records, so a drift from the protocol fails the build.
+ */
+export const seed: AreaSeed = () => Promise.resolve();
+
+const EXPIRES = "2026-11-23T09:00:00.000Z";
+const DECIDED = "2026-11-23T08:30:00.000Z";
+const PERSON = "actor_local_user";
+const OTHER_PERSON = "actor_other_person";
+
+/** The identifier of each request of the specs. */
+export const REQUESTS = {
+  edit: "approval_panel_edit",
+  push: "approval_panel_push",
+  question: "approval_panel_question",
+  tests: "approval_panel_tests",
+} as const;
+
+/** The words each request asks, as a person reads them. */
+export const ASKS = {
+  edit: "Edit apps/panel/src/main.tsx",
+  push: "git push origin maia/fix-flaky-panel-test",
+  question: "Which database should the migration run on?",
+  tests: "pnpm --filter @maiaos/panel test",
+} as const;
+
+/** The labels of the question's two options. */
+export const OPTIONS = {
+  local: "Use the local database",
+  staging: "Use the staging database",
+} as const;
+
+const digestOf = (hex: string) => `sha256:${hex.repeat(64)}`;
+
+/** The digest a request has once its text changed while it waited. */
+export const CHANGED_DIGEST = digestOf("9");
+
+type Asked = Partial<Pick<Approval, "options" | "reason">> &
+  Pick<
+    Approval,
+    | "approvalId"
+    | "createdAt"
+    | "forSessionOffered"
+    | "kind"
+    | "requestDigest"
+    | "summary"
+  >;
+
+/** A request of the faked Session that waits on a person. */
+const waiting = (place: SessionPlace, asked: Asked): Approval => ({
+  executor: "claude-code",
+  expiresAt: EXPIRES,
+  revision: "1",
+  schemaVersion: "maia.approval/v1",
+  sessionId: SESSION_ID,
+  status: "pending",
+  turnId: "turn_panel_inbox",
+  workspaceId: place.workspaceId,
+  ...asked,
+});
+
+const testsRequest = (place: SessionPlace) =>
+  waiting(place, {
+    approvalId: REQUESTS.tests,
+    createdAt: "2026-11-23T08:01:00.000Z",
+    forSessionOffered: true,
+    kind: "command",
+    reason: "Run the panel tests after the fix.",
+    requestDigest: digestOf("1"),
+    summary: ASKS.tests,
+  });
+
+const editRequest = (place: SessionPlace) =>
+  waiting(place, {
+    approvalId: REQUESTS.edit,
+    createdAt: "2026-11-23T08:02:00.000Z",
+    forSessionOffered: false,
+    kind: "file_change",
+    requestDigest: digestOf("2"),
+    summary: ASKS.edit,
+  });
+
+const questionRequest = (place: SessionPlace) =>
+  waiting(place, {
+    approvalId: REQUESTS.question,
+    createdAt: "2026-11-23T08:03:00.000Z",
+    forSessionOffered: false,
+    kind: "question",
+    options: [
+      { label: OPTIONS.staging, optionId: "staging" },
+      { label: OPTIONS.local, optionId: "local" },
+    ],
+    requestDigest: digestOf("3"),
+    summary: ASKS.question,
+  });
+
+const pushRequest = (place: SessionPlace) =>
+  waiting(place, {
+    approvalId: REQUESTS.push,
+    createdAt: "2026-11-23T08:04:00.000Z",
+    forSessionOffered: false,
+    kind: "command",
+    requestDigest: digestOf("4"),
+    summary: ASKS.push,
+  });
+
+/**
+ * Four requests of one Session, oldest first: a command that offers approving
+ * for the Session, a file change, a question with two options, and a command
+ * that does not. The Inbox lists them newest first.
+ */
+export const requestsOf = (place: SessionPlace): readonly Approval[] => [
+  testsRequest(place),
+  editRequest(place),
+  questionRequest(place),
+  pushRequest(place),
+];
+
+/** One of the four requests of `requestsOf`. */
+export const requestOf = (
+  place: SessionPlace,
+  approvalId: (typeof REQUESTS)[keyof typeof REQUESTS],
+): Approval => {
+  const found = requestsOf(place).find(
+    (request) => request.approvalId === approvalId,
+  );
+  if (found === undefined) throw new Error(`No request ${approvalId}.`);
+  return found;
+};
+
+const field = (value: unknown, name: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Reflect.get(value, name)
+    : undefined;
+
+const decisionAllowed = (approval: Approval, decision: string): boolean => {
+  if (decision === "deny") return true;
+  if (approval.kind === "question") return decision === "answer";
+  return (
+    decision === "approve" ||
+    (decision === "approve_for_session" && approval.forSessionOffered)
+  );
+};
+
+const statusOf = (decision: string): "answered" | "approved" | "denied" => {
+  if (decision === "answer") return "answered";
+  return decision === "deny" ? "denied" : "approved";
+};
+
+const resultOf = (
+  approval: Approval,
+  commandId: string,
+  delivery: ApprovalRespondResult["delivery"],
+): ApprovalRespondResult => ({
+  approval,
+  commandId,
+  delivery,
+  method: "approval.respond",
+  receipt: {
+    actorId: approval.resolution?.actorId ?? PERSON,
+    aggregateRevision: approval.revision,
+    commandId,
+    createdAt: DECIDED,
+    eventCursor: "9",
+    method: "approval.respond",
+    receiptId: `receipt_${commandId}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: approval.approvalId, type: "approval" },
+    updatedAt: DECIDED,
+  },
+});
+
+/** What one faked Node holds and has heard. */
+type Kept = {
+  /** The parameters of each `approval.respond` the page sent, in order. */
+  readonly answers: unknown[];
+  /** The request each command ID decided. */
+  readonly commands: Map<string, string>;
+  readonly held: Map<string, Approval>;
+  /** Whether the next answer takes effect and its reply never reaches the page. */
+  readonly lose: { next: boolean };
+};
+
+const keptOf = (initial: readonly Approval[]): Kept => ({
+  answers: [],
+  commands: new Map(),
+  held: new Map(initial.map((request) => [request.approvalId, request])),
+  lose: { next: false },
+});
+
+const resolved = (request: Approval, parameters: unknown): Approval => {
+  const decision = String(field(parameters, "decision"));
+  const answer = field(parameters, "answer");
+  const reason = field(parameters, "reason");
+  return {
+    ...request,
+    resolution: {
+      actorId: PERSON,
+      ...(typeof answer === "string" ? { answer } : {}),
+      ...(decision === "approve_for_session"
+        ? { forSession: true as const }
+        : {}),
+      ...(typeof reason === "string" ? { reason } : {}),
+      resolvedAt: DECIDED,
+    },
+    revision: "2",
+    status: statusOf(decision),
+  };
+};
+
+/** Answers `approval.respond` as the Node's `respondToApproval` does. */
+const respondTo = (kept: Kept, parameters: unknown): Override => {
+  kept.answers.push(parameters);
+  const request = kept.held.get(String(field(parameters, "approvalId")));
+  const commandId = String(field(parameters, "commandId"));
+  if (request === undefined) return { refusal: "resource_not_found" };
+  if (kept.commands.get(commandId) === request.approvalId)
+    return { result: resultOf(request, commandId, "duplicate") };
+  if (request.status !== "pending") return { refusal: "approval_closed" };
+  if (field(parameters, "requestDigest") !== request.requestDigest)
+    return { refusal: "approval_request_changed" };
+  if (!decisionAllowed(request, String(field(parameters, "decision"))))
+    return { refusal: "frame_invalid" };
+  const settled = resolved(request, parameters);
+  kept.held.set(settled.approvalId, settled);
+  kept.commands.set(commandId, settled.approvalId);
+  if (!kept.lose.next) return { result: resultOf(settled, commandId, "new") };
+  kept.lose.next = false;
+  return { silence: true };
+};
+
+const waitingOf = (kept: Kept): readonly Approval[] =>
+  [...kept.held.values()]
+    .filter(({ status }) => status === "pending")
+    .toSorted((left, right) => right.createdAt.localeCompare(left.createdAt));
+
+const serveReads = async (page: Page, kept: Kept, session: Session) => {
+  await overrideMethod(page, "session.show", () => ({
+    result: { method: "session.show", session },
+  }));
+  await overrideMethod(page, "approval.list", () => ({
+    result: { items: waitingOf(kept), method: "approval.list" },
+  }));
+  await overrideMethod(page, "approval.show", (parameters) => {
+    const request = kept.held.get(String(field(parameters, "approvalId")));
+    return request === undefined
+      ? { refusal: "resource_not_found" }
+      : { result: { approval: request, method: "approval.show" } };
+  });
+};
+
+const change = (kept: Kept, approvalId: string, update: Partial<Approval>) => {
+  const request = kept.held.get(approvalId);
+  if (request !== undefined)
+    kept.held.set(approvalId, { ...request, ...update });
+};
+
+/**
+ * The requests of one faked Node. It answers as the Node's `respondToApproval`
+ * does: an answer bound to the digest the person read counts once; the same
+ * command ID again replays the first answer (`duplicate`); a request already
+ * settled gives `approval_closed`, one whose text changed gives
+ * `approval_request_changed`, a decision its kind does not take gives
+ * `frame_invalid`, and an unknown request gives `resource_not_found`.
+ * `arrive`, `settleElsewhere`, `rewrite` and `loseNextReply` are what happens
+ * to the Node while the page is open.
+ */
+export const fakeInbox = (initial: readonly Approval[], session: Session) => {
+  const kept = keptOf(initial);
+  return {
+    /** The parameters of each `approval.respond` the page sent, in order. */
+    answers: kept.answers,
+    /** A worker raises a request. */
+    arrive: (request: Approval) => {
+      kept.held.set(request.approvalId, request);
+    },
+    /** The next answer takes effect, but its reply never reaches the page. */
+    loseNextReply: () => {
+      kept.lose.next = true;
+    },
+    /** The text of a request changes while it waits, and so does its digest. */
+    rewrite: (approvalId: string, summary: string) => {
+      change(kept, approvalId, { requestDigest: CHANGED_DIGEST, summary });
+    },
+    /** Answers the reads of the screen and its answers at the relay. */
+    serve: async (page: Page) => {
+      await serveReads(page, kept, session);
+      await overrideMethod(page, "approval.respond", (parameters) =>
+        respondTo(kept, parameters),
+      );
+    },
+    /** Answers the reads of the screen at the relay and nothing else. */
+    serveReads: (page: Page) => serveReads(page, kept, session),
+    /** Another person denies a request while the page shows it. */
+    settleElsewhere: (approvalId: string) => {
+      change(kept, approvalId, {
+        resolution: { actorId: OTHER_PERSON, resolvedAt: DECIDED },
+        revision: "2",
+        status: "denied",
+      });
+    },
+  };
+};

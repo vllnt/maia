@@ -68,9 +68,9 @@ takes a transport.
 
 A screen belongs to one feature area: a folder `src/features/<area>/` with an
 export-only `index.ts`, a `screens.ts` that exports
-`screens: readonly ScreenEntry[]`, and a colocated test. Three areas exist:
-`records` (Agents, Routines, Interactions), `routines` and `sessions`.
-`src/shell/registry.ts` composes the three lists in that order into the
+`screens: readonly ScreenEntry[]`, and a colocated test. Four areas exist:
+`records` (Agents, Routines, Interactions), `routines`, `sessions` and `inbox`.
+`src/shell/registry.ts` composes the four lists in that order into the
 shell's navigation; the shell, the address (`?screen=<id>`) and the history
 need no edit.
 
@@ -247,6 +247,32 @@ observation stream, then follows `routine.fire.recorded`.
 `PENDING(DF-F)`: the named-Session target and the paused reason of an
 archived or missing target follow row F's contract in one widened type
 (`list-row.tsx`) until the SDK carries them.
+
+## Inbox screen
+
+`src/features/inbox/` adds the `inbox` screen: the requests that workers hold
+open for a person, newest first, and the answer to each.
+
+| Screen | What a person does                                                                                                                                                                                                              |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inbox  | Reads each waiting request (its kind, the exact text it asks, who asked, where it runs, when it was asked and expires), then approves it, approves it for the Session, denies it with an optional reason, or answers a question |
+
+- The list reads `approval.list` (waiting requests, up to 50, newest first)
+  every 10 seconds and at once after an answer. The Session that asked shows
+  by its title (`session.show`), or by its identifier when the Node does not
+  show it. A full page says the Node may hold more.
+- A request's detail reads `approval.show` once, when it opens.
+- An answer is `approval.respond` through `useCommand`: the operation has no
+  preview, so the digest of the request the person read binds the answer. A
+  retry after a lost reply keeps the command ID and the Node records the
+  answer once.
+- The Node refuses an answer to a request that was settled, expired or changed
+  while it was open (`approval_closed`, `approval_expired`,
+  `approval_request_changed`). The screen says so in words and reads the
+  request again; it never shows the answer as recorded.
+
+`PENDING(#389)`: the list reads on a timer until the panel gets an observation
+stream.
 
 ## States
 
