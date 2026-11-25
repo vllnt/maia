@@ -2,11 +2,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   access,
-  chmod,
   lstat,
   mkdir,
   mkdtemp,
-  readdir,
   readFile,
   readlink,
   rm,
@@ -15,22 +13,18 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import * as ChildProcess from "effect/process/ChildProcess";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
-import { runProcess } from "../../release/index.js";
 import { fakeSource } from "../../testing/release-fixture.js";
 import { platformLayer } from "../testing/host.js";
 
 import type { UpdaterConfig } from "./config.js";
-import type { LivePlatform } from "./live.js";
-import { runUpdate, type UpdateOperations } from "./run.js";
+import { runUpdate } from "./run.js";
 import {
   type Fake,
   fake,
@@ -48,7 +42,18 @@ import {
   TARGET,
 } from "./testing/fake-updater.js";
 import { type TarEntry, tarOf } from "./testing/tar.js";
-import { runWebStep } from "./web.js";
+import {
+  arrange,
+  assetOf,
+  entriesOf,
+  operationsOf,
+  packRelease,
+  releasesPath,
+  stageDigest,
+  swapCalls,
+  swapMode,
+  swapPath,
+} from "./testing/web-fixture.js";
 
 beforeEach(async () => {
   scratch.directory = await mkdtemp(join(tmpdir(), "maia-web-step-"));
@@ -57,68 +62,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(scratch.directory, { force: true, recursive: true });
 });
-
-const PACK_SCRIPT = fileURLToPath(
-  new URL("../../../../../scripts/release/web-release.mjs", import.meta.url),
-);
-
-/**
- * A stand-in for the swap program, a small shell script. It keeps the live
- * and the previous release in two files beside it, logs every call in
- * `swap.log`, and acts as `swap.mode` says: `ok` (default), `busy` (exit 75
- * on every call), `busy-swap` (exit 75 on a swap), `fail` (a swap ends with
- * status 1 and a line on stderr), `wrong` (a swap reports another release
- * live), `hang` (every call waits, after it wrote `swap.started`).
- */
-const SWAP = String.raw`#!/bin/sh
-here="$(dirname "$0")"
-printf '%s\n' "$*" >> "$here/swap.log"
-mode="$(cat "$here/swap.mode" 2>/dev/null || echo ok)"
-live="$(cat "$here/swap.live" 2>/dev/null)"
-previous="$(cat "$here/swap.previous" 2>/dev/null)"
-case "$mode" in
-  busy) exit 75 ;;
-  hang) touch "$here/swap.started"; exec sleep 300 ;;
-esac
-if [ "$1" = --status ]; then
-  printf 'version=%s\nprevious=%s\n' "$live" "$previous"
-  exit 0
-fi
-case "$mode" in
-  busy-swap) exit 75 ;;
-  fail) echo "no space left on device" >&2; exit 1 ;;
-  wrong) printf 'version=other\nprevious=%s\n' "$live"; exit 0 ;;
-esac
-printf '%s' "$live" > "$here/swap.previous"
-printf '%s' "$(basename "$1")" > "$here/swap.live"
-printf 'version=%s\nprevious=%s\n' "$(basename "$1")" "$live"
-`;
-
-const releasesPath = (): string => scratchPath("releases");
-const swapPath = (): string => scratchPath("swap");
-const stagedManifest = (version: string): string =>
-  scratchPath(join("staged", version, "maia-node.release.json"));
-const assetOf = (version: string): string => `maia-web-${version}.tgz`;
-
-/** The calls the swap program got, one argument list per line. */
-const swapCalls = async (): Promise<string[]> => {
-  try {
-    const log = await readFile(scratchPath("swap.log"), "utf8");
-    return log.split("\n").filter((line) => line !== "");
-  } catch {
-    return [];
-  }
-};
-
-/** The sorted names in a folder; none when it does not exist. */
-const entriesOf = async (path: string): Promise<string[]> => {
-  try {
-    const names = await readdir(path);
-    return names.toSorted();
-  } catch {
-    return [];
-  }
-};
 
 const readText = (path: string): Promise<string> => readFile(path, "utf8");
 
@@ -149,28 +92,6 @@ const digestFields = (version: string) => {
 
 const digestText = (version: string): string =>
   `${JSON.stringify(digestFields(version))}\n`;
-
-/** Puts the swap program and what it reports live in the test's folder. */
-const arrange = (live: string, previous: string) =>
-  Effect.promise(async () => {
-    await writeFile(swapPath(), SWAP);
-    await chmod(swapPath(), 0o755);
-    await writeFile(scratchPath("swap.live"), live);
-    await writeFile(scratchPath("swap.previous"), previous);
-  });
-
-const swapMode = (mode: string) =>
-  Effect.promise(() => writeFile(scratchPath("swap.mode"), mode));
-
-/** Puts a digest file beside the manifest of the release the Node package would stage. */
-const stageDigest = (version: string, text: string) =>
-  Effect.promise(async () => {
-    await mkdir(dirname(stagedManifest(version)), { recursive: true });
-    await writeFile(
-      join(dirname(stagedManifest(version)), "maia-web.release.digest.json"),
-      text,
-    );
-  });
 
 type World = {
   /** The assets the step asked the source for, in order. */
@@ -209,25 +130,6 @@ const webConfig = (): UpdaterConfig => ({
   soakMinutes: 60,
   web: { releases: releasesPath(), swap: swapPath() },
 });
-
-const operationsOf = (
-  host: Fake,
-  source: World["source"],
-): UpdateOperations<LivePlatform> => {
-  const stage = (version: string) =>
-    Effect.suspend(() => {
-      host.calls.push(`stage ${version}`);
-      return Effect.succeed(stagedManifest(version));
-    });
-  return {
-    ...host.operations,
-    stage,
-    web: (request) =>
-      runWebStep({ ...request, stage: stage(request.version) }).pipe(
-        Effect.provide(source),
-      ),
-  };
-};
 
 const tickWeb = (
   host: Fake,
@@ -859,54 +761,8 @@ describe("web step", () => {
       Effect.gen(function* () {
         const host = fake({ a: TARGET });
         yield* arrange(OLD, "");
-        const standalone = scratchPath("standalone");
-        const packed = scratchPath("packed");
-        const pnpm = "node_modules/.pnpm/pkg@1/node_modules/pkg";
-        const aim = `../../../${pnpm}`;
-        yield* Effect.promise(async () => {
-          await mkdir(join(standalone, "apps/web/.next/static/chunks"), {
-            recursive: true,
-          });
-          await mkdir(join(standalone, "apps/web/node_modules"), {
-            recursive: true,
-          });
-          await mkdir(join(standalone, pnpm), { recursive: true });
-          await writeFile(join(standalone, "apps/web/server.js"), "server");
-          await writeFile(
-            join(standalone, "apps/web/.next/static/chunks/main.js"),
-            "main",
-          );
-          await writeFile(join(standalone, pnpm, "index.js"), "index");
-          await symlink(aim, join(standalone, "apps/web/node_modules/pkg"));
-        });
-        const ran = yield* runProcess(
-          "web-release",
-          ChildProcess.make(
-            process.execPath,
-            [
-              PACK_SCRIPT,
-              "pack",
-              "--standalone",
-              standalone,
-              "--version",
-              TARGET,
-              "--directory",
-              packed,
-            ],
-            { stderr: "pipe", stdin: "ignore", stdout: "pipe" },
-          ),
-          "60 seconds",
-        ).pipe(Effect.provide(platformLayer));
-        expect(ran.exitCode).toBe(0);
-        const archive = yield* Effect.promise(() =>
-          readFile(join(packed, assetOf(TARGET))),
-        );
-        yield* stageDigest(
-          TARGET,
-          yield* Effect.promise(() =>
-            readText(join(packed, "maia-web.release.digest.json")),
-          ),
-        );
+        const { aim, archive, digest } = yield* packRelease(TARGET);
+        yield* stageDigest(TARGET, digest);
         const source = fakeSource(
           new Map([[TARGET, new Map([[assetOf(TARGET), archive]])]]),
           {},

@@ -195,6 +195,19 @@ The report prints one more line after the Nodes, `web: <outcome> (<sentence>)`, 
 
 A failure of the web step never rolls a Node back, holds it or marks it, and it does not change the exit status, which stays what the Nodes made it. Each failure is counted per release in the updater's state. A release that failed 3 times in a row is not tried again until the Node runs another release; a success or the release being live clears the count. `maia node update check` shows the last failure as `Web`.
 
+## The whole path
+
+One release, from the channel to a live web app, on a machine whose updater ran while its Nodes were still on their last release (an update can only name a version the updater has recorded). The config holds two Nodes, `node-a` on this machine and `node-b` elsewhere, and a `web` block. Every command is described above.
+
+1. Hold the install. `maia node update policy show` prints the revision, then `maia node update policy set manual --expected-revision <revision>`.
+2. After the updater's next run, which reports both Nodes as `available`, `maia node update check` shows the new release as `Available`, the policy as `manual`, no `Requested` line and `Web` live on the release the Node runs.
+3. Ask for one Node. `maia node update apply node-a --dry-run` names the Node, its version and the release, and changes nothing. `maia node update apply node-a --yes` prints a receipt. The updater's state now holds one request for `node-a`, the file `update-requested` exists, and `check` shows `Requested`.
+4. The next run installs the release on `node-a` and drops the request. Then the web step fetches the web archive once, checks it against the digest, unpacks it into `<releases>/<release>` and runs the swap program once. `check` shows no `Requested` and `Web` live on the new release, and `maia node update show` lists `node-a` on it. `node-b` stays `available`, and a run after that one changes nothing.
+5. Pause, then ask for the other Node. `maia node update pause`, then `maia node update apply node-b --dry-run`, is refused with `Updates are paused; resume updates first.` Run `maia node update resume`, then `maia node update apply node-b --yes`. The run after the soak wait installs `node-b`.
+6. When the web archive does not match its digest, the Node install still succeeds, the web step ends `failed`, nothing is written under `<releases>`, the old web release stays live, and `check` shows `Web` with the release, the count of failed steps and the sentence.
+
+The policy change, each confirmed apply, the pause and the resume each leave one receipt: `maia receipt list --method node.update.apply.confirm` lists the two applies.
+
 ## Roll a Node back
 
 A rollback changes a running Node, so it follows the same three steps as every consequential change: preview, confirm, receipt.
