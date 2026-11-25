@@ -7,6 +7,9 @@ export {
   type SessionWorktreeService,
 } from "./service.js";
 export {
+  bubblewrapContainment,
+  makeContainedSessionWorktreeSetupRunner,
   makeSessionWorktreeSetupRunner,
   type SessionWorktreeSetupRunner,
+  type SetupContainment,
 } from "./setup.js";

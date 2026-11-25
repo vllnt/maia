@@ -457,6 +457,8 @@ import type {
   SessionRenameParameters,
   SessionResult,
   SessionResumeParameters,
+  SessionSetupConfirmParameters,
+  SessionSetupPreviewParameters,
   SessionShowParameters,
   SessionSpawnConfirmParameters,
   SessionSpawnParameters,
@@ -1055,6 +1057,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.placement.show", SessionPlacementShowParameters>
   | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
+  | LocalNodeRequest<"session.setup.confirm", SessionSetupConfirmParameters>
+  | LocalNodeRequest<"session.setup.preview", SessionSetupPreviewParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
   | LocalNodeRequest<"session.spawn", SessionSpawnParameters>
   | LocalNodeRequest<"session.spawn.confirm", SessionSpawnConfirmParameters>

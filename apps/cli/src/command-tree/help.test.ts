@@ -22,10 +22,11 @@ import { findNode, treeNodes } from "./tree.js";
  * bytes; this review sets 3,200 (3.125 KiB) (D-252). `session placement`
  * (N4) takes it to 3,247 bytes; this review sets 3,264 (3.1875 KiB) (D-272).
  * `session spawn` (A7) takes it to 3,445 bytes; this review sets 3,520
- * (3.4375 KiB) (D-317).
+ * (3.4375 KiB) (D-317). `session setup apply` (D8-RT) takes it to 3,533
+ * bytes; this review sets 3,584 (3.5 KiB) (decision in the pull request).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 3520;
+const NODE_HELP_BUDGET_BYTES = 3584;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -103,6 +104,8 @@ const NODE_HELP_BUDGET_BYTES = 3520;
  * The secret set leaf (SEC, D-314) on top of those, with main at c579f6e5,
  * reaches 104,771 bytes with a nightly version; this review sets 103 KiB
  * (decision in the pull request).
+ * `session setup apply` (D8-RT) on top of main at a1832fe7 reaches 105,262
+ * bytes with a nightly version and stays within 103 KiB.
  */
 const TREE_HELP_BUDGET_BYTES = 103 * 1024;
 const ESCAPE = "\u001B";

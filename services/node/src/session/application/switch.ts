@@ -9,9 +9,6 @@ type SwitchConfirmation = Extract<
 
 export type SwitchTarget = SwitchConfirmation["target"];
 
-/** A preview stays valid this long; a person confirms within it. */
-export const SWITCH_PREVIEW_TTL_MS = 30_000;
-
 /** The binding a successor Session takes; a missing account is the Node's pick among the executor's accounts. */
 export type SwitchedExecutor = Omit<
   NonNullable<Session["executor"]>,
@@ -69,9 +66,3 @@ export const switchDigest = (
       target: input.target,
     }),
   );
-
-/** What a proof seals: the digest and the instant the preview expires. */
-export const switchProofBinding = (
-  digest: string,
-  validUntil: string,
-): string => `${digest}\n${validUntil}`;

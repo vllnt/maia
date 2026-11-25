@@ -200,6 +200,23 @@ const expectStorageCorrupt = (use: () => void): void => {
   }
 };
 
+describe("migration registry", () => {
+  effectIt.effect(
+    "numbers its migrations 1 to N without a gap, so the latest schema version is the last number",
+    () =>
+      Effect.sync(() => {
+        const { migrations } = migrationInternals;
+        // The first misnumbered migration is the gap: its position is one below its number.
+        const misnumbered = migrations
+          .map(({ name, version }, index) => ({ index, name, version }))
+          .filter(({ index, version }) => version !== index + 1);
+
+        expect(misnumbered.slice(0, 1)).toEqual([]);
+        expect(LATEST_SCHEMA_VERSION).toBe(migrations.at(-1)?.version);
+      }),
+  );
+});
+
 describe("fresh schema-v14 migration route", () => {
   effectIt.effect(
     "keeps the historical schema-v14 checksum and statement counts authoritative",

@@ -174,8 +174,8 @@ import {
   type HostAuthoritySetting,
 } from "../session/host-authority/index.js";
 import {
+  makeContainedSessionWorktreeSetupRunner,
   makeSessionWorktreeService,
-  makeSessionWorktreeSetupRunner,
   type SessionWorktreeService,
 } from "../session/index.js";
 import {
@@ -1024,10 +1024,11 @@ const setupRunner = (input: {
 }) =>
   input.projectCommands
     ? {
-        setup: makeSessionWorktreeSetupRunner({
+        setup: makeContainedSessionWorktreeSetupRunner({
           environment: executorBase(input.runtime, input.base).environment,
           fileSystem: input.fileSystem,
           manager: input.base.processResources.manager,
+          nodePaths: input.runtime.paths,
         }),
       }
     : {};

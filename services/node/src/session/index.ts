@@ -97,8 +97,8 @@ export {
   turnSendRequestDigest,
 } from "./turn/storage/index.js";
 export {
+  makeContainedSessionWorktreeSetupRunner,
   makeSessionWorktreeService,
-  makeSessionWorktreeSetupRunner,
   type SessionWorktreeService,
   type SessionWorktreeSetupRunner,
 } from "./worktree/index.js";

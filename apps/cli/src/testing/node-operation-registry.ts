@@ -477,6 +477,8 @@ const inventoryRows = [
   [1, "reference.resolve", "call"],
   [1, "session.fork.preview", "call"],
   [1, "session.fork.confirm", "call"],
+  [1, "session.setup.preview", "call"],
+  [1, "session.setup.confirm", "call"],
   [1, "session.switch.preview", "call"],
   [1, "session.switch.confirm", "call"],
   [1, "session.spawn.preview", "call"],

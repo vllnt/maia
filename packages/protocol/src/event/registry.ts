@@ -223,6 +223,8 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "inbox.acknowledged",
       "worktree.removed",
       "agent-permission.granted",
+      "setup.approved",
+      "setup.completed",
       "activity.changed",
       "status.changed",
     ],

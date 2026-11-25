@@ -1373,6 +1373,7 @@ export {
   sessionResumeParametersSchema,
   sessionResumeResultSchema,
   sessionSchema,
+  sessionSetupConfirmParametersSchema,
   sessionShowParametersSchema,
   sessionShowResultSchema,
   sessionSpawnConfirmParametersSchema,

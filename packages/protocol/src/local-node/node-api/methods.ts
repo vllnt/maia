@@ -238,6 +238,8 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "session.placement.show",
   "session.rename",
   "session.resume",
+  "session.setup.confirm",
+  "session.setup.preview",
   "session.show",
   "session.spawn",
   "session.spawn.confirm",

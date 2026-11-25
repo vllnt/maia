@@ -6,7 +6,7 @@ import type {
   SessionWaitParameters,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS, MANAGER_EXISTS_ERROR_CODE } from "@maiaos/protocol";
-import { Clock, Effect, Option } from "effect";
+import { Effect, Option } from "effect";
 
 import { AgentDefinitionResolver } from "../../agent/index.js";
 import type {
@@ -31,6 +31,13 @@ import {
   requireOperatorForHostSession,
   requirePermissionForExecutor,
 } from "../host-authority/index.js";
+import {
+  previewConflict,
+  previewDeadline,
+  previewProofBinding,
+  requireConfirmation,
+  requireMintedPreview,
+} from "../preview-proof/index.js";
 import {
   type CreateSessionWorktree,
   sessionCreateResultFromCommand,
@@ -67,12 +74,11 @@ import {
   sessionListReads,
 } from "./observe.js";
 import { type PlacementServices, showPlacement } from "./placement.js";
+import { executeSetupRequest } from "./setup/index.js";
 import {
   isSameBinding,
-  SWITCH_PREVIEW_TTL_MS,
   switchDigest,
   switchedExecutor,
-  switchProofBinding,
   type SwitchTarget,
 } from "./switch.js";
 import { waitSession } from "./wait.js";
@@ -92,6 +98,8 @@ type SessionRequest = Extract<
       | "session.placement.show"
       | "session.rename"
       | "session.resume"
+      | "session.setup.confirm"
+      | "session.setup.preview"
       | "session.show"
       | "session.spawn"
       | "session.spawn.confirm"
@@ -785,11 +793,6 @@ const forkWorkspaceId = Effect.fn("Session.forkWorkspaceId")(function* (
   return record.sourceWorkspaceId;
 });
 
-/** The instant a preview minted now stops being confirmable. */
-const switchDeadline = Effect.map(Clock.currentTimeMillis, (now) =>
-  new Date(now + SWITCH_PREVIEW_TTL_MS).toISOString(),
-);
-
 /** What a switch will do, refused here when the target's executor lacks a capability; nothing persists until the confirmation. */
 const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
   services: SessionRequestServices,
@@ -801,7 +804,7 @@ const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
   const { commandId, sessionId, target } = request.parameters;
   const { session: source } = yield* services.database.showSession(sessionId);
   const binding = yield* forkBinding(services.executors, source, target);
-  const validUntil = yield* switchDeadline;
+  const validUntil = yield* previewDeadline;
   const bound = {
     commandId,
     expectedRevision: source.revision,
@@ -815,73 +818,10 @@ const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
     method: "session.switch.preview" as const,
     path: binding.path,
     proof: services.database.previewProofs.seal(
-      switchProofBinding(inputDigest, validUntil),
+      previewProofBinding(inputDigest, validUntil),
     ),
     validUntil,
   };
-});
-
-const switchConflict = (message: string, retryable: boolean) =>
-  Effect.fail(makeNodeRuntimeError("storage_conflict", message, retryable));
-
-type PreviewConfirmation = {
-  readonly expectedRevision: string;
-  readonly inputDigest: string;
-  readonly proof: string;
-  readonly validUntil: string;
-};
-
-type MintedPreview = Pick<
-  PreviewConfirmation,
-  "inputDigest" | "proof" | "validUntil"
->;
-
-type PreviewOperation = "fork" | "spawn" | "switch";
-
-/** A new confirmation carries what this Node's preview minted for this actor, within its expiry. */
-const requireMintedPreview = Effect.fn("Session.requireMintedPreview")(
-  function* (
-    services: SessionRequestServices,
-    input: {
-      readonly digest: string;
-      readonly operation: PreviewOperation;
-      readonly parameters: MintedPreview;
-    },
-  ) {
-    const { digest, operation, parameters } = input;
-    const minted =
-      parameters.inputDigest === digest &&
-      services.database.previewProofs.matches(
-        switchProofBinding(digest, parameters.validUntil),
-        parameters.proof,
-      );
-    if (
-      !minted ||
-      (yield* Clock.currentTimeMillis) >= Date.parse(parameters.validUntil)
-    )
-      return yield* switchConflict(
-        `The ${operation} confirmation no longer matches its preview or has expired.`,
-        false,
-      );
-  },
-);
-
-/** A new confirmation also sees the Session at the revision its preview saw. */
-const requireConfirmation = Effect.fn("Session.requireConfirmation")(function* (
-  services: SessionRequestServices,
-  source: Session,
-  input: {
-    readonly digest: string;
-    readonly operation: "fork" | "switch";
-    readonly parameters: PreviewConfirmation;
-  },
-) {
-  yield* requireMintedPreview(services, input);
-  if (source.revision !== input.parameters.expectedRevision)
-    return yield* switchConflict(
-      `The Session changed since the ${input.operation} preview.`,
-      true,
-    );
 });
 
 const requireSwitchConfirmation = (
@@ -943,7 +883,7 @@ const forkPreviewRequest = Effect.fn("Session.forkPreview")(function* (
   const { session: source } = yield* services.database.showSession(sessionId);
   const binding = yield* forkBinding(services.executors, source);
   const point = yield* forkPoint(services, source, turnId);
-  const validUntil = yield* switchDeadline;
+  const validUntil = yield* previewDeadline;
   const bound = {
     ...point,
     commandId,
@@ -957,7 +897,7 @@ const forkPreviewRequest = Effect.fn("Session.forkPreview")(function* (
     method: "session.fork.preview" as const,
     path: binding.path,
     proof: services.database.previewProofs.seal(
-      switchProofBinding(inputDigest, validUntil),
+      previewProofBinding(inputDigest, validUntil),
     ),
     validUntil,
   };
@@ -982,7 +922,7 @@ const requireForkConfirmation = Effect.fn("Session.requireForkConfirmation")(
     });
     const point = yield* forkPoint(services, source, parameters.turnId);
     if (point.checkpoint !== parameters.checkpoint)
-      return yield* switchConflict(
+      return yield* previewConflict(
         "The Session's worktree changed since the fork preview.",
         true,
       );
@@ -1049,7 +989,7 @@ const spawnPreviewRequest = Effect.fn("Session.spawnPreview")(function* (
   >,
 ) {
   yield* requireDelegationAdmission(services, request.parameters);
-  const validUntil = yield* switchDeadline;
+  const validUntil = yield* previewDeadline;
   const bound = { ...request.parameters, expectedRevision: "0" as const };
   const inputDigest = spawnDigest(LOCAL_USER_ACTOR_ID, bound);
   return {
@@ -1057,7 +997,7 @@ const spawnPreviewRequest = Effect.fn("Session.spawnPreview")(function* (
     inputDigest,
     method: "session.spawn.preview" as const,
     proof: services.database.previewProofs.seal(
-      switchProofBinding(inputDigest, validUntil),
+      previewProofBinding(inputDigest, validUntil),
     ),
     validUntil,
   };
@@ -1125,12 +1065,33 @@ const spawnConfirmRequest = Effect.fn("Session.spawnConfirm")(function* (
   };
 });
 
+const setupSessionRequest = Effect.fn("Session.setupRequest")(function* (
+  services: SessionRequestServices,
+  request: Extract<
+    SessionRequest,
+    {
+      readonly method: "session.setup.confirm" | "session.setup.preview";
+    }
+  >,
+) {
+  return yield* executeSetupRequest(
+    {
+      actorId: LOCAL_USER_ACTOR_ID,
+      database: services.database,
+      worktrees: yield* requireWorktrees(services),
+    },
+    request,
+  );
+});
+
 type PreviewedRequest = Extract<
   SessionRequest,
   {
     readonly method:
       | "session.fork.confirm"
       | "session.fork.preview"
+      | "session.setup.confirm"
+      | "session.setup.preview"
       | "session.spawn.confirm"
       | "session.spawn.preview"
       | "session.switch.confirm"
@@ -1141,14 +1102,11 @@ type PreviewedRequest = Extract<
 const isPreviewedRequest = (
   request: SessionRequest,
 ): request is PreviewedRequest =>
-  request.method === "session.fork.confirm" ||
-  request.method === "session.fork.preview" ||
-  request.method === "session.spawn.confirm" ||
-  request.method === "session.spawn.preview" ||
-  request.method === "session.switch.confirm" ||
-  request.method === "session.switch.preview";
+  /^session\.(?:fork|setup|spawn|switch)\.(?:confirm|preview)$/u.test(
+    request.method,
+  );
 
-/** A fork, a spawn or a switch previews what it will create, then creates it on a confirmation. */
+/** A fork, a setup script, a spawn or a switch previews what it will do, then does it on a confirmation. */
 const previewedSessionRequest = (
   services: SessionRequestServices,
   request: PreviewedRequest,
@@ -1158,6 +1116,9 @@ const previewedSessionRequest = (
       return forkConfirmRequest(services, request);
     case "session.fork.preview":
       return forkPreviewRequest(services, request);
+    case "session.setup.confirm":
+    case "session.setup.preview":
+      return setupSessionRequest(services, request);
     case "session.spawn.confirm":
       return spawnConfirmRequest(services, request);
     case "session.spawn.preview":

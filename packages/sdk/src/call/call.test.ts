@@ -304,6 +304,65 @@ void test("the typed call previews an executor spawn on a Node and accepts the c
   );
 });
 
+void test("the typed call returns a setup preview and verifies the receipt of the approval", async () => {
+  const previewed = {
+    approved: false,
+    commandId: "command_setup",
+    expectedRevision: "2",
+    inputDigest: "a".repeat(64),
+    method: "session.setup.preview",
+    proof: "B".repeat(43),
+    sessionId: "session_01",
+    setup: {
+      command: ["bash", "scripts/setup.sh"],
+      files: [{ path: "scripts/setup.sh", sha256: "d".repeat(64) }],
+    },
+    setupDigest: "c".repeat(64),
+    validUntil: at,
+  } as const;
+  const {
+    approved: _approved,
+    method: _method,
+    setup: _setup,
+    ...confirmation
+  } = previewed;
+  assert.deepEqual(
+    await clientFor(previewed).call(
+      "session.setup.preview",
+      { commandId: previewed.commandId, sessionId: previewed.sessionId },
+      options,
+    ),
+    previewed,
+  );
+  const approved = {
+    delivery: "new",
+    method: "session.setup.confirm",
+    receipt: {
+      ...renamed.receipt,
+      commandId: confirmation.commandId,
+      method: "session.setup.confirm",
+    },
+    sessionId: confirmation.sessionId,
+    setupDigest: confirmation.setupDigest,
+  } as const;
+  assert.deepEqual(
+    await clientFor(approved).call(
+      "session.setup.confirm",
+      confirmation,
+      options,
+    ),
+    approved,
+  );
+  await assert.rejects(
+    clientFor(approved).call(
+      "session.setup.confirm",
+      { ...confirmation, commandId: "command_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the typed call reads a Node's placement for one executor, and refuses an answer with no reason for a refusal", async () => {
   const placement = {
     capacity: { activeSessions: 0, maximumActiveSessions: 8 },
@@ -458,6 +517,8 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.switch.preview",
     "session.switch.confirm",
     "session.placement.show",
+    "session.setup.preview",
+    "session.setup.confirm",
     "session.rename",
     "turn.steer.preview",
     "turn.steer.confirm",

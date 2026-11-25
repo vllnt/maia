@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import { access, type FileHandle, lstat, open } from "node:fs/promises";
+import { isAbsolute, relative } from "node:path";
 
 import { Effect, Option } from "effect";
 
@@ -144,3 +146,19 @@ export const isExecutableFile = (path: string): Effect.Effect<boolean> =>
     Effect.map((kind) => kind === "file"),
     Effect.catch(() => Effect.succeed(false)),
   );
+
+const sha256 = (content: Uint8Array): string =>
+  createHash("sha256").update(content).digest("hex");
+
+/** A SHA-256 over a regular file's bytes, never through a final link; none for anything else. */
+export const digestRegularFile = (
+  path: string,
+  maximumBytes: number,
+): Effect.Effect<Option.Option<string>, NodeRuntimeError> =>
+  readRegularFile(path, maximumBytes).pipe(Effect.map(Option.map(sha256)));
+
+/** Whether `child` is `parent` or below it, by path alone. */
+export const isInside = (parent: string, child: string): boolean => {
+  const path = relative(parent, child);
+  return !isAbsolute(path) && path !== ".." && !path.startsWith("../");
+};

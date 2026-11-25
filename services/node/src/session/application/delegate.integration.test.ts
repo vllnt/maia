@@ -28,10 +28,10 @@ import {
   steerUnsupported,
   testRegistration,
 } from "../../testing/executor-registry.js";
+import { previewProofBinding } from "../preview-proof/index.js";
 
 import { spawnDigest } from "./delegate.js";
 import { executeSessionRequest } from "./requests.js";
-import { switchProofBinding } from "./switch.js";
 
 // Each test opens two Nodes on real SQLite, which a loaded host takes longer than the default 5 s to do.
 vi.setConfig({ testTimeout: 30_000 });
@@ -536,7 +536,7 @@ it.effect(
         expectedRevision: "0",
       });
       const proof = context.nodeB.database.previewProofs.seal(
-        switchProofBinding(inputDigest, validUntil),
+        previewProofBinding(inputDigest, validUntil),
       );
 
       const refused = yield* Effect.flip(

@@ -1,0 +1,98 @@
+---
+title: Run each Session in its own worktree
+description: A coding Session works in its own Git worktree. Its setup script runs contained and only after a person confirms it, and unsaved work is kept.
+---
+
+A coding Session works in its own Git worktree on its own branch, so two Sessions of one Project never write to the same files. The Project can name a setup script that prepares each new worktree (install dependencies, generate files). These commands are a source candidate: built and tested, but not release-qualified.
+
+## Name a setup script
+
+Put a `setup` command in the Project's `.maia/worktree.json`:
+
+```json
+{
+  "schemaVersion": 1,
+  "setup": ["/bin/sh", "scripts/setup.sh"]
+}
+```
+
+The command runs once in the new worktree, before the Session's first launch. The first argument is an absolute path or a bare name found on the Node's `PATH`. A command holds up to 32 arguments of up to 1,024 bytes each.
+
+The command must name a script file inside the worktree, because a confirmation can only cover text the Node can hash. A command that names none, such as `["/bin/sh", "-c", "make"]` or `["pnpm", "install"]`, is refused at the preview with `configuration_invalid`. Put the commands in a script file in the worktree and name that file.
+
+## Confirm the script
+
+A new or changed script never runs on its own. Until a person confirms it, the Session's setup stays pending and the Session does not start.
+
+```sh
+maia session setup apply <session-id> --dry-run
+maia session setup apply <session-id>
+maia --json session setup apply <session-id> --dry-run | maia session setup apply --confirm-stdin
+```
+
+The preview shows the command, each worktree file the command names with its SHA-256, and the digest of the whole script. Without `--dry-run`, `maia` shows the preview on a terminal and asks; `--yes` confirms without asking. The piped form confirms the exact preview you read.
+
+```text
+Session:                session_1
+Command:                /bin/sh scripts/setup.sh
+File scripts/setup.sh:  3f2a…
+Confirmed:              no
+Digest:                 9c1d…
+Command ID:             command_01
+Revision:               4
+Valid until:            2026-11-24T10:00:30.000Z
+```
+
+### What the digest covers
+
+The Node hashes the content of every file the command names, as the file resolves in the worktree:
+
+- A symbolic link is hashed by the file it leads to. If `setup.sh` links to `real.sh` and you edit `real.sh`, the digest changes and the script needs a new confirmation.
+- A link that leaves the worktree, or leads nowhere, fails the preview. So does a path through `..` and a path into `/proc`, because inside the sandbox those paths name something other than the file the Node read.
+- An absolute path that resolves inside the worktree is hashed like the relative one.
+- A path that names no file (a flag, a word, a folder, a device) adds nothing to the digest.
+- The program, the first word, may be any system tool, such as `/bin/sh`. After it, an absolute path to a regular file outside the worktree, such as `/usr/bin/env` or a script in `/var/tmp`, fails the preview: the digest cannot cover that file, and a decoy in the worktree could stand in for it. Put such a call in a script file in the worktree. The refusal applies to whole arguments only: a path inside a longer argument, such as `-c "sh /abs/script"` or `--rcfile=/abs/file`, is shown in the preview and digested as command text, and the Node does not read it as a file.
+
+A file the script reads or runs without the command naming it, such as a second script it calls, is not in the digest. Name the scripts you want covered, or keep one script file that holds the commands.
+
+### What a confirmation binds
+
+A confirmation approves that digest for the whole Project: every later Session of the Project runs the same script without asking again. Change the command or a file it names and the digest changes, so the next Session asks again.
+
+A confirmation is bound to the Project, to the digest you saw and to the approval the Project held when you previewed. If the script changed after the preview, or another Session of the Project confirmed a different script in between, the Node refuses the confirmation and you preview again. Two Sessions' confirmations never silently overwrite each other.
+
+A preview stays confirmable for 30 seconds and for the Session revision it saw. Repeat a confirmation with the same `--command-id` and the Node returns the same receipt instead of approving twice.
+
+If you start a Session whose script is not confirmed, the setup fails with `configuration_invalid` and names `session.setup.preview` and `session.setup.confirm`.
+
+A confirmation cannot be revoked, only replaced. The Project keeps its confirmed digest until you confirm a different one, and the Node never deletes a confirmation. Until then, a script that returns to its confirmed content runs again without a new confirmation. A confirmation also blocks deleting the Project's Workspace (the record is `ON DELETE RESTRICT`).
+
+### What the Node records
+
+When the setup runs, the Node keeps the digest of the script it ran with the Session's setup result, and it appends a `session.setup.completed` event with that digest and the outcome to the event journal. A setup that fails before any process exists (no `bwrap`, a command that is not found, a launch the process manager refuses) records no digest. Once the process starts, the digest is recorded, whether the script ran and failed or `bwrap` started and failed its own setup.
+
+## What contains the script
+
+On Linux, the script runs in a bubblewrap sandbox:
+
+- The file system is read-only, except the worktree.
+- `/run` is empty, apart from the resolver's folder. The script finds no user or system bus, daemon socket or runtime folder in `/run`, so it cannot start a process outside the sandbox through the user's service manager. Abstract sockets, such as X11's, are not files and stay reachable (see below).
+- `/tmp` and the scratch folder (`HOME` and `TMPDIR`) are in memory and vanish with the script.
+- The home folder of the operating-system user and the Node's state, runtime and observability roots (wherever `TMPDIR` or `XDG_*` put them) are empty. A root holds the folders of every profile and the temp folders and sockets of other Sessions, so the script sees none of them. It reads none of your keys, credentials or tool state, or the Node's own files, including its credential and socket. Tools installed in your home (version managers, a user-local `node` or `pnpm`) are hidden too, so the script needs tools installed system-wide or in the worktree.
+- The Git directory of the Project is read-only, so the script cannot commit. It is empty for the script, and Git commands in the worktree fail, when the configuration Git applies to the worktree holds a credential (a remote URL with a token or password, an `http.extraHeader`, a credential helper script) or Git cannot read it. A scan of the whole Git directory also empties it on any doubt: an `include.path` or `includeIf.*.path` setting in a configuration file (`config`, `config.worktree`, or a linked worktree's `config.worktree`), a `modules` folder (the repository has submodules), a configuration file that is not a plain file, or a credential in one of those files.
+- The script runs in its own user, process, IPC and host-name namespaces and stops with the Node.
+
+A script that runs past 15 minutes is stopped with the processes it started, and the Session's setup fails with `deadline_exceeded`.
+
+A Node that finds no `bwrap` on its `PATH` refuses to run the script and fails the setup with `host_bubblewrap_missing`. It never runs the script unconfined. A Node that admits no Project commands also refuses, and fails the setup with `command_not_implemented`.
+
+### What the sandbox does not cover
+
+- **The network.** The script shares the Node's network and its abstract sockets. The vendor sandbox work (S47b) owns network isolation.
+- **Other readable files.** The script reads any file on the system that the user can read, except the folders above.
+- **What the files run.** The confirmation covers the command and the files it names, not what those files download or call. Confirm a script as you would run it yourself.
+- **A change between the check and the end of the run.** The Node checks the digest just before it launches the script. The worktree stays writable while the script runs, and a shell reads its script as it goes, so a file can change after the check for as long as the script runs, not only before the launch. Until S47b, treat the worktree as untrusted from the preview until the setup ends: nothing else should write to it.
+
+## Keep unsaved work
+
+When a Session is archived, the Node commits its dirty and untracked files to the Session's branch and leaves them in the worktree, so the work stays reachable after the worktree is pruned. An archived worktree stays for an hour before the Node prunes it, and it never prunes a worktree with uncommitted changes.

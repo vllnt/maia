@@ -725,6 +725,44 @@ export const sessionSwitchConfirmParametersEffectSchema = Schema.Struct(
   sessionSwitchConfirmation,
 );
 
+const sha256HexEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[a-f0-9]{64}$/u),
+);
+
+/**
+ * What a person repeats to confirm a Project setup script: the preview's
+ * digest and proof, bound to the Session revision it saw and to the digest of
+ * the script as the worktree holds it.
+ */
+const sessionSetupConfirmation = {
+  commandId: protocolIdentifierEffectSchema,
+  expectedRevision: revisionEffectSchema,
+  ...sessionPreviewProof,
+  sessionId: protocolIdentifierEffectSchema,
+  setupDigest: sha256HexEffectSchema,
+};
+
+/** The script a coding Session's worktree would run: its command and the digest of each worktree file the command names. */
+const sessionSetupScriptEffectSchema = Schema.Struct({
+  command: Schema.Array(Schema.String.check(Schema.isMaxLength(1024))).check(
+    Schema.isBetweenLength(1, 32),
+  ),
+  files: Schema.Array(
+    Schema.Struct({
+      path: Schema.String.check(Schema.isMaxLength(1024)),
+      sha256: sha256HexEffectSchema,
+    }),
+  ).check(Schema.isMaxLength(32)),
+});
+
+export const sessionSetupPreviewParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+});
+export const sessionSetupConfirmParametersEffectSchema = Schema.Struct(
+  sessionSetupConfirmation,
+);
+
 /**
  * The grant a child's parent holds: host authority and the permission mode it
  * passes to its vendor CLI. The caller read it from the parent's own Node. A
@@ -1006,6 +1044,32 @@ export const sessionSwitchConfirmResultEffectSchema = Schema.Struct({
   method: Schema.Literal("session.switch.confirm"),
 });
 
+/** What confirming will approve: the script and its digest, and whether the Project has approved that digest already. */
+export const sessionSetupPreviewResultEffectSchema = Schema.Struct({
+  ...sessionSetupConfirmation,
+  approved: Schema.Boolean,
+  method: Schema.Literal("session.setup.preview"),
+  setup: sessionSetupScriptEffectSchema,
+});
+
+/** The approval under its receipt: the Project runs a script with this digest without asking again. */
+export const sessionSetupConfirmResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.setup.confirm"),
+  receipt: commandReceiptEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+  setupDigest: sha256HexEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.state === "succeeded" &&
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.sessionId,
+    { expected: "a setup approval matching its receipt" },
+  ),
+);
+
 /** What a spawn will do: the child, its grant and its parent, sealed for the confirmation. */
 export const sessionSpawnPreviewResultEffectSchema = Schema.Struct({
   ...sessionSpawnConfirmation,
@@ -1266,6 +1330,14 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionSwitchConfirmParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.setup.preview"),
+    parameters: sessionSetupPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.setup.confirm"),
+    parameters: sessionSetupConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.spawn.preview"),
     parameters: sessionSpawnPreviewParametersEffectSchema,
   }),
@@ -1296,6 +1368,8 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionForkConfirmResultEffectSchema,
   sessionSwitchPreviewResultEffectSchema,
   sessionSwitchConfirmResultEffectSchema,
+  sessionSetupPreviewResultEffectSchema,
+  sessionSetupConfirmResultEffectSchema,
   sessionSpawnPreviewResultEffectSchema,
   sessionSpawnConfirmResultEffectSchema,
 ]);

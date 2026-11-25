@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { gitConfigCredential, repositoryConfigEntries } from "./lifecycle.js";
+import {
+  configFileEntries,
+  configFileReason,
+  gitConfigCredential,
+  repositoryConfigEntries,
+} from "./lifecycle.js";
 
 const entry = (key: string, value = "") => ({ key, value });
 
@@ -19,6 +24,19 @@ describe("a coding worker's Git read guard", () => {
       entry("remote.origin.url", "https://github.com/maia/app.git"),
       entry("core.sparsecheckout"),
     ]);
+  });
+
+  it("reads every entry of one configuration file, which has no scope", () => {
+    const output = [
+      "core.bare",
+      "remote.origin.url\nhttps://github.com/maia/app.git",
+      "",
+    ].join("\0");
+    expect(configFileEntries(output)).toEqual([
+      entry("core.bare"),
+      entry("remote.origin.url", "https://github.com/maia/app.git"),
+    ]);
+    expect(configFileEntries("")).toEqual([]);
   });
 
   it("allows plain remotes, SSH user names and named credential helpers", () => {
@@ -93,5 +111,58 @@ describe("a coding worker's Git read guard", () => {
     );
     expect(found).toEqual(cases.map((testCase) => testCase[2]));
     expect(found.join(" ")).not.toMatch(/hunter2|c2VjcmV0/u);
+  });
+});
+
+describe("the scan of the files in a common Git directory", () => {
+  it("withholds a file that includes another, whatever the condition names", () => {
+    const includes = [
+      "include.path",
+      "includeif.onbranch:main.path",
+      "includeif.gitdir:/work/app/.path",
+      "includeif.hasconfig:remote.*.url:https://example.invalid/**.path",
+      "INCLUDE.PATH",
+      "includeIf.onbranch:main.path",
+    ];
+    expect(
+      includes.map((key) => configFileReason([entry(key, "creds.inc")])),
+    ).toEqual(
+      includes.map(() => "a Git configuration file includes another file"),
+    );
+  });
+
+  it("does not take another setting for an include", () => {
+    expect(
+      configFileReason([
+        entry("remote.include.path", "x"),
+        entry("core.includepath", "x"),
+        entry("includeif.onbranch:main.pathspec", "x"),
+        entry("core.sparsecheckout"),
+      ]),
+    ).toBeUndefined();
+  });
+
+  it("withholds a file with a credential and names the kind, never the value", () => {
+    const reason = configFileReason([
+      entry("remote.origin.url", "https://ghp_hunter2@github.com/maia/app.git"),
+    ]);
+
+    expect(reason).toBe(
+      "a Git configuration file holds a URL with a user name, password or secret query",
+    );
+    expect(reason).not.toContain("hunter2");
+    expect(
+      configFileReason([entry("http.extraheader", "Bearer hunter2")]),
+    ).toBe("a Git configuration file holds an http.extraHeader setting");
+  });
+
+  it("allows a plain file", () => {
+    expect(
+      configFileReason([
+        entry("core.bare", "false"),
+        entry("remote.origin.url", "https://github.com/maia/app.git"),
+      ]),
+    ).toBeUndefined();
+    expect(configFileReason([])).toBeUndefined();
   });
 });

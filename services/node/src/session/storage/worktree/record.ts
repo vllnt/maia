@@ -3,6 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { appendDerivedEvent } from "../../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import type { SessionWorktreeProjection } from "../record/index.js";
 
 export type SessionWorktreeSetupState =
@@ -201,21 +203,55 @@ export const listDueSessionWorktrees = (
     .all(now, limit)
     .map(recordFromRow);
 
-/** The one-time setup moves from pending to its outcome; a failure may retry. */
+/** The outcome of a Session's setup: the digest of the script that ran, none when no script launched. */
+type SetupResult = {
+  readonly recordedAt: string;
+  readonly sessionId: string;
+  readonly setupDigest?: string;
+  readonly state: "failed" | "succeeded";
+};
+
+const journalSetupResult = (database: DatabaseSync, input: SetupResult) => {
+  appendDerivedEvent(database, {
+    aggregateId: input.sessionId,
+    aggregateType: "session-worktree-setup",
+    kind: "session.setup.completed",
+    payloadJson: JSON.stringify({
+      sessionId: input.sessionId,
+      ...(input.setupDigest === undefined
+        ? {}
+        : { setupDigest: input.setupDigest }),
+      state: input.state,
+    }),
+    recordedAt: input.recordedAt,
+  });
+};
+
+/**
+ * The one-time setup moves from pending to its outcome; a failure may retry.
+ * The result keeps the digest of the script that ran, and the event journal
+ * records it.
+ */
 export const recordSessionWorktreeSetup = (
   database: DatabaseSync,
-  input: {
-    readonly recordedAt: string;
-    readonly sessionId: string;
-    readonly state: "failed" | "succeeded";
-  },
+  input: SetupResult,
 ): void => {
-  database
-    .prepare(
-      `UPDATE session_worktrees SET setup_state = ?, updated_at = ?
-       WHERE session_id = ? AND setup_state IN ('pending', 'failed')`,
-    )
-    .run(input.state, input.recordedAt, input.sessionId);
+  inImmediateTransaction(database, () => {
+    const { changes } = database
+      .prepare(
+        `UPDATE session_worktrees
+         SET setup_state = ?, setup_digest = NULLIF(?, ''), updated_at = ?
+         WHERE session_id = ? AND setup_state IN ('pending', 'failed')`,
+      )
+      .run(
+        input.state,
+        input.setupDigest ?? "",
+        input.recordedAt,
+        input.sessionId,
+      );
+    if (changes === 0) return;
+    journalSetupResult(database, input);
+  });
 };
 
 /**

@@ -28,6 +28,7 @@ import { sessionStartRequestDigest } from "../storage/record/index.js";
 
 import {
   actorId,
+  confirmSetupScript,
   makeCodingFixture,
   makeRoot,
   removeRoot,
@@ -51,6 +52,15 @@ const committed: RepositoryFiles = [
   ["README.md", "fixture\n"],
   ["src/app.ts", "export const answer = 41;\n"],
 ];
+
+/** A Project whose setup is a committed script: the form a confirmation covers. */
+const scriptedSetup = {
+  committed: [
+    ...committed,
+    ["scripts/setup.sh", "printf ready > setup-ran.txt\n"],
+  ],
+  config: { schemaVersion: 1, setup: ["/bin/sh", "scripts/setup.sh"] },
+} as const;
 
 const fixtureWith = async (
   options: {
@@ -242,14 +252,10 @@ describe("coding Session worktrees", () => {
   });
 
   it("runs the Project setup once before the first launch", async () => {
-    const fixture = await fixtureWith({
-      config: {
-        schemaVersion: 1,
-        setup: ["/bin/sh", "-c", "printf ready > setup-ran.txt"],
-      },
-    });
+    const fixture = await fixtureWith(scriptedSetup);
     const session = await createCoding(fixture);
     expect(session.worktree?.setup).toBe("pending");
+    await confirmSetupScript(fixture.service, session.id);
     await Effect.runPromise(fixture.service.prepare(session.id));
     const root = await worktreeRoot(fixture, session.workspaceId);
     expect(await readFile(join(root, "setup-ran.txt"), "utf8")).toBe("ready");
@@ -529,6 +535,37 @@ describe("coding Session worktrees", () => {
     );
     expect(shown.worktree?.state).toBe("removed");
     expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(0);
+  });
+
+  it("hands off 1 of 1 dirty and 1 of 1 untracked files to the kept branch and leaves both on disk", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await writeFile(join(root, "README.md"), "edited\n", "utf8");
+    await writeFile(join(root, "notes.txt"), "untracked\n", "utf8");
+    const archived = await archive(fixture, session.id, session.revision);
+    if (archived.method !== "session.archive")
+      throw new Error("Not an archive.");
+    const branch = session.worktree?.branch ?? "";
+    expect(archived.archive?.snapshot).toBe("committed");
+    const changed = await runGit(fixture.repository, [
+      "diff",
+      "--name-status",
+      "main",
+      branch,
+    ]);
+    expect(changed.trim().split("\n").toSorted()).toEqual([
+      "A\tnotes.txt",
+      "M\tREADME.md",
+    ]);
+    expect(
+      await runGit(fixture.repository, ["show", `${branch}:README.md`]),
+    ).toBe("edited\n");
+    expect(
+      await runGit(fixture.repository, ["show", `${branch}:notes.txt`]),
+    ).toBe("untracked\n");
+    expect(await readFile(join(root, "README.md"), "utf8")).toBe("edited\n");
+    expect(await readFile(join(root, "notes.txt"), "utf8")).toBe("untracked\n");
   });
 
   it("keeps the checkout of an archived Session when a lost manager create discards its Workspace", async () => {
@@ -909,13 +946,9 @@ describe("coding Session worktrees", () => {
   });
 
   it("launches a coding Session writable, after its setup, from its own worktree identity", async () => {
-    const fixture = await fixtureWith({
-      config: {
-        schemaVersion: 1,
-        setup: ["/bin/sh", "-c", "printf ready > setup-ran.txt"],
-      },
-    });
+    const fixture = await fixtureWith(scriptedSetup);
     const session = await createCoding(fixture);
+    await confirmSetupScript(fixture.service, session.id);
     const opened = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
@@ -1026,6 +1059,58 @@ describe("coding Session worktrees", () => {
     await configure("--unset", "include.path");
     expect(await prepare()).toMatchObject(clean);
     await configure("sendemail.smtppass", "secret");
+    expect(await prepare()).not.toHaveProperty("gitRead");
+  });
+
+  it("withholds Git metadata for configuration in the common directory that the Session's own Git does not apply", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const prepare = () =>
+      Effect.runPromise(fixture.service.prepare(session.id));
+    const clean = await readable(fixture, session.workspaceId);
+    const inGitDirectory = (...parts: string[]) =>
+      join(fixture.repository, ".git", ...parts);
+    expect(await prepare()).toMatchObject(clean);
+
+    // An include for another branch: the Session is on its own.
+    await writeFile(inGitDirectory("creds.inc"), "[core]\n\teditor = vi\n");
+    await runGit(fixture.repository, [
+      "config",
+      "includeIf.onbranch:main.path",
+      "creds.inc",
+    ]);
+    expect(await prepare()).not.toHaveProperty("gitRead");
+    await runGit(fixture.repository, [
+      "config",
+      "--unset",
+      "includeIf.onbranch:main.path",
+    ]);
+    expect(await prepare()).toMatchObject(clean);
+
+    // The main worktree's own configuration, which this worktree does not read.
+    const extraHeader = "[http]\n\textraHeader = Bearer x\n";
+    await writeFile(inGitDirectory("config.worktree"), extraHeader);
+    expect(await prepare()).not.toHaveProperty("gitRead");
+    await writeFile(
+      inGitDirectory("config.worktree"),
+      "[core]\n\teditor = vi\n",
+    );
+    expect(await prepare()).toMatchObject(clean);
+    await rm(inGitDirectory("config.worktree"));
+
+    // A submodule's Git directory, even before it holds a credential.
+    await mkdir(inGitDirectory("modules", "sub"), { recursive: true });
+    await writeFile(inGitDirectory("modules", "sub", "config"), "[core]\n");
+    expect(await prepare()).not.toHaveProperty("gitRead");
+    await rm(inGitDirectory("modules"), { recursive: true });
+    expect(await prepare()).toMatchObject(clean);
+
+    // Another worktree's own configuration.
+    await mkdir(inGitDirectory("worktrees", "other"), { recursive: true });
+    await writeFile(
+      inGitDirectory("worktrees", "other", "config.worktree"),
+      extraHeader,
+    );
     expect(await prepare()).not.toHaveProperty("gitRead");
   });
 });

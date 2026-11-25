@@ -1,6 +1,6 @@
-import { isAbsolute, join, relative } from "node:path";
+import { join } from "node:path";
 
-import { Effect } from "effect";
+import { Effect, type FileSystem, Ref } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { SessionWorktreeRecord } from "../storage/index.js";
@@ -13,7 +13,14 @@ import {
   type SessionWorktreeServiceInput,
 } from "./context.js";
 import { excludedFromGit, injectWorkerSkills } from "./copies.js";
-import { repositoryConfigList, snapshotWorktree } from "./git.js";
+import { isInside, pathKind } from "./files.js";
+import {
+  configFileList,
+  repositoryConfigList,
+  type SessionGit,
+  snapshotWorktree,
+} from "./git.js";
+import { readSetupScript, type SetupScript } from "./setup.js";
 
 const setupUnavailable = () =>
   makeNodeRuntimeError(
@@ -44,40 +51,119 @@ const setupTemporaryDirectory = (
     );
 };
 
-const runSetup = Effect.fn("SessionWorktree.runSetup")(function* (
+/** What a person reviews before the script runs. */
+export type SetupReview = {
+  /** Whether the Project's confirmed digest matches this script. */
+  readonly approved: boolean;
+  /** The digest the Project has confirmed now, none before any; a confirmation replaces that digest. */
+  readonly previousDigest?: string;
+  readonly script: SetupScript;
+  readonly sourceWorkspaceId: string;
+};
+
+/** What a person's confirmation records. */
+export type SetupApproval = {
+  readonly actorId: string;
+  readonly commandId: string;
+  /** The Project's confirmed digest when the person previewed; a different one now refuses the confirmation. */
+  readonly previousDigest?: string;
+  readonly requestDigest: string;
+  readonly sessionId: string;
+  readonly setupDigest: string;
+};
+
+/** The script the Session's worktree would run, read where it would run. */
+const readScript = Effect.fn("SessionWorktree.readScript")(function* (
   input: SessionWorktreeServiceInput,
   record: SessionWorktreeRecord,
 ) {
-  if (input.setup === undefined) return yield* Effect.fail(setupUnavailable());
   const worktree = yield* requireLiveWorktree(input, record.workspaceId);
-  yield* input.setup({
+  return yield* readSetupScript(input.fileSystem, {
     command: record.setupCommand ?? [],
-    commandId: derivedCommandId("command_setup", record.sessionId),
-    temporaryDirectory: yield* setupTemporaryDirectory(input, record.sessionId),
-    worktree: {
-      gitCommonDevice: worktree.gitCommonDirectoryIdentity.device,
-      gitCommonDirectory: worktree.gitCommonDirectory,
-      gitCommonInode: worktree.gitCommonDirectoryIdentity.inode,
-      rootDevice: worktree.rootIdentity.device,
-      rootInode: worktree.rootIdentity.inode,
-      rootPath: worktree.rootPath,
-      workspaceId: record.workspaceId,
-    },
+    rootPath: worktree.rootPath,
   });
 });
 
-const runPendingSetup = Effect.fn("SessionWorktree.runPendingSetup")(function* (
+const requireSetupToReview = (record: SessionWorktreeRecord) => {
+  if (record.setup === "none")
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The Session's Project has no setup script to confirm.",
+      ),
+    );
+  return record.setup === "succeeded"
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "storage_conflict",
+          "The Project setup script already ran for this Session.",
+        ),
+      )
+    : Effect.void;
+};
+
+/** The Session's setup script and whether a person has confirmed this exact script for its Project. */
+export const reviewSessionSetup = Effect.fn("SessionWorktree.reviewSetup")(
+  function* (input: SessionWorktreeServiceInput, sessionId: string) {
+    const record = yield* requireRecord(input, sessionId);
+    yield* requireSetupToReview(record);
+    const script = yield* readScript(input, record);
+    const previousDigest =
+      yield* input.database.sessionWorktrees.readSetupApproval(
+        record.sourceWorkspaceId,
+      );
+    return {
+      approved: previousDigest === script.digest,
+      ...(previousDigest === undefined ? {} : { previousDigest }),
+      script,
+      sourceWorkspaceId: record.sourceWorkspaceId,
+    } satisfies SetupReview;
+  },
+);
+
+/**
+ * Before the script runs, the Project must have confirmed this exact script.
+ * A new or changed one waits and the Session's setup stays pending. Answers
+ * the script that passed, whose digest the Session's setup result records.
+ */
+const requireSetupConfirmed = Effect.fn(
+  "SessionWorktree.requireSetupConfirmed",
+)(function* (
   input: SessionWorktreeServiceInput,
   record: SessionWorktreeRecord,
 ) {
-  if (record.setup === "none" || record.setup === "succeeded") return;
-  const outcome = yield* Effect.result(runSetup(input, record));
-  yield* input.database.sessionWorktrees.recordSetup({
-    sessionId: record.sessionId,
-    state: outcome._tag === "Success" ? "succeeded" : "failed",
-  });
-  if (outcome._tag === "Failure") return yield* Effect.fail(outcome.failure);
+  const script = yield* readScript(input, record);
+  const confirmed = yield* input.database.sessionWorktrees.readSetupApproval(
+    record.sourceWorkspaceId,
+  );
+  if (confirmed !== script.digest)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The Project setup script is new or changed and waits for a person's confirmation: preview it with session.setup.preview and confirm it with session.setup.confirm, then start the Session again.",
+      ),
+    );
+  return script;
 });
+
+/** Records the confirmation of the script the worktree holds now; a script that changed since the preview fails. */
+export const approveSessionSetup = Effect.fn("SessionWorktree.approveSetup")(
+  function* (input: SessionWorktreeServiceInput, approval: SetupApproval) {
+    const review = yield* reviewSessionSetup(input, approval.sessionId);
+    if (review.script.digest !== approval.setupDigest)
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "storage_conflict",
+          "The setup script changed since its preview.",
+          true,
+        ),
+      );
+    return yield* input.database.sessionWorktrees.approveSetup({
+      ...approval,
+      sourceWorkspaceId: review.sourceWorkspaceId,
+    });
+  },
+);
 
 /** One entry of the repository's own configuration, as Git applies it. */
 export type GitConfigEntry = {
@@ -88,23 +174,35 @@ export type GitConfigEntry = {
 /** Scopes the repository's Git directory holds; the Node's own `-c` flags are `command`. */
 const REPOSITORY_SCOPES = new Set(["local", "worktree"]);
 
+/** One `key\nvalue` record of `git config --null --list` (a bare `key` for a value-less boolean). */
+const configRecord = (record: string): GitConfigEntry => {
+  const split = record.indexOf("\n");
+  return split === -1
+    ? { key: record, value: "" }
+    : { key: record.slice(0, split), value: record.slice(split + 1) };
+};
+
 /**
  * The local and worktree entries of `git config --show-scope --null --list`:
- * a scope, then `key\nvalue` (a bare `key` for a value-less boolean).
+ * a scope, then a record.
  */
 export const repositoryConfigEntries = (
   output: string,
 ): readonly GitConfigEntry[] => {
   const fields = output.split("\0");
-  return fields.flatMap((scope, index) => {
-    if (index % 2 !== 0 || !REPOSITORY_SCOPES.has(scope)) return [];
-    const record = fields[index + 1] ?? "";
-    const split = record.indexOf("\n");
-    return split === -1
-      ? [{ key: record, value: "" }]
-      : [{ key: record.slice(0, split), value: record.slice(split + 1) }];
-  });
+  return fields.flatMap((scope, index) =>
+    index % 2 !== 0 || !REPOSITORY_SCOPES.has(scope)
+      ? []
+      : [configRecord(fields[index + 1] ?? "")],
+  );
 };
+
+/** The entries of `git config --file <file> --null --list`: one record each. */
+export const configFileEntries = (output: string): readonly GitConfigEntry[] =>
+  output
+    .split("\0")
+    .filter((record) => record !== "")
+    .map(configRecord);
 
 const URL_USERINFO = /([a-z][a-z\d+.-]*):\/\/([^\s/?#@]*)@/giu;
 
@@ -171,10 +269,89 @@ export const gitConfigCredential = (
 ): string | undefined =>
   entries.map(entryCredential).find((named) => named !== undefined);
 
-const inside = (parent: string, child: string): boolean => {
-  const path = relative(parent, child);
-  return !isAbsolute(path) && path !== ".." && !path.startsWith("../");
+/** `include.path` and `includeIf.<condition>.path`: a file Git may read when the condition holds. */
+const INCLUDE_KEY = /^include(?:if\..+)?\.path$/iu;
+
+/**
+ * Why one configuration file keeps the Git directory unreadable, or nothing:
+ * it names a file to include, which Git applies on another branch or in
+ * another worktree, or it holds a credential.
+ */
+export const configFileReason = (
+  entries: readonly GitConfigEntry[],
+): string | undefined => {
+  if (entries.some(({ key }) => INCLUDE_KEY.test(key)))
+    return "a Git configuration file includes another file";
+  const credential = gitConfigCredential(entries);
+  return credential === undefined
+    ? undefined
+    : `a Git configuration file holds ${credential}`;
 };
+
+/** What the scan of a common Git directory reads: Git, the file system and where to run. */
+type CommonConfigScan = {
+  readonly commonDirectory: string;
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly git: SessionGit;
+  readonly rootPath: string;
+};
+
+/**
+ * The configuration files a worktree of the repository may read: the shared
+ * one, the main worktree's own, and one per linked worktree. Fails when
+ * reading the folder of linked worktrees fails.
+ */
+const configFilesOf = (scan: CommonConfigScan) =>
+  Effect.gen(function* () {
+    const folder = join(scan.commonDirectory, "worktrees");
+    const kind = yield* pathKind(folder);
+    const linked =
+      kind === "missing" ? [] : yield* scan.fileSystem.readDirectory(folder);
+    return [
+      join(scan.commonDirectory, "config"),
+      join(scan.commonDirectory, "config.worktree"),
+      ...linked.map((name) => join(folder, name, "config.worktree")),
+    ];
+  });
+
+const fileWithholdReason = Effect.fn(
+  "SessionWorktree.configFileWithholdReason",
+)(function* (scan: CommonConfigScan, file: string) {
+  const kind = yield* pathKind(file);
+  if (kind !== "file")
+    return kind === "missing"
+      ? undefined
+      : "a Git configuration file is not a plain file";
+  const listed = yield* Effect.result(
+    configFileList(scan.git, { file, rootPath: scan.rootPath }),
+  );
+  return listed._tag === "Failure"
+    ? "Git could not read a configuration file"
+    : configFileReason(configFileEntries(listed.success));
+});
+
+/**
+ * Why the common Git directory stays unreadable, or nothing. A worker or
+ * setup script that reads the directory reads every file in it, beyond the
+ * configuration Git applies to its own worktree, so the scan covers the
+ * other files that hold configuration: an include (which may apply on
+ * another branch), a submodule's Git directory (`modules`), the main
+ * worktree's `config.worktree` and each linked worktree's. Any doubt
+ * withholds. A reason never holds a configuration value.
+ */
+const commonConfigWithholdReason = Effect.fn(
+  "SessionWorktree.commonConfigWithholdReason",
+)(function* (scan: CommonConfigScan) {
+  if ((yield* pathKind(join(scan.commonDirectory, "modules"))) !== "missing")
+    return "the repository has submodules";
+  const files = yield* Effect.result(configFilesOf(scan));
+  if (files._tag === "Failure")
+    return "the Git directory's configuration files cannot be listed";
+  const reasons = yield* Effect.forEach(files.success, (file) =>
+    fileWithholdReason(scan, file),
+  );
+  return reasons.find((reason) => reason !== undefined);
+});
 
 const withheld = (record: SessionWorktreeRecord, reason: string) =>
   Effect.logWarning(
@@ -185,30 +362,38 @@ const withheld = (record: SessionWorktreeRecord, reason: string) =>
     ]),
   ).pipe(Effect.asVoid);
 
-/** Why the worktree's Git metadata stays unreadable, or nothing. */
+/**
+ * Why the worktree's Git metadata stays unreadable, or nothing: the
+ * configuration Git applies to the worktree, then the rest of the common
+ * directory, which a reader sees whole.
+ */
 const withholdReason = Effect.fn("SessionWorktree.gitReadWithholdReason")(
   function* (
     input: SessionWorktreeServiceInput,
     workspaceId: string,
     worktree: {
+      readonly gitCommonDirectory: string;
       readonly gitDirectory: string;
       readonly rootPath: string;
     },
   ) {
+    const git = gitFor(input, { workspaceId }, worktree.gitDirectory);
     const listed = yield* Effect.result(
-      repositoryConfigList(
-        gitFor(input, { workspaceId }, worktree.gitDirectory),
-        worktree.rootPath,
-      ),
+      repositoryConfigList(git, worktree.rootPath),
     );
     if (listed._tag === "Failure")
       return "Git could not read the repository configuration";
     const credential = gitConfigCredential(
       repositoryConfigEntries(listed.success),
     );
-    return credential === undefined
-      ? undefined
-      : `the repository configuration holds ${credential}`;
+    if (credential !== undefined)
+      return `the repository configuration holds ${credential}`;
+    return yield* commonConfigWithholdReason({
+      commonDirectory: worktree.gitCommonDirectory,
+      fileSystem: input.fileSystem,
+      git,
+      rootPath: worktree.rootPath,
+    });
   },
 );
 
@@ -217,7 +402,9 @@ const withholdReason = Effect.fn("SessionWorktree.gitReadWithholdReason")(
  * worktree, or nothing, which keeps Git metadata unreadable. The Node grants
  * them for its own live worktree whose Git directory sits inside the common
  * directory, after reading the repository's configuration (includes
- * resolved) and finding no credential. Any doubt withholds them.
+ * resolved) and scanning the common directory's other configuration files
+ * and submodules, and finding no credential or include. Any doubt withholds
+ * them.
  */
 const readableGitDirectories = Effect.fn(
   "SessionWorktree.readableGitDirectories",
@@ -231,7 +418,7 @@ const readableGitDirectories = Effect.fn(
   if (live._tag === "Failure")
     return yield* withheld(record, "the worktree failed its identity check");
   const worktree = live.success;
-  const reason = inside(worktree.gitCommonDirectory, worktree.gitDirectory)
+  const reason = isInside(worktree.gitCommonDirectory, worktree.gitDirectory)
     ? yield* withholdReason(input, record.workspaceId, worktree)
     : "the worktree's Git directory is outside the common directory";
   if (reason !== undefined) return yield* withheld(record, reason);
@@ -242,11 +429,69 @@ const readableGitDirectories = Effect.fn(
 });
 
 /**
+ * Runs the Session's setup command. It sees the repository's Git directory
+ * where a worker may read it: a credential in the repository's configuration
+ * keeps the directory out of the sandbox. `onSpawn` runs once the command's
+ * process exists.
+ */
+const runSetup = Effect.fn("SessionWorktree.runSetup")(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+  onSpawn: Effect.Effect<void>,
+) {
+  if (input.setup === undefined) return yield* Effect.fail(setupUnavailable());
+  const worktree = yield* requireLiveWorktree(input, record.workspaceId);
+  const gitRead = yield* readableGitDirectories(input, record);
+  yield* input.setup({
+    command: record.setupCommand ?? [],
+    commandId: derivedCommandId("command_setup", record.sessionId),
+    gitCommonReadable: gitRead !== undefined,
+    onSpawn,
+    temporaryDirectory: yield* setupTemporaryDirectory(input, record.sessionId),
+    worktree: {
+      gitCommonDevice: worktree.gitCommonDirectoryIdentity.device,
+      gitCommonDirectory: worktree.gitCommonDirectory,
+      gitCommonInode: worktree.gitCommonDirectoryIdentity.inode,
+      rootDevice: worktree.rootIdentity.device,
+      rootInode: worktree.rootIdentity.inode,
+      rootPath: worktree.rootPath,
+      workspaceId: record.workspaceId,
+    },
+  });
+});
+
+const runPendingSetup = Effect.fn("SessionWorktree.runPendingSetup")(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+) {
+  if (record.setup === "none" || record.setup === "succeeded") return;
+  // A refusal here leaves the setup pending: the script has not run.
+  const script =
+    input.setup === undefined
+      ? undefined
+      : yield* requireSetupConfirmed(input, record);
+  const spawned = yield* Ref.make(false);
+  const outcome = yield* Effect.result(
+    runSetup(input, record, Ref.set(spawned, true)),
+  );
+  // A setup refused before its process existed ran nothing: it records no digest.
+  const launched = yield* Ref.get(spawned);
+  yield* input.database.sessionWorktrees.recordSetup({
+    sessionId: record.sessionId,
+    ...(script === undefined || !launched
+      ? {}
+      : { setupDigest: script.digest }),
+    state: outcome._tag === "Success" ? "succeeded" : "failed",
+  });
+  if (outcome._tag === "Failure") return yield* Effect.fail(outcome.failure);
+});
+
+/**
  * Prepares each launch of a coding Session: the Project setup it recorded
  * at creation runs once (a failure fails the launch and runs again on
  * resume), then the worker Skills land in the worktree and the Node records them.
  * Answers the Skills this launch injected and the Git directories its worker
- * may read, when the repository's configuration holds no credential.
+ * may read, when no credential or include is in the way.
  */
 export const prepareSessionWorktree = Effect.fn("SessionWorktree.prepare")(
   function* (input: SessionWorktreeServiceInput, sessionId: string) {

@@ -153,6 +153,30 @@ export const repositoryConfigList = (
   );
 
 /**
+ * One configuration file's own entries, `include` directives not followed,
+ * NUL-separated (`git config --file <file> --no-includes --null --list`).
+ */
+export const configFileList = (
+  context: SessionGit,
+  input: { readonly file: string; readonly rootPath: string },
+): Effect.Effect<string, NodeRuntimeError> =>
+  requireGit(
+    context,
+    {
+      args: [
+        "config",
+        "--file",
+        input.file,
+        "--no-includes",
+        "--null",
+        "--list",
+      ],
+      rootPath: input.rootPath,
+    },
+    "Git could not read a configuration file.",
+  );
+
+/**
  * The whole worktree except the files the Project copied in, such as `.env`:
  * they never reach the branch or the diff, even where the worktree's own
  * ignore rules miss them.

@@ -1,7 +1,18 @@
-import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import { homedir, userInfo } from "node:os";
+import {
+  basename,
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 
+import { EXECUTOR_HOST_ERROR_CODES } from "@maiaos/protocol";
 import { Effect, type FileSystem, Option, Stream } from "effect";
 
+import { canonicalJson, hash } from "../../canonical-json/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -13,7 +24,12 @@ import type {
   ProcessResourceManagerService,
 } from "../../runtime/process/resource/contract/index.js";
 
-import { isExecutableFile } from "./files.js";
+import {
+  digestRegularFile,
+  isExecutableFile,
+  isInside,
+  pathKind,
+} from "./files.js";
 import { sessionWorktreePolicy } from "./policy.js";
 
 /** The verified worktree a Project setup command runs in. */
@@ -31,8 +47,43 @@ export type SessionWorktreeSetupInput = {
   readonly command: readonly string[];
   /** The start command the setup belongs to. */
   readonly commandId: string;
+  /**
+   * Whether the command may read the repository's Git directory: not when its
+   * configuration holds a credential, such as a remote URL with a token.
+   */
+  readonly gitCommonReadable: boolean;
+  /** Runs once the command's process exists; a setup that fails earlier ran nothing. */
+  readonly onSpawn: Effect.Effect<void>;
   readonly temporaryDirectory: string;
   readonly worktree: SetupWorktree;
+};
+
+/** What the setup command launches: a program and its arguments. */
+export type SetupLaunch = {
+  readonly arguments_: readonly string[];
+  readonly executable: string;
+};
+
+/**
+ * How a setup command gets confined before it launches: the answer is the
+ * program that runs the command, or a refusal when nothing can confine it.
+ */
+export type SetupContainment = (
+  launch: SetupLaunch & {
+    /** The repository's common Git directory, which its worktrees keep their history in. */
+    readonly gitCommonDirectory: string;
+    /** Whether the command may read that directory; when not, it sees an empty one. */
+    readonly gitCommonReadable: boolean;
+    readonly temporaryDirectory: string;
+    readonly worktreeRoot: string;
+  },
+) => Effect.Effect<SetupLaunch, NodeRuntimeError>;
+
+export type SessionWorktreeSetupRunnerInput = {
+  readonly contain: SetupContainment;
+  readonly environment: Readonly<NodeJS.ProcessEnv>;
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly manager: ProcessResourceManagerService;
 };
 
 /**
@@ -47,8 +98,9 @@ export type SessionWorktreeSetupRunner = (
 const setupFailed = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("configuration_invalid", message);
 
-const INHERITED_KEYS = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
+const INHERITED_KEYS = ["LANG", "LC_ALL", "PATH", "USER"] as const;
 
+/** The scratch folder is also HOME, so a tool's caches land there and not in the Node's own home. */
 const setupEnvironment = (
   base: Readonly<NodeJS.ProcessEnv>,
   temporaryDirectory: string,
@@ -58,15 +110,9 @@ const setupEnvironment = (
       const value = base[key];
       return value === undefined ? [] : [[key, value] as const];
     }),
+    ["HOME", temporaryDirectory],
     ["TMPDIR", temporaryDirectory],
   ]);
-
-const within = (root: string, path: string): boolean => {
-  const relation = relative(root, path);
-  return (
-    relation === "" || (!relation.startsWith("..") && !isAbsolute(relation))
-  );
-};
 
 const executableOrNone = (real: string): Effect.Effect<Option.Option<string>> =>
   isExecutableFile(real).pipe(
@@ -121,7 +167,7 @@ export const resolveSetupExecutable = (
       fileSystem,
       resolve(input.worktreeRoot, input.name),
     ).pipe(
-      Effect.map(Option.filter((real) => within(input.worktreeRoot, real))),
+      Effect.map(Option.filter((real) => isInside(input.worktreeRoot, real))),
     );
   return firstOnPath(
     fileSystem,
@@ -141,8 +187,10 @@ const drainOutput = (process_: ManagedProcess) =>
 const runManaged = Effect.fn("SessionWorktree.runSetup")(function* (
   manager: ProcessResourceManagerService,
   request: ProcessResourceLaunchRequest,
+  onSpawn: Effect.Effect<void>,
 ) {
   const process_ = yield* manager.spawn(request);
+  yield* onSpawn;
   if (process_.control !== "process")
     return yield* Effect.fail(
       makeNodeRuntimeError(
@@ -182,12 +230,12 @@ const repositoryAuthority = (worktree: SetupWorktree) => ({
 
 const launchRequest = (
   input: SessionWorktreeSetupInput,
-  executable: string,
+  launch: SetupLaunch,
   environment: NodeJS.ProcessEnv,
 ): ProcessResourceLaunchRequest => ({
-  arguments_: input.command.slice(1),
+  arguments_: launch.arguments_,
   environment,
-  executable,
+  executable: launch.executable,
   limits: setupLimits,
   owner: {
     commandId: input.commandId,
@@ -225,13 +273,206 @@ const reportFailure = (
     ),
   );
 
-export type SessionWorktreeSetupRunnerInput = {
-  readonly environment: Readonly<NodeJS.ProcessEnv>;
-  readonly fileSystem: FileSystem.FileSystem;
-  readonly manager: ProcessResourceManagerService;
+/**
+ * Where the Node keeps its own files: its state, its runtime folder (the
+ * credential and the socket) and its observability folder, one per profile.
+ * The folders can sit apart, and under any `TMPDIR` or `XDG_*` folder the
+ * environment names. Each sits in a root that also holds the other profiles'
+ * folders and, for the runtime, the Sessions' temp folders and sockets.
+ */
+export type NodePrivatePaths = {
+  readonly observabilityPath: string;
+  readonly runtimeDirectory: string;
+  readonly stateDirectory: string;
 };
 
-const runSetup = Effect.fn("SessionWorktree.setup")(function* (
+/**
+ * The folders a setup command must not see: the OS user's home, where the
+ * user's credentials, keys and tool state live, and the Node's own folders
+ * with the roots that hold them. A profile folder stays named too, for a root
+ * that is the file system root, which a mask cannot cover.
+ */
+export const setupHiddenFolders = (
+  paths: NodePrivatePaths,
+): readonly string[] => {
+  const homes = [homedir()];
+  try {
+    homes.push(userInfo().homedir);
+  } catch {
+    // A user without an account entry has the home the environment names.
+  }
+  return [
+    ...new Set([
+      ...homes,
+      ...[
+        paths.stateDirectory,
+        paths.runtimeDirectory,
+        dirname(paths.observabilityPath),
+      ].flatMap((folder) => [folder, dirname(folder)]),
+    ]),
+  ];
+};
+
+/** The folders that exist and are not the root, without those inside another: a mask over one covers the rest. */
+const foldersToHide = (
+  fileSystem: FileSystem.FileSystem,
+  folders: readonly string[],
+): Effect.Effect<readonly string[]> =>
+  Effect.forEach(folders, (folder) =>
+    fileSystem.realPath(folder).pipe(
+      Effect.map(Option.some),
+      Effect.catch(() => Effect.succeed(Option.none<string>())),
+    ),
+  ).pipe(
+    Effect.map((real) => {
+      const found = [
+        ...new Set(real.flatMap(Option.toArray).filter((path) => path !== "/")),
+      ];
+      return found.filter(
+        (path) =>
+          !found.some((other) => other !== path && isInside(other, path)),
+      );
+    }),
+  );
+
+/** Namespaces and lifetime: the command ends with the Node and shares no user, process, IPC or host name. */
+const ISOLATION_FLAGS = [
+  "--die-with-parent",
+  "--new-session",
+  "--unshare-user",
+  "--unshare-pid",
+  "--unshare-ipc",
+  "--unshare-uts",
+] as const;
+
+/**
+ * What the command sees of the system: the whole file system, write-protected,
+ * and over it `/run`, which is empty but for the resolver's folder, and `/tmp`,
+ * which is empty. With no user or system bus, daemon socket or runtime folder
+ * of the user in `/run`, the command cannot start a process outside the
+ * sandbox through a bus, where that process could write anywhere the user can.
+ */
+const VIEW_FLAGS = [
+  "--ro-bind",
+  "/",
+  "/",
+  "--dev",
+  "/dev",
+  "--proc",
+  "/proc",
+  "--tmpfs",
+  "/run",
+  "--ro-bind-try",
+  "/run/systemd/resolve",
+  "/run/systemd/resolve",
+  "--tmpfs",
+  "/tmp",
+] as const;
+
+/**
+ * Bubblewrap flags, in mount order: the isolation and the view, then the
+ * `hidden` folders and the scratch folder, empty and in memory, so the command
+ * reads nothing of the user's home or the Node's private files and its scratch
+ * vanishes with it. The worktree comes back writable, and the repository's Git
+ * directory comes back write-protected so the command cannot commit, or stays
+ * empty when its configuration holds a credential (the file system is
+ * readable, so the directory needs a mask of its own, laid before the worktree
+ * so a worktree inside it stays visible).
+ * The command shares the network and the Node's abstract sockets, such as
+ * X11's; the vendor sandbox work (S47b) owns both.
+ */
+const bubblewrapFlags = (
+  launch: {
+    readonly gitCommonDirectory: string;
+    readonly gitCommonReadable: boolean;
+    readonly temporaryDirectory: string;
+    readonly worktreeRoot: string;
+  },
+  hidden: readonly string[],
+): readonly string[] => [
+  ...ISOLATION_FLAGS,
+  ...VIEW_FLAGS,
+  ...hidden.flatMap((folder) => ["--tmpfs", folder]),
+  ...(launch.gitCommonReadable ? [] : ["--tmpfs", launch.gitCommonDirectory]),
+  "--tmpfs",
+  launch.temporaryDirectory,
+  "--bind",
+  launch.worktreeRoot,
+  launch.worktreeRoot,
+  ...(launch.gitCommonReadable
+    ? ["--ro-bind", launch.gitCommonDirectory, launch.gitCommonDirectory]
+    : []),
+  "--chdir",
+  launch.worktreeRoot,
+  "--",
+];
+
+const bubblewrapMissing = () =>
+  makeNodeRuntimeError(
+    EXECUTOR_HOST_ERROR_CODES.bubblewrap,
+    "The Project setup command runs in a bubblewrap sandbox, and no bwrap is on the Node's PATH: install the bubblewrap package, then retry.",
+  );
+
+type BubblewrapInput = {
+  readonly environment: Readonly<NodeJS.ProcessEnv>;
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly hidden: readonly string[];
+};
+
+/** The launch that runs the command under the `bwrap` executable. */
+const bubblewrapLaunch = (
+  executable: string,
+  launch: Parameters<SetupContainment>[0],
+  hidden: readonly string[],
+): SetupLaunch => ({
+  arguments_: [
+    ...bubblewrapFlags(launch, hidden),
+    launch.executable,
+    ...launch.arguments_,
+  ],
+  executable,
+});
+
+/**
+ * Runs the setup command inside bubblewrap. A Node without `bwrap` on its
+ * PATH refuses to run the command, and so does a host whose user namespaces
+ * bubblewrap cannot use, where the command never starts. `hidden` names the
+ * folders the command cannot see.
+ */
+export const bubblewrapContainment =
+  (input: BubblewrapInput): SetupContainment =>
+  (launch) =>
+    Effect.all([
+      resolveSetupExecutable(input.fileSystem, {
+        name: "bwrap",
+        pathValue: input.environment.PATH ?? "",
+        worktreeRoot: launch.worktreeRoot,
+      }),
+      foldersToHide(input.fileSystem, input.hidden),
+    ]).pipe(
+      Effect.flatMap(([bwrap, hidden]) =>
+        Option.match(bwrap, {
+          onNone: () => Effect.fail(bubblewrapMissing()),
+          onSome: (executable) =>
+            Effect.succeed(bubblewrapLaunch(executable, launch, hidden)),
+        }),
+      ),
+    );
+
+/** Ends the command at its wall-clock limit and fails the setup. */
+const stopAtTimeLimit = Effect.timeoutOrElse({
+  duration: sessionWorktreePolicy.setupWallTimeMilliseconds,
+  orElse: () =>
+    Effect.fail(
+      makeNodeRuntimeError(
+        "deadline_exceeded",
+        "The Project setup command ran past its time limit and the Node stopped it.",
+      ),
+    ),
+});
+
+/** The setup command resolved and confined, or the refusal: nothing has started yet. */
+const containedLaunch = Effect.fn("SessionWorktree.containedLaunch")(function* (
   input: SessionWorktreeSetupRunnerInput,
   setup: SessionWorktreeSetupInput,
 ) {
@@ -245,6 +486,21 @@ const runSetup = Effect.fn("SessionWorktree.setup")(function* (
     return yield* Effect.fail(
       setupFailed("The Project setup command was not found."),
     );
+  return yield* input.contain({
+    arguments_: setup.command.slice(1),
+    executable: executable.value,
+    gitCommonDirectory: setup.worktree.gitCommonDirectory,
+    gitCommonReadable: setup.gitCommonReadable,
+    temporaryDirectory: setup.temporaryDirectory,
+    worktreeRoot: setup.worktree.rootPath,
+  });
+});
+
+const runSetup = Effect.fn("SessionWorktree.setup")(function* (
+  input: SessionWorktreeSetupRunnerInput,
+  setup: SessionWorktreeSetupInput,
+) {
+  const launch = yield* containedLaunch(input, setup);
   const environment = setupEnvironment(
     input.environment,
     setup.temporaryDirectory,
@@ -252,17 +508,269 @@ const runSetup = Effect.fn("SessionWorktree.setup")(function* (
   const managed = yield* Effect.scoped(
     runManaged(
       input.manager,
-      launchRequest(setup, executable.value, environment),
+      launchRequest(setup, launch, environment),
+      setup.onSpawn,
     ),
-  );
+  ).pipe(stopAtTimeLimit);
   if (!succeeded(managed.exit)) yield* reportFailure(setup, managed.exit);
 });
 
 /**
- * The Project setup runner over the Node's process manager; of the Node's
- * environment, the locale, home, user and PATH pass on and nothing else.
+ * The Project setup runner over the Node's process manager. Of the Node's
+ * environment, the locale, user and PATH pass on, with the scratch folder as
+ * home, and nothing else. The Node stops the command at its time limit.
  */
 export const makeSessionWorktreeSetupRunner =
   (input: SessionWorktreeSetupRunnerInput): SessionWorktreeSetupRunner =>
   (setup) =>
     runSetup(input, setup);
+
+/**
+ * The runner a Node composes: every setup command runs inside bubblewrap, out
+ * of sight of the user's home and the Node's own folders.
+ */
+export const makeContainedSessionWorktreeSetupRunner = (
+  input: Omit<SessionWorktreeSetupRunnerInput, "contain"> & {
+    readonly nodePaths: NodePrivatePaths;
+  },
+): SessionWorktreeSetupRunner =>
+  makeSessionWorktreeSetupRunner({
+    ...input,
+    contain: bubblewrapContainment({
+      ...input,
+      hidden: setupHiddenFolders(input.nodePaths),
+    }),
+  });
+
+/** A file the command names: the path as named, and the SHA-256 of the file it resolves to. */
+type SetupFile = { readonly path: string; readonly sha256: string };
+
+/** A Project's setup script as the worktree holds it: its command and the files it names. */
+export type SetupScript = {
+  readonly command: readonly string[];
+  /** SHA-256 over the command and its files; a person confirms this value. */
+  readonly digest: string;
+  readonly files: readonly SetupFile[];
+};
+
+const WRAP_IT =
+  'Put the commands in a script file in the worktree and name that file, for example ["/bin/sh", "scripts/setup.sh"].';
+
+const refused = (message: string): NodeRuntimeError =>
+  makeNodeRuntimeError("configuration_invalid", message);
+
+const namesOutside = (argument: string, what: string): NodeRuntimeError =>
+  refused(
+    `The Project setup command names ${JSON.stringify(argument)}, ${what}. Name a file inside the worktree.`,
+  );
+
+const insideProc = (path: string): boolean =>
+  path === "/proc" || path.startsWith("/proc/");
+
+/** One command argument under review, with what a refusal needs to name it. */
+type Reading = {
+  readonly argument: string;
+  readonly fileSystem: FileSystem.FileSystem;
+  /** The command's first word: the program, which may be a system tool outside the worktree. */
+  readonly program: boolean;
+  readonly root: string;
+};
+
+/**
+ * The directory that holds a named path, resolved through every link, or none
+ * when the directory does not exist (the argument then names nothing).
+ */
+const realFolder = (
+  reading: Reading,
+  folder: string,
+): Effect.Effect<Option.Option<string>, NodeRuntimeError> =>
+  reading.fileSystem.realPath(folder).pipe(
+    Effect.map(Option.some),
+    Effect.catch(() =>
+      pathKind(folder).pipe(
+        Effect.flatMap((kind) =>
+          kind === "missing"
+            ? Effect.succeed(Option.none<string>())
+            : Effect.fail(
+                namesOutside(reading.argument, "a path that leads nowhere"),
+              ),
+        ),
+      ),
+    ),
+  );
+
+/**
+ * Where a link at `path` ends: inside the worktree, or the review fails. A
+ * link into `/proc` fails too, because `/proc` shows the Node its own process
+ * and the command its own.
+ */
+const linkEnd = (
+  reading: Reading,
+  path: string,
+): Effect.Effect<string, NodeRuntimeError> =>
+  reading.fileSystem.readLink(path).pipe(
+    Effect.mapError(() =>
+      namesOutside(reading.argument, "a link that cannot be read"),
+    ),
+    Effect.filterOrFail(
+      (target) => !insideProc(resolve(dirname(path), target)),
+      () => namesOutside(reading.argument, "a link into /proc"),
+    ),
+    Effect.andThen(
+      reading.fileSystem
+        .realPath(path)
+        .pipe(
+          Effect.mapError(() =>
+            namesOutside(reading.argument, "a link that leads nowhere"),
+          ),
+        ),
+    ),
+    Effect.filterOrFail(
+      (end) => isInside(reading.root, end),
+      () =>
+        namesOutside(reading.argument, "which resolves outside the worktree"),
+    ),
+  );
+
+/**
+ * The absolute path an argument names in the worktree. A path through `..` or
+ * into `/proc` fails the review: the sandbox resolves such a path to something
+ * other than what the Node reads.
+ */
+const namedPath = ({
+  argument,
+  root,
+}: Reading): Effect.Effect<string, NodeRuntimeError> => {
+  if (argument.split("/").includes(".."))
+    return Effect.fail(namesOutside(argument, "a path that goes through .."));
+  const path = resolve(root, argument);
+  return insideProc(path)
+    ? Effect.fail(
+        refused(
+          `The Project setup command names ${JSON.stringify(argument)}, a /proc path: inside the sandbox the path is not the file the Node confirms. ${WRAP_IT}`,
+        ),
+      )
+    : Effect.succeed(path);
+};
+
+/**
+ * Fails when an argument after the program is an absolute path to a regular
+ * file outside the worktree. The command would run or read that file, and the
+ * digest covers none of it: a decoy in the worktree could stand in for it.
+ */
+const refuseFileOutside = (
+  reading: Reading,
+  named: string,
+): Effect.Effect<Option.Option<string>, NodeRuntimeError> =>
+  reading.fileSystem.realPath(named).pipe(
+    Effect.flatMap(pathKind),
+    Effect.catch(() => Effect.succeed("missing" as const)),
+    Effect.flatMap((kind) =>
+      kind === "file"
+        ? Effect.fail(
+            namesOutside(
+              reading.argument,
+              "a file outside the worktree, which a confirmation does not cover",
+            ),
+          )
+        : Effect.succeed(Option.none<string>()),
+    ),
+  );
+
+/**
+ * The regular file a path names in the worktree, after its links, or none
+ * when the path names no file (a flag, a word, a directory, a system tool by
+ * its absolute path as the program). A path through a link that leaves the
+ * worktree fails, and so does an absolute path to a file outside it that is
+ * not the program.
+ */
+const resolvedFile = Effect.fn("SessionWorktree.resolvedFile")(function* (
+  reading: Reading,
+  path: string,
+) {
+  if (path === reading.root) return Option.none<string>();
+  const folder = yield* realFolder(reading, dirname(path));
+  if (Option.isNone(folder)) return Option.none<string>();
+  if (!isInside(reading.root, folder.value)) {
+    if (!isAbsolute(reading.argument))
+      return yield* Effect.fail(
+        namesOutside(
+          reading.argument,
+          "a path through a link that leaves the worktree",
+        ),
+      );
+    return reading.program
+      ? Option.none<string>()
+      : yield* refuseFileOutside(reading, join(folder.value, basename(path)));
+  }
+  const named = join(folder.value, basename(path));
+  const kind = yield* pathKind(named);
+  if (kind !== "file" && kind !== "symlink") return Option.none<string>();
+  const file = kind === "symlink" ? yield* linkEnd(reading, named) : named;
+  // A link to a folder names no file.
+  return (yield* pathKind(file)) === "file"
+    ? Option.some(file)
+    : Option.none<string>();
+});
+
+/** The file one command argument names inside the worktree, with the content it resolves to. */
+const namedFile = Effect.fn("SessionWorktree.namedFile")(function* (
+  reading: Reading,
+) {
+  const path = yield* namedPath(reading);
+  const file = yield* resolvedFile(reading, path);
+  if (Option.isNone(file)) return Option.none<SetupFile>();
+  const sha256 = yield* digestRegularFile(
+    file.value,
+    sessionWorktreePolicy.maximumSetupFileBytes,
+  );
+  return Option.map(sha256, (value) => ({
+    path: relative(reading.root, path),
+    sha256: value,
+  }));
+});
+
+type SetupScriptInput = {
+  readonly command: readonly string[];
+  readonly rootPath: string;
+};
+
+/** The words to review: the program, then every other word once. */
+const wordsOf = (command: readonly string[]) => [
+  ...command.slice(0, 1).map((argument) => ({ argument, program: true })),
+  ...[...new Set(command.slice(1))].map((argument) => ({
+    argument,
+    program: false,
+  })),
+];
+
+/**
+ * The script the command would run, read where it would run: each file the
+ * command names inside the worktree, by the content it resolves to. A command
+ * that names no such file runs text a confirmation cannot cover, so the
+ * review refuses it.
+ */
+export const readSetupScript = Effect.fn("SessionWorktree.readSetupScript")(
+  function* (fileSystem: FileSystem.FileSystem, input: SetupScriptInput) {
+    const root = yield* fileSystem
+      .realPath(input.rootPath)
+      .pipe(Effect.mapError(() => refused("The worktree cannot be resolved.")));
+    const named = yield* Effect.forEach(wordsOf(input.command), (word) =>
+      namedFile({ ...word, fileSystem, root }),
+    );
+    const files = named
+      .flatMap(Option.toArray)
+      .toSorted((left, right) => (left.path < right.path ? -1 : 1));
+    if (files.length === 0)
+      return yield* Effect.fail(
+        refused(
+          `The Project setup command names no script file inside the worktree, so a confirmation could not cover what it runs. ${WRAP_IT}`,
+        ),
+      );
+    return {
+      command: input.command,
+      digest: hash(canonicalJson({ command: input.command, files })),
+      files,
+    } satisfies SetupScript;
+  },
+);

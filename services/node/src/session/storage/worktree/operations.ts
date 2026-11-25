@@ -1,6 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { SessionArchiveResult } from "@maiaos/protocol";
+import type {
+  SessionArchiveResult,
+  SessionSetupConfirmResult,
+} from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
 
 import {
@@ -24,12 +27,22 @@ import {
   type SessionWorktreeRecord,
 } from "./record.js";
 import {
+  approveSessionWorktreeSetup,
+  readSetupApproval,
+  replaySetupApproval,
+  type SetupApprovalInput,
+} from "./setup-approval.js";
+import {
   readSessionWorktreeSource,
   type SessionWorktreeSource,
 } from "./source.js";
 
 /** Coding Session worktree storage, serialized with every other write. */
 export type SessionWorktreeStore = {
+  /** Records the script digest a person confirmed for the Project, under a receipt. */
+  readonly approveSetup: (
+    input: SetupApprovalInput,
+  ) => Effect.Effect<SessionSetupConfirmResult, NodeRuntimeError>;
   readonly archive: (
     input: ArchiveSessionInput,
   ) => Effect.Effect<SessionArchiveResult, NodeRuntimeError>;
@@ -44,6 +57,10 @@ export type SessionWorktreeStore = {
   readonly read: (
     sessionId: string,
   ) => Effect.Effect<SessionWorktreeRecord | undefined, NodeRuntimeError>;
+  /** The script digest a person confirmed for the Project's canonical Workspace, none before any. */
+  readonly readSetupApproval: (
+    sourceWorkspaceId: string,
+  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
   readonly readSource: (
     workspaceId: string,
   ) => Effect.Effect<SessionWorktreeSource, NodeRuntimeError>;
@@ -52,12 +69,18 @@ export type SessionWorktreeStore = {
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly recordSetup: (input: {
     readonly sessionId: string;
+    /** The digest of the script that launched; none when none did. */
+    readonly setupDigest?: string;
     readonly state: "failed" | "succeeded";
   }) => Effect.Effect<void, NodeRuntimeError>;
   readonly recordSkills: (input: {
     readonly sessionId: string;
     readonly skills: readonly InjectedSkill[];
   }) => Effect.Effect<void, NodeRuntimeError>;
+  /** The approval a command already recorded; a retry replays it. */
+  readonly replaySetupApproval: (
+    input: Pick<SetupApprovalInput, "actorId" | "commandId" | "requestDigest">,
+  ) => Effect.Effect<SessionSetupConfirmResult | undefined, NodeRuntimeError>;
 };
 
 const read = <TValue>(
@@ -103,6 +126,29 @@ const recordSetup =
       },
     );
 
+/** A person's confirmation of the Project's setup script, under a receipt. */
+const approveSetup =
+  (
+    database: DatabaseSync,
+    semaphore: Semaphore.Semaphore,
+  ): SessionWorktreeStore["approveSetup"] =>
+  (input) =>
+    write(
+      semaphore,
+      "The Maia session setup approval could not be persisted.",
+      (at) => approveSessionWorktreeSetup(database, input, at),
+    );
+
+/** Reads and replays of the Project's setup approval. */
+const setupApprovals = (
+  database: DatabaseSync,
+): Pick<SessionWorktreeStore, "readSetupApproval" | "replaySetupApproval"> => ({
+  readSetupApproval: (sourceWorkspaceId) =>
+    read(() => readSetupApproval(database, sourceWorkspaceId)),
+  replaySetupApproval: (input) =>
+    read(() => replaySetupApproval(database, input)),
+});
+
 /** The worker Skills each launch of a coding Session injected. */
 const recordSkills =
   (
@@ -122,6 +168,8 @@ export const makeSessionWorktreeStore = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): SessionWorktreeStore => ({
+  ...setupApprovals(database),
+  approveSetup: approveSetup(database, semaphore),
   archive: (input) =>
     write(semaphore, "The Maia session archive could not be persisted.", (at) =>
       archiveSession(database, input, at),

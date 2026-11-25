@@ -22,8 +22,17 @@ import {
   type NodeDatabaseResource,
 } from "../../../storage/database/index.js";
 import { grantConnectionToProject } from "../../../testing/connection-access.js";
-import { makeSessionWorktreeService } from "../service.js";
-import { makeSessionWorktreeSetupRunner } from "../setup.js";
+import {
+  makeSessionWorktreeService,
+  type SessionWorktreeService,
+} from "../service.js";
+import {
+  bubblewrapContainment,
+  makeSessionWorktreeSetupRunner,
+  type NodePrivatePaths,
+  type SetupContainment,
+  setupHiddenFolders,
+} from "../setup.js";
 
 const execFile = promisify(execFileCallback);
 
@@ -99,8 +108,9 @@ export const writeFiles = async (
   );
 };
 
-export const makeRoot = async (): Promise<string> =>
-  realpath(await mkdtemp(join(tmpdir(), "maia-s5-")));
+/** A fixture folder, under `parent`: the host's temporary folder, which a sandbox may mask, unless given. */
+export const makeRoot = async (parent: string = tmpdir()): Promise<string> =>
+  realpath(await mkdtemp(join(parent, "maia-s5-")));
 
 export const removeRoot = (root: string): Promise<void> =>
   rm(root, { force: true, recursive: true });
@@ -183,6 +193,29 @@ const fileSystemService = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
+/**
+ * A person's confirmation of the Session's setup script, without the preview
+ * proof: the receipt and the stored digest are the real ones.
+ */
+export const confirmSetupScript = async (
+  service: SessionWorktreeService,
+  sessionId: string,
+) => {
+  const { previousDigest, script } = await Effect.runPromise(
+    service.reviewSetup(sessionId),
+  );
+  return Effect.runPromise(
+    service.approveSetup({
+      actorId,
+      commandId: `command_confirm_${sessionId}`,
+      ...(previousDigest === undefined ? {} : { previousDigest }),
+      requestDigest: script.digest,
+      sessionId,
+      setupDigest: script.digest,
+    }),
+  );
+};
+
 const makeInspector = (manager: ProcessResourceManagerService) =>
   Effect.runPromise(
     RepositoryInspector.pipe(
@@ -199,14 +232,48 @@ const makeInspector = (manager: ProcessResourceManagerService) =>
     ),
   );
 
-const setupRunner = (manager: ProcessResourceManagerService) =>
-  makeSessionWorktreeSetupRunner({
-    environment: Object.fromEntries([["PATH", "/usr/bin:/bin"]]),
+const setupEnvironment = Object.fromEntries([["PATH", "/usr/bin:/bin"]]);
+
+/** The fixture's default: the command runs as given, and a test that wants bubblewrap asks for it. */
+const uncontained: SetupContainment = ({ arguments_, executable }) =>
+  Effect.succeed({ arguments_, executable });
+
+/** The containment a real Node composes, over the fixture's PATH, hiding `hidden`. */
+export const bubblewrapHiding = (hidden: readonly string[]): SetupContainment =>
+  bubblewrapContainment({
+    environment: setupEnvironment,
     fileSystem: fileSystemService,
-    manager,
+    hidden,
+  });
+
+/** A Node that keeps its state, runtime and observability files in one profile folder inside `root`. */
+export const nodePathsIn = (root: string): NodePrivatePaths => {
+  const profile = join(root, "profile");
+  return {
+    observabilityPath: join(profile, "events.ndjson"),
+    runtimeDirectory: profile,
+    stateDirectory: profile,
+  };
+};
+
+/** The containment a real Node composes, hiding the OS user's home. */
+export const bubblewrap: SetupContainment = bubblewrapHiding(
+  setupHiddenFolders(nodePathsIn(tmpdir())),
+);
+
+const setupRunner = (input: {
+  readonly contain?: SetupContainment;
+  readonly manager: ProcessResourceManagerService;
+}) =>
+  makeSessionWorktreeSetupRunner({
+    contain: input.contain ?? uncontained,
+    environment: setupEnvironment,
+    fileSystem: fileSystemService,
+    manager: input.manager,
   });
 
 const makeService = (input: {
+  readonly contain?: SetupContainment;
   readonly database: NodeDatabaseResource;
   readonly inspector: RepositoryInspector["Service"];
   readonly manager: ProcessResourceManagerService;
@@ -220,23 +287,27 @@ const makeService = (input: {
     manager: input.manager,
     nodePrivateRoot: join(input.root, "state"),
     pruneDelayMilliseconds: 0,
-    ...(input.setup === false ? {} : { setup: setupRunner(input.manager) }),
+    ...(input.setup === false ? {} : { setup: setupRunner(input) }),
     worktrees: makeExecutionWorktreeGitAdapter(input),
   });
+
+type CodingFixtureInput = {
+  /** Admits, or fails, each process launch: a fault injected at a real boundary. */
+  readonly admitRequest?: TestProcessAdmission;
+  readonly committed: RepositoryFiles;
+  /** The containment of each setup command; none runs the command as given. */
+  readonly contain?: SetupContainment;
+  readonly ignored?: RepositoryFiles;
+  readonly root: string;
+  readonly setup?: boolean;
+};
 
 /**
  * A Node in miniature for coding Sessions: real SQLite, real Git, real
  * worktrees and real processes; `setup: false` leaves Project commands
  * unadmitted, as a Node without that authority does.
  */
-export const makeCodingFixture = async (input: {
-  /** Admits, or fails, each process launch: a fault injected at a real boundary. */
-  readonly admitRequest?: TestProcessAdmission;
-  readonly committed: RepositoryFiles;
-  readonly ignored?: RepositoryFiles;
-  readonly root: string;
-  readonly setup?: boolean;
-}) => {
+export const makeCodingFixture = async (input: CodingFixtureInput) => {
   const { head, repository } = await makeRepository(input);
   const { manager } = makeTestProcessResourceManager(
     input.admitRequest === undefined

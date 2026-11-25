@@ -24,6 +24,7 @@ export {
   type SessionWorktreeRecord,
   type SessionWorktreeSetupState,
 } from "./record.js";
+export { type SetupApprovalInput } from "./setup-approval.js";
 export {
   readSessionWorktreeSource,
   type SessionWorktreeSource,

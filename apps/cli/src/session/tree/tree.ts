@@ -3,6 +3,7 @@ import type { TreeFragment } from "../../command-tree/index.js";
 const session = () => import("../index.js");
 const move = () => import("../move/index.js");
 const fork = () => import("../fork/index.js");
+const setup = () => import("../setup/index.js");
 const switchSession = () => import("../switch/index.js");
 const spawn = () => import("../spawn/index.js");
 const turn = () => import("../turn/index.js");
@@ -20,6 +21,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session inbox", "This Session's inbox."],
     ["session message", "Messages between Sessions."],
     ["session agent-permission", "Agent permission grants."],
+    ["session setup", "Project setup scripts of Session worktrees."],
     ["session turn", "Turns sent to a Session."],
     ["session approval", "What a worker waits on a person for."],
     ["inbox", "What waits for you: approvals, questions and results."],
@@ -83,6 +85,18 @@ export const SESSION_TREE: TreeFragment = {
         kind: "two-phase",
         route: "<session-id>",
         run: [fork, "runSessionFork"],
+      },
+    ],
+    [
+      "session setup apply (<session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["session.setup.preview", "session.setup.confirm"],
+      "Approve the Project's setup script for a Session's worktree.",
+      {
+        example: "maia --json session setup apply session_1 --dry-run",
+        kind: "two-phase",
+        route: "<session-id>",
+        run: [setup, "runSessionSetupApply"],
       },
     ],
     [

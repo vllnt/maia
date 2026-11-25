@@ -1,12 +1,7 @@
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import {
-  isSameBinding,
-  switchDigest,
-  switchedExecutor,
-  switchProofBinding,
-} from "./switch.js";
+import { isSameBinding, switchDigest, switchedExecutor } from "./switch.js";
 
 const source = {
   connectionId: "connection_a",
@@ -104,11 +99,5 @@ describe("switch digest", () => {
       }),
     ];
     expect(new Set([digest, ...changed]).size).toBe(changed.length + 1);
-  });
-
-  it("seals the digest with the instant the preview expires", () => {
-    expect(switchProofBinding("abc", "2026-11-19T10:00:30.000Z")).toBe(
-      "abc\n2026-11-19T10:00:30.000Z",
-    );
   });
 });

@@ -131,6 +131,7 @@ import {
 import {
   migrationOneHundredOneSql,
   migrationOneHundredSql,
+  migrationOneHundredThreeSql,
   migrationOneHundredTwoSql,
 } from "../migrations/v100-v109/index.js";
 
@@ -1400,6 +1401,12 @@ const migrations: readonly Migration[] = [
     sql: migrationOneHundredTwoSql,
     version: 102,
   },
+  {
+    checksum: migrationChecksum(migrationOneHundredThreeSql),
+    name: "session-setup-approvals",
+    sql: migrationOneHundredThreeSql,
+    version: 103,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = migrations.length;
@@ -1809,4 +1816,5 @@ export const applyMigrations = (
 
 export const migrationInternals = {
   applyMigrationBatch,
+  migrations,
 } as const;

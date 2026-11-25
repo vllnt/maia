@@ -25,6 +25,10 @@ import {
   sessionRenameParametersSchema,
   sessionRenameResultSchema,
   sessionSchema,
+  sessionSetupConfirmParametersSchema,
+  sessionSetupConfirmResultSchema,
+  sessionSetupPreviewParametersSchema,
+  sessionSetupPreviewResultSchema,
   sessionSpawnConfirmParametersSchema,
   sessionSpawnConfirmResultSchema,
   sessionSpawnPreviewParametersSchema,
@@ -1307,6 +1311,164 @@ describe("session.fork contract", () => {
       ownReceipt: false,
       receipt: "required",
       receiptMethod: "session.create",
+      revisionGuard: true,
+      risk: "consequential",
+    });
+  });
+});
+
+describe("session.setup contract", () => {
+  const at = "2026-11-23T12:00:00.000Z";
+  const preview = {
+    commandId: "command_setup",
+    sessionId: "session_coding",
+  } as const;
+  const confirmation = {
+    ...preview,
+    expectedRevision: "2",
+    inputDigest: "a".repeat(64),
+    proof: "B".repeat(43),
+    setupDigest: "c".repeat(64),
+    validUntil: at,
+  } as const;
+  const previewed = {
+    ...confirmation,
+    approved: false,
+    method: "session.setup.preview",
+    setup: {
+      command: ["bash", "scripts/setup.sh"],
+      files: [{ path: "scripts/setup.sh", sha256: "d".repeat(64) }],
+    },
+  } as const;
+  const approved = {
+    delivery: "new",
+    method: "session.setup.confirm",
+    receipt: {
+      actorId: "actor_local_user",
+      aggregateRevision: "1",
+      commandId: preview.commandId,
+      createdAt: at,
+      eventCursor: "9",
+      method: "session.setup.confirm",
+      receiptId: "receipt_setup",
+      schemaVersion: 1,
+      state: "succeeded",
+      target: { id: preview.sessionId, type: "session" },
+      updatedAt: at,
+    },
+    sessionId: preview.sessionId,
+    setupDigest: confirmation.setupDigest,
+  } as const;
+
+  const shown = (setup: unknown) =>
+    sessionSetupPreviewResultSchema.safeParse({ ...previewed, setup }).success;
+
+  it("previews the setup of one Session and nothing else", () => {
+    expect(sessionSetupPreviewParametersSchema.safeParse(preview).success).toBe(
+      true,
+    );
+    expect(
+      [
+        { ...preview, extra: true },
+        { ...preview, sessionId: "" },
+        { commandId: preview.commandId },
+      ].map(
+        (value) => sessionSetupPreviewParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([false, false, false]);
+  });
+
+  it("binds the confirmation to the script digest, the Session revision, the preview digest, its proof and its expiry", () => {
+    const { setupDigest: _digest, ...unbound } = confirmation;
+    expect(
+      sessionSetupConfirmParametersSchema.safeParse(confirmation).success,
+    ).toBe(true);
+    expect(sessionSetupPreviewResultSchema.safeParse(previewed).success).toBe(
+      true,
+    );
+    [
+      unbound,
+      { ...confirmation, setupDigest: "sha256:" + "c".repeat(64) },
+      { ...confirmation, setupDigest: "C".repeat(64) },
+      { ...confirmation, proof: "short" },
+      { ...confirmation, inputDigest: "z".repeat(64) },
+      { ...confirmation, extra: true },
+    ].forEach((invalid) => {
+      expect(
+        sessionSetupConfirmParametersSchema.safeParse(invalid).success,
+      ).toBe(false);
+    });
+  });
+
+  it("bounds the script a preview shows", () => {
+    expect(
+      [
+        { command: [], files: [] },
+        { command: Array.from({ length: 33 }, () => "a"), files: [] },
+        {
+          command: ["bash"],
+          files: Array.from({ length: 33 }, () => ({
+            path: "a",
+            sha256: "d".repeat(64),
+          })),
+        },
+        { command: ["bash"], files: [{ path: "a", sha256: "short" }] },
+      ].map(shown),
+    ).toEqual([false, false, false, false]);
+  });
+
+  it("returns the approval under its own receipt, matched to its Session", () => {
+    expect(sessionSetupConfirmResultSchema.safeParse(approved).success).toBe(
+      true,
+    );
+    expect(localNodeSuccessResultSchema.safeParse(approved).success).toBe(true);
+    [
+      { ...approved, sessionId: "session_other" },
+      {
+        ...approved,
+        receipt: { ...approved.receipt, method: "session.create" },
+      },
+      {
+        ...approved,
+        receipt: {
+          ...approved.receipt,
+          target: { id: "session_other", type: "session" },
+        },
+      },
+      {
+        ...approved,
+        receipt: {
+          ...approved.receipt,
+          target: { id: preview.sessionId, type: "session-mailbox" },
+        },
+      },
+    ].forEach((invalid) => {
+      expect(sessionSetupConfirmResultSchema.safeParse(invalid).success).toBe(
+        false,
+      );
+    });
+    expect(
+      [
+        { method: "session.setup.preview", parameters: preview },
+        { method: "session.setup.confirm", parameters: confirmation },
+      ].map(
+        (request) => localNodeRequestPayloadSchema.safeParse(request).success,
+      ),
+    ).toEqual([true, true]);
+  });
+
+  it("describes the preview as reversible and the confirmation as consequential under its own receipt", () => {
+    expect(policyOf("session.setup.preview")).toMatchObject({
+      confirmation: "none",
+      receipt: "none",
+      revisionGuard: true,
+      risk: "reversible",
+    });
+    expect(policyOf("session.setup.confirm")).toMatchObject({
+      confirmation: "trusted-client-required",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
       revisionGuard: true,
       risk: "consequential",
     });

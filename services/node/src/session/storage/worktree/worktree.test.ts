@@ -137,6 +137,7 @@ const createCoding = (
   options: {
     readonly commandId?: string;
     readonly prepared?: boolean;
+    readonly setupCommand?: readonly string[];
     readonly workerSkills?: boolean;
   } = {},
 ) => {
@@ -159,6 +160,9 @@ const createCoding = (
             baseRevision,
             branch: `maia/${current.workspaceId}`,
             copiedPaths: [".env"],
+            ...(options.setupCommand === undefined
+              ? {}
+              : { setupCommand: options.setupCommand }),
             sourceWorkspaceId: current.workspaceId,
             workerSkills: options.workerSkills ?? true,
             workspaceId: current.workspaceId,
@@ -216,6 +220,58 @@ const archive = (
           },
         }),
   });
+};
+
+/** A person's confirmation of the Project's setup script for the Session. */
+const approval = (
+  current: Fixture,
+  sessionId: string,
+  input: {
+    readonly commandId: string;
+    readonly previousDigest?: string;
+    readonly setupDigest: string;
+  },
+) =>
+  current.database.sessionWorktrees.approveSetup({
+    actorId,
+    commandId: input.commandId,
+    ...(input.previousDigest === undefined
+      ? {}
+      : { previousDigest: input.previousDigest }),
+    requestDigest: input.setupDigest,
+    sessionId,
+    setupDigest: input.setupDigest,
+    sourceWorkspaceId: current.workspaceId,
+  });
+
+/** The setup result and events of the Session, read apart from the Node's own queries. */
+const readSetupRecord = (current: Fixture, sessionId: string) => {
+  const raw = new DatabaseSync(current.paths.databasePath);
+  try {
+    const row = raw
+      .prepare(
+        "SELECT setup_digest AS digest, setup_state AS state FROM session_worktrees WHERE session_id = ?",
+      )
+      .get(sessionId);
+    return {
+      digest: { digest: row?.digest ?? undefined, state: row?.state },
+      events: raw
+        .prepare(
+          `SELECT event_type AS kind, payload_json AS payload
+           FROM domain_events
+           WHERE aggregate_type = 'session-worktree-setup' AND aggregate_id = ?
+             AND event_type = 'session.setup.completed'
+           ORDER BY global_sequence`,
+        )
+        .all(sessionId)
+        .map((event) => ({
+          kind: event.kind,
+          payload: JSON.parse(String(event.payload)) as unknown,
+        })),
+    };
+  } finally {
+    raw.close();
+  }
 };
 
 describe("coding Session worktree storage", () => {
@@ -564,5 +620,109 @@ describe("coding Session worktree storage", () => {
     } finally {
       raw.close();
     }
+  });
+
+  describe("setup approval and result", () => {
+    const setupCommand = ["/bin/sh", "setup.sh"];
+    const digestOne = "1".repeat(64);
+    const digestTwo = "2".repeat(64);
+
+    it("replaces exactly the approval the preview saw, so another Session's confirmation is not overwritten", async () => {
+      const current = await fixture();
+      const { session } = await run(createCoding(current, { setupCommand }));
+      const { sessionWorktrees } = current.database;
+      await run(
+        approval(current, session.id, {
+          commandId: "command_one",
+          setupDigest: digestOne,
+        }),
+      );
+
+      const refused = await run(
+        Effect.flip(
+          approval(current, session.id, {
+            commandId: "command_two",
+            setupDigest: digestTwo,
+          }),
+        ),
+      );
+
+      expect(refused).toMatchObject({
+        code: "storage_conflict",
+        message:
+          "The Project's setup approval changed since the preview: preview the script again.",
+        retryable: true,
+      });
+      expect(
+        await run(sessionWorktrees.readSetupApproval(current.workspaceId)),
+      ).toBe(digestOne);
+      expect(
+        await run(
+          sessionWorktrees.replaySetupApproval({
+            actorId,
+            commandId: "command_two",
+            requestDigest: digestTwo,
+          }),
+        ),
+      ).toBeUndefined();
+
+      await run(
+        approval(current, session.id, {
+          commandId: "command_three",
+          previousDigest: digestOne,
+          setupDigest: digestTwo,
+        }),
+      );
+      expect(
+        await run(sessionWorktrees.readSetupApproval(current.workspaceId)),
+      ).toBe(digestTwo);
+    });
+
+    it("keeps the digest of the script that ran with the setup result and journals the result once", async () => {
+      const current = await fixture();
+      const { session } = await run(createCoding(current, { setupCommand }));
+      const { sessionWorktrees } = current.database;
+
+      await run(
+        sessionWorktrees.recordSetup({
+          sessionId: session.id,
+          state: "failed",
+        }),
+      );
+      expect(readSetupRecord(current, session.id)).toMatchObject({
+        digest: { digest: undefined, state: "failed" },
+        events: [
+          {
+            kind: "session.setup.completed",
+            payload: { sessionId: session.id, state: "failed" },
+          },
+        ],
+      });
+
+      await run(
+        sessionWorktrees.recordSetup({
+          sessionId: session.id,
+          setupDigest: digestOne,
+          state: "succeeded",
+        }),
+      );
+      await run(
+        sessionWorktrees.recordSetup({
+          sessionId: session.id,
+          setupDigest: digestTwo,
+          state: "succeeded",
+        }),
+      );
+
+      const settled = readSetupRecord(current, session.id);
+      expect(settled.digest).toMatchObject({
+        digest: digestOne,
+        state: "succeeded",
+      });
+      expect(settled.events.map(({ payload }) => payload)).toEqual([
+        { sessionId: session.id, state: "failed" },
+        { sessionId: session.id, setupDigest: digestOne, state: "succeeded" },
+      ]);
+    });
   });
 });

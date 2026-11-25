@@ -10,6 +10,8 @@ export const sessionWorktreePolicy = {
   maximumPatchReadBytes: 1024 * 1024,
   maximumSetupArgumentBytes: 1024,
   maximumSetupArguments: 32,
+  /** The largest file the setup command names that the confirmation hashes whole. */
+  maximumSetupFileBytes: 1024 * 1024,
   pruneBatch: 16,
   /** Archived worktrees stay this long, so a person can still look. */
   pruneDelayMilliseconds: 60 * 60 * 1000,

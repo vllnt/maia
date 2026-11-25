@@ -1,6 +1,7 @@
 import type {
   SessionDiffParameters,
   SessionDiffResult,
+  SessionSetupConfirmResult,
 } from "@maiaos/protocol";
 import { Duration, Effect, Schedule } from "effect";
 
@@ -20,7 +21,11 @@ import {
 } from "./create.js";
 import { diffSessionWorktree } from "./diff.js";
 import {
+  approveSessionSetup,
   prepareSessionWorktree,
+  reviewSessionSetup,
+  type SetupApproval,
+  type SetupReview,
   snapshotSessionWorktree,
 } from "./lifecycle.js";
 import { sessionWorktreePolicy } from "./policy.js";
@@ -28,6 +33,13 @@ import { discardUnownedWorktree, pruneAfter, pruneDue } from "./prune.js";
 
 /** The Node-owned lifecycle of coding Session worktrees. */
 export type SessionWorktreeService = {
+  /**
+   * Records a person's confirmation of the Session's setup script for its
+   * Project; refused when the script changed since the preview.
+   */
+  readonly approveSetup: (
+    approval: SetupApproval,
+  ) => Effect.Effect<SessionSetupConfirmResult, NodeRuntimeError>;
   /**
    * The commit a fork of the coding Session starts from, its branch tip,
    * read without entering the Session's worktree.
@@ -66,6 +78,10 @@ export type SessionWorktreeService = {
   readonly pruneAfter: Effect.Effect<string>;
   /** Removes archived worktrees whose delay has passed; answers the count. */
   readonly pruneDue: Effect.Effect<number>;
+  /** The Session's setup script and whether its Project has confirmed it. */
+  readonly reviewSetup: (
+    sessionId: string,
+  ) => Effect.Effect<SetupReview, NodeRuntimeError>;
   /** The pruning sweep, forever, for the Node's lifetime scope. */
   readonly runPruning: Effect.Effect<never>;
   /** Commits a stopped coding Session's uncommitted work to its branch. */
@@ -90,6 +106,7 @@ const runPruning = (input: SessionWorktreeServiceInput): Effect.Effect<never> =>
 export const makeSessionWorktreeService = (
   input: SessionWorktreeServiceInput,
 ): SessionWorktreeService => ({
+  approveSetup: (approval) => approveSessionSetup(input, approval),
   checkpoint: (sessionId) => sessionCheckpoint(input, sessionId),
   create: (parameters, actorId) =>
     createSessionWorktree(input, parameters, actorId),
@@ -109,6 +126,7 @@ export const makeSessionWorktreeService = (
   prepare: (sessionId) => prepareSessionWorktree(input, sessionId),
   pruneAfter: pruneAfter(input),
   pruneDue: pruneDue(input),
+  reviewSetup: (sessionId) => reviewSessionSetup(input, sessionId),
   runPruning: runPruning(input),
   snapshot: (record) => snapshotSessionWorktree(input, record),
 });
