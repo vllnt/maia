@@ -5,25 +5,34 @@ import {
   DataListValue,
 } from "@vllnt/ui";
 
-import { formatInstant, type RecordedNode } from "../updater";
+import { type Fact, formatInstant, type RecordedNode } from "../updater";
 
-import { Section } from "./section";
+import { FactItems, Section } from "./section";
 
 /**
  * The Node's version and when the updater reached it, as the updater recorded
- * them. The record carries no channel, so the page names none; the page
- * leaves out a field the Node did not give and never fills it in.
+ * them, then what `node.update.check` adds: the channel, and the version the
+ * connected Node runs. The page leaves out a field the Node did not give and
+ * never fills it in. With no record, the check's lines stand alone.
  */
-export const Version = ({ node }: { readonly node: RecordedNode }) => (
+export const Version = ({
+  facts,
+  node,
+}: {
+  readonly facts: readonly Fact[];
+  readonly node?: RecordedNode;
+}) => (
   <Section title="Version">
     <DataList density="compact">
-      <DataListItem>
-        <DataListLabel>Version</DataListLabel>
-        <DataListValue data-testid="version">
-          {node.version ?? "Not recorded"}
-        </DataListValue>
-      </DataListItem>
-      {node.reachedAt === undefined ? null : (
+      {node === undefined ? null : (
+        <DataListItem>
+          <DataListLabel>Version</DataListLabel>
+          <DataListValue data-testid="version">
+            {node.version ?? "Not recorded"}
+          </DataListValue>
+        </DataListItem>
+      )}
+      {node?.reachedAt === undefined ? null : (
         <DataListItem>
           <DataListLabel>Reached</DataListLabel>
           <DataListValue>
@@ -33,6 +42,7 @@ export const Version = ({ node }: { readonly node: RecordedNode }) => (
           </DataListValue>
         </DataListItem>
       )}
+      <FactItems facts={facts} />
     </DataList>
   </Section>
 );

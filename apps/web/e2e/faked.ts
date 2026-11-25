@@ -17,7 +17,7 @@ const fieldOf = (value: unknown, name: string): unknown =>
   isRecord(value) ? value[name] : undefined;
 
 /** The operation a request calls and its parameters, or nothing for any other request. */
-const operationOf = (route: Route) => {
+export const operationOf = (route: Route) => {
   const request = route.request();
   if (request.method() !== "POST") return;
   const text = request.postData();

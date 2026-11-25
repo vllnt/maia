@@ -4,14 +4,19 @@ import { Alert, AlertDescription, Skeleton } from "@vllnt/ui";
 
 import {
   recordsOf,
+  releaseDisplay,
   type UpdateFailure,
+  type UpdaterReading,
   type UpdatesView,
   useUpdatesScope,
 } from "../updater";
 
 import { PauseActions } from "./actions";
+import { Available } from "./available";
 import { NodeGroup } from "./node-group";
+import { Policy } from "./policy";
 import { Restarting } from "./restarting";
+import { Version } from "./version";
 
 /** What a failed read says, in the Node's own words when it gave any. */
 export const failureText = (failure: UpdateFailure): string =>
@@ -49,6 +54,37 @@ const Loading = () => (
 );
 
 /**
+ * What the updater says when it lists no Node: the check's lines and the
+ * policy, which belong to the machine's updater, then the pause, which applies;
+ * a rollback has no target.
+ */
+const NoRecord = ({
+  onChanged,
+  reading,
+}: {
+  readonly onChanged: () => void;
+  readonly reading: UpdaterReading;
+}) => {
+  const { paused, reason } = reading.show;
+  const release = releaseDisplay({
+    check: reading.check,
+    pause: { paused, ...(reason === undefined ? {} : { reason }) },
+    policy: reading.policy,
+  });
+  return (
+    <div className="space-y-3">
+      <p className="text-muted-foreground">
+        The updater lists no Node on this machine.
+      </p>
+      <Version facts={release.version} />
+      <Available display={release.available} />
+      <Policy display={release.policy} onChanged={onChanged} />
+      <PauseActions onChanged={onChanged} paused={paused} />
+    </div>
+  );
+};
+
+/**
  * What the Updates page shows for a view of the updater: a loading mark, the
  * "Node restarting" notice, the failure in the Node's words, or one group
  * per Node the updater lists.
@@ -70,16 +106,26 @@ export const UpdatesBody = ({
     case "ready": {
       const nodes = recordsOf(view.show);
       return nodes.length === 0 ? (
-        <div className="space-y-3">
-          <p className="text-muted-foreground">
-            The updater lists no Node on this machine.
-          </p>
-          <PauseActions onChanged={onChanged} paused={view.show.paused} />
-        </div>
+        <NoRecord onChanged={onChanged} reading={view} />
       ) : (
         <div className="space-y-8">
           {nodes.map((node) => (
-            <NodeGroup key={node.name} node={node} onChanged={onChanged} />
+            <NodeGroup
+              key={node.name}
+              node={node}
+              onChanged={onChanged}
+              release={releaseDisplay({
+                check: view.check,
+                pause: {
+                  paused: node.paused,
+                  ...(node.pauseReason === undefined
+                    ? {}
+                    : { reason: node.pauseReason }),
+                },
+                policy: view.policy,
+                record: node,
+              })}
+            />
           ))}
         </div>
       );

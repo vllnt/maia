@@ -53,13 +53,34 @@ no parent field.
 ## Updates
 
 `/updates` opens from the sidebar's Node row. For each Node the updater
-records it shows, top to bottom: **Version** (the version and when the updater
-reached it), **Available** and **Policy** (quiet lines, "arrives in a later
-version", with no button, no number and no selected choice, because the Node
-has no operation to check or to set them), **State** and **Actions**. The page
-uses five operations: `node.update.show` (read again every five seconds while
-the page is open), `node.update.pause`, `node.update.resume`, and
-`node.update.rollback.preview` then `.confirm`.
+records it shows, top to bottom: **Version**, **Available**, **Policy**,
+**State** and **Actions**. The page uses eight operations: `node.update.show`,
+`node.update.check` and `node.update.policy.get` (read together every five
+seconds), `node.update.policy.set`, `node.update.pause`, `node.update.resume`,
+and `node.update.rollback.preview` then `.confirm`.
+
+- **Version.** The version the updater recorded and when it reached the Node,
+  then the check's channel and, beside the connected Node's own record (the
+  check's `node`), the version it runs.
+- **Available.** The release the updater's last run found on the channel, and
+  when it checked. "Up to date" means that release is the version the Node
+  runs; before the first run the page says "None recorded yet" and "Not
+  checked yet", never "Up to date". `releaseDisplay` (`src/updater`) is the one
+  pure function that turns the check and the policy into these lines. With a
+  release to install, a quiet line says installing from the page arrives in a
+  later version; the page has no "Update now" button yet.
+- **Policy.** Automatic, Notify and Manual, with the Node's value selected and
+  nothing else. A press sends `node.update.policy.set` with the revision the
+  page read (compare-and-set); the control takes no press until the Node
+  answers, and the page then reads again, whatever the answer. A stale
+  revision shows the Node's own sentence and the read brings the newer value,
+  so the page never overwrites it. A policy file the Node cannot read shows as
+  Manual, the policy the updater applies then, with a note; choosing a policy
+  writes the file again. During a pause a note says the pause wins over the
+  policy, with its reason.
+- **A refused read.** A check or a policy the Node refuses leaves its place
+  unavailable in the Node's words while the rest of the page shows. A Node
+  that does not answer any of the three reads counts as restarting.
 
 - **State.** `displayState` (`src/updater`) is one pure function over every
   variant of a record: repair, installing, rollback requested, failed,
@@ -307,7 +328,7 @@ decision for a slice that already renders per request.
 | `src/session-state` | Pure Session logic: buckets, marks, the major Session, threads and ages                                 |
 | `src/sessions`      | The Sessions read, shared by the panes, and the Session the address names                               |
 | `src/projects`      | The Projects read and the active Project                                                                |
-| `src/updater`       | The updater: its read and restart schedule, the display state, the pause and rollback commands          |
+| `src/updater`       | The updater: its reads and retries, the display lines, the policy, pause and rollback commands          |
 | `src/updates`       | The Updates page: Version, Available, Policy, State and Actions, and the rollback dialog                |
 | `src/navigation`    | The places, addresses and breadcrumb as data                                                            |
 | `src/node-status`   | The connection status, read from `node.status`                                                          |
@@ -370,9 +391,11 @@ the built `maia panel open --origin <front> --json` prints.
 title`, the right-pane toggle, Details, the confirmations, the composer
   states and Rename that survives a reload. It also takes the screenshots.
 - `e2e/updates.spec.ts`: Updates from the Node row, the version and the state,
-  the places that wait for a later version, a pause with a reason and the
-  resume, a rollback preview, its confirmation dialog and its receipt, and
-  "Node restarting" with the recovery that needs no reload.
+  the channel, the running version, a release to install and "Up to date",
+  each policy set and kept across a reload, the conflict of a stale revision,
+  a pause with a reason that wins over the policy and the resume, a rollback
+  preview, its confirmation dialog and its receipt, and "Node restarting" with
+  the recovery that needs no reload.
 
 All run at 1440x900 and 390x844. Each test checks zero console errors and
 zero axe violations, in dark and in light. The screenshots go to
@@ -389,13 +412,17 @@ and `turn.queue.list`). Nothing else is changed, and every command reaches the
 Node.
 
 The Updates spec lays nothing over `node.update.*`. `e2e/updater.ts` writes
-the updater's two files (its pause flag and `update-state.json`) into the test
-Node's state home before each test, and the Node reads them: the version, the
-state, the pause (the flag file holds the reason) and the rollback are its own.
-The spec fakes one thing at the page's request boundary: the outage, by
-answering `/panel/` with the front's gateway page for a few seconds, because
-the test Node cannot go down while it serves the page. It uses the same
-`session.list` overlay as the other specs.
+the updater's files (its pause flag and `update-state.json`, with the release
+its last run found) into the test Node's state home before each test and
+removes the policy file, and the Node reads them: the version, the check, the
+policy (the Node writes its file), the state, the pause and the rollback are
+its own. The running version is the test Node's own. The spec touches the
+page's request boundary twice: the outage, by answering `/panel/` with the
+front's gateway page for a few seconds, because the test Node cannot go down
+while it serves the page; and the conflict, by holding the page's
+`node.update.policy.get` reads while another client sets the policy through
+the Node, then letting them through, so the stale revision is certain. It uses
+the same `session.list` overlay as the other specs.
 
 ## Limits
 
@@ -428,18 +455,21 @@ the test Node cannot go down while it serves the page. It uses the same
   The sidebar shows a version only when the updater lists exactly one record,
   because it cannot tell which record is the connected Node; with two or more
   it shows none and makes no guess.
-- The update check and the policy have no operation yet (`node.update.check`,
-  `node.update.policy.get` and `.set` do not exist), so Available and Policy
-  show a note and no value.
+- The policy belongs to the machine's updater, like the pause, so the control
+  appears in each Node's group and sets the one policy. The page takes the
+  pause from `node.update.show`, which State and Actions read, not from the
+  check's copy of it.
+- Installing a release (`node.update.apply.preview` and `.confirm`) is not on
+  this page yet.
 - Updater records match a Node by transport, install root and profile, and
   Pause and Resume hold the whole updater: the pause button appears in each
   Node's group but it acts on every Node.
 - `AlertTitle` in `@vllnt/ui` is a fixed level-five heading, which skips the
   page's outline (axe `heading-order`), so the Updates alerts put their title
   in a semibold description line. The library also has no dismissible alert
-  (the receipt and error use a ghost Button inside the Alert) and no
-  `disabled` state for `SegmentedControl` (the Policy control sets
-  `aria-disabled` and `cursor-not-allowed` itself).
+  (the receipt and error use a ghost Button inside the Alert).
+  `SegmentedControl` takes the toggle group's `disabled`, which the Policy
+  control uses while a change is in flight.
 - The app's own sidebar, top bar, panes and composer are plain markup over
   `@vllnt/ui` pieces, because the library's versions do not fit the layout:
   `Sidebar` is link-only (no disabled, nested, footer or status rows);

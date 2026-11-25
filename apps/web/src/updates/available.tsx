@@ -1,14 +1,36 @@
-import { Section } from "./section";
+import { DataList } from "@vllnt/ui";
 
-/** What the Available part says until the Node can check for a release. */
-export const AVAILABLE_NOTE = "Update check arrives in a later version.";
+import type { AvailableDisplay } from "../updater";
+
+import { FactItems, PlaceUnavailable, Section } from "./section";
+
+/** What the Available part says while the page cannot install a release itself. */
+export const APPLY_NOTE =
+  "Installing a release from this page arrives in a later version.";
 
 /**
- * The room for `node.update.check`. It shows no button and no version: the
- * page names a release when the Node names one, and not before.
+ * What `node.update.check` says the updater last found: the release, or
+ * "Up to date" when the Node runs that version, and when the updater
+ * checked. With a release to install, a quiet line says the page cannot
+ * install it yet; it shows no button.
  */
-export const Available = () => (
+export const Available = ({
+  display,
+}: {
+  readonly display: AvailableDisplay;
+}) => (
   <Section title="Available">
-    <p className="text-muted-foreground">{AVAILABLE_NOTE}</p>
+    {display.kind === "unavailable" ? (
+      <PlaceUnavailable {...display} />
+    ) : (
+      <>
+        <DataList data-release={display.release} density="compact">
+          <FactItems facts={display.facts} />
+        </DataList>
+        {display.release === "available" ? (
+          <p className="text-muted-foreground">{APPLY_NOTE}</p>
+        ) : null}
+      </>
+    )}
   </Section>
 );

@@ -10,6 +10,7 @@ import {
 } from "../testing/fake-page";
 
 import {
+  changePolicy,
   confirmRollback,
   pauseUpdates,
   previewRollback,
@@ -145,5 +146,56 @@ describe("the commands of the updater", () => {
       _tag: "Failure",
       failure: { text: "The reader role may not resume updates." },
     });
+  });
+});
+
+describe("a change of the update policy", () => {
+  const CONFLICT =
+    "The update policy changed after this revision was read; read it again.";
+
+  it("sends the chosen policy under the revision read, then reads again", async () => {
+    const reads = { count: 0 };
+    const { outcome, sent } = await sendOver(
+      changePolicy({ revision: "3", value: "manual" }, () => {
+        reads.count += 1;
+      }),
+      (request) =>
+        succeeded(request, {
+          method: "node.update.policy.set",
+          receiptId: "receipt_four",
+          replayed: false,
+          revision: "4",
+          value: "manual",
+        }),
+    );
+    expect(outcome).toMatchObject({
+      _tag: "Success",
+      success: { revision: "4", value: "manual" },
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.method).toBe("node.update.policy.set");
+    expect(sent[0]?.parameters).toMatchObject({
+      revision: "3",
+      value: "manual",
+    });
+    expect(typeof sent[0]?.parameters.commandId).toBe("string");
+    expect(reads.count).toBe(1);
+  });
+
+  it("shows a stale revision in the Node's words, reads again, and never retries", async () => {
+    const reads = { count: 0 };
+    const { outcome, sent } = await sendOver(
+      changePolicy({ revision: "3", value: "automatic" }, () => {
+        reads.count += 1;
+      }),
+      (request) =>
+        failedWith(request, { code: "storage_conflict", message: CONFLICT }),
+    );
+    expect(outcome).toMatchObject({
+      _tag: "Failure",
+      failure: { text: CONFLICT },
+    });
+    expect(sent).toHaveLength(1);
+    expect(reads.count).toBe(1);
   });
 });

@@ -1,11 +1,15 @@
 import type {
   NodeUpdatePauseResult,
+  NodeUpdatePolicySetResult,
   NodeUpdateResumeResult,
   NodeUpdateRollbackConfirmResult,
   NodeUpdateRollbackPreviewResult,
 } from "@maiaos/sdk";
+import { Effect } from "effect";
 
 import { writeNode } from "../connection";
+
+import type { PolicyChange } from "./release";
 
 /** The Node's preview of a rollback: what a confirmation repeats. */
 export type RollbackPreview = NodeUpdateRollbackPreviewResult;
@@ -58,3 +62,14 @@ export const confirmRollback = (preview: RollbackPreview) =>
       ),
     preview.commandId,
   );
+
+/**
+ * Sets the update policy: `node.update.policy.set` with the revision the page
+ * read, so the Node refuses it when the policy changed since. Whatever the
+ * Node answers, `reread` runs after it, so the page shows the policy the Node
+ * now holds and never the one it asked for; a refusal keeps the Node's words.
+ */
+export const changePolicy = (change: PolicyChange, reread: () => void) =>
+  writeNode<NodeUpdatePolicySetResult>((client, { commandId, options }) =>
+    client.setNodeUpdatePolicy({ commandId, ...change }, options),
+  ).pipe(Effect.ensuring(Effect.sync(reread)));
