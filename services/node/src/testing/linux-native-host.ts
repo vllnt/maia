@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { Effect } from "effect";
-import { describe } from "vitest";
+import { describe, it } from "vitest";
 
 import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
 import {
@@ -77,16 +77,47 @@ const landlockAbi = (): number => {
   return value;
 };
 const abi = reason === undefined ? landlockAbi() : 0;
+/** CI sets this to run the suites through the real host, so a host that cannot run it must fail them. */
+const REQUIRED_VARIABLE = "MAIA_NODE_RUN_LINUX_HOST";
+const required = process.env[REQUIRED_VARIABLE] !== undefined;
+
+export type SuiteMode = "fail" | "run" | "skip";
+/**
+ * What a suite does on a host. Where the helper cannot run (`unrunnable` is
+ * its reason), a run that requires the host fails the suite, so a green job
+ * proves the suites ran, and any other run skips it. Where the helper runs,
+ * the suite runs when it `fits` the kernel and skips when it does not.
+ */
+export const suiteMode = (
+  unrunnable: string | undefined,
+  mustRun: boolean,
+  fits: boolean,
+): SuiteMode => {
+  if (unrunnable !== undefined) return mustRun ? "fail" : "skip";
+  return fits ? "run" : "skip";
+};
+
 type Suite = (name: string, factory: () => void) => void;
-/** Runs the suite where the helper runs at all (a Terminal needs no Landlock) and skips it elsewhere. */
-export const describeHost: Suite =
-  reason === undefined ? describe : describe.skip;
-/** Runs the suite where the helper can contain a tree and skips it elsewhere. */
-export const describeContained: Suite =
-  reason === undefined && abi >= SCOPED_LANDLOCK_ABI ? describe : describe.skip;
-/** Runs the suite where the helper refuses to launch (a kernel before scoped Landlock) and skips it elsewhere. */
-export const describeRefused: Suite =
-  reason === undefined && abi < SCOPED_LANDLOCK_ABI ? describe : describe.skip;
+const suiteFor = (fits: boolean): Suite => {
+  const mode = suiteMode(reason, required, fits);
+  if (mode === "run") return describe;
+  if (mode === "skip") return describe.skip;
+  return (name) => {
+    describe(name, () => {
+      it("needs the real process host", () => {
+        throw new Error(
+          `${REQUIRED_VARIABLE} is set, so the real process host must run, but it cannot: ${String(reason)}`,
+        );
+      });
+    });
+  };
+};
+/** Runs the suite where the helper runs at all (a Terminal needs no Landlock). */
+export const describeHost: Suite = suiteFor(true);
+/** Runs the suite where the helper can contain a tree. */
+export const describeContained: Suite = suiteFor(abi >= SCOPED_LANDLOCK_ABI);
+/** Runs the suite where the helper refuses to launch (a kernel before scoped Landlock). */
+export const describeRefused: Suite = suiteFor(abi < SCOPED_LANDLOCK_ABI);
 
 export type BuiltHelper = {
   readonly identity: NativeProcessHostReleaseIdentity;

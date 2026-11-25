@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -23,7 +24,11 @@ import {
 } from "../metrics/history/index.mjs";
 
 import { titleVariable } from "./change-guard.mjs";
-import { baseVariable, mergeGroupBaseVariable } from "./change-scope.mjs";
+import {
+  baseVariable,
+  mergeGroupBaseVariable,
+  planForPaths,
+} from "./change-scope.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflow = /** @type {Record<string, unknown>} */ (
@@ -991,7 +996,7 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --github-output packages plan`,
     `${scopeScript} --include @maiaos/node --github-output node plan`,
     `${scopeScript} --include @maiaos/client --github-output client plan`,
-    `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path .github/workflows/ci.yml --github-output native plan`,
+    `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --github-output native plan`,
   ]);
 });
 
@@ -1120,6 +1125,48 @@ void test("the native path plan covers the Linux host job's own inputs", () => {
   );
   const script = /services\/node\/native\/\S+\.sh/u.exec(command)?.[0] ?? "";
   assert.ok(matchesGlob(script, "services/node/native/**"), script);
+});
+
+/** The test files, under `services/node`, that the Linux process host job runs through the real helper. */
+const linuxHostTestFiles = [
+  "src/agents/skills-list.integration.test.ts",
+  "src/runtime/process/resource/native-host/lease/attach.integration.test.ts",
+  "src/runtime/process/resource/native-host/lease/lease.integration.test.ts",
+  "src/terminal/live/adoption.integration.test.ts",
+  "src/testing/restart-session.integration.test.ts",
+];
+
+void test("the Linux process host job requires the real host for exactly its five suites, and a change to any of them or to Session, approval or storage code runs it", () => {
+  const run = String(
+    workflowStep(
+      workflowJob("native-host-linux"),
+      "Run the Skills listing, the lease re-attach, the Terminal restart and the upgrade suite through the real process host",
+    ).run,
+  ).trim();
+  // Set, the flag makes a suite that cannot run fail instead of skip; after
+  // the `--` it would reach Vitest as an argument and require nothing.
+  const flag = run.indexOf("--setenv=MAIA_NODE_RUN_LINUX_HOST=1");
+  assert.ok(flag >= 0 && flag < run.search(/^ +-- /mu), run);
+  const listed = /\/vitest" run --maxWorkers=2 (.+)$/u.exec(run)?.[1] ?? "";
+  assert.deepEqual(listed.split(" "), linuxHostTestFiles);
+  const nativeLine = scopeStepLines().find((line) =>
+    line.endsWith("--github-output native plan"),
+  );
+  const native = Array.from(
+    String(nativeLine).matchAll(/--path '?([^' ]+)'?/gu),
+    (match) => match[1] ?? "",
+  );
+  [
+    ...linuxHostTestFiles.map((file) => {
+      assert.ok(existsSync(`${repositoryRoot}/services/node/${file}`), file);
+      return `services/node/${file}`;
+    }),
+    "services/node/src/approval/respond.ts",
+    "services/node/src/session/activity/index.ts",
+    "services/node/src/storage/database/index.ts",
+  ].forEach((path) => {
+    assert.equal(planForPaths({ paths: [path] }, native).run, true, path);
+  });
 });
 
 void test("fails the Linux process host job on a kernel below 6.12 before its checks", (context) => {
