@@ -1,3 +1,4 @@
+export { runProcess } from "./child-process.js";
 export { FreeSpace, freeSpaceLayer } from "./disk/index.js";
 export { guardManagedStart, updatesSelectingThisNode } from "./guard.js";
 export { installRelease, type InstallResult } from "./install.js";
@@ -7,6 +8,7 @@ export {
   layoutOf,
   type ReleaseLayout,
 } from "./layout.js";
+export { sha256Hex } from "./records.js";
 export {
   publicBytesFetcher,
   releaseHttpClientLayer,

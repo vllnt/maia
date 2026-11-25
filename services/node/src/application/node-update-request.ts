@@ -244,7 +244,7 @@ const policySetOf =
       }),
     );
 
-/** What the updater's last run found, with what a client needs to judge it: the version running, the policy and the pause. `web` stays null until a web artifact exists. */
+/** What the updater's last run found, with what a client needs to judge it: the version running, the policy and the pause. `web` is what the updater remembers about the web app of this machine, null when it remembers nothing. */
 const checkOf = (
   database: NodeUpdateDatabaseOperations,
   onHost: OnHost,
@@ -266,7 +266,13 @@ const checkOf = (
       policy: policyView(policyRevision, seen.policy),
       requested: orNil(seen.requested),
       revision,
-      web: nil,
+      web:
+        seen.web === undefined
+          ? nil
+          : {
+              failure: orNil(seen.web.failure),
+              live: orNil(seen.web.live),
+            },
     }),
   );
 

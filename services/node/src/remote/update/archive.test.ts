@@ -1,5 +1,14 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -63,6 +72,23 @@ const globalHeader = (data: string) =>
     { data, name: "pax_global_header", type: "g" },
     { data: "x", name: "package/file" },
   ]);
+
+/** The limits of a caller that turns the symbolic-link rule on. */
+const WITH_LINKS = {
+  maximumBytes: 1024 * 1024,
+  maximumEntries: 100,
+  maximumLinks: 4,
+} as const;
+
+const link = (name: string, linkname: string): TarEntry => ({
+  linkname,
+  mode: 0o777,
+  name,
+  type: "2",
+});
+
+const LEAVES =
+  "leaves the package or names no file or folder the archive holds";
 
 describe("unpackArchive", () => {
   it("writes regular files and directories below package/ with normalized modes", async () => {
@@ -251,5 +277,284 @@ describe("readArchive", () => {
       "dist/bin.mjs",
       "package.json",
     ]);
+  });
+
+  it("gives a link its target only when the link rule is on", async () => {
+    const archive = tarOf([
+      ...GOOD,
+      link("package/dist/up", "../package.json"),
+    ]);
+    const entries = await Effect.runPromise(readArchive(archive, WITH_LINKS));
+    expect(entries.map(({ link: target, path }) => [path, target])).toEqual([
+      ["", undefined],
+      ["dist", undefined],
+      ["dist/bin.mjs", undefined],
+      ["package.json", undefined],
+      ["dist/up", "../package.json"],
+    ]);
+  });
+});
+
+const REFUSED_LINKS = [
+  ["an absolute target", [link("package/l", "/etc/passwd")], LEAVES],
+  [
+    "a target above package/",
+    [{ data: "x", name: "package/x" }, link("package/l", "../x")],
+    LEAVES,
+  ],
+  [
+    "a target that climbs past package/ from a folder",
+    [...GOOD, link("package/dist/l", "../../package.json")],
+    LEAVES,
+  ],
+  [
+    "a .. after a name",
+    [...GOOD, link("package/l", "dist/../package.json")],
+    LEAVES,
+  ],
+  ["a . segment", [...GOOD, link("package/l", "./package.json")], LEAVES],
+  ["an empty target", [...GOOD, link("package/l", "")], LEAVES],
+  ["a target of .. alone", [...GOOD, link("package/dist/l", "..")], LEAVES],
+  [
+    "a backslash in the target",
+    [...GOOD, link("package/l", "dist\\bin.mjs")],
+    LEAVES,
+  ],
+  [
+    "a control byte in the target",
+    [...GOOD, link("package/l", "dist/bin\u0001.mjs")],
+    LEAVES,
+  ],
+  [
+    "a target the archive does not hold",
+    [...GOOD, link("package/l", "missing")],
+    LEAVES,
+  ],
+  [
+    "a link to a link",
+    [...GOOD, link("package/a", "package.json"), link("package/b", "a")],
+    LEAVES,
+  ],
+  [
+    "a chain whose last link would end outside package/",
+    [...GOOD, link("package/a", "b"), link("package/b", "../x")],
+    LEAVES,
+  ],
+  [
+    "a target through a link folder",
+    [...GOOD, link("package/a", "."), link("package/b", "a/..")],
+    LEAVES,
+  ],
+  [
+    "a link path outside package/",
+    [...GOOD, link("other/l", "package.json")],
+    "outside package/",
+  ],
+  [
+    "a link at the package root",
+    [{ data: "x", name: "package/x" }, link("package/", "x")],
+    LEAVES,
+  ],
+  [
+    "a link repeated",
+    [
+      ...GOOD,
+      link("package/l", "package.json"),
+      link("package/l", "dist/bin.mjs"),
+    ],
+    "holds a path twice",
+  ],
+  [
+    "a file below a link",
+    [
+      ...GOOD,
+      link("package/shortcut", "dist"),
+      { data: "x", name: "package/shortcut/evil" },
+    ],
+    "passes through a link",
+  ],
+  [
+    "a folder below a link",
+    [
+      ...GOOD,
+      link("package/shortcut", "dist"),
+      { name: "package/shortcut/sub/", type: "5" },
+    ],
+    "passes through a link",
+  ],
+  [
+    "a file below a link spelled in another case",
+    [
+      ...GOOD,
+      link("package/shortcut", "dist"),
+      { data: "x", name: "package/SHORTCUT/evil" },
+    ],
+    "passes through a link",
+  ],
+  [
+    "a file below a link spelled in another Unicode form",
+    [
+      ...GOOD,
+      link("package/café", "dist"),
+      { data: "x", name: "package/café/evil" },
+    ],
+    "passes through a link",
+  ],
+  [
+    "a link over a file",
+    [...GOOD, link("package/package.json", "dist/bin.mjs")],
+    "holds a path twice",
+  ],
+  [
+    "more links than the limit",
+    [
+      ...GOOD,
+      ...["a", "b", "c", "d", "e"].map((name) =>
+        link(`package/${name}`, "package.json"),
+      ),
+    ],
+    "too many links",
+  ],
+] satisfies readonly [string, readonly TarEntry[], string][];
+
+describe("unpackArchive with the link rule on", () => {
+  it("writes the links of an archive as it names them, whatever their order", async () => {
+    const archive = tarOf([
+      link("package/dist/alias.mjs", "bin.mjs"),
+      ...GOOD,
+      link("package/shortcut", "dist"),
+      link("package/dist/config.json", "../package.json"),
+    ]);
+    expect(await failureOf(archive, WITH_LINKS)).toBe("");
+    expect(await readdir(root)).toEqual(["out"]);
+    const links = await Promise.all(
+      ["out/dist/alias.mjs", "out/shortcut", "out/dist/config.json"].map(
+        async (path) => {
+          const info = await lstat(join(root, path));
+          return [info.isSymbolicLink(), await readlink(join(root, path))];
+        },
+      ),
+    );
+    expect(links).toEqual([
+      [true, "bin.mjs"],
+      [true, "dist"],
+      [true, "../package.json"],
+    ]);
+    expect(await readFile(join(root, "out/shortcut/bin.mjs"), "utf8")).toBe(
+      "bundle",
+    );
+    expect(await readFile(join(root, "out/dist/config.json"), "utf8")).toBe(
+      "{}",
+    );
+  });
+
+  it("takes a link target longer than the header field from an extended header", async () => {
+    const target = ["a", "b", "c", "d"]
+      .map((name) => name.repeat(30))
+      .join("/");
+    const archive = tarOf([
+      { data: paxRecord("path", `package/${target}`), name: "pax", type: "x" },
+      { data: "x", name: "package/file" },
+      { data: paxRecord("linkpath", target), name: "pax", type: "x" },
+      link("package/l", ""),
+    ]);
+    expect(await failureOf(archive, WITH_LINKS)).toBe("");
+    expect(await readlink(join(root, "out/l"))).toBe(target);
+    expect(await readFile(join(root, "out/l"), "utf8")).toBe("x");
+  });
+
+  it("gives an extended link target to the next entry only", async () => {
+    const archive = tarOf([
+      ...GOOD,
+      { data: paxRecord("linkpath", "package.json"), name: "pax", type: "x" },
+      link("package/a", ""),
+      link("package/b", ""),
+    ]);
+    expect(await failureOf(archive, WITH_LINKS)).toContain(LEAVES);
+  });
+
+  it.each([
+    ["a file", { data: "x", name: "package/file" }],
+    ["a folder", { name: "package/dir/", type: "5" }],
+  ] satisfies readonly [string, TarEntry][])(
+    "refuses an extended link target given to %s",
+    async (_label, entry) => {
+      const archive = tarOf([
+        { data: paxRecord("linkpath", "package.json"), name: "pax", type: "x" },
+        entry,
+      ]);
+      expect(await failureOf(archive, WITH_LINKS)).toContain("is no link");
+      expect(await failureOf(archive)).toContain("extended header");
+    },
+  );
+
+  it.each(REFUSED_LINKS)(
+    "refuses %s, writes nothing, and the default rule refuses the link anyway",
+    async (_label, entries, message) => {
+      const archive = tarOf(entries);
+      expect(await failureOf(archive, WITH_LINKS)).toContain(message);
+      expect(await readdir(root)).toEqual([]);
+      expect(await failureOf(archive)).toContain("link, device");
+      expect(await readdir(root)).toEqual([]);
+    },
+  );
+
+  it.each([
+    [
+      "a hard link",
+      { linkname: "package/package.json", name: "package/h", type: "1" },
+    ],
+    ["a device", { name: "package/dev", type: "3" }],
+    ["a FIFO", { name: "package/pipe", type: "6" }],
+  ] satisfies readonly [string, TarEntry][])(
+    "refuses %s with the rule on and off",
+    async (_label, entry) => {
+      const archive = tarOf([...GOOD, entry]);
+      expect(await failureOf(archive, WITH_LINKS)).toContain("special entry");
+      expect(await failureOf(archive)).toContain("special entry");
+      expect(await readdir(root)).toEqual([]);
+    },
+  );
+
+  it("leaves nothing outside the destination when a hostile archive tries to plant a file", async () => {
+    await writeFile(join(root, "escape"), "kept");
+    const throughLink = tarOf([
+      ...GOOD,
+      link("package/up", "dist"),
+      { data: "owned", name: "package/up/payload" },
+    ]);
+    const climbing = tarOf([
+      ...GOOD,
+      { data: "owned", name: "package/escape" },
+      link("package/dist/up", "../../escape"),
+    ]);
+    expect(await failureOf(throughLink, WITH_LINKS)).toContain(
+      "passes through a link",
+    );
+    expect(await failureOf(climbing, WITH_LINKS)).toContain(LEAVES);
+    expect(await readdir(root)).toEqual(["escape"]);
+    expect(await readFile(join(root, "escape"), "utf8")).toBe("kept");
+  });
+
+  it("refuses a path held twice and, with the rule off, keeps the last", async () => {
+    const archive = tarOf([
+      ...GOOD,
+      { data: "second", name: "package/package.json" },
+    ]);
+    expect(await failureOf(archive, WITH_LINKS)).toContain(
+      "holds a path twice",
+    );
+    expect(await readdir(root)).toEqual([]);
+    expect(await failureOf(archive)).toBe("");
+    expect(await readFile(join(root, "out/package.json"), "utf8")).toBe(
+      "second",
+    );
+  });
+
+  it("counts links as entries", async () => {
+    const archive = tarOf([...GOOD, link("package/l", "package.json")]);
+    expect(
+      await failureOf(archive, { ...WITH_LINKS, maximumEntries: 4 }),
+    ).toContain("too many entries");
   });
 });

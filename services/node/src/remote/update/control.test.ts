@@ -688,6 +688,39 @@ describe("updater check", () => {
     });
   });
 
+  it("reports what the updater remembers of the web app with its times as ISO text, and keeps it out of the overview", async () => {
+    const at = Date.parse("2026-11-24T08:30:00.000Z");
+    await seed({
+      nodes: {},
+      web: {
+        failure: {
+          at,
+          attempts: 2,
+          text: "The swap failed.",
+          version: "9.9.9",
+        },
+        live: { at, version: VERSION },
+      },
+    });
+    expect(await run(readCheck(files, "default"))).toMatchObject({
+      web: {
+        failure: {
+          at: "2026-11-24T08:30:00.000Z",
+          attempts: 2,
+          text: "The swap failed.",
+          version: "9.9.9",
+        },
+        live: { at: "2026-11-24T08:30:00.000Z", version: VERSION },
+      },
+    });
+    expect(await run(readOverview(files))).not.toHaveProperty("web");
+  });
+
+  it("leaves the web app out when the updater remembers none", async () => {
+    await seed({ nodes: {} });
+    expect(await run(readCheck(files, "default"))).not.toHaveProperty("web");
+  });
+
   it("names the one local record that carries this Node's profile", async () => {
     await seed({
       nodes: {

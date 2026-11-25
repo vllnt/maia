@@ -270,11 +270,17 @@ const updateLines = (report: UpdateReport): string => {
     ({ detail, name, outcome }) =>
       `  ${name}: ${outcome}${detail === undefined ? "" : ` (${detail})`}`,
   );
+  const web =
+    report.web === undefined
+      ? []
+      : [
+          `  web: ${report.web.outcome}${report.web.detail === undefined ? "" : ` (${report.web.detail})`}`,
+        ];
   const header =
     report.target === undefined
       ? "Updates are held until an open repair is closed:"
       : `Channel release ${report.target}:`;
-  return [header, ...nodes, ""].join("\n");
+  return [header, ...nodes, ...web, ""].join("\n");
 };
 
 /**

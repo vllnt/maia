@@ -141,6 +141,20 @@ const policyWords = ({
     ? `${value} (the policy file is unreadable, so nothing installs by itself)`
     : value;
 
+/** The web app on one line: the release live and the last failed step, either left out when the updater holds none. */
+const webWords = (web: NodeUpdateCheckResult["web"]): string | undefined => {
+  if (web === null) return undefined;
+  const parts = [
+    web.live === null
+      ? undefined
+      : `${web.live.version} live since ${web.live.at}`,
+    web.failure === null
+      ? undefined
+      : `${web.failure.version} failed ${String(web.failure.attempts)} in a row: ${web.failure.text}`,
+  ].filter((part) => part !== undefined);
+  return parts.length === 0 ? undefined : parts.join("; ");
+};
+
 const checkText = (result: NodeUpdateCheckResult): string =>
   fields([
     ["Running", result.current],
@@ -157,6 +171,7 @@ const checkText = (result: NodeUpdateCheckResult): string =>
         ? undefined
         : `${result.requested.version} since ${result.requested.at}`,
     ],
+    ["Web", webWords(result.web)],
     ["Revision", result.revision],
   ]);
 

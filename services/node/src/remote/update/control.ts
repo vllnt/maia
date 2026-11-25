@@ -85,12 +85,24 @@ export type UpdaterAvailable = {
   readonly version: string;
 };
 
+/** What the updater remembers about the web app of this machine, as its state file holds it, with ISO times. */
+export type UpdaterWeb = {
+  readonly failure?: {
+    readonly at: string;
+    readonly attempts: number;
+    readonly text: string;
+    readonly version: string;
+  };
+  readonly live?: { readonly at: string; readonly version: string };
+};
+
 /** Every record of the updater, which an overview cuts to its bound. */
 export type UpdaterListing = {
   readonly available?: UpdaterAvailable;
   readonly nodes: readonly UpdaterNodeEntry[];
   readonly paused: boolean;
   readonly reason?: string;
+  readonly web?: UpdaterWeb;
 };
 
 /** A flag the machine cannot read also pauses, as the install path reads it. */
@@ -131,6 +143,32 @@ const viewOf = (state: UpdaterState, key: string): UpdaterNodeView => {
   };
 };
 
+const isoOf = (millis: number): string =>
+  DateTime.formatIso(DateTime.makeUnsafe(millis));
+
+const availableOf = (
+  available: NonNullable<UpdaterState["available"]>,
+): UpdaterAvailable => ({
+  ...available,
+  checkedAt: isoOf(available.checkedAt),
+});
+
+const webOf = ({
+  failure,
+  live,
+}: NonNullable<UpdaterState["web"]>): UpdaterWeb => ({
+  ...(failure === undefined
+    ? {}
+    : {
+        failure: {
+          ...failure,
+          at: isoOf(failure.at),
+          text: failure.text.slice(0, REASON_LIMIT),
+        },
+      }),
+  ...(live === undefined ? {} : { live: { ...live, at: isoOf(live.at) } }),
+});
+
 const entryOf = (state: UpdaterState, key: string): UpdaterNodeEntry => {
   const identity = identityOfKey(key);
   const request = state.nodes[key]?.requested;
@@ -163,20 +201,12 @@ export const readListing = (
         ...Object.keys(state.attempts ?? {}),
       ]),
     ].toSorted();
-    const { available } = state;
+    const { available, web } = state;
     return {
       ...pause,
-      ...(available === undefined
-        ? {}
-        : {
-            available: {
-              ...available,
-              checkedAt: DateTime.formatIso(
-                DateTime.makeUnsafe(available.checkedAt),
-              ),
-            },
-          }),
+      ...(available === undefined ? {} : { available: availableOf(available) }),
       nodes: keys.map((key) => entryOf(state, key)),
+      ...(web === undefined ? {} : { web: webOf(web) }),
     };
   });
 
@@ -184,10 +214,13 @@ export const readListing = (
 export const readOverview = (
   files: UpdaterFiles,
 ): Effect.Effect<UpdaterOverview, RemoteInstallError, FileSystem.FileSystem> =>
-  Effect.map(readListing(files), ({ available: _found, nodes, ...rest }) => ({
-    ...rest,
-    nodes: nodes.slice(0, NODE_LIMIT).map(({ view }) => view),
-  }));
+  Effect.map(
+    readListing(files),
+    ({ available: _found, nodes, web: _web, ...rest }) => ({
+      ...rest,
+      nodes: nodes.slice(0, NODE_LIMIT).map(({ view }) => view),
+    }),
+  );
 
 /** The update policy the updater applies on this machine. */
 export const readPolicyWith = (
@@ -209,7 +242,9 @@ export const setPolicyWith = (
  * records (`node`), which is the one `local` record that carries `profile`, and
  * none when no record or more than one fits. `requested` is that Node's request
  * to install a release now, left out once the next run would drop it: a day
- * has passed, or the updater has recorded another release.
+ * has passed, or the updater has recorded another release. `web` is what the
+ * updater remembers about the web app of this machine, left out when it
+ * remembers nothing.
  */
 export type UpdaterCheck = {
   readonly available?: UpdaterAvailable;
@@ -219,6 +254,7 @@ export type UpdaterCheck = {
   readonly policy: PolicyReading;
   readonly reason?: string;
   readonly requested?: UpdaterRequest;
+  readonly web?: UpdaterWeb;
 };
 
 /** True while the next run would still act on the request: it names the release the updater recorded and is under a day old. */

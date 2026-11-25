@@ -33,8 +33,9 @@ The check makes no network call and starts nothing. It reports what the updater 
 - `Policy`, `Updates` and `Reason`: what the updater does with a release (see below) and whether updates are paused.
 - `Node`: this machine's Node in the updater's records, when exactly one record fits.
 - `Requested`: the release a person asked the updater to install on this Node now, and when (see below). The line is absent when no request is pending.
+- `Web`: what the updater remembers about the web app of this machine: the release it last saw live and since when, and the last failed step with its release, how many steps failed for it in a row and why (see [Install the web app with the Node](#install-the-web-app-with-the-node)). The line is absent when the updater remembers nothing.
 
-`--json` carries the same fields, with `available`, `checkedAt`, `node` and `requested` set to `null` when there is nothing to say. `requested` is `{ "at": <time>, "version": <release> }` while a request is pending. Its `web` field is `null` today.
+`--json` carries the same fields, with `available`, `checkedAt`, `node` and `requested` set to `null` when there is nothing to say. `requested` is `{ "at": <time>, "version": <release> }` while a request is pending. `web` is `null` when the updater remembers nothing about the web app. Otherwise it is `{ "live": <live>, "failure": <failure> }`: `live` is `{ "at": <time>, "version": <release> }`, `failure` is `{ "at": <time>, "attempts": <count>, "text": <one sentence>, "version": <release> }`, and either is `null` when the updater holds none.
 
 ## Choose what the updater does with a release
 
@@ -153,6 +154,42 @@ Set the cap in the updater config, in whole minutes from 0 to 1440. The default 
 ```
 
 The count starts over when a newer release comes out and ends when the Node reaches the release or rolls back. A pause starts no count and stops every restart, but a count that is already running keeps counting by the clock. An install you run by hand never restarts a busy Node.
+
+## Install the web app with the Node
+
+The updater can also put the web app of the release live, with the swap program of [the web app's serve set-up](./serve-the-panel.mdx#serve-the-web-app-and-update-it-without-downtime). It is off until the updater config names two absolute paths:
+
+```json
+{
+  "nodes": [{ "local": true, "name": "here" }],
+  "web": {
+    "releases": "/home/me/.local/share/maia-web/releases",
+    "swap": "/home/me/.local/bin/maia-web-swap"
+  }
+}
+```
+
+- `swap`: the `maia-web-swap` program.
+- `releases`: a folder for the updater's own use. It unpacks each release into a folder named by the release, then removes the other release folders and any staging folder a dead run left. It keeps the live release and the one before it, and it never removes a link, nor a folder that is not a staging folder and does not hold `maia-web.release.json` under a release's name. Do not point it at a folder that holds anything else you want to keep.
+
+Both paths must be absolute and free of control characters, and `web` takes no other key. Without `web`, the updater never touches the web app.
+
+At the end of a run, the updater asks the swap program which release is live (`maia-web-swap --status`). It does this when updates are not paused and the config's first `local` Node has a record with no open repair or install, with the release it runs, and answers ready on it. The update policy and the soak wait do not hold it back, because they already held the Node's install. The web app follows the release that Node runs, not the channel's newest one. A Node the updater has never recorded a release for gets no web step until it does. Then:
+
+1. The Node package of that release carries `dist/bin/maia-web.release.digest.json`: the web file's name, size, SHA-256 and release. The updater fetches that package again to read the file, with the signature check of an install, so the file is the only thing it trusts about the web file. A release with no such file ships no web app (`none`); the updater notes that in its state and does not fetch the package for that release again. A file that holds anything but those four keys, or names another release or file, is refused.
+2. If `<releases>/<release>` exists, the updater goes on to the swap. Otherwise it fetches `maia-web-<release>.tgz` from the GitHub release, checks its size and SHA-256 against the digest before it writes anything, unpacks it into an owner-only staging folder inside `releases` and renames that folder to `<release>`. So a folder with a release's name is always complete. The unpacker takes the relative links of a pnpm store and no other link: it refuses a link that leaves the archive, one that points at another link, a path that passes through a link, and any hard link.
+3. It runs `<swap> <releases>/<release>` with no shell, and ends it after 150 seconds. The program must exit 0 and report `version=<release>`. Exit 75 means another swap is running.
+4. After the swap it removes the other release folders.
+
+The report prints one more line after the Nodes, `web: <outcome> (<sentence>)`, and `--json` carries it as `web`:
+
+- `swapped`: the release is live now.
+- `current`: it was live already.
+- `none`: the release ships no web app.
+- `busy`: another swap is running; the next run tries again, and nothing counts as a failure.
+- `failed`: nothing changed, the old release stays live, and the sentence says why.
+
+A failure of the web step never rolls a Node back, holds it or marks it, and it does not change the exit status, which stays what the Nodes made it. Each failure is counted per release in the updater's state. A release that failed 3 times in a row is not tried again until the Node runs another release; a success or the release being live clears the count. `maia node update check` shows the last failure as `Web`.
 
 ## Roll a Node back
 

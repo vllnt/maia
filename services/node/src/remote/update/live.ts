@@ -1,7 +1,10 @@
-import { Context, Effect, FileSystem, Ref } from "effect";
+import { Context, Effect, FileSystem, Layer, Ref } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import { releaseHttpClientLayer } from "../../release/index.js";
+import {
+  releaseHttpClientLayer,
+  releaseSourceLayer,
+} from "../../release/index.js";
 import {
   LOCAL_HOST,
   localEnvironment,
@@ -49,6 +52,7 @@ import {
   type StagedInstall,
   type UpdateOperations,
 } from "./run.js";
+import { runWebStep } from "./web.js";
 
 const KEEP_RELEASES = 3;
 
@@ -237,6 +241,21 @@ const stageRelease = (registry: string, version: string) =>
  */
 const onlyManualRedirects = Effect.provide(releaseHttpClientLayer);
 
+/** The GitHub release source the web step fetches its archive from, over the same redirect rule. */
+const webSource = releaseSourceLayer.pipe(
+  Layer.provide(releaseHttpClientLayer),
+);
+
+/** The web step on a real machine: it reads the digest from the Node package that `stage` fetches and takes the web file from the release source. */
+const webStep =
+  (
+    stage: UpdateOperations<LivePlatform>["stage"],
+  ): NonNullable<UpdateOperations<LivePlatform>["web"]> =>
+  (request) =>
+    runWebStep({ ...request, stage: stage(request.version) }).pipe(
+      Effect.provide(webSource),
+    );
+
 /** The operations on a real machine and the real registry. */
 export const liveOperations = (
   config: UpdaterConfig,
@@ -251,6 +270,8 @@ export const liveOperations = (
     const registry = config.registry ?? NPM_REGISTRY;
     const crashesOn = onNode(readCrashes);
     const rollbackOn = onNode(rollbackAfterCrashes);
+    const stage = (version: string) =>
+      stageRelease(registry, version).pipe(onlyManualRedirects);
     return {
       assertNotPaused: assertNotPaused(pauseFile),
       crashes: (node) => crashesOn(node, environment),
@@ -261,7 +282,7 @@ export const liveOperations = (
       resolve: (channel) =>
         resolveChannelVersion(registry, channel).pipe(onlyManualRedirects),
       rollBackCrashed: (node) => rollbackOn(node, environment),
-      stage: (version) =>
-        stageRelease(registry, version).pipe(onlyManualRedirects),
+      stage,
+      web: webStep(stage),
     };
   });

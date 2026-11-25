@@ -973,6 +973,55 @@ describe("update check requests", () => {
     );
   });
 
+  it("checks the web app the updater remembers, and says null before it remembers one", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        expect(yield* node.request(CHECK)).toMatchObject({ web: nil });
+        yield* fileSystem.makeDirectory(dirname(node.files.state), {
+          recursive: true,
+        });
+        yield* fileSystem.writeFileString(
+          node.files.state,
+          JSON.stringify({
+            nodes: {},
+            web: { live: { at: 1_795_000_000_000, version: OLD } },
+          }),
+        );
+        expect(yield* node.request(CHECK)).toMatchObject({
+          web: {
+            failure: nil,
+            live: { at: expect.stringMatching(ISO), version: OLD },
+          },
+        });
+        yield* fileSystem.writeFileString(
+          node.files.state,
+          JSON.stringify({
+            nodes: {},
+            web: {
+              failure: {
+                at: 1_795_000_000_000,
+                attempts: 3,
+                text: "The swap program ended with status 1.",
+                version: TARGET,
+              },
+            },
+          }),
+        );
+        expect(yield* node.request(CHECK)).toMatchObject({
+          web: {
+            failure: {
+              attempts: 3,
+              text: "The swap program ended with status 1.",
+              version: TARGET,
+            },
+            live: nil,
+          },
+        });
+      }),
+    );
+  });
+
   it("checks what a manual policy leaves available, then names the Node once it installs", async () => {
     await withNode((node) =>
       Effect.gen(function* () {

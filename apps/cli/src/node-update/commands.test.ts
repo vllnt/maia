@@ -306,6 +306,40 @@ void test("node update check shows the release a person asked this Node to insta
   });
 });
 
+void test("node update check prints the web app on one line, and nothing when the updater holds none", async () => {
+  const web = {
+    failure: {
+      at: validUntil,
+      attempts: 3,
+      text: "The swap program ended with status 1.",
+      version: "1.0.0-canary.9",
+    },
+    live: { at: validUntil, version: "1.0.0-canary.8" },
+  };
+  const output = answering({ ...checked, web });
+  assert.equal(await output.run(["node", "update", "check"]), 0);
+  assert.match(
+    output.stdout.join(""),
+    /Web: +1\.0\.0-canary\.8 live since 2026-11-19T10:00:30\.000Z; 1\.0\.0-canary\.9 failed 3 in a row: The swap program ended with status 1\./u,
+  );
+  const live = answering({ ...checked, web: { failure: nil, live: web.live } });
+  assert.equal(await live.run(["node", "update", "check"]), 0);
+  assert.match(live.stdout.join(""), /Web: +1\.0\.0-canary\.8 live since /u);
+  assert.doesNotMatch(live.stdout.join(""), /failed/u);
+  const empty = answering({ ...checked, web: { failure: nil, live: nil } });
+  assert.equal(await empty.run(["node", "update", "check"]), 0);
+  assert.doesNotMatch(empty.stdout.join(""), /Web:/u);
+  const none = answering(checked);
+  assert.equal(await none.run(["node", "update", "check"]), 0);
+  assert.doesNotMatch(none.stdout.join(""), /Web:/u);
+  const json = answering({ ...checked, web });
+  assert.equal(await json.run(["--json", "node", "update", "check"]), 0);
+  assert.deepEqual(JSON.parse(json.stdout.join("")), {
+    ok: true,
+    result: { command: "node.update.check", result: { ...checked, web } },
+  });
+});
+
 void test("node update policy show prints the word and the revision a change must repeat", async () => {
   const output = answering({
     method: "node.update.policy.get",

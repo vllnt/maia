@@ -113,7 +113,12 @@ export const nodeUpdateShowResultEffectSchema = Schema.Struct({
  * does. `requested` is `null`, or the release a person asked the updater to
  * install on `node` and when; the updater drops it once the Node reaches the
  * release, the install fails, the channel names another release, or a day
- * passes. `web` is `null` until a later slice describes the web build.
+ * passes. `web` is `null` when the updater keeps no record of the web app of
+ * this machine; otherwise `live` is the release its swap program last
+ * reported live and when, and `failure` is the last failed web step: the
+ * release it tried, when, one sentence on why and the count of steps that
+ * failed for that release in a row. Either is `null` when the updater holds
+ * none.
  * `revision` is the stream revision `node.update.show` gives.
  */
 export const nodeUpdateCheckResultEffectSchema = Schema.Struct({
@@ -129,7 +134,23 @@ export const nodeUpdateCheckResultEffectSchema = Schema.Struct({
     Schema.Struct({ at: recordedAtEffectSchema, version }),
   ),
   revision,
-  web: Schema.Null,
+  web: Schema.NullOr(
+    Schema.Struct({
+      failure: Schema.NullOr(
+        Schema.Struct({
+          at: recordedAtEffectSchema,
+          attempts: Schema.Int.check(
+            Schema.isBetween({ maximum: 1000, minimum: 1 }),
+          ),
+          text: reason,
+          version,
+        }),
+      ),
+      live: Schema.NullOr(
+        Schema.Struct({ at: recordedAtEffectSchema, version }),
+      ),
+    }),
+  ),
 });
 
 export const nodeUpdatePolicyGetResultEffectSchema = Schema.Struct({

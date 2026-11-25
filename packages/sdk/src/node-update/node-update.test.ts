@@ -214,6 +214,29 @@ void test("a check carries the update a person requested", async () => {
   );
 });
 
+void test("a check carries the web app the updater remembers", async () => {
+  const web = {
+    failure: {
+      at: "2026-11-21T09:05:00.000Z",
+      attempts: 2,
+      text: "The swap program ended with status 1.",
+      version: "0.1.0-c",
+    },
+    live: { at: "2026-11-21T09:00:00.000Z", version: "0.1.0-b" },
+  };
+  assert.deepEqual(
+    await clientFor({ ...checkResult, web }).checkNodeUpdate(options),
+    { ...checkResult, web },
+  );
+  await assert.rejects(
+    clientFor({
+      ...checkResult,
+      web: { ...web, failure: { ...web.failure, attempts: 0 } },
+    }).checkNodeUpdate(options),
+    failsWith("invalid_response"),
+  );
+});
+
 void test("a policy change that differs from its request is an unknown outcome", async () => {
   await Promise.all(
     [{ value: "automatic" }, { revision: "3" }, { revision: "1" }].map(

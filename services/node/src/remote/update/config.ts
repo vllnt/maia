@@ -1,3 +1,5 @@
+import { isAbsolute } from "node:path";
+
 import { Effect, FileSystem, Schema } from "effect";
 
 import {
@@ -36,6 +38,16 @@ const nodeSchema = Schema.Union([
     host: Schema.String.check(Schema.isPattern(SSH_HOST_PATTERN)),
   }),
 ]);
+
+/**
+ * The web app served beside the Node of this machine: the swap program that
+ * moves it to a release and the folder that holds the unpacked releases. Both
+ * are absolute paths without control characters.
+ */
+const webSchema = Schema.Struct({
+  releases: Schema.String,
+  swap: Schema.String,
+});
 
 /**
  * The updater's config: Nodes in rollout order. The first Node updates as
@@ -86,17 +98,36 @@ export const updaterConfigSchema = Schema.Struct({
       Schema.isBetween({ maximum: 1440, minimum: 0 }),
     ),
   ),
+  /**
+   * Opts in to the web step: after a run, the updater puts the web app of the
+   * release the local Node runs live. Absent, the updater never touches the web app.
+   */
+  web: Schema.optionalKey(webSchema),
 });
 
 export type UpdaterNode = typeof nodeSchema.Type;
 export type UpdaterConfig = typeof updaterConfigSchema.Type;
+export type UpdaterWeb = typeof webSchema.Type;
 
 const decodeConfig = Schema.decodeUnknownEffect(
   Schema.fromJsonString(updaterConfigSchema),
 );
 
+/** The `web` value of a config as written, so a key it does not know can fail it; the rest of the config keeps ignoring keys it does not know. */
+const decodeWrittenWeb = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ web: Schema.optionalKey(Schema.Unknown) }),
+  ),
+);
+const decodeWebKeys = Schema.decodeUnknownEffect(webSchema, {
+  onExcessProperty: "error",
+});
+
 const invalid = (message: string) =>
   new RemoteInstallError({ code: "artifacts_invalid", message });
+
+const isPlainAbsolute = (path: string): boolean =>
+  isAbsolute(path) && !/\p{Cc}/u.test(path);
 
 /** The first thing wrong with a decoded config, or undefined when it holds up. */
 const problemWith = (config: UpdaterConfig): string | undefined => {
@@ -104,6 +135,12 @@ const problemWith = (config: UpdaterConfig): string | undefined => {
     new Set(config.nodes.map(({ name }) => name)).size !== config.nodes.length
   ) {
     return "The updater config repeats a Node name.";
+  }
+  if (
+    config.web !== undefined &&
+    !(isPlainAbsolute(config.web.swap) && isPlainAbsolute(config.web.releases))
+  ) {
+    return "The updater config's web paths must be absolute and free of control characters.";
   }
   const badRoot = config.nodes.find(
     ({ root }) => parseRootSpec(root ?? DEFAULT_INSTALL_ROOT) === undefined,
@@ -124,6 +161,13 @@ export const readUpdaterConfig = (
       return yield* Effect.fail(invalid("The updater config is too large."));
     }
     const config = yield* fileSystem.readFileString(path).pipe(
+      Effect.tap((text) =>
+        decodeWrittenWeb(text).pipe(
+          Effect.flatMap(({ web }) =>
+            web === undefined ? Effect.void : decodeWebKeys(web),
+          ),
+        ),
+      ),
       Effect.flatMap(decodeConfig),
       Effect.mapError(() => invalid("The updater config is invalid.")),
     );

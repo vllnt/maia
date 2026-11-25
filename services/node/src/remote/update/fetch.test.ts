@@ -265,6 +265,26 @@ describe("fetchVerifiedRelease", () => {
     },
   );
 
+  it("still refuses an in-tree link in an npm package through the default unpack path", async () => {
+    const directory = join(root, "stage");
+    const result = await Effect.runPromise(
+      run(
+        {
+          extra: [
+            {
+              linkname: "marker.txt",
+              name: "package/dist/bin/alias",
+              type: "2",
+            },
+          ],
+        },
+        directory,
+      ),
+    );
+    expect(result.error).toContain("archive");
+    expect(existsSync(join(directory, "node_modules/@maiaos/cli"))).toBe(false);
+  });
+
   it.each(["keys", "packument", "tarball"] as const)(
     "refuses a redirect from the %s endpoint",
     async (redirect) => {

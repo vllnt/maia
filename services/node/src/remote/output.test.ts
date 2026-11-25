@@ -243,6 +243,15 @@ describe("remote update exit code", () => {
     expect(updateExitCode(reportOf("current", "updated"))).toBe(0);
     expect(updateExitCode(reportOf())).toBe(0);
   });
+
+  it("leaves the exit code to the Nodes whatever the web step did", () => {
+    const failedWeb = { detail: "No space.", outcome: "failed" } as const;
+    expect(updateExitCode({ ...reportOf("current"), web: failedWeb })).toBe(0);
+    expect(updateExitCode({ ...reportOf("busy"), web: failedWeb })).toBe(75);
+    expect(
+      updateExitCode({ ...reportOf("failed"), web: { outcome: "swapped" } }),
+    ).toBe(70);
+  });
 });
 
 describe("remote update at the command boundary", () => {
@@ -326,6 +335,65 @@ describe("remote update at the command boundary", () => {
     expect(reply.human).toContain("a: busy");
     expect(reply.result).toMatchObject({
       nodes: [{ name: "a", outcome: "busy" }],
+    });
+  });
+
+  it("prints the web outcome after the Nodes, carries it in the result and exits 0 when it failed", async () => {
+    const state = await mkdtemp(join(tmpdir(), "maia-update-command-"));
+    const config = join(state, "updater.json");
+    await writeFile(
+      config,
+      JSON.stringify({
+        nodes: [{ local: true, name: "a" }],
+        web: { releases: join(state, "releases"), swap: join(state, "swap") },
+      }),
+    );
+    const refused = new RemoteInstallError({ code: "blocked", message: "x" });
+    const operations: UpdateOperations = {
+      assertNotPaused: Effect.void,
+      crashes: () => Effect.succeed([]),
+      install: () => Effect.fail(refused),
+      installedVersion: () => Effect.succeed("1.0.0-canary.9"),
+      ready: () => Effect.succeed({ instanceId: "instance-1" }),
+      resolve: () => Effect.succeed("1.0.0-canary.9"),
+      rollBackCrashed: () => Effect.fail(refused),
+      stage: () => Effect.succeed("/staged/maia-node.release.json"),
+      web: ({ previous, version }) =>
+        Effect.succeed({
+          report: {
+            detail: `Web release ${version} did not swap.`,
+            outcome: "failed",
+          },
+          web: previous,
+        }),
+    };
+    const environment = ConfigProvider.layer(
+      ConfigProvider.fromEnv({
+        env: {
+          ["HOME"]: state,
+          ["PATH"]: "/usr/bin",
+          ["XDG_STATE_HOME"]: state,
+        },
+      }),
+    );
+    const reply = await Effect.runPromise(
+      updateReply({ config }, () => Effect.succeed(operations)).pipe(
+        Effect.provide(environment),
+        Effect.provide(platformLayer),
+      ),
+    );
+    await rm(state, { force: true, recursive: true });
+    expect(reply.code).toBe(0);
+    expect(reply.human).toContain("  a: current");
+    expect(reply.human).toContain(
+      "\n  web: failed (Web release 1.0.0-canary.9 did not swap.)\n",
+    );
+    expect(reply.result).toMatchObject({
+      command: "remote.update",
+      web: {
+        detail: "Web release 1.0.0-canary.9 did not swap.",
+        outcome: "failed",
+      },
     });
   });
 });

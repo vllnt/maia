@@ -14,6 +14,11 @@ const DEFAULT_LIMITS = {
 export type ArchiveLimits = {
   readonly maximumBytes: number;
   readonly maximumEntries: number;
+  /**
+   * Turns the symbolic-link rule on and caps the links the archive may hold.
+   * Absent, a link fails the archive, as for an npm package.
+   */
+  readonly maximumLinks?: number;
 };
 
 const BLOCK = 512;
@@ -32,11 +37,14 @@ type ArchiveEntry = {
   readonly data: Uint8Array;
   readonly directory: boolean;
   readonly executable: boolean;
+  /** The target of a symbolic link as the archive wrote it; absent for a file or a directory. */
+  readonly link?: string;
   /** Relative to the package root; empty for the root itself. */
   readonly path: string;
 };
 
 type Header = {
+  readonly link: string;
   readonly mode: number;
   readonly path: string;
   readonly size: number;
@@ -48,6 +56,8 @@ type Cursor = {
   readonly entries: readonly ArchiveEntry[];
   /** Every header read, metadata headers included. */
   readonly headers: number;
+  /** A link target a preceding extended header gave to the next entry. */
+  readonly linkOverride?: string;
   readonly offset: number;
   /** A path a preceding extended header gave to the next entry. */
   readonly override?: string;
@@ -83,6 +93,7 @@ const readHeader = (block: Buffer): Header | undefined => {
   const name = textAt(block, 0, 100);
   const prefix = textAt(block, 345, 155);
   return {
+    link: textAt(block, 157, 100),
     mode,
     path: prefix === "" ? name : `${prefix}/${name}`,
     size,
@@ -148,7 +159,7 @@ type Item = {
   readonly header: Header;
 };
 
-const addEntry = (cursor: Cursor, item: Item) => {
+const addEntry = (cursor: Cursor, item: Item, link?: string) => {
   const { data, header } = item;
   const relative = relativePath(cursor.override ?? header.path);
   if (relative === undefined) {
@@ -163,6 +174,7 @@ const addEntry = (cursor: Cursor, item: Item) => {
     data,
     directory: header.type === "5",
     executable: (header.mode & EXECUTABLE_BITS) !== 0,
+    ...(link === undefined ? {} : { link }),
     path: relative,
   };
   return Effect.succeed({ ...cursor, entries: [...cursor.entries, entry] });
@@ -186,24 +198,49 @@ const unsupportedHeader = () =>
 const applyGlobal = (cursor: Cursor, data: Uint8Array) =>
   metadataOf(data) === undefined ? unsupportedHeader() : Effect.succeed(cursor);
 
-/** Handles an extended header: it names the next entry's path and may carry nothing that moves data. */
-const applyExtended = (cursor: Cursor, data: Uint8Array) => {
+/**
+ * Handles an extended header: it names the next entry's path and may carry
+ * nothing that moves data. It carries a link target when the link rule is on,
+ * and `applyEntry` then takes that target for a symbolic link alone.
+ */
+const applyExtended = (
+  cursor: Cursor,
+  data: Uint8Array,
+  limits: ArchiveLimits,
+) => {
   const records = metadataOf(data);
   const path = records?.find(([key]) => key === "path")?.[1];
+  const link = records?.find(([key]) => key === "linkpath")?.[1];
   return records === undefined ||
-    records.some(([key]) => key === "size" || key === "linkpath")
+    records.some(([key]) => key === "size") ||
+    (link !== undefined && limits.maximumLinks === undefined)
     ? unsupportedHeader()
     : Effect.succeed({
         ...cursor,
         ...(path === undefined ? {} : { override: path }),
+        ...(link === undefined ? {} : { linkOverride: link }),
       });
 };
 
-/** Applies one entry. Regular files, directories and extended headers pass; every other type fails. */
-const applyEntry = (cursor: Cursor, item: Item) => {
-  const { type } = item.header;
+/**
+ * Applies one entry. Regular files, directories and extended headers pass; a
+ * symbolic link passes when the link rule is on, and every other type fails.
+ * A link target an extended header gave to any other entry fails too.
+ */
+const applyEntry = (cursor: Cursor, item: Item, limits: ArchiveLimits) => {
+  const { link, type } = item.header;
   if (type === "g") return applyGlobal(cursor, item.data);
-  if (type === "x") return applyExtended(cursor, item.data);
+  if (type === "x") return applyExtended(cursor, item.data, limits);
+  if (type === "2" && limits.maximumLinks !== undefined) {
+    return addEntry(cursor, item, cursor.linkOverride ?? link).pipe(
+      Effect.map(withoutOverride),
+    );
+  }
+  if (cursor.linkOverride !== undefined) {
+    return Effect.fail(
+      refuse("The archive gives a link target to an entry that is no link."),
+    );
+  }
   if (type === "0" || type === "\0" || type === "5") {
     return addEntry(cursor, item).pipe(Effect.map(withoutOverride));
   }
@@ -235,6 +272,7 @@ const step = (tar: Buffer, cursor: Cursor, limits: ArchiveLimits) => {
   return applyEntry(
     { ...cursor, headers: cursor.headers + 1, offset: next },
     { data: tar.subarray(start, start + header.size), header },
+    limits,
   );
 };
 
@@ -292,11 +330,103 @@ const withinBudget = (
     : Effect.succeed(entries);
 };
 
+/** A path as a case-insensitive disk that ignores Unicode form reads it. */
+const folded = (path: string): string => path.normalize("NFD").toLowerCase();
+
+/** The folders above a path, outermost first, the package root left out. */
+const ancestorsOf = (path: string): readonly string[] =>
+  path
+    .split("/")
+    .slice(0, -1)
+    .map((_, index, parents) => parents.slice(0, index + 1).join("/"));
+
+/**
+ * The path a link names below `package/`, or undefined when the link breaks
+ * the rule. Each clause stops one way out:
+ * - a link at the package root has no folder to resolve from, and writing it
+ *   would replace the staging directory itself;
+ * - a target made of `..` alone names a folder above the link, a loop for
+ *   anything that walks the tree;
+ * - a `..` after a name, an absolute path, an empty, `.` or unsafe segment
+ *   could climb or name something this check cannot see, so a target holds
+ *   leading `..` segments followed by safe names, and nothing else;
+ * - more `..` than folders above the link would leave `package/`, and the
+ *   target would name a file outside the staging directory.
+ */
+const linkTarget = (entry: ArchiveEntry, link: string): string | undefined => {
+  const segments = link.split("/");
+  const climbs = segments.findIndex((segment) => segment !== "..");
+  const folder = entry.path.split("/").slice(0, -1);
+  const names = segments.slice(climbs);
+  return entry.path === "" ||
+    climbs === -1 ||
+    climbs > folder.length ||
+    !names.every(safeSegment)
+    ? undefined
+    : [...folder.slice(0, folder.length - climbs), ...names].join("/");
+};
+
+/**
+ * What is wrong with the links of an archive read with the link rule on, or
+ * undefined. A link is safe because the archive holds nothing that could turn
+ * it into a way out, so each check stops one way to plant a file through it:
+ * - more links than the limit bounds the work and the tree;
+ * - a path held twice lets a later entry replace an earlier one that passed;
+ * - an entry below a link would land through the link, wherever the link
+ *   points; the names compare folded for case and Unicode form, so a
+ *   case-insensitive disk cannot reach a link by another spelling of its name;
+ * - a link to anything but a file or folder the archive holds, or to another
+ *   link, would name a place the checks above never looked at, and a chain of
+ *   links could carry a path out of the tree. With no entry below a link, the
+ *   `..` of a target resolves the same on disk as in this check.
+ */
+const problemWithLinks = (
+  entries: readonly ArchiveEntry[],
+  maximumLinks: number,
+): string | undefined => {
+  const held = new Map(entries.map((entry) => [entry.path, entry]));
+  const links = entries.flatMap((entry) =>
+    entry.link === undefined ? [] : [{ entry, link: entry.link }],
+  );
+  const linked = new Set(links.map(({ entry }) => folded(entry.path)));
+  if (held.size !== entries.length) return "The archive holds a path twice.";
+  if (links.length > maximumLinks) return "The archive holds too many links.";
+  if (
+    entries.some(({ path }) =>
+      ancestorsOf(path).some((parent) => linked.has(folded(parent))),
+    )
+  ) {
+    return "An archive path passes through a link.";
+  }
+  return links.every(({ entry, link }) => {
+    const target = linkTarget(entry, link);
+    const named = target === undefined ? undefined : held.get(target);
+    return named !== undefined && named.link === undefined;
+  })
+    ? undefined
+    : "An archive link leaves the package or names no file or folder the archive holds.";
+};
+
+/** Fails the archive when its links break the rule; passes the entries when the rule is off. */
+const withLinksChecked = (
+  entries: readonly ArchiveEntry[],
+  limits: ArchiveLimits,
+) => {
+  const problem =
+    limits.maximumLinks === undefined
+      ? undefined
+      : problemWithLinks(entries, limits.maximumLinks);
+  return problem === undefined
+    ? Effect.succeed(entries)
+    : Effect.fail(refuse(problem));
+};
+
 /**
  * Inflates the gzip bytes, failing before the expanded size passes the
  * limit, and reads the tar entries. Anything but a regular file or a
  * directory below `package/` fails the whole archive, and so does one whose
- * entries plus implied parent directories pass the entry limit.
+ * entries plus implied parent directories pass the entry limit. With
+ * `maximumLinks` set, symbolic links pass under the rule of `problemWithLinks`.
  */
 export const readArchive = (
   compressed: Uint8Array,
@@ -310,6 +440,7 @@ export const readArchive = (
       walk(tar, { done: false, entries: [], headers: 0, offset: 0 }, limits),
     ),
     Effect.flatMap((entries) => withinBudget(entries, limits)),
+    Effect.flatMap((entries) => withLinksChecked(entries, limits)),
   );
 
 const writeEntry = (root: string, entry: ArchiveEntry) =>
@@ -325,15 +456,26 @@ const writeEntry = (root: string, entry: ArchiveEntry) =>
       return yield* fileSystem.makeDirectory(target, { recursive: true });
     }
     yield* fileSystem.makeDirectory(dirname(target), { recursive: true });
+    if (entry.link !== undefined) {
+      return yield* fileSystem.symlink(entry.link, target);
+    }
     yield* fileSystem.writeFile(target, entry.data, {
       mode: entry.executable ? 0o755 : 0o644,
     });
   });
 
+/** The entries with every link after every folder and file, so no write goes through a link. */
+const linksLast = (
+  entries: readonly ArchiveEntry[],
+): readonly ArchiveEntry[] => [
+  ...entries.filter(({ link }) => link === undefined),
+  ...entries.filter(({ link }) => link !== undefined),
+];
+
 /**
  * Writes the package a tarball holds into `destination`, which must be an
  * empty directory the caller owns. The whole archive gets checked before the
- * first write, so a refused archive writes nothing.
+ * first write, so a refused archive writes nothing. Links come last.
  */
 export const unpackArchive = (
   compressed: Uint8Array,
@@ -345,9 +487,11 @@ export const unpackArchive = (
     const entries = yield* readArchive(compressed, limits);
     const root = resolve(destination);
     yield* fileSystem.makeDirectory(root, { recursive: true });
-    yield* Effect.forEach(entries, (entry) => writeEntry(root, entry), {
-      discard: true,
-    });
+    yield* Effect.forEach(
+      linksLast(entries),
+      (entry) => writeEntry(root, entry),
+      { discard: true },
+    );
   }).pipe(
     Effect.catchTag("PlatformError", () =>
       Effect.fail(

@@ -16,6 +16,7 @@ import {
 import { policyPathOf, readPolicy, type UpdatePolicy } from "./policy.js";
 import {
   type NodeState,
+  noWeb,
   readState,
   stateKey,
   type UpdaterState,
@@ -28,6 +29,7 @@ import {
   withoutWatch,
   writeState,
 } from "./state.js";
+import type { WebReport, WebRequest, WebResult } from "./web.js";
 
 const MINUTE_MS = 60_000;
 
@@ -53,6 +55,8 @@ export type UpdateReport = {
   /** True when a pause on this machine stopped the run at its start. */
   readonly paused: boolean;
   readonly target?: string;
+  /** What the web step did; absent when the run had no web step to carry out. */
+  readonly web?: WebReport;
 };
 
 /** The instance a Node answered as; a new one, or none, means it restarted. */
@@ -121,6 +125,14 @@ export type UpdateOperations<TContext = never> = {
   readonly stage: (
     version: string,
   ) => Effect.Effect<string, RemoteInstallError, Scope.Scope | TContext>;
+  /**
+   * Puts the web app of the release the local Node runs live. Absent, the run
+   * has no web step. It never fails: a failure ends in its result. It stages
+   * the release itself through `stage`, which keeps `TContext` out of its input.
+   */
+  readonly web?: (
+    request: WebRequest,
+  ) => Effect.Effect<WebResult, never, Scope.Scope | TContext>;
 };
 
 type Step = {
@@ -1078,6 +1090,75 @@ const recordAvailable = (
     return checked;
   });
 
+/** The local Node and the release its record names, when no repair or install is under way. */
+const settledLocal = (nodes: readonly UpdaterNode[], state: UpdaterState) => {
+  const local = nodes.find((node) => "local" in node);
+  if (local === undefined) return;
+  const key = stateKey(local);
+  const record = state.nodes[key];
+  const open =
+    record?.repair !== undefined || state.attempts?.[key] !== undefined;
+  return record?.version === undefined || open
+    ? undefined
+    : { local, version: record.version };
+};
+
+/** Whether the Node answers ready on the release; a failed answer counts as no. */
+const answersReady = <TContext>(
+  operations: UpdateOperations<TContext>,
+  node: UpdaterNode,
+  version: string,
+) =>
+  operations
+    .ready(node, version)
+    .pipe(Effect.match({ onFailure: () => false, onSuccess: () => true }));
+
+/**
+ * The web step, after the Nodes: it runs when the config asks for it, a `local`
+ * Node's record names the release it runs with no repair or install under way,
+ * and that Node answers ready on it. Neither the update policy nor the soak
+ * gates it, since they gated the Node's install already, and nothing it does
+ * touches a Node's record. Gives its report, or nothing when it did not run.
+ */
+const webAfterNodes = <TContext>(input: UpdateInput<TContext>) =>
+  Effect.gen(function* () {
+    const { config, operations, stateFile } = input;
+    const { nodes, web } = config;
+    const state = yield* readState(stateFile);
+    const settled = settledLocal(nodes, state);
+    if (
+      web === undefined ||
+      operations.web === undefined ||
+      settled === undefined
+    ) {
+      return;
+    }
+    const { local, version } = settled;
+    if (!(yield* answersReady(operations, local, version))) return;
+    const previous = state.web ?? noWeb;
+    const result = yield* operations.web({
+      now: yield* Clock.currentTimeMillis,
+      previous,
+      version,
+      web,
+    });
+    if (result.web !== previous) {
+      yield* writeState(stateFile, { ...state, web: result.web });
+    }
+    return result.report;
+  });
+
+/** Adds the web step to the report of a run that reached its release; a run that stopped before it has none. */
+const withWeb = <TContext>(
+  input: UpdateInput<TContext>,
+  report: UpdateReport,
+) =>
+  Effect.gen(function* () {
+    if (report.target === undefined) return report;
+    const web = yield* webAfterNodes(input);
+    return web === undefined ? report : { ...report, web };
+  });
+
 /**
  * One updater tick. Nodes go in config order. A Node already on the target
  * gets recorded; a Node behind it waits until the Node before has run the
@@ -1104,7 +1185,7 @@ const recordAvailable = (
  * or rolls back, or a rollback runs; a Node that waits or is busy keeps it.
  * Under `automatic` it changes nothing and ends the same way.
  */
-export const runUpdate = <TContext>(input: UpdateInput<TContext>) =>
+const runNodes = <TContext>(input: UpdateInput<TContext>) =>
   Effect.gen(function* () {
     const { config, operations, stateFile } = input;
     const state = yield* readState(stateFile);
@@ -1134,3 +1215,16 @@ export const runUpdate = <TContext>(input: UpdateInput<TContext>) =>
     const nodes = yield* walk(0, { reports: [], state: checked }, environment);
     return { nodes, paused: false, target } satisfies UpdateReport;
   }).pipe(Effect.scoped);
+
+/**
+ * One updater tick: the walk over the Nodes (see `runNodes`) and, when it ran
+ * to its release and the config names a `web` app, the web step for the
+ * release the local Node runs (see `webAfterNodes`). The web step adds a `web`
+ * report and a `web` record to the state and changes nothing else: the
+ * Nodes' outcomes, their records and the run's exit status stay what they were.
+ */
+export const runUpdate = <TContext>(input: UpdateInput<TContext>) =>
+  runNodes(input).pipe(
+    Effect.flatMap((report) => withWeb(input, report)),
+    Effect.scoped,
+  );

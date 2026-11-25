@@ -141,6 +141,19 @@ describe("node update policy and check contract", () => {
         requested: { at: "2026-11-21T09:05:00.000Z", version: "0.1.0-c" },
       }).success,
     ).toBe(true);
+    const at = "2026-11-21T09:05:00.000Z";
+    [
+      { failure: nil, live: nil },
+      { failure: nil, live: { at, version: "0.1.0-b" } },
+      {
+        failure: { at, attempts: 3, text: "x".repeat(256), version: "0.1.0-c" },
+        live: nil,
+      },
+    ].forEach((web) => {
+      expect(
+        nodeUpdateCheckResultSchema.safeParse({ ...check, web }).success,
+      ).toBe(true);
+    });
     [
       { requested: undefined },
       { requested: { version: "0.1.0-c" } },
@@ -153,6 +166,32 @@ describe("node update policy and check contract", () => {
         },
       },
       { web: {} },
+      { web: { failure: nil } },
+      { web: { extra: true, failure: nil, live: nil } },
+      { web: { failure: nil, live: { at: "2026-11-21T09:00:00.000Z" } } },
+      { web: { failure: nil, live: { at: "yesterday", version: "0.1.0-c" } } },
+      {
+        web: {
+          failure: {
+            at: "2026-11-21T09:00:00.000Z",
+            attempts: 0,
+            text: "x",
+            version: "0.1.0-c",
+          },
+          live: nil,
+        },
+      },
+      {
+        web: {
+          failure: {
+            at: "2026-11-21T09:00:00.000Z",
+            attempts: 1,
+            text: "x".repeat(257),
+            version: "0.1.0-c",
+          },
+          live: nil,
+        },
+      },
       { channel: "Canary" },
       { current: nil },
       { available: "../1" },

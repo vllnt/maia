@@ -50,6 +50,30 @@ const nodeStateSchema = Schema.Struct({
 });
 
 /**
+ * What the updater remembers about the web app of this machine; it never
+ * touches a Node's record. `live` is the release the swap program last
+ * reported live and the time of the run that first saw it there (epoch
+ * milliseconds). `none` is a release found to ship no web app. `failure` is the last failed
+ * step: the release it tried, when, one sentence on why and the count of
+ * failed steps for that release in a row. A release whose count reached the
+ * cap stays untried until the local Node runs another one.
+ */
+const webStateSchema = Schema.Struct({
+  failure: Schema.optionalKey(
+    Schema.Struct({
+      at: Schema.Number,
+      attempts: Schema.Number,
+      text: Schema.String,
+      version: Schema.String,
+    }),
+  ),
+  live: Schema.optionalKey(
+    Schema.Struct({ at: Schema.Number, version: Schema.String }),
+  ),
+  none: Schema.optionalKey(Schema.String),
+});
+
+/**
  * `attempts` names the version an install is moving each Node to. The run
  * writes it before the install touches the Node and clears it afterwards, so
  * a run that dies midway leaves a record the next run reconciles.
@@ -69,10 +93,15 @@ export const updaterStateSchema = Schema.Struct({
     }),
   ),
   nodes: Schema.Record(Schema.String, nodeStateSchema),
+  web: Schema.optionalKey(webStateSchema),
 });
 
 export type NodeState = typeof nodeStateSchema.Type;
 export type UpdaterState = typeof updaterStateSchema.Type;
+export type WebState = typeof webStateSchema.Type;
+
+/** The web record of a machine whose updater has not run a web step yet. */
+export const noWeb: WebState = {};
 
 /** Beside the pause flag, in the state home. */
 export const defaultStateFile: Effect.Effect<string> = Effect.map(

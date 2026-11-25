@@ -165,6 +165,52 @@ describe("updater config", () => {
     expect(await read(config)).toBe("The updater config is invalid.");
   });
 
+  it("reads the opt-in web app: an absolute swap program and an absolute releases folder", async () => {
+    const web = {
+      releases: "/srv/maia-web/releases",
+      swap: "/srv/maia-web/swap",
+    };
+    expect(
+      await read({ nodes: [{ local: true, name: "a" }], web }),
+    ).toMatchObject({ web });
+    expect(
+      await read({ nodes: [{ local: true, name: "a" }] }),
+    ).not.toHaveProperty("web");
+  });
+
+  it.each([
+    ["a relative swap program", { releases: "/srv/r", swap: "swap" }],
+    ["a relative releases folder", { releases: "r", swap: "/srv/swap" }],
+    [
+      "a swap path with a control character",
+      { releases: "/srv/r", swap: "/srv/s\nwap" },
+    ],
+    [
+      "a releases path with a control character",
+      { releases: "/srv/r\u0000", swap: "/srv/swap" },
+    ],
+  ])("refuses a web app with %s", async (_name, web) => {
+    expect(await read({ nodes: [{ local: true, name: "a" }], web })).toBe(
+      "The updater config's web paths must be absolute and free of control characters.",
+    );
+  });
+
+  it.each([
+    ["a missing swap program", { releases: "/srv/r" }],
+    ["a missing releases folder", { swap: "/srv/swap" }],
+    [
+      "a key it does not know",
+      { extra: true, releases: "/srv/r", swap: "/srv/swap" },
+    ],
+    ["a number for a path", { releases: 1, swap: "/srv/swap" }],
+    ["a text instead of an object", "/srv/swap"],
+    ["an array", []],
+  ])("refuses a web app with %s", async (_name, web) => {
+    expect(await read({ nodes: [{ local: true, name: "a" }], web })).toBe(
+      "The updater config is invalid.",
+    );
+  });
+
   it("refuses repeated names and a root that is neither home nor absolute", async () => {
     expect(
       await read({
